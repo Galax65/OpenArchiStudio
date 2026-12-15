@@ -88,6 +88,11 @@ impl BimApp {
             }
         };
         let spawned = std::thread::Builder::new().name("open".into()).spawn(move || {
+            if crate::pln::is_pln(&to) {
+                let read = crate::pln::read(&to, watched).map(|(model, warning)| (model, None, json!({"pln_warning": warning})));
+                let _ = send.send(read);
+                return;
+            }
             let mut s = Session::new();
             s.dwg = dwg;
             // `open` looks there for the scans' indexes the project's paths don't find.
@@ -143,6 +148,13 @@ impl BimApp {
                 self.session.reset_shared(model, at);
                 self.status = Status::default();
                 self.opened(&path, &reply);
+                if crate::pln::is_pln(&path) {
+                    self.open_3d(None);
+                    self.status.text = format!("{} · PLN → BIMCraft · {}", file, t("Save As"));
+                    if let Some(warning) = reply["pln_warning"].as_str() {
+                        self.status.text.push_str(&format!("\n{warning}"));
+                    }
+                }
             }
             // The command takes the model read; what it didn't take is let go.
             (Ok((model, _, _)), Then::Link { by, location }) => {
@@ -160,7 +172,9 @@ impl BimApp {
             }
             (Err(e), Then::Open { .. }) => {
                 self.status = Status { text: e, error: true };
-                self.open_failed(&path);
+                if !crate::pln::is_pln(&path) {
+                    self.open_failed(&path);
+                }
             }
             (Err(e), _) => self.status = Status { text: tf("Couldn't read {}: {}", &[&file, &e]), error: true },
         }
@@ -174,11 +188,14 @@ impl BimApp {
         let seconds = job.since.elapsed().as_secs();
         let mut cancel = false;
         let (title, doing) = match job.then {
+            Then::Open { .. } if crate::pln::is_pln(&job.path) => (msg!("Importing"), msg!("Importing {}")),
             Then::Open { .. } => (msg!("Opening"), msg!("Opening {}")),
             Then::Link { .. } => (msg!("Linking"), msg!("Linking {}")),
             Then::Import => (msg!("Importing"), msg!("Importing {}")),
         };
-        Modal::new(Id::new("opening"), t(title)).width(520.0).closable(false).show(ctx, |ui| {
+        // A command-line open can start before the main viewport has uploaded its
+        // font atlas. Keep progress in that viewport so both paint in one pass.
+        Modal::new(Id::new("opening"), t(title)).width(520.0).closable(false).show_embedded(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.label(RichText::new(tf(doing, &[&job.file])).strong());
                 ui.add_space(6.0);

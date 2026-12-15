@@ -161,7 +161,10 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
             // A family opens in its own document, as a Revit file is read, once the window is up.
-            file if is_revit(Path::new(file)) || bimcraft_core::files::is_family(Path::new(file)) => {
+            file if is_revit(Path::new(file))
+                || bimcraft_ui_egui::pln::is_pln(Path::new(file))
+                || bimcraft_core::files::is_family(Path::new(file)) =>
+            {
                 later = Some(PathBuf::from(file));
                 Ok(())
             }

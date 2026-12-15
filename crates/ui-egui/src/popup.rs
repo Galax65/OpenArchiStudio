@@ -58,10 +58,14 @@ impl Modal {
         self
     }
 
-    pub(crate) fn show<R>(self, ctx: &Context, mut content: impl FnMut(&mut Ui) -> R) -> Response<R> {
+    pub(crate) fn show<R>(self, ctx: &Context, content: impl FnMut(&mut Ui) -> R) -> Response<R> {
         if crate::own_window::native(ctx) {
             return self.show_own(ctx, content);
         }
+        self.show_embedded(ctx, content)
+    }
+
+    pub(crate) fn show_embedded<R>(self, ctx: &Context, mut content: impl FnMut(&mut Ui) -> R) -> Response<R> {
         let previous = ctx.memory(|m| m.area_rect(self.id));
         let position_id = self.id.with("position");
         let position = ctx.data(|d| d.get_temp::<Pos2>(position_id));

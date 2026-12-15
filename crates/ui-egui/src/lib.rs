@@ -98,6 +98,7 @@ mod panelsched;
 mod paper;
 mod parameters;
 mod phasing;
+pub mod pln;
 mod plugins;
 mod popup;
 mod presets;
@@ -5181,6 +5182,13 @@ impl BimApp {
 
     /// Open a project, or import an IFC file and say what came in and what was left out.
     pub(crate) fn open_path(&mut self, path: &Path) -> bool {
+        if pln::is_pln(path) {
+            if matches!(self.cowork, Some(cowork::Live::Guest(_))) {
+                self.status = Status { text: "PLN import requires a local project".into(), error: true };
+                return false;
+            }
+            return self.open_in_background(path, false);
+        }
         if revit::is_revit(path) {
             return self.open_revit(path);
         }
@@ -5408,7 +5416,15 @@ impl BimApp {
             Pending::Open => {
                 let revit = self.revit.is_some();
                 let name = t(if revit { msg!("BIMCraft project, IFC or Revit") } else { "BIMCraft project or IFC" });
-                let dialog = rfd::AsyncFileDialog::new().add_filter(name, &revit::open_extensions(revit));
+                let mut extensions = revit::open_extensions(revit);
+                let dialog = if pln::available() {
+                    extensions.push("pln");
+                    rfd::AsyncFileDialog::new()
+                        .add_filter(format!("{name}, Archicad PLN"), &extensions)
+                        .add_filter("Archicad PLN", &["pln"])
+                } else {
+                    rfd::AsyncFileDialog::new().add_filter(name, &extensions)
+                };
                 self.ask_file(ctx, dialog, false, |app, path| {
                     app.open_path(&path);
                 });
