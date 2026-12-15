@@ -4,13 +4,13 @@ This standalone Python 3.10+ tool reads a narrow set of Archicad 27 project reco
 
 ## Open in the desktop app
 
-Build the desktop and CLI from this branch. From the repository root in PowerShell, configure trusted absolute paths in the launching process. No file association or system-wide configuration is required.
+Build the desktop and CLI from this branch. On Windows, `python -I .\OpenArchiStudio.pyw` configures the converter for the local debug build. To configure trusted absolute paths manually, run these commands from the repository root in PowerShell.
 
 ```powershell
 $env:BIMCRAFT_PLN_PYTHON = (Get-Command python.exe).Source
 $env:BIMCRAFT_PLN_READER = (Resolve-Path tools/pln-import/convert.py).Path
 $env:BIMCRAFT_PLN_CLI = (Resolve-Path target/debug/bimcraft-cli.exe).Path
-& .\target\debug\bimcraft.exe
+& .\target\debug\OpenArchiStudio.exe
 ```
 
 File > Open includes Archicad PLN when these three files are available. An input PLN may also be passed as a command-line argument. Use trusted local projects. The app runs the reader and CLI in a temporary directory on a worker thread. A successful import opens the 3D view of a new project. Use Save As to keep a BIMC file. Cancellation and conversion errors leave the current model in place. The command-line tool below remains useful for diagnostics and permanent intermediate files.

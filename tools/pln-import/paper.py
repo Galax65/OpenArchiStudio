@@ -148,7 +148,9 @@ def emit_book(model, emit):
         emit("sheet", number=sheet["number"], name=sheet["name"], title_block=sheet["master"] + ": PLN")
         for view in sheet["drawings"]:
             name = view.get("name", "").strip()
-            if not name or (name not in levels and not (name.split()[0] in directions and "фасад" in name.lower())):
+            if not name or (
+                name not in levels and not (name.split()[0] in directions and "фасад" in name.lower())
+            ):
                 view["issue"] = "view not resolved"
                 skipped += 1
                 continue

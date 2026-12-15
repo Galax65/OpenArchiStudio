@@ -157,7 +157,7 @@ fn cli(args: &[String], out: &mut impl Write) -> Result<(), String> {
             Ok(())
         }
         [flag] if flag == "--version" || flag == "-V" => {
-            writeln!(out, "bimcraft-cli {}", env!("CARGO_PKG_VERSION")).map_err(|e| format!("stdout: {e}"))
+            writeln!(out, "OpenArchiStudio CLI {}", env!("CARGO_PKG_VERSION")).map_err(|e| format!("stdout: {e}"))
         }
         _ => Err(USAGE.into()),
     }
@@ -435,7 +435,7 @@ modify {"id":"$last","mark":"Entry"}"#,
 
     #[test]
     fn version_names_the_release() {
-        let line = format!("bimcraft-cli {}\n", env!("CARGO_PKG_VERSION"));
+        let line = format!("OpenArchiStudio CLI {}\n", env!("CARGO_PKG_VERSION"));
         assert_eq!(cli_out(&["--version"]).unwrap(), line);
         assert_eq!(cli_out(&["-V"]).unwrap(), line);
         assert!(cli_out(&["--version", "x"]).unwrap_err().contains("USAGE"));

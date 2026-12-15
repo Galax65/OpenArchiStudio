@@ -67,15 +67,15 @@ pub fn default_path() -> Option<PathBuf> {
     }
     let home = || std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
     let folder = if cfg!(target_os = "windows") {
-        PathBuf::from(std::env::var_os("APPDATA").filter(|p| !p.is_empty())?).join("BIMCraft")
+        PathBuf::from(std::env::var_os("APPDATA").filter(|p| !p.is_empty())?).join("OpenArchiStudio")
     } else if cfg!(target_os = "macos") {
-        home()?.join("Library").join("Application Support").join("BIMCraft")
+        home()?.join("Library").join("Application Support").join("OpenArchiStudio")
     } else {
         std::env::var_os("XDG_CONFIG_HOME")
             .filter(|p| !p.is_empty())
             .map(PathBuf::from)
             .or_else(|| home().map(|h| h.join(".config")))?
-            .join("bimcraft")
+            .join("openarchistudio")
     };
     Some(folder.join("favorites.json"))
 }

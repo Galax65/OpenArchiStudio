@@ -1,4 +1,4 @@
-//! `bimcraft`: the BIMCraft desktop app.
+//! OpenArchiStudio desktop app.
 
 // A release build on Windows is a window, not a console program: no console opens behind it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -20,8 +20,8 @@ mod headless;
 mod startup;
 mod wgpu_log;
 
-const USAGE: &str = "USAGE: bimcraft [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
-       bimcraft [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
+const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
+       OpenArchiStudio [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
   FILE       a .bimc project (or a .bimt or earlier .bimcraft) to open, a .bimf family, or an .ifc or .rvt (Revit) file to import
   --sample   start on the sample house
   --highrise start on the original 20-storey performance sample
@@ -35,12 +35,11 @@ const USAGE: &str = "USAGE: bimcraft [FILE] [--sample | --highrise | --tower] [-
              may edit): it prints the code and what happens, and saves the shared project to --save as it changes
   --version  the release
 
-It looks for a newer version when it starts (File > Check for updates at startup switches that off).
-Set BIMCRAFT_NO_UPDATE_CHECK=1 to stop update checks, BIMCRAFT_NO_NETWORK=1 to stop map downloads.";
+Use the local launcher for experimental .pln import. Set BIMCRAFT_NO_NETWORK=1 to stop map downloads.";
 
 /// What the desktop knows the app by: Wayland's app id and X11's window class, which a Linux desktop
 /// matches to the `.desktop` file of that name for the window's icon, and the macOS bundle's identifier.
-const APP_ID: &str = "io.github.ipedrax.bimcraft";
+const APP_ID: &str = "local.openarchistudio.desktop";
 
 /// The arguments without `--control PORT`, and the port it names: a number, 0 for one that is free.
 fn control_port(mut args: Vec<String>) -> Result<(Vec<String>, Option<u16>), String> {
@@ -86,10 +85,6 @@ fn pressure() -> Option<bimcraft_core::memory::Pressure> {
 fn main() -> ExitCode {
     bimcraft_core::memory::install(meter());
     bimcraft_core::memory::install_pressure(pressure);
-    // An update runs the installer from a copy of this program, once the app has exited: nothing else here applies to it.
-    if let Some(finish) = bimcraft_update::install::parse(std::env::args_os().skip(1)) {
-        return bimcraft_update::install::run(&finish);
-    }
     // Started as the child that reads one DWG for a window (`bimcraft-dwg`): no window of its own.
     if let Some(code) = dwg_child(&std::env::args().skip(1).collect::<Vec<_>>()) {
         return code;
@@ -117,7 +112,7 @@ fn main() -> ExitCode {
     let (args, control, bench, headless) = match taken {
         Ok(taken) => taken,
         Err(e) => {
-            eprintln!("bimcraft: {e}\n\n{USAGE}");
+            eprintln!("OpenArchiStudio: {e}\n\n{USAGE}");
             return ExitCode::FAILURE;
         }
     };
@@ -130,7 +125,7 @@ fn main() -> ExitCode {
         None,
     )
     .unwrap_or_else(|why| {
-        eprintln!("bimcraft: no OpenStreetMap fetching: {why}");
+        eprintln!("OpenArchiStudio: no OpenStreetMap fetching: {why}");
         None
     });
     dwg_writer(&mut session);
@@ -150,14 +145,14 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "-V" | "--version" => {
-                println!("{}", bimcraft_update::version_line(env!("CARGO_PKG_VERSION")));
+                println!("OpenArchiStudio {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
             "--sample" => session.script(SAMPLE).map(|_| ()),
             "--highrise" => session.execute("highrise", &json!({})).map(|_| ()),
             "--tower" => session.execute("tower", &json!({"annotation": true})).map(|_| ()),
             flag if flag.starts_with('-') => {
-                eprintln!("bimcraft: unknown option `{flag}`\n\n{USAGE}");
+                eprintln!("OpenArchiStudio: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::FAILURE;
             }
             // A family opens in its own document, as a Revit file is read, once the window is up.
@@ -186,14 +181,14 @@ fn main() -> ExitCode {
     // No window: the project the arguments built is hosted in Co-Work until the program is stopped.
     if let Some(o) = headless {
         if let Some(e) = problem {
-            eprintln!("bimcraft: {e}");
+            eprintln!("OpenArchiStudio: {e}");
             return ExitCode::FAILURE;
         }
         let mut out = std::io::stdout();
         return match headless::serve(&mut session, &o, &mut out, &|| true, &mut |_, _| {}) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("bimcraft: {e}");
+                eprintln!("OpenArchiStudio: {e}");
                 ExitCode::FAILURE
             }
         };
@@ -212,7 +207,6 @@ fn main() -> ExitCode {
     session.reset(model, path);
     let mut app = BimApp::new(session);
     app.lang = language;
-    let benching = bench.is_some();
     app.bench = bench;
     // The plugin folder is read on a thread of its own: the window comes up at once, and the plugins' tabs and commands
     // are in place a frame or two later (BIMCRAFT_PLUGINS overrides the folder; empty disables them).
@@ -246,7 +240,7 @@ fn main() -> ExitCode {
     if let Some(port) = control {
         match Control::start(port, bimcraft_core::bridge::entry_path()) {
             Ok(control) => {
-                eprintln!("bimcraft: an agent can work on this project: bimcraft-cli mcp --connect {}", control.entry.port);
+                eprintln!("OpenArchiStudio: an agent can work on this project: bimcraft-cli mcp --connect {}", control.entry.port);
                 app.use_control(control);
             }
             Err(e) => problem = Some(format!("couldn't listen on port {port} for an agent: {e}")),
@@ -261,7 +255,7 @@ fn main() -> ExitCode {
     // keeps its own.
     app.own_title_bar = !cfg!(target_os = "macos");
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("BIMCraft")
+        .with_title("OpenArchiStudio")
         .with_decorations(!app.own_title_bar || app.system_title_bar)
         .with_app_id(APP_ID)
         .with_inner_size(window.size.unwrap_or([1440.0, 900.0]))
@@ -348,7 +342,6 @@ fn main() -> ExitCode {
         failed_project,
         files: files.clone(),
         graphics,
-        benching,
         #[cfg(target_os = "macos")]
         inbox,
     };
@@ -387,7 +380,7 @@ fn main() -> ExitCode {
             }
             Ok(Box::new(app))
         };
-        eframe::run_native("BIMCraft", options, Box::new(start)).map_err(|e| e.to_string())
+        eframe::run_native("OpenArchiStudio", options, Box::new(start)).map_err(|e| e.to_string())
     };
     // The warnings held back are counted in the log.
     log::logger().flush();
@@ -397,7 +390,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("bimcraft: {e}");
+            eprintln!("OpenArchiStudio: {e}");
             if let Some(files) = &files {
                 startup::note(&files.log, &format!("start failed on {} graphics: {e}", graphics.name()));
             }
@@ -412,32 +405,22 @@ struct Up {
     failed_project: Option<PathBuf>,
     files: Option<startup::Files>,
     graphics: startup::Mark,
-    benching: bool,
     #[cfg(target_os = "macos")]
     inbox: fmv_macos_events::Inbox,
 }
 
 impl Up {
-    /// The window is up, drawn on `drawn_on`: the log says so, and the app's background work starts. The update check runs on a
-    /// thread of its own: it never delays the start.
+    /// Record the renderer and start the app's background work.
     fn window_up(self, app: &mut BimApp, ctx: &eframe::egui::Context, drawn_on: &str) {
-        app.enable_autosave(std::env::temp_dir().join("bimcraft-autosave"), ctx);
+        app.enable_autosave(std::env::temp_dir().join("openarchistudio-autosave"), ctx);
         if let Some(project) = self.failed_project {
             app.inspect_recovery(project);
         }
         #[cfg(target_os = "macos")]
         apple_events(app, ctx, self.inbox);
         startup::up(self.files.as_ref(), self.graphics, drawn_on);
-        let repaint = ctx.clone();
-        // The settings sit beside the favorites, in the folder the core finds for the user's own files.
-        let prefs = bimcraft_core::favorites::default_path().map(|path| bimcraft_update::prefs::beside(&path));
-        app.updates = bimcraft_update::Updater::desktop(prefs, move || repaint.request_repaint());
-        // A benchmark asks nothing of the network.
-        if let Some(updates) = app.updates.as_mut()
-            && !self.benching
-        {
-            updates.check_at_startup();
-        }
+        // This fork has no release channel. Never offer an upstream replacement.
+        app.updates = None;
         // The assistant reaches the network only when the user gives it a key and sends a message (`bimcraft-assistant`).
         app.assistant.attach(std::sync::Arc::new(bimcraft_assistant::net::Ureq::new()));
         // The 3D mouse is read on a thread of its own too, which wakes the window as its cap moves.

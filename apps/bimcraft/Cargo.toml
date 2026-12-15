@@ -1,11 +1,15 @@
 [package]
 name = "bimcraft"
-description = "BIMCraft desktop app"
+description = "OpenArchiStudio desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+
+[[bin]]
+name = "OpenArchiStudio"
+path = "src/main.rs"
 
 [lints]
 workspace = true
@@ -27,7 +31,6 @@ bimcraft-plugin = { workspace = true }
 bimcraft-rvt = { workspace = true, optional = true }
 bimcraft-dwg = { workspace = true, optional = true }
 bimcraft-ui-egui = { workspace = true }
-bimcraft-update = { workspace = true }
 bimcraft-geofetch = { workspace = true }
 bimcraft-assistant = { workspace = true }
 # `--cowork-host`: Co-Work hosted with no window (`headless.rs`).

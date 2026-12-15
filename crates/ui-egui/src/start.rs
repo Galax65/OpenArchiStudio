@@ -371,7 +371,7 @@ impl BimApp {
             ui.add_space(14.0);
             ui.vertical(|ui| {
                 ui.add_space(4.0);
-                ui.label(RichText::new("BIMCraft").font(FontId::proportional(34.0)).strong().color(pal().text));
+                ui.label(RichText::new("OpenArchiStudio").font(FontId::proportional(34.0)).strong().color(pal().text));
                 ui.label(RichText::new(t("Building information modelling, open and free.")).size(15.0).color(pal().muted));
             });
         });
@@ -532,7 +532,7 @@ impl BimApp {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
             icons::paint(ui.painter(), Icon::Code, rect, pal().muted);
-            if ui.link(t("Source code on GitHub")).on_hover_text(SOURCE).clicked() {
+            if ui.link(format!("BIMCraft · {}", t("Source code on GitHub"))).on_hover_text(SOURCE).clicked() {
                 *click = Some(Click::Page(SOURCE.into()));
             }
             ui.label(RichText::new("·").color(pal().muted));

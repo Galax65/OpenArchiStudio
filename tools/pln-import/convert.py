@@ -321,6 +321,7 @@ def extract(content, out, approved):
     return dict(
         **attrs,
         book=book,
+        warnings=[],
         parts=parts,
         occurrences=list(occurrences.values()),
         images=materials.images(group, out, approved),
@@ -508,6 +509,8 @@ def export(model, out):
             emit(f"@pic{i} = image", path=record["path"], name=f"PLN {i + 1}")
             emit("delete", ids=[f"@pic{i}"])
     paper.emit_book(model, emit)
+    if model["warnings"]:
+        (out / "warnings.txt").write_text("\n".join(model["warnings"]), encoding="utf-8")
     (out / "model.json").write_text(
         json.dumps(model, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
     )

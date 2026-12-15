@@ -1,6 +1,7 @@
 [package]
 name = "bimcraft-cli"
-description = "BIMCraft from the command line: scripts, conversion, and an MCP server for agents"
+description = "OpenArchiStudio command line, conversion and MCP server"
+publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true

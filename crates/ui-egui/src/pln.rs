@@ -52,7 +52,7 @@ fn run(mut command: Command, dir: &Path, log: &Path, progress: &Progress) -> Res
 }
 
 pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<(Arc<Model>, Option<String>), String> {
-    let [python, reader, cli] = tools().ok_or("PLN: start BIMCraft with the local PLN converter configured")?;
+    let [python, reader, cli] = tools().ok_or("PLN: start OpenArchiStudio with the local PLN converter configured")?;
     let path = std::path::absolute(source).map_err(|e| e.to_string())?;
     let temp = tempfile::Builder::new().prefix("bimcraft-pln-").tempdir().map_err(|e| e.to_string())?;
     let out = temp.path().join("project");
@@ -61,7 +61,7 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<(Arc<Model>
     let mut parse = Command::new(python);
     parse.args(["-E", "-s", "-B", "-X", "utf8"]).arg(reader).arg("--").arg(path).arg(&out);
     run(parse, temp.path(), &log, &progress)?;
-    progress.stage("BIMCraft", 0);
+    progress.stage("OpenArchiStudio", 0);
     let mut build = Command::new(cli);
     build.args(["run", "--script", "build.txt", "--save", "model.bimc"]);
     run(build, &out, &log, &progress)?;

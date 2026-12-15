@@ -490,7 +490,6 @@ dependencies = [
  "bimcraft-pyaddins",
  "bimcraft-rvt",
  "bimcraft-ui-egui",
- "bimcraft-update",
  "cap",
  "eframe",
  "fmv-macos-events",

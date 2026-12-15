@@ -150,7 +150,7 @@ impl BimApp {
                 self.opened(&path, &reply);
                 if crate::pln::is_pln(&path) {
                     self.open_3d(None);
-                    self.status.text = format!("{} · PLN → BIMCraft · {}", file, t("Save As"));
+                    self.status.text = format!("{} · PLN → OpenArchiStudio · {}", file, t("Save As"));
                     if let Some(warning) = reply["pln_warning"].as_str() {
                         self.status.text.push_str(&format!("\n{warning}"));
                     }

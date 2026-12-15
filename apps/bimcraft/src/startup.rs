@@ -1,5 +1,5 @@
 //! A start that doesn't finish. A release build on Windows has no console, so a window that wouldn't open said nothing (issue 14).
-//! What went wrong is now written to `bimcraft.log` beside the favorites, and on Windows shown in a message box. A start that dies
+//! What went wrong is now written to `openarchistudio.log` beside the favorites, and on Windows shown in a message box. A start that dies
 //! without a word (a graphics driver taking the process down with it) leaves `graphics.json` marked unfinished, and the next start
 //! tries another graphics backend; the one that keeps a window up for [`SURVIVE`] is kept for the starts after it.
 //! `WGPU_BACKEND` (`vulkan`, `dx12`, `opengl`) is the user's own choice, and nothing here overrides it.
@@ -62,7 +62,7 @@ pub struct Files {
 
 impl Files {
     pub fn beside(favorites: &Path) -> Files {
-        Files { log: favorites.with_file_name("bimcraft.log"), mark: favorites.with_file_name("graphics.json") }
+        Files { log: favorites.with_file_name("openarchistudio.log"), mark: favorites.with_file_name("graphics.json") }
     }
 }
 
@@ -160,7 +160,7 @@ pub fn tell(language: Lang, what: &str, files: Option<&Files>) {
     if cfg!(windows) {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title(word(ui_msg!("BIMCraft couldn't start")))
+            .set_title(word(ui_msg!("BIMCraft couldn't start")).replace("BIMCraft", "OpenArchiStudio"))
             .set_description(body)
             .show();
     }
@@ -181,7 +181,12 @@ pub fn begin(files: Option<&Files>, language: Lang) -> Mark {
     };
     note(
         &files.log,
-        &format!("bimcraft {} on {} {}; graphics: {graphics}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH),
+        &format!(
+            "OpenArchiStudio {} on {} {}; graphics: {graphics}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ),
     );
     if !user_chose && let Err(e) = mark.write(&files.mark) {
         note(&files.log, &format!("couldn't keep the graphics mark: {e}"));
@@ -359,7 +364,7 @@ mod tests {
 
     #[test]
     fn the_log_keeps_its_lines_and_starts_over_once_it_is_too_big() {
-        let file = scratch("bimcraft.log");
+        let file = scratch("openarchistudio.log");
         let _ = fs::remove_file(&file);
         note(&file, "one");
         note(&file, "two");
@@ -370,7 +375,7 @@ mod tests {
         trimmed(&file);
         assert!(!file.exists());
         // A log in a folder that isn't there yet is made.
-        let nested = scratch("folder").join("bimcraft.log");
+        let nested = scratch("folder").join("openarchistudio.log");
         note(&nested, "made");
         assert_eq!(fs::read_to_string(&nested).unwrap(), "made\n");
         let _ = fs::remove_dir_all(nested.parent().unwrap());
@@ -379,7 +384,7 @@ mod tests {
     #[test]
     fn the_files_sit_beside_the_favorites() {
         let files = Files::beside(Path::new("/home/me/.config/bimcraft/favorites.json"));
-        assert_eq!(files.log, Path::new("/home/me/.config/bimcraft/bimcraft.log"));
+        assert_eq!(files.log, Path::new("/home/me/.config/bimcraft/openarchistudio.log"));
         assert_eq!(files.mark, Path::new("/home/me/.config/bimcraft/graphics.json"));
     }
 }
