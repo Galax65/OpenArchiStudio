@@ -32661,3 +32661,36 @@ msgstr "Текущее значение"
 
 msgid "Edit type properties"
 msgstr "Изменить параметры типа"
+
+msgid "Create…"
+msgstr "Создать…"
+
+msgid "Move to folder"
+msgstr "Переместить в папку"
+
+msgid "Folders"
+msgstr "Папки"
+
+msgid "No folder"
+msgstr "Без папки"
+
+msgid "Opening lines"
+msgstr "Линии открывания"
+
+msgid "Layout information"
+msgstr "Информация о макете"
+
+msgid "Drawing scale"
+msgstr "Масштаб чертежа"
+
+msgid "Magnification"
+msgstr "Увеличение"
+
+msgid "Position and rotation"
+msgstr "Положение и поворот"
+
+msgid "Drawing size"
+msgstr "Размер чертежа"
+
+msgid "Hidden drawings"
+msgstr "Скрыто чертежей"

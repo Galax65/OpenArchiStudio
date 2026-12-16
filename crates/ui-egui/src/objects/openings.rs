@@ -56,11 +56,56 @@ fn set(m: &Model, f: &Family, d: &mut Dialog, name: &str, v: Value) {
         d.error = None;
     }
 }
+pub(super) fn swings(f: &Family) -> bool {
+    matches!(f.operation, Some(Operation::Swing | Operation::DoubleSwing))
+}
+
+/// Put the hinge marks in the leaf plane, before applying the preview camera and handedness.
+pub(super) fn swing_lines(m: &Model, f: &Family, d: &Dialog) -> Vec<[[f64; 3]; 3]> {
+    if !d.opening_lines || !matches!(d.mode, 1 | 2) || !swings(f) || d.family.is_empty() {
+        return Vec::new();
+    }
+    let n = |s: &str| number(m, f, d, s);
+    let frame = n("Frame Width");
+    let run = n("Width") - 2. * frame;
+    let lo = if d.category == "door" { 0. } else { frame + n("Bottom Transom Height") };
+    let hi = n("Height") - n("Top Transom Height") - frame;
+    if run <= 0. || hi <= lo {
+        return Vec::new();
+    }
+    let count = if n("Sash Count") > 0. {
+        n("Sash Count").clamp(1., 4.) as usize
+    } else if matches!(f.operation, Some(Operation::DoubleSwing)) {
+        2
+    } else {
+        1
+    };
+    let width = run / count as f64;
+    (0..count)
+        .map(|i| {
+            let left = i % 2 == 0;
+            let sign = if left { 1. } else { -1. };
+            let x = -run / 2. + (if left { i } else { i + 1 }) as f64 * width;
+            let angle = n(if d.category == "door" {
+                "Model Opening Angle"
+            } else if left {
+                "Left Sash Angle"
+            } else {
+                "Right Sash Angle"
+            })
+            .to_radians();
+            let (s, c) = angle.sin_cos();
+            let pt = |dx: f64, z: f64| [x + sign * dx * c, dx * s, z];
+            let edge = width.min(hi - lo) * 0.065;
+            [pt(edge, lo + edge), pt(width - edge, (lo + hi) / 2.), pt(edge, hi - edge)]
+        })
+        .collect()
+}
 pub(super) fn shape(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
     if key(m, f, "Sash Count").is_some() {
         let mut count = number(m, f, d, "Sash Count") as usize;
         ui.horizontal(|ui| {
-            ui.add_sized([145., 21.], egui::Label::new(t("Sash Count")));
+            ui.add_sized([141., 21.], egui::Label::new(t("Sash Count")));
             for n in 1..=4 {
                 if ui.selectable_value(&mut count, n, n.to_string()).changed() {
                     set(m, f, d, "Sash Count", json!(count));
@@ -83,7 +128,17 @@ pub(super) fn shape(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
                 }
                 set(m, f, d, name, json!(h));
             }
-            if ui.add_enabled(on, egui::DragValue::new(&mut h).speed(1.).range(0.0..=50000.).suffix(" mm")).changed() {
+            controls::dimension(ui, true, false, label);
+            if ui
+                .add_enabled_ui(on, |ui| {
+                    ui.add_sized(
+                        [96., 22.],
+                        egui::DragValue::new(&mut h).speed(1.).range(1.0..=50000.).clamp_existing_to_range(false).suffix(" mm"),
+                    )
+                })
+                .inner
+                .changed()
+            {
                 set(m, f, d, name, json!(h));
             }
         });
@@ -150,7 +205,7 @@ pub(super) fn diagram(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
             let x = glass.left() + glass.width() * i as f32 / count as f32;
             let b = Rect::from_min_size(pos2(x, glass.top()), vec2(glass.width() / count as f32, glass.height()));
             p.rect_stroke(b, 0., line, StrokeKind::Inside);
-            if matches!(f.operation, Some(Operation::Swing | Operation::DoubleSwing)) {
+            if d.opening_lines && swings(f) {
                 let (l, r) = if i % 2 == 0 { (b.left(), b.right()) } else { (b.right(), b.left()) };
                 p.line(
                     vec![pos2(l, b.top()), pos2(r, b.center().y), pos2(l, b.bottom())],

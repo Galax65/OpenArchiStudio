@@ -8,8 +8,8 @@ use bimcraft_core::geom::P2;
 use bimcraft_core::model::{Id, Model};
 use bimcraft_core::render::{self, Drawing, Rgb, View};
 use egui::{
-    CollapsingHeader, Color32, ColorImage, Context, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Color32, ColorImage, Context, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, WidgetType, pos2,
+    vec2,
 };
 
 use crate::canvas::{Place, color, paint};
@@ -53,7 +53,7 @@ impl Minimap {
 impl BimApp {
     /// The id the active view's camera is kept by, when it is one the minimap maps: a plan, a ceiling plan, a section or an
     /// elevation.
-    fn mapped(&self) -> Option<Id> {
+    pub(crate) fn mapped(&self) -> Option<Id> {
         let m = &self.session.model;
         match self.sheet {
             Sheet::Plan(key) | Sheet::Ceiling(key) if m.plan_level(key).is_some() => Some(key),
@@ -62,11 +62,10 @@ impl BimApp {
         }
     }
 
-    /// The minimap under a header that folds it away, folded at first so the tree keeps its room; nothing for a view it doesn't
-    /// map.
+    /// Toggled from the command strip below the project map.
     pub(crate) fn minimap(&mut self, ui: &mut Ui) {
         let Some(key) = self.mapped() else { return };
-        CollapsingHeader::new(t("Minimap")).id_salt("minimap").default_open(false).show(ui, |ui| self.minimap_picture(ui, key));
+        self.minimap_picture(ui, key);
         ui.add_space(4.0);
     }
 

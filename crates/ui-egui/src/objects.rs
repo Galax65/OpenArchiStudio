@@ -31,6 +31,7 @@ pub(crate) struct Dialog {
     search: String,
     mode: u8,
     orbit: f64,
+    opening_lines: bool,
     list: bool,
     name_lang: crate::lang::Lang,
     labels: BTreeMap<String, BTreeMap<String, String>>,
@@ -202,13 +203,14 @@ impl BimApp {
             original: appearance,
             plan,
             view,
-            mode: if self.sheet == Sheet::View3D || category == "window" { 2 } else { 0 },
+            mode: if self.sheet == Sheet::View3D || category == "window" || category == "door" { 2 } else { 0 },
             orbit: 0.,
             list: false,
             name_lang: crate::lang::get(),
             labels: Default::default(),
             page: "",
             transoms: Default::default(),
+            opening_lines: true,
             search: String::new(),
             error: None,
             edits: BTreeMap::new(),
@@ -419,7 +421,7 @@ impl BimApp {
                         section(ui, msg!("Preview and Positioning"), true, |ui| {
                             ui.horizontal_top(|ui| {
                                 ui.vertical(|ui| {
-                                    ui.set_width(235.);
+                                    ui.set_width(241.);
                                     if d.category == "component" {
                                         ui.horizontal(|ui| {
                                             ui.add_sized([108., 21.], egui::Label::new(t("Offset")));
@@ -432,6 +434,9 @@ impl BimApp {
                                     parameter_rows(ui, &m, f, &mut d, true);
                                     if f.category.hosted() && !d.family.is_empty() {
                                         opening_measurements(ui, &m, f, &d);
+                                        if openings::swings(f) {
+                                            ui.checkbox(&mut d.opening_lines, t(msg!("Opening lines")));
+                                        }
                                     }
                                     if d.category == "component" && d.ids.is_empty() && d.mode == 0 {
                                         ui.separator();
@@ -448,7 +453,7 @@ impl BimApp {
                                     openings::preview_modes(ui, &mut d.mode);
                                 });
                                 ui.vertical(|ui| {
-                                    ui.set_width(225.);
+                                    ui.set_width(218.);
                                     let mut edits = d.edits.clone();
                                     if d.mode == 0 && f.category.hosted() {
                                         for name in ["Model Opening Angle", "Left Sash Angle", "Right Sash Angle"] {
@@ -473,6 +478,7 @@ impl BimApp {
                                     match geometry {
                                         Ok((pieces, marks)) => {
                                             let a = Preview {
+                                                swings: openings::swing_lines(&m, f, &d),
                                                 model: d.mode != 0,
                                                 front: matches!(d.mode, 1 | 3),
                                                 angle: (if d.category == "component" { d.angle } else { 0. })
@@ -487,7 +493,7 @@ impl BimApp {
                                             };
                                             let pick =
                                                 (d.mode == 0 && d.ids.is_empty() && d.category == "component").then_some(&mut d.anchor);
-                                            preview(ui, &m, &a, &pieces, &marks, 181., pick);
+                                            preview(ui, &m, &a, &pieces, &marks, if f.category.hosted() { 208. } else { 181. }, pick);
                                             if d.mode == 2 {
                                                 ui.horizontal(|ui| {
                                                     ui.spacing_mut().item_spacing.x = 3.;
@@ -1041,7 +1047,11 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
     });
     let primary = fields
         .clone()
-        .filter(|p| p.kind == Kind::Length && (!f.category.hosted() || matches!(p.name.as_str(), "Width" | "Height" | "Sill Height")))
+        .filter(|p| {
+            p.kind == Kind::Length
+                && (!f.category.hosted()
+                    || ["Width", "Height", "Sill Height"].iter().any(|name| p.name == *name || p.name == m.language.word(name)))
+        })
         .take(3)
         .map(|p| p.name.as_str())
         .collect::<Vec<_>>();
@@ -1098,10 +1108,13 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                 ui.disable();
             }
             ui.horizontal(|ui| {
+                if dimensions && f.category.hosted() {
+                    controls::dimension(ui, !is("Width"), is("Sill Height"), key);
+                }
                 ui.add_sized(
                     [
                         if dimensions {
-                            108.
+                            if f.category.hosted() { 79. } else { 108. }
                         } else if matches!(d.page, TRIM_OUT | TRIM_IN) {
                             170.
                         } else {
@@ -1197,6 +1210,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
 
 #[derive(Default)]
 struct Preview {
+    swings: Vec<[[f64; 3]; 3]>,
     front: bool,
     hand: bool,
     model: bool,
@@ -1295,6 +1309,9 @@ fn preview(ui: &mut Ui, m: &Model, d: &Preview, pieces: &[Piece], marks: &[Mark]
             mesh.add_triangle(base, base + 1, base + 2);
         }
         p.add(egui::Shape::mesh(mesh));
+        for line in &d.swings {
+            p.line(line.map(screen).to_vec(), Stroke::new(1.15, Color32::from_rgb(212, 101, 43)));
+        }
     } else {
         let path = |pts: &[P2]| pts.iter().map(|a| screen([a.0, a.1, 0.])).collect::<Vec<_>>();
         for piece in pieces {

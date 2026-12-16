@@ -87,3 +87,27 @@ pub(super) fn bar(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&mut U
         });
     });
 }
+
+/// Dimension line with extension ticks. A third variant measures from the sill to floor level.
+pub(crate) fn dimension(ui: &mut Ui, vertical: bool, baseline: bool, label: &str) {
+    let (r, response) = ui.allocate_exact_size(vec2(24., 23.), Sense::hover());
+    let c = r.center();
+    let ink = ui.visuals().text_color();
+    let pen = Stroke::new(1.05, ink);
+    let at = |x: f32, y: f32| c + if vertical { vec2(y, x) } else { vec2(x, y) };
+    let p = ui.painter();
+    let edge = if baseline { 2. } else { 7. };
+    let depth = if baseline { 6. } else { -1. };
+    let box_rect = Rect::from_two_pos(at(-7., -9.), at(edge, depth));
+    p.rect_stroke(box_rect, 0., pen, StrokeKind::Inside);
+    p.rect_stroke(box_rect.shrink(2.4), 0., Stroke::new(0.7, pal().muted), StrokeKind::Inside);
+    let (a, b) = if baseline { (2., 9.) } else { (-7., 7.) };
+    let y = if baseline { -1. } else { 5. };
+    let line = Stroke::new(1.25, if ui.visuals().dark_mode { ink } else { blue(ui) });
+    p.line_segment([at(a - 2., y), at(b + 2., y)], line);
+    for x in [a, b] {
+        p.line_segment([at(x, if baseline { -9. } else { 0. }), at(x, 9.)], pen);
+        p.line_segment([at(x - 2., y + 2.), at(x + 2., y - 2.)], line);
+    }
+    response.on_hover_text(t(label));
+}

@@ -20,17 +20,19 @@ fn scrolled_press(h: &mut Harness<BimApp>, label: &str) {
 /// How many of the browser's entries are named `label`: those under its search field.
 fn count(h: &Harness<BimApp>, label: &str) -> usize {
     let find = h.get_by_label(FIND).rect();
-    h.query_all_by_label(label).filter(|n| n.rect().top() > find.bottom() && n.rect().left() < find.right()).count()
+    h.query_all_by_label(label).filter(|n| n.rect().top() > find.bottom() && h.state().browser_rect.contains(n.rect().center())).count()
 }
 
 #[test]
 fn the_search_keeps_the_tree_to_what_matches_as_it_is_typed() {
     let mut h = app(BOX);
+    assert_eq!((count(&h, "Level 1"), count(&h, "Level 2")), (1, 1), "only stories are expanded initially");
+    press(&mut h, "Ceiling Plans");
     assert_eq!((count(&h, "Level 1"), count(&h, "Level 2")), (2, 2), "the floor and ceiling plans");
     // A word for a group, one for an entry in it: Level 2's ceiling plan alone.
     type_into(&mut h, FIND, "ceil 2");
     assert_eq!((count(&h, "Level 1"), count(&h, "Level 2")), (0, 1), "the ceiling plan alone");
-    assert!(h.query_by_label("Ceiling Plans").is_some() && h.query_by_label("Floor Plans").is_none());
+    assert!(h.query_by_label("Ceiling Plans").is_some() && h.query_by_label("Stories").is_none());
     assert!(h.query_by_label("Schedules/Quantities (all)").is_none(), "nor anything else");
     browse(&mut h, "Level 2");
     assert!(matches!(h.state().sheet, Sheet::Ceiling(_)), "what's left opens");
@@ -43,16 +45,16 @@ fn the_search_keeps_the_tree_to_what_matches_as_it_is_typed() {
     assert!(h.query_by_label("Nothing matches the search.").is_some());
     press(&mut h, "Clear the Search");
     assert!(h.state().browser_find.is_empty());
-    assert!(h.query_by_label("Views (all)").is_some() && h.query_by_label("Floor Plans").is_some());
+    assert!(h.query_by_label("Stories").is_some() && h.query_by_label("Ceiling Plans").is_some());
 }
 
 #[test]
 fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     let mut h = app(BOX);
-    assert!(h.query_by_label("Views (all)").is_some(), "everything, at first");
+    assert!(h.query_by_label("Stories").is_some(), "everything, at first");
     press(&mut h, "List Families");
     assert_eq!(h.state().browser_tab, crate::browser::Tab::Families);
-    assert!(h.query_by_label("Views (all)").is_none() && h.query_by_label("Schedules/Quantities (all)").is_none());
+    assert!(h.query_by_label("Stories").is_none() && h.query_by_label("Schedules/Quantities (all)").is_none());
     // The family is at the top, its group's title gone, and its types under it.
     h.get_by_label("Table").click_accesskit();
     h.run();
@@ -73,7 +75,7 @@ fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     assert!(h.query_by_label("Wall Schedule").is_none(), "the schedules are on their own tab");
     assert!(h.query_by_label("Nothing here yet.").is_some(), "the box holds no tables");
     press(&mut h, "List All");
-    assert!(h.query_by_label("Views (all)").is_some() && h.query_by_label("Families").is_some());
+    assert!(h.query_by_label("Stories").is_some() && h.query_by_label("Families").is_some());
 }
 
 #[test]
@@ -208,9 +210,8 @@ fn a_single_click_picks_a_view_without_opening_it() {
     assert_eq!(h.state().sheet, Sheet::Plan(first), "a click picks the view, it does not open it");
     assert_eq!(h.state().browser_sel, vec![BrowserSel::View(Pick::View(Sheet::Plan(second)))]);
     assert!(h.state().browser_focus, "a row's click is the browser's focus");
-    // F2 renames the picked row, so the click is the pick the browser acts on.
-    h.key_press(Key::F2);
-    h.run();
+    // F2 recalls the plan in the Archicad profile. Use the navigator's own rename command.
+    press(&mut h, "Navigator · Rename");
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "New name").value().as_deref(), Some("Level 2"));
 }
 

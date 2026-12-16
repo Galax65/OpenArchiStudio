@@ -11,7 +11,7 @@ pub(super) struct Placement {
     at: P2,
     anchor: usize,
     follow: bool,
-    layer: Option<u32>,
+    pub(super) layer: Option<u32>,
     // Sheet framing can be expensive on a large plan. Recompute only when its denominator changes.
     size: Option<(f64, P2)>,
 }
@@ -73,105 +73,164 @@ impl BimApp {
             size: None,
         });
         section(ui, msg!("Identification"), true, |ui| {
-            egui::Grid::new("drawing-source").min_col_width(166.).show(ui, |ui| {
-                ui.label(t(msg!("Source view")));
-                ui.strong(m.view_name(v.view).unwrap_or("—"));
-                ui.end_row();
-                ui.label(t(msg!("Drawing ID")));
-                ui.label(v.detail_number.map_or_else(|| format!("#{id}"), |n| n.to_string()));
-                ui.end_row();
-                ui.label(t(msg!("Update")));
-                ui.label(t("Automatic"));
-                ui.end_row();
-                if let Some(src) = src
-                    && graphical
-                {
-                    ui.label(t(msg!("Layer Combination")));
+            field(ui, msg!("Drawing ID"), &v.detail_number.map_or_else(|| format!("#{id}"), |n| n.to_string()));
+            field(ui, msg!("Source view"), m.view_name(v.view).unwrap_or("—"));
+            if let Some(layout) = m.elements.id(v.sheet).and_then(|id| m.sheet(id)) {
+                field(ui, msg!("Layout ID"), &format!("{} · {}", layout.number, layout.name));
+            }
+            field(ui, msg!("Update"), t("Automatic"));
+            if let Some(src) = src
+                && graphical
+            {
+                ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Layer Combination")));
                     let combo = d.source_combos.entry(src).or_insert_with(|| m.layer_combination(src));
                     layout_combo(ui, m, src, combo);
-                    ui.end_row();
-                }
-            });
+                });
+            }
         });
         section(ui, msg!("Size and appearance"), true, |ui| {
             let size = item.dimensions(m, v);
             let delta = item.delta(size);
-            let mut anchor = P2(item.at.0 + delta.0, item.at.1 + delta.1);
-            let old_anchor = anchor;
+            let anchor = P2(item.at.0 + delta.0, item.at.1 + delta.1);
             let old = (item.scale, item.angle);
+            let mut resize = None;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(310.);
-                    if graphical {
-                        if ui.checkbox(&mut item.follow, t(msg!("Use source view scale"))).changed() && item.follow {
-                            item.scale = source_scale;
-                        }
-                        ui.weak(format!("{} 1:{source_scale:.0}", t(msg!("Source scale"))));
+                    ui.set_width(228.);
+                    for (vertical, label, mut length) in [(false, "Width", size.0), (true, "Height", size.1)] {
                         ui.horizontal(|ui| {
-                            ui.label(t("Scale"));
-                            ui.add_enabled(!item.follow, DragValue::new(&mut item.scale).range(1.0..=10000.).speed(1.).prefix("1:"));
-                            for n in [20, 50, 100] {
-                                if ui.add_enabled(!item.follow, egui::Button::selectable(item.scale == n as f64, n.to_string())).clicked() {
-                                    item.scale = n as f64;
+                            controls::dimension(ui, vertical, false, label);
+                            ui.add_sized([63., 22.], egui::Label::new(t(label)).truncate());
+                            let before = length;
+                            if ui
+                                .add_enabled_ui(graphical && before > 0., |ui| {
+                                    ui.add_sized(
+                                        [100., 22.],
+                                        DragValue::new(&mut length)
+                                            .speed(0.5)
+                                            .max_decimals(2)
+                                            .range(0.01..=100000.)
+                                            .clamp_existing_to_range(false)
+                                            .suffix(" mm"),
+                                    )
+                                })
+                                .inner
+                                .changed()
+                            {
+                                // Printed margins remain fixed. Measure the scalable span at twice the magnification.
+                                if let Some(double) = sheet::size(m, v.view, item.scale / 2.) {
+                                    let span = (if vertical { double.1 } else { double.0 }) - before;
+                                    if span > 0. {
+                                        let factor = 1. + (length - before) / span;
+                                        resize = Some(if factor > 0. { item.scale / factor } else { 10000. });
+                                    }
                                 }
                             }
                         });
                     }
-                    ui.horizontal(|ui| {
-                        ui.label(t(msg!("Rotation")));
-                        ui.add(DragValue::new(&mut item.angle).speed(1.).suffix("°"));
-                        for n in [0, 90, 180, 270] {
-                            if ui.small_button(format!("{n}°")).clicked() {
-                                item.angle = n as f64;
+                    if graphical {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([93., 22.], egui::Label::new(t(msg!("Magnification"))));
+                            let mut percent = 100. * source_scale / item.scale;
+                            if ui
+                                .add_sized(
+                                    [100., 22.],
+                                    DragValue::new(&mut percent).speed(0.5).max_decimals(2).range(0.01..=1000000.).suffix(" %"),
+                                )
+                                .changed()
+                            {
+                                resize = Some(source_scale * 100. / percent);
                             }
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("X");
-                        ui.add(DragValue::new(&mut anchor.0).speed(0.5).suffix(" mm"));
-                        ui.label("Y");
-                        ui.add(DragValue::new(&mut anchor.1).speed(0.5).suffix(" mm"));
-                    });
-                    if old != (item.scale, item.angle) || anchor != old_anchor {
-                        let size = item.dimensions(m, v);
-                        let offset = item.delta(size);
-                        item.at = P2(anchor.0 - offset.0, anchor.1 - offset.1);
-                    }
-                    if let Some((_, P2(w, h))) = item.size {
-                        ui.label(format!("{w:.1} × {h:.1} mm"));
+                        });
                     }
                 });
                 ui.vertical(|ui| {
-                    ui.label(t(msg!("Anchor point")));
-                    let (r, response) = ui.allocate_exact_size(vec2(102., 94.), Sense::click());
-                    let p = ui.painter();
-                    let rect = r.shrink(12.);
-                    p.rect_stroke(rect, 0., Stroke::new(1., crate::pal().text), StrokeKind::Inside);
-                    for i in 0..9 {
-                        let at = rect.min + vec2((i % 3) as f32 * rect.width() / 2., (i / 3) as f32 * rect.height() / 2.);
-                        if response.clicked() && response.interact_pointer_pos().is_some_and(|x| x.distance(at) < 15.) {
-                            item.anchor = i;
+                    ui.horizontal(|ui| {
+                        ui.label(t(msg!("Anchor point")));
+                        let (r, response) = ui.allocate_exact_size(vec2(76., 74.), Sense::click());
+                        let p = ui.painter();
+                        let rect = r.shrink(10.);
+                        p.rect_stroke(rect, 0., Stroke::new(1., crate::pal().text), StrokeKind::Inside);
+                        for i in 0..9 {
+                            let at = rect.min + vec2((i % 3) as f32 * rect.width() / 2., (i / 3) as f32 * rect.height() / 2.);
+                            if response.clicked() && response.interact_pointer_pos().is_some_and(|x| x.distance(at) < 12.) {
+                                item.anchor = i;
+                            }
+                            p.circle_filled(
+                                at,
+                                if item.anchor == i { 5. } else { 2.8 },
+                                if item.anchor == i { crate::pal().accent } else { crate::pal().text },
+                            );
                         }
-                        p.circle_filled(
-                            at,
-                            if item.anchor == i { 5. } else { 2.8 },
-                            if item.anchor == i { crate::pal().accent } else { crate::pal().text },
-                        );
-                    }
+                    });
                 });
             });
+            if let Some(scale) = resize {
+                item.follow = false;
+                item.scale = scale.clamp(1., 10000.);
+            }
+            if graphical {
+                ui.separator();
+                field(ui, msg!("Source scale"), &format!("1:{source_scale:.0}"));
+                ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Drawing scale")));
+                    if ui.add_sized([81., 22.], DragValue::new(&mut item.scale).range(1.0..=10000.).speed(1.).prefix("1:")).changed() {
+                        item.follow = false;
+                    }
+                    for n in [20, 50, 100] {
+                        if ui.small_button(format!("1:{n}")).clicked() {
+                            item.scale = n as f64;
+                            item.follow = false;
+                        }
+                    }
+                });
+                if ui.checkbox(&mut item.follow, t(msg!("Use source view scale"))).changed() && item.follow {
+                    item.scale = source_scale;
+                }
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                caption(ui, 144., t(msg!("Rotation")));
+                ui.add_sized([81., 22.], DragValue::new(&mut item.angle).speed(1.).suffix("°"));
+                for n in [0, 90, 180, 270] {
+                    if ui.small_button(format!("{n}°")).clicked() {
+                        item.angle = n as f64;
+                    }
+                }
+            });
+            if old != (item.scale, item.angle) {
+                let size = item.dimensions(m, v);
+                let offset = item.delta(size);
+                item.at = P2(anchor.0 - offset.0, anchor.1 - offset.1);
+            }
         });
         section(ui, msg!("Placement on layout"), true, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(t("Layer"));
-                self.layer_field(ui, &mut item.layer, false);
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(213.);
+                    let size = item.dimensions(m, v);
+                    let offset = item.delta(size);
+                    let mut anchor = P2(item.at.0 + offset.0, item.at.1 + offset.1);
+                    let old_anchor = anchor;
+                    for (label, x) in [("X", &mut anchor.0), ("Y", &mut anchor.1)] {
+                        ui.horizontal(|ui| {
+                            ui.label(label);
+                            ui.add_sized([143., 22.], DragValue::new(x).speed(0.5).suffix(" mm"));
+                        });
+                    }
+                    if anchor != old_anchor {
+                        item.at = P2(anchor.0 - offset.0, anchor.1 - offset.1);
+                    }
+                    ui.label(format!("{:.1} × {:.1} mm", size.0, size.1));
+                });
                 if let Some((_, size)) = item.size
                     && let Some(P2(w, h)) = m.sheet_paper(v.sheet)
                 {
-                    let (r, _) = ui.allocate_exact_size(vec2(206., 116.), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(vec2(206., 120.), Sense::hover());
                     let p = ui.painter_at(r);
-                    let k = (185. / w).min(105. / h) as f32;
-                    let paper = Rect::from_center_size(r.center(), vec2(w as f32 * k, h as f32 * k));
+                    let k = (170. / w).min(95. / h) as f32;
+                    let paper = Rect::from_center_size(r.center() - vec2(0., 8.), vec2(w as f32 * k, h as f32 * k));
                     p.rect_filled(paper, 0., Color32::WHITE);
                     p.rect_stroke(paper, 0., Stroke::new(1., Color32::GRAY), StrokeKind::Inside);
                     let (sin, cos) = item.angle.to_radians().sin_cos();
@@ -184,10 +243,22 @@ impl BimApp {
                     let color = if outside { crate::pal().error } else { crate::pal().accent };
                     p.add(egui::Shape::convex_polygon(corners.to_vec(), color.gamma_multiply(0.28), Stroke::new(1.2, color)));
                     if outside {
-                        ui.colored_label(color, t(msg!("Outside paper")));
+                        p.text(
+                            r.center_bottom(),
+                            egui::Align2::CENTER_BOTTOM,
+                            t(msg!("Outside paper")),
+                            egui::FontId::proportional(12.),
+                            color,
+                        );
                     }
                 }
             });
+        });
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(19., 22.), Sense::hover());
+            controls::picture(ui, crate::icons::Icon::LayerStack, r.center(), 16., crate::pal().text);
+            ui.label(t("Layer"));
+            self.layer_field(ui, &mut item.layer, false);
         });
     }
 }

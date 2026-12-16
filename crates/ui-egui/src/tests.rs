@@ -937,7 +937,7 @@ fn the_wheel_zooms_about_the_cursor_and_the_middle_button_pans() {
 #[test]
 fn the_browser_opens_level_plans_and_schedules() {
     let mut h = app(SAMPLE);
-    for label in ["Views (all)", "Floor Plans", "Schedules/Quantities (all)"] {
+    for label in ["Stories", "Ceiling Plans", "Schedules/Quantities (all)"] {
         assert!(h.query_by_label(label).is_some(), "{label}");
     }
     // The sheet list every project has, with the other six.
@@ -1662,7 +1662,7 @@ fn views_open_in_tabs_that_switch_and_close() {
     assert_eq!(h.state().sheet, Sheet::Plan(100000));
     press(&mut h, "Close Room Schedule");
     assert!(h.query_by_label("Close Room Schedule").is_none());
-    press(&mut h, "View");
+    press(&mut h, "Window · Views");
     press(&mut h, "Close Inactive");
     assert!(h.query_by_label("Close Level 2").is_none(), "only the active view stays open");
     assert!(h.query_by_label("Close Level 1").is_none(), "and the last view can't close");

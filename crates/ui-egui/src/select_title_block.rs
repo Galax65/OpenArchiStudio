@@ -1,6 +1,9 @@
 //! Layout properties and drawing references shared by creation and editing.
 mod drawing;
-use crate::{P2, objects::section};
+use crate::{
+    P2,
+    objects::{controls, section},
+};
 use bimcraft_core::model::{Element, Id, Model, PAPER_SIZES, SheetOrientation, paper};
 use egui::{ComboBox, Context, Id as UiId, ScrollArea};
 use serde_json::json;
@@ -29,12 +32,35 @@ pub(crate) struct SelectTitleBlock {
 }
 
 /// Each type of each of the project's title block families, as `Family: Type`, in the order they are listed.
+fn caption(ui: &mut egui::Ui, width: f32, text: &str) -> egui::Rect {
+    let (r, response) = ui.allocate_exact_size(egui::vec2(width, 22.), egui::Sense::hover());
+    ui.painter_at(r).text(
+        r.left_center() + egui::vec2(2., 0.),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(13.),
+        ui.visuals().text_color(),
+    );
+    response.on_hover_text(text);
+    r
+}
+fn field(ui: &mut egui::Ui, name: &str, text: &str) {
+    ui.horizontal(|ui| {
+        caption(ui, 144., t(name));
+        let r = caption(ui, ui.available_width() - 3., text);
+        ui.painter().line_segment([r.left_bottom(), r.right_bottom()], egui::Stroke::new(1., crate::pal().border.gamma_multiply(0.65)));
+    });
+}
+fn visible(m: &Model, d: &SelectTitleBlock, id: Id) -> bool {
+    let layer = d.placements.get(&id).and_then(|v| v.layer).unwrap_or_else(|| m.project_layer(id));
+    m.project_layers.catalogue.combinations.get(&d.layout_combo).is_none_or(|c| !c.hidden.contains(&layer))
+}
 pub(crate) fn choices(m: &Model) -> Vec<String> {
     m.families.iter().filter(|(_, f)| f.is_title_block()).flat_map(|(n, f)| f.types.keys().map(move |t| format!("{n}: {t}"))).collect()
 }
 fn layout_combo(ui: &mut egui::Ui, m: &Model, view: Id, combo: &mut u32) {
     ComboBox::from_id_salt(("layout-combo", view))
-        .width(190.)
+        .width(ui.available_width().clamp(110., 260.))
         .selected_text(crate::project_layers::label(m, *combo))
         .show_ui(ui, |ui| {
             for (&key, c) in &m.project_layers.catalogue.combinations {
@@ -109,8 +135,11 @@ impl BimApp {
         } else {
             t("New Sheet")
         };
-        let r = Modal::new(UiId::new("select-title-block"), title).width(633.).show(ctx, |ui| {
-            crate::popup::body(ui, |ui| {
+        let r = Modal::new(UiId::new("select-title-block"), title).width(469.).show(ctx, |ui| {
+            crate::popup::body_salted(ui, d.drawing, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
+                ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(1);
+                ui.visuals_mut().widgets.noninteractive.corner_radius = egui::CornerRadius::same(1);
                 if let Some(id) = d.drawing {
                     self.drawing_panel(ui, &mut d, id);
                     if let Some(err) = &d.error {
@@ -119,132 +148,175 @@ impl BimApp {
                     return;
                 }
                 section(ui, msg!("Identification and format"), true, |ui| {
-                    ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(351.);
-                            let old = (d.size.clone(), d.portrait);
-                            egui::Grid::new("sheet-details").show(ui, |ui| {
-                                for (label, text) in [(msg!("Layout ID"), &mut d.number), ("Name", &mut d.name)] {
-                                    ui.label(t(label));
-                                    ui.add(egui::TextEdit::singleline(text).hint_text(t("Automatic")).desired_width(229.));
-                                    ui.end_row();
-                                }
-                                ui.label(t("Paper Size"));
-                                ComboBox::from_id_salt("layout-format").selected_text(&d.size).show_ui(ui, |ui| {
-                                    for &s in PAPER_SIZES {
-                                        ui.selectable_value(&mut d.size, s.to_owned(), s);
-                                    }
-                                });
-                                ui.end_row();
-                                ui.label(t("Orientation"));
-                                ui.horizontal(|ui| {
-                                    ui.selectable_value(&mut d.portrait, false, t("Landscape"));
-                                    ui.selectable_value(&mut d.portrait, true, t("Portrait"));
-                                });
-                                ui.end_row();
-                            });
-                            if old != (d.size.clone(), d.portrait) {
-                                d.fit = true;
-                                if let Some((name, _)) = d.picked.as_deref().and_then(|n| n.split_once(": "))
-                                    && let Some(f) = m.families.get(name)
-                                    && let Some(ty) = f.types.keys().find(|ty| f.paper(ty) == d.paper())
-                                {
-                                    d.picked = Some(format!("{name}: {ty}"));
-                                    d.fit = false;
-                                }
-                            }
-                            if d.fit && d.picked.is_some() {
-                                ui.weak(t(msg!("Fit title block to paper")));
+                    let old = (d.size.clone(), d.portrait);
+                    egui::Grid::new("sheet-details").min_col_width(143.).spacing(egui::vec2(6., 6.)).show(ui, |ui| {
+                        for (label, text) in [(msg!("Layout ID"), &mut d.number), ("Name", &mut d.name)] {
+                            ui.label(t(label));
+                            ui.add(egui::TextEdit::singleline(text).hint_text(t("Automatic")).desired_width(262.));
+                            ui.end_row();
+                        }
+                        ui.label(t("Paper Size"));
+                        ComboBox::from_id_salt("layout-format").width(272.).selected_text(&d.size).show_ui(ui, |ui| {
+                            for &s in PAPER_SIZES {
+                                ui.selectable_value(&mut d.size, s.to_owned(), s);
                             }
                         });
-                        if let Some(P2(w, h)) = d.paper() {
-                            ui.vertical(|ui| {
-                                let (r, _) = ui.allocate_exact_size(egui::vec2(188., 112.), egui::Sense::hover());
-                                let scale = (180. / w).min(108. / h);
-                                let page = egui::Rect::from_center_size(r.center(), egui::vec2((w * scale) as f32, (h * scale) as f32));
-                                let p = ui.painter();
-                                p.rect_filled(page, 0., egui::Color32::WHITE);
-                                let pen = egui::Stroke::new(1., egui::Color32::GRAY);
-                                p.rect_stroke(page, 0., pen, egui::StrokeKind::Inside);
-                                if d.picked.is_some() {
-                                    p.rect_stroke(page.shrink(5.), 0., pen, egui::StrokeKind::Inside);
-                                }
-                                if let Some(id) = d.sheet {
-                                    for key in m.on_sheet(id) {
-                                        if let Some(Element::Viewport(v)) = m.elements.get(key)
-                                            && m.layer_visible(id, key)
+                        ui.end_row();
+                        ui.label(t("Orientation"));
+                        ui.horizontal(|ui| {
+                            ui.radio_value(&mut d.portrait, false, t("Landscape"));
+                            ui.radio_value(&mut d.portrait, true, t("Portrait"));
+                        });
+                        ui.end_row();
+                    });
+                    if old != (d.size.clone(), d.portrait) {
+                        d.fit = true;
+                        if let Some((name, _)) = d.picked.as_deref().and_then(|n| n.split_once(": "))
+                            && let Some(f) = m.families.get(name)
+                            && let Some(ty) = f.types.keys().find(|ty| f.paper(ty) == d.paper())
+                        {
+                            d.picked = Some(format!("{name}: {ty}"));
+                            d.fit = false;
+                        }
+                    }
+                    if d.fit && d.picked.is_some() {
+                        ui.weak(t(msg!("Fit title block to paper")));
+                    }
+                    if let Some(P2(w, h)) = d.paper() {
+                        field(ui, "Size", &format!("{w:.1} × {h:.1} mm"));
+                    }
+                });
+                section(ui, "Title Block", true, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(253.);
+                            let old = d.picked.clone();
+                            controls::well().show(ui, |ui| {
+                                ui.set_width(245.);
+                                ScrollArea::vertical().id_salt("title-block-choices").auto_shrink([false, false]).max_height(76.).show(
+                                    ui,
+                                    |ui| {
+                                        if all.is_empty()
+                                            && d.sheet.is_none()
+                                            && ui.selectable_label(d.picked.as_deref() == Some(""), t("Default Title Block")).clicked()
                                         {
-                                            let point =
-                                                egui::pos2(page.left() + (v.at.0 * scale) as f32, page.bottom() - (v.at.1 * scale) as f32);
-                                            if page.contains(point) {
-                                                p.circle_filled(point, 3., egui::Color32::from_rgb(0, 121, 186));
+                                            d.picked = Some(String::new());
+                                        }
+                                        for c in &all {
+                                            if ui.selectable_label(!d.fit && d.picked.as_ref() == Some(c), c).clicked() {
+                                                d.picked = Some(c.clone());
+                                                d.sync_block(&m);
+                                                d.fit = false;
                                             }
+                                        }
+                                        if ui.selectable_label(d.picked.is_none(), t("None")).clicked() {
+                                            d.picked = None;
+                                        }
+                                    },
+                                );
+                            });
+                            if old != d.picked {
+                                d.fit = false;
+                            }
+                            load =
+                                ui.button(t("Load…")).on_hover_text(t("Load Family: a title block family saved as a .bimf file")).clicked();
+                        });
+                        if let Some(P2(w, h)) = d.paper() {
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(161., 110.), egui::Sense::hover());
+                            let scale = (156. / w).min(103. / h);
+                            let page = egui::Rect::from_center_size(r.center(), egui::vec2((w * scale) as f32, (h * scale) as f32));
+                            let p = ui.painter();
+                            p.rect_filled(page, 0., egui::Color32::WHITE);
+                            let pen = egui::Stroke::new(1., egui::Color32::GRAY);
+                            p.rect_stroke(page, 0., pen, egui::StrokeKind::Inside);
+                            if d.picked.is_some() {
+                                p.rect_stroke(page.shrink(5.), 0., pen, egui::StrokeKind::Inside);
+                            }
+                            if let Some(id) = d.sheet {
+                                for key in m.on_sheet(id) {
+                                    if let Some(Element::Viewport(v)) = m.elements.get(key)
+                                        && visible(&m, &d, key)
+                                    {
+                                        let point =
+                                            egui::pos2(page.left() + (v.at.0 * scale) as f32, page.bottom() - (v.at.1 * scale) as f32);
+                                        if page.contains(point) {
+                                            p.circle_filled(point, 3., egui::Color32::from_rgb(0, 121, 186));
                                         }
                                     }
                                 }
-                                ui.label(format!("{w:.1} × {h:.1} mm"));
-                            });
-                        }
-                    });
-                });
-                section(ui, "Title Block", true, |ui| {
-                    let old = d.picked.clone();
-                    ScrollArea::vertical().id_salt("title-block-choices").max_height(139.).show(ui, |ui| {
-                        if all.is_empty()
-                            && d.sheet.is_none()
-                            && ui.selectable_label(d.picked.as_deref() == Some(""), t("Default Title Block")).clicked()
-                        {
-                            d.picked = Some(String::new());
-                        }
-                        for c in &all {
-                            if ui.selectable_label(!d.fit && d.picked.as_ref() == Some(c), c).clicked() {
-                                d.picked = Some(c.clone());
-                                d.sync_block(&m);
-                                d.fit = false;
                             }
                         }
-                        if ui.selectable_label(d.picked.is_none(), t("None")).clicked() {
-                            d.picked = None;
-                        }
                     });
-                    if old != d.picked {
-                        d.fit = false;
-                    }
-                    load = ui.button(t("Load…")).on_hover_text(t("Load Family: a title block family saved as a .bimf file")).clicked();
                 });
                 if let Some(id) = d.sheet {
                     section(ui, msg!("Drawings on layout"), true, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(t(msg!("Layout Book")));
+                            caption(ui, 144., t(msg!("Layout Book")));
                             layout_combo(ui, &m, id, &mut d.layout_combo);
                         });
-                        ScrollArea::vertical().max_height(133.).show(ui, |ui| {
-                            for key in m.on_sheet(id) {
-                                if let Some(Element::Viewport(v)) = m.elements.get(key) {
+                        controls::well().show(ui, |ui| {
+                            ui.set_width(427.);
+                            ui.spacing_mut().item_spacing = egui::vec2(4., 1.);
+                            ui.horizontal(|ui| {
+                                for (label, width) in
+                                    [("Drawing", 131.), ("Scale", 64.), (msg!("Rotation"), 62.), (msg!("Layer Combination"), 150.)]
+                                {
+                                    ui.add_sized([width, 21.], egui::Label::new(egui::RichText::new(t(label)).strong()).truncate())
+                                        .on_hover_text(t(label));
+                                }
+                            });
+                            ui.separator();
+                            ScrollArea::vertical().id_salt("drawing-list").max_height(102.).auto_shrink([false, false]).show(ui, |ui| {
+                                for key in m.on_sheet(id) {
+                                    let Some(Element::Viewport(v)) = m.elements.get(key) else { continue };
                                     let name = m.view_name(v.view).unwrap_or("—");
-                                    let source = m.elements.id(v.view);
-                                    ui.horizontal(|ui| {
-                                        if ui
-                                            .add_sized([165., 22.], egui::Button::new(name).truncate())
-                                            .on_hover_text(t(msg!("Drawing Settings")))
-                                            .clicked()
-                                        {
-                                            d.drawing = Some(key);
-                                        }
-                                        let (scale, angle) = d.placements.get(&key).map_or((v.scale, v.angle), |q| (q.scale, q.angle));
-                                        ui.label(format!("1:{scale:.0}  {angle:.0}°"));
-                                        if let Some(src) = source
-                                            && bimcraft_core::graphics::graphics_of(&m, src).is_some()
-                                        {
-                                            let key = d.source_combos.entry(src).or_insert_with(|| m.layer_combination(src));
-                                            layout_combo(ui, &m, src, key);
-                                        }
-                                        if !m.layer_visible(id, key) {
-                                            ui.weak(t("Hidden"));
-                                        }
+                                    let shown = visible(&m, &d, key);
+                                    ui.push_id(key, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let link = egui::Button::new(if shown {
+                                                name.to_owned()
+                                            } else {
+                                                format!("{} · {name}", t("Hidden"))
+                                            })
+                                            .frame(false)
+                                            .truncate();
+                                            if ui
+                                                .add_sized([130., 23.], link)
+                                                .on_hover_text(format!("{} · {name}", t(msg!("Drawing Settings"))))
+                                                .clicked()
+                                            {
+                                                d.drawing = Some(key);
+                                            }
+                                            let (scale, angle) = d.placements.get(&key).map_or((v.scale, v.angle), |q| (q.scale, q.angle));
+                                            for (text, width) in [(format!("1:{scale:.0}"), 64.), (format!("{angle:.0}°"), 62.)] {
+                                                ui.add_sized([width, 22.], egui::Label::new(text));
+                                            }
+                                            if let Some(src) = m.elements.id(v.view)
+                                                && bimcraft_core::graphics::graphics_of(&m, src).is_some()
+                                            {
+                                                let combo = d.source_combos.entry(src).or_insert_with(|| m.layer_combination(src));
+                                                layout_combo(ui, &m, src, combo);
+                                            } else {
+                                                ui.label("—");
+                                            }
+                                        })
                                     });
                                 }
-                            }
+                            });
+                        });
+                    });
+                    section(ui, msg!("Layout information"), true, |ui| {
+                        controls::well().show(ui, |ui| {
+                            ui.set_width(427.);
+                            ui.spacing_mut().item_spacing.y = 0.;
+                            let keys = m
+                                .on_sheet(id)
+                                .into_iter()
+                                .filter(|&k| matches!(m.elements.get(k), Some(Element::Viewport(_))))
+                                .collect::<Vec<_>>();
+                            field(ui, msg!("Drawings on layout"), &keys.len().to_string());
+                            field(ui, msg!("Hidden drawings"), &keys.iter().filter(|&&key| !visible(&m, &d, key)).count().to_string());
+                            field(ui, "Title Block", d.picked.as_deref().unwrap_or(t("None")));
                         });
                     });
                 }

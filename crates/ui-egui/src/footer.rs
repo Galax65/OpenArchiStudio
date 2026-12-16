@@ -395,7 +395,34 @@ impl BimApp {
                         }
                         ui.separator();
                     }
-                    if let Some(view)=self.layer_view(){self.combination_picker(ui,view,128.);ui.separator();}
+                    if let Some(key) = self.plan_key()
+                        && let Some(view) = self.canvas.view(key)
+                    {
+                        // At 100% a printed millimetre occupies 96 / 25.4 logical pixels.
+                        let denominator = self.graphics_shown().scale_n(self.session.model.units) as f64;
+                        let zoom = view.scale * denominator * 25.4 / 96.;
+                        if zoom.is_finite() && zoom > 0. {
+                            let r = menu_button(ui, "Zoom", &format!("{:.0}%", zoom * 100.), "Zoom", None);
+                            Popup::menu(&r).show(|ui| {
+                                for percent in [25, 50, 75, 100, 150, 200, 400] {
+                                    if ui.button(format!("{percent}%")).clicked() {
+                                        self.zoom_view(percent as f64 / (zoom * 100.));
+                                        ui.close();
+                                    }
+                                }
+                                if ui.button(t("Zoom to Fit")).clicked() {
+                                    self.fit();
+                                    ui.close();
+                                }
+                            });
+                        }
+                        ui.separator();
+                        let angle = egui::Button::new(format!("{:.2}°", view.angle)).frame_when_inactive(false);
+                        if ui.add(angle).on_hover_text(t("Visibility/Graphics")).clicked() {
+                            self.open_graphics(0);
+                        }
+                        ui.separator();
+                    }
                     match (self.graphic_view(), self.sheet == Sheet::View3D) {
                         (Some(view), false) => self.scale_and_detail(ui, &view),
                         (_, true) => {
@@ -432,6 +459,11 @@ impl BimApp {
                             ui.separator();
                         }
                         _ => {}
+                    }
+
+                    if let Some(view) = self.layer_view() {
+                        self.combination_picker(ui, view, 128.);
+                        ui.separator();
                     }
                     self.renovation_menu(ui);
                     self.visibility_sets(ui);

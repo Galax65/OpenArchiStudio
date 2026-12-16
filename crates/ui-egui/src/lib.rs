@@ -1805,10 +1805,10 @@ fn list_row_in(ui: &mut Ui, icon: Icon, label: &str, active: bool, tip: &str, tr
         p.rect_stroke(rect, 1., Stroke::new(1., pal().hover), StrokeKind::Inside);
     }
     let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
-    let ink = own.unwrap_or(if active { pal().accent_ink } else { pal().icon });
+    let ink = own.unwrap_or(if active || ribbon::in_palette() { pal().text } else { pal().icon });
     icons::paint(p, icon, Rect::from_center_size(rect.left_center() + vec2(18.0, 0.0), vec2(21., 21.)), dim(ink));
-    let text = own.unwrap_or(if active { pal().accent_ink } else { pal().text });
-    p.text(rect.left_center() + vec2(38.0, 0.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), dim(text));
+    let text = own.unwrap_or(pal().text);
+    p.text(rect.left_center() + vec2(41., 0.), Align2::LEFT_CENTER, label, FontId::proportional(13.), dim(text));
     if ribbon::editing_tools() {
         return edit_tool(ui, r, rect, name);
     }
@@ -6336,10 +6336,7 @@ impl BimApp {
         });
         panel(ui, "Windows", |ui| {
             if big_button(ui, Icon::CloseInactive, "Close Inactive", false, "Close every view but this one").clicked() {
-                let active = self.sheet;
-                self.views.retain(|v| *v == active);
-                self.floating.retain(|f| f.sheet == active);
-                self.arrange = dock::Arrange::Tabs;
+                self.close_inactive_views();
             }
             let tiled = self.arrange == dock::Arrange::Tile;
             let tip = msg!("Tile Views: every open view in an equal cell, four of them in the four corners");
@@ -7287,6 +7284,7 @@ impl BimApp {
         let mut fields = |ui: &mut Ui| {
             ui.set_min_height(24.0);
             if let Some(name) = self.context()
+                && self.target().is_none()
                 && ui.available_width() > 760.
             {
                 // Painted: the tab already names it for screen readers.
@@ -8286,6 +8284,13 @@ impl BimApp {
     // ---------- the middle: view tabs, schedules ----------
 
     /// The docked views' tabs: a click opens one, a drag moves it along the bar or, let go off it, floats it.
+    fn close_inactive_views(&mut self) {
+        let active = self.sheet;
+        self.views.retain(|v| *v == active || matches!(v, Sheet::Family(..)));
+        self.floating.retain(|f| f.sheet == active || matches!(f.sheet, Sheet::Family(..)));
+        self.arrange = dock::Arrange::Tabs;
+    }
+
     fn view_tabs(&mut self, ui: &mut Ui) {
         if !self.family_doc() {
             ScrollArea::horizontal().id_salt("ac-tabs").auto_shrink([true, true]).show(ui, |ui| self.tab_row(ui));
@@ -8302,6 +8307,23 @@ impl BimApp {
         let alone = self.family_from_home && !self.families.is_empty() && !self.dirty();
         let bar = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
+            if !self.family_doc() {
+                let switcher = icon_button(ui, Icon::TileView, &format!("{} · {}", t("Window"), t("Views")));
+                egui::Popup::menu(&switcher).show(|ui| {
+                    if ui.add_enabled(self.views.len() > 1, egui::Button::new(t("Close Inactive"))).clicked() {
+                        self.close_inactive_views();
+                        ui.close();
+                    }
+                    ui.separator();
+                    for sheet in self.views.clone() {
+                        if ui.selectable_label(sheet == self.front, self.view_title(sheet)).clicked() {
+                            self.open_sheet(sheet);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+
             for sheet in self.views.clone().into_iter().filter(|s| !alone || matches!(s, Sheet::Family(..))) {
                 // A ceiling plan's tab says so: its level's plan has the level's name too.
                 let name = if matches!(sheet, Sheet::Ceiling(_)) { self.view_title(sheet) } else { self.view_name(sheet) };
@@ -8315,7 +8337,7 @@ impl BimApp {
                 let sense = if family.is_some() { Sense::click() } else { Sense::click_and_drag() };
                 let lead = if family.is_some() { 18.0 } else { 0.0 };
                 let r = if family.is_none() {
-                    archicad::tab(ui, sheet, &name, sheet == self.front, sense, many)
+                    archicad::tab(ui, sheet, &name, sheet == self.front, sense, self.views.len())
                 } else {
                     tab_button_with(ui, &name, sheet == self.front, false, sense, (lead, if many { 18.0 } else { 0.0 }))
                 };

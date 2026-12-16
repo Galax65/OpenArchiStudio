@@ -17,6 +17,7 @@ pub(crate) struct Dialog {
     tree: bool,
     sort: i8,
     folder: String,
+    edit: Option<(Field, bool)>,
     error: Option<String>,
 }
 pub(crate) fn label(m: &Model, key: u32) -> String {
@@ -61,6 +62,7 @@ impl BimApp {
             current,
             layer,
             folder: String::new(),
+            edit: None,
             search: String::new(),
             tree: true,
             sort: 0,
@@ -203,11 +205,12 @@ impl BimApp {
                                 header(ui, t(msg!("State")), 58.);
                             });
                             ui.separator();
-                            ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(389.).show(ui, |ui| {
+                            ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(421.).show(ui, |ui| {
                                 for (&key, c) in &mut d.catalogue.combinations {
                                     layer_row(ui, 277., key == d.current, |ui| {
                                         if cell(ui, t(&c.name), 213.) {
                                             d.current = key;
+                                            d.edit = None;
                                             d.error = None;
                                         }
                                         switches(ui, c, d.layer, key != 0);
@@ -215,24 +218,28 @@ impl BimApp {
                                 }
                             });
                         });
-                        let name = &mut d.catalogue.combinations.get_mut(&d.current).unwrap().name;
-                        rename(ui, name, d.current != 0, 257.);
                         ui.horizontal(|ui| {
-                            if ui.button(t(msg!("New combination"))).clicked() {
+                            if action(ui, Icon::LayerStack, msg!("New combination"), true, true) {
                                 let mut c = d.catalogue.combinations[&d.current].clone();
                                 let key = next(d.catalogue.combinations.keys());
                                 c.name = format!("{} {key}", t(msg!("Combination")));
                                 d.catalogue.combinations.insert(key, c);
                                 d.current = key;
+                                d.edit = Some((Field::Combination, true));
                                 d.error = None;
                             }
-                            if ui.add_enabled(d.current != 0, egui::Button::new(t("Delete"))).clicked() {
+                            if action(ui, Icon::Edit, "Rename", d.current != 0, false) {
+                                d.edit = Some((Field::Combination, true));
+                            }
+                            if action(ui, Icon::Close, "Delete", d.current != 0, false) {
                                 d.catalogue.combinations.remove(&d.current);
                                 d.current = 0;
+                                d.edit = None;
                             }
                         });
+                        edit_name(ui, &mut d, Field::Combination);
                     });
-                    controls::divider(ui, 521.);
+                    controls::divider(ui, 496.);
                     ui.vertical(|ui| {
                         ui.set_width(515.);
                         ui.strong(t(msg!("Layers")));
@@ -340,6 +347,7 @@ impl BimApp {
                                             let folder = cell(ui, t(&l.folder), 148.);
                                             if icon.clicked() || name || folder {
                                                 d.layer = key;
+                                                d.edit = None;
                                                 d.error = None;
                                             }
                                             switches(ui, c, key, true);
@@ -355,13 +363,8 @@ impl BimApp {
                                 d.catalogue.combinations.insert(d.current, draft);
                             }
                         });
-                        let l = d.catalogue.layers.get_mut(&d.layer).unwrap();
                         ui.horizontal(|ui| {
-                            rename(ui, &mut l.name, d.layer != 0, 234.);
-                            rename(ui, &mut l.folder, d.layer != 0, 175.);
-                        });
-                        ui.horizontal(|ui| {
-                            if ui.button(t(msg!("New layer"))).clicked() {
+                            if action(ui, Icon::LayerStack, msg!("New layer"), true, true) {
                                 let id = next(d.catalogue.layers.keys());
                                 d.catalogue
                                     .layers
@@ -369,8 +372,19 @@ impl BimApp {
                                 d.layer = id;
                                 d.search.clear();
                                 d.error = None;
+                                d.edit = Some((Field::Layer, true));
                             }
-                            if ui.add_enabled(d.layer > 11, egui::Button::new(t("Delete"))).clicked() {
+                            if action(ui, Icon::LibraryFolder, msg!("Move to folder"), d.layer != 0, false) {
+                                d.tree = true;
+                                d.folder.clear();
+                                d.search.clear();
+                                d.edit = Some((Field::Folder, true));
+                            }
+                            if action(ui, Icon::Edit, "Rename", d.layer != 0, false) {
+                                d.edit = Some((Field::Layer, true));
+                            }
+                            if action(ui, Icon::Close, "Delete", d.layer > 11, false) {
+                                d.edit = None;
                                 if m.project_layers.members.values().any(|k| *k == d.layer) {
                                     d.error = Some(t(msg!("Layer is in use")).to_string());
                                 } else {
@@ -384,8 +398,8 @@ impl BimApp {
                                 }
                             }
                             ui.separator();
-                            for (action, hide) in [(msg!("Show all"), false), (msg!("Hide all"), true)] {
-                                if ui.add_enabled(d.current != 0, egui::Button::new(t(action))).clicked() {
+                            for (action_label, hide) in [(msg!("Show all"), false), (msg!("Hide all"), true)] {
+                                if action(ui, if hide { Icon::EyeClosed } else { Icon::EyeOpen }, action_label, d.current != 0, false) {
                                     let c = d.catalogue.combinations.get_mut(&d.current).unwrap();
                                     c.hidden.clear();
                                     if hide {
@@ -394,6 +408,8 @@ impl BimApp {
                                 }
                             }
                         });
+                        edit_name(ui, &mut d, Field::Layer);
+                        edit_name(ui, &mut d, Field::Folder);
                     });
                 });
                 if let Some(err) = d.error.as_ref() {
@@ -428,10 +444,89 @@ impl BimApp {
         self.ac.layers.dialog = Some(d);
     }
 }
-fn rename(ui: &mut Ui, name: &mut String, enabled: bool, width: f32) {
-    let mut label = t(name).to_string();
-    if ui.add_enabled(enabled, TextEdit::singleline(&mut label).desired_width(width)).changed() {
-        *name = label;
+#[derive(Copy, Clone, PartialEq)]
+enum Field {
+    Layer,
+    Combination,
+    Folder,
+}
+
+fn action(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, create: bool) -> bool {
+    let width = if create { 107. } else { 41. };
+    let (r, response) = ui.allocate_exact_size(vec2(width, 24.), if enabled { Sense::click() } else { Sense::hover() });
+    let shade = if enabled && response.hovered() { controls::selected(ui) } else { pal().surface };
+    ui.painter().rect(r, 2., shade, Stroke::new(1., pal().border.gamma_multiply(0.7)), StrokeKind::Inside);
+    let ink = if !enabled {
+        pal().muted.gamma_multiply(0.48)
+    } else if icon == Icon::Close {
+        pal().error
+    } else {
+        pal().text
+    };
+    if create {
+        let c = r.left_center() + vec2(16., 0.);
+        let pen = Stroke::new(1.35, controls::blue(ui));
+        ui.painter().circle_stroke(c, 6.4, pen);
+        for d in [vec2(3.8, 0.), vec2(0., 3.8)] {
+            ui.painter().line_segment([c - d, c + d], pen);
+        }
+        ui.painter().text(c + vec2(13., 0.), Align2::LEFT_CENTER, t(msg!("Create…")), egui::FontId::proportional(12.), ink);
+    } else {
+        controls::picture(ui, icon, r.center(), 16., ink);
+    }
+    enabled && response.on_hover_text(t(label)).clicked()
+}
+
+fn edit_name(ui: &mut Ui, d: &mut Dialog, field: Field) {
+    if !d.edit.is_some_and(|(f, _)| f == field) {
+        return;
+    }
+    let fresh = d.edit == Some((field, true));
+    d.edit = Some((field, false));
+    let mut done = false;
+    ui.horizontal(|ui| {
+        let name = match field {
+            Field::Combination => &mut d.catalogue.combinations.get_mut(&d.current).unwrap().name,
+            Field::Layer => &mut d.catalogue.layers.get_mut(&d.layer).unwrap().name,
+            Field::Folder => &mut d.catalogue.layers.get_mut(&d.layer).unwrap().folder,
+        };
+        ui.label(t(if field == Field::Folder { "Folder" } else { "Name" }));
+        let mut text = t(name).to_owned();
+        let mut output = TextEdit::singleline(&mut text).desired_width(if field == Field::Combination { 164. } else { 283. }).show(ui);
+        if fresh {
+            output.response.request_focus();
+            output.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(text.chars().count()),
+            )));
+            output.state.store(ui.ctx(), output.response.id);
+        }
+        if output.response.changed() {
+            *name = text;
+        }
+        done = output.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if field == Field::Folder {
+            let folders = d
+                .catalogue
+                .layers
+                .values()
+                .filter(|l| !l.folder.is_empty())
+                .map(|l| l.folder.clone())
+                .collect::<std::collections::BTreeSet<_>>();
+            ui.menu_button(t(msg!("Folders")), |ui| {
+                for value in std::iter::once(String::new()).chain(folders) {
+                    if ui.button(if value.is_empty() { t(msg!("No folder")) } else { t(&value) }).clicked() {
+                        d.catalogue.layers.get_mut(&d.layer).unwrap().folder = value;
+                        done = true;
+                        ui.close();
+                    }
+                }
+            });
+        }
+        done |= controls::tool(ui, Icon::Check, "OK", false);
+    });
+    if done {
+        d.edit = None;
     }
 }
 fn next<'a>(ids: impl Iterator<Item = &'a u32>) -> u32 {

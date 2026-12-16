@@ -5,6 +5,7 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct Workspace {
     pub entered: bool,
+    pub map_visible: bool,
     pub marquee: bool,
     pub guides: crate::canvas::Guides,
     pub objects: crate::objects::Library,
@@ -15,25 +16,28 @@ pub(crate) struct Workspace {
 
 impl BimApp {
     pub(crate) fn ac_title(&mut self, ui: &mut Ui, view: &str) {
-        ui.horizontal(|ui| {
-            let room = (ui.available_width() - 3.0 * titlebar::BUTTON_WIDTH).max(0.0);
-            let caption = self.window_title(view);
-            ui.add_sized(
-                [room, 22.0],
-                egui::Label::new(RichText::new(caption).color(pal().app_bar_text))
-                    .truncate()
-                    .halign(egui::Align::Min)
-                    .sense(Sense::hover()),
-            );
-        });
+        let room = (ui.available_width() - 3. * titlebar::BUTTON_WIDTH).max(0.);
+        let (r, _) = ui.allocate_exact_size(vec2(room, 22.), Sense::hover());
+        let p = ui.painter_at(r);
+        icons::paint(&p, Icon::Home, Rect::from_center_size(r.left_center() + vec2(8., 0.), vec2(16., 16.)), pal().accent);
+        p.text(
+            r.left_center() + vec2(23., 0.),
+            Align2::LEFT_CENTER,
+            self.window_title(view),
+            FontId::proportional(13.),
+            pal().app_bar_text,
+        );
     }
 
     pub(crate) fn ac_bars(&mut self, ui: &mut Ui) {
         let frame = style::card([true, true, true, false]).inner_margin(Margin::symmetric(5, 2));
         Panel::top("ac-bars").frame(frame).show_separator_line(false).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
+            ui.spacing_mut().item_spacing.y = 1.;
+            ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(1);
+            ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(1);
+            ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(1);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().item_spacing.x = 1.0;
                 let menu = |label: &'static str| {
                     let heading = lang::tc("menu", label);
                     let text = if heading == label { t(label) } else { heading };
@@ -93,7 +97,7 @@ impl BimApp {
             ui.separator();
             ScrollArea::horizontal().id_salt("ac-toolbar").auto_shrink([false, true]).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = 1.0;
                     let ctx = ui.ctx().clone();
                     let editing = self.editing_tools;
                     let button = |ui: &mut Ui, icon, key: &'static str| {
@@ -120,16 +124,17 @@ impl BimApp {
                         self.run("redo", json!({}));
                     }
                     ui.separator();
-                    if ui.selectable_label(self.snaps.alignment_guides, t(msg!("Snap Guides and Points"))).clicked() {
+                    if mode_button(ui, Icon::Snaps, msg!("Snap Guides and Points"), self.snaps.alignment_guides) {
                         self.toggle_alignment_guides();
                     }
-                    if button(ui, Icon::Snaps, "Snaps") {
+                    if button(ui, Icon::Settings, "Snaps") {
                         self.show_snaps = true;
                     }
-                    if ui.selectable_label(!self.ac.guides.hidden, t(msg!("Guide Lines"))).clicked() {
+                    if mode_button(ui, Icon::Grid, msg!("Guide Lines"), !self.ac.guides.hidden) {
                         self.ac.guides.hidden = !self.ac.guides.hidden;
                     }
-                    ui.menu_button("...", |ui| {
+                    let options = dropdown(ui, "Snaps");
+                    egui::Popup::menu(&options).show(|ui| {
                         ui.checkbox(&mut self.snaps.mark_on_hover, t("Mark references on hover"));
                         ui.checkbox(&mut self.snaps.endpoint, t("Endpoint"));
                         ui.checkbox(&mut self.snaps.midpoint, t("Midpoint"));
@@ -142,6 +147,13 @@ impl BimApp {
                             ui.close();
                         }
                     });
+                    ui.separator();
+                    if button(ui, Icon::ZoomIn, "Zoom In") {
+                        self.zoom_view(1.25);
+                    }
+                    if button(ui, Icon::ZoomOut, "Zoom Out") {
+                        self.zoom_view(0.8);
+                    }
                     ui.separator();
                     if button(ui, Icon::Home, "Home") {
                         self.toggle_home();
@@ -181,6 +193,9 @@ impl BimApp {
                     if button(ui, Icon::View3D, "3D View") {
                         self.open_sheet(Sheet::View3D);
                     }
+                    if button(ui, Icon::LayerStack, msg!("Layers")) {
+                        self.layer_settings();
+                    }
                     if button(ui, Icon::Visibility, "Visibility/Graphics") {
                         self.open_graphics(0);
                     }
@@ -207,7 +222,19 @@ impl BimApp {
                     }
                     ui.separator();
                     // Use the same picker as Properties, including hosted families and group restrictions.
-                    ui.allocate_ui_with_layout(vec2(225., 50.), egui::Layout::top_down(Align::Min), |ui| {
+                    self.layer_selector(ui);
+                    if self.tool == Tool::Modify && self.selection.is_empty() && self.note_edit.is_none() {
+                        if mode_button(ui, Icon::Modify, "Pointer", !self.ac.marquee) {
+                            self.set_tool(Tool::Modify);
+                            self.ac.marquee = false;
+                        }
+                        if mode_button(ui, Icon::Rectangle, "Marquee", self.ac.marquee) {
+                            self.set_tool(Tool::Modify);
+                            self.ac.marquee = true;
+                        }
+                        ui.separator();
+                    }
+                    ui.allocate_ui_with_layout(vec2(208., 48.), egui::Layout::top_down(Align::Min), |ui| {
                         ui.shrink_clip_rect(ui.max_rect());
                         ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject));
                     });
@@ -219,10 +246,20 @@ impl BimApp {
                         self.toggle_properties();
                     }
                     ui.separator();
-                    self.layer_selector(ui);
                     if let Some(target) = self.target() {
                         let shape = self.shape();
-                        let geometry = icon_button(ui, draw::icon(shape), shape.label());
+                        let geometry = if target == draw::Target::Wall {
+                            ui.spacing_mut().item_spacing.x = 2.;
+                            let quick = [draw::Shape::Line, draw::Shape::Rectangle, draw::Shape::Arc, draw::Shape::CentreArc];
+                            for method in quick {
+                                if mode_button(ui, draw::icon(method), method.label(), shape == method) {
+                                    self.set_shape(target, method);
+                                }
+                            }
+                            if !quick.contains(&shape) { icon_button(ui, draw::icon(shape), shape.label()) } else { dropdown(ui, "Draw") }
+                        } else {
+                            icon_button(ui, draw::icon(shape), shape.label())
+                        };
                         egui::Popup::menu(&geometry).show(|ui| {
                             ui.set_width(220.);
                             ribbon::rows(ui, |ui| self.draw_panel(ui, target));
@@ -230,9 +267,18 @@ impl BimApp {
                         ui.separator();
                     }
                     if self.context().is_none() && self.tool == Tool::Modify && self.note_edit.is_none() {
-                        ui.label(t(if self.ac.marquee { msg!("Marquee") } else { msg!("Pointer") }));
+                        if icon_button(ui, Icon::SelectById, "Select by ID").clicked() {
+                            self.open_select_by_id();
+                        }
                         ui.separator();
-                        ui.label(self.view_title(self.sheet));
+                        ui.menu_button(self.view_title(self.sheet), |ui| {
+                            for sheet in self.views.clone() {
+                                if ui.selectable_label(sheet == self.front, self.view_title(sheet)).clicked() {
+                                    self.open_sheet(sheet);
+                                    ui.close();
+                                }
+                            }
+                        });
                     } else {
                         self.options(ui);
                     }
@@ -308,7 +354,7 @@ impl BimApp {
                 (Icon::Grid, "Grid", Tool::Grid(None)),
             ];
             for (name, tools) in [(msg!("Design"), design.as_slice()), (msg!("Projection"), views.as_slice())] {
-                if group(ui, name, true) {
+                if group(ui, name, name == msg!("Design")) {
                     ribbon::rows(ui, |ui| {
                         for (icon, label, tool) in tools {
                             // These rows are shortcuts to panels in other tabs. Respect their existing preset keys.
@@ -345,6 +391,40 @@ impl BimApp {
     }
 }
 
+fn dropdown(ui: &mut Ui, label: &str) -> Response {
+    let (r, response) = ui.allocate_exact_size(vec2(16., 24.), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t(label)));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(r, 0., pal().hover_fill);
+    }
+    let c = r.center();
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![c + vec2(-3.5, -2.), c + vec2(3.5, -2.), c + vec2(0., 2.)],
+        pal().text,
+        Stroke::NONE,
+    ));
+    response.on_hover_text(t(label))
+}
+
+pub(crate) fn mode_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> bool {
+    let (rect, r) = ui.allocate_exact_size(vec2(31., 24.), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, t(label)));
+    let p = ui.painter();
+    if selected || r.hovered() {
+        p.rect(
+            rect,
+            0.,
+            if selected { crate::objects::controls::selected(ui) } else { pal().hover_fill },
+            Stroke::new(1., pal().border),
+            StrokeKind::Inside,
+        );
+    }
+    if r.has_focus() {
+        p.rect_stroke(rect, 0., style::focus_ring(), StrokeKind::Inside);
+    }
+    crate::objects::controls::picture(ui, icon, rect.center(), 18., pal().text);
+    r.on_hover_text(t(label)).clicked()
+}
 fn group(ui: &mut Ui, label: &str, default: bool) -> bool {
     let id = ui.make_persistent_id(("ac-group", label));
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(default);
@@ -356,7 +436,17 @@ fn group(ui: &mut Ui, label: &str, default: bool) -> bool {
     let label = t(label);
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, open, label));
     let p = ui.painter();
-    p.rect_filled(rect, 0.0, if r.hovered() { pal().hover_fill } else { pal().bar });
+    p.rect_filled(
+        rect,
+        0.0,
+        if r.hovered() {
+            pal().hover_fill
+        } else if ui.visuals().dark_mode {
+            pal().bar
+        } else {
+            Color32::from_gray(215)
+        },
+    );
     if r.has_focus() {
         p.rect_stroke(rect, 0.0, style::focus_ring(), StrokeKind::Inside);
     }
@@ -433,7 +523,8 @@ impl BimApp {
     }
 }
 
-pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Sense, many: bool) -> Response {
+pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Sense, count: usize) -> Response {
+    let many = count > 1;
     let icon = match sheet {
         Sheet::Plan(_) => Icon::Plan,
         Sheet::Ceiling(_) => Icon::Ceiling,
@@ -445,7 +536,8 @@ pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Se
     };
     let font = FontId::proportional(13.);
     let size = ui.painter().layout_no_wrap(name.into(), font.clone(), pal().text).size();
-    let (rect, r) = ui.allocate_exact_size(vec2((size.x + 62.).clamp(148., 300.), 26.), sense);
+    let room = ((ui.clip_rect().width() - 32.) / count.max(1) as f32 - 2.).max(101.);
+    let (rect, r) = ui.allocate_exact_size(vec2((size.x + 62.).clamp(205., 320.).min(room.floor()), 26.), sense);
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, name));
     let p = ui.painter();
     p.rect_filled(
@@ -456,7 +548,7 @@ pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Se
         } else if r.hovered() {
             pal().hover_fill
         } else {
-            pal().control
+            if ui.visuals().dark_mode { pal().bar } else { Color32::from_gray(218) }
         },
     );
     p.vline(rect.right(), rect.y_range(), Stroke::new(1., pal().border));

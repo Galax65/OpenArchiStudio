@@ -1,4 +1,4 @@
-//! The Project Browser: its tabs, which keep to one kind of thing, the search over them, and the tree, as Revit's.
+//! Project navigator, view map, schedules and layouts.
 //!
 //! The tree is built as `Node`s, then drawn through the search: each word typed (`*` any run of characters, `?` any one,
 //! case aside) must match an entry's name or the name of a group it is in, so `ceiling 2` finds Level 2's ceiling plan,
@@ -7,9 +7,7 @@
 use bimcraft_i18n::msg;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
-use egui::{
-    Align, Button, CollapsingHeader, Key, Layout, Rect, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo, WidgetType, vec2,
-};
+use egui::{Align, Button, Key, Layout, Rect, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo, WidgetType, vec2};
 
 use bimcraft_core::browser::{self as org, Tree as OrgTree};
 use bimcraft_core::ids::Guid;
@@ -53,7 +51,7 @@ impl Tab {
 
     fn icon(self) -> Icon {
         match self {
-            Tab::All => Icon::ThinLines,
+            Tab::All => Icon::Home,
             Tab::Views => Icon::Plan,
             Tab::Schedules => Icon::Schedule,
             Tab::Sheets => Icon::Sheet,
@@ -558,15 +556,72 @@ impl BimApp {
 
     pub(crate) fn browser_palette(&mut self, ui: &mut Ui) {
         self.browser_rect = ui.max_rect();
-        egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 4 }).show(ui, |ui| {
-            self.minimap(ui);
+
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 3)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
             self.browser_tabs(ui);
-            ui.add_space(4.0);
             self.browser_search(ui);
+            if self.ac.map_visible {
+                self.minimap(ui);
+            }
         });
-        ui.separator();
-        let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).min_scrolled_height(0.0);
-        scroll.id_salt("browser").show(ui, |ui| egui::Frame::new().inner_margin(8.0).show(ui, |ui| self.browser(ui)));
+        let height = (ui.available_height() - 32.).max(0.);
+        let width = ui.available_width();
+        ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+            egui::Frame::new().fill(pal().surface).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
+                ui.set_width((width - 8.).max(0.));
+                ui.spacing_mut().indent = 15.;
+                ui.spacing_mut().item_spacing = vec2(2., 0.);
+                ui.spacing_mut().button_padding = vec2(2., 1.);
+                ui.spacing_mut().interact_size.y = 20.;
+                ui.style_mut().visuals.indent_has_left_vline = false;
+                egui::ScrollArea::vertical()
+                    .id_salt("browser")
+                    .max_height((height - 4.).max(0.))
+                    .auto_shrink([false, false])
+                    .min_scrolled_height(0.)
+                    .show(ui, |ui| self.browser(ui));
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 1.;
+            let action = |ui: &mut Ui, icon, name: &str| icon_button(ui, icon, &format!("{} · {}", t("Navigator"), t(name)));
+            let add = action(ui, Icon::NewFile, "New");
+            egui::Popup::menu(&add).show(|ui| {
+                if ui.button(t("New Sheet")).clicked() {
+                    self.open_select_title_block(None);
+                    ui.close();
+                }
+                if self.session.model.browser.mode == org::Mode::Folders {
+                    let tree = match self.browser_tab {
+                        Tab::Schedules => OrgTree::Schedules,
+                        Tab::Sheets => OrgTree::Sheets,
+                        _ => OrgTree::Views,
+                    };
+                    if ui.button(t(msg!("New Folder"))).clicked() {
+                        self.new_browser_folder(tree, None);
+                        ui.close();
+                    }
+                }
+            });
+            if ui.add_enabled_ui(self.browser_ren.is_some(), |ui| action(ui, Icon::Edit, "Rename")).inner.clicked() {
+                self.begin_browser_rename(None);
+            }
+            if ui
+                .add_enabled_ui(self.browser_sel.iter().any(|s| s.delete().is_some()), |ui| action(ui, Icon::Delete, "Delete"))
+                .inner
+                .clicked()
+            {
+                self.browser_delete();
+            }
+            ui.separator();
+            if action(ui, Icon::Parameters, "Browser Organization…").clicked() {
+                self.open_browser_org();
+            }
+            if self.mapped().is_some() && crate::archicad::mode_button(ui, Icon::DetailList, "Minimap", self.ac.map_visible) {
+                self.ac.map_visible = !self.ac.map_visible;
+            }
+        });
     }
 
     /// One tab a kind, its icon, and the one in force named too, so they fit a narrow palette.
@@ -578,7 +633,7 @@ impl BimApp {
                 let name = t(tab.name());
                 // Named apart from the ribbon's Schedules and the tree's Families, for screen readers and tests.
                 let what = tf("List {}", &[name]);
-                let width = 28.0;
+                let width = (ui.max_rect().width() / 6. - 2.).clamp(22., 31.);
                 let sense = if tab.ready() { Sense::click() } else { Sense::hover() };
                 let (rect, r) = ui.allocate_exact_size(vec2(width, 24.0), sense);
                 r.widget_info(|| WidgetInfo::selected(WidgetType::Button, tab.ready(), on, &what));
@@ -590,7 +645,7 @@ impl BimApp {
                 } else {
                     egui::Color32::TRANSPARENT
                 };
-                p.rect(rect, 4.0, fill, if on { Stroke::new(1.0, pal().accent) } else { Stroke::NONE }, StrokeKind::Inside);
+                p.rect(rect, 0.0, fill, if on { Stroke::new(1.0, pal().border) } else { Stroke::NONE }, StrokeKind::Inside);
                 if r.has_focus() {
                     p.rect_stroke(rect, 4.0, crate::style::focus_ring(), StrokeKind::Inside);
                 }
@@ -599,13 +654,30 @@ impl BimApp {
                     (false, true) => pal().icon,
                     (false, false) => pal().muted.gamma_multiply(0.6),
                 };
-                let icon = Rect::from_center_size(rect.left_center() + vec2(13.0, 0.0), vec2(16.0, 16.0));
+                let icon = Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
                 icons::paint(p, tab.icon(), icon, ink);
                 let r = if tab.ready() { r.on_hover_text(&what) } else { r.on_hover_text(t("Coming in a later version")) };
                 if r.clicked() {
                     self.browser_tab = tab;
                 }
             }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let menu = icon_button(ui, Icon::ThinLines, "Options");
+                egui::Popup::menu(&menu).show(|ui| {
+                    if ui.button(t("Expand All")).clicked() {
+                        self.browser_fold = Some(true);
+                        ui.close();
+                    }
+                    if ui.button(t("Collapse All")).clicked() {
+                        self.browser_fold = Some(false);
+                        ui.close();
+                    }
+                    if ui.button(t("Browser Organization…")).clicked() {
+                        self.open_browser_org();
+                        ui.close();
+                    }
+                });
+            });
         });
     }
 
@@ -618,7 +690,7 @@ impl BimApp {
         let frame = egui::Frame::new()
             .fill(pal().surface)
             .stroke(Stroke::new(1.0, if focused { pal().accent } else { pal().border }))
-            .corner_radius(4.0)
+            .corner_radius(0.)
             .inner_margin(egui::Margin { left: 4, right: 2, top: 1, bottom: 1 });
         frame.show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -932,18 +1004,29 @@ impl BimApp {
             });
             r
         } else {
-            let mut header = CollapsingHeader::new(text).id_salt(("browser", &path)).default_open(node.open);
+            let id = ui.make_persistent_id(("browser", &path));
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, node.open);
             if on_path || !words.is_empty() {
-                header = header.open(Some(true));
+                state.set_open(true);
             } else if let Some(open) = self.browser_fold {
-                header = header.open(Some(open));
+                state.set_open(open);
             }
-            let shown = header.show(ui, |ui| {
+            let header = ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.;
+                state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                let icon = if node.label == self.session.model.name { Icon::Home } else { Icon::LibraryFolder };
+                let r = tree_row(ui, false, Some((icon, pal().text)), text, Sense::click(), ui.available_width());
+                if r.clicked() {
+                    state.toggle(ui);
+                }
+                r
+            });
+            state.show_body_indented(&header.response, ui, |ui| {
                 for kid in node.kids.iter().filter(|k| k.shows(&left)) {
                     self.browser_node(ui, kid, &left, &path, act, click, moves);
                 }
             });
-            shown.header_response
+            header.inner
         };
         if reveal {
             if self.browser_scroll {
@@ -2159,14 +2242,14 @@ fn tree_row(
         let p = ui.painter();
         let hovered = r.hovered() || r.highlighted();
         let fill = if on {
-            ui.visuals().selection.bg_fill
+            if ui.visuals().dark_mode { pal().select_fill } else { egui::Color32::from_gray(217) }
         } else if hovered {
             pal().hover_fill
         } else {
             egui::Color32::TRANSPARENT
         };
-        let stroke = if on { ui.visuals().selection.stroke } else { Stroke::NONE };
-        p.rect(rect, 4.0, fill, stroke, StrokeKind::Inside);
+        let stroke = if on { Stroke::new(1., pal().border) } else { Stroke::NONE };
+        p.rect(rect, 0., fill, stroke, StrokeKind::Inside);
         if r.has_focus() {
             p.rect_stroke(rect, 4.0, crate::style::focus_ring(), StrokeKind::Inside);
         }
@@ -2175,7 +2258,7 @@ fn tree_row(
             icons::paint(p, icon, Rect::from_center_size(egui::pos2(x + ICON / 2.0, rect.center().y), vec2(ICON, ICON)), ink);
             x += room;
         }
-        let ink = if on { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
+        let ink = ui.visuals().text_color();
         p.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, ink);
     }
     r
