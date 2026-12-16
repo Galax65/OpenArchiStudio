@@ -95,6 +95,9 @@ laz = { version = "0.14", default-features = false }
 [patch.crates-io]
 egui-winit = { path = "vendor/egui-winit" }
 
+[profile.release]
+strip = "symbols"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
