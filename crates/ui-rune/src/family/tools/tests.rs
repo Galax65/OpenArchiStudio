@@ -2,13 +2,13 @@
 //! `family_modify`, `family_drag_move`, `family_drag_copy` and `family_clipboard` read it back), each one step of the document's history; the
 //! tools' state machines, Measure, what Create makes, and what each refusal says.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::constraints::Transform;
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{Category, ConnectorKind, Expr, Family, NestedFamily};
-use bimcraft_core::geom::P2;
-use bimcraft_core::units::Units;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::constraints::Transform;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{Category, ConnectorKind, Expr, Family, NestedFamily};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::units::Units;
 use serde_json::json;
 
 use super::clip::{self, Held};
@@ -64,7 +64,7 @@ fn near(a: [f64; 2], b: [f64; 2]) -> bool {
 }
 
 /// A reference plane drawn along y = 100 from x = 0 to 1000, standing up: the table's second plane, which is not a datum.
-fn with_plane(d: &mut FamilyDoc) -> bimcraft_core::ids::Guid {
+fn with_plane(d: &mut FamilyDoc) -> openarchistudio_core::ids::Guid {
     d.edit(json!({"ref_planes": [{"start": [0, 100, 0], "end": [1000, 100, 0], "up": [0, 0, 1]}]})).expect("a plane");
     family(d).planes.last().map(|p| p.guid).expect("the plane")
 }
@@ -182,11 +182,11 @@ fn a_paste_puts_the_copies_at_the_end_moved_by_the_click() {
     assert_eq!(more.family.forms.len(), 4);
     assert_ne!(more.family.forms[2].guid, more.family.forms[3].guid);
     // Its text on the system clipboard is a family's, and this document's own copy knows itself by it.
-    let held = Held { family: "Table".into(), copy: bimcraft_core::ids::Guid::new(), clip: taken };
+    let held = Held { family: "Table".into(), copy: openarchistudio_core::ids::Guid::new(), clip: taken };
     let text = held.text().expect("a text");
-    assert!(bimcraft_core::family::clipboard::is_family_clipboard(&text));
+    assert!(openarchistudio_core::family::clipboard::is_family_clipboard(&text));
     assert_eq!(clip::foreign(&text, Some(&held)), None);
-    let other = Held { copy: bimcraft_core::ids::Guid::new(), ..held.clone() };
+    let other = Held { copy: openarchistudio_core::ids::Guid::new(), ..held.clone() };
     assert!(clip::foreign(&text, Some(&other)).is_some_and(|why| why.contains("another window")));
     assert_eq!(clip::foreign("plain words", Some(&held)), None, "no family's text: this document's copy is pasted");
     assert!(clip::blocked(Some(&held), "Chair").is_some_and(|why| why.contains("Table")));
@@ -200,7 +200,7 @@ fn copy_cut_and_paste_through_the_document() {
     d.selection.apply(&[Picked::Form(0)], How::Replace);
     let said = d.tool_copy(false).expect("a copy");
     assert!(said.contains('1'), "{said}");
-    assert!(d.tools.clip_out.take().is_some_and(|text| bimcraft_core::family::clipboard::is_family_clipboard(&text)));
+    assert!(d.tools.clip_out.take().is_some_and(|text| openarchistudio_core::family::clipboard::is_family_clipboard(&text)));
     assert_eq!(family(&d).forms.len(), 2, "a copy changes nothing");
     d.tool_paste(Paste::SamePlace).expect("a paste");
     assert_eq!((family(&d).forms.len(), d.selection.items()), (3, [Picked::Form(2)].as_slice()));
@@ -380,13 +380,13 @@ fn rotate_mirror_scale_and_offset_come_to_what_their_clicks_say() {
     assert!(matches!(modify::click(scale, &bad), Next::Said(why) if why.contains("none")));
     // Offset goes the typed distance toward the side clicked, off what it takes, copying at first.
     let line = (P2(0.0, 0.0), P2(1000.0, 0.0));
-    let hit = Some(Ok((Picked::Plane(bimcraft_core::ids::Guid::new()), line)));
+    let hit = Some(Ok((Picked::Plane(openarchistudio_core::ids::Guid::new()), line)));
     let want = Units::default().parse("300").expect("a distance");
     match modify::click(Tool::Offset, &click_with(P2(500.0, 200.0), &o, hit)) {
         Next::Offset { by, copy, .. } => assert!(by.0.abs() < 1e-9 && (by.1 - want).abs() < 1e-9 && copy, "{by:?}"),
         other => panic!("{other:?}"),
     }
-    let below = Some(Ok((Picked::Line(bimcraft_core::ids::Guid::new()), line)));
+    let below = Some(Ok((Picked::Line(openarchistudio_core::ids::Guid::new()), line)));
     match modify::click(Tool::Offset, &click_with(P2(500.0, -200.0), &o, below)) {
         Next::Offset { by, .. } => assert!((by.1 + want).abs() < 1e-9, "{by:?}"),
         other => panic!("{other:?}"),
@@ -399,7 +399,7 @@ fn rotate_mirror_scale_and_offset_come_to_what_their_clicks_say() {
 
 #[test]
 fn a_tool_that_cant_be_used_says_why() {
-    let plane = Picked::Plane(bimcraft_core::ids::Guid::new());
+    let plane = Picked::Plane(openarchistudio_core::ids::Guid::new());
     let [moving, copying, rotating, mirroring, _, scaling, offsetting] = modify::ALL;
     for tool in [moving, copying, rotating, mirroring, scaling] {
         assert!(modify::blocked(&tool, &[]).is_some_and(|why| why.contains("Select what")), "{tool:?}");
@@ -407,7 +407,7 @@ fn a_tool_that_cant_be_used_says_why() {
     assert_eq!(modify::blocked(&offsetting, &[]), None, "Offset takes what is clicked");
     assert_eq!(modify::blocked(&moving, &[Picked::Symbol(0), Picked::Nested(0)]), None, "they move");
     assert!(modify::blocked(&rotating, &[Picked::Symbol(0), Picked::Form(0)]).is_some_and(|why| why.contains("symbols")));
-    assert!(modify::blocked(&rotating, &[Picked::Dimension(bimcraft_core::ids::Guid::new())]).is_some());
+    assert!(modify::blocked(&rotating, &[Picked::Dimension(openarchistudio_core::ids::Guid::new())]).is_some());
     assert!(modify::blocked(&scaling, &[Picked::Form(0), plane]).is_some_and(|why| why.contains("Scale takes")));
     assert_eq!(modify::blocked(&scaling, &[plane]), None);
     assert!(modify::ALL.iter().all(|t| !modify::prompt(t, &Options::default()).is_empty() && !t.key().is_empty()));
@@ -467,8 +467,8 @@ fn the_prompts_follow_the_tool() {
 
 #[test]
 fn what_create_draws_is_the_views_and_the_work_planes() {
-    use bimcraft_core::family::views::Side;
-    use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, REF_LEVEL};
+    use openarchistudio_core::family::views::Side;
+    use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, REF_LEVEL};
     assert_eq!(create::default_work_plane(Which::Plan), PlaneRef::Plane(REF_LEVEL));
     assert_eq!(create::default_work_plane(Which::Elevation(Side::Back)), PlaneRef::Plane(CENTER_FRONT_BACK));
     assert_eq!(create::default_work_plane(Which::Elevation(Side::Right)), PlaneRef::Plane(CENTER_LEFT_RIGHT));

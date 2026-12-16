@@ -3,9 +3,9 @@
 //! chosen re-reads the spacing, thickness, depth, material and direction from the project's framing type. Edit Boundary and Place
 //! Members hand over to the window and close the dialog.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, FramingRule, Model, SystemKind};
-use bimcraft_core::units::Units;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, FramingRule, Model, SystemKind};
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Value, json};
 

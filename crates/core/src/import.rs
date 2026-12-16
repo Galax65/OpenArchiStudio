@@ -1,15 +1,15 @@
-//! IFC import: an IFC2x3 or IFC4 file, as Revit, other BIM tools and BIMCraft itself write them,
+//! IFC import: an IFC2x3 or IFC4 file, as Revit, other BIM tools and OpenArchiStudio itself write them,
 //! read into a model. Storeys become levels. Walls, straight or curved, and the doors and windows
 //! in them, floors (level or sloped), ceilings, rooms, columns, grids, stairs and ramps of straight
 //! flights with landings between them, railings that have an axis, and roofs (flat, or pitched
-//! over a rectangle) come in as BIMCraft elements, each measured from its
+//! over a rectangle) come in as OpenArchiStudio elements, each measured from its
 //! geometry: an extruded profile, a Brep or a triangle mesh alike, so how a file describes an
 //! element doesn't matter. A wall cut to a roof over it comes in attached to it; the openings
 //! through floors, ceilings and roofs, as shafts.
-//! What BIMCraft has no element for, or what breaks one of its rules, is left out and listed.
-//! Phases and design options come back from the property sets BIMCraft writes them in, `ifc::PHASING`.
+//! What OpenArchiStudio has no element for, or what breaks one of its rules, is left out and listed.
+//! Phases and design options come back from the property sets OpenArchiStudio writes them in, `ifc::PHASING`.
 
-use bimcraft_i18n::{msg, ui_msg};
+use openarchistudio_i18n::{msg, ui_msg};
 use rayon::prelude::*;
 
 use std::cell::{Cell, RefCell};
@@ -225,7 +225,7 @@ fn clip(text: &str) -> String {
     text.trim().chars().take(MAX_TEXT).collect()
 }
 
-/// The categories whose products a structural program names with marks (V1, P1, L1). Not a stair: BIMCraft names its own
+/// The categories whose products a structural program names with marks (V1, P1, L1). Not a stair: OpenArchiStudio names its own
 /// "Stair", with no type behind the name to tell it by.
 const MARKED: [&str; 6] = ["beam", "column", "structuralcolumn", "footing", "stripfooting", "floor"];
 
@@ -1520,7 +1520,7 @@ impl<'a> Reader<'a> {
 
     /// The line a product's body sweeps along: its points in the world and the radius of the section, mm. A disk swept along
     /// a line, also through the map of an `IfcMappedItem`, or a circle extruded straight. A body of several such of one
-    /// radius, each starting where the last ended, is one line bent between them, as BIMCraft writes a bar; any other is no
+    /// radius, each starting where the last ended, is one line bent between them, as OpenArchiStudio writes a bar; any other is no
     /// one line.
     fn sweep(&self, product: &Entity) -> Option<(Vec<P3>, f64)> {
         let (_, body) = self.reps(product).into_iter().find(|(i, _)| i.eq_ignore_ascii_case("Body"))?;
@@ -1916,7 +1916,7 @@ struct RawWall {
 }
 
 /// Walls that nearly meet, made to meet: an end within a wall's thickness of another wall's centre
-/// line moves onto it, so corners and T-junctions join as BIMCraft joins walls. Authored axes keep their drawn endpoints.
+/// line moves onto it, so corners and T-junctions join as OpenArchiStudio joins walls. Authored axes keep their drawn endpoints.
 ///
 /// Each end looks only at the walls a grid holds near it (`Near`), in the order of the walls, so what it finds is what looking
 /// at every wall finds (`meet_every`, the tests' twin): a tower's 81,695 walls met in a fraction of a second, not a minute and a
@@ -2192,7 +2192,7 @@ fn layers_of(r: &Reader, l: &Links, id: u64, t: f64) -> Vec<Layer> {
 /// The colours a file shades its materials in, by their names, and how see-through (percent): each material's surface style's.
 fn material_colours(r: &Reader, ids: &[u64]) -> HashMap<String, ([u8; 3], u8)> {
     let mut out = HashMap::new();
-    // Surface styles by their own names, which name materials as BIMCraft and Revit write them;
+    // Surface styles by their own names, which name materials as OpenArchiStudio and Revit write them;
     // then the materials' styles, over them.
     for id in ids {
         if let Some(x) = r.get(*id).filter(|x| x.name == "IFCSURFACESTYLE")
@@ -2496,7 +2496,16 @@ pub fn ifc(bytes: &[u8], name: &str) -> Result<Imported, String> {
 /// which names the elements the file leaves unnamed.
 /// It stops with an error when the process has allocated past `budget` (`memory.rs`), checked at each element of the kinds a
 /// file holds many of.
-pub(crate) fn from_step(file: File, name: &str, seed: u64, budget: &Budget) -> Result<Imported, String> {
+pub(crate) fn from_step(mut file: File, name: &str, seed: u64, budget: &Budget) -> Result<Imported, String> {
+    // Earlier exports use the same private property sets with the original application's prefix.
+    for entity in file.entities.values_mut() {
+        if entity.name == "IFCPROPERTYSET"
+            && let Some(V::Str(label)) = entity.args.get_mut(2)
+            && let Some(suffix) = label.strip_prefix("BIMCraft_")
+        {
+            *label = format!("OpenArchiStudio_{suffix}");
+        }
+    }
     let read = from_file(&file, name, seed, budget);
     // A big file is millions of entities, and letting them go takes a second: on a thread of its own, the model meanwhile
     // on its way to the window. Here where no thread can be had.
@@ -2653,7 +2662,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     }
     let located = |id: u64| wall_props.get(&id)?.location;
 
-    // What BIMCraft's property set on a run says: its justification and its category, by product.
+    // What OpenArchiStudio's property set on a run says: its justification and its category, by product.
     let mut run_props: HashMap<u64, (Option<Justify>, Option<String>)> = HashMap::new();
     for rel in named(&["IFCRELDEFINESBYPROPERTIES"]).into_iter().filter_map(e) {
         let Some(set) =
@@ -2758,7 +2767,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let pts: Vec<P3> = faces.iter().flatten().copied().collect();
         let axis = r.axis(w);
         let f = r.frame(w);
-        // BIMCraft lists a wall's layers from its left, its exterior: the wall runs so the file's
+        // OpenArchiStudio lists a wall's layers from its left, its exterior: the wall runs so the file's
         // first is there, which its usage stacks from across its own y, or up it from the other side.
         let faced = |a: P2, b: P2| {
             let side = P2(f.y[0], f.y[1]).dot((b - a).perp());
@@ -3162,7 +3171,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let mut faces = r.body_out(roof);
         for part in l.parts.get(&id).into_iter().flatten() {
             if let Some(p) = e(*part) {
-                // A member that is a part of it (a framed roof's rafter, as BIMCraft writes one) is its framing, not its shape:
+                // A member that is a part of it (a framed roof's rafter, as OpenArchiStudio writes one) is its framing, not its shape:
                 // left out, as a framed wall's members are.
                 if !matches!(p.name.as_str(), "IFCMEMBER" | "IFCMEMBERSTANDARDCASE") {
                     faces.extend(r.body_out(p));
@@ -3561,7 +3570,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
 
     // Runs (beams, strip footings, pipes): found in their bodies as the longest direction they run along and the section
     // square to it. A run rolled about its axis reads as the box round it. A product's class and type say which, or, where
-    // it is one of BIMCraft's, its property set.
+    // it is one of OpenArchiStudio's, its property set.
     // A member that frames (its predefined type, else its type object's, one of `FRAMING`, or none), part of nothing but the
     // building's spaces or an element assembly (a truss), is a beam where it runs along a line as a beam may; any other stays
     // for the generic components, which remember it was a member.
@@ -3592,7 +3601,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         if member && !framing(id, b) {
             continue;
         }
-        // A beam that is a part of a slab or a wall (a framed floor's joist, as BIMCraft writes one) is that element's
+        // A beam that is a part of a slab or a wall (a framed floor's joist, as OpenArchiStudio writes one) is that element's
         // framing: left out, as a framed wall's members are.
         if l.whole.get(&id).and_then(|w| e(*w)).is_some_and(|w| matches!(w.name.as_str(), "IFCSLAB" | "IFCWALL" | "IFCWALLSTANDARDCASE")) {
             continue;
@@ -3624,7 +3633,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let base = label(id).unwrap_or_else(|| {
             if found.round { format!("Imported Round {}", num(w)) } else { format!("Imported {} x {}", num(w), num(d)) }
         });
-        // Made of a material the library has, by name: the file gives it directly, or by a material profile set (as BIMCraft
+        // Made of a material the library has, by name: the file gives it directly, or by a material profile set (as OpenArchiStudio
         // writes a beam's, on its type and its usage).
         let material = element_material(&r, &l, id).filter(|n| m.materials.contains_key(n.as_str())).unwrap_or_default();
         let profile = r.section(b).filter(|(_, sw, sd, _)| category == "beam" && (sw - w).abs() < 0.05 && (sd - d).abs() < 0.05);
@@ -3642,7 +3651,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             RunType { width: w, depth: d, round, material: material.clone(), profile: profile.clone(), clear_section: None },
         );
         let height = |z: f64| ((z - elevation(level)) * 1000.0).round() / 1000.0 + 0.0;
-        // The body is the centre line; the justification BIMCraft wrote puts the heights back on the line they were typed at.
+        // The body is the centre line; the justification OpenArchiStudio wrote puts the heights back on the line they were typed at.
         let justify = run_props.get(&id).and_then(|(j, _)| *j).unwrap_or(Justify::Centre);
         let g = crate::runs::Geom { a: found.start, b: found.end, width: w, depth: d, round: found.round };
         let shift = match justify {
@@ -3682,7 +3691,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
 
     // Furniture, sanitary terminals, light fixtures and proxies: components of families made of
     // their bodies, each a mesh in its own axes stood upright, its faces grouped by what they're made
-    // of. A family for each name the file gives them ("Family:Type", as Revit and BIMCraft name
+    // of. A family for each name the file gives them ("Family:Type", as Revit and OpenArchiStudio name
     // them), a type for each type; the file's family over the library's of its name.
     let looks = looks(&r, &named(&["IFCSTYLEDITEM", "IFCINDEXEDCOLOURMAP"]));
     // Each family: its category, the IFC class a generic one remembers, its types in the order they came (each its forms and its
@@ -3695,14 +3704,14 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         kind: Option<&'static str>,
         /// Each type: its name, its forms, and the key and the forms it is told apart by ([`identity`]).
         types: Vec<(String, Vec<Form>, u64, Vec<Form>)>,
-        /// What the product of each type drew, where BIMCraft wrote its connector: the same order as `types`.
+        /// What the product of each type drew, where OpenArchiStudio wrote its connector: the same order as `types`.
         draws: Vec<Option<Draw>>,
         named: HashMap<String, Vec<usize>>,
         names: HashSet<String>,
         forms: usize,
         planes: HashSet<Guid>,
     }
-    // What a device's connector says, as BIMCraft writes it (`Pset_ElectricalDeviceCommon` and `BIMCraft_Connector`): a family
+    // What a device's connector says, as OpenArchiStudio writes it (`Pset_ElectricalDeviceCommon` and `OpenArchiStudio_Connector`): a family
     // gets a connector of it, its type's load a parameter of the type. A device another tool wrote has no such set, and no connector.
     #[derive(Clone)]
     struct Draw {
@@ -3726,7 +3735,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             let voltage = find("RatedVoltage")
                 .or_else(|| find("NominalVoltage"))
                 .and_then(|p| if p.name == "IFCPROPERTYBOUNDEDVALUE" { real(p.args.get(5)) } else { real(p.args.get(2)) });
-            // The systems BIMCraft writes: any other is no connector of its.
+            // The systems OpenArchiStudio writes: any other is no connector of its.
             let system = text(value("System")).and_then(|s| ["power-balanced", "power-unbalanced", "switch"].into_iter().find(|k| *k == s));
             let (Some(system), Some(poles), Some(voltage)) = (system, real(value("NumberOfPoles")), voltage) else {
                 continue;
@@ -3757,7 +3766,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     type Placed = (u64, String, String, bool, P2, f64, f64, Option<[P3; 2]>);
     // Reads product `x` as a component of a family of `category` in `made`, its type found or made, and puts it in `placed`; a
     // generic family remembers `class`, its name apart from those `taken` and from a family of another class. Leaves it out
-    // where it breaks a rule; false where it has no body BIMCraft can read.
+    // where it breaks a rule; false where it has no body OpenArchiStudio can read.
     let component = |id: u64,
                      x: &Entity,
                      category: Category,
@@ -4097,7 +4106,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     let of_file: HashSet<String> = made.keys().cloned().collect();
     settle(made, placed, &mut m, &mut skipped, &mut seen, &mut from, &mut origin, &mut elements_from);
 
-    // A distribution board's data: what BIMCraft's property set says of it, else the IfcDistributionSystem it is assigned to for
+    // A distribution board's data: what OpenArchiStudio's property set says of it, else the IfcDistributionSystem it is assigned to for
     // its system; the board that supplies it by the GlobalId it names, which is that board's GUID. What the project cannot hold is
     // left out, with why, and the board stays.
     {
@@ -4161,7 +4170,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         }
     }
 
-    // Circuits: an IfcDistributionCircuit with BIMCraft's property set, its devices the members of its group and its board the
+    // Circuits: an IfcDistributionCircuit with OpenArchiStudio's property set, its devices the members of its group and its board the
     // one whose GlobalId the set names (a board's GUID). One that names no board the file has is left out, with why; what the
     // project cannot hold of the rest (a wire type it lacks, a voltage, a device its board does not take) is left out with the rule.
     {
@@ -4249,7 +4258,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     // Stairs: each flight measured from its treads, a landing between each two and the way the next
     // one turns there. The railings among a stair's parts come in along it.
     let mut railings_on: HashMap<u64, Id> = HashMap::new();
-    // What BIMCraft's own set on a stair says: the stair as it held it, the heights of its levels, and its type.
+    // What OpenArchiStudio's own set on a stair says: the stair as it held it, the heights of its levels, and its type.
     let mut stair_own: HashMap<u64, (String, f64, Option<f64>, Option<String>)> = HashMap::new();
     for rel in named(&["IFCRELDEFINESBYPROPERTIES"]).into_iter().filter_map(e) {
         let Some(set) =
@@ -4292,7 +4301,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         seen.insert(id);
         seen.extend(&parts);
         let of = |name: &str| parts.iter().copied().filter(|p| e(*p).is_some_and(|x| x.name == name)).collect::<Vec<u64>>();
-        // One BIMCraft wrote: the stair it held, on the levels at its heights, of its type.
+        // One OpenArchiStudio wrote: the stair it held, on the levels at its heights, of its type.
         if let Some((definition, elevation, top, kind)) = stair_own.get(&id) {
             let level = level_for(id, *elevation);
             let top_level = top.and_then(|t| topped(level, *elevation, t).0);
@@ -4565,7 +4574,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         elements_from.entry(id).or_default().push(rid);
     }
 
-    // Room separation lines: virtual elements BIMCraft wrote, a line per segment of their axis, MAX_POINTS of them at most
+    // Room separation lines: virtual elements OpenArchiStudio wrote, a line per segment of their axis, MAX_POINTS of them at most
     // between all, since an axis of millions of points would be millions of elements.
     let mut separations = 0;
     for id in named(&["IFCVIRTUALELEMENT"]) {
@@ -4667,7 +4676,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let is_door = o.name.starts_with("IFCDOOR");
         let opening = l.fills.get(&id).copied();
         let Some(&(host, a, b, base)) = opening.and_then(|op| l.host.get(&op)).and_then(|h| walls.get(h)) else {
-            // A roof is no wall either: BIMCraft sets its openings' doors and windows in walls only.
+            // A roof is no wall either: OpenArchiStudio sets its openings' doors and windows in walls only.
             let roof = opening
                 .and_then(|op| l.host.get(&op))
                 .and_then(|h| e(*h))
@@ -4815,7 +4824,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     }
 
     // A space the walls round it agree with (they make its outline, measured one way or the other) keeps what the walls make,
-    // both ways: the file gives one measure (BIMCraft writes the project's), the walls give both. One they don't agree with,
+    // both ways: the file gives one measure (OpenArchiStudio writes the project's), the walls give both. One they don't agree with,
     // or with none round it (a room model), keeps its own.
     let agreed: Vec<(Id, crate::model::Kept)> = {
         let rooms = crate::rooms::Rooms::new(&m);
@@ -4959,7 +4968,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             elements_from.entry(id).or_default().push(gid);
         }
     }
-    // A single real axis cannot satisfy IfcGrid's U/V cardinalities. BIMCraft writes it as a truthful curve annotation.
+    // A single real axis cannot satisfy IfcGrid's U/V cardinalities. OpenArchiStudio writes it as a truthful curve annotation.
     for id in named(&["IFCANNOTATION"]) {
         let Some(g) = e(id).filter(|g| text(g.args.get(4)) == Some(crate::ifc::GRID_AXIS)) else { continue };
         seen.insert(id);
@@ -5065,11 +5074,11 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     settle(made, placed, &mut m, &mut skipped, &mut seen, &mut from, &mut origin, &mut elements_from);
 
     // The project's parameters: a mark for what a structural program has named (its name, where that is no one's type), and
-    // a parameter for each single value in the property sets, the project's own as BIMCraft writes them and any other
+    // a parameter for each single value in the property sets, the project's own as OpenArchiStudio writes them and any other
     // program's, named for the property (less what a formula can't say, as the brackets of "Cargas (G2)"). Each one's kind from
     // its first value's, for the categories of the elements holding one; up to as many as a project holds, and as many values
     // as `MAX_VALUES`.
-    // The project's information: its phase is its status, its building's name and address are its own; what BIMCraft wrote
+    // The project's information: its phase is its status, its building's name and address are its own; what OpenArchiStudio wrote
     // in its set, all of it as it was typed. Its element stands for the project, so the project's parameters come in on it.
     if let Some(pid) = named(&["IFCPROJECT"]).first().copied() {
         let has_sets = |pid: u64| {
@@ -5177,7 +5186,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             }
             true
         };
-    // Eberick names a beam V1 and a column P1, and BIMCraft names a product by its type (and says so as its object type too).
+    // Eberick names a beam V1 and a column P1, and OpenArchiStudio names a product by its type (and says so as its object type too).
     // Only what made an element can be marked: those, in the order of their ids, not the whole file.
     let mut makers: Vec<u64> = elements_from.keys().copied().collect();
     makers.sort_unstable();
@@ -5210,7 +5219,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         occurrences.iter().filter_map(|(&ty, on)| Some(refs(e(ty)?.args.get(5)).into_iter().map(move |set| (set, on.clone(), true))));
     'sets: for (set, on, weak) in own.chain(held.flatten()) {
         let Some(set) = e(set).filter(|x| x.name == "IFCPROPERTYSET") else { continue };
-        // What BIMCraft writes in sets of its own, other than the parameters, it reads into fields.
+        // What OpenArchiStudio writes in sets of its own, other than the parameters, it reads into fields.
         let called = text(set.args.get(2)).unwrap_or("");
         let ours = called == crate::ifc::PARAMETERS;
         if !ours && !crate::ifc::foreign_set(called) {
@@ -5223,7 +5232,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         };
         for prop in refs(set.args.get(4)).into_iter().filter_map(e).filter(|x| x.name == "IFCPROPERTYSINGLEVALUE") {
             let Some(raw) = text(prop.args.first()) else { continue };
-            // What a stair is (its risers, its going), which it is made from, and the type of one BIMCraft wrote, which its own
+            // What a stair is (its risers, its going), which it is made from, and the type of one OpenArchiStudio wrote, which its own
             // set brings: no parameters of it. The rest of a stair's common sets (a fire rating, another program's type) is.
             if crate::ifc::stair_property(called, raw)
                 || (called == "Pset_StairCommon" && raw == "Reference" && on.iter().any(|p| stair_own.contains_key(p)))
@@ -5241,7 +5250,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                         Some(x) => (ParameterKind::Length, json!((x * mm * 1e6).round() / 1e6)),
                         None => continue,
                     },
-                    // What BIMCraft writes has its units fixed: m², m³ and radians.
+                    // What OpenArchiStudio writes has its units fixed: m², m³ and radians.
                     ("IFCINTEGER", v) if ours => match real(Some(v)) {
                         Some(x) => (ParameterKind::Integer, json!(x)),
                         None => continue,
@@ -5509,7 +5518,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     let leave_out = |m: &mut Model, skipped: &mut Vec<String>, id: Id, error: &str| {
         let why = error.split_once(": ").map_or(error, |(_, why)| why);
         // A door or a window whose sill is at or over its wall's top (one only rising past the top comes in, as Revit lets
-        // it): said with the file's wall, not BIMCraft's id for it, and its height there.
+        // it): said with the file's wall, not OpenArchiStudio's id for it, and its height there.
         let why = match m.elements.get(id) {
             Some(e @ (Element::Door(o) | Element::Window(o))) if why.starts_with("sill ") && why.contains(" top ") => {
                 match (m.wall(o.host), m.opening_dims(e)) {
@@ -5549,7 +5558,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     }
     m.check()?;
 
-    // The rest of what's in the building, by kind: an assembly whose parts came in, what has no body BIMCraft can read, and
+    // The rest of what's in the building, by kind: an assembly whose parts came in, what has no body OpenArchiStudio can read, and
     // what it has no element for.
     let mut left: BTreeMap<(&str, u8, Option<&str>), usize> = BTreeMap::new();
     let held = wholes_of(&mut elements_from.keys().copied());
@@ -5791,7 +5800,7 @@ type RampRun = (P2, f64, f64, f64, f64, f64);
 
 /// How the run from one flight (its start, the way it climbs in degrees, its length) to the next
 /// (its start and way) turns at the landing between: straight on, left or right, or back to
-/// whichever side it lies on; not a turn BIMCraft makes, not a number.
+/// whichever side it lies on; not a turn OpenArchiStudio makes, not a number.
 fn turn_between((a, along, _): (P2, f64, f64), (b, toward): (P2, f64)) -> f64 {
     let d = (toward - along).rem_euclid(360.0);
     let d = if d > 180.0 { d - 360.0 } else { d };
@@ -6139,7 +6148,7 @@ ENDSEC;END-ISO-10303-21;",
                 index.join(",")
             )
         };
-        // MAX_POINTS segments are read; one more is a body BIMCraft will not build, and the cable is left out.
+        // MAX_POINTS segments are read; one more is a body OpenArchiStudio will not build, and the cable is left out.
         let within = ifc(cable(MAX_POINTS + 1).as_bytes(), "x").unwrap();
         assert_eq!((only(&within.model, "wire").len(), within.skipped.len()), (1, 0), "{:?}", within.skipped);
         let past = ifc(cable(MAX_POINTS + 2).as_bytes(), "x").unwrap();
@@ -6782,7 +6791,7 @@ ENDSEC;END-ISO-10303-21;"
     fn open_seeds_elements_as_ifc_does() {
         // The command path hashes, parses, drops the text and imports: the model is `ifc`'s, GUIDs and all.
         let text = holed("#35=IFCSLAB('f',$,'Slab',$,$,#6,#34,$,.FLOOR.);", 35);
-        let dir = std::env::temp_dir().join(format!("bimcraft-test-{}-open-seeds-elements", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-test-{}-open-seeds-elements", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("holes.ifc");
         std::fs::write(&path, &text).unwrap();
@@ -6836,10 +6845,10 @@ ENDSEC;END-ISO-10303-21;"
         let m = ifc(reused.as_bytes(), "x").unwrap().model;
         assert_eq!(m.spatial_guids.site, None);
         unique(&crate::ifc::export(&m));
-        // A file whose GlobalIds aren't GlobalIds keeps none, and its export makes its own, as a project of BIMCraft's does.
+        // A file whose GlobalIds aren't GlobalIds keeps none, and its export makes its own, as a project of OpenArchiStudio's does.
         let unnamed = ifc(proxies("Box", 1, &ring, "0.,0.,1.", 450.0).as_bytes(), "x").unwrap().model;
         assert_eq!(unnamed.spatial_guids, crate::ifc::SpatialGuids::default());
-        // A project of BIMCraft's own has none, writes none in its file, and exports the same GlobalIds every time.
+        // A project of OpenArchiStudio's own has none, writes none in its file, and exports the same GlobalIds every time.
         let native = crate::engine::Session::new().model;
         assert!(serde_json::to_value(&native).unwrap().get("spatial_guids").is_none());
         let project_line = |text: &str| text.lines().find(|l| l.contains("=IFCPROJECT(")).map(str::to_string);
@@ -6942,7 +6951,7 @@ ENDSEC;END-ISO-10303-21;"
         ] {
             run(&mut s, "modify", json!({"id": id, "params": values}));
         }
-        let path = std::env::temp_dir().join(format!("bimcraft-phasing-{}.ifc", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-phasing-{}.ifc", std::process::id()));
         run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
         let mut t = crate::engine::Session::new();
         let r = run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
@@ -7001,7 +7010,7 @@ ENDSEC;END-ISO-10303-21;"
         for (i, id) in ids.iter().enumerate() {
             run(&mut s, "modify", json!({"id": id, "params": values[i % values.len()]}));
         }
-        let path = std::env::temp_dir().join(format!("bimcraft-phasing-kinds-{}.ifc", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-phasing-kinds-{}.ifc", std::process::id()));
         run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
         let mut t = crate::engine::Session::new();
         let r = run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
@@ -7029,7 +7038,7 @@ ENDSEC;END-ISO-10303-21;"
         run(&mut s, "phase_filter", json!({"name": r#"Só o "novo""#, "new": "by-category", "existing": "not-displayed"}));
         run(&mut s, "modify", json!({"id": walls[1], "params": {"Phase Created": phase, "Design Option": format!("{set}: {option}")}}));
         run(&mut s, "modify", json!({"id": walls[2], "params": {"Phase Created": "Nova construção"}}));
-        let path = std::env::temp_dir().join(format!("bimcraft-phasing-names-{}.ifc", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-phasing-names-{}.ifc", std::process::id()));
         run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
         let mut t = crate::engine::Session::new();
         let r = run(&mut t, "open", json!({"path": path.to_str().unwrap()}));
@@ -7040,7 +7049,7 @@ ENDSEC;END-ISO-10303-21;"
         assert_eq!(held(&t.model), held(&s.model));
     }
 
-    /// The file BIMCraft writes of a house with a wall made in a later phase, one made then and taken down in another, one in
+    /// The file OpenArchiStudio writes of a house with a wall made in a later phase, one made then and taken down in another, one in
     /// an option, and the project's own filter and overrides.
     fn phased_file() -> String {
         use crate::graphics::testing::{house, run};
@@ -7066,12 +7075,12 @@ ENDSEC;END-ISO-10303-21;"
         let usual = phasing_of(&new);
         let mut s = crate::engine::Session::new();
         s.script(crate::sample::SAMPLE).unwrap();
-        // A file from another tool, and one of BIMCraft's own that uses no phases.
+        // A file from another tool, and one of OpenArchiStudio's own that uses no phases.
         for file in [meshes("0.,0.,0."), crate::ifc::export(&s.model)] {
             let i = ifc(file.as_bytes(), "x").unwrap();
             assert_eq!(phasing_of(&i.model), usual);
             assert!(held(&i.model).values().all(|v| v == &json!({})), "no element holds a phase or an option");
-            // A set another tool calls its own, with a `Phase Created` in it, isn't BIMCraft's to read.
+            // A set another tool calls its own, with a `Phase Created` in it, isn't OpenArchiStudio's to read.
             let walls: Vec<String> =
                 file.lines().filter(|l| l.contains("=IFCWALL(")).filter_map(|l| l.split('=').next().map(String::from)).collect();
             let foreign = format!(

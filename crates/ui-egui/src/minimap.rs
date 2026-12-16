@@ -4,13 +4,13 @@
 
 use std::sync::{Arc, Weak};
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Id, Model};
-use bimcraft_core::render::{self, Drawing, Rgb, View};
 use egui::{
     Color32, ColorImage, Context, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, WidgetType, pos2,
     vec2,
 };
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::render::{self, Drawing, Rgb, View};
 
 use crate::canvas::{Place, color, paint};
 use crate::lang::t;

@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::graphics::{self, VisualStyle};
-use bimcraft_core::ids::Id;
+use openarchistudio_core::graphics::{self, VisualStyle};
+use openarchistudio_core::ids::Id;
 use serde_json::json;
 
 use super::App;

@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-export-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-export-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     dir
 }

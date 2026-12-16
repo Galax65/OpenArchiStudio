@@ -7,12 +7,12 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::framing::Role;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{CEILING_HEIGHT, DEFAULT_HEIGHT, Element, Justify, Location, MAX_COORD, Model, STAIR_WIDTH, StairLine};
-use bimcraft_core::units::Units;
-use bimcraft_core::walls::{self, Axis};
+use openarchistudio_core::framing::Role;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{CEILING_HEIGHT, DEFAULT_HEIGHT, Element, Justify, Location, MAX_COORD, Model, STAIR_WIDTH, StairLine};
+use openarchistudio_core::units::Units;
+use openarchistudio_core::walls::{self, Axis};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -278,7 +278,9 @@ impl Settings {
     /// A door or a window at the point `at` of `params`: centred on its stretch of wall when the click is near the middle (`near` mm), a
     /// door of a kind that swings with its hinge, and its facing, the pointer's side of the wall or the other when Space flipped it.
     fn opening(&self, door: bool, m: &Model, near: f64, object: &mut serde_json::Map<String, Value>) {
-        let Ok(Element::Door(o) | Element::Window(o)) = bimcraft_core::opening_of(m, &Value::Object(object.clone()), door) else { return };
+        let Ok(Element::Door(o) | Element::Window(o)) = openarchistudio_core::opening_of(m, &Value::Object(object.clone()), door) else {
+            return;
+        };
         let cursor = object.get("at").and_then(|a| Some(P2(a.get(0)?.as_f64()?, a.get(1)?.as_f64()?)));
         if let Some(middle) = m.centred(&o, near) {
             object.insert("offset".into(), json!(middle));

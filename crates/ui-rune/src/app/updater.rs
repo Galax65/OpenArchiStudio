@@ -1,13 +1,13 @@
-//! The updater's slice of `App`: what the banner says (a newer BIMCraft is out, coming down, ready, being put in place), what a press on it
+//! The updater's slice of `App`: what the banner says (a newer OpenArchiStudio is out, coming down, ready, being put in place), what a press on it
 //! asks, and the two things Settings holds (the check at startup, and a check now). Checking, downloading and installing are
-//! `bimcraft-update`'s; this reads its state and passes the user's clicks on. A window starts with no updater, so a test never phones
+//! `openarchistudio-update`'s; this reads its state and passes the user's clicks on. A window starts with no updater, so a test never phones
 //! home: `lib.rs`'s `start` attaches one, and a test gives its own, on the crate's fake network.
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
-use bimcraft_update::prefs::Prefs;
-use bimcraft_update::{Note, State, Updater};
+use openarchistudio_update::prefs::Prefs;
+use openarchistudio_update::{Note, State, Updater};
 
 use super::App;
 use crate::lang::{t, tf};

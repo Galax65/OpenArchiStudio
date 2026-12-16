@@ -1,14 +1,14 @@
-//! The agent skill for writing PyAddins (`skills/bimcraft-pyaddins/SKILL.md`), built into the programs so an installed BIMCraft
-//! has it: `bimcraft-cli skill install` and PyAddins > Python's Install Skill write it where Claude Code (`~/.claude/skills`)
+//! The agent skill for writing PyAddins (`skills/openarchistudio-pyaddins/SKILL.md`), built into the programs so an installed OpenArchiStudio
+//! has it: `openarchistudio-cli skill install` and PyAddins > Python's Install Skill write it where Claude Code (`~/.claude/skills`)
 //! and Codex (`~/.agents/skills`) read skills, never over a file they didn't write, and say how to give each the MCP server.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// The skill, as the repository has it.
-pub const SKILL: &str = include_str!("../../../skills/bimcraft-pyaddins/SKILL.md");
+pub const SKILL: &str = include_str!("../../../skills/openarchistudio-pyaddins/SKILL.md");
 /// Its folder's name.
-pub const NAME: &str = "bimcraft-pyaddins";
+pub const NAME: &str = "openarchistudio-pyaddins";
 
 /// The agents that read skills, and where under the user's home folder.
 pub const AGENTS: [(&str, &str); 2] = [("Claude Code", ".claude/skills"), ("Codex", ".agents/skills")];
@@ -21,8 +21,7 @@ pub fn home() -> Option<PathBuf> {
 
 /// The line the installer writes after the skill: with the skill's `name`, it is how a later install knows the file is its
 /// own to replace.
-pub const MARKER: &str =
-    "<!-- Installed by BIMCraft (bimcraft-cli skill install, or PyAddins > Python): installing it again replaces this file. -->";
+pub const MARKER: &str = "<!-- Installed by OpenArchiStudio (openarchistudio-cli skill install, or PyAddins > Python): installing it again replaces this file. -->";
 
 /// The skill as the installer writes it: [`SKILL`], then the [`MARKER`].
 pub fn written() -> String {
@@ -85,12 +84,12 @@ pub fn installed(home: &Path) -> bool {
 pub fn mcp_commands(cli: &Path) -> Vec<String> {
     let cli = cli.display().to_string();
     let cli = if cli.contains(' ') { format!("\"{cli}\"") } else { cli };
-    vec![format!("claude mcp add bimcraft -- {cli} mcp --connect"), format!("codex mcp add bimcraft -- {cli} mcp --connect")]
+    vec![format!("claude mcp add openarchistudio -- {cli} mcp --connect"), format!("codex mcp add openarchistudio -- {cli} mcp --connect")]
 }
 
-/// The command line program beside the running one (the desktop's `bimcraft`, or `bimcraft-cli` itself).
+/// The command line program beside the running one (the desktop's `openarchistudio`, or `openarchistudio-cli` itself).
 pub fn cli_beside() -> PathBuf {
-    let name = if cfg!(windows) { "bimcraft-cli.exe" } else { "bimcraft-cli" };
+    let name = if cfg!(windows) { "openarchistudio-cli.exe" } else { "openarchistudio-cli" };
     std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name))
 }
 
@@ -104,12 +103,13 @@ mod tests {
         assert!(!installed(home.path()));
         let written = install(home.path()).unwrap();
         assert_eq!(written.len(), 2);
-        assert_eq!(written[0].1, home.path().join(".claude/skills/bimcraft-pyaddins/SKILL.md"));
-        assert_eq!(written[1].1, home.path().join(".agents/skills/bimcraft-pyaddins/SKILL.md"));
+        assert_eq!(written[0].1, home.path().join(".claude/skills/openarchistudio-pyaddins/SKILL.md"));
+        assert_eq!(written[1].1, home.path().join(".agents/skills/openarchistudio-pyaddins/SKILL.md"));
         assert!(installed(home.path()));
         assert!(std::fs::read_to_string(&written[0].1).unwrap().ends_with(&format!("\n{MARKER}\n")), "it says it wrote it");
         // An old one it wrote is replaced, one edited by hand on Windows too.
-        std::fs::write(&written[1].1, format!("---\r\nname: bimcraft-pyaddins\r\ndescription: old\r\n---\r\nold\r\n{MARKER}\r\n")).unwrap();
+        std::fs::write(&written[1].1, format!("---\r\nname: openarchistudio-pyaddins\r\ndescription: old\r\n---\r\nold\r\n{MARKER}\r\n"))
+            .unwrap();
         assert!(!installed(home.path()));
         install(home.path()).unwrap();
         assert!(installed(home.path()));
@@ -119,10 +119,10 @@ mod tests {
     fn a_file_the_installer_did_not_write_is_never_written_over() {
         let home = tempfile::tempdir().unwrap();
         let written = install(home.path()).unwrap();
-        let old = format!("---\nname: bimcraft-pyaddins\ndescription: old\n---\nold\n{MARKER}\n");
+        let old = format!("---\nname: openarchistudio-pyaddins\ndescription: old\n---\nold\n{MARKER}\n");
         // The user's own skill of that name, a file with no frontmatter, another skill with the marker pasted in.
         let other = format!("---\nname: other\n---\n{MARKER}\n");
-        for theirs in ["---\nname: bimcraft-pyaddins\ndescription: mine\n---\nmine\n", "notes\n", other.as_str()] {
+        for theirs in ["---\nname: openarchistudio-pyaddins\ndescription: mine\n---\nmine\n", "notes\n", other.as_str()] {
             std::fs::write(&written[0].1, &old).unwrap();
             std::fs::write(&written[1].1, theirs).unwrap();
             let e = install(home.path()).unwrap_err();
@@ -139,14 +139,14 @@ mod tests {
 
     #[test]
     fn the_skill_names_itself_and_says_when_to_use_it() {
-        assert!(SKILL.starts_with("---\nname: bimcraft-pyaddins\ndescription: "));
+        assert!(SKILL.starts_with("---\nname: openarchistudio-pyaddins\ndescription: "));
         assert!(SKILL.contains("pyaddin_save") && SKILL.contains("pyaddin_run"));
     }
 
     #[test]
     fn the_mcp_commands_quote_a_path_with_spaces() {
-        let c = mcp_commands(Path::new("/opt/BIM Craft/bimcraft-cli"));
-        assert_eq!(c[0], "claude mcp add bimcraft -- \"/opt/BIM Craft/bimcraft-cli\" mcp --connect");
-        assert!(c[1].starts_with("codex mcp add bimcraft -- "));
+        let c = mcp_commands(Path::new("/opt/BIM Craft/openarchistudio-cli"));
+        assert_eq!(c[0], "claude mcp add openarchistudio -- \"/opt/BIM Craft/openarchistudio-cli\" mcp --connect");
+        assert!(c[1].starts_with("codex mcp add openarchistudio -- "));
     }
 }

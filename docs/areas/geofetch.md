@@ -31,11 +31,11 @@ a host name, no port), added to the allow-list by name.
 
 OpenStreetMap data is (c) OpenStreetMap contributors under the ODbL. `GeoSource::attribution` has the wording and the command's reply
 carries it; the desktop must show it with the data. Overpass's public servers ask for fair use (one request at a time, small boxes, a
-User-Agent that says who is asking: BIMCraft's does). The tile policy was read on 2026-12-08: address, User-Agent, cache time, on-view fetching and the map's credit meet it.
+User-Agent that says who is asking: OpenArchiStudio's does). The tile policy was read on 2026-12-08: address, User-Agent, cache time, on-view fetching and the map's credit meet it.
 
 ## The desktop does not phone home unasked, or in a Flatpak
 
-`Geofetch::desktop` gives none when `BIMCRAFT_NO_NETWORK` is set or in a Flatpak (which is not given the network). The cache folder is
+`Geofetch::desktop` gives none when `OPENARCHISTUDIO_NO_NETWORK` is set or in a Flatpak (which is not given the network). The cache folder is
 `cache` beside the settings file (`geofetch::cache_dir(favorites::default_path())`); with none, nothing is kept.
 
 ## The Massing tab's site tools
@@ -54,9 +54,9 @@ the site as it was. The masses an import made or updated are selected, and its b
 through `mcp --connect`, a script's and the assistant's fetch on the window's thread. A plugin, a Co-Work guest and a session that may
 only read never fetch.
 
-`apps/bimcraft/src/main.rs` is the only place that builds the fetcher (`session.geo = Geofetch::desktop(..)`): `ui-egui` never names
-`bimcraft-geofetch` or an HTTP crate (`the_window_library_fetches_only_through_what_the_app_attaches` reads the manifests). Where
-`desktop` gives none (`BIMCRAFT_NO_NETWORK`, a Flatpak) the box says there is no network and its Fetch is off.
+`apps/openarchistudio/src/main.rs` is the only place that builds the fetcher (`session.geo = Geofetch::desktop(..)`): `ui-egui` never names
+`openarchistudio-geofetch` or an HTTP crate (`the_window_library_fetches_only_through_what_the_app_attaches` reads the manifests). Where
+`desktop` gives none (`OPENARCHISTUDIO_NO_NETWORK`, a Flatpak) the box says there is no network and its Fetch is off.
 
 ## The map the picker is drawn on
 
@@ -64,11 +64,11 @@ only read never fetch.
 OpenStreetMap's standard tiles, `https://tile.openstreetmap.org/{z}/{x}/{y}.png` (one host, in `Allow::standard`), one tile at a time,
 only when the picker is on screen and shows it: decoded to RGBA (a palette, grey or 16-bit PNG is brought to 8-bit colour; 256 x 256
 only, a header that claims more is refused before anything is made), kept two weeks (the tile policy asks for at least a week), a
-reply that is not a tile is kept nowhere. The usage policy (operations.osmfoundation.org/policies/tiles) is kept to: BIMCraft's own
+reply that is not a tile is kept nowhere. The usage policy (operations.osmfoundation.org/policies/tiles) is kept to: OpenArchiStudio's own
 `User-Agent`, caching, no bulk fetching or fetching ahead, two connections at most (the window's loader has two threads and drops
 what is no longer in view), and the credit, "© OpenStreetMap contributors", in the corner of the map. **Read the policy before
 shipping**: the sandbox that built this could not open it, and heavy use (many users) may need a tile server of the project's own.
-The pure part is `bimcraft_core::map` (a view of the map, its pixels, pan, zoom about a point, the tiles that cover a window, a drag as
+The pure part is `openarchistudio_core::map` (a view of the map, its pixels, pan, zoom about a point, the tiles that cover a window, a drag as
 a box, a graticule); `Prefetched` hands `tile` on to the real fetcher.
 
 ## Not yet

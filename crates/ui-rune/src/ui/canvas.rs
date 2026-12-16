@@ -1,7 +1,7 @@
 //! The middle of the window: the canvas of the view on screen, one for each kind of view. A plan has the plan canvas; a section or an
 //! elevation, a sheet and the 3D view have a picture made on a thread of their own; a schedule is a grid.
 
-use bimcraft_core::render::Rgb;
+use openarchistudio_core::render::Rgb;
 use rune::tok::Theme;
 use rune::{El, el};
 

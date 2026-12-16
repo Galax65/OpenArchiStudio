@@ -1,11 +1,11 @@
-# The website as a container image on GitHub's registry: ghcr.io/ipedrax/bimcraft-website. A machine of our own pulls it
+# The website as a container image on GitHub's registry: ghcr.io/${{ github.repository_owner }}/openarchistudio-website. A machine of our own pulls it
 # (website-main/deploy/). Built on every change to website-main on main, after the server's own test; other branches only
 # build it, to see that it builds. The download links need no new image when a release comes out: they ask GitHub.
 name: Website image
 
 on:
   push:
-    branches: [main, 'IPedrax-Test/website-image']
+    branches: [main, 'work/website-image']
     paths: ['website-main/**', '.github/workflows/website-image.yml']
   workflow_dispatch:
 
@@ -47,7 +47,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: ${{ github.ref == 'refs/heads/main' }}
           tags: |
-            ghcr.io/ipedrax/bimcraft-website:latest
-            ghcr.io/ipedrax/bimcraft-website:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/openarchistudio-website:latest
+            ghcr.io/${{ github.repository_owner }}/openarchistudio-website:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

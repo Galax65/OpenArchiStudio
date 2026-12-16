@@ -6,9 +6,9 @@
 //! Not here from egui: a click within 10 px of another adaptive instance's point snapping exactly onto it, and the grips of an adaptive
 //! instance selected alone (a drag of one is `adaptive_move`): the project's grips are `grips.rs`, which only knows the ends of a line.
 
-use bimcraft_core::adaptive::Frame;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
+use openarchistudio_core::adaptive::Frame;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
 use serde_json::{Map, Value, json};
 
 use crate::app::App;

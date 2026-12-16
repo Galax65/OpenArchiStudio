@@ -118,7 +118,7 @@ fn the_browsers_families_list_grids_and_a_right_click_deletes_an_unused_axis_typ
     h.run();
     press(&mut h, "Delete Type");
     assert!(!h.state().session.model.grid_types.contains_key("Spare Axis"));
-    assert!(h.state().session.model.library.id(&bimcraft_core::library::Kind::GridType, "Spare Axis").is_none());
+    assert!(h.state().session.model.library.id(&openarchistudio_core::library::Kind::GridType, "Spare Axis").is_none());
 }
 
 /// A click on the checkbox of the spare wall type, scrolled to first: the list holds scores of rows and the box is far down it.

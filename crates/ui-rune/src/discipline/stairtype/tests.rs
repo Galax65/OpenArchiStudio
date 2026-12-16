@@ -1,7 +1,7 @@
 //! A stair type's dialog, with no window: the type of the stair selected, the sizes that apply to what carries it, the rules ticked, what is
 //! sent to the `type` command and the refusals in words.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use super::*;
 use crate::app::App;

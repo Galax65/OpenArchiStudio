@@ -5,9 +5,9 @@
 //! `options`): what the command refuses (an OmniClass number that isn't digits and dots, Work Plane-Based on a door) is said in the dialog,
 //! which stays open. Nothing reaches the draft before that, so Cancel only closes it.
 
-use bimcraft_core::family::{Category, Expr, Family};
-use bimcraft_core::model::{MAX_COORD, Operation};
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::{Category, Expr, Family};
+use openarchistudio_core::model::{MAX_COORD, Operation};
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 

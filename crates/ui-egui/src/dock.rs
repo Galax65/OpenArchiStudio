@@ -7,8 +7,8 @@
 //! so it can be tested and kept in the settings file; the view that takes the tools is the active one
 //! ([`BimApp::sheet`]): any other on screen draws as it is, and a click on it makes it the active one.
 
-use bimcraft_i18n::msg;
-use bimcraft_plugin::{Dock as PluginDock, PluginPanel, Widget};
+use openarchistudio_i18n::msg;
+use openarchistudio_plugin::{Dock as PluginDock, PluginPanel, Widget};
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +30,7 @@ use crate::{BimApp, Sheet, icon_button};
 pub enum Palette {
     Properties,
     Browser,
-    /// BIMCraft's tools, in place of the ribbon: Rev, which has the ribbon, never shows it.
+    /// OpenArchiStudio's tools, in place of the ribbon: Rev, which has the ribbon, never shows it.
     Tools,
     /// The chat with a model that manages the project (`assistant.rs`): closed until the user opens it.
     Assistant,
@@ -69,7 +69,7 @@ thread_local! {
     static PLUGIN_PALETTES: RefCell<Vec<&'static PluginPalette>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Puts the panels of the plugins just read in the registry, in the order [`Plugins::panels`](bimcraft_plugin::Plugins::panels)
+/// Puts the panels of the plugins just read in the registry, in the order [`Plugins::panels`](openarchistudio_plugin::Plugins::panels)
 /// gave them. Their strings are kept for the session: a palette's name is `&'static str`, as every built-in palette's is.
 pub fn set_plugin_palettes(panels: &[PluginPanel]) {
     let old = plugin_palettes();
@@ -152,7 +152,7 @@ impl Palette {
     }
 
     /// The palettes the user switches: every known one but the Tools palette. Tools is the tools' surface in another dress — the
-    /// ribbon's place in Rev, the left column in BIMCraft — not a palette, so Settings, the Palettes menu, View > User Interface and the
+    /// ribbon's place in Rev, the left column in OpenArchiStudio — not a palette, so Settings, the Palettes menu, View > User Interface and the
     /// preset editor leave it out, as they leave the ribbon out. `known` stays the layout's list, Tools included.
     pub fn switchable() -> Vec<Palette> {
         Self::known().into_iter().filter(|p| *p != Palette::Tools).collect()
@@ -186,7 +186,7 @@ impl Palette {
         }
     }
 
-    /// What its title and tab say in the profile this frame wears: BIMCraft calls Properties the Inspector and the Project
+    /// What its title and tab say in the profile this frame wears: OpenArchiStudio calls Properties the Inspector and the Project
     /// Browser the Navigator. A plugin's palette is named by its plugin and its panel's title; [`Palette::title`] puts
     /// `Plugin:` before them.
     pub fn label(self) -> &'static str {
@@ -324,7 +324,7 @@ pub struct Docking {
 }
 
 impl Default for Docking {
-    /// BIMCraft's: the tools down the left, the Inspector over the Navigator down the right.
+    /// OpenArchiStudio's: the tools down the left, the Inspector over the Navigator down the right.
     fn default() -> Docking {
         Docking {
             left: vec![Stack::of(Palette::Tools)],
@@ -919,7 +919,7 @@ impl BimApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let name = shown.title();
-                // The Tools palette is BIMCraft's ribbon in another dress: like the ribbon, no box closes it.
+                // The Tools palette is OpenArchiStudio's ribbon in another dress: like the ribbon, no box closes it.
                 if shown != Palette::Tools && icon_button(ui, Icon::Close, &tf("Close {}", &[&name])).clicked() {
                     self.docking.take(shown);
                 }

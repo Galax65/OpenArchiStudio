@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::engine::{FileStep, PlanStep, ScriptMode, ScriptPlan, Session};
 
 fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-macro-files-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-macro-files-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -52,7 +52,7 @@ fn files(plan: &ScriptPlan) -> Vec<&FileStep> {
 #[test]
 fn save_is_a_barrier_with_one_undo_step_on_each_side_and_the_file_holds_the_first() {
     let dir = dir("save-barrier");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let mut s = Session::new();
     let text = format!("{}\nsave {{\"path\": {}}}\n{}", wall(0.0), json!(a), wall(4000.0));
     let report = run(&mut s, &text);
@@ -74,9 +74,9 @@ fn save_is_a_barrier_with_one_undo_step_on_each_side_and_the_file_holds_the_firs
 #[test]
 fn try_writes_nothing_and_stops_after_an_open() {
     let dir = dir("try");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
-    let c = dir.join("c.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
+    let c = dir.join("c.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
     s.execute("save", &json!({"path": a})).unwrap();
@@ -103,8 +103,8 @@ fn try_writes_nothing_and_stops_after_an_open() {
 #[test]
 fn open_saves_the_changed_project_to_its_own_file_and_opens_the_other() {
     let dir = dir("open");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     {
         let mut made = Session::new();
         made.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
@@ -132,7 +132,7 @@ fn open_saves_the_changed_project_to_its_own_file_and_opens_the_other() {
 #[test]
 fn an_open_template_saves_the_changed_project_and_starts_a_new_one_without_a_file() {
     let dir = dir("open-template");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let template = dir.join("house.bimt");
     {
         let mut made = Session::new();
@@ -154,7 +154,7 @@ fn an_open_template_saves_the_changed_project_and_starts_a_new_one_without_a_fil
 #[test]
 fn a_changed_project_without_a_file_is_refused_until_discarded() {
     let dir = dir("never-saved");
-    let b = dir.join("b.bimc");
+    let b = dir.join("b.arch");
     {
         let mut made = Session::new();
         made.execute("wall", &json!({"points": [[0, 0], [3000, 0]]})).unwrap();
@@ -172,7 +172,7 @@ fn a_changed_project_without_a_file_is_refused_until_discarded() {
     // `new` refuses it the same way before it writes anything.
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
-    let c = dir.join("c.bimc");
+    let c = dir.join("c.arch");
     let e = s.script_plan(&format!("new {{\"file\": {}}}", json!(c)), true).unwrap_err();
     assert!(e.contains("never been saved"), "{e}");
     assert!(!c.exists());
@@ -182,8 +182,8 @@ fn a_changed_project_without_a_file_is_refused_until_discarded() {
 #[test]
 fn new_writes_an_empty_project_after_saving_the_changed_one_and_refuses_overwriting() {
     let dir = dir("new");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
     s.execute("save", &json!({"path": a})).unwrap();
@@ -210,7 +210,7 @@ fn new_writes_an_empty_project_after_saving_the_changed_one_and_refuses_overwrit
 #[test]
 fn new_without_a_file_starts_an_empty_project_and_save_writes_it() {
     let dir = dir("new-no-file");
-    let c = dir.join("c.bimc");
+    let c = dir.join("c.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
     // The session has no file: `new` without a path may not discard it.
@@ -228,7 +228,7 @@ fn new_without_a_file_starts_an_empty_project_and_save_writes_it() {
 #[test]
 fn a_save_before_new_makes_the_project_clean_so_new_without_a_file_may_follow() {
     let dir = dir("save-then-new");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
     // The session had no file and unsaved changes, but the save before `new` gives it both a file and a clean model.
@@ -243,7 +243,7 @@ fn a_save_before_new_makes_the_project_clean_so_new_without_a_file_may_follow() 
 #[test]
 fn references_do_not_cross_a_file_barrier() {
     let dir = dir("references");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let s = Session::new();
     let text = format!("@w = {}\nsave {{\"path\": {}}}\ndelete {{\"ids\": [\"@w\"]}}", wall(0.0), json!(a));
     let e = s.script_plan(&text, true).unwrap_err();
@@ -257,8 +257,8 @@ fn references_do_not_cross_a_file_barrier() {
 #[test]
 fn an_error_before_a_file_command_leaves_it_undone_and_one_after_open_keeps_the_new_project() {
     let dir = dir("errors");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     for path in [&a, &b] {
         let mut made = Session::new();
         made.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
@@ -286,8 +286,8 @@ fn run_err(s: &mut Session, text: &str) -> String {
 #[test]
 fn an_error_after_open_in_a_later_file_command_leaves_the_opened_project() {
     let dir = dir("open-then-bad-save");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     {
         let mut made = Session::new();
         made.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
@@ -298,7 +298,7 @@ fn an_error_after_open_in_a_later_file_command_leaves_the_opened_project() {
     }
     let mut s = Session::new();
     s.execute("open", &json!({"path": a})).unwrap();
-    let missing = dir.join("nowhere").join("c.bimc");
+    let missing = dir.join("nowhere").join("c.arch");
     let text = format!("open {{\"path\": {}}}\nsave {{\"path\": {}}}", json!(b), json!(missing));
     // The plan checks only up to the open: the save after it is the new project's, found when it runs.
     let plan = s.script_plan(&text, true).unwrap();
@@ -312,7 +312,7 @@ fn an_error_after_open_in_a_later_file_command_leaves_the_opened_project() {
 #[test]
 fn try_with_an_error_before_open_touches_nothing() {
     let dir = dir("try-error");
-    let b = dir.join("b.bimc");
+    let b = dir.join("b.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
     {
@@ -330,7 +330,7 @@ fn try_with_an_error_before_open_touches_nothing() {
 #[test]
 fn a_script_from_outside_a_window_refuses_every_file_command() {
     let dir = dir("outside");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let s = Session::new();
     let e = s.script_plan(&format!("save {{\"path\": {}}}", json!(a)), false).unwrap_err();
     assert!(e.contains("touches no file") && e.contains("save"), "{e}");
@@ -344,7 +344,7 @@ fn a_script_from_outside_a_window_refuses_every_file_command() {
 #[test]
 fn read_only_and_a_cowork_guest_refuse_file_commands() {
     let dir = dir("refused");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let mut s = Session::new();
     s.read_only = Some("test");
     let plan = s.script_plan(&format!("save {{\"path\": {}}}", json!(a)), true).unwrap();
@@ -379,12 +379,12 @@ fn a_save_without_a_path_or_a_file_is_an_error_and_an_export_is_a_copy() {
 #[test]
 fn a_new_in_a_folder_that_is_not_there_is_refused_before_the_current_project_is_saved() {
     let dir = dir("no-folder");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
     s.execute("save", &json!({"path": a})).unwrap();
     s.execute("wall", &json!({"points": [[0, 3000], [8000, 3000]]})).unwrap();
-    let missing = dir.join("nowhere").join("b.bimc");
+    let missing = dir.join("nowhere").join("b.arch");
     let e = s.script_plan(&format!("new {{\"file\": {}}}", json!(missing)), true).unwrap_err();
     assert!(e.contains("nowhere") && e.contains("No such file or directory"), "{e}");
     assert_eq!(counts(&a)["wall"], 1, "the current project was not auto-saved for nothing");

@@ -2,8 +2,8 @@
 //! what applying one adapts. Everything shown is the core's own (`TechnicalStandard`), so egui's tables of each standard's pens, margins
 //! and folds (strings written in that window) are not repeated here; Apply is the `standard` command.
 
-use bimcraft_core::model::Model;
-use bimcraft_core::standards::TechnicalStandard;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::standards::TechnicalStandard;
 use rune::TextEdit;
 use serde_json::json;
 

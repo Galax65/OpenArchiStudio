@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bimcraft_core::geom::{self, P2};
-use bimcraft_core::model::{Element, Id, Model};
 use egui::{Align2, FontId, Modifiers, Painter, Pos2, Shape, Stroke, Ui, vec2};
+use openarchistudio_core::geom::{self, P2};
+use openarchistudio_core::model::{Element, Id, Model};
 use serde_json::json;
 
 use crate::lang::{t, tf};

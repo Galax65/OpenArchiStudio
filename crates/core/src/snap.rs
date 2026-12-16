@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 
 use crate::curves::Curve;
 use crate::geom::{self, P2, micron};

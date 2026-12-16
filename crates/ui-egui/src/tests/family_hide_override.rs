@@ -6,9 +6,9 @@
 use super::family_selection::command;
 use super::family_views::{around, click_family, darkest, editor, open, select_form, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
 use egui::Color32;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::views::{Side, Which};
 
 /// Two boxes from Ref. Level to 2 m, A west of B, and a plane of the family's own, Edge, west of both.
 const BOXES: &str = r#"family {"name": "Boxes", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}, {"profile": [[1500, 300], [2000, 300], [2000, 600], [1500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}]}"#;
@@ -230,10 +230,10 @@ fn hide_and_override_work_in_3d_too() {
 }
 
 /// Box A hidden and revealed in the plan, and View-Specific Element Graphics, in the three looks, when
-/// `BIMCRAFT_FAMILY_HIDE_IN_VIEW_DUMP` names a folder.
+/// `OPENARCHISTUDIO_FAMILY_HIDE_IN_VIEW_DUMP` names a folder.
 #[test]
 fn family_hide_and_override_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_HIDE_IN_VIEW_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_HIDE_IN_VIEW_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOXES);
@@ -285,13 +285,13 @@ fn keys_are_the_override_dialogs_while_it_is_open() {
 const VOIDED: &str = r#"family {"name": "Voided", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [1000, 0], [1000, 600], [0, 600]], "to": 2000}, {"profile": [[800, 0], [1800, 0], [1800, 600], [800, 600]], "to": 2000}, {"profile": [[600, 200], [1200, 200], [1200, 400], [600, 400]], "from": -10, "to": 2010, "void": true}]}"#;
 
 /// Red, cut and seen.
-fn red() -> bimcraft_core::graphics::Override {
-    let s = bimcraft_core::graphics::Style { color: Some([230, 0, 0]), ..Default::default() };
-    bimcraft_core::graphics::Override { projection: s.clone(), cut: s, ..Default::default() }
+fn red() -> openarchistudio_core::graphics::Override {
+    let s = openarchistudio_core::graphics::Style { color: Some([230, 0, 0]), ..Default::default() };
+    openarchistudio_core::graphics::Override { projection: s.clone(), cut: s, ..Default::default() }
 }
 
 /// View `which`'s override of form `i` set to `o`, as Override Graphics' OK sets it.
-fn set_override(h: &mut Harness<BimApp>, which: Option<Which>, i: usize, o: bimcraft_core::graphics::Override) {
+fn set_override(h: &mut Harness<BimApp>, which: Option<Which>, i: usize, o: openarchistudio_core::graphics::Override) {
     let ed = h.state_mut().active_family_mut().unwrap();
     let g = ed.form_guid(i).unwrap();
     let mut graphics = ed.views.kept.graphics_of(which);

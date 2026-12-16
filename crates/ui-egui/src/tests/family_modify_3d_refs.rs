@@ -70,11 +70,11 @@ fn mirror_pick_axis_in_3d_refuses_a_line_along_the_planes_normal_and_a_plane_par
     use super::family_drag_move::ed;
     // An upright reference line, on Center (Front/Back): square to Ref. Level, it is a point on it.
     let mut h = mirroring();
-    ed(&mut h).lines.push(bimcraft_core::family::RefLine {
-        guid: bimcraft_core::ids::Guid::new(),
+    ed(&mut h).lines.push(openarchistudio_core::family::RefLine {
+        guid: openarchistudio_core::ids::Guid::new(),
         start: [1400.0, 0.0, 0.0],
         end: [1400.0, 0.0, 900.0],
-        host: bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::CENTER_FRONT_BACK),
+        host: openarchistudio_core::family::PlaneRef::Plane(openarchistudio_core::family::CENTER_FRONT_BACK),
         ..Default::default()
     });
     h.run();
@@ -84,8 +84,8 @@ fn mirror_pick_axis_in_3d_refuses_a_line_along_the_planes_normal_and_a_plane_par
     assert!(status(&h).contains("square to the work plane"), "{}", status(&h));
     // A plane level with Ref. Level, 600 over it: it crosses the plane nowhere.
     let mut h = mirroring();
-    let shelf: bimcraft_core::family::RefPlane = serde_json::from_value(serde_json::json!({
-        "guid": bimcraft_core::ids::Guid::new(), "name": "Shelf", "start": [-500, 800, 600], "end": [500, 800, 600], "up": [0, 1, 0]
+    let shelf: openarchistudio_core::family::RefPlane = serde_json::from_value(serde_json::json!({
+        "guid": openarchistudio_core::ids::Guid::new(), "name": "Shelf", "start": [-500, 800, 600], "end": [500, 800, 600], "up": [0, 1, 0]
     }))
     .unwrap();
     ed(&mut h).planes.push(shelf);
@@ -172,7 +172,7 @@ fn align_in_3d_moves_what_is_picked_second_onto_the_reference_and_its_padlock_lo
     click_at(&mut h, at);
     assert_eq!(editor(&h).dimensions.len(), dims + 1, "{}", status(&h));
     let d = editor(&h).dimensions.last().unwrap().clone();
-    assert!(d.alignment && d.is_locked(0) && d.view == bimcraft_core::family::constraints::DimView::Plan, "{d:?}");
+    assert!(d.alignment && d.is_locked(0) && d.view == openarchistudio_core::family::constraints::DimView::Plan, "{d:?}");
 }
 
 #[test]
@@ -192,11 +192,11 @@ fn align_in_3d_says_why_where_it_takes_nothing() {
 }
 
 /// Mirror - Pick Axis over Edge, Offset over the reference line and Align's padlock, in {3D} in the three looks, when
-/// `BIMCRAFT_MODIFY_3D_REFERENCES_DUMP` names a folder.
+/// `OPENARCHISTUDIO_MODIFY_3D_REFERENCES_DUMP` names a folder.
 #[test]
 fn references_in_3d_screenshots() {
     use super::family_drag_move::family_with;
-    let Ok(dir) = std::env::var("BIMCRAFT_MODIFY_3D_REFERENCES_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_MODIFY_3D_REFERENCES_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
     for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         for name in ["mirror", "offset", "align"] {
@@ -248,9 +248,9 @@ fn references_in_3d_screenshots() {
 
 /// A reference plane of the family's own through `start` and `end`, `up` the other way it runs, put straight into the
 /// editor; its GUID.
-fn plane(h: &mut Harness<BimApp>, start: [f64; 3], end: [f64; 3], up: [f64; 3]) -> bimcraft_core::ids::Guid {
-    let guid = bimcraft_core::ids::Guid::new();
-    let p: bimcraft_core::family::RefPlane =
+fn plane(h: &mut Harness<BimApp>, start: [f64; 3], end: [f64; 3], up: [f64; 3]) -> openarchistudio_core::ids::Guid {
+    let guid = openarchistudio_core::ids::Guid::new();
+    let p: openarchistudio_core::family::RefPlane =
         serde_json::from_value(serde_json::json!({"guid": guid, "start": start, "end": end, "up": up})).unwrap();
     super::family_drag_move::ed(h).planes.push(p);
     h.run();
@@ -298,13 +298,13 @@ fn align_in_3d_takes_a_plane_drawn_along_the_normal_and_refuses_one_level_with_t
 
 /// Box A's top (300 high) aligned onto a plane level 600 high, in {3D} with work plane `work` (none: Ref. Level); the
 /// padlock's view, if one is offered, then clicked.
-fn top_onto_a_shelf(work: Option<[[f64; 3]; 3]>) -> (Harness<'static, BimApp>, Option<bimcraft_core::family::constraints::DimView>) {
+fn top_onto_a_shelf(work: Option<[[f64; 3]; 3]>) -> (Harness<'static, BimApp>, Option<openarchistudio_core::family::constraints::DimView>) {
     use super::family_drag_move::ed;
     let mut h = zoomed();
     plane(&mut h, [-500.0, 800.0, 600.0], [500.0, 800.0, 600.0], [0.0, 1.0, 0.0]);
     if let Some([s, e, u]) = work {
         let w = plane(&mut h, s, e, u);
-        ed(&mut h).views.set_work_plane(bimcraft_core::family::PlaneRef::Plane(w));
+        ed(&mut h).views.set_work_plane(openarchistudio_core::family::PlaneRef::Plane(w));
         h.run();
     }
     command(&mut h, "Align");
@@ -325,7 +325,7 @@ fn top_onto_a_shelf(work: Option<[[f64; 3]; 3]>) -> (Harness<'static, BimApp>, O
 #[test]
 fn align_in_3d_locks_with_the_view_that_sees_the_work_plane_flat_and_offers_no_padlock_on_an_oblique_one() {
     use super::family_views::editor;
-    use bimcraft_core::family::constraints::DimView;
+    use openarchistudio_core::family::constraints::DimView;
     // Center (Front/Back), upright through the origin facing front: the Front elevation's lock.
     let (h, view) = top_onto_a_shelf(Some([[-1000.0, 0.0, 0.0], [1000.0, 0.0, 0.0], [0.0, 0.0, 1.0]]));
     assert_eq!(view, Some(DimView::Front));

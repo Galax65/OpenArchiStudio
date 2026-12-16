@@ -1,7 +1,7 @@
 //! Groups through the app, with no window: the engine makes and keeps them, the selection and the menu follow what is selected.
 
-use bimcraft_core::groups as core_groups;
-use bimcraft_core::model::Element;
+use openarchistudio_core::groups as core_groups;
+use openarchistudio_core::model::Element;
 use serde_json::{Value, json};
 
 use crate::app::App;

@@ -3,8 +3,8 @@
 //! forms says which a void cuts: the ones listed above it), Delete, Select. Moving gives the forms again in their new order with each
 //! form's id and GUID, so every GUID stays with its form and the dimensions measuring to it; the selection follows.
 
-use bimcraft_core::family::Family;
-use bimcraft_core::ids::{Guid, Id};
+use openarchistudio_core::family::Family;
+use openarchistudio_core::ids::{Guid, Id};
 use serde_json::{Value, json};
 
 use super::{connector, form, symbol};
@@ -52,7 +52,7 @@ pub fn lists(family: &Family) -> Lists {
 fn key(id: Id, guid: Guid) -> Result<Value, String> {
     if !guid.is_nil() {
         Ok(json!(guid))
-    } else if !bimcraft_core::ids::unset(&id) {
+    } else if !openarchistudio_core::ids::unset(&id) {
         Ok(json!(id))
     } else {
         Err(crate::lang::t("It has no id yet: apply what is open first").to_string())

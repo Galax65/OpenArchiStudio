@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Element;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Element;
 use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 

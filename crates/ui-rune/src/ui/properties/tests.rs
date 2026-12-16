@@ -1,7 +1,7 @@
 //! The palette driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view, a tap on a row's editor, and
 //! what the model and the palette say afterwards. The rows mount after the first frames and fade in, so each tap follows a few dozen frames.
 
-use bimcraft_core::model::Id;
+use openarchistudio_core::model::Id;
 use rune::{Env, Runtime, TextEdit};
 
 use crate::app::App;

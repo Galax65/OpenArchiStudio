@@ -17,7 +17,7 @@
       "test",
       "--locked",
       "-p",
-      "bimcraft-ui-egui",
+      "openarchistudio-ui-egui",
       "the_browser_lists_the_corner_mullion_family_and_its_rotation_is_typed_in_degrees",
       "--",
       "--test-threads=2"
@@ -33,7 +33,7 @@
       "test",
       "--locked",
       "-p",
-      "bimcraft-core",
+      "openarchistudio-core",
       "units::tests",
       "--",
       "--test-threads=2"
@@ -82,9 +82,9 @@
       "--locked",
       "--workspace",
       "--exclude",
-      "bimcraft",
+      "openarchistudio",
       "--exclude",
-      "bimcraft-ui-egui",
+      "openarchistudio-ui-egui",
       "--",
       "--test-threads=2"
     ],
@@ -100,9 +100,9 @@
       "--locked",
       "--workspace",
       "--exclude",
-      "bimcraft",
+      "openarchistudio",
       "--exclude",
-      "bimcraft-ui-egui",
+      "openarchistudio-ui-egui",
       "--",
       "--test-threads=2"
     ],

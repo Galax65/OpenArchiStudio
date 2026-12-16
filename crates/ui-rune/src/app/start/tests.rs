@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::clip::Mode;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rune-start-{}-{name}", std::process::id()));
@@ -14,7 +14,7 @@ fn folder(name: &str) -> PathBuf {
 
 /// What is built in the project: its elements but the levels, which a new project has.
 fn built(app: &App) -> usize {
-    app.session.model.elements.iter().filter(|(_, e)| !matches!(e, bimcraft_core::model::Element::Level(_))).count()
+    app.session.model.elements.iter().filter(|(_, e)| !matches!(e, openarchistudio_core::model::Element::Level(_))).count()
 }
 
 #[test]
@@ -35,17 +35,17 @@ fn a_file_saved_or_opened_is_put_first_in_the_recent_files_beside_the_settings()
     let dir = folder("recent");
     let mut app = App::sample();
     app.prefs.path = Some(dir.join("settings.json"));
-    let (a, b) = (dir.join("a.bimc"), dir.join("b.bimc"));
+    let (a, b) = (dir.join("a.arch"), dir.join("b.arch"));
     assert!(app.save_as(a.clone()), "{:?}", app.message);
     assert!(app.save_as(b.clone()), "{:?}", app.message);
     app.open_start();
     let shown = app.dialogs.start.as_ref().map(|d| d.recent.clone()).unwrap_or_default();
     assert_eq!(shown.len(), 2, "{shown:?}");
-    assert!(shown[0].ends_with("b.bimc") && shown[1].ends_with("a.bimc"), "newest first: {shown:?}");
+    assert!(shown[0].ends_with("b.arch") && shown[1].ends_with("a.arch"), "newest first: {shown:?}");
     // Opening the older one from the dialog puts it first again.
     assert!(app.start_open(&a), "{:?}", app.dialogs.start.as_ref().map(|d| &d.error));
     app.open_start();
-    assert!(app.dialogs.start.as_ref().is_some_and(|d| d.recent.first().is_some_and(|p| p.ends_with("a.bimc"))));
+    assert!(app.dialogs.start.as_ref().is_some_and(|d| d.recent.first().is_some_and(|p| p.ends_with("a.arch"))));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -54,7 +54,7 @@ fn a_file_that_will_not_open_is_said_in_the_dialog_and_the_project_stays() {
     let mut app = App::sample();
     let before = built(&app);
     app.open_start();
-    assert!(!app.start_open(Path::new("/no/such/project.bimc")));
+    assert!(!app.start_open(Path::new("/no/such/project.arch")));
     assert!(app.dialogs.start.as_ref().is_some_and(|d| d.error.is_some()), "the dialog stays open with the reason");
     assert_eq!(built(&app), before);
 }
@@ -95,7 +95,7 @@ fn a_template_is_added_to_the_list_and_taken_out_again_and_the_file_it_names_sta
 #[test]
 fn a_paste_waiting_and_a_length_typed_do_not_outlive_the_project_they_were_begun_in() {
     let dir = folder("pending");
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     assert!(App::sample().save_as(file.clone()));
     for name in ["the sample house", "New", "a recent file", "the topbar's Open"] {
         let mut app = App::sample();

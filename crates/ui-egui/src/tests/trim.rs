@@ -1,5 +1,5 @@
 use super::*;
-use bimcraft_core::{curves::Curve, sketch::SketchLine};
+use openarchistudio_core::{curves::Curve, sketch::SketchLine};
 
 fn sketching(lines: Vec<SketchLine>) -> Harness<'static, BimApp> {
     let mut h = app(BOX);

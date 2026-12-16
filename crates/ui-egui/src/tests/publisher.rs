@@ -31,7 +31,7 @@ fn lowest(h: &mut Harness<BimApp>, label: &str) {
 }
 
 fn folder(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-publisher-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-publisher-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -230,16 +230,16 @@ fn an_entrys_settings_are_the_export_dialogs_and_cancel_puts_them_back() {
     assert!(h.query_by_label("PDF Settings").is_some(), "the window is named for the format");
     pick(&mut h, Role::RadioButton, "Greyscale");
     let colour = |h: &Harness<BimApp>| h.state().publisher.as_ref().unwrap().draft.folders[0].entries[0].options.page.colour;
-    assert_eq!(colour(&h), bimcraft_core::export::page::Colour::Grey);
+    assert_eq!(colour(&h), openarchistudio_core::export::page::Colour::Grey);
     press(&mut h, "Cancel");
-    assert_eq!(colour(&h), bimcraft_core::export::page::Colour::Colour, "Cancel puts them back");
+    assert_eq!(colour(&h), openarchistudio_core::export::page::Colour::Colour, "Cancel puts them back");
     press(&mut h, "Settings…");
     pick(&mut h, Role::RadioButton, "Black and white");
     press(&mut h, "OK");
-    assert_eq!(colour(&h), bimcraft_core::export::page::Colour::Black);
+    assert_eq!(colour(&h), openarchistudio_core::export::page::Colour::Black);
     lowest(&mut h, "Save");
     let saved = &h.state().session.model.publish_sets["Issue"].folders[0].entries[0];
-    assert_eq!(saved.options.page.colour, bimcraft_core::export::page::Colour::Black);
+    assert_eq!(saved.options.page.colour, openarchistudio_core::export::page::Colour::Black);
 }
 
 #[test]

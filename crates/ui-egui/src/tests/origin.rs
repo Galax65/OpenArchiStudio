@@ -60,11 +60,11 @@ fn in_corner(h: &Harness<BimApp>, name: &str) -> bool {
     out.iter().any(|t| t == name)
 }
 
-/// A way to build the app on a script: Rev's, or BIMCraft's own.
+/// A way to build the app on a script: Rev's, or OpenArchiStudio's own.
 type Build = fn(&str) -> Harness<'static, BimApp>;
 
 fn both_profiles() -> [(&'static str, Build); 2] {
-    [("Rev", app), ("BIMCraft", bimcraft)]
+    [("Rev", app), ("OpenArchiStudio", openarchistudio)]
 }
 
 #[test]

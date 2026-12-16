@@ -1,10 +1,10 @@
 //! Numbered section viewports through the command, native file and drawing paths.
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::model::{Element, Id};
-    use bimcraft_core::render::{self, Drawing, Part, View};
-    use bimcraft_core::sheet;
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::model::{Element, Id};
+    use openarchistudio_core::render::{self, Drawing, Part, View};
+    use openarchistudio_core::sheet;
     use serde_json::{Value, json};
 
     fn project() -> Session {
@@ -51,7 +51,7 @@ mod tests {
         assert_eq!(s.model.to_json().unwrap(), snapshot);
         s.execute("place", &json!({"sheet":"A302","view":"Other","detail_number":3})).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("numbered.bimcraft");
+        let path = dir.path().join("numbered.arch");
         s.execute("save", &json!({"path":path})).unwrap();
         let mut reopened = Session::new();
         let opened = reopened.execute("open", &json!({"path":path})).unwrap();
@@ -116,9 +116,9 @@ mod tests {
         let sh = s.model.sheet_numbered("A301").unwrap();
         let before = render::svg(&sheet::draw(&s.model, sh).unwrap());
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("unnumbered.bimcraft");
+        let path = dir.path().join("unnumbered.arch");
         let file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-        assert_eq!(file["format"], bimcraft_core::model::FORMAT);
+        assert_eq!(file["format"], openarchistudio_core::model::FORMAT);
         assert!(file["elements"][vp.to_string()].get("detail_number").is_none());
         std::fs::write(&path, file.to_string()).unwrap();
         let opened = s.execute("open", &json!({"path":path,"discard_current":true})).unwrap();

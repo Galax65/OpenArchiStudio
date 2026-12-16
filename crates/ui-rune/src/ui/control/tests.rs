@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use rune::{Env, Runtime};
 use serde_json::{Value, json};
 
@@ -60,7 +60,7 @@ fn settings_lets_agents_in_and_out_and_the_status_bar_says_how_the_port_is() {
     tap(&mut rt, "agents-listen");
     let port = rt.state.agents.control.as_ref().map(|c| c.entry.port).expect("the port is open");
     assert!(rt.state.agents.kept.listen && port != 0);
-    let said = format!("Listening on 127.0.0.1, port {port}: agents connect with bimcraft-cli mcp --connect {port}");
+    let said = format!("Listening on 127.0.0.1, port {port}: agents connect with openarchistudio-cli mcp --connect {port}");
     assert_eq!(text_of(&rt, "agents-state"), Some(said));
     assert_eq!(text_of(&rt, "agents-connected").as_deref(), Some("Agents connected: 0"));
 
@@ -121,7 +121,7 @@ fn a_request_on_the_port_is_answered_in_the_windows_own_frame_and_what_it_made_i
         std::thread::sleep(Duration::from_millis(2));
     }
     let replies = agent.join().expect("the agent's thread");
-    assert_eq!(replies[0]["ok"]["app"], "bimcraft", "{replies:?}");
+    assert_eq!(replies[0]["ok"]["app"], "openarchistudio", "{replies:?}");
     assert!(replies[1]["ok"].is_object(), "{replies:?}");
     assert_eq!(replies[2]["ok"]["active_view"]["kind"], "plan", "{replies:?}");
     assert_eq!(walls(&rt), before + 1, "the wall is in the window's own project");

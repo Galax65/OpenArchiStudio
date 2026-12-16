@@ -10,13 +10,13 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::family::Family;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::Part;
-use bimcraft_core::graphics::Detail;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Material, Model};
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::family::Family;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::Part;
+use openarchistudio_core::graphics::Detail;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Material, Model};
+use openarchistudio_core::view3d::Camera;
 
 use super::select::Selection;
 use crate::orbit::Orbit;

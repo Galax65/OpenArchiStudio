@@ -28,9 +28,9 @@ use super::select_box::{How, Picked};
 use super::*;
 use crate::icons::Icon;
 use crate::ribbon;
-use bimcraft_core::family::select;
-use bimcraft_core::ids::{Guid, Id};
 use egui::{Button, Label};
+use openarchistudio_core::family::select;
+use openarchistudio_core::ids::{Guid, Id};
 
 /// What the selection's commands keep of a family document: their dialogs while they are open, and how a click picks.
 #[derive(Default)]
@@ -69,7 +69,7 @@ pub(crate) struct Ids {
 
 /// An id or a GUID as IDs of Selection shows it: a dash for one not given yet.
 fn id_text(id: Id) -> String {
-    if bimcraft_core::ids::unset(&id) { "\u{2014}".to_string() } else { id.to_string() }
+    if openarchistudio_core::ids::unset(&id) { "\u{2014}".to_string() } else { id.to_string() }
 }
 
 fn guid_text(guid: Guid) -> String {
@@ -287,7 +287,7 @@ impl FamilyEditor {
                 });
                 ui.add_space(6.0);
                 ui.label(tf("{} selected.", &[&d.rows.len().to_string()]));
-                if d.rows.iter().any(|(_, id, _)| bimcraft_core::ids::unset(id)) {
+                if d.rows.iter().any(|(_, id, _)| openarchistudio_core::ids::unset(id)) {
                     ui.label(
                         RichText::new(t(
                             "What was made since the family was opened has no ID yet: it is given one when the family is loaded into a project.",
@@ -304,7 +304,7 @@ impl FamilyEditor {
                 ui.horizontal(|ui| {
                     // What has none yet is left out of a copy: a dash names nothing.
                     let ids: Vec<String> =
-                        d.rows.iter().filter(|(_, id, _)| !bimcraft_core::ids::unset(id)).map(|(_, id, _)| id.to_string()).collect();
+                        d.rows.iter().filter(|(_, id, _)| !openarchistudio_core::ids::unset(id)).map(|(_, id, _)| id.to_string()).collect();
                     let guids: Vec<String> = d.rows.iter().filter(|(.., g)| !g.is_nil()).map(|(.., g)| g.to_string()).collect();
                     if ui.add_enabled(!ids.is_empty(), Button::new(t("Copy IDs"))).clicked() {
                         copy = Some((ids.join("\n"), tf("Copied {} IDs.", &[&ids.len().to_string()])));

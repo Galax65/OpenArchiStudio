@@ -3,9 +3,9 @@
 //! Copy puts them on the clipboard as TSV, Prune takes away the system's members not listed, and Place by 2 Clicks hands the window
 //! the tool and closes the dialog.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::units::Units;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -69,7 +69,7 @@ impl MembersDialog {
         let units = m.units;
         let mut rows = Vec::new();
         let mut edits = Vec::new();
-        let members: Vec<&bimcraft_core::model::FramingMember> = match member {
+        let members: Vec<&openarchistudio_core::model::FramingMember> = match member {
             Some(id) => match m.elements.get(id) {
                 Some(Element::FramingMember(mb)) => vec![mb],
                 _ => Vec::new(),

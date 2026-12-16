@@ -11,7 +11,7 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use egui::{Align, Color32, ComboBox, Context, Id as UiId, Layout, RichText, ScrollArea, ThemePreference, Ui, vec2};
 use serde_json::{Value, json};
 
-use bimcraft_assistant::{Provider, Usage, model_ok, seal};
+use openarchistudio_assistant::{Provider, Usage, model_ok, seal};
 
 use crate::BimApp;
 use crate::assistant::Secret;
@@ -145,7 +145,7 @@ pub struct Settings {
     pub drag_on_selection: bool,
     /// How guides and the live drawing's aids are drawn: the refined look, or the classic one to compare it with.
     pub guide_style: GuideStyle,
-    /// Save and Save As write the project zipped (`bimcraft_core::bimc`): a much smaller file, slower to save and open.
+    /// Save and Save As write the project zipped (`openarchistudio_core::project_file`): a much smaller file, slower to save and open.
     pub compressed_save: bool,
     /// The plans' old origin marker (now the Internal Origin, Site's in Visibility/Graphics: kept so a settings file reads
     /// back as it was written), and the view's name in their corner, a working aid on the screen.
@@ -250,7 +250,7 @@ impl Settings {
             theme,
             light_canvas: theme == ThemePreference::Dark && v["light_canvas"].as_bool().unwrap_or(base.light_canvas),
             compact: match v["layout"].as_str() {
-                _ if matches!(v["profile"].as_str(), Some("bimcraft" | "rev")) => true,
+                _ if matches!(v["profile"].as_str(), Some("openarchistudio" | "bimcraft" | "rev")) => true,
                 Some("compact") => true,
                 Some("floating") => false,
                 _ => base.compact,
@@ -265,7 +265,7 @@ impl Settings {
             panels_hidden: if v["panels_hidden"].is_array() { panels_from_json(&v["panels_hidden"]) } else { base.panels_hidden },
             presets: if v["presets"].is_array() { presets_from_json(&v["presets"]) } else { base.presets },
             language: v["language"].as_str().and_then(Lang::from_code).unwrap_or(base.language),
-            docking: if matches!(v["profile"].as_str(), Some("bimcraft" | "rev")) {
+            docking: if matches!(v["profile"].as_str(), Some("openarchistudio" | "bimcraft" | "rev")) {
                 v.get("alternate_palettes")
                     .filter(|p| p.is_object())
                     .map(|p| Docking::from_json(p, Policy::Live, &Palette::known()))
@@ -430,8 +430,8 @@ pub(crate) enum Precision {
 
 /// The choices the Decimal Places list offers in `units`: rounding to 10, 100 and 1000, whole ones, then each count of
 /// places after the point it allows.
-pub(crate) fn precision_choices(units: bimcraft_core::units::Units) -> Vec<Precision> {
-    use bimcraft_core::units::Units;
+pub(crate) fn precision_choices(units: openarchistudio_core::units::Units) -> Vec<Precision> {
+    use openarchistudio_core::units::Units;
     if matches!(units, Units::Inches | Units::FeetInches) {
         // Fractions of an inch, from a whole inch to a sixteenth.
         return (0..=4).map(Precision::After).collect();
@@ -443,8 +443,8 @@ pub(crate) fn precision_choices(units: bimcraft_core::units::Units) -> Vec<Preci
 }
 
 /// What a model holds now, as a [`Precision`]: its rounding before the point, whole ones, or its places after it.
-pub(crate) fn precision_of(m: &bimcraft_core::model::Model) -> Precision {
-    use bimcraft_core::units::Units;
+pub(crate) fn precision_of(m: &openarchistudio_core::model::Model) -> Precision {
+    use openarchistudio_core::units::Units;
     if matches!(m.units, Units::Inches | Units::FeetInches) {
         return Precision::After(m.decimals.unwrap_or(4).min(4));
     }
@@ -460,8 +460,8 @@ pub(crate) fn precision_of(m: &bimcraft_core::model::Model) -> Precision {
 
 /// A precision as the list writes it: `1000`, `100`, `10`, `1`, `0.0`, `0.00`, with the unit only when the user's setting
 /// shows units in values.
-pub(crate) fn precision_label(units: bimcraft_core::units::Units, show_units: bool, precision: Precision) -> String {
-    use bimcraft_core::units::Units;
+pub(crate) fn precision_label(units: openarchistudio_core::units::Units, show_units: bool, precision: Precision) -> String {
+    use openarchistudio_core::units::Units;
     if matches!(units, Units::Inches | Units::FeetInches)
         && let Precision::After(digits) = precision
     {
@@ -478,12 +478,14 @@ pub(crate) fn precision_label(units: bimcraft_core::units::Units, show_units: bo
         return number;
     }
     match units {
-        bimcraft_core::units::Units::Millimetres | bimcraft_core::units::Units::Centimetres | bimcraft_core::units::Units::Metres => {
+        openarchistudio_core::units::Units::Millimetres
+        | openarchistudio_core::units::Units::Centimetres
+        | openarchistudio_core::units::Units::Metres => {
             format!("{number} {}", units.name())
         }
-        bimcraft_core::units::Units::Feet => format!("{number}'"),
-        bimcraft_core::units::Units::Inches => format!("{number}\""),
-        bimcraft_core::units::Units::FeetInches => number,
+        openarchistudio_core::units::Units::Feet => format!("{number}'"),
+        openarchistudio_core::units::Units::Inches => format!("{number}\""),
+        openarchistudio_core::units::Units::FeetInches => number,
     }
 }
 
@@ -751,7 +753,7 @@ impl BimApp {
         heading(ui, msg!("Theme"));
         self.theme_choices(ui, false);
         // Colours of the user's own over any theme, each showing what is drawn now until one is picked.
-        let (now, ground) = (pal(), crate::canvas::color(bimcraft_core::render::PAPER));
+        let (now, ground) = (pal(), crate::canvas::color(openarchistudio_core::render::PAPER));
         let rgb = |c: Color32| [c.r(), c.g(), c.b()];
         for (label, tip, reset, kept, shown) in [
             (
@@ -1007,7 +1009,7 @@ impl BimApp {
 
     /// Sets what the caches of scans' indexes may take, as the user's setting says.
     pub(crate) fn use_scan_memory(&self) {
-        bimcraft_core::cloud::lod::set_memory(self.scan_memory_mb.map(|mb| u64::from(mb) << 20));
+        openarchistudio_core::cloud::lod::set_memory(self.scan_memory_mb.map(|mb| u64::from(mb) << 20));
     }
 }
 
@@ -1095,14 +1097,14 @@ impl BimApp {
         );
     }
 
-    /// Agents: the control port, through which an agent works on this project (`bimcraft-cli mcp --connect`), opened and closed
+    /// Agents: the control port, through which an agent works on this project (`openarchistudio-cli mcp --connect`), opened and closed
     /// here as `--control PORT` opens it at the start, and whether agents may change the project or only read it.
     fn agents_page(&mut self, ui: &mut Ui) {
         let muted = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(pal().muted));
         heading(ui, msg!("Control port"));
         let mut on = self.control.is_some();
         let tip = t(
-            "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this \
+            "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with openarchistudio-cli mcp --connect. Only this \
              machine can reach it, and only with the token in bridge.json beside your favorites",
         );
         if ui.checkbox(&mut on, t("Let agents work on this project")).on_hover_text(tip).changed() {
@@ -1122,7 +1124,7 @@ impl BimApp {
         let state = match (&self.control, &self.agents.failed) {
             (Some(c), _) => {
                 let port = c.entry.port.to_string();
-                tf("Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}", &[&port, &port])
+                tf("Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}", &[&port, &port])
             }
             (None, Some(why)) => why.clone(),
             (None, None) => t("Off: no agent can reach this window").to_string(),

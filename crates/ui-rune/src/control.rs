@@ -1,7 +1,7 @@
 //! The control port (issue 41), after egui's `control.rs`: a window started with `--control PORT`, or whose user opened it in Settings >
-//! Agents, listens on its own machine's address, and an agent that `bimcraft-cli mcp --connect` works on the project the window has
+//! Agents, listens on its own machine's address, and an agent that `openarchistudio-cli mcp --connect` works on the project the window has
 //! open, as the user does, rather than on a headless copy of its own. The protocol, what an agent may and may not ask, and the file
-//! that has the port and the token are `bimcraft_core::bridge`. This is the threads that listen ([`Control`]), what Settings keeps of
+//! that has the port and the token are `openarchistudio_core::bridge`. This is the threads that listen ([`Control`]), what Settings keeps of
 //! the port ([`kept`]) and the state the window holds for it ([`State`]); what a request becomes in the window is `app/control.rs`.
 //!
 //! What comes in is hostile. Only the machine's own address is bound ([`bind`] refuses any other), a connection that does not say a
@@ -22,8 +22,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::bridge::{self, Entry, Error, MAX_LINE, Request};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::bridge::{self, Entry, Error, MAX_LINE, Request};
+use openarchistudio_core::ids::Guid;
 use rune::{TextEdit, Waker};
 
 pub mod kept;

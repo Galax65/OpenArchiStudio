@@ -6,9 +6,9 @@
 //! elevation, unless tied to a parameter.
 use super::preview_visibility::Pictures;
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, Expr, Frame, PlaneRef, REF_LEVEL};
 use egui::accesskit::Role;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, Expr, Frame, PlaneRef, REF_LEVEL};
 
 /// A box from Ref. Level up to `Height`, its corners formulas of `Width`; and a plane of its own facing -x, `Back`.
 const FAMILY: &str = r#"family {"name": "Box", "category": "generic", "parameters": [{"name": "Width", "value": 400}, {"name": "Height", "value": 600}], "types": {"T": {}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", 300], [0, 300]], "from": 0, "to": "Height"}], "ref_planes": [{"name": "Back", "start": [-500, 2000, 0], "end": [-500, -2000, 0], "up": [0, 0, 1]}]}"#;
@@ -328,10 +328,10 @@ fn an_extrusions_end_drags_by_its_handle_unless_it_is_tied() {
 }
 
 /// Sketch mode with a rectangle drawn in plan, a revolve with its axis in an elevation, and the forms finished in {3D}, saved
-/// where `BIMCRAFT_F5_DUMP` says (only then).
+/// where `OPENARCHISTUDIO_F5_DUMP` says (only then).
 #[test]
 fn family_sketch_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_F5_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F5_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(FAMILY);
     h.set_size(vec2(1600.0, 1000.0));

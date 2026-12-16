@@ -58,12 +58,12 @@ fn project_units_from_a_family_says_it_changes_the_project() {
     assert!(h.state().project_units.is_some(), "the Project Units dialog opens");
     press(&mut h, "OK");
     h.state_mut().run("units", json!({"length": "m"})).unwrap();
-    assert_eq!(h.state().session.model.units, bimcraft_core::units::Units::Metres, "the project's units");
+    assert_eq!(h.state().session.model.units, openarchistudio_core::units::Units::Metres, "the project's units");
     ctrl_z(&mut h);
-    assert_eq!(h.state().session.model.units, bimcraft_core::units::Units::Metres, "the family's Undo leaves them");
+    assert_eq!(h.state().session.model.units, openarchistudio_core::units::Units::Metres, "the family's Undo leaves them");
     press(&mut h, "Level 1");
     ctrl_z(&mut h);
-    assert_ne!(h.state().session.model.units, bimcraft_core::units::Units::Metres, "the project's Undo takes them back");
+    assert_ne!(h.state().session.model.units, openarchistudio_core::units::Units::Metres, "the project's Undo takes them back");
 }
 
 #[test]
@@ -109,10 +109,10 @@ fn find_lists_the_manage_commands_and_opens_them() {
 }
 
 /// The family's Manage tab, Object Styles and Materials opened from it with their notes, Project Units' list, and Purge
-/// Unused offering Spare, saved where `BIMCRAFT_FAMILY_MANAGE_DUMP` says (only then).
+/// Unused offering Spare, saved where `OPENARCHISTUDIO_FAMILY_MANAGE_DUMP` says (only then).
 #[test]
 fn family_manage_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_MANAGE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_MANAGE_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.run();

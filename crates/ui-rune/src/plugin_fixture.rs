@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use bimcraft_plugin::Plugins;
+use openarchistudio_plugin::Plugins;
 
 /// The manifest of the plugin `rooms`: a panel of one of each widget that holds a value, a table and a text, and the function it calls.
 pub const MANIFEST: &str = r#"{
@@ -57,7 +57,7 @@ fn section(id: u8, body: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(body);
 }
 
-/// A module with the three exports the host asks for, whose `bimcraft_run` returns `reply` (kept at offset 16 of its memory) whatever it is asked.
+/// A module with the three exports the host asks for, whose `openarchistudio_run` returns `reply` (kept at offset 16 of its memory) whatever it is asked.
 pub fn module(reply: &str) -> Vec<u8> {
     let mut m = b"\0asm\x01\0\0\0".to_vec();
     // Types: (i32) -> i32 for the allocator, (i32 x4) -> i64 for the run.
@@ -65,7 +65,7 @@ pub fn module(reply: &str) -> Vec<u8> {
     section(3, &[2, 0, 1], &mut m);
     section(5, &[1, 0, 1], &mut m);
     let mut exports = vec![3];
-    for (name, kind, index) in [("memory", 2u8, 0u8), ("bimcraft_alloc", 0, 0), ("bimcraft_run", 0, 1)] {
+    for (name, kind, index) in [("memory", 2u8, 0u8), ("openarchistudio_alloc", 0, 0), ("openarchistudio_run", 0, 1)] {
         exports.push(name.len() as u8);
         exports.extend_from_slice(name.as_bytes());
         exports.extend_from_slice(&[kind, index]);
@@ -91,7 +91,7 @@ pub fn module(reply: &str) -> Vec<u8> {
 
 /// A folder of its own for the test `name`, holding the plugin `rooms`.
 pub fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-fixture-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-fixture-{}-{name}", std::process::id()));
     let at = dir.join("rooms");
     assert!(std::fs::create_dir_all(&at).is_ok(), "a folder");
     assert!(std::fs::write(at.join("plugin.json"), MANIFEST).is_ok(), "the manifest");

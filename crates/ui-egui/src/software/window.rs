@@ -67,7 +67,7 @@ pub fn run(app: BimApp, viewport: ViewportBuilder, start: Start) -> Result<(), S
         shown: false,
         last: None,
         cpu: None,
-        times: std::env::var_os("BIMCRAFT_SOFT_TIMES").is_some_and(|v| !v.is_empty() && v != "0"),
+        times: std::env::var_os("OPENARCHISTUDIO_SOFT_TIMES").is_some_and(|v| !v.is_empty() && v != "0"),
         error: None,
     };
     event_loop.run_app(&mut runner).map_err(|e| format!("the window's event loop failed: {e}"))?;
@@ -115,7 +115,7 @@ struct Runner {
     last: Option<u64>,
     /// What the last frame took, for the benchmark.
     cpu: Option<f32>,
-    /// Each frame's times on standard error (`BIMCRAFT_SOFT_TIMES=1`), to see where a slow frame goes.
+    /// Each frame's times on standard error (`OPENARCHISTUDIO_SOFT_TIMES=1`), to see where a slow frame goes.
     times: bool,
     error: Option<String>,
 }

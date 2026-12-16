@@ -5,8 +5,8 @@
 
 use std::collections::HashSet;
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::{Drawing, Part, Prim, Rgb};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::{Drawing, Part, Prim, Rgb};
 use rune::{Color, LineCap, Shape};
 
 use crate::select::Rubber;
@@ -290,7 +290,7 @@ fn paint(
                     let c = color(*c, true);
                     // Ordinary fills are independent polygons; lettering and compound patterns are non-zero fills, with counters.
                     if matches!(part, Part::Text | Part::Picture) || (*part == Part::LinePattern && rings.len() > 1) {
-                        for tri in bimcraft_core::text::triangles(rings) {
+                        for tri in openarchistudio_core::text::triangles(rings) {
                             shape = shape.fill(points_at(&tri, by), c);
                             pieces += 1;
                         }

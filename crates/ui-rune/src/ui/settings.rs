@@ -2,7 +2,7 @@
 //! profile, each a select, and a button for Manage > Project Information. The state and what a choice does are `app/settings.rs`; the
 //! file is `settings.rs`. A choice is kept in the user's `settings.json` as it is made. What stopped one is said under the rows.
 
-use bimcraft_core::units::Units;
+use openarchistudio_core::units::Units;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, Dialog, Kit, Select, SelectAppearance};
 
@@ -65,7 +65,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let languages = LANGUAGES.iter().map(|(code, name)| ((*name).to_string(), (*code).to_string())).collect();
     let units = Units::ALL.iter().map(|u| (t(u.label()).to_string(), u.name().to_string())).collect();
     let profile = match s.profile {
-        Profile::Bimcraft => "bimcraft",
+        Profile::OpenArchiStudio => "openarchistudio",
         Profile::Rev => "rev",
     };
     let rows = col()
@@ -119,11 +119,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             layer,
             "profile",
             t("Profile"),
-            pairs(&[("OpenArchiStudio", "bimcraft"), ("Rev", "rev")]),
+            pairs(&[("OpenArchiStudio", "openarchistudio"), ("Rev", "rev")]),
             profile,
             Choice::Profile,
             d.open == Some(Choice::Profile),
-            |s, v| s.set_profile(if v == "rev" { Profile::Rev } else { Profile::Bimcraft }),
+            |s, v| s.set_profile(if v == "rev" { Profile::Rev } else { Profile::OpenArchiStudio }),
         ));
     // The updater's switch and check now, where the window has an updater.
     let rows = rows.children(super::updater::settings_rows(s, k, &rune::tok::theme(s.dark())));

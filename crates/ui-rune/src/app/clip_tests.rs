@@ -1,7 +1,7 @@
 //! Copy, Cut and Paste through the app, with no window: the engine makes what the core's paste says, the clipboard is the text it keeps.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::clip::Mode;
@@ -27,7 +27,7 @@ fn copy_keeps_the_selection_on_the_window_s_clipboard_and_queues_it_for_the_syst
     let text = app.clip_text.clone().expect("the window's own copy");
     assert_eq!(app.take_clip_out(), Some(text.clone()), "the same text waits for the system clipboard");
     assert_eq!(app.take_clip_out(), None, "once");
-    assert!(bimcraft_core::clipboard::is_clipboard(&text));
+    assert!(openarchistudio_core::clipboard::is_clipboard(&text));
     assert!(app.message.as_deref().is_some_and(|m| m.contains("Copied")), "{:?}", app.message);
 }
 

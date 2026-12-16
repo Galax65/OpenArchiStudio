@@ -1,20 +1,20 @@
 //! Sketch mode: Revit's Edit Boundary, and the Boundary Line of a new floor, ceiling, roof or shaft. The outline is drawn as
 //! loose lines and arcs, held here until Finish Edit Mode hands them to the core, which solves them
-//! (`bimcraft_core::sketch`) or names what's wrong; the lines it names are drawn in the error colour until the sketch
+//! (`openarchistudio_core::sketch`) or names what's wrong; the lines it names are drawn in the error colour until the sketch
 //! changes. A line the element kept from its last sketch keeps its id and GUID; a new one gets them at Finish.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::chain::{ChainEnds, ChainLine};
-use bimcraft_core::geom::{self, P2};
-use bimcraft_core::model::{Element, Id, Line, Model, TOL, Wall};
-use bimcraft_core::render::View;
-use bimcraft_core::sketch::{self as solver, Problem, SketchLine};
-use bimcraft_core::units::Units;
-use bimcraft_core::walls::{self, Axis, Face};
 use egui::{Align2, Color32, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use openarchistudio_core::chain::{ChainEnds, ChainLine};
+use openarchistudio_core::geom::{self, P2};
+use openarchistudio_core::model::{Element, Id, Line, Model, TOL, Wall};
+use openarchistudio_core::render::View;
+use openarchistudio_core::sketch::{self as solver, Problem, SketchLine};
+use openarchistudio_core::units::Units;
+use openarchistudio_core::walls::{self, Axis, Face};
 use serde_json::json;
 
 use crate::canvas::{box_shapes, tag};
@@ -136,7 +136,7 @@ pub struct Sketch {
     /// The plan it began in: the sketch belongs to it, and Finish Edit Mode makes its element there.
     pub plan: Sheet,
     /// The work plane a new one begun in the 3D view lies on (`workplane.rs`): what it makes stands on the level below it.
-    pub surface: Option<bimcraft_core::walls::Plane>,
+    pub surface: Option<openarchistudio_core::walls::Plane>,
     /// The lines as they were before each change, oldest first, and as the last frame saw them: Ctrl+Z takes back one change
     /// (a line drawn, a trim, a fillet, a grip moved), not one line. The picks go with them, so a line taken back keeps its
     /// wall while it is still at that face.
@@ -356,7 +356,9 @@ impl Sketch {
             .iter()
             .enumerate()
             .flat_map(|(i, l)| {
-                bimcraft_core::align::curve_lines(&l.curve).into_iter().map(move |line| (i, line, geom::dist_to_segment(p, line.0, line.1)))
+                openarchistudio_core::align::curve_lines(&l.curve)
+                    .into_iter()
+                    .map(move |line| (i, line, geom::dist_to_segment(p, line.0, line.1)))
             })
             .filter(|(_, _, d)| *d <= reach)
             .min_by(|a, b| a.2.total_cmp(&b.2))
@@ -431,7 +433,7 @@ impl Sketch {
             l.style = self.region.1.clone();
         }
         if matches!(self.of, Of::Ramp(_) | Of::RampEdit(_)) {
-            l.style = self.run.then(|| bimcraft_core::model::RAMP_RUN.to_string());
+            l.style = self.run.then(|| openarchistudio_core::model::RAMP_RUN.to_string());
         }
         if l.curve.check("").is_ok() {
             self.lines.push(l);
@@ -546,8 +548,16 @@ impl Sketch {
                 if x.dist(ap) > reach || x.dist(bp) > reach {
                     continue;
                 }
-                let a_curve = if a_start { bimcraft_core::curves::Curve::line(x, ae) } else { bimcraft_core::curves::Curve::line(as_, x) };
-                let b_curve = if b_start { bimcraft_core::curves::Curve::line(x, be) } else { bimcraft_core::curves::Curve::line(bs, x) };
+                let a_curve = if a_start {
+                    openarchistudio_core::curves::Curve::line(x, ae)
+                } else {
+                    openarchistudio_core::curves::Curve::line(as_, x)
+                };
+                let b_curve = if b_start {
+                    openarchistudio_core::curves::Curve::line(x, be)
+                } else {
+                    openarchistudio_core::curves::Curve::line(bs, x)
+                };
                 if let Some(line) = self.lines.get_mut(ia) {
                     line.curve = a_curve;
                 }
@@ -637,7 +647,7 @@ impl Sketch {
                 () if self.picked.contains(&i) || lit.contains(&i) => (3.0, canvas_pal().accent),
                 () if chain.contains(&i) || hovered == Some(i) => (3.0, canvas_pal().hover),
                 () if self.wrong.contains(&i) => (3.0, canvas_pal().error),
-                () if l.style.as_deref() == Some(bimcraft_core::model::RAMP_RUN) => (2.0, RUN_LINE),
+                () if l.style.as_deref() == Some(openarchistudio_core::model::RAMP_RUN) => (2.0, RUN_LINE),
                 () => (2.0, SKETCH),
             };
             let shown = match (self.drag, cursor) {
@@ -757,7 +767,7 @@ impl BimApp {
             Of::Region { masking: true, .. } => {
                 let masks: Vec<&String> = m.region_types.iter().filter(|(_, t)| t.masking).map(|(n, _)| n).collect();
                 let masks = if masks.is_empty() { m.region_types.keys().collect() } else { masks };
-                (first(bimcraft_core::fills::MASKING, masks), None)
+                (first(openarchistudio_core::fills::MASKING, masks), None)
             }
             Of::Edit(id) if matches!(m.elements.get(id), Some(Element::FilledRegion(_))) => {
                 let Some(Element::FilledRegion(r)) = m.elements.get(id) else { return };
@@ -768,8 +778,8 @@ impl BimApp {
                     .get("region")
                     .filter(|n| m.region_types.contains_key(*n))
                     .cloned()
-                    .unwrap_or_else(|| first(bimcraft_core::fills::SOLID_BLACK, m.region_types.keys().collect())),
-                bimcraft_core::lines::default_style(&m.line_styles, m.language).cloned(),
+                    .unwrap_or_else(|| first(openarchistudio_core::fills::SOLID_BLACK, m.region_types.keys().collect())),
+                openarchistudio_core::lines::default_style(&m.line_styles, m.language).cloned(),
             ),
         };
         let styled = match of {
@@ -837,7 +847,7 @@ impl BimApp {
 
     pub(crate) fn roof_profile_selected(&self) -> Option<Id> {
         let &[id] = self.selection.as_slice() else { return None };
-        bimcraft_core::workplane::roof_profile(&self.session.model, id).map(|_| id)
+        openarchistudio_core::workplane::roof_profile(&self.session.model, id).map(|_| id)
     }
 
     pub(crate) fn editing_roof_profile(&self) -> bool {
@@ -850,7 +860,7 @@ impl BimApp {
         let Some(Element::Roof(r)) = self.session.model.elements.get(id) else { return };
         let Some(x) = &r.extrusion else { return };
         let lines = x.profile.windows(2).map(|p| SketchLine::new(p[0], p[1])).collect();
-        let Some(frame) = bimcraft_core::workplane::roof_profile(&self.session.model, id) else { return };
+        let Some(frame) = openarchistudio_core::workplane::roof_profile(&self.session.model, id) else { return };
         let min = x.profile.iter().fold(P2(f64::INFINITY, f64::INFINITY), |a, b| P2(a.0.min(b.0), a.1.min(b.1)));
         let max = x.profile.iter().fold(P2(f64::NEG_INFINITY, f64::NEG_INFINITY), |a, b| P2(a.0.max(b.0), a.1.max(b.1)));
         self.open_sheet(Sheet::View3D);
@@ -860,7 +870,7 @@ impl BimApp {
         } else {
             self.orbit.camera.map_or((800, 500), |c| (c.width, c.height))
         };
-        self.orbit.camera = Some(bimcraft_core::view3d::Camera {
+        self.orbit.camera = Some(openarchistudio_core::view3d::Camera {
             azimuth: frame.normal[1].atan2(frame.normal[0]).to_degrees(),
             elevation: 0.0,
             scale: (f64::from(width) / (max.0 - min.0).max(1000.0)).min(f64::from(height) / (max.1 - min.1).max(1000.0)) * 0.7,
@@ -878,7 +888,7 @@ impl BimApp {
     pub(crate) fn edit_railing_path(&mut self, id: Id) {
         let Some(Element::Railing(rl)) = self.session.model.elements.get(id) else { return };
         // The line as it was drawn, a flight one line: not the points its heights are found at.
-        let plan = bimcraft_core::stairs::railing_plan(&self.session.model, rl);
+        let plan = openarchistudio_core::stairs::railing_plan(&self.session.model, rl);
         let mut pts = plan;
         pts.dedup_by(|b, a| a.dist(*b) <= TOL);
         let lines = pts.windows(2).map(|w| SketchLine::new(w[0], w[1])).collect();
@@ -1147,7 +1157,7 @@ impl BimApp {
             _ => None,
         };
         let Some(sk) = &mut self.sketch else { return };
-        match bimcraft_core::align::sketch_lines(&sk.lines, target, reference, line, fixed) {
+        match openarchistudio_core::align::sketch_lines(&sk.lines, target, reference, line, fixed) {
             Ok(lines) => {
                 sk.lines = lines;
                 sk.changed();
@@ -1253,14 +1263,14 @@ impl BimApp {
                         if let Some(prev) = sk.lines.get_mut(previous)
                             && let Some(x) = geom::line_intersection(prev.curve.start(), prev.curve.end(), a, b)
                         {
-                            prev.curve = bimcraft_core::curves::Curve::line(prev.curve.start(), x);
+                            prev.curve = openarchistudio_core::curves::Curve::line(prev.curve.start(), x);
                             a = x;
                         }
                         if closes
                             && let Some(first) = sk.lines.get_mut(first)
                             && let Some(x) = geom::line_intersection(first.curve.start(), first.curve.end(), a, b)
                         {
-                            first.curve = bimcraft_core::curves::Curve::line(x, first.curve.end());
+                            first.curve = openarchistudio_core::curves::Curve::line(x, first.curve.end());
                             b = x;
                         }
                     }
@@ -1550,7 +1560,8 @@ impl BimApp {
                 if placing {
                     let tip = msg!("Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own");
                     if big_button(ui, Icon::LoadFamily, "Load Family", false, tip).clicked() {
-                        let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &bimcraft_core::files::FAMILIES);
+                        let dialog =
+                            rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
                         // A family the project has otherwise asks first: Family Already Exists.
                         self.ask_file(ui.ctx(), dialog, false, |app, path| app.load_family_file(&path));
                     }
@@ -1704,12 +1715,13 @@ impl BimApp {
             return false;
         };
         let only = (!self.outline_walls.is_empty()).then(|| self.outline_walls.clone());
-        let mut made = bimcraft_core::floor_outline_faces_of(&self.session.model, level, face, offset, only.as_ref(), self.outline_flip);
+        let mut made =
+            openarchistudio_core::floor_outline_faces_of(&self.session.model, level, face, offset, only.as_ref(), self.outline_flip);
         // A core face needs every wall to have a core. Walls without a structural layer follow their finish face, as
         // individual Pick Walls lines do; Wall Centre Line stays for the user who asks for it.
         let mut fell_back = false;
         if made.is_err() && face.is_core() {
-            made = bimcraft_core::floor_outline_faces_of(
+            made = openarchistudio_core::floor_outline_faces_of(
                 &self.session.model,
                 level,
                 face.with_core(false),
@@ -1966,7 +1978,7 @@ fn same_ring(a: &[P2], b: &[P2]) -> bool {
 }
 
 pub(crate) fn sent(l: &SketchLine) -> serde_json::Value {
-    let mut v = serde_json::to_value(bimcraft_core::curves::Fields::of(&l.curve)).unwrap_or_default();
+    let mut v = serde_json::to_value(openarchistudio_core::curves::Fields::of(&l.curve)).unwrap_or_default();
     if l.id != 0 {
         v["id"] = json!(l.id);
     }
@@ -2012,16 +2024,16 @@ impl BimApp {
             egui::Frame::popup(ui.style()).fill(crate::style::pal().surface).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (icon, label, tool) in [
-                        (crate::icons::Icon::AddVertex, bimcraft_i18n::msg!("Add Vertex"), Tool::Vertex { delete: false }),
-                        (crate::icons::Icon::Split, bimcraft_i18n::msg!("Split Element"), Tool::Split),
-                        (crate::icons::Icon::Offset, bimcraft_i18n::msg!("Offset"), Tool::Offset),
-                        (crate::icons::Icon::Trim, bimcraft_i18n::msg!("Trim/Extend to Corner"), Tool::Trim(None)),
+                        (crate::icons::Icon::AddVertex, openarchistudio_i18n::msg!("Add Vertex"), Tool::Vertex { delete: false }),
+                        (crate::icons::Icon::Split, openarchistudio_i18n::msg!("Split Element"), Tool::Split),
+                        (crate::icons::Icon::Offset, openarchistudio_i18n::msg!("Offset"), Tool::Offset),
+                        (crate::icons::Icon::Trim, openarchistudio_i18n::msg!("Trim/Extend to Corner"), Tool::Trim(None)),
                     ] {
                         if crate::icon_button(ui, icon, label).clicked() {
                             pick = Some(tool);
                         }
                     }
-                    if can_flip && crate::icon_button(ui, crate::icons::Icon::Flip, bimcraft_i18n::msg!("Flip")).clicked() {
+                    if can_flip && crate::icon_button(ui, crate::icons::Icon::Flip, openarchistudio_i18n::msg!("Flip")).clicked() {
                         flip = true;
                     }
                 });

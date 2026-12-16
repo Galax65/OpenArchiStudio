@@ -2,14 +2,14 @@
 
 use super::walls::{base, import, level_named};
 use crate::project_fixture::{Block, Project, Rec};
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::{Element, Run};
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::{Element, Run};
 
 const DUCTS: i64 = -2_008_000;
 const CABLE_TRAYS: i64 = -2_008_130;
 
 /// A run's start and end in plan, its end offset, level and type name.
-type Got<'a> = (f64, f64, f64, f64, Option<f64>, bimcraft_core::ids::Guid, &'a str);
+type Got<'a> = (f64, f64, f64, f64, Option<f64>, openarchistudio_core::ids::Guid, &'a str);
 
 fn runs<'a>(i: &'a Imported, category: &str) -> Vec<&'a Run> {
     i.model.elements.values().filter(|e| e.category() == category).filter_map(|e| e.run()).collect()
@@ -112,7 +112,7 @@ fn a_mutation_sweep_over_a_project_of_ducts_never_panics_and_what_comes_in_check
 }
 
 /// A run's start and end in plan, its offset, end offset and level, and its type's width, depth and roundness.
-type Drawn = (f64, f64, f64, f64, f64, Option<f64>, bimcraft_core::ids::Guid, (f64, f64, bool));
+type Drawn = (f64, f64, f64, f64, f64, Option<f64>, openarchistudio_core::ids::Guid, (f64, f64, bool));
 
 #[test]
 fn a_run_whose_data_holds_no_line_comes_in_along_the_middle_of_what_its_graphics_draw() {

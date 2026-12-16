@@ -10,12 +10,12 @@
 //! rays), Mirror (an axis), Split, Trim to Corner, Align and Offset (elements picked). The params are what the command needs and no more: the type, height and location line an Options Bar would set are the
 //! command's defaults here, as that bar is not in this window yet (docs/areas/rune-ui-tools.md).
 
-use bimcraft_core::align;
-use bimcraft_core::draw::{self, Options, Shape};
-use bimcraft_core::family::Category;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Line, MAX_POINTS, Model, TOL};
+use openarchistudio_core::align;
+use openarchistudio_core::draw::{self, Options, Shape};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Line, MAX_POINTS, Model, TOL};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -276,7 +276,7 @@ fn path(spec: &Spec, ctx: &Ctx, points: &[P2], key: &'static str, min: usize) ->
 
 /// The walls along `curves` (lines, arcs and circles; the rest make none): a run of segments joined end to end that turn alike is one
 /// `wall` command, as Revit's Wall does for a rectangle or a polygon; a circle is two half circles, which join into one closed command.
-fn walls_along(spec: &Spec, ctx: &Ctx, curves: &[bimcraft_core::curves::Curve], keep: Chain) -> Step {
+fn walls_along(spec: &Spec, ctx: &Ctx, curves: &[openarchistudio_core::curves::Curve], keep: Chain) -> Step {
     let mut runs: Vec<(Vec<P2>, f64)> = Vec::new();
     for (a, b, arc) in draw::wall_segments(curves) {
         match runs.last_mut() {
@@ -314,7 +314,7 @@ fn pick_lines(spec: &Spec, ctx: &Ctx, at: P2) -> Step {
 
 /// Pick Faces: the walls of the face of a mass clicked, which the core's `wall_by_face` makes.
 fn pick_faces(spec: &Spec, ctx: &Ctx, at: P2) -> Step {
-    match bimcraft_core::massing::face_at(ctx.model, at, ctx.reach) {
+    match openarchistudio_core::massing::face_at(ctx.model, at, ctx.reach) {
         Some((mass, face)) => Step::Run { commands: vec![("wall_by_face", json!({"mass": mass, "faces": [face]}))], keep: Chain::No },
         None => Step::Refuse(tf("{}: click a face of a mass.", &[label(spec)])),
     }
@@ -374,9 +374,10 @@ fn straight(m: &Model, id: Id) -> Option<(P2, P2)> {
 /// taken to its end farther from it. None when they are parallel or no wall.
 pub fn fillet_radius_at(m: &Model, a: Id, b: Id, at: P2) -> Option<f64> {
     let ((a0, a1), (b0, b1)) = (straight(m, a)?, straight(m, b)?);
-    let corner = bimcraft_core::geom::line_intersection(a0, a1, b0, b1)?;
+    let corner = openarchistudio_core::geom::line_intersection(a0, a1, b0, b1)?;
     let far = |p: P2, q: P2| if p.dist(corner) > q.dist(corner) { p } else { q };
-    bimcraft_core::curves::fillet_radius(far(a0, a1), corner, far(b0, b1), at).filter(|r| *r <= bimcraft_core::model::MAX_COORD)
+    openarchistudio_core::curves::fillet_radius(far(a0, a1), corner, far(b0, b1), at)
+        .filter(|r| *r <= openarchistudio_core::model::MAX_COORD)
 }
 
 /// The step that rounds walls `a` and `b` with an arc of `radius`: the core's `fillet`, which cuts each back to it.

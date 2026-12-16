@@ -5,15 +5,15 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use bimcraft_core::curtain::{
+use egui::{Button, Color32, Context, Id as UiId, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use openarchistudio_core::curtain::{
     self, Address, Continuous, CurtainEdits, CurtainLayout, Direction, Fit, GridWay, Join, Justify, MullionPick, Way,
 };
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Location, Model};
-use bimcraft_core::units::Units;
-use bimcraft_core::walls;
-use bimcraft_i18n::msg;
-use egui::{Button, Color32, Context, Id as UiId, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Location, Model};
+use openarchistudio_core::units::Units;
+use openarchistudio_core::walls;
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use crate::icons::Icon;
@@ -245,7 +245,7 @@ impl CurtainEditor {
         let y = |v: f64| area.bottom() - (v * k) as f32;
         let p = ui.painter_at(rect);
         // A sheet of the canvas's own ground, for the wall to stand out from the dialog.
-        p.rect_filled(rect, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+        p.rect_filled(rect, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
         p.rect_stroke(rect, 0.0, Stroke::new(1.0, pal().border), egui::StrokeKind::Inside);
         // Painted, and named for tests and screen readers: a widget here would move what comes after the preview.
         let hint = t("Select members in the preview panel to edit them.");
@@ -513,7 +513,7 @@ pub(crate) fn parts_under(m: &Model, l: &curtain::Layout, view: Id, id: Id, at: 
 
 /// Of the parts in `list`, those view `view` draws: Tab goes only through what can be seen.
 pub(crate) fn shown_parts(m: &Model, view: Id, mut list: Vec<Address>) -> Vec<Address> {
-    let look = bimcraft_core::graphics::Look::of(m, view);
+    let look = openarchistudio_core::graphics::Look::of(m, view);
     // A grid is no part to hide.
     list.retain(|a| a.is_grid() || look.shows_curtain_part(a.kind()));
     list
@@ -944,13 +944,13 @@ impl BimApp {
     pub(crate) fn fixed_end(
         &self,
         d: Option<&Direction>,
-        from: bimcraft_core::geom::P2,
-        to: bimcraft_core::geom::P2,
-    ) -> bimcraft_core::geom::P2 {
+        from: openarchistudio_core::geom::P2,
+        to: openarchistudio_core::geom::P2,
+    ) -> openarchistudio_core::geom::P2 {
         match d {
-            Some(d) if from.dist(to) > bimcraft_core::model::TOL => {
+            Some(d) if from.dist(to) > openarchistudio_core::model::TOL => {
                 let at = from + (to - from).unit() * curtain::snap_length(d, from.dist(to));
-                bimcraft_core::geom::P2((at.0 * 1e3).round() / 1e3, (at.1 * 1e3).round() / 1e3)
+                openarchistudio_core::geom::P2((at.0 * 1e3).round() / 1e3, (at.1 * 1e3).round() / 1e3)
             }
             _ => to,
         }

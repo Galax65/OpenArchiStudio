@@ -1,9 +1,9 @@
 //! A room's floor and ceiling in the window: the rows at the head of Properties that say what follows what, with Disconnect and
 //! Regenerate, and what Delete asks about them. The work is the core's (`room_finish`, `delete {keep_finishes}`).
 
-use bimcraft_core::model::{Element, Finish, Id, Model, Part};
-use bimcraft_i18n::msg;
 use egui::{Context, Id as UiId, RichText, Ui};
+use openarchistudio_core::model::{Element, Finish, Id, Model, Part};
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use crate::BimApp;
@@ -49,7 +49,7 @@ impl BimApp {
                         ui.label(t(label));
                         ui.vertical(|ui| match finish.connected().and_then(|g| model.elements.id(g)) {
                             Some(other) => {
-                                let ty = bimcraft_core::element_json(model, other)["type"].as_str().unwrap_or_default().to_string();
+                                let ty = openarchistudio_core::element_json(model, other)["type"].as_str().unwrap_or_default().to_string();
                                 ui.label(ty);
                                 if link(ui, model, other) {
                                     ask = Some(Ask::Select(other));

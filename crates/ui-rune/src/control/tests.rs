@@ -5,8 +5,8 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 
-use bimcraft_core::bridge::Access;
-use bimcraft_core::engine::Session;
+use openarchistudio_core::bridge::Access;
+use openarchistudio_core::engine::Session;
 use serde_json::{Value, json};
 
 use super::*;
@@ -17,10 +17,10 @@ fn quiet() -> Waker {
 
 /// A folder of a test's own: tests run side by side.
 fn scratch(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("bimcraft-rune-control-{name}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("openarchistudio-rune-control-{name}-{}", std::process::id()))
 }
 
-/// An agent's end of a connection, as the CLI's `Window` has it (`apps/bimcraft-cli/src/window.rs`): a line out, a line back.
+/// An agent's end of a connection, as the CLI's `Window` has it (`apps/openarchistudio-cli/src/window.rs`): a line out, a line back.
 struct Agent {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
@@ -112,7 +112,7 @@ fn wait_for(what: &str, done: impl Fn() -> bool) {
 fn hello_and_execute_are_answered_over_a_real_socket_on_the_port_the_bridge_file_names() {
     let file = scratch("hello").join("bridge.json");
     let control = Control::start(0, Some(file.clone()), quiet()).expect("listens on any free port");
-    // What `bimcraft-cli mcp --connect` reads: this window's port, and a token nobody could guess.
+    // What `openarchistudio-cli mcp --connect` reads: this window's port, and a token nobody could guess.
     let entry = bridge::read_entry(&file).expect("the bridge file");
     assert_eq!(entry, control.entry);
     assert!(entry.port != 0 && entry.token.len() >= 32, "{entry:?}");
@@ -130,7 +130,7 @@ fn hello_and_execute_are_answered_over_a_real_socket_on_the_port_the_bridge_file
     });
     let replies = serve_until(&control, &mut session, agent);
     let ok = |i: usize| replies[i].as_ref().map_or(Value::Null, |r| r["ok"].clone());
-    assert_eq!(ok(0)["app"], "bimcraft");
+    assert_eq!(ok(0)["app"], "openarchistudio");
     assert_eq!(ok(0)["read_only"], false);
     assert!(ok(1).is_object(), "{replies:?}");
     assert_eq!(ok(2)["counts"]["wall"], 1, "the agent works on the session the window answers on");
@@ -187,12 +187,12 @@ fn what_is_no_request_is_an_error_reply_and_before_the_token_it_ends_the_connect
     assert!(error_of(&before[2].0).contains("token") && error_of(&before[3].0).contains("token"), "{before:?}");
     assert!(error_of(&before[4].0).starts_with("not JSON"), "{before:?}");
     assert!(before.iter().all(|(_, closed)| *closed), "{before:?}");
-    assert_eq!(app_name(&hello), Some(json!("bimcraft")));
+    assert_eq!(app_name(&hello), Some(json!("openarchistudio")));
     for (reply, part) in wrong.iter().zip(["unknown op `teleport`", "`command`", "`command`", "`params`", "`atomic`", "`read_only`"]) {
         assert!(error_of(reply).contains(part), "{reply:?} should say {part}");
     }
     assert!(error_of(&garbage).starts_with("not JSON"), "{garbage:?}");
-    assert_eq!(app_name(&still), Some(json!("bimcraft")), "a known agent that says a wrong line is kept");
+    assert_eq!(app_name(&still), Some(json!("openarchistudio")), "a known agent that says a wrong line is kept");
     assert!(session.history().is_empty(), "nothing of it was run");
 }
 
@@ -224,8 +224,8 @@ fn a_line_at_the_limit_is_read_and_one_past_it_or_without_an_end_closes_the_conn
         (at_limit, past, first, known_past, never)
     });
     let (at_limit, past, first, known_past, never) = serve_until(&control, &mut session, agent);
-    assert_eq!(app_name(&at_limit), Some(json!("bimcraft")), "a line of the limit is read");
-    assert_eq!(app_name(&first), Some(json!("bimcraft")));
+    assert_eq!(app_name(&at_limit), Some(json!("openarchistudio")), "a line of the limit is read");
+    assert_eq!(app_name(&first), Some(json!("openarchistudio")));
     assert!(past.is_none() && known_past.is_none() && never.is_none(), "{past:?} {known_past:?} {never:?}");
     assert!(session.history().is_empty(), "no wall was made by a line that was too long");
 }
@@ -317,9 +317,13 @@ fn a_connection_that_has_not_said_the_token_is_held_to_a_shorter_first_line_than
         (at_limit, past, first, long, too_long)
     });
     let (at_limit, past, first, long, too_long) = serve_until(&control, &mut session, agent);
-    assert_eq!(app_name(&at_limit), Some(json!("bimcraft")), "a first line of the limit is read");
+    assert_eq!(app_name(&at_limit), Some(json!("openarchistudio")), "a first line of the limit is read");
     assert!(past.is_none(), "a first line past it closes the connection: {past:?}");
-    assert_eq!((app_name(&first), app_name(&long)), (Some(json!("bimcraft")), Some(json!("bimcraft"))), "a known agent's line is longer");
+    assert_eq!(
+        (app_name(&first), app_name(&long)),
+        (Some(json!("openarchistudio")), Some(json!("openarchistudio"))),
+        "a known agent's line is longer"
+    );
     assert!(too_long.is_none(), "and has its limit: {too_long:?}");
     assert_eq!(Limits::default().first_max_line, 1 << 20, "a stranger's first line is held to a megabyte");
 }
@@ -346,7 +350,7 @@ fn only_a_few_agents_are_held_at_once_and_a_place_is_free_again_when_one_lets_go
     wait_for("the places were never given back", || live() == 0);
     let mut session = Session::new();
     let agent = std::thread::spawn(move || Agent::connect(port).ask(&token, json!({"op": "hello"})));
-    assert_eq!(app_name(&serve_until(&control, &mut session, agent)), Some(json!("bimcraft")));
+    assert_eq!(app_name(&serve_until(&control, &mut session, agent)), Some(json!("openarchistudio")));
 }
 
 #[test]
@@ -462,9 +466,9 @@ fn the_window_is_woken_for_a_request_and_for_an_agent_that_has_gone() {
 fn the_flag_names_a_port_and_a_wrong_one_is_said() {
     let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
     assert_eq!(port_in(&args(&[])), Ok(None));
-    assert_eq!(port_in(&args(&["house.bimc", "--sample"])), Ok(None));
+    assert_eq!(port_in(&args(&["house.arch", "--sample"])), Ok(None));
     assert_eq!(port_in(&args(&["--control", "0"])), Ok(Some(0)), "0 is any port that is free");
-    assert_eq!(port_in(&args(&["house.bimc", "--control", "5000", "--rev"])), Ok(Some(5000)));
+    assert_eq!(port_in(&args(&["house.arch", "--control", "5000", "--rev"])), Ok(Some(5000)));
     assert_eq!(port_in(&args(&["--control", "65535"])), Ok(Some(65535)));
     assert_eq!(port_in(&args(&["--control", "1", "--control", "2"])), Ok(Some(2)), "the last flag wins, as the entry's parser has it");
     assert!(port_in(&args(&["--control"])).is_err_and(|e| e.contains("needs a port")));

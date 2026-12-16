@@ -6,9 +6,9 @@
 //! core's `scale_elements`, in plans and ceiling plans and in sections and elevations; what keeps its size it leaves out,
 //! said in the status bar.
 
-use bimcraft_core::geom::P2;
-use bimcraft_i18n::msg;
 use egui::{Align, Align2, Context, Key, Layout, Order, Pos2, RichText, TextEdit, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use crate::lang::{t, tf};
@@ -58,7 +58,7 @@ fn refused(k: f64) -> Option<String> {
     if !(k.is_finite() && k > 0.0) {
         return Some(t(msg!("Enter a size above 0.")).into());
     }
-    let (lo, hi) = (*bimcraft_core::scale::FACTORS.start(), *bimcraft_core::scale::FACTORS.end());
+    let (lo, hi) = (*openarchistudio_core::scale::FACTORS.start(), *openarchistudio_core::scale::FACTORS.end());
     (!(lo..=hi).contains(&k)).then(|| tf(msg!("Scale makes things from {} to {} times their size."), &[&lo.to_string(), &hi.to_string()]))
 }
 
@@ -87,9 +87,9 @@ impl BimApp {
     }
 
     /// Whether Scale takes `e` in this view: annotation anywhere it's drawn; model elements in plans, where they're laid out.
-    fn scale_takes(&self, e: &bimcraft_core::model::Element) -> bool {
-        bimcraft_core::scale::scalable(e)
-            || (matches!(self.sheet, Sheet::Plan(_) | Sheet::Ceiling(_)) && bimcraft_core::scale::in_plan(e).is_some())
+    fn scale_takes(&self, e: &openarchistudio_core::model::Element) -> bool {
+        openarchistudio_core::scale::scalable(e)
+            || (matches!(self.sheet, Sheet::Plan(_) | Sheet::Ceiling(_)) && openarchistudio_core::scale::in_plan(e).is_some())
     }
 
     /// The popups Scale shows: how to scale, while it asks; the length between the two points, once they're clicked.
@@ -252,7 +252,7 @@ impl BimApp {
         match self.tool {
             Tool::Scale(Step::Base(k)) => self.apply_scale(at, k),
             Tool::Scale(Step::First) => self.tool = Tool::Scale(Step::Second(at)),
-            Tool::Scale(Step::Second(a)) if a.dist(at) <= bimcraft_core::model::TOL => {
+            Tool::Scale(Step::Second(a)) if a.dist(at) <= openarchistudio_core::model::TOL => {
                 self.status = Status { text: t(msg!("Click a second point away from the first")).into(), error: true };
             }
             Tool::Scale(Step::Second(a)) => {
@@ -301,7 +301,7 @@ impl BimApp {
     }
 
     /// What of the selection Scale takes: what its preview draws.
-    pub(crate) fn scaled_selection(&self) -> Vec<bimcraft_core::model::Id> {
+    pub(crate) fn scaled_selection(&self) -> Vec<openarchistudio_core::model::Id> {
         let m = &self.session.model;
         self.selection.iter().copied().filter(|id| m.elements.get(*id).is_some_and(|e| self.scale_takes(e))).collect()
     }

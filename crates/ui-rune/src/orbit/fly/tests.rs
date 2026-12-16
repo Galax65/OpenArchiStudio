@@ -1,4 +1,4 @@
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::view3d::Camera;
 
 use super::*;
 

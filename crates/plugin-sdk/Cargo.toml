@@ -1,6 +1,6 @@
 [package]
-name = "bimcraft-plugin-sdk"
-description = "The guest SDK of BIMCraft's WASM plugins: the host ABI's typed calls, the entry points and the manifest's shape"
+name = "openarchistudio-plugin-sdk"
+description = "The guest SDK of OpenArchiStudio's WASM plugins: the host ABI's typed calls, the entry points and the manifest's shape"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

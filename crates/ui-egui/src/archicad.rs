@@ -260,7 +260,7 @@ impl BimApp {
                         ui.spacing_mut().interact_size.y = button_height;
                         let model = self.session.model.clone();
                         let scope = self.session.group_scope();
-                        let held = bimcraft_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();
+                        let held = openarchistudio_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();
                         let subject = self.subject();
                         let selected = !self.selection.is_empty();
                         if selected {

@@ -1,7 +1,7 @@
-# BIMCraft ui translations: Vietnamese (Tiếng Việt).
+# OpenArchiStudio ui translations: Vietnamese (Tiếng Việt).
 # SPDX-License-Identifier: MIT OR Apache-2.0
 msgid ""
-msgstr "Project-Id-Version: BIMCraft\nLast-Translator: dinhkarate <dinhkarat@gmail.com>\nLanguage: vi\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=1; plural=0;\n"
+msgstr "Project-Id-Version: OpenArchiStudio\nLast-Translator: dinhkarate <dinhkarat@gmail.com>\nLanguage: vi\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=1; plural=0;\n"
 
 #: crates/ui-egui/src/lib.rs:720
 msgid " Left out: {}{}."
@@ -1769,8 +1769,8 @@ msgstr ""
 
 #: crates/ui-egui/src/control.rs:308
 #: crates/ui-rune/src/app/control.rs:58
-msgid "An agent can work on this project: bimcraft-cli mcp --connect {}"
-msgstr "Một tác tử có thể làm việc trên dự án này: bimcraft-cli mcp --connect {}"
+msgid "An agent can work on this project: openarchistudio-cli mcp --connect {}"
+msgstr "Một tác tử có thể làm việc trên dự án này: openarchistudio-cli mcp --connect {}"
 
 #: crates/ui-rune/src/family/sketch/dims.rs:90
 msgid "An aligned dimension measures straight lines: pick two that are parallel."
@@ -2541,7 +2541,7 @@ msgstr ""
 msgid "OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
 msgstr ""
 
-#: apps/bimcraft/src/startup.rs:163
+#: apps/openarchistudio/src/startup.rs:163
 msgid "OpenArchiStudio couldn't start"
 msgstr "OpenArchiStudio không thể khởi động"
 
@@ -13254,8 +13254,8 @@ msgstr "Lắng nghe trên:"
 
 #: crates/ui-egui/src/settings.rs:1164
 #: crates/ui-rune/src/ui/control.rs:41
-msgid "Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}"
-msgstr "Đang lắng nghe trên 127.0.0.1, cổng {}: tác nhân kết nối bằng bimcraft-cli mcp --connect {}"
+msgid "Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}"
+msgstr "Đang lắng nghe trên 127.0.0.1, cổng {}: tác nhân kết nối bằng openarchistudio-cli mcp --connect {}"
 
 #: crates/core/src/fixtures.rs:289
 #: crates/ui-egui/src/properties.rs:4696
@@ -16526,8 +16526,8 @@ msgid "Opens"
 msgstr "Hướng mở"
 
 #: crates/ui-egui/src/settings.rs:1145
-msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
-msgstr "Mở cổng điều khiển ngay bây giờ và mỗi khi OpenArchiStudio khởi động: tác nhân kết nối bằng bimcraft-cli mcp --connect. Chỉ máy này truy cập được, và chỉ với token trong bridge.json cạnh mục yêu thích"
+msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with openarchistudio-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
+msgstr "Mở cổng điều khiển ngay bây giờ và mỗi khi OpenArchiStudio khởi động: tác nhân kết nối bằng openarchistudio-cli mcp --connect. Chỉ máy này truy cập được, và chỉ với token trong bridge.json cạnh mục yêu thích"
 
 #: crates/ui-egui/src/updates.rs:100
 msgid "Opens the release page on GitHub. This copy can't update itself."
@@ -18717,7 +18717,7 @@ msgstr "Biên dạng 2"
 msgid "Profile 2: sketch the profile at the path's end, square to it"
 msgstr "Biên dạng 2: phác thảo biên dạng tại điểm cuối của đường dẫn, vuông góc với nó"
 
-#: apps/bimcraft/src/main.rs:486
+#: apps/openarchistudio/src/main.rs:486
 #: crates/core/src/title_starters.rs:35
 #: crates/core/src/title_starters.rs:55
 #: crates/core/src/title_starters.rs:75
@@ -24465,8 +24465,8 @@ msgid "The contour was cancelled."
 msgstr ""
 
 #: crates/ui-egui/src/control.rs:403
-msgid "The control port, through which an agent works on this project (bimcraft-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
-msgstr "Cổng điều khiển, nơi tác nhân làm việc trên dự án này (bimcraft-cli mcp --connect): cổng có đang mở không, có bao nhiêu tác nhân đã kết nối, và chúng có chỉ được đọc hay không. Nhấp để mở Tệp > Cài đặt > Tác nhân"
+msgid "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
+msgstr "Cổng điều khiển, nơi tác nhân làm việc trên dự án này (openarchistudio-cli mcp --connect): cổng có đang mở không, có bao nhiêu tác nhân đã kết nối, và chúng có chỉ được đọc hay không. Nhấp để mở Tệp > Cài đặt > Tác nhân"
 
 #: crates/core/src/codes.rs:580
 msgid "The current each cable carries, the corrections for heat, grouping and soil, voltage drop, cable sizes and breakers."
@@ -25601,7 +25601,7 @@ msgid "Thinking"
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs:220
-msgid "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
+msgid "This OpenArchiStudio has no network access (OPENARCHISTUDIO_NO_NETWORK is set, or it runs in a sandbox that has none)."
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs:356
@@ -29688,7 +29688,7 @@ msgstr ""
 msgid "{number} is the view's Number in Properties, or Numbering: Automatic."
 msgstr ""
 
-#: apps/bimcraft/src/startup.rs:157
+#: apps/openarchistudio/src/startup.rs:157
 msgid "{}\n\nThe details are in {}."
 msgstr "{}\n\nChi tiết có trong {}."
 

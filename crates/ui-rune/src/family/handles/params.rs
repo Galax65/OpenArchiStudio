@@ -14,11 +14,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::handles::{self as hs, Held};
-use bimcraft_core::family::sketch::{FormCurve, FormLine};
-use bimcraft_core::family::{Expr, Extent, Family, Form, Kind, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::handles::{self as hs, Held};
+use openarchistudio_core::family::sketch::{FormCurve, FormLine};
+use openarchistudio_core::family::{Expr, Extent, Family, Form, Kind, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
 use super::reader;
 use crate::lang::{t, tf};
@@ -71,7 +71,7 @@ pub struct ParamDrag {
 /// The parameters `formulas` read, as `f` lists them: each formula parsed, so a name is matched whole, never inside another name or a
 /// function's (`a` is not read by `abs(b)`). A formula that does not parse names none.
 pub fn named(f: &Family, formulas: &[&str]) -> Vec<String> {
-    let read: Vec<String> = formulas.iter().filter_map(|text| bimcraft_core::family::names(text).ok()).flatten().collect();
+    let read: Vec<String> = formulas.iter().filter_map(|text| openarchistudio_core::family::names(text).ok()).flatten().collect();
     f.parameters.iter().filter(|p| !p.name.is_empty() && read.contains(&p.name)).map(|p| p.name.clone()).collect()
 }
 

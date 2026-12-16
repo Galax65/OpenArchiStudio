@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::cloud::ScanRead;
-use bimcraft_core::engine::{IndexBuilt, Session};
-use bimcraft_core::graphics::{ScanBy, ScanColour};
-use bimcraft_core::progress::{CANCELLED, Progress};
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{Align, Button, Context, Grid, Id as UiId, Layout, ProgressBar, RichText, TextEdit, Ui};
+use openarchistudio_core::cloud::ScanRead;
+use openarchistudio_core::engine::{IndexBuilt, Session};
+use openarchistudio_core::graphics::{ScanBy, ScanColour};
+use openarchistudio_core::progress::{CANCELLED, Progress};
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;

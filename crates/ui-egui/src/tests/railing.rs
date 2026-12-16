@@ -34,11 +34,11 @@ fn edit_railing_adds_parts_in_three_columns_and_keeps_its_size() {
     assert_eq!((t.rails.len(), t.posts.len(), t.panel.is_some()), (1, 2, true));
 }
 
-/// What Edit Railing looks like: `BIMCRAFT_RAILING_DUMP=<folder>` writes it with a rail, a post and a baluster picked, in
+/// What Edit Railing looks like: `OPENARCHISTUDIO_RAILING_DUMP=<folder>` writes it with a rail, a post and a baluster picked, in
 /// the three looks.
 #[test]
 fn edit_railing_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_RAILING_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_RAILING_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let mut h = app(BOX);
@@ -96,9 +96,9 @@ fn tab_picks_a_part_of_the_selected_railing_and_delete_leaves_it_out_of_the_patt
     let list = {
         let m = &h.state().session.model;
         let Some(Element::Railing(rl)) = m.elements.get(railing) else { panic!() };
-        bimcraft_core::railings::parts_near(m, rl, P2(1000.0, 500.0), 30.0)
+        openarchistudio_core::railings::parts_near(m, rl, P2(1000.0, 500.0), 30.0)
     };
-    assert_eq!(list.first().map(|p| p.kind), Some(bimcraft_core::model::RailingPartKind::Post), "{list:?}");
+    assert_eq!(list.first().map(|p| p.kind), Some(openarchistudio_core::model::RailingPartKind::Post), "{list:?}");
     assert!(h.state_mut().railing_tab(railing, &list));
     h.run();
     assert!(h.query_by_label("Post: Post 1").is_some(), "the post's own Properties");
@@ -109,7 +109,10 @@ fn tab_picks_a_part_of_the_selected_railing_and_delete_leaves_it_out_of_the_patt
     let Some(Element::Railing(rl)) = m.elements.get(railing) else { panic!("the railing stays") };
     assert!(rl.parts.iter().any(|e| e.excluded && e.at.index == 0));
     assert_eq!(
-        bimcraft_core::railings::parts(m, rl).iter().filter(|p| p.at.kind == bimcraft_core::model::RailingPartKind::Post).count(),
+        openarchistudio_core::railings::parts(m, rl)
+            .iter()
+            .filter(|p| p.at.kind == openarchistudio_core::model::RailingPartKind::Post)
+            .count(),
         3
     );
     // With the railing alone selected, its deleted parts can be put back.

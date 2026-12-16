@@ -113,9 +113,9 @@ fn the_chords_of_the_core_table_run_the_actions_they_name() {
 
 #[test]
 fn ctrl_s_saves_through_the_dialog_a_project_with_no_file_asks_for_and_ctrl_o_asks_which_to_open() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-keys-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-keys-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     let mut rt = window();
     press(&mut rt, Key::Command('s'), ctrl());
     assert_eq!(rt.file_dialog().map(|(kind, _)| kind), Some(rune::FileDialogKind::Save), "a project with no file asks where");

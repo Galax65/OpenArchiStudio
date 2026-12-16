@@ -220,7 +220,7 @@ fn a_region_preset_sets_all_five_disciplines_and_the_sites_numbers_are_typed_and
     assert!(c.error().is_none(), "{:?}", c.error());
     assert_eq!(c.tabs().len(), 7);
     let regions = c.choice(2).expect("the region presets");
-    assert!(!regions.options.is_empty(), "BIMCraft has region presets");
+    assert!(!regions.options.is_empty(), "OpenArchiStudio has region presets");
     let other = (0..regions.options.len()).find(|i| Some(*i) != regions.current).expect("another region");
     c.choose(2, other, &mut app);
     assert!(c.error().is_none(), "{:?}", c.error());
@@ -287,7 +287,7 @@ fn a_tabs_code_is_saved_under_a_name_and_an_amendment_made_over_it() {
 #[test]
 fn a_tab_is_written_to_an_xml_file_and_all_five_are_and_an_unreadable_file_is_said() {
     let mut app = App::sample();
-    let name = |tag: &str| std::env::temp_dir().join(format!("bimcraft-rune-codes-{tag}-{}.xml", std::process::id()));
+    let name = |tag: &str| std::env::temp_dir().join(format!("openarchistudio-rune-codes-{tag}-{}.xml", std::process::id()));
     let (one, all) = (name("one"), name("all"));
     let mut c = on_tab(&mut app, 1);
     assert!(c.foot().iter().any(|f| f.action == "export" && f.file.is_some() && !f.filters.is_empty()));
@@ -352,7 +352,7 @@ fn a_table_a_list_or_an_object_is_edited_as_a_form_and_goes_back_as_the_whole_ru
 }
 
 #[test]
-fn one_of_the_projects_own_codes_can_be_taken_away_and_one_of_bimcrafts_cannot() {
+fn one_of_the_projects_own_codes_can_be_taken_away_and_one_of_openarchistudios_cannot() {
     let mut app = App::sample();
     let mut c = on_tab(&mut app, 1);
     let deletes = |c: &CodeCheck| {
@@ -362,7 +362,7 @@ fn one_of_the_projects_own_codes_can_be_taken_away_and_one_of_bimcrafts_cannot()
             .filter(|cell| matches!(cell, Cell::Button { action: "delete_code", .. }))
             .count()
     };
-    assert_eq!(deletes(&c), 0, "BIMCraft's codes have no Delete");
+    assert_eq!(deletes(&c), 0, "OpenArchiStudio's codes have no Delete");
     let before = app.session.model.codes.layers(Area::Architectural).len();
     c.edit_mut(1).expect("the name box").text = "Office amendment".to_string();
     c.press("create", 0, &mut app);

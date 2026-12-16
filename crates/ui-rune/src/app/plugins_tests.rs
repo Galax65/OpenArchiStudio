@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
-use bimcraft_plugin::Plugins;
+use openarchistudio_plugin::Plugins;
 
 use crate::app::App;
 use crate::finder::{self, Found, PluginFn};
 
 fn folder() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-plugins-app-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-plugins-app-{}", std::process::id()));
     let at = dir.join("hello");
     assert!(std::fs::create_dir_all(&at).is_ok());
     let manifest = r#"{"id": "hello", "version": "1", "name": "Hello", "abi": 1, "functions": [{"id": "hi", "label": "Say Hi"}]}"#;

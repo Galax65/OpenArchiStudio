@@ -4,9 +4,9 @@
 //! said inside the dialog. Nothing is calculated until Calculate, except the page the dialog opens on: a cut plan is a purchase, so it waits
 //! for the stock length the engineer types. egui's `steel.rs` is the model.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::units::Units;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Value, json};
 

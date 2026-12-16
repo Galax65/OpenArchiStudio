@@ -1,8 +1,8 @@
 //! The warning that the machine has started to swap: memory ran short and the system is paging to disk (swap on Linux and macOS, the
-//! pagefile on Windows), so everything is slower until memory is freed. The core decides (`bimcraft_core::memory::SwapWatch`, fed by the
+//! pagefile on Windows), so everything is slower until memory is freed. The core decides (`openarchistudio_core::memory::SwapWatch`, fed by the
 //! meter `main` installs); this samples the machine every few seconds, as egui's `swap.rs` does, and `ui/swap.rs` shows a banner while it lasts.
 
-use bimcraft_core::memory::{self, Pressure, Swap, SwapWatch};
+use openarchistudio_core::memory::{self, Pressure, Swap, SwapWatch};
 
 use super::App;
 

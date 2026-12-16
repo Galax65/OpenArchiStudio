@@ -26,7 +26,7 @@ fn structural(h: &mut Harness<BimApp>, label: &str) {
     press(h, "Structure");
     press(h, label);
     if label == "Frame" && egui::Popup::is_any_open(&h.ctx) {
-        press(h, bimcraft_core::framing::DEFAULT_TYPE);
+        press(h, openarchistudio_core::framing::DEFAULT_TYPE);
     }
 }
 
@@ -185,8 +185,8 @@ fn framing_members_are_a_schedule_category_and_framing_a_walls_subcategory() {
 }
 
 #[test]
-fn the_tools_palette_has_frame_in_bimcrafts_own_profile() {
-    let mut h = bimcraft(STUDS);
+fn the_tools_palette_has_frame_in_openarchistudios_own_profile() {
+    let mut h = openarchistudio(STUDS);
     let walls = ids(&h, "wall");
     select(&mut h, &walls[..1]);
     let structure = h.get_all_by_label("Structure").map(|n| n.rect()).find(|r| r.left() < 60.0).unwrap();
@@ -195,7 +195,7 @@ fn the_tools_palette_has_frame_in_bimcrafts_own_profile() {
     h.run();
     press(&mut h, "Frame");
     if egui::Popup::is_any_open(&h.ctx) {
-        press(&mut h, bimcraft_core::framing::DEFAULT_TYPE);
+        press(&mut h, openarchistudio_core::framing::DEFAULT_TYPE);
     }
     assert!(h.state().type_dialog.is_none(), "Frame frames at once");
     assert_ne!(framing(&h, walls[0]), Value::Null, "{}", h.state().status.text);
@@ -237,7 +237,7 @@ fn framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
         select(&mut h, &walls[..1]);
         let edit_type = crate::lang::translated_in(l, "Edit Type").unwrap_or("Edit Type");
         press(&mut h, edit_type);
-        choose(&mut h, framing, bimcraft_core::framing::DEFAULT_TYPE);
+        choose(&mut h, framing, openarchistudio_core::framing::DEFAULT_TYPE);
         missed.extend(english(&h, l));
         let edit = crate::lang::translated_in(l, "Edit Framing Type").unwrap_or("Edit Framing Type");
         h.get_by_label(edit).scroll_to_me();
@@ -251,11 +251,11 @@ fn framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
     }
 }
 
-/// What framing looks like in the window, for a person to look at: `BIMCRAFT_FRAMING_DUMP=<folder>` writes the Structure tab with
+/// What framing looks like in the window, for a person to look at: `OPENARCHISTUDIO_FRAMING_DUMP=<folder>` writes the Structure tab with
 /// the Framing panel, a framed wall's Properties and its framing type's Type Properties, light and dark, and the Tools palette.
 #[test]
 fn framing_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FRAMING_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FRAMING_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let save = |h: &mut Harness<BimApp>, name: &str| {
@@ -287,7 +287,7 @@ fn framing_screenshots() {
             f.seek = true;
         }
         save(&mut h, "typeprops_stud");
-        let mut h = bimcraft(&with_type());
+        let mut h = openarchistudio(&with_type());
         let structure = h.get_all_by_label("Structure").map(|n| n.rect()).find(|r| r.left() < 60.0).unwrap();
         click_at(&mut h, structure.center());
         save(&mut h, "tools");

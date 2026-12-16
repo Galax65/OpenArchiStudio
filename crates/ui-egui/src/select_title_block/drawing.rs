@@ -1,8 +1,8 @@
 //! A placed drawing has a layer and paper coordinates of its own. Its contents belong to the source view.
 use super::*;
-use bimcraft_core::model::Viewport;
-use bimcraft_core::{graphics, sheet};
 use egui::{Color32, DragValue, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use openarchistudio_core::model::Viewport;
+use openarchistudio_core::{graphics, sheet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Placement {

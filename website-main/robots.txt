@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://bimcraft.app/sitemap.xml
+Sitemap: https://openarchistudio.example/sitemap.xml

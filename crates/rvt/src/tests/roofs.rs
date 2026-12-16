@@ -3,12 +3,12 @@
 use super::floors::{project, rectangle};
 use super::walls::{import, level_named};
 use crate::project_fixture::{PROFILE_ROOF, Rec, TypeRec};
-use bimcraft_core::geom::{P2, area};
-use bimcraft_core::model::{Element, Roof};
+use openarchistudio_core::geom::{P2, area};
+use openarchistudio_core::model::{Element, Roof};
 
 const ROOFS: i64 = -2_000_035;
 
-fn roofs(i: &bimcraft_core::import::Imported) -> Vec<&Roof> {
+fn roofs(i: &openarchistudio_core::import::Imported) -> Vec<&Roof> {
     i.model
         .elements
         .values()
@@ -87,7 +87,7 @@ fn a_wall_whose_record_names_a_roof_has_its_top_cut_by_it() {
         p.data.push(crate::project_fixture::Block { id, payload: line_bytes(0.0, 20.0, [0.0, y, 0.0], [1.0, 0.0, 0.0]) });
     }
     let i = import(&p);
-    let walls: Vec<&bimcraft_core::model::Wall> = i
+    let walls: Vec<&openarchistudio_core::model::Wall> = i
         .model
         .elements
         .values()
@@ -196,7 +196,7 @@ fn the_roof_by_extrusion_of_the_architectural_sample_comes_in_and_fills_the_box_
     }
 }
 
-fn roofs_with_ids(i: &bimcraft_core::import::Imported) -> Vec<(u64, &Roof)> {
+fn roofs_with_ids(i: &openarchistudio_core::import::Imported) -> Vec<(u64, &Roof)> {
     i.model.elements.iter().filter_map(|(m, e)| if let Element::Roof(r) = e { Some((*m, r)) } else { None }).collect()
 }
 
@@ -467,15 +467,15 @@ fn a_roof_that_rises_is_drawn_in_3d_as_its_graphics_draw_it_though_it_comes_in_l
         })
         .unwrap_or_else(|| panic!("{:?}", i.skipped));
     let shape = r.imported.as_ref().unwrap_or_else(|| panic!("{:?}", i.skipped));
-    assert_eq!(bimcraft_core::imported::key(&i.model, id), Some(shape.key), "drawn for the roof as it came in");
+    assert_eq!(openarchistudio_core::imported::key(&i.model, id), Some(shape.key), "drawn for the roof as it came in");
     assert!(
         i.skipped.iter().any(|s| s.contains("1 roof: it is drawn in 3D as its own graphics draw it") && s.contains("100")),
         "{:?}",
         i.skipped
     );
     // In 3D it rises as Revit draws it: its record box, where the level roof would be 0.25 ft thick.
-    let ids: std::collections::HashSet<bimcraft_core::model::Id> = [id].into();
-    let boxes = bimcraft_core::view3d::Scene::new(&i.model).boxes(&ids);
+    let ids: std::collections::HashSet<openarchistudio_core::model::Id> = [id].into();
+    let boxes = openarchistudio_core::view3d::Scene::new(&i.model).boxes(&ids);
     let [(lo, hi)] = boxes.values().copied().collect::<Vec<_>>()[..] else { panic!("{boxes:?}") };
     let want = whole.map(|v| v * 304.8);
     let got = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];

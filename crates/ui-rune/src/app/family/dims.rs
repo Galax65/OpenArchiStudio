@@ -2,8 +2,8 @@
 //! with them and with the padlocks and EQ toggle of a dimension selected, the label, Create Parameter and the question "Constraints are not
 //! satisfied". The picking and the changes are `family::dims`'s; this reaches the document shown and says what was refused in the strip.
 
-use bimcraft_core::family::{DimKind, DimRef, FamilyDimension};
-use bimcraft_core::geom::P2;
+use openarchistudio_core::family::{DimKind, DimRef, FamilyDimension};
+use openarchistudio_core::geom::P2;
 use rune::TextEdit;
 
 use crate::app::App;
@@ -123,7 +123,7 @@ impl App {
                 (Some(_), Some(_)) => Act::Say(t("That is the reference: pick what moves onto it.").to_string()),
                 // Over a form but on none of its faces: say what of a form Align takes.
                 (None, _) => {
-                    let form = bimcraft_core::family::views::form_at(family, values, st, which, q).and_then(|i| family.forms.get(i));
+                    let form = openarchistudio_core::family::views::form_at(family, values, st, which, q).and_then(|i| family.forms.get(i));
                     Act::Say(
                         match form {
                             Some(f) if !f.mesh.is_empty() => t(
@@ -255,7 +255,7 @@ impl App {
 
     /// Plane `g` dragged to `to` along its normal (what a Modify drag does), through its constraints: refused, the words in the strip or the
     /// question asked.
-    pub fn family_drag_plane(&mut self, g: bimcraft_core::ids::Guid, to: f64) {
+    pub fn family_drag_plane(&mut self, g: openarchistudio_core::ids::Guid, to: f64) {
         let Some(doc) = self.families.active_doc_mut() else { return };
         let said = doc.drag_plane_or_ask(g, to);
         self.family_say(said);

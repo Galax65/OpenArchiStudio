@@ -4,10 +4,10 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::library::PURGE_KINDS;
 use egui::{Context, Id as UiId, RichText, ScrollArea};
+use openarchistudio_core::library::PURGE_KINDS;
 use serde_json::{Value, json};
 
 use crate::BimApp;

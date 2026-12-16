@@ -41,23 +41,23 @@ pub(crate) mod zoom;
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::{
-    Align as LabelAlign, CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Circle, Curve, Expr, Family, Form, IfcClass, Kind as Holds, Label,
-    Parameter, PlaneRef, REF_LEVEL, RefLine, RefPlane, Symbol,
-};
-use bimcraft_core::model::{Model, Operation};
-use bimcraft_core::view3d::{AZIMUTH, ELEVATION};
 use egui::{
     Align, Color32, ColorImage, ComboBox, Context, Grid, Id as UiId, Layout, PointerButton, Rect, RichText, ScrollArea, Sense, Stroke,
     StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::{
+    Align as LabelAlign, CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Circle, Curve, Expr, Family, Form, IfcClass, Kind as Holds, Label,
+    Parameter, PlaneRef, REF_LEVEL, RefLine, RefPlane, Symbol,
+};
+use openarchistudio_core::model::{Model, Operation};
+use openarchistudio_core::view3d::{AZIMUTH, ELEVATION};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -194,10 +194,10 @@ impl FormText {
         // typed as numbers) would be drawn but never picked.
         let mut f = f.clone();
         if f.guid.is_nil() {
-            f.guid = bimcraft_core::ids::Guid::new();
+            f.guid = openarchistudio_core::ids::Guid::new();
         }
         for l in f.all_lines_mut().filter(|l| l.guid.is_nil()) {
-            l.guid = bimcraft_core::ids::Guid::new();
+            l.guid = openarchistudio_core::ids::Guid::new();
         }
         let f = &f;
         let axis =
@@ -244,7 +244,7 @@ impl FormText {
 
     /// What it says it is, for its heading.
     fn describe(&self) -> String {
-        use bimcraft_core::family::forms::FormKind;
+        use openarchistudio_core::family::forms::FormKind;
         let what = match (self.mesh(), self.shape, self.revolve) {
             (true, _, _) => t("Mesh"),
             _ if self.original.kind() == FormKind::Blend => t("Blend"),
@@ -261,7 +261,7 @@ impl FormText {
     /// The icon of what it is, the one its tool has in Create > Forms; a mesh's, which no tool there makes, is Create Form's.
     fn icon(&self) -> crate::icons::Icon {
         use crate::icons::Icon;
-        use bimcraft_core::family::forms::FormKind;
+        use openarchistudio_core::family::forms::FormKind;
         match (self.mesh(), self.original.kind(), self.revolve) {
             (true, ..) => Icon::CreateForm,
             (_, FormKind::Blend, _) => Icon::Blend,
@@ -432,7 +432,7 @@ pub(crate) enum Part {
 #[derive(Clone, PartialEq)]
 struct SymbolText {
     /// Its id and GUID, which it keeps wherever it's moved to in the list.
-    ident: (bimcraft_core::model::Id, bimcraft_core::model::Guid),
+    ident: (openarchistudio_core::model::Id, openarchistudio_core::model::Guid),
     part: Part,
     line: String,
     centre: [String; 2],
@@ -450,18 +450,18 @@ struct SymbolText {
     /// The project's text type its label is drawn in; blank, the family's stroke lettering.
     text_type: String,
     /// Where its point sits in its label.
-    valign: bimcraft_core::family::VAlign,
+    valign: openarchistudio_core::family::VAlign,
     /// A width past which its label wraps; blank, never.
     wrap: String,
     /// Its Rotation, degrees, a number or a formula; blank, level.
     angle: String,
     /// A label's parts (Edit Label); none, a text, which `value` says.
-    parts: Vec<bimcraft_core::family::LabelPart>,
+    parts: Vec<openarchistudio_core::family::LabelPart>,
     visible: String,
     /// The subcategory it is drawn in, by its English name (`Opening`); blank, its category.
     subcategory: String,
     /// Its Visibility Settings (F8): the detail levels it is drawn at; none, Medium and Fine.
-    visibility: Option<bimcraft_core::family::Visibility>,
+    visibility: Option<openarchistudio_core::family::Visibility>,
     /// A component fill's pattern, the project's by name; blank, solid.
     pattern: String,
     /// The colour it is drawn in; none, the element's.
@@ -485,7 +485,7 @@ impl SymbolText {
             fill: String::new(),
             fill_type: String::new(),
             text_type: String::new(),
-            valign: bimcraft_core::family::VAlign::Middle,
+            valign: openarchistudio_core::family::VAlign::Middle,
             wrap: String::new(),
             angle: String::new(),
             parts: Vec::new(),
@@ -569,7 +569,7 @@ impl SymbolText {
             Part::Fill => {
                 let type_name = (!self.fill_type.trim().is_empty()).then(|| self.fill_type.clone());
                 let pattern = (!self.pattern.trim().is_empty()).then(|| self.pattern.trim().to_string());
-                Symbol { fill: Some(bimcraft_core::family::Fill { rings: text_loops(&self.fill)?, type_name, pattern }), ..base }
+                Symbol { fill: Some(openarchistudio_core::family::Fill { rings: text_loops(&self.fill)?, type_name, pattern }), ..base }
             }
             Part::Line => Symbol { line: text_profile(&self.line)?, ..base },
         })
@@ -579,7 +579,7 @@ impl SymbolText {
 /// What {3D} drew last, for a test: the camera its picture was taken through and its size in pixels.
 #[cfg(test)]
 pub(crate) struct Drawn3d {
-    pub(crate) cam: bimcraft_core::view3d::Camera,
+    pub(crate) cam: openarchistudio_core::view3d::Camera,
     pub(crate) size: [u32; 2],
 }
 
@@ -599,10 +599,10 @@ impl FamilyEditor {
         let cam = self.orbit.camera?;
         let (w, h) = (self.orbit.rect.width() * self.orbit.ppp, self.orbit.rect.height() * self.orbit.ppp);
         let size = [
-            (w.round().max(1.0) as u32).min(bimcraft_core::view3d::MAX_SIDE),
-            (h.round().max(1.0) as u32).min(bimcraft_core::view3d::MAX_SIDE),
+            (w.round().max(1.0) as u32).min(openarchistudio_core::view3d::MAX_SIDE),
+            (h.round().max(1.0) as u32).min(openarchistudio_core::view3d::MAX_SIDE),
         ];
-        Some(Drawn3d { cam: bimcraft_core::view3d::Camera { width: size[0], height: size[1], ..cam }, size })
+        Some(Drawn3d { cam: openarchistudio_core::view3d::Camera { width: size[0], height: size[1], ..cam }, size })
     }
 }
 
@@ -616,10 +616,10 @@ pub(crate) struct FamilyEditor {
     /// Each type's name, and for each parameter of its own what's typed (blank: the family's).
     types: Vec<(String, BTreeMap<String, String>)>,
     forms: Vec<FormText>,
-    pub(crate) adaptive: Option<bimcraft_core::adaptive::Definition>,
+    pub(crate) adaptive: Option<openarchistudio_core::adaptive::Definition>,
     /// The adaptive modelling view's camera, tool and selection.
     pub(crate) modeller: crate::adaptive_view::Modeller,
-    replay: Option<bimcraft_core::model::Id>,
+    replay: Option<openarchistudio_core::model::Id>,
     preview_params: BTreeMap<String, Value>,
     /// Associate Family Parameter, open on a row of Properties its "=" was pressed on.
     pub(crate) associating: Option<crate::adaptive_editor::Associating>,
@@ -630,7 +630,7 @@ pub(crate) struct FamilyEditor {
     pub(crate) planes: Vec<RefPlane>,
     pub(crate) lines: Vec<RefLine>,
     /// Its dimensions (F7): drawn, labelled, locked and taken away in its plans and elevations.
-    pub(crate) dimensions: Vec<bimcraft_core::family::FamilyDimension>,
+    pub(crate) dimensions: Vec<openarchistudio_core::family::FamilyDimension>,
     /// Which fixture or fitting it is, as the family has it: set with the `family` command, kept as it is here.
     kind: Option<String>,
     /// The IFC class a generic family from IFC remembers: set with the `family` command or by the import, kept as it is here.
@@ -667,13 +667,13 @@ pub(crate) struct FamilyEditor {
     /// The dialog its ribbon opened, if any.
     pub(crate) dialog: Option<DocDialog>,
     /// The instance it was opened from (Edit Family on it), whose placement Replay Instance takes.
-    source: Option<bimcraft_core::model::Id>,
+    source: Option<openarchistudio_core::model::Id>,
     /// Its plans and elevations (`views.rs`): which one shows, and what each keeps for the session.
     pub(crate) views: views::Views,
     /// A form being sketched (F5, `editor/sketch.rs`): no part of the draft until Finish.
     pub(crate) sketch: Option<Box<sketch::FormSketch>>,
     /// What the family's plans snap to: the window's until its own Snaps dialog changes them.
-    pub(crate) snaps: bimcraft_core::snap::Snaps,
+    pub(crate) snaps: openarchistudio_core::snap::Snaps,
     /// The window's pending override while the active canvas is drawn.
     pub(crate) snap_once: Option<crate::Once>,
     /// The tool in hand when the override was set.
@@ -694,12 +694,12 @@ pub(crate) struct FamilyEditor {
     /// The Component choice most recently armed or placed, including Options Bar and Create Similar.
     pub(crate) last_component: Option<(String, String)>,
     /// The families loaded into it and their instances placed in it (T6a, `nested.rs`), as the family holds them.
-    pub(crate) nested: Vec<bimcraft_core::family::NestedFamily>,
+    pub(crate) nested: Vec<openarchistudio_core::family::NestedFamily>,
     /// Manage > Purge Unused, open (FE-19).
     purging: Option<purge::Purging>,
     /// Annotate > Find/Replace, open.
     find_replace: Option<find_replace::FindReplace>,
-    pub(crate) nested_instances: Vec<bimcraft_core::family::NestedInstance>,
+    pub(crate) nested_instances: Vec<openarchistudio_core::family::NestedInstance>,
     /// Create > Component, on: the nested family and type a click places.
     pub(crate) placing: Option<(String, String)>,
     /// Opened by Edit Family on a family nested in the document under it: its loads go into that one, not the project.
@@ -707,7 +707,7 @@ pub(crate) struct FamilyEditor {
     /// Edit Family asked for on this nested family, done after the frame.
     pub(crate) open_nested: Option<String>,
     /// Its own text types (`Family::text_types`), which its texts and labels name, edited in Text Type Properties.
-    pub(crate) text_types: BTreeMap<String, bimcraft_core::text::TextType>,
+    pub(crate) text_types: BTreeMap<String, openarchistudio_core::text::TextType>,
     /// Its own line styles, line patterns, fill patterns and filled region types (`family/styles.rs`): what it carries into
     /// a project, kept with the project's it uses when it is saved or loaded.
     pub(crate) styles: OwnStyles,
@@ -795,10 +795,10 @@ pub(crate) struct Asked {
 /// A family's own line styles, line patterns, fill patterns and filled region types, as the document holds them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct OwnStyles {
-    pub(crate) line_styles: BTreeMap<String, bimcraft_core::lines::LineStyle>,
-    pub(crate) line_patterns: BTreeMap<String, bimcraft_core::lines::LinePattern>,
-    pub(crate) fill_patterns: BTreeMap<String, bimcraft_core::fills::FillPattern>,
-    pub(crate) region_types: BTreeMap<String, bimcraft_core::fills::FilledRegionType>,
+    pub(crate) line_styles: BTreeMap<String, openarchistudio_core::lines::LineStyle>,
+    pub(crate) line_patterns: BTreeMap<String, openarchistudio_core::lines::LinePattern>,
+    pub(crate) fill_patterns: BTreeMap<String, openarchistudio_core::fills::FillPattern>,
+    pub(crate) region_types: BTreeMap<String, openarchistudio_core::fills::FilledRegionType>,
 }
 
 impl OwnStyles {
@@ -823,8 +823,8 @@ pub(crate) enum Manage {
 
 impl FamilyEditor {
     /// Its reference planes and lines, as the family has them: what an adaptive point's work plane is worked out from.
-    pub(crate) fn plane_set(&self) -> bimcraft_core::family::Planes<'_> {
-        bimcraft_core::family::Planes { planes: &self.planes, lines: &self.lines }
+    pub(crate) fn plane_set(&self) -> openarchistudio_core::family::Planes<'_> {
+        openarchistudio_core::family::Planes { planes: &self.planes, lines: &self.lines }
     }
 
     /// The editor of family `name` as the project has it.
@@ -836,10 +836,10 @@ impl FamilyEditor {
             .map(|(n, set)| (n.clone(), own.iter().filter_map(|p| Some((p.name.clone(), value_text(p.kind, set.get(&p.name)?)))).collect()))
             .collect();
         let mut params: Vec<ParamText> = f.parameters.iter().map(ParamText::of).collect();
-        if !params.iter().any(|p| p.name == bimcraft_core::family::OPENING_AREA)
+        if !params.iter().any(|p| p.name == openarchistudio_core::family::OPENING_AREA)
             && (f.category.hosted() || f.forms.iter().any(|x| x.void && x.cuts().host()))
         {
-            params.push(ParamText::derived(bimcraft_core::family::OPENING_AREA, Holds::Area));
+            params.push(ParamText::derived(openarchistudio_core::family::OPENING_AREA, Holds::Area));
         }
         let mut ed = FamilyEditor {
             original: Some(name.to_string()),
@@ -905,12 +905,12 @@ impl FamilyEditor {
         };
         if f.category.is_paper() {
             // Its one view is the plan, drawn in its own millimetres.
-            ed.views.show(Some(bimcraft_core::family::views::Which::Plan));
+            ed.views.show(Some(openarchistudio_core::family::views::Which::Plan));
         }
         ed
     }
 
-    pub(crate) fn active_snaps(&self) -> bimcraft_core::snap::Snaps {
+    pub(crate) fn active_snaps(&self) -> openarchistudio_core::snap::Snaps {
         self.snap_once.map_or(self.snaps, crate::Once::snaps)
     }
 
@@ -919,7 +919,7 @@ impl FamilyEditor {
         if !self.snaps_open {
             return;
         }
-        use bimcraft_core::snap::Kind as Snap;
+        use openarchistudio_core::snap::Kind as Snap;
         let before = self.snaps;
         let before_grid = (self.snap_to_coordinates, self.snap_step);
         let mut close = false;
@@ -1046,7 +1046,7 @@ impl FamilyEditor {
     }
 
     /// The values of the type it previews (and the instance parameters it replays), for evaluating it.
-    pub(crate) fn values(&self) -> BTreeMap<String, bimcraft_core::family::Val> {
+    pub(crate) fn values(&self) -> BTreeMap<String, openarchistudio_core::family::Val> {
         self.family()
             .ok()
             .and_then(|f| self.types.get(self.picked).and_then(|(name, _)| f.values(name, &self.preview_params).ok()))
@@ -1058,7 +1058,7 @@ impl FamilyEditor {
     /// Apply to Instance gives it back. Whether there was one to replay.
     pub(crate) fn replay_from(&mut self, model: &Model) -> bool {
         let Some(id) = self.source else { return false };
-        let Some(bimcraft_core::model::Element::Component(c)) = model.elements.get(id) else { return false };
+        let Some(openarchistudio_core::model::Element::Component(c)) = model.elements.get(id) else { return false };
         let Some(d) = self.adaptive.as_mut() else { return false };
         d.preview = c.adaptive.clone().unwrap_or_default();
         self.replay = Some(id);
@@ -1073,7 +1073,7 @@ impl FamilyEditor {
     }
 
     /// The instance it was opened on, replaying its placement, if any.
-    pub(crate) fn replaying(&self) -> Option<bimcraft_core::model::Id> {
+    pub(crate) fn replaying(&self) -> Option<openarchistudio_core::model::Id> {
         self.replay
     }
 
@@ -1090,7 +1090,7 @@ impl FamilyEditor {
         let block = |x: [&str; 2], y: [&str; 2], z: [&str; 2]| json!({"profile": [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]], "from": z[0], "to": z[1]});
         let family = if category == Category::TitleBlock {
             // The default standard's paper, border and title box; New Family starts on the open project's.
-            bimcraft_core::family::title_block::starter(&Model::new("Title Block"))
+            openarchistudio_core::family::title_block::starter(&Model::new("Title Block"))
                 .ok()
                 .and_then(|f| serde_json::to_value(f).ok())
                 .unwrap_or_default()
@@ -1117,7 +1117,7 @@ impl FamilyEditor {
         editor.original = None;
         if category.is_paper() {
             // The plan is its canvas: a paper millimetre is a unit of the family there.
-            editor.views.show(Some(bimcraft_core::family::views::Which::Plan));
+            editor.views.show(Some(openarchistudio_core::family::views::Which::Plan));
         }
         editor
     }
@@ -1180,7 +1180,7 @@ impl FamilyEditor {
         }
         let mut family = self.family()?;
         // A copy of each of the project's styles it is drawn in, so it carries them (`family/styles.rs`).
-        bimcraft_core::family::styles::keep_used(&mut family, project);
+        openarchistudio_core::family::styles::keep_used(&mut family, project);
         let mut p = serde_json::to_value(&family).map_err(|e| e.to_string())?;
         // Said or not, so one taken off goes from the family too.
         p["operation"] = json!(family.operation.map_or("", Operation::name));
@@ -1233,10 +1233,12 @@ impl FamilyEditor {
             let m = s.model_mut();
             m.preview_library(base);
             // Drawn in what it carries, its own over the project's of the same name.
-            bimcraft_core::family::styles::lay_over(m, family);
+            openarchistudio_core::family::styles::lay_over(m, family);
             // What a ghosted form is made of.
-            m.materials
-                .insert(GHOST.into(), bimcraft_core::model::Material { color: [150, 150, 150], transparency: 65, ..Default::default() });
+            m.materials.insert(
+                GHOST.into(),
+                openarchistudio_core::model::Material { color: [150, 150, 150], transparency: 65, ..Default::default() },
+            );
             // The scratch stands the family at its own size: an annotation family's paper scaling is a view's, not the
             // editor's, so it is drawn 1 : 1 here.
             let mut scratch = family.clone();
@@ -1266,14 +1268,16 @@ impl FamilyEditor {
             // Its symbols are drawn in the plan of Ref. Level, its own millimetres at 1 : 1.
             let level = match s.model_mut().levels().first() {
                 Some((id, _)) => *id,
-                None => s.model_mut().insert(bimcraft_core::model::Element::Level(bimcraft_core::model::Level::new("Ref. Level", 0.0))),
+                None => s
+                    .model_mut()
+                    .insert(openarchistudio_core::model::Element::Level(openarchistudio_core::model::Level::new("Ref. Level", 0.0))),
             };
             let view = s.model_mut().guid(level);
-            s.model_mut().insert(bimcraft_core::model::Element::Annotation(bimcraft_core::model::Annotation {
+            s.model_mut().insert(openarchistudio_core::model::Element::Annotation(openarchistudio_core::model::Annotation {
                 view,
                 family: name.to_string(),
                 type_name,
-                at: bimcraft_core::geom::P2(0.0, 0.0),
+                at: openarchistudio_core::geom::P2(0.0, 0.0),
                 angle: 0.0,
                 mirrored: false,
                 params: self.preview_params.clone(),
@@ -1324,7 +1328,7 @@ pub(crate) const PREVIEW_FRAME: Color32 = Color32::from_rgb(232, 128, 0);
 /// Visibility Settings leave out of {3D} at the document's Detail Level (`by_view`, F8), shown, in
 /// the ghost's material, as Revit's family editor greys a form hidden in a type so it can still be edited. A void stays as it
 /// builds: never seen, it cuts only where it is there. None when the type hides no form.
-pub(super) fn ghosted(f: &Family, values: &BTreeMap<String, bimcraft_core::family::Val>, by_view: &[bool]) -> Option<Family> {
+pub(super) fn ghosted(f: &Family, values: &BTreeMap<String, openarchistudio_core::family::Val>, by_view: &[bool]) -> Option<Family> {
     let mut g = f.clone();
     let mut any = false;
     for (i, form) in g.forms.iter_mut().enumerate().filter(|(_, form)| !form.void) {
@@ -1437,12 +1441,12 @@ fn computed(
     ui: &mut Ui,
     label: String,
     kind: Holds,
-    value: Option<&bimcraft_core::family::Val>,
+    value: Option<&openarchistudio_core::family::Val>,
     width: f32,
     f: &crate::properties::Format,
 ) {
     let (units, show_units, display) = (f.units, f.show_units, &f.display);
-    use bimcraft_core::family::Val;
+    use openarchistudio_core::family::Val;
     if kind == Holds::YesNo {
         let mut on = matches!(value, Some(Val::Number(x)) if *x != 0.0);
         let r = ui.add_enabled(false, egui::Checkbox::without_text(&mut on));
@@ -1462,7 +1466,7 @@ fn computed(
 /// A form's or a symbol's Visible row, as Revit's Properties have it: a tick, and "=" at its end to tie it to a yes/no parameter;
 /// tied (or worked out by a formula), the tick shows what the type previewed comes to, greyed, the formula beside it. `name`
 /// names the tick for screen readers and tests. Whether "=" was pressed.
-fn visible_row(ui: &mut Ui, visible: &mut String, name: String, values: &BTreeMap<String, bimcraft_core::family::Val>) -> bool {
+fn visible_row(ui: &mut Ui, visible: &mut String, name: String, values: &BTreeMap<String, openarchistudio_core::family::Val>) -> bool {
     let label = msg!("Visible");
     let l = ui.label(t(label));
     let typed = visible.trim().to_string();
@@ -1492,14 +1496,14 @@ fn visible_row(ui: &mut Ui, visible: &mut String, name: String, values: &BTreeMa
 }
 
 /// Whether a form or a symbol whose Visible is typed `visible` shows with `values`: unless it says otherwise, it does.
-fn shows(visible: &str, values: &BTreeMap<String, bimcraft_core::family::Val>) -> bool {
+fn shows(visible: &str, values: &BTreeMap<String, openarchistudio_core::family::Val>) -> bool {
     let typed = visible.trim();
     typed.is_empty() || crate::adaptive_editor::worth(&text_expr(typed), values).is_some_and(|x| x != 0.0)
 }
 
 /// Each form of the draft as `values` (the type previewed) flex it, where that differs from how it is drawn in the shapes the
 /// Forms tab types (corners, circle, axis, From and To): what its dimensions and locks set. None for one they leave as drawn.
-fn held_forms(ed: &FamilyEditor, values: &BTreeMap<String, bimcraft_core::family::Val>) -> Vec<Option<FormText>> {
+fn held_forms(ed: &FamilyEditor, values: &BTreeMap<String, openarchistudio_core::family::Val>) -> Vec<Option<FormText>> {
     let flexed = ed.family().ok().and_then(|f| f.flexed(values).ok().map(std::borrow::Cow::into_owned));
     ed.forms
         .iter()
@@ -1569,7 +1573,7 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
     let mut open_label = false;
     let label = ed.is_label(i);
     // The subcategories a symbol may be drawn in: its family's category's (a door's and a window's Opening).
-    let subs: Vec<&'static str> = bimcraft_core::graphics::subcategories(ed.category.graphics_category()).map(|s| s.name).collect();
+    let subs: Vec<&'static str> = openarchistudio_core::graphics::subcategories(ed.category.graphics_category()).map(|s| s.name).collect();
     let annotation = ed.category.is_paper();
     let typed = ed.typed_text(i);
     let Some(y) = ed.symbols.get_mut(i) else { return };
@@ -1610,7 +1614,7 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
             } else {
                 // A component's is solid, or one of the project's fill patterns by name.
                 ui.label(t("Pattern"));
-                let solid = t(bimcraft_core::fills::SOLID_FILL).to_string();
+                let solid = t(openarchistudio_core::fills::SOLID_FILL).to_string();
                 let shown = if y.pattern.is_empty() { solid.clone() } else { y.pattern.clone() };
                 let c = ComboBox::from_id_salt(("fe-symbol-pattern", i)).selected_text(shown).width(w).truncate().show_ui(ui, |ui| {
                     ui.selectable_value(&mut y.pattern, String::new(), &solid);
@@ -1678,7 +1682,7 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
             field(ui, format!("{} {n}", t("Symbol Text")), &mut y.value, w);
             ui.end_row();
             // A label naming a parameter the family hasn't would draw nothing and stop the view: say which, and what there is.
-            let (missing, broken) = match bimcraft_core::family::label_parameters(&y.value) {
+            let (missing, broken) = match openarchistudio_core::family::label_parameters(&y.value) {
                 Ok(names) => {
                     let mut missing: Vec<String> = Vec::new();
                     for name in names {
@@ -1718,9 +1722,9 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
                 format!("{} {n}", t("Symbol Vertical Align")),
                 &mut y.valign,
                 &[
-                    (bimcraft_core::family::VAlign::Top, msg!("Top")),
-                    (bimcraft_core::family::VAlign::Middle, msg!("Middle")),
-                    (bimcraft_core::family::VAlign::Bottom, msg!("Bottom")),
+                    (openarchistudio_core::family::VAlign::Top, msg!("Top")),
+                    (openarchistudio_core::family::VAlign::Middle, msg!("Middle")),
+                    (openarchistudio_core::family::VAlign::Bottom, msg!("Bottom")),
                 ],
                 w,
             );
@@ -1906,7 +1910,7 @@ impl BimApp {
             // As Revit's: the family as it is defined, its points on its own axes, whatever instance it was opened from; that
             // instance is remembered, for Replay Instance.
             if let Some((id, c)) = self.selection.iter().find_map(|id| match self.session.model.elements.get(id) {
-                Some(bimcraft_core::model::Element::Component(c)) if c.family == name => Some((*id, c)),
+                Some(openarchistudio_core::model::Element::Component(c)) if c.family == name => Some((*id, c)),
                 _ => None,
             }) && editor.adaptive.is_some()
             {
@@ -1922,7 +1926,7 @@ impl BimApp {
         let mut editor = FamilyEditor::blank(category);
         // A title block starts on the open project's standard: its paper, border and title box.
         if category == Category::TitleBlock
-            && let Ok(f) = bimcraft_core::family::title_block::starter(&self.session.model)
+            && let Ok(f) = openarchistudio_core::family::title_block::starter(&self.session.model)
         {
             editor = FamilyEditor::of(t("New Family"), &f);
             editor.original = None;
@@ -1951,10 +1955,10 @@ impl BimApp {
         }
     }
 
-    /// File > Open > Family… and the start page's Open Family: a family file (BIMCraft's own JSON, as Load Family reads it)
+    /// File > Open > Family… and the start page's Open Family: a family file (OpenArchiStudio's own JSON, as Load Family reads it)
     /// asked for, then opened as its document.
     pub(crate) fn open_family(&mut self, ctx: &Context) {
-        let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &bimcraft_core::files::FAMILIES);
+        let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
         let home = self.home.shown;
         self.ask_file(ctx, dialog, false, move |app, path| {
             app.open_family_file(&path);
@@ -2036,14 +2040,15 @@ impl BimApp {
         self.selection
             .iter()
             .flat_map(|id| {
-                let Some(bimcraft_core::model::Element::Component(c)) = base.elements.get(id) else { return Vec::new() };
+                let Some(openarchistudio_core::model::Element::Component(c)) = base.elements.get(id) else { return Vec::new() };
                 let Some(d) = base.families.get(&c.family).and_then(|f| f.adaptive.as_ref()) else { return Vec::new() };
                 let mut points = d
                     .nodes
                     .iter()
                     .filter_map(|n| match &n.operation {
-                        bimcraft_core::adaptive::Operation::Point {
-                            host: bimcraft_core::adaptive::Host::Adaptive { number, .. }, ..
+                        openarchistudio_core::adaptive::Operation::Point {
+                            host: openarchistudio_core::adaptive::Host::Adaptive { number, .. },
+                            ..
                         } => Some((*number, n.id.clone())),
                         _ => None,
                     })
@@ -2086,8 +2091,8 @@ impl BimApp {
                 // parameters; a family nesting this one holds a copy of its own, which this purge doesn't change.
                 let held = |p: &str| {
                     model.elements.values().any(|e| match e {
-                        bimcraft_core::model::Element::Component(c) => c.family == name && c.params.contains_key(p),
-                        bimcraft_core::model::Element::Door(o) | bimcraft_core::model::Element::Window(o) => {
+                        openarchistudio_core::model::Element::Component(c) => c.family == name && c.params.contains_key(p),
+                        openarchistudio_core::model::Element::Door(o) | openarchistudio_core::model::Element::Window(o) => {
                             o.family.as_deref() == Some(name.as_str()) && o.params.contains_key(p)
                         }
                         _ => false,
@@ -2146,7 +2151,7 @@ impl BimApp {
             }
         }
         if load {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &bimcraft_core::files::FAMILIES);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
             // Loaded into this family (T6a), as Revit's Insert > Load Family in a family, though another tab came forward
             // meanwhile; closed meanwhile, nothing to load into.
             self.ask_file(ctx, dialog, false, move |app, path| app.nest_family_file(doc, &path));
@@ -2170,8 +2175,8 @@ impl BimApp {
                         }
                     } else if save {
                         let dialog = rfd::AsyncFileDialog::new()
-                            .add_filter(t("OpenArchiStudio family"), &[bimcraft_core::files::FAMILY])
-                            .set_file_name(bimcraft_core::files::file_name(&name, bimcraft_core::files::FAMILY));
+                            .add_filter(t("OpenArchiStudio family"), &[openarchistudio_core::files::FAMILY])
+                            .set_file_name(openarchistudio_core::files::file_name(&name, openarchistudio_core::files::FAMILY));
                         self.ask_file(ctx, dialog, true, move |app, path| {
                             // Named after the file it's saved as, as Revit's: the file holds that name, which loading it gives.
                             let stem = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty());
@@ -2243,8 +2248,8 @@ impl BimApp {
 /// dimensioned from it moves its head alone. A window's axes rise from its sill, so the two lie on one another; Tab picks
 /// between them in a view.
 fn sill_plane(family: &mut Family) {
-    use bimcraft_core::family::{DimKind, DimRef, DimView, FamilyDimension};
-    let guid = bimcraft_core::ids::Guid::new();
+    use openarchistudio_core::family::{DimKind, DimRef, DimView, FamilyDimension};
+    let guid = openarchistudio_core::ids::Guid::new();
     family.planes.push(RefPlane {
         id: 0,
         guid,
@@ -2261,12 +2266,12 @@ fn sill_plane(family: &mut Family) {
     });
     family.dimensions.push(FamilyDimension {
         id: 0,
-        guid: bimcraft_core::ids::Guid::new(),
+        guid: openarchistudio_core::ids::Guid::new(),
         view: DimView::Front,
         refs: vec![DimRef::Plane(REF_LEVEL), DimRef::Plane(guid)],
         at: [1300.0, 0.0, 0.0],
         label: None,
-        locked: vec![bimcraft_core::model::Lock { segment: 0, length: 0.0 }],
+        locked: vec![openarchistudio_core::model::Lock { segment: 0, length: 0.0 }],
         equal: false,
         alignment: true,
         kind: DimKind::Aligned,
@@ -2283,12 +2288,12 @@ mod tests {
     fn adaptive_editor_roundtrip_preserves_identity_and_independent_preview_frames() {
         let family = Family {
             types: [("A".into(), BTreeMap::new())].into(),
-            adaptive: Some(bimcraft_core::adaptive::four_point_panel()),
+            adaptive: Some(openarchistudio_core::adaptive::four_point_panel()),
             ..Family::default()
         };
         let mut ed = FamilyEditor::of("Adaptive panel", &family);
         assert_eq!(ed.family().unwrap(), family);
-        ed.adaptive.as_mut().unwrap().preview.frames.insert(2, bimcraft_core::adaptive::Frame::at([2000., 0., 100.]));
+        ed.adaptive.as_mut().unwrap().preview.frames.insert(2, openarchistudio_core::adaptive::Frame::at([2000., 0., 100.]));
         assert_eq!(family.adaptive.as_ref().unwrap().preview.frames.len(), 0);
         assert_eq!(ed.family().unwrap().adaptive.unwrap().nodes, family.adaptive.unwrap().nodes);
     }
@@ -2394,7 +2399,7 @@ mod tests {
         let ed = FamilyEditor::blank(Category::Window);
         let family = ed.family().unwrap();
         let scratch = ed.scratch(&m, &family).unwrap();
-        let window = scratch.elements.values().find(|e| matches!(e, bimcraft_core::model::Element::Window(_))).unwrap();
+        let window = scratch.elements.values().find(|e| matches!(e, openarchistudio_core::model::Element::Window(_))).unwrap();
         let low = scratch.opening_pieces(window).iter().flat_map(|p| p.tris.iter()).flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
         assert!(low.abs() < 1e-9, "the frame from the sill, on Ref. Level: {low}");
     }
@@ -2412,7 +2417,7 @@ mod tests {
         family.forms[0].material = "IssueMaterial".into();
         ed = FamilyEditor::of("MaterialTest", &family);
         let scratch = ed.scratch(&m, &family).unwrap();
-        assert!(scratch.elements.values().any(|e| matches!(e, bimcraft_core::model::Element::Component(_))));
+        assert!(scratch.elements.values().any(|e| matches!(e, openarchistudio_core::model::Element::Component(_))));
         let said = missing_materials(&m, &family).unwrap();
         assert!(said.contains("IssueMaterial"), "{said}");
         family.forms[0].material = String::new();
@@ -2509,10 +2514,14 @@ mod tests {
                 value: "C{Circuit}".into(),
                 align: LabelAlign::Center,
                 text_type: None,
-                valign: bimcraft_core::family::VAlign::Middle,
+                valign: openarchistudio_core::family::VAlign::Middle,
                 wrap: None,
                 angle: None,
-                parts: vec![bimcraft_core::family::LabelPart { parameter: "Circuit".into(), prefix: "C".into(), ..Default::default() }],
+                parts: vec![openarchistudio_core::family::LabelPart {
+                    parameter: "Circuit".into(),
+                    prefix: "C".into(),
+                    ..Default::default()
+                }],
             }),
             visible: Some(Expr::Formula("Show".into())),
             ..Symbol::default()
@@ -2532,7 +2541,7 @@ mod tests {
         // A fill of two rings with a pattern and a colour, an annotation's masking one, and a line in a colour: as they were.
         let n = Expr::Number;
         let region = Symbol {
-            fill: Some(bimcraft_core::family::Fill {
+            fill: Some(openarchistudio_core::family::Fill {
                 rings: vec![
                     vec![[n(0.0), n(0.0)], [Expr::Formula("Width".into()), n(0.0)], [n(0.0), n(400.0)]],
                     vec![[n(10.0), n(10.0)], [n(50.0), n(10.0)], [n(10.0), n(50.0)]],
@@ -2545,7 +2554,7 @@ mod tests {
         };
         assert_eq!(SymbolText::of(&region).symbol().unwrap(), region);
         let ring = vec![[n(0.0), n(0.0)], [n(5.0), n(0.0)], [n(0.0), n(5.0)]];
-        let fill = bimcraft_core::family::Fill { rings: vec![ring], type_name: Some("Masking".into()), pattern: None };
+        let fill = openarchistudio_core::family::Fill { rings: vec![ring], type_name: Some("Masking".into()), pattern: None };
         let masking = Symbol { fill: Some(fill), ..Symbol::default() };
         assert_eq!(SymbolText::of(&masking).symbol().unwrap(), masking);
         let red = Symbol { color: Some([200, 0, 0]), ..line.clone() };
@@ -2569,8 +2578,8 @@ mod tests {
             name: "Fire Rating".into(),
             kind: Holds::Text,
             value: json!("EI 60"),
-            group: Some(bimcraft_core::family::Under::Group(bimcraft_core::family::Group::IdentityData)),
-            shared: bimcraft_core::model::Guid::parse("6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"),
+            group: Some(openarchistudio_core::family::Under::Group(openarchistudio_core::family::Group::IdentityData)),
+            shared: openarchistudio_core::model::Guid::parse("6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"),
             ..Parameter::default()
         };
         assert_eq!(ParamText::of(&shared).parameter().unwrap(), shared);

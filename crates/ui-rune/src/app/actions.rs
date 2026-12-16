@@ -3,9 +3,9 @@
 //! Reinforcement, Quantities and Framing and its Electrical panels, as two tabs after the tools'; the ribbon draws them as it draws a plugin's tabs
 //! (`plugin_tabs`), a button's id being `action:<id>`. A child of `app` so it reaches the private fields.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Element;
-use bimcraft_plugin::{RibbonCommand, RibbonPanel, RibbonTab};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Element;
+use openarchistudio_plugin::{RibbonCommand, RibbonPanel, RibbonTab};
 use serde_json::json;
 
 use super::App;

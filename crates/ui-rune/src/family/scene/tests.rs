@@ -1,10 +1,10 @@
 //! {3D} with no window: the family staged part by part, what Preview Visibility and a void selected and Temporary Hide/Isolate change in it,
 //! the marks laid over it, and the document's looks. The thread's job is run here in one go (it is only handed a request).
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::{CENTER_FRONT_BACK, Category};
-use bimcraft_core::graphics::graphics_of;
-use bimcraft_core::model::Element;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::{CENTER_FRONT_BACK, Category};
+use openarchistudio_core::graphics::graphics_of;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::*;
@@ -158,7 +158,8 @@ fn what_is_selected_is_lit_by_its_parts_element_and_the_pointer_tints_the_part_i
 fn a_reference_plane_selected_is_a_patch_laid_on_it_round_what_the_family_takes_up() {
     let doc = door();
     let s = staged(&doc, "900", Display::default(), None);
-    let marks = datums(&s, &select(&[Picked::Plane(CENTER_FRONT_BACK), Picked::Form(0), Picked::Plane(bimcraft_core::ids::Guid::new())]));
+    let marks =
+        datums(&s, &select(&[Picked::Plane(CENTER_FRONT_BACK), Picked::Form(0), Picked::Plane(openarchistudio_core::ids::Guid::new())]));
     let [Mark::Patch(corners)] = marks.as_slice() else { panic!("one patch for the one plane the family has: {marks:?}") };
     // Center (Front/Back) is the family's xz plane: every corner stands on y = 0, and the four are the corners of a rectangle.
     assert!(corners.iter().all(|c| c[1].abs() < 1e-6 && c.iter().all(|v| v.is_finite())), "{corners:?}");
@@ -170,7 +171,7 @@ fn a_reference_plane_selected_is_a_patch_laid_on_it_round_what_the_family_takes_
     );
     assert!(zs.iter().any(|z| *z <= lo[2] - MARGIN + 1e-6) && zs.iter().any(|z| *z >= hi[2] + MARGIN - 1e-6), "and the height: {zs:?}");
     assert!(
-        datums(&s, &select(&[Picked::Line(bimcraft_core::ids::Guid::new())])).is_empty(),
+        datums(&s, &select(&[Picked::Line(openarchistudio_core::ids::Guid::new())])).is_empty(),
         "a line the family does not have has no strip"
     );
 }

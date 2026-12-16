@@ -1,8 +1,8 @@
 //! A component's Properties show each parameter group once. The instance parameters of its family a group the element's
 //! own fields already head (Other: where it is, its rotation) are listed in that group, not under a second header of the name.
 use super::*;
-use bimcraft_core::model::Element;
 use egui::accesskit::Role;
+use openarchistudio_core::model::Element;
 
 const PROJECT: &str = r#"family {"name": "Lamp", "category": "generic", "parameters": [{"name": "Lit", "kind": "yesno", "instance": true}, {"name": "Depth", "kind": "length", "value": 300, "instance": true}], "types": {"T": {}}, "forms": [{"profile": [[0, 0], [600, 0], [600, 400], [0, 400]], "to": 800}]}
 component {"family": "Lamp", "type": "T", "at": [5000, 0]}"#;

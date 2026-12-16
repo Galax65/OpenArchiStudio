@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_assistant::{Line, Status, Todo, clip};
+use openarchistudio_assistant::{Line, Status, Todo, clip};
 use rune::tok::Theme;
 use rune::{Color, El, col, el, row, text};
 use rune_kit::Kit;

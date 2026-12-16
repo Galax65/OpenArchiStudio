@@ -5,7 +5,7 @@
 //! parameters. The `family` command has no patch for one connector, so an edit gives the list again, each connector with its id and
 //! GUID, which `keep_parts` leaves as they are.
 
-use bimcraft_core::family::{Connector, ConnectorKind, ConnectorSystem, Domain, Expr, Flow, Load};
+use openarchistudio_core::family::{Connector, ConnectorKind, ConnectorSystem, Domain, Expr, Flow, Load};
 use serde_json::{Value, json};
 
 use super::num::{MAX_TYPED, expr_text, free, split_top};

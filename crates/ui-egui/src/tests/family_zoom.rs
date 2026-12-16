@@ -5,8 +5,8 @@
 //! and the project's own zoom never touches the family's.
 use super::family_views::{editor, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::view3d::Camera;
 
 /// A box from Ref. Level up to 600, 400 by 300.
 const FAMILY: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [400, 0], [400, 300], [0, 300]], "from": 0, "to": 600}]}"#;
@@ -588,10 +588,10 @@ fn the_region_given_up_mid_drag_of_the_middle_button_lets_the_hand_go() {
 }
 
 /// The view control bar with the new buttons, light and dark, and a region being dragged in the plan and once it is fitted,
-/// saved where `BIMCRAFT_FE3_DUMP` says (only then).
+/// saved where `OPENARCHISTUDIO_FE3_DUMP` says (only then).
 #[test]
 fn family_zoom_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FE3_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FE3_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("fe3u-{name}.png"))).unwrap();
@@ -627,11 +627,11 @@ fn family_zoom_screenshots() {
 }
 
 /// The view control bar's zoom icons beside Zoom In, Zoom Out and Undo, at 18 points as the bar paints them, once at one pixel a
-/// point and once at four, saved where `BIMCRAFT_FE3_DUMP` says (only then).
+/// point and once at four, saved where `OPENARCHISTUDIO_FE3_DUMP` says (only then).
 #[test]
 fn zoom_icons_screenshot() {
     use crate::icons::Icon;
-    let Ok(folder) = std::env::var("BIMCRAFT_FE3_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FE3_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let icons = [Icon::Fit, Icon::ZoomRegion, Icon::ZoomOut, Icon::ZoomPrevious, Icon::ZoomIn, Icon::Undo];
     for ppp in [1.0, 4.0] {
@@ -648,7 +648,7 @@ fn zoom_icons_screenshot() {
 }
 
 /// Rendered as the window shows it (egui's renderer, on a real adapter, as `family_views::gpu` does): {3D}'s pixels show the box
-/// smaller after Zoom Out (2x) and larger after a region round it, saved where `BIMCRAFT_FE3_DUMP` says. Without an adapter,
+/// smaller after Zoom Out (2x) and larger after a region round it, saved where `OPENARCHISTUDIO_FE3_DUMP` says. Without an adapter,
 /// nothing.
 mod gpu {
     use super::*;
@@ -685,7 +685,7 @@ mod gpu {
     #[test]
     fn zoom_out_and_a_region_change_the_box_in_the_3d_picture() {
         let Some(mut h) = rendered() else { return };
-        let folder = std::env::var("BIMCRAFT_FE3_DUMP").ok();
+        let folder = std::env::var("OPENARCHISTUDIO_FE3_DUMP").ok();
         let save = |name: &str, picture: &image::RgbaImage| {
             if let Some(folder) = &folder {
                 std::fs::create_dir_all(folder).unwrap();

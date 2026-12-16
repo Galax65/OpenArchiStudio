@@ -3,7 +3,7 @@
 //! dimension show what they are, read only: a line's pivot is the dimensions and handles slice's, and a dimension's Label is typed on
 //! its Options Bar there. An edit of a plane is one `ref_plane` patch.
 
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::ids::Guid;
 use serde_json::{Value, json};
 
 use super::num::MAX_TYPED;

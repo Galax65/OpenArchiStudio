@@ -1,6 +1,6 @@
 //! View Range, with no window: the planes of a plan as lists and offsets, a range typed becoming the plan's, and the refusals in words.
 
-use bimcraft_core::model::Id;
+use openarchistudio_core::model::Id;
 
 use super::*;
 use crate::app::App;

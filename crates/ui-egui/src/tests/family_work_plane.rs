@@ -3,9 +3,9 @@
 //! after OK; a plane the view doesn't show flat asks Go To View, whose Open View shows a view that does with the plane set.
 use super::family_views::{click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, REF_LEVEL};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, REF_LEVEL};
 
 /// A box family with a reference line rising on Center (Front/Back), west of the origin, and one on Ref. Level in front.
 const FAMILY: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}], "ref_lines": [{"start": [-1300, -1000, 0], "end": [-700, -1000, 0]}, {"start": [-1300, 0, 300], "end": [-700, 0, 1100], "host": {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a2"}}]}"#;
@@ -127,10 +127,10 @@ fn in_3d_the_dialog_takes_a_plane_by_name_at_once_and_its_picks_are_greyed() {
     assert_eq!(editor(&h).views.work_plane(), PlaneRef::Plane(CENTER_LEFT_RIGHT));
 }
 
-/// The dialog, Go To View and a plane picked and shown, rendered for a look (`BIMCRAFT_T12_DUMP`: a folder).
+/// The dialog, Go To View and a plane picked and shown, rendered for a look (`OPENARCHISTUDIO_T12_DUMP`: a folder).
 #[test]
 fn work_plane_dialog_pictures() {
-    let Ok(folder) = std::env::var("BIMCRAFT_T12_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_T12_DUMP") else { return };
     let folder = std::path::Path::new(&folder);
     let mut s = Session::new();
     s.script(FAMILY).unwrap();

@@ -20,12 +20,12 @@
 
 use std::sync::LazyLock;
 
-use bimcraft_core::model::Id;
-use bimcraft_core::orient::Kind;
-use bimcraft_core::view3d::{Camera, P3};
-use bimcraft_i18n::msg;
 use egui::epaint::{Mesh, Vertex};
 use egui::{Color32, CursorIcon, Painter, Pos2, Rect, Sense, Stroke, TextureId, Ui, pos2, vec2};
+use openarchistudio_core::model::Id;
+use openarchistudio_core::orient::Kind;
+use openarchistudio_core::view3d::{Camera, P3};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::t;
@@ -802,7 +802,7 @@ pub(crate) fn on(view: Rect, corner: Pos2, at: Pos2) -> bool {
 
 /// The views of a family the house can orient its {3D} to: its plans from above and below, its elevations from their sides.
 pub(crate) fn family_views() -> Vec<(Kind, String, Target)> {
-    use bimcraft_core::family::views::{Side, Which};
+    use openarchistudio_core::family::views::{Side, Which};
     Which::ALL
         .into_iter()
         .map(|w| match w {

@@ -3,8 +3,8 @@
 //! box being dragged. The primary button picks or drags out a box, the middle one pans, the wheel zooms about the pointer. The kept
 //! shapes are one element while the view is the same (`memo`), so a pointer that only moves over the canvas builds the small layers.
 
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::render::{PAPER, Rgb};
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::render::{PAPER, Rgb};
 use rune::tok::{Theme, type_};
 use rune::{Color, El, LineCap, Phase, PointerButton, Shape, canvas as shapes, el, memo, text};
 

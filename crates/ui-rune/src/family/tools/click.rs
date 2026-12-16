@@ -3,8 +3,8 @@
 //! selection, or with Ctrl copy it. Each edit is a family made by `edit.rs` and put in the draft as one step (`edit::put`); a refusal is
 //! the words to say, and leaves the draft as it was.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::units::Units;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::units::Units;
 
 use super::edit::{self, Refusal};
 use super::measure::Measuring;
@@ -51,7 +51,7 @@ impl FamilyDoc {
     fn tool_apply_transform(
         &mut self,
         items: &[Picked],
-        how: bimcraft_core::family::constraints::Transform,
+        how: openarchistudio_core::family::constraints::Transform,
         copy: bool,
     ) -> Result<(), String> {
         let taken = self.tool_taken(items);
@@ -166,7 +166,7 @@ impl FamilyDoc {
         let picked = {
             let r = Reading::of(self).ok_or_else(no_view)?;
             let q = r.mm(at);
-            let q = if shift { bimcraft_core::snap::orthogonal_step(a, q).0 } else { q };
+            let q = if shift { openarchistudio_core::snap::orthogonal_step(a, q).0 } else { q };
             if line {
                 // On the view's work plane, where the view looks onto it.
                 let host = create::work_plane(self.dialogs.work_plane, r.which);
@@ -197,7 +197,7 @@ impl FamilyDoc {
             let r = Reading::of(self).ok_or_else(no_view)?;
             let q = r.snapped(at);
             let q = match m.first {
-                Some(a) if shift => bimcraft_core::snap::orthogonal_step(a, q).0,
+                Some(a) if shift => openarchistudio_core::snap::orthogonal_step(a, q).0,
                 _ => q,
             };
             (q, r.which)

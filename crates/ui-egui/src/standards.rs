@@ -2,12 +2,12 @@
 //! edited whole: its name, region, references, pens, sheets, object styles, dimension style and the level heads and spot
 //! elevations it owns. Duplicate starts a copy from the project's current settings, so the drawing doesn't change.
 
-use bimcraft_core::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
-use bimcraft_core::elevation_types::{LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
-use bimcraft_core::model::Model;
-use bimcraft_core::standards::{ProjectionMethod, StandardDefinition, TechnicalStandard};
-use bimcraft_core::units::Units;
 use egui::{Align, ComboBox, Context, DragValue, Grid, Id as UiId, Key, Layout, RichText, ScrollArea, TextEdit, Ui};
+use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
+use openarchistudio_core::elevation_types::{LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::standards::{ProjectionMethod, StandardDefinition, TechnicalStandard};
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -65,8 +65,8 @@ pub(crate) struct StandardsDialog {
 impl StandardsDialog {
     pub(crate) fn new(m: &Model) -> StandardsDialog {
         let (selected, selected_custom) = match &m.standard {
-            Some(bimcraft_core::standards::StandardRef::Custom(name)) => (m.standard(), Some(name.clone())),
-            Some(bimcraft_core::standards::StandardRef::Builtin(std)) => (*std, None),
+            Some(openarchistudio_core::standards::StandardRef::Custom(name)) => (m.standard(), Some(name.clone())),
+            Some(openarchistudio_core::standards::StandardRef::Builtin(std)) => (*std, None),
             None => (TechnicalStandard::Iso, None),
         };
         let draft = selected_custom.as_ref().and_then(|name| m.standards.get(name)).cloned();
@@ -180,13 +180,13 @@ fn line_weights_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, u
                 ui.label(RichText::new(units.scale(col.scale)).strong());
             }
             ui.end_row();
-            for pen in 0..usize::from(bimcraft_core::pen::MAX_PEN) {
+            for pen in 0..usize::from(openarchistudio_core::pen::MAX_PEN) {
                 ui.label((pen + 1).to_string());
                 for col in &mut def.line_weights.model {
                     if let Some(width) = col.widths.get_mut(pen) {
                         ui.add_enabled(
                             editable,
-                            DragValue::new(width).range(bimcraft_core::pen::WIDTH_RANGE).speed(0.005).fixed_decimals(2),
+                            DragValue::new(width).range(openarchistudio_core::pen::WIDTH_RANGE).speed(0.005).fixed_decimals(2),
                         );
                     }
                 }
@@ -199,7 +199,7 @@ fn line_weights_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, u
     Grid::new("std-own-lw-annotation").striped(true).show(ui, |ui| {
         for (pen, width) in def.line_weights.annotation.iter_mut().enumerate() {
             ui.label((pen + 1).to_string());
-            ui.add_enabled(editable, DragValue::new(width).range(bimcraft_core::pen::WIDTH_RANGE).speed(0.005).fixed_decimals(2));
+            ui.add_enabled(editable, DragValue::new(width).range(openarchistudio_core::pen::WIDTH_RANGE).speed(0.005).fixed_decimals(2));
             if pen % 8 == 7 {
                 ui.end_row();
             }
@@ -219,7 +219,10 @@ fn sheets_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool) {
             for (size, m) in &mut def.sheets {
                 ui.label(size);
                 for value in [&mut m.left, &mut m.top, &mut m.right, &mut m.bottom, &mut m.title_width, &mut m.title_height] {
-                    ui.add_enabled(editable, DragValue::new(value).range(0.0..=bimcraft_core::model::MAX_PAPER).speed(0.5).max_decimals(2));
+                    ui.add_enabled(
+                        editable,
+                        DragValue::new(value).range(0.0..=openarchistudio_core::model::MAX_PAPER).speed(0.5).max_decimals(2),
+                    );
                 }
                 ui.add_enabled(editable, egui::Checkbox::without_text(&mut m.folding_marks));
                 ui.end_row();
@@ -239,8 +242,8 @@ fn object_styles_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool) 
             ui.end_row();
             for (category, style) in &mut def.object_styles {
                 ui.label(crate::lang::category(category, true));
-                ui.add_enabled(editable, DragValue::new(&mut style.projection.0).range(0..=bimcraft_core::pen::MAX_PEN));
-                ui.add_enabled(editable, DragValue::new(&mut style.cut.0).range(0..=bimcraft_core::pen::MAX_PEN));
+                ui.add_enabled(editable, DragValue::new(&mut style.projection.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+                ui.add_enabled(editable, DragValue::new(&mut style.cut.0).range(0..=openarchistudio_core::pen::MAX_PEN));
                 ui.end_row();
             }
         });
@@ -464,10 +467,10 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.add(DragValue::new(&mut dim.tick_size).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
         ui.end_row();
         ui.label("Line Weight");
-        ui.add(DragValue::new(&mut dim.line_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
+        ui.add(DragValue::new(&mut dim.line_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
         ui.end_row();
         ui.label("Tick Mark Line Weight");
-        ui.add(DragValue::new(&mut dim.tick_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
+        ui.add(DragValue::new(&mut dim.tick_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
         ui.end_row();
         ui.label("Dimension Line Extension");
         ui.add(DragValue::new(&mut dim.line_extension).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"));
@@ -624,7 +627,7 @@ fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: 
     if def.level_heads.len() > 1 {
         ui.label(t("Other level types stay with the project and are not edited here."));
     }
-    let level_signs = bimcraft_core::elevation_types::level_signs(m);
+    let level_signs = openarchistudio_core::elevation_types::level_signs(m);
     let levels = match def.adopted_level_head() {
         Some((_, head)) => [-450.0, 0.0, 3600.0].map(|z| head.format().text(z, m.units, m.decimals, &level_signs)).join("   "),
         None => String::new(),
@@ -661,7 +664,7 @@ fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: 
     if def.spot_elevations.len() > 1 {
         ui.label(t("Other spot elevation types stay with the project and are not edited here."));
     }
-    let spot_signs = bimcraft_core::elevation_types::spot_signs(m);
+    let spot_signs = openarchistudio_core::elevation_types::spot_signs(m);
     let spots = match def.adopted_spot_elevation() {
         Some((_, spot)) => [-450.0, 0.0, 3600.0].map(|z| spot.format().text(z, m.units, m.decimals, &spot_signs)).join("   "),
         None => String::new(),
@@ -774,7 +777,7 @@ impl BimApp {
         let differs = active && !self.session.model.standard_differs().is_empty();
         let mut shown = d.shown();
         let editable = custom;
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
 
         let r = Modal::new(UiId::new("technical-standards-dialog"), t("Technical Standards")).width(820.0).show(ctx, |ui| {
             popup::body(ui, |ui| {
@@ -1090,15 +1093,15 @@ impl BimApp {
             done = true;
         }
         if import_standard {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio standard"), &[bimcraft_core::files::STANDARD]);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio standard"), &[openarchistudio_core::files::STANDARD]);
             self.ask_file(ctx, dialog, false, |app, path| {
                 app.import_standard_file(&path);
             });
         }
         if export_standard && let Some(name) = d.selected_custom.clone() {
             let dialog = rfd::AsyncFileDialog::new()
-                .add_filter(t("OpenArchiStudio standard"), &[bimcraft_core::files::STANDARD])
-                .set_file_name(bimcraft_core::files::file_name(&name, bimcraft_core::files::STANDARD));
+                .add_filter(t("OpenArchiStudio standard"), &[openarchistudio_core::files::STANDARD])
+                .set_file_name(openarchistudio_core::files::file_name(&name, openarchistudio_core::files::STANDARD));
             self.ask_file(ctx, dialog, true, move |app, path| {
                 app.export_standard_file(&name, &path);
             });

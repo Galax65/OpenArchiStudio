@@ -211,7 +211,7 @@ const FINISHED: &str = r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]],
 room {"point": [4000, 3000]}
 type {"category": "room", "name": "Standard", "floor": "Generic - 200mm", "ceiling": "Generic - 20mm"}"#;
 
-fn finish_of_room(h: &Harness<BimApp>, room: Id, part: bimcraft_core::model::Part) -> bimcraft_core::model::Finish {
+fn finish_of_room(h: &Harness<BimApp>, room: Id, part: openarchistudio_core::model::Part) -> openarchistudio_core::model::Finish {
     match h.state().session.model.elements.get(room) {
         Some(Element::Room(r)) => r.finish(part),
         _ => panic!("no room {room}"),
@@ -220,9 +220,9 @@ fn finish_of_room(h: &Harness<BimApp>, room: Id, part: bimcraft_core::model::Par
 
 #[test]
 fn a_rooms_floor_and_ceiling_head_its_properties_with_disconnect_then_regenerate_in_both_profiles() {
-    use bimcraft_core::model::{Finish, Part};
+    use openarchistudio_core::model::{Finish, Part};
     for rev in [false, true] {
-        let mut h = if rev { app(FINISHED) } else { bimcraft(FINISHED) };
+        let mut h = if rev { app(FINISHED) } else { openarchistudio(FINISHED) };
         let room = ids(&h, "room")[0];
         let (floor, ceiling) = (ids(&h, "floor")[0], ids(&h, "ceiling")[0]);
         h.state_mut().selection = vec![room];
@@ -275,7 +275,7 @@ fn a_floor_that_follows_a_room_names_it_and_is_its_rooms_until_disconnected() {
     assert!(h.query_by_role_and_label(Role::TextInput, "Height Offset From Level").is_none());
     press(&mut h, "Disconnect");
     assert_eq!(h.state().session.model.finish_of(floor), None);
-    assert_eq!(finish_of_room(&h, room, bimcraft_core::model::Part::Floor), bimcraft_core::model::Finish::Disconnected);
+    assert_eq!(finish_of_room(&h, room, openarchistudio_core::model::Part::Floor), openarchistudio_core::model::Finish::Disconnected);
     assert!(h.query_by_label("Connected to").is_none());
     assert!(!h.get_by_label("Edit Boundary").accesskit_node().is_disabled());
     assert!(!h.get_by_label("Type Selector").accesskit_node().is_disabled());

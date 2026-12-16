@@ -1,8 +1,8 @@
 //! Rev's ribbon: a strip of tabs, one a discipline of `tools::TOOLS`, and under it the tab's tools and the Modify group as buttons with
-//! their icons over their names. The same table the BIMCraft profile's palette draws, laid out the other way; the only difference
+//! their icons over their names. The same table the OpenArchiStudio profile's palette draws, laid out the other way; the only difference
 //! between the two profiles is how it looks. Kept as one element while the tab and the tool in hand are the same.
 
-use bimcraft_plugin::{RibbonPanel, RibbonTab};
+use openarchistudio_plugin::{RibbonPanel, RibbonTab};
 use rune::tok::{Theme, type_};
 use rune::{Color, El, col, el, memo, row, text};
 

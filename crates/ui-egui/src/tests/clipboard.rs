@@ -96,7 +96,7 @@ fn after_the_error_text_is_deselected_ctrl_c_copies_the_model_again() {
     click(&mut h, P2(4000.0, 3000.0));
     click(&mut h, P2(4000.0, 0.0));
     let copied = ctrl_c(&mut h);
-    assert!(bimcraft_core::clipboard::is_clipboard(&copied), "the model's clipboard text");
+    assert!(openarchistudio_core::clipboard::is_clipboard(&copied), "the model's clipboard text");
     assert!(!h.state().status.error, "{}", h.state().status.text);
     assert_eq!(walls(&h), 4);
 }
@@ -145,7 +145,7 @@ fn ctrl_v_still_pastes_the_model_while_the_error_text_is_selected() {
     let mut h = app(BOX);
     click(&mut h, P2(4000.0, 0.0));
     let text = ctrl_c(&mut h);
-    assert!(bimcraft_core::clipboard::is_clipboard(&text));
+    assert!(openarchistudio_core::clipboard::is_clipboard(&text));
     let message = "Something went wrong".to_string();
     h.state_mut().status = crate::Status { text: message.clone(), error: true };
     h.run();
@@ -166,7 +166,7 @@ fn the_ribbons_copy_still_copies_the_model_while_the_error_text_is_selected() {
     h.state_mut().act(Action::CopyToClipboard);
     h.step();
     let copied = h.state().copied.clone().unwrap_or_default();
-    assert!(bimcraft_core::clipboard::is_clipboard(&copied), "the explicit command copies the model, not the text");
+    assert!(openarchistudio_core::clipboard::is_clipboard(&copied), "the explicit command copies the model, not the text");
     assert_ne!(copied, message);
     assert_eq!(h.state().selection.len(), 1);
 }
@@ -177,7 +177,7 @@ fn ctrl_c_then_ctrl_v_pastes_what_is_selected_where_it_is_clicked() {
     click(&mut h, P2(4000.0, 0.0));
     assert_eq!(h.state().selection.len(), 1);
     let text = ctrl_c(&mut h);
-    assert!(bimcraft_core::clipboard::is_clipboard(&text), "the system clipboard has the core's text");
+    assert!(openarchistudio_core::clipboard::is_clipboard(&text), "the system clipboard has the core's text");
     ctrl_v(&mut h, &text);
     assert_eq!(h.state().tool, Tool::Paste, "the copy follows the cursor");
     assert_eq!(walls(&h), 4);
@@ -216,7 +216,7 @@ fn what_another_window_copied_is_pasted_here() {
 }
 
 #[test]
-fn ctrl_v_with_nothing_of_bimcrafts_on_the_system_clipboard_pastes_this_windows_copy() {
+fn ctrl_v_with_nothing_of_openarchistudios_on_the_system_clipboard_pastes_this_windows_copy() {
     let mut h = app(BOX);
     click(&mut h, P2(4000.0, 0.0));
     ctrl_c(&mut h);
@@ -252,7 +252,7 @@ fn the_right_click_menu_copies_and_pastes_as_the_keys_do() {
     h.state_mut().act(Action::CopyToClipboard);
     h.run();
     let text = h.state().copied.clone().unwrap_or_default();
-    assert!(bimcraft_core::clipboard::is_clipboard(&text));
+    assert!(openarchistudio_core::clipboard::is_clipboard(&text));
     h.state_mut().act(Action::Paste);
     h.run();
     // The system clipboard's answer to the menu's request.
@@ -263,10 +263,10 @@ fn the_right_click_menu_copies_and_pastes_as_the_keys_do() {
 }
 
 /// What the Clipboard panel and a paste following the cursor look like, for a person to look at:
-/// `BIMCRAFT_CLIPBOARD_DUMP=<folder>` writes the Paste menu open and the copy of a room's walls under the cursor, light and dark.
+/// `OPENARCHISTUDIO_CLIPBOARD_DUMP=<folder>` writes the Paste menu open and the copy of a room's walls under the cursor, light and dark.
 #[test]
 fn clipboard_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_CLIPBOARD_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_CLIPBOARD_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let mut h = app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}"));
@@ -420,9 +420,10 @@ fn a_familys_copy_on_the_system_clipboard_isnt_pasted_as_the_projects_older_one(
     click(&mut h, P2(4000.0, 0.0));
     ctrl_c(&mut h);
     // A family's copy made since, in this window or another: the project's paste refuses it, saying where it goes.
-    let source = bimcraft_core::family::clipboard::Source { family: "Box".into(), copy: Guid::new() };
-    let clip = bimcraft_core::family::clipboard::Clip::default();
-    let text = bimcraft_core::family::clipboard::text(&source, bimcraft_core::family::clipboard::Copied::Elements(&clip)).unwrap();
+    let source = openarchistudio_core::family::clipboard::Source { family: "Box".into(), copy: Guid::new() };
+    let clip = openarchistudio_core::family::clipboard::Clip::default();
+    let text =
+        openarchistudio_core::family::clipboard::text(&source, openarchistudio_core::family::clipboard::Copied::Elements(&clip)).unwrap();
     ctrl_v(&mut h, &text);
     assert_ne!(h.state().tool, Tool::Paste, "nothing follows the cursor");
     assert!(h.state().status.error && h.state().status.text.contains("family's copy"), "{}", h.state().status.text);

@@ -1,8 +1,8 @@
 //! Drag a window on its host, or a wall's selected location line over its base plane.
 use super::*;
-use bimcraft_core::engine::Session;
-use bimcraft_core::model::Element;
-use bimcraft_core::walls::{self, Axis};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::walls::{self, Axis};
 
 /// Project the opening rectangle in its host plane, including a pending drag displacement.
 fn window_ring(model: &Model, id: Id, by: P2, screen: impl Fn(P3) -> Pos2) -> Option<[Pos2; 4]> {
@@ -245,7 +245,7 @@ pub(super) fn anchors(m: &Model, scene: &Scene, id: Id) -> Anchors {
             for ring in std::iter::once(&f.boundary).chain(f.openings.iter()) {
                 let n = ring.len();
                 for (i, &q) in ring.iter().enumerate() {
-                    if bimcraft_core::geom::dist_to_segment(q, ring[(i + n - 1) % n], ring[(i + 1) % n]) > TOL {
+                    if openarchistudio_core::geom::dist_to_segment(q, ring[(i + n - 1) % n], ring[(i + 1) % n]) > TOL {
                         corners.push(at(q));
                     }
                 }
@@ -254,7 +254,7 @@ pub(super) fn anchors(m: &Model, scene: &Scene, id: Id) -> Anchors {
         } else {
             let mut vertices = Vec::new();
             for line in &f.sketch {
-                if let bimcraft_core::curves::Curve::Poly { points, .. } = &line.curve {
+                if let openarchistudio_core::curves::Curve::Poly { points, .. } = &line.curve {
                     vertices.extend(points.iter().copied());
                 } else if line.start().dist(line.end()) <= TOL {
                     vertices.push(line.start());

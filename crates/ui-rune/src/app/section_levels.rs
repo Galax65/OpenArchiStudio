@@ -3,9 +3,9 @@
 //! end lies on); the release runs one `modify` with the extent, and Escape lets the grip go with the level as it was. Where the ends are
 //! is what the section's thread worked out (`section::Frame::levels`, the core's `SectionOverlay::levels`). A child of `app`.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::View;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::View;
 use serde_json::json;
 
 use super::{App, CLICK};

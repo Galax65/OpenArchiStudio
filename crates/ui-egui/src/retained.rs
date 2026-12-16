@@ -4,11 +4,11 @@
 //!
 //! While a view moves they are drawn moved, whole, until a worker's exact drawing and triangles replace them ([`make`], [`Retained::adopt`]).
 use crate::canvas::{self, Place};
-use bimcraft_core::model::Id;
-use bimcraft_core::render::Drawing;
 use eframe::egui_wgpu::{self, wgpu};
 use egui::epaint::{self, TessellationOptions, Tessellator};
 use egui::{Context, Painter};
+use openarchistudio_core::model::Id;
+use openarchistudio_core::render::Drawing;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -465,7 +465,7 @@ impl Retained {
 }
 
 fn holds_picture(d: &Drawing) -> bool {
-    d.prims.iter().any(|prim| matches!(prim, bimcraft_core::render::Prim::Image { .. }))
+    d.prims.iter().any(|prim| matches!(prim, openarchistudio_core::render::Prim::Image { .. }))
 }
 
 /// A drawing's triangles, made away from the interface's thread.
@@ -747,9 +747,9 @@ fn retint(pipeline: &Pipeline, key: &Key, mesh: &Mesh, tinted: &mut Tinted, sele
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::render::{self, View};
     use egui::{Color32, Pos2, RawInput, Rect, Stroke, ViewportId, pos2, vec2};
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::render::{self, View};
 
     const SIDE: [u32; 2] = [900, 640];
 
@@ -868,9 +868,9 @@ mod tests {
     }
 
     /// A house with dashed lines, fills and lettering, its plan fitted to the window; and an element of it.
-    fn drawing() -> (Arc<bimcraft_core::model::Model>, Id, View, Id) {
+    fn drawing() -> (Arc<openarchistudio_core::model::Model>, Id, View, Id) {
         let mut s = Session::new();
-        s.script(bimcraft_core::sample::SAMPLE).unwrap();
+        s.script(openarchistudio_core::sample::SAMPLE).unwrap();
         let m = Arc::clone(&s.model);
         let level = m.levels()[0].0;
         let view = render::plan(&m, level, SIDE[0], SIDE[1]).view;
@@ -982,9 +982,10 @@ mod tests {
         light_canvas: bool,
     ) -> (Vec<u8>, bool) {
         let mut s = Session::new();
-        s.script(bimcraft_core::sample::SAMPLE).unwrap();
+        s.script(openarchistudio_core::sample::SAMPLE).unwrap();
         let level = s.model.levels()[0].0;
-        let wall = s.model.elements.iter().find_map(|(&id, e)| matches!(e, bimcraft_core::model::Element::Wall(_)).then_some(id)).unwrap();
+        let wall =
+            s.model.elements.iter().find_map(|(&id, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)).then_some(id)).unwrap();
         let mut app = crate::BimApp::new(s);
         app.light_canvas = light_canvas;
         app.open_sheet(crate::Sheet::Plan(level));
@@ -1016,10 +1017,11 @@ mod tests {
     /// the picture was drawn from kept triangles.
     fn section_window(card: &(wgpu::Device, wgpu::Queue), format: wgpu::TextureFormat, pipeline: Option<Arc<Pipeline>>) -> (Vec<u8>, bool) {
         let mut s = Session::new();
-        s.script(bimcraft_core::sample::SAMPLE).unwrap();
+        s.script(openarchistudio_core::sample::SAMPLE).unwrap();
         let section =
             s.execute("section", &serde_json::json!({"start": [-2000, 3000], "end": [14000, 3000]})).unwrap()["id"].as_u64().unwrap();
-        let wall = s.model.elements.iter().find_map(|(&id, e)| matches!(e, bimcraft_core::model::Element::Wall(_)).then_some(id)).unwrap();
+        let wall =
+            s.model.elements.iter().find_map(|(&id, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)).then_some(id)).unwrap();
         let mut app = crate::BimApp::new(s);
         app.open_sheet(crate::Sheet::Section(section));
         app.selection = vec![wall];
@@ -1059,7 +1061,7 @@ mod tests {
                 app.compact = profile;
                 app.light_canvas = light_canvas;
                 app.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
-                app.new_family(bimcraft_core::family::Category::Generic);
+                app.new_family(openarchistudio_core::family::Category::Generic);
                 let ctx = Context::default();
                 let side = Rect::from_min_size(Pos2::ZERO, vec2(SIDE[0] as f32, SIDE[1] as f32));
                 let mut outputs = Vec::new();
@@ -1165,14 +1167,18 @@ mod tests {
         let Some(card) = card() else { return };
         for format in [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Rgba8UnormSrgb] {
             let mut s = Session::new();
-            s.script(bimcraft_core::sample::SAMPLE).unwrap();
+            s.script(openarchistudio_core::sample::SAMPLE).unwrap();
             let row: String = (0..400)
                 .map(|i| format!("wall {{\"points\": [[{x}, -6000], [{x}, -5000]], \"type\": \"Interior - 100mm\"}}\n", x = i * 60))
                 .collect();
             s.script(&row).unwrap();
             let level = s.model.levels()[0].0;
-            let walls: Vec<Id> =
-                s.model.elements.iter().filter_map(|(&id, e)| matches!(e, bimcraft_core::model::Element::Wall(_)).then_some(id)).collect();
+            let walls: Vec<Id> = s
+                .model
+                .elements
+                .iter()
+                .filter_map(|(&id, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)).then_some(id))
+                .collect();
             let view = render::plan(&s.model, level, SIDE[0], SIDE[1]).view;
             let pipeline = Arc::new(Pipeline::new(&card.0, &card.1, format));
             let clip = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 640.0));
@@ -1226,13 +1232,13 @@ mod tests {
         let (_, level, _, _) = drawing();
         let start = |pipeline: Option<Arc<Pipeline>>| {
             let mut s = Session::new();
-            s.script(bimcraft_core::sample::SAMPLE).unwrap();
+            s.script(openarchistudio_core::sample::SAMPLE).unwrap();
             let mut app = crate::BimApp::new(s);
             app.open_sheet(crate::Sheet::Plan(level));
             app.card.canvas = pipeline;
             app
         };
-        let (lo, hi) = (bimcraft_core::geom::P2(1000.0, 1000.0), bimcraft_core::geom::P2(6000.0, 5000.0));
+        let (lo, hi) = (openarchistudio_core::geom::P2(1000.0, 1000.0), openarchistudio_core::geom::P2(6000.0, 5000.0));
 
         let mut app = start(Some(Arc::clone(&pipeline)));
         let ctx = Context::default();
@@ -1291,7 +1297,7 @@ mod tests {
         let pipeline = Arc::new(Pipeline::new(&card.0, &card.1, wgpu::TextureFormat::Bgra8Unorm));
         let (_, level, _, _) = drawing();
         let mut s = Session::new();
-        s.script(bimcraft_core::sample::SAMPLE).unwrap();
+        s.script(openarchistudio_core::sample::SAMPLE).unwrap();
         let mut app = crate::BimApp::new(s);
         app.open_sheet(crate::Sheet::Plan(level));
         app.card.canvas = Some(pipeline);
@@ -1301,7 +1307,7 @@ mod tests {
             outputs.push(step(&mut app, &ctx, i));
         }
         let before = app.canvas.drawing.shown_drawing().unwrap().prims.len();
-        app.canvas.show(level, bimcraft_core::geom::P2(1000.0, 1000.0), bimcraft_core::geom::P2(6000.0, 5000.0));
+        app.canvas.show(level, openarchistudio_core::geom::P2(1000.0, 1000.0), openarchistudio_core::geom::P2(6000.0, 5000.0));
         outputs.push(step(&mut app, &ctx, 4));
         app.session.execute("wall", &serde_json::json!({"points": [[500, 500], [500, 3000]]})).unwrap();
         outputs.push(step(&mut app, &ctx, 5));

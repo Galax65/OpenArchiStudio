@@ -1,7 +1,7 @@
 //! The agents' door in `App`, after egui's `BimApp` half of `control.rs`: the control port opened at the start (`--control PORT`, else
 //! the port Settings keeps open) or from Settings > Agents, the requests that came in on it answered once a frame, and the `context`
 //! answer from this window's own selection and open view. The threads and the file are `control.rs`, the protocol is
-//! `bimcraft_core::bridge`. A child of `app` so it reaches the private handlers (`settle`).
+//! `openarchistudio_core::bridge`. A child of `app` so it reaches the private handlers (`settle`).
 //!
 //! A request runs on the window's own session through `bridge::run`, as the Assistant's tools do, so what an agent makes is the user's
 //! to see, to undo and to save. A Co-Work host's pump sends what it changed to the guests, and a guest's read-only copy refuses it
@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use bimcraft_core::bridge::{self, Access, Request};
-use bimcraft_core::model::Element;
+use openarchistudio_core::bridge::{self, Access, Request};
+use openarchistudio_core::model::Element;
 use rune::{TextEdit, Waker};
 use serde_json::{Value, json};
 
@@ -54,8 +54,11 @@ impl App {
                 Ok(()) => {
                     let port = self.agents.control.as_ref().map_or(port, |c| c.entry.port).to_string();
                     // For whoever started the window from a terminal, which is where `--control` is typed.
-                    let _ = writeln!(std::io::stderr(), "bimcraft: an agent can work on this project: bimcraft-cli mcp --connect {port}");
-                    self.message = Some(tf("An agent can work on this project: bimcraft-cli mcp --connect {}", &[&port]));
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "openarchistudio: an agent can work on this project: openarchistudio-cli mcp --connect {port}"
+                    );
+                    self.message = Some(tf("An agent can work on this project: openarchistudio-cli mcp --connect {}", &[&port]));
                 }
                 Err(why) => self.message = Some(why),
             },

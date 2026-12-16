@@ -7,8 +7,8 @@
 
 use std::sync::{Arc, Weak};
 
-use bimcraft_core::view3d::gpu::Mesh;
 use eframe::egui_wgpu::wgpu;
+use openarchistudio_core::view3d::gpu::Mesh;
 
 /// What a card needs to draw points by a compute pass: 64-bit integers, and their atomic least and greatest in a storage buffer.
 pub fn point_features() -> wgpu::Features {
@@ -25,10 +25,10 @@ pub fn features_for(adapter: &wgpu::Adapter, asked: wgpu::Features) -> wgpu::Fea
     }
 }
 
-/// Whether the compute pass is tried: only when `BIMCRAFT_COMPUTE_POINTS` is `1`. On an RTX 3090 under Vulkan it drew none of a
+/// Whether the compute pass is tried: only when `OPENARCHISTUDIO_COMPUTE_POINTS` is `1`. On an RTX 3090 under Vulkan it drew none of a
 /// test's points and the process stopped, so until that's found the cards draw quads, as ever.
 pub fn trying() -> bool {
-    std::env::var("BIMCRAFT_COMPUTE_POINTS").is_ok_and(|v| v == "1")
+    std::env::var("OPENARCHISTUDIO_COMPUTE_POINTS").is_ok_and(|v| v == "1")
 }
 
 /// How a device's 3D view draws a scan's points, for the log.
@@ -95,7 +95,7 @@ impl Raster {
             return None;
         }
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bimcraft-3d-points"),
+            label: Some("openarchistudio-3d-points"),
             source: wgpu::ShaderSource::Wgsl(concat!(include_str!("../gpu.wgsl"), "\n", include_str!("points.wgsl")).into()),
         });
         let entry = |binding: u32, visibility, ty| wgpu::BindGroupLayoutEntry {
@@ -107,15 +107,15 @@ impl Raster {
         let (compute, fragment) = (wgpu::ShaderStages::COMPUTE, wgpu::ShaderStages::FRAGMENT);
         let uniform = wgpu::BufferBindingType::Uniform;
         let keys_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-points-keys"),
+            label: Some("openarchistudio-3d-points-keys"),
             entries: &[entry(5, compute, wgpu::BufferBindingType::Storage { read_only: false }), entry(7, compute, uniform)],
         });
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-points-kept"),
+            label: Some("openarchistudio-3d-points-kept"),
             entries: &[entry(8, fragment, wgpu::BufferBindingType::Storage { read_only: true }), entry(7, fragment, uniform)],
         });
         let points_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-points"),
+            label: Some("openarchistudio-3d-points"),
             entries: &[entry(6, compute, wgpu::BufferBindingType::Storage { read_only: true })],
         });
         let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
@@ -126,8 +126,8 @@ impl Raster {
             })
         };
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("bimcraft-3d-points"),
-            layout: Some(&layout("bimcraft-3d-points", &[Some(group0), Some(node), Some(&keys_layout), Some(&points_layout)])),
+            label: Some("openarchistudio-3d-points"),
+            layout: Some(&layout("openarchistudio-3d-points", &[Some(group0), Some(node), Some(&keys_layout), Some(&points_layout)])),
             module: &module,
             entry_point: Some("cs_points"),
             compilation_options: Default::default(),
@@ -135,8 +135,8 @@ impl Raster {
         });
         let target = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bimcraft-3d-points-kept"),
-            layout: Some(&layout("bimcraft-3d-points-kept", &[Some(group0), None, Some(&resolve_layout)])),
+            label: Some("openarchistudio-3d-points-kept"),
+            layout: Some(&layout("openarchistudio-3d-points-kept", &[Some(group0), None, Some(&resolve_layout)])),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some("vs_full"),
@@ -163,7 +163,7 @@ impl Raster {
             cache: None,
         });
         let slots = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimcraft-3d-points-slots"),
+            label: Some("openarchistudio-3d-points-slots"),
             size: SLOTS_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -190,7 +190,7 @@ impl Raster {
             return None;
         }
         Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bimcraft-3d-points"),
+            label: Some("openarchistudio-3d-points"),
             layout: &self.points_layout,
             entries: &[super::entry(6, buffer)],
         }))
@@ -244,14 +244,14 @@ impl Raster {
         // The keys for this size of picture, made again when it changes.
         if self.keys.as_ref().is_none_or(|k| k.size != size) {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bimcraft-3d-points-keys"),
+                label: Some("openarchistudio-3d-points-keys"),
                 size: (u64::from(size.0) * u64::from(size.1) * 8).max(8),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let group = |layout: &wgpu::BindGroupLayout, at: u32| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("bimcraft-3d-points-keys"),
+                    label: Some("openarchistudio-3d-points-keys"),
                     layout,
                     entries: &[super::entry(at, &buffer), super::entry(7, &self.slots)],
                 })
@@ -264,13 +264,13 @@ impl Raster {
         if self.params.as_ref().is_none_or(|(_, room, _)| *room < slots) {
             let room = slots.next_power_of_two().max(64);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bimcraft-3d-points-params"),
+                label: Some("openarchistudio-3d-points-params"),
                 size: room * self.stride,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("bimcraft-3d-points-params"),
+                label: Some("openarchistudio-3d-points-params"),
                 layout: node,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 3,

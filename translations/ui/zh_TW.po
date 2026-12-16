@@ -1,7 +1,7 @@
-# BIMCraft ui translations.
+# OpenArchiStudio ui translations.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 msgid ""
-msgstr "Project-Id-Version: BIMCraft\nLanguage: zh\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr "Project-Id-Version: OpenArchiStudio\nLanguage: zh\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #: crates/ui-egui/src/lib.rs:720
 msgid " Left out: {}{}."
@@ -1769,8 +1769,8 @@ msgstr ""
 
 #: crates/ui-egui/src/control.rs:308
 #: crates/ui-rune/src/app/control.rs:58
-msgid "An agent can work on this project: bimcraft-cli mcp --connect {}"
-msgstr "智能體可以在此項目上工作：bimcraft-cli mcp --connect {}"
+msgid "An agent can work on this project: openarchistudio-cli mcp --connect {}"
+msgstr "智能體可以在此項目上工作：openarchistudio-cli mcp --connect {}"
 
 #: crates/ui-rune/src/family/sketch/dims.rs:90
 msgid "An aligned dimension measures straight lines: pick two that are parallel."
@@ -2541,7 +2541,7 @@ msgstr ""
 msgid "OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
 msgstr ""
 
-#: apps/bimcraft/src/startup.rs:163
+#: apps/openarchistudio/src/startup.rs:163
 msgid "OpenArchiStudio couldn't start"
 msgstr "OpenArchiStudio 無法啟動"
 
@@ -13254,8 +13254,8 @@ msgstr "監聽："
 
 #: crates/ui-egui/src/settings.rs:1164
 #: crates/ui-rune/src/ui/control.rs:41
-msgid "Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}"
-msgstr "正在監聽 127.0.0.1，連接埠 {}：智能體使用 bimcraft-cli mcp --connect {} 連接"
+msgid "Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}"
+msgstr "正在監聽 127.0.0.1，連接埠 {}：智能體使用 openarchistudio-cli mcp --connect {} 連接"
 
 #: crates/core/src/fixtures.rs:289
 #: crates/ui-egui/src/properties.rs:4696
@@ -16526,8 +16526,8 @@ msgid "Opens"
 msgstr "開啟方向"
 
 #: crates/ui-egui/src/settings.rs:1145
-msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
-msgstr "立即開啟控制連接埠，之後每次 OpenArchiStudio 啟動時也會開啟：智能體使用 bimcraft-cli mcp --connect 連接。只有本機能夠連接，且須持有位於您的收藏夾旁 bridge.json 中的權杖"
+msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with openarchistudio-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
+msgstr "立即開啟控制連接埠，之後每次 OpenArchiStudio 啟動時也會開啟：智能體使用 openarchistudio-cli mcp --connect 連接。只有本機能夠連接，且須持有位於您的收藏夾旁 bridge.json 中的權杖"
 
 #: crates/ui-egui/src/updates.rs:100
 msgid "Opens the release page on GitHub. This copy can't update itself."
@@ -18717,7 +18717,7 @@ msgstr "輪廓 2"
 msgid "Profile 2: sketch the profile at the path's end, square to it"
 msgstr "輪廓 2：在路徑終點處繪製輪廓，與路徑垂直"
 
-#: apps/bimcraft/src/main.rs:486
+#: apps/openarchistudio/src/main.rs:486
 #: crates/core/src/title_starters.rs:35
 #: crates/core/src/title_starters.rs:55
 #: crates/core/src/title_starters.rs:75
@@ -24465,8 +24465,8 @@ msgid "The contour was cancelled."
 msgstr ""
 
 #: crates/ui-egui/src/control.rs:403
-msgid "The control port, through which an agent works on this project (bimcraft-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
-msgstr "控制連接埠，智能體透過它處理此項目 (bimcraft-cli mcp --connect)：是否開啟、已連接多少個智能體，以及它們是否只能讀取。單擊可前往 檔案 > 設置 > 智能體"
+msgid "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
+msgstr "控制連接埠，智能體透過它處理此項目 (openarchistudio-cli mcp --connect)：是否開啟、已連接多少個智能體，以及它們是否只能讀取。單擊可前往 檔案 > 設置 > 智能體"
 
 #: crates/core/src/codes.rs:580
 msgid "The current each cable carries, the corrections for heat, grouping and soil, voltage drop, cable sizes and breakers."
@@ -25601,7 +25601,7 @@ msgid "Thinking"
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs:220
-msgid "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
+msgid "This OpenArchiStudio has no network access (OPENARCHISTUDIO_NO_NETWORK is set, or it runs in a sandbox that has none)."
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs:356
@@ -29688,7 +29688,7 @@ msgstr ""
 msgid "{number} is the view's Number in Properties, or Numbering: Automatic."
 msgstr ""
 
-#: apps/bimcraft/src/startup.rs:157
+#: apps/openarchistudio/src/startup.rs:157
 msgid "{}\n\nThe details are in {}."
 msgstr "{}\n\n詳細信息見 {}。"
 

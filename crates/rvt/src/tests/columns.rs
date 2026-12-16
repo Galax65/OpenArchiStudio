@@ -2,8 +2,8 @@
 
 use super::walls::{base, import, level_named};
 use crate::project_fixture::{Block, NameEntry, Project, Rec, transform_bytes};
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::{Column, Element};
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::{Column, Element};
 
 const COLUMNS: i64 = -2_000_100;
 const STRUCTURAL: i64 = -2_001_330;
@@ -255,7 +255,7 @@ fn a_column_is_drawn_in_3d_as_its_graphics_draw_it_and_one_the_file_draws_nothin
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let shaped: Vec<&Column> = columns(&i).into_iter().map(|(_, c)| c).filter(|c| c.imported.is_some()).collect();
     assert_eq!(shaped.len(), 1, "{:?}", i.skipped);
-    assert_eq!(shaped[0].at, bimcraft_core::geom::P2(3048.0, 1524.0));
+    assert_eq!(shaped[0].at, openarchistudio_core::geom::P2(3048.0, 1524.0));
     assert!(
         i.skipped.iter().any(|s| s.contains("1 column: it is drawn in 3D as its own graphics draw it") && s.contains("100")),
         "{:?}",

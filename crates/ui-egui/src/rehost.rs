@@ -2,10 +2,10 @@
 
 use std::{cell::RefCell, sync::Arc};
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Guid, Id, Model};
-use bimcraft_core::walls::Axis;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Guid, Id, Model};
+use openarchistudio_core::walls::Axis;
 use serde_json::{Value, json};
 
 use crate::lang::t;
@@ -33,7 +33,7 @@ impl BimApp {
             && matches!(self.sheet, Sheet::Plan(_) | Sheet::Ceiling(_))
             && self.sketch.is_none()
             && self.session.editing_group().is_none()
-            && self.selection.first().is_some_and(|id| bimcraft_core::rehost::opening(&self.session.model, *id).is_ok())
+            && self.selection.first().is_some_and(|id| openarchistudio_core::rehost::opening(&self.session.model, *id).is_ok())
     }
 
     pub(crate) fn start_rehost(&mut self) {

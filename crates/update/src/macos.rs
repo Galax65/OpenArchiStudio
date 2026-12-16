@@ -1,4 +1,4 @@
-//! Updating the macOS app in place. BIMCraft.app comes out of the disk image into a hidden copy beside the installed one, which has to
+//! Updating the macOS app in place. OpenArchiStudio.app comes out of the disk image into a hidden copy beside the installed one, which has to
 //! verify and to run before it takes the installed one's place, by two renames that can be undone. macOS lets a running app's files go,
 //! so nothing waits for this window to close, and no helper copy is needed.
 
@@ -11,7 +11,7 @@ use crate::detect::plist_string;
 use crate::exec::{run, says_version};
 
 /// The app, in the disk image and where it is installed.
-const APP: &str = "BIMCraft.app";
+const APP: &str = "OpenArchiStudio.app";
 
 /// How long each program gets. The new app runs once, and macOS looks a program over the first time it runs, which can take a while.
 const EACH: Duration = Duration::from_secs(60);
@@ -51,8 +51,10 @@ pub fn replace_with(
     limit: Duration,
 ) -> Result<(), String> {
     let folder = bundle.parent().ok_or("the app has no folder")?;
-    let (staged, old) =
-        (folder.join(format!(".BIMCraft-update-{}.app", process::id())), folder.join(format!(".BIMCraft-old-{}.app", process::id())));
+    let (staged, old) = (
+        folder.join(format!(".OpenArchiStudio-update-{}.app", process::id())),
+        folder.join(format!(".OpenArchiStudio-old-{}.app", process::id())),
+    );
     let ready = stage(dmg, work, &staged, tools, limit).and_then(|()| check(&staged, version, tools, limit));
     if let Err(e) = ready {
         let _ = fs::remove_dir_all(&staged);

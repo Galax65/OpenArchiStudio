@@ -6,8 +6,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use bimcraft_core::family::{ConnectorKind, Family};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::{ConnectorKind, Family};
+use openarchistudio_core::ids::Guid;
 use serde_json::{Value, json};
 
 use super::clip::{self, Held};
@@ -137,7 +137,7 @@ impl FamilyDoc {
     }
 
     /// A paste of `text` (the system clipboard's, where it gave any), placed as `how` says: this document's own copy where the text is it or
-    /// isn't BIMCraft's at all; refused, naming the family, where it is a copy made in another window.
+    /// isn't OpenArchiStudio's at all; refused, naming the family, where it is a copy made in another window.
     pub fn tool_pasted(&mut self, text: Option<&str>, how: Paste) -> Result<Option<String>, String> {
         if self.sketching() {
             return Err(t("Finish or cancel the sketch first.").to_string());

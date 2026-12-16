@@ -60,7 +60,7 @@ name do.
 ### The log holds the result
 
 Each entry keeps the Co-Work `Delta` of its result beside the batch. A copy catches up by applying the deltas in turn
-(`Central::catch_up`, which is `cowork::apply` per entry), never by replaying the commands, so a later version of BIMCraft
+(`Central::catch_up`, which is `cowork::apply` per entry), never by replaying the commands, so a later version of OpenArchiStudio
 that would run an old command differently can't make two copies differ. The commands stay for history. `Replica` catches up
 this way after a pull and after a push, and falls back to the head when an entry no longer keeps its delta.
 
@@ -134,7 +134,7 @@ or `discard`. A conflict is never turned into last-writer-wins behind the agent'
 
 A project is in one mode at a time, chosen from Co-Work:
 
-- **Host-server:** live, as Co-Work is today, and later a BIMCraft with no window that only hosts a model.
+- **Host-server:** live, as Co-Work is today, and later a OpenArchiStudio with no window that only hosts a model.
 - **Central model:** each person or agent has a local copy, borrows what they edit, and syncs when they choose, offline
   included. It adds to live Co-Work and does not replace it.
 
@@ -156,7 +156,7 @@ to the directory ACL and process umask. Avoid cloud-sync directories, which can 
 <folder>/
   HEAD                                 replaceable JSON hint
   log/00000000000000000001.json        one immutable entry per accepted change
-  snapshots/00000000000000000000.bimc  ordinary project at zero and every 100 versions
+  snapshots/00000000000000000000.arch  ordinary project at zero and every 100 versions
   snapshots/00000000000000000000.json  immutable build, project digest and log anchor
   files/<sha256>.<extension>            immutable imports and heavy model data
   links/                               shared projects and linked files
@@ -165,10 +165,10 @@ to the directory ACL and process umask. Avoid cloud-sync directories, which can 
   tmp/probe/                           isolated trials during the probe
 ```
 
-The snapshot JSON companion extends the proposed layout in [discussion #705](https://github.com/IPedrax/BIMCraft/discussions/705).
+The snapshot JSON companion extends the proposed layout in discussion #705 (upstream discussions/705).
 At version zero there is no log entry to identify the build or the project digest if `HEAD` is missing or torn.
 The companion supplies both. At later versions it also ties the snapshot to the SHA-256 of that version's entry.
-If creation stops after the version-zero `.bimc` appears but before its `.json` companion, keep the directory
+If creation stops after the version-zero `.arch` appears but before its `.json` companion, keep the directory
 intact. Retry creation with the identical project bytes and build. A different project cannot replace it.
 If those bytes cannot be reproduced, retain the incomplete folder and create the project in a new directory.
 A snapshot has the ordinary project format. Unload linked projects before creation because project files hold only
@@ -178,13 +178,13 @@ repairing current-build data. It checks each loaded snapshot once.
 The folder layout starts at 1. While model format 21 is in development, every client needs the same format, package
 version and build identifier. The `min_app` field holds the exact build identifier for this layout. A clean Git
 build uses its commit. A checkout with modified core inputs adds a fingerprint of those inputs, including new
-source files. An archive uses the source fingerprint. An explicit `BIMCRAFT_BUILD_ID` overrides either source.
+source files. An archive uses the source fingerprint. An explicit `OPENARCHISTUDIO_BUILD_ID` overrides either source.
 Use this only for equivalent builds. A mismatched hint, snapshot record or log entry stops the client.
 There is no automatic upgrade. Joining checks this gate before probing or cleaning staging.
 
 A client starts at the snapshot named by the hint, or at zero if the hint or its checkpoint is absent. It reads
 consecutive versions past the hint until the first missing name. If the hint already advertises a missing version,
-the client retries and then reports the gap. `BIMCRAFT_CENTRAL_WAIT_MS` sets the visibility window to 2–60 seconds
+the client retries and then reports the gap. `OPENARCHISTUDIO_CENTRAL_WAIT_MS` sets the visibility window to 2–60 seconds
 (default 10 seconds, in milliseconds). A known occupied slot gets a second window. It never fills the gap from a stale local copy. Version one
 records the SHA-256 of the original project bytes in `prev`. Later entries record the hash of the preceding entry's
 exact bytes. An older submission base can still recover conflict information across a checkpoint, within the
@@ -236,7 +236,7 @@ meantime causes a conflict, including when a replacement writer has already give
 
 ### Working through MCP
 
-Start each headless server with `bimcraft-cli mcp`. One process owns one replica and one writer ID. Use a
+Start each headless server with `openarchistudio-cli mcp`. One process owns one replica and one writer ID. Use a
 clean session and the same build on all machines. Create the folder with `central_create` or join an existing
 one with `central_open`. Creation publishes the initial snapshot and companion together. If creation stops
 before publication, retry `central_create` with the same project. After publication, `central_open` can finish
@@ -271,7 +271,7 @@ An importing replica copies its inputs into a private temporary directory and re
 undo or discard leaves no new files on the share. The original stem supplies the default display name. Co-Work
 uses the same digest function for temporary storage and keeps the guest's sanitized file name.
 
-Put shared links under `links/`, for example `links/structure.bimc`. When reloading from a different file, put
+Put shared links under `links/`, for example `links/structure.arch`. When reloading from a different file, put
 the replacement under `links/` first and pass its relative path. The same file checks apply during a dry run and
 during replay. Each command streams immutable imports from the share into
 private temporary copies while verifying their SHA-256 digests. Path-based readers use those same bytes.
@@ -289,7 +289,7 @@ the share. There is no automatic garbage collection. Keep the entire folder toge
 
 ### Testing a share
 
-Run `bimcraft-cli central probe FOLDER` against an existing directory on the mount each participant will use.
+Run `openarchistudio-cli central probe FOLDER` against an existing directory on the mount each participant will use.
 Joining runs the same test. Two handles in one process on one mount race 24 times to publish the same name.
 Every round requires one winner and both readers must see the complete winning bytes within two seconds.
 A failure refuses the join. The client's cache or local locks may settle a race before the server sees it. A pass
@@ -326,7 +326,7 @@ A race during the version-100 checkpoint tests replay with a hidden snapshot or 
 
 1. **Borrowing for people** in the desktop: borrow on first edit, release on sync or by hand, leases on a level, a workset
    or a list of GUIDs for agents' long jobs.
-2. **`bimcraft-server`:** Co-Work's host with no window (#710) running this authority, rather than a second stack. It
+2. **`openarchistudio-server`:** Co-Work's host with no window (#710) running this authority, rather than a second stack. It
    still needs saving, user access and administration without a window, and a change to the rule that Co-Work never uses
    a server.
 

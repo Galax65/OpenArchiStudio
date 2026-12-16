@@ -1,6 +1,6 @@
 //! The ribbon, the window's one chrome: a row of tabs (Create, Insert, Annotate, View, Manage, Modify, and the contextual one named for what
 //! is selected), and under it the panels of the tab shown, each its buttons over its name. Every tool and dialog of the family editor is a
-//! button here, keyed as the older row's button was; a button of Revit's that BIMCraft has not is drawn greyed and does nothing. A button
+//! button here, keyed as the older row's button was; a button of Revit's that OpenArchiStudio has not is drawn greyed and does nothing. A button
 //! says its name and its typed shortcut when it hovers; a run of buttons that are one list in egui (Void Forms, Connector, Symbolic Line,
 //! Paste's Aligned options) is one button that drops a menu of them down, each row keyed as its button was. While a form is sketched the
 //! sketch's bars are the contextual tab: the tabs go, and the panels are Select and Properties alone.

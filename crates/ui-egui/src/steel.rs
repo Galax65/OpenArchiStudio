@@ -4,10 +4,10 @@
 //! command's words, said inside the dialog. Nothing is calculated until Calculate, except the page the dialog opens on: a cut plan is
 //! a purchase, so it waits for the stock length the engineer types.
 
-use bimcraft_core::model::Id;
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{Align, Checkbox, ComboBox, Context, Grid, Id as UiId, Layout, RichText, Ui, vec2};
+use openarchistudio_core::model::Id;
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};

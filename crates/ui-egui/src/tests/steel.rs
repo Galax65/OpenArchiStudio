@@ -24,7 +24,7 @@ fn plan(h: &Harness<BimApp>) -> serde_json::Value {
 
 #[test]
 fn bl_opens_the_steel_list_of_the_selected_beam_with_its_marks_and_summary_in_both_profiles() {
-    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, bimcraft];
+    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, openarchistudio];
     for window in windows {
         let mut h = armed(window);
         shortcut(&mut h, "BL");
@@ -125,7 +125,7 @@ fn quantities(h: &Harness<BimApp>) -> serde_json::Value {
 
 #[test]
 fn qt_opens_the_materials_page_with_the_members_of_each_level_in_both_profiles() {
-    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, bimcraft];
+    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, openarchistudio];
     for window in windows {
         let mut h = framed(window);
         shortcut(&mut h, "QT");

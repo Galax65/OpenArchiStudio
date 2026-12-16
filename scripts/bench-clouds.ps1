@@ -5,8 +5,8 @@
 param([string]$Dir = "target\cloud-corpus", [long]$Points = 10000000)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
-cargo build --release -p bimcraft-cli
-cargo build --release -p bimcraft-core --example cloud_corpus
+cargo build --release -p openarchistudio-cli
+cargo build --release -p openarchistudio-core --example cloud_corpus
 if (-not (Test-Path (Join-Path $Dir "corpus.laz"))) {
     & target\release\examples\cloud_corpus.exe $Dir $Points
 }
@@ -15,7 +15,7 @@ Get-ChildItem $Dir | Where-Object { $_.Extension -match '^\.(pts|xyz|ply|las|laz
     $path = $_.FullName.Replace('\', '/')
     $cmd = "point_cloud {`"path`": `"$path`", `"units`": `"m`"}"
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath target\release\bimcraft-cli.exe -ArgumentList @("run", "--cmd", "`"$($cmd.Replace('"', '\"'))`"") `
+    $p = Start-Process -FilePath target\release\openarchistudio-cli.exe -ArgumentList @("run", "--cmd", "`"$($cmd.Replace('"', '\"'))`"") `
         -NoNewWindow -PassThru -RedirectStandardOutput "$env:TEMP\bench-clouds.out"
     $peak = 0
     while (-not $p.HasExited) {

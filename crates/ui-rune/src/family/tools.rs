@@ -11,8 +11,8 @@
 //! Measure, `reading.rs` what a tool reads of the view shown and the marks it lays over it, `click.rs` and `hand.rs` the document's side:
 //! a click, a drag, a copy and a paste, as methods of `FamilyDoc` (all named `tool_...`, so no other slice's name meets them).
 
-use bimcraft_core::family::views::Which;
-use bimcraft_core::geom::P2;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::geom::P2;
 use rune::TextEdit;
 
 use super::select::{Picked, Pt};

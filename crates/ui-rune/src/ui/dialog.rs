@@ -183,7 +183,7 @@ fn form(f: &FormState, k: &Kit, layer: &mut Vec<El>) {
                 .key("form-run"),
         );
     // The command's id, and its shortcut when it has one, under its name.
-    let shortcuts = bimcraft_core::engine::find(f.form.id).map(|c| c.aliases.join(", ")).unwrap_or_default();
+    let shortcuts = openarchistudio_core::engine::find(f.form.id).map(|c| c.aliases.join(", ")).unwrap_or_default();
     let said = if shortcuts.is_empty() { f.form.id.to_string() } else { format!("{} · {shortcuts}", f.form.id) };
     Dialog::new("command", t(f.form.label).to_string())
         .description(said)

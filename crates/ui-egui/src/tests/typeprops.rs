@@ -108,7 +108,7 @@ fn a_stair_type_shows_its_model_then_its_graphics_and_only_the_sizes_its_constru
     assert!(h.query_by_label("Stringer Width").is_some() && h.query_by_label("Slab Thickness").is_none());
     press(&mut h, "OK");
     let m = &h.state().session.model;
-    assert_eq!(m.types.stair["Monolithic 150mm"].built(), bimcraft_core::model::Construction::Stringers);
+    assert_eq!(m.types.stair["Monolithic 150mm"].built(), openarchistudio_core::model::Construction::Stringers);
 }
 
 /// A project in metres, which shows two decimals: a layer 3 mm thick reads 0.00, and a sill of 55 mm 0.06. Type Properties

@@ -146,7 +146,7 @@ fn write_view(version: Version, items: &[Prepared], options: &Options, ctx: &Ctx
         viewpoint,
         kind: "Issue",
         title: format!("{} \u{2014} {}", seen.name, v.name),
-        description: format!("The view {} of {}, as BIMCraft shows it.", v.name, seen.name),
+        description: format!("The view {} of {}, as OpenArchiStudio shows it.", v.name, seen.name),
         camera: cam,
         selected: selected.into_iter().map(|ifc| Reference { ifc, host: false, source: None }).collect(),
         hidden,
@@ -222,7 +222,7 @@ fn markup(version: Version, topic: &Topic, now: &str) -> String {
     let _ = write!(
         out,
         "<Topic Guid=\"{}\" TopicType=\"{}\" TopicStatus=\"Open\"><Title>{}</Title><CreationDate>{now}</CreationDate>\
-         <CreationAuthor>BIMCraft {}</CreationAuthor><Description>{}</Description>",
+         <CreationAuthor>OpenArchiStudio {}</CreationAuthor><Description>{}</Description>",
         topic.guid,
         topic.kind,
         escape(&topic.title),
@@ -287,10 +287,10 @@ fn viewpoint_xml(version: Version, guid: &str, cam: &Camera, selected: &[Referen
                 let _ = write!(
                     out,
                     "><OriginatingSystem>{}</OriginatingSystem><AuthoringToolId>{link}</AuthoringToolId></Component>",
-                    escape(&format!("BIMCraft link: {path}")),
+                    escape(&format!("OpenArchiStudio link: {path}")),
                 );
             } else if reference.host {
-                out.push_str("><OriginatingSystem>BIMCraft host</OriginatingSystem></Component>");
+                out.push_str("><OriginatingSystem>OpenArchiStudio host</OriginatingSystem></Component>");
             } else {
                 out.push_str("/>");
             }

@@ -9,10 +9,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::render::{self, Drawing, Rgb, View};
-use bimcraft_core::view3d::{Image, MAX_SIDE};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::render::{self, Drawing, Rgb, View};
+use openarchistudio_core::view3d::{Image, MAX_SIDE};
 
 use crate::worker::Cancelled;
 

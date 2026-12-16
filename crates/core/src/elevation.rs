@@ -374,7 +374,7 @@ mod tests {
     fn a_wall_of_a_link_is_looked_at_as_the_projects_own() {
         let mut other = Session::new();
         run(&mut other, "wall", json!({"points": [[0, 0], [8000, 0]]}));
-        let path = std::env::temp_dir().join(format!("bimcraft-elevation-link-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-elevation-link-{}.arch", std::process::id()));
         let path = path.to_string_lossy().into_owned();
         run(&mut other, "save", json!({"path": path}));
         let mut s = Session::new();

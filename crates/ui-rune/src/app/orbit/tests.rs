@@ -116,7 +116,7 @@ fn projection_turns_the_3d_view_to_perspective_through_the_engine_and_back_and_t
     assert!(app.orbit_toggle_perspective(), "{:?}", app.message);
     let m = &app.session.model;
     let lens = m.default_3d().and_then(|id| match m.elements.get(id) {
-        Some(bimcraft_core::model::Element::View3D(v)) => v.lens(),
+        Some(openarchistudio_core::model::Element::View3D(v)) => v.lens(),
         _ => None,
     });
     assert!(lens.is_some(), "the project keeps it with the view");

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use bimcraft_core::model::Element;
-use bimcraft_core::render::View;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::render::View;
 
 use super::*;
 use crate::app::App;

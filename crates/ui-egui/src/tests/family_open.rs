@@ -47,7 +47,7 @@ fn the_start_pages_new_family_picks_a_category_and_closing_it_goes_back_to_the_p
     press(&mut h, "New Family");
     press(&mut h, "Casework");
     assert!(!h.state().home.shown, "the family document has the window");
-    assert_eq!(h.state().active_family().unwrap().draft_family().unwrap().category, bimcraft_core::family::Category::Casework);
+    assert_eq!(h.state().active_family().unwrap().draft_family().unwrap().category, openarchistudio_core::family::Category::Casework);
     press(&mut h, "Close Family");
     assert!(h.state().active_family().is_none());
     assert!(h.state().home.shown, "with no project behind it, the start page comes back");
@@ -83,7 +83,7 @@ fn file_new_family_asks_for_a_category_over_the_project() {
     assert!(h.state().new_family_dialog.is_none() && h.state().active_family().is_none());
     new_family_of(&mut h, "Lighting");
     let ed = h.state().active_family().expect("the family document is open");
-    assert_eq!(ed.draft_family().unwrap().category, bimcraft_core::family::Category::Lighting);
+    assert_eq!(ed.draft_family().unwrap().category, openarchistudio_core::family::Category::Lighting);
     press(&mut h, "Close Family");
     assert!(!h.state().home.shown, "the project is still open");
     assert_eq!(walls(&h).len(), 4);

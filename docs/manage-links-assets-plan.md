@@ -29,7 +29,7 @@ Two dialogs, each with a command under it, so the CLI, scripts and MCP get the s
 
 ### Manage Links
 
-1. **Core: `links`, the list.** A read-only command, `{kind?}`, that answers one list for each tab: `projects` (BIMCraft
+1. **Core: `links`, the list.** A read-only command, `{kind?}`, that answers one list for each tab: `projects` (OpenArchiStudio
    links), `ifc` (links to an IFC), `cad`, `pdf`, `images`, `clouds` and `models`. One row for each file, as Revit lists a
    link's type: `name`, `path` as saved, `path_type` (relative or absolute), the path it resolves to, `status` (loaded,
    unloaded, not found, or imported for what the project holds and can't read again), `instances` (how many elements place it)
@@ -64,7 +64,7 @@ Two dialogs, each with a command under it, so the CLI, scripts and MCP get the s
    types whose layers are made of it, the families, and the faces painted with it. For a picture, the materials whose
    texture it is and the views it's placed in. For a fill pattern, the materials and fill types. For a line pattern, the
    styles. For a line style, the detail lines. Tests: each kind's users.
-9. **Core: the `.bima` file.** `files::ASSETS` (`bima`). It's a zip, as a `.bimc` is (`bimc.rs`): `assets.json`, its
+9. **Core: the `.bima` file.** `files::ASSETS` (`bima`). It's a zip, as an `.arch` is (`bimc.rs`): `assets.json`, its
    `format` and each asset with its GUID, and `images/<id>.png`, each picture as the project holds it (a JPEG comes in and is
    kept as a PNG, so nothing is lost a second time). `export_assets {path, materials?, …}` writes the chosen assets, or all
    of them, with what they need: a material's fill patterns and picture, a style's line pattern, a fill type's patterns.
@@ -79,5 +79,5 @@ Two dialogs, each with a command under it, so the CLI, scripts and MCP get the s
 ## Open questions
 
 - Revit's Manage Links also has a reference type (Overlay or Attachment), which decides whether a link's own links come
-  with it. BIMCraft never brings a link's links, so every link is an Overlay. The column is left out until that changes.
+  with it. OpenArchiStudio never brings a link's links, so every link is an Overlay. The column is left out until that changes.
 - How large a picture placed in a view may be: 4096 px a side is the proposal, under the same file cap.

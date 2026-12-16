@@ -3,9 +3,9 @@
 //! thick as the type's settings make them, so a change shows as it is typed. A click on a member picks it, and the rows of the
 //! type's settings that member is built by light up in the list beside it.
 
-use bimcraft_core::framing::{FramingType, Layout};
-use bimcraft_i18n::msg;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use openarchistudio_core::framing::{FramingType, Layout};
+use openarchistudio_i18n::msg;
 
 use crate::lang::t;
 use crate::style::pal;
@@ -375,7 +375,7 @@ pub(crate) fn show_in(ui: &mut Ui, width: f32, framing: &FramingType, picked: &m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::framing::Header;
+    use openarchistudio_core::framing::Header;
 
     fn count(t: &FramingType, kind: Part) -> usize {
         layout(t).iter().filter(|(p, _)| *p == kind).count()
@@ -403,10 +403,10 @@ mod tests {
         assert!(count(&rows, Part::Blocking) > count(&FramingType { blocking: vec![1200.0], ..us }, Part::Blocking));
     }
 
-    /// With BIMCRAFT_FRAMING_DUMP a folder, the picture of each starter type, to look at; another `Scale` tried here.
+    /// With OPENARCHISTUDIO_FRAMING_DUMP a folder, the picture of each starter type, to look at; another `Scale` tried here.
     #[test]
     fn framing_picture_options() {
-        let Ok(folder) = std::env::var("BIMCRAFT_FRAMING_DUMP") else { return };
+        let Ok(folder) = std::env::var("OPENARCHISTUDIO_FRAMING_DUMP") else { return };
         std::fs::create_dir_all(&folder).unwrap();
         let options = [("shown", SCALE)];
         for (name, sc) in options {

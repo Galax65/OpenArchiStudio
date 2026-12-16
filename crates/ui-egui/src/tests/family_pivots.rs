@@ -3,9 +3,9 @@
 //! plane's grip; and an unpivoted line's end dragged by its grip (T18).
 use super::family_views::{click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{PivotAt, PivotPoint, Val};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{PivotAt, PivotPoint, Val};
+use openarchistudio_core::ids::Guid;
 
 const HINGE: &str = "88888888-8888-4888-8888-000000000001";
 const LEAF: &str = "88888888-8888-4888-8888-000000000002";
@@ -137,11 +137,11 @@ fn a_pivoted_planes_grip_writes_its_own_angle_and_a_lines_end_grip_moves_it() {
 }
 
 /// A door's swing in plan at 0°, 45° and 90° with its pivot's marker and swing range, the leaf's line selected; the rotate
-/// grip while it is dragged; a pivoted plane with a slab on it; and the 3D view. Saved where `BIMCRAFT_F7D_DUMP` says (only
+/// grip while it is dragged; a pivoted plane with a slab on it; and the 3D view. Saved where `OPENARCHISTUDIO_F7D_DUMP` says (only
 /// then).
 #[test]
 fn family_pivots_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_F7D_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F7D_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let pivot = format!(r#", "pivot": {{"to": {{"planes": ["{HINGE}", "{CFB}"]}}, "parameter": "Swing Angle", "min": 0, "max": 90}}"#);
     let panel = format!(

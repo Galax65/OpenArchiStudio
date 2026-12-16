@@ -50,7 +50,7 @@ Settings, Draw's runs) go through `exec_batch`. `tests/cowork.rs` reads the inte
 
 ## Built: the transport (slice 2)
 
-`crates/cowork` (`bimcraft-cowork`; its rules for agents are in [its notes](../../crates/cowork/CLAUDE.md)). Nothing uses it yet:
+`crates/cowork` (`openarchistudio-cowork`; its rules for agents are in [its notes](../../crates/cowork/CLAUDE.md)). Nothing uses it yet:
 the desktop wires it in slice 3.
 
 - **The code** (`Code`): 80 random bits, written `7KQ2-M9XD-4TPA-R3HC` in Crockford's base 32, read back in any case, with or
@@ -81,7 +81,7 @@ the desktop wires it in slice 3.
 
 ## Built: hosting and joining in the desktop (slice 3)
 
-- **A session on a `Session`** (`bimcraft_cowork::live`, tested with no window in `live_tests.rs`). `Hosting::start` makes the
+- **A session on a `Session`** (`openarchistudio_cowork::live`, tested with no window in `live_tests.rs`). `Hosting::start` makes the
   host's steps its own (`Session::author`), and `pump`, once a pass, lets guests in with the whole project (`welcome`, a
   `cowork::whole` delta with the linked models in it), runs their `execute` and `batch` as theirs (`run_for_guest`,
   `batch_for_guest`) and answers each after the delta of what it changed, sends what changed since the last pass whoever changed
@@ -118,7 +118,7 @@ the desktop wires it in slice 3.
   finite or past the model's range, a camera no 3D view could have, more than `MAX_SELECTION` GUIDs), and a window keeps only
   what passes. `Look::eye` is where a camera looks from, for drawing it in another's 3D view (back along its line in a parallel
   view, which has no eye). `Scene::boxes` is the box each of some elements takes in a scene, from their triangles.
-- **Who is where** (`bimcraft_cowork::live`): `Hosting` and `Joined` keep the others (`Other`: name, colour number, presence),
+- **Who is where** (`openarchistudio_cowork::live`): `Hosting` and `Joined` keep the others (`Other`: name, colour number, presence),
   the host as 0 with colour 0 and the guests in join order. `present` sends the window's own when it changed; the transport
   hands a guest's to the other guests at once, and a newcomer gets everyone's right after the people. Every delta says who made
   it (`by`), so a window lights what someone else changed (`Happened::Edited`), never its own.
@@ -138,7 +138,7 @@ the desktop wires it in slice 3.
 ## Built: the shared AI chat (slice 5)
 
 - **The chat is the host's.** Its conversation and its tools run in the host's window, on the host's session, as they do outside
-  a session. A guest's message comes as `chat_say` (`Happened::ChatSay`), with its files in the form `bimcraft_assistant::wire`
+  a session. A guest's message comes as `chat_say` (`Happened::ChatSay`), with its files in the form `openarchistudio_assistant::wire`
   writes (pictures and all, read strictly), and runs as `Chat::send_shared`: its edits are the guest's (the session's author is
   swapped while a reply's calls run), and its undo step is `Assistant (Bo): <message>`, Bo's to undo. A guest who may only look
   has a turn that only reads. Anyone may stop a turn (`chat_stop`); only the host starts a new chat. A message sent while a turn
@@ -152,7 +152,7 @@ the desktop wires it in slice 3.
   has a key, for which provider and model, and whether it lends it (`ai_key`, `AiKey`), never the key.
 - **The key stays home.** A turn on a guest's key asks that guest's window for each reply (`Lend::ask` on the assistant's
   thread, `ai_request` and `ai_reply`, through a `Mailer` the host's threads share); that window makes the request with its own
-  key (`bimcraft_assistant::complete`, on a thread), at most `MAX_LENT` a minute, and counts the tokens. A guest who leaves ends
+  key (`openarchistudio_assistant::complete`, on a thread), at most `MAX_LENT` a minute, and counts the tokens. A guest who leaves ends
   the turn: "Bo left: ask again".
 - **Asked once.** Before a guest's key pays for someone else's message, its owner is asked, once a session ("Lend your AI
   key?"); Settings > Co-Work keeps a standing answer (Ask me first, Always, Never). Their own messages on their own key need no
@@ -273,9 +273,9 @@ the desktop wires it in slice 3.
 
 ## Built: hosting with no window
 
-`bimcraft --cowork-host NAME [--save FILE]` hosts the project the other arguments build (a file, `--sample`, `--tower`) with
+`openarchistudio --cowork-host NAME [--save FILE]` hosts the project the other arguments build (a file, `--sample`, `--tower`) with
 no window, for a machine nobody sits at: a server, or a Mac nobody is logged in to at its screen, where a window can't open
-(`apps/bimcraft/src/headless.rs`). It hosts as the window does with its default settings: every address, port 41730, seen on
+(`apps/openarchistudio/src/headless.rs`). It hosts as the window does with its default settings: every address, port 41730, seen on
 the LAN, guests may edit, no knocks. It prints the code, then a line for each thing that happens (who joins, leaves and comes
 back, who edited how many elements, failures) and a status line a minute (who is in, the elements, the leases, who has the
 project). With `--save` the shared project is written to FILE once it has changed and 30 s have passed since the last save; the

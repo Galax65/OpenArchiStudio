@@ -175,11 +175,11 @@ fn in_a_section_a_wall_is_left_to_the_plans() {
     assert!(h.state().status.error && h.state().status.text.contains("model elements are scaled in plans"), "{:?}", h.state().status);
 }
 
-/// What Scale looks like, for a person to look at: `BIMCRAFT_SCALE_DUMP=<folder>` writes its popup, the selection grown about
+/// What Scale looks like, for a person to look at: `OPENARCHISTUDIO_SCALE_DUMP=<folder>` writes its popup, the selection grown about
 /// the cursor, the line between the two points and the length's field, light and dark.
 #[test]
 fn scale_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SCALE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SCALE_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let mut h = wide(&format!("{LINE}\ndetail_line {{\"centre\": [2000, 2500], \"radius\": 600}}"));

@@ -5,15 +5,15 @@ use crate::{
     objects::section,
     popup::{Modal, body, footer},
 };
-use bimcraft_core::{
+use egui::{ComboBox, Context, DragValue, TextEdit, Ui};
+use openarchistudio_core::{
     browser::{
         Tree,
         layouts::{Book, Sequence, Subset},
     },
     ids::Guid,
 };
-use bimcraft_i18n::msg;
-use egui::{ComboBox, Context, DragValue, TextEdit, Ui};
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 pub(crate) struct Dialog {

@@ -11,7 +11,7 @@ fn open_materials(h: &mut Harness<BimApp>) {
 
 /// A folder of this test's own for the favorites and the colours the user keeps, and the app told of it.
 fn keep_in(h: &mut Harness<BimApp>, test: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("bimcraft-ui-materials-{test}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("openarchistudio-ui-materials-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     h.state_mut().favorites_path = Some(folder.join("favorites.json"));
@@ -32,7 +32,7 @@ fn its_three_columns_stand_side_by_side() {
 
 #[test]
 fn each_pattern_is_picked_from_a_list_that_shows_it() {
-    use bimcraft_core::model::Pattern;
+    use openarchistudio_core::model::Pattern;
     let mut h = app(BOX);
     open_materials(&mut h);
     press(&mut h, "Brick");
@@ -51,7 +51,7 @@ fn each_pattern_is_picked_from_a_list_that_shows_it() {
 
 #[test]
 fn manage_materials_edits_a_project_with_a_placed_png_and_pdf() {
-    use bimcraft_core::model::Pattern;
+    use openarchistudio_core::model::Pattern;
 
     let mut h = app(BOX);
     let dir = tempfile::tempdir().unwrap();
@@ -90,8 +90,9 @@ fn a_star_keeps_a_material_in_the_favorites_and_the_list_can_show_them_alone() {
     let folder = keep_in(&mut h, "star");
     open_materials(&mut h);
     pick(&mut h, Role::CheckBox, "Favorite Concrete");
-    let kept =
-        |h: &Harness<BimApp>| bimcraft_core::favorites::Favorites::read(h.state().favorites_path.as_ref().unwrap()).unwrap().materials;
+    let kept = |h: &Harness<BimApp>| {
+        openarchistudio_core::favorites::Favorites::read(h.state().favorites_path.as_ref().unwrap()).unwrap().materials
+    };
     assert!(kept(&h).contains_key("Concrete"));
     pick(&mut h, Role::CheckBox, "Favorites only");
     assert!(h.query_by_label("Favorite Concrete").is_some());
@@ -115,8 +116,8 @@ fn a_standard_colour_is_searched_for_and_makes_a_material() {
     press(&mut h, "RAL 3020 Traffic red");
     press(&mut h, "Create Material");
     let m = &h.state().session.model.materials["RAL 3020 Traffic red"];
-    assert_eq!(m.surface, bimcraft_core::model::Pattern::Solid);
-    assert_eq!(m.cut, bimcraft_core::model::Pattern::Solid);
+    assert_eq!(m.surface, openarchistudio_core::model::Pattern::Solid);
+    assert_eq!(m.cut, openarchistudio_core::model::Pattern::Solid);
     assert_eq!((m.surface_color, m.cut_color), (Some(m.color), Some(m.color)));
     assert_eq!(h.get_by_label("Name").value().as_deref(), Some("RAL 3020 Traffic red"));
     assert!(h.query_by_label("Create Material").is_none(), "the window has closed");
@@ -247,13 +248,13 @@ fn the_window_fits_a_small_screen() {
     assert!(close.right() <= 1000.0 && close.bottom() <= 640.0, "{close:?}");
 }
 
-/// What the window looks like, for a person to look at: `BIMCRAFT_MATERIALS_DUMP=<folder>` writes it, a pattern's list open and
+/// What the window looks like, for a person to look at: `OPENARCHISTUDIO_MATERIALS_DUMP=<folder>` writes it, a pattern's list open and
 /// the Standard Colors window, in the three looks.
 #[test]
 fn materials_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_MATERIALS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_MATERIALS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    let builds: [(&str, Build); 2] = [("rev", app), ("bimcraft", bimcraft)];
+    let builds: [(&str, Build); 2] = [("rev", app), ("openarchistudio", openarchistudio)];
     for (profile, build) in builds {
         for (dark, light_canvas, look) in [(false, false, "light"), (true, false, "dark"), (true, true, "dark-ui")] {
             let mut h = build(BOX);

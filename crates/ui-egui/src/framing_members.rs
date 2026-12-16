@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::framing::{self, Framing, Member, edit};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Id, Model};
 use egui::{RichText, Ui};
+use openarchistudio_core::framing::{self, Framing, Member, edit};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Id, Model};
 use serde_json::json;
 
 use crate::BimApp;
@@ -85,20 +85,20 @@ pub(crate) fn mark_edges(p: &egui::Painter, edges: &[[egui::Pos2; 2]], picked: b
 fn role_name(role: framing::Role) -> &'static str {
     use framing::Role::*;
     match role {
-        BottomPlate => bimcraft_i18n::msg!("Bottom Plate"),
-        TopPlate => bimcraft_i18n::msg!("Top Plate"),
-        Stud => bimcraft_i18n::msg!("Stud"),
-        King => bimcraft_i18n::msg!("King Stud"),
-        Jack => bimcraft_i18n::msg!("Jack Stud"),
-        Cripple => bimcraft_i18n::msg!("Cripple"),
-        Header => bimcraft_i18n::msg!("Header"),
-        Sill => bimcraft_i18n::msg!("Sill"),
-        Blocking => bimcraft_i18n::msg!("Blocking"),
-        Joist => bimcraft_i18n::msg!("Joist"),
-        Rim => bimcraft_i18n::msg!("Rim"),
-        Trimmer => bimcraft_i18n::msg!("Trimmer"),
-        Rafter => bimcraft_i18n::msg!("Rafter"),
-        Ridge => bimcraft_i18n::msg!("Ridge Board"),
+        BottomPlate => openarchistudio_i18n::msg!("Bottom Plate"),
+        TopPlate => openarchistudio_i18n::msg!("Top Plate"),
+        Stud => openarchistudio_i18n::msg!("Stud"),
+        King => openarchistudio_i18n::msg!("King Stud"),
+        Jack => openarchistudio_i18n::msg!("Jack Stud"),
+        Cripple => openarchistudio_i18n::msg!("Cripple"),
+        Header => openarchistudio_i18n::msg!("Header"),
+        Sill => openarchistudio_i18n::msg!("Sill"),
+        Blocking => openarchistudio_i18n::msg!("Blocking"),
+        Joist => openarchistudio_i18n::msg!("Joist"),
+        Rim => openarchistudio_i18n::msg!("Rim"),
+        Trimmer => openarchistudio_i18n::msg!("Trimmer"),
+        Rafter => openarchistudio_i18n::msg!("Rafter"),
+        Ridge => openarchistudio_i18n::msg!("Ridge Board"),
     }
 }
 
@@ -112,7 +112,7 @@ impl BimApp {
         ui.label(RichText::new(&key).small().color(crate::style::pal().muted));
         let mut change: Option<serde_json::Value> = None;
         crate::properties::grid(ui, ("framing-member", id, &key), |ui| {
-            for (i, label) in [(0usize, bimcraft_i18n::msg!("Thickness")), (1, bimcraft_i18n::msg!("Depth"))] {
+            for (i, label) in [(0usize, openarchistudio_i18n::msg!("Thickness")), (1, openarchistudio_i18n::msg!("Depth"))] {
                 let name = ui.label(t(label));
                 let field = format!("framing/{key}/{i}");
                 if let Some(typed) = self.field(ui, id, &field, units.length(x.section[i]), name.id, "")

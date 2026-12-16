@@ -15,11 +15,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::cowork::{self, Delta, Place, Presence};
-use bimcraft_core::engine::{MadeIn, Session};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::memory::Budget;
-use bimcraft_core::model::{Id, Model};
+use openarchistudio_core::cowork::{self, Delta, Place, Presence};
+use openarchistudio_core::engine::{MadeIn, Session};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::memory::Budget;
+use openarchistudio_core::model::{Id, Model};
 use serde_json::{Value, json};
 
 use crate::host::clean;
@@ -145,7 +145,7 @@ fn named(v: &Value) -> Option<Vec<Named>> {
         let list = v.as_array().filter(|l| l.len() <= MAX_LABEL)?;
         list.iter().map(|p| Some((text(&p[0])?, usize::try_from(p[1].as_u64()?).ok()?))).collect()
     };
-    let list = v.as_array().filter(|l| l.len() <= bimcraft_core::engine::UNDO_LIMIT)?;
+    let list = v.as_array().filter(|l| l.len() <= openarchistudio_core::engine::UNDO_LIMIT)?;
     list.iter().map(|s| Some(Named { label: text(&s["label"])?, made: tally(&s["made"])?, removed: tally(&s["removed"])? })).collect()
 }
 
@@ -902,7 +902,7 @@ fn batch(v: &Value) -> Result<Vec<(String, Value)>, String> {
 /// host's answer), so that it shows the edit and picks the group's members as the host does. A Cancel the host refused had no
 /// edit there to cancel, so none is followed either.
 fn follow_group_edit(session: &mut Session, command: &str, params: &Value, ok: bool) {
-    match bimcraft_core::engine::find(command).map(|c| c.id) {
+    match openarchistudio_core::engine::find(command).map(|c| c.id) {
         // shortcut: what the host's session adds to the edit by itself (what is drawn meanwhile) isn't followed, so the copy
         // picks it only after Finish; the host would send its edit, were that wanted.
         Some("edit_group" | "add_to_group" | "remove_from_group") if ok => {
@@ -1017,7 +1017,8 @@ impl Replay {
 /// Group's, which are the session's, nor anything while a group is being edited there.
 fn at_once(session: &Session, command: &str) -> bool {
     session.editing_group().is_none()
-        && bimcraft_core::engine::find(command).is_some_and(|c| c.undoable && !cowork::ON_HOST.contains(&c.id) && c.id != "finish_group")
+        && openarchistudio_core::engine::find(command)
+            .is_some_and(|c| c.undoable && !cowork::ON_HOST.contains(&c.id) && c.id != "finish_group")
 }
 
 impl Joined {

@@ -14,9 +14,9 @@ use crate::icons::Icon;
 use crate::properties::group_header;
 use crate::ribbon;
 use crate::{big_button, icon_button, tab_button};
-use bimcraft_core::adaptive::{Definition, Evaluated, Plane, PointType, WorkPlane};
-use bimcraft_core::units::Units;
 use egui::{Align2, Event, FontId, Frame, Margin, UiBuilder};
+use openarchistudio_core::adaptive::{Definition, Evaluated, Plane, PointType, WorkPlane};
+use openarchistudio_core::units::Units;
 
 /// Tool identity for a pending snap override. Picks and previews can change without changing the tool.
 #[derive(PartialEq)]
@@ -26,7 +26,7 @@ pub(crate) struct SnapTool {
     drawing: Option<bool>,
     symbol: Option<super::views::SymbolKind>,
     modify: Option<&'static str>,
-    dimension: Option<bimcraft_core::family::DimKind>,
+    dimension: Option<openarchistudio_core::family::DimKind>,
     picking: Option<super::work_plane::Picking>,
     measuring: bool,
     witnessing: bool,
@@ -39,9 +39,9 @@ pub(crate) struct SnapTool {
 
 #[derive(PartialEq)]
 struct SketchSnapTool {
-    guid: bimcraft_core::ids::Guid,
+    guid: openarchistudio_core::ids::Guid,
     part: super::sketch::Part,
-    shape: Option<bimcraft_core::draw::Shape>,
+    shape: Option<openarchistudio_core::draw::Shape>,
     axis: bool,
     modify: Option<&'static str>,
 }
@@ -119,14 +119,14 @@ pub(super) struct Draft {
     /// Its reference lines: drawn, pivoted and deleted in its plans and elevations.
     lines: Vec<RefLine>,
     /// Its dimensions: drawn, labelled and locked in its plans and elevations.
-    dimensions: Vec<bimcraft_core::family::FamilyDimension>,
+    dimensions: Vec<openarchistudio_core::family::FamilyDimension>,
     /// Its options: Family Category and Parameters' table, Properties' Other group.
     options: super::options::OptionsText,
     /// Its nested families and their instances (T6a).
-    nested: Vec<bimcraft_core::family::NestedFamily>,
-    nested_instances: Vec<bimcraft_core::family::NestedInstance>,
+    nested: Vec<openarchistudio_core::family::NestedFamily>,
+    nested_instances: Vec<openarchistudio_core::family::NestedInstance>,
     /// Its own text types: made, changed and renamed in Text Type Properties.
-    text_types: BTreeMap<String, bimcraft_core::text::TextType>,
+    text_types: BTreeMap<String, openarchistudio_core::text::TextType>,
     styles: super::OwnStyles,
 }
 
@@ -211,7 +211,7 @@ impl Draft {
 /// Where what was at place `i` of `before` is in `after`, a step of the document's history between them: by its GUID, or,
 /// with none yet (made since the family was last loaded), at its place while the step left it there as it was. None where
 /// it is gone, or can't be told from another.
-fn followed<T: PartialEq>(before: &[T], after: &[T], i: usize, guid: impl Fn(&T) -> bimcraft_core::ids::Guid) -> Option<usize> {
+fn followed<T: PartialEq>(before: &[T], after: &[T], i: usize, guid: impl Fn(&T) -> openarchistudio_core::ids::Guid) -> Option<usize> {
     let was = before.get(i)?;
     let g = guid(was);
     if g.is_nil() { (after.get(i) == Some(was)).then_some(i) } else { after.iter().position(|x| guid(x) == g) }
@@ -273,9 +273,9 @@ impl FamilyEditor {
             "Reference Plane" => self.reference_plane_tool(),
             "Reference Line" => self.reference_line_tool(),
             "Aligned Dimension" => self.dimension_tool(),
-            "Angular Dimension" => self.radial_tool(bimcraft_core::family::DimKind::Angular),
-            "Radial Dimension" => self.radial_tool(bimcraft_core::family::DimKind::Radial),
-            "Diameter Dimension" => self.radial_tool(bimcraft_core::family::DimKind::Diameter),
+            "Angular Dimension" => self.radial_tool(openarchistudio_core::family::DimKind::Angular),
+            "Radial Dimension" => self.radial_tool(openarchistudio_core::family::DimKind::Radial),
+            "Diameter Dimension" => self.radial_tool(openarchistudio_core::family::DimKind::Diameter),
             "Align" => self.align_tool(),
             "Measure" => self.measure_tool(),
             "Edit Witness Lines" => self.witness_tool(),
@@ -445,7 +445,7 @@ pub(super) fn dimension_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
         let tip =
             msg!("Aligned Dimension (DI): pick parallel reference planes, extrusion ends or lines of forms, then click where it goes");
         let on = ed.views.dimensioning.is_some();
-        let aligned = ed.views.dim_kind == bimcraft_core::family::DimKind::Aligned;
+        let aligned = ed.views.dim_kind == openarchistudio_core::family::DimKind::Aligned;
         if ui
             .add_enabled_ui(usable, |ui| big_button(ui, Icon::Dimension, msg!("Aligned Dimension"), on && aligned, tip))
             .inner
@@ -458,7 +458,7 @@ pub(super) fn dimension_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
         //.
         for (kind, icon, label, tip) in [
             (
-                bimcraft_core::family::DimKind::Angular,
+                openarchistudio_core::family::DimKind::Angular,
                 Icon::Angular,
                 msg!("Angular"),
                 msg!(
@@ -466,13 +466,13 @@ pub(super) fn dimension_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
                 ),
             ),
             (
-                bimcraft_core::family::DimKind::Radial,
+                openarchistudio_core::family::DimKind::Radial,
                 Icon::Radial,
                 msg!("Radial"),
                 msg!("Radial Dimension: pick a circle or an arc of a form's sketch, then click where it goes"),
             ),
             (
-                bimcraft_core::family::DimKind::Diameter,
+                openarchistudio_core::family::DimKind::Diameter,
                 Icon::Diameter,
                 msg!("Diameter"),
                 msg!("Diameter Dimension: pick a circle or an arc of a form's sketch, then click where it goes"),
@@ -488,15 +488,15 @@ pub(super) fn dimension_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
 }
 
 /// What the status bar asks for while a dimension tool of `kind` is on, in sketch mode or not.
-fn dimension_prompt(kind: bimcraft_core::family::DimKind) -> &'static str {
+fn dimension_prompt(kind: openarchistudio_core::family::DimKind) -> &'static str {
     match kind {
-        bimcraft_core::family::DimKind::Angular => {
+        openarchistudio_core::family::DimKind::Angular => {
             msg!("Click lines that cross (reference lines, reference planes, lines of forms), then click where the dimension goes.")
         }
-        bimcraft_core::family::DimKind::Radial | bimcraft_core::family::DimKind::Diameter => {
+        openarchistudio_core::family::DimKind::Radial | openarchistudio_core::family::DimKind::Diameter => {
             msg!("Click a circle or an arc, then click where the dimension goes.")
         }
-        bimcraft_core::family::DimKind::Aligned => {
+        openarchistudio_core::family::DimKind::Aligned => {
             msg!("Click parallel reference planes, extrusion ends or lines of forms, then click where the dimension goes.")
         }
     }
@@ -579,7 +579,7 @@ fn context(ed: &FamilyEditor) -> Option<&'static str> {
 /// A selected form's contextual tab, named for its kind as Revit's (Modify | Extrusion, Modify | Void Blend); a mesh from a
 /// file, Modify | Form.
 fn form_context(ed: &FamilyEditor, i: usize) -> &'static str {
-    use bimcraft_core::family::forms::FormKind;
+    use openarchistudio_core::family::forms::FormKind;
     let Some(f) = ed.forms.get(i).filter(|f| !f.mesh()).and_then(|f| f.form().ok()) else { return msg!("Modify | Form") };
     match (f.kind(), f.void) {
         (FormKind::Extrusion, false) => msg!("Modify | Extrusion"),
@@ -601,10 +601,10 @@ pub(crate) const VIEW: &str = "{3D}";
 impl BimApp {
     /// A tiled {3D} that is not active is a cached processor picture, with no orbit or pick input.
     fn family_tile_3d(&mut self, ui: &Ui, ed: &mut FamilyEditor, pane: Rect, freeze: bool) {
-        use bimcraft_core::graphics::Look;
-        use bimcraft_core::view3d::{AZIMUTH, ELEVATION, Scene};
+        use openarchistudio_core::graphics::Look;
+        use openarchistudio_core::view3d::{AZIMUTH, ELEVATION, Scene};
         let painter = ui.painter_at(pane);
-        painter.rect_filled(pane, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+        painter.rect_filled(pane, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
         if !(freeze && ed.views.tile_3d.is_some()) {
             let size = [pane.width().clamp(64.0, 2400.0) as u32, pane.height().clamp(64.0, 1600.0) as u32];
             let (azimuth, elevation) = ed.orbit.camera.map(|c| (c.azimuth, c.elevation)).unwrap_or((AZIMUTH, ELEVATION));
@@ -638,7 +638,7 @@ impl BimApp {
                         .as_chunks::<4>()
                         .0
                         .iter()
-                        .map(|p| crate::canvas::color(bimcraft_core::render::Rgb(p[0], p[1], p[2])))
+                        .map(|p| crate::canvas::color(openarchistudio_core::render::Rgb(p[0], p[1], p[2])))
                         .collect();
                     let picture =
                         egui::ColorImage { size: [image.width as usize, image.height as usize], pixels, source_size: Default::default() };
@@ -726,7 +726,7 @@ impl BimApp {
 
     /// The panels of the family document's active tab, as Revit's family editor lays them out: Create (drawing), Insert, View,
     /// Manage, Modify (editing what is selected), and the contextual tab, Modify's panels with the selection's own. A tool
-    /// BIMCraft does not have yet shows where Revit has it, greyed.
+    /// OpenArchiStudio does not have yet shows where Revit has it, greyed.
     fn family_panels(&mut self, ui: &mut Ui, ed: &mut FamilyEditor) {
         let values = ed.values();
         let (points, lines) = match ed.adaptive.as_ref() {
@@ -750,11 +750,11 @@ impl BimApp {
                 draw_panel(ui, ed);
                 work_plane_panel(ui, ed);
             }
-            // A family that isn't adaptive is made of forms drawn in sketches, which BIMCraft doesn't have yet: its forms are
+            // A family that isn't adaptive is made of forms drawn in sketches, which OpenArchiStudio doesn't have yet: its forms are
             // added and edited in Properties.
             DocTab::Create => ribbon::panel(ui, msg!("Forms"), |ui| {
                 if ed.category.is_paper() {
-                    ui.label(if ed.category == bimcraft_core::family::Category::TitleBlock {
+                    ui.label(if ed.category == openarchistudio_core::family::Category::TitleBlock {
                         t("A title block is two-dimensional: draw it with Symbolic Line, Text, Label and Filled Region.")
                     } else {
                         t("An annotation family is two-dimensional: draw it with Symbolic Line, Text and Filled Region.")
@@ -762,7 +762,7 @@ impl BimApp {
                     return;
                 }
                 // Extrusion and Revolve sketch on the work plane (F5); Blend, Sweep and Swept Blend too (F6).
-                use bimcraft_core::family::forms::FormKind;
+                use openarchistudio_core::family::forms::FormKind;
                 let tip = msg!("Extrusion: sketch a profile on the work plane, extruded along its normal");
                 if big_button(ui, Icon::Extrusion, msg!("Extrusion"), false, tip).clicked() {
                     ed.create_form(FormKind::Extrusion, false);
@@ -806,7 +806,7 @@ impl BimApp {
         }
         match tab {
             DocTab::Create => {
-                // Model and Datum make room first in a narrow window: their last tools are greyed, not in BIMCraft yet.
+                // Model and Datum make room first in a narrow window: their last tools are greyed, not in OpenArchiStudio yet.
                 ribbon::yielding(ui, msg!("Model"), |ui| {
                     // A family loaded into this one placed (T6a): in a plan or an elevation, on the view's work plane.
                     let tip =
@@ -1030,11 +1030,11 @@ impl BimApp {
                             "Make Family Adaptive: its points are placed where each instance is clicked, as Revit's Generic Model Adaptive"
                         );
                         if big_button(ui, Icon::MakeAdaptive, msg!("Make Family Adaptive"), false, tip).clicked() {
-                            ed.adaptive = Some(bimcraft_core::adaptive::Definition::default());
+                            ed.adaptive = Some(openarchistudio_core::adaptive::Definition::default());
                         }
                         let tip = msg!("Four-Point Panel: the family made adaptive, as a panel on four placement points");
                         if big_button(ui, Icon::MakeAdaptive, msg!("Four-Point Panel"), false, tip).clicked() {
-                            ed.adaptive = Some(bimcraft_core::adaptive::four_point_panel());
+                            ed.adaptive = Some(openarchistudio_core::adaptive::four_point_panel());
                         }
                     });
                 }
@@ -1289,7 +1289,7 @@ impl BimApp {
         });
     }
 
-    /// BIMCraft's own Test Placement panel: replaying the instance the family was opened from, capturing the project's
+    /// OpenArchiStudio's own Test Placement panel: replaying the instance the family was opened from, capturing the project's
     /// selection, giving the test placement to an instance or placing a new one.
     fn test_placement_panel(&mut self, ui: &mut Ui, ed: &mut FamilyEditor) {
         let sources = !self.capture_sources().is_empty();
@@ -1454,7 +1454,7 @@ impl BimApp {
         }
         // A connector selected (#269): its own rows, as Revit's Connector Element shows them.
         if let Some(i) = ed.selected_connector() {
-            let icon = if ed.connectors[i].kind() == bimcraft_core::family::ConnectorKind::Pipe { Icon::Pipe } else { Icon::Device };
+            let icon = if ed.connectors[i].kind() == openarchistudio_core::family::ConnectorKind::Pipe { Icon::Pipe } else { Icon::Device };
             selector(ui, icon, t(super::connectors::kind_name(ed.connectors[i].kind())));
             ui.add_space(6.0);
             super::connectors::connector_properties(&mut ed, ui, i);
@@ -1502,7 +1502,7 @@ impl BimApp {
             let mut delete = Vec::new();
             for id in &selected {
                 ui.push_id(id, |ui| {
-                    let planes = bimcraft_core::family::Planes { planes: &ed.planes, lines: &ed.lines };
+                    let planes = openarchistudio_core::family::Planes { planes: &ed.planes, lines: &ed.lines };
                     if let Some(a) = crate::adaptive_editor::point_properties(ui, d, planes, id, &values, &params) {
                         ed.associating = Some(a);
                     }
@@ -1586,7 +1586,7 @@ impl BimApp {
         ScrollArea::vertical().id_salt("family-browser").auto_shrink([false, false]).show(ui, |ui| {
             Frame::new().inner_margin(8.0).show(ui, |ui| {
                 egui::CollapsingHeader::new(t("Views (all)")).id_salt("family-views").default_open(true).show(ui, |ui| {
-                    use bimcraft_core::family::views::{Side, Which};
+                    use openarchistudio_core::family::views::{Side, Which};
                     let elevations: Vec<(Option<Which>, &str)> = Side::ALL.iter().map(|s| (Some(Which::Elevation(*s)), s.name())).collect();
                     type Entries<'a> = Vec<(Option<Which>, &'a str)>;
                     // An annotation family is drawn in its plan alone: no ceiling plan, no 3D view, no elevations.
@@ -1744,7 +1744,7 @@ impl BimApp {
         );
         self.view_rect = drawn;
         if ed.adaptive.is_none() {
-            let paper = crate::canvas::color(bimcraft_core::render::PAPER);
+            let paper = crate::canvas::color(openarchistudio_core::render::PAPER);
             ui.painter().rect_filled(pane.with_max_y(drawn.top()), 0.0, paper);
             ui.painter().rect_filled(pane.with_min_y(drawn.bottom()), 0.0, paper);
         }
@@ -1756,7 +1756,7 @@ impl BimApp {
             ed.views.tiled = false;
         }
         let tiled = ed.adaptive.is_none() && ed.views.tiled;
-        let open: Vec<Option<bimcraft_core::family::views::Which>> = if tiled {
+        let open: Vec<Option<openarchistudio_core::family::views::Which>> = if tiled {
             tabs.iter()
                 .filter_map(|s| match s {
                     Sheet::Family(_, view) => Some(*view),
@@ -1795,7 +1795,7 @@ impl BimApp {
                     }
                 } else if let Some(d) = ed.adaptive.as_mut() {
                     draw_ui.scope_builder(UiBuilder::new().max_rect(tile), |ui| {
-                        let planes = bimcraft_core::family::Planes { planes: &ed.planes, lines: &ed.lines };
+                        let planes = openarchistudio_core::family::Planes { planes: &ed.planes, lines: &ed.lines };
                         ed.modeller.house = self.house_colours;
                         adaptive_view::show(ui, d, planes, &mut ed.modeller, &values, tile.size(), &hidden);
                     });
@@ -1862,7 +1862,7 @@ impl BimApp {
                     let tip = msg!("Detail Level: the forms and symbols each view of the family draws, as their Visibility Settings say");
                     let r = crate::footer::menu_button(ui, "Detail Level", now.name(), tip, None);
                     egui::Popup::menu(&r).show(|ui| {
-                        for d in bimcraft_core::graphics::Detail::ALL {
+                        for d in openarchistudio_core::graphics::Detail::ALL {
                             if ui.selectable_label(now == d, t(d.name())).clicked() {
                                 ed.views.detail = d;
                             }
@@ -1875,7 +1875,7 @@ impl BimApp {
                     let tip = msg!("Visual Style: how {3D} draws surfaces: Shaded, Hidden Line or Wireframe");
                     let r = crate::footer::menu_button(ui, "Visual Style", now.name(), tip, None);
                     egui::Popup::menu(&r).show(|ui| {
-                        for v in bimcraft_core::graphics::VisualStyle::ALL {
+                        for v in openarchistudio_core::graphics::VisualStyle::ALL {
                             if ui.selectable_label(now == v, t(v.name())).clicked() {
                                 let mut g = ed.views.kept.graphics_of(None);
                                 g.style = v;
@@ -2334,9 +2334,9 @@ impl BimApp {
             }
             "Visibility/Graphics" => self.family_vg(),
             "Thin Lines" => self.thin = !self.thin,
-            "Wireframe" => self.family_style(bimcraft_core::graphics::VisualStyle::Wireframe),
-            "Hidden Line" => self.family_style(bimcraft_core::graphics::VisualStyle::HiddenLine),
-            "Shaded" => self.family_style(bimcraft_core::graphics::VisualStyle::Shaded),
+            "Wireframe" => self.family_style(openarchistudio_core::graphics::VisualStyle::Wireframe),
+            "Hidden Line" => self.family_style(openarchistudio_core::graphics::VisualStyle::HiddenLine),
+            "Shaded" => self.family_style(openarchistudio_core::graphics::VisualStyle::Shaded),
             "Graphic Display Options" => self.family_display(),
             "View Range" => self.family_view_range(),
             "Hide Element"
@@ -2807,10 +2807,13 @@ const PICK: &str = msg!("Pick…");
 
 /// The work planes a family offers, as Placement Plane lists them: the family's planes (its datums, its named planes, its
 /// reference lines' faces: `Planes::listed`), then each point's three planes.
-pub(crate) fn work_planes(d: &bimcraft_core::adaptive::Definition, planes: bimcraft_core::family::Planes) -> Vec<(WorkPlane, String)> {
+pub(crate) fn work_planes(
+    d: &openarchistudio_core::adaptive::Definition,
+    planes: openarchistudio_core::family::Planes,
+) -> Vec<(WorkPlane, String)> {
     let mut out: Vec<(WorkPlane, String)> =
         planes.listed().into_iter().map(|(r, label)| (WorkPlane::Plane(r), t(&label).to_string())).collect();
-    for n in d.nodes.iter().filter(|n| matches!(n.operation, bimcraft_core::adaptive::Operation::Point { .. })) {
+    for n in d.nodes.iter().filter(|n| matches!(n.operation, openarchistudio_core::adaptive::Operation::Point { .. })) {
         for (plane, name) in [(Plane::Xy, "XY"), (Plane::Xz, "XZ"), (Plane::Yz, "YZ")] {
             let label = tf("{} : {} plane", &[if n.name.is_empty() { &n.id } else { &n.name }, name]);
             out.push((WorkPlane::Point { point: n.id.clone(), plane }, label));
@@ -2819,14 +2822,14 @@ pub(crate) fn work_planes(d: &bimcraft_core::adaptive::Definition, planes: bimcr
     out
 }
 
-/// A tool Revit's family editor has and BIMCraft does not yet: where Revit has it, greyed.
+/// A tool Revit's family editor has and OpenArchiStudio does not yet: where Revit has it, greyed.
 fn later(ui: &mut Ui, icon: Icon, label: &str) {
     ui.add_enabled_ui(false, |ui| big_button(ui, icon, label, false, msg!("Not in OpenArchiStudio yet")));
 }
 
 /// Where a point of the family's axes shows on `pane`, the {3D} picture `size` pixels wide drawn through `cam` and stretched over
 /// it; none behind the eye.
-fn on_pane(cam: bimcraft_core::view3d::Camera, size: [u32; 2], pane: Rect) -> impl Fn([f64; 3]) -> Option<egui::Pos2> {
+fn on_pane(cam: openarchistudio_core::view3d::Camera, size: [u32; 2], pane: Rect) -> impl Fn([f64; 3]) -> Option<egui::Pos2> {
     move |q| {
         let (x, y, _) = cam.project(q);
         let (sx, sy) = (pane.width() / size[0].max(1) as f32, pane.height() / size[1].max(1) as f32);
@@ -3021,7 +3024,7 @@ impl BimApp {
         ed.stage_3d(&base);
         let p = ui.painter_at(pane);
         let Some(model) = ed.scene3d.as_ref().map(|s| Arc::clone(&s.model)) else {
-            p.rect_filled(pane, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+            p.rect_filled(pane, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
             return;
         };
         // On the card, unless the project's 3D view floats beside it: the card's picture is one, which that view draws in the same
@@ -3062,14 +3065,14 @@ impl BimApp {
         }
         let tab = ui.input(|i| i.key_pressed(egui::Key::Tab));
         let shift = ui.input(|i| i.modifiers.shift);
-        let chain_lines: Vec<bimcraft_core::chain::ChainLine<Picked, [f64; 3]>> =
+        let chain_lines: Vec<openarchistudio_core::chain::ChainLine<Picked, [f64; 3]>> =
             if ed.views.modify.is_none() && !ed.sketching() && (tab || ed.views.chain_active) {
                 ed.lines
                     .iter()
                     .filter_map(|l| {
-                        Some(bimcraft_core::chain::ChainLine {
+                        Some(openarchistudio_core::chain::ChainLine {
                             key: Picked::Line(l.guid),
-                            ends: bimcraft_core::chain::ChainEnds::of_segment(l.start, l.end)?,
+                            ends: openarchistudio_core::chain::ChainEnds::of_segment(l.start, l.end)?,
                         })
                     })
                     .collect()
@@ -3191,7 +3194,7 @@ impl BimApp {
             }
             if response.double_clicked()
                 && let Some(p) = response.interact_pointer_pos()
-                && let Some(bimcraft_core::family::views::Part::Form(i)) = part_at(ed, p)
+                && let Some(openarchistudio_core::family::views::Part::Form(i)) = part_at(ed, p)
             {
                 ed.select_form_at(i);
                 if let Err(e) = ed.edit_form_sketch(i) {
@@ -3233,12 +3236,13 @@ impl BimApp {
             }
         };
         // Half the pixels while the hand, the wheel or the 3D mouse move the camera, as in the project's 3D view.
-        let scale = if nav.settled { bimcraft_core::view3d::PictureScale::Full } else { bimcraft_core::view3d::PictureScale::Half };
+        let scale =
+            if nav.settled { openarchistudio_core::view3d::PictureScale::Full } else { openarchistudio_core::view3d::PictureScale::Half };
         // Selection Box: what the box cuts, filled as the project's 3D view fills it, once the worker has cut it.
-        let look3 = bimcraft_core::graphics::Look::of_3d(&model);
+        let look3 = openarchistudio_core::graphics::Look::of_3d(&model);
         let boxed = look3.section_box();
         let caps = boxed
-            .filter(|_| self.cut_fills_3d && look3.style() != bimcraft_core::graphics::VisualStyle::Wireframe)
+            .filter(|_| self.cut_fills_3d && look3.style() != openarchistudio_core::graphics::VisualStyle::Wireframe)
             .and_then(|cut| ed.orbit.caps_for(ui.ctx(), &model, cut));
         let shot = crate::orbit::Shown {
             model: &model,

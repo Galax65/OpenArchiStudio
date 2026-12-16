@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::graphics::Look;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::render::Rgb;
-use bimcraft_core::view3d::{AZIMUTH, Camera, ELEVATION, Image, MAX_SIDE, P3, Scene};
+use openarchistudio_core::graphics::Look;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::render::Rgb;
+use openarchistudio_core::view3d::{AZIMUTH, Camera, ELEVATION, Image, MAX_SIDE, P3, Scene};
 
 use crate::worker::Cancelled;
 

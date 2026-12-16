@@ -1,18 +1,18 @@
-//! A Revit file read into a BIMCraft model, the way the IFC importer reads an IFC file: through the model's own builders and
+//! A Revit file read into a OpenArchiStudio model, the way the IFC importer reads an IFC file: through the model's own builders and
 //! `Model::check`, with a list of what was left out and why.
 //!
-//! Lengths in a Revit file are feet and BIMCraft's are millimetres (x east, y north, z up, as Revit's project coordinates).
+//! Lengths in a Revit file are feet and OpenArchiStudio's are millimetres (x east, y north, z up, as Revit's project coordinates).
 //! The reader only maps what the file's records say. Where a geometry is not decoded the element is left out and listed:
-//! BIMCraft's elements are parametric, so an element is made only where a parameter set honestly describes what the file holds.
+//! OpenArchiStudio's elements are parametric, so an element is made only where a parameter set honestly describes what the file holds.
 //! Two passes read the file: the first finds the records (and so the ids of what to read), the second their data.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::{Element, Id, Level, MAX_TEXT, Model, culprit};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::{Element, Id, Level, MAX_TEXT, Model, culprit};
 
 use crate::inventory::{Inventory, OST_LEVELS, Survey, Wants, category_name};
 use crate::records::{Record, TypeRecord};
@@ -314,14 +314,15 @@ fn attached(cx: &mut Import, facts: &Facts) {
         let guid = cx.model.guid(roof);
         // The roof must leave it something: one whose underside over the wall's middle is below its base cuts it away, and such a
         // wall keeps its own box.
-        let Some(bimcraft_core::model::Element::Wall(w)) = cx.model.elements.get(id) else { continue };
-        let axis = bimcraft_core::walls::Axis::of(w);
-        let room = bimcraft_core::walls::underside(&cx.model, roof, axis.at(axis.length() / 2.0, 0.0)).unwrap_or(cx.model.own_top(w));
+        let Some(openarchistudio_core::model::Element::Wall(w)) = cx.model.elements.get(id) else { continue };
+        let axis = openarchistudio_core::walls::Axis::of(w);
+        let room =
+            openarchistudio_core::walls::underside(&cx.model, roof, axis.at(axis.length() / 2.0, 0.0)).unwrap_or(cx.model.own_top(w));
         if room <= cx.model.own_base(w) + 1.0 {
             cx.note("wall", r.id, "the roof it names leaves it no height: it comes in as its own box");
             continue;
         }
-        if let Some(bimcraft_core::model::Element::Wall(w)) = cx.model.elements.get_mut(id) {
+        if let Some(openarchistudio_core::model::Element::Wall(w)) = cx.model.elements.get_mut(id) {
             w.attach_top = Some(guid);
             cx.note("wall", r.id, "its top follows the roof it names: it comes in cut by the roof's underside");
         }
@@ -456,7 +457,7 @@ fn finish(mut cx: Import, schema: String) -> Result<Imported, String> {
     // Each imported shape is held to its element as the model now has it, a wall's doors and windows those that came in.
     let shaped: Vec<Id> = m.elements.iter().filter(|(_, e)| e.imported().is_some()).map(|(id, _)| *id).collect();
     for id in shaped {
-        let key = bimcraft_core::imported::key(m, id);
+        let key = openarchistudio_core::imported::key(m, id);
         if let Some(key) = key
             && let Some(Some(s)) = m.elements.get_mut(id).and_then(|e| e.imported_mut())
         {

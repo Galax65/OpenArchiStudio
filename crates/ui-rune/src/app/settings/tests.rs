@@ -3,7 +3,7 @@
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-app-settings-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-app-settings-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     dir
 }
@@ -22,7 +22,7 @@ fn the_file_sets_the_language_and_the_theme_and_the_profile_unless_the_arguments
 
     let mut asked = App::sample();
     asked.use_settings(path, true);
-    assert_eq!(asked.profile, Profile::Bimcraft, "a profile the arguments asked for is not the file's to change");
+    assert_eq!(asked.profile, Profile::OpenArchiStudio, "a profile the arguments asked for is not the file's to change");
     lang::set("en");
     std::fs::remove_dir_all(&dir).ok();
 }

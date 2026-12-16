@@ -10,9 +10,9 @@
 //! opening, listed after the frame and cutting the wall alone (Cuts: Host).
 use super::family_views::{click_family, editor};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, DimRef, Family, PlaneRef, REF_LEVEL};
-use bimcraft_core::geom::P2;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, DimRef, Family, PlaneRef, REF_LEVEL};
+use openarchistudio_core::geom::P2;
 use std::collections::BTreeMap;
 
 /// The project: four walls round a room on a level, and the four building elevations.
@@ -247,7 +247,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert_eq!(editor(&h).selected_form(), Some(void), "the void made is selected");
     press(&mut h, "Cuts");
     press_near(&mut h, "Host", "Cuts");
-    assert_eq!(draft(&h).forms[void].cuts, Some(bimcraft_core::family::Cuts::Host));
+    assert_eq!(draft(&h).forms[void].cuts, Some(openarchistudio_core::family::Cuts::Host));
     assert!(!draft(&h).forms[0].void, "the frame stays first");
     assert_eq!(draft(&h).host_voids(&values).unwrap().len(), 1, "the void cuts the wall");
     assert_eq!(draft(&h).pieces(&values).unwrap().len(), 1, "and leaves the frame");
@@ -294,8 +294,8 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert_eq!(h.get_by_label("Solid/Void").value().as_deref(), Some("Void"));
     assert_eq!(h.get_by_label("Cuts").value().as_deref(), Some("Host"));
     let numbers = |f: &Family| {
-        let n = |e: &bimcraft_core::family::Expr| match e {
-            bimcraft_core::family::Expr::Number(x) => *x,
+        let n = |e: &openarchistudio_core::family::Expr| match e {
+            openarchistudio_core::family::Expr::Number(x) => *x,
             other => panic!("{other:?}"),
         };
         f.forms[void].corners().unwrap().iter().map(|c| [n(&c[0]), n(&c[1])]).collect::<Vec<_>>()
@@ -387,7 +387,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     let sc = ids(&h, "schedule")[0];
     assert_eq!(h.state().sheet, crate::Sheet::Table(sc));
     let Some(Element::Schedule(schedule)) = h.state().session.model.elements.get(sc).cloned() else { panic!("no schedule") };
-    let table = bimcraft_core::schedule::table(&h.state().session.model, &schedule).unwrap();
+    let table = openarchistudio_core::schedule::table(&h.state().session.model, &schedule).unwrap();
     let col = |name: &str| table.columns.iter().position(|c| c.heading == name).unwrap_or_else(|| panic!("no {name}"));
     let (tc, wc, hc) = (col("Type"), col("Width"), col("Height"));
     let mut rows: Vec<(String, String, String)> =
@@ -405,16 +405,16 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     dump(&mut h, "schedule");
     // IFC: File > Export's IFC, as the dialog hands it a path; then read back: each window an IfcWindow of its size, filling an
     // opening that voids its wall, with its size in Qto_WindowBaseQuantities.
-    let dir = std::env::var("BIMCRAFT_F10_DUMP")
+    let dir = std::env::var("OPENARCHISTUDIO_F10_DUMP")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir().join(format!("bimcraft-f10-{}", std::process::id())));
+        .unwrap_or_else(|_| std::env::temp_dir().join(format!("openarchistudio-f10-{}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("f10-window.ifc");
     assert!(h.state_mut().save_to(&path), "{}", status(&h));
     let ifc = std::fs::read_to_string(&path).unwrap();
     check_ifc(&ifc, &[(1200.0, 1500.0), (600.0, 600.0)]);
     assert_eq!(table.ids.iter().flatten().copied().collect::<Vec<_>>(), [window, east], "a row each");
-    if std::env::var("BIMCRAFT_F10_DUMP").is_err() {
+    if std::env::var("OPENARCHISTUDIO_F10_DUMP").is_err() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -501,7 +501,7 @@ fn check_ifc(ifc: &str, sizes: &[(f64, f64)]) {
 
 /// The project's plan, the wall's elevation and the 3D view with the window at the type `name`, saved by [`dump`].
 fn views(h: &mut Harness<BimApp>, name: &str) {
-    if std::env::var("BIMCRAFT_F10_DUMP").is_err() {
+    if std::env::var("OPENARCHISTUDIO_F10_DUMP").is_err() {
         return;
     }
     key(h, Key::Escape);
@@ -558,8 +558,8 @@ fn built(h: &Harness<BimApp>, wall: Id, window: Id, w: f64, ht: f64) {
         }
     }
     assert!(near(lo, [4000.0 - w / 2.0, -40.0, sill]) && near(hi, [4000.0 + w / 2.0, 40.0, sill + ht]), "{w} x {ht}: frame {lo:?} {hi:?}");
-    let scene = bimcraft_core::view3d::Scene::new(m);
-    let cam = bimcraft_core::view3d::Camera {
+    let scene = openarchistudio_core::view3d::Scene::new(m);
+    let cam = openarchistudio_core::view3d::Camera {
         azimuth: 270.0,
         elevation: 0.0,
         scale: 0.5,
@@ -592,9 +592,9 @@ fn built(h: &Harness<BimApp>, wall: Id, window: Id, w: f64, ht: f64) {
     }
 }
 
-/// The window as it is, saved as `f10-<name>.png` where `BIMCRAFT_F10_DUMP` says (only then).
+/// The window as it is, saved as `f10-<name>.png` where `OPENARCHISTUDIO_F10_DUMP` says (only then).
 fn dump(h: &mut Harness<BimApp>, name: &str) {
-    let Ok(folder) = std::env::var("BIMCRAFT_F10_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F10_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join(format!("f10-{name}.png"))).unwrap();
@@ -684,7 +684,7 @@ fn label(h: &mut Harness<BimApp>, on: [f64; 3], i: usize, name: &str) {
     press_near(h, name, "Label");
     assert_eq!(editor(h).dimensions[i].label.as_deref(), Some(name));
     let p = draft(h).parameters.into_iter().find(|p| p.name == name).expect("the parameter");
-    assert!(!p.instance && p.kind == bimcraft_core::family::Kind::Length, "a type length: {p:?}");
+    assert!(!p.instance && p.kind == openarchistudio_core::family::Kind::Length, "a type length: {p:?}");
     key(h, Key::Escape);
 }
 

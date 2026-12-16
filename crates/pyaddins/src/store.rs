@@ -37,32 +37,32 @@ const MAX_CHOSEN: u64 = 4096;
 const LIB: &str = "lib";
 const SETTINGS: &str = "settings.json";
 /// The module scripts import, written beside them.
-pub const CLIENT: &str = include_str!("bimcraft.py");
+pub const CLIENT: &str = include_str!("openarchistudio.py");
 
 /// The scripts a new folder starts with, by name: examples to run and to read.
 pub const SAMPLES: &[(&str, &str)] = &[("Change Wall Type", include_str!("samples/Change Wall Type.py"))];
 
-/// The folder, by default beside the user's favorites; `BIMCRAFT_PYADDINS` puts it elsewhere, and so does a folder
+/// The folder, by default beside the user's favorites; `OPENARCHISTUDIO_PYADDINS` puts it elsewhere, and so does a folder
 /// chosen in the window ([`chosen_dir`]).
 pub fn default_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("BIMCRAFT_PYADDINS").filter(|p| !p.is_empty()) {
+    if let Some(dir) = std::env::var_os("OPENARCHISTUDIO_PYADDINS").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(dir));
     }
     if let Some(dir) = chosen_dir() {
         return Some(dir);
     }
-    bimcraft_core::favorites::default_path().map(|p| p.with_file_name("pyaddins"))
+    openarchistudio_core::favorites::default_path().map(|p| p.with_file_name("pyaddins"))
 }
 
 /// The folder chosen in the window, if one is: a full path kept beside the favorites, so the window and the MCP server
-/// both find it. `BIMCRAFT_PYADDINS` still wins.
+/// both find it. `OPENARCHISTUDIO_PYADDINS` still wins.
 pub fn chosen_dir() -> Option<PathBuf> {
-    chosen_at(&bimcraft_core::favorites::default_path()?)
+    chosen_at(&openarchistudio_core::favorites::default_path()?)
 }
 
 /// Chooses where the scripts are kept (`None`: the default), beside the favorites.
 pub fn set_chosen_dir(dir: Option<&Path>) -> Result<(), String> {
-    let favorites = bimcraft_core::favorites::default_path().ok_or("there is no home folder to keep the choice in")?;
+    let favorites = openarchistudio_core::favorites::default_path().ok_or("there is no home folder to keep the choice in")?;
     set_chosen_at(&favorites, dir)
 }
 
@@ -106,7 +106,7 @@ pub fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// A `.py` file in the folder whose name BIMCraft can't use, and why: it is not a script, and the person is told so rather
+/// A `.py` file in the folder whose name OpenArchiStudio can't use, and why: it is not a script, and the person is told so rather
 /// than left wondering why it is missing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Unusable {
@@ -408,7 +408,7 @@ impl Store {
 
     /// The module scripts import, written beside them when it isn't there as this version has it.
     pub fn client(&self) -> Result<PathBuf, String> {
-        let path = self.dir.join(LIB).join("bimcraft.py");
+        let path = self.dir.join(LIB).join("openarchistudio.py");
         if std::fs::read_to_string(&path).ok().as_deref() != Some(CLIENT) {
             write_whole(&path, CLIENT.as_bytes())?;
         }

@@ -101,7 +101,7 @@ fn a_sheets_title_block_is_shown_and_set_to_none_in_properties_in_both_profiles_
 
 /// The middle of sheet `id`'s paper, in paper mm.
 fn paper_centre(h: &Harness<BimApp>, id: Id) -> P2 {
-    let size = bimcraft_core::model::paper(&h.state().session.model.sheet(id).unwrap().size).unwrap();
+    let size = openarchistudio_core::model::paper(&h.state().session.model.sheet(id).unwrap().size).unwrap();
     P2(size.0 / 2.0, size.1 / 2.0)
 }
 
@@ -119,7 +119,7 @@ fn drag_schedule(h: &mut Harness<BimApp>, label: &str, at: P2) {
 fn viewport_size(h: &Harness<BimApp>, id: Id) -> P2 {
     let m = &h.state().session.model;
     let Some(Element::Viewport(vp)) = m.elements.get(id) else { panic!("viewport {id}") };
-    bimcraft_core::sheet::size(m, vp.view, vp.scale).expect("its view's size")
+    openarchistudio_core::sheet::size(m, vp.view, vp.scale).expect("its view's size")
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn a_schedule_let_go_off_the_paper_or_with_no_sheet_open_places_nothing() {
     let sheet = ids(&h, "sheet")[0];
     h.state_mut().open_sheet(Sheet::Paper(sheet));
     h.run();
-    let size = bimcraft_core::model::paper(&h.state().session.model.sheet(sheet).unwrap().size).unwrap();
+    let size = openarchistudio_core::model::paper(&h.state().session.model.sheet(sheet).unwrap().size).unwrap();
     drag_schedule(&mut h, "Room Schedule", P2(size.0 / 2.0, -40.0));
     assert!(ids(&h, "viewport").is_empty() && ids(&h, "schedule").is_empty());
 }
@@ -206,12 +206,12 @@ fn a_dragged_schedule_snaps_its_corner_to_a_title_block_corner() {
         // The title box's top left corner: of the ends of the title block's lines in the paper's bottom right, the leftmost
         // of the highest.
         let paper = m.sheet_paper(sheet).unwrap();
-        let ends = bimcraft_core::sheet::title_corners(m, sheet);
+        let ends = openarchistudio_core::sheet::title_corners(m, sheet);
         let in_box = ends.iter().filter(|p| p.0 > paper.0 * 0.4 && p.1 < paper.1 * 0.5);
         let top = in_box.clone().map(|p| p.1).fold(f64::MIN, f64::max);
         let lo = *in_box.filter(|p| p.1 == top).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a title box");
-        let sc = bimcraft_core::schedule::standard(m, "room").1;
-        let size = bimcraft_core::sheet::schedule_size(m, &sc);
+        let sc = openarchistudio_core::schedule::standard(m, "room").1;
+        let size = openarchistudio_core::sheet::schedule_size(m, &sc);
         (lo, P2(size.0 / 2.0, size.1 / 2.0))
     };
     // Its bottom left corner would meet the title block's, with the pointer a little off.
@@ -233,10 +233,12 @@ fn a_dragged_schedule_snaps_its_corner_to_the_sheet_border_too() {
     let (border, half) = {
         let m = &h.state().session.model;
         // The border's bottom left corner: the lowest, leftmost end of the title block's lines.
-        let lo =
-            bimcraft_core::sheet::title_corners(m, sheet).into_iter().min_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1))).expect("a border");
-        let sc = bimcraft_core::schedule::standard(m, "door").1;
-        let size = bimcraft_core::sheet::schedule_size(m, &sc);
+        let lo = openarchistudio_core::sheet::title_corners(m, sheet)
+            .into_iter()
+            .min_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)))
+            .expect("a border");
+        let sc = openarchistudio_core::schedule::standard(m, "door").1;
+        let size = openarchistudio_core::sheet::schedule_size(m, &sc);
         (lo, P2(size.0 / 2.0, size.1 / 2.0))
     };
     let target = P2(border.0 + half.0, border.1 + half.1);
@@ -255,7 +257,7 @@ fn a_dragged_schedule_snaps_its_corner_to_another_schedule_on_the_sheet() {
     h.state_mut().open_sheet(Sheet::Paper(sheet));
     h.run();
     // A3: the first schedule goes a quarter of the paper in, leaving room for the second at its top right.
-    let paper = bimcraft_core::model::paper(&h.state().session.model.sheet(sheet).unwrap().size).unwrap();
+    let paper = openarchistudio_core::model::paper(&h.state().session.model.sheet(sheet).unwrap().size).unwrap();
     let start = P2(paper.0 * 0.25, paper.1 * 0.25);
     h.state_mut().run("place", json!({"sheet": sheet, "view": "Room Schedule", "at": [start.0, start.1]})).unwrap();
     h.run();
@@ -265,8 +267,8 @@ fn a_dragged_schedule_snaps_its_corner_to_another_schedule_on_the_sheet() {
     let size = viewport_size(&h, first);
     let door = {
         let m = &h.state().session.model;
-        let sc = bimcraft_core::schedule::standard(m, "door").1;
-        bimcraft_core::sheet::schedule_size(m, &sc)
+        let sc = openarchistudio_core::schedule::standard(m, "door").1;
+        openarchistudio_core::sheet::schedule_size(m, &sc)
     };
     // The dragged schedule's bottom left meets the placed one's top right, the pointer a little off.
     let target = P2(x + size.0 / 2.0 + door.0 / 2.0, y + size.1 / 2.0 + door.1 / 2.0);

@@ -1,7 +1,7 @@
 //! The window driven as a person drives it, headless: Rune's own `Runtime` on the app's real state and view, with a pointer, a
 //! wheel and presses at window points, and the elements read back (`Runtime::elements`).
 
-use bimcraft_core::geom::P2;
+use openarchistudio_core::geom::P2;
 use rune::{Env, Key, KeyEvent, Mods, PhysicalInput, PointerButton, Runtime, WheelEvent};
 
 use super::view;
@@ -139,7 +139,7 @@ fn a_press_on_a_level_shows_its_plan() {
 }
 
 #[test]
-fn rev_has_a_ribbon_where_bimcraft_has_a_palette_and_both_draw_the_same_tools() {
+fn rev_has_a_ribbon_where_openarchistudio_has_a_palette_and_both_draw_the_same_tools() {
     let bim = window();
     assert!(bim.find("tools").is_some() && bim.find("ribbon").is_none());
     let mut rt = rev();
@@ -208,7 +208,7 @@ fn a_plugin_has_tabs_in_the_ribbon_and_a_section_in_the_palette_and_a_button_ope
     assert_eq!(rt.state.dialogs.discipline.as_ref().map(|o| o.dialog.title()).as_deref(), Some("Area Summary"), "it opens the panel");
 
     // The palette of the other profile draws the tools, and the plugin's rows after them (far down its scrolling column, so they are not tapped here).
-    let (bim, other) = with_plugin(crate::profile::Profile::Bimcraft, "palette");
+    let (bim, other) = with_plugin(crate::profile::Profile::OpenArchiStudio, "palette");
     assert!(bim.find("tool-wall").is_some() && bim.find("ribbon").is_none(), "the palette still draws with a plugin loaded");
     assert!(bim.state.plugin_tabs.iter().any(|t| t.name.as_deref() == Some("Areas")));
     let _ = std::fs::remove_dir_all(dir);
@@ -217,9 +217,9 @@ fn a_plugin_has_tabs_in_the_ribbon_and_a_section_in_the_palette_and_a_button_ope
 
 #[test]
 fn open_and_save_ask_the_dialog_and_run_the_same_methods() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-ui-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-ui-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     let mut rt = window();
 
     let save = rt.find("save").expect("Save");
@@ -229,7 +229,7 @@ fn open_and_save_ask_the_dialog_and_run_the_same_methods() {
     rt.resolve_file_dialog(Some(file.clone())).expect("the dialog answers");
     rt.frame(0.0);
     assert!(file.exists(), "saved through the engine: {:?}", rt.state.message);
-    assert_eq!(text_of(&rt, "project-name").as_deref(), Some("house.bimc"));
+    assert_eq!(text_of(&rt, "project-name").as_deref(), Some("house.arch"));
 
     tap(&mut rt, save);
     assert!(rt.file_dialog().is_none(), "a project with a file saves without asking");
@@ -470,7 +470,7 @@ fn a_drag_from_a_wall_shows_it_where_it_would_stand_and_the_release_moves_it() {
         .flat_map(|y| (0..(w as u32)).step_by(3).map(move |x| (x as f32, y as f32)))
         .find_map(|(x, y)| {
             let id = rt.state.pick(x, y)?;
-            matches!(rt.state.session.model.elements.get(id), Some(bimcraft_core::model::Element::Wall(_)))
+            matches!(rt.state.session.model.elements.get(id), Some(openarchistudio_core::model::Element::Wall(_)))
                 .then_some(((ox + x, oy + y), id))
         })
         .expect("a wall is drawn");

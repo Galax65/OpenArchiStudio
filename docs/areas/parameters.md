@@ -40,7 +40,7 @@ group (`groups::held`) sets only those that vary, the rest greyed under a note t
 
 ## Dictionaries
 
-A dictionary is a plain JSON file (`.bimparams`: `format`, `guid`, `name`, `version`, `revision`, `changed`, `parameters`) of definitions. BIMCraft
+A dictionary is a plain JSON file (`.bimparams`: `format`, `guid`, `name`, `version`, `revision`, `changed`, `parameters`) of definitions. OpenArchiStudio
 reads it from a local path and never fetches one (the network rule in the root `CLAUDE.md`), so a team keeps it on a shared drive
 or in a Git repository, whose history and review are the governance a parameter list needs. A project embeds the definitions it
 uses and records where each dictionary was and at which version (`Model::dictionaries`), so it opens without the file, and a newer
@@ -50,7 +50,7 @@ revision it took (`DictionaryRef::revision`), which is how it can say it's behin
 compares it, and what would change is always worked out from the definitions. A definition holds a default `scope`, and
 `vary_by_group`, its Group Values: where a file doesn't say, a parameter here keeps its own and a new one is aligned per group
 type; an import that aligns one is a `modify` whose note says each group's elements take their type's values. The open
-dictionary's table picks it in its Group Values column, greyed for a type parameter. An older BIMCraft passes it over, so the
+dictionary's table picks it in its Group Values column, greyed for a type parameter. An older OpenArchiStudio passes it over, so the
 file's `format` stays 1. A file of a newer `format` is refused.
 
 A project keeps the dictionaries it has loaded (`dictionary_mount`, `Model::dictionaries`), any number, in its own file: they are there when the
@@ -132,7 +132,7 @@ says nothing. Revit's `OST_ProjectInformation` is ours by name (`NAMED_CATEGORIE
 A sheet's title block letters them through its labels, by the built-in names (Client Name, Project Number, Project Status,
 Project Issue Date, …: `title_block::BUILT_IN`), and the project parameters for `project` the family holds too. IFC
 writes the status as `IfcProject.Phase`, the building's name and an `IfcPostalAddress` (its lines) on `IfcBuilding`, every field as typed in
-`BIMCraft_ProjectInformation` on the project, and the project parameters in `Project Parameters` on the project, as any element's; the
+`OpenArchiStudio_ProjectInformation` on the project, and the project parameters in `Project Parameters` on the project, as any element's; the
 import reads them back, and from another program's file the phase, the building's name and its address (lines, postal code and town,
 region, country). Manage > Project Information (`crates/ui-egui/src/projectinfo.rs`) is the dialog: OK sends what changed in one
 `project_info`.

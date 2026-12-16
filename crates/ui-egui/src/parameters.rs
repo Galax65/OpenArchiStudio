@@ -1,21 +1,21 @@
 //! Manage > Project Parameters: the one place for everything about parameters. Project and shared parameters in one table,
 //! edited in bulk and applied at once (`parameter_batch`, one undo step), their categories, new parameters for families in bulk,
 //! transfer between families, dictionaries, and import and export with category mapping. The logic is the core's
-//! (`bimcraft_core::parameters`): this holds what's typed until Apply and shows what a dry run says.
+//! (`openarchistudio_core::parameters`): this holds what's typed until Apply and shows what a dry run says.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bimcraft_core::family::Kind as Holds;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::{Model, PARAMETER_CATEGORIES, ParameterKind, ProjectParameter, Scope};
-use bimcraft_core::parameters::{self, Definition, Dictionary, Usage, table};
-use bimcraft_i18n::msg;
 use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{
     Align, Button, ComboBox, Context, Grid, Id as UiId, Label, Layout, PopupCloseBehavior, RichText, ScrollArea, TextEdit, Ui, WidgetInfo,
     WidgetType, vec2,
 };
+use openarchistudio_core::family::Kind as Holds;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::{Model, PARAMETER_CATEGORIES, ParameterKind, ProjectParameter, Scope};
+use openarchistudio_core::parameters::{self, Definition, Dictionary, Usage, table};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;

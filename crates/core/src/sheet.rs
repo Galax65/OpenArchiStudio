@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use crate::geom::P2;
 use crate::graphics::{self, Look};

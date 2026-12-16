@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::views::{self as fv, Which};
-use bimcraft_core::family::{Family, Val};
-use bimcraft_core::geom::{P2, dist_to_segment};
-use bimcraft_core::render::View;
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::views::{self as fv, Which};
+use openarchistudio_core::family::{Family, Val};
+use openarchistudio_core::geom::{P2, dist_to_segment};
+use openarchistudio_core::render::View;
+use openarchistudio_core::units::Units;
 
 use super::modify::{OffsetHit, Space, Tool, delta, offset_line, preview_map, snap_to};
 use super::{Hand, measure};
@@ -222,7 +222,7 @@ pub fn marks(doc: &FamilyDoc, units: Units) -> Marks {
                 }
                 Tool::Mirror { draw: true, start: Some(a) } => {
                     if let Some(h) = hover {
-                        line(&mut out, a, if shift { bimcraft_core::snap::orthogonal_step(a, h).0 } else { h });
+                        line(&mut out, a, if shift { openarchistudio_core::snap::orthogonal_step(a, h).0 } else { h });
                     }
                 }
                 Tool::Mirror { draw: false, .. } => {
@@ -257,14 +257,14 @@ pub fn marks(doc: &FamilyDoc, units: Units) -> Marks {
             out.dots.push(r.px(*a));
             if let Some(p) = pointer {
                 let at = r.mm(p);
-                let to = if shift { bimcraft_core::snap::orthogonal_step(*a, at).0 } else { at };
+                let to = if shift { openarchistudio_core::snap::orthogonal_step(*a, at).0 } else { at };
                 out.lines.push([r.px(*a), r.px(to)]);
             }
         }
         Some(Hand::Measure(m)) => {
             if let (Some(a), Some(p)) = (m.first, pointer) {
                 let at = r.snapped(p);
-                let to = if shift { bimcraft_core::snap::orthogonal_step(a, at).0 } else { at };
+                let to = if shift { openarchistudio_core::snap::orthogonal_step(a, at).0 } else { at };
                 out.lines.push([r.px(a), r.px(to)]);
             }
             if let Some((a, b, _)) = m.laid.filter(|l| l.2 == r.which) {
@@ -280,7 +280,7 @@ pub fn marks(doc: &FamilyDoc, units: Units) -> Marks {
                 }
                 let at = ((pa.0 + pb.0) / 2.0 + nx * 16.0, (pa.1 + pb.1) / 2.0 + ny * 16.0);
                 if finite(at) {
-                    out.label = Some((at, measure::read(&bimcraft_core::snap::ruler(a, b), units)));
+                    out.label = Some((at, measure::read(&openarchistudio_core::snap::ruler(a, b), units)));
                 }
             }
         }

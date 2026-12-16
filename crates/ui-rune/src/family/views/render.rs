@@ -5,13 +5,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::views::{self as fv, Lines, Side, Staged, Which};
-use bimcraft_core::family::{Category, Family, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::graphics::{Detail, Override};
-use bimcraft_core::model::{CUT_HEIGHT, Element, Model};
-use bimcraft_core::render::View;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::views::{self as fv, Lines, Side, Staged, Which};
+use openarchistudio_core::family::{Category, Family, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::graphics::{Detail, Override};
+use openarchistudio_core::model::{CUT_HEIGHT, Element, Model};
+use openarchistudio_core::render::View;
 use serde_json::{Value, json};
 
 use crate::family::scene::{self, Display, ghosts, without};

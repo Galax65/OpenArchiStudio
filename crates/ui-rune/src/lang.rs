@@ -49,7 +49,7 @@ pub fn tc<'a>(context: &str, english: &'a str) -> &'a str {
     if code == "en" {
         return english;
     }
-    bimcraft_i18n::translated(CATALOGS, code, context, english).unwrap_or(english)
+    openarchistudio_i18n::translated(CATALOGS, code, context, english).unwrap_or(english)
 }
 
 /// `template` translated, its `{}`s filled with `args` in order.

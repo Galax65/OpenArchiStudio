@@ -1,6 +1,6 @@
 # The Rune UI: dialogs, command forms and settings
 
-The dialogs half of the port in [the Rune UI](rune-ui.md) (stage 4 and the rest of stage 2), built on `IPedrax-Test/Rune-GUI-dialogs`
+The dialogs half of the port in [the Rune UI](rune-ui.md) (stage 4 and the rest of stage 2), built on `work/Rune-GUI-dialogs`
 beside the plan tools and the other views. egui's dialogs stay the reference for behaviour (`crates/ui-egui`, untouched). The notes for
 the crate are in [crates/ui-rune/CLAUDE.md](../../crates/ui-rune/CLAUDE.md).
 
@@ -73,7 +73,7 @@ commands as any, not the top bar's buttons; the Find list does not show the keys
 
 **The file.** It is the file the egui app keeps (`settings::beside` the favorites: `favorites::default_path()` with the file name
 `settings.json`), and the four keys have the same names and values there (`language`: a catalog code; `theme`: `dark`, `light` or
-`system`; `profile`: `bimcraft` or `rev`; `window`: `width`, `height`, `maximized`), so a choice made in either UI shows in both. This UI
+`system`; `profile`: `openarchistudio` or `rev`; `window`: `width`, `height`, `maximized`), so a choice made in either UI shows in both. This UI
 reads that file as JSON, sets its four keys and writes the whole of it back, so every key it does not know (shortcuts, the assistant's,
 colours: a hundred) is left as it was. The egui app writes its whole struct, so a key only this UI added would be dropped by it, and
 this UI adds none. A missing, damaged or over-large (1 MiB) file is the defaults; a key it cannot read keeps what it was; a write goes
@@ -83,7 +83,7 @@ through `settings.json.new` and a rename. A test holds each of those. The file i
 **What each choice does.** Language: `lang::set`, at once and at start; the dialog lists the twelve catalogs in their own words.
 Theme: `Dark`, `Light` or `System`, which draws dark because this front end cannot ask the system yet; `tok::theme` and the kit's
 palette follow it (`App::dark`), so every panel that takes the theme does, and the plan's own drawing (the core's colours) does not
-change. Profile: BIMCraft's palette or Rev's ribbon, unless the arguments asked (`--rev`, `--bimcraft` win over the file). Units: the
+change. Profile: OpenArchiStudio's palette or Rev's ribbon, unless the arguments asked (`--rev`, `--openarchistudio` win over the file). Units: the
 *project's* (`Model::units`), so it goes through the core's `units` command and into the project's file, not into `settings.json`; the
 core's refusal is said in the dialog. Manage > Project Information is the command `project_info` as the generic form (it has every
 field the command takes, none of egui's tabs).
@@ -97,7 +97,7 @@ for a smaller screen is not brought within it (Rune does not say the monitor's s
 for the shared registry.
 
 **Words.** Written first here, so English until the tool learns this folder: Settings (in the catalogs already), Language, Units,
-Theme, Profile, Dark, Light, Project Information and Close are in them (egui's), so those show translated; System, BIMCraft, Rev and Dialog
+Theme, Profile, Dark, Light, Project Information and Close are in them (egui's), so those show translated; System, OpenArchiStudio, Rev and Dialog
 may not be.
 
 ## Piece 3: Type Properties
@@ -124,7 +124,7 @@ type is held); the Type Properties of a family's types.
 
 ## Where it stands, and what piece 4 needs
 
-Pieces 1 to 3 are on `IPedrax-Test/Rune-GUI-dialogs` with the Rune UI checks green on Linux, Windows and macOS (run 45652167699 at
+Pieces 1 to 3 are on `work/Rune-GUI-dialogs` with the Rune UI checks green on Linux, Windows and macOS (run 45652167699 at
 938f8e7ef: fmt, clippy, 130 or so tests, the layout guard, and the two no-card measure jobs). The first run of piece 1 alone (45638982950)
 had 4 failing UI tests: a dialog opens on a spring, so a press at once finds it still opening, and `rt.frame(0.0)` does not move the clock;
 the dialog tests settle the clock before each press (as the kit's own dialog tests do).
@@ -135,13 +135,13 @@ doubled Linux's wheel cost (the wrapper alone, doing nothing, with `Exact` camer
 it lands, and it edits the shared window layout in `ui/mod.rs` that the tools and views branches also change. A smaller step that
 carries no such risk is `TabStrip` for the right-hand column (Properties and Levels as tabs), which does not wrap the plan.
 
-**Run the Rune UI checks for this branch** with `gh workflow run rune-ui.yml --ref IPedrax-Test/Rune-GUI-dialogs`: the workflow's push
-trigger names only `main` and `IPedrax-Test/Rune-GUI`, so a push starts the main CI alone. A second dispatch on the same ref cancels
+**Run the Rune UI checks for this branch** with `gh workflow run rune-ui.yml --ref work/Rune-GUI-dialogs`: the workflow's push
+trigger names only `main` and `work/Rune-GUI`, so a push starts the main CI alone. A second dispatch on the same ref cancels
 the first (the concurrency group is per ref).
 
 ## Round 2: pickers, and the library managers
 
-Fast-forwarded onto `IPedrax-Test/Rune-GUI` (be7bfa66f, with tools, views and properties merged), then the document-settings dialogs. egui
+Fast-forwarded onto `work/Rune-GUI` (be7bfa66f, with tools, views and properties merged), then the document-settings dialogs. egui
 writes each of Materials, Visibility/Graphics, Parameters, Phasing and the styles as a dialog of its own; here one pattern carries them,
 because each is a table of the project and a command of the core, and the generic form already runs the commands.
 
@@ -212,7 +212,7 @@ active, Start, Start a project or open one, Recent, Templates, Sample house.
 
 ## Round 4: the manage dialogs, and the first slice of Building Codes
 
-Fast-forwarded onto `IPedrax-Test/Rune-GUI` (d91d17834, with the views and properties merged). Five more of egui's dialogs are
+Fast-forwarded onto `work/Rune-GUI` (d91d17834, with the views and properties merged). Five more of egui's dialogs are
 `Discipline`s, the palette branch's framework (`discipline.rs`: a dialog described as data, one widget `ui/discipline.rs` draws it, a `Host`
 that is the `App`): they are dialogs of their own in egui because they are not a table of the project and one command, which is what the
 library managers are. Each is found by name in Find (before the command of the same name) and tested with no window against `App::sample()`.
@@ -222,7 +222,7 @@ library managers are. Each is found by name in Find (before the command of the s
 | Snaps | `properties.rs` (`snaps_window`) | `discipline/snapset.rs`: the ten object snaps, Angle steps and the Alignment Guides (their tolerance, guides from grids, mark on hover, guides from the whole model). The switches are `Snapper::snaps`, which no command holds, so a press goes through `Host::put_snaps` and is in force at once. Grid snapping and Guide style are not here: Rune has neither yet. |
 | Filter | `filter.rs`, core `selection.rs` | `discipline/subset.rs`: the selection by category or by any parameter every selected element has, each value checked, Check All and None, the total; OK keeps what is checked through `Host::keep_selected`. Nothing selected says so in the status bar. |
 | Technical Standards | `standards.rs` | `discipline/standards.rs`: the five standards from the core (region, governing body, default sheet, units, projection, references, description) and the three Adapt boxes, applied with the `standard` command. egui's tables of each standard's pens, margins and folds are strings written in that window and are not repeated. |
-| Manage Links | `manage_links.rs` | `discipline/linkset.rs`: a tab for each kind of file `links` names (BIMCraft, IFC, CAD, PDFs, images, point clouds, 3D models) with its status, how many instances place it and its path; Reload (`reload`, `reload_cad`, `reload_mesh`, `reload_image`) and Unload (`unload`) for the rows that can; Link Model opens the `link` form. Reload From and a path's relative or absolute form are the commands' forms. |
+| Manage Links | `manage_links.rs` | `discipline/linkset.rs`: a tab for each kind of file `links` names (OpenArchiStudio, IFC, CAD, PDFs, images, point clouds, 3D models) with its status, how many instances place it and its path; Reload (`reload`, `reload_cad`, `reload_mesh`, `reload_image`) and Unload (`unload`) for the rows that can; Link Model opens the `link` form. Reload From and a path's relative or absolute form are the commands' forms. |
 | Building Codes | `codes.rs`, `codes/tree.rs` | `discipline/codecheck.rs`, slice 1 below. |
 | Templates (the list New offers) | `project_templates.rs` | The Start dialog adds a template (Add Template, the system's dialog) and takes one out (Remove: the list's entry, never the file); `recent::added` and `without`, `App::start_add_template` and `start_remove_template`. View Templates, egui's `templates.rs`, is round 2's manager. |
 | File fields of the generic form | | A field named `path`, `file` or `save` has a Browse button beside its box: the system's Open dialog, or Save for a command that writes (`forms::writes_file`), and the file chosen is typed in (`App::set_field_path`). |
@@ -255,7 +255,7 @@ kept, checked by nothing yet, Add Template, Remove, Browse, {} is not a file, Th
 
 ## Round 5: the merge's seams, Reload From, and Building Codes' slices 2, 3, 5 and 6
 
-Fast-forwarded onto `IPedrax-Test/Rune-GUI` (8ad388468, the three round 4 branches merged), then pushed to `IPedrax-Test/Rune-GUI-dialogs`.
+Fast-forwarded onto `work/Rune-GUI` (8ad388468, the three round 4 branches merged), then pushed to `work/Rune-GUI-dialogs`.
 
 **The seams of the merge**, each with a test:
 
@@ -267,7 +267,7 @@ Fast-forwarded onto `IPedrax-Test/Rune-GUI` (8ad388468, the three round 4 branch
 
 **`Cell::Open`** is a button that asks the system's Open dialog (the kinds of file it offers, by extension) and tells `Discipline::picked` which file was chosen, through `App::discipline_picked`. `Foot` gained `filters`, the kinds a foot button's Save dialog offers (it was CSV and Excel for every foot, which was Quantities'), so Building Codes' export offers XML.
 
-**Reload From** in Manage Links is a `Cell::Open` on each row that has a reload: `reload_from` for a BIMCraft or IFC link, the kind's own reload with the file given (`reload_cad`, `reload_mesh` with `from`, `reload_image`) for the others, as egui does; an imported drawing or picture takes a file in its place too.
+**Reload From** in Manage Links is a `Cell::Open` on each row that has a reload: `reload_from` for a OpenArchiStudio or IFC link, the kind's own reload with the file given (`reload_cad`, `reload_mesh` with `from`, `reload_image`) for the others, as egui does; an imported drawing or picture takes a file in its place too.
 
 **Map System** (`discipline/mapsystem.rs`, Find: Map System) is the map tab of egui's Location window as a dialog of its own, over the `location` command: a search box asks EPSG's systems (`crs::search`) and the places (`places::find`, each with the systems it uses, the first tagged Recommended), a system picked is the active location's `crs` and one picked under a place also types that place's latitude and longitude, Clear takes the map system away, and Place sends the typed latitude and longitude through the map system (`location` with `latitude` and `longitude`, which refuses without one). The Locations manager stays as it was; its `crs` box is still typed.
 
@@ -292,9 +292,9 @@ Fast-forwarded onto `IPedrax-Test/Rune-GUI` (8ad388468, the three round 4 branch
 New messages first written here: Map System, Fill Pattern Lines, Search, Clear, Place, Latitude, Longitude, Place by latitude and longitude, Find a map system, Recommended, Systems, Pattern, A solid fill has no lines., The project has no fill patterns., Quantities, Reload From…, Files of this kind, Base code, Amendment, Add amendment, New amendment, Create, Save as, Save, A name, Code, Library, Project, Yes, Nothing changed, Reset Section, Apply, Overview, Region preset, Site and Climate, Import…, Export All…, Exported, Name the amendment first, Name the code first, {} is not a number.
 ## The updater's banner and the Assistant's panel
 
-The user allowed on 2026-11-30 that the Rune crate depend on the three network crates (`bimcraft-update`, `bimcraft-assistant`, `bimcraft-cowork`; the root's manifest test lists `crates/ui-rune/` among the desktop's). Branch `IPedrax-Test/Rune-GUI-assistant`, from the network branch, so it merges with the dialogs in either order. The crate has no HTTP client of its own: the two crates bring `ureq`. Its manifest gained only a `[dev-dependencies]` pair that turns on those crates' `testing` feature (a table of answers and a queue of replies), so no test opens a socket.
+The user allowed on 2026-11-30 that the Rune crate depend on the three network crates (`openarchistudio-update`, `openarchistudio-assistant`, `openarchistudio-cowork`; the root's manifest test lists `crates/ui-rune/` among the desktop's). Branch `work/Rune-GUI-assistant`, from the network branch, so it merges with the dialogs in either order. The crate has no HTTP client of its own: the two crates bring `ureq`. Its manifest gained only a `[dev-dependencies]` pair that turns on those crates' `testing` feature (a table of answers and a queue of replies), so no test opens a socket.
 
-**The updater** (`app/updater.rs`, `ui/updater.rs`). A window starts with `updater: None`, as `BimApp` does with `updates: None`; `lib.rs`'s `start` attaches `Updater::desktop` (none when `BIMCRAFT_NO_UPDATE_CHECK` is set or in a Flatpak) and starts the check at startup, which the user's `update.json` can switch off. The crate's `Updater` holds the state and does the work; the window reads it (`App::updater_banner`: Available, Downloading with its percent, Ready, Installing; a check that finds nothing says nothing there) and passes the presses on (`Press`: Update now, Later, Skip this version, Restart and install; Download and What's new open the release page through `Tx::open_url`). A check's end, a failure and "up to date" go to the status bar. A thread cannot wake the window, so `ui::poll` asks for a frame every 200 ms while a check, a download or an install is under way (`updater_busy`), and `Tx::quit` closes the window when an install went through. Settings has the check at startup, Check for Updates Now, and the version skipped (`Prefs` from `update.json`, beside `settings.json`). Not done: Restart and install does not ask to save first, because Rune has no unsaved-changes guard yet (the banner says to save first); no way to stop skipping a version.
+**The updater** (`app/updater.rs`, `ui/updater.rs`). A window starts with `updater: None`, as `BimApp` does with `updates: None`; `lib.rs`'s `start` attaches `Updater::desktop` (none when `OPENARCHISTUDIO_NO_UPDATE_CHECK` is set or in a Flatpak) and starts the check at startup, which the user's `update.json` can switch off. The crate's `Updater` holds the state and does the work; the window reads it (`App::updater_banner`: Available, Downloading with its percent, Ready, Installing; a check that finds nothing says nothing there) and passes the presses on (`Press`: Update now, Later, Skip this version, Restart and install; Download and What's new open the release page through `Tx::open_url`). A check's end, a failure and "up to date" go to the status bar. A thread cannot wake the window, so `ui::poll` asks for a frame every 200 ms while a check, a download or an install is under way (`updater_busy`), and `Tx::quit` closes the window when an install went through. Settings has the check at startup, Check for Updates Now, and the version skipped (`Prefs` from `update.json`, beside `settings.json`). Not done: Restart and install does not ask to save first, because Rune has no unsaved-changes guard yet (the banner says to save first); no way to stop skipping a version.
 
 **The Assistant** (`assistant.rs` the state, `assistant/persist.rs` the file, `app/assistant.rs` its slice of `App`, `ui/assistant.rs` the panel and `ui/assistant/` its parts). AI (the shortcut) or Find shows a column between the plan and Properties; a window with no network says so in it. The chat, the provider clients and the tools are the crate's `Chat`; the turn is taken in the frame (`App::poll_assistant`, from `ui::poll`, which asks for a frame every 50 ms while the chat is busy), and what the model asks for runs on the window's `Session` through `bridge::run` (`Access::Edit`), so nothing changes the project but `Session::execute`, and the turn is one undo step named `Assistant: …`. A new project (New, Open, the sample) ends the conversation (`assistant_project_replaced`), so a reply on its way never acts on it.
 
@@ -314,7 +314,7 @@ New messages first written here: Update now, Later, Skip this version, What's ne
 
 ## Round 6: drawn cells, grid snapping, Building Codes' forms, and the updater and the Assistant's loose ends
 
-Fast-forwarded onto `IPedrax-Test/Rune-GUI` (3c4c8b7be, round 5 and the network ports merged), one commit for each item.
+Fast-forwarded onto `work/Rune-GUI` (3c4c8b7be, round 5 and the network ports merged), one commit for each item.
 
 **Drawn cells** (`Cell::Canvas`). A dialog of the framework can have a drawn cell: the dialog makes a `Shape` (`Discipline::drawing(id, dark)`), the window draws it again only when `Discipline::stamp(id)` changes (a `memo`), and a `live` cell takes the pointer (`Discipline::gesture(id, Gesture)`: press, drag, release, wheel, in the cell's own points; `App::discipline_gesture` hands it over and puts the dialog back as a press does). All three have defaults, so a test host and the dialogs that draw nothing need none. `Cell` is `Clone` now (a form's rows are kept and handed out each frame).
 
@@ -333,11 +333,11 @@ Fast-forwarded onto `IPedrax-Test/Rune-GUI` (3c4c8b7be, round 5 and the network 
 
 **Signatures.** `Cell` has a new variant, `Canvas`, and is `Clone`; `Gesture` is new; `Discipline` has three new defaulted methods (`drawing`, `stamp`, `gesture`) and `Host` two (`grid_snapping_in_force`, `put_grid_snapping`); `Snapper` has a field `grid_snapping`; `App` has a field `saved_model` and methods `dirty`, `discipline_gesture` and `drop_on_assistant`; the assistant's `State` has `dropping`; `Press` has three new variants and `Banner` one (`Asking`), and `Slot` a field `asking`; `paint::rgb8` and `rgba8` are `pub(crate)`; `ui::discipline`'s cell draws a `Canvas`. No `Kind` is new and no required `Host` method.
 
-New messages first written here: World map, Preview, True north is {}° from project north, clockwise, Edit…, Only the first boxes are shown: the rest of the rule is kept as it is., {} cannot be read: {}, Delete, Add Row, Back, Grid snapping and its note, Save and restart, Restart without saving, Cancel, BIMCraft {} is ready, and this project has changes that are not saved., Save the project first (Save As): it has no file yet.
+New messages first written here: World map, Preview, True north is {}° from project north, clockwise, Edit…, Only the first boxes are shown: the rest of the rule is kept as it is., {} cannot be read: {}, Delete, Add Row, Back, Grid snapping and its note, Save and restart, Restart without saving, Cancel, OpenArchiStudio {} is ready, and this project has changes that are not saved., Save the project first (Save As): it has no file yet.
 
 ## Round 7: typed shortcuts that were "not in this window yet", Underlay Settings and Purge Unused
 
-Lane C of round 7, on `IPedrax-Test/Rune-GUI-dialogs` from `af0b1e449`. Every typed code and chord of the core's table was checked against `App::run_desktop`: what still said "not in this window yet" and has a dialog or a command here now does it.
+Lane C of round 7, on `work/Rune-GUI-dialogs` from `af0b1e449`. Every typed code and chord of the core's table was checked against `App::run_desktop`: what still said "not in this window yet" and has a dialog or a command here now does it.
 
 - **A snap override** (SE, SM, SI, SC, SP, SQ, ST, SN, SO; SS takes it away): `Snapper::once` (`snapping.rs`, `Once`, `Snapper::now`) replaces `Manage > Snaps` for the next point picked, as egui's `snap_once` does. `land` and the guides read `now()`; the status bar says "Snap: Endpoint (next point)" or "Snaps off (next point)" (`Snapper::note`) before the rest of the status line. It is spent by the click or the typed point that makes the point (`tool_took_point`), by Escape (first, before the points picked), by a tool put in hand and by Modify.
 - **AG, OG and F8** switch `Snaps::alignment_guides` (Orthogonal Guides is the same switch, as in egui). **A tool named by its words** (PX, PF, PA, EE, LF, AT, EG, IB, DT, VO, RK, PB and SB) is put in hand (`tools::id_of_label`; MM and DM are the `mirror` command's, DW (Demolish) has no tool here).

@@ -15,7 +15,7 @@ fn with_wall() -> App {
         .elements
         .iter()
         .map(|(id, _)| *id)
-        .find(|id| bimcraft_core::element_json(model, *id)["type"] == "Rune Test Wall")
+        .find(|id| openarchistudio_core::element_json(model, *id)["type"] == "Rune Test Wall")
         .expect("the wall is in the model");
     app.select(vec![id]);
     app

@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use bimcraft_core::units::Units;
+use openarchistudio_core::units::Units;
 use serde_json::json;
 
 use super::App;

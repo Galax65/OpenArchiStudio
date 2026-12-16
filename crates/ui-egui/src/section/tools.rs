@@ -2,7 +2,7 @@
 //! a section cursor position; all mutations use the same commands as CLI/MCP.
 use super::*;
 use crate::canvas::{Place, paint};
-use bimcraft_core::{
+use openarchistudio_core::{
     draw::Shape,
     drawing_plane,
     model::{Dimension, Element},
@@ -13,9 +13,9 @@ impl BimApp {
     /// across it and the lines of `hovered`, the model element under the cursor (`drawing_plane::snap`), as Manage > Snaps
     /// says; else on the background grid while it snaps; else on the nearest 10 mm.
     pub(crate) fn section_snap(&self, m: &Model, id: Id, view: View, hovered: Option<Id>, q: P2, from: &[P2]) -> P2 {
-        let reach = bimcraft_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(PICK) / view.scale };
+        let reach = openarchistudio_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(PICK) / view.scale };
         let found = drawing_plane::snap(m, id, hovered, q, reach, from, false, &self.snaps_now());
-        if !matches!(found.kind, bimcraft_core::snap::Kind::Free) {
+        if !matches!(found.kind, openarchistudio_core::snap::Kind::Free) {
             return found.at;
         }
         if self.grid_snapping

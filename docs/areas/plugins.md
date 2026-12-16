@@ -1,17 +1,17 @@
-# Плагины BIMCraft: папка, манифест, хост-ABI 1 и 2, панели и SDK
+# Плагины OpenArchiStudio: папка, манифест, хост-ABI 1 и 2, панели и SDK
 
 Плагин — это стороннее расширение, которое выполняется в песочнице WebAssembly и обращается к приложению
 только через команды (`Session::execute`). Ядро о WASM не знает: у сессии есть динамический реестр внешних
 команд (`engine::ExternalCommand`, `Session::register`), а всё остальное — чтение папки, проверка манифеста,
-интерпретатор и лимиты — живёт в отдельном крейте `crates/plugin` (`bimcraft-plugin`). Гостевой SDK —
-`crates/plugin-sdk` (`bimcraft-plugin-sdk`).
+интерпретатор и лимиты — живёт в отдельном крейте `crates/plugin` (`openarchistudio-plugin`). Гостевой SDK —
+`crates/plugin-sdk` (`openarchistudio-plugin-sdk`).
 
 ## Где лежат плагины
 
-- `BIMCRAFT_PLUGINS` — папка плагинов. Пустое значение выключает плагины целиком.
+- `OPENARCHISTUDIO_PLUGINS` — папка плагинов. Пустое значение выключает плагины целиком.
 - Иначе — подпапка `plugins` рядом с `favorites.json` в папке конфигурации пользователя:
-  Linux `$XDG_CONFIG_HOME/bimcraft/plugins` или `~/.config/bimcraft/plugins`, Windows
-  `%APPDATA%\BIMCraft\plugins`, macOS `~/Library/Application Support/BIMCraft/plugins`.
+  Linux `$XDG_CONFIG_HOME/openarchistudio/plugins` или `~/.config/openarchistudio/plugins`, Windows
+  `%APPDATA%\OpenArchiStudio\plugins`, macOS `~/Library/Application Support/OpenArchiStudio/plugins`.
 - Отсутствующая папка — это норма: плагинов нет, поведение приложения не меняется.
 - Плагин — папка с `plugin.json` и модулем (по умолчанию `plugin.wasm`), либо одиночный `*.json`
   манифест в корне папки плагинов; путь к модулю в нём считается от папки манифеста.
@@ -35,7 +35,7 @@
   "description": "What the plugin is, for a person.",
   "abi": 1,
   "module": "rooms.wasm",
-  "author": "BIMCraft",
+  "author": "OpenArchiStudio",
   "license": "MIT OR Apache-2.0",
   "link": "https://example.org/rooms",
   "permissions": [],
@@ -82,35 +82,35 @@
 | Экспорт | Подпись | Назначение |
 |---|---|---|
 | `memory` | память | входные JSON и ответы |
-| `bimcraft_alloc` | `(i32 len) -> i32 ptr` | блок ровно `len` байт для хоста |
-| `bimcraft_free` | `(i32 ptr, i32 len)` | необязательный: вернуть блок |
-| `bimcraft_run` | `(i32 name_ptr, i32 name_len, i32 params_ptr, i32 params_len) -> i64` | вызов функции |
+| `openarchistudio_alloc` | `(i32 len) -> i32 ptr` | блок ровно `len` байт для хоста |
+| `openarchistudio_free` | `(i32 ptr, i32 len)` | необязательный: вернуть блок |
+| `openarchistudio_run` | `(i32 name_ptr, i32 name_len, i32 params_ptr, i32 params_len) -> i64` | вызов функции |
 
-Ответ `bimcraft_run` упакован: старшие 32 бита — указатель, младшие 32 — длина JSON-ответа.
+Ответ `openarchistudio_run` упакован: старшие 32 бита — указатель, младшие 32 — длина JSON-ответа.
 
 Хост предоставляет пять функций; всё остальное запрещено на этапе загрузки модуля (импорт WASI,
 файлов, времени, случайных чисел — отказ «the module imports ...»):
 
 | Импорт | Подпись | Назначение |
 |---|---|---|
-| `bimcraft.execute` | `(i32 ptr, i32 len) -> i64` | выполнить команду |
-| `bimcraft.log` | `(i32 level, i32 ptr, i32 len)` | журнал: 0 info, 1 warning, 2 error |
-| `bimcraft.info` | `() -> i64` | сведения о хосте |
-| `bimcraft.update_check` | `() -> i64` | проверить канал обновления (нужно разрешение `update`) |
-| `bimcraft.update_apply` | `() -> i64` | установить найденную версию (нужно разрешение `update`) |
+| `OpenArchiStudio.execute` | `(i32 ptr, i32 len) -> i64` | выполнить команду |
+| `openarchistudio.log` | `(i32 level, i32 ptr, i32 len)` | журнал: 0 info, 1 warning, 2 error |
+| `openarchistudio.info` | `() -> i64` | сведения о хосте |
+| `openarchistudio.update_check` | `() -> i64` | проверить канал обновления (нужно разрешение `update`) |
+| `openarchistudio.update_apply` | `() -> i64` | установить найденную версию (нужно разрешение `update`) |
 
 `execute` принимает `{"command": "level", "params": {...}}` и возвращает конверт
 `{"ok": true, "result": ...}` либо `{"ok": false, "error": "..."}`. Команда выполняется тем же
 `Session::execute`: откат при ошибке, проверка всей модели и отказ в панике — бесплатно. Плагин может
-вызывать команды BIMCraft, но не команды других плагинов.
+вызывать команды OpenArchiStudio, но не команды других плагинов.
 
-`info` возвращает `{"app":"bimcraft","version":"0.10.0","abi":2,"units":"mm","project":"...","markdown_reports":true}`.
+`info` возвращает `{"app":"openarchistudio","version":"0.10.0","abi":2,"units":"mm","project":"...","markdown_reports":true}`.
 ABI 1 и 2 — один и тот же набор импортов и лимитов: версия 2 добавила панели, но не дала гостю ничего
 нового. Поле `markdown_reports` — расширение без смены ABI: если оно есть, функция может ответить отчётом
 `{"report": {"text": "...", "format": "markdown"}}` и окно покажет его оформленным. Старый хост без этого
 поля понимает только строковый `report`, поэтому плагин может оставить для него обычный текст.
 
-Ошибка обработчика в SDK приходит как `{"bimcraftError": "..."}`: хост превращает её в ошибку вызова,
+Ошибка обработчика в SDK приходит как `{"openarchistudioError": "..."}`: хост превращает её в ошибку вызова,
 транзакция откатывает всё, что успело измениться.
 
 ## Песочница и лимиты
@@ -182,7 +182,7 @@ ABI 1 и 2 — один и тот же набор импортов и лимит
 
 - Один вызов функции плагина — одна транзакция. Успешный вызов, изменивший модель, даёт **один** шаг
   истории с подписью `<Имя плагина>: <подпись функции>`; чтение шага не даёт.
-- Ошибка в середине вызова (ловушка, ошибка команды, `bimcraftError`) откатывает модель, историю, фазу и
+- Ошибка в середине вызова (ловушка, ошибка команды, `openarchistudioError`) откатывает модель, историю, фазу и
   путь сессии; новых шагов не остаётся.
 - Журнал виден в окне Manage > Plugins и печатается в stderr CLI и MCP-сервера.
 
@@ -211,13 +211,13 @@ members и сообщает `removed_members`/`removed_systems`.
 
 ## CLI, MCP и агенты
 
-Плагины читаются при старте `bimcraft-cli run`, `bimcraft-cli mcp` (собственная сессия сервера) и
+Плагины читаются при старте `openarchistudio-cli run`, `openarchistudio-cli mcp` (собственная сессия сервера) и
 десктопа (на отдельном потоке, не задерживая первый кадр). Команды плагинов попадают в каталог
 `list_commands` с полем `"plugin"`:
 
 ```sh
 # выполнить функцию плагина из папки plugins
-BIMCRAFT_PLUGINS="$PWD/plugins" cargo run -q -p bimcraft-cli -- run --cmd 'plugin:rooms:summary'
+OPENARCHISTUDIO_PLUGINS="$PWD/plugins" cargo run -q -p openarchistudio-cli -- run --cmd 'plugin:rooms:summary'
 ```
 
 MCP-инструмент `execute` принимает ту же команду, новых инструментов для плагинов нет. В режиме
@@ -238,7 +238,7 @@ Manage > Plugins: путь к папке, список загруженных п
 открывается в том же диалоге.
 
 Каждый плагин объявляет свою вкладку в манифесте; вкладки плагинов идут после статических вкладок
-BIMCraft, в порядке чтения плагинов, а функции без вкладки собираются в общий раздел «Plugins». Кнопка
+OpenArchiStudio, в порядке чтения плагинов, а функции без вкладки собираются в общий раздел «Plugins». Кнопка
 первой версии запускает функцию без параметров. Если в `params` есть свойства, кнопка открывает форму
 (см. «Форма параметров»); обязательное поле, оставленное пустым, — ошибка у поля, а не в строке состояния.
 Выключенный плагин убирает свои команды, вкладку и палитры при следующем чтении папки.
@@ -281,7 +281,7 @@ Markdown показывает само окно (плагин по-прежне�
 и одну строку предупреждения.
 
 Встроенная функция языка скриптов `markdown(text)` включает этот формат для отчёта вызова; правила
-смешивания с `print` описаны в `bimcraft-plugin-vm-python/docs/spec-language-v1.md`. Обычные `print`,
+смешивания с `print` описаны в `openarchistudio-plugin-vm-python/docs/spec-language-v1.md`. Обычные `print`,
 `warn` и `error` остаются журналом плагина.
 
 ## Форма параметров
@@ -305,17 +305,17 @@ Markdown показывает само окно (плагин по-прежне�
 | `"description"` | подсказка при наведении |
 | `"required": [...]` | обязательные поля |
 
-Расширения BIMCraft — в пространстве `x-bimcraft`, чтобы не конфликтовать со стандартом:
+Расширения OpenArchiStudio — в пространстве `x-openarchistudio`, чтобы не конфликтовать со стандартом:
 
 ```json
 {
   "type": "object",
   "properties": {
-    "level": {"type": "string", "x-bimcraft": {"kind": "level"}},
-    "width": {"type": "number", "x-bimcraft": {"kind": "length"}},
-    "wall":  {"type": "string", "x-bimcraft": {"kind": "library:type:wall"}},
-    "ids":   {"type": "array",  "x-bimcraft": {"kind": "selection"}},
-    "path":  {"type": "string", "x-bimcraft": {"kind": "path"}}
+    "level": {"type": "string", "x-openarchistudio": {"kind": "level"}},
+    "width": {"type": "number", "x-openarchistudio": {"kind": "length"}},
+    "wall":  {"type": "string", "x-openarchistudio": {"kind": "library:type:wall"}},
+    "ids":   {"type": "array",  "x-openarchistudio": {"kind": "selection"}},
+    "path":  {"type": "string", "x-openarchistudio": {"kind": "path"}}
   },
   "required": ["level"]
 }
@@ -458,7 +458,7 @@ Refresh — `refresh`; изменение виджета и каждый кад�
 
 ## Как собрать плагин (SDK)
 
-Плагин — отдельный `cdylib` со своим `[workspace]`, чтобы не входить в воркспейс BIMCraft. В папке
+Плагин — отдельный `cdylib` со своим `[workspace]`, чтобы не входить в воркспейс OpenArchiStudio. В папке
 плагина его собирают и кладут рядом с `plugin.json`:
 
 ```sh
@@ -474,12 +474,12 @@ cp target/wasm32-unknown-unknown/release/<имя крейта>.wasm plugin.wasm
 crate-type = ["cdylib"]
 
 [dependencies]
-bimcraft-plugin-sdk = { path = "путь/к/клонированному/BIMCraft/crates/plugin-sdk" }
+openarchistudio-plugin-sdk = { path = "путь/к/клонированному/OpenArchiStudio/crates/plugin-sdk" }
 serde_json = "1"
 ```
 
 ```rust
-use bimcraft_plugin_sdk::{Value, execute, info_log};
+use openarchistudio_plugin_sdk::{Value, execute, info_log};
 
 fn summary(_: &Value) -> Result<Value, String> {
     let rooms = execute("elements", &serde_json::json!({"category": "room"}))?;
@@ -487,10 +487,10 @@ fn summary(_: &Value) -> Result<Value, String> {
     Ok(serde_json::json!({"rooms": rooms["count"]}))
 }
 
-bimcraft_plugin_sdk::export! { "summary" => summary }
+openarchistudio_plugin_sdk::export! { "summary" => summary }
 ```
 
-`export!` объявляет функции, экспортирует `bimcraft_run`, `bimcraft_alloc` и `bimcraft_free`. В
+`export!` объявляет функции, экспортирует `openarchistudio_run`, `openarchistudio_alloc` и `openarchistudio_free`. В
 `crates/plugin-sdk` есть единственный `unsafe` воркспейса: чтение указателей линейной памяти на границе
 ABI гостя; в хосте, ядре и интерфейсе `unsafe` нет.
 
@@ -507,7 +507,7 @@ ABI гостя; в хосте, ядре и интерфейсе `unsafe` нет.
 `curtain_wall`, чтобы плагин мог пропустить витраж (`include_curtain: false`):
 
 ```rust
-use bimcraft_plugin_sdk::{Value, execute};
+use openarchistudio_plugin_sdk::{Value, execute};
 use serde_json::json;
 
 fn wall_elevations(_: &Value) -> Result<Value, String> {
@@ -537,10 +537,10 @@ fn wall_elevations(_: &Value) -> Result<Value, String> {
 
 На машине разработки (Linux x86-64, release):
 
-- release-бинарь `bimcraft-cli` — 33 121 456 байт; из них на символы `wasmi`/`wasmparser` приходится
+- release-бинарь `openarchistudio-cli` — 33 121 456 байт; из них на символы `wasmi`/`wasmparser` приходится
   1 177 673 байта (≈1,15 МБ) — это и есть прирост от интерпретатора.
 - модуль плагина — около 80 КБ (сборка `opt-level = "s"`, `lto`, `strip`).
-- старт `bimcraft-cli commands` на 200 прогонах: 1,37 с без плагинов и 1,91 с одним плагином из 82 КБ,
+- старт `openarchistudio-cli commands` на 200 прогонах: 1,37 с без плагинов и 1,91 с одним плагином из 82 КБ,
   то есть около 2,7 мс на чтение, проверку и компиляцию одного плагина (кэш файлов прогрет).
 
 Интерпретатор — `wasmi` 2.0.5 (MIT OR Apache-2.0), чистый Rust; зависимость не тянет C и системных
@@ -550,8 +550,8 @@ fn wall_elevations(_: &Value) -> Result<Value, String> {
 ## Обновление плагина
 
 Плагин может проверять и устанавливать свои обновления, не получая ни сети, ни файлов: сеть и диск
-трогает хост. Сеть есть только у окна BIMCraft (`Plugins::load_online`): CLI и MCP-сервер читают папку плагинов
-без неё, и там обе функции отвечают ошибкой `only the desktop app reaches the network`. С переменной `BIMCRAFT_NO_UPDATE_CHECK` и во
+трогает хост. Сеть есть только у окна OpenArchiStudio (`Plugins::load_online`): CLI и MCP-сервер читают папку плагинов
+без неё, и там обе функции отвечают ошибкой `only the desktop app reaches the network`. С переменной `OPENARCHISTUDIO_NO_UPDATE_CHECK` и во
 Flatpak сети нет и у окна. Разрешение `update` выдаётся **только человеком** в Manage > Plugins, по умолчанию
 выключено, и вместе с ним включается автоматическая установка новых версий (один переключатель
 «Enable automatic updates»; рядом видно «Automatic updates: on/off»). Предупреждение рядом с плагином говорит, что он сможет заменить свой код без
@@ -575,7 +575,7 @@ Flatpak сети нет и у окна. Разрешение `update` выдаё
   (TOFU) в `state.json` рядом с разрешением; смена ключа останавливает автоматику и снова спрашивает
   пользователя.
 - Разрешение без блока `update`, блок без разрешения, `http`-адрес и ключ неверной длины — отказ
-  загрузки манифеста. Старые сборки BIMCraft отвергнут неизвестное разрешение `update`: это осознанно,
+  загрузки манифеста. Старые сборки OpenArchiStudio отвергнут неизвестное разрешение `update`: это осознанно,
   плагин с самообновлением не должен загружаться там, где обновление не проверяется.
 
 ### Фид
@@ -622,13 +622,13 @@ Flatpak сети нет и у окна. Разрешение `update` выдаё
 
 | Импорт | Подпись | Назначение |
 |---|---|---|
-| `bimcraft.update_check` | `() -> i64` | проверить канал и вернуть `current`, `available`, `released`, `size`, `notes`, `host`, `key` |
-| `bimcraft.update_apply` | `() -> i64` | установить доступную версию после согласия |
+| `openarchistudio.update_check` | `() -> i64` | проверить канал и вернуть `current`, `available`, `released`, `size`, `notes`, `host`, `key` |
+| `openarchistudio.update_apply` | `() -> i64` | установить доступную версию после согласия |
 
 Ответ — тот же конверт, что у `execute`: `{"ok": true, "result": …}` или `{"ok": false, "error": "…"}`.
 Без разрешения обе функции отвечают `the plugin is not allowed to update itself`. URL берётся только из
 установленного манифеста — плагин не может передать свой адрес. Проверка в сессии кешируется на час,
-ручная кнопка — не чаще раза в минуту, а при старте BIMCraft каналы обходятся один раз; таймера нет.
+ручная кнопка — не чаще раза в минуту, а при старте OpenArchiStudio каналы обходятся один раз; таймера нет.
 Если для плагина включены автоматические обновления («Automatic updates: on»), старт не только проверяет канал, но и сам ставит новую
 версию — без нажатия «Check for update» и «Update now». Кнопка «Update now» в окне включается только
 после явного «Check for update», чтобы установить именно то, что пользователь сейчас проверил.
@@ -646,7 +646,7 @@ Flatpak сети нет и у окна. Разрешение `update` выдаё
 второй плагин с тем же `id`. `state.json` не переписывается по
 ключу `id`, поэтому выключенность и разрешения переживают обновление. Резервных копий хранится до 3
 (настройка); в окне есть «Check for update», «Update now» и «Roll back», а также история версий.
-Модули загружаются при старте: после установки окно говорит «Update installed; restart BIMCraft to run
+Модули загружаются при старте: после установки окно говорит «Update installed; restart OpenArchiStudio to run
 it», старая версия работает до перезапуска. Если новая не загрузилась, причина — в журнале, а
 резервная копия остаётся.
 

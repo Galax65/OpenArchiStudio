@@ -3,10 +3,10 @@
 //! up), changing nothing. The ruler stays on show until the next first click, Escape or another tool, as the project's Measure does.
 //! It is not a step of the document's history.
 
-use bimcraft_core::family::views::Which;
-use bimcraft_core::geom::P2;
-use bimcraft_core::snap::{Ruler, ruler};
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::snap::{Ruler, ruler};
+use openarchistudio_core::units::Units;
 
 use crate::lang::tf;
 

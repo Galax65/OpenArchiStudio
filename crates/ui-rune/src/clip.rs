@@ -1,13 +1,13 @@
 //! Revit's Clipboard panel without a window: Copy to Clipboard (Ctrl+C), Cut (Ctrl+X) and Paste (Ctrl+V) with the Aligned options, after
-//! egui's `clipboard.rs`. What a copy is, a paste's modes and where each fits are the core's (`bimcraft_core::clipboard`); this is
+//! egui's `clipboard.rs`. What a copy is, a paste's modes and where each fits are the core's (`openarchistudio_core::clipboard`); this is
 //! what the window asks of it: the view on screen as the commands take it, the mode a paste has, the views Aligned to Selected Views
 //! offers, and the list a person ticks. [Copy and paste](../../../docs/areas/copy-paste.md).
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::clipboard::{Clip, Frame};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::clipboard::{Clip, Frame};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
 use serde_json::{Value, json};
 
 use crate::views::ViewKind;

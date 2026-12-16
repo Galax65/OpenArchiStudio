@@ -6,11 +6,11 @@ use std::sync::{
     mpsc::{self, Receiver, TryRecvError},
 };
 
-use bimcraft_core::{
+use egui::{Context, Id as UiId, ScrollArea};
+use openarchistudio_core::{
     engine::Session,
     model::{Id, Model},
 };
-use egui::{Context, Id as UiId, ScrollArea};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -146,7 +146,7 @@ impl BimApp {
     }
 
     fn show_coordination_elements(&mut self, d: &mut Coordination, view: Option<Id>, ids: Vec<Id>) {
-        let (linked, host): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| bimcraft_core::link::is_linked(*id));
+        let (linked, host): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| openarchistudio_core::link::is_linked(*id));
         self.open_3d(view);
         self.selection = host;
         d.visible = false;
@@ -327,15 +327,15 @@ impl BimApp {
                         .iter()
                         .filter_map(|&key| {
                             let item = &hit[key];
-                            let source = bimcraft_core::ids::Guid::parse(text(item, "guid"))?;
-                            let link = item["link"].as_str().and_then(bimcraft_core::ids::Guid::parse);
+                            let source = openarchistudio_core::ids::Guid::parse(text(item, "guid"))?;
+                            let link = item["link"].as_str().and_then(openarchistudio_core::ids::Guid::parse);
                             Some((link, source))
                         })
                         .collect();
-                    let ids = bimcraft_core::link::coordination_elements(&self.session.model, &sources);
+                    let ids = openarchistudio_core::link::coordination_elements(&self.session.model, &sources);
                     self.show_coordination_elements(&mut d, None, ids);
                     let (width, height) = (800, 600);
-                    self.orbit.camera = Some(bimcraft_core::view3d::Camera {
+                    self.orbit.camera = Some(openarchistudio_core::view3d::Camera {
                         azimuth: -45.0,
                         elevation: 30.0,
                         scale: f64::from(height) / 2200.0,

@@ -5,15 +5,15 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::curves::Curve;
-use bimcraft_core::draw::Shape;
-use bimcraft_core::family::forms::{FormKind, MAX_TWIST};
-use bimcraft_core::family::sketch::{self as fs, Targets};
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimKind, FamilyDimension, Frame};
-use bimcraft_core::geom::{self, P2};
-use bimcraft_core::model::TOL;
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::draw::Shape;
+use openarchistudio_core::family::forms::{FormKind, MAX_TWIST};
+use openarchistudio_core::family::sketch::{self as fs, Targets};
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimKind, FamilyDimension, Frame};
+use openarchistudio_core::geom::{self, P2};
+use openarchistudio_core::model::TOL;
+use openarchistudio_core::view3d::Camera;
 use rune::TextEdit;
 
 use crate::app::{App, CLICK};

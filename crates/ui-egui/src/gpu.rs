@@ -9,12 +9,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::model::Id;
-use bimcraft_core::render::Rgb;
-use bimcraft_core::view3d::gpu::{Instance, Mesh, Vertex, Visible};
-use bimcraft_core::view3d::{Camera, Caps, MAX_SIDE, PlaneMark};
 use eframe::egui_wgpu::{RenderState, wgpu};
 use egui::TextureId;
+use openarchistudio_core::model::Id;
+use openarchistudio_core::render::Rgb;
+use openarchistudio_core::view3d::gpu::{Instance, Mesh, Vertex, Visible};
+use openarchistudio_core::view3d::{Camera, Caps, MAX_SIDE, PlaneMark};
 
 mod raster;
 pub use raster::{features_for, points_drawn_by};
@@ -127,7 +127,7 @@ impl Card {
 }
 
 /// A picture read back from the card ([`Gpu::read_back`]): its pixels, and at each the plane and the element it shows (each one
-/// more than its number; 0 for none), which [`Image::from_card`](bimcraft_core::view3d::Image::from_card) makes a picture of.
+/// more than its number; 0 for none), which [`Image::from_card`](openarchistudio_core::view3d::Image::from_card) makes a picture of.
 pub(crate) struct ReadBack {
     pub width: u32,
     pub height: u32,
@@ -506,7 +506,7 @@ fn hold(
     let guard = scopes(device);
     let made = |bytes: &[u8], usage: wgpu::BufferUsages| {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimcraft-3d-held"),
+            label: Some("openarchistudio-3d-held"),
             size: bytes.len() as u64,
             usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -795,13 +795,13 @@ impl Nodes {
         if self.params.as_ref().is_none_or(|(_, room, _)| *room < slots) {
             let room = slots.next_power_of_two().max(64);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bimcraft-3d-nodes"),
+                label: Some("openarchistudio-3d-nodes"),
                 size: room * self.stride,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("bimcraft-3d-nodes"),
+                label: Some("openarchistudio-3d-nodes"),
                 layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 3,
@@ -987,7 +987,7 @@ fn surfaces(
             }
             up.seen_shapes.push(first..at);
         }
-        room_for(&mut up.seen, gathered, "bimcraft-3d-seen-copies");
+        room_for(&mut up.seen, gathered, "openarchistudio-3d-seen-copies");
         if let Some((buffer, _)) = &up.seen
             && !bytes.is_empty()
         {
@@ -1001,7 +1001,7 @@ fn surfaces(
         let start = (mesh.cube.start / 3) as u32;
         let mut bytes = Words::with_capacity(boxes * INSTANCE as usize);
         stand_ins.iter().take(boxes).for_each(|c| put_copy(&mut bytes, c, start));
-        room_for(&mut up.stand_ins, boxes as u64, "bimcraft-3d-stand-ins");
+        room_for(&mut up.stand_ins, boxes as u64, "openarchistudio-3d-stand-ins");
         if let Some((buffer, _)) = &up.stand_ins {
             queue.write_buffer(buffer, 0, &bytes);
         }
@@ -1160,7 +1160,7 @@ impl Gpu {
         }
         let guard = scopes(&device);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bimcraft-3d"),
+            label: Some("openarchistudio-3d"),
             source: wgpu::ShaderSource::Wgsl(include_str!("gpu.wgsl").into()),
         });
         let buffer = |ty: wgpu::BufferBindingType, binding: u32, visibility| wgpu::BindGroupLayoutEntry {
@@ -1172,7 +1172,7 @@ impl Gpu {
         let storage = wgpu::BufferBindingType::Storage { read_only: true };
         let (vertex, fragment) = (wgpu::ShaderStages::VERTEX, wgpu::ShaderStages::FRAGMENT);
         let group0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-buffers"),
+            label: Some("openarchistudio-3d-buffers"),
             entries: &[
                 // The view's numbers are read by the compute pass that draws points too (`raster.rs`).
                 buffer(wgpu::BufferBindingType::Uniform, 0, vertex | fragment | wgpu::ShaderStages::COMPUTE),
@@ -1192,11 +1192,11 @@ impl Gpu {
         };
         let (float, uint) = (wgpu::TextureSampleType::Float { filterable: false }, wgpu::TextureSampleType::Uint);
         let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-targets"),
+            label: Some("openarchistudio-3d-targets"),
             entries: &[texture(0, float), texture(1, uint), texture(2, wgpu::TextureSampleType::Depth)],
         });
         let group2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-clear-targets"),
+            label: Some("openarchistudio-3d-clear-targets"),
             entries: &[texture(0, float), texture(1, uint)],
         });
         let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
@@ -1206,9 +1206,9 @@ impl Gpu {
                 immediate_size: 0,
             })
         };
-        let surface_layout = layout("bimcraft-3d-scene", &[Some(&group0)]);
-        let targets_layout = layout("bimcraft-3d-over", &[Some(&group0), Some(&group1)]);
-        let picture_layout = layout("bimcraft-3d-picture", &[Some(&group0), Some(&group1), Some(&group2)]);
+        let surface_layout = layout("openarchistudio-3d-scene", &[Some(&group0)]);
+        let targets_layout = layout("openarchistudio-3d-over", &[Some(&group0), Some(&group1)]);
+        let picture_layout = layout("openarchistudio-3d-picture", &[Some(&group0), Some(&group1), Some(&group2)]);
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm16x4, 2 => Snorm16x4, 3 => Uint32, 4 => Uint32, 5 => Uint32];
         let target = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let pipeline = |label,
@@ -1249,7 +1249,7 @@ impl Gpu {
         let instance_layout =
             wgpu::VertexBufferLayout { array_stride: INSTANCE, step_mode: wgpu::VertexStepMode::Instance, attributes: &copy_attributes };
         let instanced = pipeline(
-            "bimcraft-3d-instanced",
+            "openarchistudio-3d-instanced",
             &surface_layout,
             "vs_instanced",
             "fs_scene",
@@ -1258,7 +1258,7 @@ impl Gpu {
             true,
         );
         let instanced_cut = pipeline(
-            "bimcraft-3d-instanced-cut",
+            "openarchistudio-3d-instanced-cut",
             &surface_layout,
             "vs_instanced",
             "fs_scene_cut",
@@ -1267,7 +1267,7 @@ impl Gpu {
             true,
         );
         let scene_cut = pipeline(
-            "bimcraft-3d-scene-cut",
+            "openarchistudio-3d-scene-cut",
             &surface_layout,
             "vs_scene",
             "fs_scene_cut",
@@ -1276,7 +1276,7 @@ impl Gpu {
             true,
         );
         let instanced_clear = pipeline(
-            "bimcraft-3d-instanced-clear",
+            "openarchistudio-3d-instanced-clear",
             &targets_layout,
             "vs_instanced_clear",
             "fs_clear",
@@ -1285,7 +1285,7 @@ impl Gpu {
             true,
         );
         let scene = pipeline(
-            "bimcraft-3d-scene",
+            "openarchistudio-3d-scene",
             &surface_layout,
             "vs_scene",
             "fs_scene",
@@ -1294,7 +1294,7 @@ impl Gpu {
             true,
         );
         let clear = pipeline(
-            "bimcraft-3d-clear",
+            "openarchistudio-3d-clear",
             &targets_layout,
             "vs_scene",
             "fs_clear",
@@ -1303,7 +1303,7 @@ impl Gpu {
             true,
         );
         let marking = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bimcraft-3d-marks"),
+            label: Some("openarchistudio-3d-marks"),
             layout: Some(&targets_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -1327,15 +1327,22 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
-        let post = pipeline("bimcraft-3d-post", &picture_layout, "vs_full", "fs_post", &[], &[target(COLOR)], false);
-        let lines = pipeline("bimcraft-3d-lines", &targets_layout, "vs_line", "fs_line", &[], &[target(COLOR)], false);
+        let post = pipeline("openarchistudio-3d-post", &picture_layout, "vs_full", "fs_post", &[], &[target(COLOR)], false);
+        let lines = pipeline("openarchistudio-3d-lines", &targets_layout, "vs_line", "fs_line", &[], &[target(COLOR)], false);
         let wire_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
         let wire_layout =
             wgpu::VertexBufferLayout { array_stride: WIRE, step_mode: wgpu::VertexStepMode::Instance, attributes: &wire_attributes };
-        let wires =
-            pipeline("bimcraft-3d-wires", &surface_layout, "vs_wire", "fs_wire", &[Some(wire_layout.clone())], &[target(COLOR)], false);
+        let wires = pipeline(
+            "openarchistudio-3d-wires",
+            &surface_layout,
+            "vs_wire",
+            "fs_wire",
+            &[Some(wire_layout.clone())],
+            &[target(COLOR)],
+            false,
+        );
         let wires_tinted = pipeline(
-            "bimcraft-3d-wires-tinted",
+            "openarchistudio-3d-wires-tinted",
             &surface_layout,
             "vs_wire_tinted",
             "fs_wire",
@@ -1347,7 +1354,7 @@ impl Gpu {
         let dot_layout =
             wgpu::VertexBufferLayout { array_stride: DOT, step_mode: wgpu::VertexStepMode::Instance, attributes: &dot_attributes };
         let dots = pipeline(
-            "bimcraft-3d-dots",
+            "openarchistudio-3d-dots",
             &surface_layout,
             "vs_dot",
             "fs_dot",
@@ -1357,7 +1364,7 @@ impl Gpu {
         );
         // A scan's points the view sees through, with the surfaces seen through: reading the opaque depth.
         let dots_clear = pipeline(
-            "bimcraft-3d-dots-clear",
+            "openarchistudio-3d-dots-clear",
             &targets_layout,
             "vs_dot",
             "fs_dot_clear",
@@ -1367,7 +1374,7 @@ impl Gpu {
         );
         // The nodes of scans' indexes: a point in 12 bytes, and the node's numbers bound at its slot for each draw.
         let node_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-node"),
+            label: Some("openarchistudio-3d-node"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 3,
                 visibility: vertex | wgpu::ShaderStages::COMPUTE,
@@ -1379,12 +1386,12 @@ impl Gpu {
                 count: None,
             }],
         });
-        let nodes_layout = layout("bimcraft-3d-nodes", &[Some(&group0), Some(&node_layout)]);
+        let nodes_layout = layout("openarchistudio-3d-nodes", &[Some(&group0), Some(&node_layout)]);
         let node_attributes = wgpu::vertex_attr_array![0 => Uint32, 1 => Uint32, 2 => Uint32];
         let node_vertices =
             wgpu::VertexBufferLayout { array_stride: NODE, step_mode: wgpu::VertexStepMode::Instance, attributes: &node_attributes };
         let node_pipeline = pipeline(
-            "bimcraft-3d-nodes",
+            "openarchistudio-3d-nodes",
             &nodes_layout,
             "vs_node",
             "fs_dot",
@@ -1392,9 +1399,9 @@ impl Gpu {
             &[target(COLOR), target(IDS)],
             true,
         );
-        let nodes_clear_layout = layout("bimcraft-3d-nodes-clear", &[Some(&group0), Some(&group1), Some(&node_layout)]);
+        let nodes_clear_layout = layout("openarchistudio-3d-nodes-clear", &[Some(&group0), Some(&group1), Some(&node_layout)]);
         let node_clear_pipeline = pipeline(
-            "bimcraft-3d-nodes-clear",
+            "openarchistudio-3d-nodes-clear",
             &nodes_clear_layout,
             "vs_node_clear",
             "fs_dot_clear",
@@ -1406,7 +1413,7 @@ impl Gpu {
         let stride = NODE_PARAMS.div_ceil(align) * align;
         // Eye-dome lighting's nearest depth, found over the opaque depth.
         let near_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bimcraft-3d-near"),
+            label: Some("openarchistudio-3d-near"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 2,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -1419,26 +1426,26 @@ impl Gpu {
             }],
         });
         let near = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimcraft-3d-near"),
+            label: Some("openarchistudio-3d-near"),
             size: 4,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let near_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bimcraft-3d-near"),
+            label: Some("openarchistudio-3d-near"),
             layout: &near_layout,
             entries: &[entry(2, &near)],
         });
         let near_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("bimcraft-3d-near"),
-            layout: Some(&layout("bimcraft-3d-near", &[Some(&group0), Some(&group1), Some(&near_layout)])),
+            label: Some("openarchistudio-3d-near"),
+            layout: Some(&layout("openarchistudio-3d-near", &[Some(&group0), Some(&group1), Some(&near_layout)])),
             module: &module,
             entry_point: Some("cs_near"),
             compilation_options: Default::default(),
             cache: None,
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimcraft-3d-globals"),
+            label: Some("openarchistudio-3d-globals"),
             size: GLOBALS,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -1508,7 +1515,7 @@ impl Gpu {
 
     fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bimcraft-3d-storage"),
+            label: Some("openarchistudio-3d-storage"),
             size: size.max(4),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -1524,7 +1531,7 @@ impl Gpu {
         let buffer = |texture: &wgpu::Texture, bytes: usize, encoder: &mut wgpu::CommandEncoder| {
             let row = (w as usize * bytes).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bimcraft-section-read-back"),
+                label: Some("openarchistudio-section-read-back"),
                 size: (row * h as usize) as u64,
                 usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -1539,7 +1546,8 @@ impl Gpu {
             );
             (buffer, row)
         };
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("bimcraft-section-read-back") });
+        let mut encoder =
+            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-section-read-back") });
         let (colors, color_row) = buffer(&targets.picture, 4, &mut encoder);
         let (ids, ids_row) = buffer(&targets.ids_texture, 8, &mut encoder);
         self.queue.submit([encoder.finish()]);
@@ -1793,7 +1801,7 @@ impl Gpu {
                 continue;
             }
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bimcraft-3d-node"),
+                label: Some("openarchistudio-3d-node"),
                 size: bytes,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
@@ -1926,7 +1934,7 @@ impl Gpu {
                 let bytes = cap_bytes(mesh, c);
                 let buffer = (!bytes.is_empty()).then(|| {
                     let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("bimcraft-3d-caps"),
+                        label: Some("openarchistudio-3d-caps"),
                         size: bytes.len() as u64,
                         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
@@ -2035,7 +2043,7 @@ impl Gpu {
         put(&mut globals, &lens);
         // The view's edges, silhouettes and ambient shadows, as the processor draws them.
         let d = mesh.display;
-        let silhouette = d.silhouette.min(bimcraft_core::view3d::MAX_SILHOUETTE) as f32;
+        let silhouette = d.silhouette.min(openarchistudio_core::view3d::MAX_SILHOUETTE) as f32;
         // The fourth: 1 for a background of the view's own, 2 for eye-dome lighting, 3 for both.
         let flags = if self.see_through { 1.0 } else { 0.0 } + if d.eye_dome { 2.0 } else { 0.0 };
         put(&mut globals, &[if d.edges { 1.0 } else { 0.0 }, silhouette, if d.ambient_shadows { 1.0 } else { 0.0 }, flags]);
@@ -2201,7 +2209,7 @@ impl Gpu {
             .bind
             .get_or_insert_with(|| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("bimcraft-3d-buffers"),
+                    label: Some("openarchistudio-3d-buffers"),
                     layout: &self.group0,
                     entries: &[
                         entry(0, &self.globals),
@@ -2214,7 +2222,7 @@ impl Gpu {
                 })
             })
             .clone();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("bimcraft-3d") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-3d") });
         // The opaque surfaces, then (when the view sees through any) those seen through, the nearest in front of them: begun
         // afresh in a frame's first part, and carried on in the same targets in the next.
         let load = if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
@@ -2233,7 +2241,7 @@ impl Gpu {
                 ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(if clear { "bimcraft-3d-seen-through" } else { "bimcraft-3d-surfaces" }),
+                label: Some(if clear { "openarchistudio-3d-seen-through" } else { "openarchistudio-3d-surfaces" }),
                 color_attachments: &[Some(attachment(color)), Some(attachment(ids))],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: z,
@@ -2664,7 +2672,7 @@ impl Gpu {
         };
         // The shapes, each vertex in its family's axes.
         let shape_vertices = match (!mesh.shape_vertices.is_empty()).then(|| pack_vertices(&mesh.shape_vertices, cancelled)) {
-            Some(Some(bytes)) => Some(vertex_buffer("bimcraft-3d-shapes", &bytes)),
+            Some(Some(bytes)) => Some(vertex_buffer("openarchistudio-3d-shapes", &bytes)),
             Some(None) => return Err("3D upload was cancelled".into()),
             None => None,
         };
@@ -2681,7 +2689,7 @@ impl Gpu {
             for (c, start) in part.iter().zip(starts) {
                 put_copy(&mut bytes, c, *start);
             }
-            instances.push(vertex_buffer("bimcraft-3d-instances", &bytes));
+            instances.push(vertex_buffer("openarchistudio-3d-instances", &bytes));
             queue.submit([]);
         }
         let planes = Gpu::storage(device, mesh.instance_planes.len() as u64 * 4);
@@ -2749,19 +2757,20 @@ impl Gpu {
         };
         let (render, sampled) = (wgpu::TextureUsages::RENDER_ATTACHMENT, wgpu::TextureUsages::TEXTURE_BINDING);
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-        let color_texture = texture("bimcraft-3d-color", COLOR, render | sampled | wgpu::TextureUsages::COPY_SRC);
-        let ids_texture = texture("bimcraft-3d-ids", IDS, render | sampled | wgpu::TextureUsages::COPY_SRC);
-        let (color, ids, depth) = (view(&color_texture), view(&ids_texture), view(&texture("bimcraft-3d-depth", DEPTH, render | sampled)));
+        let color_texture = texture("openarchistudio-3d-color", COLOR, render | sampled | wgpu::TextureUsages::COPY_SRC);
+        let ids_texture = texture("openarchistudio-3d-ids", IDS, render | sampled | wgpu::TextureUsages::COPY_SRC);
+        let (color, ids, depth) =
+            (view(&color_texture), view(&ids_texture), view(&texture("openarchistudio-3d-depth", DEPTH, render | sampled)));
         let (clear_color, clear_ids, clear_depth) = (
-            view(&texture("bimcraft-3d-clear-color", COLOR, render | sampled)),
-            view(&texture("bimcraft-3d-clear-ids", CLEAR_IDS, render | sampled)),
-            view(&texture("bimcraft-3d-clear-depth", DEPTH, render)),
+            view(&texture("openarchistudio-3d-clear-color", COLOR, render | sampled)),
+            view(&texture("openarchistudio-3d-clear-ids", CLEAR_IDS, render | sampled)),
+            view(&texture("openarchistudio-3d-clear-depth", DEPTH, render)),
         );
         let picture =
-            texture("bimcraft-3d-picture", COLOR, render | sampled | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST);
+            texture("openarchistudio-3d-picture", COLOR, render | sampled | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST);
         let picture_view = view(&picture);
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bimcraft-3d-targets"),
+            label: Some("openarchistudio-3d-targets"),
             layout: &self.group1,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color) },
@@ -2770,7 +2779,7 @@ impl Gpu {
             ],
         });
         let clear_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bimcraft-3d-clear-targets"),
+            label: Some("openarchistudio-3d-clear-targets"),
             layout: &self.group2,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&clear_color) },
@@ -2878,10 +2887,10 @@ pub(crate) fn headless_device() -> Option<crate::section_worker::Device> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::graphics::Look;
-    use bimcraft_core::render::PAPER;
-    use bimcraft_core::view3d::{AZIMUTH, ELEVATION, Scene};
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::graphics::Look;
+    use openarchistudio_core::render::PAPER;
+    use openarchistudio_core::view3d::{AZIMUTH, ELEVATION, Scene};
 
     #[test]
     fn only_a_software_card_may_differ_by_a_few_pixels_and_a_real_one_must_match_to_the_byte() {
@@ -3160,7 +3169,7 @@ mod tests {
 
     fn sample() -> Session {
         let mut s = Session::new();
-        s.script(bimcraft_core::sample::SAMPLE).unwrap();
+        s.script(openarchistudio_core::sample::SAMPLE).unwrap();
         s
     }
 
@@ -3170,7 +3179,7 @@ mod tests {
     /// alike.
     #[test]
     fn the_card_draws_a_section_and_an_elevation_as_the_processor_does() {
-        use bimcraft_core::render;
+        use openarchistudio_core::render;
         let Some(mut gpu) = headless() else {
             eprintln!("no graphics adapter here: the card's picture is not compared");
             return;
@@ -3202,8 +3211,8 @@ mod tests {
                 let n = (w * h) as usize;
                 let wrong = (0..n).filter(|&k| far(&rgba[4 * k..4 * k + 4], &cpu.rgba[4 * k..4 * k + 4])).count();
                 assert!(wrong * 200 <= n, "{id}: {wrong} pixels of {n} differ from the processor's");
-                let mut image = bimcraft_core::view3d::Image::from_card(w, h, rgba, &ids, &card.mesh, &card.faces);
-                let picked = |i: &bimcraft_core::view3d::Image, k: usize| {
+                let mut image = openarchistudio_core::view3d::Image::from_card(w, h, rgba, &ids, &card.mesh, &card.faces);
+                let picked = |i: &openarchistudio_core::view3d::Image, k: usize| {
                     let (x, y) = ((k % w as usize) as f64 + 0.5, (k / w as usize) as f64 + 0.5);
                     (i.pick(x, y), i.face(x, y))
                 };
@@ -3222,13 +3231,13 @@ mod tests {
     }
 
     /// The time a section's and an elevation's picture takes on the card and on the processor, of the project at
-    /// `BIMCRAFT_TIMING` (a big one, the 100-storey tower's): run in release, with `--ignored --nocapture`.
+    /// `OPENARCHISTUDIO_TIMING` (a big one, the 100-storey tower's): run in release, with `--ignored --nocapture`.
     #[test]
     #[ignore = "times a big project: release, by hand"]
     fn a_section_s_picture_on_the_card_and_on_the_processor_timed() {
-        use bimcraft_core::render;
+        use openarchistudio_core::render;
         use std::time::Instant;
-        let Ok(path) = std::env::var("BIMCRAFT_TIMING") else { return };
+        let Ok(path) = std::env::var("OPENARCHISTUDIO_TIMING") else { return };
         let Some(mut gpu) = headless() else { return };
         let mut s = Session::new();
         s.execute("open", &serde_json::json!({"path": path})).unwrap();
@@ -3241,7 +3250,9 @@ mod tests {
         let work = render::SectionWork::new(&m);
         let named = |name: &str| {
             m.elements.iter().find_map(|(id, e)| match e {
-                bimcraft_core::model::Element::Section(v) | bimcraft_core::model::Element::Elevation(v) if v.name == name => Some(*id),
+                openarchistudio_core::model::Element::Section(v) | openarchistudio_core::model::Element::Elevation(v) if v.name == name => {
+                    Some(*id)
+                }
                 _ => None,
             })
         };
@@ -3273,7 +3284,8 @@ mod tests {
             let (cam, cut) = card.through(&m, id, moved).unwrap();
             while !gpu.draw_capped(&card.mesh, &cam, &[], PAPER, Some(cut), None).unwrap() {}
             let back = gpu.read_back().unwrap();
-            let image = bimcraft_core::view3d::Image::from_card(back.width, back.height, back.rgba, &back.ids, &card.mesh, &card.faces);
+            let image =
+                openarchistudio_core::view3d::Image::from_card(back.width, back.height, back.rgba, &back.ids, &card.mesh, &card.faces);
             let card_moved = ms(t);
             eprintln!(
                 "{} {id}: processor {cpu_first:.0} ms (after an edit {cpu_again:.0}, a pan and zoom {cpu_moved:.0}); card: made \
@@ -3349,7 +3361,7 @@ mod tests {
         let mut s = sample();
         cut_through(&mut s, [0.6, 0.7, 0.45]);
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
-        let caps = Arc::new(bimcraft_core::view3d::CapSource::new(&s.model).caps_in(&s.model, s.model.default_3d(), &look));
+        let caps = Arc::new(openarchistudio_core::view3d::CapSource::new(&s.model).caps_in(&s.model, s.model.default_3d(), &look));
         assert!(!caps.is_empty());
         let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
         let cam = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
@@ -3379,7 +3391,7 @@ mod tests {
         let s = sample();
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let cam = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let perspective = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..cam }, &look);
+        let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..cam }, &look);
         let first = Arc::new(Mesh::new(&scene, &look).unwrap());
         let latest = Arc::new(Mesh::new(&scene, &look).unwrap());
         gpu.draw(&first, &cam, &[], PAPER).unwrap();
@@ -3440,7 +3452,7 @@ mod tests {
         assert!(mesh.instances.iter().any(|i| i.clear_owner != 0), "the lamps' lenses are copies too");
         let chair = mesh.owners[mesh.instances[0].owner as usize - 1].id;
         let parallel = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let perspective = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..parallel }, &look);
+        let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..parallel }, &look);
         for (name, cam) in [("parallel", parallel), ("perspective", perspective), ("inside", inside(&s, perspective))] {
             for tints in [vec![], vec![(chair, Rgb(255, 160, 0))]] {
                 gpu.draw(&flat, &cam, &tints, PAPER).unwrap();
@@ -3471,7 +3483,7 @@ mod tests {
             let parallel = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
             let near =
                 Camera { scale: parallel.scale * 8.0, target: [parallel.target[0] - 3000.0, parallel.target[1] - 2000.0, 0.0], ..parallel };
-            let perspective = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..parallel }, &look);
+            let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..parallel }, &look);
             for (name, cam) in [("parallel", parallel), ("near", near), ("perspective", perspective), ("inside", inside(&s, perspective))] {
                 let seen = mesh.visible(&cam);
                 let drawn = seen.vertices.iter().map(|r| r.len()).sum::<usize>() + seen.instances.iter().map(|r| r.len()).sum::<usize>();
@@ -3505,7 +3517,7 @@ mod tests {
             let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
             let chair = mesh.owners[mesh.instances[0].owner as usize - 1].id;
             let parallel = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-            let perspective = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..parallel }, &look);
+            let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..parallel }, &look);
             for (name, cam) in [("parallel", parallel), ("perspective", perspective), ("inside", inside(&s, perspective))] {
                 // A budget of a seventh of what the view sees: many frames to finish, each part's end inside a copy or a run.
                 parts.budget = mesh.cost(&mesh.visible(&cam)) / 7 + 1;
@@ -3552,7 +3564,7 @@ mod tests {
 
     /// The work plane through the box's walls (half way up them, and on Level 1, where a floor's top is) and a patch of it:
     /// the card lays them where the processor does, hidden where a wall stands in front of them and seen on the floor they
-    /// lie on, from afar and from among the walls. `BIMCRAFT_P1_DUMP` (a folder) keeps the card's pictures.
+    /// lie on, from afar and from among the walls. `OPENARCHISTUDIO_P1_DUMP` (a folder) keeps the card's pictures.
     #[test]
     fn the_card_draws_the_work_plane_where_the_processor_does_hidden_by_what_stands_in_front_of_it() {
         let Some(mut gpu) = headless() else {
@@ -3590,7 +3602,7 @@ floor {}"#,
             gpu.marks.clone_from(&marks);
             gpu.draw(&mesh, &cam, &[], PAPER).unwrap();
             let pixels = read(&gpu);
-            if let Ok(dir) = std::env::var("BIMCRAFT_P1_DUMP") {
+            if let Ok(dir) = std::env::var("OPENARCHISTUDIO_P1_DUMP") {
                 let img = image::RgbaImage::from_raw(cam.width, cam.height, pixels.clone()).unwrap();
                 img.save(format!("{dir}/p1-card-{k}.png")).unwrap();
                 let cpu_img = image::RgbaImage::from_raw(cam.width, cam.height, cpu.rgba.clone()).unwrap();
@@ -3623,7 +3635,7 @@ floor {}"#,
     }
 
     fn inside(s: &Session, cam: Camera) -> Camera {
-        bimcraft_core::view3d::inside(&s.model, cam)
+        openarchistudio_core::view3d::inside(&s.model, cam)
     }
 
     #[test]
@@ -3635,7 +3647,7 @@ floor {}"#,
         let s = sample();
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         let level = s.model.levels().first().unwrap().0;
         draws_through(&mut gpu, &s, &[(level, Rgb(0, 120, 215))], cam);
         // The eye inside the house, 1.6 m up, through a wide lens: what is behind it is cut away alike.
@@ -3665,7 +3677,7 @@ floor {}"#,
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
         draws_through(&mut gpu, &s, &[], flat);
         draws_through(&mut gpu, &s, &[(*wall, Rgb(255, 160, 0)), (level, Rgb(0, 120, 215))], flat);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         draws_through(&mut gpu, &s, &[], cam);
         draws_through(&mut gpu, &s, &[], inside(&s, cam));
         // What is seen through is cut too.
@@ -3708,7 +3720,7 @@ floor {}"#,
         let level = s.model.levels().first().unwrap().0;
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         draws_through(&mut gpu, &s, &[], flat);
         draws_through(&mut gpu, &s, &[(wall, Rgb(255, 160, 0)), (level, Rgb(0, 120, 215))], flat);
         draws_through(&mut gpu, &s, &[], cam);
@@ -3780,7 +3792,7 @@ floor {}"#,
         let wall = *s.model.elements.iter().find(|(_, e)| e.category() == "wall").unwrap().0;
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         let near = Camera { scale: flat.scale * 6.0, ..flat };
         let check = |what: &str, gpu: &mut Gpu, s: &Session, tints: &[(Id, Rgb)], cam: Camera| {
             let (wrong, ink) = wire_differences(gpu, s, tints, cam);
@@ -3854,7 +3866,7 @@ floor {}"#,
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let held = Arc::new(Mesh::new(&scene, &look).unwrap());
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let perspective = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         let after = cut_through(&mut s, [0.5, 0.6, 0.4]);
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let made = Arc::new(Mesh::new(&scene, &look).unwrap());
@@ -3921,7 +3933,7 @@ floor {}"#,
         s.execute("graphics", &serde_json::json!({"view": "{3D}", "categories": {"roofs": {"hidden": true}}})).unwrap();
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         dots_as_the_processor(&mut gpu, &s, &[], flat, true);
         // Selected: the points mixed with the tint, no longer red, and a wall's edges unmoved by them.
         draws_through(&mut gpu, &s, &[(scan, Rgb(0, 120, 215)), (wall, Rgb(255, 160, 0))], flat);
@@ -3995,7 +4007,7 @@ floor {}"#,
             let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
             let owner = mesh.owners.iter().position(|o| o.id == scan).unwrap() as u32 + 1;
             let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-            let lens = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+            let lens = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
             for (cam, tints) in [(flat, vec![]), (lens, vec![]), (flat, vec![(scan, Rgb(0, 120, 215))])] {
                 // The same picture as the processor's, as the quads draw it.
                 dots_as_the_processor(&mut gpu, &s, &tints, cam, true);
@@ -4024,7 +4036,7 @@ floor {}"#,
         s.execute("graphics", &serde_json::json!({"view": "{3D}", "categories": {"roofs": {"hidden": true}}})).unwrap();
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         dots_as_the_processor(&mut gpu, &s, &[], flat, true);
         dots_as_the_processor(&mut gpu, &s, &[], cam, true);
         cut_through(&mut s, [0.6, 0.7, 0.45]);
@@ -4052,7 +4064,7 @@ floor {}"#,
         let may = pixels_that_may_differ();
         for cam in [
             Camera { scale: far.scale * 3.0, target: [6000.0, 3000.0, 1500.0], ..far },
-            Camera { lens: Some(bimcraft_core::view3d::LENS), ..far },
+            Camera { lens: Some(openarchistudio_core::view3d::LENS), ..far },
         ] {
             let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
             let mut stream = crate::stream::Stream::default();
@@ -4071,7 +4083,7 @@ floor {}"#,
     fn stream_all(
         gpu: &mut Gpu,
         stream: &mut crate::stream::Stream,
-        model: &Arc<bimcraft_core::model::Model>,
+        model: &Arc<openarchistudio_core::model::Model>,
         mesh: &Arc<Mesh>,
         cam: Camera,
     ) {
@@ -4116,7 +4128,7 @@ floor {}"#,
         let red = |c: &[u8; 4]| c[0] > 200 && c[1] < 60 && c[2] < 60;
         for cam in [
             Camera { scale: far.scale * 3.0, target: [6000.0, 3000.0, 1500.0], ..far },
-            Camera { lens: Some(bimcraft_core::view3d::LENS), ..far },
+            Camera { lens: Some(openarchistudio_core::view3d::LENS), ..far },
         ] {
             let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
             let mut stream = crate::stream::Stream::default();
@@ -4125,7 +4137,7 @@ floor {}"#,
             // Every node wanted is on the card (those of a view before it may stay there too, within the budget).
             assert!(stream.wanted().iter().all(|k| gpu.has_node(k)), "every node wanted is on the card");
             let card = settled(&mut gpu, &mesh, &cam);
-            let detail = bimcraft_core::view3d::scan_detail(&model, &cam, &look, 10_000_000, true);
+            let detail = openarchistudio_core::view3d::scan_detail(&model, &cam, &look, 10_000_000, true);
             let cpu = scene.render_detailed(&cam, &[], &look, &detail);
             let count = |p: &[u8]| p.as_chunks::<4>().0.iter().filter(|c| red(c)).count();
             // Near, the nodes add many points; far, in perspective, a node or so, much of it where the top's are.
@@ -4151,7 +4163,7 @@ floor {}"#,
         s.execute("graphics", &serde_json::json!({"view": "{3D}", "categories": {"roofs": {"hidden": true}}})).unwrap();
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         for clear in [50, 100] {
             s.execute("modify", &serde_json::json!({"id": scan, "transparency": clear})).unwrap();
             draws_through(&mut gpu, &s, &[], flat);
@@ -4196,7 +4208,7 @@ floor {}"#,
         stream_all(&mut gpu, &mut stream, &model, &mesh, near);
         assert!(stream.wanted().iter().all(|k| gpu.has_node(k)));
         let card = settled(&mut gpu, &mesh, &near);
-        let detail = bimcraft_core::view3d::scan_detail(&model, &near, &look, 10_000_000, true);
+        let detail = openarchistudio_core::view3d::scan_detail(&model, &near, &look, 10_000_000, true);
         let cpu = scene.render_detailed(&near, &[], &look, &detail);
         let far_apart = |a: &[u8; 4], b: &[u8; 4]| a[..3].iter().zip(&b[..3]).any(|(x, y)| x.abs_diff(*y) > 6);
         let (card, cpu, top) = (card.as_chunks::<4>().0, cpu.rgba.as_chunks::<4>().0, top.as_chunks::<4>().0);
@@ -4258,7 +4270,8 @@ floor {}"#,
         let pictures = |s: &Session, gpu: &mut Gpu, perspective: bool| {
             let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
             let flat = scene.fit_in(AZIMUTH, ELEVATION, 320, 240, &look);
-            let cam = if perspective { scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look) } else { flat };
+            let cam =
+                if perspective { scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look) } else { flat };
             let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
             let card = settled(gpu, &mesh, &cam);
             let cpu = scene.render_in(&cam, &[], &look);
@@ -4404,7 +4417,7 @@ floor {}"#,
             draws_as_the_processor(&mut gpu, &s, &[]);
         }
         // In perspective too, where a pixel's worth of depth changes with the depth.
-        let cam_p = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..cam }, &look);
+        let cam_p = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..cam }, &look);
         draws_through(&mut gpu, &s, &[], cam_p);
         // Ambient shadows alone: the card's own picture darkens in corners and lightens nowhere.
         s.execute("graphic_display_options", &serde_json::json!({"edges": true, "silhouette": 0})).unwrap();
@@ -4430,7 +4443,7 @@ floor {}"#,
         assert!(ground * 10 >= pixels.len() / 4 * 9 && ground < pixels.len() / 4, "{ground} of {} pixels are the ground", pixels.len() / 4);
     }
 
-    /// `cargo test -p bimcraft-ui-egui --release gpu_speed -- --ignored --nocapture`: the 20-storey tower at 1920 x 1080, orbited.
+    /// `cargo test -p openarchistudio-ui-egui --release gpu_speed -- --ignored --nocapture`: the 20-storey tower at 1920 x 1080, orbited.
     /// The card's frames are timed back to back, apart from the processor's: timed straight after a processor's picture, a frame
     /// waits for the card to wake from idle (24 ms on an RTX 2060 for a 1.5 ms frame), which a window turning the view never does.
     #[test]
@@ -4519,7 +4532,7 @@ floor {}"#,
             let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
             assert!(mesh.vertices.len() as u64 * STRIDE > 8 * CHUNK, "far more than it holds: {} vertices", mesh.vertices.len());
             let parallel = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-            let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..parallel }, &look);
+            let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..parallel }, &look);
             for cam in [parallel, cam, inside(&s, cam)] {
                 whole.draw(&mesh, &cam, &[], PAPER).unwrap();
                 let want = read(&whole);
@@ -4609,7 +4622,7 @@ floor {}"#,
     }
 
     /// The card run out for real: filled with buffers until an allocation fails, which takes all of its memory from whatever else
-    /// is using it, so it is run by hand, on a machine with nothing else to lose: `cargo test -p bimcraft-ui-egui -- --ignored
+    /// is using it, so it is run by hand, on a machine with nothing else to lose: `cargo test -p openarchistudio-ui-egui -- --ignored
     /// a_card_really_out_of_memory --nocapture`.
     #[test]
     #[ignore]
@@ -4664,7 +4677,7 @@ floor {}"#,
         let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
         assert!(mesh.wires.len() as u64 > 6 * 300, "far more than it holds: {} lines", mesh.wires.len());
         let flat = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let cam = scene.fit_from(Camera { lens: Some(bimcraft_core::view3d::LENS), ..flat }, &look);
+        let cam = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..flat }, &look);
         let tinted = [(wall, Rgb(255, 160, 0))];
         for (cam, tints, dark) in [(flat, &[][..], false), (flat, &tinted[..], false), (cam, &[][..], false), (flat, &tinted[..], true)] {
             (whole.swapped_ink, small.swapped_ink) = (dark, dark);

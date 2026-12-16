@@ -1,4 +1,4 @@
-//! BIMCraft's desktop front end, in egui: a thin shell over the core's [`Session`]. Panels read
+//! OpenArchiStudio's desktop front end, in egui: a thin shell over the core's [`Session`]. Panels read
 //! the session's model and change it only through [`Session::execute`], so the desktop, the CLI,
 //! scripts and agents share one set of commands, rules and undo history. The layout is Revit's:
 //! the Quick Access Toolbar over the ribbon's tabs, a contextual Modify tab for the tool or the
@@ -7,7 +7,7 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 mod adaptive_editor;
 mod adaptive_place;
@@ -103,7 +103,7 @@ mod panelsched;
 mod paper;
 mod parameters;
 mod phasing;
-pub use bimcraft_core::pln;
+pub use openarchistudio_core::pln;
 mod plugins;
 mod popup;
 mod presets;
@@ -168,23 +168,25 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
-use bimcraft_core::dims::Placing as DimMode;
-use bimcraft_core::engine::{self, Session};
-use bimcraft_core::files;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{CEILING_HEIGHT, DimKind, Element, Id, Justify, LeaderKind, Location, Model, Reference, RoomArea, STAIR_WIDTH};
-use bimcraft_core::snap::{Kind as Snap, Snaps};
-use bimcraft_core::units::Units;
-use bimcraft_core::{element_json, render, schedule, stairs};
 use egui::containers::menu::{MenuButton, SubMenuButton};
 use egui::{
     Align, Align2, Area, CentralPanel, Color32, ComboBox, Context, CornerRadius, Event, FontId, Frame, Grid, Id as UiId, Key,
     KeyboardShortcut, Layout, Margin, Modifiers, Order, Panel, Pos2, Rect, Response, RichText, ScrollArea, Sense, Stroke, StrokeKind,
     TextEdit, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::dims::Placing as DimMode;
+use openarchistudio_core::engine::{self, Session};
+use openarchistudio_core::files;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{
+    CEILING_HEIGHT, DimKind, Element, Id, Justify, LeaderKind, Location, Model, Reference, RoomArea, STAIR_WIDTH,
+};
+use openarchistudio_core::snap::{Kind as Snap, Snaps};
+use openarchistudio_core::units::Units;
+use openarchistudio_core::{element_json, render, schedule, stairs};
 use serde_json::{Value, json};
 
-use bimcraft_core::language::Language;
+use openarchistudio_core::language::Language;
 mod autosave;
 use icons::Icon;
 use lang::{Lang, t, tf};
@@ -210,7 +212,7 @@ pub enum Sheet {
     /// Another schedule of the project's, by id.
     Table(Id),
     /// A view of an open family document: its {3D} (none), or a plan or an elevation (`editor/tabs.rs`).
-    Family(editor::tabs::DocId, Option<bimcraft_core::family::views::Which>),
+    Family(editor::tabs::DocId, Option<openarchistudio_core::family::views::Which>),
 }
 
 /// What clicks on the plan do.
@@ -240,7 +242,7 @@ pub enum Tool {
     /// Place grid lines on a curtain wall: hover to see where, click to place, Esc to stop.
     CurtainGrid {
         wall: Id,
-        way: bimcraft_core::curtain::GridWay,
+        way: openarchistudio_core::curtain::GridWay,
     },
     /// Take stretches of a curtain wall's grid lines off, or put them back: hover to see which, click, Esc to stop.
     CurtainSegment {
@@ -483,13 +485,13 @@ fn tab_key(tab: Tab) -> u64 {
 /// A step that would drop unsaved changes, waiting on the user.
 #[derive(Clone, Debug, PartialEq)]
 enum Pending {
-    Recover(bimcraft_core::autosave::Backup),
+    Recover(openarchistudio_core::autosave::Backup),
     /// An empty project.
     New,
     /// A new project from the template at the path (`project_templates.rs`).
     Template(PathBuf),
     Open,
-    /// The sample house, as a project nobody has saved ([`bimcraft_core::sample::SAMPLE`]).
+    /// The sample house, as a project nobody has saved ([`openarchistudio_core::sample::SAMPLE`]).
     Sample,
     /// A file the system asked to open ([`OsEvent::Open`]).
     OpenPath(PathBuf),
@@ -571,7 +573,7 @@ const SHORTCUTS: [(&str, &str); 69] = [
     ("HL", "Hidden Line"),
     ("SD", "Shaded"),
     ("KS", "Keyboard Shortcuts"),
-    // Revit has none for Manage > Location; BIMCraft's window of it.
+    // Revit has none for Manage > Location; OpenArchiStudio's window of it.
     ("LO", msg!("Location")),
     ("AI", msg!("Assistant")),
     ("CW", msg!("Co-Work")),
@@ -737,7 +739,7 @@ type KeptJson = (Weak<Model>, HashMap<Id, Arc<Value>>);
 
 pub struct BimApp {
     pub session: Session,
-    /// A scenario being run on the window (`bimcraft --bench`): it drives the window and times its frames.
+    /// A scenario being run on the window (`openarchistudio --bench`): it drives the window and times its frames.
     pub bench: Option<bench::Bench>,
     /// The window's own pacing of its frames where the system's vsync doesn't (Windows), on a software adapter, or to the user's
     /// limit (`pacing.rs`). None in the tests, which have no window.
@@ -979,7 +981,7 @@ pub struct BimApp {
     /// Which way the Stair tool's spiral winds.
     stair_clockwise: bool,
     /// The Stair tool's location line, the line of the stair the clicks are on, and how far the stair stands from it.
-    stair_line: bimcraft_core::model::StairLine,
+    stair_line: openarchistudio_core::model::StairLine,
     stair_offset: String,
     roof_slope: String,
     /// The scale being typed in the view control bar's Scale menu.
@@ -1003,7 +1005,7 @@ pub struct BimApp {
     ramp_kinds: Vec<(bool, bool, f64)>,
     ramp_clockwise: bool,
     /// The line the Ramp tool draws along (its left edge, its middle or its right edge), and the unit its slope is typed in.
-    pub(crate) ramp_line: bimcraft_core::model::StairLine,
+    pub(crate) ramp_line: openarchistudio_core::model::StairLine,
     pub(crate) slope_unit: SlopeUnit,
     /// How the Ceiling tool's ceilings are; the Slope Arrow's slope; the Shaft tool's top.
     ceiling_height: String,
@@ -1020,7 +1022,7 @@ pub struct BimApp {
     /// The selected floor's shape point a drag under Modify Sub Elements holds, where it was.
     shape_grip: Option<P2>,
     /// The selected floor as a grip's drag would leave it, plan or 3D, while it's dragged: its creases drawn over it.
-    pub(crate) shape_preview: Option<bimcraft_core::model::Floor>,
+    pub(crate) shape_preview: Option<openarchistudio_core::model::Floor>,
     /// What Modify Sub Elements has selected of the shaped floor's shape.
     pub(crate) shape_picked: Vec<crate::shape::Sub>,
     /// A shape point's height label clicked into a field: the point, and what's typed.
@@ -1096,23 +1098,23 @@ pub struct BimApp {
     /// Edit Hosts: the railing whose hosts are being picked, and whether a click adds one or takes one out.
     railing_hosts: Option<railingtype::HostEdit>,
     /// The one part of the selected railing Tab has gone to: what Properties and Delete then act on.
-    railing_part: Option<(Id, bimcraft_core::model::PartAt)>,
+    railing_part: Option<(Id, openarchistudio_core::model::PartAt)>,
     /// Go To View, while Edit Profile begun in a plan asks for a view that looks at the wall.
     go_to_view: Option<profile::GoToView>,
     /// The one part of the selected curtain wall Tab has gone to: what Properties and Delete then act on.
-    curtain_part: Option<(Id, bimcraft_core::curtain::Address)>,
+    curtain_part: Option<(Id, openarchistudio_core::curtain::Address)>,
     /// With a mullion's whole grid picked, the other places on it.
-    curtain_more: Vec<bimcraft_core::curtain::Address>,
+    curtain_more: Vec<openarchistudio_core::curtain::Address>,
     /// Where the Curtain Grid tool would place a line: the wall, how far, and the way.
-    curtain_hover: Option<(Id, f64, bimcraft_core::curtain::GridWay)>,
+    curtain_hover: Option<(Id, f64, openarchistudio_core::curtain::GridWay)>,
     /// The part of the selected curtain wall a Tab would go to next, under the cursor.
-    curtain_aim: Option<(Id, bimcraft_core::curtain::Address)>,
+    curtain_aim: Option<(Id, openarchistudio_core::curtain::Address)>,
     /// The one framing member of the selected framed wall Tab has gone to, by its key: what Properties and Delete then act on.
     framing_member: Option<(Id, String)>,
     /// The framing member a Tab would go to next, under the cursor.
     framing_aim: Option<(Id, String)>,
     /// The stretch of a grid line Add/Remove Segments would take off or put back.
-    curtain_segment_hover: Option<(Id, bimcraft_core::curtain::Address)>,
+    curtain_segment_hover: Option<(Id, openarchistudio_core::curtain::Address)>,
     /// The layout of the curtain wall a frame works with, kept while the model is the same.
     curtain_laid: curtain::Laid,
     /// The model the malformed curtain walls were last looked for in, those it had, and those being asked about.
@@ -1131,7 +1133,7 @@ pub struct BimApp {
     model_group_type: String,
     group_flexible: bool,
     /// Create Group's question for a selection that can't make one group: what each kind would take of it.
-    group_split: Option<bimcraft_core::groups::Split>,
+    group_split: Option<openarchistudio_core::groups::Split>,
     /// Edit Group's Add or Remove, picking.
     group_pick: Option<groups::GroupPick>,
     /// A command refused because it would change a group from inside, while the window asks what to do with it.
@@ -1257,7 +1259,7 @@ pub struct BimApp {
     /// File > New, Open, Close or quitting, its family documents closed: the project's question next.
     after_documents: Option<Pending>,
     /// File > New > Family…'s dialog, while it is open: the category picked.
-    pub(crate) new_family_dialog: Option<bimcraft_core::family::Category>,
+    pub(crate) new_family_dialog: Option<openarchistudio_core::family::Category>,
     /// The family document was opened from the start page with no project behind it: closed, the start page comes back.
     pub(crate) family_from_home: bool,
     /// A family being loaded into the project, waiting on "Family Already Exists" (`editor::exists`).
@@ -1329,15 +1331,15 @@ pub struct BimApp {
     /// The stair whose findings against the building code are shown in a window.
     code_findings: Option<Id>,
     /// The plugins of the user's folder, the tabs they put on the ribbon, and the Plugins window while it is open.
-    pub(crate) plugins: bimcraft_plugin::Plugins,
-    pub(crate) plugin_tabs: Vec<bimcraft_plugin::RibbonTab>,
+    pub(crate) plugins: openarchistudio_plugin::Plugins,
+    pub(crate) plugin_tabs: Vec<openarchistudio_plugin::RibbonTab>,
     pub(crate) plugins_dialog: bool,
     /// The site tools' boxes (the Massing tab's Site and Context panels) and the fetch running for one.
     site: site::Site,
     /// A report a plugin's function asked the window to show, while it is open.
     pub(crate) plugin_report: Option<plugins::PluginReport>,
     /// The confirmation before installing a plugin's newer version, while it is open.
-    pub(crate) plugin_update_prompt: Option<bimcraft_plugin::update::ConsentPrompt>,
+    pub(crate) plugin_update_prompt: Option<openarchistudio_plugin::update::ConsentPrompt>,
     /// A plugin's function whose path the user is choosing in the system's dialog: its command, and the parameters with
     /// the path left to set. Running a function is one click on the ribbon, and a function that needs a file asks for
     /// it there.
@@ -1350,12 +1352,12 @@ pub struct BimApp {
     /// The command whose form is open in a dialog.
     pub(crate) plugin_form_open: Option<String>,
     /// The folder being read on a thread of its own, so the first frame isn't kept waiting by it.
-    plugins_job: Option<std::sync::mpsc::Receiver<bimcraft_plugin::Plugins>>,
+    plugins_job: Option<std::sync::mpsc::Receiver<openarchistudio_plugin::Plugins>>,
     /// Manage > Coordinates, while it is open.
     coordinates_dialog: Option<coordinates::CoordinatesDialog>,
     /// How the Survey Point goes when it's dragged, moved or typed in Properties: clipped (the point alone, the world staying)
     /// or unclipped (the shared coordinates with it), as Revit's clip says.
-    pub(crate) survey_moves: bimcraft_core::coordinates::Move,
+    pub(crate) survey_moves: openarchistudio_core::coordinates::Move,
     options_dialog: Option<phasing::OptionsDialog>,
     purge_dialog: Option<purge::PurgeDialog>,
     pub(crate) manage_links: Option<manage_links::ManageLinks>,
@@ -1375,7 +1377,7 @@ pub struct BimApp {
     selection_filter: Option<filter::SelectionFilter>,
     /// What was last put on the clipboard.
     pub copied: Option<String>,
-    /// What Copy to Clipboard last kept, for a paste the system clipboard has nothing of BIMCraft's for.
+    /// What Copy to Clipboard last kept, for a paste the system clipboard has nothing of OpenArchiStudio's for.
     pub(crate) clip_text: Option<Arc<str>>,
     /// The clipboard Paste from Clipboard or Aligned to Picked Level places, while its tool is on.
     pub(crate) pasting: Option<clipboard::Pasting>,
@@ -1395,7 +1397,7 @@ pub struct BimApp {
     active_option: Option<String>,
     /// The Renovation palette's status of the work new elements are drawn in (existing, demolished, new); none follows
     /// the view, as the tools always have. The window's, not the project's: `made_in` gives it to each command.
-    pub(crate) drawn_as: Option<bimcraft_core::phasing::Status>,
+    pub(crate) drawn_as: Option<openarchistudio_core::phasing::Status>,
     new_schedule: Option<properties::NewSchedule>,
     /// The Material Takeoff dialog, while it's open.
     new_takeoff: Option<takeoff::NewTakeoff>,
@@ -1415,7 +1417,7 @@ pub struct BimApp {
     pub(crate) adaptive_grip: Option<(Id, u32)>,
     /// The Component tool's Placement Plane for a work plane-based family: a reference plane of the project, by GUID; none,
     /// the view's level.
-    placement_plane: Option<bimcraft_core::ids::Guid>,
+    placement_plane: Option<openarchistudio_core::ids::Guid>,
     /// The Component tool's Place on Face for a work plane-based family: a click places it on the face under it (in plan a
     /// floor's or a roof's top, in a ceiling plan a ceiling's underside, in the 3D view any face that hosts).
     pub(crate) place_on_face: bool,
@@ -1445,12 +1447,12 @@ pub struct BimApp {
     title: String,
     styled: bool,
     /// The updater, which the desktop app attaches: a window starts without one, and so never phones home.
-    pub updates: Option<bimcraft_update::Updater>,
+    pub updates: Option<openarchistudio_update::Updater>,
     /// The Assistant palette's: the user's provider, model and key, and the chat, which the desktop app gives a network (`assistant::State::attach`): a window starts without one.
     pub assistant: assistant::State,
     /// The 3D mouse's reader, which the desktop app attaches: a window starts without one, so a test never opens a device.
     pub space_mouse: Option<spacemouse::SpaceMouse>,
-    /// The reader of Revit files, which the desktop app attaches (`bimcraft-rvt` is Apache-2.0 only, so this crate never depends on
+    /// The reader of Revit files, which the desktop app attaches (`openarchistudio-rvt` is Apache-2.0 only, so this crate never depends on
     /// it): a window starts without one, so it offers no `.rvt` and a test never reads a real one.
     pub revit: Option<revit::Importer>,
     /// The control port, when the window was started with one or Settings opened it: agents work on this project through it.
@@ -1513,7 +1515,7 @@ pub struct BimApp {
     export_job: Option<export::worker::Running>,
     /// The format the last export was to, and each format's settings, for the next export while the window is open.
     export_format: Option<String>,
-    export_last: std::collections::BTreeMap<String, bimcraft_core::export::Options>,
+    export_last: std::collections::BTreeMap<String, openarchistudio_core::export::Options>,
     /// What prints: the system's spooler, or in a test one that only remembers.
     spooler: std::sync::Arc<dyn export::print::Spooler>,
 }
@@ -1569,8 +1571,8 @@ impl SlopeUnit {
         };
         match self {
             SlopeUnit::Percent => trim(percent, 2),
-            SlopeUnit::Degrees => trim(bimcraft_core::ramps::degrees(percent), 2),
-            SlopeUnit::Grade => format!("1:{}", trim(bimcraft_core::ramps::grade(percent), 2)),
+            SlopeUnit::Degrees => trim(openarchistudio_core::ramps::degrees(percent), 2),
+            SlopeUnit::Grade => format!("1:{}", trim(openarchistudio_core::ramps::grade(percent), 2)),
         }
     }
 
@@ -2155,7 +2157,7 @@ impl BimApp {
             stair_kinds: Vec::new(),
             stair_clockwise: false,
             stair_top: None,
-            stair_height: units.length(bimcraft_core::model::DEFAULT_HEIGHT),
+            stair_height: units.length(openarchistudio_core::model::DEFAULT_HEIGHT),
             stair_multistorey: false,
             stair_lock_going: true,
             stair_from_top: false,
@@ -2175,7 +2177,7 @@ impl BimApp {
             railings: true,
             ramp_top: Some(None),
             ramp_height: units.length(600.0),
-            ramp_width: units.length(bimcraft_core::codes::library_rules::<bimcraft_core::codes::checks::RampRules>().width),
+            ramp_width: units.length(openarchistudio_core::codes::library_rules::<openarchistudio_core::codes::checks::RampRules>().width),
             ramp_slope: "8.33".into(),
             ramp_shape: RampShape::Straight,
             ramp_landing: false,
@@ -2371,7 +2373,7 @@ impl BimApp {
             standards_dialog: None,
             codes_dialog: None,
             code_findings: None,
-            plugins: bimcraft_plugin::Plugins::empty(),
+            plugins: openarchistudio_plugin::Plugins::empty(),
             plugin_tabs: Vec::new(),
             plugins_dialog: false,
             site: site::Site::default(),
@@ -2383,7 +2385,7 @@ impl BimApp {
             plugin_form_open: None,
             plugins_job: None,
             coordinates_dialog: None,
-            survey_moves: bimcraft_core::coordinates::Move::Point,
+            survey_moves: openarchistudio_core::coordinates::Move::Point,
             options_dialog: None,
             purge_dialog: None,
             manage_links: None,
@@ -2522,7 +2524,7 @@ impl BimApp {
                 Some(v)
             }
             // A group conflict is asked about in its own dialog (`group_conflict_window`), not said again in the corner.
-            Err(e) if self.group_conflict.is_some() && bimcraft_core::groups::is_conflict(&e) => None,
+            Err(e) if self.group_conflict.is_some() && openarchistudio_core::groups::is_conflict(&e) => None,
             Err(e) => {
                 self.status = Status { text: e, error: true };
                 None
@@ -3169,12 +3171,12 @@ impl BimApp {
         }
         let m = &self.session.model;
         // What's selected is the model's elements, and Site's points (by their library ids).
-        self.selection.retain(|id| m.elements.contains_key(id) || bimcraft_core::coordinates::Point::of(m, *id).is_some());
+        self.selection.retain(|id| m.elements.contains_key(id) || openarchistudio_core::coordinates::Point::of(m, *id).is_some());
         let selected = self.selection.as_slice();
         self.curtain_part = self.curtain_part.filter(|(id, at)| selected == [*id] && self.curtain_laid.of(m, *id).has(*at));
         self.railing_part = self.railing_part.take().filter(|(id, at)| {
             selected == [*id]
-                && matches!(m.elements.get(*id), Some(Element::Railing(rl)) if bimcraft_core::railings::parts(m, rl).iter().any(|p| p.at == *at))
+                && matches!(m.elements.get(*id), Some(Element::Railing(rl)) if openarchistudio_core::railings::parts(m, rl).iter().any(|p| p.at == *at))
         });
         if self.curtain_part.is_none() {
             self.curtain_more.clear();
@@ -3182,11 +3184,11 @@ impl BimApp {
         // A framing member picked stays while its wall is alone selected and the member is still there.
         self.framing_member =
             self.framing_member.take().filter(|(id, key)| selected == [*id] && framing_members::member(m, *id, key).is_some());
-        if matches!(self.tool, Tool::CurtainGrid { wall, .. } | Tool::CurtainSegment { wall } if !m.wall(wall).is_some_and(|w| bimcraft_core::curtain::pattern(m, w).is_some()))
+        if matches!(self.tool, Tool::CurtainGrid { wall, .. } | Tool::CurtainSegment { wall } if !m.wall(wall).is_some_and(|w| openarchistudio_core::curtain::pattern(m, w).is_some()))
         {
             self.tool = Tool::Modify;
         }
-        self.active_option = self.active_option.take().filter(|o| bimcraft_core::phasing::option_exists(m, o));
+        self.active_option = self.active_option.take().filter(|o| openarchistudio_core::phasing::option_exists(m, o));
         let docs: Vec<editor::tabs::DocId> = self.families.iter().map(|d| d.id).collect();
         let exists = |s: &Sheet| match s {
             Sheet::Family(id, _) => docs.contains(id),
@@ -3971,7 +3973,7 @@ impl BimApp {
             Some(Element::RefPlane(_)) => Tool::ReferencePlane(None),
             Some(Element::Dimension(d)) => match d.kind {
                 DimKind::Aligned => Tool::Dimension(DimMode::Aligned, Vec::new()),
-                DimKind::Linear if d.orient == Some(bimcraft_core::model::Orient::Vertical) => {
+                DimKind::Linear if d.orient == Some(openarchistudio_core::model::Orient::Vertical) => {
                     Tool::Dimension(DimMode::Vertical, Vec::new())
                 }
                 DimKind::Linear => Tool::Dimension(DimMode::Horizontal, Vec::new()),
@@ -4012,7 +4014,7 @@ impl BimApp {
             .selection
             .iter()
             .filter_map(|id| self.session.model.elements.get(*id))
-            .any(|e| bimcraft_core::selection::instance_type(e).is_some())
+            .any(|e| openarchistudio_core::selection::instance_type(e).is_some())
         {
             self.status = Status { text: t("select an element that has a type first").into(), error: true };
             return;
@@ -4085,7 +4087,7 @@ impl BimApp {
             }
             // The whole model, but for what the 3D view open hides.
             Sheet::View3D => {
-                let look = bimcraft_core::graphics::Look::of_3d_view(&m, self.active_3d());
+                let look = openarchistudio_core::graphics::Look::of_3d_view(&m, self.active_3d());
                 m.elements.keys().copied().filter(|id| look.shows(*id)).collect()
             }
             Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..) => BTreeSet::new(),
@@ -4549,7 +4551,8 @@ impl BimApp {
     /// Code Check (CK) of stair `id`: the rules it breaks in a window, or that it meets them all.
     fn code_check(&mut self, id: Id) {
         let m = &self.session.model;
-        let outside = matches!(m.elements.get(id), Some(Element::Stair(st)) if !bimcraft_core::codes::stair_findings(m, st).is_empty());
+        let outside =
+            matches!(m.elements.get(id), Some(Element::Stair(st)) if !openarchistudio_core::codes::stair_findings(m, st).is_empty());
         if outside {
             self.code_findings = Some(id);
         } else {
@@ -5142,7 +5145,7 @@ impl BimApp {
 
     // ---------- files ----------
 
-    /// Save the project (`.bimc`, or any other name) or export by extension: `.ifc`, the 3D scene as `.glb`, or the
+    /// Save the project (`.arch`, or any other name) or export by extension: `.ifc`, the 3D scene as `.glb`, or the
     /// view on screen as `.png` (a plan or the 3D view) or `.svg` (a plan). Whether it worked; the
     /// warning box says why not.
     pub fn save_to(&mut self, path: &Path) -> bool {
@@ -5187,14 +5190,14 @@ impl BimApp {
     /// Saves to the project's file, or asks where first. `then` is done once it is saved.
     fn save(&mut self, ctx: &Context, then: Option<Pending>) {
         match self.session.path.clone() {
-            Some(p) => {
+            Some(p) if !files::is_legacy_project(&p) => {
                 if self.save_to(&p)
                     && let Some(then) = then
                 {
                     self.proceed(then, ctx);
                 }
             }
-            None => self.save_as(ctx, then),
+            _ => self.save_as(ctx, then),
         }
     }
 
@@ -5300,17 +5303,17 @@ impl BimApp {
             self.status = Status { text: import_note(&name, reply), error: false };
         } else if let Some(left_out) = reply["left_out"].as_array() {
             let count = reply["left_out_count"].as_u64().map_or(left_out.len(), |n| n as usize);
-            // A newer BIMCraft's fields: what this one doesn't know, it can't keep.
+            // A newer OpenArchiStudio's fields: what this one doesn't know, it can't keep.
             let text =
                 tf("{} opened without {} fields this version doesn't know; saving it leaves them out.", &[&name, &count.to_string()]);
             self.status = Status { text, error: false };
         }
     }
 
-    /// The sample house, the model `bimcraft --sample` builds, as a project with no file: Save asks where to put it. Built
+    /// The sample house, the model `openarchistudio --sample` builds, as a project with no file: Save asks where to put it. Built
     /// all or nothing (a line that fails leaves the project as it was), and its steps are not undo steps, as with `--sample`.
     fn open_sample(&mut self) {
-        match self.session.script_atomic(bimcraft_core::sample::SAMPLE) {
+        match self.session.script_atomic(openarchistudio_core::sample::SAMPLE) {
             Ok(_) => {
                 let model = (*self.session.model).clone();
                 self.session.reset(model, None);
@@ -5538,7 +5541,7 @@ impl BimApp {
                 // Close beside the gear, and the Find field narrower for it: the title's room stays as it was.
                 ui.add_space(-6.0);
                 self.agents_toggle(ui);
-                // Find and the project's scale, in both profiles: BIMCraft's Find a field's width, Rev's an icon among the others.
+                // Find and the project's scale, in both profiles: OpenArchiStudio's Find a field's width, Rev's an icon among the others.
                 ui.separator();
                 let find = find::button(ui);
                 if find.clicked() {
@@ -5735,7 +5738,7 @@ impl BimApp {
                 self.new_project();
             }
             if item(ui, msg!("Family…"), None) {
-                self.new_family_dialog = Some(bimcraft_core::family::Category::Generic);
+                self.new_family_dialog = Some(openarchistudio_core::family::Category::Generic);
             }
         });
         SubMenuButton::new(t("Open")).ui(ui, |ui| {
@@ -7126,7 +7129,7 @@ impl BimApp {
                 {
                     let m = &self.session.model;
                     let base = m.elevation(st.level);
-                    let above: Vec<(String, bimcraft_core::model::Guid)> = (m.levels().into_iter())
+                    let above: Vec<(String, openarchistudio_core::model::Guid)> = (m.levels().into_iter())
                         .filter(|(_, l)| l.elevation > base + 1e-6)
                         .filter_map(|(lid, l)| Some((l.name.clone(), m.elements.guid(lid)?)))
                         .collect();
@@ -7472,7 +7475,7 @@ impl BimApp {
                     self.elevation_base(ui);
                 }
                 Tool::Stair(_) => {
-                    use bimcraft_core::model::StairLine;
+                    use openarchistudio_core::model::StairLine;
                     if let Some(level) = self.plan_level() {
                         height_options(ui, &self.session.model, level, &mut self.stair_top, &mut self.stair_height, "stair-top");
                         // Up past the level above, it can stand on each level on the way.
@@ -7513,7 +7516,7 @@ impl BimApp {
                     // The riser and the tread: as typed, to match a drawing exactly; empty, as the rules say.
                     let m = &self.session.model;
                     let kind = self.types.get("stair").cloned().or_else(|| m.default_type("stair").map(String::from)).unwrap_or_default();
-                    let rules = bimcraft_core::codes::limits_of(m, &kind).rules;
+                    let rules = openarchistudio_core::codes::limits_of(m, &kind).rules;
                     let l = ui.label(t("Riser:"));
                     ui.add(TextEdit::singleline(&mut self.stair_riser).desired_width(56.0).hint_text(m.length(rules.riser)))
                         .labelled_by(l.id)
@@ -7561,7 +7564,7 @@ impl BimApp {
                     }
                     if self.ramp_shape != RampShape::Circular {
                         let l = ui.label(t("Location Line:"));
-                        use bimcraft_core::model::StairLine;
+                        use openarchistudio_core::model::StairLine;
                         let lines = [(StairLine::Left, "Run: Left"), (StairLine::Centre, "Run: Center"), (StairLine::Right, "Run: Right")];
                         let now = lines.iter().find(|(x, _)| *x == self.ramp_line).map_or("", |(_, n)| n);
                         egui::ComboBox::from_id_salt("ramp-line")
@@ -7686,12 +7689,12 @@ impl BimApp {
     }
 
     /// The reference planes of the project a work plane-based family may be placed on, by name (unnamed ones by id).
-    fn placement_planes(&self) -> Vec<(bimcraft_core::ids::Guid, String)> {
+    fn placement_planes(&self) -> Vec<(openarchistudio_core::ids::Guid, String)> {
         let m = &self.session.model;
         m.rare("refplane")
             .into_iter()
             .filter_map(|id| match m.elements.get(id) {
-                Some(bimcraft_core::model::Element::RefPlane(p)) => {
+                Some(openarchistudio_core::model::Element::RefPlane(p)) => {
                     let name = if p.name.is_empty() { id.to_string() } else { p.name.clone() };
                     Some((m.guid(id), format!("{} : {name}", t("Reference Plane"))))
                 }
@@ -7760,7 +7763,8 @@ impl BimApp {
             && let Some(g) = self.placement_plane.filter(|g| self.placement_planes().iter().any(|(p, _)| p == g))
         {
             // On the plane: a plan point taken straight onto it; an upright plane's, along its normal from the view's height.
-            let upright = matches!(self.session.model.elements.get(g), Some(bimcraft_core::model::Element::RefPlane(p)) if p.upright());
+            let upright =
+                matches!(self.session.model.elements.get(g), Some(openarchistudio_core::model::Element::RefPlane(p)) if p.upright());
             if upright && let Some([x, y]) = params["at"].as_array().map(|a| [a[0].clone(), a[1].clone()]) {
                 params["at"] = json!([x, y, z]);
             }
@@ -7773,7 +7777,7 @@ impl BimApp {
     }
 
     /// Place on Face in the 3D view: the component on face `face` of element `id`, at point `at` there.
-    pub(crate) fn place_component_on_face(&mut self, id: Id, face: bimcraft_core::model::FaceRole, at: [f64; 3]) {
+    pub(crate) fn place_component_on_face(&mut self, id: Id, face: openarchistudio_core::model::FaceRole, at: [f64; 3]) {
         let Some((family, ty)) = self.placing() else { return };
         let params = json!({"family": family, "type": ty, "at": at.map(|v| (v * 1e3).round() / 1e3 + 0.0),
                             "angle": self.component_angle, "host": {"face": {"element": id, "face": face.name()}}});
@@ -8046,7 +8050,7 @@ impl BimApp {
             Tool::Grid(Some(_)) => msg!("Click to enter the grid's end point."),
             Tool::ReferencePlane(None) => msg!("Click to enter the reference plane's start point."),
             Tool::ReferencePlane(Some(_)) => msg!("Click to enter the reference plane's end point."),
-            Tool::CurtainGrid { way: bimcraft_core::curtain::GridWay::Vertical, .. } => {
+            Tool::CurtainGrid { way: openarchistudio_core::curtain::GridWay::Vertical, .. } => {
                 msg!("Click on the curtain wall to place a vertical grid. Esc ends.")
             }
             Tool::CurtainGrid { .. } => {
@@ -8345,7 +8349,7 @@ impl BimApp {
     /// the first there is. A fixture tool's are of its kinds only.
     pub(crate) fn placing(&self) -> Option<(String, String)> {
         let m = &self.session.model;
-        let fits = |f: &bimcraft_core::family::Family| match self.tool {
+        let fits = |f: &openarchistudio_core::family::Family| match self.tool {
             Tool::Fixture(key) => mep::kinds(key).contains(&f.category),
             _ => !f.category.hosted() && !f.is_paper(),
         };
@@ -8353,14 +8357,14 @@ impl BimApp {
             m.families
                 .iter()
                 .filter(|(_, f)| fits(f) && !f.types.is_empty())
-                .min_by_key(|(_, f)| f.category != bimcraft_core::family::Category::Furniture)
+                .min_by_key(|(_, f)| f.category != openarchistudio_core::family::Category::Furniture)
                 .and_then(|(n, f)| f.types.keys().next().map(|t| (n.clone(), t.clone())))
         })
     }
 
     /// The annotation family and type the Symbol tool places, when what it picked is one.
     pub(crate) fn placing_annotation(&self) -> Option<(String, String)> {
-        self.placing().filter(|(f, _)| self.session.model.families.get(f).is_some_and(bimcraft_core::family::Family::is_annotation))
+        self.placing().filter(|(f, _)| self.session.model.families.get(f).is_some_and(openarchistudio_core::family::Family::is_annotation))
     }
 
     // ---------- the middle: view tabs, schedules ----------
@@ -8483,7 +8487,7 @@ impl BimApp {
 
     /// The schedule on screen: the project's, by id, and as it is (one every project has may be
     /// none of the project's yet).
-    pub(crate) fn shown_schedule(&self) -> Option<(Option<Id>, bimcraft_core::model::Schedule)> {
+    pub(crate) fn shown_schedule(&self) -> Option<(Option<Id>, openarchistudio_core::model::Schedule)> {
         let m = &self.session.model;
         match self.sheet {
             Sheet::Schedule(cat) => Some(schedule::standard(m, cat)),

@@ -2,10 +2,10 @@
 //! headings, and its items. Apply runs `table`, `legend` or `note_block` with the id, so the
 //! model, not the dialog, is what is kept.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::table::{Align, Cell, Table, TableKind, TableStyle};
 use egui::{Context, DragValue, Key, Modifiers, TextEdit};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::table::{Align, Cell, Table, TableKind, TableStyle};
 use serde_json::{Value, json};
 
 use crate::BimApp;

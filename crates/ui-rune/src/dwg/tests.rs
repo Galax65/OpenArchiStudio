@@ -1,5 +1,5 @@
 //! What a window's session is given for DWG, and that an ordinary start is no child. The child itself, the program started as
-//! `bimcraft-dwg` starts it, is read through the real binary in `tests/dwg_child.rs`.
+//! `openarchistudio-dwg` starts it, is read through the real binary in `tests/dwg_child.rs`.
 
 use super::*;
 
@@ -11,10 +11,10 @@ fn a_session_the_window_starts_has_the_dwg_reader_and_writer_when_the_build_has_
     if cfg!(feature = "dwg") {
         assert!(session.dwg.is_some(), "the reader is the program itself, started as the child that reads one");
         // The core lists DWG as planned until a program registers a writer for it.
-        assert_eq!(writer, Ok(bimcraft_core::export::Status::Experimental));
+        assert_eq!(writer, Ok(openarchistudio_core::export::Status::Experimental));
     } else {
         assert!(session.dwg.is_none());
-        assert_eq!(writer, Ok(bimcraft_core::export::Status::Planned), "no writer: DWG stays planned");
+        assert_eq!(writer, Ok(openarchistudio_core::export::Status::Planned), "no writer: DWG stays planned");
     }
 }
 

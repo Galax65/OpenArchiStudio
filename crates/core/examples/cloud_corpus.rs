@@ -3,7 +3,7 @@
 //! an intensity and a colour by the surface it lies on, written as PTS, XYZ, binary PLY, LAS 1.4, E57 and (with the `laz`
 //! feature, on by default) LAZ.
 //!
-//! `cargo run --release -p bimcraft-core --example cloud_corpus -- OUT_DIR [POINTS]` (10 million points unless given). Each file is
+//! `cargo run --release -p openarchistudio-core --example cloud_corpus -- OUT_DIR [POINTS]` (10 million points unless given). Each file is
 //! written as it's made, a point at a time, so a corpus of billions takes no more memory than one of thousands.
 
 use std::fs::File;

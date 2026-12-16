@@ -6,9 +6,9 @@
 //! back. A dialog starts from a copy of the draft's family and keeps what is typed in its boxes until a button says so (egui's text
 //! drafts, which Rune does not need elsewhere, live here as the boxes themselves).
 
-use bimcraft_core::family::{Family, PlaneRef};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Model;
+use openarchistudio_core::family::{Family, PlaneRef};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Model;
 use serde_json::{Value, json};
 
 use super::FamilyDoc;

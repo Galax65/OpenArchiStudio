@@ -21,7 +21,7 @@ fn fails(s: &mut Session, id: &str, p: Value) -> String {
 
 /// A scan file in a folder of this test's own, so its name is its stem.
 fn scan(test: &str, name: &str, text: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("bimcraft-cloud-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path: PathBuf = dir.join(name);
     std::fs::write(&path, text).unwrap();
@@ -138,7 +138,7 @@ fn several_files_come_in_as_one_scan_with_a_station_for_each() {
     assert_eq!(stations.iter().map(|t| t.points).collect::<Vec<_>>(), [2, 1]);
     // Saved, it opens with its stations.
     let before = s.model.clouds.clone();
-    let file = std::env::temp_dir().join(format!("bimcraft-cloud-{}-stations.bimcraft", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-stations.arch", std::process::id()));
     run(&mut s, "save", json!({"path": file}));
     let mut t = Session::new();
     run(&mut t, "open", json!({"path": file}));
@@ -216,7 +216,7 @@ fn a_scan_is_saved_with_the_project_and_opens_as_it_was() {
     let mut s = Session::new();
     let r = run(&mut s, "point_cloud", json!({"path": scan("save", "box.xyz", BOX), "angle": 30, "at": [100, 200]}));
     let before = (one(&mut s), s.model.clouds.clone());
-    let file = std::env::temp_dir().join(format!("bimcraft-cloud-{}-save.bimcraft", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-save.arch", std::process::id()));
     run(&mut s, "save", json!({"path": file}));
     let mut t = Session::new();
     run(&mut t, "open", json!({"path": file}));
@@ -230,9 +230,9 @@ fn ifc_leaves_scans_out_as_revit_does() {
     let mut s = Session::new();
     run(&mut s, "wall", json!({"points": [[0, 0], [4000, 0]]}));
     let entities = |s: &mut Session, name: &str| {
-        let file = std::env::temp_dir().join(format!("bimcraft-cloud-{}-{name}.ifc", std::process::id()));
+        let file = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-{name}.ifc", std::process::id()));
         run(s, "save", json!({"path": file}));
-        let text = crate::bimc::read_to_string(&file).unwrap();
+        let text = crate::project_file::read_to_string(&file).unwrap();
         assert!(text.starts_with("ISO-10303-21;") && text.contains("IFCPROJECT"));
         text.lines().filter(|l| l.starts_with('#')).count()
     };
@@ -246,7 +246,7 @@ fn ifc_leaves_scans_out_as_revit_does() {
 fn insert_from_file_brings_a_scan_with_the_point_cloud_that_places_it() {
     let mut from = Session::new();
     let id = run(&mut from, "point_cloud", json!({"path": scan("insert", "box.xyz", BOX), "at": [500, 0]}))["id"].as_u64().unwrap();
-    let file = std::env::temp_dir().join(format!("bimcraft-cloud-{}-insert.bimcraft", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-insert.arch", std::process::id()));
     run(&mut from, "save", json!({"path": file}));
     let mut s = Session::new();
     run(&mut s, "insert", json!({"path": file, "ids": [id]}));
@@ -825,7 +825,7 @@ fn a_view_colours_a_scan_by_its_intensity_whatever_its_own_colours() {
     // Seen from above, the top of what it cuts: at 1200 mm of its 2 m, between the ramp's green and its yellow.
     assert!(drawn(&d, |c| c.1 > 200 && c.0 > 60 && c.0 < 200 && c.2 < 30) > 50, "yellow-green, past the middle of the ramp");
     // Its intensity goes with the project and comes back.
-    let file = std::env::temp_dir().join(format!("bimcraft-cloud-{}-intensity.bimc", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-intensity.arch", std::process::id()));
     run(&mut s, "save", json!({"path": file}));
     let mut back = Session::new();
     run(&mut back, "open", json!({"path": file}));
@@ -861,14 +861,14 @@ fn floor() -> String {
     text
 }
 
-/// A session whose project is saved in a folder of this test's own as `house.bimc`, with the floor brought in indexed, small
+/// A session whose project is saved in a folder of this test's own as `house.arch`, with the floor brought in indexed, small
 /// buckets and a sample of 20,000 points; and the project's file.
 fn indexed(test: &str) -> (Session, PathBuf, Value) {
     TUNED.with(|t| t.set(Some((Tuning { bucket: 100_000, leaf: 2_000 }, 20_000))));
     let path = scan(test, "floor.xyz", &floor());
     let dir = PathBuf::from(&path).parent().unwrap().to_path_buf();
     let _ = std::fs::remove_dir_all(dir.join("house_clouds"));
-    let project = dir.join("house.bimc");
+    let project = dir.join("house.arch");
     let mut s = Session::new();
     run(&mut s, "save", json!({"path": project}));
     let r = run(&mut s, "point_cloud", json!({"path": path, "index": true, "origin": "file"}));
@@ -892,7 +892,7 @@ fn an_index_is_kept_beside_a_saved_project_and_the_project_holds_its_top() {
     assert_eq!(r["index"]["path"], beside.to_string_lossy().as_ref(), "{r}");
     assert!(beside.exists() && s.model.clouds.get("dots").unwrap().indexed().is_some());
     // Saved, then opened, the project finds it there.
-    let file = PathBuf::from(&path).with_file_name("elsewhere.bimc");
+    let file = PathBuf::from(&path).with_file_name("elsewhere.arch");
     run(&mut s, "save", json!({"path": file}));
     let mut t = Session::new();
     let r = run(&mut t, "open", json!({"path": file}));
@@ -996,7 +996,7 @@ fn an_index_kept_in_a_folder_of_indexes_is_found_there_when_the_project_is_copie
     let dir = PathBuf::from(&path).parent().unwrap().to_path_buf();
     let cache = dir.join("indexes");
     let _ = std::fs::remove_dir_all(&cache);
-    let project = dir.join("house.bimc");
+    let project = dir.join("house.arch");
     let mut s = Session::new();
     run(&mut s, "save", json!({"path": project}));
     let r = run(&mut s, "point_cloud", json!({"path": path, "index": true, "index_dir": cache}));
@@ -1005,12 +1005,12 @@ fn an_index_kept_in_a_folder_of_indexes_is_found_there_when_the_project_is_copie
     // The project, copied to another folder alone, finds it in the session's folder of indexes.
     let elsewhere = dir.join("copy");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    std::fs::copy(&project, elsewhere.join("house.bimc")).unwrap();
+    std::fs::copy(&project, elsewhere.join("house.arch")).unwrap();
     std::fs::rename(cache.join("house_floor.bimpc"), cache.join("moved.bimpc")).unwrap();
     std::fs::rename(cache.join("moved.bimpc"), cache.join("house_floor.bimpc")).unwrap();
     let mut t = Session::new();
     t.index_dir = Some(cache.clone());
-    let r = run(&mut t, "open", json!({"path": elsewhere.join("house.bimc")}));
+    let r = run(&mut t, "open", json!({"path": elsewhere.join("house.arch")}));
     assert_eq!(r["clouds_not_indexed"], Value::Null, "{r}");
     assert!(t.model.clouds.get("floor").unwrap().indexed().is_some());
 }
@@ -1071,14 +1071,14 @@ fn an_index_is_built_again_ahead_on_a_session_of_its_own_and_the_project_takes_i
     assert!(fails(&mut s, "point_cloud_index", rebuild).contains("floor.xyz"));
 }
 
-/// The project `indexed` saved, saved again as `part2/part2.bimc` in a folder beside it: the session, the new project's file and
+/// The project `indexed` saved, saved again as `part2/part2.arch` in a folder beside it: the session, the new project's file and
 /// the index the first one keeps in `house_clouds/`.
 fn saved_as(test: &str) -> (Session, PathBuf, PathBuf) {
     let (mut s, project, _) = indexed(test);
     let dir = project.parent().unwrap();
     let _ = std::fs::remove_dir_all(dir.join("part2"));
     std::fs::create_dir_all(dir.join("part2")).unwrap();
-    let part2 = dir.join("part2/part2.bimc");
+    let part2 = dir.join("part2/part2.arch");
     run(&mut s, "save", json!({"path": part2}));
     (s, part2, dir.join("house_clouds").join("floor.bimpc"))
 }
@@ -1106,7 +1106,7 @@ fn an_index_rebuilt_after_save_as_is_built_beside_the_new_project_and_the_first_
     assert!(s.indexes_elsewhere().is_empty());
     // Both projects open with an index of their own.
     run(&mut s, "save", json!({}));
-    for (project, index) in [(part2.clone(), own), (part2.parent().unwrap().parent().unwrap().join("house.bimc"), first)] {
+    for (project, index) in [(part2.clone(), own), (part2.parent().unwrap().parent().unwrap().join("house.arch"), first)] {
         let t = fresh(&project);
         assert!(t.model.clouds.get("floor").unwrap().indexed().is_some_and(|i| i.path() == index), "{}", project.display());
     }
@@ -1282,7 +1282,7 @@ fn a_view_streams_the_nodes_it_wants_most_first_and_packs_each_for_the_card_wher
 #[test]
 fn a_copc_file_is_its_own_index_read_as_it_is_never_built_rebuilt_or_deleted() {
     let _serial = crate::cloud::lod::SERIAL.lock();
-    let dir = std::env::temp_dir().join(format!("bimcraft-cloud-{}-copc", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-cloud-{}-copc", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("survey.copc.laz");
     std::fs::write(&path, crate::cloud::copc::tests::copc(3_000)).unwrap();
@@ -1296,7 +1296,7 @@ fn a_copc_file_is_its_own_index_read_as_it_is_never_built_rebuilt_or_deleted() {
     // Nothing was built beside it.
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     // Saved and opened, it's found and read again.
-    let project = dir.join("house.bimc");
+    let project = dir.join("house.arch");
     run(&mut s, "save", json!({"path": project}));
     let mut t = Session::new();
     let r = run(&mut t, "open", json!({"path": project}));
@@ -1328,7 +1328,7 @@ fn face_at(z0: f64) -> String {
 fn indexed_project(test: &str, text: &str) -> PathBuf {
     TUNED.with(|t| t.set(Some((Tuning { bucket: 100_000, leaf: 2_000 }, 20_000))));
     let path = scan(test, "scan.xyz", text);
-    let project = PathBuf::from(&path).parent().unwrap().join("house.bimc");
+    let project = PathBuf::from(&path).parent().unwrap().join("house.arch");
     let mut s = Session::new();
     run(&mut s, "save", json!({"path": project}));
     run(&mut s, "point_cloud", json!({"path": path, "index": true, "origin": "file"}));

@@ -83,14 +83,14 @@ fn find_lists_co_work_and_cw_opens_the_dialog() {
     assert!(app.dialogs.cowork && app.dialogs.any());
     app.close_dialogs();
     assert!(!app.dialogs.cowork, "closing every dialog closes it");
-    assert!(app.run_target(bimcraft_core::shortcuts::Target::Desktop("Co-Work")) && app.dialogs.cowork, "the CW code");
+    assert!(app.run_target(openarchistudio_core::shortcuts::Target::Desktop("Co-Work")) && app.dialogs.cowork, "the CW code");
 }
 
 #[test]
 fn a_panel_with_the_hosts_chat_shows_it_and_not_the_one_of_its_own() {
-    use bimcraft_assistant::Line;
+    use openarchistudio_assistant::Line;
     let mut app = App::sample();
-    app.attach_assistant(std::sync::Arc::new(bimcraft_assistant::testing::Fake::default()));
+    app.attach_assistant(std::sync::Arc::new(openarchistudio_assistant::testing::Fake::default()));
     app.assistant.shown = true;
     app.cowork.ai.shown = Some(crate::cowork::ai::Shown {
         log: vec![Line::You("what the host sent".into())],

@@ -1,6 +1,6 @@
 //! Which element has grips, which end a press takes, where a drag lands and the `move` it ends in.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use super::*;
 use crate::app::App;

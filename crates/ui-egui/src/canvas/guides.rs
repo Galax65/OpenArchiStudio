@@ -1,6 +1,6 @@
 //! Guide lines belong to a plan view. They are separate from expiring snap references.
 use super::*;
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 #[derive(Default)]
 pub(crate) struct Guides {
@@ -88,7 +88,7 @@ impl Guides {
                 continue;
             }
             let r = ui
-                .interact(hit, ui.id().with(("guide", key, i)), egui::Sense::drag())
+                .interact(hit, ui.id().with(("guide", key, i)), egui::Sense::DRAG)
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_text(t(msg!("Move the guide or drag it outside to remove it")));
             painter.circle_filled(grip, if r.hovered() { 5. } else { 3. }, ink);
@@ -112,7 +112,7 @@ impl Guides {
             let h = i < 2;
             let r = Rect::from_center_size(base, if h { vec2(34., 32.) } else { vec2(32., 34.) }).intersect(rect);
             let response = ui
-                .interact(r, ui.id().with(("guide-tab", key, i)), egui::Sense::drag())
+                .interact(r, ui.id().with(("guide-tab", key, i)), egui::Sense::DRAG)
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_text(t(msg!("Drag a guide into the plan")));
             painter.rect_filled(r, 3., if response.hovered() { crate::style::pal().select_fill } else { crate::style::pal().border });
@@ -138,7 +138,7 @@ pub(super) fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(I
     }
     let mut out = Vec::new();
     for &id in selection {
-        use bimcraft_core::model::Face;
+        use openarchistudio_core::model::Face;
         if !d.owners.contains(&Some(id)) {
             continue;
         }

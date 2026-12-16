@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::{Expr, Family, PivotAt, PivotPoint};
-use bimcraft_core::geom::P2;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::{Expr, Family, PivotAt, PivotPoint};
+use openarchistudio_core::geom::P2;
 use serde_json::{Value, json};
 
 use super::params::{Drive, Target, drive};
@@ -235,7 +235,7 @@ fn a_pivot_is_pinned_tied_to_a_parameter_and_swung_by_its_grip_within_its_limits
 fn a_reference_lines_end_grip_moves_the_end_and_a_plane_is_a_pivot_candidate_but_a_datum_is_not() {
     let mut doc = swing();
     let leaf = g(LEAF);
-    doc.drag_grip(GripMove::End(leaf, bimcraft_core::family::Spot::End, [100.0, 0.0, 0.0])).expect("moved");
+    doc.drag_grip(GripMove::End(leaf, openarchistudio_core::family::Spot::End, [100.0, 0.0, 0.0])).expect("moved");
     let line = family(&doc).lines.iter().find(|l| l.guid == leaf).expect("the line");
     assert!((line.end[0] - 550.0).abs() < 1e-6 && (line.start[0] + 450.0).abs() < 1e-6, "{:?} {:?}", line.start, line.end);
     doc.selection.apply(&[Picked::Plane(g(HINGE))], How::Replace);

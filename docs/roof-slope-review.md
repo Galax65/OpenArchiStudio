@@ -67,11 +67,11 @@ at Varies; applying to all produces a common 40°. Both warn that this fixture's
 
 ![Apply the pitch to all defining edges and preview eave movement](images/roof-slope-choice-all.png)
 
-All 18 follow-up captures were inspected across BIMCraft and Rev profiles in Light, Dark, and Dark UI with Light Canvas.
+All 18 follow-up captures were inspected across OpenArchiStudio and Rev profiles in Light, Dark, and Dark UI with Light Canvas.
 These are automated egui harness renders, not manual desktop acceptance. Reproduce them with absolute output folders:
 
 ```sh
-BIMCRAFT_ROOF_MULTI_DUMP=/absolute/output/multi BIMCRAFT_ROOF_CHOICE_DUMP=/absolute/output/choice cargo test -p bimcraft-ui-egui --lib roof_
+OPENARCHISTUDIO_ROOF_MULTI_DUMP=/absolute/output/multi OPENARCHISTUDIO_ROOF_CHOICE_DUMP=/absolute/output/choice cargo test -p openarchistudio-ui-egui --lib roof_
 ```
 
 The original single-line and percentage evidence below remains pinned to its original source.
@@ -93,7 +93,7 @@ Undo/Redo and a 24-inch rise over 48-inch run are exercised by the same test jou
 Reproduce the after captures with an absolute output folder and native graphics access:
 
 ```sh
-BIMCRAFT_ROOF_DUMP=/absolute/output/folder cargo test -p bimcraft-ui-egui roof_sketch_defines_slope_can_be_cancelled_then_finished_as_a_shed
+OPENARCHISTUDIO_ROOF_DUMP=/absolute/output/folder cargo test -p openarchistudio-ui-egui roof_sketch_defines_slope_can_be_cancelled_then_finished_as_a_shed
 ```
 
 ## Proposed wiki update
@@ -183,13 +183,13 @@ after save/reopen. Those command inputs remain numeric degrees; percentage input
 Agent: **Codex desktop, `gpt-6-astra`, high effort**, verified from the owner chat's runtime metadata.
 Live issues, PRs and discussions were audited before implementation. The original single-line contribution had no separate
 pre-start announcement; the November 17 multiple-line/overall-pitch follow-up was publicly coordinated before implementation
-in [PR #489](https://github.com/IPedrax/BIMCraft/pull/489#issuecomment-6952630156). Manual desktop acceptance and wiki publication remain
+in PR #489 (upstream pull/489#issuecomment-6952630156). Manual desktop acceptance and wiki publication remain
 pending. The implementation and visual fixtures are independent, synthetic work; no Autodesk prose or assets are included.
 
 ## November 18 selection follow-up
 
 User testing found ordinary whole-roof highlighting misleading when only an individual pitch changed. The bounded
-follow-up was [announced before implementation](https://github.com/IPedrax/BIMCraft/pull/489#issuecomment-6992159220),
+follow-up was announced before implementation (upstream pull/489#issuecomment-6992159220),
 after screening open PRs/issues/discussions and adjacent roof framing work. The original regression failed because
 **Edit roof pitches** did not exist. Subsequent UI journeys cover single/multiple edge scope, pending edits across
 selection changes, cancellation, stale model, Undo/Redo and 3D picking on both painters. The core regression preserves
@@ -208,5 +208,5 @@ capture shares the app's actual GPU render state; both renderers, both profiles 
 Reproduce the selection captures with native graphics access:
 
 ```sh
-BIMCRAFT_ROOF_EDGE_DUMP=/absolute/output/folder cargo test -p bimcraft-ui-egui --lib roof_edge_ -- --test-threads=1
+OPENARCHISTUDIO_ROOF_EDGE_DUMP=/absolute/output/folder cargo test -p openarchistudio-ui-egui --lib roof_edge_ -- --test-threads=1
 ```

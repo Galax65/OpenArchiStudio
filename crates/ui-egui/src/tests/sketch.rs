@@ -2,8 +2,8 @@
 //! shaft's) outline and holes, and what's wrong with them shown on the lines.
 
 use super::*;
-use bimcraft_core::sketch::SketchLine;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::sketch::SketchLine;
 
 /// The plan with the box of walls floored, the floor selected.
 fn floored() -> (Harness<'static, BimApp>, Id) {
@@ -533,12 +533,12 @@ fn a_grip_moved_on_a_picked_boundary_line_makes_it_an_ordinary_line() {
 /// A roof over the box's footprint, its east and west edges at 45° and the others at the roof's 30°.
 const SLOPED: &str = r#"roof {"boundary": [[0,0],[8000,0],[8000,6000],[0,6000]], "slope": 30, "slopes": [0, 45, 0, 45]}"#;
 
-/// Finish Edit Mode, scrolled to first: BIMCraft's palette lists every tool of a sketch, so its Mode panel is far down it.
+/// Finish Edit Mode, scrolled to first: OpenArchiStudio's palette lists every tool of a sketch, so its Mode panel is far down it.
 fn finish_edit_mode(h: &mut Harness<BimApp>) {
     press_scrolled(h, "Finish Edit Mode");
 }
 
-/// A button of the Tools palette, which BIMCraft's lists one under another: scrolled to, then pressed.
+/// A button of the Tools palette, which OpenArchiStudio's lists one under another: scrolled to, then pressed.
 fn press_scrolled(h: &mut Harness<BimApp>, label: &str) {
     h.get_by_label(label).scroll_to_me();
     h.run();
@@ -549,7 +549,7 @@ fn press_scrolled(h: &mut Harness<BimApp>, label: &str) {
 fn several_roof_lines_show_mixed_slopes_and_edit_together_in_one_finish() {
     for rev in [false, true] {
         let script = r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slopes":[20,45,30,45], "gables":[2]}"#;
-        let mut h = if rev { app(script) } else { bimcraft(script) };
+        let mut h = if rev { app(script) } else { openarchistudio(script) };
         let roof = ids(&h, "roof")[0];
         let original = h.state().session.model.clone();
         let steps = h.state().session.history().len();
@@ -562,7 +562,7 @@ fn several_roof_lines_show_mixed_slopes_and_edit_together_in_one_finish() {
             click_with(&mut h, P2(4000.0, 6000.0), Modifiers::CTRL);
             assert_eq!(h.state().sketch.as_ref().unwrap().picked, [0, 2].into());
             assert_eq!(h.state().session.history().len(), steps);
-            if let Ok(folder) = std::env::var("BIMCRAFT_ROOF_MULTI_DUMP") {
+            if let Ok(folder) = std::env::var("OPENARCHISTUDIO_ROOF_MULTI_DUMP") {
                 std::fs::create_dir_all(&folder).unwrap();
                 for (look, dark, light) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
                     h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
@@ -570,7 +570,9 @@ fn several_roof_lines_show_mixed_slopes_and_edit_together_in_one_finish() {
                     h.run();
                     h.render()
                         .unwrap()
-                        .save(std::path::Path::new(&folder).join(format!("multi-{}-{look}.png", if rev { "rev" } else { "bimcraft" })))
+                        .save(
+                            std::path::Path::new(&folder).join(format!("multi-{}-{look}.png", if rev { "rev" } else { "openarchistudio" })),
+                        )
                         .unwrap();
                 }
             }
@@ -611,7 +613,7 @@ fn several_roof_lines_show_mixed_slopes_and_edit_together_in_one_finish() {
         assert!(r.gables.is_empty());
         assert_eq!(r.slopes[1], 45.0);
         assert_eq!(r.slopes[3], 45.0);
-        let (reopened, left) = bimcraft_core::model::Model::read(&edited.to_json().unwrap()).unwrap();
+        let (reopened, left) = openarchistudio_core::model::Model::read(&edited.to_json().unwrap()).unwrap();
         assert!(left.is_empty());
         assert_eq!(reopened.roof_faces(r).unwrap(), edited.roof_faces(r).unwrap());
         h.state_mut().session.execute("undo", &json!({})).unwrap();
@@ -625,7 +627,7 @@ fn several_roof_lines_show_mixed_slopes_and_edit_together_in_one_finish() {
 fn a_picked_line_of_a_roofs_sketch_shows_its_slope_in_properties_and_sets_it_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\n{SLOPED}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let roof = ids(&h, "roof")[0];
         h.state_mut().selection = vec![roof];
         h.run();
@@ -689,7 +691,7 @@ fn a_picked_line_of_a_roofs_sketch_shows_its_slope_in_properties_and_sets_it_in_
         assert_eq!(field(&h, roof, "slopes"), json!([20.0, 0.0, 0.0, 45.0]), "rev {rev}");
         // A floor's sketch has no slope to give.
         let floor = format!("{BOX}\nfloor {{}}");
-        let mut f = if rev { app(&floor) } else { bimcraft(&floor) };
+        let mut f = if rev { app(&floor) } else { openarchistudio(&floor) };
         let id = ids(&f, "floor")[0];
         f.state_mut().selection = vec![id];
         f.run();
@@ -703,7 +705,7 @@ fn a_picked_line_of_a_roofs_sketch_shows_its_slope_in_properties_and_sets_it_in_
 
 #[test]
 fn roof_pitch_in_the_3d_inspector_accepts_ratios_and_percentages_and_keeps_edge_overrides() {
-    let mut h = bimcraft(SLOPED);
+    let mut h = openarchistudio(SLOPED);
     let roof = ids(&h, "roof")[0];
     press(&mut h, "Default 3D View");
     h.state_mut().selection = vec![roof];
@@ -738,13 +740,13 @@ fn roof_edge_selection_names_the_scope_and_changes_only_picked_planes() {
     for rev in [false, true] {
         let script =
             r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30, "slopes":[0,0,45,0], "gables":[1,3], "overhang":600}"#;
-        let mut h = if rev { app(script) } else { bimcraft(script) };
+        let mut h = if rev { app(script) } else { openarchistudio(script) };
         let roof = ids(&h, "roof")[0];
         h.state_mut().selection = vec![roof];
         h.run();
         let before = h.state().session.model.clone();
         let steps = h.state().session.history().len();
-        if let Ok(folder) = std::env::var("BIMCRAFT_ROOF_EDGE_BEFORE") {
+        if let Ok(folder) = std::env::var("OPENARCHISTUDIO_ROOF_EDGE_BEFORE") {
             std::fs::create_dir_all(&folder).unwrap();
             h.render().unwrap().save(std::path::Path::new(&folder).join("whole-roof-before.png")).unwrap();
         }
@@ -788,7 +790,7 @@ fn unchanged_roof_angle_text_keeps_exact_pitches_and_history_in_all_three_editor
         let script = format!(
             "roof {{\"boundary\":[[0,0],[8000,0],[8000,6000],[0,6000]],\"slope\":{pitch},\"slopes\":[{pitch},0,{pitch},0],\"gables\":[1,3],\"overhang\":600}}"
         );
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let roof = ids(&h, "roof")[0];
         h.state_mut().selection = vec![roof];
         h.run();
@@ -871,7 +873,7 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
     for rev in [false, true] {
         for card in [false, true] {
             let script = r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30,"slopes":[0,0,45,0],"gables":[1,3],"overhang":600,"offset":3000}"#;
-            let mut h = if std::env::var_os("BIMCRAFT_ROOF_EDGE_DUMP").is_some() {
+            let mut h = if std::env::var_os("OPENARCHISTUDIO_ROOF_EDGE_DUMP").is_some() {
                 let state = egui_kittest::wgpu::create_render_state(
                     egui_kittest::wgpu::default_wgpu_setup(),
                     eframe::egui_wgpu::RendererOptions::PREDICTABLE,
@@ -894,7 +896,7 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
                 h.run();
                 h
             } else {
-                let mut h = if rev { app(script) } else { bimcraft(script) };
+                let mut h = if rev { app(script) } else { openarchistudio(script) };
                 if card {
                     let Some(gpu) = crate::gpu::headless() else {
                         eprintln!("no graphics adapter: roof edge GPU picking not exercised");
@@ -928,7 +930,7 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
 }
 
 fn roof_edge_capture(h: &mut Harness<BimApp>, rev: bool, which: &str) {
-    if let Ok(folder) = std::env::var("BIMCRAFT_ROOF_EDGE_DUMP") {
+    if let Ok(folder) = std::env::var("OPENARCHISTUDIO_ROOF_EDGE_DUMP") {
         std::fs::create_dir_all(&folder).unwrap();
         for (look, dark, light) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
             h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
@@ -936,7 +938,9 @@ fn roof_edge_capture(h: &mut Harness<BimApp>, rev: bool, which: &str) {
             h.run();
             h.render()
                 .unwrap()
-                .save(std::path::Path::new(&folder).join(format!("edge-{}-{which}-{look}.png", if rev { "rev" } else { "bimcraft" })))
+                .save(
+                    std::path::Path::new(&folder).join(format!("edge-{}-{which}-{look}.png", if rev { "rev" } else { "openarchistudio" })),
+                )
                 .unwrap();
         }
     }
@@ -946,7 +950,7 @@ fn roof_edge_capture(h: &mut Harness<BimApp>, rev: bool, which: &str) {
 fn overall_roof_pitch_offers_each_choice_and_warns_before_changing_the_eave() {
     for rev in [false, true] {
         let script = r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30, "slopes":[0,45,0,45], "overhang":600}"#;
-        let mut h = if rev { app(script) } else { bimcraft(script) };
+        let mut h = if rev { app(script) } else { openarchistudio(script) };
         let roof = ids(&h, "roof")[0];
         h.state_mut().selection = vec![roof];
         h.run();
@@ -976,7 +980,7 @@ fn overall_roof_pitch_offers_each_choice_and_warns_before_changing_the_eave() {
                 continue;
             }
             pick(&mut h, Role::RadioButton, choice);
-            if let Ok(folder) = std::env::var("BIMCRAFT_ROOF_CHOICE_DUMP") {
+            if let Ok(folder) = std::env::var("OPENARCHISTUDIO_ROOF_CHOICE_DUMP") {
                 std::fs::create_dir_all(&folder).unwrap();
                 for (look, dark, light) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
                     h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
@@ -986,7 +990,7 @@ fn overall_roof_pitch_offers_each_choice_and_warns_before_changing_the_eave() {
                         .unwrap()
                         .save(std::path::Path::new(&folder).join(format!(
                             "choice-{}-{}-{look}.png",
-                            if rev { "rev" } else { "bimcraft" },
+                            if rev { "rev" } else { "openarchistudio" },
                             if choice.starts_with("Keep") { "keep" } else { "all" }
                         )))
                         .unwrap();
@@ -1021,7 +1025,7 @@ fn overall_roof_pitch_offers_each_choice_and_warns_before_changing_the_eave() {
 fn roof_sketch_defines_slope_can_be_cancelled_then_finished_as_a_shed() {
     for rev in [false, true] {
         let script = format!("{BOX}\n{SLOPED}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let roof = ids(&h, "roof")[0];
         let original = h.state().session.model.clone();
         let steps = h.state().session.history().len();
@@ -1038,7 +1042,7 @@ fn roof_sketch_defines_slope_can_be_cancelled_then_finished_as_a_shed() {
             click(&mut h, P2(4000.0, 0.0));
             type_into(&mut h, "Slope", if rev { "50%" } else { "6/12" });
             key(&mut h, Key::Enter);
-            if !cancel && let Ok(folder) = std::env::var("BIMCRAFT_ROOF_DUMP") {
+            if !cancel && let Ok(folder) = std::env::var("OPENARCHISTUDIO_ROOF_DUMP") {
                 std::fs::create_dir_all(&folder).unwrap();
                 for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
                     h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
@@ -1046,7 +1050,9 @@ fn roof_sketch_defines_slope_can_be_cancelled_then_finished_as_a_shed() {
                     h.run();
                     h.render()
                         .unwrap()
-                        .save(std::path::Path::new(&folder).join(format!("roof-{}-{look}.png", if rev { "rev" } else { "bimcraft" })))
+                        .save(
+                            std::path::Path::new(&folder).join(format!("roof-{}-{look}.png", if rev { "rev" } else { "openarchistudio" })),
+                        )
                         .unwrap();
                 }
             }
@@ -1072,11 +1078,11 @@ fn roof_sketch_defines_slope_can_be_cancelled_then_finished_as_a_shed() {
 }
 
 #[test]
-fn bimcrafts_tools_palette_lists_every_draw_and_modify_tool_of_a_sketch_one_under_another() {
-    // Issue #552: Rev's ribbon showed every shape, BIMCraft's palette only the first of each row (the rest were laid out to its
+fn openarchistudios_tools_palette_lists_every_draw_and_modify_tool_of_a_sketch_one_under_another() {
+    // Issue #552: Rev's ribbon showed every shape, OpenArchiStudio's palette only the first of each row (the rest were laid out to its
     // right, out of the column).
     use egui_kittest::kittest::NodeT;
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     let floor = crate::contour::ContourTarget::Floor { level: 100000 };
     h.state_mut().start_sketch(crate::sketch::Of::Contour(crate::contour::ContourDraft::new(floor)), Vec::new());
     h.run();

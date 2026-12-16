@@ -2,15 +2,15 @@
 
 use std::path::PathBuf;
 
-use bimcraft_pyaddins::{Button, Store};
+use openarchistudio_pyaddins::{Button, Store};
 use serde_json::Map;
 
 use super::*;
 
-const COUNTER: &str = "import bimcraft as bc\n\n\ndef main(count: int = 2):\n    \"\"\"Prints what it was given.\"\"\"\n    print(\"count\", count)\n    return \"done\"\n";
+const COUNTER: &str = "import openarchistudio as bc\n\n\ndef main(count: int = 2):\n    \"\"\"Prints what it was given.\"\"\"\n    print(\"count\", count)\n    return \"done\"\n";
 
 fn folder(name: &str) -> (PathBuf, Store) {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-pyaddins-app-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-pyaddins-app-{}-{name}", std::process::id()));
     let store = Store::new(&dir);
     assert!(store.save("Counter", COUNTER).is_ok(), "a script");
     (dir, store)
@@ -21,7 +21,7 @@ fn button(label: &str, panel: &str) -> Button {
 }
 
 /// The PyAddins tab: after the tabs of actions, before the plugins'.
-fn tab(app: &App) -> &bimcraft_plugin::RibbonTab {
+fn tab(app: &App) -> &openarchistudio_plugin::RibbonTab {
     app.plugin_tabs.iter().find(|t| t.name.as_deref() == Some("PyAddins")).expect("the PyAddins tab")
 }
 

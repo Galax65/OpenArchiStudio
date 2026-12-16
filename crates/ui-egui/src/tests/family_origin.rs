@@ -1,10 +1,10 @@
 //! O1: Defines Origin on a reference plane's Properties, and the insertion point's mark in the family's views. Ticked on a plane,
 //! the plane of its direction that defined the origin lets go; cleared, the datum takes it back; the forms stay where the planes
-//! are drawn. An adaptive family, which its points place, has no insertion point. With `BIMCRAFT_O1_DUMP` set to a folder,
+//! are drawn. An adaptive family, which its points place, has no insertion point. With `OPENARCHISTUDIO_O1_DUMP` set to a folder,
 //! `the_insertion_point_is_marked_in_plans_elevations_and_3d` saves the window there (`o1-*.png`) to look at.
 use super::family_views::{around, click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::views::{Side, Which};
 
 /// A box east and behind the origin, and planes of its own: Edge, upright west of it (square to x), and Shelf, level 500 up.
 const FAMILY: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}, {"name": "Shelf", "start": [-2000, 0, 500], "end": [2000, 0, 500], "up": [0, 1, 0]}]}"#;
@@ -45,7 +45,7 @@ fn defines_origin_moves_the_insertion_point_and_leaves_the_forms_where_the_plane
     assert!(flags(&h).contains(&("Ref. Level".to_string(), true)));
     // A datum ticked stays ticked until another plane takes it: its box can't be cleared.
     click_family(&mut h, [-1500.0, 0.0, 0.0]);
-    assert_eq!(editor(&h).selected_plane(), Some(bimcraft_core::family::REF_LEVEL));
+    assert_eq!(editor(&h).selected_plane(), Some(openarchistudio_core::family::REF_LEVEL));
     use egui_kittest::kittest::NodeT;
     let boxes: Vec<bool> = h
         .get_all_by_label("Defines Origin")
@@ -63,14 +63,14 @@ fn defines_origin_moves_the_insertion_point_and_leaves_the_forms_where_the_plane
 #[test]
 fn an_adaptive_family_has_no_insertion_point_to_mark() {
     let (mut h, _) = open(FAMILY, "Box");
-    h.state_mut().active_family_mut().unwrap().adaptive = Some(bimcraft_core::adaptive::four_point_panel());
+    h.state_mut().active_family_mut().unwrap().adaptive = Some(openarchistudio_core::adaptive::four_point_panel());
     assert_eq!(editor(&h).origin_mark(), None);
     view(&mut h, Some(Which::Plan));
     click_family(&mut h, [-400.0, -1000.0, 0.0]);
     assert!(h.query_by_label("Defines Origin").is_none(), "no Defines Origin for an adaptive family");
 }
 
-/// The window rendered with wgpu, saved as `o1-<name>.png` where `BIMCRAFT_O1_DUMP` says.
+/// The window rendered with wgpu, saved as `o1-<name>.png` where `OPENARCHISTUDIO_O1_DUMP` says.
 fn dump(h: &mut Harness<BimApp>, folder: &std::path::Path, name: &str) {
     // The pointer off what is shown, on the status bar.
     h.event(egui::Event::PointerMoved(egui::pos2(1000.0, 990.0)));
@@ -80,7 +80,7 @@ fn dump(h: &mut Harness<BimApp>, folder: &std::path::Path, name: &str) {
 
 #[test]
 fn the_insertion_point_is_marked_in_plans_elevations_and_3d() {
-    let Ok(folder) = std::env::var("BIMCRAFT_O1_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_O1_DUMP") else { return };
     let folder = std::path::PathBuf::from(folder);
     std::fs::create_dir_all(&folder).unwrap();
     let mut s = Session::new();

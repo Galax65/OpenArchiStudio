@@ -2,8 +2,8 @@
 //! stand, and the `move` it ends in (`viewgrips.rs`). They share the wall's grips' door in `app/grips.rs` (`grip_down`, `grip_move`,
 //! `grip_up`), so the plan's handlers need not know them. A child of `app` so it reaches the private handlers (`run`).
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Section;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Section;
 
 use super::App;
 use crate::viewgrips::{self, Gripped, Held};
@@ -47,7 +47,7 @@ impl App {
     }
 
     /// The extent of the view selected alone as the plan shows it: the view as it stands, or as the part held would leave it, and the part held.
-    pub fn view_extent_shown(&self) -> Option<(Section, Option<bimcraft_core::elevation::Part>)> {
+    pub fn view_extent_shown(&self) -> Option<(Section, Option<openarchistudio_core::elevation::Part>)> {
         let g = self.view_gripped()?;
         let held = self.tooling.view_grip.filter(|h| h.id == g.id);
         Some((viewgrips::shown(&g, held), held.map(|h| h.part)))

@@ -1,6 +1,6 @@
 # The Rune UI: the views other than a level's plan
 
-Stage 2's browser and stage 5 of [the Rune UI](rune-ui.md), done on `IPedrax-Test/Rune-GUI-views`: the Project Browser lists every
+Stage 2's browser and stage 5 of [the Rune UI](rune-ui.md), done on `work/Rune-GUI-views`: the Project Browser lists every
 view the model has, and the window shows the one opened. The egui app (`browser.rs`, `section.rs`, `orbit.rs`, `paper.rs`) is the
 reference for behaviour and is never edited. The progress folds into `rune-ui.md` when the branches are merged.
 
@@ -164,7 +164,7 @@ a sheet of the tower is long, and this one blocks the window while it writes), a
 
 `ci/measure-all.sh` has a scenario for each view other than a plan on the sample house, twice over as the others are, on the CPU renderer
 with no graphics card: `rune-cpu-view-section`, `-sheet`, `-schedule` and `-3d`. The window is started on the view
-(`BIMCRAFT_RUNE_VIEW=section|elevation|sheet|schedule|ceiling|3d`, read by `lib.rs`'s `start`, `App::open_named`), and then the script
+(`OPENARCHISTUDIO_RUNE_VIEW=section|elevation|sheet|schedule|ceiling|3d`, read by `lib.rs`'s `start`, `App::open_named`), and then the script
 does what it does to a plan: idle, the pointer moving over it, a wheel notch, a pan step. The process's CPU time counts every thread, so the
 figures include what the view's own thread makes of each notch: the picture of the section, the sheet's paint, the 3D view's render; the
 interface's thread costs a state update and a live offset. Linux only: the Windows script (`measure-ui.ps1`) has none, so the views have not
@@ -180,7 +180,7 @@ label), `begins(prefix)` and `chord(written)`. A code is claimed by the first of
 codes the lists give a command's label, then the desktop's own. **A test reads the egui sources** (`include_str!`, so it costs nothing at
 run time) and fails when a list differs from egui's, so neither front end can have a shortcut the other lacks: a shortcut is added to
 egui's list and the core's in one change. `crates/ui-egui` is untouched. egui's own registry on top of the table (profiles, user bindings,
-the Keyboard Shortcuts dialog, `settings.json`) is not here: the table is the BIMCraft profile's starting set, and the window has no way
+the Keyboard Shortcuts dialog, `settings.json`) is not here: the table is the OpenArchiStudio profile's starting set, and the window has no way
 to change a binding yet.
 
 **The matcher.** `keys::Typed` is the typed letters and when the last came (the window's clock). A plain letter or digit, Shift allowed and
@@ -254,7 +254,7 @@ does for egui (`clipboard`, `underlay`, `groups` and `workplane` modules, the co
 **Clipboard.** Ctrl+C and Ctrl+X (`copy_to_clipboard`, `cut_to_clipboard` over the selection, in the view shown) and Ctrl+V are read by `ui::on_key`: they are
 not in the shortcuts' table, because egui has them as the system's copy, cut and paste events, and a field that has the focus takes them itself. The text a copy
 makes is kept by the window (`clip_text`) and queued for the system clipboard (`clip_out`); a paste asks for the system's (`paste_asked`), and both go through `ui::clipboard_io`,
-which has the `Tx` (called after a key and from every `poll`, so a menu item reaches it too). The system's text is used when it is BIMCraft's clipboard text,
+which has the `Tx` (called after a key and from every `poll`, so a menu item reaches it too). The system's text is used when it is OpenArchiStudio's clipboard text,
 else the window's own copy, as egui's `pasted_text` does. Paste (the menu's, Ctrl+V): by hand in a plan (the text waits in `pasting`; the next click in the plan puts the middle of the
 copy at that point, `paste` mode `manual`; Esc, or opening another kind of view, gives it up), in a section, an elevation or a sheet where the elements were in their view
 (`current_view`), elsewhere where they were (`same_place`). The menu also has Paste Aligned to Same Place, to Current View, and to Selected Levels or Selected Views, which open a list
@@ -263,7 +263,7 @@ core left out is said. Not here: the copy following the pointer as a preview (eg
 the work plane" in egui), Aligned to Picked Level, the Clipboard panel in the ribbon and the palette, and a family tab's clipboard.
 
 **Underlay.** Show as Underlay and Remove Underlay in the browser's menu over a plan, put under the plan shown (`underlay` `{view, source}` or `source: null`; the engine
-keeps it with the view). The plan is drawn with it: `App::redraw` also draws the underlay through the camera (`bimcraft_core::underlay::draw`, one more drawing of the source while
+keeps it with the view). The plan is drawn with it: `App::redraw` also draws the underlay through the camera (`openarchistudio_core::underlay::draw`, one more drawing of the source while
 it is on, where egui uses a worker) and the plan canvas lays it under the plan's lines, or over them with `front`, as a layer of its own (`plan-underlay`). Plans only, as the plan shown and as the source: a section as the source would be a section picture drawn on the
 window's thread at every redraw (egui's is a worker's), and the underlay of a section or an elevation is not drawn here. Not here: Properties' Underlay group and the Underlay Settings (colour, fills, annotation, front, Move and
 Rotate by picks; the `underlay` command's form takes them all), and snapping to the underlay's lines.
@@ -310,7 +310,7 @@ Thin Lines, the palettes' toggles, the snap overrides); the temporary hide and i
 **Not done in round 4:** the section's vertical drawing tools; round 5 has Move (section 10).
 
 **Measurement plan for the two things left out on purpose** (the `Compositor` pass for the card path, and docking with `SplitView`): both put something around or beside the plan, and a wrapper
-element round the plan doubled the wheel's cost on Linux's CPU renderer (see [the Rune UI](rune-ui.md)). So each is measured before it is built, with `bimcraft-rune --script` on the highrise and
+element round the plan doubled the wheel's cost on Linux's CPU renderer (see [the Rune UI](rune-ui.md)). So each is measured before it is built, with `openarchistudio-rune --script` on the highrise and
 no card, the way the plan's live camera was: (1) the baseline, 200 wheel notches over the plan and over a 3D view, the median and the 95th percentile of a frame, on Linux (lavapipe), Windows
 (WARP) and macOS; (2) a spike that adds only the empty wrapper (`SplitView` with one pane, `Compositor` registered with a pass that draws nothing) and the same 200 notches; (3) the rule: a wrapper
 that costs more than 10 percent over the baseline at the median, or doubles the 95th percentile, is not built until its cost is found (the plan's element is then drawn by the wrapper's own
@@ -365,7 +365,7 @@ Co-Work in the Rune window, after egui's `cowork.rs` and `cowork/door.rs` (the r
 **The session.** `App::cowork` (`cowork::State`) holds the window's session (`Live::Host(Hosting)` or `Live::Guest(Joined)`), the dialog's boxes, and the channels of the threads a join, a knock and
 the list of hosts run on, so closing the dialog drops none of it. The dialog (CW, Find's Co-Work, `App::cowork_open`) hosts this project (Start Co-Work: Guests may edit, Others may ask to join, the
 code with Copy, this machine's address and port, each guest with Kick and Make Host, End Session) or joins one: a name, the code and an address typed, or a session of the list picked (the list is
-asked of the LAN every 3 seconds while the dialog is open, `bimcraft_cowork::discover`, and only in the real window: `State::discover` is off until `lib.rs`'s `setup` turns it on, so no test
+asked of the LAN every 3 seconds while the dialog is open, `openarchistudio_cowork::discover`, and only in the real window: `State::discover` is off until `lib.rs`'s `setup` turns it on, so no test
 touches the network); Join, and Ask to Join, which knocks without the code (`cowork/door.rs`): both windows show six digits, the host's window asks Let In or Turn Away over whatever is open, and
 a guest that is let in joins with the code it is told. Make Host hands the session to a guest, whose window hosts its copy and the others join there by themselves (`take_over`,
 `move_to_new_host`). Leave and End Session end it; a guest's project stays, read-only (`cowork::GUEST`), to save as a file of its own. The title and the top bar say whose session it is
@@ -389,7 +389,7 @@ what they look at and their name.
 **The shared AI chat** (round 6; `cowork/ai.rs`, `app/cowork/ai.rs`, the panel in `ui/assistant.rs`, which draws with `ui/assistant/thread.rs` and `composer.rs`), as egui's `cowork/chat.rs`. The host's chat is everyone's: a guest's
 message (`Joined::say`) arrives as `Happened::ChatSay` and runs in the host's window as the guest's (`Chat::send_shared`: its edits are the guest's, its undo step is `Assistant (Bo): ...`, and a guest who may only look has a turn
 that only reads, `Access::Read` in `poll_assistant`), and the host sends the whole of it after each change (`Hosting::chat`, from `cowork_chat_pump` and again right after the turn is taken, `cowork_chat_flush`). A guest's panel shows that
-(`Ai::shown`, read strictly) in place of a chat of its own, says whose key and model the turn is on, and has no New chat; its Send is `Joined::say` and its Stop `Joined::stop_chat`. The key rule is egui's, `bimcraft_cowork::live::payer`:
+(`Ai::shown`, read strictly) in place of a chat of its own, says whose key and model the turn is on, and has no New chat; its Send is `Joined::say` and its Stop `Joined::stop_chat`. The key rule is egui's, `openarchistudio_cowork::live::payer`:
 whoever has a key uses their own; one who has none is lent one, the host's while it lends (Guests without an AI key may use mine, in the host's dialog, on by default), else the first guest in join order who lends. A key never leaves its
 machine: a turn on a guest's key asks that guest's window for each reply (`AiRequest`, answered by `ai_reply` from a thread, at most 30 a minute), and before it pays for someone else's message its owner is asked once a session (Lend your AI key?; the
 Co-Work dialog keeps a standing Ask me first, Always or Never). The first message of a session is the agreement to where messages go (`State::agreed_in`). A handover carries the chat (`Chat::to_saved` into the message, `restore` in the new host's

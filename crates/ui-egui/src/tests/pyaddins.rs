@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::dock::{Docking, Palette, Policy, Side};
-use bimcraft_pyaddins::{Button, Store};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_pyaddins::{Button, Store};
 
 /// The app on `script`'s model, with a PyAddins folder of its own.
 fn with_folder(script: &str) -> (Harness<'static, BimApp>, tempfile::TempDir, Store) {
@@ -22,7 +22,7 @@ fn folder(mut h: Harness<'static, BimApp>) -> (Harness<'static, BimApp>, tempfil
 }
 
 fn has_python() -> bool {
-    match bimcraft_pyaddins::python::find(None) {
+    match openarchistudio_pyaddins::python::find(None) {
         Ok(_) => true,
         Err(e) => {
             eprintln!("skipped, no Python here: {e}");
@@ -64,7 +64,7 @@ fn wall_count(h: &Harness<BimApp>) -> usize {
 
 const ROW: &str = r#""""Walls in a row, one above the other."""
 __title__ = "Row of Walls"
-import bimcraft as bc
+import openarchistudio as bc
 
 def main(count: int = 2, length: bc.Length = 3000):
     """Walls in a row.
@@ -177,7 +177,7 @@ fn a_ribbon_button_runs_with_its_values_a_failure_says_its_line_and_restart_runs
     until_done(&mut h);
     assert_eq!(wall_count(&h), walls + 8, "the same values again");
     // A script that fails: the status says why, by the script's line.
-    store.save("Broken", "import bimcraft as bc\nbc.door(at=[99000, 99000])\n").unwrap();
+    store.save("Broken", "import openarchistudio as bc\nbc.door(at=[99000, 99000])\n").unwrap();
     store.set_button(Button::from_json(&json!({"label": "Broken Door", "script": "Broken"})).unwrap()).unwrap();
     h.state_mut().pyaddins.reload();
     h.run();
@@ -217,8 +217,8 @@ fn stop_ends_a_script_that_would_run_forever() {
 #[test]
 fn the_pyaddins_tools_and_their_shortcuts_are_in_both_profiles() {
     for rev in [false, true] {
-        let (mut h, _dir, store) = folder(if rev { app(BOX) } else { bimcraft(BOX) });
-        // The tab: the ribbon's in Rev, the Tools palette's rail in BIMCraft.
+        let (mut h, _dir, store) = folder(if rev { app(BOX) } else { openarchistudio(BOX) });
+        // The tab: the ribbon's in Rev, the Tools palette's rail in OpenArchiStudio.
         press(&mut h, "PyAddins");
         assert_eq!(h.state().tab, Tab::PyAddins, "rev {rev}");
         for tool in ["Player", "Python", "New Script", "Folder", "Restart"] {
@@ -497,8 +497,8 @@ fn the_python_dialog_sets_an_editor_and_offers_the_skill_for_agents() {
     press(&mut h, "PyAddins");
     press(&mut h, "Python");
     assert!(h.query_by_label_contains("Install Skill").is_some() || h.query_by_label("Reinstall Skill").is_some());
-    assert!(h.query_by_label_contains("claude mcp add bimcraft").is_some());
-    assert!(h.query_by_label_contains("codex mcp add bimcraft").is_some());
+    assert!(h.query_by_label_contains("claude mcp add openarchistudio").is_some());
+    assert!(h.query_by_label_contains("codex mcp add openarchistudio").is_some());
     h.get_by_role_and_label(Role::TextInput, "Editor").focus();
     h.run();
     h.get_by_role_and_label(Role::TextInput, "Editor").type_text("kate");

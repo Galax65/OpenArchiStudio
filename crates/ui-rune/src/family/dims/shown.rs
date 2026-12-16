@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::family::constraints::{self, DimMark};
-use bimcraft_core::family::views::{self as fv, Which};
-use bimcraft_core::family::{DimKind, DimRef, DimView, FamilyDimension};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::render::Prim;
+use openarchistudio_core::family::constraints::{self, DimMark};
+use openarchistudio_core::family::views::{self as fv, Which};
+use openarchistudio_core::family::{DimKind, DimRef, DimView, FamilyDimension};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::render::Prim;
 
 use super::AlignLock;
 use super::geom::{V, padlock_spot, v, within};

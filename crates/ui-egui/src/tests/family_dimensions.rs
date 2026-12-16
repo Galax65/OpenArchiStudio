@@ -4,9 +4,9 @@
 //! satisfied" with Remove Constraints or Cancel, and a reload whose dimensions measure to nothing (T14).
 use super::family_views::{click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimRef, Extent};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimRef, Extent};
 use std::collections::BTreeMap;
 
 const LEFT: &str = "11111111-1111-4111-8111-000000000001";
@@ -24,7 +24,7 @@ fn family(dims: &str) -> String {
 const WIDTH: &str = r#"{"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}, {"plane": "11111111-1111-4111-8111-000000000002"}], "at": [0, -700, 0], "label": "Width"}"#;
 const EQ: &str = r#"{"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}, {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}, {"plane": "11111111-1111-4111-8111-000000000002"}], "at": [0, -1000, 0]}"#;
 
-fn g(s: &str) -> bimcraft_core::ids::Guid {
+fn g(s: &str) -> openarchistudio_core::ids::Guid {
     serde_json::from_value(json!(s)).unwrap()
 }
 
@@ -69,7 +69,7 @@ fn aligned_dimension_picks_two_planes_and_a_label_from_the_options_bar_flexes_th
     let dims = editor(&h).dimensions.clone();
     assert_eq!(dims.len(), 1, "placed by a click on nothing");
     assert_eq!(dims[0].refs, vec![DimRef::Plane(g(LEFT)), DimRef::Plane(g(RIGHT))]);
-    assert_eq!(dims[0].view, bimcraft_core::family::DimView::Plan);
+    assert_eq!(dims[0].view, openarchistudio_core::family::DimView::Plan);
     // Escape leaves the tool; a click on its line selects it, and the Options Bar labels it.
     key(&mut h, Key::Escape);
     assert!(editor(&h).views.dimensioning.is_none());
@@ -112,7 +112,7 @@ fn create_parameter_labels_a_dimension_and_a_label_that_adds_nothing_is_over_con
     assert!(editor(&h).views.creating.is_none());
     assert_eq!(editor(&h).dimensions[1].label.as_deref(), Some("Span"));
     let ed = editor(&h);
-    assert_eq!(ed.values().get("Span"), Some(&bimcraft_core::family::Val::Number(1400.0)));
+    assert_eq!(ed.values().get("Span"), Some(&openarchistudio_core::family::Val::Number(1400.0)));
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn a_selected_strings_padlocks_and_eq_constrain_it_and_one_too_many_is_refused()
     assert!(editor(&h).dimensions[0].equal, "EQ on");
     // The first segment's padlock, under it: locked at its length.
     click_off(&mut h, [-250.0, -1000.0, 0.0], vec2(0.0, 16.0));
-    assert_eq!(editor(&h).dimensions[0].locked, vec![bimcraft_core::model::Lock { segment: 0, length: 500.0 }]);
+    assert_eq!(editor(&h).dimensions[0].locked, vec![openarchistudio_core::model::Lock { segment: 0, length: 500.0 }]);
     // The second's too would say again what EQ and the first say: refused.
     click_off(&mut h, [250.0, -1000.0, 0.0], vec2(0.0, 16.0));
     assert_eq!(editor(&h).dimensions[0].locked.len(), 1);
@@ -147,7 +147,7 @@ fn align_moves_an_extrusions_end_onto_a_plane_and_its_padlock_locks_them() {
     click_family(&mut h, [500.0, 600.0, 0.0]);
     click_family(&mut h, [400.0, 0.0, 0.0]);
     let draft = editor(&h).draft_family().unwrap();
-    assert_eq!(draft.forms[0].to, bimcraft_core::family::Expr::Number(500.0), "the bar's end onto Right");
+    assert_eq!(draft.forms[0].to, openarchistudio_core::family::Expr::Number(500.0), "the bar's end onto Right");
     assert!(editor(&h).views.align_lock.is_some(), "its padlock, open");
     // Beside the aligned end, off its line (F7b): clicked where it shows.
     let at = editor(&h).views.offer_shown.expect("shown");
@@ -160,7 +160,7 @@ fn align_moves_an_extrusions_end_onto_a_plane_and_its_padlock_locks_them() {
     with_width.dimensions.push(serde_json::from_str(WIDTH).unwrap());
     let v = with_width.values("Large", &BTreeMap::new()).unwrap();
     let flexed = with_width.flexed(&v).unwrap();
-    let bimcraft_core::family::Expr::Number(to) = flexed.forms[0].to else { panic!("a number") };
+    let openarchistudio_core::family::Expr::Number(to) = flexed.forms[0].to else { panic!("a number") };
     assert!((to - 700.0).abs() < 1e-6, "{to}");
     // Its Properties grey the end it sets.
     assert!(editor(&h).driven_ends(0)[1].is_some());
@@ -239,10 +239,10 @@ fn a_reload_whose_dimensions_measure_to_nothing_asks_delete_dimensions_or_cancel
 }
 
 /// A box's floor plan with Width and Depth labelled and EQ, Width selected (its padlocks shown), then the same flexed to its
-/// other type, saved where `BIMCRAFT_F7_DUMP` says (only then).
+/// other type, saved where `OPENARCHISTUDIO_F7_DUMP` says (only then).
 #[test]
 fn family_dimensions_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_F7_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F7_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     const FRONT: &str = "11111111-1111-4111-8111-000000000003";
     const BACK: &str = "11111111-1111-4111-8111-000000000004";

@@ -447,7 +447,7 @@ pub fn import_for_guest(
     }
     // Give the temporary directory a content prefix. Importers still see the guest's sanitized file name.
     let key = crate::central::folder::content_name(&bytes, "tmp")?;
-    let prefix = format!("bimcraft-cowork-{}-", &key[..12]);
+    let prefix = format!("openarchistudio-cowork-{}-", &key[..12]);
     let dir = tempfile::Builder::new().prefix(&prefix).tempdir().map_err(|e| format!("the host couldn't keep the file: {e}"))?;
     let path = dir.path().join(&name);
     std::fs::write(&path, bytes).map_err(|e| format!("the host couldn't keep the file: {e}"))?;

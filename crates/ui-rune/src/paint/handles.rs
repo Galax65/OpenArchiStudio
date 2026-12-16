@@ -2,8 +2,8 @@
 //! element would take with that end filled. After the egui window's `grip_overlay`, which also draws the element's outline as it
 //! would stand and a ruler with graduations; here the line and the reading beside the end (`App::grip_reading`).
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::render::View;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::render::View;
 use rune::{LineCap, Shape};
 
 use super::{Painted, Palette, points, reaches};

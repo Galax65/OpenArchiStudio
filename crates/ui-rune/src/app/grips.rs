@@ -1,9 +1,9 @@
 //! The grips in the app: which element has them, the press that takes one, the drag that follows the pointer with the snap from the
 //! end that stays, and the `move` it ends in. A child of `app` so it reaches the private handlers (`run`); `app.rs` only declares it.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::snap;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::snap;
 
 use super::App;
 use super::framing::{grip_box, grip_points, system_box};

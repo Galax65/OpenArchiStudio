@@ -1,6 +1,6 @@
-use bimcraft_core::geom::P2;
-use bimcraft_core::shortcuts;
-use bimcraft_core::snap::Kind as Snap;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::shortcuts;
+use openarchistudio_core::snap::Kind as Snap;
 
 use super::*;
 use crate::select::How;

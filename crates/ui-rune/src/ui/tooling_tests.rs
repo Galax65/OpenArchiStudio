@@ -1,8 +1,8 @@
 //! The tools through the window, headless: Rune's own `Runtime` on the app's real state and view, taps on the plan, the keys and the
 //! Draw panel's shape bar. The plan is zoomed out first, so there is free canvas round the house where the points can go.
 
-use bimcraft_core::draw::Shape;
-use bimcraft_core::model::Element;
+use openarchistudio_core::draw::Shape;
+use openarchistudio_core::model::Element;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::view;

@@ -60,9 +60,9 @@ pub struct Favorites {
     pub title_blocks: BTreeMap<String, TitleBlockEntry>,
 }
 
-/// Where the user's favorites are kept: where `BIMCRAFT_FAVORITES` says, else in the user's own configuration folder.
+/// Where the user's favorites are kept: where `OPENARCHISTUDIO_FAVORITES` says, else in the user's own configuration folder.
 pub fn default_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("BIMCRAFT_FAVORITES").filter(|p| !p.is_empty()) {
+    if let Some(path) = std::env::var_os("OPENARCHISTUDIO_FAVORITES").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(path));
     }
     let home = || std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
@@ -199,7 +199,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("bimcraft-fav-{name}-{}", std::process::id()))
+        std::env::temp_dir().join(format!("openarchistudio-fav-{name}-{}", std::process::id()))
     }
 
     #[test]

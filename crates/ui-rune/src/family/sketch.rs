@@ -2,7 +2,7 @@
 //! uses): Create > Extrusion, Blend, Revolve, Sweep and Swept Blend, solid or void, sketched on the work plane in a plan, an elevation or {3D};
 //! Edit Extrusion and the others on a form drawn again; Finish Edit Mode, which checks the lines as the core does and puts the form in the
 //! draft as one step of its history, and Cancel Edit Mode, which leaves the draft as it was. While a sketch is open the canvas is the
-//! sketch's (`ui/family/sketch.rs`): its clicks draw, with the core's shapes (`bimcraft_core::draw`) and the core's snapping
+//! sketch's (`ui/family/sketch.rs`): its clicks draw, with the core's shapes (`openarchistudio_core::draw`) and the core's snapping
 //! (`snap::among`, over `Family::sketch_targets`).
 //!
 //! This module holds what needs no window: `lines.rs` the lines on screen (picked, wrong, a grip dragged), `form.rs` the form being sketched

@@ -5,7 +5,7 @@ use super::family_selection::{ELL, command};
 use super::family_views::{click_family, editor, open, view};
 use super::*;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::views::Which;
 
 fn ell() -> Harness<'static, BimApp> {
     let (mut h, _) = open(ELL, "Ell");

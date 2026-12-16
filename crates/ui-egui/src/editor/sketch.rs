@@ -2,21 +2,21 @@
 //! Void Forms') sketches on the view's work plane, in a plan or an elevation that sees the plane flat, or in {3D}; Edit
 //! Extrusion and Edit Revolve sketch a selected form's lines again. The lines are the project's sketch's (`crate::sketch::Sketch`:
 //! its lines, picks, grips, local undo and paint), in the host plane's own axes, drawn with the Draw panel's shapes
-//! (`bimcraft_core::draw`); a revolve's Axis Line is one more line, marked. Finish Edit Mode checks them as the core does
+//! (`openarchistudio_core::draw`); a revolve's Axis Line is one more line, marked. Finish Edit Mode checks them as the core does
 //! (`family::sketch::finish_check`), refusing with what to fix and leaving the draft as it was, and on success puts the form
 //! in the draft, one step of its history; Cancel Edit Mode leaves the draft as it was. A line kept from the form keeps its id,
 //! its GUID and, unmoved, its formulas.
 use super::*;
-use bimcraft_core::curves::Curve;
-use bimcraft_core::draw::{self as shapes, Options, Shape};
-use bimcraft_core::family::forms::{self as forms, FormKind, Swept};
-use bimcraft_core::family::sketch::{self as fs, FormLine};
-use bimcraft_core::family::views::{Staged, Which};
-use bimcraft_core::family::{DimKind, DimRef, DimView, Extent, FamilyDimension, Frame, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::sketch::SketchLine;
 use egui::Pos2;
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::draw::{self as shapes, Options, Shape};
+use openarchistudio_core::family::forms::{self as forms, FormKind, Swept};
+use openarchistudio_core::family::sketch::{self as fs, FormLine};
+use openarchistudio_core::family::views::{Staged, Which};
+use openarchistudio_core::family::{DimKind, DimRef, DimView, Extent, FamilyDimension, Frame, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::sketch::SketchLine;
 
 use crate::icons::Icon;
 use crate::ribbon;
@@ -98,7 +98,7 @@ pub(crate) struct FormSketch {
     /// Where the cursor is on the plane, for the preview, snapped.
     pub(crate) hover: Option<P2>,
     /// What the cursor snapped to, for its marker.
-    found: Option<bimcraft_core::snap::Found>,
+    found: Option<openarchistudio_core::snap::Found>,
     /// Chain: a line or an arc drawn starts the next where it ends (the Options Bar's, for the session).
     pub(crate) chain: bool,
     /// What the sketch snaps to (`Family::sketch_targets`), and the draft it was found for.
@@ -144,7 +144,7 @@ pub(crate) struct FormSketch {
     /// clicked is let go, so a boundary or a start that moved or went isn't used.
     pub(crate) edit_seen: Option<(Vec<SketchLine>, std::collections::BTreeSet<usize>)>,
     /// Paste following the pointer: the lines copied, their middle where the pointer is.
-    pub(crate) pasting: Option<bimcraft_core::family::clipboard::SketchClip>,
+    pub(crate) pasting: Option<openarchistudio_core::family::clipboard::SketchClip>,
     /// A Sweep's or a Swept Blend's mode inside its mode: Sketch Path or Edit Profile, open; none, the sweep's own
     /// (Modify | Sweep), which draws nothing.
     pub(crate) nested: Option<Nested>,
@@ -325,8 +325,8 @@ impl FormSketch {
 
     /// What the cursor snaps to now, if anything.
     #[cfg(test)]
-    pub(crate) fn snapped(&self) -> Option<bimcraft_core::snap::Found> {
-        self.found.filter(|f| f.kind != bimcraft_core::snap::Kind::Free)
+    pub(crate) fn snapped(&self) -> Option<openarchistudio_core::snap::Found> {
+        self.found.filter(|f| f.kind != openarchistudio_core::snap::Kind::Free)
     }
 
     /// The lines of the profile: all but the axis.
@@ -383,7 +383,7 @@ impl FormSketch {
             return;
         }
         for c in curves {
-            for piece in bimcraft_core::curves::explode(&c) {
+            for piece in openarchistudio_core::curves::explode(&c) {
                 let end = piece.end();
                 let way = piece.tangent(piece.domain().1);
                 // A GUID of its own as it is drawn, so a dimension can name it while sketching.
@@ -711,7 +711,7 @@ impl FamilyEditor {
         if let (Some(which), Some(f)) = (self.views.shown, frame)
             && !flat(which, &f)
         {
-            let mut views: Vec<Option<Which>> = bimcraft_core::family::views::flat_views(f.z).into_iter().map(Some).collect();
+            let mut views: Vec<Option<Which>> = openarchistudio_core::family::views::flat_views(f.z).into_iter().map(Some).collect();
             if views.is_empty() {
                 views.push(None);
             }
@@ -738,7 +738,7 @@ impl FamilyEditor {
 
     /// Finish Edit Mode in Sketch Path or Edit Profile: the path checked to chain (a Swept Blend's, one line or one
     /// arc), a profile to close into loops; then back to the sweep's own mode. Refused, saying why, the lines at fault red.
-    fn finish_nested(&mut self, units: bimcraft_core::units::Units) -> Result<(), String> {
+    fn finish_nested(&mut self, units: openarchistudio_core::units::Units) -> Result<(), String> {
         let Some(s) = self.sketch.as_mut() else { return Ok(()) };
         check_part(s, s.part, units)?;
         s.nested = None;
@@ -960,7 +960,7 @@ impl FamilyEditor {
     /// Finish Edit Mode: the lines checked as the core checks a sketch, and the form they make built with the family; then
     /// put in the draft (a new one last, an edited one where it was, keeping its id and GUID) and selected. Refused, saying
     /// what to fix (the lines it is about shown in red, the part they are in put on screen), the draft left as it was.
-    pub(crate) fn finish_form_sketch(&mut self, units: bimcraft_core::units::Units) -> Result<(), String> {
+    pub(crate) fn finish_form_sketch(&mut self, units: openarchistudio_core::units::Units) -> Result<(), String> {
         let Some(s) = self.sketch.as_mut() else { return Ok(()) };
         // Every line a GUID of its own (F7b), so a lock or a dimension can name it: one drawn new gets a new one.
         for l in s.sketch.lines.iter_mut().chain(s.parts.iter_mut().flatten()).filter(|l| l.guid.is_nil()) {
@@ -1006,16 +1006,16 @@ impl FamilyEditor {
         if let Some(i) = index {
             let values = self.values();
             let f = self.family()?;
-            if let Some(bimcraft_core::family::Mark::Fill { rings, .. }) = f.symbol_mark(i, &values, None)? {
+            if let Some(openarchistudio_core::family::Mark::Fill { rings, .. }) = f.symbol_mark(i, &values, None)? {
                 for ring in &rings {
-                    lines.extend(bimcraft_core::geom::ring_edges(ring).map(|(a, b)| SketchLine::new(a, b)));
+                    lines.extend(openarchistudio_core::geom::ring_edges(ring).map(|(a, b)| SketchLine::new(a, b)));
                 }
             }
         }
         if !matches!(self.views.shown, Some(Which::Plan | Which::Ceiling)) {
             self.views.show(Some(Which::Plan));
         }
-        self.start_form_sketch(None, FormKind::Extrusion, false, PlaneRef::Plane(bimcraft_core::family::REF_LEVEL), lines);
+        self.start_form_sketch(None, FormKind::Extrusion, false, PlaneRef::Plane(openarchistudio_core::family::REF_LEVEL), lines);
         if let Some(s) = self.sketch.as_mut() {
             s.region = Some(index);
         }
@@ -1025,11 +1025,11 @@ impl FamilyEditor {
     /// Finish Edit Mode for a region symbol: the lines checked as a filled region's sketch is (closed loops that don't cross,
     /// holes and islands as they nest), each loop as its points (an arc as its chords), the region's; a new region symbol
     /// last, selected, or the one edited keeping all else it has (its pattern, colour, Visible and the rest).
-    fn finish_region(&mut self, index: Option<usize>, units: bimcraft_core::units::Units) -> Result<(), String> {
-        use bimcraft_core::family::{MAX_LOOP_POINTS, MAX_LOOPS};
+    fn finish_region(&mut self, index: Option<usize>, units: openarchistudio_core::units::Units) -> Result<(), String> {
+        use openarchistudio_core::family::{MAX_LOOP_POINTS, MAX_LOOPS};
         let Some(s) = self.sketch.as_mut() else { return Ok(()) };
         let lines = s.boundary();
-        let profile = match bimcraft_core::sketch::solve(&lines) {
+        let profile = match openarchistudio_core::sketch::solve(&lines) {
             Ok(p) => p,
             Err(problems) => {
                 s.sketch.wrong = problems.iter().flat_map(|p| p.lines()).collect();
@@ -1068,7 +1068,7 @@ impl FamilyEditor {
 
     /// Finish Edit Mode for a Blend, a Sweep or a Swept Blend (F6): each part checked (a Blend's base and top, a sweep's path
     /// as one chain and its profiles closed), then the form made of them all.
-    fn finish_f6(&mut self, units: bimcraft_core::units::Units) -> Result<(), String> {
+    fn finish_f6(&mut self, units: openarchistudio_core::units::Units) -> Result<(), String> {
         let Some(s) = self.sketch.as_mut() else { return Ok(()) };
         let kind = s.kind;
         let parts: Vec<Part> = match kind {
@@ -1278,7 +1278,7 @@ impl FamilyEditor {
         painter: &egui::Painter,
         st: &Staged,
         which: Which,
-        view: &bimcraft_core::render::View,
+        view: &openarchistudio_core::render::View,
         pane: Rect,
         pick_view: &dyn Fn(Pos2) -> Option<PickedInView>,
     ) -> Option<String> {
@@ -1325,7 +1325,7 @@ impl FamilyEditor {
         ui: &Ui,
         response: &egui::Response,
         painter: &egui::Painter,
-        cam: &bimcraft_core::view3d::Camera,
+        cam: &openarchistudio_core::view3d::Camera,
         size: [u32; 2],
         pane: Rect,
     ) -> Option<String> {
@@ -1388,7 +1388,7 @@ impl FamilyEditor {
             let at = P2(f64::from(p.x), f64::from(p.y));
             let near = edges
                 .iter()
-                .filter_map(|e| Some((bimcraft_core::geom::dist_to_segment(at, shown(e.0)?, shown(e.1)?), *e)))
+                .filter_map(|e| Some((openarchistudio_core::geom::dist_to_segment(at, shown(e.0)?, shown(e.1)?), *e)))
                 .filter(|(d, _)| *d <= f64::from(REACH))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let (_, edge) = near.ok_or_else(|| t("Pick a reference plane, a reference line or a form's edge in the view.").to_string())?;
@@ -1451,11 +1451,11 @@ impl FamilyEditor {
             || s.sketch.drag.is_some()
             || super::modify::snaps_points(s.edit)
             || s.pasting.is_some();
-        let snap = |s: &FormSketch, raw: P2| -> bimcraft_core::snap::Found {
+        let snap = |s: &FormSketch, raw: P2| -> openarchistudio_core::snap::Found {
             let own: Vec<Curve> = s.sketch.lines.iter().map(|l| l.curve.clone()).collect();
             let (traces, segments) = s.targets.as_ref().map(|(_, t)| (t.traces.as_slice(), t.segments.as_slice())).unwrap_or_default();
-            let reach = bimcraft_core::snap::Reach { point: reach, line: reach };
-            bimcraft_core::snap::among(traces, segments, &own, raw, reach, &s.points, square, &snaps)
+            let reach = openarchistudio_core::snap::Reach { point: reach, line: reach };
+            openarchistudio_core::snap::among(traces, segments, &own, raw, reach, &s.points, square, &snaps)
         };
         let found = response.hover_pos().and_then(at).filter(|_| snapping).map(|raw| snap(s, raw));
         let hover = found.map(|f| f.at).or_else(|| response.hover_pos().and_then(at));
@@ -1611,7 +1611,7 @@ impl FamilyEditor {
                     return Some(t("Pick a straight line of the sketch: it moves onto the reference.").to_string());
                 };
                 let was = (s.sketch.lines[target].start(), s.sketch.lines[target].end());
-                match bimcraft_core::align::sketch_lines(&s.sketch.lines, target, line, was, fixed) {
+                match openarchistudio_core::align::sketch_lines(&s.sketch.lines, target, line, was, fixed) {
                     Ok(lines) => {
                         s.sketch.lines = lines;
                         s.sketch.changed();
@@ -1626,7 +1626,7 @@ impl FamilyEditor {
                             refs: vec![reference, DimRef::Sketch(s.guid, l.guid)],
                             at: st.from_view(which, q),
                             label: None,
-                            locked: vec![bimcraft_core::model::Lock { segment: 0, length: 0.0 }],
+                            locked: vec![openarchistudio_core::model::Lock { segment: 0, length: 0.0 }],
                             equal: false,
                             alignment: true,
                             kind: DimKind::Aligned,
@@ -1716,7 +1716,7 @@ impl FamilyEditor {
         let values = self.values();
         let Ok(loops) = f.loops(&mut reader(&values)) else { return Vec::new() };
         let Some(first) = loops.first() else { return Vec::new() };
-        let c = bimcraft_core::geom::centroid(&first.outer);
+        let c = openarchistudio_core::geom::centroid(&first.outer);
         let Ok(family) = self.family() else { return Vec::new() };
         let key = self.drive_key(&family);
         let mut out = Vec::new();
@@ -1827,7 +1827,7 @@ pub(crate) fn prompt(s: &FormSketch, o: &super::modify::Options) -> &'static str
 
 /// The Options Bar while a form is sketched: Depth (an extrusion's End less its Start: typed, Start stays and End moves),
 /// a polygon's sides, a fixed Radius and Offset, as the project's Draw panel has them.
-pub(crate) fn options_bar(ui: &mut Ui, ed: &mut FamilyEditor, units: bimcraft_core::units::Units) {
+pub(crate) fn options_bar(ui: &mut Ui, ed: &mut FamilyEditor, units: openarchistudio_core::units::Units) {
     let values = ed.values();
     let flat_view = ed.views.shown.is_some();
     let Some(s) = ed.sketch.as_mut() else { return };
@@ -1916,7 +1916,7 @@ fn mark_profile_plane(painter: &egui::Painter, at: &dyn Fn(P2) -> Option<Pos2>, 
 
 /// Part `p` of sketch `s` checked as Finish checks it: a sweep's path to chain (a Swept Blend's, one line or one arc),
 /// anything else to close into loops. Refused, saying why, the lines at fault red where the part is on screen.
-fn check_part(s: &mut FormSketch, p: Part, units: bimcraft_core::units::Units) -> Result<(), String> {
+fn check_part(s: &mut FormSketch, p: Part, units: openarchistudio_core::units::Units) -> Result<(), String> {
     let kind = s.kind;
     let lines: Vec<SketchLine> = s.part_lines(p).to_vec();
     if p == Part::Main && kind.swept() {
@@ -2211,7 +2211,7 @@ impl BimApp {
     }
 
     /// Finish or Cancel Edit Mode clicked: of Sketch Path or Edit Profile where one is open, else of the form.
-    fn sketch_mode_done(&mut self, ed: &mut FamilyEditor, finish: bool, cancel: bool, units: bimcraft_core::units::Units) {
+    fn sketch_mode_done(&mut self, ed: &mut FamilyEditor, finish: bool, cancel: bool, units: openarchistudio_core::units::Units) {
         if finish {
             match ed.finish_form_sketch(units) {
                 Ok(()) => self.status = Status::default(),

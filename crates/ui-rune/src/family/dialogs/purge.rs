@@ -2,7 +2,7 @@
 //! families nested in it, offered unticked; OK takes the ticked ones out of the draft as one `family` command (`delete_parameter` and
 //! `delete_nested`), one step of the family's history. The project's own components say which parameters hold values.
 
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::model::{Element, Model};
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 

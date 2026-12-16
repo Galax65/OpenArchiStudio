@@ -166,7 +166,7 @@ struct Viewpoint {
 
 #[derive(Serialize)]
 struct Camera {
-    /// In BIMCraft millimetres; BCF coordinates are in metres.
+    /// In OpenArchiStudio millimetres; BCF coordinates are in metres.
     eye: P3,
     direction: P3,
     up: P3,
@@ -335,10 +335,12 @@ fn index(federation: &crate::link::Federation) -> BTreeMap<Guid, Vec<Id>> {
 fn resolve(r: &Component, f: &crate::link::Federation, ids: &BTreeMap<Guid, Vec<Id>>) -> Option<Id> {
     let guid = crate::ifc::expand(&r.ifc_guid).map(Guid::from_u128).or_else(|| Guid::parse(&r.authoring_tool_id))?;
     let candidates = ids.get(&guid)?;
-    if r.originating_system == "BIMCraft host" {
+    if matches!(r.originating_system.as_str(), "OpenArchiStudio host" | "BIMCraft host") {
         return candidates.iter().copied().find(|id| !crate::link::is_linked(*id));
     }
-    if let Some(path) = r.originating_system.strip_prefix("BIMCraft link: ") {
+    if let Some(path) =
+        r.originating_system.strip_prefix("OpenArchiStudio link: ").or_else(|| r.originating_system.strip_prefix("BIMCraft link: "))
+    {
         let authored = Guid::parse(&r.authoring_tool_id);
         let matches = |id: Id| {
             f.origins

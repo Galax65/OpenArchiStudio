@@ -3,9 +3,9 @@
 //! or a member. The core owns the systems (`framing_system`, `framing_members`, `framing`); everything here is either the
 //! window's own state or a reading of the model for a dialog.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, FramingRule, Model, SystemKind};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, FramingRule, Model, SystemKind};
 use serde_json::Value;
 
 /// A contour being drawn: the system it draws, and whether that system was made for it (so Cancel takes it away).
@@ -69,7 +69,7 @@ pub fn selected_member(m: &Model, selection: &[Id]) -> Option<Id> {
 }
 
 /// The framing system `id`, if it is one.
-pub fn system(m: &Model, id: Id) -> Option<&bimcraft_core::model::FramingSystem> {
+pub fn system(m: &Model, id: Id) -> Option<&openarchistudio_core::model::FramingSystem> {
     match m.elements.get(id) {
         Some(Element::FramingSystem(sys)) => Some(sys),
         _ => None,
@@ -143,7 +143,7 @@ pub fn start_rule(m: &Model, type_name: Option<&str>) -> FramingRule {
 
 /// The roles a member may take, in the order the lists give them.
 pub fn roles() -> Vec<&'static str> {
-    bimcraft_core::framing::Role::ALL.iter().map(|r| r.name()).collect()
+    openarchistudio_core::framing::Role::ALL.iter().map(|r| r.name()).collect()
 }
 
 /// A role's label for a person, from its core name (`bottom_plate` → `Bottom Plate`).
@@ -241,7 +241,7 @@ pub fn system_report(m: &Model, id: Id) -> Option<String> {
         out.push_str(&format!("Location: {}, {}\n", at[0], at[1]));
     }
     out.push_str(&format!("Type: {}\n\n", sys.type_name));
-    let members: Vec<&bimcraft_core::model::FramingMember> = m
+    let members: Vec<&openarchistudio_core::model::FramingMember> = m
         .elements
         .values()
         .filter_map(|e| match e {

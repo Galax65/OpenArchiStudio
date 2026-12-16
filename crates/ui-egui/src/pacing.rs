@@ -1,10 +1,10 @@
 //! How the window's frames reach the screen. On Linux and macOS the system's vertical sync paces them (wgpu's `AutoVsync`). On
-//! Windows it doesn't: measured with `bimcraft --bench` on a Radeon RX 590 at 59 Hz (2026-11-15), a frame that took the window
+//! Windows it doesn't: measured with `openarchistudio --bench` on a Radeon RX 590 at 59 Hz (2026-11-15), a frame that took the window
 //! 2 to 4 ms came every 31 ms over Vulkan with vsync, every 33 to 47 ms over OpenGL and every 265 ms over DirectX 12, whatever the
 //! frame latency or the timer's resolution; without vsync the same frames came every 1.3 to 3.6 ms. So on Windows the window
 //! presents without the driver's vsync (DirectX 12's Mailbox, which never tears; Immediate elsewhere, which may tear, Mailbox or
 //! Fifo where that is missing) and paces itself to the monitor's refresh rate, so a view that keeps asking for frames never runs faster than the
-//! screen shows them. `BIMCRAFT_VSYNC=1` keeps the driver's vsync, as before.
+//! screen shows them. `OPENARCHISTUDIO_VSYNC=1` keeps the driver's vsync, as before.
 //!
 //! **No graphics card.** On a machine without one wgpu draws on a software adapter: Direct3D's WARP ("Microsoft Basic Render
 //! Driver") on Windows, llvmpipe or lavapipe on Linux. Measured on a two-core Windows 11 VM with WARP (2026-11-24, 0.12.0), a frame
@@ -48,9 +48,9 @@ pub fn policy(windows: bool, driver_vsync: bool) -> Policy {
     }
 }
 
-/// This system's policy: the environment's `BIMCRAFT_VSYNC` (anything but empty or `0`) keeps the driver's vsync.
+/// This system's policy: the environment's `OPENARCHISTUDIO_VSYNC` (anything but empty or `0`) keeps the driver's vsync.
 pub fn system_policy() -> Policy {
-    let driver = std::env::var("BIMCRAFT_VSYNC").is_ok_and(|v| !v.is_empty() && v != "0");
+    let driver = std::env::var("OPENARCHISTUDIO_VSYNC").is_ok_and(|v| !v.is_empty() && v != "0");
     policy(cfg!(windows), driver)
 }
 
@@ -154,16 +154,16 @@ pub fn counts_as_failure(status: &eframe::wgpu::CurrentSurfaceTexture) -> bool {
     !matches!(status, S::Success(_) | S::Suboptimal(_) | S::Occluded)
 }
 
-/// The adapter `BIMCRAFT_SOFTWARE=1` draws on, among adapters of these types and names: the first software one
+/// The adapter `OPENARCHISTUDIO_SOFTWARE=1` draws on, among adapters of these types and names: the first software one
 /// ([`software`]), DirectX 12's WARP on Windows, lavapipe or llvmpipe on Linux. None where the system has none.
 pub fn software_choice<'a>(adapters: impl IntoIterator<Item = (DeviceType, &'a str)>) -> Option<usize> {
     adapters.into_iter().position(|(kind, name)| software(kind, name))
 }
 
-/// Whether the environment asks for a software adapter (`BIMCRAFT_SOFTWARE`, anything but empty or `0`): the user's own choice,
+/// Whether the environment asks for a software adapter (`OPENARCHISTUDIO_SOFTWARE`, anything but empty or `0`): the user's own choice,
 /// as `WGPU_BACKEND` is, never kept. It shows on a machine with a graphics card what a machine without one does.
 pub fn software_asked() -> bool {
-    std::env::var("BIMCRAFT_SOFTWARE").is_ok_and(|v| !v.is_empty() && v != "0")
+    std::env::var("OPENARCHISTUDIO_SOFTWARE").is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
 /// The time between frames for a monitor of `millihertz` (none where it doesn't say).
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn windows_presents_without_the_drivers_vsync_and_paces_itself_and_other_systems_keep_vsync() {
         assert_eq!(policy(true, false), Policy { start: PresentMode::AutoNoVsync, paced: true });
-        assert_eq!(policy(true, true), Policy { start: PresentMode::AutoVsync, paced: false }, "BIMCRAFT_VSYNC keeps the driver's");
+        assert_eq!(policy(true, true), Policy { start: PresentMode::AutoVsync, paced: false }, "OPENARCHISTUDIO_VSYNC keeps the driver's");
         assert_eq!(policy(false, false), Policy { start: PresentMode::AutoVsync, paced: false });
         assert_eq!(present_for(Backend::Dx12, PresentMode::AutoNoVsync), PresentMode::Mailbox, "DirectX 12 never tears");
         assert_eq!(present_for(Backend::Vulkan, PresentMode::AutoNoVsync), PresentMode::AutoNoVsync);

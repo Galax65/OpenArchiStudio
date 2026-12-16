@@ -169,7 +169,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   server.headersTimeout = 10_000;
   server.keepAliveTimeout = 5_000;
   const port = Number(process.env.PORT) || 8080;
-  server.listen(port, "0.0.0.0", () => console.log(`BIMCraft website on port ${port}`));
+  server.listen(port, "0.0.0.0", () => console.log(`OpenArchiStudio website on port ${port}`));
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.on(signal, () => {
       server.close(() => process.exit(0));

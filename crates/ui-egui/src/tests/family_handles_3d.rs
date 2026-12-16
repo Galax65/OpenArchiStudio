@@ -4,11 +4,11 @@
 //! not turning (`family_handle_params.rs`); Escape mid-drag puts the form back; a drag is one step Undo takes back. A sweep has no handles.
 use super::family_views::{editor, view};
 use super::*;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{Expr, Family};
 use egui::accesskit::Role;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{Expr, Family};
 
 fn button(h: &mut Harness<BimApp>, label: &str) {
     h.get_by_role_and_label(Role::Button, label).click();
@@ -23,7 +23,7 @@ fn sketched(kind: &str) -> Harness<'static, BimApp> {
 }
 
 fn sketched_in(mut h: Harness<'static, BimApp>, kind: &str) -> Harness<'static, BimApp> {
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     view(&mut h, Some(Which::Plan));
     button(&mut h, kind);
@@ -224,7 +224,7 @@ fn in_3d_a_blends_base_side_drags_its_top_staying() {
 #[test]
 fn a_sweep_has_no_handles_in_plan_or_3d() {
     let (mut h, _) = super::family_views::open(r#"family {"name": "Scratch", "category": "generic", "types": {"T": {}}}"#, "Scratch");
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     view(&mut h, Some(Which::Plan));
     button(&mut h, "Sweep");
@@ -297,10 +297,10 @@ fn in_3d_escape_mid_drag_puts_the_form_back_and_a_drag_is_one_step_undo_takes_ba
 }
 
 /// A form selected with its handles in plan and in {3D}, and after a drag in {3D}, in the three looks, saved where
-/// `BIMCRAFT_HANDLES_3D_DUMP` says (only then).
+/// `OPENARCHISTUDIO_HANDLES_3D_DUMP` says (only then).
 #[test]
 fn family_handles_3d_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_HANDLES_3D_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_HANDLES_3D_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app("");

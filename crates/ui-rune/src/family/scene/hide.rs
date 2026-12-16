@@ -10,9 +10,9 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::{Expr, Family};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::{Expr, Family};
+use openarchistudio_core::ids::Guid;
 
 use crate::family::select::Selection;
 

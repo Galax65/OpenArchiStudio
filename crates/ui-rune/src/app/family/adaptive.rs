@@ -5,7 +5,7 @@
 //! commits it once, when the press is let go. `place.rs` is the Test Placement (Replay, Capture, Apply and Place Instance) and `project.rs`
 //! the project's Component tool placing an adaptive family by its points.
 
-use bimcraft_core::adaptive::{Definition, four_point_panel};
+use openarchistudio_core::adaptive::{Definition, four_point_panel};
 use rune::{Key, KeyEvent, TextEdit};
 
 use crate::app::App;

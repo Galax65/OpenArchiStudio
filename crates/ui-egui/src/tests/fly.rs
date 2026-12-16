@@ -145,13 +145,13 @@ fn a_camera_view_keeps_where_it_flew_once_it_lands_in_one_step() {
     assert_eq!(h.state().session.history().len(), undo + 1, "the flight is one step to undo");
 }
 
-/// Fly mode as the window shows it, for a person to look at: `BIMCRAFT_FLY_DUMP=<folder>` writes the 3D view flying, with the
+/// Fly mode as the window shows it, for a person to look at: `OPENARCHISTUDIO_FLY_DUMP=<folder>` writes the 3D view flying, with the
 /// banner over it and the wing lit on its bar, in each look and both profiles.
 #[test]
 fn fly_mode_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FLY_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FLY_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for (profile, mut h) in [("rev", app(BOX)), ("bimcraft", bimcraft(BOX))] {
+    for (profile, mut h) in [("rev", app(BOX)), ("openarchistudio", openarchistudio(BOX))] {
         h.set_size(vec2(1400.0, 900.0));
         h.state_mut().open_3d(None);
         h.run();

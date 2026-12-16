@@ -1,4 +1,4 @@
-//! Revit files in the window, the part that needs no window: the reader the window is given (`bimcraft-rvt`'s, which is Apache-2.0 only
+//! Revit files in the window, the part that needs no window: the reader the window is given (`openarchistudio-rvt`'s, which is Apache-2.0 only
 //! (docs/rvt-provenance.md) and so sits behind the `rvt` feature), which files are Revit's, a file read on a thread of
 //! its own behind `catch_unwind`, and what an import says about itself as text. What the window does with them (the project the file becomes,
 //! the box held over it while a file is read) is `app/revit.rs` and `ui/revit.rs`. A window with no reader (a test that gives none, a build
@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::Model;
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::Model;
 
 use crate::lang::{t, tf};
 use crate::props::names::category;
@@ -19,13 +19,13 @@ use crate::props::names::category;
 /// Reads a Revit project into a model, or says why not. It runs on a thread of its own, and may take minutes on a big file.
 pub type Importer = Arc<dyn Fn(&Path) -> Result<Imported, String> + Send + Sync>;
 
-/// The reader a window is given: `bimcraft-rvt`'s, with the file's name for the model's when the file does not name it. None in a build
+/// The reader a window is given: `openarchistudio-rvt`'s, with the file's name for the model's when the file does not name it. None in a build
 /// without the `rvt` feature.
 #[cfg(feature = "rvt")]
 pub fn reader() -> Option<Importer> {
     Some(Arc::new(|path: &Path| {
-        let stem = path.file_stem().map_or_else(|| bimcraft_i18n::ui_msg!("Project").into(), |s| s.to_string_lossy().into_owned());
-        bimcraft_rvt::import_path(path, &stem)
+        let stem = path.file_stem().map_or_else(|| openarchistudio_i18n::ui_msg!("Project").into(), |s| s.to_string_lossy().into_owned());
+        openarchistudio_rvt::import_path(path, &stem)
     }))
 }
 

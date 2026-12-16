@@ -54,7 +54,7 @@ fn differing(a: &image::RgbaImage, b: &image::RgbaImage, by: u8) -> (usize, f64)
 fn compare(name: &str, script: &str, then: &dyn Fn(&mut Harness<BimApp>)) {
     let card = window(script, None, then);
     let cpu = window(script, Some(Processor(Raster::new(2))), then);
-    if let Ok(folder) = std::env::var("BIMCRAFT_SHOTS") {
+    if let Ok(folder) = std::env::var("OPENARCHISTUDIO_SHOTS") {
         let _ = card.save(std::path::Path::new(&folder).join(format!("software-{name}-card.png")));
         let _ = cpu.save(std::path::Path::new(&folder).join(format!("software-{name}-cpu.png")));
     }

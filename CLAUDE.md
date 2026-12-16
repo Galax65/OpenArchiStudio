@@ -1,6 +1,6 @@
-# BIMCraft: instructions for agents
+# OpenArchiStudio: instructions for agents
 
-BIMCraft is a clean-room, pure-Rust BIM application following the Revit workflow, modeled on
+OpenArchiStudio is a clean-room, pure-Rust BIM application following the Revit workflow, modeled on
 [storytold/cadcraft](https://github.com/storytold/cadcraft) (the AutoCAD one). Milestone 1, the headless engine with the CLI
 and MCP server, and milestone 2, the egui desktop app, are done. What works: [docs/status.md](docs/status.md); what's missing: [ROADMAP.md](ROADMAP.md).
 
@@ -32,11 +32,11 @@ and MCP server, and milestone 2, the egui desktop app, are done. What works: [do
   `.rvt` files; a reader may read a user's file, it never bundles or extracts assets for the project. Formats come from
   public specifications (IFC4 is ISO 16739). A format with no public specification (Revit's `.rvt` and `.rfa`) may be read
   only under the fence in [docs/rvt-provenance.md](docs/rvt-provenance.md): the code is `crates/rvt`, Apache-2.0 only
-  because it holds code ported from rvt-rs, `bimcraft-core` never depends on it, and every module and format finding
+  because it holds code ported from rvt-rs, `openarchistudio-core` never depends on it, and every module and format finding
   there names its source. Assets are original or openly licensed; the lettering of drawings is drawn in code (`font.rs`), the exceptions being
   IBM Plex under the OFL, the interface's font and one text types letter notes in (`assets/fonts`, read by `text.rs`;
   `NOTICE` and each OFL.txt go in every package), and PDFium's Foxit fonts (BSD-3, `NOTICE`) for a placed PDF's text (hayro); a text type may also name a font the user's system has, read where it is and never bundled or copied into a project.
-- **The core has no UI.** `bimcraft-core` must not depend on a UI toolkit, so front ends stay swappable.
+- **The core has no UI.** `openarchistudio-core` must not depend on a UI toolkit, so front ends stay swappable.
 - **The UI is thin.** `crates/ui-egui` reads `session.model` and changes it only through `Session::execute`, never by editing
   the model. Logic any front end needs (what a plan shows, what's under the cursor) belongs in the core: the canvas draws
   `render::draw` and picks with `Drawing::pick`. UI behaviour is tested with egui_kittest: clicks at model points
@@ -80,7 +80,7 @@ lengths with `Units::parse`; files, JSON and every command stay in millimetres. 
 `language.rs`) is what its drawings print and what new names come in: the core passes the English word through
 `Language::word`. The desktop's words go through `lang::t`, `lang::tf` and `lang::tc`. Translations live in
 `translations/project/*.po` and `translations/ui/*.po`, compiled into the app with English fallback. Mark indirectly
-selected English messages with `bimcraft_i18n::msg!` (`ui_msg!` for core-owned interface labels), and run `cargo i18n update`;
+selected English messages with `openarchistudio_i18n::msg!` (`ui_msg!` for core-owned interface labels), and run `cargo i18n update`;
 see [translations](docs/areas/translations.md). The core's messages stay English, because agents read them.
 The selection is the model's, not a view's: opening any view (a plan, a section, the 3D view, a sheet, a schedule) keeps it
 (`BimApp::open_sheet`), each view shows it, and a schedule's rows (`schedule::Table::ids`, `elements` in the command's output)
@@ -92,7 +92,7 @@ Every view has the right-click menu of `context.rs`: an item is an `Action`, off
 
 One line per module: what it owns. Read its file and the named write-ups in `docs/areas/`.
 
-`crates/core` (`bimcraft-core`; its own notes: [crates/core/CLAUDE.md](crates/core/CLAUDE.md)):
+`crates/core` (`openarchistudio-core`; its own notes: [crates/core/CLAUDE.md](crates/core/CLAUDE.md)):
 
 - `commands.rs`: every command (`ALL`): what the CLI, scripts and MCP run. `engine.rs`: `Session`, which runs them (rollback, undo). `bridge.rs`: the control port's protocol, which the window and `mcp --connect` share. `cowork.rs`: what Co-Work needs of the engine: the deltas that keep a guest's copy the host's model, a guest's command on the host, each person undoing their own edits ([Co-Work](docs/areas/cowork.md)).
 - `model.rs`: the model: elements, types, `Model::check` and the queries on it. `ids.rs`: element ids and GUIDs. `library.rs`: types, materials and families as entries with ids and GUIDs.
@@ -100,7 +100,7 @@ One line per module: what it owns. Read its file and the named write-ups in `doc
 - `doors.rs`: generated sectional and roller equipment, using the model's operations and shared opening pieces ([families](docs/areas/families.md)).
 - `walls.rs` (`walls/index.rs`): wall axes, faces, mitred caps, outlines; `walls/compound.rs`: compound walls' cores at square corners; `walls/slant.rs`, `walls/profile.rs`: slanted, profiled walls. `skeleton.rs`: the straight skeleton (roofs by footprint). `stairs.rs`, `ramps.rs`, `railings.rs`: stairs, ramps, railings. `codes.rs` (`codes/`): [building codes](docs/areas/building-codes.md), five disciplines, the data in `data/codes/`. `steel.rs`, `quantities.rs`: steel list, cut plan, member quantities ([quantities](docs/areas/quantities.md)). `takeoff.rs`: material takeoffs ([quantities](docs/areas/quantities.md#material-takeoff)). `rebar.rs`: bars: lengths, weights, tubes. `reinforce.rs`: bars by rules for a host. `rebar_detail.rs`: a member's sets of bars and its detail drawing ([rebar detail](docs/areas/rebar-detail.md)). `runs.rs`: beams, pipes, conduits and the other straight runs. `glue.rs`: a strip footing glued to the wall over it. `profiles.rs`: steel sections and catalogue sizes ([structure and MEP](docs/areas/structure-and-mep.md#steel-sections)). `geom.rs`: plan geometry. `align.rs`: pickable alignment edges and the motion between lines. `alignment.rs`: smart snapping's guides. `standards.rs` (`standards/ua.rs`): technical standards (NBR–JIS, UA) and the types and title block they own ([views and graphics](docs/areas/views-and-graphics.md)). `snap.rs`: where a picked point lands. `sketch.rs`: sketches solved into outlines and holes (floors, ceilings, roofs, shafts). `curves.rs`: a line's shapes, split and joined. `chain.rs`: tangent chains, for Tab. `draw.rs`: the Draw panel's shapes, what clicks make. Areas: [levels, walls and roofs](docs/areas/levels-walls-roofs.md), [structure and MEP](docs/areas/structure-and-mep.md). `triangulation.rs`: constrained Delaunay triangulation in plan, exact on a 0.01 mm grid (shaped floors' tops: [shape editing](docs/shape-editing.md)).
 - `memory.rs`: what reading a file may take of memory, a budget from what's free, checked as the reader goes;
-  whether the machine swaps (`SwapWatch`). `progress.rs`: a long command's progress and Cancel. `bimc.rs`: a project's zip.
+  whether the machine swaps (`SwapWatch`). `progress.rs`: a long command's progress and Cancel. `project_file.rs`: a project's zip.
 - `scope_box.rs`: [scope boxes](docs/areas/scope-boxes.md), and the grids, levels and views that follow them.
 - `site.rs`: property boundary bearings and validation ([property boundaries](docs/areas/property-boundaries.md)); toposolids are in
   `model.rs` ([site](docs/areas/site.md)).
@@ -118,7 +118,7 @@ One line per module: what it owns. Read its file and the named write-ups in `doc
 - `parameters.rs`, `parameters/table.rs`: project parameters' kinds, scopes and types' values, `.bimparams` dictionaries, and parameter tables read and written (CSV, .xlsx) ([parameters](docs/areas/parameters.md)). `project_info.rs`: the project's information (Revit's Project Information), which title blocks and IFC read. `classification.rs`: classification tables and the AI step's brief ([classification](docs/areas/classification.md)).
 - `adaptive/`: adaptive families ([each module](docs/areas/adaptive-families.md)).
 - `assets.rs`, `bima.rs`: the Asset Manager, `.bima` files ([assets](docs/areas/assets.md)).
-- `files.rs`: the extensions of BIMCraft's files: `.bimc` projects, `.bimb` backups, `.bimt` templates, `.bimf` families, and the older `.bimcraft` and `.json` still read ([packaging](docs/areas/packaging.md)).
+- `files.rs`: the extensions of OpenArchiStudio's files: `.arch` projects, `.bimb` backups, `.bimt` templates, `.bimf` families, and the older `.arch` and `.json` still read ([packaging](docs/areas/packaging.md)).
 - `ifc.rs`, `import.rs`, `step.rs`: IFC export, IFC import, the STEP files they use ([grid exchange](docs/areas/ifc-exchange.md)); `import/shapes.rs`: turned and swept solids and advanced B-reps ([IFC import](docs/areas/ifc-import.md)); `ifc/classes.rs`: IFC4's element classes, which a generic family from IFC exports as ([families](docs/areas/families.md)). `lenient.rs`: what a file holds that this version doesn't know, left out. `survey.rs`: `ifc_survey`, an IFC file counted without its names ([IFC import](docs/areas/ifc-import.md#what-a-file-holds-ifc_survey)). `cloud.rs`, `cloud/`: point clouds read (PTS, XYZ, PLY, LAS, LAZ, E57) and indexed for zoom ([point clouds](docs/areas/point-clouds.md)). `insert.rs`, `inquiry.rs`: Insert from File, Select by ID and IDs of Selection. `relevel.rs`: Change Base Level. `clipboard.rs`: Copy, Cut and Paste ([copy and paste](docs/areas/copy-paste.md)). `autosave.rs`: background snapshots. `units.rs`, `language.rs`: units and a project's language. `sample.rs`, `sample/`: the sample house and the benchmark towers. `component_geometry.rs`: family geometry reused in an operation.
 - The spatial core ([plan](docs/spatial-core-plan.md); each module in [crates/core/CLAUDE.md](crates/core/CLAUDE.md)): `derived.rs`, `rooms.rs`, `shared.rs`, `bounds.rs`, `family/bounds.rs`, `ids/revisions.rs`, `view3d/update.rs`, `view3d/fragments.rs`, `oracle_tests.rs`, `crosscheck.rs`.
 - `symbol_set.rs`: symbol sets, plan symbols the `symbol_set` command loads on demand (IEC 60617's, `data/iec-60617-symbols.json`; [families](docs/areas/families.md)).
@@ -136,28 +136,28 @@ Plugins: [notes](crates/plugin/CLAUDE.md), [sdk](crates/plugin-sdk/CLAUDE.md), [
 
 PyAddins, the user's scripts: [notes](crates/pyaddins/CLAUDE.md), [area](docs/areas/pyaddins.md); no project code.
 
-`crates/ui-egui` (`bimcraft-ui-egui`, a thin shell over the core; notes: [crates/ui-egui/CLAUDE.md](crates/ui-egui/CLAUDE.md); areas: [the desktop](docs/areas/desktop.md), [shortcuts](docs/areas/shortcuts.md)):
+`crates/ui-egui` (`openarchistudio-ui-egui`, a thin shell over the core; notes: [crates/ui-egui/CLAUDE.md](crates/ui-egui/CLAUDE.md); areas: [the desktop](docs/areas/desktop.md), [shortcuts](docs/areas/shortcuts.md)):
 
 - Its module map, a line for each file, is in [crates/ui-egui/CLAUDE.md](crates/ui-egui/CLAUDE.md): a new module of the window adds its line there.
 
-`crates/i18n` (`bimcraft-i18n`; [notes](crates/i18n/CLAUDE.md)): embedded lookup, build-time PO compilation and the
+`crates/i18n` (`openarchistudio-i18n`; [notes](crates/i18n/CLAUDE.md)): embedded lookup, build-time PO compilation and the
 `cargo i18n` extraction, merge and validation tools. Area: [translations](docs/areas/translations.md).
 
 `crates/geofetch`: [notes](crates/geofetch/CLAUDE.md), [area](docs/areas/geofetch.md).
 
 `crates/update` (the updater; notes and its module map: [crates/update/CLAUDE.md](crates/update/CLAUDE.md); area: [updates](docs/areas/updates.md)).
 
-`crates/assistant` (`bimcraft-assistant`, the AI chat, which the core never depends on; notes: [crates/assistant/CLAUDE.md](crates/assistant/CLAUDE.md); area: [the assistant](docs/areas/assistant.md)): `anthropic.rs`, `openai.rs`, `gemini.rs`, `openrouter.rs` the provider clients (pure: a conversation to a request, a reply to a `Reply`); `net.rs` HTTPS to the four API hosts; `seal.rs` the saved key, scrambled under a secret built in; `tools.rs` the model's tools, run through `bridge::run`; `chat.rs` the turn loop on a `Session`; `testing.rs` a fake network. The Classification Manager asks through `complete` too.
+`crates/assistant` (`openarchistudio-assistant`, the AI chat, which the core never depends on; notes: [crates/assistant/CLAUDE.md](crates/assistant/CLAUDE.md); area: [the assistant](docs/areas/assistant.md)): `anthropic.rs`, `openai.rs`, `gemini.rs`, `openrouter.rs` the provider clients (pure: a conversation to a request, a reply to a `Reply`); `net.rs` HTTPS to the four API hosts; `seal.rs` the saved key, scrambled under a secret built in; `tools.rs` the model's tools, run through `bridge::run`; `chat.rs` the turn loop on a `Session`; `testing.rs` a fake network. The Classification Manager asks through `complete` too.
 
-`crates/cowork` (`bimcraft-cowork`, Co-Work's transport, which the core never depends on; notes: [crates/cowork/CLAUDE.md](crates/cowork/CLAUDE.md); area: [Co-Work](docs/areas/cowork.md)); its module map is in its notes.
+`crates/cowork` (`openarchistudio-cowork`, Co-Work's transport, which the core never depends on; notes: [crates/cowork/CLAUDE.md](crates/cowork/CLAUDE.md); area: [Co-Work](docs/areas/cowork.md)); its module map is in its notes.
 
-`crates/dwg` (`bimcraft-dwg`, the DWG bridge, which the core never depends on; notes: [crates/dwg/CLAUDE.md](crates/dwg/CLAUDE.md); area: [CAD import](docs/areas/cad-import.md)): a DWG as the DXF the core reads, through acadrust (MPL-2.0, unmodified), in a child process of the app.
+`crates/dwg` (`openarchistudio-dwg`, the DWG bridge, which the core never depends on; notes: [crates/dwg/CLAUDE.md](crates/dwg/CLAUDE.md); area: [CAD import](docs/areas/cad-import.md)): a DWG as the DXF the core reads, through acadrust (MPL-2.0, unmodified), in a child process of the app.
 
 `crates/rvt` (the Revit file reader, Apache-2.0 only; notes: [crates/rvt/CLAUDE.md](crates/rvt/CLAUDE.md); area: [Revit files](docs/areas/revit-import.md)): one module for each part of a file (`container`, `gzip`, `records`, `schema`, `inventory`, `graphics`, `shapes`: a family's shape) and for each element kind it imports (`walls`, `floors`, `roofs`, `columns`, `openings`, `rooms`, `pipes`, `ducts`, `framing`, `generic`), joined by `import.rs`.
 
 `crates/ui-rune` (Rune, not shipped yet): [notes](crates/ui-rune/CLAUDE.md), [area](docs/areas/rune-ui.md), [tools](docs/areas/rune-ui-tools.md), [dialogs](docs/areas/rune-ui-dialogs.md), [properties](docs/areas/rune-ui-properties.md), [views](docs/areas/rune-ui-views.md), [families](docs/areas/rune-family-editor.md).
 
-`apps/bimcraft` (the desktop: `main.rs`, `startup.rs`: the log and graphics fallback) and `apps/bimcraft-cli` (`main.rs`; `mcp.rs` the MCP server; `pyaddins.rs` PyAddins; `window.rs`: `mcp --connect`; `revit.rs`); notes: [apps/CLAUDE.md](apps/CLAUDE.md). More: `packaging/` (installers: [packaging](docs/areas/packaging.md)), `docs/` (design notes), `.github/workflows/` (CI on every pull request, and the release).
+`apps/openarchistudio` (the desktop: `main.rs`, `startup.rs`: the log and graphics fallback) and `apps/openarchistudio-cli` (`main.rs`; `mcp.rs` the MCP server; `pyaddins.rs` PyAddins; `window.rs`: `mcp --connect`; `revit.rs`); notes: [apps/CLAUDE.md](apps/CLAUDE.md). More: `packaging/` (installers: [packaging](docs/areas/packaging.md)), `docs/` (design notes), `.github/workflows/` (CI on every pull request, and the release).
 
 ## Keep the agent docs layered
 

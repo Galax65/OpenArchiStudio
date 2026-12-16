@@ -4,10 +4,10 @@
 
 use std::f32::consts::TAU;
 
-use bimcraft_core::elevation::{self, Part};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Section;
-use bimcraft_core::render::View;
+use openarchistudio_core::elevation::{self, Part};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Section;
+use openarchistudio_core::render::View;
 use rune::{LineCap, Shape};
 
 use super::{Painted, Palette, dashes, points};
@@ -72,7 +72,7 @@ pub fn extent(v: &Section, held: Option<Part>, view: &View, pal: &Palette) -> Pa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::model::Element;
+    use openarchistudio_core::model::Element;
 
     fn elevation_of() -> Section {
         let app = crate::app::App::sample();

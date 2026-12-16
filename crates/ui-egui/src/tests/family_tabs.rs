@@ -135,7 +135,7 @@ fn a_family_view_opened_from_the_browser_is_a_tab_of_its_own() {
     let mut h = project();
     h.state_mut().edit_family("Box");
     h.run();
-    super::family_views::view(&mut h, Some(bimcraft_core::family::views::Which::Plan));
+    super::family_views::view(&mut h, Some(openarchistudio_core::family::views::Which::Plan));
     assert!(h.query_by_label("Box - Floor Plan: Ref. Level").is_some());
     assert!(h.query_by_label("Box - {3D}").is_some(), "{{3D}}'s tab stays");
     // Closing a tab that is not the document's last only closes it.
@@ -167,9 +167,9 @@ fn a_new_project_asks_about_the_open_documents_first() {
 #[test]
 fn new_families_are_named_family1_family2_and_open_side_by_side() {
     let mut h = project();
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
-    h.state_mut().new_family(bimcraft_core::family::Category::Furniture);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Furniture);
     h.run();
     assert!(h.query_by_label("Family1 - {3D}").is_some() && h.query_by_label("Family2 - {3D}").is_some());
     assert_eq!(active_title(&h).as_deref(), Some("Family2"));
@@ -228,6 +228,6 @@ fn find_on_a_family_tab_lists_and_runs_the_familys_own_commands() {
     key(&mut h, Key::Escape);
     assert!(h.state().find.is_none());
     find_and_run(&mut h, "floor plan ref");
-    assert_eq!(h.state().active_family().unwrap().views.shown, Some(bimcraft_core::family::views::Which::Plan));
+    assert_eq!(h.state().active_family().unwrap().views.shown, Some(openarchistudio_core::family::views::Which::Plan));
     assert!(h.query_by_label("Box - Floor Plan: Ref. Level").is_some());
 }

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use bimcraft_core::family::ConnectorKind;
+use openarchistudio_core::family::ConnectorKind;
 
 use crate::app::{App, CLICK};
 use crate::family::ribbon::Act;

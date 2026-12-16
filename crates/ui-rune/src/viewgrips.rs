@@ -4,10 +4,10 @@
 //! reference, which stays as it is); the geometry is the core's (`elevation::grips`, `dragged`). `App` (`app/viewgrips.rs`) holds the drag
 //! and `paint/viewgrips.rs` draws the view's extent.
 
-use bimcraft_core::elevation::{self, Part};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model, Section};
+use openarchistudio_core::elevation::{self, Part};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model, Section};
 use serde_json::{Value, json};
 
 /// How near a grip a press must be to take it, points: its circle is nine across.

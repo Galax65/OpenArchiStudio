@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs bimcraft the way a user's machine does, from the site apt-repo.sh wrote, and runs both programs:
+# Installs openarchistudio the way a user's machine does, from the site apt-repo.sh wrote, and runs both programs:
 #
 #   apt-repo-check.sh <site-dir> [version]
 #
-# With [version] (a release's, without the v) the installed bimcraft-cli must say it, so the repository's newest package is the
+# With [version] (a release's, without the v) the installed openarchistudio-cli must say it, so the repository's newest package is the
 # release just made. Run by the release workflow before the site is published, so a repository apt can't read never goes out.
 # It adds a source under /etc/apt and installs the package: run it on a disposable Debian or Ubuntu machine (a CI runner) with sudo.
 set -euo pipefail
@@ -15,20 +15,20 @@ cp -a "$(cd "${1:?usage: apt-repo-check.sh <site-dir> [version]}" && pwd)/." "$S
 chmod -R a+rX "$SITE"
 
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo install -m 0644 "$SITE/bimcraft-archive-keyring.gpg" /etc/apt/keyrings/bimcraft-archive-keyring.gpg
-sudo tee /etc/apt/sources.list.d/bimcraft-check.sources >/dev/null <<SRC
+sudo install -m 0644 "$SITE/openarchistudio-archive-keyring.gpg" /etc/apt/keyrings/openarchistudio-archive-keyring.gpg
+sudo tee /etc/apt/sources.list.d/openarchistudio-check.sources >/dev/null <<SRC
 Types: deb
 URIs: file://$SITE
 Suites: stable
 Components: main
-Signed-By: /etc/apt/keyrings/bimcraft-archive-keyring.gpg
+Signed-By: /etc/apt/keyrings/openarchistudio-archive-keyring.gpg
 SRC
 sudo apt-get update
-apt-cache policy bimcraft
-sudo apt-get install -y bimcraft
-cli="$(bimcraft-cli --version)"
+apt-cache policy openarchistudio
+sudo apt-get install -y openarchistudio
+cli="$(openarchistudio-cli --version)"
 echo "$cli"
-bimcraft --version
+openarchistudio --version
 if [ -n "$WANT" ]; then
   case "$cli" in *" $WANT") ;; *) echo "error: the repository gave '$cli', not $WANT" >&2; exit 1 ;; esac
 fi

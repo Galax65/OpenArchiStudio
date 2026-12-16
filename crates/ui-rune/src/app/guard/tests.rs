@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::Category;
-use bimcraft_update::testing::{Fake, Scratch, release_json};
-use bimcraft_update::{Handover, LATEST_URL, Target, Updater, Version};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::Category;
+use openarchistudio_update::testing::{Fake, Scratch, release_json};
+use openarchistudio_update::{Handover, LATEST_URL, Target, Updater, Version};
 use serde_json::json;
 
 use super::{Choice, Next, Pending};
@@ -63,7 +63,7 @@ fn closing_with_changes_asks_and_the_window_stays_until_it_is_answered() {
 #[test]
 fn save_writes_the_projects_file_and_then_closes() {
     let dir = Scratch::new("guard-save");
-    let file = dir.0.join("house.bimc");
+    let file = dir.0.join("house.arch");
     let mut app = App::sample();
     assert!(app.save_as(file.clone()), "{:?}", app.message);
     wall(&mut app);
@@ -78,7 +78,7 @@ fn save_writes_the_projects_file_and_then_closes() {
 #[test]
 fn a_project_with_no_file_asks_where_and_closes_only_once_it_is_saved() {
     let dir = Scratch::new("guard-save-as");
-    let file = dir.0.join("house.bimc");
+    let file = dir.0.join("house.arch");
     let mut app = App::sample();
     wall(&mut app);
     assert!(!app.close_asked());
@@ -94,12 +94,12 @@ fn a_save_that_fails_does_not_close() {
     let dir = Scratch::new("guard-save-fails");
     let mut app = App::sample();
     wall(&mut app);
-    app.session.path = Some(dir.0.join("no-such-folder").join("house.bimc"));
+    app.session.path = Some(dir.0.join("no-such-folder").join("house.arch"));
     assert!(!app.close_asked());
     assert_eq!(app.answer_unsaved(Choice::Save), Next::Nothing, "the window stays");
     assert!(app.dirty() && app.message.is_some(), "the changes are still unsaved, and the status bar says why: {:?}", app.message);
     // Nor does a Save As to a place that cannot be written.
-    let bad = dir.0.join("no-such-folder").join("again.bimc");
+    let bad = dir.0.join("no-such-folder").join("again.arch");
     assert_eq!(app.saved_as_then(Pending::Close, bad), Next::Nothing);
     assert!(app.dirty());
 }
@@ -155,7 +155,8 @@ const INSTALLER: &[u8] = b"pretend this is an installer";
 
 /// A window whose update is going in: the install is a stand-in, so the updater stays in its `Installing` state.
 fn installing(scratch: &Scratch) -> App {
-    let url = format!("https://github.com/IPedrax/BIMCraft/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
+    let url =
+        format!("https://github.com/OpenArchiStudio/OpenArchiStudio/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
     let net = Arc::new(Fake::default().answer(LATEST_URL, release_json("v0.5.0", Some(INSTALLER))).answer(&url, INSTALLER));
     let mut u = Updater::new(net, Version::new(0, 4, 0), Some(scratch.0.join("update.json")), || {})
         .inline()
@@ -181,14 +182,14 @@ fn an_update_going_in_holds_the_window_without_a_question_and_a_file_handed_over
     assert!(app.guard.asking.is_none());
     wall(&mut app);
     assert!(!app.close_asked() && app.guard.asking.is_none(), "with changes too: no question while it goes in");
-    app.open_requested(&[scratch.0.join("a.bimc")]);
+    app.open_requested(&[scratch.0.join("a.arch")]);
     assert!(app.guard.asking.is_none() && app.message.is_none(), "a file handed over meanwhile is dropped, not kept for later");
 }
 
 #[test]
 fn a_file_from_the_system_opens_the_last_one_and_asks_first_when_the_project_has_changes() {
     let dir = Scratch::new("guard-open");
-    let (a, b) = (project_file(&dir, "a.bimc"), project_file(&dir, "b.bimc"));
+    let (a, b) = (project_file(&dir, "a.arch"), project_file(&dir, "b.arch"));
     let mut app = App::sample();
     app.open_requested(&[a.clone(), b.clone()]);
     assert_eq!(app.session.path.as_deref(), Some(b.as_path()), "the last one wins, and at once when nothing is lost");
@@ -212,7 +213,7 @@ fn a_file_from_the_system_opens_the_last_one_and_asks_first_when_the_project_has
 #[test]
 fn save_then_open_saves_the_old_project_first() {
     let dir = Scratch::new("guard-save-open");
-    let (a, b) = (project_file(&dir, "a.bimc"), dir.0.join("b.bimc"));
+    let (a, b) = (project_file(&dir, "a.arch"), dir.0.join("b.arch"));
     let mut app = App::sample();
     assert!(app.open_path(a.clone()));
     wall(&mut app);
@@ -238,7 +239,7 @@ fn a_family_file_opens_at_once_whatever_the_project_has() {
 #[test]
 fn a_file_the_window_does_not_open_is_left_alone_with_no_question() {
     let dir = Scratch::new("guard-ignored");
-    let a = project_file(&dir, "a.bimc");
+    let a = project_file(&dir, "a.arch");
     let mut app = App::sample();
     wall(&mut app);
     for name in ["photo.png", "notes", "drawing.dxf", "archive.zip"] {
@@ -287,7 +288,7 @@ fn start(app: &mut App, name: &str, file: &Path) -> bool {
 #[test]
 fn the_start_dialogs_new_sample_and_open_ask_first_when_the_project_has_changes() {
     let dir = Scratch::new("guard-start");
-    let file = project_file(&dir, "a.bimc");
+    let file = project_file(&dir, "a.arch");
     let sample = walls(&App::sample().session);
     for name in ["New", "the sample house", "a recent file"] {
         let mut app = App::sample();
@@ -316,7 +317,7 @@ fn the_start_dialogs_new_sample_and_open_ask_first_when_the_project_has_changes(
 #[test]
 fn a_clean_project_goes_straight_through_the_start_dialog() {
     let dir = Scratch::new("guard-start-clean");
-    let file = project_file(&dir, "a.bimc");
+    let file = project_file(&dir, "a.arch");
     for name in ["New", "the sample house", "a recent file"] {
         let mut app = App::sample();
         app.open_start();
@@ -328,7 +329,7 @@ fn a_clean_project_goes_straight_through_the_start_dialog() {
 #[test]
 fn save_then_new_saves_the_old_project_first() {
     let dir = Scratch::new("guard-save-new");
-    let a = project_file(&dir, "a.bimc");
+    let a = project_file(&dir, "a.arch");
     let mut app = App::sample();
     assert!(app.open_path(a.clone()));
     wall(&mut app);
@@ -362,7 +363,7 @@ fn a_command_that_would_not_run_once_answered_says_why_and_keeps_the_changes() {
     let mut app = App::sample();
     wall(&mut app);
     let before = walls(&app.session);
-    let missing = Pending::Replace("open".into(), json!({"path": "/no/such/project.bimc"}));
+    let missing = Pending::Replace("open".into(), json!({"path": "/no/such/project.arch"}));
     assert!(app.asked_first(missing));
     assert_eq!(app.answer_unsaved(Choice::Discard), Next::Nothing);
     assert!(app.message.is_some(), "the form is gone, so the status bar says why");
@@ -374,7 +375,7 @@ fn a_command_that_would_not_run_once_answered_says_why_and_keeps_the_changes() {
 #[test]
 fn a_path_that_is_not_text_is_refused_and_does_not_crash() {
     use std::os::unix::ffi::OsStrExt;
-    let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/no/such/folder/\xff.bimc"));
+    let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/no/such/folder/\xff.arch"));
     let mut app = App::sample();
     assert!(!app.open_path(bad.clone()) && app.message.is_some(), "an open that cannot be said in text is refused");
     app.message = None;

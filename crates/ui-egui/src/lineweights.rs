@@ -3,12 +3,12 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::model::Model;
-use bimcraft_core::pen::{LineWeights, MAX_PEN, MAX_SCALES, ScalePens, WIDTH_RANGE};
-use bimcraft_core::units::Units;
 use egui::{Align, ComboBox, Context, DragValue, Grid, Id as UiId, Layout, RichText, ScrollArea, Ui, WidgetInfo, WidgetType};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::pen::{LineWeights, MAX_PEN, MAX_SCALES, ScalePens, WIDTH_RANGE};
+use openarchistudio_core::units::Units;
 use serde_json::json;
 
 use crate::BimApp;

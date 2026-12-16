@@ -2,8 +2,8 @@
 //! the actual PDF streams. An empty sheet with none paints nothing; placed content survives taking it off and putting it back.
 use std::io::Read as _;
 
-use bimcraft_core::engine::Session;
 use flate2::read::ZlibDecoder;
+use openarchistudio_core::engine::Session;
 use serde_json::{Value, json};
 
 fn printed(session: &mut Session) -> Result<(Vec<u8>, String), String> {
@@ -110,7 +110,7 @@ fn no_title_block_keeps_viewports_and_sheet_annotations_and_round_trips() {
     assert!(on.len() > retained.len(), "the title block prints over what stays");
     assert_ne!(off_pdf, on_pdf);
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("sheet.bimcraft");
+    let file = dir.path().join("sheet.arch");
     session.execute("save", &json!({"path": file})).unwrap();
     let mut reopened = Session::new();
     let opened = reopened.execute("open", &json!({"path": file})).unwrap();

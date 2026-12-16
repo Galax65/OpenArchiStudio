@@ -4,7 +4,7 @@
   "crates/ui-egui/src/tests.rs": "1eeaa0de3f5f57a3fdbba9af1842a752ba1e5d5a09e928189808fc8dd6af9d01",
   "crates/ui-egui/src/tests/parameter_precision.rs": "d2bad83673a97b06489083e8b67e8b92af0ca8c43f0529c6cb25d054c89e24d7",
   "crates/ui-egui/src/typeprops.rs": "c4ba3fbcb267d9436b9c1a179c2ab8bd05c299fac68777538f5b648dbbf9c96b",
-  "translations/ui/bimcraft-ui.pot": "1340287f6afe3452ef6f0006ec12420f67e970b1acfa320980a7b4b96786c055",
+  "translations/ui/openarchistudio-ui.pot": "1340287f6afe3452ef6f0006ec12420f67e970b1acfa320980a7b4b96786c055",
   "translations/ui/cs.po": "5838eae03e3647457fc4f65f4920913ab39fef5f59f8e805a8feec7853e1de03",
   "translations/ui/de.po": "ffac8f2b053eb21b9e91619963edcc2bd1934b6853189ccbe0ea6aa0df9af149",
   "translations/ui/es.po": "6721a3692047ed8995eef2c1e17a62b4585669cdf431889fb44b3a5c96624eba",

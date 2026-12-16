@@ -4,9 +4,9 @@
 //! them; a line deleted takes its dimensions with it; the draft's dimensions of the form show and are edited while it is.
 use super::family_views::{click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimKind, DimRef, Expr, FamilyDimension};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimKind, DimRef, Expr, FamilyDimension};
+use openarchistudio_core::ids::Guid;
 use std::collections::BTreeMap;
 
 const LEFT: &str = "11111111-1111-4111-8111-000000000001";
@@ -279,7 +279,7 @@ fn radial_dimension_on_a_sketch_circle_and_its_label_drives_the_radius() {
     ed_mut(&mut h).set_label(r.guid, Some("R".into())).unwrap();
     let ring = editor(&h).sketch.as_ref().unwrap().sketch.lines.iter().find(|l| l.guid == g(RING)).unwrap().clone();
     match ring.curve {
-        bimcraft_core::curves::Curve::Circle { radius, .. } => assert!((radius - 120.0).abs() < 1e-6, "Large's R: {radius}"),
+        openarchistudio_core::curves::Curve::Circle { radius, .. } => assert!((radius - 120.0).abs() < 1e-6, "Large's R: {radius}"),
         c => panic!("a circle: {c:?}"),
     }
     press(&mut h, "Finish Edit Mode");
@@ -433,10 +433,10 @@ fn a_sweeps_profile_is_dimensioned_and_labelled_while_sketched() {
 }
 
 /// A sketch in plan with an aligned dimension between two of its lines, labelled and locked, selected; and a disc's sketch
-/// with a radial dimension. Saved where `BIMCRAFT_SKETCH_DIMENSIONS_DUMP` says (only then).
+/// with a radial dimension. Saved where `OPENARCHISTUDIO_SKETCH_DIMENSIONS_DUMP` says (only then).
 #[test]
 fn family_sketch_dimensions_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SKETCH_DIMENSIONS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SKETCH_DIMENSIONS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(&family(""));
     h.set_size(vec2(1600.0, 1000.0));
@@ -528,7 +528,7 @@ fn a_label_set_while_sketching_keeps_the_lines_formulas_as_one_set_after_finish(
     view(&mut h2, Some(Which::Plan));
     ed_mut(&mut h2).set_label(g(BOX_SPAN), Some("Depth".into())).unwrap();
     let outside = editor(&h2).draft_family().unwrap().forms[0].sketch.clone();
-    let strip = |ls: &[bimcraft_core::family::sketch::FormLine]| ls.iter().map(|l| l.curve.clone()).collect::<Vec<_>>();
+    let strip = |ls: &[openarchistudio_core::family::sketch::FormLine]| ls.iter().map(|l| l.curve.clone()).collect::<Vec<_>>();
     assert_eq!(strip(&in_sketch), strip(&outside));
 }
 

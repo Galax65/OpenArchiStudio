@@ -164,7 +164,7 @@ fn agent(https_only: bool) -> Agent {
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
-        .user_agent(format!("BIMCraft/{} (+https://github.com/IPedrax/BIMCraft)", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("OpenArchiStudio/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
@@ -448,7 +448,11 @@ mod tests {
         let reply = client(&server).get(&format!("{}/tile", server.base), 100).unwrap();
         assert_eq!((reply.body.as_slice(), reply.content_type.as_deref()), (&b"hello"[..], Some("image/png")));
         let seen = &server.requests()[0];
-        assert!(seen.header("user-agent").is_some_and(|u| u.starts_with("BIMCraft/") && u.contains("github.com")), "{:?}", seen.headers);
+        assert!(
+            seen.header("user-agent").is_some_and(|u| u.starts_with("OpenArchiStudio/") && u.contains("github.com")),
+            "{:?}",
+            seen.headers
+        );
     }
 
     #[test]

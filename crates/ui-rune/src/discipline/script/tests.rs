@@ -61,7 +61,7 @@ fn a_script_the_core_refuses_changes_nothing_and_says_why_inside_the_dialog() {
     assert!(d.error().is_some(), "the core's words");
     assert_eq!((app.session.model.levels().len(), app.session.model.elements.len()), before, "all or nothing");
     // A line that would touch a file is refused before anything runs.
-    type_in(&mut d, "save {\"path\": \"/tmp/never.bimc\"}");
+    type_in(&mut d, "save {\"path\": \"/tmp/never.arch\"}");
     assert_eq!(d.press("try", 0, &mut app), Outcome::Keep);
     assert!(d.error().is_some(), "{:?}", d.error());
     assert_eq!(d.press("close", 0, &mut app), Outcome::Close);

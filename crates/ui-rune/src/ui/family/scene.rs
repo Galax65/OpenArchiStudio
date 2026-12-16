@@ -4,8 +4,8 @@
 //! the pointer, the middle button pans, Shift with it orbits; the primary button orbits too (nothing in {3D} is boxed), and a click
 //! selects the part under it. The parts selected and under the pointer are tinted in the picture itself.
 
-use bimcraft_core::render::{PAPER, Rgb};
-use bimcraft_core::view3d::{Camera, P3};
+use openarchistudio_core::render::{PAPER, Rgb};
+use openarchistudio_core::view3d::{Camera, P3};
 use rune::tok::{Theme, type_};
 use rune::{Color, El, LineCap, Phase, PointerButton, Shape, canvas as shapes, el, text};
 

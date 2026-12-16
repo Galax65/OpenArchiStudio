@@ -3,9 +3,9 @@
 //! wall when it comes within [`SNAP`] points of it, a dimension's line moves only square to itself, and an elevation taken alone is taken
 //! by its mark. `App` (`app/dragmove.rs`) holds the drag.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model, Opening};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model, Opening};
 use serde_json::{Value, json};
 
 /// How near the middle of its stretch of wall a dragged door or window comes before it slides to it, points.
@@ -53,7 +53,7 @@ pub fn params(m: &Model, selection: &[Id], by: P2) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
 
     fn house() -> Session {
         crate::app::App::sample().session

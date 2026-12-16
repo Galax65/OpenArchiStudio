@@ -1,16 +1,16 @@
 //! Underlays on screen: the view a plan, section or elevation shows under (or over) it, as Archicad's Trace & Reference
-//! ([`bimcraft_core::underlay`] draws it). It is made on a worker of its own and only once the view's own drawing is made, so
+//! ([`openarchistudio_core::underlay`] draws it). It is made on a worker of its own and only once the view's own drawing is made, so
 //! the view on screen always comes first; until a new one is made, the last is shown moved with the view. Its lines are kept
 //! on the card as the plan's are, and snapped to, never picked. Properties' Underlay group turns it on and opens Underlay
 //! Settings, whose Move and Rotate pick their points in the view while the dialog stands aside.
 
 use std::sync::{Arc, Weak};
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Id, Model};
-use bimcraft_core::render::{Drawing, View};
-use bimcraft_core::underlay::{self as core, Kind, Picture, Underlay};
 use egui::{Color32, ColorImage, Context, Painter, Pos2, Rect, Response, Stroke, TextureHandle, TextureOptions, Ui, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::render::{Drawing, View};
+use openarchistudio_core::underlay::{self as core, Kind, Picture, Underlay};
 use serde_json::json;
 
 use crate::canvas::{Place, angle_between, color, paint};
@@ -69,7 +69,7 @@ impl Clone for Layer {
 
 fn make(
     m: &Arc<Model>,
-    work: Option<&bimcraft_core::render::SectionWork>,
+    work: Option<&openarchistudio_core::render::SectionWork>,
     target: Id,
     view: View,
     cancelled: &(dyn Fn() -> bool + Sync),
@@ -91,7 +91,7 @@ fn make(
 
 /// The worker's job: a section's work kept with the model it is of, for the next job of the same model.
 fn worker(ctx: &Context) -> Latest<Job, Made> {
-    let mut kept: Option<(Arc<Model>, bimcraft_core::render::SectionWork)> = None;
+    let mut kept: Option<(Arc<Model>, openarchistudio_core::render::SectionWork)> = None;
     let wake = ctx.clone();
     Latest::new(
         move |job: Job, cancel: &Cancel| {
@@ -101,7 +101,7 @@ fn worker(ctx: &Context) -> Latest<Job, Made> {
             if section && !kept.as_ref().is_some_and(|(k, _)| Arc::ptr_eq(k, m)) {
                 // The old model's work goes before the new is made.
                 kept = None;
-                kept = Some((Arc::clone(m), bimcraft_core::render::SectionWork::new_deferred_cancellable(m, &cancelled)?));
+                kept = Some((Arc::clone(m), openarchistudio_core::render::SectionWork::new_deferred_cancellable(m, &cancelled)?));
             }
             let work = kept.as_ref().filter(|_| section).map(|(_, w)| w);
             make(m, work, job.target, job.view, &cancelled)
@@ -240,11 +240,11 @@ impl Edit {
     /// What to click next.
     fn prompt(self) -> &'static str {
         match self {
-            Edit::Move { from: None, .. } => bimcraft_i18n::msg!("Move Underlay: click a point to move it from (Esc to stop)"),
-            Edit::Move { from: Some(_), .. } => bimcraft_i18n::msg!("Move Underlay: click where that point goes"),
-            Edit::Rotate { centre: None, .. } => bimcraft_i18n::msg!("Rotate Underlay: click the centre of rotation (Esc to stop)"),
-            Edit::Rotate { start: None, .. } => bimcraft_i18n::msg!("Rotate Underlay: click a point on the line to turn from"),
-            Edit::Rotate { .. } => bimcraft_i18n::msg!("Rotate Underlay: click a point on the line to turn to"),
+            Edit::Move { from: None, .. } => openarchistudio_i18n::msg!("Move Underlay: click a point to move it from (Esc to stop)"),
+            Edit::Move { from: Some(_), .. } => openarchistudio_i18n::msg!("Move Underlay: click where that point goes"),
+            Edit::Rotate { centre: None, .. } => openarchistudio_i18n::msg!("Rotate Underlay: click the centre of rotation (Esc to stop)"),
+            Edit::Rotate { start: None, .. } => openarchistudio_i18n::msg!("Rotate Underlay: click a point on the line to turn from"),
+            Edit::Rotate { .. } => openarchistudio_i18n::msg!("Rotate Underlay: click a point on the line to turn to"),
         }
     }
 }
@@ -287,7 +287,7 @@ impl BimApp {
     pub(crate) fn underlay_properties(&mut self, ui: &mut Ui) {
         let Some(view) = self.underlay_target() else { return };
         let model = Arc::clone(&self.session.model);
-        let group = bimcraft_i18n::msg!("Underlay");
+        let group = openarchistudio_i18n::msg!("Underlay");
         let open = !self.collapsed.contains(group);
         if crate::properties::group_header(ui, t(group), open) && !self.collapsed.remove(group) {
             self.collapsed.insert(group);
@@ -378,7 +378,9 @@ impl BimApp {
                             let name = model.view_name(id).unwrap_or_default();
                             let kind = match core::kind(&model, id) {
                                 Some(Kind::Plan) => t("Floor Plan"),
-                                _ if matches!(model.elements.get(id), Some(bimcraft_core::model::Element::Elevation(_))) => t("Elevation"),
+                                _ if matches!(model.elements.get(id), Some(openarchistudio_core::model::Element::Elevation(_))) => {
+                                    t("Elevation")
+                                }
                                 _ => t("Section"),
                             };
                             let chosen = u.as_ref().is_some_and(|u| model.elements.id(u.view) == Some(id));
@@ -511,12 +513,20 @@ impl BimApp {
         let land = |app: &BimApp, q: (f32, f32), from: &[P2]| match level {
             Some(level) => app.snap_point(&model, level, view, q, from, false),
             None => {
-                let reach = bimcraft_core::snap::Reach {
+                let reach = openarchistudio_core::snap::Reach {
                     point: crate::canvas::SNAP / view.scale,
                     line: f64::from(crate::canvas::PICK) / view.scale,
                 };
-                let found =
-                    bimcraft_core::snap::among(&[], app.underlay.segments(key), &[], view.mm(q), reach, from, false, &app.snaps_now());
+                let found = openarchistudio_core::snap::among(
+                    &[],
+                    app.underlay.segments(key),
+                    &[],
+                    view.mm(q),
+                    reach,
+                    from,
+                    false,
+                    &app.snaps_now(),
+                );
                 found.at
             }
         };

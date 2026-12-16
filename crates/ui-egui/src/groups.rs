@@ -1,13 +1,13 @@
 //! Groups on the desktop ([groups](../../../docs/areas/groups.md)): Create Group (GP) of a selection all of one kind, Place
 //! Model Group and Place Detail Group with the type on the Options Bar, Repeating Detail, Ungroup (UG), Edit Group with its
 //! Add, Remove, Finish and Cancel, Exclude and Restore All Excluded, and what the window asks when a change would break a
-//! group: Revit's Ungroup, Create New Type or Cancel. The core makes and keeps them (`bimcraft_core::groups`).
+//! group: Revit's Ungroup, Create New Type or Cancel. The core makes and keeps them (`openarchistudio_core::groups`).
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::groups::{self as core_groups, Kind, Placement, RepeatingDetail, Scope};
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_i18n::msg;
 use egui::{ComboBox, Context, Id as UiId, Ui, WidgetInfo, WidgetType};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::groups::{self as core_groups, Kind, Placement, RepeatingDetail, Scope};
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::icons::Icon;
@@ -58,10 +58,10 @@ pub(crate) fn greyed(m: &Model, scope: Option<&Scope>, lit: &[Id]) -> Vec<Id> {
 
 /// The colour a picture greys what is outside the group in Edit Group: nearly the paper's, a shade darker (or, on a dark canvas,
 /// lighter), so it is there and faint, its shading and edges still showing its shape.
-pub(crate) fn grey() -> bimcraft_core::render::Rgb {
-    let p = crate::canvas::color(bimcraft_core::render::PAPER);
+pub(crate) fn grey() -> openarchistudio_core::render::Rgb {
+    let p = crate::canvas::color(openarchistudio_core::render::PAPER);
     let toward = |c: u8| if c > 128 { c.saturating_sub(12) } else { c.saturating_add(14) };
-    bimcraft_core::render::Rgb(toward(p.r()), toward(p.g()), toward(p.b()))
+    openarchistudio_core::render::Rgb(toward(p.r()), toward(p.g()), toward(p.b()))
 }
 
 /// A command the core refused because it would change a group from inside: run again as the user chooses.

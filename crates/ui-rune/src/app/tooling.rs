@@ -3,10 +3,10 @@
 //! click that was refused is given back), and keeps what the Draw panel has set (`Tooling`). It is a child of `app` so it reaches
 //! the handlers that are private there, and `app.rs` itself only calls in.
 
-use bimcraft_core::curves::Curve;
-use bimcraft_core::draw::{self, Shape};
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::{self, Drawing};
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::draw::{self, Shape};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::{self, Drawing};
 use serde_json::Value;
 
 use super::App;

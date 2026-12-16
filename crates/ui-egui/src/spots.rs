@@ -4,14 +4,14 @@
 //! units and alternate units), the grip on a selected spot coordinate's leader end, and Acquire Coordinates' pick in the view
 //! (Location > Manage > Pick in the View).
 
-use bimcraft_core::coordinates::Origin;
-use bimcraft_core::dims::Background;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::spots::{Alternate, Arrowhead, Indicator, SpotCoordinateType, Symbol, TextLocation, Value as Read};
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{ComboBox, Context, DragValue, Id as UiId, Painter, PointerButton, Rect, Response, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use openarchistudio_core::coordinates::Origin;
+use openarchistudio_core::dims::Background;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::spots::{Alternate, Arrowhead, Indicator, SpotCoordinateType, Symbol, TextLocation, Value as Read};
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -103,7 +103,7 @@ impl BimApp {
         let m = &self.session.model;
         match self.types.get("spotcoordinate") {
             Some(name) if m.spot_coordinate_types.contains_key(name) => Some(name.clone()),
-            _ => bimcraft_core::spots::default_type(&m.spot_coordinate_types, Origin::Survey).cloned(),
+            _ => openarchistudio_core::spots::default_type(&m.spot_coordinate_types, Origin::Survey).cloned(),
         }
     }
 
@@ -127,7 +127,7 @@ impl BimApp {
         let Some(mut d) = self.spot_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.spot_coordinate_types.keys().cloned().collect();
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let r = Modal::new(UiId::new("spot-type-properties"), t("Type Properties")).width(typeprops::WIDTH).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
@@ -205,16 +205,23 @@ impl BimApp {
     }
 
     /// Where the selected spot coordinate's leader ends in `view`.
-    fn spot_end(&self, id: Id, view: &bimcraft_core::render::View) -> Option<P2> {
+    fn spot_end(&self, id: Id, view: &openarchistudio_core::render::View) -> Option<P2> {
         let m = &self.session.model;
         match m.elements.get(id) {
-            Some(Element::Spot(sp)) => Some(bimcraft_core::render::leader_end(m, *view, sp)),
+            Some(Element::Spot(sp)) => Some(openarchistudio_core::render::leader_end(m, *view, sp)),
             _ => None,
         }
     }
 
     /// A drag from the selected spot coordinate's leader end moves it there, snapped; on release, `modify` with `end`.
-    pub(crate) fn spot_grip_drag(&mut self, ui: &Ui, response: &Response, rect: Rect, view: &bimcraft_core::render::View, level: Id) {
+    pub(crate) fn spot_grip_drag(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        rect: Rect,
+        view: &openarchistudio_core::render::View,
+        level: Id,
+    ) {
         let Some(id) = self.spot_gripped() else {
             self.spot_grip = None;
             return;
@@ -246,7 +253,7 @@ impl BimApp {
     }
 
     /// The selected spot coordinate's grip at its leader's end, and while it is dragged, the leader to the cursor.
-    pub(crate) fn spot_grip_overlay(&self, p: &Painter, rect: Rect, view: &bimcraft_core::render::View, cursor: Option<P2>) {
+    pub(crate) fn spot_grip_overlay(&self, p: &Painter, rect: Rect, view: &openarchistudio_core::render::View, cursor: Option<P2>) {
         let Some(id) = self.spot_gripped() else { return };
         let Some(end) = self.spot_end(id, view) else { return };
         let at = |q: P2| {
@@ -285,8 +292,8 @@ fn type_rows(tb: &mut Table, d: &mut SpotTypeDialog, fonts: &[String]) {
     tb.group("Graphics");
     choice(tb, t("Leader Arrowhead"), &mut x.leader_arrowhead, &ARROWHEADS);
     tb.drag(t("Arrowhead Size"), mm(&mut x.arrowhead_size));
-    tb.drag(t("Leader Line Weight"), DragValue::new(&mut x.leader_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
-    tb.drag(t("Leader Arrowhead Line Weight"), DragValue::new(&mut x.arrowhead_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
+    tb.drag(t("Leader Line Weight"), DragValue::new(&mut x.leader_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+    tb.drag(t("Leader Arrowhead Line Weight"), DragValue::new(&mut x.arrowhead_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
     tb.color(t("Leader Color"), &mut x.leader_color);
     choice(
         tb,

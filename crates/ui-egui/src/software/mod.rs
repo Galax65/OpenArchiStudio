@@ -4,7 +4,7 @@
 //! with `softbuffer`, in a window of winit's run by egui-winit as eframe runs its own (`window.rs`). On a machine with a
 //! graphics card nothing changes: eframe and wgpu draw the window.
 //!
-//! Which one a start takes ([`choose`]): `BIMCRAFT_RENDERER=software` or `gpu`, the user's own, never kept; else Settings >
+//! Which one a start takes ([`choose`]): `OPENARCHISTUDIO_RENDERER=software` or `gpu`, the user's own, never kept; else Settings >
 //! Performance > Drawing ([`Drawing`], in `settings.json`); else the processor when the last rung of the start's graphics
 //! ladder was reached (`startup.rs`: every backend failed); else the processor when every adapter wgpu lists draws in
 //! software ([`crate::pacing::software`]), or there is none; else the graphics card.
@@ -62,7 +62,7 @@ impl Choice {
     }
 }
 
-/// What draws the window. `env` is `BIMCRAFT_RENDERER`, `setting` the user's Drawing, `last_rung` whether the starts before
+/// What draws the window. `env` is `OPENARCHISTUDIO_RENDERER`, `setting` the user's Drawing, `last_rung` whether the starts before
 /// failed on every graphics backend, and `adapters` the adapters wgpu lists, by type and name (none where they couldn't be
 /// listed): asked only when nothing before decides.
 pub fn choose(
@@ -72,8 +72,10 @@ pub fn choose(
     adapters: impl FnOnce() -> Option<Vec<(DeviceType, String)>>,
 ) -> Choice {
     match env.map(|e| e.trim().to_ascii_lowercase()).as_deref() {
-        Some("software" | "processor" | "cpu") => return Choice::of(Renderer::Processor, "BIMCRAFT_RENDERER asks for the processor"),
-        Some("gpu" | "card" | "wgpu") => return Choice::of(Renderer::Card, "BIMCRAFT_RENDERER asks for the graphics card"),
+        Some("software" | "processor" | "cpu") => {
+            return Choice::of(Renderer::Processor, "OPENARCHISTUDIO_RENDERER asks for the processor");
+        }
+        Some("gpu" | "card" | "wgpu") => return Choice::of(Renderer::Card, "OPENARCHISTUDIO_RENDERER asks for the graphics card"),
         _ => {}
     }
     match setting {

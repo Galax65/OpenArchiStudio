@@ -27,7 +27,7 @@ fn unquote(line: &str) -> String {
 
 /// The template's `(context, msgid)` entries, read from the file on disk. An obsolete entry (`#~`) is a comment here, so it does not count.
 fn template() -> BTreeSet<(String, String)> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../translations/ui/bimcraft-ui.pot");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../translations/ui/openarchistudio-ui.pot");
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let mut entries = BTreeSet::new();
     let (mut context, mut id) = (String::new(), String::new());
@@ -72,6 +72,6 @@ fn every_message_of_the_list_is_a_message_of_the_template_with_no_context() {
     let missing: Vec<_> = ALL.iter().filter(|&&message| !template.contains(&(String::new(), message.to_owned()))).collect();
     assert!(
         missing.is_empty(),
-        "not a message of translations/ui/bimcraft-ui.pot (no context), so its translations would not reach Rune: {missing:?}"
+        "not a message of translations/ui/openarchistudio-ui.pot (no context), so its translations would not reach Rune: {missing:?}"
     );
 }

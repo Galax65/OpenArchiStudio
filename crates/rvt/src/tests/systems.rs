@@ -2,9 +2,9 @@
 
 use super::walls::{base, import};
 use crate::project_fixture::{Mat, Objects, Project, Rec, V, box_tree, element_id, graphics_block, object_block, text, tree_bytes};
-use bimcraft_core::family::Kind;
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::{Component, Element, Run};
+use openarchistudio_core::family::Kind;
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::{Component, Element, Run};
 
 const DUCTS: i64 = -2_008_000;
 const DUCT_FITTINGS: i64 = -2_008_010;

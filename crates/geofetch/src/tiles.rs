@@ -3,12 +3,12 @@
 //! fetches ahead or in bulk: a tile is asked for only when the picker is on screen and shows it.
 //!
 //! OpenStreetMap's tile servers are a free service with a usage policy (https://operations.osmfoundation.org/policies/tiles/): an
-//! identifying `User-Agent` (the fetcher's `Ureq` sends BIMCraft's), caching, no bulk downloads, at most two connections (the
+//! identifying `User-Agent` (the fetcher's `Ureq` sends OpenArchiStudio's), caching, no bulk downloads, at most two connections (the
 //! window's loader keeps to that) and the credit on screen, which is [`ATTRIBUTION`].
 
 use std::sync::Arc;
 
-use bimcraft_core::geo::Tile;
+use openarchistudio_core::geo::Tile;
 
 use crate::cache::{Cache, key};
 use crate::net::Net;

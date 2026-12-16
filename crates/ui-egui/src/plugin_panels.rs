@@ -4,9 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::units::Units;
-use bimcraft_plugin::{Align, Column, PanelAnswer, PanelTable, Unit, Widget};
 use egui::{ComboBox, Grid, Label, Layout, RichText, ScrollArea, TextEdit, Ui};
+use openarchistudio_core::units::Units;
+use openarchistudio_plugin::{Align, Column, PanelAnswer, PanelTable, Unit, Widget};
 use serde_json::{Map, Value, json};
 
 use crate::BimApp;
@@ -145,7 +145,7 @@ impl BimApp {
                 match PanelAnswer::from_json(panel_answer) {
                     Ok(answer) => self.apply_panel_answer(name, &panel.widgets, answer),
                     Err(why) => {
-                        self.plugins.note(panel.plugin, bimcraft_plugin::Level::Warning, why.clone());
+                        self.plugins.note(panel.plugin, openarchistudio_plugin::Level::Warning, why.clone());
                         self.status = crate::Status { text: tf("The plugin's panel couldn't be shown: {}", &[&why]), error: true };
                     }
                 }
@@ -153,7 +153,7 @@ impl BimApp {
             if let Some(report) = value.get("report") {
                 match crate::plugins::report_parts(report) {
                     Ok((text, format)) => self.open_plugin_report(panel.title.to_string(), &text, format),
-                    Err(why) => self.plugins.note(panel.plugin, bimcraft_plugin::Level::Warning, why),
+                    Err(why) => self.plugins.note(panel.plugin, openarchistudio_plugin::Level::Warning, why),
                 }
             }
         }
@@ -173,7 +173,11 @@ impl BimApp {
         let plugin = dock::plugin_palettes().into_iter().find(|panel| panel.name == name).map_or("plugins", |panel| panel.plugin);
         for (id, value) in answer.values {
             if !known.iter().any(|k| k == &id) {
-                self.plugins.note(plugin, bimcraft_plugin::Level::Info, format!("the panel's answer names `{id}`, which the panel hasn't"));
+                self.plugins.note(
+                    plugin,
+                    openarchistudio_plugin::Level::Info,
+                    format!("the panel's answer names `{id}`, which the panel hasn't"),
+                );
                 continue;
             }
             let Some(widget) = find_widget(widgets, &id) else { continue };

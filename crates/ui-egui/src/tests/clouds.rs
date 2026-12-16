@@ -7,7 +7,7 @@ use super::*;
 
 /// A scan file in a folder of this test's own: a wall face 2 m long and 2 m tall at `y` m, in metres.
 fn face(test: &str, name: &str, y: f64) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-clouds-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-clouds-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     let text: String =
@@ -179,8 +179,8 @@ fn high_contrast_on_the_view_control_bar_fills_the_views_point_clouds_with_one_c
     assert!(lit(&h, "High Contrast Point Clouds"));
     // The plan draws the scan as ink, which a dark canvas doesn't dim.
     let m = &h.state().session.model;
-    let d = bimcraft_core::render::plan(m, m.levels()[0].0, 600, 600);
-    assert!(d.prims.iter().any(|p| matches!(p, bimcraft_core::render::Prim::Image { ink: true, .. })));
+    let d = openarchistudio_core::render::plan(m, m.levels()[0].0, 600, 600);
+    assert!(d.prims.iter().any(|p| matches!(p, openarchistudio_core::render::Prim::Image { ink: true, .. })));
     // Again, and the scans have their own colours back, with the rest of the override kept.
     press(&mut h, "High Contrast Point Clouds");
     assert_eq!(scan_fill(&h), (None, true));
@@ -258,13 +258,13 @@ fn visibility_graphics_lists_point_clouds_with_the_model_categories() {
     press(&mut h, "OK");
     let m = &h.state().session.model;
     let level = m.levels()[0].0;
-    assert!(!bimcraft_core::graphics::Look::of(m, level).shows(scans(&h)[0]), "the plan hides them now");
+    assert!(!openarchistudio_core::graphics::Look::of(m, level).shows(scans(&h)[0]), "the plan hides them now");
 }
 
 #[test]
 fn new_and_open_keep_the_users_high_contrast_colour_and_settings_json_keeps_it_too() {
     let dir = tempfile::tempdir().unwrap();
-    let (file, project) = (dir.path().join("settings.json"), dir.path().join("house.bimcraft"));
+    let (file, project) = (dir.path().join("settings.json"), dir.path().join("house.arch"));
     let blue = [0, 90, 255];
     std::fs::write(&file, json!({"high_contrast": blue}).to_string()).unwrap();
     let kept = || serde_json::from_str::<Value>(&std::fs::read_to_string(&file).unwrap()).unwrap()["high_contrast"].clone();
@@ -325,8 +325,8 @@ fn high_contrast_is_greyed_out_in_a_view_following_a_template_that_controls_the_
 
 #[test]
 fn high_contrast_is_on_the_3d_views_bar_and_a_sections_and_fills_the_scans_of_that_view_alone() {
-    use bimcraft_core::graphics::Look;
-    use bimcraft_core::render::Rgb;
+    use openarchistudio_core::graphics::Look;
+    use openarchistudio_core::render::Rgb;
     let path = face("views", "face.xyz", 0.0);
     let script = format!("section {{\"start\": [-1000, 3000], \"end\": [9000, 3000]}}\npoint_cloud {}", json!({"path": path}));
     let mut h = app(&script);
@@ -402,9 +402,9 @@ fn a_scan_on_a_light_canvas_in_a_dark_interface_is_not_dimmed() {
 
 #[test]
 fn high_contrast_is_offered_where_only_a_linked_model_holds_the_scans_and_fills_them() {
-    use bimcraft_core::graphics::Look;
+    use openarchistudio_core::graphics::Look;
     let dir = tempfile::tempdir().unwrap();
-    let survey = dir.path().join("survey.bimcraft");
+    let survey = dir.path().join("survey.arch");
     let mut s = Session::new();
     s.execute("point_cloud", &json!({"path": face("link", "face.xyz", 0.0)})).unwrap();
     s.execute("save", &json!({"path": survey})).unwrap();
@@ -440,8 +440,8 @@ fn high_contrast_goes_with_the_last_scan_placed_and_comes_back_with_it() {
 
 #[test]
 fn a_scan_with_a_colour_of_its_own_keeps_it_and_the_buttons_tip_says_so() {
-    use bimcraft_core::graphics::Look;
-    use bimcraft_core::render::Rgb;
+    use openarchistudio_core::graphics::Look;
+    use openarchistudio_core::render::Rgb;
     let path = face("own", "face.xyz", 0.0);
     let mut h = app(&format!("point_cloud {}", json!({"path": path})));
     let scan = scans(&h)[0];
@@ -464,7 +464,7 @@ fn a_scan_with_a_colour_of_its_own_keeps_it_and_the_buttons_tip_says_so() {
 
 /// A scan file big enough to be read on a thread of its own: a wall face like [`face`]'s, its points 1 cm apart.
 fn big_face(test: &str, name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-clouds-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-clouds-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     let text: String =
@@ -520,13 +520,13 @@ fn a_big_scan_that_cant_come_in_says_why_in_its_box_once_read() {
 }
 
 /// What the view colours its point clouds by, as the category's override says.
-fn scan_mode(h: &Harness<BimApp>) -> Option<bimcraft_core::graphics::ScanColour> {
+fn scan_mode(h: &Harness<BimApp>) -> Option<openarchistudio_core::graphics::ScanColour> {
     h.state().graphics_shown().categories.get("pointcloud").and_then(|o| o.scan)
 }
 
 #[test]
 fn the_view_control_bar_colours_a_views_point_clouds_by_height_or_intensity() {
-    use bimcraft_core::graphics::{ScanBy, ScanColour};
+    use openarchistudio_core::graphics::{ScanBy, ScanColour};
     let h = app(BOX);
     assert!(h.query_by_label("Point Cloud Colours").is_none(), "with no scan there is nothing to colour");
     let mut h = app(&format!("point_cloud {}", json!({"path": face("modes", "face.xyz", 0.0)})));
@@ -548,7 +548,7 @@ fn the_view_control_bar_colours_a_views_point_clouds_by_height_or_intensity() {
 
 #[test]
 fn visibility_graphics_sets_the_point_clouds_colours_and_the_heights_their_ramp_runs_between() {
-    use bimcraft_core::graphics::{ScanBy, ScanColour};
+    use openarchistudio_core::graphics::{ScanBy, ScanColour};
     let mut h = app(&format!("point_cloud {}", json!({"path": face("vg-modes", "face.xyz", 0.0)})));
     shortcut(&mut h, "VG");
     assert!(h.query_by_role_and_label(Role::ComboBox, "Color Mode").is_some(), "the Model Categories tab has the scans' colours");
@@ -577,7 +577,7 @@ const KEEP: &str = "Keep full detail (index beside the project)";
 #[test]
 fn keep_full_detail_brings_a_scan_in_with_its_index_beside_the_saved_project() {
     let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("house.bimc");
+    let project = dir.path().join("house.arch");
     let mut h = app(BOX);
     assert!(h.state_mut().save_to(&project));
     h.state_mut().point_cloud_paths(vec![face("keep", "survey.xyz", 0.0)]);
@@ -601,7 +601,7 @@ fn keep_full_detail_brings_a_scan_in_with_its_index_beside_the_saved_project() {
 #[test]
 fn rebuild_index_builds_on_a_thread_of_its_own_in_the_reading_box_and_comes_in_as_one_undo_step() {
     let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("house.bimc");
+    let project = dir.path().join("house.arch");
     let mut h = app(BOX);
     assert!(h.state_mut().save_to(&project));
     h.state_mut().point_cloud_paths(vec![big_face("rebuild", "survey.xyz")]);
@@ -645,10 +645,10 @@ fn rebuild_index_builds_on_a_thread_of_its_own_in_the_reading_box_and_comes_in_a
     }
 }
 
-/// A project in `dir` with an indexed scan, saved as `part2/part2.bimc` beside it as Save As saves: the window, and where the
+/// A project in `dir` with an indexed scan, saved as `part2/part2.arch` beside it as Save As saves: the window, and where the
 /// first project keeps the index and where the second would.
 fn saved_as_with_an_index(dir: &std::path::Path, test: &str) -> (Harness<'static, BimApp>, PathBuf, PathBuf) {
-    let project = dir.join("house.bimc");
+    let project = dir.join("house.arch");
     let mut h = app(BOX);
     assert!(h.state_mut().save_to(&project));
     h.state_mut().point_cloud_paths(vec![face(test, "survey.xyz", 0.0)]);
@@ -658,7 +658,7 @@ fn saved_as_with_an_index(dir: &std::path::Path, test: &str) -> (Harness<'static
     read_in(&mut h);
     assert!(h.state_mut().save_to(&project));
     std::fs::create_dir_all(dir.join("part2")).unwrap();
-    let part2 = dir.join("part2/part2.bimc");
+    let part2 = dir.join("part2/part2.arch");
     let before = h.state().session.path.clone();
     assert!(h.state_mut().save_to(&part2));
     // Nothing selected, so the ribbon's Move and Copy aren't there beside the box's.
@@ -709,11 +709,11 @@ fn save_as_offers_to_move_or_copy_the_index_the_first_project_keeps_and_does_it_
     assert!(h.query_by_label_contains("is still in the folder of the project house").is_none());
 }
 
-/// Save As's box for an index the first project keeps, for a person to look at: `BIMCRAFT_CLOUDS_DUMP=<folder>` writes it light
+/// Save As's box for an index the first project keeps, for a person to look at: `OPENARCHISTUDIO_CLOUDS_DUMP=<folder>` writes it light
 /// and dark.
 #[test]
 fn index_offer_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_CLOUDS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_CLOUDS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let dir = tempfile::tempdir().unwrap();
@@ -744,7 +744,7 @@ fn keep_full_detail_in_a_project_without_a_file_keeps_the_index_beside_the_scan(
 #[test]
 fn a_scan_whose_index_is_missing_says_so_in_the_browser_and_find_index_reads_it_where_it_went() {
     let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("house.bimc");
+    let project = dir.path().join("house.arch");
     let mut h = app(BOX);
     assert!(h.state_mut().save_to(&project));
     h.state_mut().point_cloud_paths(vec![face("missing", "survey.xyz", 0.0)]);
@@ -780,7 +780,7 @@ fn a_scan_whose_index_is_missing_says_so_in_the_browser_and_find_index_reads_it_
     assert!(cloud.indexed().is_some(), "{}", h.state().status.text);
     assert!(h.query_by_label("survey (index missing)").is_none() && h.query_by_label("Point Clouds").is_some());
     // Open, the browser says what its file takes; Delete Index… asks, then deletes the file and lets the index go.
-    let label = format!("survey ({})", bimcraft_core::memory::bytes(std::fs::metadata(&moved).unwrap().len()));
+    let label = format!("survey ({})", openarchistudio_core::memory::bytes(std::fs::metadata(&moved).unwrap().len()));
     h.get_by_label(&label).click_secondary();
     h.run();
     press(&mut h, "Delete Index…");
@@ -818,7 +818,7 @@ fn point_cloud_memory_and_points_drawn_in_3d_are_kept_in_settings_json() {
     again.state_mut().use_settings(file.clone());
     assert_eq!((again.state().scan_memory_mb, again.state().scan_points), (Some(2048), Some(5_000_000)));
     assert_eq!(again.state().session.index_dir, Some(dir.path().join("indexes")), "the session looks in the folder of indexes");
-    assert_eq!(bimcraft_core::cloud::lod::memory(), 2048 << 20);
+    assert_eq!(openarchistudio_core::cloud::lod::memory(), 2048 << 20);
     // Null is Auto; what isn't a number in range keeps what it had.
     for (text, memory, points) in [
         (r#"{"point_clouds": {"memory_mb": null, "points_3d": null}}"#, None, None),
@@ -831,7 +831,7 @@ fn point_cloud_memory_and_points_drawn_in_3d_are_kept_in_settings_json() {
         fresh.state_mut().use_settings(file.clone());
         assert_eq!((fresh.state().scan_memory_mb, fresh.state().scan_points), (memory, points), "{text}");
     }
-    bimcraft_core::cloud::lod::set_memory(None);
+    openarchistudio_core::cloud::lod::set_memory(None);
 }
 
 #[test]
@@ -869,8 +869,8 @@ fn the_3d_view_streams_the_nodes_of_an_indexed_scan_as_it_moves_and_its_picture_
     let cam = state.orbit.camera.unwrap();
     assert!(cam.scale > before * 1.5, "zoomed in");
     assert!(state.orbit.stream.wanted().len() > wanted, "more wanted near: {} and {wanted}", state.orbit.stream.wanted().len());
-    let look = bimcraft_core::graphics::Look::of_3d(&state.session.model);
-    let detail = bimcraft_core::view3d::scan_detail(&state.session.model, &cam, &look, crate::orbit::DETAIL_PROCESSOR, false);
+    let look = openarchistudio_core::graphics::Look::of_3d(&state.session.model);
+    let detail = openarchistudio_core::view3d::scan_detail(&state.session.model, &cam, &look, crate::orbit::DETAIL_PROCESSOR, false);
     assert_eq!(detail.missing, 0, "every node wanted is read");
     assert!(detail.points() > 0 && !state.orbit.stream.busy());
 }

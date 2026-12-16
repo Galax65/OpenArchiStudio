@@ -3,10 +3,10 @@
 //! picked on the point, and a structural column or an isolated footing as their commands make them. A wall is outlines; the others are the element itself, which the core draws as the plan would (`render::sketch`), so
 //! the ghost is what the click makes. Pure, with no window: `App::stands` and `App::shape_preview` carry them to the plan.
 
-use bimcraft_core::curves::Curve;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Column, Component, Element, Model, TOL};
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Column, Component, Element, Model, TOL};
 use serde_json::json;
 
 use crate::options::Settings;
@@ -21,7 +21,7 @@ pub fn wall(m: &Model, s: &Settings, a: P2, b: P2) -> Option<Curve> {
     let name = s.pick(m, "wall").map(|p| p.name.as_str()).or_else(|| m.default_type("wall"))?;
     let ty = m.types.wall.get(name)?;
     // The exterior face is that far to the left of the location line, the interior one a thickness short of it.
-    let ext = bimcraft_core::walls::depth(ty.thickness, &ty.layers, s.location);
+    let ext = openarchistudio_core::walls::depth(ty.thickness, &ty.layers, s.location);
     let (left, side) = ((b - a).unit().perp(), ext - ty.thickness);
     let ring = vec![a + left * ext, b + left * ext, b + left * side, a + left * side];
     ring.iter().all(|p| p.is_finite()).then_some(Curve::Poly { points: ring, arcs: Vec::new(), closed: true })
@@ -37,13 +37,13 @@ pub fn element(m: &Model, s: &Settings, tool: &str, level: Id, at: P2, near: f64
         "door" | "window" => {
             let mut params = json!({"at": [at.0, at.1], "level": level});
             s.feed(tool, m, level, &mut params, near).ok()?;
-            bimcraft_core::opening_of(m, &params, tool == "door").ok()
+            openarchistudio_core::opening_of(m, &params, tool == "door").ok()
         }
         // As their commands make them, from what the bar has set (`stood_of`): none while the project has no type for them.
         "structural_column" | "footing" => {
             let mut params = json!({"at": [at.0, at.1], "level": level});
             s.feed(tool, m, level, &mut params, near).ok()?;
-            bimcraft_core::stood_of(m, &params, if tool == "footing" { "footing" } else { "structuralcolumn" }).ok()
+            openarchistudio_core::stood_of(m, &params, if tool == "footing" { "footing" } else { "structuralcolumn" }).ok()
         }
         "column" => {
             let type_name = s.pick(m, "column").map(|p| p.name.clone()).or_else(|| m.default_type("column").map(String::from))?;
@@ -99,7 +99,7 @@ pub fn run(m: &Model, s: &Settings, tool: &str, level: Id, a: P2, b: P2, near: f
     })?;
     let mut params = json!({"points": [[a.0, a.1], [b.0, b.1]], "level": level});
     s.feed(tool, m, level, &mut params, near).ok()?;
-    bimcraft_core::runs_of(m, &params, category).ok()?.into_iter().next()
+    openarchistudio_core::runs_of(m, &params, category).ok()?.into_iter().next()
 }
 
 #[cfg(test)]

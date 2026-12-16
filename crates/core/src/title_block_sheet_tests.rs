@@ -165,10 +165,10 @@ fn an_old_projects_title_blocks_become_families_placed_on_its_sheets() {
     assert!(!again.contains("\"title_blocks\""));
 }
 
-/// A sheet with the Default Title Block, to look at: run with `BIMCRAFT_SHEET_DUMP` a folder.
+/// A sheet with the Default Title Block, to look at: run with `OPENARCHISTUDIO_SHEET_DUMP` a folder.
 #[test]
 fn a_sheet_with_the_default_title_block_to_look_at() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SHEET_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SHEET_DUMP") else { return };
     let mut s = Session::new();
     run(&mut s, "project_info", json!({"number": "2026-014", "client": "Ana Lima", "status": "Permit", "issue_date": "2026-11-09"}));
     run(&mut s, "wall", json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}));

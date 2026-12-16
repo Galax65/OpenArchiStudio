@@ -10,7 +10,7 @@
 
 use crate::geom::P2;
 use crate::ids::Key;
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 
 use crate::model::{Element, Id, Model};
 

@@ -6,7 +6,7 @@
 
 ## 1. Motivation
 
-Today, `bimcraft-cli` exposes 18 top-level MCP tools (such as `execute`, `script`, `query_elements`, `schedule`, `render`) plus `list_commands`, which returns each of the 323 core commands along with a human-oriented parameter signature string (e.g. `{points, height?, ...}`).
+Today, `openarchistudio-cli` exposes 18 top-level MCP tools (such as `execute`, `script`, `query_elements`, `schedule`, `render`) plus `list_commands`, which returns each of the 323 core commands along with a human-oriented parameter signature string (e.g. `{points, height?, ...}`).
 
 For LLM tool callers and IDE automation clients:
 1. Calling `execute(command, params)` currently requires inferring parameter types, enum choices, units (mm vs m²), and nested object structures from free-text `params` hints.
@@ -47,7 +47,7 @@ Keep `execute(command, params)` intact so existing 18-tool clients do not hit to
       "links": {
         "type": "boolean",
         "default": false,
-        "description": "Include linked BIMCraft/IFC models (one level)"
+        "description": "Include linked OpenArchiStudio/IFC models (one level)"
       },
       "exclude": {
         "type": "array",
@@ -95,4 +95,4 @@ Preserve the existing human-readable error message (`message` / JSON-RPC `error.
 
 - **First-call accuracy for AI agents**: eliminates trial-and-error parameter guessing on complex commands (`takeoff`, `reinforce`, `stair`, `slab`, `clash_export`).
 - **Deterministic self-healing**: agents can programmatically inspect `error.data.field` and `error.data.suggestion` without regex-parsing English error strings.
-- **Preserves BIMCraft's compact 18-tool MCP surface**: compatible with Claude Desktop, Cursor, Codex CLI, and generic MCP clients without hitting tool-count ceilings.
+- **Preserves OpenArchiStudio's compact 18-tool MCP surface**: compatible with Claude Desktop, Cursor, Codex CLI, and generic MCP clients without hitting tool-count ceilings.

@@ -31,7 +31,7 @@ impl<I: Send + 'static, O: Send + 'static> Latest<I, O> {
         let (newest, finished) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         let (seen, done) = (Arc::clone(&newest), Arc::clone(&finished));
         std::thread::Builder::new()
-            .name("bimcraft-view".into())
+            .name("openarchistudio-view".into())
             .spawn(move || {
                 while let Ok((mut n, mut input)) = requests.recv() {
                     // Only the newest of what is waiting is worth making.

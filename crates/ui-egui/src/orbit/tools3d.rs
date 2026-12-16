@@ -10,7 +10,7 @@
 //! Orbited away, the view's own work plane is back.
 
 use super::*;
-use bimcraft_core::triad::{ENDS, Side};
+use openarchistudio_core::triad::{ENDS, Side};
 use serde_json::Value;
 
 /// A point an edit tool takes: where, the level plane it is on where it was taken on a face, and what it snapped to.
@@ -31,7 +31,7 @@ pub(crate) struct Prism {
 /// camera; its point, its normal (toward the camera) and the side. None in a view at any other angle, and from above or below,
 /// where the view's own work plane is level already.
 pub(crate) fn facing(cam: &Camera) -> Option<(P3, P3, Side)> {
-    let end = ENDS.into_iter().filter(|e| e.axis() < 2).find(|e| bimcraft_core::triad::looks_from(cam, *e))?;
+    let end = ENDS.into_iter().filter(|e| e.axis() < 2).find(|e| openarchistudio_core::triad::looks_from(cam, *e))?;
     Some((cam.target, end.direction(), end.side()))
 }
 
@@ -75,7 +75,7 @@ impl BimApp {
         // On a face that isn't level (a wall's side), the point of it at its own height, on the plane level with it.
         let upright = || {
             let u = under?;
-            let ground = bimcraft_core::workplane::cursor_plane(base, &cam, at, None)?;
+            let ground = openarchistudio_core::workplane::cursor_plane(base, &cam, at, None)?;
             let z = u.at[2];
             Some((u.at, CursorPlane { on: u.id, offset: ground.offset + z - ground.z, z, ..ground }))
         };
@@ -123,7 +123,7 @@ impl BimApp {
                     // A level's height, else 10 mm up; 10 mm along.
                     let level = base.levels().into_iter().map(|(_, l)| l.elevation).find(|z| (z - raw[2]).abs() <= reach);
                     if level.is_some() {
-                        snap = Some(bimcraft_i18n::msg!("Level"));
+                        snap = Some(openarchistudio_i18n::msg!("Level"));
                     }
                     let z = level.unwrap_or((raw[2] / 10.0).round() * 10.0);
                     at_plane((s_of(raw) / 10.0).round() * 10.0, z)
@@ -137,7 +137,7 @@ impl BimApp {
         {
             let (ds, dz) = (s_of(q) - s_of(b), q[2] - b[2]);
             q = if ds.abs() >= dz.abs() { at_plane(s_of(q), b[2]) } else { at_plane(s_of(b), q[2]) };
-            snap = Some(bimcraft_i18n::msg!("Constrained"));
+            snap = Some(openarchistudio_i18n::msg!("Constrained"));
         }
         Some(EditPoint { at: q.map(|v| (v * 1e3).round() / 1e3 + 0.0), plane: None, snap })
     }
@@ -193,7 +193,7 @@ impl BimApp {
         let mut out = Vec::new();
         for id in &moving {
             let (ring, bottom, top) = match m.wall(*id) {
-                Some(w) => (bimcraft_core::walls::outline(m, *id), m.base_z(w), m.top_z(w)),
+                Some(w) => (openarchistudio_core::walls::outline(m, *id), m.base_z(w), m.top_z(w)),
                 None => match boxes.get(id) {
                     Some((lo, hi)) => (vec![P2(lo[0], lo[1]), P2(hi[0], lo[1]), P2(hi[0], hi[1]), P2(lo[0], hi[1])], lo[2], hi[2]),
                     None => continue,

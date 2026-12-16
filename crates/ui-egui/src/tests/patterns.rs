@@ -2,7 +2,7 @@
 //! renames that chain or swap, to a project that changed under the draft, and to names left blank or used twice.
 
 use super::*;
-use bimcraft_core::fills::HatchLine;
+use openarchistudio_core::fills::HatchLine;
 
 /// Replace the text of the `n`th field named `label` (two rows may carry one name while a draft is being renamed).
 fn type_into_nth(h: &mut Harness<BimApp>, label: &str, n: usize, text: &str) {
@@ -183,7 +183,7 @@ fn the_preview_keeps_the_model_line_over_a_fill_that_does_not_mask_and_under_the
     shortcut(&mut h, "FR");
     press(&mut h, "Edit Type");
     choose(&mut h, "Foreground Pattern", "Diagonal Up");
-    let paper = crate::canvas::color(bimcraft_core::render::PAPER);
+    let paper = crate::canvas::color(openarchistudio_core::render::PAPER);
     let p = preview_order(&h, paper);
     let (sheet, line) = (p.sheet.expect("the paper"), p.line.expect("the line"));
     assert!(!p.strokes.is_empty() && p.cover.is_none() && line > sheet);
@@ -202,7 +202,7 @@ fn the_preview_is_painted_in_the_canvas_colours_in_the_dark_look_too() {
     h.run();
     shortcut(&mut h, "FR");
     press(&mut h, "Edit Type");
-    let dark = crate::canvas::color(bimcraft_core::render::PAPER);
+    let dark = crate::canvas::color(openarchistudio_core::render::PAPER);
     assert_ne!(dark, egui::Color32::WHITE, "a dark canvas has dark paper");
     assert!(preview_order(&h, dark).sheet.is_some(), "the preview's paper is the canvas's");
     assert!(preview_order(&h, egui::Color32::WHITE).sheet.is_none(), "and not a literal white");
@@ -263,7 +263,7 @@ fn the_import_and_export_buttons_ask_for_a_file_and_work_on_the_draft_not_the_pr
     let out = dir.path().join("out.pat");
     activate(&mut h, "Export...");
     answer(&mut h, &out);
-    let back = bimcraft_core::pat::read_file(&out).unwrap();
+    let back = openarchistudio_core::pat::read_file(&out).unwrap();
     let named = |n: &str| back.patterns.iter().find(|(name, _)| name == n).map(|(_, p)| p.clone());
     assert!(named("Wicker").is_some(), "the draft's pattern, not in the project");
     assert_eq!(named("Sand").map(|p| p.lines[0].spacing), Some(9.0), "the draft's Sand, the file's");
@@ -371,7 +371,7 @@ fn line_styles(h: &mut Harness<BimApp>) {
 
 #[test]
 fn a_line_pattern_or_style_deleted_and_made_again_under_its_name_is_the_new_one() {
-    use bimcraft_core::lines::{LinePattern, Segment};
+    use openarchistudio_core::lines::{LinePattern, Segment};
     let mut h = app(BOX);
     line_styles(&mut h);
     press(&mut h, "Medium Lines: Delete");
@@ -395,7 +395,7 @@ fn a_line_pattern_or_style_deleted_and_made_again_under_its_name_is_the_new_one(
 
 #[test]
 fn line_style_and_pattern_renames_that_chain_or_swap_are_done_in_an_order_the_core_accepts() {
-    use bimcraft_core::lines::{LinePattern, Segment};
+    use openarchistudio_core::lines::{LinePattern, Segment};
     let mut h = app(BOX);
     line_styles(&mut h);
     // A chain of styles: Wide Lines becomes Heavy, Medium Lines takes the name Wide Lines had.

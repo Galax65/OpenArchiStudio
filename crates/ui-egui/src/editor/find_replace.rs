@@ -3,8 +3,8 @@
 //! text of the family, the dialog's whole visit one step of the history (`FamilyEditor::history`). What a text names in
 //! braces (`{Width}`, a parameter) is never found nor changed. It has no key in a family yet: the project's FR is Filled Region.
 
-use bimcraft_core::family::Label;
 use egui::{Align, Context, Id as UiId, Layout, TextEdit};
+use openarchistudio_core::family::Label;
 
 use super::select_box::Picked;
 use super::{FamilyEditor, Part};

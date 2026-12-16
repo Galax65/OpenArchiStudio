@@ -1,7 +1,7 @@
 //! Automatic framing through the commands used by CLI and MCP clients.
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
     use serde_json::{Value, json};
     use std::path::Path;
 
@@ -24,7 +24,7 @@ mod tests {
         let path = directory.join(format!("{name}.png"));
         run(session, "render", json!({"view": view, "path": path, "width": 640, "height": 480}));
         let png = std::fs::read(&path).unwrap();
-        if let Some(dump) = std::env::var_os("BIMCRAFT_FRAMING_DUMP") {
+        if let Some(dump) = std::env::var_os("OPENARCHISTUDIO_FRAMING_DUMP") {
             std::fs::create_dir_all(&dump).unwrap();
             std::fs::copy(&path, Path::new(&dump).join(format!("{name}.png"))).unwrap();
         }
@@ -49,7 +49,7 @@ mod tests {
         run(&mut session, "perspective", json!({"on": false}));
         let parallel_after = picture(&mut session, directory.path(), "{3D}", "parallel-after");
         let section_after = picture(&mut session, directory.path(), "Building section", "section-after");
-        let project = directory.path().join("building.bimcraft");
+        let project = directory.path().join("building.arch");
         run(&mut session, "save", json!({"path": project}));
         let mut reopened = Session::new();
         run(&mut reopened, "open", json!({"path": project}));
@@ -77,7 +77,7 @@ mod tests {
             }
             scan(&mut session, directory.path());
             if !hidden_building {
-                use bimcraft_core::geom::P2;
+                use openarchistudio_core::geom::P2;
                 assert_eq!(session.model.model_extent(), [P2(197000.0, 197500.0), P2(203000.0, 202500.0)]);
             }
             run(&mut session, "graphics", json!({"view": "{3D}", "hide": ["wall", "level"]}));
@@ -106,7 +106,7 @@ mod tests {
         let before: Vec<_> =
             views.iter().enumerate().map(|(i, v)| picture(&mut session, directory.path(), v, &format!("explicit-{i}"))).collect();
         assert!(before.iter().all(|png| red_pixels(png) >= 8), "explicit views must still draw the distant scan");
-        let project = directory.path().join("explicit.bimcraft");
+        let project = directory.path().join("explicit.arch");
         run(&mut session, "save", json!({"path": project}));
         let mut reopened = Session::new();
         run(&mut reopened, "open", json!({"path": project}));
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn empty_fitting_and_explicit_level_extents_are_preserved() {
-        use bimcraft_core::geom::P2;
+        use openarchistudio_core::geom::P2;
         let directory = tempfile::tempdir().unwrap();
         let mut session = Session::new();
         assert_eq!(session.model.model_extent(), [P2(-10000.0, -10000.0), P2(10000.0, 10000.0)]);

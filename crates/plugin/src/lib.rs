@@ -1,4 +1,4 @@
-//! BIMCraft's plugins: folders of a manifest and a WebAssembly module that run in a sandbox and reach the
+//! OpenArchiStudio's plugins: folders of a manifest and a WebAssembly module that run in a sandbox and reach the
 //! application only through commands. This crate reads the folder, checks the manifests, compiles the modules,
 //! registers their functions as commands of a [`Session`] and runs them under [`runtime`]'s limits.
 //!
@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use bimcraft_core::engine::{ExternalCommand, Session};
+use openarchistudio_core::engine::{ExternalCommand, Session};
 
 pub use answer::{PanelAnswer, PanelTable};
 pub use manifest::{Align, Choice, Column, Dock, EnabledWhen, Function, FunctionUi, Manifest, Panel, Unit, Widget};
@@ -207,13 +207,13 @@ impl PluginPanel {
     }
 }
 
-/// Where a plugin's folder is: `BIMCRAFT_PLUGINS` if it is set (empty disables plugins), else `plugins`
+/// Where a plugin's folder is: `OPENARCHISTUDIO_PLUGINS` if it is set (empty disables plugins), else `plugins`
 /// beside the favorites file, in the user's configuration folder.
 pub fn default_folder() -> Option<PathBuf> {
-    match std::env::var_os("BIMCRAFT_PLUGINS") {
+    match std::env::var_os("OPENARCHISTUDIO_PLUGINS") {
         Some(path) if path.is_empty() => None,
         Some(path) => Some(PathBuf::from(path)),
-        None => bimcraft_core::favorites::default_path().and_then(|favorites| favorites.parent().map(|p| p.join("plugins"))),
+        None => openarchistudio_core::favorites::default_path().and_then(|favorites| favorites.parent().map(|p| p.join("plugins"))),
     }
 }
 
@@ -329,14 +329,14 @@ enum Link {
     /// The desktop's HTTPS.
     Https,
     /// A test's or an embedder's own.
-    Given(Arc<dyn bimcraft_update::Net>),
+    Given(Arc<dyn openarchistudio_update::Net>),
 }
 
 impl Link {
-    fn net(&self, allow_private: bool) -> Arc<dyn bimcraft_update::Net> {
+    fn net(&self, allow_private: bool) -> Arc<dyn openarchistudio_update::Net> {
         match self {
             Link::Offline => Arc::new(Offline),
-            Link::Https => Arc::new(bimcraft_update::net::Ureq::for_feed(allow_private)),
+            Link::Https => Arc::new(openarchistudio_update::net::Ureq::for_feed(allow_private)),
             Link::Given(net) => Arc::clone(net),
         }
     }
@@ -344,9 +344,9 @@ impl Link {
 
 struct Offline;
 
-impl bimcraft_update::Net for Offline {
+impl openarchistudio_update::Net for Offline {
     fn get(&self, _: &str, _: u64, _: &mut dyn std::io::Write) -> Result<(), String> {
-        Err("only the desktop app reaches the network, and never with BIMCRAFT_NO_UPDATE_CHECK set".into())
+        Err("only the desktop app reaches the network, and never with OPENARCHISTUDIO_NO_UPDATE_CHECK set".into())
     }
 }
 
@@ -375,7 +375,7 @@ impl Plugins {
 
     /// The folder at `folder`, read, with `net` in place of the desktop's network: how a test answers updates
     /// from a table and never touches the internet.
-    pub fn load_from_with_net(folder: Option<&Path>, net: Arc<dyn bimcraft_update::Net>) -> Plugins {
+    pub fn load_from_with_net(folder: Option<&Path>, net: Arc<dyn openarchistudio_update::Net>) -> Plugins {
         let log = Arc::new(Log::new());
         Plugins::load_into_with_net(folder, log, None, Link::Given(net))
     }
@@ -383,7 +383,7 @@ impl Plugins {
     /// The folder at `folder`, read, with HTTPS for the update channels of the plugins the user allowed to update: for
     /// the desktop app alone, and not where its own updater may make no request.
     pub fn load_online(folder: Option<&Path>) -> Plugins {
-        let link = if bimcraft_update::may_phone_home() { Link::Https } else { Link::Offline };
+        let link = if openarchistudio_update::may_phone_home() { Link::Https } else { Link::Offline };
         Plugins::load_into_with_net(folder, Arc::new(Log::new()), None, link)
     }
 

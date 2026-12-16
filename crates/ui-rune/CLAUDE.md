@@ -1,7 +1,7 @@
-# bimcraft-ui-rune
+# openarchistudio-ui-rune
 
 A second desktop front end in [Rune](https://github.com/anomalyco/rune), a thin shell over the core's `Session`. **It is not shipped.**
-egui (`crates/ui-egui`, `apps/bimcraft`) is the app: Rune was made the only UI on 2026-12-04 and that was taken back on 2026-12-07,
+egui (`crates/ui-egui`, `apps/openarchistudio`) is the app: Rune was made the only UI on 2026-12-04 and that was taken back on 2026-12-07,
 because a build of main had lost view tabs, printing, the publisher and more. Rune is built beside egui until it matches it
 ([the Rune UI](../../docs/areas/rune-ui.md)). The root rules hold: never crash, parameters are hostile, test first, the UI reads
 `session.model` and changes it only through `Session::execute`, words through `lang::t`, `tf` and `tc` with English fallback.
@@ -20,7 +20,7 @@ So here, inside `crates/ui-rune`:
   `rust-toolchain.toml` (Rune's own, 1.99.1), not `stable`.
 - **The version** in this crate's `Cargo.toml` is a literal that follows the root's `[workspace.package]` version: bump both, and the
   `Cargo.lock` here (`tests/entry.rs` fails when they differ, and `--locked` builds when the lock does not). The installed copies of
-  0.12.0 run a new build with `--version` and take the update only if it prints exactly `bimcraft <version>`.
+  0.12.0 run a new build with `--version` and take the update only if it prints exactly `openarchistudio <version>`.
 - **Bumping Rune** is one revision in every `rev` of `Cargo.toml`: `rune`, `rune-kit` and the nine `[patch.crates-io]` lines (winit, sctk-adwaita,
   parley_engine, wgpu-hal, naga, and accesskit_windows, accesskit_macos, accesskit_atspi_common and accesskit_unix), all the same hash.
   Read Rune's root `Cargo.toml` at the new revision for its patch list first (it gained `accesskit_unix` at 3c25119c6; a patch line Rune does
@@ -47,9 +47,9 @@ So here, inside `crates/ui-rune`:
   instances); dense-plan costs and the unforced pick on a Vulkan machine are not measured. Another driver may still refuse a
   storage-buffer pipeline; if device or pipeline creation fails, that is an upstream question, not a manifest one. Removing the
   `[target.'cfg(target_os = "linux")'.dependencies]` table restores the old path.
-- The network rule holds, with this crate one of the desktop's (the user ruled so on 2026-11-30): it depends on `bimcraft-update`,
-  `bimcraft-assistant` and `bimcraft-cowork`, which bring `ureq` and `ring` into its graph, and on no HTTP client of its own
-  (`reqwest`, `hyper`, `rustls` stay out of its manifest). It is no dependency of `bimcraft-core`, the apps or the CLI. The root's manifest
+- The network rule holds, with this crate one of the desktop's (the user ruled so on 2026-11-30): it depends on `openarchistudio-update`,
+  `openarchistudio-assistant` and `openarchistudio-cowork`, which bring `ureq` and `ring` into its graph, and on no HTTP client of its own
+  (`reqwest`, `hyper`, `rustls` stay out of its manifest). It is no dependency of `openarchistudio-core`, the apps or the CLI. The root's manifest
   test lists it among the desktop's. Only the panels of the updater, the assistant and Co-Work reach those crates; every other module and every
   test stays off the network (an `App` starts with no updater, no assistant network and no Co-Work session; Co-Work's tests use this machine's address).
 - Rune's `ogg-audio` default feature is left off (it brings MPL-2.0 audio decoders on macOS). Rune's licence (MIT) and Inter (OFL) are in
@@ -76,30 +76,30 @@ So here, inside `crates/ui-rune`:
 - The family window's buttons are the ribbon's, one tab at a time: a test finds or taps one with `find_on_ribbon` (`ui/family/tests.rs`), which shows the
   tab that holds the key first (`ribbon::tab_of`), and a ribbon button keeps the key the older row's button had (`family-tool-move`, `family-dialog-types`).
 - What needs no window is tested without one: `app.rs` (state and handlers), `camera.rs`, `paint.rs`, `props.rs`, `status.rs`, `lang.rs`.
-- Rune looks at itself: `bimcraft --snap out.png --size 1280x800`, `--tree out.json`, `--script s.json --frames N` render and
+- Rune looks at itself: `openarchistudio --snap out.png --size 1280x800`, `--tree out.json`, `--script s.json --frames N` render and
   drive it with no display, on whatever Vulkan the machine has (lavapipe with no card): [looking at the result](../../docs/areas/looking-at-results.md).
 
 ## Module map
 
 One line per module. A new module adds its line here, not to the root.
 
-- `lib.rs`: the modules, and `run()` (the window). `main.rs`: the `bimcraft` binary. `software.rs`: `--software` (or `BIMCRAFT_SOFTWARE=1`), which tells the
+- `lib.rs`: the modules, and `run()` (the window). `main.rs`: the `openarchistudio` binary. `software.rs`: `--software` (or `OPENARCHISTUDIO_SOFTWARE=1`), which tells the
   window `CpuFirst::Only` (`App::cpu_first`) so a machine with no card never makes a GPU; `RUNE_CPU_FIRST` still overrides it, inside Rune.
-- `cli.rs`: the program's command line, read once Rune has taken its tooling flags out (`rune::extra_args()`). `early` answers `--version` (exactly `bimcraft <version>`: an installed copy runs a new
+- `cli.rs`: the program's command line, read once Rune has taken its tooling flags out (`rune::extra_args()`). `early` answers `--version` (exactly `openarchistudio <version>`: an installed copy runs a new
   build with it and refuses the update if it says anything else) and `--help` before any window, App or GPU; `parse` reads the project flags, files and `--control PORT`, and an option nobody
   knows is an error (exit 2); `--tower` and `--bench` are known and refused in words. `identity.rs`: the app id (the `.desktop` file's `StartupWMClass`) and the window icon. `main.rs` also hands over
   to the Windows update's copy (`--finish-update`) first and installs the memory meter (`cap`, `sysinfo`). `tests/entry.rs` runs the real binary, and holds the manifest's version to the root's.
 - `app.rs`: the state (`App`) and what its handlers do, the one place that meets the core: `render::draw`, `Drawing::pick`,
   `Session::execute` for every change. It holds no widget, so it is tested without a window (`app/tests.rs`). In `CameraMode::Live` (the
-  Windows default; `BIMCRAFT_RUNE_CAMERA=live|exact` chooses, and the doc has the measurements behind the default) the plan on screen is the
+  Windows default; `OPENARCHISTUDIO_RUNE_CAMERA=live|exact` chooses, and the doc has the measurements behind the default) the plan on screen is the
   last drawing (`drawn`) moved by the camera through `live_offset` and `live_scale`, which the plan binds, and drawn again exactly once the
   camera has been still for `SETTLE` (`settle_if_still`, from `ui::poll`) or something needs the exact drawing (a release, a command).
 - `ui/`: the elements, a function of `App`: `mod.rs` the window (laid out by profile) and its keys, `plan.rs` the canvas (the drawing kept as
   one element while it is the same, the pointer and wheel handlers, the primary button's click and box, the middle button's pan, the hover, selection and box layers), `topbar.rs` (Open and Save through
-  the system's file dialogs, Undo, Redo, the zoom buttons), `tools.rs` the BIMCraft profile's palette, `ribbon.rs` Rev's, `properties.rs` (the palette: the panel's groups, each folded by its header;
+  the system's file dialogs, Undo, Redo, the zoom buttons), `tools.rs` the OpenArchiStudio profile's palette, `ribbon.rs` Rev's, `properties.rs` (the palette: the panel's groups, each folded by its header;
   `properties/editors.rs` a row's editor: text, a field, a check box, a list opened in place, a link; `properties/selector.rs` the Type Selector and Edit Type), `browser.rs` (every view the model has, in groups,
   one row each), `canvas.rs` (the canvas of the view shown: one for each kind of view, the plan canvas for plans), `status_bar.rs`.
-- `profile.rs`: the two profiles (BIMCraft's palette, Rev's ribbon), one table drawn two ways. `project.rs`: where a project comes from
+- `profile.rs`: the two profiles (OpenArchiStudio's palette, Rev's ribbon), one table drawn two ways. `project.rs`: where a project comes from
   (`--sample`, `--highrise`, a file through the core's `open`) and what the arguments ask. `tools.rs`: the table of tools both profiles draw.
 - `select.rs`: what a click or a box does to the selection (`How`: replace, add, take away; `Rubber`, the box being dragged, a window
   left to right and crossing right to left), the same rules as egui's canvas.
@@ -191,6 +191,6 @@ One line per module. A new module adds its line here, not to the root.
 - `assistant.rs` (the Assistant's state: provider, model, key, sealed, agreement, counts) with `assistant/persist.rs` (its `assistant` key in `settings.json`), `app/assistant.rs` (its slice of `App`: the turn taken in the frame, the chat kept for each saved project) and `ui/assistant.rs` with `ui/assistant/` (`thread.rs` and `composer.rs` hold nothing of the Assistant's, for Co-Work's chat; `page.rs` its settings); `app/updater.rs` and `ui/updater.rs` the updater's banner and Settings rows. The two network crates are dependencies of this crate (the user allowed it 2026-11-30); a window starts with none attached, so no test phones home: [the updater and the Assistant](../../docs/areas/rune-ui-dialogs.md#the-updaters-banner-and-the-assistants-panel).
 - Round 7 (dialogs): `discipline/underlayset.rs` (Underlay Settings, UD), `discipline/purge.rs` (Purge Unused, PU), `Snapper::once` and `snapping::Once` (SE to SO for the next point), `keys::listing` (Keyboard Shortcuts), the managers' and tools' typed codes in `app/keys.rs`, `App::window_maximized`; the family ribbon's tooltips and lists (`family/ribbon.rs` `shortcut`, `slots`; `ui/family/panel/tabs.rs`): [round 7](../../docs/areas/rune-ui-dialogs.md#round-7-typed-shortcuts-that-were-not-in-this-window-yet-underlay-settings-and-purge-unused).
 - Round 6 (dialogs): `discipline/mapdraw.rs` (the dial and the world map as shapes, the map's view) and `Cell::Canvas` with `Discipline::drawing`, `stamp` and `gesture` (a drawn cell, and the pointer on it); `discipline/ruletree.rs` (a rule that is a table, a list or an object, as a form: `codecheck.rs` Edit…); `Snapper::grid_snapping` (`snapping.rs`, `discipline/snapset.rs`); `App::dirty` and the restart question (`app/updater.rs`); files dropped on the Assistant's panel (`ui/assistant.rs`): [round 6](../../docs/areas/rune-ui-dialogs.md#round-6-drawn-cells-grid-snapping-building-codes-forms-and-the-updater-and-the-assistants-loose-ends).
-- The agents' door (`bimcraft-cli mcp --connect`; the port of egui's `control.rs`): `control.rs` (the listening half with no window: `Control`, the loopback-only `bind`, a line read to a limit and finished in time (`Limits`), the bridge file, `port_in` for `--control PORT`, `State` on `App::agents`), `control/kept.rs` (the `agents` key of `settings.json`, in the shape egui kept), `app/control.rs` (the port opened by `--control` or Settings, `control_pump` which `ui::poll` calls and which runs each request through `bridge::run` on the window's session, the `context` answer from `App::selection` and `App::view`), `ui/control.rs` (Settings' Agents rows, the status bar's word on the port, `on_quit`, which closes the port because Rune ends a process with no destructors). A new way to run a request on the session without `App::exec` has to be named in `app/cowork/tests.rs`.
+- The agents' door (`openarchistudio-cli mcp --connect`; the port of egui's `control.rs`): `control.rs` (the listening half with no window: `Control`, the loopback-only `bind`, a line read to a limit and finished in time (`Limits`), the bridge file, `port_in` for `--control PORT`, `State` on `App::agents`), `control/kept.rs` (the `agents` key of `settings.json`, in the shape egui kept), `app/control.rs` (the port opened by `--control` or Settings, `control_pump` which `ui::poll` calls and which runs each request through `bridge::run` on the window's session, the `context` answer from `App::selection` and `App::view`), `ui/control.rs` (Settings' Agents rows, the status bar's word on the port, `on_quit`, which closes the port because Rune ends a process with no destructors). A new way to run a request on the session without `App::exec` has to be named in `app/cowork/tests.rs`.
 - Ship piece guard (do not lose the user's work): `app/guard.rs` (`Guard`, `Pending`, `Choice`, `Next`: closing, a macOS Quit, a file the system or a drop hands over (only one the window opens, the last that does; one handed over while a question is up is dropped), a recovery copy, the Start dialog's New, Sample house and Open and a form of a command that replaces the project (`engine::REPLACES`) ask first about unsaved changes, the family documents with changes before the project, an update going in holds the window; `close_asked`, `open_requested`, `answer_unsaved`, `saved_as_then`, `guard_poll`) with `ui/guard.rs` (the two dialogs, "Save changes to {name}?" and "Recovery copy found", the hooks `lib.rs`'s `run` gives Rune: `close_request`, `quit_request`, `closed`, `open_files`, files dropped on the window's root, and the frame's poll); `app/autosave.rs` (`Autosave`, egui's `autosave.rs` over the core's `Worker`: a snapshot every few minutes while the project has changes, taken away by a save or a close that gives them up, kept when the project is replaced unasked, `settings.json`'s `autosave_minutes`, the copies found at start and beside a project, `recovery_recover`, `recovery_discard`, `recovery_postpone`, `autosave_exit` from `App::on_close`); `app/swap.rs` and `ui/swap.rs` (the swap banner over the core's `SwapWatch`, sampled every two seconds). Any new path that replaces the project goes through `forget_old_project`, which tells the autosave; `App::enable_autosave` is called by `start`, so a window made by a test has no recovery folder.
-- `messages.rs`: the interface messages Rune looks up through a variable (`t(label)`) that only the removed egui window marked, each a `ui_msg!` so the template and the 12 catalogs keep them; `messages/tests.rs` holds the list sorted, whole and inside `translations/ui/bimcraft-ui.pot`. A new message of that kind gets `msg!` where its table defines it, not an entry here.
+- `messages.rs`: the interface messages Rune looks up through a variable (`t(label)`) that only the removed egui window marked, each a `ui_msg!` so the template and the 12 catalogs keep them; `messages/tests.rs` holds the list sorted, whole and inside `translations/ui/openarchistudio-ui.pot`. A new message of that kind gets `msg!` where its table defines it, not an entry here.

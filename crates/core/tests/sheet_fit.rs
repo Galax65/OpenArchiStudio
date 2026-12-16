@@ -1,9 +1,9 @@
 //! Default sheet scales exercised through the same commands as CLI and MCP users.
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::model::Element;
-    use bimcraft_core::{render, sheet};
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::model::Element;
+    use openarchistudio_core::{render, sheet};
     use serde_json::{Value, json};
 
     fn building(width: f64, depth: f64) -> Session {
@@ -51,7 +51,7 @@ mod tests {
         );
 
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sheet.bimcraft");
+        let path = dir.path().join("sheet.arch");
         s.execute("save", &json!({"path": path})).unwrap();
         let mut reopened = Session::new();
         let opened = reopened.execute("open", &json!({"path": path})).unwrap();

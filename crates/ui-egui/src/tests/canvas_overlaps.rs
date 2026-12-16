@@ -2,7 +2,7 @@
 //! the drawing of the view-control bar and of the Options Bar's row, the refusal card of the view-control bar.
 use super::family_views::view;
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::views::{Side, Which};
 
 /// A wall and a floor through its foot.
 const WALLS: &str = r#"wall {"points": [[0, 2000], [6000, 2000]], "height": 3000}
@@ -25,7 +25,7 @@ fn a_tool_with_options_keeps_its_card() {
 fn the_refusal_card_stands_above_the_view_control_bar() {
     use super::family_views::view;
     for (own, size) in [(true, (1400.0, 900.0)), (false, (1600.0, 1000.0)), (false, (1100.0, 800.0))] {
-        let mut h = if own { bimcraft("") } else { app("") };
+        let mut h = if own { openarchistudio("") } else { app("") };
         h.set_size(egui::vec2(size.0, size.1));
         h.run();
         new_family_of(&mut h, "Generic");
@@ -56,7 +56,7 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
 fn a_family_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_and_stays_put() {
     use super::family_views::{editor, view};
     for (own, size) in [(true, (1400.0, 900.0)), (false, (1600.0, 1000.0))] {
-        let mut h = if own { bimcraft("") } else { app("") };
+        let mut h = if own { openarchistudio("") } else { app("") };
         h.set_size(egui::vec2(size.0, size.1));
         h.run();
         new_family_of(&mut h, "Generic");
@@ -110,14 +110,14 @@ fn a_family_view_in_a_window_too_small_for_it_draws_without_a_panic() {
 }
 
 /// The new Generic family's views, a tool's Options Bar and a refusal (Move with nothing selected), when
-/// `BIMCRAFT_CANVAS_OVERLAPS_DUMP` names a folder.
+/// `OPENARCHISTUDIO_CANVAS_OVERLAPS_DUMP` names a folder.
 #[test]
 fn canvas_overlaps_screenshots() {
-    let Ok(dir) = std::env::var("BIMCRAFT_CANVAS_OVERLAPS_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_CANVAS_OVERLAPS_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
-    for (prof, own) in [("bimcraft", true), ("rev", false)] {
+    for (prof, own) in [("openarchistudio", true), ("rev", false)] {
         for (w, hgt) in [(1600.0, 1000.0), (1400.0, 900.0)] {
-            let mut h = if own { bimcraft("") } else { app("") };
+            let mut h = if own { openarchistudio("") } else { app("") };
             h.set_size(egui::vec2(w, hgt));
             h.run();
             new_family_of(&mut h, "Generic");

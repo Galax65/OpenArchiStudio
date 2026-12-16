@@ -27,7 +27,7 @@ type R = Result<Value, String>;
 
 /// The extension of a dictionary's file.
 pub const DICTIONARY_EXTENSION: &str = "bimparams";
-/// The version of the dictionary file this BIMCraft writes; a file of a newer one is refused.
+/// The version of the dictionary file this OpenArchiStudio writes; a file of a newer one is refused.
 pub const DICTIONARY_FORMAT: u32 = 1;
 /// The most changes one batch makes.
 const MAX_OPS: usize = 8192;

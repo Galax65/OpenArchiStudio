@@ -1,9 +1,9 @@
 //! Type Properties of sections and elevations, the dialogs Edit Type opens for them: the marks at
 //! their ends, their heading and numbering, and their lettering. A preview shows the mark and text.
 
-use bimcraft_core::headings::{ElevationMarker, ElevationType, NumberStyle, NumberingMode, SectionMarker, SectionType};
-use bimcraft_core::model::{Element, Id, Model};
 use egui::{ComboBox, Context, DragValue, Id as UiId, TextEdit};
+use openarchistudio_core::headings::{ElevationMarker, ElevationType, NumberStyle, NumberingMode, SectionMarker, SectionType};
+use openarchistudio_core::model::{Element, Id, Model};
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -38,7 +38,7 @@ fn text_rows(tb: &mut Table, f: &mut TextForm<'_>, find: &mut String, fonts: &[S
             .response
             .labelled_by(l)
     });
-    let drawn = bimcraft_core::text::resolve(f.font, false, false);
+    let drawn = openarchistudio_core::text::resolve(f.font, false, false);
     if !drawn.family().eq_ignore_ascii_case(f.font.trim()) {
         tb.shown("", &tf("Not on this system: drawn with {}", &[drawn.family()]));
     }
@@ -50,7 +50,7 @@ fn text_rows(tb: &mut Table, f: &mut TextForm<'_>, find: &mut String, fonts: &[S
     tb.color(t("Color"), f.color);
 }
 
-fn numbering_rows(tb: &mut Table, n: &mut bimcraft_core::headings::Numbering) {
+fn numbering_rows(tb: &mut Table, n: &mut openarchistudio_core::headings::Numbering) {
     tb.group("Numbering");
     let mut mode = if n.mode == NumberingMode::Auto { t("Automatic").to_string() } else { t("Manual").to_string() };
     tb.pick(t("Mode"), &mut mode, &[t("Manual").to_string(), t("Automatic").to_string()]);
@@ -185,7 +185,7 @@ impl BimApp {
         let Some(mut d) = self.section_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.section_types.keys().cloned().collect();
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
         let locked = model.standard_locked() || model.adopt_dimension_types;
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let mut duplicate = false;
@@ -225,8 +225,8 @@ impl BimApp {
                     crate::headingui::family_rows(
                         tb,
                         &model,
-                        bimcraft_i18n::msg!("Heading Family (Start Marker)"),
-                        bimcraft_i18n::msg!("Parameter Links (Start Marker)"),
+                        openarchistudio_i18n::msg!("Heading Family (Start Marker)"),
+                        openarchistudio_i18n::msg!("Parameter Links (Start Marker)"),
                         &mut d.t.start_family,
                         crate::headingui::HeadingKind::Section,
                         start_is_family,
@@ -234,8 +234,8 @@ impl BimApp {
                     crate::headingui::family_rows(
                         tb,
                         &model,
-                        bimcraft_i18n::msg!("Heading Family (End Marker)"),
-                        bimcraft_i18n::msg!("Parameter Links (End Marker)"),
+                        openarchistudio_i18n::msg!("Heading Family (End Marker)"),
+                        openarchistudio_i18n::msg!("Parameter Links (End Marker)"),
                         &mut d.t.end_family,
                         crate::headingui::HeadingKind::Section,
                         end_is_family,
@@ -319,7 +319,7 @@ impl BimApp {
         let Some(mut d) = self.elevation_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.elevation_types.keys().cloned().collect();
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
         let locked = model.standard_locked() || model.adopt_dimension_types;
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let mut duplicate = false;

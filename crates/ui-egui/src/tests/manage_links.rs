@@ -9,7 +9,7 @@ use egui_kittest::kittest::NodeT;
 fn shell(name: &str) -> PathBuf {
     let mut s = Session::new();
     s.script(BOX).unwrap();
-    let path = std::env::temp_dir().join(format!("bimcraft-ui-manage-links-{name}-{}.bimc", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-manage-links-{name}-{}.arch", std::process::id()));
     s.execute("save", &json!({"path": path})).unwrap();
     path
 }
@@ -56,7 +56,7 @@ fn reload_from_reads_the_file_picked() {
     let a = shell("from-a");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [3000, 0]]})).unwrap();
-    let b = std::env::temp_dir().join(format!("bimcraft-ui-manage-links-from-b-{}.bimc", std::process::id()));
+    let b = std::env::temp_dir().join(format!("openarchistudio-ui-manage-links-from-b-{}.arch", std::process::id()));
     s.execute("save", &json!({"path": b})).unwrap();
     let mut h = app("");
     h.state_mut().link_path(&a);
@@ -70,10 +70,10 @@ fn reload_from_reads_the_file_picked() {
 
 #[test]
 fn a_linked_image_is_placed_on_the_plan_selected_and_listed_on_the_images_tab() {
-    let path = std::env::temp_dir().join(format!("bimcraft-ui-manage-links-image-{}.png", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-manage-links-image-{}.png", std::process::id()));
     // A blank drawing's picture: a white PNG of 4 by 4 px.
-    let view = bimcraft_core::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 4, height: 4 };
-    let png = bimcraft_core::render::png(&bimcraft_core::render::Drawing::new(view)).unwrap();
+    let view = openarchistudio_core::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 4, height: 4 };
+    let png = openarchistudio_core::render::png(&openarchistudio_core::render::Drawing::new(view)).unwrap();
     std::fs::write(&path, png).unwrap();
     let mut h = app("");
     h.state_mut().image_path(&path, true);
@@ -84,22 +84,22 @@ fn a_linked_image_is_placed_on_the_plan_selected_and_listed_on_the_images_tab() 
     h.state_mut().open_manage_links();
     h.run();
     let d = h.state_mut().manage_links.as_mut().unwrap();
-    d.tab = bimcraft_ui_images_tab();
+    d.tab = openarchistudio_ui_images_tab();
     let rows = d.rows();
     assert_eq!((rows.len(), rows[0]["status"].clone()), (1, json!("loaded")), "{rows:?}");
     let _ = std::fs::remove_file(&path);
 }
 
 /// Where Manage Links has its Images tab.
-fn bimcraft_ui_images_tab() -> usize {
+fn openarchistudio_ui_images_tab() -> usize {
     crate::manage_links::TABS.iter().position(|(k, _)| *k == "images").unwrap()
 }
 
 /// A white PNG of 40 by 20 px: its path.
 fn white_png(name: &str) -> PathBuf {
-    let view = bimcraft_core::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 40, height: 20 };
-    let png = bimcraft_core::render::png(&bimcraft_core::render::Drawing::new(view)).unwrap();
-    let path = std::env::temp_dir().join(format!("bimcraft-ui-image-{name}-{}.png", std::process::id()));
+    let view = openarchistudio_core::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 40, height: 20 };
+    let png = openarchistudio_core::render::png(&openarchistudio_core::render::Drawing::new(view)).unwrap();
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-image-{name}-{}.png", std::process::id()));
     std::fs::write(&path, png).unwrap();
     path
 }
@@ -115,9 +115,9 @@ fn with_image(name: &str) -> (Harness<'static, BimApp>, Id) {
     (h, id)
 }
 
-fn image(h: &Harness<BimApp>, id: Id) -> bimcraft_core::model::PlacedImage {
+fn image(h: &Harness<BimApp>, id: Id) -> openarchistudio_core::model::PlacedImage {
     match h.state().session.model.elements.get(id) {
-        Some(bimcraft_core::model::Element::Image(im)) => im.clone(),
+        Some(openarchistudio_core::model::Element::Image(im)) => im.clone(),
         _ => panic!("no image {id}"),
     }
 }
@@ -173,7 +173,7 @@ fn a_pdf_of_several_pages_asks_which_to_place() {
     let mut s = Session::new();
     let one = s.execute("sheet", &json!({})).unwrap()["id"].as_u64().unwrap();
     let two = s.execute("sheet", &json!({})).unwrap()["id"].as_u64().unwrap();
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-pdf-pages-{}.pdf", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-pdf-pages-{}.pdf", std::process::id()));
     s.execute("export", &json!({"format": "pdf", "views": [one, two], "path": file})).unwrap();
     let mut h = app("");
     h.state_mut().image_path(&file, false);
@@ -221,7 +221,7 @@ fn manage_links_is_of_one_size_whatever_its_tab() {
 fn a_pdf_snaps_to_its_lines_when_its_box_is_ticked_and_a_picture_has_no_box() {
     let mut s = Session::new();
     let sheet = s.execute("sheet", &json!({})).unwrap()["id"].as_u64().unwrap();
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-pdf-snaps-{}.pdf", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-pdf-snaps-{}.pdf", std::process::id()));
     s.execute("export", &json!({"format": "pdf", "view": sheet, "path": file})).unwrap();
     let mut h = app("");
     h.state_mut().place_image(&file, false, None);

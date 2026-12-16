@@ -5,9 +5,9 @@
 
 use std::path::PathBuf;
 
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::view3d::background::{Background, Fill, Fit, GROUND, HAZE, MAX_STOPS, SKY, Stop, gradient_at};
 use egui::{Align, Color32, Context, Id as UiId, Layout, Painter, Pos2, Rect, RichText, Sense, TextureHandle, Ui, pos2, vec2};
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::view3d::background::{Background, Fill, Fit, GROUND, HAZE, MAX_STOPS, SKY, Stop, gradient_at};
 use serde_json::json;
 
 use crate::lang::{t, tf};
@@ -17,19 +17,19 @@ use crate::{BimApp, Sheet, Status};
 
 /// The kinds, as the dialog names them, in the command's order.
 const KINDS: [(&str, &str); 5] = [
-    ("none", bimcraft_i18n::msg!("None")),
-    ("solid", bimcraft_i18n::msg!("Solid Color")),
-    ("two_color", bimcraft_i18n::msg!("Two Colors")),
-    ("gradient", bimcraft_i18n::msg!("Gradient")),
-    ("image", bimcraft_i18n::msg!("Image")),
+    ("none", openarchistudio_i18n::msg!("None")),
+    ("solid", openarchistudio_i18n::msg!("Solid Color")),
+    ("two_color", openarchistudio_i18n::msg!("Two Colors")),
+    ("gradient", openarchistudio_i18n::msg!("Gradient")),
+    ("image", openarchistudio_i18n::msg!("Image")),
 ];
 
 /// How a picture lies, as the dialog names it.
 fn fit_name(f: Fit) -> &'static str {
     match f {
-        Fit::Fill => bimcraft_i18n::msg!("Fill the view"),
-        Fit::Fit => bimcraft_i18n::msg!("Fit inside the view"),
-        Fit::Stretch => bimcraft_i18n::msg!("Stretch over the view"),
+        Fit::Fill => openarchistudio_i18n::msg!("Fill the view"),
+        Fit::Fit => openarchistudio_i18n::msg!("Fit inside the view"),
+        Fit::Stretch => openarchistudio_i18n::msg!("Stretch over the view"),
     }
 }
 
@@ -244,10 +244,10 @@ impl BimApp {
                 };
                 let stops_n = d.stops.len();
                 match d.kind {
-                    "solid" => colour(ui, bimcraft_i18n::msg!("Color"), &mut d.color),
+                    "solid" => colour(ui, openarchistudio_i18n::msg!("Color"), &mut d.color),
                     "two_color" => {
-                        colour(ui, bimcraft_i18n::msg!("Top (sky)"), &mut d.top);
-                        colour(ui, bimcraft_i18n::msg!("Bottom (ground)"), &mut d.bottom);
+                        colour(ui, openarchistudio_i18n::msg!("Top (sky)"), &mut d.top);
+                        colour(ui, openarchistudio_i18n::msg!("Bottom (ground)"), &mut d.bottom);
                     }
                     "gradient" => {
                         // Each colour and where it is, percent down the view; added and taken away.

@@ -181,7 +181,7 @@ fn a_unit_chosen_in_settings_is_the_projects_through_the_engine() {
     assert_eq!(rt.state.dialogs.settings.as_ref().and_then(|d| d.open), Some(crate::app::settings::Choice::Units), "its list opens");
     settle(&mut rt);
     tap(&mut rt, "option4");
-    assert_eq!(rt.state.session.model.units, bimcraft_core::units::Units::Feet, "the fifth unit is feet");
+    assert_eq!(rt.state.session.model.units, openarchistudio_core::units::Units::Feet, "the fifth unit is feet");
     assert!(rt.state.dialogs.settings.as_ref().is_some_and(|d| d.open.is_none() && d.error.is_none()));
 }
 
@@ -225,7 +225,7 @@ fn edit_type_opens_type_properties_on_the_selected_walls_type_and_apply_changes_
         .elements
         .iter()
         .map(|(id, _)| *id)
-        .find(|id| bimcraft_core::element_json(&model, *id)["type"] == "Rune Test Wall")
+        .find(|id| openarchistudio_core::element_json(&model, *id)["type"] == "Rune Test Wall")
         .expect("the wall");
     rt.update(|s, _| s.select(vec![id]));
     rt.frame(0.0);
@@ -315,7 +315,7 @@ fn find_opens_the_start_dialog_and_new_empties_the_project() {
     tap(&mut rt, &format!("hit-{hit}"));
     assert!(rt.state.dialogs.start.is_some() && rt.find("start-new").is_some() && rt.find("start-open").is_some());
     let built =
-        |app: &App| app.session.model.elements.iter().filter(|(_, e)| !matches!(e, bimcraft_core::model::Element::Level(_))).count();
+        |app: &App| app.session.model.elements.iter().filter(|(_, e)| !matches!(e, openarchistudio_core::model::Element::Level(_))).count();
     assert!(built(&rt.state) > 0);
     tap(&mut rt, "start-new");
     assert!(rt.state.dialogs.start.is_none(), "New closes the dialog");
@@ -369,8 +369,8 @@ fn a_path_field_has_a_browse_button_and_a_file_chosen_is_typed_in_its_box() {
     settle(&mut rt);
     let at = rt.state.dialogs.form.as_ref().and_then(|f| f.form.fields.iter().position(|x| x.name == "path")).expect("link has a path");
     assert!(rt.find(&format!("browse-{at}")).is_some(), "a path has a Browse button");
-    rt.update(|s, _| s.set_field_path(at, std::path::Path::new("/models/tower.bimc")));
-    assert_eq!(rt.state.dialogs.form.as_ref().map(|f| f.entries[at].edit.text.clone()), Some("/models/tower.bimc".to_string()));
+    rt.update(|s, _| s.set_field_path(at, std::path::Path::new("/models/tower.arch")));
+    assert_eq!(rt.state.dialogs.form.as_ref().map(|f| f.entries[at].edit.text.clone()), Some("/models/tower.arch".to_string()));
     // A form with no file in it has no button.
     rt.update(|s, _| {
         s.open_command("wall");
@@ -385,7 +385,7 @@ fn a_template_of_the_start_dialog_is_taken_out_by_its_remove_button_and_a_recent
     std::fs::create_dir_all(&dir).expect("a folder");
     let settings = dir.join("settings.json");
     crate::recent::write(&crate::recent::templates_file(&settings), &[dir.join("a.bimt")]).expect("a list");
-    crate::recent::write(&crate::recent::recent_file(&settings), &[dir.join("b.bimc")]).expect("a list");
+    crate::recent::write(&crate::recent::recent_file(&settings), &[dir.join("b.arch")]).expect("a list");
     let mut rt = window();
     rt.update(|s, _| {
         s.prefs.path = Some(settings.clone());

@@ -3,8 +3,8 @@
 //! draws; the Depth the Options Bar types in egui), Graphics (Visible with "=", Visibility/Graphics Overrides), Materials and Finishes
 //! (Material with "=") and Identity Data (Solid/Void, and what a door's or a window's void cuts). An edit is one `form` patch.
 
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::{Cuts, Expr, Extent, Form, Kind as Holds, PlaneRef, Planes, Val};
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::{Cuts, Expr, Extent, Form, Kind as Holds, PlaneRef, Planes, Val};
 use serde_json::{Value, json};
 
 use super::num::{self, worth};

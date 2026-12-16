@@ -23,7 +23,7 @@ fn in_view(h: &Harness<BimApp>, id: Id, view: Id, ceiling: bool, what: &str) {
     let m = &h.state().session.model;
     let e = m.elements.get(id).unwrap_or_else(|| panic!("{what}: {id} is gone"));
     assert_eq!(m.annotation_plan(e), Some(m.guid(view)), "{what} {id} is in view {view}");
-    assert_eq!(bimcraft_core::model::Model::annotation_ceiling(e), ceiling, "{what} {id}: in the ceiling plan is {ceiling}");
+    assert_eq!(openarchistudio_core::model::Model::annotation_ceiling(e), ceiling, "{what} {id}: in the ceiling plan is {ceiling}");
     assert!(m.annotation_in(e, view, ceiling), "{what} {id} is drawn in the view it was made in");
 }
 

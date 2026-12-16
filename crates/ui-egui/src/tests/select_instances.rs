@@ -79,7 +79,7 @@ fn select_instances_visible_scope_respects_temporary_hidden_elements() {
 
 #[test]
 fn select_instances_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_T15_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_T15_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for profile in [true, false] {
         for (name, theme, light_canvas) in [

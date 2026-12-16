@@ -1,18 +1,18 @@
 //! Manage > Building Codes: the project's building codes, one tab for each discipline (architectural, structural,
 //! electrical, mechanical, plumbing) and an Overview with the region presets and the site's numbers. A tab picks its base
 //! code and the amendments over it, lists the sections of rules, and shows each rule with where it comes from (the code, an
-//! amendment, BIMCraft's library or the project), its source and its kind; any rule, tables included, can be changed for the
+//! amendment, OpenArchiStudio's library or the project), its source and its kind; any rule, tables included, can be changed for the
 //! project, and a tab is imported, exported and saved as a code on its own. Nothing is ever refused for breaking a rule:
 //! what is outside one is built and marked, and the window a Properties sign opens lists what to change.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::codes::checks::{AreaMeasure, RoomAreaStatus, UnitBoundary};
-use bimcraft_core::codes::{self, BuildingCode, Codes, Discipline, Layer, ORDER};
-use bimcraft_core::model::{Element, Model, RoomArea};
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{Align, Color32, ComboBox, Context, DragValue, Grid, Id as UiId, Layout, RichText, ScrollArea, Ui, WidgetInfo, WidgetType};
+use openarchistudio_core::codes::checks::{AreaMeasure, RoomAreaStatus, UnitBoundary};
+use openarchistudio_core::codes::{self, BuildingCode, Codes, Discipline, Layer, ORDER};
+use openarchistudio_core::model::{Element, Model, RoomArea};
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Map, Value, json};
 
 use crate::BimApp;
@@ -339,7 +339,7 @@ impl Tab {
         let fresh = Tab::new(m, self.discipline);
         // The settings the project changed go into the amendment edited, when there is one.
         let settings = self.target.is_some()
-            && bimcraft_core::electrical::SECTIONS.iter().any(|k| m.codes.choice(self.discipline).changes.contains_key(*k));
+            && openarchistudio_core::electrical::SECTIONS.iter().any(|k| m.codes.choice(self.discipline).changes.contains_key(*k));
         fresh.code != self.code || fresh.amendments != self.amendments || fresh.rules != self.rules || !self.cleared.is_empty() || settings
     }
 
@@ -1089,7 +1089,7 @@ fn discipline_tab(ui: &mut Ui, m: &Model, d: &mut CodesDialog, actions: &mut Act
                 ui.add_space(4.0);
                 ui.label(RichText::new(t("Code Sections")).strong().small());
             }
-            for s in sections.iter().filter(|s| !(disc == Discipline::Electrical && bimcraft_core::electrical::SECTIONS.contains(&s.key))) {
+            for s in sections.iter().filter(|s| !(disc == Discipline::Electrical && openarchistudio_core::electrical::SECTIONS.contains(&s.key))) {
                 let held = tab.rules.get(s.key).is_some_and(|r| !r.is_empty());
                 // A search shows the sections with a rule of that name, key or source.
                 if !search.is_empty() {
@@ -1685,7 +1685,7 @@ impl BimApp {
     /// The tabs the dialog shows written as an XML file at `path`, one discipline (`only`) or all five: worked out on a copy
     /// of the project, so that what is not applied yet is exported as shown and the project stays as it is.
     pub(crate) fn export_code(&mut self, path: &std::path::Path, tabs: &[Tab], only: Option<Discipline>, name: &str) {
-        let mut scratch = bimcraft_core::engine::Session::new();
+        let mut scratch = openarchistudio_core::engine::Session::new();
         *scratch.model_mut() = (*self.session.model).clone();
         let mut reply = Ok(Value::Null);
         for tab in tabs {
@@ -1827,7 +1827,7 @@ impl BimApp {
             if done {
                 let now = self.session.model.clone();
                 let e = d.tab_mut(Discipline::Electrical);
-                for key in bimcraft_core::electrical::SECTIONS {
+                for key in openarchistudio_core::electrical::SECTIONS {
                     e.rules.insert(key.to_string(), now.resolve_code(Discipline::Electrical, key).value);
                 }
             }

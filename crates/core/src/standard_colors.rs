@@ -1,4 +1,4 @@
-//! Standard colours: collections of named colours a material can be made of in a few clicks (`standard_color`). BIMCraft ships
+//! Standard colours: collections of named colours a material can be made of in a few clicks (`standard_color`). OpenArchiStudio ships
 //! the ones whose data is open: RAL Classic ([`crate::ral`]) and the CSS named colours of the W3C's CSS Color specification.
 //! Any other standard is the user's to bring: a table they are licensed to use, imported from a CSV file into a file of their
 //! own, next to their favorites, never into a project and never shipped.
@@ -129,7 +129,7 @@ fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The collections BIMCraft ships.
+/// The collections OpenArchiStudio ships.
 pub fn built_in() -> Vec<Collection> {
     let ral = crate::ral::ALL.iter().map(|c| Color { code: c.code.to_string(), name: c.name.to_string(), rgb: c.rgb() }).collect();
     let css = CSS.iter().map(|(name, rgb)| Color { code: (*name).to_string(), name: String::new(), rgb: *rgb }).collect();
@@ -139,7 +139,7 @@ pub fn built_in() -> Vec<Collection> {
     ]
 }
 
-/// The collections there are: BIMCraft's, then those in the user's file.
+/// The collections there are: OpenArchiStudio's, then those in the user's file.
 pub fn all(kept: &Kept) -> Vec<Collection> {
     let theirs = kept.collections.iter().map(|(id, c)| Collection {
         id: id.clone(),

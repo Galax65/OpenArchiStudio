@@ -3,7 +3,7 @@
 //! temporary element.
 
 use super::*;
-use bimcraft_core::sketch::SketchLine;
+use openarchistudio_core::sketch::SketchLine;
 
 fn contour(h: &Harness<BimApp>) -> Option<crate::contour::ContourTarget> {
     match h.state().sketch.as_ref().map(|sk| sk.of) {

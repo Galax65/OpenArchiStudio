@@ -1,13 +1,13 @@
-//! What BIMCraft's Tools palette offers, and the layouts a user keeps: the project's scale (Sketch, Studio, Team), which leaves out
+//! What OpenArchiStudio's Tools palette offers, and the layouts a user keeps: the project's scale (Sketch, Studio, Team), which leaves out
 //! the tools a project doesn't need yet; the tools the user took out of the palette (its Edit Tools); and presets, each of these with
 //! where the palettes are and the layout, under a name. All of it the window's, kept in `settings.json`, never in a project. The same in both profiles: Rev's ribbon leaves
-//! out and edits its buttons as BIMCraft's Tools palette does its rows (`ribbon::tool_rules`).
+//! out and edits its buttons as OpenArchiStudio's Tools palette does its rows (`ribbon::tool_rules`).
 
 use std::collections::BTreeSet;
 
-use bimcraft_i18n::msg;
 use egui::containers::menu::MenuButton;
 use egui::{Button, RichText, TextEdit, Ui, vec2};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -25,7 +25,7 @@ const TOOL: usize = 64;
 pub const MOST_PANELS: usize = 512;
 pub const PANEL_KEY: usize = 160;
 
-/// How much of BIMCraft a project needs: what the Tools palette offers grows with it.
+/// How much of OpenArchiStudio a project needs: what the Tools palette offers grows with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scale {
     Sketch,
@@ -235,7 +235,7 @@ impl BimApp {
         true
     }
 
-    /// The chip on BIMCraft's title bar: the project's scale, and under it the scales and the presets, to switch at any time.
+    /// The chip on OpenArchiStudio's title bar: the project's scale, and under it the scales and the presets, to switch at any time.
     pub(crate) fn scale_chip(&mut self, ui: &mut Ui) {
         let chip =
             Button::new(RichText::new(t(self.scale.name())).color(pal().app_bar_text)).fill(pal().app_bar_hover).min_size(vec2(64.0, 24.0));

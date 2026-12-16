@@ -2,7 +2,7 @@
 //! turned in Edit Pattern, a curtain wall slanted from Properties and attached to a floor.
 
 use super::*;
-use bimcraft_core::curtain::{self, Address};
+use openarchistudio_core::curtain::{self, Address};
 
 const FACADE: &str = r#"type {"category":"wall","name":"CW","curtain":{"columns":{"segments":[1000]},"rows":{"segments":[1000]}}}
 wall {"points": [[0, 0], [3000, 0]], "type": "CW", "height": 3000}
@@ -44,16 +44,16 @@ fn edit_profile_on_a_curtain_wall_offers_straight_lines_only_and_cuts_its_grid()
     for shape in ["Circle", "Spline", "Ellipse", "Fillet Arc", "Pick Walls"] {
         assert!(h.query_by_label(shape).is_none(), "{shape} isn't");
     }
-    h.state_mut().set_shape(crate::draw::Target::Sketch, bimcraft_core::draw::Shape::Circle);
+    h.state_mut().set_shape(crate::draw::Target::Sketch, openarchistudio_core::draw::Shape::Circle);
     assert!(h.state().status.error, "a circle is refused: {}", h.state().status.text);
-    assert_eq!(h.state().drawing.sketch, bimcraft_core::draw::Shape::Line);
+    assert_eq!(h.state().drawing.sketch, openarchistudio_core::draw::Shape::Line);
     // A gable: the top edge goes, two slopes up to a ridge take its place.
     let lines = |h: &Harness<BimApp>| h.state().sketch.as_ref().map(|sk| sk.lines.clone()).unwrap_or_default();
     let top = lines(&h).iter().position(|l| l.curve.start().1 > 2999.0 && l.curve.end().1 > 2999.0).expect("the top edge");
     if let Some(sk) = h.state_mut().sketch.as_mut() {
         sk.lines.remove(top);
-        sk.lines.push(bimcraft_core::sketch::SketchLine::new(P2(3000.0, 3000.0), P2(1500.0, 4500.0)));
-        sk.lines.push(bimcraft_core::sketch::SketchLine::new(P2(1500.0, 4500.0), P2(0.0, 3000.0)));
+        sk.lines.push(openarchistudio_core::sketch::SketchLine::new(P2(3000.0, 3000.0), P2(1500.0, 4500.0)));
+        sk.lines.push(openarchistudio_core::sketch::SketchLine::new(P2(1500.0, 4500.0), P2(0.0, 3000.0)));
     }
     press(&mut h, "Finish Edit Mode");
     assert!(h.state().sketch.is_none(), "{}", h.state().status.text);
@@ -212,10 +212,10 @@ fn in_the_3d_view_a_curtain_walls_profile_snaps_to_its_grid_lines() {
 }
 
 /// Edit Pattern's offsets and angle, and a curtain wall's Edit Profile in the 3D view, in the three looks, to look at: run with
-/// `BIMCRAFT_CURTAIN_SHAPES_DUMP` a folder.
+/// `OPENARCHISTUDIO_CURTAIN_SHAPES_DUMP` a folder.
 #[test]
 fn curtain_shapes_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_CURTAIN_SHAPES_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_CURTAIN_SHAPES_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
     let gable = format!("{FACADE}\nmodify {{\"id\": 100002, \"profile\": [[[0, 0], [3000, 0], [3000, 3000], [1500, 4500], [0, 3000]]]}}");
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {

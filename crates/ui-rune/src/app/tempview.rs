@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::model::Model;
+use openarchistudio_core::model::Model;
 
 use super::App;
 use crate::lang::t;

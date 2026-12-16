@@ -407,7 +407,7 @@ mod tests {
         let mut s = Session::new();
         run(&mut s, "wall", json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}));
         run(&mut s, "door", json!({"at": [2000, 0]}));
-        let path = std::env::temp_dir().join(format!("bimcraft-link-{name}-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-link-{name}-{}.arch", std::process::id()));
         let path = path.to_string_lossy().into_owned();
         run(&mut s, "save", json!({"path": path}));
         path
@@ -515,7 +515,7 @@ mod tests {
         run(&mut s, "insert", json!({"path": path}));
         assert_eq!(walls(&s.model).len(), 4);
         // Another file's is left for its own command.
-        s.ready = Some((PathBuf::from("/elsewhere.bimc"), Arc::new(Model::new("Elsewhere"))));
+        s.ready = Some((PathBuf::from("/elsewhere.arch"), Arc::new(Model::new("Elsewhere"))));
         assert!(s.execute("insert", &json!({"path": path})).is_err());
         assert!(s.ready.is_some());
     }
@@ -528,7 +528,7 @@ mod tests {
         run(&mut a, "wall", json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}));
         run(&mut a, "project_info", json!({"name": "Tower", "number": "PN236414", "client": "Owner"}));
         let dir = std::env::temp_dir();
-        let ifc = dir.join(format!("bimcraft-link-ifc-{}.ifc", std::process::id())).to_string_lossy().into_owned();
+        let ifc = dir.join(format!("openarchistudio-link-ifc-{}.ifc", std::process::id())).to_string_lossy().into_owned();
         std::fs::write(&ifc, crate::ifc::export(&a.model)).unwrap();
         let mut s = Session::new();
         run(&mut s, "link", json!({"path": ifc, "name": "Architecture"}));
@@ -539,7 +539,7 @@ mod tests {
 
         run(&mut a, "detail_view", json!({"parent": "Level 1", "region": [[-500, -500], [3000, 3000]]}));
         assert!(a.model.elements.values().any(|e| matches!(e, Element::DetailView(_))), "a callout");
-        let path = dir.join(format!("bimcraft-link-info-{}.bimcraft", std::process::id())).to_string_lossy().into_owned();
+        let path = dir.join(format!("openarchistudio-link-info-{}.arch", std::process::id())).to_string_lossy().into_owned();
         run(&mut a, "save", json!({"path": path}));
         let mut s = Session::new();
         // Turned, as a callout never is.
@@ -603,7 +603,7 @@ mod tests {
         let mut other = Session::new();
         run(&mut other, "level", json!({"name": "Roof deck", "elevation": 9100}));
         run(&mut other, "wall", json!({"points": [[0, 0], [4000, 0]], "level": "Roof deck"}));
-        let path = std::env::temp_dir().join(format!("bimcraft-link-levels-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-link-levels-{}.arch", std::process::id()));
         let path = path.to_string_lossy().into_owned();
         run(&mut other, "save", json!({"path": path}));
         run(&mut s, "link", json!({"path": path, "name": "Shell"}));
@@ -615,7 +615,7 @@ mod tests {
     }
 
     fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("bimcraft-link-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("openarchistudio-link-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -680,7 +680,7 @@ mod tests {
     fn a_link_to_an_ifc_file_is_drawn_too() {
         let mut other = Session::new();
         run(&mut other, "wall", json!({"points": [[0, 0], [5000, 0], [5000, 4000]]}));
-        let path = std::env::temp_dir().join(format!("bimcraft-link-ifc-{}.ifc", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-link-ifc-{}.ifc", std::process::id()));
         let path = path.to_string_lossy().into_owned();
         run(&mut other, "save", json!({"path": path}));
         let mut s = Session::new();
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn a_projects_links_are_read_side_by_side_when_it_opens() {
         let d = dir("side");
-        let (a, b, project) = (d.join("a.bimcraft"), d.join("b.bimcraft"), d.join("project.bimcraft"));
+        let (a, b, project) = (d.join("a.arch"), d.join("b.arch"), d.join("project.arch"));
         let mut other = Session::new();
         run(&mut other, "wall", json!({"points": [[0, 0], [8000, 0]]}));
         run(&mut other, "save", json!({"path": a}));
@@ -703,9 +703,9 @@ mod tests {
         run(&mut other, "save", json!({"path": b}));
         let mut s = Session::new();
         run(&mut s, "save", json!({"path": project}));
-        run(&mut s, "link", json!({"path": "a.bimcraft", "name": "A"}));
-        run(&mut s, "link", json!({"path": "a.bimcraft", "name": "A again", "at": [0, 10000]}));
-        run(&mut s, "link", json!({"path": "b.bimcraft", "name": "B"}));
+        run(&mut s, "link", json!({"path": "a.arch", "name": "A"}));
+        run(&mut s, "link", json!({"path": "a.arch", "name": "A again", "at": [0, 10000]}));
+        run(&mut s, "link", json!({"path": "b.arch", "name": "B"}));
         run(&mut s, "save", json!({"path": project}));
         let mut again = Session::new();
         let reply = run(&mut again, "open", json!({"path": project}));
@@ -726,20 +726,17 @@ mod tests {
     #[test]
     fn a_link_is_kept_by_its_path_and_read_again_when_the_project_opens() {
         let d = dir("file");
-        let (arch, project) = (d.join("arch.bimcraft"), d.join("project.bimcraft"));
+        let (arch, project) = (d.join("arch.arch"), d.join("project.arch"));
         let mut other = Session::new();
         run(&mut other, "wall", json!({"points": [[0, 0], [8000, 0]]}));
         run(&mut other, "save", json!({"path": arch}));
         let mut s = Session::new();
         run(&mut s, "save", json!({"path": project}));
         // A relative path is read from the project's folder, and kept as it was given.
-        run(&mut s, "link", json!({"path": "arch.bimcraft", "name": "Arch"}));
+        run(&mut s, "link", json!({"path": "arch.arch", "name": "Arch"}));
         run(&mut s, "save", json!({"path": project}));
-        let text = crate::bimc::read_to_string(&project).unwrap();
-        assert!(
-            text.contains("arch.bimcraft") && !text.contains("\"loaded\"") && !text.contains("\"Wall\""),
-            "the file holds the path alone"
-        );
+        let text = crate::project_file::read_to_string(&project).unwrap();
+        assert!(text.contains("arch.arch") && !text.contains("\"loaded\"") && !text.contains("\"Wall\""), "the file holds the path alone");
         let mut again = Session::new();
         let reply = run(&mut again, "open", json!({"path": project}));
         assert!(reply.get("links_not_loaded").is_none(), "{reply}");
@@ -802,7 +799,7 @@ mod tests {
         let path = architect("refused");
         let mut s = Session::new();
         assert!(s.execute("link", &json!({})).unwrap_err().contains("`path`"));
-        assert!(s.execute("link", &json!({"path": "/nowhere/x.bimcraft"})).is_err());
+        assert!(s.execute("link", &json!({"path": "/nowhere/x.arch"})).is_err());
         run(&mut s, "link", json!({"path": path, "name": "A"}));
         assert!(s.execute("link", &json!({"path": path, "name": "A"})).unwrap_err().contains("already named"));
         assert!(s.execute("link", &json!({"path": path, "name": "B", "angle": 1e9})).unwrap_err().contains("angle"));
@@ -810,7 +807,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         // The project that is itself a link, and the project that is not a project at all.
         assert_eq!(s.model.elements.iter().filter(|(_, e)| matches!(e, Element::Link(_))).count(), 1);
-        let junk = std::env::temp_dir().join(format!("bimcraft-link-junk-{}.bimcraft", std::process::id()));
+        let junk = std::env::temp_dir().join(format!("openarchistudio-link-junk-{}.arch", std::process::id()));
         std::fs::write(&junk, "not a project").unwrap();
         assert!(s.execute("link", &json!({"path": junk})).is_err());
         let _ = std::fs::remove_file(&junk);
@@ -821,7 +818,7 @@ mod tests {
         let inner = architect("inner");
         let mut mid = Session::new();
         run(&mut mid, "link", json!({"path": inner}));
-        let outer_path = std::env::temp_dir().join(format!("bimcraft-link-mid-{}.bimcraft", std::process::id()));
+        let outer_path = std::env::temp_dir().join(format!("openarchistudio-link-mid-{}.arch", std::process::id()));
         run(&mut mid, "save", json!({"path": outer_path}));
         let mut s = Session::new();
         run(&mut s, "link", json!({"path": outer_path}));
@@ -864,17 +861,17 @@ mod tests {
     #[test]
     fn a_recovered_project_reads_its_links_from_where_the_project_lives() {
         let (d, elsewhere) = (dir("recover"), dir("backups"));
-        let (arch, project, backup) = (d.join("arch.bimcraft"), d.join("project.bimcraft"), elsewhere.join("backup.bimcraft"));
+        let (arch, project, backup) = (d.join("arch.arch"), d.join("project.arch"), elsewhere.join("backup.arch"));
         let mut other = Session::new();
         run(&mut other, "wall", json!({"points": [[0, 0], [8000, 0]]}));
         run(&mut other, "save", json!({"path": arch}));
         let mut s = Session::new();
         run(&mut s, "save", json!({"path": project}));
-        run(&mut s, "link", json!({"path": "arch.bimcraft"}));
+        run(&mut s, "link", json!({"path": "arch.arch"}));
         run(&mut s, "autosave", json!({"path": backup}));
         let mut back = Session::new();
         run(&mut back, "recover", json!({"path": backup, "project": project}));
-        assert_eq!(walls(&seen(&back.model)).len(), 1, "the backup's folder has no arch.bimcraft; the project's has");
+        assert_eq!(walls(&seen(&back.model)).len(), 1, "the backup's folder has no arch.arch; the project's has");
         let _ = (std::fs::remove_dir_all(&d), std::fs::remove_dir_all(&elsewhere));
     }
 
@@ -921,7 +918,7 @@ mod tests {
                 .map(|l| json!(l))
                 .collect();
         run(&mut other, "filled_region", json!({"sketch": square, "type": "Masking"}));
-        let path = std::env::temp_dir().join(format!("bimcraft-link-detail-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-link-detail-{}.arch", std::process::id()));
         let path = path.to_string_lossy().into_owned();
         run(&mut other, "save", json!({"path": path}));
         let mut s = Session::new();

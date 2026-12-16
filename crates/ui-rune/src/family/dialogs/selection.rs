@@ -4,9 +4,9 @@
 //! selected, to read or copy: the only place a family document shows an id). None is a step of the document's history: the selection
 //! is the window's, so a dialog says what it chose through the `select` pseudo-command of its host (`DocHost`).
 
-use bimcraft_core::family::Family;
-use bimcraft_core::family::select::{self, Group, Kind};
-use bimcraft_core::ids::{Guid, Id, unset};
+use openarchistudio_core::family::Family;
+use openarchistudio_core::family::select::{self, Group, Kind};
+use openarchistudio_core::ids::{Guid, Id, unset};
 use rune::TextEdit;
 use serde_json::{Value, json};
 

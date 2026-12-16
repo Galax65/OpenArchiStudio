@@ -2,7 +2,7 @@
 //! true north, and the offline world map (Natural Earth's coastlines and borders on a plain latitude and longitude grid, every location a
 //! pin, the latitude and longitude typed a cross). egui draws the same two in `coordinates.rs`.
 
-use bimcraft_core::world;
+use openarchistudio_core::world;
 use rune::{Color, LineCap, Shape};
 
 use crate::paint::{rgb8, rgba8};

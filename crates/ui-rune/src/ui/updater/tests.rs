@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use bimcraft_update::testing::{Fake, Scratch, release_json};
-use bimcraft_update::{Handover, LATEST_URL, Target, Updater, Version};
+use openarchistudio_update::testing::{Fake, Scratch, release_json};
+use openarchistudio_update::{Handover, LATEST_URL, Target, Updater, Version};
 use rune::{Env, Runtime};
 
 use crate::app::App;
@@ -92,7 +92,8 @@ type Handed = Arc<std::sync::Mutex<Vec<Option<std::path::PathBuf>>>>;
 
 /// An updater of 0.4.0 whose 0.5.0 is downloaded and checked, ready to install; the install writes down what it was given.
 fn ready(scratch: &Scratch, handed: &Handed) -> Updater {
-    let url = format!("https://github.com/IPedrax/BIMCraft/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
+    let url =
+        format!("https://github.com/OpenArchiStudio/OpenArchiStudio/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
     let net = Arc::new(Fake::default().answer(LATEST_URL, release_json("v0.5.0", Some(INSTALLER))).answer(&url, INSTALLER));
     let log = Arc::clone(handed);
     let mut u = Updater::new(net, Version::new(0, 4, 0), Some(scratch.0.join("update.json")), || {})
@@ -114,7 +115,7 @@ fn ready(scratch: &Scratch, handed: &Handed) -> Updater {
 fn ready_window(scratch: &Scratch, handed: &Handed, file: bool, changed: bool) -> Runtime<App> {
     let mut app = App::sample();
     if file {
-        assert!(app.save_as(scratch.0.join("house.bimc")), "{:?}", app.message);
+        assert!(app.save_as(scratch.0.join("house.arch")), "{:?}", app.message);
     }
     app.attach_updater(ready(scratch, handed), None);
     if changed {
@@ -175,5 +176,5 @@ fn save_and_restart_saves_the_projects_file_first_and_hands_it_to_the_new_copy()
     assert!(!rt.state.dirty(), "saved");
     let log = handed.lock().expect("the log");
     assert_eq!(log.len(), 1, "and installed");
-    assert_eq!(log[0].as_deref().and_then(|p| p.file_name()), Some(std::ffi::OsStr::new("house.bimc")), "with the project to open again");
+    assert_eq!(log[0].as_deref().and_then(|p| p.file_name()), Some(std::ffi::OsStr::new("house.arch")), "with the project to open again");
 }

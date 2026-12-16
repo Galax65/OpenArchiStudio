@@ -8,7 +8,7 @@ use super::family_box_select::{BOXES, DIM, EDGE, LINE, boxed, click_with_mods, g
 use super::family_views::{click_family, editor, view};
 use super::*;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::views::{Side, Which};
 
 /// The family document's command `name`, as Find runs it (`BimApp::family_find_action`): what its button does, where the
 /// button is enabled; nothing where the family has it not.
@@ -549,7 +549,7 @@ fn drag_elements_on_selection_is_kept_with_the_settings_and_is_greyed_as_select_
     h.state_mut().reopened();
     h.run();
     assert!(h.state().drag_on_selection, "kept by a new project");
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     assert!(editor(&h).selecting.drag_faces, "a fresh family editor has it");
     // An adaptive family selects its own way: no toggle. Nor has a project's tab.
@@ -559,12 +559,12 @@ fn drag_elements_on_selection_is_kept_with_the_settings_and_is_greyed_as_select_
     assert_eq!(h.query_all_by_label("Drag Elements on Selection").count(), 0, "no toggle on a project's tab");
 }
 
-/// Looking at the result: with `BIMCRAFT_FAMILY_SELECTION_DUMP` naming a folder, the family's plan with several selected
+/// Looking at the result: with `OPENARCHISTUDIO_FAMILY_SELECTION_DUMP` naming a folder, the family's plan with several selected
 /// (the Select panel's Filter, the status bar's count, funnel and Select Elements by Face), Filter, Select by ID and IDs of
 /// Selection, each in the three looks.
 #[test]
 fn the_selections_dialogs_and_status_bar_in_the_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_SELECTION_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_SELECTION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOXES);
@@ -594,11 +594,11 @@ fn the_selections_dialogs_and_status_bar_in_the_three_looks() {
     }
 }
 
-/// Looking at the status bar: with `BIMCRAFT_FAMILY_SELECTION_DUMP` naming a folder, Drag Elements on Selection and Select
+/// Looking at the status bar: with `OPENARCHISTUDIO_FAMILY_SELECTION_DUMP` naming a folder, Drag Elements on Selection and Select
 /// Elements by Face in each of their four states, greyed in {3D}, and the new toggle's tooltip, light and dark.
 #[test]
 fn the_status_bars_two_toggles_in_each_state() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_SELECTION_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_SELECTION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark) in [("light", false), ("dark", true)] {
         let mut h = app(BOXES);
@@ -646,7 +646,7 @@ fn a_click_on_a_plane_beside_a_nested_instance_aligned_to_it_selects_the_plane()
     // Its west side on Center (Left/Right), in front of the boxes.
     place(&mut h, "Short", [0.0, -400.0, 0.0]);
     key(&mut h, Key::Escape);
-    let center = bimcraft_core::family::CENTER_LEFT_RIGHT;
+    let center = openarchistudio_core::family::CENTER_LEFT_RIGHT;
     // Three points left of its west side, on the plane's trace.
     let beside = editor(&h).views.screen_of([0.0, -350.0, 0.0]).unwrap() - vec2(3.0, 0.0);
     for by_face in [true, false] {
@@ -779,7 +779,8 @@ fn a_box_takes_nothing_the_view_leaves_out_by_its_visibility_settings() {
     for x in [200.0, 600.0] {
         place(&mut h, "Short", [x, -400.0, 0.0]);
     }
-    editor_mut(&mut h).nested_instances[0].visibility = Some(bimcraft_core::family::Visibility { plan: false, ..Default::default() });
+    editor_mut(&mut h).nested_instances[0].visibility =
+        Some(openarchistudio_core::family::Visibility { plan: false, ..Default::default() });
     h.run();
     key(&mut h, Key::Escape);
     // Preview Visibility off: A drawn halftone, taken by a crossing inside its face as by a click on it.

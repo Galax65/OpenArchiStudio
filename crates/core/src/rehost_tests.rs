@@ -125,7 +125,7 @@ fn pick_new_host_retains_tags_reopens_and_survives_source_wall_deletion() {
     }
     assert_eq!(s.model.elements.get(dimension), Some(&dimension_before));
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("rehost.bimc");
+    let path = temp.path().join("rehost.arch");
     run(&mut s, "save", json!({"path": path}));
     let mut loaded = Session::new();
     run(&mut loaded, "open", json!({"path": path}));
@@ -290,7 +290,7 @@ fn pick_new_host_preserves_moved_origins_on_mirrored_and_rotated_targets() {
                 run(&mut s, "redo", json!({}));
                 assert_eq!(points(&s.model), now);
                 let temp = tempfile::tempdir().unwrap();
-                let path = temp.path().join("origin-rehost.bimc");
+                let path = temp.path().join("origin-rehost.arch");
                 run(&mut s, "save", json!({"path": path}));
                 run(&mut s, "open", json!({"path": path}));
                 assert_eq!(s.model.elements.get(id), after.elements.get(id));
@@ -342,7 +342,7 @@ fn pick_new_host_updates_both_hosts_net_areas_through_history_and_reopen() {
     }
     let saved = run(&mut s, "elements", json!({}));
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("net-areas.bimc");
+    let path = temp.path().join("net-areas.arch");
     run(&mut s, "save", json!({"path": path}));
     let mut reopened = Session::new();
     run(&mut reopened, "open", json!({"path": path}));

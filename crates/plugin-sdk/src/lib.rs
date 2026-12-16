@@ -1,4 +1,4 @@
-//! The guest SDK of BIMCraft's WASM plugins (host ABIs 1 and 2): typed calls to the host, the exported entry points a plugin
+//! The guest SDK of OpenArchiStudio's WASM plugins (host ABIs 1 and 2): typed calls to the host, the exported entry points a plugin
 //! module needs, and a macro that turns safe Rust handlers into the module's functions.
 //!
 //! A plugin crate is a `cdylib` for `wasm32-unknown-unknown`:
@@ -7,14 +7,14 @@
 //! use serde_json::{Value, json};
 //!
 //! fn summary(_: &Value) -> Result<Value, String> {
-//!     let rooms = bimcraft_plugin_sdk::execute("elements", &json!({"category": "room"}))?;
+//!     let rooms = openarchistudio_plugin_sdk::execute("elements", &json!({"category": "room"}))?;
 //!     Ok(json!({"rooms": rooms["count"]}))
 //! }
 //!
-//! bimcraft_plugin_sdk::export! { "summary" => summary }
+//! openarchistudio_plugin_sdk::export! { "summary" => summary }
 //! ```
 //!
-//! The host calls `bimcraft_run` with the function's name and its parameters as JSON, both in the guest's linear memory.
+//! The host calls `openarchistudio_run` with the function's name and its parameters as JSON, both in the guest's linear memory.
 //! What the handler returns is the call's JSON; an `Err` comes back to the caller as a failed call and, inside the
 //! plugin's transaction, as nothing changed. `execute` is the way to the model: the plugin has no files, no clock and
 //! no randomness, because the host doesn't import them. Its only network is the update channel it declares, and even
@@ -60,7 +60,7 @@ impl Level {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "bimcraft")]
+#[link(wasm_import_module = "openarchistudio")]
 unsafe extern "C" {
     #[link_name = "execute"]
     fn host_execute(ptr: u32, len: u32) -> i64;
@@ -74,7 +74,7 @@ unsafe extern "C" {
     fn host_update_apply_raw() -> i64;
 }
 
-/// Runs a BIMCraft command with JSON parameters and gives its result, exactly as `Session::execute` would: the model's
+/// Runs a OpenArchiStudio command with JSON parameters and gives its result, exactly as `Session::execute` would: the model's
 /// validation, the rollback of a failure and the plugin's undo step come with it. A command the plugin may not run
 /// (a file command without the `files` permission, another plugin's command) is an error here.
 #[cfg(target_arch = "wasm32")]
@@ -215,8 +215,8 @@ pub fn free(ptr: u32, len: u32) {
     unsafe { drop(Vec::from_raw_parts(ptr as *mut u8, 0, len as usize)) };
 }
 
-/// The body of `bimcraft_run`: reads the name and parameters the host put in memory, calls the handler, and returns its
-/// reply in a fresh block. A handler's `Err` becomes `{"bimcraftError": "..."}`, which the host turns back into a failed
+/// The body of `openarchistudio_run`: reads the name and parameters the host put in memory, calls the handler, and returns its
+/// reply in a fresh block. A handler's `Err` becomes `{"openarchistudioError": "..."}`, which the host turns back into a failed
 /// call and rolls the whole plugin call back.
 #[doc(hidden)]
 pub fn run(name_ptr: u32, name_len: u32, params_ptr: u32, params_len: u32, handler: impl Fn(&str, &Value) -> Result<Value, String>) -> i64 {
@@ -225,9 +225,9 @@ pub fn run(name_ptr: u32, name_len: u32, params_ptr: u32, params_len: u32, handl
     let params: Value = serde_json::from_slice(params.as_bytes()).unwrap_or(Value::Null);
     let value = match handler(&name, &params) {
         Ok(v) => v,
-        Err(e) => json!({"bimcraftError": e}),
+        Err(e) => json!({"openarchistudioError": e}),
     };
-    let text = serde_json::to_vec(&value).unwrap_or_else(|_| b"{\"bimcraftError\":\"the reply isn't JSON\"}".to_vec());
+    let text = serde_json::to_vec(&value).unwrap_or_else(|_| b"{\"openarchistudioError\":\"the reply isn't JSON\"}".to_vec());
     write(&text)
 }
 
@@ -250,10 +250,10 @@ fn write(bytes: &[u8]) -> i64 {
 }
 
 /// Declares the functions a plugin brings and the Rust handlers that run them, and exports the entry points the host
-/// looks for: `bimcraft_run`, `bimcraft_alloc` and `bimcraft_free`.
+/// looks for: `openarchistudio_run`, `openarchistudio_alloc` and `openarchistudio_free`.
 ///
 /// ```ignore
-/// bimcraft_plugin_sdk::export! {
+/// openarchistudio_plugin_sdk::export! {
 ///     "summary" => summary,
 ///     "write_note" => write_note,
 /// }
@@ -262,17 +262,17 @@ fn write(bytes: &[u8]) -> i64 {
 macro_rules! export {
     ($($name:literal => $handler:path),* $(,)?) => {
         #[unsafe(no_mangle)]
-        pub extern "C" fn bimcraft_alloc(len: u32) -> u32 {
+        pub extern "C" fn openarchistudio_alloc(len: u32) -> u32 {
             $crate::alloc(len)
         }
 
         #[unsafe(no_mangle)]
-        pub extern "C" fn bimcraft_free(ptr: u32, len: u32) {
+        pub extern "C" fn openarchistudio_free(ptr: u32, len: u32) {
             $crate::free(ptr, len)
         }
 
         #[unsafe(no_mangle)]
-        pub extern "C" fn bimcraft_run(name_ptr: u32, name_len: u32, params_ptr: u32, params_len: u32) -> i64 {
+        pub extern "C" fn openarchistudio_run(name_ptr: u32, name_len: u32, params_ptr: u32, params_len: u32) -> i64 {
             $crate::run(name_ptr, name_len, params_ptr, params_len, |name: &str, params: &$crate::Value| {
                 match name {
                     $($name => $handler(params),)*

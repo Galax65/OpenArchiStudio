@@ -183,7 +183,7 @@ two locations' scales differ, `link` says so in a `warning` and places it by ori
 where it stands (`at`, `angle`, `raised`). A link placed by `base` or `shared` isn't moved or turned by hand: `move` and
 `rotate` refuse it and say to `modify` it with `by: manual` first.
 
-`coordinates {acquire: <id>}` is Revit's Acquire Coordinates. From a link (a BIMCraft project, or an IFC file, whose
+`coordinates {acquire: <id>}` is Revit's Acquire Coordinates. From a link (a OpenArchiStudio project, or an IFC file, whose
 `IfcMapConversion` the import reads as its location): this project's active site is solved, rotation and scale from the
 link's site, so that the link's origin, where it stands now, has the link's map coordinates here, and its map system
 comes with it. From a CAD drawing placed in the project: its file's coordinates are taken for the map's, so where its origin

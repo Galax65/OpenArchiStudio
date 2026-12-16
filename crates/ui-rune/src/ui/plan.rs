@@ -15,7 +15,7 @@ use super::{draw_bar, options_bar, tempdim};
 use crate::app::{App, CameraMode, PlanMode};
 use crate::paint::{self, Palette};
 use crate::select::How;
-use bimcraft_core::geom::P2;
+use openarchistudio_core::geom::P2;
 
 /// Asks for a frame when the plan, moved through the live offset and scale, is due to be drawn exactly (nothing in `Exact`).
 fn settle_soon(s: &App, tx: &mut Tx) {

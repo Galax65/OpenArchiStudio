@@ -5,8 +5,8 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bimcraft_core::geo::{Bbox, GeoSource, Reply};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::geo::{Bbox, GeoSource, Reply};
 
 use super::*;
 
@@ -39,13 +39,13 @@ impl GeoSource for Fake {
         }
     }
 
-    fn tile(&self, zoom: u8, x: u32, y: u32) -> Result<bimcraft_core::geo::Tile, String> {
+    fn tile(&self, zoom: u8, x: u32, y: u32) -> Result<openarchistudio_core::geo::Tile, String> {
         self.tiles.lock().unwrap().push((zoom, x, y));
         if self.no_tiles {
             return Err("no map tiles here".into());
         }
         let rgba = [(x % 256) as u8, (y % 256) as u8, 90, 255].repeat(256 * 256);
-        Ok(bimcraft_core::geo::Tile { rgba, side: 256, cached: false })
+        Ok(openarchistudio_core::geo::Tile { rgba, side: 256, cached: false })
     }
 
     fn attribution(&self, what: &str) -> String {
@@ -80,7 +80,7 @@ fn overpass_reply() -> String {
 fn located(fake: Arc<Fake>) -> Harness<'static, BimApp> {
     let mut h = app(BOX);
     let name = h.state().session.model.coordinates.active.clone();
-    let crs = format!("EPSG:{}", bimcraft_core::geo::utm_epsg(HOME.0, HOME.1));
+    let crs = format!("EPSG:{}", openarchistudio_core::geo::utm_epsg(HOME.0, HOME.1));
     h.state_mut().session.execute("location", &json!({"name": name, "crs": crs, "latitude": HOME.1, "longitude": HOME.0})).unwrap();
     h.state_mut().session.geo = Some(fake);
     h.run();

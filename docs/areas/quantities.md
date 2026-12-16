@@ -106,7 +106,7 @@ writes the rows as .csv or .xlsx. `schedule {template: "materials_summary", leve
 (`a_materials_summary_adds_up_to_the_elements_of_its_level`; a schedule of several categories has no project parameter among its fields, so it
 says to use `quantities` for `by`: `the_materials_summary_says_that_quantities_splits_by_a_parameter`). The IFC writes a beam's, column's, footing's and strip footing's `NetVolume`
 from the same function (`ifc::tests::the_ifc_quantities_equal_the_schedule`); the formwork and the rebar weight are not in the file yet.
-`cargo test -p bimcraft-core quantities_cost -- --ignored --nocapture` prints the cost for each member at two sizes of the tower.
+`cargo test -p openarchistudio-core quantities_cost -- --ignored --nocapture` prints the cost for each member at two sizes of the tower.
 
 ## Marks and shapes
 

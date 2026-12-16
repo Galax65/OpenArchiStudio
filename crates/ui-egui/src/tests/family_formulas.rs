@@ -81,8 +81,8 @@ fn a_forms_visible_tied_to_a_yes_no_parameter_through_equals_greys_its_tick() {
     assert!(disabled(&h, "Visible") && ticked(&h, "Visible"));
     press(&mut h, "Load into Project");
     let f = &h.state().session.model.families["Cabinet"];
-    assert_eq!(f.forms[1].visible, Some(bimcraft_core::family::Expr::Formula("Show Top".into())));
+    assert_eq!(f.forms[1].visible, Some(openarchistudio_core::family::Expr::Formula("Show Top".into())));
     // Each type's tick: B's is clear, so the family worked out for B leaves the top out.
     let values = h.state().session.model.families["Cabinet"].values("B", &Default::default()).unwrap();
-    assert_eq!(values.get("Show Top"), Some(&bimcraft_core::family::Val::Number(0.0)));
+    assert_eq!(values.get("Show Top"), Some(&openarchistudio_core::family::Val::Number(0.0)));
 }

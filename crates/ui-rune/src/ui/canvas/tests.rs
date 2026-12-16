@@ -120,7 +120,7 @@ fn a_press_on_a_plan_view_row_opens_it_and_the_selection_stays() {
 
 #[test]
 fn the_export_buttons_ask_the_dialog_and_write_the_view_shown() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-ui-export-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-ui-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let mut rt = window();
     assert!(rt.find("export-pdf").is_some() && rt.find("export-png").is_some());
@@ -151,7 +151,7 @@ fn a_view_that_hides_for_now_has_revits_cyan_frame_and_loses_it_when_reset() {
         .model
         .elements
         .iter()
-        .find_map(|(id, e)| matches!(e, bimcraft_core::model::Element::Wall(_)).then_some(*id))
+        .find_map(|(id, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)).then_some(*id))
         .expect("a wall");
     rt.update(|s, _| {
         s.select(vec![wall]);

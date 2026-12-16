@@ -1,7 +1,7 @@
 # The plan tools of the Rune UI
 
 Stage 3 of [the Rune UI](rune-ui.md), the part after snapping: what the points a tool in hand has had picked become. Written on the
-branch `IPedrax-Test/Rune-GUI-tools` (cut from `IPedrax-Test/Rune-GUI`); the progress folds into `rune-ui.md` when the branches merge.
+branch `work/Rune-GUI-tools` (cut from `work/Rune-GUI`); the progress folds into `rune-ui.md` when the branches merge.
 The egui canvas (`crates/ui-egui/src/canvas.rs`, `draw.rs`, `structure.rs`) is the reference and stays untouched: where it holds logic
 this crate wants, it is read, never edited, and what is copied goes into the core as a new module with its own tests (none yet).
 

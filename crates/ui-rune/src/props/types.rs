@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::model::{Id, Model};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::model::{Id, Model};
 use serde_json::Value;
 
 use super::names::category as category_name;

@@ -1,8 +1,8 @@
 //! The Options Bar's logic over the sample house: what each tool's bar holds, what its settings do to the params of a click, the types
 //! picked, and what a bad field refuses.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::model::{Justify, Location, Model};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::model::{Justify, Location, Model};
 use serde_json::{Value, json};
 
 use super::*;

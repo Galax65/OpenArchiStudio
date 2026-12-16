@@ -2,7 +2,7 @@
 //! Visibility/Graphics on a template, and the template a view follows picked from its Properties.
 
 use super::*;
-use bimcraft_core::graphics::{Detail, Group, ViewKind};
+use openarchistudio_core::graphics::{Detail, Group, ViewKind};
 
 /// The last of the widgets of `role` named `label`: the dialog's, drawn over the Properties palette's of the same name.
 fn last<'h>(h: &'h Harness<BimApp>, role: Role, label: &'h str) -> egui_kittest::Node<'h> {
@@ -21,7 +21,7 @@ fn choose_last(h: &mut Harness<BimApp>, label: &str, option: &str) {
     }
 }
 
-fn template(h: &Harness<BimApp>, name: &str) -> bimcraft_core::graphics::ViewTemplate {
+fn template(h: &Harness<BimApp>, name: &str) -> openarchistudio_core::graphics::ViewTemplate {
     h.state().session.model.view_templates[name].clone()
 }
 

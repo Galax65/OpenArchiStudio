@@ -96,7 +96,7 @@ fn pick_new_host_cancels_when_the_selection_changes() {
 
 #[test]
 fn pick_new_host_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_REHOST_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_REHOST_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (profile, name) in [(true, "compact"), (false, "floating")] {
         for (theme, light_canvas, look) in

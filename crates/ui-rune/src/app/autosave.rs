@@ -1,4 +1,4 @@
-//! Recovery copies, the window's side: the policy over the core's background writer (`bimcraft_core::autosave`), as egui's `autosave.rs`
+//! Recovery copies, the window's side: the policy over the core's background writer (`openarchistudio_core::autosave`), as egui's `autosave.rs`
 //! has it. While the project has unsaved changes a snapshot of it is written every few minutes, beside its file (to the system's temp
 //! folder while it has none); a save, or a close that gives the changes up, takes the snapshot away; and a start that finds one offers to
 //! bring it back (`recovery_recover`). The disk work is all the worker thread's: only an `Arc` of the committed model crosses to it.
@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::autosave::{Backup, Notice, Worker, backup_path};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Model;
+use openarchistudio_core::autosave::{Backup, Notice, Worker, backup_path};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Model;
 use serde_json::json;
 
 use super::App;

@@ -3,8 +3,8 @@
 //! of wall), the release runs one `move`, and Escape gives the drag up with the selection as it was. A press that never goes past a click
 //! is a click, and a drag from empty floor is a box (`app.rs`'s `sweep`). A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
 
 use super::{App, CLICK};
 use crate::dragmove;

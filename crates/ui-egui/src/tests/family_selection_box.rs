@@ -5,7 +5,7 @@ use super::family_selection::command;
 use super::preview_visibility::{Pictures, differ, preview};
 use super::*;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::views::Which;
 
 /// Preview Visibility's Cabinet, its two forms side by side (x 0 to 1000 and 2000 to 3000), on a screen tall enough for the
 /// browser's Forms list.
@@ -137,10 +137,10 @@ fn a_selection_box_that_boxes_nothing_keeps_the_box_and_says_why() {
 }
 
 /// {3D} before and after Selection Box on the first form, in the light and the dark look, written to the folder
-/// `BIMCRAFT_FAMILY_SELECTION_BOX_DUMP` names.
+/// `OPENARCHISTUDIO_FAMILY_SELECTION_BOX_DUMP` names.
 #[test]
 fn selection_box_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_SELECTION_BOX_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_SELECTION_BOX_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark) in [("light", false), ("dark", true)] {
         let mut h = app(super::preview_visibility::CABINET);

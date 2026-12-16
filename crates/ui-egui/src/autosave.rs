@@ -2,16 +2,16 @@
 //! constructing a BimApp by itself never touches recovery files.
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::autosave::{Backup, Notice, Worker, backup_path};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Model;
 use egui::{Context, Id};
+use openarchistudio_core::autosave::{Backup, Notice, Worker, backup_path};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Model;
 use serde_json::json;
 
 use crate::lang::{t, tf};

@@ -4,9 +4,9 @@
 //! symbols they are drawn with. The type is the selected stair's. What is typed goes to the core as one `type` command, which changes the type
 //! everywhere it is used.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::units::Units;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
@@ -157,7 +157,7 @@ impl StairType {
     /// Opens on the type of the stair selected. Why not, in words.
     pub fn open(m: &Model, selection: &[Id]) -> Result<StairType, String> {
         if let [id] = selection
-            && matches!(m.elements.get(*id), Some(bimcraft_core::model::Element::Stair(st)) if st.type_name.is_empty())
+            && matches!(m.elements.get(*id), Some(openarchistudio_core::model::Element::Stair(st)) if st.type_name.is_empty())
         {
             return Err(t("That stair has no type: it is solid down to its level.").to_string());
         }
@@ -209,8 +209,8 @@ impl StairType {
         picked[MATERIAL] = kind.material.clone();
         picked[COVER_MATERIAL] = kind.cover_material.clone();
         picked[FILL] = kind.fill.clone();
-        picked[LINE_VISIBLE] = usual_style(m, kind.line_visible.clone(), bimcraft_core::lines::MEDIUM);
-        picked[LINE_HIDDEN] = usual_style(m, kind.line_hidden.clone(), bimcraft_core::lines::HIDDEN);
+        picked[LINE_VISIBLE] = usual_style(m, kind.line_visible.clone(), openarchistudio_core::lines::MEDIUM);
+        picked[LINE_HIDDEN] = usual_style(m, kind.line_hidden.clone(), openarchistudio_core::lines::HIDDEN);
         for (i, w) in ["below", "same", "above"].into_iter().enumerate() {
             picked[PLAN + i] = plan(w);
         }

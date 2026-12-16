@@ -762,8 +762,8 @@ pub fn read_from(src: &mut dyn Source, format: Format, o: &Options, budget: Opti
     let every = known.map(|count| count.div_ceil(o.cap as u64).max(1));
     if let Some(p) = progress {
         match known {
-            Some(count) => p.stage(bimcraft_i18n::ui_msg!("Reading the points"), count),
-            None => p.stage(bimcraft_i18n::ui_msg!("Measuring the scan"), 0),
+            Some(count) => p.stage(openarchistudio_i18n::ui_msg!("Reading the points"), count),
+            None => p.stage(openarchistudio_i18n::ui_msg!("Measuring the scan"), 0),
         }
     }
     let (mut stats, mut last, mut held) = (Stats::default(), 0, Vec::new());
@@ -799,7 +799,7 @@ pub fn read_from(src: &mut dyn Source, format: Format, o: &Options, budget: Opti
     } else {
         let mut last = 0;
         if let Some(p) = progress {
-            p.stage(bimcraft_i18n::ui_msg!("Reading the points"), stats.count as u64);
+            p.stage(openarchistudio_i18n::ui_msg!("Reading the points"), stats.count as u64);
         }
         each(src, len, format, stride as u64, &mut |at, raw| {
             look(&mut last, at)?;

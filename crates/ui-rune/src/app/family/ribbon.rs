@@ -2,9 +2,9 @@
 //! and what a button does. The ribbon is the window's one chrome, so every tool of slices 3 to 9 comes in at `family_tool`: its id is in
 //! `ribbon::WIRED` and has an arm here, and the arm calls the method the older row's button called.
 
-use bimcraft_core::family::DimKind;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::graphics::Detail;
+use openarchistudio_core::family::DimKind;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::graphics::Detail;
 
 use crate::app::App;
 use crate::family::adaptive::Draw;

@@ -2,8 +2,8 @@
 //! status, how many instances place it, its saved path and whether that's relative, and Reload, Reload From… and Unload.
 //! What it lists is the core's `links`; what its buttons do, `reload`, `reload_from`, `unload`, `reload_cad` and `reload_mesh`.
 
-use bimcraft_i18n::msg;
 use egui::{Align, Button, Context, Id as UiId, Layout, RichText, ScrollArea};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;

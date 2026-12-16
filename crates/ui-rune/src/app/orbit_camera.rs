@@ -3,7 +3,7 @@
 //! them), as egui's `orbit.rs` does. Nothing is written while a press is moving the camera or a flight is on, so a flight is one step to
 //! undo; the default `{3D}` and a parallel view have no camera to keep. A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::App;

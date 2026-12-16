@@ -1,9 +1,9 @@
 //! The drag of the selection through the app, with no window: the press on an element, the drag, the release that runs `move`, the
 //! click that never was a drag, and Escape.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::select::How;

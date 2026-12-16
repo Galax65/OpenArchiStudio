@@ -66,7 +66,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("bimcraft-rune-kept-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-rune-kept-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a folder");
         dir
     }

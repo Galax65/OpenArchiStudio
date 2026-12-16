@@ -4,13 +4,13 @@
 //! command) shows its Name, where its eye stands and what it looks at, each editable, and its lens. How a camera sees in
 //! perspective is the core's (`view3d::Camera`).
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use egui::Ui;
 use serde_json::json;
 
-use bimcraft_core::model::{Element, Id};
-use bimcraft_core::units::Units;
+use openarchistudio_core::model::{Element, Id};
+use openarchistudio_core::units::Units;
 
 use crate::BimApp;
 use crate::lang::t;

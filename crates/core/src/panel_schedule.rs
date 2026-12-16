@@ -7,7 +7,7 @@
 //! `n, n+2, …`, and each slot is on a phase ([`electrical::slot_phase`]). A slot nobody takes is a *space*; a circuit with no
 //! device is a *spare*.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use serde::{Deserialize, Serialize};
 
 use crate::electrical::{self, phase_letter, slot_phase};

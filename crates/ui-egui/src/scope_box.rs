@@ -3,11 +3,11 @@
 //! neighbours keeping their lines (`scope_box_edge {to}`), so a rectangle stays one, turned or not. Its datums and views
 //! follow it in the core.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::render::View;
-use bimcraft_core::scope_box::ScopeBox;
 use egui::{Painter, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Ui, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::render::View;
+use openarchistudio_core::scope_box::ScopeBox;
 use serde_json::json;
 
 use crate::style::{canvas_pal, pal};
@@ -151,7 +151,7 @@ mod tests {
     fn square() -> ScopeBox {
         ScopeBox {
             name: "A".into(),
-            outline: bimcraft_core::scope_box::rectangle(P2(0.0, 0.0), P2(4000.0, 2000.0), 0.0),
+            outline: openarchistudio_core::scope_box::rectangle(P2(0.0, 0.0), P2(4000.0, 2000.0), 0.0),
             bottom: 0.0,
             top: 3000.0,
             hidden_in: vec![],
@@ -165,7 +165,7 @@ mod tests {
         let ring = dragged(&b, Grip::Corner(2), P2(5000.0, 2500.0)).unwrap();
         assert_eq!(ring, vec![P2(0.0, 0.0), P2(5000.0, 0.0), P2(5000.0, 2500.0), P2(0.0, 2500.0)]);
         // A turned box's corner takes its two edges along with it, and the box stays square.
-        let turned = ScopeBox { outline: bimcraft_core::scope_box::rectangle(P2(0.0, 0.0), P2(4000.0, 2000.0), 30.0), ..square() };
+        let turned = ScopeBox { outline: openarchistudio_core::scope_box::rectangle(P2(0.0, 0.0), P2(4000.0, 2000.0), 30.0), ..square() };
         let far = turned.outline[2] + P2(700.0, 300.0);
         let ring = dragged(&turned, Grip::Corner(2), far).unwrap();
         assert!(ring[2].dist(far) < 0.01 && ScopeBox { outline: ring.clone(), ..square() }.is_rectangle(), "{ring:?}");

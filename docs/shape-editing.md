@@ -2,11 +2,11 @@
 
 This is the plan for IDEAS **MOD-16**: points and split lines on the top of a floor or a flat roof, so one element can fall
 to drains, carry cross-falls, ridges and valleys, and keep a flat structure under a screed that tapers. It is what a
-terrace, a roof garden, a podium's paving, a shower floor or a car park deck needs, and what BIMCraft can't model today:
+terrace, a roof garden, a podium's paving, a shower floor or a car park deck needs, and what OpenArchiStudio can't model today:
 each floor is level or one sloped plane, and nothing else. The rules in [CLAUDE.md](../CLAUDE.md) apply to all of it
 (everything is a command, `Model::check` validates, the core has no UI, test first, clean room).
 
-Status, on the branch `mod-16-shape-editing` (raised upstream as IPedrax/BIMCraft#183):
+Status, on the branch `mod-16-shape-editing` (raised upstream as upstream#183):
 
 - **Phase 0**, the triangulation, is built (`crates/core/src/triangulation.rs`).
 - **Phase 1**, shapes on floors, is built (`crates/core/src/shape_tests.rs`, and
@@ -14,7 +14,7 @@ Status, on the branch `mod-16-shape-editing` (raised upstream as IPedrax/BIMCraf
   `floor_faces` and `shape_planes`, 3D, plans, sections, IFC (one closed faceted Brep per slab, `Model::shape_solid`,
   with `GrossVolume` and `NetVolume`), `volume_m3` in a floor's details, attached walls, transforms, `edit_boundary`,
   snaps and file format 13 (12 when written; upstream took 12 meanwhile). IfcOpenShell validates it with `express_rules=True` (`ci/ifc-coverage.txt` has a shaped
-  floor) and measures the slab's volume as BIMCraft gives it.
+  floor) and measures the slab's volume as OpenArchiStudio gives it.
 - **Phase 2**, the variable layer, is built: `Layer::variable`, one a floor or roof type; a shaped floor's level underside
   (`Model::floor_under`) and prisms (`floor_prisms`); its layers in the 3D view and sections (`Variable::bounds`); its
   volume (`floor_volume`, and IFC's from its closed solid); attached walls under it; `Model::check` refusing a point that
@@ -114,7 +114,7 @@ The workflow architects know from the established tools, in our own words:
   at its type's thickness.
 - **Reset Shape** takes it all off again.
 
-## What BIMCraft has today
+## What OpenArchiStudio has today
 
 | What | Where | Note |
 |---|---|---|
@@ -322,4 +322,4 @@ tapering screeds, and IFC carries them. The desktop tools follow.
    Generated creases dashed apart from the user's split lines, or shown only while selected, could come with the
    desktop tools.
 5. Upstream first: IDEAS asks for an issue naming **MOD-16** before the work starts, so the fork doesn't drift from
-   `IPedrax/BIMCraft`.
+   `upstream`.

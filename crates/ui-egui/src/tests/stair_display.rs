@@ -4,15 +4,15 @@
 use egui_kittest::kittest::NodeT;
 
 use super::*;
-use bimcraft_core::model::PlanShow;
+use openarchistudio_core::model::PlanShow;
 
 const STAIR: &str = r#"stair {"start": [1000, 1000], "angle": 0, "height": 2800, "width": 1200}"#;
 
 /// How the plan of `Level 1` shows stairs now: none for by each type.
-fn shows(h: &Harness<BimApp>) -> Option<bimcraft_core::model::PlanShows> {
+fn shows(h: &Harness<BimApp>) -> Option<openarchistudio_core::model::PlanShows> {
     let m = &h.state().session.model;
     let level = m.levels()[0].0;
-    bimcraft_core::graphics::graphics_of(m, level).and_then(|g| g.resolved(m).stairs)
+    openarchistudio_core::graphics::graphics_of(m, level).and_then(|g| g.resolved(m).stairs)
 }
 
 /// The way `name` picked in the list open: the last ways are below its fold, so scrolled to first.
@@ -80,10 +80,10 @@ fn a_view_template_says_how_its_plans_show_stairs_and_greys_their_row() {
 }
 
 /// A plan's Stair Display row and its dialog, and a 3D view's Background row, in the three looks, to look at: run with
-/// `BIMCRAFT_STAIR_DISPLAY_DUMP` a folder.
+/// `OPENARCHISTUDIO_STAIR_DISPLAY_DUMP` a folder.
 #[test]
 fn stair_display_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_STAIR_DISPLAY_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_STAIR_DISPLAY_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(STAIR);
@@ -109,7 +109,7 @@ fn stair_display_in_three_looks() {
 /// A plan says how its stairs show before it has any, as its template's row does: the row is the view's, not its stairs'.
 #[test]
 fn every_plan_has_its_stair_display_row_stairs_or_none() {
-    for mut h in [app(""), bimcraft("")] {
+    for mut h in [app(""), openarchistudio("")] {
         h.state_mut().selection.clear();
         h.run();
         assert!(h.query_by_label("Edit Stair Display").is_some(), "a plan of a project with no stair");

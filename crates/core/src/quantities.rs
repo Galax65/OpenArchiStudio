@@ -6,7 +6,7 @@
 
 use std::f64::consts::PI;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::geom::{self, P2};

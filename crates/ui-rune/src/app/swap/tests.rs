@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use bimcraft_core::memory::Pressure;
+use openarchistudio_core::memory::Pressure;
 
 use crate::app::App;
 

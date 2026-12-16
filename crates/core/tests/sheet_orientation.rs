@@ -2,9 +2,9 @@
 //! what it draws and in its PDF.
 #![allow(clippy::unwrap_used)] // Test fixture creation must succeed.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Model, SheetOrientation};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Model, SheetOrientation};
 use serde_json::{Value, json};
 
 fn sheet_id(session: &mut Session, params: Value) -> u64 {
@@ -70,7 +70,7 @@ fn a_portrait_sheet_exports_a_portrait_page_and_draws_unrotated_content() {
     let mut session = Session::new();
     let id = sheet_id(&mut session, json!({"size": "A4", "orientation": "portrait"}));
     // Five pixels a millimetre at DENSITY 5: A4 is 210 x 297 mm, so 1050 x 1485 px.
-    let drawing = bimcraft_core::sheet::draw(&session.model, id).unwrap();
+    let drawing = openarchistudio_core::sheet::draw(&session.model, id).unwrap();
     assert_eq!((drawing.view.width, drawing.view.height), (1050, 1485));
     assert!(media_box_is(&pdf(&mut session), "595.276 841.890"));
     let png = |s: &mut Session| {
@@ -85,7 +85,7 @@ fn a_portrait_sheet_exports_a_portrait_page_and_draws_unrotated_content() {
     session.execute("modify", &json!({"id": id, "orientation": "landscape"})).unwrap();
     assert_eq!(session.model.sheet_paper(id), Some(P2(210.0, 297.0)), "the title block type's paper");
     session.execute("title_block", &json!({"sheet": id, "type": "none"})).unwrap();
-    let drawing = bimcraft_core::sheet::draw(&session.model, id).unwrap();
+    let drawing = openarchistudio_core::sheet::draw(&session.model, id).unwrap();
     assert_eq!((drawing.view.width, drawing.view.height), (1485, 1050));
     assert!(media_box_is(&pdf(&mut session), "841.890 595.276"));
     assert_eq!(png(&mut session), (1485, 1050));
@@ -108,7 +108,7 @@ fn orientation_survives_saving_and_reopening_and_an_old_file_is_landscape() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = Session::new();
     sheet_id(&mut session, json!({"size": "A3", "orientation": "portrait"}));
-    let file = dir.path().join("portrait.bimcraft");
+    let file = dir.path().join("portrait.arch");
     session.execute("save", &json!({"path": file})).unwrap();
     let mut reopened = Session::new();
     reopened.execute("open", &json!({"path": file})).unwrap();

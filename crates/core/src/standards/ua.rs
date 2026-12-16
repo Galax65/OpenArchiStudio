@@ -199,7 +199,7 @@ pub(super) fn title_block() -> TitleBlock {
     }
 }
 
-/// The lettering of the preset: one-line BIMCraft Lettering, as ДСТУ's drawings use.
+/// The lettering of the preset: one-line OpenArchiStudio Lettering, as ДСТУ's drawings use.
 fn lettering(size: f64) -> TextType {
     TextType { font: crate::text::LETTERING.to_string(), size, ..TextType::default() }
 }

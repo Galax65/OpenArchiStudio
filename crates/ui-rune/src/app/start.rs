@@ -54,7 +54,7 @@ impl App {
     }
 
     /// New Family of `category`: its document opens over the project, and the dialog closes. A refusal is said in the dialog.
-    pub fn start_new_family(&mut self, category: bimcraft_core::family::Category) -> bool {
+    pub fn start_new_family(&mut self, category: openarchistudio_core::family::Category) -> bool {
         self.new_family(category) || self.start_family_refused()
     }
 
@@ -109,7 +109,7 @@ impl App {
     /// its own document; any other file replaces the project, so a project with changes asks first. A Revit file is read on a thread of its own
     /// (`App::open_revit`), with the dialog closed for the box over the window.
     pub fn start_open(&mut self, path: &Path) -> bool {
-        if bimcraft_core::files::is_family(path) {
+        if openarchistudio_core::files::is_family(path) {
             return self.start_open_family(path);
         }
         if self.asked_first(Pending::OpenPath(path.to_path_buf())) {

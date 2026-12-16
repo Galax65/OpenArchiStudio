@@ -213,7 +213,7 @@ pub struct Session {
     /// process, so two sessions and the tests never share them.
     external: Vec<ExternalCommand>,
     /// Whether the session may only read its project, and if so what would let it edit, which each refusal ends with: an agent's,
-    /// when the user lets agents only read (the window's File > Settings > Agents, `bimcraft-cli mcp --read-only`). Then a command
+    /// when the user lets agents only read (the window's File > Settings > Agents, `openarchistudio-cli mcp --read-only`). Then a command
     /// that would replace the project, undo or redo, or write over its own file is refused before it runs, and one that changed the
     /// project, its history or the phase and option the session makes things in is taken back and refused ([`Session::execute`]).
     /// What reads it (inspect, schedules, render, exports to new files, the sheets to PDF) answers; a copy saved as another file
@@ -677,7 +677,7 @@ impl Session {
     }
 
     /// Registers a plugin's command. A command may not take the id or an alias of one there already, static
-    /// or of another plugin: a plugin is refused, not allowed to shadow BIMCraft.
+    /// or of another plugin: a plugin is refused, not allowed to shadow OpenArchiStudio.
     pub fn register(&mut self, command: ExternalCommand) -> Result<(), String> {
         let taken = |s: &str| {
             find(s).is_some()
@@ -1661,9 +1661,9 @@ fn opened_path(path: &Path) -> Option<PathBuf> {
 /// Whether a `save` path is one this version writes.
 fn check_save_path(path: &Path) -> Result<(), String> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !matches!(extension.as_str(), "bimc" | "bimcraft" | "json" | "bimt" | "bimb" | "ifc" | "glb" | "pdf" | "svg" | "png") {
+    if !matches!(extension.as_str(), crate::files::PROJECT | "json" | "bimt" | "bimb" | "ifc" | "glb" | "pdf" | "svg" | "png") {
         return Err(format!(
-            "save: {}: save writes a project (.bimc, .bimcraft, .json), a template (.bimt), a backup (.bimb) or an export (.ifc, \
+            "save: {}: save writes a project (.arch, .json), a template (.bimt), a backup (.bimb) or an export (.ifc, \
              .glb, .pdf, .svg, .png)",
             path.display()
         ));
@@ -1697,8 +1697,8 @@ fn check_open_path(path: &Path) -> Result<(), String> {
 /// Whether a `new` may write `path`, before anything is auto-saved.
 fn check_new_path(path: &Path, overwrite: bool) -> Result<(), String> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !matches!(extension.as_str(), "bimc" | "bimcraft" | "json") {
-        return Err(format!("new: {}: a project is .bimc, .bimcraft or .json; a template is made with `save`", path.display()));
+    if !matches!(extension.as_str(), crate::files::PROJECT | "json") {
+        return Err(format!("new: {}: a project is .arch or .json; a template is made with `save`", path.display()));
     }
     check_parent("new", path)?;
     if path.exists() && !overwrite {

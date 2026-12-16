@@ -426,9 +426,9 @@ fn a_field_typed_into_goes_to_the_engine_as_a_modify_and_a_bad_number_never_does
 
 #[test]
 fn a_saved_project_opens_again_framed_on_its_first_level() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     let mut app = App::sample();
     assert!(!app.has_file());
     assert!(app.save_as(file.clone()), "refused: {:?}", app.message);
@@ -441,7 +441,7 @@ fn a_saved_project_opens_again_framed_on_its_first_level() {
     assert_eq!(other.session.model.elements.len(), house, "the file's elements, not the new project's");
     assert_eq!(other.levels, app.levels);
     assert!(other.drawing.is_some());
-    assert!(!other.open_path(dir.join("missing.bimc")) && other.message.is_some());
+    assert!(!other.open_path(dir.join("missing.arch")) && other.message.is_some());
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -492,7 +492,7 @@ fn at(app: &App, p: P2) -> (f32, f32) {
 
 #[test]
 fn with_a_tool_in_hand_the_pointer_lands_on_what_the_plan_has_there_and_with_none_it_lands_nowhere() {
-    use bimcraft_core::snap::Kind as Snap;
+    use openarchistudio_core::snap::Kind as Snap;
     let mut app = App::sample();
     let (x, y) = at(&app, P2(10000.0, 7000.0));
     app.hover(x + 2.0, y);

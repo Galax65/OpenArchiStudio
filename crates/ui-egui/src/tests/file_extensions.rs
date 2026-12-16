@@ -1,10 +1,10 @@
-//! Discussion 310: a project is saved as `.bimc` (a typed `.bimt` kept), a family is a `.bimf`, and what was
-//! written under the old names (`.bimcraft`, a family's `.json`) still opens, in every way a file opens, and is never rewritten.
+//! Discussion 310: a project is saved as `.arch` (a typed `.bimt` kept), a family is a `.bimf`, and what was
+//! written under the old names (`.bimc`, a family's `.json`) still opens, in every way a file opens, and is never rewritten.
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use bimcraft_core::files;
+use openarchistudio_core::files;
 
 use super::*;
 use crate::OsEvent;
@@ -24,11 +24,11 @@ fn listing(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn save_as_names_a_project_bimc_and_keeps_the_extension_typed_when_it_is_one_offered() {
+fn save_as_names_a_project_arch_and_keeps_the_extension_typed_when_it_is_one_offered() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app(BOX);
     let ctx = h.ctx.clone();
-    for (typed, saved) in [("plan", "plan.bimc"), ("kept.bimc", "kept.bimc"), ("Up.BIMC", "Up.BIMC")] {
+    for (typed, saved) in [("plan", "plan.arch"), ("kept.arch", "kept.arch"), ("Up.ARCH", "Up.ARCH")] {
         h.state_mut().save_as(&ctx, None);
         answer(&mut h, &dir.path().join(typed));
         assert_eq!(h.state().session.path.as_deref(), Some(dir.path().join(saved).as_path()), "{typed}");
@@ -39,7 +39,7 @@ fn save_as_names_a_project_bimc_and_keeps_the_extension_typed_when_it_is_one_off
     h.state_mut().save_as(&ctx, None);
     answer(&mut h, &dir.path().join("shell.bimt"));
     assert!(dir.path().join("shell.bimt").exists());
-    assert_eq!(h.state().session.path.as_deref(), Some(dir.path().join("Up.BIMC").as_path()));
+    assert_eq!(h.state().session.path.as_deref(), Some(dir.path().join("Up.ARCH").as_path()));
 }
 
 #[test]
@@ -47,11 +47,11 @@ fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_r
     let dir = tempfile::tempdir().unwrap();
     let mut s = Session::new();
     s.script(BOX).unwrap();
-    let names = ["house.bimcraft", "house.bimc", "house.bimt", "house.bimb"];
+    let names = ["house.bimc", "house.bimcraft", "house.arch", "house.bimt", "house.bimb"];
     for name in names {
-        s.execute("save", &json!({"path": dir.path().join(name)})).unwrap();
+        std::fs::write(dir.path().join(name), s.model.to_json().unwrap()).unwrap();
     }
-    let old = dir.path().join("house.bimcraft");
+    let old = dir.path().join("house.bimc");
     let (bytes, modified) = (std::fs::read(&old).unwrap(), std::fs::metadata(&old).unwrap().modified().unwrap());
     let before = listing(dir.path());
     let mut h = app(SAMPLE);
@@ -80,23 +80,29 @@ fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_r
         let listed = if name.ends_with(".bimt") { h.state().templates().labels() } else { recent.clone() };
         assert!(listed.iter().any(|r| r == name), "{name} is listed: {listed:?}");
     }
-    assert_eq!(recent[0], "house.bimcraft", "opened last, so first");
+    assert_eq!(recent[0], "house.bimc", "opened last, so first");
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
     assert_eq!(std::fs::metadata(&old).unwrap().modified().unwrap(), modified);
     let mut after = listing(dir.path());
     after.retain(|n| n != "recent.json");
     assert_eq!(after, before, "nothing renamed, nothing made beside it");
+    h.state_mut().session.execute("wall", &json!({"points": [[0, 0], [0, 9000]]})).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().save(&ctx, None);
+    answer(&mut h, &dir.path().join("converted.bimc"));
+    assert_eq!(h.state().session.path, Some(dir.path().join("converted.arch")));
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
 }
 
 #[test]
 fn the_open_and_link_dialogs_list_every_project_extension_and_the_family_dialogs_both_of_theirs() {
     let open = open_extensions(false);
-    for e in ["bimc", "bimt", "bimb", "bimcraft", "revcraft", "ifc", "pln"] {
+    for e in ["arch", "bimt", "bimb", "bimc", "revcraft", "ifc", "pln"] {
         assert!(open.contains(&e), "File > Open lists .{e}: {open:?}");
     }
-    assert_eq!(open[0], "bimc", "the project's own comes first");
+    assert_eq!(open[0], "arch", "the project's own comes first");
     let link = crate::links::link_extensions();
-    for e in ["bimc", "bimt", "bimcraft", "ifc"] {
+    for e in ["arch", "bimt", "bimc", "ifc"] {
         assert!(link.contains(&e), "Link Model lists .{e}: {link:?}");
     }
     assert_eq!(files::FAMILIES, ["bimf", "json"], "Save Family offers the first; Load Family and Open Family read both");
@@ -151,13 +157,13 @@ fn a_project_is_saved_plain_unless_compressed_save_is_on_and_opens_either_way_an
     let mut h = app(BOX);
     h.state_mut().use_settings(settings.clone());
     assert!(!h.state().compressed_save, "off at first");
-    let plain = dir.path().join("plain.bimc");
+    let plain = dir.path().join("plain.arch");
     assert!(h.state_mut().save_to(&plain));
     assert!(!files_zipped(&plain), "plain JSON by default");
     // Settings > Files (and the File menu) turn it on: Save and Save As zip the project from then on.
     h.state_mut().compressed_save = true;
     h.run();
-    let zipped = dir.path().join("zipped.bimc");
+    let zipped = dir.path().join("zipped.arch");
     assert!(h.state_mut().save_to(&zipped));
     assert!(files_zipped(&zipped));
     // An export takes no such choice.
@@ -180,7 +186,7 @@ fn a_project_is_saved_plain_unless_compressed_save_is_on_and_opens_either_way_an
 }
 
 fn files_zipped(path: &Path) -> bool {
-    bimcraft_core::bimc::is_zip(&std::fs::read(path).unwrap())
+    openarchistudio_core::project_file::is_zip(&std::fs::read(path).unwrap())
 }
 
 /// Issue 566: a file naming a line pattern it doesn't hold opens (the reference draws solid), the note says what was
@@ -192,7 +198,7 @@ fn a_file_missing_a_line_pattern_opens_and_its_note_says_what_was_replaced_and_c
     s.script(BOX).unwrap();
     s.execute("line_pattern", &json!({"name": "Chain", "segments": [{"dash": 4}, {"space": 1}]})).unwrap();
     s.execute("grid_type", &json!({"name": "Zig", "like": "Grid - ISO 128", "line_pattern": "Chain"})).unwrap();
-    let path = dir.path().join("house.bimc");
+    let path = dir.path().join("house.arch");
     s.execute("save", &json!({"path": path})).unwrap();
     let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     file["line_patterns"].as_object_mut().unwrap().remove("Chain");
@@ -210,10 +216,10 @@ fn a_file_missing_a_line_pattern_opens_and_its_note_says_what_was_replaced_and_c
     assert!(h.state().status.text.is_empty());
 }
 
-/// Settings > Files with Compressed save, for a person to look at: `BIMCRAFT_SETTINGS_DUMP=<folder>` writes it light and dark.
+/// Settings > Files with Compressed save, for a person to look at: `OPENARCHISTUDIO_SETTINGS_DUMP=<folder>` writes it light and dark.
 #[test]
 fn compressed_save_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SETTINGS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SETTINGS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let mut h = app(BOX);

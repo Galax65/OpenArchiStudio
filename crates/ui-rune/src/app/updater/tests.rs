@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use bimcraft_update::prefs::Prefs;
-use bimcraft_update::testing::{Fake, Scratch, release_json};
-use bimcraft_update::{LATEST_URL, Updater, Version};
+use openarchistudio_update::prefs::Prefs;
+use openarchistudio_update::testing::{Fake, Scratch, release_json};
+use openarchistudio_update::{LATEST_URL, Updater, Version};
 
 use super::{Banner, Press};
 use crate::app::App;
@@ -102,8 +102,9 @@ type Handed = Arc<std::sync::Mutex<Vec<Option<std::path::PathBuf>>>>;
 
 /// An updater of 0.4.0 whose 0.5.0 is downloaded and checked, ready to install; the install is a stand-in that writes down what it was given.
 fn ready(scratch: &Scratch, handed: &Handed) -> Updater {
-    use bimcraft_update::{Handover, Target};
-    let url = format!("https://github.com/IPedrax/BIMCraft/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
+    use openarchistudio_update::{Handover, Target};
+    let url =
+        format!("https://github.com/OpenArchiStudio/OpenArchiStudio/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
     let net = Arc::new(Fake::default().answer(LATEST_URL, release_json("v0.5.0", Some(INSTALLER))).answer(&url, INSTALLER));
     let log = Arc::clone(handed);
     let mut u = Updater::new(net, Version::new(0, 4, 0), Some(scratch.0.join("update.json")), || {})
@@ -129,7 +130,7 @@ fn wall(app: &mut App) {
 #[test]
 fn a_project_is_modified_from_its_first_change_until_it_is_saved_or_replaced() {
     let scratch = Scratch::new("rune-dirty");
-    let project = scratch.0.join("house.bimc");
+    let project = scratch.0.join("house.arch");
     let mut app = App::sample();
     assert!(!app.dirty(), "as opened");
     wall(&mut app);
@@ -196,7 +197,7 @@ fn restart_without_saving_installs_and_save_and_restart_saves_the_projects_file_
     assert_eq!(handed.lock().expect("the log").len(), 1, "installed with the changes left");
 
     let scratch = Scratch::new("rune-restart-saved");
-    let (handed, project) = (Handed::default(), scratch.0.join("house.bimc"));
+    let (handed, project) = (Handed::default(), scratch.0.join("house.arch"));
     let mut app = App::sample();
     assert!(app.save_as(project), "{:?}", app.message);
     app.attach_updater(ready(&scratch, &handed), None);
@@ -208,5 +209,5 @@ fn restart_without_saving_installs_and_save_and_restart_saves_the_projects_file_
     assert!(!app.dirty(), "saved");
     let log = handed.lock().expect("the log");
     assert_eq!(log.len(), 1, "and installed");
-    assert_eq!(log[0].as_deref().and_then(|p| p.file_name()), Some(std::ffi::OsStr::new("house.bimc")), "with the project to open again");
+    assert_eq!(log[0].as_deref().and_then(|p| p.file_name()), Some(std::ffi::OsStr::new("house.arch")), "with the project to open again");
 }

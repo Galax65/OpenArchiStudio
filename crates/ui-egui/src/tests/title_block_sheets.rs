@@ -6,7 +6,7 @@ use super::*;
 
 /// What the title block on sheet `sheet` letters, label by label.
 fn lettered(h: &Harness<BimApp>, sheet: Id) -> Vec<String> {
-    bimcraft_core::family::title_block::lettered(&h.state().session.model, sheet).unwrap()
+    openarchistudio_core::family::title_block::lettered(&h.state().session.model, sheet).unwrap()
 }
 
 /// The title block on sheet `sheet`, `Family: Type`.
@@ -57,7 +57,7 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
            parameter {"name": "Checked By", "kind": "text", "categories": ["titleblock"]}
            parameter {"name": "Contract", "kind": "text", "categories": ["project"]}"#);
     // The same in a title block family, each in a label, saved to its file.
-    let mut maker = bimcraft_core::engine::Session::new();
+    let mut maker = openarchistudio_core::engine::Session::new();
     let label = |at: f64, name: &str| json!({"text": {"at": [10, at], "height": 3, "value": "", "parts": [{"parameter": name}]}});
     maker
         .execute(

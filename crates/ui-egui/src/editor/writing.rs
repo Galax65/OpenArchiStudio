@@ -5,16 +5,16 @@
 //! written over gets back what it said. Only a text in one of the family's text types is written so (its caret stands on its
 //! letters); a label is a parameter's, and keeps Properties.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Model;
-use bimcraft_core::render::{self, NoteFrame, View};
-use bimcraft_core::text::Layout;
 use egui::{Context, Event, Key, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::render::{self, NoteFrame, View};
+use openarchistudio_core::text::Layout;
 
 use super::{FamilyEditor, Part};
 use crate::notes::NoteEdit;
 use crate::style::canvas_pal;
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 /// A text of the family's being written on the canvas.
 #[derive(Clone, Debug)]
@@ -75,7 +75,7 @@ impl FamilyEditor {
     fn writing_layout(&self, m: &Model) -> Option<(Layout, NoteFrame)> {
         let i = self.writing.as_ref()?.symbol;
         let f = self.family().ok()?;
-        let marks = bimcraft_core::family::annotation::marks_indexed(&f, &self.values()).ok()?;
+        let marks = openarchistudio_core::family::annotation::marks_indexed(&f, &self.values()).ok()?;
         let (_, mark) = marks.into_iter().find(|(j, _)| *j == i)?;
         render::annotation_label_layout(m, &f, &mark)
     }

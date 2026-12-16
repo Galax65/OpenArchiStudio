@@ -2,10 +2,10 @@
 //! hold the point (a dashed run through it, and a square on the reference it lines up with), and the glyph of what it landed on. After
 //! egui's classic look: a square for an end, a triangle for a middle, a cross for a crossing, a circle for a centre.
 
-use bimcraft_core::alignment::{AlignmentAxis, AlignmentResult};
-use bimcraft_core::geom::P2;
-use bimcraft_core::render::View;
-use bimcraft_core::snap::Kind;
+use openarchistudio_core::alignment::{AlignmentAxis, AlignmentResult};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::render::View;
+use openarchistudio_core::snap::Kind;
 use rune::{Color, LineCap, Shape};
 
 use super::{Painted, Palette, dashes, points, reaches};
@@ -211,8 +211,8 @@ pub fn over(picked: &[P2], landing: Option<&Landing>, view: &View, pal: &Palette
 
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::alignment::{GuideLine, Inference, ReferenceType};
-    use bimcraft_core::snap::Found;
+    use openarchistudio_core::alignment::{GuideLine, Inference, ReferenceType};
+    use openarchistudio_core::snap::Found;
 
     use super::*;
 
@@ -305,7 +305,7 @@ mod tests {
         let (v, pal) = (view(), Palette::dark());
         let mut l = landing(Kind::Angle, P2(1000.0, 0.0));
         let bare = over(&[], Some(&l), &v, &pal).pieces;
-        l.found.guide = Some(bimcraft_core::snap::Guide { from: P2(0.0, 0.0), angle: 0.0, corner: None });
+        l.found.guide = Some(openarchistudio_core::snap::Guide { from: P2(0.0, 0.0), angle: 0.0, corner: None });
         assert!(over(&[], Some(&l), &v, &pal).pieces > bare, "dashes along the guide");
     }
 }

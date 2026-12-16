@@ -1,9 +1,9 @@
 //! The Assistant's panel (AI): a column beside the plan, as egui docks its palette. A header with the model and the buttons that matter,
 //! then the conversation (`thread.rs`), the agreement said before the first send, and the box the user writes in (`composer.rs`); or,
 //! with Assistant settings pressed, the page of the provider, the model and the key (`page.rs`). A handler only calls a method of `App`
-//! (`app/assistant.rs`); the chat, its provider clients and its tools are `bimcraft-assistant`'s.
+//! (`app/assistant.rs`); the chat, its provider clients and its tools are `openarchistudio-assistant`'s.
 
-use bimcraft_assistant::{Line, Todo, key_ok};
+use openarchistudio_assistant::{Line, Todo, key_ok};
 use rune::tok::{Theme, type_};
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, Kit};

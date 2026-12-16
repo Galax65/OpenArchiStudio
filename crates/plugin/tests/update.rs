@@ -1,5 +1,5 @@
 //! A plugin's self-update: the permission, the signed feed, the archive's digest and paths, the atomic folder
-//! swap, the backup and the rollback. Every network answer comes from `bimcraft_update::testing::Fake`; nothing
+//! swap, the backup and the rollback. Every network answer comes from `openarchistudio_update::testing::Fake`; nothing
 //! here touches the internet.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -9,9 +9,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use base64::Engine as _;
-use bimcraft_core::engine::Session;
-use bimcraft_plugin::{Plugins, Status, update};
-use bimcraft_update::testing::Fake;
+use openarchistudio_core::engine::Session;
+use openarchistudio_plugin::{Plugins, Status, update};
+use openarchistudio_update::testing::Fake;
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Value, json};
@@ -77,9 +77,9 @@ fn module() -> Vec<u8> {
     wat::parse_str(
         r#"(module
             (memory (export "memory") 1)
-            (func (export "bimcraft_alloc") (param i32) (result i32) i32.const 1024)
-            (func (export "bimcraft_free") (param i32 i32))
-            (func (export "bimcraft_run") (param i32 i32 i32 i32) (result i64) i64.const 0))"#,
+            (func (export "openarchistudio_alloc") (param i32) (result i32) i32.const 1024)
+            (func (export "openarchistudio_free") (param i32 i32))
+            (func (export "openarchistudio_run") (param i32 i32 i32 i32) (result i64) i64.const 0))"#,
     )
     .unwrap()
 }
@@ -420,7 +420,7 @@ fn a_key_only_the_feed_names_is_no_signature() {
     let plugins = loaded(root.path(), network(feed, archive));
     let e = plugins.check_update("demo", true).unwrap_err();
     assert!(e.contains("unsigned"), "{e}");
-    plugins.set_update_settings(bimcraft_plugin::UpdateSettings { allow_unsigned: true, ..plugins.update_settings() }).unwrap();
+    plugins.set_update_settings(openarchistudio_plugin::UpdateSettings { allow_unsigned: true, ..plugins.update_settings() }).unwrap();
     assert!(plugins.check_update("demo", true).unwrap().unsigned);
 }
 
@@ -477,7 +477,7 @@ fn an_unsigned_feed_needs_the_setting_and_a_question() {
     let plugins = loaded(root.path(), network(serde_json::to_vec(&value).unwrap(), archive.clone()));
     let e = plugins.check_update("demo", true).unwrap_err();
     assert!(e.contains("unsigned"), "{e}");
-    plugins.set_update_settings(bimcraft_plugin::UpdateSettings { allow_unsigned: true, ..plugins.update_settings() }).unwrap();
+    plugins.set_update_settings(openarchistudio_plugin::UpdateSettings { allow_unsigned: true, ..plugins.update_settings() }).unwrap();
     assert_eq!(plugins.check_update("demo", true).unwrap().available, "0.3.0");
     assert!(plugins.apply_update("demo", false).unwrap_err().contains("declined"));
     plugins.updater().set_consent(Arc::new(update::Allow));

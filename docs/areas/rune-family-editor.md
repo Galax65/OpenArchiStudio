@@ -1,7 +1,7 @@
 # The Family Editor in Rune
 
 egui's Family Editor (`crates/ui-egui/src/editor.rs`, `editor/*.rs`, `adaptive_*.rs`, `favorites.rs`: about 23.6k lines, 45 test files)
-is being rebuilt in `crates/ui-rune`, in nine slices, on `IPedrax-Test/Rune-GUI-family-<n>` branches. Most of the logic is core code already
+is being rebuilt in `crates/ui-rune`, in nine slices, on `work/Rune-GUI-family-<n>` branches. Most of the logic is core code already
 (`family/views.rs`, `constraints*`, `handles`, `sketch`, `select`, `clipboard`, `visibility`, `nested`, `purge`, `planes`, `adaptive/edit.rs`);
 the egui files are widgets around it, and the edit surface is one command, `family`, which takes patches (a form, symbol, ref_plane,
 ref_line, dimension, connectors, options, nested instance and parameter) plus `dry_run`, `solve`, `save`, `path`, `definition` and `overwrite`.
@@ -191,7 +191,7 @@ document's own Undo takes it back. Rune's fields commit on Enter, so none of egu
   Selection, Object Styles, Materials and Project Units (Manage), Save Family, Add to Favorites, Load into Project (and Close) and Delete. A tool of
   a later slice (Forms, Component, Reference Plane and Line, Dimension, connectors, symbols, Clipboard, Align, Move, Measure, Make Adaptive...) is
   in the table, greyed: the slice that builds it adds its id to `ribbon::WIRED` and an arm to `App::family_tool`, and its button lights. What
-  Revit has and BIMCraft has not (Level, Model Text, Import CAD, Thin Lines...) is greyed for good, as egui's is.
+  Revit has and OpenArchiStudio has not (Level, Model Text, Import CAD, Thin Lines...) is greyed for good, as egui's is.
 - **On `App`** (`app/family/props.rs`, `ribbon.rs`). `sync_family_props`, which `poll_families` calls every frame, makes the panel and the box of each
   of its text rows again when the draft, the selection, the type previewed or the project changed (a box whose row shows what it showed keeps what
   was typed), and the ribbon's contextual tab follows. The handlers are plain methods (`family_prop_commit`, `_check`, `_choose`, `family_assoc_*`,
@@ -611,7 +611,7 @@ button of the ribbon with the same key.
     Form) while lines are selected, Adaptive Component (Make Adaptive, `family-adaptive-adaptive`) while points are, and Test Placement
     (Replay Instance with a source, Capture Placement, Apply to Instance once replayed, Place Instance, Reset); Modify has Move, Copy, Rotate
     and Delete, lit while something is selected. Only the Options Bar stays as a row (below).
-  - **Greyed on purpose**: the ones Revit has and BIMCraft has not (Model Text, Level, Import CAD, Image, Visibility/Graphics, Thin Lines,
+  - **Greyed on purpose**: the ones Revit has and OpenArchiStudio has not (Model Text, Level, Import CAD, Image, Visibility/Graphics, Thin Lines,
     Close Inactive Views), Work Plane > Show of a family that is not adaptive (no view of the family draws a work plane yet) and Edit Family on
     a nested instance (no method opens one).
 - **What is left of the rows.** The document's bar (Undo, Redo, Save, Save As, Add to Favorites, Load into Project, Load into Project and

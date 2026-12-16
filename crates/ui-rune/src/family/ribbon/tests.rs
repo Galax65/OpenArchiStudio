@@ -2,10 +2,10 @@
 //! each tab (the one chrome of the window: every tool and dialog is a button), the keys the buttons keep from the rows they replaced, and
 //! which buttons are lit.
 
-use bimcraft_core::adaptive::Definition;
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::{Category, PlaneRef, REF_LEVEL};
+use openarchistudio_core::adaptive::Definition;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::{Category, PlaneRef, REF_LEVEL};
 use serde_json::json;
 
 use super::*;
@@ -84,7 +84,7 @@ fn the_contextual_tab_is_named_for_what_is_selected_as_revit_names_it() {
     d.edit(json!({"symbols": [{"dot": {"centre": [0, 0], "radius": 20}}]})).expect("a symbol");
     pick(&mut d, &[Picked::Symbol(0)]);
     assert_eq!(context(&d), Some("Modify | Symbols"));
-    pick(&mut d, &[Picked::Plane(bimcraft_core::family::REF_LEVEL)]);
+    pick(&mut d, &[Picked::Plane(openarchistudio_core::family::REF_LEVEL)]);
     assert_eq!(context(&d), Some("Modify | Reference Planes"));
     d.selection.clear();
     assert_eq!(context(&d), None);
@@ -386,7 +386,7 @@ fn an_adaptive_familys_plan_has_the_ordinary_create_and_modify_tabs_and_only_its
 fn the_tool_in_hand_and_the_view_settings_in_force_are_lit() {
     let mut d = doc(Category::Furniture);
     assert!(lit(&Act::Tool("detail-fine"), &d) && !lit(&Act::Tool("detail-coarse"), &d), "Fine is the default Detail Level");
-    d.scene.display.detail = bimcraft_core::graphics::Detail::Coarse;
+    d.scene.display.detail = openarchistudio_core::graphics::Detail::Coarse;
     assert!(lit(&Act::Tool("detail-coarse"), &d) && !lit(&Act::Tool("detail-fine"), &d));
     assert!(!lit(&Act::Tool("preview"), &d));
     d.scene.display.preview = true;
@@ -469,7 +469,7 @@ fn a_hint_is_a_shortcut_of_the_core_and_every_tool_and_panel_that_has_one_is_hin
     codes.sort_unstable();
     codes.dedup();
     for (label, code) in &codes {
-        assert!(bimcraft_core::shortcuts::target(code).is_some(), "{label}: {code} is no shortcut of the core");
+        assert!(openarchistudio_core::shortcuts::target(code).is_some(), "{label}: {code} is no shortcut of the core");
     }
     let mut only: Vec<&str> = codes.iter().map(|(_, c)| *c).collect();
     only.sort_unstable();

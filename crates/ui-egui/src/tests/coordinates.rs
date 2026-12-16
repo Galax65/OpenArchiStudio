@@ -284,13 +284,13 @@ fn rotate_project_north_takes_an_angle_typed_in_the_options_bar() {
 #[test]
 fn each_location_shows_its_id_and_a_new_one_has_none_until_applied() {
     let mut h = app(BOX);
-    let id = h.state().session.model.library.id(&bimcraft_core::library::Kind::Location, "Internal").unwrap().to_string();
+    let id = h.state().session.model.library.id(&openarchistudio_core::library::Kind::Location, "Internal").unwrap().to_string();
     open(&mut h);
     assert!(h.query_by_label(&id).is_some(), "the active location's id, {id}, in its row");
     press(&mut h, "Add Location");
     assert!(h.query_by_label("—").is_some(), "a new one has no id yet");
     press(&mut h, "OK");
-    let new = h.state().session.model.library.id(&bimcraft_core::library::Kind::Location, "New Location").unwrap().to_string();
+    let new = h.state().session.model.library.id(&openarchistudio_core::library::Kind::Location, "New Location").unwrap().to_string();
     open(&mut h);
     assert!(h.query_by_label(&new).is_some(), "{new}");
 }
@@ -327,13 +327,13 @@ fn points_shown() -> Harness<'static, BimApp> {
     h
 }
 
-fn point_id(h: &Harness<BimApp>, p: bimcraft_core::coordinates::Point) -> Id {
+fn point_id(h: &Harness<BimApp>, p: openarchistudio_core::coordinates::Point) -> Id {
     p.id(&h.state().session.model).unwrap()
 }
 
 #[test]
 fn a_point_is_picked_on_the_plan_and_its_properties_say_where_it_is_and_move_it() {
-    use bimcraft_core::coordinates::Point;
+    use openarchistudio_core::coordinates::Point;
     let mut h = points_shown();
     click(&mut h, P2(2000.0, 1000.0));
     assert_eq!(h.state().selection, [point_id(&h, Point::Base)], "picked by its mark");
@@ -348,7 +348,7 @@ fn a_point_is_picked_on_the_plan_and_its_properties_say_where_it_is_and_move_it(
 
 #[test]
 fn a_point_dragged_moves_and_the_survey_point_moves_as_its_clip_says() {
-    use bimcraft_core::coordinates::Point;
+    use openarchistudio_core::coordinates::Point;
     let mut h = points_shown();
     let before = h.state().session.model.frames().to_shared([0.0; 3]);
     click(&mut h, P2(6000.0, 4000.0));
@@ -370,7 +370,7 @@ fn a_point_dragged_moves_and_the_survey_point_moves_as_its_clip_says() {
 
 #[test]
 fn the_3d_view_shows_the_points_its_graphics_show_and_a_click_picks_one() {
-    use bimcraft_core::coordinates::Point;
+    use openarchistudio_core::coordinates::Point;
     let mut h = app(BOX);
     h.state_mut().run("coordinates", json!({"base": [2000.0, 1000.0, 0.0]}));
     shortcut(&mut h, "3D");
@@ -458,7 +458,7 @@ fn reset_asks_first_then_puts_the_coordinates_back_and_pins_nothing_it_needn_t()
 #[test]
 fn acquire_from_the_manage_tab_takes_a_drawing_s_coordinates() {
     let mut h = app(BOX);
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-manage-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-manage-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("square.dxf");
     let pairs = |list: &[(i32, &str)]| list.iter().map(|(c, v)| format!("{c}\n{v}\n")).collect::<String>();
@@ -486,7 +486,7 @@ fn a_plan_s_properties_turn_it_to_true_north_and_the_canvas_turns_with_it() {
     pick(&mut h, Role::ComboBox, "Orientation");
     press(&mut h, "True North");
     let m = &h.state().session.model;
-    assert_eq!(bimcraft_core::render::view_angle(m, key), 30.0, "the plan's graphics say true north");
+    assert_eq!(openarchistudio_core::render::view_angle(m, key), 30.0, "the plan's graphics say true north");
     h.run();
     let v = h.state().canvas.current_view(key).unwrap();
     assert_eq!(v.angle, 30.0, "the canvas turns");
@@ -499,7 +499,7 @@ fn a_plan_s_properties_turn_it_to_true_north_and_the_canvas_turns_with_it() {
 #[test]
 fn location_specify_coordinates_rotate_project_north_and_spot_coordinate_have_their_shortcuts_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         shortcut(&mut h, "LO");
         assert!(h.state().coordinates_dialog.is_some(), "LO opens the Location window (rev {rev})");
         h.state_mut().coordinates_dialog = None;

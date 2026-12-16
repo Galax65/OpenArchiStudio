@@ -3,8 +3,8 @@
 use super::*;
 pub(crate) mod controls;
 mod openings;
-use bimcraft_core::family::{Category, Family, Kind, Mark, Piece};
-use bimcraft_core::model::Component;
+use openarchistudio_core::family::{Category, Family, Kind, Mark, Piece};
+use openarchistudio_core::model::Component;
 pub(crate) use openings::folder_row;
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -79,7 +79,7 @@ impl BimApp {
         };
         if regular
             && let Some(i) = options.anchor
-            && let Some(nodes) = bimcraft_core::snap::object_nodes(&c, m.component_pieces(&c).into_iter().flat_map(|x| x.outline))
+            && let Some(nodes) = openarchistudio_core::snap::object_nodes(&c, m.component_pieces(&c).into_iter().flat_map(|x| x.outline))
         {
             c.at = at + (at - nodes[i]);
         }
@@ -455,7 +455,7 @@ impl BimApp {
                             Some(Element::Door(o) | Element::Window(o)) => m.wall(o.host).map(|w| m.thickness(w)),
                             _ => None,
                         }
-                        .unwrap_or(bimcraft_core::family::DEFAULT_WALL);
+                        .unwrap_or(openarchistudio_core::family::DEFAULT_WALL);
                         let empty = BTreeMap::new();
                         let params = instance
                             .filter(|e| e.family().is_some_and(|(name, _)| name == d.family))

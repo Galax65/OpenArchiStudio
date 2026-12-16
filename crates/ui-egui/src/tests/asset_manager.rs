@@ -27,7 +27,7 @@ fn the_asset_manager_lists_what_the_project_draws_with_and_where_it_is_used() {
 
 #[test]
 fn assets_go_out_to_a_bima_and_come_into_another_project() {
-    let path = std::env::temp_dir().join(format!("bimcraft-ui-assets-{}.bima", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-assets-{}.bima", std::process::id()));
     let mut a = app("material {\"name\": \"Oak\", \"color\": \"#a0522d\"}");
     a.state_mut().open_asset_manager();
     a.run();

@@ -176,7 +176,7 @@ fn f2_makes_a_builtin_schedule_its_own_row_and_keeps_one_row_of_it() {
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "New name").value().as_deref(), Some("Door Schedule"));
     rename_with(&mut h, "Doors");
     let m = &h.state().session.model;
-    let id = bimcraft_core::schedule::standard(m, "door").0.expect("the built-in is the project's now");
+    let id = openarchistudio_core::schedule::standard(m, "door").0.expect("the built-in is the project's now");
     assert_eq!(m.view_name(id), Some("Doors"));
     assert_eq!(count(&h, "Doors"), 1, "one row, not Door Schedule and Doors");
     assert!(h.query_by_label("Door Schedule").is_none());
@@ -302,14 +302,14 @@ fn browser_organization_turns_the_groups_into_folders_and_back() {
     assert!(h.query_by_label("The groups below become folders, to rename, nest and fill by dragging. New views go at the top.").is_some());
     press(&mut h, "OK");
     let m = &h.state().session.model;
-    assert_eq!(m.browser.mode, bimcraft_core::browser::Mode::Folders);
+    assert_eq!(m.browser.mode, openarchistudio_core::browser::Mode::Folders);
     assert!(h.query_by_label("Open or close Floor Plans").is_some(), "the group is a folder now, its folder its toggle");
     // A new folder at the top of the views, its name edited at once.
     let row = h.get_by_label("Views (all)").rect().center();
     right_click_at(&mut h, row);
     press(&mut h, "New Folder");
     rename_with(&mut h, "Working");
-    assert!(h.state().session.model.browser.find_path(bimcraft_core::browser::Tree::Views, &["Working"]).is_some());
+    assert!(h.state().session.model.browser.find_path(openarchistudio_core::browser::Tree::Views, &["Working"]).is_some());
     // Back to parameters: a warning, then the default again.
     let row = h.get_by_label("Views (all)").rect().center();
     right_click_at(&mut h, row);
@@ -317,7 +317,7 @@ fn browser_organization_turns_the_groups_into_folders_and_back() {
     pick(&mut h, Role::RadioButton, "By parameters");
     assert!(h.query_by_label("Organizing by parameters takes every folder away: the organization is reset to the default.").is_some());
     press(&mut h, "OK");
-    assert_eq!(h.state().session.model.browser, bimcraft_core::browser::Organization::default());
+    assert_eq!(h.state().session.model.browser, openarchistudio_core::browser::Organization::default());
     assert!(h.query_by_label("Open or close Floor Plans").is_none() && h.query_by_label("Floor Plans").is_some());
 }
 
@@ -394,7 +394,7 @@ fn a_view_dragged_onto_a_folder_goes_into_it() {
     drag_screen(&mut h, from, to, PointerButton::Primary);
     let m = &h.state().session.model;
     let working = &m.browser.views.folders.iter().find(|f| f.name == "Working").expect("the folder").items;
-    assert_eq!(working, &[bimcraft_core::browser::Item::Builtin("{3D}".into())]);
+    assert_eq!(working, &[openarchistudio_core::browser::Item::Builtin("{3D}".into())]);
 }
 
 /// A plan dragged out of the browser onto an open sheet is placed where it is let go.
@@ -416,11 +416,11 @@ fn a_plan_dragged_onto_a_sheet_is_placed_there() {
     assert!(h.state().status.text.starts_with("Placed Level 2"), "{}", h.state().status.text);
 }
 
-/// What the organized browser looks like, for a person to look at: `BIMCRAFT_BROWSER_DUMP=<folder>` writes the tree with its
+/// What the organized browser looks like, for a person to look at: `OPENARCHISTUDIO_BROWSER_DUMP=<folder>` writes the tree with its
 /// icons and a sheet unfolded, the tree in folders, and Browser Organization, in the three looks.
 #[test]
 fn browser_organization_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_BROWSER_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_BROWSER_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (theme, light_canvas, look) in
         [(egui::Theme::Light, false, "light"), (egui::Theme::Dark, false, "dark"), (egui::Theme::Dark, true, "dark-light-canvas")]

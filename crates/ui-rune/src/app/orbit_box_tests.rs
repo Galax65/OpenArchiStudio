@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bimcraft_core::view3d::box_grips;
+use openarchistudio_core::view3d::box_grips;
 
 use crate::app::App;
 use crate::views::ViewKind;

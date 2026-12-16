@@ -1,7 +1,7 @@
 """Synthetic precision checks through the real CLI's stdio MCP transport.
 
 Usage: python3 mcp_probe.py CLI OUTPUT_DIR [--connect PORT]
-For --connect, launch the isolated desktop on fixture.bimc first.
+For --connect, launch the isolated desktop on fixture.arch first.
 """
 import argparse
 import json
@@ -57,7 +57,7 @@ def main():
                                "clientInfo": {"name": "precision-regression", "version": "1"}})
             if not args.connect:
                 tool("script", {"text": Path(__file__).with_name("fixture.txt").read_text(), "atomic": True})
-                execute("save", {"path": str((args.output / "fixture.bimc").resolve())})
+                execute("save", {"path": str((args.output / "fixture.arch").resolve())})
             else:
                 tool("desktop_context", {})
             assert values()["Gap"] == 3 and values()["Width"] == 55
@@ -77,7 +77,7 @@ def main():
             assert wall()["thickness"] == 58
             execute("redo")
             assert wall()["thickness"] == 128
-            saved = str((args.output / f"{mode}.bimc").resolve())
+            saved = str((args.output / f"{mode}.arch").resolve())
             execute("save", {"path": saved})
             execute("save", {"path": str((args.output / f"{mode}.ifc").resolve())})
             if not args.connect:

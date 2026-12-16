@@ -2,8 +2,8 @@
 //! work on tabs and tools, never on the draft.
 use super::family_selection::command;
 use super::*;
-use bimcraft_core::family::views::Which;
 use egui::Rect;
+use openarchistudio_core::family::views::Which;
 
 const FAMILIES: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [500, 0], [500, 300], [0, 300]], "to": 400}]}
 family {"name": "Crate", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [800, 0], [800, 600], [0, 600]], "to": 600}]}"#;
@@ -109,8 +109,8 @@ fn bars_keep_the_full_canvas_while_only_the_active_view_uses_a_tile() {
 fn adaptive_family_keeps_its_full_modelling_canvas_when_tiled() {
     let mut h = app("");
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
-    h.state_mut().active_family_mut().unwrap().adaptive = Some(bimcraft_core::adaptive::Definition::default());
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
+    h.state_mut().active_family_mut().unwrap().adaptive = Some(openarchistudio_core::adaptive::Definition::default());
     h.run();
     super::family_views::view(&mut h, Some(Which::Plan));
     let before = h.state().view_rect;
@@ -132,15 +132,15 @@ fn passive_picture_cannot_replace_the_active_views_error() {
     assert_eq!(ed.problem.as_deref(), Some("active view error"));
 }
 
-/// Both layouts, tabbed and tiled, in the light and the dark look, when `BIMCRAFT_FAMILY_WINDOWS_DUMP` names a folder.
+/// Both layouts, tabbed and tiled, in the light and the dark look, when `OPENARCHISTUDIO_FAMILY_WINDOWS_DUMP` names a folder.
 #[test]
 fn family_window_layout_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_WINDOWS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_WINDOWS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (look, dark) in [("light", false), ("dark", true)] {
         let mut h = open();
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
-        super::family_views::view(&mut h, Some(Which::Elevation(bimcraft_core::family::views::Side::Front)));
+        super::family_views::view(&mut h, Some(Which::Elevation(openarchistudio_core::family::views::Side::Front)));
         for _ in 0..3 {
             h.run();
         }
@@ -253,7 +253,7 @@ fn repeat_component_keeps_the_last_placed_type() {
     let mut h = open();
     let ed = h.state_mut().active_family_mut().unwrap();
     let family = serde_json::from_value(json!({"category": "generic", "types": {"A": {}, "B": {}}})).unwrap();
-    ed.nested.push(bimcraft_core::family::NestedFamily { name: "Part".into(), family, ..Default::default() });
+    ed.nested.push(openarchistudio_core::family::NestedFamily { name: "Part".into(), family, ..Default::default() });
     ed.component_tool();
     ed.placing = Some(("Part".into(), "B".into()));
     let host = ed.views.work_plane();

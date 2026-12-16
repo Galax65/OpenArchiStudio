@@ -1,9 +1,9 @@
 //! The typed length and angle in the window: what is typed while a tool in hand has a point picked (`reading.rs`), and Enter placing the
 //! point it makes as a click there would. A child of `app` so it reaches the handlers that are private there.
 
-use bimcraft_core::draw::{self, Shape};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::MAX_POINTS;
+use openarchistudio_core::draw::{self, Shape};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::MAX_POINTS;
 
 use super::App;
 use crate::lang::t;

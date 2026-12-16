@@ -6,14 +6,14 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::render::{Drawing, Prim, View};
-use bimcraft_core::schedule;
-use bimcraft_core::sheet::{self, DENSITY};
 use egui::{
     Color32, ColorImage, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureId, TextureOptions, Ui, vec2,
 };
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::render::{Drawing, Prim, View};
+use openarchistudio_core::schedule;
+use openarchistudio_core::sheet::{self, DENSITY};
 use serde_json::json;
 
 use crate::browser::{BrowserDrag, DragPlace};
@@ -117,7 +117,7 @@ impl BimApp {
         let sheet_rect = Rect::from_two_pos(at.origin, rect.min + vec2(view.px(P2(size.0, 0.0)).0, view.px(P2(size.0, 0.0)).1));
         p.rect(sheet_rect, 0.0, Color32::WHITE, Stroke::new(1.0, pal().border), StrokeKind::Outside);
         paint(&p, at, &d, &self.selection, hovered, self.thin, &pictures);
-        if let Some(s) = bimcraft_core::browser::layouts::settings(&model, id) {
+        if let Some(s) = openarchistudio_core::browser::layouts::settings(&model, id) {
             let [left, bottom, right, top] = s.area(size);
             let xy = |x: f64, y: f64| {
                 let (a, b) = view.px(P2(x, y));
@@ -196,7 +196,7 @@ impl BimApp {
                 Some(Element::DetailView(_)) => model.elements.id(v.view).map(Sheet::Section),
                 Some(Element::View3D(_)) => Some(Sheet::View3D),
                 Some(Element::PanelSchedule(_) | Element::RebarDetail(_)) => model.elements.id(v.view).map(Sheet::Table),
-                Some(Element::Schedule(sc)) => match bimcraft_core::schedule::builtin(Some(&sc.name), None) {
+                Some(Element::Schedule(sc)) => match openarchistudio_core::schedule::builtin(Some(&sc.name), None) {
                     Some((cat, _)) => SCHEDULES.iter().find(|(c, _)| *c == cat).map(|(c, _)| Sheet::Schedule(c)),
                     None => model.elements.id(v.view).map(Sheet::Table),
                 },
@@ -269,15 +269,27 @@ impl BimApp {
                 }
                 _ if self.tool == Tool::Table => {
                     let p = view.mm((q.x - rect.min.x, q.y - rect.min.y));
-                    self.place_table(id, P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0), bimcraft_core::table::TableKind::Table);
+                    self.place_table(
+                        id,
+                        P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0),
+                        openarchistudio_core::table::TableKind::Table,
+                    );
                 }
                 _ if self.tool == Tool::Legend => {
                     let p = view.mm((q.x - rect.min.x, q.y - rect.min.y));
-                    self.place_table(id, P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0), bimcraft_core::table::TableKind::Legend);
+                    self.place_table(
+                        id,
+                        P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0),
+                        openarchistudio_core::table::TableKind::Legend,
+                    );
                 }
                 _ if self.tool == Tool::NoteBlock => {
                     let p = view.mm((q.x - rect.min.x, q.y - rect.min.y));
-                    self.place_table(id, P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0), bimcraft_core::table::TableKind::Notes);
+                    self.place_table(
+                        id,
+                        P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0),
+                        openarchistudio_core::table::TableKind::Notes,
+                    );
                 }
                 _ => {
                     self.status = Status {
@@ -327,7 +339,7 @@ impl BimApp {
         painter: &egui::Painter,
         model: &Model,
         sheet: Id,
-        view: &bimcraft_core::render::View,
+        view: &openarchistudio_core::render::View,
         rect: Rect,
     ) {
         let (centre, start) = match self.tool {
@@ -424,7 +436,7 @@ fn placed_schedule_frames(m: &Model, sheet: Id) -> Vec<[P2; 2]> {
 /// too to mark the snap.
 fn place_target(m: &Model, sheet: Id, drag: &DragPlace, raw: P2, scale: f64, snap: bool) -> (P2, Option<P2>) {
     if snap
-        && let Some(s) = bimcraft_core::browser::layouts::settings(m, sheet).filter(|s| s.grid)
+        && let Some(s) = openarchistudio_core::browser::layouts::settings(m, sheet).filter(|s| s.grid)
         && let Some(paper) = m.sheet_paper(sheet)
     {
         let p = s.snap(paper, raw);

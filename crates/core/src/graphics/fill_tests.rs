@@ -114,7 +114,7 @@ fn fill_overrides_render_section_cuts_and_regions_with_holes_without_changing_th
     assert_eq!(pixel(&d, P2(2000.0, 2800.0)), Rgb(20, 180, 40));
     assert_eq!(pixel(&d, P2(4000.0, 2800.0)), PAPER, "the hole stays open");
     assert_eq!(s.model.region_types, types);
-    if let Ok(path) = std::env::var("BIMCRAFT_VG_PLAN_PREVIEW") {
+    if let Ok(path) = std::env::var("OPENARCHISTUDIO_VG_PLAN_PREVIEW") {
         std::fs::write(path, render::png(&d).unwrap()).unwrap();
     }
 }
@@ -282,7 +282,7 @@ fn no_fill_opening_keeps_floor_jambs_and_leaf_without_bridging_gaps() {
     for x in [3400.0, 4600.0] {
         assert!(d.pick_all(d.view.px(P2(x, 40.0)), 2.0).contains(&window), "a void jamb at {x}");
     }
-    if let Ok(path) = std::env::var("BIMCRAFT_VG_PLAN_PREVIEW") {
+    if let Ok(path) = std::env::var("OPENARCHISTUDIO_VG_PLAN_PREVIEW") {
         std::fs::write(path, render::png(&d).unwrap()).unwrap();
     }
 }

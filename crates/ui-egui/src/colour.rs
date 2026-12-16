@@ -6,7 +6,7 @@ use egui::color_picker::{Alpha, color_picker_hsva_2d, show_color_at};
 use egui::ecolor::Hsva;
 use egui::{Align, Color32, Layout, Response, RichText, Sense, StrokeKind, Ui, WidgetInfo, WidgetType, vec2};
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use crate::lang::t;
 use crate::popup::Modal;

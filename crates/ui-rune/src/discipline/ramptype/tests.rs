@@ -1,6 +1,6 @@
 //! A ramp type's dialog, with no window: the type of the ramp selected, what the picks are and what is sent to the `type` command.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::*;

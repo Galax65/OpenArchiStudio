@@ -3,8 +3,8 @@
 //! draws it at once and it is saved with the view. egui's Move and Rotate pick two points in the view; a dialog cannot pick in the plan, so
 //! the place is typed here (millimetres east and north, degrees), and Reset Position puts it back on the internal origin.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::underlay::{self, Kind as ViewKind, Underlay};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::underlay::{self, Kind as ViewKind, Underlay};
 use rune::TextEdit;
 use serde_json::{Value, json};
 

@@ -3,9 +3,9 @@
 //! them as one `family` command (a step of the draft's history), Cancel leaves them. A symbol takes only the detail levels, as Revit's
 //! symbolic lines have them. What it sets is the core's `family::visibility`: drawing only, never the model's or IFC's.
 
-use bimcraft_core::family::Visibility;
-use bimcraft_core::family::visibility::SYMBOL_DEFAULT;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::Visibility;
+use openarchistudio_core::family::visibility::SYMBOL_DEFAULT;
+use openarchistudio_core::ids::Guid;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 

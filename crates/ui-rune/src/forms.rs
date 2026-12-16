@@ -8,8 +8,8 @@
 //! on beside the typed fields. A command the reading gets wrong is still reachable, and the core's own refusal says what to fix.
 //! Everything typed is hostile: numbers must be finite and within a cap, lists and texts have caps, JSON is limited in size.
 
-use bimcraft_core::engine::Command;
-use bimcraft_core::model::{MAX_COORD, MAX_POINTS};
+use openarchistudio_core::engine::Command;
+use openarchistudio_core::model::{MAX_COORD, MAX_POINTS};
 use serde_json::{Map, Number, Value};
 
 use crate::props;
@@ -47,10 +47,10 @@ pub fn is_path(name: &str) -> bool {
 /// Whether the file of field `name` of `command` is one it writes (the system's Save dialog), not one it reads (Open).
 pub fn writes_file(command: &str, name: &str) -> bool {
     name == "save"
-        || bimcraft_core::engine::commands()
+        || openarchistudio_core::engine::commands()
             .iter()
             .find(|c| c.id == command)
-            .is_some_and(|c| matches!(c.files, bimcraft_core::engine::Files::Write))
+            .is_some_and(|c| matches!(c.files, openarchistudio_core::engine::Files::Write))
 }
 
 /// What a field holds, and so how it is typed and read back.
@@ -160,7 +160,7 @@ impl Form {
 
     /// The form of the command with this id or alias.
     pub fn named(name: &str) -> Option<Form> {
-        bimcraft_core::engine::find(name).map(Form::of)
+        openarchistudio_core::engine::find(name).map(Form::of)
     }
 
     /// The JSON the command takes, from the text of each field (a chosen field's choice, empty for none) and the rest box. A blank
@@ -208,7 +208,7 @@ fn class_of(name: &str) -> Option<Class> {
 
 /// The names a picker of this class offers in the project, for the command `command` (a type is of its category): in order, none when
 /// the project has none or the command's category has no types.
-pub fn options(model: &bimcraft_core::model::Model, class: Class, command: &str) -> Vec<String> {
+pub fn options(model: &openarchistudio_core::model::Model, class: Class, command: &str) -> Vec<String> {
     let names: Vec<String> = match class {
         Class::Level => model.levels().into_iter().map(|(_, l)| l.name.clone()).collect(),
         Class::Material => model.materials.keys().cloned().collect(),
@@ -556,7 +556,7 @@ mod tests {
     use serde_json::json;
 
     fn form(doc: &'static str) -> Form {
-        fn nothing(_: &mut bimcraft_core::engine::Session, _: &Value) -> Result<Value, String> {
+        fn nothing(_: &mut openarchistudio_core::engine::Session, _: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         let cmd = Command {
@@ -567,7 +567,7 @@ mod tests {
             run: nothing,
             undoable: true,
             menu: None,
-            files: bimcraft_core::engine::Files::None,
+            files: openarchistudio_core::engine::Files::None,
         };
         Form::of(&cmd)
     }
@@ -774,7 +774,7 @@ mod tests {
 
     #[test]
     fn every_command_has_a_form_that_reads_back_and_never_panics() {
-        let all = bimcraft_core::engine::commands();
+        let all = openarchistudio_core::engine::commands();
         assert!(all.len() > 250, "the table is the core's own: {} commands", all.len());
         let mut boxed = 0;
         for cmd in all {
@@ -830,9 +830,9 @@ mod tests {
         assert!(is_path("path") && is_path("save") && is_path("file") && !is_path("name") && !is_path("paths"));
         assert!(writes_file("anything", "save"), "a save is a write whatever the command");
         assert!(!writes_file("link", "path"), "Link Model reads its file");
-        let writer = bimcraft_core::engine::commands()
+        let writer = openarchistudio_core::engine::commands()
             .iter()
-            .find(|c| matches!(c.files, bimcraft_core::engine::Files::Write) && Form::of(c).fields.iter().any(|f| is_path(&f.name)))
+            .find(|c| matches!(c.files, openarchistudio_core::engine::Files::Write) && Form::of(c).fields.iter().any(|f| is_path(&f.name)))
             .expect("a command writes a file it is given as a path");
         let name = Form::of(writer).fields.iter().find(|f| is_path(&f.name)).map(|f| f.name.clone()).unwrap_or_default();
         assert!(writes_file(writer.id, &name), "{}", writer.id);

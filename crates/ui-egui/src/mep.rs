@@ -3,10 +3,10 @@
 //! place besides is a fixture or a device, one tool (`Tool::Fixture`) that places the families of the kinds it names. A tab adds
 //! a ribbon panel and rows to the tables here, not a tool.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::family::Category;
 use egui::Ui;
+use openarchistudio_core::family::Category;
 
 use crate::icons::Icon;
 use crate::structure::same_tool;
@@ -174,7 +174,7 @@ impl BimApp {
     pub(crate) fn create_circuit(&mut self) {
         let m = &self.session.model;
         let (boards, devices): (Vec<_>, Vec<_>) =
-            self.selection.iter().copied().partition(|id| bimcraft_core::electrical::board(m, *id).is_some());
+            self.selection.iter().copied().partition(|id| openarchistudio_core::electrical::board(m, *id).is_some());
         let [board] = boards[..] else {
             self.status = Status { text: t("Select one distribution board and the devices on its circuit.").into(), error: true };
             return;
@@ -265,7 +265,7 @@ impl BimApp {
     }
 
     /// The Lightning Protection tab (SPDA, NBR 5419): what captures, what carries the current down, and what earths it. Revit
-    /// has none, so these are BIMCraft's own, on the same runs and fixtures.
+    /// has none, so these are OpenArchiStudio's own, on the same runs and fixtures.
     pub(crate) fn lightning_tab(&mut self, ui: &mut Ui) {
         self.tools(ui, "Select", &[(Icon::Modify, "Modify", "Modify (MD): select elements", Tool::Modify)]);
         panel(ui, msg!("Capture & Descent"), |ui| {

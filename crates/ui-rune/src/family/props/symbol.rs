@@ -2,7 +2,7 @@
 //! subcategory it is drawn in and its Detail Levels (Graphics). Symbols are drawn in plan only, so they have no shape in the family's
 //! views to drag: their numbers are typed here. An edit is one `symbol` patch.
 
-use bimcraft_core::family::{Align, Expr, Kind as Holds, Symbol};
+use openarchistudio_core::family::{Align, Expr, Kind as Holds, Symbol};
 use serde_json::{Value, json};
 
 use super::num::{self, MAX_TYPED, expr_text, free, split_top};
@@ -111,7 +111,7 @@ pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
     let mut graphics = vec![ctx.visible(Field::SymbolVisible, y.visible.as_ref())];
     // Drawn in a subcategory a view hides or restyles apart (a door's swing in Doors > Opening), or the category.
     let mut subs: Vec<String> =
-        bimcraft_core::graphics::subcategories(ctx.category().graphics_category()).map(|s| s.name.to_string()).collect();
+        openarchistudio_core::graphics::subcategories(ctx.category().graphics_category()).map(|s| s.name.to_string()).collect();
     if let Some(own) = y.subcategory.as_ref().filter(|own| !subs.contains(*own)) {
         subs.push(own.clone());
     }
@@ -191,7 +191,7 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
         (Field::SymbolVisible, Edit::Check(on)) => set(json!({"visible": visible_json(on)})),
         (Field::SymbolSub, Edit::Choice(k)) => {
             let mut subs: Vec<String> =
-                bimcraft_core::graphics::subcategories(ctx.category().graphics_category()).map(|s| s.name.to_string()).collect();
+                openarchistudio_core::graphics::subcategories(ctx.category().graphics_category()).map(|s| s.name.to_string()).collect();
             if let Some(own) = y.subcategory.as_ref().filter(|own| !subs.contains(*own)) {
                 subs.push(own.clone());
             }

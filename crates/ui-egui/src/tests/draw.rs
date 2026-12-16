@@ -2,8 +2,8 @@
 //! Bar's Radius, Sides and Offset; Join into Polyline and Explode Polyline; and Split on a detail line.
 
 use super::*;
-use bimcraft_core::curves::Curve;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::curves::Curve;
 
 /// The plan of the box of walls with the Detail Line tool in hand.
 fn detailing() -> Harness<'static, BimApp> {
@@ -743,13 +743,13 @@ fn the_draw_panel_shows_the_shape_in_hand_pressed() {
 }
 
 /// The Draw panel with Rectangle in hand, in a floor's sketch and for walls, in both profiles and the three looks, to look at:
-/// run with `BIMCRAFT_DRAW_UI_DUMP` a folder.
+/// run with `OPENARCHISTUDIO_DRAW_UI_DUMP` a folder.
 #[test]
 fn the_draw_panel_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_DRAW_UI_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_DRAW_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
-        for (profile, make) in [("rev", app as fn(&str) -> Harness<'static, BimApp>), ("bimcraft", bimcraft)] {
+        for (profile, make) in [("rev", app as fn(&str) -> Harness<'static, BimApp>), ("openarchistudio", openarchistudio)] {
             for start in ["Floor", "Wall"] {
                 let mut h = make(BOX);
                 h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });

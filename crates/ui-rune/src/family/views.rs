@@ -1,5 +1,5 @@
 //! The document's plans and elevations (slice 2, egui's `editor/views.rs`, `zoom.rs`): the Ref. Level floor and ceiling plans and the four
-//! elevations of `bimcraft_core::family::views`, each the project's own drawing of a scratch model the family is placed in. Making one is
+//! elevations of `openarchistudio_core::family::views`, each the project's own drawing of a scratch model the family is placed in. Making one is
 //! a job for a thread (`render.rs`: the scratch model, its staging, the drawing and an elevation's hidden-line picture, on
 //! `worker::Latest`), so the answer (`Made`) comes in a frame or two later, and the last picture stays on screen until it does.
 //!
@@ -11,11 +11,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Model;
-use bimcraft_core::render::View;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::render::View;
 use rune::Pixels;
 
 use super::scene::Display;

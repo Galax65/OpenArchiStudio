@@ -38,7 +38,7 @@ pub fn settings_rows(s: &App, k: &Kit, th: &Theme) -> Vec<El> {
         (Some(why), _) => why.clone(),
         (None, Some(c)) => {
             let port = c.entry.port.to_string();
-            tf("Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}", &[&port, &port])
+            tf("Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}", &[&port, &port])
         }
         (None, None) => t("Off: no agent can reach this window").to_string(),
     };

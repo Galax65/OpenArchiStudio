@@ -15,7 +15,7 @@ No native desktop, local egui harness or updater launch test is run for this ref
 audited local subset are reported separately; these checks do not claim manual workflow acceptance.
 
 On macOS arm64, Rust 1.99.1, the audited headless subset passed **4,205 tests, 0 failed, 15 ignored**:
-`cargo test --locked --config ci/fast-build.toml --workspace --exclude bimcraft --exclude bimcraft-ui-egui --exclude bimcraft-update`.
+`cargo test --locked --config ci/fast-build.toml --workspace --exclude openarchistudio --exclude openarchistudio-ui-egui --exclude openarchistudio-update`.
 The wasm sample plugin was rebuilt first; the hostile-input sweep and both scene random-edit oracles passed. Builds used
 two jobs with incremental compilation disabled. [Exact local totals](refresh-2026-11-25.json).
 
@@ -30,7 +30,7 @@ Fresh software renders were inspected; these are model-output checks, not native
 
 ![Rehosted openings and restored source wall](after-3d-2026-11-25.png)
 
-BIMCraft Rust, refreshed against `81ebe7f2a937786387c81775daed18d793a48120` (November 21 development main, package 0.12.0).
+OpenArchiStudio Rust, refreshed against `81ebe7f2a937786387c81775daed18d793a48120` (November 21 development main, package 0.12.0).
 All public cases are synthetic. Agent: Codex desktop, `gpt-6-astra`, high reasoning effort, verified from this chat's local
 turn configuration. No native Revit session or manual user acceptance is claimed.
 
@@ -72,7 +72,7 @@ and the same independently expected wall volumes listed below. These November 21
 
 ## Test-first evidence
 
-Before the command existed, `cargo test --locked -p bimcraft-core rehost_tests -- --nocapture` failed with
+Before the command existed, `cargo test --locked -p openarchistudio-core rehost_tests -- --nocapture` failed with
 an unknown-command error naming `pick_new_host`. Before the UI action existed, the first egui test failed with
 a missing-node query for `Pick New Host`. The same cases pass after implementation.
 
@@ -95,8 +95,8 @@ the IFC replay independently measures both solids and verifies their net side-ar
 
 These are egui_kittest captures of the feature build before placement, during preview and after placement, not screenshots
 of the upstream baseline or manual acceptance. Both profiles and all three appearances were rendered and visually inspected.
-The public sample below uses Rev / Light; the reproducible capture test also produces BIMCraft / Light, Dark and Dark UI with
-Light Canvas. Set `BIMCRAFT_REHOST_DUMP` to an output directory and run the `pick_new_host_screenshots` test with GPU access.
+The public sample below uses Rev / Light; the reproducible capture test also produces OpenArchiStudio / Light, Dark and Dark UI with
+Light Canvas. Set `OPENARCHISTUDIO_REHOST_DUMP` to an output directory and run the `pick_new_host_screenshots` test with GPU access.
 
 | Before placement | Preview | After placement |
 |---|---|---|
@@ -125,7 +125,7 @@ published. This does not claim completion of the broader agentic document/revisi
 
 ## Independent output replay
 
-`python3 replay.py /absolute/path/to/bimcraft-cli /absolute/output/directory` drives the real standalone MCP binary. Its
+`python3 replay.py /absolute/path/to/openarchistudio-cli /absolute/output/directory` drives the real standalone MCP binary. Its
 synthetic fixture has 6 m source/target walls, 200/400 mm thickness, matching 400 mm bases, one 1200 × 1500 mm window at
 900 mm sill, and one 900 × 2100 mm door. The plan cut is 1500 mm above Level 1 to cross the raised window. The target wall
 runs in the opposite direction. The replay checks identities/values, refusal, Undo/Redo including redo after refusal,
@@ -158,6 +158,6 @@ On macOS arm64 with Rust 1.99.1:
   the compact-unwind encoding limit; this is a build warning, not a test failure or a release-build result.
 
 The same synthetic fixture was opened in the real candidate desktop with its own settings and control port. The replay
-then used `bimcraft-cli mcp --connect`, exported the live result, and repeated the identity/history/refusal checks and IFC
+then used `openarchistudio-cli mcp --connect`, exported the live result, and repeated the identity/history/refusal checks and IFC
 measurements. Connected read-only MCP also refused mutation. This is automated desktop/MCP verification, distinct from
 manual UI acceptance. Only that test desktop was closed afterward; no installed app was replaced.

@@ -69,7 +69,7 @@ fn new_lists_the_templates_and_one_picked_is_a_new_project_with_no_file() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::S);
     h.run();
     answer(&mut h, &dir.path().join("Mine"));
-    assert_eq!(h.state().session.path.as_deref(), Some(dir.path().join("Mine.bimc").as_path()));
+    assert_eq!(h.state().session.path.as_deref(), Some(dir.path().join("Mine.arch").as_path()));
     assert_eq!(std::fs::read(&office).unwrap(), bytes, "the template is as it was");
     // A template already listed keeps its place, and the list is kept in its file.
     let kept = crate::project_templates::Templates::load(&dir.path().join("templates.json"));
@@ -171,7 +171,7 @@ fn save_as_template_writes_a_bimt_lists_it_and_the_project_keeps_its_own_file() 
     let ctx = h.ctx.clone();
     h.state_mut().save_as(&ctx, None);
     answer(&mut h, &dir.path().join("House"));
-    let project = dir.path().join("House.bimc");
+    let project = dir.path().join("House.arch");
     assert_eq!(h.state().session.path.as_deref(), Some(project.as_path()));
     h.state_mut().run("wall", json!({"points": [[0, 9000], [5000, 9000]]}));
     h.run();
@@ -292,11 +292,11 @@ fn enter_on_the_start_pages_new_project_starts_an_empty_project() {
     assert_eq!(h.state().session.path, None);
 }
 
-/// What New's popup and Settings > Templates look like, for a person to look at: `BIMCRAFT_TEMPLATES_DUMP=<folder>` writes both
+/// What New's popup and Settings > Templates look like, for a person to look at: `OPENARCHISTUDIO_TEMPLATES_DUMP=<folder>` writes both
 /// with twelve templates kept, in the three looks.
 #[test]
 fn templates_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_TEMPLATES_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_TEMPLATES_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let temp = tempfile::tempdir().unwrap();
     // In a folder of a person's name, as the labels show a folder for a name two templates share.

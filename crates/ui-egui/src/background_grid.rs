@@ -1,12 +1,12 @@
 //! View-owned grid editing and the canvas background layer.
-use bimcraft_core::background_grid::{BackgroundGrid, GridStyle};
-use bimcraft_core::graphics::{self, Group};
-use bimcraft_core::model::{Id, MAX_COORD};
-use bimcraft_core::pen::MAX_PEN;
-use bimcraft_core::render::View;
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{Align, Context, DragValue, Layout, Painter, Rect, Stroke, Ui};
+use openarchistudio_core::background_grid::{BackgroundGrid, GridStyle};
+use openarchistudio_core::graphics::{self, Group};
+use openarchistudio_core::model::{Id, MAX_COORD};
+use openarchistudio_core::pen::MAX_PEN;
+use openarchistudio_core::render::View;
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use crate::lang::{t, tf};
@@ -84,7 +84,7 @@ impl BimApp {
             });
             let width = if self.thin { 1.0 } else { (weights.mm(line.style.pen, false) * scale * view.scale) as f32 };
             let [r, g, b] = line.style.color;
-            painter.line_segment(points, Stroke::new(width.max(1.0), crate::canvas::color(bimcraft_core::render::Rgb(r, g, b))));
+            painter.line_segment(points, Stroke::new(width.max(1.0), crate::canvas::color(openarchistudio_core::render::Rgb(r, g, b))));
         }
     }
 

@@ -1,4 +1,4 @@
-//! BIMCraft core: the building model, the command engine every front end drives, plan views
+//! OpenArchiStudio core: the building model, the command engine every front end drives, plan views
 //! rendered to SVG and PNG, sections, elevations, the 3D view, sheets printed to PDF, schedules
 //! and IFC4 export. Nothing here knows about a UI.
 
@@ -19,7 +19,6 @@ mod background_tests;
 pub mod bath;
 mod bcf;
 pub mod bima;
-pub mod bimc;
 pub mod bounds;
 pub mod bridge;
 pub mod browser;
@@ -274,6 +273,7 @@ pub mod pln;
 pub mod plumbing;
 pub mod printset;
 pub mod progress;
+pub mod project_file;
 pub mod project_info;
 #[cfg(test)]
 mod project_info_tests;

@@ -2,9 +2,11 @@
 //! and a dialog of its own for the one picked. Length takes its units, its rounding and its places; the others take theirs.
 //! Every change is the `units` command, so it is checked, rolled back when it breaks a rule, and undone like any other.
 
-use bimcraft_core::dims::{PositiveSign, ZeroSign};
-use bimcraft_core::units::{AreaUnit, DecimalStyle, FormatOptions, MassDensityUnit, SlopeUnit, SpeedUnit, TimeUnit, Units, VolumeUnit};
 use egui::{Align, Button, ComboBox, Context, Grid, Id as UiId, Layout, RichText, TextEdit, vec2};
+use openarchistudio_core::dims::{PositiveSign, ZeroSign};
+use openarchistudio_core::units::{
+    AreaUnit, DecimalStyle, FormatOptions, MassDensityUnit, SlopeUnit, SpeedUnit, TimeUnit, Units, VolumeUnit,
+};
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -40,17 +42,17 @@ impl Quantity {
         Quantity::Currency,
     ];
 
-    fn core(self) -> bimcraft_core::units::Quantity {
+    fn core(self) -> openarchistudio_core::units::Quantity {
         match self {
-            Quantity::Length => bimcraft_core::units::Quantity::Length,
-            Quantity::Area => bimcraft_core::units::Quantity::Area,
-            Quantity::Volume => bimcraft_core::units::Quantity::Volume,
-            Quantity::Angle => bimcraft_core::units::Quantity::Angle,
-            Quantity::Slope => bimcraft_core::units::Quantity::Slope,
-            Quantity::MassDensity => bimcraft_core::units::Quantity::MassDensity,
-            Quantity::Time => bimcraft_core::units::Quantity::Time,
-            Quantity::Speed => bimcraft_core::units::Quantity::Speed,
-            Quantity::Currency => bimcraft_core::units::Quantity::Currency,
+            Quantity::Length => openarchistudio_core::units::Quantity::Length,
+            Quantity::Area => openarchistudio_core::units::Quantity::Area,
+            Quantity::Volume => openarchistudio_core::units::Quantity::Volume,
+            Quantity::Angle => openarchistudio_core::units::Quantity::Angle,
+            Quantity::Slope => openarchistudio_core::units::Quantity::Slope,
+            Quantity::MassDensity => openarchistudio_core::units::Quantity::MassDensity,
+            Quantity::Time => openarchistudio_core::units::Quantity::Time,
+            Quantity::Speed => openarchistudio_core::units::Quantity::Speed,
+            Quantity::Currency => openarchistudio_core::units::Quantity::Currency,
         }
     }
 
@@ -93,7 +95,7 @@ pub(crate) struct ProjectUnitsDialog {
 }
 
 impl ProjectUnitsDialog {
-    fn open(&mut self, quantity: Quantity, m: &bimcraft_core::model::Model) {
+    fn open(&mut self, quantity: Quantity, m: &openarchistudio_core::model::Model) {
         self.open = Some(quantity);
         self.said = None;
         self.options = m.display.options(quantity.core()).clone();
@@ -147,7 +149,7 @@ fn figure(value: f64, places: usize, unit: &str) -> String {
 }
 
 /// A sample value of each kind as the project shows it, for the table's Format column.
-fn sample(m: &bimcraft_core::model::Model, quantity: Quantity) -> String {
+fn sample(m: &openarchistudio_core::model::Model, quantity: Quantity) -> String {
     let text = match quantity {
         Quantity::Length => m.with_unit(1235.0),
         Quantity::Area => {
@@ -243,7 +245,7 @@ fn rounding_row(ui: &mut egui::Ui, quantity: Quantity, o: &mut FormatOptions) {
 }
 
 /// The `units` command's `format` object for `quantity`, as the dialog holds it.
-fn format_params(quantity: bimcraft_core::units::Quantity, o: &FormatOptions) -> Value {
+fn format_params(quantity: openarchistudio_core::units::Quantity, o: &FormatOptions) -> Value {
     json!({
         "quantity": quantity.name(),
         "show_units": o.show_units,

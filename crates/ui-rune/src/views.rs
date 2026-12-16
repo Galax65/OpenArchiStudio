@@ -10,11 +10,11 @@ use std::collections::BTreeSet;
 mod find;
 pub use find::{MAX_FIND, spans, words};
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::render::{self, Drawing, View};
-use bimcraft_core::schedule;
-use bimcraft_i18n::msg;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::render::{self, Drawing, View};
+use openarchistudio_core::schedule;
+use openarchistudio_i18n::msg;
 
 use crate::lang::{t, tc, tf};
 use crate::status::capital;

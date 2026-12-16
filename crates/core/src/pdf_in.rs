@@ -65,7 +65,7 @@ const MAX_IMAGE_PIXELS: usize = 16_000_000;
 /// How close a curve is followed, points (a point is 0.35 mm on paper).
 const TOLERANCE: f64 = 0.05;
 
-/// What a page draws, as BIMCraft draws it: in the page's points, x right and y down from its top left corner, as hayro lays
+/// What a page draws, as OpenArchiStudio draws it: in the page's points, x right and y down from its top left corner, as hayro lays
 /// a page out to draw it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -88,7 +88,7 @@ impl Item {
 }
 
 /// A page's drawing: its size, points, what it draws, and whether some of it was left out (past [`MAX_POINTS`], or what
-/// BIMCraft doesn't draw: patterns and shadings fill grey); and the fonts it names but doesn't hold that are drawn in a
+/// OpenArchiStudio doesn't draw: patterns and shadings fill grey); and the fonts it names but doesn't hold that are drawn in a
 /// stand-in of another family.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawing {

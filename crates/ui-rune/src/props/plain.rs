@@ -1,4 +1,4 @@
-//! The Properties panel's rows: what an element's JSON (`bimcraft_core::element_json`, as agents read it) says, as a name and a
+//! The Properties panel's rows: what an element's JSON (`openarchistudio_core::element_json`, as agents read it) says, as a name and a
 //! value to show. Read-only: a change to a property goes through `Session::execute` (`modify`), never through these rows.
 //! Lengths come as millimetres, as every file and command holds them; showing them in the project's units
 //! (`Units::length`) is the egui panel's job today and moves to the core when this one needs it (docs/areas/rune-ui.md).

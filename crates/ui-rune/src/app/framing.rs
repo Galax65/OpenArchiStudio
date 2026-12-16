@@ -2,9 +2,9 @@
 //! by 2 Clicks, the members report, and the rebuild of the systems a type or a rule changed. A child of `app` so it reaches the
 //! private handlers (`exec`, `exec_batch`, `run`); the dialogs are `discipline/framing_*.rs`, the pure part `framing.rs`.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Element;
 use serde_json::{Value, json};
 
 use super::App;
@@ -194,7 +194,7 @@ impl App {
             }
             Some(start) => {
                 let Some(end) = self.picked.last().copied() else { return };
-                if start.dist(end) <= bimcraft_core::model::TOL {
+                if start.dist(end) <= openarchistudio_core::model::TOL {
                     self.picked.pop();
                     self.reland();
                     return;
@@ -409,7 +409,7 @@ impl App {
 }
 
 /// A framing system's 2D box and heights, for its eight grips: its envelope, else its box as the core gives it.
-pub fn system_box(m: &bimcraft_core::model::Model, id: Id) -> Option<([f64; 3], [f64; 3])> {
+pub fn system_box(m: &openarchistudio_core::model::Model, id: Id) -> Option<([f64; 3], [f64; 3])> {
     let sys = framing::system(m, id)?;
     m.framing_system_box(sys)
 }

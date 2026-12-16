@@ -430,10 +430,10 @@ fn steel_profile_survives_duplicate_edit_type_and_native_reopen() {
     assert_eq!(field(&h, beam, "type"), json!("Custom steel"));
     let ty = &h.state().session.model.types.runs["beam"]["Custom steel"];
     let profile = ty.profile.as_ref().expect("duplicating a steel type must retain its section");
-    assert_eq!(profile.shape, bimcraft_core::profiles::Shape::I);
+    assert_eq!(profile.shape, openarchistudio_core::profiles::Shape::I);
     assert_eq!((profile.web, profile.flange, profile.radius), (7.1, 10.7, 15.0));
     assert!(profile.name.is_empty(), "resizing a section removes its catalogue designation");
-    let path = std::env::temp_dir().join(format!("steel-ui-{}.bimcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("steel-ui-{}.arch", std::process::id()));
     h.state_mut().session.execute("save", &json!({"path":path})).unwrap();
     h.state_mut().session.execute("open", &json!({"path":path})).unwrap();
     std::fs::remove_file(path).unwrap();

@@ -1,6 +1,6 @@
 //! The discipline dialogs through the app, with no window: opening, the boxes typed in, a press, and the dialog closing.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::discipline::{Cell, Kind};
@@ -179,9 +179,9 @@ fn beam(app: &mut App) -> u64 {
 #[test]
 fn a_dialog_does_not_outlive_the_project_it_was_opened_on() {
     // Ids begin again at the same number in every project, so a dialog left open would act on another project's element.
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-stale-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-stale-{}", std::process::id()));
     assert!(std::fs::create_dir_all(&dir).is_ok());
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     assert!(App::sample().save_as(file.clone()));
     let mut app = App::sample();
     let id = beam(&mut app);

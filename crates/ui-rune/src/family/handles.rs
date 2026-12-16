@@ -12,12 +12,12 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::constraints::{self, Edit};
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimRef, Expr, Family, PivotMark, Spot, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::render::View;
+use openarchistudio_core::family::constraints::{self, Edit};
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimRef, Expr, Family, PivotMark, Spot, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::render::View;
 
 pub mod h3d;
 pub mod params;

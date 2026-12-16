@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::constraints::{self, Edit, NOT_SATISFIED, Unsat};
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::{DimKind, DimRef, DimView, Expr, Extent, Family, FamilyDimension, Parameter, PlaneRef, Spot, Val};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Lock;
+use openarchistudio_core::family::constraints::{self, Edit, NOT_SATISFIED, Unsat};
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::{DimKind, DimRef, DimView, Expr, Extent, Family, FamilyDimension, Parameter, PlaneRef, Spot, Val};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Lock;
 use serde_json::{Value, json};
 
 use super::{AlignLock, Retry, Unsatisfied};

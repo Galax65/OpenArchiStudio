@@ -225,7 +225,7 @@ fn a_sections_picture_is_redrawn_when_the_canvas_turns_light_and_dark_again() {
 #[test]
 fn new_and_open_keep_the_look_and_the_settings_file_does_too() {
     let dir = tempfile::tempdir().unwrap();
-    let (file, saved) = (dir.path().join("settings.json"), dir.path().join("saved.bimcraft"));
+    let (file, saved) = (dir.path().join("settings.json"), dir.path().join("saved.arch"));
     let mut s = Session::new();
     s.script(BOX).unwrap();
     s.execute("save", &json!({"path": saved})).unwrap();

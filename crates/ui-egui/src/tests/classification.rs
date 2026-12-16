@@ -5,8 +5,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bimcraft_assistant::net::Net;
-use bimcraft_assistant::testing::Fake;
+use openarchistudio_assistant::net::Net;
+use openarchistudio_assistant::testing::Fake;
 
 use super::*;
 
@@ -27,7 +27,7 @@ fn answer(h: &mut Harness<BimApp>, path: &std::path::Path) {
 
 fn type_value(h: &Harness<BimApp>, param: &str, id: Id) -> Option<Value> {
     let m = &h.state().session.model;
-    let g = bimcraft_core::parameters::type_guid(m, m.elements.get(id)?)?;
+    let g = openarchistudio_core::parameters::type_guid(m, m.elements.get(id)?)?;
     m.parameters.get(param)?.type_values.get(&g).cloned()
 }
 
@@ -81,7 +81,7 @@ fn an_agents_answer_is_reviewed_and_only_what_is_ticked_is_written() {
     let wall = ids(&h, "wall")[0];
     let key = {
         let m = &h.state().session.model;
-        bimcraft_core::parameters::type_guid(m, m.elements.get(wall).unwrap()).unwrap().to_string()
+        openarchistudio_core::parameters::type_guid(m, m.elements.get(wall).unwrap()).unwrap().to_string()
     };
     h.state_mut().classification_answer(&json!({"rows": [
         {"key": key, "table": "Uniclass Ss", "code": "Ss_25_10_30_35", "confidence": 0.92, "reason": "Brick wall type"},
@@ -125,7 +125,7 @@ fn giving_codes_by_hand_again_and_again_keeps_the_windows_height() {
 /// The type GUID of element `id`: the key a brief's row has.
 fn type_key(h: &Harness<BimApp>, id: Id) -> String {
     let m = &h.state().session.model;
-    bimcraft_core::parameters::type_guid(m, m.elements.get(id).unwrap()).unwrap().to_string()
+    openarchistudio_core::parameters::type_guid(m, m.elements.get(id).unwrap()).unwrap().to_string()
 }
 
 /// Anthropic's reply with `text` as the model's words, and the tokens it counted.

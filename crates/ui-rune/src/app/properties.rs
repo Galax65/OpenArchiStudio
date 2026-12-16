@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::model::{Element, Id, Location};
+use openarchistudio_core::model::{Element, Id, Location};
 use rune::TextEdit;
 use serde_json::json;
 

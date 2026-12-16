@@ -44,7 +44,7 @@ fn a_window_bigger_than_its_screen_is_made_smaller_once_it_knows_the_screen() {
 
 #[test]
 fn the_size_a_window_holds_is_kept_in_the_settings_and_a_window_left_as_it_started_writes_nothing() {
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-window-{}", std::process::id())).join("settings.json");
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-window-{}", std::process::id())).join("settings.json");
     let _ = std::fs::remove_file(&file);
     let mut h = app(BOX);
     h.state_mut().use_settings(file.clone());
@@ -75,7 +75,7 @@ fn the_size_a_window_holds_is_kept_in_the_settings_and_a_window_left_as_it_start
 
 #[test]
 fn a_hostile_window_in_the_settings_file_reads_as_sense() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-window-hostile-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-window-hostile-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("settings.json");
     let none = Window::default();

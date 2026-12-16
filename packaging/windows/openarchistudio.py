@@ -1,4 +1,4 @@
-"""Assemble the x64 Windows release after building bimcraft and bimcraft-cli."""
+"""Assemble the x64 Windows release after building openarchistudio and openarchistudio-cli."""
 
 import os
 import subprocess
@@ -17,7 +17,7 @@ def main():
     name = f"OpenArchiStudio-{revision}-windows-x64"
     output = target / (name + ".zip")
     files = {Path(item): ROOT / item for item in ("LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "README.md")}
-    for exe in ("OpenArchiStudio.exe", "bimcraft-cli.exe"):
+    for exe in ("OpenArchiStudio.exe", "openarchistudio-cli.exe"):
         files[Path(exe)] = target / "release" / exe
     for family in ("ibm-plex-mono", "ibm-plex-sans", "inter"):
         license_file = Path("fonts") / family / "OFL.txt"
@@ -35,7 +35,7 @@ def main():
             f"OpenArchiStudio · {revision} · Windows x64\n\n"
             "Распакуйте папку целиком и запустите OpenArchiStudio.exe.\n"
             "Откройте PLN через Ctrl+O или добавьте его элементы через Файл → Импортировать PLN в проект. "
-            "Сохраните проект в формате .bimc.\n\n"
+            "Сохраните проект в формате .arch.\n\n"
             "Выделите объект. Колесо над верхним табло прокручивает свойства по горизонтали. "
             "Кнопка справа от табло включает перенос полей на следующие строки.\n",
         )

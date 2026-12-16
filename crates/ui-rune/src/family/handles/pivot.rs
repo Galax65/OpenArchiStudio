@@ -3,11 +3,11 @@
 //! range and its rotate grip, a line's end grips, and what the Properties rows of a pivot (slice 4's palette) change: its Swing Angle, its
 //! limits, Remove Pivot (`change_pivot`). Every change is worked out on a copy of the family, checked (`check_pivots`) and sent as one command.
 
-use bimcraft_core::family::constraints;
-use bimcraft_core::family::views::{Staged, Which};
-use bimcraft_core::family::{Family, Pivot, PivotAt, PivotMark, PivotPoint, Spot, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::constraints;
+use openarchistudio_core::family::views::{Staged, Which};
+use openarchistudio_core::family::{Family, Pivot, PivotAt, PivotMark, PivotPoint, Spot, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 use std::collections::BTreeMap;
 
 use super::Grip;

@@ -166,10 +166,10 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("bimcraft-recent-{}-{name}.json", std::process::id()))
+        std::env::temp_dir().join(format!("openarchistudio-recent-{}-{name}.json", std::process::id()))
     }
 
-    /// What `push` keeps for a path: on Windows `/a.bimcraft` is `C:\a.bimcraft`.
+    /// What `push` keeps for a path: on Windows `/a.arch` is `C:\a.arch`.
     fn abs(path: &str) -> PathBuf {
         std::path::absolute(path).unwrap()
     }
@@ -178,17 +178,17 @@ mod tests {
     fn the_newest_file_comes_first_once_and_only_so_many_are_kept() {
         let mut r = Recent::default();
         for n in 0..MAX_RECENT + 3 {
-            r.push(Path::new(&format!("/projects/p{n}.bimcraft")));
+            r.push(Path::new(&format!("/projects/p{n}.arch")));
         }
         assert_eq!(r.paths().len(), MAX_RECENT);
-        assert_eq!(r.paths()[0], abs("/projects/p12.bimcraft"));
+        assert_eq!(r.paths()[0], abs("/projects/p12.arch"));
         // Opened again, a file moves to the top instead of appearing twice.
-        r.push(Path::new("/projects/p5.bimcraft"));
+        r.push(Path::new("/projects/p5.arch"));
         assert_eq!(r.paths().len(), MAX_RECENT);
-        assert_eq!(r.paths()[0], abs("/projects/p5.bimcraft"));
-        assert_eq!(r.paths().iter().filter(|p| **p == abs("/projects/p5.bimcraft")).count(), 1);
-        r.remove(&abs("/projects/p5.bimcraft"));
-        assert!(!r.paths().contains(&abs("/projects/p5.bimcraft")));
+        assert_eq!(r.paths()[0], abs("/projects/p5.arch"));
+        assert_eq!(r.paths().iter().filter(|p| **p == abs("/projects/p5.arch")).count(), 1);
+        r.remove(&abs("/projects/p5.arch"));
+        assert!(!r.paths().contains(&abs("/projects/p5.arch")));
         r.clear();
         assert!(r.paths().is_empty());
     }
@@ -196,17 +196,17 @@ mod tests {
     #[test]
     fn a_name_two_files_share_shows_its_folder() {
         let mut r = Recent::default();
-        for p in ["/a/house.bimcraft", "/b/house.bimcraft", "/a/barn.bimcraft"] {
+        for p in ["/a/house.arch", "/b/house.arch", "/a/barn.arch"] {
             r.push(Path::new(p));
         }
-        assert_eq!(r.labels(), ["barn.bimcraft", "house.bimcraft (b)", "house.bimcraft (a)"]);
+        assert_eq!(r.labels(), ["barn.arch", "house.arch (b)", "house.arch (a)"]);
     }
 
     #[test]
     fn the_list_is_kept_in_a_file_and_read_back_in_order() {
         let file = scratch("kept");
         let mut r = Recent::default();
-        for p in ["/a.bimcraft", "/b.ifc", "/c.bimcraft"] {
+        for p in ["/a.arch", "/b.ifc", "/c.arch"] {
             r.push(Path::new(p));
         }
         r.save(&file).unwrap();
@@ -221,9 +221,9 @@ mod tests {
         assert_eq!(Recent::load(&file), Recent::default(), "no file");
         std::fs::write(&file, "{not json").unwrap();
         assert_eq!(Recent::load(&file), Recent::default(), "damaged");
-        std::fs::write(&file, r#"{"files": ["/a.bimcraft", 7, null, "", "/b.bimcraft"]}"#).unwrap();
-        assert_eq!(Recent::load(&file).paths(), [abs("/a.bimcraft"), abs("/b.bimcraft")]);
-        let many: Vec<String> = (0..MAX_RECENT * 3).map(|n| format!("/p{n}.bimcraft")).collect();
+        std::fs::write(&file, r#"{"files": ["/a.arch", 7, null, "", "/b.arch"]}"#).unwrap();
+        assert_eq!(Recent::load(&file).paths(), [abs("/a.arch"), abs("/b.arch")]);
+        let many: Vec<String> = (0..MAX_RECENT * 3).map(|n| format!("/p{n}.arch")).collect();
         std::fs::write(&file, json!({ "files": many }).to_string()).unwrap();
         assert_eq!(Recent::load(&file).paths().len(), MAX_RECENT, "a file that lists more is cut");
         std::fs::write(&file, " ".repeat(MAX_FILE as usize + 1)).unwrap();
@@ -233,6 +233,9 @@ mod tests {
 
     #[test]
     fn it_is_kept_beside_the_favorites() {
-        assert_eq!(beside(Path::new("/home/u/.config/bimcraft/favorites.json")), Path::new("/home/u/.config/bimcraft/recent.json"));
+        assert_eq!(
+            beside(Path::new("/home/u/.config/openarchistudio/favorites.json")),
+            Path::new("/home/u/.config/openarchistudio/recent.json")
+        );
     }
 }

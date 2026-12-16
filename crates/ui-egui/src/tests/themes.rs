@@ -4,16 +4,16 @@
 use super::*;
 use crate::settings::Settings;
 use crate::style::{MIDNIGHT, Scheme, contrast, pal};
-use bimcraft_core::render::PAPER;
 use egui::epaint::ColorMode;
 use egui::{Color32, Shape, ThemePreference};
+use openarchistudio_core::render::PAPER;
 
 #[test]
 fn a_theme_preset_and_an_accent_hold_in_both_profiles_and_the_settings_file_keeps_them() {
     for rev in [false, true] {
-        let file = std::env::temp_dir().join(format!("bimcraft-ui-themes-{rev}-{}", std::process::id())).join("settings.json");
+        let file = std::env::temp_dir().join(format!("openarchistudio-ui-themes-{rev}-{}", std::process::id())).join("settings.json");
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         h.state_mut().use_settings(file.clone());
         h.run();
         assert_eq!(h.state().scheme, Scheme::Own, "the profile's own colours, light or dark as the system is");
@@ -47,9 +47,9 @@ fn rgb([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// The window in BIMCraft's profile, or in Rev's.
+/// The window in OpenArchiStudio's profile, or in Rev's.
 fn window(rev: bool, script: &str) -> Harness<'static, BimApp> {
-    if rev { app(script) } else { bimcraft(script) }
+    if rev { app(script) } else { openarchistudio(script) }
 }
 
 /// The panel, canvas and text colours the window keeps of the user's own.

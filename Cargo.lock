@@ -477,213 +477,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "bimcraft"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-assistant",
- "bimcraft-core",
- "bimcraft-cowork",
- "bimcraft-dwg",
- "bimcraft-geofetch",
- "bimcraft-i18n",
- "bimcraft-plugin",
- "bimcraft-pyaddins",
- "bimcraft-rvt",
- "bimcraft-ui-egui",
- "cap",
- "eframe",
- "fmv-macos-events",
- "log",
- "rfd",
- "serde_json",
- "sysinfo",
- "tempfile",
-]
-
-[[package]]
-name = "bimcraft-assistant"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-core",
- "ring",
- "serde_json",
- "tempfile",
- "ureq",
-]
-
-[[package]]
-name = "bimcraft-cli"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-core",
- "bimcraft-dwg",
- "bimcraft-plugin",
- "bimcraft-pyaddins",
- "bimcraft-rvt",
- "cap",
- "serde_json",
- "sysinfo",
- "tempfile",
-]
-
-[[package]]
-name = "bimcraft-core"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-i18n",
- "cap",
- "crs-definitions",
- "encoding_rs",
- "flate2",
- "getrandom 0.4.4",
- "hayro",
- "jpeg-encoder",
- "jxl-oxide",
- "krilla",
- "laz",
- "proj4rs",
- "quick-xml",
- "rayon",
- "ring",
- "roxmltree 0.21.2",
- "rustix 1.1.5",
- "serde",
- "serde_json",
- "tempfile",
- "tiny-skia",
- "ttf-parser",
- "zip",
- "zune-core",
- "zune-jpeg",
- "zune-jpegxl",
-]
-
-[[package]]
-name = "bimcraft-cowork"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-core",
- "flate2",
- "ring",
- "serde_json",
- "tempfile",
- "tiny-skia",
-]
-
-[[package]]
-name = "bimcraft-dwg"
-version = "1.0.0-pre.1"
-dependencies = [
- "acadrust",
- "bimcraft-core",
-]
-
-[[package]]
-name = "bimcraft-geofetch"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-core",
- "png 0.17.16",
- "ring",
- "serde_json",
- "ureq",
-]
-
-[[package]]
-name = "bimcraft-i18n"
-version = "1.0.0-pre.1"
-dependencies = [
- "proc-macro2",
- "syn 2.0.119",
- "tempfile",
-]
-
-[[package]]
-name = "bimcraft-plugin"
-version = "1.0.0-pre.1"
-dependencies = [
- "base64 0.22.1",
- "bimcraft-core",
- "bimcraft-update",
- "ring",
- "serde",
- "serde_json",
- "tempfile",
- "wasmi",
- "wat",
- "zip",
-]
-
-[[package]]
-name = "bimcraft-plugin-sdk"
-version = "1.0.0-pre.1"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "bimcraft-pyaddins"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-core",
- "serde_json",
- "tempfile",
- "trash",
-]
-
-[[package]]
-name = "bimcraft-rvt"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-core",
- "cfb",
- "flate2",
- "memchr",
- "serde_json",
-]
-
-[[package]]
-name = "bimcraft-ui-egui"
-version = "1.0.0-pre.1"
-dependencies = [
- "bimcraft-assistant",
- "bimcraft-core",
- "bimcraft-cowork",
- "bimcraft-i18n",
- "bimcraft-plugin",
- "bimcraft-pyaddins",
- "bimcraft-update",
- "bytemuck",
- "eframe",
- "egui",
- "egui-winit",
- "egui_kittest",
- "hidapi",
- "image",
- "log",
- "pollster",
- "quick-xml",
- "rayon",
- "resvg",
- "rfd",
- "serde",
- "serde_json",
- "softbuffer",
- "sys-locale",
- "tempfile",
-]
-
-[[package]]
-name = "bimcraft-update"
-version = "1.0.0-pre.1"
-dependencies = [
- "ring",
- "semver",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3260,6 +3053,213 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "openarchistudio"
+version = "1.0.0-pre.1"
+dependencies = [
+ "cap",
+ "eframe",
+ "fmv-macos-events",
+ "log",
+ "openarchistudio-assistant",
+ "openarchistudio-core",
+ "openarchistudio-cowork",
+ "openarchistudio-dwg",
+ "openarchistudio-geofetch",
+ "openarchistudio-i18n",
+ "openarchistudio-plugin",
+ "openarchistudio-pyaddins",
+ "openarchistudio-rvt",
+ "openarchistudio-ui-egui",
+ "rfd",
+ "serde_json",
+ "sysinfo",
+ "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-assistant"
+version = "1.0.0-pre.1"
+dependencies = [
+ "openarchistudio-core",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "openarchistudio-cli"
+version = "1.0.0-pre.1"
+dependencies = [
+ "cap",
+ "openarchistudio-core",
+ "openarchistudio-dwg",
+ "openarchistudio-plugin",
+ "openarchistudio-pyaddins",
+ "openarchistudio-rvt",
+ "serde_json",
+ "sysinfo",
+ "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-core"
+version = "1.0.0-pre.1"
+dependencies = [
+ "cap",
+ "crs-definitions",
+ "encoding_rs",
+ "flate2",
+ "getrandom 0.4.4",
+ "hayro",
+ "jpeg-encoder",
+ "jxl-oxide",
+ "krilla",
+ "laz",
+ "openarchistudio-i18n",
+ "proj4rs",
+ "quick-xml",
+ "rayon",
+ "ring",
+ "roxmltree 0.21.2",
+ "rustix 1.1.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+ "ttf-parser",
+ "zip",
+ "zune-core",
+ "zune-jpeg",
+ "zune-jpegxl",
+]
+
+[[package]]
+name = "openarchistudio-cowork"
+version = "1.0.0-pre.1"
+dependencies = [
+ "flate2",
+ "openarchistudio-core",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+]
+
+[[package]]
+name = "openarchistudio-dwg"
+version = "1.0.0-pre.1"
+dependencies = [
+ "acadrust",
+ "openarchistudio-core",
+]
+
+[[package]]
+name = "openarchistudio-geofetch"
+version = "1.0.0-pre.1"
+dependencies = [
+ "openarchistudio-core",
+ "png 0.17.16",
+ "ring",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "openarchistudio-i18n"
+version = "1.0.0-pre.1"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
+ "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-plugin"
+version = "1.0.0-pre.1"
+dependencies = [
+ "base64 0.22.1",
+ "openarchistudio-core",
+ "openarchistudio-update",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "wasmi",
+ "wat",
+ "zip",
+]
+
+[[package]]
+name = "openarchistudio-plugin-sdk"
+version = "1.0.0-pre.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "openarchistudio-pyaddins"
+version = "1.0.0-pre.1"
+dependencies = [
+ "openarchistudio-core",
+ "serde_json",
+ "tempfile",
+ "trash",
+]
+
+[[package]]
+name = "openarchistudio-rvt"
+version = "1.0.0-pre.1"
+dependencies = [
+ "cfb",
+ "flate2",
+ "memchr",
+ "openarchistudio-core",
+ "serde_json",
+]
+
+[[package]]
+name = "openarchistudio-ui-egui"
+version = "1.0.0-pre.1"
+dependencies = [
+ "bytemuck",
+ "eframe",
+ "egui",
+ "egui-winit",
+ "egui_kittest",
+ "hidapi",
+ "image",
+ "log",
+ "openarchistudio-assistant",
+ "openarchistudio-core",
+ "openarchistudio-cowork",
+ "openarchistudio-i18n",
+ "openarchistudio-plugin",
+ "openarchistudio-pyaddins",
+ "openarchistudio-update",
+ "pollster",
+ "quick-xml",
+ "rayon",
+ "resvg",
+ "rfd",
+ "serde",
+ "serde_json",
+ "softbuffer",
+ "sys-locale",
+ "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-update"
+version = "1.0.0-pre.1"
+dependencies = [
+ "ring",
+ "semver",
+ "serde_json",
+ "ureq",
+]
 
 [[package]]
 name = "orbclient"

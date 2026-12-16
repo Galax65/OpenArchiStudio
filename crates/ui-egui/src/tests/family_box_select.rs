@@ -8,8 +8,8 @@ use super::family_selection::command;
 use super::family_views::{click_family, editor, open, view};
 use super::*;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::ids::Guid;
 
 /// Two boxes on Ref. Level, west (A) and east (B) of the Center (Left/Right) plane, both behind Center (Front/Back); a plane of
 /// its own, Edge, further west; a reference line north of them; a symbolic line in front; and a dimension in plan from Edge to
@@ -180,12 +180,12 @@ fn several_selected_show_their_count_and_go_with_one_delete_that_one_undo_brings
     // Delete, as Find runs it, deletes them as the Delete key does, a datum among them staying.
     pick_four(&mut h);
     click_with_mods(&mut h, [0.0, -300.0, 0.0], Modifiers::COMMAND);
-    assert!(selected(&h).contains(&Picked::Plane(bimcraft_core::family::CENTER_LEFT_RIGHT)));
+    assert!(selected(&h).contains(&Picked::Plane(openarchistudio_core::family::CENTER_LEFT_RIGHT)));
     command(&mut h, "Delete");
     let f = editor(&h).draft_family().unwrap();
     assert!(f.forms.is_empty() && f.symbols.is_empty());
-    assert!(f.planes.iter().any(|p| p.guid == bimcraft_core::family::CENTER_LEFT_RIGHT), "the datum stays");
-    assert_eq!(selected(&h), vec![Picked::Plane(bimcraft_core::family::CENTER_LEFT_RIGHT)], "and stays selected");
+    assert!(f.planes.iter().any(|p| p.guid == openarchistudio_core::family::CENTER_LEFT_RIGHT), "the datum stays");
+    assert_eq!(selected(&h), vec![Picked::Plane(openarchistudio_core::family::CENTER_LEFT_RIGHT)], "and stays selected");
     assert_eq!(h.state().session.model.to_json().unwrap(), project, "nothing of it reaches the project");
 }
 
@@ -378,11 +378,11 @@ fn near_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     (a + ab * t).distance(p)
 }
 
-/// Looking at the result: with `BIMCRAFT_FAMILY_BOX_DUMP` naming a folder, the family's plan while a window and a crossing
+/// Looking at the result: with `OPENARCHISTUDIO_FAMILY_BOX_DUMP` naming a folder, the family's plan while a window and a crossing
 /// box are dragged, and what each took once let go, light and dark.
 #[test]
 fn box_selection_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_BOX_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_BOX_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark) in [("light", false), ("dark", true)] {
         let mut h = app(BOXES);

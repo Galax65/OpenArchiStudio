@@ -1,9 +1,9 @@
 //! Measure CPU UI frames after the initial view is ready; excludes GPU presentation.
 use std::time::Instant;
 
-use bimcraft_core::engine::Session;
-use bimcraft_ui_egui::{BimApp, Sheet};
 use egui_kittest::Harness;
+use openarchistudio_core::engine::Session;
+use openarchistudio_ui_egui::{BimApp, Sheet};
 use serde_json::json;
 
 fn run() -> Result<(), String> {

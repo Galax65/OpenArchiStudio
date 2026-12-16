@@ -1,7 +1,7 @@
 //! Where a temporary dimension is drawn, and its lines, in the canvas's points: the line parallel to what it measures and a little off
 //! it, the two extension lines to it, and a tick at each end; the number goes at the line's middle (`ui/tempdim.rs`).
 
-use bimcraft_core::render::View;
+use openarchistudio_core::render::View;
 use rune::{LineCap, Shape};
 
 use super::{Painted, Palette, points, reaches};
@@ -78,7 +78,7 @@ pub fn lines(placed: &[Placed], view: &View, pal: &Palette) -> Painted {
 
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::geom::P2;
+    use openarchistudio_core::geom::P2;
 
     use super::*;
     use crate::tempdim::{Edit, Off};

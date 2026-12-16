@@ -1,6 +1,6 @@
 //! The menu's items, from the sample house and what is selected.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::*;

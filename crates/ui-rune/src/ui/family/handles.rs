@@ -3,8 +3,8 @@
 //! line's end grips, the handle held following the pointer with what the drag would make said beside it, the Pivot tools' buttons, and the
 //! arrows in {3D}. What each is and where is `family::handles`'s (`Shown`); this only draws it.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::view3d::Camera;
 use rune::tok::type_;
 use rune::{Color, El, LineCap, Phase, Shape, canvas as shapes, text};
 

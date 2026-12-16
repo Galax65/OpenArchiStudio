@@ -5,10 +5,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bimcraft_core::bridge;
-use bimcraft_core::engine::Mark;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::bridge;
+use openarchistudio_core::engine::Mark;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
 use serde_json::Value;
 
 use super::App;
@@ -46,11 +46,11 @@ impl Host for App {
         made
     }
 
-    fn snaps_in_force(&self) -> bimcraft_core::snap::Snaps {
+    fn snaps_in_force(&self) -> openarchistudio_core::snap::Snaps {
         self.snapper.snaps
     }
 
-    fn put_snaps(&mut self, snaps: bimcraft_core::snap::Snaps) {
+    fn put_snaps(&mut self, snaps: openarchistudio_core::snap::Snaps) {
         self.snapper.snaps = snaps;
         self.reland();
     }
@@ -77,7 +77,7 @@ impl Host for App {
         self.open_command(command);
     }
 
-    fn poll_run(&mut self, run: &mut bimcraft_pyaddins::Run) -> Vec<bimcraft_pyaddins::Event> {
+    fn poll_run(&mut self, run: &mut openarchistudio_pyaddins::Run) -> Vec<openarchistudio_pyaddins::Event> {
         // How many of a script's requests a frame answers.
         const PER_FRAME: usize = 64;
         let session = &mut self.session;
@@ -102,7 +102,7 @@ impl Host for App {
         self.select(ids);
     }
 
-    fn plugins(&self) -> &bimcraft_plugin::Plugins {
+    fn plugins(&self) -> &openarchistudio_plugin::Plugins {
         &self.plugin_host
     }
 

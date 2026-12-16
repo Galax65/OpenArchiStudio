@@ -278,7 +278,7 @@ impl BimApp {
         }
     }
 
-    fn wall_constraints(&mut self, ui: &mut Ui, model: &Model, id: Id, wall: &bimcraft_core::model::Wall) {
+    fn wall_constraints(&mut self, ui: &mut Ui, model: &Model, id: Id, wall: &openarchistudio_core::model::Wall) {
         let none = t("Unconnected");
         let top = wall.top_level.and_then(|key| model.level(key)).map_or(none, |level| level.name.as_str());
         let bottom = if wall.base_unlinked { none } else { model.level(wall.level).map_or("", |level| level.name.as_str()) };
@@ -496,7 +496,7 @@ impl BimApp {
                 {
                     let size = |name: &'static str| {
                         let key = model.language.word(name);
-                        let Some(bimcraft_core::family::Val::Number(n)) = v.get(key).or_else(|| v.get(name)) else {
+                        let Some(openarchistudio_core::family::Val::Number(n)) = v.get(key).or_else(|| v.get(name)) else {
                             return None;
                         };
                         let editable = f
@@ -649,8 +649,8 @@ impl BimApp {
         }
     }
 
-    fn stair_dimensions(&mut self, ui: &mut Ui, m: &Model, id: Id, st: &bimcraft_core::model::Stair) {
-        use bimcraft_core::model::StairLine;
+    fn stair_dimensions(&mut self, ui: &mut Ui, m: &Model, id: Id, st: &openarchistudio_core::model::Stair) {
+        use openarchistudio_core::model::StairLine;
         let (base, top) = m.stair_span(st);
         let height = top - base;
         let (count, rise, _) = m.flight_of(st, height);

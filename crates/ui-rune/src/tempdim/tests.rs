@@ -1,6 +1,6 @@
 //! The dimensions of what the sample house has, and what typing a length into one does.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::*;

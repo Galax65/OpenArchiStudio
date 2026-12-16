@@ -1,12 +1,12 @@
 //! Exports the desktop SVGs at both optical sizes and the original outline catalog as `catalog.json`.
-//! Run with `cargo run -p bimcraft-ui-egui --example icon_catalog`.
+//! Run with `cargo run -p openarchistudio-ui-egui --example icon_catalog`.
 
 use std::path::PathBuf;
 
 use egui::{Color32, Context, RawInput, Rect, pos2, vec2};
 use serde_json::{Value, json};
 
-use bimcraft_ui_egui::icons;
+use openarchistudio_ui_egui::icons;
 
 fn contours(icon: icons::Icon, compact: bool) -> Value {
     Value::Array(

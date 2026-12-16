@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use bimcraft_core::engine::Session;
+use openarchistudio_core::engine::Session;
 use serde_json::json;
 
 #[test]
@@ -57,7 +57,7 @@ fn select_instances_accepts_a_selection_larger_than_the_drawing_point_limit() {
     let mut ids = vec![id];
     // A large but valid project fixture; the command under test still goes through Session.
     let model = Arc::make_mut(&mut s.model);
-    for _ in 0..bimcraft_core::model::MAX_POINTS {
+    for _ in 0..openarchistudio_core::model::MAX_POINTS {
         ids.push(model.insert(note.clone()));
     }
     model.check().unwrap();

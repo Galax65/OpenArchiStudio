@@ -6,7 +6,7 @@
 //! (`family_shape_handles.rs`).
 use super::family_views::{editor, open, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::views::{Side, Which};
 
 /// The starter box of a new generic family, with a second type, Wide, and a parameter Twice (Width's double, a formula) that
 /// a second box's east side and End read.
@@ -119,7 +119,7 @@ fn an_end_tied_to_height_drags_it_in_an_elevation() {
     drag(&mut h, [0.0, -300.0, 750.0], [0.0, 0.0, 250.0], false);
     let ht = value(&h, "1000 x 600", "Height").expect("the type's Height set");
     assert!((ht - 1000.0).abs() < 10.0, "{ht} {:?}", status(&h));
-    assert!(editor(&h).draft_family().unwrap().forms[0].to == bimcraft_core::family::Expr::Formula("Height".into()), "still Height");
+    assert!(editor(&h).draft_family().unwrap().forms[0].to == openarchistudio_core::family::Expr::Formula("Height".into()), "still Height");
 }
 
 #[test]
@@ -172,10 +172,10 @@ fn escape_mid_drag_puts_the_parameter_back() {
 }
 
 /// The starter box after its top was dragged in {3D}, Family Types open on the new Height, in the three looks, saved where
-/// `BIMCRAFT_HANDLE_PARAMS_DUMP` says (only then).
+/// `OPENARCHISTUDIO_HANDLE_PARAMS_DUMP` says (only then).
 #[test]
 fn family_handle_params_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_HANDLE_PARAMS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_HANDLE_PARAMS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(STARTER);

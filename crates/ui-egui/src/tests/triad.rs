@@ -1,17 +1,17 @@
 //! The navigation triad in the 3D view's corner: the x, y and z axes turning with the camera, whose ends turn it to look from that
 //! side (top, bottom, front, back, left, right), a second click on an end to the opposite side, and with Alt held set the work plane
 //! square to the axis (or, on empty space, back to the level). Clicks on it never reach the model behind it. Every test runs in both
-//! profiles, Rev's (`app`) and BIMCraft's (`bimcraft`), with the triad picked as the project's gizmo (the view house is the
+//! profiles, Rev's (`app`) and OpenArchiStudio's (`openarchistudio`), with the triad picked as the project's gizmo (the view house is the
 //! default: `view_house.rs`).
 
 use super::*;
 use crate::gpu::{Card, headless};
-use bimcraft_core::triad::{self, ENDS, End, Side};
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::triad::{self, ENDS, End, Side};
+use openarchistudio_core::view3d::Camera;
 
 /// The 3D view open, in the profile (Rev's if `rev`), with the triad in its corner.
 fn three_d(rev: bool) -> Harness<'static, BimApp> {
-    let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+    let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
     h.state_mut().gizmos.project = crate::view_house::Gizmo::Triad;
     h.state_mut().open_sheet(Sheet::View3D);
     h.run();
@@ -59,14 +59,14 @@ fn click_end(h: &mut Harness<BimApp>, end: End) {
 fn model_at(h: &Harness<BimApp>, pos: Pos2) -> Option<Id> {
     let o = &h.state().orbit;
     let m = &h.state().session.model;
-    let scene = bimcraft_core::view3d::Scene::new(m);
-    let image = scene.render_in(&camera(h), &[], &bimcraft_core::graphics::Look::of_3d(m));
+    let scene = openarchistudio_core::view3d::Scene::new(m);
+    let image = scene.render_in(&camera(h), &[], &openarchistudio_core::graphics::Look::of_3d(m));
     let at = (pos - o.rect.min) * o.ppp;
     image.pick(f64::from(at.x), f64::from(at.y))
 }
 
 /// The work plane of the default 3D view.
-fn plane(h: &Harness<BimApp>) -> bimcraft_core::workplane::Frame {
+fn plane(h: &Harness<BimApp>) -> openarchistudio_core::workplane::Frame {
     let m = &h.state().session.model;
     m.work_plane(m.default_3d()).resolve(m).unwrap()
 }
@@ -187,7 +187,7 @@ fn hovering_an_end_names_the_view_a_click_turns_to_and_with_alt_the_work_plane_i
 fn alt_and_a_click_on_an_end_sets_the_work_plane_square_to_that_axis_and_on_empty_space_back_to_the_level() {
     for rev in [true, false] {
         let mut h = three_d(rev);
-        assert_eq!(plane(&h), bimcraft_core::workplane::Frame::flat(0.0), "rev {rev}: the level to begin with");
+        assert_eq!(plane(&h), openarchistudio_core::workplane::Frame::flat(0.0), "rev {rev}: the level to begin with");
         for (end, normal) in
             [(End::PlusX, [1.0, 0.0, 0.0]), (End::MinusY, [0.0, -1.0, 0.0]), (End::PlusZ, [0.0, 0.0, 1.0]), (End::MinusZ, [0.0, 0.0, 1.0])]
         {
@@ -211,7 +211,7 @@ fn alt_and_a_click_on_an_end_sets_the_work_plane_square_to_that_axis_and_on_empt
         // Empty space of the triad, Alt held: back to the level.
         let empty = h.state().triad_empty().expect("a place with no end");
         click_holding(&mut h, empty, Modifiers::ALT);
-        assert_eq!(plane(&h), bimcraft_core::workplane::Frame::flat(0.0), "rev {rev}");
+        assert_eq!(plane(&h), openarchistudio_core::workplane::Frame::flat(0.0), "rev {rev}");
         let m = &h.state().session.model;
         assert!(m.work_plane(m.default_3d()).surface.is_none() && m.work_plane(m.default_3d()).level.is_some(), "rev {rev}");
         assert_eq!(h.state().status.text, "Work plane back to the level", "rev {rev}");
@@ -231,7 +231,7 @@ fn a_plain_click_on_empty_space_in_the_triad_does_nothing_and_alt_and_a_click_on
         let empty = h.state().triad_empty().expect("a place with no end");
         click_at(&mut h, empty);
         assert_eq!(camera(&h), before, "rev {rev}");
-        assert_eq!(plane(&h), bimcraft_core::workplane::Frame::flat(0.0), "rev {rev}");
+        assert_eq!(plane(&h), openarchistudio_core::workplane::Frame::flat(0.0), "rev {rev}");
         assert!(h.state().session.model.default_3d().is_none() || h.state().status.text.is_empty(), "rev {rev}");
     }
 }
@@ -297,7 +297,7 @@ fn the_triad_on_the_graphics_card_turns_the_view_the_same_way() {
             eprintln!("no graphics adapter here: the triad over the card's 3D view is not driven");
             return;
         };
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         h.state_mut().card = Card::with(gpu);
         h.state_mut().gizmos.project = crate::view_house::Gizmo::Triad;
         h.state_mut().open_sheet(Sheet::View3D);

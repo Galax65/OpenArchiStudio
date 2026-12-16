@@ -3,8 +3,8 @@
 //! the part that is about the plan and the selection, to fold into the core when egui adopts it. Edit Family is here (the Family Editor,
 //! `app/family/`). Not here yet from that menu: Edit Type, Select All Instances, Hide and Override Graphics (a view's) and Reload CAD.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
 
 use crate::views::{Target, ViewKind};
 

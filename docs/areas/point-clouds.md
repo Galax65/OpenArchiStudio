@@ -9,7 +9,7 @@ to 1.4, LAZ and COPC, and ASTM E57 (`Format::from_extension` says why ReCap's RC
 points LASzip compressed, and COPC (`.copc.laz`) is LAZ 1.4 with its chunks indexed, so both are `Format::Laz`: the header is
 LAS's (`LasHead`, shared with `las`), LASzip's record of its own ("laszip encoded", 22204) is found among the file's records,
 and the laz crate (Apache-2.0, without its `parallel` feature, whose decompressor trusts the table) gives back the records LAS
-would hold. The crate is Apache-2.0 only, so it sits behind `bimcraft-core`'s `laz` feature, on by default (as `crates/rvt`
+would hold. The crate is Apache-2.0 only, so it sits behind `openarchistudio-core`'s `laz` feature, on by default (as `crates/rvt`
 keeps its licence apart): a build without it refuses LAZ and says so, and a binary built with it is Apache-2.0. A file whose point format has LASzip's bit is read as LAZ whatever its name. A chunked file's table of chunks is read
 and checked before anything is held (`chunks`): no more chunks than the points and the file could fill, their points adding up
 to the header's, their bytes fitting between the points and the table. Its chunks are then decompressed side by side
@@ -171,7 +171,7 @@ it at `<project>_clouds/<scan>.bimpc` beside the project's file, or at `<scan>.b
 project has none (the project holds its full path then); the project holds the top of it
 as the scan, and `IndexRef` (`cloud/lod.rs`) in the scan's entry of the project file: its path from the project's folder, the path
 it was built at in full (where it's looked for after the project is saved elsewhere), its id, its count and the levels the scan
-holds, and the files it was built from with their unit (what Rebuild Index reads again). An older BIMCraft leaves `index` out and
+holds, and the files it was built from with their unit (what Rebuild Index reads again). An older OpenArchiStudio leaves `index` out and
 shows the top. `spacing` isn't used for an indexed scan. An index is a cache of the scan's files, always built again from them, not a
 format to exchange. A user's folder of indexes (`point_cloud`'s `index_dir`, `Session::index_dir`, the desktop's Point cloud
 index folder) takes a new one as `<project>_<scan>.bimpc`, and is where `open` looks for one the project's paths don't find, so
@@ -190,7 +190,7 @@ project's index. `move` and `copy` give this project its own: to `to`, or to `in
 renamed once whole, so a failed or cancelled copy leaves nothing, and a move deletes the first file after, or says it's `left`
 when it couldn't). A COPC file is the scan's own and is never moved or copied.
 
-**The file** (`cloud/index.rs`, BIMCraft's own, little-endian). A header of 128 bytes: `BIMPC\0\r\n`, the version (1), flags
+**The file** (`cloud/index.rs`, OpenArchiStudio's own, little-endian). A header of 128 bytes: `BIMPC\0\r\n`, the version (1), flags
 (colours, intensities), a random id (`u128`), the count, the scan's middle in its files' coordinates (as a `Cloud`'s origin), the
 root cube's lowest corner from it and its width, mm, and where the table of nodes starts and how many it has. Then each node's
 points, deflated; then the table, 32 bytes a node: its level, its key (x, y, z at that level), where its points are, their bytes and
@@ -269,7 +269,7 @@ loader also packs the node for the mesh and the look (`view3d::node_dots`: 12 by
 node's box, and its colour as the view gives it), and the window sends up to 16 MB of them a frame (`Gpu::upload_nodes`), each a
 buffer of its own kept in a cache by node: one budget for all of them (1 GiB, less where the card's buffers are smaller or an
 allocation fails), the nodes used longest ago and not wanted let go first. The view draws those the card holds of what it wants
-(`Gpu::draw_nodes`), each by the `bimcraft-3d-nodes` pipeline with its box, step and owner bound at its slot of a uniform buffer and
+(`Gpu::draw_nodes`), each by the `openarchistudio-3d-nodes` pipeline with its box, step and owner bound at its slot of a uniform buffer and
 unpacked in `vs_node`, the same points as the mesh's own (`fs_dot`, cut by the section box whole or not at all). Nodes that come
 while the camera stays are drawn over the picture's targets rather than the picture again, unless the view sees through something.
 Another mesh or look packs them again; the card's held ones are let go. Nothing of this runs where no scan's index is open.
@@ -277,7 +277,7 @@ Eye-dome lighting (Graphic Display Options) darkens each point by how far it lie
 `view3d::eye_dome` does on the processor: on the card in the edges' pass (`dome` in `gpu.wgsl`), off the opaque depth, the points'
 pixels known by their plane; in a parallel view `cs_near` first finds the nearest depth in the picture. Off, it costs nothing.
 
-**Experimental, off unless `BIMCRAFT_COMPUTE_POINTS=1`** (`raster::trying`): on an RTX 3090 under Vulkan the compute pass drew none
+**Experimental, off unless `OPENARCHISTUDIO_COMPUTE_POINTS=1`** (`raster::trying`): on an RTX 3090 under Vulkan the compute pass drew none
 of a test's points and the process then stopped, so until that's found every card draws quads, as tested. With it on: on a card
 with 64-bit atomics (wgpu's `SHADER_INT64` and `SHADER_INT64_ATOMIC_MIN_MAX`: Vulkan with `VK_KHR_shader_atomic_int64`,
 DirectX 12 with shader model 6.6, Metal with MSL 2.4), the points are drawn the way the processor's `raster_points` draws them

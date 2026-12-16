@@ -1,6 +1,6 @@
 # Upstream patch: an empty `WM_CLASS` instance (`egui-winit`)
 
-A draft for a PR in `emilk/egui`. BIMCraft vendors the crate meanwhile: `vendor/egui-winit` plus the
+A draft for a PR in `emilk/egui`. OpenArchiStudio vendors the crate meanwhile: `vendor/egui-winit` plus the
 `[patch.crates-io]` entry in the root `Cargo.toml` (see [packaging.md](areas/packaging.md), the `egui-winit` bullet).
 
 ## What is wrong
@@ -17,10 +17,10 @@ if let Some(app_id) = _app_id {
 
 `winit` 0.30.13 keeps the name in `platform_specific.name`, a field shared by Wayland and X11, and the X11
 backend builds `WM_CLASS` from it as `(instance, general)`. The result on X11 is
-`WM_CLASS(STRING) = "", "io.github.ipedrax.bimcraft"`: an empty `res_name` violates ICCCM and breaks matching
+`WM_CLASS(STRING) = "", "local.openarchistudio.desktop"`: an empty `res_name` violates ICCCM and breaks matching
 windows to applications. For example, GNOME Shell 46 checks the instance against the `StartupWMClass` table
 before the class, and an empty value lands on the `""` key that any launcher with an empty `StartupWMClass=`
-creates (Remmina's Flatpak launcher has one): the BIMCraft window is bound to the wrong icon.
+creates (Remmina's Flatpak launcher has one): the OpenArchiStudio window is bound to the wrong icon.
 
 The Wayland backend reads only `name.general`, so the second argument changes nothing there.
 
@@ -60,7 +60,7 @@ on its own launcher.
 
 ```
 xprop -id <window> WM_CLASS
-# WM_CLASS(STRING) = "io.github.ipedrax.bimcraft", "io.github.ipedrax.bimcraft"
+# WM_CLASS(STRING) = "local.openarchistudio.desktop", "local.openarchistudio.desktop"
 ```
 
 ## Removing the vendored copy

@@ -54,7 +54,7 @@ fn a_table_survives_save_and_open() {
     let mut s = Session::new();
     s.execute("sheet", &json!({"name": "KD"})).unwrap();
     s.execute("table", &json!({"sheet": "A101", "at": [20, 200], "columns": ["Item"], "rows": [["Screw"]]})).unwrap();
-    let path = std::env::temp_dir().join(format!("bimcraft-table-{}.bimc", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-table-{}.arch", std::process::id()));
     s.execute("save", &json!({"path": path})).unwrap();
     let mut t = Session::new();
     t.execute("open", &json!({"path": path})).unwrap();

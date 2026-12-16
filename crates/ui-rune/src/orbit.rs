@@ -9,12 +9,12 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::handles::Handle;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Model, ViewCamera};
-use bimcraft_core::render::Rgb;
-use bimcraft_core::view3d::{Camera, P3};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::handles::Handle;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Model, ViewCamera};
+use openarchistudio_core::render::Rgb;
+use openarchistudio_core::view3d::{Camera, P3};
 use rune::{Live, Pixels};
 
 use crate::section::{HOVER, SELECT};

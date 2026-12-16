@@ -1,4 +1,4 @@
-use bimcraft_core::geom::P2;
+use openarchistudio_core::geom::P2;
 use serde_json::json;
 
 use super::*;

@@ -8,8 +8,8 @@
 //! already do the job through the generic form (`forms.rs`) stay there: a dialog here is only for what the egui window once had a dialog
 //! of its own for.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
 use rune::TextEdit;
 use serde_json::Value;
 
@@ -175,11 +175,11 @@ pub trait Host {
     /// Several commands as one undo step, all or nothing; what each made.
     fn batch(&mut self, label: &str, commands: &[(&'static str, Value)]) -> Result<Vec<Value>, String>;
     /// The snaps in force on the plan (no command holds them: they are the window's).
-    fn snaps_in_force(&self) -> bimcraft_core::snap::Snaps {
-        bimcraft_core::snap::Snaps::default()
+    fn snaps_in_force(&self) -> openarchistudio_core::snap::Snaps {
+        openarchistudio_core::snap::Snaps::default()
     }
     /// Puts `snaps` in force: the next point picked lands by them.
-    fn put_snaps(&mut self, _snaps: bimcraft_core::snap::Snaps) {}
+    fn put_snaps(&mut self, _snaps: openarchistudio_core::snap::Snaps) {}
     /// Whether a free point goes to the nearest crossing of the plan's enabled background grid, and putting that in force.
     fn grid_snapping_in_force(&self) -> bool {
         false
@@ -194,7 +194,7 @@ pub trait Host {
     /// Makes `ids` the selection (Filter's OK, a finding's Select).
     fn keep_selected(&mut self, _ids: Vec<Id>) {}
     /// The plugins of the folder, as they were last read.
-    fn plugins(&self) -> &bimcraft_plugin::Plugins;
+    fn plugins(&self) -> &openarchistudio_plugin::Plugins;
     /// Switches a plugin on or off; its commands are put in the session's registry again.
     fn plugins_set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String>;
     /// Grants or takes back a permission of a plugin: the grant is what lets a call reach the disk.
@@ -205,11 +205,11 @@ pub trait Host {
     fn copy_text(&mut self, text: String);
     /// What a PyAddin's process said since the last frame, its requests answered as an agent's are (checked, and never one that replaces the
     /// project); the window is drawn again when it changed something.
-    fn poll_run(&mut self, run: &mut bimcraft_pyaddins::Run) -> Vec<bimcraft_pyaddins::Event>;
+    fn poll_run(&mut self, run: &mut openarchistudio_pyaddins::Run) -> Vec<openarchistudio_pyaddins::Event>;
     /// Where the undo history stands, for `squash`.
-    fn undo_mark(&mut self) -> bimcraft_core::engine::Mark;
+    fn undo_mark(&mut self) -> openarchistudio_core::engine::Mark;
     /// The undo steps made since `mark` as one, named `label`.
-    fn squash(&mut self, mark: &bimcraft_core::engine::Mark, label: &'static str);
+    fn squash(&mut self, mark: &openarchistudio_core::engine::Mark, label: &'static str);
     /// What is selected, as a script asked.
     fn select_ids(&mut self, ids: Vec<Id>);
     /// A script tried: the core's dry run, which changes nothing and says what it would make, change and take away.
@@ -523,7 +523,7 @@ impl Kind {
             Kind::FrameRule => frame_rule::FrameRule::open(m).map(|s| Box::new(s) as Box<dyn Discipline>),
             Kind::PyAddins => {
                 // The user's folder, with the samples put in it once; a test leaves it alone.
-                let store = if cfg!(test) { None } else { bimcraft_pyaddins::Store::default_store() };
+                let store = if cfg!(test) { None } else { openarchistudio_pyaddins::Store::default_store() };
                 if let Some(store) = &store {
                     store.seed();
                 }

@@ -6,7 +6,7 @@ with a throwaway timing test that read the file stage by stage, as `open` does, 
 
 ## In the window (2026-11-14)
 
-The headless numbers below were true and misleading: the window was far slower than the CLI. Measured with `bimcraft --bench`
+The headless numbers below were true and misleading: the window was far slower than the CLI. Measured with `openarchistudio --bench`
 ([the desktop](areas/desktop.md#benchmarking-the-window)) on the annotated tower (`tower {"storeys": 100, "annotation": true}`,
 1.2 million elements, 455 MB of pretty JSON), 1920 × 1080, RTX 2060, 16 threads, the main thread sampled with `eu-stack`:
 
@@ -33,7 +33,7 @@ What changed:
   on 2026-11-28: an engineering view must never hide elements.
 - A banner says when the machine starts to swap (`memory::SwapWatch`, `ui-egui/src/swap.rs`).
 
-After (same tower, zipped, `bimcraft --bench`, the window's frames):
+After (same tower, zipped, `openarchistudio --bench`, the window's frames):
 
 | | Now |
 |---|---:|
@@ -51,17 +51,17 @@ making its scene takes about 7 s on every core of an M4 Pro (31 to 42 s when it 
 
 ## What happened
 
-1. `bimcraft-cli run --cmd 'tower {"storeys": 100}' --save tower.bimcraft` wrote a **367 MB** file.
+1. `openarchistudio-cli run --cmd 'tower {"storeys": 100}' --save tower.arch` wrote a **367 MB** file.
 2. The desktop refused to open it: projects are capped at **256 MiB** (`MAX_FILE`, `commands.rs`, 268,435,456 bytes).
 3. The file is pretty-printed JSON (13.7 million lines). Re-writing it compact (`python3 -I -c "import json;
    d=json.load(open('IN'));json.dump(d,open('OUT','w'),separators=(',',':'),ensure_ascii=False)"`; not `jq`, which rounds
-   the project's 64-bit `uid`) gave **260.5 MB**, which opens: all 1,001,701 elements, checked with `bimcraft-cli info`.
-   Saving it again from BIMCraft writes it pretty, over the cap again.
+   the project's 64-bit `uid`) gave **260.5 MB**, which opens: all 1,001,701 elements, checked with `openarchistudio-cli info`.
+   Saving it again from OpenArchiStudio writes it pretty, over the cap again.
 4. Opening it, the window runs on one core (100%) and doesn't answer until it is done.
 
 ## Where the time goes
 
-`open` of the compact tower, about 15 to 17 s, every stage on one thread (`bimcraft-cli run FILE`: 16.9 s, 3 GB peak):
+`open` of the compact tower, about 15 to 17 s, every stage on one thread (`openarchistudio-cli run FILE`: 16.9 s, 3 GB peak):
 
 | Stage | Time | Where |
 |---|---|---|
@@ -103,7 +103,7 @@ Other costs found on the way:
    Files, the File menu; `save {compress: true}`), zips it (`bimc.rs`): 44 MB, slower to save and open. `open` reads either.
    `MAX_FILE` is 1 GiB of JSON where nothing measures memory. `Model::to_json` writes pretty JSON: compact is about 30% smaller (367 →
    260 MB) and faster to write and read. Then size `MAX_FILE` for the towers the core is measured on (the reference
-   tower must save and open again), keeping a cap: files are hostile. An older BIMCraft reads compact JSON as it is, so
+   tower must save and open again), keeping a cap: files are hostile. An older OpenArchiStudio reads compact JSON as it is, so
    no `FORMAT` bump.
 5. **Warnings without every room.** `Model::warnings` could take each level's rooms once (`rooms.rs` already finds a
    level's boundaries together) and in parallel, or `inspect` could say how many warnings there are only when asked.

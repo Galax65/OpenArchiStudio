@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 
 use crate::commands::ALL;
 
@@ -68,7 +68,7 @@ pub const DESKTOP: &[(&str, &str)] = &[
     ("HL", ui_msg!("Hidden Line")),
     ("SD", ui_msg!("Shaded")),
     ("KS", ui_msg!("Keyboard Shortcuts")),
-    // Revit has none for Manage > Location; BIMCraft's window of it.
+    // Revit has none for Manage > Location; OpenArchiStudio's window of it.
     ("LO", ui_msg!("Location")),
     ("AI", ui_msg!("Assistant")),
     ("CW", ui_msg!("Co-Work")),
@@ -143,7 +143,7 @@ pub const FIXTURES: &[(&str, &str)] = &[
     ("PB", ui_msg!("Patch Panel")),
 ];
 
-/// The chords the BIMCraft profile starts with, by the action each runs. Ctrl is the platform's primary modifier (Cmd on a Mac).
+/// The chords the OpenArchiStudio profile starts with, by the action each runs. Ctrl is the platform's primary modifier (Cmd on a Mac).
 pub const CHORDS: &[(&str, &[&str])] = &[
     ("cmd.save", &["Ctrl+S"]),
     ("ui.file.save_as", &["Ctrl+Shift+S"]),

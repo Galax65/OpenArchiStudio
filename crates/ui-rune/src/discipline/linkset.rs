@@ -60,7 +60,7 @@ fn kinds_of(kind: &str) -> &'static [&'static str] {
         "models" => &["obj", "gltf", "glb"],
         "images" => &["png", "jpg", "jpeg"],
         "pdf" => &["pdf"],
-        _ => &["bimc", "bimcraft", "ifc"],
+        _ => &openarchistudio_core::files::MODELS,
     }
 }
 
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn a_row_is_reloaded_or_unloaded_by_its_commands_and_link_model_opens_its_form() {
-        let row = json!({"name": "tower", "ids": [100_005], "status": "loaded", "path": "tower.bimc", "instances": 1});
+        let row = json!({"name": "tower", "ids": [100_005], "status": "loaded", "path": "tower.arch", "instances": 1});
         assert_eq!(reload_of("projects", &row, None), Some(("reload", json!({"id": 100_005}))));
         assert_eq!(reload_of("clouds", &row, None), None);
         assert_eq!(reload_of("clouds", &row, Some("a.pts")), None, "a point cloud is not reloaded from another file here");
@@ -252,11 +252,11 @@ mod tests {
     #[test]
     fn reload_from_reads_the_file_picked_in_place_of_the_rows_and_the_row_follows() {
         let made = |name: &str, walls: &[[[f64; 2]; 2]]| {
-            let mut s = bimcraft_core::engine::Session::new();
+            let mut s = openarchistudio_core::engine::Session::new();
             for points in walls {
                 assert!(s.execute("wall", &json!({"points": points})).is_ok());
             }
-            let path = std::env::temp_dir().join(format!("bimcraft-rune-links-{name}-{}.bimc", std::process::id()));
+            let path = std::env::temp_dir().join(format!("openarchistudio-rune-links-{name}-{}.arch", std::process::id()));
             assert!(s.execute("save", &json!({"path": path})).is_ok());
             path
         };
@@ -269,7 +269,7 @@ mod tests {
         // Whether some words in the dialog name the file `b` (its path is shown as the project saved it).
         let shows_b = |app: &App| {
             let o = app.dialogs.discipline.as_ref().expect("open");
-            let needle = format!("bimcraft-rune-links-b-{}", std::process::id());
+            let needle = format!("openarchistudio-rune-links-b-{}", std::process::id());
             o.dialog
                 .sections()
                 .iter()
@@ -277,7 +277,7 @@ mod tests {
                 .any(|c| matches!(c, Cell::Text { text, .. } if text.contains(&needle)))
         };
         assert!(!shows_b(&app));
-        // The row is a row of the BIMCraft tab: its Reload From is a cell that asks for a file.
+        // The row is a row of the OpenArchiStudio tab: its Reload From is a cell that asks for a file.
         let o = app.dialogs.discipline.as_ref().expect("open");
         let asks = o
             .dialog

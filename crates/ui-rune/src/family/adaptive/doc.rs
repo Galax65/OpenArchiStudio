@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::adaptive::Definition;
+use openarchistudio_core::adaptive::Definition;
 use serde_json::json;
 
 use super::geometry::fit;

@@ -90,7 +90,7 @@ fn vertical_tools_draw_trim_numeric_move_history_and_switch_cancel() {
 
 #[test]
 fn vertical_tools_screenshots_in_both_profiles_and_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_VERTICAL_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_VERTICAL_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (profile, name) in [(true, "compact"), (false, "floating")] {
         for (theme, light, look) in

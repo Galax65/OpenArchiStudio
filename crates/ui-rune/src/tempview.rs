@@ -6,10 +6,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::graphics::{self, ANNOTATION, MODEL};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::graphics::{self, ANNOTATION, MODEL};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
 use serde_json::json;
 
 use crate::views::ViewKind;

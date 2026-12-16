@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bimcraft_core::autosave::backup_path;
-use bimcraft_core::engine::Session;
-use bimcraft_update::testing::Scratch;
+use openarchistudio_core::autosave::backup_path;
+use openarchistudio_core::engine::Session;
+use openarchistudio_update::testing::Scratch;
 use serde_json::json;
 
 use crate::app::App;
@@ -58,7 +58,7 @@ fn snapshotted(app: &mut App) -> PathBuf {
 
 /// A healthy project file, and the recovery copy beside it that a window left with one more wall in it.
 fn project_with_copy(dir: &Scratch) -> (PathBuf, Session) {
-    let project = dir.0.join("house.bimc");
+    let project = dir.0.join("house.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [4000, 0]]})).expect("a wall");
     s.execute("save", &json!({"path": project})).expect("saved");
@@ -97,7 +97,7 @@ fn a_project_with_changes_is_snapshotted_when_due_and_a_save_takes_the_copy_away
     assert!(!app.autosave.busy, "nothing has changed since");
 
     // A save makes it needless: it goes, and the next goes beside the file.
-    let file = dir.0.join("house.bimc");
+    let file = dir.0.join("house.arch");
     assert!(app.save_as(file.clone()), "{:?}", app.message);
     quiet(&mut app);
     assert!(!copy.exists(), "a save takes the recovery copy away");
@@ -169,7 +169,7 @@ fn a_project_replaced_with_changes_nobody_answered_for_keeps_its_copy_and_a_disc
     assert!(copy.exists(), "the changes were never answered for: the next start offers them");
     assert_ne!(app.autosave.active.as_ref(), Some(&copy), "and the new project has a place of its own");
 
-    let other = dir.0.join("other.bimc");
+    let other = dir.0.join("other.arch");
     Session::new().execute("save", &json!({"path": other})).expect("a project");
     let discard_dir = Scratch::new("autosave-discard");
     let mut app = app_in(&discard_dir);
@@ -187,7 +187,7 @@ fn giving_the_changes_up_for_a_file_that_would_not_open_keeps_them_and_their_cop
     let dir = Scratch::new("autosave-refused");
     let mut app = app_in(&dir);
     let copy = snapshotted(&mut app);
-    let missing = dir.0.join("not-there.bimc");
+    let missing = dir.0.join("not-there.arch");
     app.open_requested(std::slice::from_ref(&missing));
     assert_eq!(app.answer_unsaved(Choice::Discard), Next::Nothing);
     assert!(app.message.is_some() && app.dirty(), "the file did not open, and the project is as it was");
@@ -305,7 +305,7 @@ fn a_project_that_would_not_open_offers_the_copy_beside_it() {
     let dir = Scratch::new("autosave-broken");
     let (project, _) = project_with_copy(&dir);
     std::fs::write(&project, b"{ not a project").expect("a damaged project");
-    let start = Start { source: Source::File(project.clone()), profile: Profile::Bimcraft };
+    let start = Start { source: Source::File(project.clone()), profile: Profile::OpenArchiStudio };
     let mut app = App::start(&start);
     assert!(app.message.is_some(), "it did not open");
     app.enable_autosave(dir.0.join("temp"), &start);

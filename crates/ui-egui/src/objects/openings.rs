@@ -1,8 +1,8 @@
 //! Elevations and controls for the hosted parts provided with a new project.
 //! Use the parameter names in the document (which can differ from the UI language).
 use super::*;
-use bimcraft_core::model::Operation;
 use egui::FontId;
+use openarchistudio_core::model::Operation;
 
 pub(super) fn group(f: &Family) -> &'static str {
     match (f.category, f.operation.as_ref()) {

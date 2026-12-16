@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use serde::{Deserialize, Serialize};
 
 use crate::language::Language;

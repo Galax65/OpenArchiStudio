@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::Which;
 
 use crate::app::{App, CLICK};
 use crate::family::select::{How, Pt};

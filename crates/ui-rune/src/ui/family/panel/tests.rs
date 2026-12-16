@@ -2,7 +2,7 @@
 //! state and view, with the window's poll (which keeps the palette up to date), a tap on a button by its key, and what the document says
 //! afterwards. A dialog and a row take presses once they have come to rest.
 
-use bimcraft_core::family::{Category, Expr};
+use openarchistudio_core::family::{Category, Expr};
 use rune::{Env, Runtime, TextEdit};
 
 use crate::app::App;
@@ -45,7 +45,7 @@ fn text_of(rt: &Runtime<App>, key: &str) -> Option<String> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text)
 }
 
-fn form_guids(rt: &Runtime<App>) -> Vec<bimcraft_core::ids::Guid> {
+fn form_guids(rt: &Runtime<App>) -> Vec<openarchistudio_core::ids::Guid> {
     rt.state.families.active_doc().and_then(|d| d.family()).map(|f| f.forms.iter().map(|x| x.guid).collect()).unwrap_or_default()
 }
 
@@ -70,7 +70,7 @@ fn the_window_has_a_ribbon_and_the_properties_of_the_family_itself() {
 #[test]
 fn a_tab_shows_its_panels_and_a_button_opens_its_dialog_and_a_greyed_one_does_nothing() {
     let mut rt = window();
-    // Model Text is Revit's own, which BIMCraft has not: greyed, it does nothing.
+    // Model Text is Revit's own, which OpenArchiStudio has not: greyed, it does nothing.
     tap(&mut rt, "family-ribbon-model-text");
     assert!(
         rt.state.message.is_none() && !rt.state.families.active_doc().is_some_and(|d| d.unsaved()),

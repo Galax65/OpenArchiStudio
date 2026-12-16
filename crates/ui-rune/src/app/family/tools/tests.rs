@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{Category, Expr, Family};
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{Category, Expr, Family};
 use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 
@@ -236,7 +236,7 @@ fn copy_and_paste_follow_the_pointer_and_the_clipboard_is_queued_for_the_system(
     assert!(app.family_copy(false), "{:?}", app.message);
     assert!(app.message.as_deref().is_some_and(|said| said.contains('1')));
     let text = app.take_family_clip_out().expect("its text");
-    assert!(bimcraft_core::family::clipboard::is_family_clipboard(&text));
+    assert!(openarchistudio_core::family::clipboard::is_family_clipboard(&text));
     assert!(app.take_family_clip_out().is_none(), "queued once");
     // Paste by hand: the copies' middle goes where the click is, (300, 300) to (700, 700).
     assert!(app.family_pasted(Some(text.clone()), Paste::Manual));

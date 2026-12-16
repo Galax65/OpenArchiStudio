@@ -2,7 +2,7 @@
 //! Properties; Manage > Fill Patterns: the region types and fill patterns, edited as a draft and applied as one step.
 
 use super::*;
-use bimcraft_core::fills::{HatchLine, Target};
+use openarchistudio_core::fills::{HatchLine, Target};
 
 fn rectangle(h: &mut Harness<BimApp>, a: P2, b: P2) {
     press(h, "Rectangle");
@@ -94,7 +94,7 @@ fn fill_patterns_are_made_and_changed_in_one_step_and_the_region_types_that_fill
 
 #[test]
 fn patterns_come_in_from_a_pat_file_go_out_to_one_and_a_custom_one_is_kept_as_it_came() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-pat-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-pat-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("in.pat");
     std::fs::write(
@@ -117,9 +117,10 @@ fn patterns_come_in_from_a_pat_file_go_out_to_one_and_a_custom_one_is_kept_as_it
     assert_eq!(p.lines[1].dashes, [200.0, -200.0]);
     // And out to a file, read back the same.
     let out = dir.join("out");
-    let drafted: Vec<(String, bimcraft_core::fills::FillPattern)> = m.fill_patterns.iter().map(|(n, p)| (n.clone(), p.clone())).collect();
+    let drafted: Vec<(String, openarchistudio_core::fills::FillPattern)> =
+        m.fill_patterns.iter().map(|(n, p)| (n.clone(), p.clone())).collect();
     h.state_mut().export_patterns(&out, &drafted);
-    let back = bimcraft_core::pat::read_file(&dir.join("out.pat")).unwrap();
+    let back = openarchistudio_core::pat::read_file(&dir.join("out.pat")).unwrap();
     assert!(back.patterns.iter().any(|(n, q)| n == "Herringbone" && q == &h.state().session.model.fill_patterns["Herringbone"]));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -219,7 +220,7 @@ filled_region {{"sketch": [[[4000,1000],[5000,1000]],[[5000,1000],[5000,2000]],[
 
 #[test]
 fn region_sketch_snaps_to_detail_lines_and_existing_region_boundaries() {
-    use bimcraft_core::snap::Kind;
+    use openarchistudio_core::snap::Kind;
     let mut h = app(&format!(
         r#"{BOX}
 detail_line {{"points": [[1000,1000],[5000,1000]]}}
@@ -453,7 +454,7 @@ fn a_custom_pattern_is_made_of_the_lines_picked_cut_to_two_corners_previewed_and
     choose(&mut h, "Pattern 1: Type", "Drafting");
     press(&mut h, "OK");
     let p = &h.state().session.model.fill_patterns["Pattern 1"];
-    let scale = bimcraft_core::graphics::scale_of(&h.state().session.model, h.state().plan_level().unwrap());
+    let scale = openarchistudio_core::graphics::scale_of(&h.state().session.model, h.state().plan_level().unwrap());
     assert_eq!(p.target, Target::Drafting);
     assert!(p.lines.iter().any(|l| (l.spacing - 1000.0 / scale).abs() < 1e-9), "{p:?}");
 }

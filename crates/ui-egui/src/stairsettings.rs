@@ -1,7 +1,7 @@
 //! Stair settings. Geometry belongs to the flight, finishes and drawing conventions to its type.
 use super::*;
 use crate::objects::section;
-use bimcraft_core::model::{Construction, FinishProfile, StairLine, StairType};
+use openarchistudio_core::model::{Construction, FinishProfile, StairLine, StairType};
 const PAGES: [&str; 6] = [
     msg!("Geometry and Positioning"),
     msg!("Structure"),
@@ -62,7 +62,7 @@ impl BimApp {
             .or_else(|| m.default_type("stair").map(str::to_string))
             .unwrap_or_default();
         let kind = m.types.stair.get(&name).cloned().unwrap_or_default();
-        let rules = bimcraft_core::codes::limits_of(m, &name).rules;
+        let rules = openarchistudio_core::codes::limits_of(m, &name).rules;
         self.ac.stair = Some(Dialog {
             id,
             level,

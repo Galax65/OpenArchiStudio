@@ -10,13 +10,13 @@ use crate::control::Control;
 
 /// A window with a control port on any free one, and the file it wrote, in a folder of its own: tests run side by side.
 fn controlled(name: &str) -> (Harness<'static, BimApp>, std::path::PathBuf) {
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-control-{}-{name}", std::process::id())).join("bridge.json");
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-control-{}-{name}", std::process::id())).join("bridge.json");
     let mut h = app(BOX);
     h.state_mut().use_control(Control::start(0, Some(file.clone())).unwrap());
     (h, file)
 }
 
-fn entry(h: &Harness<BimApp>) -> bimcraft_core::bridge::Entry {
+fn entry(h: &Harness<BimApp>) -> openarchistudio_core::bridge::Entry {
     h.state().control.as_ref().unwrap().entry.clone()
 }
 
@@ -66,7 +66,7 @@ fn an_agent_works_on_the_project_the_window_has_open_and_the_user_sees_it_and_ca
     ];
     let replies = ask(&mut h, lines);
     assert_eq!(replies.len(), 4, "{replies:?}");
-    assert_eq!(replies[0]["ok"]["app"], "bimcraft");
+    assert_eq!(replies[0]["ok"]["app"], "openarchistudio");
     assert_eq!(replies[0]["ok"]["project"], json!(h.state().session.model.name));
     assert!(replies[1]["ok"].is_object() && replies[2]["ok"].as_array().is_some_and(|a| a.len() == 2), "{replies:?}");
     assert_eq!(replies[3]["ok"]["counts"]["wall"], json!(walls_before + 3), "the agent sees the window's own project, with what it made");
@@ -88,8 +88,8 @@ fn an_agent_works_on_the_project_the_window_has_open_and_the_user_sees_it_and_ca
 fn the_lifecycle_request_saves_creates_and_opens_files_and_saves_the_window_project_first() {
     let (mut h, file) = controlled("lifecycle");
     let dir = file.parent().unwrap().to_path_buf();
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     let lines = vec![
         request(&h, json!({"op": "lifecycle", "action": "save", "file": a})),
         request(&h, json!({"op": "lifecycle", "action": "new", "file": b, "discard_current": true})),
@@ -107,7 +107,7 @@ fn the_lifecycle_request_saves_creates_and_opens_files_and_saves_the_window_proj
     assert!(!h.state().dirty());
     // A window that lets agents only read replaces nothing.
     h.state_mut().agents.edit = false;
-    let lines = vec![request(&h, json!({"op": "lifecycle", "action": "new", "file": dir.join("c.bimc"), "discard_current": true}))];
+    let lines = vec![request(&h, json!({"op": "lifecycle", "action": "new", "file": dir.join("c.arch"), "discard_current": true}))];
     let replies = ask(&mut h, lines);
     assert!(replies[0]["error"].as_str().unwrap().contains("File > Settings > Agents"), "{replies:?}");
     assert_eq!(h.state().session.path.as_deref(), Some(a.as_path()));
@@ -121,7 +121,7 @@ fn what_would_replace_the_project_an_error_and_a_wrong_token_are_each_turned_awa
     let model = std::sync::Arc::clone(&h.state().session.model);
     let lines = vec![
         request(&h, json!({"op": "execute", "command": "new", "params": {}})),
-        request(&h, json!({"op": "execute", "command": "OPEN", "params": {"path": "/nowhere.bimcraft"}})),
+        request(&h, json!({"op": "execute", "command": "OPEN", "params": {"path": "/nowhere.arch"}})),
         request(&h, json!({"op": "script", "text": "wall {\"points\": [[0, 7000], [5000, 7000]]}\nnew", "atomic": false})),
         request(&h, json!({"op": "execute", "command": "door", "params": {"at": [99000, 99000]}})),
         "{not json".to_string(),
@@ -172,7 +172,7 @@ fn only_a_few_agents_are_held_at_once_and_a_connection_that_says_nothing_holds_a
     drop(held);
     std::thread::sleep(Duration::from_millis(200));
     let lines = vec![request(&h, json!({"op": "hello"}))];
-    assert_eq!(ask(&mut h, lines)[0]["ok"]["app"], "bimcraft");
+    assert_eq!(ask(&mut h, lines)[0]["ok"]["app"], "openarchistudio");
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
@@ -180,10 +180,10 @@ fn only_a_few_agents_are_held_at_once_and_a_connection_that_says_nothing_holds_a
 fn a_request_line_over_the_limit_is_an_error_and_a_line_at_it_is_read() {
     use std::io::Cursor;
     // The reader the connection uses: a line up to the limit comes through; one past it does not, however it ends.
-    let mut ok = vec![b'a'; bimcraft_core::bridge::MAX_LINE - 1];
+    let mut ok = vec![b'a'; openarchistudio_core::bridge::MAX_LINE - 1];
     ok.push(b'\n');
-    assert_eq!(crate::control::read_line(&mut Cursor::new(ok)).unwrap().map(|l| l.len()), Some(bimcraft_core::bridge::MAX_LINE));
-    let long = vec![b'a'; bimcraft_core::bridge::MAX_LINE + 10];
+    assert_eq!(crate::control::read_line(&mut Cursor::new(ok)).unwrap().map(|l| l.len()), Some(openarchistudio_core::bridge::MAX_LINE));
+    let long = vec![b'a'; openarchistudio_core::bridge::MAX_LINE + 10];
     assert!(crate::control::read_line(&mut Cursor::new(long)).is_err());
     assert_eq!(crate::control::read_line(&mut Cursor::new(Vec::new())).unwrap(), None, "the end of what an agent sends");
     assert!(crate::control::read_line(&mut Cursor::new(vec![0xff, 0xfe, b'\n'])).is_err(), "not text");
@@ -191,7 +191,7 @@ fn a_request_line_over_the_limit_is_an_error_and_a_line_at_it_is_read() {
 
 #[test]
 fn a_port_in_use_is_an_error_and_the_bridge_file_is_left_alone() {
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-control-busy-{}", std::process::id())).join("bridge.json");
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-control-busy-{}", std::process::id())).join("bridge.json");
     let first = Control::start(0, Some(file.clone())).unwrap();
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(Control::start(first.entry.port, Some(file.clone())).is_err(), "bound already");
@@ -244,7 +244,7 @@ fn a_request_whose_agent_has_given_up_is_not_done_and_the_next_one_is() {
     let mut h = app(BOX);
     let (control, tx) = Control::detached();
     h.state_mut().use_control(control);
-    let wall = |y: i32| bimcraft_core::bridge::Request::Execute {
+    let wall = |y: i32| openarchistudio_core::bridge::Request::Execute {
         command: "wall".into(),
         params: json!({"points": [[0, y], [5000, y]]}),
         read_only: false,
@@ -278,7 +278,7 @@ fn until(h: &mut Harness<BimApp>, done: impl Fn(&Harness<BimApp>) -> bool) -> bo
 
 #[test]
 fn settings_open_the_port_and_close_it_and_the_view_control_bar_says_how_it_is_in_both_profiles() {
-    for mut h in [app(BOX), bimcraft(BOX)] {
+    for mut h in [app(BOX), openarchistudio(BOX)] {
         assert!(h.query_by_label("Agents: off").is_some(), "the bar says no agent can come in");
         agents_page(&mut h);
         pick(&mut h, Role::CheckBox, "Let agents work on this project");
@@ -304,7 +304,7 @@ fn settings_open_the_port_and_close_it_and_the_view_control_bar_says_how_it_is_i
             std::thread::sleep(Duration::from_millis(2));
         }
         let (held, reply) = agent.join().unwrap();
-        assert!(reply.contains("bimcraft"), "{reply}");
+        assert!(reply.contains("openarchistudio"), "{reply}");
         assert!(until(&mut h, |h| h.query_by_label("Agents: 1 connected").is_some()), "one agent connected");
         drop(held);
         assert!(until(&mut h, |h| h.query_by_label(&listening).is_some()), "the agent has gone");
@@ -337,7 +337,7 @@ fn settings_let_agents_only_read_and_an_agents_edit_comes_back_as_an_error_that_
         request(&h, json!({"op": "execute", "command": "wall", "params": {"points": [[0, 7000], [5000, 7000]]}})),
         request(&h, json!({"op": "script", "text": "inspect\nwall {\"points\": [[0, 8000], [5000, 8000]]}", "atomic": true})),
         request(&h, json!({"op": "execute", "command": "undo"})),
-        request(&h, json!({"op": "execute", "command": "open", "params": {"path": "/nowhere.bimcraft"}})),
+        request(&h, json!({"op": "execute", "command": "open", "params": {"path": "/nowhere.arch"}})),
         request(&h, json!({"op": "execute", "command": "inspect"})),
         request(&h, json!({"op": "execute", "command": "schedule", "params": {"category": "walls"}})),
     ];
@@ -369,7 +369,7 @@ fn settings_let_agents_only_read_and_an_agents_edit_comes_back_as_an_error_that_
 
 #[test]
 fn the_settings_file_keeps_the_agents_port_and_a_window_opens_the_port_it_keeps() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-control-kept-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-control-kept-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let settings = dir.join("settings.json");
     let mut h = app(BOX);
@@ -390,7 +390,7 @@ fn the_settings_file_keeps_the_agents_port_and_a_window_opens_the_port_it_keeps(
     again.run();
     assert!(!again.state().agents.edit);
     let port = entry(&again).port;
-    assert_eq!(bimcraft_core::bridge::read_entry(&bridge).map(|e| e.port), Some(port));
+    assert_eq!(openarchistudio_core::bridge::read_entry(&bridge).map(|e| e.port), Some(port));
     assert!(again.query_by_label(&format!("Agents: port {port}, read-only")).is_some());
     // A port that is taken is said, and the window goes on without one.
     let (mut third, taken) = (app(BOX), std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap());
@@ -404,7 +404,7 @@ fn the_settings_file_keeps_the_agents_port_and_a_window_opens_the_port_it_keeps(
     let read = crate::settings::Settings::from_json(&json!({"agents": {"listen": "yes", "port": 70000, "edit": 1}}), base.clone());
     assert_eq!((read.agents_listen, read.agents_port, read.agents_edit), (base.agents_listen, base.agents_port, base.agents_edit));
     drop(again);
-    assert!(bimcraft_core::bridge::read_entry(&bridge).is_none(), "the window's bridge file goes with it");
+    assert!(openarchistudio_core::bridge::read_entry(&bridge).is_none(), "the window's bridge file goes with it");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -505,8 +505,12 @@ fn desktop_context_waits_for_model_replacement_and_omits_deleted_elements_before
     h.state_mut().use_control(control);
     h.state_mut().session.execute("delete", &json!({"ids": [selected]})).unwrap();
     let (reply, answer) = channel();
-    tx.send(crate::control::Asked { request: bimcraft_core::bridge::Request::Context, reply, abandoned: Arc::new(AtomicBool::new(false)) })
-        .unwrap();
+    tx.send(crate::control::Asked {
+        request: openarchistudio_core::bridge::Request::Context,
+        reply,
+        abandoned: Arc::new(AtomicBool::new(false)),
+    })
+    .unwrap();
     h.step();
     let reply: Value = serde_json::from_str(&answer.recv().unwrap()).unwrap();
     assert_eq!(reply["ok"]["selection"], json!([]));
@@ -515,14 +519,22 @@ fn desktop_context_waits_for_model_replacement_and_omits_deleted_elements_before
     assert!(!h.state().selection.is_empty());
     h.state_mut().session.execute("new", &json!({"name": "Fresh"})).unwrap();
     let (reply, answer) = channel();
-    tx.send(crate::control::Asked { request: bimcraft_core::bridge::Request::Context, reply, abandoned: Arc::new(AtomicBool::new(false)) })
-        .unwrap();
+    tx.send(crate::control::Asked {
+        request: openarchistudio_core::bridge::Request::Context,
+        reply,
+        abandoned: Arc::new(AtomicBool::new(false)),
+    })
+    .unwrap();
     h.step();
     let reply: Value = serde_json::from_str(&answer.recv().unwrap()).unwrap();
     assert!(reply["error"].as_str().unwrap().contains("switching projects"));
     let (reply, answer) = channel();
-    tx.send(crate::control::Asked { request: bimcraft_core::bridge::Request::Context, reply, abandoned: Arc::new(AtomicBool::new(false)) })
-        .unwrap();
+    tx.send(crate::control::Asked {
+        request: openarchistudio_core::bridge::Request::Context,
+        reply,
+        abandoned: Arc::new(AtomicBool::new(false)),
+    })
+    .unwrap();
     h.step();
     let reply: Value = serde_json::from_str(&answer.recv().unwrap()).unwrap();
     assert_eq!(reply["ok"]["project"], "Fresh");

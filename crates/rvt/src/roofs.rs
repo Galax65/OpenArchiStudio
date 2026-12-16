@@ -15,8 +15,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Extrusion, Layer, Roof, RoofType};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Extrusion, Layer, Roof, RoofType};
 
 use crate::curves::first_line;
 use crate::data::newest;

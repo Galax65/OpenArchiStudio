@@ -43,9 +43,8 @@ pub fn request(model: &str, key: &str, history: &[Msg]) -> Request {
         url: URL.into(),
         headers: vec![
             ("Authorization".into(), format!("Bearer {key}")),
-            // Identifies BIMCraft on the router's rankings; harmless to any model.
-            ("X-OpenRouter-Title".into(), "BIMCraft".into()),
-            ("HTTP-Referer".into(), "https://github.com/IPedrax/BIMCraft".into()),
+            // Identifies OpenArchiStudio on the router's rankings; harmless to any model.
+            ("X-OpenRouter-Title".into(), "OpenArchiStudio".into()),
         ],
         body: body.to_string(),
     }

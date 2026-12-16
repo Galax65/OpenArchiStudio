@@ -68,7 +68,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     // The forms of the other commands this kind of entry goes with.
     for (i, &id) in d.info.source.also().iter().enumerate() {
-        let label = bimcraft_core::engine::find(id).map_or_else(|| id.to_string(), |c| t(c.label).to_string());
+        let label = openarchistudio_core::engine::find(id).map_or_else(|| id.to_string(), |c| t(c.label).to_string());
         let open = Button::new(label)
             .on_press(move |s: &mut App| {
                 s.open_command(id);

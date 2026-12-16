@@ -337,10 +337,10 @@ fn the_options_of_a_run_tool_set_its_justification_height_and_type_and_are_its_o
         key(&mut h, Key::Escape);
         press(&mut h, "Structure");
         press(&mut h, "Beam");
-        assert_eq!(h.state().run_justify, bimcraft_core::model::Justify::Top);
+        assert_eq!(h.state().run_justify, openarchistudio_core::model::Justify::Top);
         key(&mut h, Key::Escape);
         from_tab(&mut h, c.tab, c.button);
-        assert_eq!(h.state().run_justify, bimcraft_core::model::Justify::Bottom, "each tool keeps its own");
+        assert_eq!(h.state().run_justify, openarchistudio_core::model::Justify::Bottom, "each tool keeps its own");
     }
 }
 
@@ -710,7 +710,7 @@ fn placed(h: &Harness<BimApp>, family: &str) -> Id {
 
 /// What the plan of Level 1 draws of element `id`, as the window's own view of it shows: its primitives.
 fn drawn_of(h: &Harness<BimApp>, id: Id) -> usize {
-    let d = bimcraft_core::render::plan(&h.state().session.model, 100000, 1600, 1000);
+    let d = openarchistudio_core::render::plan(&h.state().session.model, 100000, 1600, 1000);
     d.owners.iter().filter(|o| **o == Some(id)).count()
 }
 
@@ -731,7 +731,7 @@ fn lighting_hidden_in_visibility_graphics(mut h: Harness<'static, BimApp>) {
     assert_eq!(drawn_of(&h, lamp), 0, "the luminaire is gone from the plan");
     assert!(drawn_of(&h, outlet) > 0 && drawn_of(&h, switch) > 0, "the outlet and the switch stay");
     // Level 2's plan is its own view: its luminaires are not touched.
-    assert!(bimcraft_core::graphics::Look::of(&h.state().session.model, 100001).shows(lamp));
+    assert!(openarchistudio_core::graphics::Look::of(&h.state().session.model, 100001).shows(lamp));
 }
 
 #[test]
@@ -740,8 +740,8 @@ fn hiding_lighting_in_visibility_graphics_hides_the_luminaires_of_the_plan_in_re
 }
 
 #[test]
-fn hiding_lighting_in_visibility_graphics_hides_the_luminaires_of_the_plan_in_bimcraft() {
-    lighting_hidden_in_visibility_graphics(bimcraft(FIXTURES_PLAN));
+fn hiding_lighting_in_visibility_graphics_hides_the_luminaires_of_the_plan_in_openarchistudio() {
+    lighting_hidden_in_visibility_graphics(openarchistudio(FIXTURES_PLAN));
 }
 
 /// A project from before the rows were split, which hid `component` in a view, shows its rows as hidden and lets the view show
@@ -766,8 +766,8 @@ fn an_older_components_override_is_the_rows_of_the_family_categories_in_rev() {
 }
 
 #[test]
-fn an_older_components_override_is_the_rows_of_the_family_categories_in_bimcraft() {
-    an_older_components_override_is_the_rows_of_the_family_categories(bimcraft(FIXTURES_PLAN));
+fn an_older_components_override_is_the_rows_of_the_family_categories_in_openarchistudio() {
+    an_older_components_override_is_the_rows_of_the_family_categories(openarchistudio(FIXTURES_PLAN));
 }
 
 /// A distribution board placed by command, and selected.
@@ -779,7 +779,7 @@ fn board_selected(h: &mut Harness<BimApp>, at: [i32; 2]) -> Id {
     id
 }
 
-fn panel_of(h: &Harness<BimApp>, id: Id) -> Option<bimcraft_core::electrical::Panel> {
+fn panel_of(h: &Harness<BimApp>, id: Id) -> Option<openarchistudio_core::electrical::Panel> {
     match h.state().session.model.elements.get(id) {
         Some(Element::Component(c)) => c.panel.clone(),
         _ => None,
@@ -845,7 +845,7 @@ fn board_and_lamps(h: &mut Harness<BimApp>, n: i32) -> (Id, Vec<Id>) {
     (board, lamps)
 }
 
-fn circuit_of(h: &Harness<BimApp>, id: Id) -> Option<bimcraft_core::electrical::Circuit> {
+fn circuit_of(h: &Harness<BimApp>, id: Id) -> Option<openarchistudio_core::electrical::Circuit> {
     match h.state().session.model.elements.get(id) {
         Some(Element::Circuit(c)) => Some(c.clone()),
         _ => None,

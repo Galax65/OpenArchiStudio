@@ -5,7 +5,7 @@
 //! (`typeprops.rs`). Which fields can be typed is the command's own: a scalar of the entry that the command's params doc names; the
 //! rest is shown. The dialog is `ui/library.rs`, its state `app/library.rs`.
 
-use bimcraft_core::model::Model;
+use openarchistudio_core::model::Model;
 use serde_json::{Map, Value, json};
 
 use crate::forms::Form;
@@ -218,7 +218,7 @@ pub fn deletion(info: &Info, name: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
 
     fn session() -> Session {
         let mut s = Session::new();

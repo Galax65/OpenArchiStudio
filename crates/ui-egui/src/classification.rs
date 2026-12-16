@@ -1,23 +1,23 @@
 //! Manage > Classification Manager: a classification system picked, its tables loaded from the user's files and its
 //! parameters made, then codes given by hand to what's selected, or proposed by the AI assistant's model and reviewed before
 //! they're written. It stays open beside the views, so the selection can change under it. The logic is the core's
-//! (`bimcraft_core::classification`); the model is asked through `bimcraft_assistant`, with the provider, model and key of the
+//! (`openarchistudio_core::classification`); the model is asked through `openarchistudio_assistant`, with the provider, model and key of the
 //! Assistant settings, on a thread of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use bimcraft_assistant::net::Net;
-use bimcraft_assistant::{Chat, Done, MAX_HISTORY, Msg, Provider, Usage, complete};
-use bimcraft_core::classification::{self as cls, Brief, BriefAsk, Proposal, SystemDef, Table};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Model, Scope};
-use bimcraft_i18n::msg;
 use egui::{
     Align, Button, Color32, ComboBox, Context, CursorIcon, Frame, Grid, Layout, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
     WidgetInfo, WidgetType, vec2,
 };
+use openarchistudio_assistant::net::Net;
+use openarchistudio_assistant::{Chat, Done, MAX_HISTORY, Msg, Provider, Usage, complete};
+use openarchistudio_core::classification::{self as cls, Brief, BriefAsk, Proposal, SystemDef, Table};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Model, Scope};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -855,7 +855,7 @@ impl BimApp {
         }
     }
 
-    /// The instructions and the whole brief on the clipboard, for an agent BIMCraft can't run.
+    /// The instructions and the whole brief on the clipboard, for an agent OpenArchiStudio can't run.
     fn classification_copy_brief(&mut self, ctx: &Context, d: &mut ClassificationManager) {
         let ask = BriefAsk {
             tables: d.tables_on.iter().cloned().collect(),

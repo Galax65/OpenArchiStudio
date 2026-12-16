@@ -1,12 +1,12 @@
 //! Underlays in the window: another view drawn under (or over) the plan on screen, as Archicad's Trace & Reference, after egui's
-//! `underlay.rs`. What it is and how it is drawn are the core's (`bimcraft_core::underlay`; the `underlay` command sets it, saved with the
+//! `underlay.rs`. What it is and how it is drawn are the core's (`openarchistudio_core::underlay`; the `underlay` command sets it, saved with the
 //! view); this asks for it (Show as Underlay in the Project Browser's menu), and draws it through the camera when the plan is drawn
 //! (`App::redraw`), as the plan's own drawing is. Plans only: a section's or an elevation's underlay is the core's, not drawn here yet.
 //! A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::Drawing;
-use bimcraft_core::underlay;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::Drawing;
+use openarchistudio_core::underlay;
 use serde_json::{Value, json};
 
 use super::App;

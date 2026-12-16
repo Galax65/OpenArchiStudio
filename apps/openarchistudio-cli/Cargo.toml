@@ -1,0 +1,37 @@
+[package]
+name = "openarchistudio-cli"
+description = "OpenArchiStudio command line, conversion and MCP server"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Reads Revit's .rvt and .rfa files. That code is ported from rvt-rs and is Apache-2.0 only (docs/rvt-provenance.md),
+# so a build without it, which keeps the repository's MIT OR Apache-2.0, is `--no-default-features`.
+default = ["rvt", "dwg"]
+rvt = ["dep:openarchistudio-rvt"]
+# Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
+dwg = ["dep:openarchistudio-dwg"]
+
+[dependencies]
+cap = { workspace = true }
+sysinfo = { workspace = true }
+openarchistudio-core = { workspace = true }
+openarchistudio-plugin = { workspace = true }
+# PyAddins: the user's Python scripts, which the MCP server writes and runs for agents.
+openarchistudio-pyaddins = { workspace = true }
+openarchistudio-rvt = { workspace = true, optional = true }
+openarchistudio-dwg = { workspace = true, optional = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# DWG files made from DXF text, for the test of the child that reads them.
+openarchistudio-dwg = { workspace = true, features = ["testing"] }
+# Synthetic Revit-shaped files for the tests of `info`.
+openarchistudio-rvt = { workspace = true, features = ["testing"] }

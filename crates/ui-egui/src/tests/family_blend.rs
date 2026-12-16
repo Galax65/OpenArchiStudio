@@ -6,9 +6,9 @@
 //! every part, and Edit Vertices' twist is kept.
 use super::preview_visibility::Pictures;
 use super::*;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::views::{Side, Which};
 use egui::accesskit::Role;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::views::{Side, Which};
 
 const FAMILY: &str = r#"family {"name": "Box", "category": "generic", "parameters": [{"name": "Width", "value": 400}], "types": {"T": {}}, "forms": [{"profile": [[2000, 2000], [2400, 2000], [2400, 2300], [2000, 2300]], "from": 0, "to": 300}]}"#;
 
@@ -213,10 +213,10 @@ fn a_swept_blend_takes_one_line_and_two_profiles_and_a_void_cuts() {
 /// A blend, a sweep along an L and a swept blend along an arc, side by side.
 const SHOWN: &str = r#"family {"name": "Forms", "category": "generic", "types": {"T": {}}, "forms": [ {"sketch": [{"start": [-2600, -400], "end": [-1800, -400]}, {"start": [-1800, -400], "end": [-1800, 400]}, {"start": [-1800, 400], "end": [-2600, 400]}, {"start": [-2600, 400], "end": [-2600, -400]}], "top": [{"centre": [-2200, 0], "radius": 200}], "from": 0, "to": 900}, {"sketch": [{"start": [-800, -600], "end": [600, -600]}, {"start": [600, -600], "end": [600, 600]}], "sweep": {"profile": [{"start": [-100, 0], "end": [100, 0]}, {"start": [100, 0], "end": [100, 300]}, {"start": [100, 300], "end": [-100, 300]}, {"start": [-100, 300], "end": [-100, 0]}]}}, {"sketch": [{"start": [1600, -600], "end": [1600, 600], "turn": -120}], "sweep": {"profile": [{"start": [-200, 0], "end": [200, 0]}, {"start": [200, 0], "end": [200, 400]}, {"start": [200, 400], "end": [-200, 400]}, {"start": [-200, 400], "end": [-200, 0]}], "end": [{"centre": [0, 100], "radius": 100}]}}, {"sketch": [{"centre": [0, 1600], "radius": 500}], "sweep": {"profile": [{"centre": [0, 100], "radius": 80}]}}]}"#;
 
-/// Each form in plan, an elevation and {3D}, and each in sketch mode, saved where `BIMCRAFT_F6_DUMP` says (only then).
+/// Each form in plan, an elevation and {3D}, and each in sketch mode, saved where `OPENARCHISTUDIO_F6_DUMP` says (only then).
 #[test]
 fn family_blend_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_F6_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F6_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(SHOWN);
     h.set_size(vec2(1600.0, 1000.0));

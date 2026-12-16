@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::Val;
-use bimcraft_core::family::clipboard::Clip;
+use openarchistudio_core::family::Val;
+use openarchistudio_core::family::clipboard::Clip;
 
 use super::clip::Pasting;
 use super::measure::Measuring;

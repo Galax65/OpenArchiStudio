@@ -5,7 +5,7 @@ use crate::lang::{self, Lang, Script};
 use crate::settings::language_in;
 
 fn settings_file(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("bimcraft-ui-chinese-{}-{name}", std::process::id())).join("settings.json")
+    std::env::temp_dir().join(format!("openarchistudio-ui-chinese-{}-{name}", std::process::id())).join("settings.json")
 }
 
 #[test]

@@ -1,9 +1,9 @@
 //! Tab's tangent chain (ТЗ-052): a line's chain of lines meeting it at shared ends, lit whole, taken by a click or Enter,
-//! and kept to its own category. The chain builder itself is the core's (`bimcraft_core::chain`).
+//! and kept to its own category. The chain builder itself is the core's (`openarchistudio_core::chain`).
 
 use super::*;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::views::Which;
 
 /// Four detail lines making a rectangle, separate elements as the Line tool makes them.
 fn detailed() -> Harness<'static, BimApp> {

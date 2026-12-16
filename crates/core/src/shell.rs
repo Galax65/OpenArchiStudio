@@ -1,4 +1,4 @@
-//! The roof a building's tags ask for, as the roofs BIMCraft makes: flat, hipped (a pyramid is a hip on a square) and gabled. Pure:
+//! The roof a building's tags ask for, as the roofs OpenArchiStudio makes: flat, hipped (a pyramid is a hip on a square) and gabled. Pure:
 //! `building_shell` turns the plan this makes into a roof. A footprint is a ring of points in mm; nothing here touches a model.
 
 use crate::geom::{self, P2};
@@ -6,7 +6,7 @@ use crate::geom::{self, P2};
 /// The slope, degrees, of a pitched roof that is told neither its angle nor its height.
 pub const DEFAULT_SLOPE: f64 = 30.0;
 
-/// A roof as BIMCraft makes it.
+/// A roof as OpenArchiStudio makes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
     Flat,
@@ -70,7 +70,7 @@ pub fn rectangle(ring: &[P2]) -> Option<Rectangle> {
 }
 
 /// The roof asked for by `roof:shape` (`tag`) and `roof:orientation` (`orientation`: `along`, the ridge parallel to the footprint's
-/// longer side, which is what none means, or `across`), over `ring`. A shape BIMCraft does not make is a flat roof, and a gabled roof over a
+/// longer side, which is what none means, or `across`), over `ring`. A shape OpenArchiStudio does not make is a flat roof, and a gabled roof over a
 /// footprint that is not near a rectangle is a hipped one; each is said in the notes.
 pub fn plan(ring: &[P2], tag: &str, orientation: &str) -> Plan {
     let tag = tag.trim().to_lowercase();

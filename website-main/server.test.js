@@ -56,7 +56,7 @@ const checks = {
     assert.equal(d.status, 307);
     assert.match(d.headers.location, /^https:\/\/discord\.gg\//);
     const w = await raw("/wiki/Features");
-    assert.equal(w.headers.location, "https://github.com/IPedrax/BIMCraft/wiki/Features");
+    assert.equal(w.headers.location, "/download#build");
     const p = await raw("/downloads");
     assert.deepEqual([p.status, p.headers.location], [308, "/download"]);
   },
@@ -91,7 +91,7 @@ const checks = {
     ]) {
       const r = await raw(path);
       assert.ok(r.status === 404 || r.status === 308, `${path} gave ${r.status}`);
-      assert.doesNotMatch(r.body, /createApp|"redirects"|BIMCRAFT_|services:/, path);
+      assert.doesNotMatch(r.body, /createApp|"redirects"|OPENARCHISTUDIO_|services:/, path);
     }
   },
   async "a path that could leave the site is refused"() {

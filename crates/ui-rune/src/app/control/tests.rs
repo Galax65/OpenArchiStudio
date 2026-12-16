@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::bridge::{Entry, Request};
-use bimcraft_core::family::Category;
-use bimcraft_core::model::Element;
-use bimcraft_core::schedule;
-use bimcraft_update::testing::{Fake, Scratch, release_json};
-use bimcraft_update::{Handover, LATEST_URL, Target, Updater, Version};
+use openarchistudio_core::bridge::{Entry, Request};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::schedule;
+use openarchistudio_update::testing::{Fake, Scratch, release_json};
+use openarchistudio_update::{Handover, LATEST_URL, Target, Updater, Version};
 use serde_json::{Value, json};
 
 use super::*;
@@ -24,7 +24,7 @@ use crate::app::updater::Press;
 
 /// A folder of a test's own: tests run side by side.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-agents-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-agents-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
     dir
@@ -135,7 +135,7 @@ fn an_agent_works_on_the_project_the_window_has_open_and_the_user_sees_it_and_ca
     ];
     let replies = ask(&mut app, lines);
     assert_eq!(replies.len(), 4, "{replies:?}");
-    assert_eq!(replies[0]["ok"]["app"], "bimcraft");
+    assert_eq!(replies[0]["ok"]["app"], "openarchistudio");
     assert_eq!(replies[0]["ok"]["project"], json!(app.session.model.name));
     assert!(replies[1]["ok"].is_object() && replies[2]["ok"].as_array().is_some_and(|a| a.len() == 2), "{replies:?}");
     assert_eq!(replies[3]["ok"]["counts"]["wall"], json!(before + 3), "the agent sees the window's own project, with what it made");
@@ -173,7 +173,7 @@ fn what_would_replace_the_project_an_error_and_a_line_that_is_no_request_are_eac
     let model = Arc::clone(&app.session.model);
     let lines = vec![
         request(&app, json!({"op": "execute", "command": "new", "params": {}})),
-        request(&app, json!({"op": "execute", "command": "OPEN", "params": {"path": "/nowhere.bimcraft"}})),
+        request(&app, json!({"op": "execute", "command": "OPEN", "params": {"path": "/nowhere.arch"}})),
         request(&app, json!({"op": "script", "text": "wall {\"points\": [[0, 7000], [5000, 7000]]}\nnew", "atomic": false})),
         request(&app, json!({"op": "execute", "command": "door", "params": {"at": [99000, 99000]}})),
         "{not json".to_string(),
@@ -197,7 +197,7 @@ fn a_window_that_lets_agents_only_read_refuses_their_edits_says_why_and_still_an
         request(&app, json!({"op": "execute", "command": "wall", "params": {"points": [[0, 7000], [5000, 7000]]}})),
         request(&app, json!({"op": "script", "text": "inspect\nwall {\"points\": [[0, 8000], [5000, 8000]]}", "atomic": true})),
         request(&app, json!({"op": "execute", "command": "undo"})),
-        request(&app, json!({"op": "execute", "command": "open", "params": {"path": "/nowhere.bimcraft"}})),
+        request(&app, json!({"op": "execute", "command": "open", "params": {"path": "/nowhere.arch"}})),
         request(&app, json!({"op": "execute", "command": "inspect"})),
         request(&app, json!({"op": "context"})),
     ];
@@ -256,7 +256,8 @@ fn a_frame_answers_so_many_requests_and_asks_to_come_back_for_the_rest() {
 /// An updater that has downloaded 0.5.0 and been told to install it: the hand-over is a stand-in.
 fn installing(scratch: &Scratch) -> Updater {
     const INSTALLER: &[u8] = b"pretend this is an installer";
-    let url = format!("https://github.com/IPedrax/BIMCraft/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
+    let url =
+        format!("https://github.com/OpenArchiStudio/OpenArchiStudio/releases/download/v0.5.0/{}", Target::Windows.asset_name("0.5.0"));
     let net = Arc::new(Fake::default().answer(LATEST_URL, release_json("v0.5.0", Some(INSTALLER))).answer(&url, INSTALLER));
     let mut u = Updater::new(net, Version::new(0, 4, 0), Some(scratch.0.join("update.json")), || {})
         .inline()
@@ -302,7 +303,7 @@ fn the_window_says_how_many_agents_are_connected_and_draws_again_when_one_comes_
         (writer, reader, reply)
     });
     let (writer, reader, reply) = serve(&mut app, agent);
-    assert!(reply.contains("bimcraft"), "{reply}");
+    assert!(reply.contains("openarchistudio"), "{reply}");
     assert!(until(&mut app, |a| a.agents_state() == "Agents: 1 connected"), "{}", app.agents_state());
     // The window has seen it, so that the next change it is told of is the agent's going.
     app.control_pump();

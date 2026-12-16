@@ -1,7 +1,7 @@
-# BIMCraft ui translations for Russian.
+# OpenArchiStudio ui translations for Russian.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 msgid ""
-msgstr "Project-Id-Version: BIMCraft\nLanguage: ru\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr "Project-Id-Version: OpenArchiStudio\nLanguage: ru\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #: crates/ui-egui/src/lib.rs:720
 msgid " Left out: {}{}."
@@ -1769,8 +1769,8 @@ msgstr "При размещении каждого экземпляра адап
 
 #: crates/ui-egui/src/control.rs:308
 #: crates/ui-rune/src/app/control.rs:58
-msgid "An agent can work on this project: bimcraft-cli mcp --connect {}"
-msgstr "Команда подключения агента к проекту: bimcraft-cli mcp --connect {}"
+msgid "An agent can work on this project: openarchistudio-cli mcp --connect {}"
+msgstr "Команда подключения агента к проекту: openarchistudio-cli mcp --connect {}"
 
 #: crates/ui-rune/src/family/sketch/dims.rs:90
 msgid "An aligned dimension measures straight lines: pick two that are parallel."
@@ -2541,7 +2541,7 @@ msgstr "Ресурсы OpenArchiStudio"
 msgid "OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
 msgstr "Имя «{}» недопустимо в папке скриптов OpenArchiStudio. Используйте буквы, цифры, пробелы, _ и -."
 
-#: apps/bimcraft/src/startup.rs:163
+#: apps/openarchistudio/src/startup.rs:163
 msgid "OpenArchiStudio couldn't start"
 msgstr "Не удалось запустить OpenArchiStudio"
 
@@ -11752,8 +11752,8 @@ msgid "PLN import requires a local project."
 msgstr "Для импорта PLN откройте локальный проект."
 
 #: crates/ui-egui/src/opening.rs
-msgid "Opened {} as a new project. Save as .bimc to keep it."
-msgstr "Файл {} открыт как новый проект. Сохраните его в формате .bimc."
+msgid "Opened {} as a new project. Save as .arch to keep it."
+msgstr "Файл {} открыт как новый проект. Сохраните его в формате .arch."
 
 #: crates/ui-egui/src/opening.rs
 msgid "Objects shown by size only: {}."
@@ -13294,8 +13294,8 @@ msgstr "Прослушивать адрес:"
 
 #: crates/ui-egui/src/settings.rs:1164
 #: crates/ui-rune/src/ui/control.rs:41
-msgid "Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}"
-msgstr "Прослушивается 127.0.0.1, порт {}. Команда для подключения агентов: bimcraft-cli mcp --connect {}"
+msgid "Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}"
+msgstr "Прослушивается 127.0.0.1, порт {}. Команда для подключения агентов: openarchistudio-cli mcp --connect {}"
 
 #: crates/core/src/fixtures.rs:289
 #: crates/ui-egui/src/properties.rs:4696
@@ -16566,8 +16566,8 @@ msgid "Opens"
 msgstr "Открывается"
 
 #: crates/ui-egui/src/settings.rs:1145
-msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
-msgstr "Открывает порт управления сейчас и при каждом запуске OpenArchiStudio. Команда подключения — bimcraft-cli mcp --connect. Доступ возможен только с этого компьютера по токену из файла bridge.json рядом с избранным"
+msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with openarchistudio-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
+msgstr "Открывает порт управления сейчас и при каждом запуске OpenArchiStudio. Команда подключения — openarchistudio-cli mcp --connect. Доступ возможен только с этого компьютера по токену из файла bridge.json рядом с избранным"
 
 #: crates/ui-egui/src/updates.rs:100
 msgid "Opens the release page on GitHub. This copy can't update itself."
@@ -18757,7 +18757,7 @@ msgstr "Профиль 2"
 msgid "Profile 2: sketch the profile at the path's end, square to it"
 msgstr "Профиль 2: начертите профиль перпендикулярно траектории в её конце"
 
-#: apps/bimcraft/src/main.rs:486
+#: apps/openarchistudio/src/main.rs:486
 #: crates/core/src/title_starters.rs:35
 #: crates/core/src/title_starters.rs:55
 #: crates/core/src/title_starters.rs:75
@@ -24505,8 +24505,8 @@ msgid "The contour was cancelled."
 msgstr "Построение контура отменено."
 
 #: crates/ui-egui/src/control.rs:403
-msgid "The control port, through which an agent works on this project (bimcraft-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
-msgstr "Состояние порта управления проектом (bimcraft-cli mcp --connect), число подключённых агентов и режим доступа. Щёлкните, чтобы открыть «Файл → Настройки → Агенты»"
+msgid "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
+msgstr "Состояние порта управления проектом (openarchistudio-cli mcp --connect), число подключённых агентов и режим доступа. Щёлкните, чтобы открыть «Файл → Настройки → Агенты»"
 
 #: crates/core/src/codes.rs:580
 msgid "The current each cable carries, the corrections for heat, grouping and soil, voltage drop, cable sizes and breakers."
@@ -25641,8 +25641,8 @@ msgid "Thinking"
 msgstr "Обдумываю ответ"
 
 #: crates/ui-egui/src/site/mod.rs:220
-msgid "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
-msgstr "У OpenArchiStudio нет доступа к сети. Задана переменная BIMCRAFT_NO_NETWORK или приложение работает в изолированной среде без сети."
+msgid "This OpenArchiStudio has no network access (OPENARCHISTUDIO_NO_NETWORK is set, or it runs in a sandbox that has none)."
+msgstr "У OpenArchiStudio нет доступа к сети. Задана переменная OPENARCHISTUDIO_NO_NETWORK или приложение работает в изолированной среде без сети."
 
 #: crates/ui-egui/src/site/mod.rs:356
 #: crates/ui-egui/src/site/mod.rs:403
@@ -29728,7 +29728,7 @@ msgstr "{3D}"
 msgid "{number} is the view's Number in Properties, or Numbering: Automatic."
 msgstr "{number} — номер вида из свойств или результат автоматической нумерации."
 
-#: apps/bimcraft/src/startup.rs:157
+#: apps/openarchistudio/src/startup.rs:157
 msgid "{}\n\nThe details are in {}."
 msgstr "{}\n\nПодробности в файле «{}»."
 

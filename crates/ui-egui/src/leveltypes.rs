@@ -1,10 +1,10 @@
 //! Type Properties of spot elevations and levels, the dialogs Edit Type opens for them: units and places, the marker and
 //! whether a level's name shows, and the lettering of the label. A preview reads three heights as the type does.
 
-use bimcraft_core::elevation_types::{ElevationFormat, LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::units::Units;
 use egui::{ComboBox, Context, DragValue, Id as UiId, RichText, TextEdit};
+use openarchistudio_core::elevation_types::{ElevationFormat, LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -71,7 +71,7 @@ fn text_rows(tb: &mut Table, f: &mut TextForm<'_>, find: &mut String, fonts: &[S
             .response
             .labelled_by(l)
     });
-    let drawn = bimcraft_core::text::resolve(f.font, false, false);
+    let drawn = openarchistudio_core::text::resolve(f.font, false, false);
     if !drawn.family().eq_ignore_ascii_case(f.font.trim()) {
         tb.shown("", &tf("Not on this system: drawn with {}", &[drawn.family()]));
     }
@@ -85,7 +85,8 @@ fn text_rows(tb: &mut Table, f: &mut TextForm<'_>, find: &mut String, fonts: &[S
 
 fn preview(tb: &mut Table, m: &Model, format: ElevationFormat, level: bool) {
     tb.group("Preview");
-    let signs = if level { bimcraft_core::elevation_types::level_signs(m) } else { bimcraft_core::elevation_types::spot_signs(m) };
+    let signs =
+        if level { openarchistudio_core::elevation_types::level_signs(m) } else { openarchistudio_core::elevation_types::spot_signs(m) };
     let values = [0.0, 3600.0, -450.0].map(|z| format.text(z, m.units, m.decimals, &signs));
     tb.shown(t("Preview"), &values.join("   "));
 }
@@ -162,7 +163,7 @@ impl BimApp {
         let Some(mut d) = self.spot_elevation_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.spot_elevation_types.keys().cloned().collect();
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
         let locked = model.standard_locked() || model.adopt_dimension_types;
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let mut duplicate = false;
@@ -308,7 +309,7 @@ impl BimApp {
         let Some(mut d) = self.level_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.level_types.keys().cloned().collect();
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
         let locked = model.standard_locked() || model.adopt_dimension_types;
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let mut duplicate = false;

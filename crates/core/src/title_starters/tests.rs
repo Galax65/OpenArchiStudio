@@ -118,7 +118,7 @@ fn a_starters_family_is_kept_in_the_file_and_its_sheets_with_it() {
     run(&mut s, "title_block", json!({"starter": "ASME Y14.1 A-B"}));
     run(&mut s, "sheet", json!({"number": "A101", "size": "ANSI B", "title_block": "ASME Y14.1 A-B"}));
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("stamps.bimc");
+    let path = dir.path().join("stamps.arch");
     run(&mut s, "save", json!({"path": path}));
     let mut t = Session::new();
     let opened = run(&mut t, "open", json!({"path": path}));

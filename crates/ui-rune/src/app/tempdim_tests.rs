@@ -1,6 +1,6 @@
 //! The temporary dimensions through the app, with no window: made for the selection, typed into and committed.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::tempdim::Edit;

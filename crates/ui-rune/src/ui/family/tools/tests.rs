@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::family::select::Picked;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::select::Picked;
 use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use serde_json::json;
 
@@ -81,8 +81,8 @@ fn at(rt: &Runtime<App>, x: f64, y: f64) -> (f32, f32) {
 }
 
 fn first_corner(rt: &Runtime<App>, i: usize) -> [f64; 2] {
-    use bimcraft_core::family::Expr;
-    use bimcraft_core::family::sketch::FormCurve;
+    use openarchistudio_core::family::Expr;
+    use openarchistudio_core::family::sketch::FormCurve;
     let family = rt.state.families.active_doc().and_then(|d| d.family()).expect("a family");
     match &family.forms[i].sketch[0].curve {
         FormCurve::Line { start: [Expr::Number(x), Expr::Number(y)], .. } => [*x, *y],
@@ -192,7 +192,7 @@ fn ctrl_c_and_ctrl_v_go_through_the_system_clipboard_and_a_click_puts_the_copy_d
     });
     press(&mut rt, Key::Command('c'), ctrl);
     let text = mem.text().map(|t| t.to_string()).expect("the system clipboard holds the copy");
-    assert!(bimcraft_core::family::clipboard::is_family_clipboard(&text), "{text:.40}");
+    assert!(openarchistudio_core::family::clipboard::is_family_clipboard(&text), "{text:.40}");
     press(&mut rt, Key::Command('v'), ctrl);
     assert!(matches!(hand(&rt), Some(Hand::Paste(_))), "the paste follows the pointer: {:?}", rt.state.message);
     let to = at(&rt, 500.0, 300.0);

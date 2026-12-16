@@ -1,7 +1,7 @@
 //! The Work Plane dialog's state through the app, with no window: the engine keeps the plane, the dialog names it, sets another and
 //! dissociates it; and the Reference Plane tool makes the planes it can be set on.
 
-use bimcraft_core::geom::P2;
+use openarchistudio_core::geom::P2;
 use rune::TextEdit;
 use serde_json::json;
 

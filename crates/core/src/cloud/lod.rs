@@ -425,7 +425,7 @@ fn copy_file(from: &Path, to: &Path, progress: Option<&crate::progress::Progress
     let mut src = std::fs::File::open(from).map_err(|e| format!("{}: {e}", from.display()))?;
     let total = src.metadata().map_err(|e| format!("{}: {e}", from.display()))?.len();
     if let Some(p) = progress {
-        p.stage(bimcraft_i18n::ui_msg!("Copying the index"), total);
+        p.stage(openarchistudio_i18n::ui_msg!("Copying the index"), total);
         p.check()?;
     }
     let mut dst = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
@@ -457,7 +457,7 @@ mod tests {
     use crate::cloud::index::{Input, Tuning, build_tuned};
 
     pub(crate) fn built(name: &str, n: usize) -> (PathBuf, IndexRef) {
-        let dir = std::env::temp_dir().join(format!("bimcraft-lod-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-lod-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("scan.bimpc");
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn a_path_is_kept_from_the_project_folder() {
-        let project = Path::new("/work/house.bimc");
+        let project = Path::new("/work/house.arch");
         assert_eq!(relative(Path::new("/work/house_clouds/a.bimpc"), Some(project)), "house_clouds/a.bimpc");
         assert_eq!(resolve("house_clouds/a.bimpc", Some(project)), Path::new("/work/house_clouds/a.bimpc"));
         assert_eq!(relative(Path::new("/else/a.bimpc"), Some(project)), "/else/a.bimpc");

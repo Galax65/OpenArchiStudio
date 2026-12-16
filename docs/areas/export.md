@@ -1,11 +1,11 @@
 # Export
 
-Every file the project is written out as, other than its own `.bimcraft`, goes through one engine: `crates/core/src/export/`.
+Every file the project is written out as, other than its own `.arch`, goes through one engine: `crates/core/src/export/`.
 The `export` command, `save` to an `.ifc` or a `.pdf`, and the desktop's File > Export… all call it, so a format added there
 reaches every front end. An export, and a `.bimt` template, is a copy: it leaves the session with its own file and its unsaved
-changes (`Session::dirty`). Only saving a project file (`.bimc`, `.bimcraft`, `.json`) sets the session's file and makes it clean.
+changes (`Session::dirty`). Only saving a project file (`.arch`, `.json`) sets the session's file and makes it clean.
 
-## The engine (`bimcraft-core`)
+## The engine (`openarchistudio-core`)
 
 - **A source and a format.** A source is a view (a plan, a section, an elevation, a 3D view), a sheet, a schedule, or the
   whole project (`Kind`). A format (`Format`, one file each in `export/formats/`) says what content it takes (`Takes`: a
@@ -75,7 +75,7 @@ are in cubic millimetres.
 - `bcf_read {"path":"review.bcfzip"}` lists topic details and viewpoints. `bcf_view {"path":"review.bcfzip","topic":"<GUID>"}`
   creates a project 3D view and returns which selected components were found. Add `viewpoint` to choose a particular camera.
 
-Viewpoint positions use the IFC internal origin. On opening a viewpoint, BIMCraft applies the camera, component selection
+Viewpoint positions use the IFC internal origin. On opening a viewpoint, OpenArchiStudio applies the camera, component selection
 and host component visibility. It lists unknown or ambiguous component references. Camera roll, linked visibility overrides,
 clipping planes, colours and issue editing are outside the current viewer.
 
@@ -118,14 +118,14 @@ ezdxf's audit, IFC4.3 and IFC2x3 with IfcOpenShell (CI validates `coverage-4x3.i
   the margin, along each edge of the printable area that meets another page of a tiled drawing. The `a` levels (tagged) are
   not offered: a drawing has no reading order to tag.
   `creator` and `producer` in the same `pdf` object set the document's Creator and Producer in both Info and XMP
-  (PDF/A-4 and ordinary PDF 2.0 have XMP only). Left out or `null`, they stay `BIMCraft` and `BIMCraft <version>`;
+  (PDF/A-4 and ordinary PDF 2.0 have XMP only). Left out or `null`, they stay `OpenArchiStudio` and `OpenArchiStudio <version>`;
   an empty or whitespace-only string omits the entry; any other string is used as given. These options also belong to
   a publishing entry's `options.pdf` and are saved only when set.
 
   For example, from the CLI:
 
   ```sh
-  bimcraft-cli run --sample --cmd \
+  openarchistudio-cli run --sample --cmd \
     'export {"format":"pdf","view":"Level 1","path":"plan.pdf","pdf":{"creator":"Drawing tool","producer":""}}'
   ```
 

@@ -1,8 +1,8 @@
 //! The tools through the app, with no window: clicks at model points, the commands the core runs, the status bar's message, undo.
 
-use bimcraft_core::draw::Shape;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::draw::Shape;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::select::How;
@@ -374,7 +374,7 @@ fn a_wall_ghost_is_as_thick_as_its_type_and_a_door_or_a_column_stands_where_the_
     click(&mut app, A);
     hover(&mut app, B);
     let ghost = app.shape_preview();
-    assert!(matches!(ghost.as_slice(), [bimcraft_core::curves::Curve::Poly { closed: true, .. }]), "the wall's outline: {ghost:?}");
+    assert!(matches!(ghost.as_slice(), [openarchistudio_core::curves::Curve::Poly { closed: true, .. }]), "the wall's outline: {ghost:?}");
     app.set_tool("wall");
     app.set_tool("column");
     hover(&mut app, A);

@@ -61,7 +61,7 @@ fn visibility_graphics_lists_cameras_among_the_annotation_categories() {
 
 #[test]
 fn a_hidden_camera_is_not_snapped_to() {
-    use bimcraft_core::snap::Kind;
+    use openarchistudio_core::snap::Kind;
     let (mut h, _) = with_camera();
     tool(&mut h, "Wall");
     let on_eye =

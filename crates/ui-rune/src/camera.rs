@@ -2,8 +2,8 @@
 //! [`View`] is what `render::draw` takes; a camera makes one for the canvas's size, and pans and zooms by moving its centre and
 //! scale. Every number that comes in is a pointer's or a wheel's, so none is trusted: a camera never holds a non-finite value.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::render::View;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::render::View;
 
 /// Pixels (points, in Rune) to a millimetre, at the farthest in and out: a plan of a whole country and a hair of a wall.
 pub const MIN_SCALE: f64 = 1e-5;

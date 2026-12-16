@@ -21,7 +21,7 @@ fn family_dialog(units: &str) -> Harness<'static, BimApp> {
 
 fn family_value(h: &Harness<BimApp>, name: &str) -> f64 {
     match h.state().session.model.families["Precision Block"].values("A", &Default::default()).unwrap()[name] {
-        bimcraft_core::family::Val::Number(x) => x,
+        openarchistudio_core::family::Val::Number(x) => x,
         _ => panic!("expected a numeric parameter"),
     }
 }
@@ -61,13 +61,13 @@ fn precision_fractional_lengths_survive_unit_changes_noop_history_and_reopen() {
         h.state_mut().session.execute("redo", &json!({})).unwrap();
         assert_eq!(family_value(&h, "Width"), 28.575);
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("fractional.bimc");
+        let path = folder.path().join("fractional.arch");
         h.state_mut().session.execute("save", &json!({"path":path})).unwrap();
         let mut reopened = Session::new();
         reopened.execute("open", &json!({"path":path})).unwrap();
         let values = reopened.model.families["Precision Block"].values("A", &Default::default()).unwrap();
-        assert_eq!(values["Gap"], bimcraft_core::family::Val::Number(original));
-        assert_eq!(values["Width"], bimcraft_core::family::Val::Number(28.575));
+        assert_eq!(values["Gap"], openarchistudio_core::family::Val::Number(original));
+        assert_eq!(values["Width"], openarchistudio_core::family::Val::Number(28.575));
         h.state_mut().session.execute("undo", &json!({})).unwrap();
         assert_eq!(family_value(&h, "Width"), 55.0);
     }
@@ -127,7 +127,7 @@ units {"length":"m"}"#,
 
 #[test]
 fn precision_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_PRECISION_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_PRECISION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (profile, name) in [(true, "compact"), (false, "floating")] {
         for (theme, light_canvas, look) in
@@ -165,7 +165,7 @@ fn precision_family_other_field_cancel_history_and_reopen() {
     h.state_mut().run("redo", json!({}));
     assert_eq!(family_value(&h, "Width"), 125.0);
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("precision.bimc");
+    let path = folder.path().join("precision.arch");
     h.state_mut().session.execute("save", &json!({"path":path})).unwrap();
     let mut reopened = Session::new();
     reopened.execute("open", &json!({"path":path})).unwrap();

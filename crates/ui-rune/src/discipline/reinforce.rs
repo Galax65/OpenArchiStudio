@@ -3,9 +3,9 @@
 //! checks them, so a refusal is the command's words, said inside the dialog. Presets save and load the fields for a kind of host. The groups
 //! of fields for each kind are the removed egui dialog's, kept here as data.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::units::Units;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Value, json};
 

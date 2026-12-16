@@ -2,7 +2,7 @@
 //! (`DoorRules`) and rooms (`RoomRules`). Each check reads the element alone, its layout or its room's region: fast and local,
 //! as every code check must be (`docs/areas/building-codes.md`). Nothing is refused: what is outside a rule is a finding.
 
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 use serde::{Deserialize, Serialize};
 
 use super::{Discipline, Finding, Section};

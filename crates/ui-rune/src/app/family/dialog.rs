@@ -11,9 +11,9 @@
 
 use std::path::PathBuf;
 
-use bimcraft_core::engine::Mark;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
+use openarchistudio_core::engine::Mark;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -91,7 +91,7 @@ impl Host for DocHost<'_> {
         made
     }
 
-    fn plugins(&self) -> &bimcraft_plugin::Plugins {
+    fn plugins(&self) -> &openarchistudio_plugin::Plugins {
         &self.app.plugin_host
     }
 
@@ -109,7 +109,7 @@ impl Host for DocHost<'_> {
         self.app.clip_out = Some(text);
     }
 
-    fn poll_run(&mut self, _run: &mut bimcraft_pyaddins::Run) -> Vec<bimcraft_pyaddins::Event> {
+    fn poll_run(&mut self, _run: &mut openarchistudio_pyaddins::Run) -> Vec<openarchistudio_pyaddins::Event> {
         Vec::new()
     }
 

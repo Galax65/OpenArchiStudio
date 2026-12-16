@@ -14,7 +14,7 @@ use crate::lang::t;
 use crate::style::pal;
 
 /// What a section says a column of its tables holds (`SectionDef::columns`).
-pub(crate) type Kinds = fn(&[String]) -> Option<bimcraft_core::codes::ColumnKind>;
+pub(crate) type Kinds = fn(&[String]) -> Option<openarchistudio_core::codes::ColumnKind>;
 
 /// What a rule's tables are shown with: the meanings of its columns, by name, where the code explains them.
 #[derive(Default)]
@@ -35,7 +35,7 @@ impl Hints {
     }
 
     /// The kind of field `key` of the object shown here, as the section says it.
-    fn field_kind(&self, key: &str) -> Option<bimcraft_core::codes::ColumnKind> {
+    fn field_kind(&self, key: &str) -> Option<openarchistudio_core::codes::ColumnKind> {
         let mut at = self.at.clone();
         at.push(key.to_string());
         self.kinds.and_then(|f| f(&at))
@@ -43,7 +43,7 @@ impl Hints {
 
     /// The kind of column `col` (its keys from the row down: a key with a dot in it is one key) of the table shown here, as
     /// the section says it.
-    fn kind_of<K: AsRef<str>>(&self, col: &[K]) -> Option<bimcraft_core::codes::ColumnKind> {
+    fn kind_of<K: AsRef<str>>(&self, col: &[K]) -> Option<openarchistudio_core::codes::ColumnKind> {
         let mut at = self.at.clone();
         at.push("[]".to_string());
         at.extend(col.iter().map(|k| k.as_ref().to_owned()));
@@ -329,7 +329,7 @@ fn scalar_field(ui: &mut Ui, v: &mut Value) -> bool {
 }
 
 /// `scalar_field`, where the section says what kind of value the field holds: a text stays a text, whatever it reads as.
-fn scalar_field_as(ui: &mut Ui, v: &mut Value, kind: Option<bimcraft_core::codes::ColumnKind>) -> bool {
+fn scalar_field_as(ui: &mut Ui, v: &mut Value, kind: Option<openarchistudio_core::codes::ColumnKind>) -> bool {
     match v {
         Value::Bool(b) => ui.checkbox(b, "").changed(),
         Value::String(s) => text_field(ui, s),
@@ -340,7 +340,7 @@ fn scalar_field_as(ui: &mut Ui, v: &mut Value, kind: Option<bimcraft_core::codes
             let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(w).hint_text("—"));
             if r.changed() {
                 *other = match kind {
-                    Some(bimcraft_core::codes::ColumnKind::Text) if !text.is_empty() => Value::String(text),
+                    Some(openarchistudio_core::codes::ColumnKind::Text) if !text.is_empty() => Value::String(text),
                     _ => cell_value(&text),
                 };
             }
@@ -478,7 +478,7 @@ fn table_tools(ui: &mut Ui, rows: &mut Vec<Value>, pasted: &mut String, hints: O
                 for (row, line) in new.iter_mut().zip(lines.iter().skip(1)) {
                     for (c, cell) in head.iter().zip(line.split('\t')) {
                         // As the parser reads the row, cell by cell, the last of a header named twice winning.
-                        if hints.kind_of(&[c]) == Some(bimcraft_core::codes::ColumnKind::Text)
+                        if hints.kind_of(&[c]) == Some(openarchistudio_core::codes::ColumnKind::Text)
                             && let Value::Object(o) = row
                         {
                             let v = if cell.is_empty() { cell_value(cell) } else { Value::String(cell.to_string()) };
@@ -639,7 +639,7 @@ fn object_table(ui: &mut Ui, id: &str, rows: &mut Vec<Value>, hints: &Hints, pas
                         let written_as_list = text.contains(',') || text.trim_start().starts_with('[');
                         // The kind the section says the column holds decides; where it says none, or what is printed (a
                         // number, a text or a list, as the standard prints it), what the column holds.
-                        use bimcraft_core::codes::ColumnKind;
+                        use openarchistudio_core::codes::ColumnKind;
                         let kind = hints.kind_of(c).filter(|k| *k != ColumnKind::Printed);
                         let list = if let Some(k) = kind {
                             k == ColumnKind::Numbers
@@ -830,7 +830,7 @@ mod tests {
         object_columns(rows).iter().map(|c| c.join(".")).collect()
     }
 
-    /// Every list of objects in every electrical code BIMCraft has, by where it is.
+    /// Every list of objects in every electrical code OpenArchiStudio has, by where it is.
     fn tables() -> Vec<(String, Vec<Value>)> {
         fn walk(at: &str, v: &Value, out: &mut Vec<(String, Vec<Value>)>) {
             match v {
@@ -899,11 +899,11 @@ mod tests {
     }
 
     // The review's cases (G7), as it wrote them.
-    use bimcraft_core::codes::Discipline;
-    use bimcraft_core::engine::Session;
     use egui::accesskit::Role;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
+    use openarchistudio_core::codes::Discipline;
+    use openarchistudio_core::engine::Session;
     use serde_json::json;
 
     fn g7_table(rows: Value) -> Harness<'static, (Value, String)> {
@@ -1115,7 +1115,7 @@ mod tests {
     fn a_printed_column_a_building_s_demand_keeps_as_text_takes_a_number_typed_as_a_text() {
         // `building_demand`'s entrance rows print their columns as texts (`EntranceRow::columns`): "25" typed stays "25",
         // where the column's other rows hold texts that read as numbers.
-        let kinds = bimcraft_core::codes::section_def(Discipline::Electrical, "building_demand").map(|d| d.columns);
+        let kinds = openarchistudio_core::codes::section_def(Discipline::Electrical, "building_demand").map(|d| d.columns);
         let rows = json!({"rows": [
             {"over": 0, "up_to": 10, "breaker_a": 40, "columns": {"wire": "10"}},
             {"over": 10, "up_to": 20, "breaker_a": 50, "columns": {"wire": "16"}}
@@ -1135,7 +1135,7 @@ mod tests {
     #[test]
     fn a_text_column_of_a_unit_s_demand_annex_keeps_a_text_that_reads_as_a_number() {
         // `unit_demand` by annexes: a row's `measurement` is a text (`AnnexRow`), so "7" typed stays "7".
-        let kinds = bimcraft_core::codes::section_def(Discipline::Electrical, "unit_demand").map(|d| d.columns);
+        let kinds = openarchistudio_core::codes::section_def(Discipline::Electrical, "unit_demand").map(|d| d.columns);
         let row = |name: &str| {
             json!({"name": name, "phases": 1, "over": 0, "up_to": 5, "breaker": 40,
                    "connection": {"conductors_per_phase": 1, "phase": 10, "neutral": 10},
@@ -1158,7 +1158,7 @@ mod tests {
     fn a_card_s_own_text_field_and_rows_pasted_into_a_text_column_keep_texts_that_read_as_numbers() {
         // A network's `annex` (a text, `Annex`) typed "7" in its card's form; a dwelling grade's `name` (a text, `Grade`)
         // pasted as "7": both stay texts.
-        use bimcraft_core::codes::section_def;
+        use openarchistudio_core::codes::section_def;
         let unit = section_def(Discipline::Electrical, "unit_demand").map(|d| d.columns);
         let v = json!({"annexes": {"networks": [{"network": "n", "annex": null, "rows": [{"name": "A1", "breaker": 40}]}]}});
         let mut h = Harness::builder().with_size([1800.0, 1200.0]).with_step_dt(0.25).build_ui_state(
@@ -1203,7 +1203,7 @@ mod tests {
     #[test]
     fn a_wire_size_s_label_keeps_a_text_that_reads_as_a_number() {
         // A wire type's size `label` is a text (`WireSize`): "16" typed stays "16", where the rows' others hold texts too.
-        let kinds = bimcraft_core::codes::section_def(Discipline::Electrical, "wire_types").map(|d| d.columns);
+        let kinds = openarchistudio_core::codes::section_def(Discipline::Electrical, "wire_types").map(|d| d.columns);
         let v = json!({"material": "copper", "temperature": 70, "insulation": "PVC", "sizes": [
             {"section": 1.5, "ampacity": 15.5, "label": "14 AWG"},
             {"section": 2.5, "ampacity": 21, "label": "12 AWG"}
@@ -1223,7 +1223,7 @@ mod tests {
     #[test]
     fn a_hydrant_system_s_key_keeps_a_text_that_reads_as_a_number() {
         // A hydrant system's `key` is a text (`SystemType`), "1" to "5" in IT 22: "5" typed stays "5".
-        let kinds = bimcraft_core::codes::section_def(Discipline::Plumbing, "hydrants").map(|d| d.columns);
+        let kinds = openarchistudio_core::codes::section_def(Discipline::Plumbing, "hydrants").map(|d| d.columns);
         let row = |key: &str, kind: u8| json!({"key": key, "type": kind, "nozzle_dn": 25, "hose_dn": 25, "hose_length": 30, "jet_flow": 100, "nozzle_head": 80});
         let v = json!([row("1", 1), row("2", 2)]);
         let mut h = Harness::builder().with_size([1800.0, 1200.0]).with_step_dt(0.25).build_ui_state(
@@ -1595,12 +1595,12 @@ mod tests {
         g7_ok(&mut h);
         let after = g7r2_entrance(&h);
         let after_range = path(after);
-        let effective: bimcraft_core::entrance::Range = serde_json::from_value(after_range.clone()).unwrap();
+        let effective: openarchistudio_core::entrance::Range = serde_json::from_value(after_range.clone()).unwrap();
         assert_eq!(after_range, path(before), "clearing an explicit bound must not silently commit an implicit {}", effective.over);
     }
 
     #[test]
-    fn g7r2_codes_dotted_edit_round_trips_xml_and_bimc() {
+    fn g7r2_codes_dotted_edit_round_trips_xml_and_arch() {
         let mut h = g7_dialog("energisa");
         g7r2_seed_entrance(&mut h, |rows| rows[0]["columns"]["custom.flag"] = json!(11));
         let mut expected = g7r2_entrance(&h);
@@ -1612,7 +1612,7 @@ mod tests {
         assert!(g7r2_entrance(&h) == expected);
 
         let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("dotted.bimc");
+        let project = dir.path().join("dotted.arch");
         let xml = dir.path().join("dotted.xml");
         let session = &mut h.state_mut().session;
         session.execute("save", &json!({"path":project})).unwrap();
@@ -1621,7 +1621,7 @@ mod tests {
         let e = Discipline::Electrical;
         let mut opened = Session::new();
         opened.execute("open", &json!({"path":project})).unwrap();
-        assert!(Value::Object(opened.model.resolve_code(e, "entrance").value) == expected, ".bimc");
+        assert!(Value::Object(opened.model.resolve_code(e, "entrance").value) == expected, ".arch");
         let mut imported = Session::new();
         imported.execute("building_code_import", &json!({"path":xml,"set":true})).unwrap();
         let actual = Value::Object(imported.model.resolve_code(e, "entrance").value);
@@ -2095,7 +2095,7 @@ mod tests {
     }
 
     #[test]
-    fn review_codes_slow_list_round_trips_bimc_and_xml() {
+    fn review_codes_slow_list_round_trips_arch_and_xml() {
         let mut h = g7_dialog("energisa");
         let mut expected = g7r2_entrance(&h);
         let row = g7r2_t4(&expected);
@@ -2106,7 +2106,7 @@ mod tests {
         review_expect_entrance(&h, &expected);
 
         let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("review.bimc");
+        let project = dir.path().join("review.arch");
         let xml = dir.path().join("review.xml");
         let session = &mut h.state_mut().session;
         session.execute("save", &json!({"path":project})).unwrap();
@@ -2114,7 +2114,7 @@ mod tests {
 
         let mut opened = Session::new();
         opened.execute("open", &json!({"path":project})).unwrap();
-        assert!(Value::Object(opened.model.resolve_code(Discipline::Electrical, "entrance").value) == expected, ".bimc");
+        assert!(Value::Object(opened.model.resolve_code(Discipline::Electrical, "entrance").value) == expected, ".arch");
         let mut imported = Session::new();
         imported.execute("building_code_import", &json!({"path":xml,"set":true})).unwrap();
         assert!(Value::Object(imported.model.resolve_code(Discipline::Electrical, "entrance").value) == expected, "XML");
@@ -3150,7 +3150,7 @@ mod tests {
         }
 
         let mut tables = Vec::new();
-        for code in bimcraft_core::codes::codes() {
+        for code in openarchistudio_core::codes::codes() {
             for (section, value) in &code.sections {
                 walk(value, format!("{}:{section}", code.code), &mut tables);
             }

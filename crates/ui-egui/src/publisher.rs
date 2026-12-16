@@ -9,10 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bimcraft_core::export::{self, Family, Format, ModelTokens, Options, Registry, Status as Ready, naming};
-use bimcraft_core::model::Model;
-use bimcraft_core::publish::{self, Entry, Folder, PublishSet};
 use egui::{Align, ComboBox, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
+use openarchistudio_core::export::{self, Family, Format, ModelTokens, Options, Registry, Status as Ready, naming};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::publish::{self, Entry, Folder, PublishSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -33,7 +33,7 @@ enum TransferChoice {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename = "BIMCraftPublisher")]
+#[serde(rename = "OpenArchiStudioPublisher")]
 struct Transfer {
     #[serde(rename = "@version")]
     version: u32,
@@ -301,7 +301,7 @@ impl BimApp {
         for set in &transfer.print_sets {
             let mut views = Vec::new();
             for view in &set.views {
-                let by_guid = bimcraft_core::ids::Guid::parse(&view.guid).and_then(|g| model.elements.id(g));
+                let by_guid = openarchistudio_core::ids::Guid::parse(&view.guid).and_then(|g| model.elements.id(g));
                 let by_title = || {
                     let mut matches = model.elements.iter().filter_map(|(id, _)| {
                         let kind = export::kind_of(model, Some(*id))?;
@@ -519,7 +519,8 @@ impl BimApp {
             });
         }
         if matches!(transfer, Some(TransferChoice::Export)) && (!d.changed() || self.save_publish_set(&mut d)) {
-            let dialog = rfd::AsyncFileDialog::new().add_filter("Publisher XML", &["xml"]).set_file_name("bimcraft-publishing-sets.xml");
+            let dialog =
+                rfd::AsyncFileDialog::new().add_filter("Publisher XML", &["xml"]).set_file_name("openarchistudio-publishing-sets.xml");
             self.ask_file(ctx, dialog, true, |app, path| {
                 let result = transfer_xml(&app.session.model).and_then(|xml| export::write_file(&path, xml.as_bytes()));
                 if let Err(error) = result {

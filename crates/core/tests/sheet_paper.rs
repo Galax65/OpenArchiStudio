@@ -1,5 +1,5 @@
 //! Named paper dimensions are checked in the PDF written by save, not through paper().
-use bimcraft_core::engine::Session;
+use openarchistudio_core::engine::Session;
 use serde_json::json;
 
 fn save_pdf(session: &mut Session, path: &std::path::Path) -> Result<Vec<u8>, String> {
@@ -57,7 +57,7 @@ fn named_paper_prints_exact_media_boxes_and_survives_reopening() {
             let text = String::from_utf8_lossy(&bytes);
             assert_eq!(text.matches("/MediaBox").count(), 1, "{name}");
             assert!(media_box_is(&text, media_box), "{name}: expected {media_box}");
-            let file = dir.path().join("paper.bimcraft");
+            let file = dir.path().join("paper.arch");
             session.execute("save", &json!({"path": file})).unwrap();
             let mut reopened = Session::new();
             reopened.execute("open", &json!({"path": file})).unwrap();

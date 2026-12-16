@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::framing::Role;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, FramingMember, FramingSystem, Id, Model};
-use bimcraft_i18n::msg;
 use egui::{ComboBox, Context, Grid, Layout, RichText, TextEdit, Ui};
+use openarchistudio_core::framing::Role;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, FramingMember, FramingSystem, Id, Model};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -190,16 +190,16 @@ impl BimApp {
                 .or_else(|| {
                     m.types
                         .framing
-                        .contains_key(bimcraft_core::framing::DEFAULT_TYPE)
-                        .then(|| bimcraft_core::framing::DEFAULT_TYPE.to_string())
+                        .contains_key(openarchistudio_core::framing::DEFAULT_TYPE)
+                        .then(|| openarchistudio_core::framing::DEFAULT_TYPE.to_string())
                 })
                 .or_else(|| m.types.framing.keys().next().cloned())
         };
         let rule = match rule {
             Some(rule) => rule,
             None => {
-                self.run("type", json!({"category": "framing", "name": bimcraft_core::framing::DEFAULT_TYPE}))?;
-                bimcraft_core::framing::DEFAULT_TYPE.to_string()
+                self.run("type", json!({"category": "framing", "name": openarchistudio_core::framing::DEFAULT_TYPE}))?;
+                openarchistudio_core::framing::DEFAULT_TYPE.to_string()
             }
         };
         let name = {
@@ -418,7 +418,7 @@ impl BimApp {
             }
             return;
         };
-        if start.dist(p) <= bimcraft_core::model::TOL {
+        if start.dist(p) <= openarchistudio_core::model::TOL {
             return;
         }
         let m = Arc::clone(&self.session.model);
@@ -932,7 +932,7 @@ fn section_text(m: &Model, mb: &FramingMember) -> String {
     tf("{} x {}", &[&m.field(mb.width), &m.field(mb.depth)])
 }
 
-fn row_of(m: &Model, mb: &bimcraft_core::model::FramingMember) -> MemberRow {
+fn row_of(m: &Model, mb: &openarchistudio_core::model::FramingMember) -> MemberRow {
     MemberRow {
         key: mb.key.clone(),
         role: mb.role.name().into(),
@@ -1008,7 +1008,7 @@ fn members_fields(ui: &mut Ui, model: &Model, d: &mut MembersDraft) {
         for (i, row) in d.rows.iter_mut().enumerate() {
             ui.add(TextEdit::singleline(&mut row.key).desired_width(95.0));
             ComboBox::from_id_salt(("framing-member-role", i)).selected_text(&row.role).width(95.0).show_ui(ui, |ui| {
-                for role in bimcraft_core::framing::Role::ALL {
+                for role in openarchistudio_core::framing::Role::ALL {
                     ui.selectable_value(&mut row.role, role.name().to_string(), role.name());
                 }
             });
@@ -1144,8 +1144,8 @@ fn members_run(app: &mut BimApp, model: &Model, d: &mut MembersDraft) -> Result<
         let plies = parse_num(&row.plies)?.unwrap_or(1.0);
         let plies = u32::try_from(plies as u64).unwrap_or(1);
         let density = parse_num(&row.density)?;
-        let role =
-            bimcraft_core::framing::Role::parse(&row.role).ok_or_else(|| tf("`{}`: `{}` is not a framing role", &[key, &row.role]))?;
+        let role = openarchistudio_core::framing::Role::parse(&row.role)
+            .ok_or_else(|| tf("`{}`: `{}` is not a framing role", &[key, &row.role]))?;
         members.push(json!({
             "key": key, "role": role.name(), "start": start, "end": end, "width": width, "depth": depth,
             "plies": plies, "material": row.material, "density": density,

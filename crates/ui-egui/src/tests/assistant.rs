@@ -5,9 +5,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bimcraft_assistant::net::Net;
-use bimcraft_assistant::testing::Fake;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_assistant::net::Net;
+use openarchistudio_assistant::testing::Fake;
 use serde_json::json;
 
 use super::*;
@@ -19,7 +19,7 @@ const WALL: &str = r#"{"command":"wall","params":{"points":[[0,0],[4000,0]]}}"#;
 /// A window of one profile, built on a script.
 type Build = fn(&str) -> Harness<'static, BimApp>;
 
-const BOTH: [(&str, Build); 2] = [("Rev", app), ("BIMCraft", bimcraft)];
+const BOTH: [(&str, Build); 2] = [("Rev", app), ("OpenArchiStudio", openarchistudio)];
 
 fn anthropic(content: serde_json::Value, stop: &str) -> String {
     json!({"type": "message", "role": "assistant", "content": content, "stop_reason": stop}).to_string()
@@ -143,9 +143,9 @@ fn the_first_send_is_agreed_to_and_a_message_makes_a_wall_in_one_undo_step() {
         assert_eq!(steps.len(), 1, "{profile}: one step");
         assert_eq!(crate::step_name(steps[0]), "Assistant: draw a wall four metres long", "{profile}: Undo's list says where it came from");
         let log = h.state().assistant.log().to_vec();
-        assert!(log.iter().any(|l| matches!(l, bimcraft_assistant::Line::Says(t) if t == "Drew the wall.")), "{profile}");
+        assert!(log.iter().any(|l| matches!(l, openarchistudio_assistant::Line::Says(t) if t == "Drew the wall.")), "{profile}");
         assert!(
-            log.iter().any(|l| matches!(l, bimcraft_assistant::Line::Used { name, error: false, .. } if name == "execute")),
+            log.iter().any(|l| matches!(l, openarchistudio_assistant::Line::Used { name, error: false, .. } if name == "execute")),
             "{profile}"
         );
         assert!(!format!("{log:?}").contains(KEY), "{profile}");
@@ -176,7 +176,7 @@ fn the_key_in_the_environment_comes_before_the_one_typed_and_is_not_asked_for() 
         json!({"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Hi."}]}]}).to_string();
     for (profile, build) in BOTH {
         let (mut h, net) = open(build, Fake::default().reply(200, reply.clone()));
-        h.state_mut().assistant.provider = bimcraft_assistant::Provider::OpenAi;
+        h.state_mut().assistant.provider = openarchistudio_assistant::Provider::OpenAi;
         h.state_mut().assistant.model = "gpt-6-astra".into();
         h.state_mut().assistant.env = |name| (name == "OPENAI_API_KEY").then(|| KEY.to_string());
         h.run();
@@ -201,7 +201,7 @@ fn a_send_with_no_key_or_a_bad_model_says_what_is_missing_and_goes_nowhere() {
         write(&mut h, "hello");
         click_in_palette(&mut h, "Agree and send");
         assert!(
-            matches!(h.state().assistant.log().last(), Some(bimcraft_assistant::Line::Note(n)) if n.contains("API key") && n.contains("Assistant settings")),
+            matches!(h.state().assistant.log().last(), Some(openarchistudio_assistant::Line::Note(n)) if n.contains("API key") && n.contains("Assistant settings")),
             "{profile}: {:?} input {:?}",
             h.state().assistant.log(),
             h.state().assistant.input
@@ -212,7 +212,10 @@ fn a_send_with_no_key_or_a_bad_model_says_what_is_missing_and_goes_nowhere() {
         type_into(&mut h, "Model", "not a model!");
         close_settings(&mut h);
         click_in_palette(&mut h, "Agree and send");
-        assert!(matches!(h.state().assistant.log().last(), Some(bimcraft_assistant::Line::Note(n)) if n.contains("model id")), "{profile}");
+        assert!(
+            matches!(h.state().assistant.log().last(), Some(openarchistudio_assistant::Line::Note(n)) if n.contains("model id")),
+            "{profile}"
+        );
         assert!(net.seen().is_empty(), "{profile}");
     }
 }
@@ -221,7 +224,7 @@ fn a_send_with_no_key_or_a_bad_model_says_what_is_missing_and_goes_nowhere() {
 fn openrouter_reads_its_model_list_from_the_router_and_offers_it() {
     let models = json!({"data": [{"id": "openai/gpt-6.2-astra"}, {"id": "anthropic/claude-sonnet-5.5"}]}).to_string();
     let (mut h, net) = open(app, Fake::default().reply(200, models));
-    h.state_mut().assistant.provider = bimcraft_assistant::Provider::OpenRouter;
+    h.state_mut().assistant.provider = openarchistudio_assistant::Provider::OpenRouter;
     settings(&mut h);
     let until = Instant::now() + Duration::from_secs(20);
     while h.state().assistant.catalog.is_none() {
@@ -248,7 +251,7 @@ fn a_window_that_lets_agents_only_read_lets_the_assistant_only_read() {
     click_in_palette(&mut h, "Agree and send");
     finish(&mut h);
     assert!(ids(&h, "wall").is_empty());
-    assert!(h.state().assistant.log().iter().any(|l| matches!(l, bimcraft_assistant::Line::Used { error: true, .. })));
+    assert!(h.state().assistant.log().iter().any(|l| matches!(l, openarchistudio_assistant::Line::Used { error: true, .. })));
 }
 
 fn written(file: &std::path::Path) -> serde_json::Value {
@@ -273,7 +276,7 @@ fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
         let file = dir.path().join("settings.json");
         let mut h = build("");
         h.state_mut().use_settings(file.clone());
-        h.state_mut().assistant.provider = bimcraft_assistant::Provider::Gemini;
+        h.state_mut().assistant.provider = openarchistudio_assistant::Provider::Gemini;
         h.state_mut().assistant.model = "gemini-3.8-flash".into();
         set_key(&mut h, KEY);
         assert_eq!(
@@ -289,9 +292,9 @@ fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
         h.get_by_label_contains("anyone who has OpenArchiStudio can unscramble it");
         let text = std::fs::read_to_string(&file).unwrap();
         let sealed = written(&file)["assistant"]["key_sealed"].as_str().unwrap().to_string();
-        assert!(bimcraft_assistant::seal::well_formed(&sealed), "{profile}: {sealed}");
+        assert!(openarchistudio_assistant::seal::well_formed(&sealed), "{profile}: {sealed}");
         assert!(!text.contains(KEY) && !text.contains(&hex_of(KEY)), "{profile}: not as typed, nor as hex");
-        assert_eq!(bimcraft_assistant::seal::open(&sealed).unwrap(), KEY, "{profile}");
+        assert_eq!(openarchistudio_assistant::seal::open(&sealed).unwrap(), KEY, "{profile}");
         close_settings(&mut h);
 
         // The next window opens it at the start, with the choices, and sends with it.
@@ -304,10 +307,10 @@ fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
         let a = &next.state().assistant;
         assert_eq!(
             (a.provider, a.model.as_str(), a.key.0.as_str(), a.remember),
-            (bimcraft_assistant::Provider::Gemini, "gemini-3.8-flash", KEY, true),
+            (openarchistudio_assistant::Provider::Gemini, "gemini-3.8-flash", KEY, true),
             "{profile}"
         );
-        next.state_mut().assistant.provider = bimcraft_assistant::Provider::Anthropic;
+        next.state_mut().assistant.provider = openarchistudio_assistant::Provider::Anthropic;
         shortcut(&mut next, "AI");
         assert!(next.query_by_label_contains("No API key yet").is_none(), "{profile}");
         write(&mut next, "hello");
@@ -319,7 +322,7 @@ fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
         settings(&mut next);
         type_into(&mut next, "API key:", "sk-test-another-key-0123456789");
         let kept = written(&file)["assistant"]["key_sealed"].as_str().map(str::to_string);
-        assert_eq!(bimcraft_assistant::seal::open(&kept.unwrap()).unwrap(), "sk-test-another-key-0123456789", "{profile}");
+        assert_eq!(openarchistudio_assistant::seal::open(&kept.unwrap()).unwrap(), "sk-test-another-key-0123456789", "{profile}");
         next.get_by_role_and_label(Role::CheckBox, "Remember the key").click();
         next.run();
         assert_eq!(written(&file)["assistant"]["key_sealed"], json!(null), "{profile}");
@@ -350,8 +353,8 @@ fn remember_keeps_what_is_in_the_key_box_and_nothing_when_there_is_no_key() {
 fn a_saved_key_this_build_cannot_open_or_a_damaged_or_plain_one_is_not_used() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("settings.json");
-    let sealed = bimcraft_assistant::seal::seal(KEY).unwrap();
-    let another = bimcraft_assistant::seal::seal_with("another build's secret", KEY, &[1; 16], &[2; 12], 1000).unwrap();
+    let sealed = openarchistudio_assistant::seal::seal(KEY).unwrap();
+    let another = openarchistudio_assistant::seal::seal_with("another build's secret", KEY, &[1; 16], &[2; 12], 1000).unwrap();
     // A good one comes back; one another kind of build sealed does not open here, and is dropped, not shown as a key.
     for (key_sealed, opens) in [(sealed.clone(), true), (another, false)] {
         std::fs::write(&file, json!({"assistant": {"provider": "openai", "model": "gpt-6-astra", "key_sealed": key_sealed}}).to_string())
@@ -360,7 +363,7 @@ fn a_saved_key_this_build_cannot_open_or_a_damaged_or_plain_one_is_not_used() {
         h.state_mut().use_settings(file.clone());
         let a = &h.state().assistant;
         assert_eq!((a.key.0 == KEY, a.remember, a.sealed.is_some()), (opens, opens, opens));
-        assert_eq!(a.provider, bimcraft_assistant::Provider::OpenAi);
+        assert_eq!(a.provider, openarchistudio_assistant::Provider::OpenAi);
     }
     // Files edited by hand, damaged, or from a build that kept the key as typed: what is no sealed key is none, and a plain key is not read.
     for bad in [
@@ -374,7 +377,7 @@ fn a_saved_key_this_build_cannot_open_or_a_damaged_or_plain_one_is_not_used() {
         let mut h = app("");
         h.state_mut().use_settings(file.clone());
         let a = &h.state().assistant;
-        assert_eq!((a.provider, a.model.as_str()), (bimcraft_assistant::Provider::Anthropic, "claude-sonnet-5-5"), "{bad}");
+        assert_eq!((a.provider, a.model.as_str()), (openarchistudio_assistant::Provider::Anthropic, "claude-sonnet-5-5"), "{bad}");
         assert!(a.key.0.is_empty() && a.sealed.is_none() && !a.remember, "{bad}");
     }
     assert!(!format!("{:?}", crate::assistant::Secret(KEY.into())).contains(KEY), "a key prints as nothing");
@@ -400,7 +403,7 @@ fn a_new_project_keeps_the_assistants_network_and_choices_and_forgets_the_conver
     for (profile, build) in BOTH {
         let (mut h, net) = open(build, walls_then_done(2));
         set_key(&mut h, KEY);
-        h.state_mut().assistant.provider = bimcraft_assistant::Provider::Anthropic;
+        h.state_mut().assistant.provider = openarchistudio_assistant::Provider::Anthropic;
         h.state_mut().assistant.model = "claude-opus-5-5".into();
         write(&mut h, "a wall");
         click_in_palette(&mut h, "Agree and send");
@@ -434,14 +437,14 @@ pub(super) struct Gated {
 }
 
 impl Net for Gated {
-    fn post(&self, request: &bimcraft_assistant::net::Request) -> Result<(u16, String), String> {
+    fn post(&self, request: &openarchistudio_assistant::net::Request) -> Result<(u16, String), String> {
         while !self.open.load(std::sync::atomic::Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(2));
         }
         self.inner.post(request)
     }
 
-    fn get(&self, request: &bimcraft_assistant::net::Request) -> Result<(u16, String), String> {
+    fn get(&self, request: &openarchistudio_assistant::net::Request) -> Result<(u16, String), String> {
         self.inner.get(request)
     }
 }
@@ -494,7 +497,7 @@ fn the_api_config_has_its_own_tab_in_settings_in_both_profiles() {
         h.get_by_label("Model");
         h.get_by_label_contains("only when you send a message");
         // The provider, with the model that goes with it.
-        h.state_mut().assistant.provider = bimcraft_assistant::Provider::Gemini;
+        h.state_mut().assistant.provider = openarchistudio_assistant::Provider::Gemini;
         h.state_mut().assistant.model = "gemini-3.8-flash".into();
         type_into(&mut h, "Model", "gemini-3.5-flash");
         assert_eq!(h.state().assistant.model, "gemini-3.5-flash", "{profile}");
@@ -542,7 +545,7 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         set_key(&mut h, KEY);
         tick_remember(&mut h);
         assert!(
-            !bimcraft_assistant::seal::needs_passphrase(written(&file)["assistant"]["key_sealed"].as_str().unwrap()),
+            !openarchistudio_assistant::seal::needs_passphrase(written(&file)["assistant"]["key_sealed"].as_str().unwrap()),
             "{profile}: scrambled first"
         );
         assert!(h.query_by_label("Passphrase:").is_none(), "{profile}: asked for only when the user wants one");
@@ -557,7 +560,7 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         h.get_by_label("Saved, encrypted with the passphrase.");
         let text = std::fs::read_to_string(&file).unwrap();
         let sealed = written(&file)["assistant"]["key_sealed"].as_str().unwrap().to_string();
-        assert!(bimcraft_assistant::seal::needs_passphrase(&sealed), "{profile}: {sealed}");
+        assert!(openarchistudio_assistant::seal::needs_passphrase(&sealed), "{profile}: {sealed}");
         assert!(
             !text.contains(KEY) && !text.contains(&hex_of(KEY)) && !text.contains(PASSPHRASE),
             "{profile}: not as typed, nor the passphrase"
@@ -579,7 +582,7 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         write(&mut next, "hello");
         click_in_palette(&mut next, "Agree and send");
         assert!(
-            matches!(next.state().assistant.log().last(), Some(bimcraft_assistant::Line::Note(n)) if n.contains("locked")),
+            matches!(next.state().assistant.log().last(), Some(openarchistudio_assistant::Line::Note(n)) if n.contains("locked")),
             "{profile}"
         );
         assert!(net.seen().is_empty(), "{profile}: nothing was sent");
@@ -608,8 +611,8 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         settings(&mut next);
         tick(&mut next, "Also protect it with a passphrase");
         let back = written(&file)["assistant"]["key_sealed"].as_str().unwrap().to_string();
-        assert!(!bimcraft_assistant::seal::needs_passphrase(&back), "{profile}");
-        assert_eq!(bimcraft_assistant::seal::open(&back).unwrap(), KEY, "{profile}");
+        assert!(!openarchistudio_assistant::seal::needs_passphrase(&back), "{profile}");
+        assert_eq!(openarchistudio_assistant::seal::open(&back).unwrap(), KEY, "{profile}");
         tick(&mut next, "Remember the key");
         assert_eq!(written(&file)["assistant"]["key_sealed"], json!(null), "{profile}");
         assert_eq!(next.state().assistant.key.0, KEY, "{profile}: this session's key is still in use");
@@ -621,7 +624,7 @@ fn a_locked_key_may_be_forgotten_and_one_under_a_passphrase_opens_in_any_build()
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("settings.json");
     // Sealed by a passphrase alone, so no build's own secret is part of it: it opens here, whichever build made it.
-    let sealed = bimcraft_assistant::seal::seal_passphrase(PASSPHRASE, KEY).unwrap();
+    let sealed = openarchistudio_assistant::seal::seal_passphrase(PASSPHRASE, KEY).unwrap();
     std::fs::write(&file, json!({"assistant": {"provider": "openai", "model": "gpt-6-astra", "key_sealed": sealed}}).to_string()).unwrap();
     let mut h = app("");
     h.state_mut().assistant.attach(Arc::new(Fake::default()));
@@ -670,9 +673,9 @@ fn the_checklist_the_model_writes_is_drawn_step_by_step_and_a_new_message_clears
         }
         let todos = &h.state().assistant.chat.as_ref().unwrap().todos;
         let statuses: Vec<_> = todos.iter().map(|t| t.status).collect();
-        use bimcraft_assistant::Status::*;
+        use openarchistudio_assistant::Status::*;
         assert_eq!(statuses, [Completed, InProgress, Pending], "{profile}");
-        let used = h.state().assistant.log().iter().filter(|l| matches!(l, bimcraft_assistant::Line::Used { .. })).count();
+        let used = h.state().assistant.log().iter().filter(|l| matches!(l, openarchistudio_assistant::Line::Used { .. })).count();
         assert_eq!(used, 0, "{profile}: the list is not a line of the log");
     }
 }
@@ -791,15 +794,15 @@ fn tokens_are_counted_for_the_project_kept_in_the_settings_file_and_shown_by_pro
         click_in_palette(&mut h, "Agree and send");
         finish(&mut h);
         // A project that is not saved yet is one of its own; once it has a file, its tokens are that file's.
-        h.state_mut().session.path = Some("/work/house.bimc".into());
+        h.state_mut().session.path = Some("/work/house.arch".into());
         write(&mut h, "again");
         click_in_palette(&mut h, "Send");
         finish(&mut h);
         let kept = written(&file)["assistant"]["usage"].clone();
-        assert_eq!(kept, json!({"": [1200, 34], "/work/house.bimc": [5000000, 1]}), "{profile}");
+        assert_eq!(kept, json!({"": [1200, 34], "/work/house.arch": [5000000, 1]}), "{profile}");
         settings(&mut h);
         h.get_by_label("5,001,200 in · 35 out · 5,001,235 total");
-        h.state_mut().assistant.usage_filter = Some("/work/house.bimc".into());
+        h.state_mut().assistant.usage_filter = Some("/work/house.arch".into());
         h.run();
         h.get_by_label("5,000,000 in · 1 out · 5,000,001 total");
         // Reset takes out the one project shown; with all shown, everything.
@@ -820,23 +823,23 @@ fn the_token_counts_come_back_with_the_settings_and_a_damaged_entry_is_left_out(
     let file = dir.path().join("settings.json");
     std::fs::write(
         &file,
-        json!({"assistant": {"usage": {"/a.bimc": [7, 3], "/b.bimc": "many", "/c.bimc": [1], "/d.bimc": [-1, 2]}}}).to_string(),
+        json!({"assistant": {"usage": {"/a.arch": [7, 3], "/b.arch": "many", "/c.arch": [1], "/d.arch": [-1, 2]}}}).to_string(),
     )
     .unwrap();
     let mut h = app("");
     h.state_mut().use_settings(file);
     h.run();
     let usage = &h.state().assistant.usage;
-    assert_eq!(usage.keys().collect::<Vec<_>>(), ["/a.bimc"]);
-    assert_eq!((usage["/a.bimc"].input, usage["/a.bimc"].output), (7, 3));
+    assert_eq!(usage.keys().collect::<Vec<_>>(), ["/a.arch"]);
+    assert_eq!((usage["/a.arch"].input, usage["/a.arch"].output), (7, 3));
 }
 
-/// What the palette looks like, for a person to look at: `BIMCRAFT_ASSISTANT_DUMP=<folder>` writes a conversation with a file, a
+/// What the palette looks like, for a person to look at: `OPENARCHISTUDIO_ASSISTANT_DUMP=<folder>` writes a conversation with a file, a
 /// folded Thinking, a tool call, a failed one, the checklist and the box, in both profiles, light and dark.
 #[test]
 fn assistant_screenshots() {
-    use bimcraft_assistant::{Line, Status, Todo};
-    let Ok(folder) = std::env::var("BIMCRAFT_ASSISTANT_DUMP") else { return };
+    use openarchistudio_assistant::{Line, Status, Todo};
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_ASSISTANT_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let todo = |content: &str, status| Todo { content: content.into(), status };
     for (profile, build) in BOTH {
@@ -892,7 +895,7 @@ fn a_chat_is_kept_for_each_saved_project_and_comes_back_when_it_is_opened_again(
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("settings.json");
         let chats = dir.path().join("chats");
-        let (house, shed) = (std::path::PathBuf::from("/work/house.bimc"), std::path::PathBuf::from("/work/shed.bimc"));
+        let (house, shed) = (std::path::PathBuf::from("/work/house.arch"), std::path::PathBuf::from("/work/shed.arch"));
         let net = Arc::new(wall_then_done_net().reply(200, anthropic(json!([{"type": "text", "text": "A shed."}]), "end_turn")));
         let mut h = build("");
         h.state_mut().use_settings(file.clone());
@@ -909,17 +912,20 @@ fn a_chat_is_kept_for_each_saved_project_and_comes_back_when_it_is_opened_again(
         click_in_palette(&mut h, "Agree and send");
         finish(&mut h);
         h.run();
-        let kept = bimcraft_assistant::saved::read(&chats, &house).expect("kept once the turn was over");
-        assert_eq!(kept["project"], "/work/house.bimc", "{profile}");
-        assert!(!std::fs::read_to_string(chats.join(bimcraft_assistant::saved::file_name(&house))).unwrap().contains(KEY), "{profile}");
+        let kept = openarchistudio_assistant::saved::read(&chats, &house).expect("kept once the turn was over");
+        assert_eq!(kept["project"], "/work/house.arch", "{profile}");
+        assert!(
+            !std::fs::read_to_string(chats.join(openarchistudio_assistant::saved::file_name(&house))).unwrap().contains(KEY),
+            "{profile}"
+        );
 
         // Another project starts with none, and what is said there is kept apart.
         h.state_mut().session.path = Some(shed.clone());
         h.state_mut().assistant.project_replaced();
         h.run();
         assert!(h.state().assistant.log().is_empty(), "{profile}");
-        assert!(bimcraft_assistant::saved::read(&chats, &house).is_some(), "{profile}: the first one's is still there");
-        assert!(bimcraft_assistant::saved::read(&chats, &shed).is_none(), "{profile}");
+        assert!(openarchistudio_assistant::saved::read(&chats, &house).is_some(), "{profile}: the first one's is still there");
+        assert!(openarchistudio_assistant::saved::read(&chats, &shed).is_none(), "{profile}");
 
         // Back to the first, in a window of its own: the conversation is there, and the model is sent it again.
         let mut next = build("");
@@ -930,7 +936,7 @@ fn a_chat_is_kept_for_each_saved_project_and_comes_back_when_it_is_opened_again(
         shortcut(&mut next, "AI");
         next.run();
         assert!(
-            next.state().assistant.log().iter().any(|l| matches!(l, bimcraft_assistant::Line::Says(t) if t == "Drew the wall.")),
+            next.state().assistant.log().iter().any(|l| matches!(l, openarchistudio_assistant::Line::Says(t) if t == "Drew the wall.")),
             "{profile}: {:?}",
             next.state().assistant.log()
         );
@@ -942,7 +948,7 @@ fn a_chat_is_kept_for_each_saved_project_and_comes_back_when_it_is_opened_again(
         // New chat forgets it, in the file too.
         next.state_mut().assistant.chat.as_mut().unwrap().clear();
         next.run();
-        assert!(bimcraft_assistant::saved::read(&chats, &house).is_none(), "{profile}");
+        assert!(openarchistudio_assistant::saved::read(&chats, &house).is_none(), "{profile}");
     }
 }
 
@@ -968,10 +974,10 @@ fn a_chat_follows_its_project_when_it_is_saved_and_the_saved_chats_can_be_delete
     h.run();
     assert!(!chats.exists(), "no file yet: the project is not saved");
     // Save As gives the project a file, and the conversation, which was not lost, goes with it.
-    let saved = std::path::PathBuf::from("/work/new.bimc");
+    let saved = std::path::PathBuf::from("/work/new.arch");
     h.state_mut().session.path = Some(saved.clone());
     h.run();
-    assert!(bimcraft_assistant::saved::read(&chats, &saved).is_some());
+    assert!(openarchistudio_assistant::saved::read(&chats, &saved).is_some());
     settings(&mut h);
     h.get_by_label_contains("never in the project");
     h.get_by_label("Delete the saved chats").click();

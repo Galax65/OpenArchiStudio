@@ -14,7 +14,7 @@ pub(super) fn sweep(
     p: &crate::project_fixture::Project,
     seed: u64,
     rounds: usize,
-    check: impl Fn(&bimcraft_core::import::Imported, usize),
+    check: impl Fn(&openarchistudio_core::import::Imported, usize),
 ) {
     let bytes = p.partition_bytes();
     let mut seed = seed;
@@ -58,29 +58,33 @@ fn sections(text: &str) -> (&str, &str) {
 fn takes_the_reader_by_a_default_feature(manifest: &str, text: &str) {
     let (normal, dev) = sections(text);
     // The tests of the command line and the desktop build synthetic files with the crate's `testing` feature: a dev-dependency.
-    let dev_reader = dev.lines().find(|l| l.starts_with("bimcraft-rvt"));
+    let dev_reader = dev.lines().find(|l| l.starts_with("openarchistudio-rvt"));
     assert!(dev_reader.is_none_or(|l| l.contains("features = [\"testing\"]")), "{manifest}: {dev}");
-    let dep = normal.lines().find(|l| l.starts_with("bimcraft-rvt")).unwrap_or_else(|| panic!("{manifest} has no bimcraft-rvt"));
+    let dep =
+        normal.lines().find(|l| l.starts_with("openarchistudio-rvt")).unwrap_or_else(|| panic!("{manifest} has no openarchistudio-rvt"));
     assert!(dep.contains("optional = true"), "{manifest}: the reader is an optional dependency, `{dep}`");
     assert!(text.lines().any(|l| l.starts_with("default = [") && l.contains("\"rvt\"")), "{manifest}: the `rvt` feature is on by default");
-    assert!(text.contains("rvt = [\"dep:bimcraft-rvt\"]"), "{manifest}: the `rvt` feature turns the reader on and nothing else");
+    assert!(text.contains("rvt = [\"dep:openarchistudio-rvt\"]"), "{manifest}: the `rvt` feature turns the reader on and nothing else");
 }
 
 #[test]
 fn only_the_command_line_and_the_desktop_take_the_reader_and_only_through_a_default_feature() {
     for manifest in ["crates/core/Cargo.toml", "crates/update/Cargo.toml", "crates/ui-egui/Cargo.toml"] {
-        assert!(!read(manifest).contains("bimcraft-rvt"), "{manifest} depends on bimcraft-rvt: the core and the updater never do");
+        assert!(
+            !read(manifest).contains("openarchistudio-rvt"),
+            "{manifest} depends on openarchistudio-rvt: the core and the updater never do"
+        );
     }
-    takes_the_reader_by_a_default_feature("apps/bimcraft-cli/Cargo.toml", &read("apps/bimcraft-cli/Cargo.toml"));
+    takes_the_reader_by_a_default_feature("apps/openarchistudio-cli/Cargo.toml", &read("apps/openarchistudio-cli/Cargo.toml"));
     // The desktop app is Rune's crate, which hands the reader to its window's `Session` and takes it the same way.
-    takes_the_reader_by_a_default_feature("apps/bimcraft/Cargo.toml", &read("apps/bimcraft/Cargo.toml"));
+    takes_the_reader_by_a_default_feature("apps/openarchistudio/Cargo.toml", &read("apps/openarchistudio/Cargo.toml"));
     takes_the_reader_by_a_default_feature("crates/ui-rune/Cargo.toml", &read("crates/ui-rune/Cargo.toml"));
 }
 
 #[test]
 #[should_panic(expected = "an optional dependency")]
 fn a_desktop_manifest_that_takes_the_reader_for_good_is_refused() {
-    takes_the_reader_by_a_default_feature("m", "[dependencies]\nbimcraft-rvt = { path = \"x\" }\n");
+    takes_the_reader_by_a_default_feature("m", "[dependencies]\nopenarchistudio-rvt = { path = \"x\" }\n");
 }
 
 #[test]
@@ -93,7 +97,7 @@ fn the_crate_is_apache_only_and_carries_the_licence_and_the_notice_apache_asks_f
     assert!(notice.contains("Copyright 2026 Griffin Long"), "rvt-rs's copyright line");
     assert!(notice.contains(RVT_RS_COMMIT), "NOTICE names the commit it was taken from");
     let readme = read("README.md");
-    assert!(readme.contains("distributed under Apache-2.0"), "the README says builds with the reader are Apache-2.0");
+    assert!(readme.contains("Сборки с ним распространяются по Apache-2.0"), "the README says builds with the reader are Apache-2.0");
 }
 
 #[test]
@@ -103,13 +107,13 @@ fn every_package_says_apache_and_ships_the_notice_that_a_build_with_the_reader_o
     for (file, wants) in [
         ("packaging/linux/nfpm.yaml", "license: Apache-2.0"),
         ("packaging/linux/arch-package.sh", "license=('Apache-2.0')"),
-        ("packaging/linux/io.github.ipedrax.bimcraft.metainfo.xml.in", "<project_license>Apache-2.0</project_license>"),
-        ("packaging/macos/Info.plist.in", "BIMCraft contributors. Apache-2.0."),
+        ("packaging/linux/local.openarchistudio.desktop.metainfo.xml.in", "<project_license>Apache-2.0</project_license>"),
+        ("packaging/macos/Info.plist.in", "Apache-2.0."),
     ] {
         assert!(read(file).contains(wants), "{file} says what the default build is under: `{wants}`");
         assert!(!read(file).contains("MIT OR Apache-2.0"), "{file}");
     }
-    for (file, wants) in [("packaging/env.sh", "LICENSE-APACHE NOTICE"), ("packaging/windows/bimcraft.wxs", "Source=\"NOTICE\"")] {
+    for (file, wants) in [("packaging/env.sh", "LICENSE-APACHE NOTICE"), ("packaging/windows/openarchistudio.wxs", "Source=\"NOTICE\"")] {
         assert!(read(file).contains(wants), "{file} ships the NOTICE");
     }
 }
@@ -235,7 +239,7 @@ fn a_file_over_the_size_limit_is_refused_whether_it_is_in_memory_or_on_disk() {
     let bytes = container(&[("BasicFileInfo", BASIC)]);
     let small = Limits { max_file: bytes.len() as u64 - 1, ..Limits::default() };
     assert!(matches!(Revit::from_bytes(bytes.clone(), small), Err(Error::TooBig { .. })));
-    let path = std::env::temp_dir().join(format!("bimcraft-rvt-{}.rvt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-rvt-{}.rvt", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
     assert!(Revit::open(&path, Limits::default()).is_ok());
     let e = Revit::open(&path, small).unwrap_err();
@@ -538,7 +542,7 @@ fn a_file_cut_short_anywhere_is_an_error_or_a_smaller_file_never_a_panic() {
 
 // ---------- real files ----------
 
-/// The sample files, when `BIMCRAFT_RVT_SAMPLES` names folders of them (several are parted like a `PATH`, each file may be in a
+/// The sample files, when `OPENARCHISTUDIO_RVT_SAMPLES` names folders of them (several are parted like a `PATH`, each file may be in a
 /// folder of its own). Autodesk's files are never committed, so these tests skip without it.
 fn all_samples() -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -552,7 +556,7 @@ fn all_samples() -> Vec<PathBuf> {
             }
         }
     }
-    let Some(dirs) = std::env::var_os("BIMCRAFT_RVT_SAMPLES") else { return Vec::new() };
+    let Some(dirs) = std::env::var_os("OPENARCHISTUDIO_RVT_SAMPLES") else { return Vec::new() };
     let mut out = Vec::new();
     for dir in std::env::split_paths(&dirs) {
         walk(&dir, &mut out);
@@ -564,7 +568,7 @@ fn all_samples() -> Vec<PathBuf> {
 /// Whether a release of the architectural basic sample is one rvt-rs's export (the numbers in `rvt_rs.rs`) was made from, 2023 to
 /// 2025. The 2026 file Autodesk offers is another file, not the older one saved again, so its boxes are not those numbers: the
 /// comparisons of that sample pass it by. The structural sample's comparisons cover every release, and do not use this.
-fn pinned(i: &bimcraft_core::import::Imported) -> bool {
+fn pinned(i: &openarchistudio_core::import::Imported) -> bool {
     i.schema.rsplit(' ').next().and_then(|y| y.parse::<u32>().ok()).is_some_and(|y| y <= 2025)
 }
 

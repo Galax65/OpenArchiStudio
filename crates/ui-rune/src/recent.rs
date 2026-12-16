@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn a_list_is_written_whole_and_read_back_in_order() {
         let path = scratch("a").join("recent.json");
-        let files = vec![PathBuf::from("/b/house.bimc"), PathBuf::from("/a/tower.bimc")];
+        let files = vec![PathBuf::from("/b/house.arch"), PathBuf::from("/a/tower.arch")];
         write(&path, &files).expect("written");
         assert_eq!(read(&path, 10), files);
         assert_eq!(read(&path, 1), &files[..1], "only the first few are read");
@@ -120,8 +120,8 @@ mod tests {
             std::fs::write(&path, text).expect("a file");
             assert!(read(&path, 10).is_empty(), "{text:?}");
         }
-        std::fs::write(&path, r#"{"files": ["/a.bimc", 4, null, "", "/b.bimc"]}"#).expect("a file");
-        assert_eq!(read(&path, 10), [PathBuf::from("/a.bimc"), PathBuf::from("/b.bimc")]);
+        std::fs::write(&path, r#"{"files": ["/a.arch", 4, null, "", "/b.arch"]}"#).expect("a file");
+        assert_eq!(read(&path, 10), [PathBuf::from("/a.arch"), PathBuf::from("/b.arch")]);
         std::fs::write(&path, vec![b' '; (MAX_FILE + 1) as usize]).expect("a big file");
         assert!(read(&path, 10).is_empty(), "a file over the limit is not ours");
         let _ = std::fs::remove_file(&path);
@@ -129,13 +129,13 @@ mod tests {
 
     #[test]
     fn a_file_opened_again_goes_first_once_and_the_list_is_cut() {
-        let list: Vec<PathBuf> = (0..MAX_RECENT).map(|i| PathBuf::from(format!("/p/{i}.bimc"))).collect();
-        let again = pushed(&list, Path::new("/p/3.bimc"));
+        let list: Vec<PathBuf> = (0..MAX_RECENT).map(|i| PathBuf::from(format!("/p/{i}.arch"))).collect();
+        let again = pushed(&list, Path::new("/p/3.arch"));
         assert_eq!(again.len(), MAX_RECENT);
-        assert_eq!(again[0], key(Path::new("/p/3.bimc")), "kept as the lists keep a path");
+        assert_eq!(again[0], key(Path::new("/p/3.arch")), "kept as the lists keep a path");
         assert_eq!(again.iter().filter(|p| key(p) == again[0]).count(), 1);
-        let new = pushed(&list, Path::new("/p/new.bimc"));
-        assert_eq!((new.len(), new.last()), (MAX_RECENT, Some(&PathBuf::from("/p/8.bimc"))), "the oldest falls off");
+        let new = pushed(&list, Path::new("/p/new.arch"));
+        assert_eq!((new.len(), new.last()), (MAX_RECENT, Some(&PathBuf::from("/p/8.arch"))), "the oldest falls off");
     }
 
     #[test]
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn a_name_two_files_share_is_said_with_its_folder() {
-        let paths = [PathBuf::from("/a/house.bimc"), PathBuf::from("/b/house.bimc"), PathBuf::from("/a/tower.bimc")];
-        assert_eq!(labels(&paths), ["house.bimc (/a)", "house.bimc (/b)", "tower.bimc"]);
+        let paths = [PathBuf::from("/a/house.arch"), PathBuf::from("/b/house.arch"), PathBuf::from("/a/tower.arch")];
+        assert_eq!(labels(&paths), ["house.arch (/a)", "house.arch (/b)", "tower.arch"]);
     }
 }

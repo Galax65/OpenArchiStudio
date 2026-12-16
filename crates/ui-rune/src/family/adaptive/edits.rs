@@ -2,9 +2,9 @@
 //! the points and the lines a selection holds, Make Adaptive's toggle, the centre Rotate turns about, and the list of work planes
 //! Placement Plane offers. The edits themselves are the core's (`adaptive/edit.rs`); these only choose which one a button runs.
 
-use bimcraft_core::adaptive::{Definition, Evaluated, Evaluation, Host, Operation, Plane, PointType, WorkPlane};
-use bimcraft_core::family::Planes;
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::adaptive::{Definition, Evaluated, Evaluation, Host, Operation, Plane, PointType, WorkPlane};
+use openarchistudio_core::family::Planes;
+use openarchistudio_core::view3d::P3;
 
 use crate::lang::tf;
 

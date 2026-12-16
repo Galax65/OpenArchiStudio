@@ -6,9 +6,9 @@ use crate::popup::Modal;
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::model::Id;
-use bimcraft_core::selection::{self, CATEGORY, Group};
 use egui::{Align, Button, ComboBox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, Ui};
+use openarchistudio_core::model::Id;
+use openarchistudio_core::selection::{self, CATEGORY, Group};
 
 use crate::BimApp;
 use crate::lang::{category, t, tf};

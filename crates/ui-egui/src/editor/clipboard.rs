@@ -1,7 +1,7 @@
 //! The Clipboard panel in a family that isn't adaptive: the project's panel (`crate::clipboard::panel`) on the family's
 //! Modify tab, with the same Copy to Clipboard (Ctrl+C), Cut to Clipboard (Ctrl+X), Paste (Ctrl+V) and Paste's Aligned options.
 //! Copy and Cut put what is selected on the window's family clipboard ([`Held`]) and on the system clipboard as the core's
-//! text (`bimcraft_core::family::clipboard::text`), as a project's copy does; Cut takes it away as one step of the history
+//! text (`openarchistudio_core::family::clipboard::text`), as a project's copy does; Cut takes it away as one step of the history
 //! (refused where Delete refuses it). Paste from Clipboard has the copies follow the pointer in the plan or elevation shown, a
 //! click putting them there as one step (Escape gives it up, nothing changed); Aligned to Same Place puts them back where they
 //! were, and, for dimensions copied alone, Aligned to Current View or to Selected Views (a dialog of the views that can draw
@@ -13,7 +13,7 @@
 //! Copy, Cut and Paste events, and the system clipboard's text asked for. A paste takes the window's own copy where that text
 //! is it, or isn't a family's at all; a family's copy from another window is refused, naming its family.
 //!
-//! What is copied, kept and refused is the core's (`bimcraft_core::family::clipboard`): a Ctrl+drag's copies, new GUIDs at
+//! What is copied, kept and refused is the core's (`openarchistudio_core::family::clipboard`): a Ctrl+drag's copies, new GUIDs at
 //! each paste, the constraints among them kept and those to what was left behind dropped (the status bar says how many); a
 //! paste that follows the pointer is a drag's move of the copies (`move_picked`), so a number it would change that is a
 //! formula refuses it. The clipboard is the window's, so it outlives views, ribbon tabs and document tabs; pasting into
@@ -26,11 +26,11 @@ use super::select_box::{How, Picked};
 use super::tabs::DocId;
 use super::*;
 use crate::clipboard::{Command, PasteMode, Request};
-use bimcraft_core::family::clipboard::{self as core_clip, Clip, Copied, PasteRefused, SketchClip, Source};
-use bimcraft_core::family::constraints::{Copying, DimView};
-use bimcraft_core::family::views::Which;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::clipboard::{self as core_clip, Clip, Copied, PasteRefused, SketchClip, Source};
+use openarchistudio_core::family::constraints::{Copying, DimView};
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
 /// What the clipboard holds: a family document's elements, or lines of one of its sketches; the document they came from, its
 /// family's name, and the GUID of the copy, which its text on the system clipboard carries.
@@ -198,7 +198,7 @@ impl FamilyEditor {
             let f = self.family()?;
             let constraints = self.sketch_dimensions();
             let Some(s) = self.sketch.as_mut() else { return Err(String::new()) };
-            let lines: Vec<bimcraft_core::sketch::SketchLine> = s
+            let lines: Vec<openarchistudio_core::sketch::SketchLine> = s
                 .sketch
                 .picked
                 .iter()
@@ -308,7 +308,7 @@ impl FamilyEditor {
 
     /// The clipboard's lines pasted into the sketch moved `by` on its plane (`frame` its axes), picked after, with the
     /// constraints among them: what to say.
-    fn paste_lines(&mut self, clip: &SketchClip, by: P2, frame: Option<&bimcraft_core::family::Frame>) -> Option<String> {
+    fn paste_lines(&mut self, clip: &SketchClip, by: P2, frame: Option<&openarchistudio_core::family::Frame>) -> Option<String> {
         let s = self.sketch.as_mut()?;
         let along = frame.map_or([0.0; 3], |f| f.dir(by));
         let pasted = clip.paste(by, along);
@@ -514,7 +514,7 @@ impl BimApp {
     /// made in another window.
     pub(crate) fn family_pasted(&mut self, text: Option<String>, mode: PasteMode) {
         // A project's copy, made since: the clipboard's last copy isn't the family's, so the family's older one isn't pasted.
-        if text.as_deref().is_some_and(bimcraft_core::clipboard::is_clipboard) {
+        if text.as_deref().is_some_and(openarchistudio_core::clipboard::is_clipboard) {
             let why = t("The clipboard holds a project's elements: paste them on the project's tab, or copy in the family again.");
             self.status = Status { text: why.to_string(), error: true };
             return;

@@ -19,9 +19,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::geom;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Ceiling, CeilingType, Element, Floor, FloorType, Layer, MAX_SHAPE_POINTS, Shaft, Shape, ShapePoint};
+use openarchistudio_core::geom;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Ceiling, CeilingType, Element, Floor, FloorType, Layer, MAX_SHAPE_POINTS, Shaft, Shape, ShapePoint};
 
 use crate::data::newest;
 use crate::import::{Facts, Import, kind, micron, mm, point};
@@ -165,7 +165,7 @@ pub(crate) fn level_of(r: &Record, elevations: &BTreeMap<u32, f64>, z: f64) -> O
 pub(crate) struct Sketched {
     pub pieces: Vec<Piece>,
     pub type_name: String,
-    pub level: bimcraft_core::ids::Guid,
+    pub level: openarchistudio_core::ids::Guid,
     /// How far above its level the box's top (bottom, for a ceiling or a roof) is.
     pub offset: f64,
     /// Whether its box is as tall as its type is thick. A sloped or stepped one is not: it comes in level, a stand-in for what it is.

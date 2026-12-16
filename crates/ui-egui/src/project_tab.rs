@@ -2,11 +2,11 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::render::View;
-use bimcraft_core::view3d::{Camera, P3, PickCandidate};
 use egui::{Painter, Pos2, Stroke};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::render::View;
+use openarchistudio_core::view3d::{Camera, P3, PickCandidate};
 
 use crate::style::canvas_pal;
 

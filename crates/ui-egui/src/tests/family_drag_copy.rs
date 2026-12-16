@@ -10,10 +10,10 @@ use super::family_drag_move::{
 use super::family_views::{editor, view};
 use super::*;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{DimRef, Expr};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{DimRef, Expr};
+use openarchistudio_core::ids::Guid;
 
 const DIM2: &str = "fe400000-0000-4000-8000-000000000001";
 
@@ -334,11 +334,11 @@ fn a_nested_instance_is_copied_as_another_of_its_type() {
     assert_eq!(editor(&h).selection.items(), &[Picked::Nested(1)]);
 }
 
-/// A and Edge selected in plan with Ctrl held over A (the prompt), mid-copy, and copied, saved where `BIMCRAFT_DRAG_COPY_DUMP`
+/// A and Edge selected in plan with Ctrl held over A (the prompt), mid-copy, and copied, saved where `OPENARCHISTUDIO_DRAG_COPY_DUMP`
 /// says (only then).
 #[test]
 fn family_drag_copy_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_DRAG_COPY_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_DRAG_COPY_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(&family_with(""));
     h.set_size(vec2(1600.0, 1000.0));
@@ -422,7 +422,7 @@ fn a_lone_plane_pressed_with_ctrl_and_let_go_without_moves_as_its_own_drag_does(
     assert_eq!(f.planes.iter().filter(|p| !p.datum()).count(), 1, "no copy: {}", status(&h));
     assert!(near(edge_of(&h, g(EDGE)), 1200.0), "{} {}", edge_of(&h, g(EDGE)), status(&h));
     let len = f.values("T", &std::collections::BTreeMap::new()).unwrap()["Len"].clone();
-    assert!(matches!(len, bimcraft_core::family::Val::Number(v) if near(v, 1200.0)), "{len:?}");
+    assert!(matches!(len, openarchistudio_core::family::Val::Number(v) if near(v, 1200.0)), "{len:?}");
 }
 
 #[test]

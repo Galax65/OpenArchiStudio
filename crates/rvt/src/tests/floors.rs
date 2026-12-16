@@ -2,9 +2,9 @@
 
 use super::walls::{base, import, level_named};
 use crate::project_fixture::{Block, Project, Rec, TypeRec, layers_bytes, line_bytes, name_bytes};
-use bimcraft_core::geom::area;
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::{Ceiling, Element, Floor, Id};
+use openarchistudio_core::geom::area;
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::{Ceiling, Element, Floor, Id};
 
 const FLOORS: i64 = -2_000_032;
 const CEILINGS: i64 = -2_000_038;
@@ -482,10 +482,10 @@ fn a_floor_is_as_thick_as_its_type_to_within_a_millimetre_and_a_type_of_no_width
 const SHAFTS: i64 = -2_000_996;
 
 /// A shaft's corners ([`corners`]), its level, its base offset, its height and its top level.
-type ShaftAt = (Vec<(i64, i64)>, bimcraft_core::ids::Guid, f64, f64, Option<bimcraft_core::ids::Guid>);
+type ShaftAt = (Vec<(i64, i64)>, openarchistudio_core::ids::Guid, f64, f64, Option<openarchistudio_core::ids::Guid>);
 
 /// A shaft's outline in plan as its corners, rounded to the micron and sorted, whichever way it runs and wherever it starts.
-fn corners(ring: &[bimcraft_core::geom::P2]) -> Vec<(i64, i64)> {
+fn corners(ring: &[openarchistudio_core::geom::P2]) -> Vec<(i64, i64)> {
     let mut c: Vec<(i64, i64)> = ring.iter().map(|p| ((p.0 * 1000.0).round() as i64, (p.1 * 1000.0).round() as i64)).collect();
     c.sort_unstable();
     c
@@ -511,8 +511,9 @@ fn a_shaft_opening_comes_in_as_a_shaft_of_the_outline_its_graphics_draw_or_else_
             _ => None,
         })
         .collect();
-    let rect =
-        |x0: f64, y0: f64, x1: f64, y1: f64| corners(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| bimcraft_core::geom::P2(x, y)));
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        corners(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| openarchistudio_core::geom::P2(x, y)))
+    };
     assert_eq!(
         got,
         [(rect(0.0, 0.0, 1066.8, 838.2), l1, 0.0, 9144.0, None), (rect(3048.0, 0.0, 3657.6, 609.6), l1, 304.8, 6096.0, None)],
@@ -555,7 +556,7 @@ fn a_shafts_outline_is_the_bottom_of_the_upright_prism_it_draws_and_a_leaning_on
         corners(&ring),
         corners(
             &[(0.0, 0.0), (4000.0, 0.0), (4000.0, 1000.0), (1000.0, 1000.0), (1000.0, 3000.0), (0.0, 3000.0)]
-                .map(|(x, y)| bimcraft_core::geom::P2(x, y))
+                .map(|(x, y)| openarchistudio_core::geom::P2(x, y))
         )
     );
     assert!(area(&ring) > 0.0, "counter-clockwise");

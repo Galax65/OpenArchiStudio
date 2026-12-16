@@ -7,9 +7,9 @@
 //! from an XML file and written to one (`building_code_import`, `building_code_export`). A table or a list is shown and not edited
 //! here. What is left is listed in `docs/areas/rune-ui-dialogs.md`.
 
-use bimcraft_core::codes::{self, Discipline as Area};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
+use openarchistudio_core::codes::{self, Discipline as Area};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
@@ -58,7 +58,7 @@ struct Offer {
     label: String,
     /// The code it is laid over: empty for a base.
     amends: String,
-    /// One of the project's own (saved, made or imported), which can be taken away; BIMCraft's cannot.
+    /// One of the project's own (saved, made or imported), which can be taken away; OpenArchiStudio's cannot.
     own: bool,
 }
 

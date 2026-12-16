@@ -6,27 +6,27 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use bimcraft_core::dims::{self, Signs};
-use bimcraft_core::element_json_with;
-use bimcraft_core::family::{Kind as Holds, Under, Val};
-use bimcraft_core::library::Kind as LibKind;
-use bimcraft_core::model::{
-    Element, Function, Guid, Id, Layer, Location, MAX_PAPER, MIN_PAPER, Model, PAPER_SIZES, ParameterKind, ProjectParameter, RoomArea,
-    Scope, WallArea, named_paper, paper as paper_mm,
-};
-use bimcraft_core::rooms::Rooms;
-use bimcraft_core::schedule::{self, Field, Filter, Op, Sort};
-use bimcraft_core::snap::Kind as Snap;
-use bimcraft_core::units::{AreaUnit, Units, VolumeUnit};
 use egui::{
     Align, Align2, Button, Checkbox, ComboBox, Context, FontId, Frame, Grid, Id as UiId, Key, Layout, Margin, Popup, Rect, RichText,
     ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::dims::{self, Signs};
+use openarchistudio_core::element_json_with;
+use openarchistudio_core::family::{Kind as Holds, Under, Val};
+use openarchistudio_core::library::Kind as LibKind;
+use openarchistudio_core::model::{
+    Element, Function, Guid, Id, Layer, Location, MAX_PAPER, MIN_PAPER, Model, PAPER_SIZES, ParameterKind, ProjectParameter, RoomArea,
+    Scope, WallArea, named_paper, paper as paper_mm,
+};
+use openarchistudio_core::rooms::Rooms;
+use openarchistudio_core::schedule::{self, Field, Filter, Op, Sort};
+use openarchistudio_core::snap::Kind as Snap;
+use openarchistudio_core::units::{AreaUnit, Units, VolumeUnit};
 use serde_json::{Value, json};
 
 pub(crate) struct RoofSlopeDialog {
@@ -478,7 +478,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Quantities", "rebar_kg", msg!("Rebar Weight"), Weight),
             ("Quantities", "rebar_ratio", msg!("Rebar Ratio"), Ratio),
         ],
-        run if bimcraft_core::model::RUN_CATEGORIES.contains(&run) => &[
+        run if openarchistudio_core::model::RUN_CATEGORIES.contains(&run) => &[
             ("Constraints", "level", msg!("Reference Level"), Level),
             ("Constraints", "offset", msg!("Start Level Offset"), Length),
             ("Constraints", "end_offset", msg!("End Level Offset"), Limit(msg!("Same as start"))),
@@ -752,7 +752,7 @@ fn type_json<'a>(types: &'a Value, category: &str, name: &str) -> &'a Value {
         "structuralcolumn" => &types["structural_column"],
         "curtainpanel" => &types["curtain_panel"],
         "cornermullion" => &types["corner_mullion"],
-        run if bimcraft_core::model::RUN_CATEGORIES.contains(&run) => &types["runs"][category],
+        run if openarchistudio_core::model::RUN_CATEGORIES.contains(&run) => &types["runs"][category],
         other => &types[other],
     };
     &of[name]
@@ -776,7 +776,7 @@ fn type_rows(category: &str) -> &'static [(&'static str, &'static str, &'static 
         "door" => &[(D, "width", msg!("Width")), (D, "height", msg!("Height"))],
         "window" => &[(D, "width", msg!("Width")), (D, "height", msg!("Height")), (C, "sill", msg!("Default Sill Height"))],
         "column" | "structuralcolumn" | "footing" => &[(D, "width", msg!("Width")), (D, "depth", msg!("Depth"))],
-        run if bimcraft_core::model::RUN_CATEGORIES.contains(&run) => &[(D, "width", msg!("Width")), (D, "depth", msg!("Depth"))],
+        run if openarchistudio_core::model::RUN_CATEGORIES.contains(&run) => &[(D, "width", msg!("Width")), (D, "depth", msg!("Depth"))],
         "roof" => &[(C, "thickness", msg!("Thickness"))],
         "ceiling" => &[(C, "thickness", msg!("Thickness")), (C, "grid", msg!("Tile Size"))],
         "railing" => &[(C, "height", msg!("Height")), (C, "spacing", msg!("Baluster Spacing"))],
@@ -897,7 +897,7 @@ pub(crate) fn roof_pitch(input: &str) -> Option<f64> {
     } else {
         number(input.trim().trim_end_matches('°').trim())?
     };
-    (0.0..=bimcraft_core::model::MAX_SLOPE).contains(&degrees).then_some(degrees)
+    (0.0..=openarchistudio_core::model::MAX_SLOPE).contains(&degrees).then_some(degrees)
 }
 
 /// Match angle fields' degree suffix without rounding a stored pitch on its way back to an edit.
@@ -909,7 +909,7 @@ pub(crate) fn roof_pitch_text(pitch: f64) -> String {
 #[derive(Clone)]
 pub(crate) struct Format {
     pub units: Units,
-    pub display: bimcraft_core::units::DisplayUnits,
+    pub display: openarchistudio_core::units::DisplayUnits,
     pub decimals: Option<u8>,
     pub show_units: bool,
     pub rounding: Option<u8>,
@@ -926,17 +926,17 @@ impl Format {
     }
 
     /// The format options of `quantity`.
-    fn options(&self, quantity: bimcraft_core::units::Quantity) -> &bimcraft_core::units::FormatOptions {
+    fn options(&self, quantity: openarchistudio_core::units::Quantity) -> &openarchistudio_core::units::FormatOptions {
         self.display.options(quantity)
     }
 
     /// Whether `quantity` writes its unit: its own setting, else the user's.
-    fn shows_units(&self, quantity: bimcraft_core::units::Quantity) -> bool {
+    fn shows_units(&self, quantity: openarchistudio_core::units::Quantity) -> bool {
         self.options(quantity).show_units.unwrap_or(self.show_units)
     }
 
     /// The signs `quantity` writes: its own, or none.
-    fn signs_for(&self, quantity: bimcraft_core::units::Quantity) -> Option<Signs> {
+    fn signs_for(&self, quantity: openarchistudio_core::units::Quantity) -> Option<Signs> {
         let o = self.options(quantity);
         if o.positive.is_none() && o.zero.is_none() {
             return None;
@@ -950,17 +950,17 @@ impl Format {
     }
 
     /// The places after the point `quantity` shows.
-    fn places(&self, quantity: bimcraft_core::units::Quantity) -> usize {
+    fn places(&self, quantity: openarchistudio_core::units::Quantity) -> usize {
         usize::from(self.options(quantity).decimals.unwrap_or_else(|| quantity.default_decimals()))
     }
 
     /// `value` rounded as `quantity` rounds it.
-    fn round_for(&self, quantity: bimcraft_core::units::Quantity, value: f64) -> f64 {
+    fn round_for(&self, quantity: openarchistudio_core::units::Quantity, value: f64) -> f64 {
         self.options(quantity).round_value(value)
     }
 
     /// `number` and `unit` as `quantity` writes them: its sign, trailing zeros, grouping, symbol and spaces.
-    fn render(&self, quantity: bimcraft_core::units::Quantity, number: String, zero: &str, unit: &str) -> String {
+    fn render(&self, quantity: openarchistudio_core::units::Quantity, number: String, zero: &str, unit: &str) -> String {
         let o = self.options(quantity);
         let number = o.without_trailing_zeros(number);
         let number = if o.suppress_zero_feet {
@@ -1041,15 +1041,21 @@ fn has_length_unit(text: &str) -> bool {
 }
 
 /// A family's value as Family Types shows it: a length in the project's units, an area in m² or ft², a volume in m³ or ft³.
-pub(crate) fn family_shown(kind: Holds, raw: &str, units: Units, show_units: bool, display: &bimcraft_core::units::DisplayUnits) -> String {
+pub(crate) fn family_shown(
+    kind: Holds,
+    raw: &str,
+    units: Units,
+    show_units: bool,
+    display: &openarchistudio_core::units::DisplayUnits,
+) -> String {
     let Ok(x) = raw.trim().parse::<f64>() else {
         return raw.to_string();
     };
     let q = match kind {
-        Holds::Length => bimcraft_core::units::Quantity::Length,
-        Holds::Area => bimcraft_core::units::Quantity::Area,
-        Holds::Volume => bimcraft_core::units::Quantity::Volume,
-        Holds::Angle => bimcraft_core::units::Quantity::Angle,
+        Holds::Length => openarchistudio_core::units::Quantity::Length,
+        Holds::Area => openarchistudio_core::units::Quantity::Area,
+        Holds::Volume => openarchistudio_core::units::Quantity::Volume,
+        Holds::Angle => openarchistudio_core::units::Quantity::Angle,
         _ => return raw.to_string(),
     };
     let o = display.options(q);
@@ -1100,7 +1106,7 @@ pub(crate) fn family_typed(kind: Holds, text: &str, units: Units) -> Result<Stri
 fn area_shown(v: &Value, f: &Format) -> String {
     v.as_f64().map_or_else(String::new, |x| {
         let (area, unit) = f.display.area(f.units, x * 1e6);
-        f.render(bimcraft_core::units::Quantity::Area, format!("{area:.2}"), "0.00", unit)
+        f.render(openarchistudio_core::units::Quantity::Area, format!("{area:.2}"), "0.00", unit)
     })
 }
 
@@ -1137,7 +1143,8 @@ pub(crate) fn parameter_parsed(kind: ParameterKind, typed: &str, units: Units) -
 fn parse_slope(s: &str, f: &Format) -> Result<Value, String> {
     let typed = s.trim();
     let percent = typed.ends_with('%');
-    let degrees = typed.ends_with('°') || (!percent && f.display.slope.unwrap_or_default() == bimcraft_core::units::SlopeUnit::Degrees);
+    let degrees =
+        typed.ends_with('°') || (!percent && f.display.slope.unwrap_or_default() == openarchistudio_core::units::SlopeUnit::Degrees);
     let value = number(typed.trim_end_matches(['°', '%']).trim()).ok_or_else(|| tf("`{}` is not a slope", &[typed]))?;
     Ok(json!(if degrees { value } else { (value / 100.0).atan().to_degrees() }))
 }
@@ -1147,7 +1154,7 @@ fn shown(kind: Kind, v: &Value, f: &Format) -> String {
         Value::Array(a) => a.iter().filter_map(Value::as_f64).map(g).collect::<Vec<_>>().join(", "),
         v => v.as_f64().map_or_else(String::new, g),
     };
-    let q = bimcraft_core::units::Quantity::Length;
+    let q = openarchistudio_core::units::Quantity::Length;
     let unit = if f.units.imperial() { "" } else { f.units.name() };
     let zero_length = f.units.length_to(0.0, f.decimals);
     // A length: what the project's places show and the format asks for.
@@ -1168,25 +1175,25 @@ fn shown(kind: Kind, v: &Value, f: &Format) -> String {
         LengthShown => each(&read_length),
         MetresShown => each(&|x| read_length(x * 1000.0)),
         AreaShown => each(&|x| {
-            let q = bimcraft_core::units::Quantity::Area;
+            let q = openarchistudio_core::units::Quantity::Area;
             let (area, unit) = f.display.area(f.units, x * 1e6);
             let number = format!("{:.*}", f.places(q), f.round_for(q, area));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
         }),
         Mm2Shown => each(&|x| {
-            let q = bimcraft_core::units::Quantity::Area;
+            let q = openarchistudio_core::units::Quantity::Area;
             let (area, unit) = f.display.area(f.units, x);
             let number = format!("{:.*}", f.places(q), f.round_for(q, area));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
         }),
         VolumeShown => each(&|x| {
-            let q = bimcraft_core::units::Quantity::Volume;
+            let q = openarchistudio_core::units::Quantity::Volume;
             let (volume, unit) = f.display.volume(f.units, x * 1e9);
             let number = format!("{:.*}", f.places(q), f.round_for(q, volume));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
         }),
         Mm3Shown => each(&|x| {
-            let q = bimcraft_core::units::Quantity::Volume;
+            let q = openarchistudio_core::units::Quantity::Volume;
             let (volume, unit) = f.display.volume(f.units, x);
             let number = format!("{:.*}", f.places(q), f.round_for(q, volume));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
@@ -1196,20 +1203,20 @@ fn shown(kind: Kind, v: &Value, f: &Format) -> String {
             with_unit(format!("{}", (weight * 100.0).round() / 100.0 + 0.0), unit, f.show_units)
         }),
         Ratio => each(&|x| {
-            let q = bimcraft_core::units::Quantity::MassDensity;
+            let q = openarchistudio_core::units::Quantity::MassDensity;
             let (ratio, unit) = f.display.mass_density(x);
             let number = format!("{:.*}", f.places(q), f.round_for(q, ratio));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
         }),
         Angle => each(&|x| {
-            let q = bimcraft_core::units::Quantity::Angle;
+            let q = openarchistudio_core::units::Quantity::Angle;
             let (degrees, unit) = f.display.angle(x);
             let number = format!("{:.*}", f.places(q), f.round_for(q, degrees));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
         }),
         RoofPitch => each(&roof_pitch_text),
         Slope => each(&|x| {
-            let q = bimcraft_core::units::Quantity::Slope;
+            let q = openarchistudio_core::units::Quantity::Slope;
             let (value, unit) = f.display.slope(x);
             let number = format!("{:.*}", f.places(q), f.round_for(q, value));
             f.render(q, number, &format!("{:.*}", f.places(q), 0.0), unit)
@@ -1576,9 +1583,9 @@ pub(crate) struct TypeDialog {
     /// A ramp type's structure and how plans draw it.
     ramp: Option<crate::stairtype::RampDraft>,
     /// A curtain wall type's pattern and how thick that makes it: it has no fields or layers to type.
-    curtain: Option<(bimcraft_core::curtain::CurtainLayout, f64)>,
+    curtain: Option<(openarchistudio_core::curtain::CurtainLayout, f64)>,
     /// A railing type as it is: its parts are made in Edit Railing, so it has no fields; a duplicate copies them.
-    railing: Option<bimcraft_core::model::RailingType>,
+    railing: Option<openarchistudio_core::model::RailingType>,
     /// Its connection, straight sections and plan display, as typed.
     railing_rows: Option<crate::railingtype::RailingRows>,
 }
@@ -1892,7 +1899,7 @@ impl FramingRows {
 
     /// The type as the `type` command takes it, every field of it, or why what was typed isn't a number.
     /// The type as typed so far, for its picture: as it was where something typed isn't one yet.
-    fn current(&self, units: Units) -> bimcraft_core::framing::FramingType {
+    fn current(&self, units: Units) -> openarchistudio_core::framing::FramingType {
         let mut p = json!({});
         let typed = self.params(&mut p, units).ok().and_then(|_| serde_json::from_value(p).ok());
         typed.or_else(|| serde_json::from_value(self.was.clone()).ok()).unwrap_or_default()
@@ -2027,7 +2034,7 @@ fn sections_editor(ui: &mut Ui, sections: &mut Vec<SectionRow>, materials: &[Str
         ui.end_row();
         for (i, row) in sections.iter_mut().enumerate() {
             ComboBox::from_id_salt(("framing-section-role", i)).selected_text(&row.role).width(100.0).show_ui(ui, |ui| {
-                for role in bimcraft_core::framing::Role::ALL {
+                for role in openarchistudio_core::framing::Role::ALL {
                     ui.selectable_value(&mut row.role, role.name().to_string(), role.name());
                 }
             });
@@ -2148,7 +2155,7 @@ impl TypeDialog {
     pub(crate) fn new(m: &Model, category: &'static str, name: String, elements: Vec<Id>, show_units: bool) -> TypeDialog {
         let (fields, layers) = (TypeDialog::fields(m, category, &name, show_units), TypeDialog::layers(m, category, &name));
         let auto_rotation = (category == "cornermullion").then(|| m.types.corner_mullion.get(&name).is_some_and(|t| t.auto_rotation));
-        let shape = bimcraft_core::model::RUN_CATEGORIES.contains(&category).then(|| {
+        let shape = openarchistudio_core::model::RUN_CATEGORIES.contains(&category).then(|| {
             let t = m.types.runs.get(category).and_then(|t| t.get(&name));
             (t.is_some_and(|t| t.round), t.map(|t| t.material.clone()).unwrap_or_default())
         });
@@ -2652,7 +2659,7 @@ impl BimApp {
         // A group's member, Tab-selected outside Edit Group of it, is its group type's: only its values of the parameters that
         // vary by group instance change here, the rest greyed.
         let group_scope = self.session.group_scope();
-        let held = bimcraft_core::groups::held(&model, &self.selection, group_scope.as_ref());
+        let held = openarchistudio_core::groups::held(&model, &self.selection, group_scope.as_ref());
         if self.family_doc() {
             ui.add_enabled_ui(held.is_none(), |ui| self.type_selector(ui, &model, subject, false));
         }
@@ -2714,7 +2721,7 @@ impl BimApp {
             });
         });
         ui.add_space(4.0);
-        if let Some(name) = held.and_then(|g| model.elements.get(g)).and_then(bimcraft_core::groups::instance).map(|i| i.type_name) {
+        if let Some(name) = held.and_then(|g| model.elements.get(g)).and_then(openarchistudio_core::groups::instance).map(|i| i.type_name) {
             ui.add(egui::Label::new(tf(
                 "A member of group {}: only the parameters that vary by group instance change here. The rest change in Edit Group.",
                 &[name],
@@ -2769,8 +2776,8 @@ impl BimApp {
         }
         // A 3D view on a sheet: where it looks from, too; a camera view's azimuth and elevation mean nothing, so its name only.
         if let Subject::Element(id) = subject
-            && let Some(bimcraft_core::model::Element::Viewport(vp)) = model.elements.get(id)
-            && let Some(bimcraft_core::model::Element::View3D(v)) = model.elements.get(vp.view)
+            && let Some(openarchistudio_core::model::Element::Viewport(vp)) = model.elements.get(id)
+            && let Some(openarchistudio_core::model::Element::View3D(v)) = model.elements.get(vp.view)
         {
             let view_rows = if v.camera.is_some() { VIEW3D_CAMERA } else { self::rows("view3d") };
             self.parameters(ui, &model, &[model.elements.id(vp.view).unwrap_or_default()], view_rows);
@@ -2893,7 +2900,7 @@ impl BimApp {
             return;
         }
         // The line the selected walls share, dashed where it runs; a click puts it at the line nearest.
-        let depth = |loc: Location| bimcraft_core::walls::depth(thickness, layers, loc);
+        let depth = |loc: Location| openarchistudio_core::walls::depth(thickness, layers, loc);
         let x = |d: f64| rect.left() + (d / thickness) as f32 * rect.width();
         let json = self.elements_json(model, &ids);
         let shared: Vec<Location> = json.iter().map(|j| j["location"].as_str().and_then(Location::from_name).unwrap_or_default()).collect();
@@ -3031,7 +3038,7 @@ impl BimApp {
 
     /// Profile endpoints in their own plane: numeric changes move joined ends just as the grips do.
     fn roof_profile_coordinates(&mut self, ui: &mut Ui) {
-        use bimcraft_core::geom::P2;
+        use openarchistudio_core::geom::P2;
         if !self.editing_roof_profile() {
             return;
         }
@@ -3121,7 +3128,7 @@ impl BimApp {
             ui.end_row();
         });
         let Some(typed) = typed else { return };
-        let max = bimcraft_core::model::MAX_SLOPE;
+        let max = openarchistudio_core::model::MAX_SLOPE;
         match if typed.trim().is_empty() { Some(0.0) } else { roof_pitch(&typed) } {
             Some(slope) => {
                 if let Some(sk) = &mut self.sketch {
@@ -3168,7 +3175,7 @@ impl BimApp {
             ui.end_row();
         });
         let face_changed = core != p.face.is_core();
-        if face_changed && core && bimcraft_core::walls::core_faces(&m, w).is_none() {
+        if face_changed && core && openarchistudio_core::walls::core_faces(&m, w).is_none() {
             self.status = Status { text: msg!("This wall has no core: its faces are its finish faces.").into(), error: true };
             return;
         }
@@ -3222,8 +3229,8 @@ impl BimApp {
         // A component's: its family over its type; every family's types to pick from. A door's or a window's: the project's own
         // types, then those of its families, each as `Family: Type`.
         let hosted = match category {
-            "door" => Some(bimcraft_core::family::Category::Door),
-            "window" => Some(bimcraft_core::family::Category::Window),
+            "door" => Some(openarchistudio_core::family::Category::Door),
+            "window" => Some(openarchistudio_core::family::Category::Window),
             _ => None,
         };
         // An annotation's: its family over its type. A title block's, each title block family's types to pick from, its sheet's
@@ -3646,11 +3653,11 @@ impl BimApp {
                         // offered only the boxes its line runs square to.
                         ScopeBox => {
                             let none = t("None").to_string();
-                            let fits = |sb: &bimcraft_core::scope_box::ScopeBox| {
-                                ids.iter().all(|v| model.elements.get(*v).is_none_or(|e| bimcraft_core::scope_box::fits(e, sb)))
+                            let fits = |sb: &openarchistudio_core::scope_box::ScopeBox| {
+                                ids.iter().all(|v| model.elements.get(*v).is_none_or(|e| openarchistudio_core::scope_box::fits(e, sb)))
                             };
                             let boxes: Vec<(Id, String, String)> = model
-                                .rare(bimcraft_core::scope_box::CATEGORY)
+                                .rare(openarchistudio_core::scope_box::CATEGORY)
                                 .into_iter()
                                 .filter_map(|b| match model.elements.get(b) {
                                     // The box it is on is listed whatever it is, so the drop-down says it.
@@ -3696,7 +3703,7 @@ impl BimApp {
                         }
                         // A wall's way of measuring a room: the project's while it measures every wall one way, its own by wall.
                         WallAreaChoice => {
-                            let area = |w: &bimcraft_core::model::Wall| match model.room_area {
+                            let area = |w: &openarchistudio_core::model::Wall| match model.room_area {
                                 RoomArea::Centre => WallArea::Centre,
                                 RoomArea::Finish => WallArea::Finish,
                                 RoomArea::Wall => w.room_area.unwrap_or(model.room_area_default),
@@ -3759,7 +3766,8 @@ impl BimApp {
                         Framing => {
                             let none = t("None").to_string();
                             // The project's framing types, and the starter ones an older project lacks, which picking makes.
-                            let missing = bimcraft_core::framing::PRESETS.into_iter().filter(|n| !model.types.framing.contains_key(*n));
+                            let missing =
+                                openarchistudio_core::framing::PRESETS.into_iter().filter(|n| !model.types.framing.contains_key(*n));
                             let options: Vec<String> = std::iter::once(none.clone())
                                 .chain(model.types.framing.keys().cloned())
                                 .chain(missing.map(String::from))
@@ -3932,8 +3940,9 @@ impl BimApp {
                     ui.end_row();
                 }
                 if let Some((family, values)) = component.as_ref() {
-                    let own =
-                        |p: &&bimcraft_core::family::Parameter| p.instance && matches!(p.group(), Under::Group(x) if x.label() == group);
+                    let own = |p: &&openarchistudio_core::family::Parameter| {
+                        p.instance && matches!(p.group(), Under::Group(x) if x.label() == group)
+                    };
                     let params: Vec<_> = family.parameters.iter().filter(own).collect();
                     if let Some(c) = self.component_rows(ui, id, values, &params, &f, &materials) {
                         component_change = Some(c);
@@ -4115,7 +4124,7 @@ impl BimApp {
         if !open {
             return;
         }
-        let pieces = bimcraft_core::ramps::pieces(model, r);
+        let pieces = openarchistudio_core::ramps::pieces(model, r);
         let picked = self.canvas.ramp_part.filter(|(s, _)| *s == id).map(|(_, i)| i);
         let mut order: Vec<usize> = (0..pieces.len()).collect();
         if let Some(i) = picked.filter(|i| *i < pieces.len()) {
@@ -4143,7 +4152,7 @@ impl BimApp {
                     match u.read(&typed).filter(|k| (1.0..=50.0).contains(k)) {
                         Some(k) if r.path.is_empty() => change = Some(json!({"id": id, "slope": k})),
                         Some(k) => {
-                            let next = bimcraft_core::ramps::with_all_slopes(r, k);
+                            let next = openarchistudio_core::ramps::with_all_slopes(r, k);
                             change = Some(json!({"id": id, "slope": k, "path": next.path}));
                         }
                         None => failed = Some(tf("`{}` is not a slope from 1 to 50%", &[typed.trim()])),
@@ -4188,7 +4197,7 @@ impl BimApp {
                             if let Some(typed) = self.field(ui, id, &format!("ramp-{i}-{label}"), now.clone(), name.id, &now) {
                                 match u.read(&typed).filter(|k| (1.0..=50.0).contains(k)) {
                                     Some(k) => {
-                                        let next = bimcraft_core::ramps::with_slope(r, seg, k);
+                                        let next = openarchistudio_core::ramps::with_slope(r, seg, k);
                                         change = Some(json!({"id": id, "path": next.path}));
                                     }
                                     None => failed = Some(tf("`{}` is not a slope from 1 to 50%", &[typed.trim()])),
@@ -4225,7 +4234,7 @@ impl BimApp {
         if !open {
             return;
         }
-        let parts = bimcraft_core::stairs::stair_parts(st);
+        let parts = openarchistudio_core::stairs::stair_parts(st);
         let picked = self.canvas.stair_part.filter(|(s, _)| *s == id).map(|(_, i)| i);
         // The one picked first, then the rest in order.
         let mut order: Vec<usize> = (0..parts.len()).collect();
@@ -4288,7 +4297,7 @@ impl BimApp {
     /// whether the turn is winders and how many, and how long the landing is. A landing is added (where the longest run
     /// is halved), taken away, or all of them placed as the building code asks.
     fn stair_turns(&mut self, ui: &mut Ui, model: &Model, id: Id) {
-        use bimcraft_core::model::Landing;
+        use openarchistudio_core::model::Landing;
         let Some(Element::Stair(st)) = model.elements.get(id) else { return };
         // A stair drawn along a path, by hand or as a spiral has its landings in what was drawn.
         if !st.path.is_empty() || !st.sketch.is_empty() || st.spiral.is_some() {
@@ -4448,8 +4457,8 @@ impl BimApp {
                 ))
                 .clicked()
             {
-                let locks = bimcraft_core::codes::Locks { risers: true, tread: true, width: true, landings: false };
-                match bimcraft_core::codes::solve(model, st, locks).into_iter().find(|p| p.landings.len() > landings.len()) {
+                let locks = openarchistudio_core::codes::Locks { risers: true, tread: true, width: true, landings: false };
+                match openarchistudio_core::codes::solve(model, st, locks).into_iter().find(|p| p.landings.len() > landings.len()) {
                     Some(p) => (landings, changed) = (p.landings, true),
                     None => failed = Some(t("No landing is due: every flight is within what the building code allows.").to_string()),
                 }
@@ -4498,9 +4507,10 @@ impl BimApp {
         // A title block's parameter for sheets is its sheet's, and one of the project's information the project's: each is set
         // there, and isn't listed here.
         let bound = |n: &str| {
-            ids.iter().any(|i| model.elements.get(i).is_some_and(|e| bimcraft_core::family::title_block::read_from(model, e, n).is_some()))
+            ids.iter()
+                .any(|i| model.elements.get(i).is_some_and(|e| openarchistudio_core::family::title_block::read_from(model, e, n).is_some()))
         };
-        let listed = |p: &&bimcraft_core::family::Parameter| p.instance && !bound(&p.name);
+        let listed = |p: &&openarchistudio_core::family::Parameter| p.instance && !bound(&p.name);
         // The parameter groups, then the family's own headings; a parameter group the element's own fields headed already holds its
         // parameters (`parameters`).
         for g in Under::listed(f.parameters.iter().filter(listed).map(|p| p.group())) {
@@ -4535,7 +4545,7 @@ impl BimApp {
     }
 
     /// The selected components' family, while they're all components of one, and each one's instance values.
-    fn one_family<'m>(&self, model: &'m Model, ids: &[Id]) -> Option<(&'m bimcraft_core::family::Family, Vec<Value>)> {
+    fn one_family<'m>(&self, model: &'m Model, ids: &[Id]) -> Option<(&'m openarchistudio_core::family::Family, Vec<Value>)> {
         let families: BTreeSet<&str> = ids.iter().filter_map(|id| model.elements.get(id)?.family().map(|(f, _)| f)).collect();
         let families: Vec<&str> = families.into_iter().collect();
         let [name] = families.as_slice() else { return None };
@@ -4551,7 +4561,7 @@ impl BimApp {
         ui: &mut Ui,
         id: Id,
         values: &[Value],
-        params: &[&bimcraft_core::family::Parameter],
+        params: &[&openarchistudio_core::family::Parameter],
         fmt: &Format,
         materials: &[String],
     ) -> Option<(String, Result<Value, String>)> {
@@ -4623,7 +4633,7 @@ impl BimApp {
     /// its value away.
     fn panel_parameters(&mut self, ui: &mut Ui, model: &Model, ids: &[Id]) {
         let [id] = ids else { return };
-        let Some((id, board)) = bimcraft_core::electrical::board(model, *id) else { return };
+        let Some((id, board)) = openarchistudio_core::electrical::board(model, *id) else { return };
         let data = board.panel.clone().unwrap_or_default();
         let group = "Electrical";
         let open = !self.collapsed.contains(group);
@@ -4639,7 +4649,7 @@ impl BimApp {
         let boards: Vec<(Id, String)> = model
             .elements
             .iter()
-            .filter_map(|(i, _)| bimcraft_core::electrical::board(model, *i))
+            .filter_map(|(i, _)| openarchistudio_core::electrical::board(model, *i))
             .filter(|(i, _)| *i != id)
             .map(|(i, c)| (i, format!("{i} {}", c.type_name)))
             .collect();
@@ -4718,12 +4728,12 @@ impl BimApp {
         let panel = model.elements.id(c.panel);
         let board = panel.map_or_else(String::new, |b| b.to_string());
         let there: Vec<String> = panel
-            .and_then(|b| bimcraft_core::electrical::board(model, b))
+            .and_then(|b| openarchistudio_core::electrical::board(model, b))
             .and_then(|(_, b)| b.panel.as_ref()?.distribution.as_ref().and_then(|n| model.distribution_systems.get(n)))
             .map(|s| s.voltage_names().cloned().collect())
             .unwrap_or_default();
         let voltages: Vec<String> = std::iter::once(NONE.to_string()).chain(there).collect();
-        let totals = bimcraft_core::electrical::circuit_totals(model, c);
+        let totals = openarchistudio_core::electrical::circuit_totals(model, c);
         let load = totals.as_ref().map_or_else(String::new, |x| format!("{} VA", text(&json!(x.installed_va))));
         let current = totals.as_ref().map_or_else(String::new, |x| format!("{} A", text(&json!(x.current_a))));
         let devices: Vec<String> = c.devices.iter().filter_map(|g| model.elements.id(*g)).map(|d| d.to_string()).collect();
@@ -5174,7 +5184,7 @@ impl BimApp {
                             tb.shown(t("Thickness"), &model.length(*thickness));
                         }
                         if g == "Construction"
-                            && let Some(height) = d.railing.as_ref().map(bimcraft_core::railings::height)
+                            && let Some(height) = d.railing.as_ref().map(openarchistudio_core::railings::height)
                         {
                             tb.row(t("Structure"), |ui, _| {
                                 if wide_button(ui, t("Edit…")).clicked() {
@@ -5200,7 +5210,7 @@ impl BimApp {
                             let can_pick = marked || !now.is_empty();
                             tb.row(t("Framing"), |ui, l| {
                                 let none = t("None").to_string();
-                                let missing = bimcraft_core::framing::PRESETS.into_iter().filter(|n| !model.types.framing.contains_key(*n));
+                                let missing = openarchistudio_core::framing::PRESETS.into_iter().filter(|n| !model.types.framing.contains_key(*n));
                                 let options: Vec<String> = std::iter::once(none.clone())
                                     .chain(model.types.framing.keys().cloned())
                                     .chain(missing.map(String::from))
@@ -5245,7 +5255,7 @@ impl BimApp {
                             let lock = d
                                 .wall_framing
                                 .as_ref()
-                                .and_then(|(now, _)| model.types.framing.get(now.as_str()).map(|f| f.depth).or_else(|| bimcraft_core::framing::preset(&model, now).map(|f| f.depth)))
+                                .and_then(|(now, _)| model.types.framing.get(now.as_str()).map(|f| f.depth).or_else(|| openarchistudio_core::framing::preset(&model, now).map(|f| f.depth)))
                                 .map(|depth| model.units.length(depth));
                             tb.full(|ui| layer_editor(ui, &mut d.layers, model.units, &materials, (out, inward), (variable, framed), lock.as_deref()));
                         }
@@ -5606,12 +5616,12 @@ impl FamilyDialog {
                 // A length is shown in the project's decimals, which keeping its precision needs, with its unit where Show Units
                 // asks and it does not say its own.
                 let length = |x: f64| {
-                    let o = m.display.options(bimcraft_core::units::Quantity::Length);
+                    let o = m.display.options(openarchistudio_core::units::Quantity::Length);
                     let text = o.without_trailing_zeros(m.field(x));
                     let show = o.show_units.unwrap_or(show_units) && !m.units.imperial() && !has_length_unit(&text);
                     if show { o.with_unit(text, m.units.name()) } else { text }
                 };
-                let typed = |p: &bimcraft_core::family::Parameter| match values.get(&p.name) {
+                let typed = |p: &openarchistudio_core::family::Parameter| match values.get(&p.name) {
                     Some(Val::Number(x)) if p.kind == Holds::Length => length(*x),
                     Some(Val::Number(x)) if matches!(p.kind, Holds::Area | Holds::Volume | Holds::Angle) => {
                         family_shown(p.kind, &plain(*x), m.units, show_units, &m.display)
@@ -5637,7 +5647,7 @@ impl FamilyDialog {
             })
             .unwrap_or_default();
         // A family's parameter tied to a project's is the family's; the rest of the project's type parameters are as for any type.
-        let category = m.families.get(&family).map_or("component", |f| bimcraft_core::parameters::family_category(f.category));
+        let category = m.families.get(&family).map_or("component", |f| openarchistudio_core::parameters::family_category(f.category));
         let guid = m.library.guid(&LibKind::FamilyType, &format!("{family}: {name}"));
         let own = |n: &str| m.families.get(&family).is_some_and(|f| f.parameters.iter().any(|q| q.name == n));
         let project = type_values(m, category, guid, show_units).into_iter().filter(|v| !own(&v.name)).collect();

@@ -4,11 +4,11 @@
 //! "Constraints are not satisfied"). The marks and where the padlocks stand are `family::dims`'s (`Shown`); this only draws them. A
 //! dimension's text is level, not turned with its line as egui's is.
 
-use bimcraft_core::family::constraints::DimMark;
-use bimcraft_core::family::{DimKind, Kind};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::constraints::DimMark;
+use openarchistudio_core::family::{DimKind, Kind};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::units::Units;
 use rune::tok::{Theme, type_};
 use rune::{Color, El, LineCap, Shape, Tx, canvas as shapes, col, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput};

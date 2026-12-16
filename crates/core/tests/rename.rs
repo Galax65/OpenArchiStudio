@@ -3,9 +3,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::model::Element;
-use bimcraft_core::schedule;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::schedule;
 use serde_json::json;
 
 fn level(s: &Session, name: &str) -> u64 {

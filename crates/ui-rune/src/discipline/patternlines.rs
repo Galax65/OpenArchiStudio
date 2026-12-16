@@ -4,9 +4,9 @@
 //! the rows the pattern is drawn as the boxes have it, a drafting pattern at 5 points to its mm and a model one at a tenth of a point (a
 //! drawn cell, `Cell::Canvas`); a pattern made of lines drawn in a plan is made in the plan.
 
-use bimcraft_core::fills::{self, FillPattern, HatchLine, MAX_FAMILIES, Target};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Model;
+use openarchistudio_core::fills::{self, FillPattern, HatchLine, MAX_FAMILIES, Target};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Model;
 use rune::{LineCap, Shape, TextEdit};
 use serde_json::json;
 

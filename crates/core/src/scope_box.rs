@@ -661,7 +661,7 @@ pub(crate) fn command(s: &mut Session, p: &Value) -> Result<Value, String> {
     let name = match string(c, p, "name")? {
         Some(n) => n,
         None => {
-            let word = m.language.word(bimcraft_i18n::msg!("Scope Box"));
+            let word = m.language.word(openarchistudio_i18n::msg!("Scope Box"));
             let taken = names(m);
             (1..).map(|k| format!("{word} {k}")).find(|n| !taken.contains(n)).unwrap_or_default()
         }

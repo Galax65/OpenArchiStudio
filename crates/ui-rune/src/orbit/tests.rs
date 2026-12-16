@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bimcraft_core::view3d::{AZIMUTH, ELEVATION};
+use openarchistudio_core::view3d::{AZIMUTH, ELEVATION};
 
 use super::*;
 use crate::app::App;
@@ -277,7 +277,7 @@ fn a_section_box_a_request_carries_cuts_the_picture_in_place_of_the_projects() {
 
 #[test]
 fn a_resize_keeps_the_eye_where_it_stood_in_perspective() {
-    use bimcraft_core::model::ViewCamera;
+    use openarchistudio_core::model::ViewCamera;
     let mut o = Orbit::new();
     o.show(None, (400.0, 300.0));
     o.follow(Stored { camera: Some(ViewCamera { eye: [12000.0, -9000.0, 1600.0], target: [4000.0, 3000.0, 1200.0] }), lens: Some(35.0) });

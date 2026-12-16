@@ -58,7 +58,7 @@ fn the_fields_become_the_parameters_the_level_and_the_selection_narrow_the_membe
         .model
         .elements
         .iter()
-        .find_map(|(id, e)| matches!(e, bimcraft_core::model::Element::Wall(_)).then_some(*id))
+        .find_map(|(id, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)).then_some(*id))
         .expect("a wall");
     let mut d = open(Page::List, &mut app, &[wall]);
     assert_eq!(d.params(Page::List), Ok(json!({"ids": [wall]})), "the selection is the bars asked about");
@@ -98,7 +98,7 @@ fn create_schedules_makes_them_in_one_step_and_the_file_is_written_where_the_dia
     assert_eq!(plan.press("make", 0, &mut app), Outcome::Keep, "a cut plan has no schedules");
 
     let mut d = open(Page::Materials, &mut app, &[]);
-    let path = std::env::temp_dir().join(format!("bimcraft-rune-quantities-{}.csv", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-rune-quantities-{}.csv", std::process::id()));
     assert_eq!(d.saved("export", path.clone(), &mut app), Outcome::Keep);
     assert!(d.error().is_none(), "{:?}", d.error());
     assert!(std::fs::metadata(&path).is_ok_and(|m| m.len() > 0), "the file was written");

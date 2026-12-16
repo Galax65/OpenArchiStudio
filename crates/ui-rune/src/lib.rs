@@ -1,4 +1,4 @@
-//! BIMCraft's desktop front end in Rune, a thin shell over the core's `Session` (see `docs/areas/rune-ui.md`: stage 1 of a migration
+//! OpenArchiStudio's desktop front end in Rune, a thin shell over the core's `Session` (see `docs/areas/rune-ui.md`: stage 1 of a migration
 //! the egui front end stays the shipped UI through). The core knows no UI toolkit and this crate is no dependency of it.
 //!
 //! The layout: `app` is the hub, the state and what its handlers do, which meets the core and holds no widget; `ui` is the
@@ -73,35 +73,35 @@ fn start() -> app::App {
     let args: Vec<std::ffi::OsString> = rune::extra_args().iter().map(std::ffi::OsString::from).collect();
     let options = cli::parse(&args).unwrap_or_default();
     let mut app = app::App::start(&project::parse(&options.project));
-    // Revit's .rvt files are read through `bimcraft-rvt`, handed to the window here and never to the core (the fence in docs/rvt-provenance.md).
+    // Revit's .rvt files are read through `openarchistudio-rvt`, handed to the window here and never to the core (the fence in docs/rvt-provenance.md).
     app.use_revit(revit::reader());
     // The user's settings: the language, the theme and the profile (unless the arguments asked for one), and the window's size.
     if let Some(path) = settings::default_path() {
-        let asked = args.iter().any(|a| a == "--rev" || a == "--bimcraft");
+        let asked = args.iter().any(|a| a == "--rev" || a == "--openarchistudio");
         app.use_settings(path, asked);
     }
     // Recovery copies: snapshots of the project while it has unsaved changes, and the offer to bring back what an earlier window left (the
     // project that would not open has its own looked for). After the settings, which say how often.
-    app.enable_autosave(std::env::temp_dir().join("bimcraft-autosave"), &project::parse(&options.project));
+    app.enable_autosave(std::env::temp_dir().join("openarchistudio-autosave"), &project::parse(&options.project));
     // The Assistant: what settings.json kept of it, and the network it talks to the provider on (HTTPS to the three API hosts, only once the user
     // has a key and sends a message). The window comes back for a reply while the chat is busy (`ui::poll`), so it needs no wake of its own.
     app.use_assistant_settings();
-    app.attach_assistant(std::sync::Arc::new(bimcraft_assistant::net::Ureq::new()));
+    app.attach_assistant(std::sync::Arc::new(openarchistudio_assistant::net::Ureq::new()));
     // The plugin folder is read on a thread of its own: the window comes up at once, and the plugins' commands are put in place a frame or two later.
-    app.load_plugins_soon(bimcraft_plugin::default_folder());
+    app.load_plugins_soon(openarchistudio_plugin::default_folder());
     // PyAddins' folder: the ribbon's buttons made of its scripts are read from it.
-    app.use_pyaddins(bimcraft_pyaddins::Store::default_store());
+    app.use_pyaddins(openarchistudio_pyaddins::Store::default_store());
     // The updater looks for a newer release on a thread of its own, once a start, unless the user switched that off or this machine must not
     // phone home. The window comes back for its answer while it works (`ui::poll`), so it needs no wake of its own.
-    if let Some(favorites) = bimcraft_core::favorites::default_path() {
-        let prefs = bimcraft_update::prefs::beside(&favorites);
-        if let Some(mut updater) = bimcraft_update::Updater::desktop(Some(prefs.clone()), || {}) {
+    if let Some(favorites) = openarchistudio_core::favorites::default_path() {
+        let prefs = openarchistudio_update::prefs::beside(&favorites);
+        if let Some(mut updater) = openarchistudio_update::Updater::desktop(Some(prefs.clone()), || {}) {
             updater.check_at_startup();
             app.attach_updater(updater, Some(prefs));
         }
     }
-    // The measurement opens a window on a view other than the plan: BIMCRAFT_RUNE_VIEW=section, sheet, schedule, ceiling or 3d.
-    if let Ok(name) = std::env::var("BIMCRAFT_RUNE_VIEW") {
+    // The measurement opens a window on a view other than the plan: OPENARCHISTUDIO_RUNE_VIEW=section, sheet, schedule, ceiling or 3d.
+    if let Ok(name) = std::env::var("OPENARCHISTUDIO_RUNE_VIEW") {
         app.open_named(&name);
     }
     app
@@ -135,13 +135,13 @@ pub fn run() -> std::process::ExitCode {
         println!("{text}");
         return std::process::ExitCode::SUCCESS;
     }
-    // Rune takes its own flags out first (`--snap`, `--tree`, `--script`); what is left is BIMCraft's to read.
+    // Rune takes its own flags out first (`--snap`, `--tree`, `--script`); what is left is OpenArchiStudio's to read.
     let rest: Vec<std::ffi::OsString> = rune::extra_args().iter().map(std::ffi::OsString::from).collect();
     if let Err(e) = cli::parse(&rest) {
-        eprintln!("bimcraft: {e}\n\n{}", cli::USAGE);
+        eprintln!("openarchistudio: {e}\n\n{}", cli::USAGE);
         return std::process::ExitCode::from(2);
     }
-    let cpu_first = software::mode(&args, std::env::var("BIMCRAFT_SOFTWARE").ok().as_deref());
+    let cpu_first = software::mode(&args, std::env::var("OPENARCHISTUDIO_SOFTWARE").ok().as_deref());
     lang::set(lang::from_system());
     identity::apply();
     rune::App::new(AppSpec {

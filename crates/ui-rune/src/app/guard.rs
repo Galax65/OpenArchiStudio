@@ -7,9 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use bimcraft_core::autosave::Backup;
-use bimcraft_core::files;
-use bimcraft_update::State;
+use openarchistudio_core::autosave::Backup;
+use openarchistudio_core::files;
+use openarchistudio_update::State;
 use serde_json::Value;
 
 use super::App;

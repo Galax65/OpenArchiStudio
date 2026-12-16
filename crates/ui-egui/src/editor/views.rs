@@ -10,14 +10,14 @@
 use super::dimensions::{self as dims, Clicked};
 use super::select_box::Picked;
 use super::*;
-use bimcraft_core::family::annotation::PaperMark;
-use bimcraft_core::family::views::{self as fv, Side, Staged, Which};
-use bimcraft_core::family::{DimRef, FamilyDimension};
-use bimcraft_core::geom::P2;
-use bimcraft_core::graphics::Override;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Element;
-use bimcraft_core::render::{Drawing, Rgb, View};
+use openarchistudio_core::family::annotation::PaperMark;
+use openarchistudio_core::family::views::{self as fv, Side, Staged, Which};
+use openarchistudio_core::family::{DimRef, FamilyDimension};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::graphics::Override;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::render::{Drawing, Rgb, View};
 
 /// A paste's strokes on screen: all of them, and those of what has a size of its own, whose middle the pointer holds.
 pub(crate) type PasteGhost = (Vec<[egui::Pos2; 2]>, Vec<[egui::Pos2; 2]>);
@@ -85,8 +85,8 @@ pub(crate) enum SymbolNode {
 
 /// A symbol coordinate moved by `d`: a number by adding it, a formula by adding it to the formula, so the expression stays
 /// readable and any parameters in it keep working.
-fn shifted(e: &bimcraft_core::family::Expr, d: f64) -> bimcraft_core::family::Expr {
-    use bimcraft_core::family::Expr;
+fn shifted(e: &openarchistudio_core::family::Expr, d: f64) -> openarchistudio_core::family::Expr {
+    use openarchistudio_core::family::Expr;
     match e {
         Expr::Number(x) => Expr::Number(x + d),
         Expr::Formula(f) => Expr::Formula(format!("({f}) + {d}")),
@@ -195,7 +195,7 @@ fn shift_symbol(y: &mut super::SymbolText, node: Option<SymbolNode>, d: P2) {
         }
         Part::Fill => {
             if let Ok(mut rings) = super::text_loops(&y.fill) {
-                let by = |p: &mut [bimcraft_core::family::Expr; 2]| *p = [shifted(&p[0], d.0), shifted(&p[1], d.1)];
+                let by = |p: &mut [openarchistudio_core::family::Expr; 2]| *p = [shifted(&p[0], d.0), shifted(&p[1], d.1)];
                 match node {
                     Some(SymbolNode::Ring { ring, point }) => {
                         if let Some(p) = rings.get_mut(ring).and_then(|r| r.get_mut(point)) {
@@ -241,7 +241,7 @@ pub(crate) struct Views {
     /// Family Element Visibility Settings, open (F8).
     pub(crate) visibility: Option<super::visibility::Dialog>,
     /// The document's Detail Level, which every one of its views draws at (F8): the session's, Fine when a family opens.
-    pub(crate) detail: bimcraft_core::graphics::Detail,
+    pub(crate) detail: openarchistudio_core::graphics::Detail,
     /// Each view's graphics for the session: Visibility/Graphics, visual style, Graphic Display Options, View Range.
     pub(crate) kept: super::view_graphics::Kept,
     /// The Reference Plane tool, on, with its first click once made.
@@ -290,7 +290,7 @@ pub(crate) struct Views {
     pub(crate) modify: Option<super::modify::Modifying>,
     /// Where a Modify tool in hand in {3D} would put the forms it takes: their boxes, for the picture to draw with
     /// its depth in the next frame.
-    pub(crate) ghost_3d: Vec<bimcraft_core::view3d::PlaneMark>,
+    pub(crate) ghost_3d: Vec<openarchistudio_core::view3d::PlaneMark>,
     /// What a Modify tool in hand in {3D} takes, as its work plane has it (`modify::taken_3d`), and what it was worked out
     /// for: worked out again only when the draft, the selection or the plane change, not as the pointer moves.
     pub(crate) taken_3d: Option<(u64, super::modify::Taken3d)>,
@@ -327,14 +327,14 @@ pub(crate) struct Views {
     /// Edit Witness Lines: on, on this dimension.
     pub(crate) witnessing: Option<Guid>,
     /// What the dimension tool on measures: aligned, or a circle's radius or diameter (F7b).
-    pub(crate) dim_kind: bimcraft_core::family::DimKind,
+    pub(crate) dim_kind: openarchistudio_core::family::DimKind,
     /// Align (AL): on, with the reference picked first once it is.
     pub(crate) aligning: Option<Option<DimRef>>,
     /// The padlock Align leaves until the next click: the two references, where it shows (the view's mm), in which view.
     pub(crate) align_lock: Option<(DimRef, DimRef, P2, Which)>,
     /// Align's padlock in {3D}: the two references aligned, where the second was picked (the family's axes) and the
     /// view whose lock it makes, until the next click.
-    pub(crate) align_lock_3d: Option<(DimRef, DimRef, [f64; 3], bimcraft_core::family::constraints::DimView)>,
+    pub(crate) align_lock_3d: Option<(DimRef, DimRef, [f64; 3], openarchistudio_core::family::constraints::DimView)>,
     /// Where Align's second pick in {3D} was, for a padlock offered after Remove Constraints.
     pub(crate) align_point_3d: Option<[f64; 3]>,
     /// Where each Align padlock was last shown on screen, by its dimension's place (the one Align offers, past the last).
@@ -357,7 +357,7 @@ pub(crate) struct Views {
     pub(crate) drawn: Option<Rect>,
     /// Where the pointer was last over {3D} and the camera {3D} was seen through, and the form or nested instance under it
     /// there (T11's hover).
-    pub(crate) hover3d: Option<(egui::Pos2, bimcraft_core::view3d::Camera, Option<bimcraft_core::family::views::Part>)>,
+    pub(crate) hover3d: Option<(egui::Pos2, openarchistudio_core::view3d::Camera, Option<openarchistudio_core::family::views::Part>)>,
     /// Pivot, on: the line or plane the next click pins.
     pub(crate) pivoting: Option<Guid>,
     /// A grip being dragged, and where the pointer was (the view's mm).
@@ -419,14 +419,14 @@ fn planes_under(drawing: &Drawing, staged: &Staged, at: (f32, f32)) -> Vec<Guid>
 
 /// The family's reference lines as the chain builder sees them: their real 3D ends, so a chain joins only lines that
 /// actually meet in 3D, whatever the view shows.
-fn ref_line_chains(lines: &[RefLine]) -> Vec<bimcraft_core::chain::ChainLine<Picked, [f64; 3]>> {
-    use bimcraft_core::chain::{ChainEnds, ChainLine};
+fn ref_line_chains(lines: &[RefLine]) -> Vec<openarchistudio_core::chain::ChainLine<Picked, [f64; 3]>> {
+    use openarchistudio_core::chain::{ChainEnds, ChainLine};
     lines.iter().filter_map(|l| Some(ChainLine { key: Picked::Line(l.guid), ends: ChainEnds::of_segment(l.start, l.end)? })).collect()
 }
 
 /// The family's reference planes as traces in `which`: a plane the view looks at edge-on has none and joins nothing.
-fn ref_plane_chains(planes: &[RefPlane], st: &Staged, which: Which) -> Vec<bimcraft_core::chain::ChainLine<Picked>> {
-    use bimcraft_core::chain::{ChainEnds, ChainLine};
+fn ref_plane_chains(planes: &[RefPlane], st: &Staged, which: Which) -> Vec<openarchistudio_core::chain::ChainLine<Picked>> {
+    use openarchistudio_core::chain::{ChainEnds, ChainLine};
     planes
         .iter()
         .filter_map(|p| {
@@ -446,7 +446,7 @@ pub(super) struct Cached {
     /// An elevation's hidden-line picture, which its drawing is painted over; and the picture itself, kept for a test.
     texture: Option<TextureHandle>,
     #[cfg(test)]
-    picture: Option<bimcraft_core::view3d::Image>,
+    picture: Option<openarchistudio_core::view3d::Image>,
 }
 
 #[derive(Default)]
@@ -464,7 +464,7 @@ impl FamilyEditor {
     /// The view shown's pixels, as its drawing paints over its picture: what a test reads where the painted vectors are.
     pub(crate) fn view_pixels(&self) -> Option<ColorImage> {
         let c = self.views.cache.as_ref()?;
-        let rgba = bimcraft_core::render::rgba(&c.drawing, c.picture.as_ref()).ok()?;
+        let rgba = openarchistudio_core::render::rgba(&c.drawing, c.picture.as_ref()).ok()?;
         let pixels = rgba.as_chunks::<4>().0.iter().map(|p| Color32::from_rgb(p[0], p[1], p[2])).collect();
         Some(ColorImage { size: [c.view.width as usize, c.view.height as usize], pixels, source_size: Default::default() })
     }
@@ -638,10 +638,10 @@ impl Views {
     /// (with its name) apart, then the rest.
     pub(crate) fn ink_on_screen(&self) -> (Vec<Vec<egui::Pos2>>, Vec<egui::Pos2>) {
         let (Some(c), Some(pane)) = (self.cache.as_ref(), self.pane) else { return Default::default() };
-        let mut marks: std::collections::BTreeMap<bimcraft_core::ids::Id, Vec<egui::Pos2>> = Default::default();
+        let mut marks: std::collections::BTreeMap<openarchistudio_core::ids::Id, Vec<egui::Pos2>> = Default::default();
         let mut rest = Vec::new();
         for (p, o) in c.drawing.prims.iter().zip(&c.drawing.owners) {
-            if matches!(p, bimcraft_core::render::Prim::Image { .. }) {
+            if matches!(p, openarchistudio_core::render::Prim::Image { .. }) {
                 continue;
             }
             let pts = p.points().into_iter().map(|(x, y)| pane.min + vec2(x, y));
@@ -737,7 +737,7 @@ impl FamilyEditor {
             Which::Plan => self.views.kept.range_of(which).cut,
             // The ceiling plan and the elevations cut at the project's default cut height, not the scratch level's range: a
             // family view keeps a View Range for its floor plan alone, and the scratch level's is that default.
-            Which::Ceiling | Which::Elevation(_) => bimcraft_core::model::CUT_HEIGHT,
+            Which::Ceiling | Which::Elevation(_) => openarchistudio_core::model::CUT_HEIGHT,
         };
         let by_view = fv::hidden_in(&f, &values, Some(which), self.views.detail, cut);
         // The forms the view draws apart, each a component of its own with graphics of its own (an override, or Reveal
@@ -759,7 +759,7 @@ impl FamilyEditor {
         }
         // Each placed beside the family, with its override; a door's or a window's where its family's axes are in the wall: its
         // opening's frame.
-        let mut overrides: Vec<(bimcraft_core::ids::Guid, Override)> = Vec::new();
+        let mut overrides: Vec<(openarchistudio_core::ids::Guid, Override)> = Vec::new();
         if !extra.is_empty() {
             let mut s = Session::new();
             s.model = Arc::new(model);
@@ -905,7 +905,7 @@ impl FamilyEditor {
                 // A plane the view hides, revealed: its trace in magenta, as a form is (the drawing draws every plane in
                 // the one colour, whatever its graphics).
                 for (prim, owner) in shown.drawing.prims.iter_mut().zip(&shown.drawing.owners) {
-                    if let bimcraft_core::render::Prim::Line { color, .. } = prim
+                    if let openarchistudio_core::render::Prim::Line { color, .. } = prim
                         && let Some(g) = owner.and_then(|o| staged.plane_of(o))
                         && let Some(c) = self.views.kept.revealed_plane(Some(which), g)
                     {
@@ -982,7 +982,7 @@ impl FamilyEditor {
             }
             if let Ok(marks) = f.marks(&values) {
                 for mark in marks {
-                    if let bimcraft_core::family::Mark::Line(pts) = mark {
+                    if let openarchistudio_core::family::Mark::Line(pts) = mark {
                         for w in pts.windows(2) {
                             segments.push((w[0], w[1]));
                         }
@@ -998,20 +998,22 @@ impl FamilyEditor {
         }
         // A title block's paper and drawing area: their edges and corners.
         segments.extend(self.paper_segments());
-        let reach =
-            bimcraft_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(crate::canvas::PICK) / view.scale };
+        let reach = openarchistudio_core::snap::Reach {
+            point: crate::canvas::SNAP / view.scale,
+            line: f64::from(crate::canvas::PICK) / view.scale,
+        };
         let square = ui.input(|i| i.modifiers.shift);
         let snaps = self.active_snaps();
         let snap_to_coordinates = self.snap_to_coordinates && self.snap_once.is_none();
         let snap_step = if self.snap_step.is_finite() && self.snap_step > 0.0 { self.snap_step } else { 1.0 };
         let snap_at = |q: P2, from: &[P2]| {
-            let found = bimcraft_core::snap::among(&traces, &segments, &[], q, reach, from, square, &snaps);
+            let found = openarchistudio_core::snap::among(&traces, &segments, &[], q, reach, from, square, &snaps);
             // The engine's last resort rounds to 10 mm: a paper millimetre grid in a family, too coarse to draw with. Off,
             // a point with nothing to snap to stays where the cursor is; on, it rounds to the family's own step.
-            if found.kind == bimcraft_core::snap::Kind::Free {
+            if found.kind == openarchistudio_core::snap::Kind::Free {
                 let at =
                     if snap_to_coordinates { P2((q.0 / snap_step).round() * snap_step, (q.1 / snap_step).round() * snap_step) } else { q };
-                bimcraft_core::snap::Found { at, ..found }
+                openarchistudio_core::snap::Found { at, ..found }
             } else {
                 found
             }
@@ -1169,7 +1171,7 @@ impl FamilyEditor {
         pane: Rect,
         which: Which,
         st: &Staged,
-        units: bimcraft_core::units::Units,
+        units: openarchistudio_core::units::Units,
     ) {
         let Ok(drawn) = self.shown_family() else { return };
         let values = self.values();
@@ -1188,7 +1190,7 @@ impl FamilyEditor {
     /// A title block's paper for the type shown, and its drawing area (`true`: dashed): what its canvas outlines and never
     /// prints. Nothing for any other family, or one that doesn't build.
     fn paper_outlines(&self) -> Vec<([P2; 2], bool)> {
-        if self.category != bimcraft_core::family::Category::TitleBlock {
+        if self.category != openarchistudio_core::family::Category::TitleBlock {
             return Vec::new();
         }
         self.family().map(|f| f.outlines(&self.values())).unwrap_or_default()
@@ -1205,15 +1207,15 @@ impl FamilyEditor {
     fn symbol_marks(&self) -> Vec<(usize, PaperMark)> {
         let Some(f) = self.shown_family().ok() else { return Vec::new() };
         let values = self.values();
-        bimcraft_core::family::annotation::marks_indexed(&f, &values).unwrap_or_default()
+        openarchistudio_core::family::annotation::marks_indexed(&f, &values).unwrap_or_default()
     }
 
     /// The symbol under `q`, and the grip of it when the pointer is on one: what a click selects and a drag takes.
     /// A text is picked by what its lettering takes (`render::annotation_label_corners`), in its text type as `m`, the view's
     /// model, finds it.
-    fn symbol_at(&self, m: &bimcraft_core::model::Model, q: P2, reach: f64) -> Option<(usize, Option<SymbolNode>)> {
+    fn symbol_at(&self, m: &openarchistudio_core::model::Model, q: P2, reach: f64) -> Option<(usize, Option<SymbolNode>)> {
         let f = self.shown_family().ok()?;
-        let marks = bimcraft_core::family::annotation::marks_indexed(&f, &self.values()).unwrap_or_default();
+        let marks = openarchistudio_core::family::annotation::marks_indexed(&f, &self.values()).unwrap_or_default();
         for (i, mark) in marks {
             match mark {
                 PaperMark::Line { pts, .. } => {
@@ -1225,7 +1227,7 @@ impl FamilyEditor {
                     } else if let Some(node) = pts.iter().position(|p| p.dist(q) <= reach) {
                         return Some((i, Some(SymbolNode::Line(node))));
                     }
-                    if pts.windows(2).any(|w| bimcraft_core::geom::dist_to_segment(q, w[0], w[1]) <= reach) {
+                    if pts.windows(2).any(|w| openarchistudio_core::geom::dist_to_segment(q, w[0], w[1]) <= reach) {
                         return Some((i, None));
                     }
                 }
@@ -1236,7 +1238,7 @@ impl FamilyEditor {
                             return Some((i, Some(SymbolNode::Ring { ring, point })));
                         }
                     }
-                    if rings.iter().any(|r| bimcraft_core::geom::contains(r, q)) {
+                    if rings.iter().any(|r| openarchistudio_core::geom::contains(r, q)) {
                         return Some((i, None));
                     }
                 }
@@ -1246,9 +1248,9 @@ impl FamilyEditor {
                     }
                 }
                 PaperMark::Label { .. } => {
-                    let Some(c) = bimcraft_core::render::annotation_label_corners(m, &f, &mark) else { continue };
-                    let near = (0..4).any(|k| bimcraft_core::geom::dist_to_segment(q, c[k], c[(k + 1) % 4]) <= reach);
-                    if near || bimcraft_core::geom::contains(&c, q) {
+                    let Some(c) = openarchistudio_core::render::annotation_label_corners(m, &f, &mark) else { continue };
+                    let near = (0..4).any(|k| openarchistudio_core::geom::dist_to_segment(q, c[k], c[(k + 1) % 4]) <= reach);
+                    if near || openarchistudio_core::geom::contains(&c, q) {
                         return Some((i, None));
                     }
                 }
@@ -1404,7 +1406,7 @@ impl FamilyEditor {
             self.refresh_view(ui.ctx(), base, which, size, Some(self.document.revision));
         }
         let painter = ui.painter_at(pane);
-        painter.rect_filled(pane, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+        painter.rect_filled(pane, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
         if let Some(c) = self.views.cache.as_ref().filter(|c| c.which == which) {
             if let Some(texture) = &c.texture {
                 let at = Rect::from_min_size(pane.min, vec2(c.view.width as f32, c.view.height as f32));
@@ -1472,7 +1474,7 @@ impl FamilyEditor {
             let cache = self.views.cache.take().filter(|c| c.which == which)?;
             let view = cache.view;
             let painter = ui.painter_at(pane);
-            painter.rect_filled(pane, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+            painter.rect_filled(pane, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
             crate::canvas::paint(&painter, crate::canvas::Place::at(pane.min), &cache.drawing, &[], None, thin, &[]);
             self.paint_paper(&painter, view, pane);
             self.paint_dimensions_under_a_tool(&painter, view, pane, which, &cache.staged, base.units);
@@ -1486,7 +1488,7 @@ impl FamilyEditor {
             let cache = self.views.cache.take().filter(|c| c.which == which)?;
             let view = cache.view;
             let painter = ui.painter_at(pane);
-            painter.rect_filled(pane, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+            painter.rect_filled(pane, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
             crate::canvas::paint(&painter, crate::canvas::Place::at(pane.min), &cache.drawing, &[], None, thin, &[]);
             self.paint_paper(&painter, view, pane);
             self.paint_dimensions_under_a_tool(&painter, view, pane, which, &cache.staged, base.units);
@@ -1498,7 +1500,7 @@ impl FamilyEditor {
         let c = self.views.cache.as_ref().filter(|c| c.which == which)?;
         let view = c.view;
         let painter = ui.painter_at(pane);
-        painter.rect_filled(pane, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+        painter.rect_filled(pane, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
         if let Some(t) = &c.texture {
             let at = Rect::from_min_size(pane.min, vec2(view.width as f32, view.height as f32));
             painter.image(t.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -1678,11 +1680,11 @@ impl FamilyEditor {
                 let lock = |r: DimRef| FamilyDimension {
                     id: 0,
                     guid: Guid::new(),
-                    view: bimcraft_core::family::DimView::of(which),
+                    view: openarchistudio_core::family::DimView::of(which),
                     refs: vec![r],
                     at: cache.staged.from_view(which, at_view(p)),
                     label: None,
-                    locked: vec![bimcraft_core::model::Lock { segment: 0, length: 0.0 }],
+                    locked: vec![openarchistudio_core::model::Lock { segment: 0, length: 0.0 }],
                     equal: false,
                     alignment: true,
                     kind: Default::default(),
@@ -1719,7 +1721,7 @@ impl FamilyEditor {
                 // An edge the view draws the form with: an L's inner edges, never its hull's chord across the corner.
                 for i in (0..f.forms.len()).filter(|i| Some(*i) != editing) {
                     for (a, b) in fv::outline_edges(f, &values, &cache.staged, which, i) {
-                        let d = bimcraft_core::geom::dist_to_segment(q, a, b);
+                        let d = openarchistudio_core::geom::dist_to_segment(q, a, b);
                         if d <= reach && a.dist(b) > 1e-6 && best.is_none_or(|(e, _)| d < e) {
                             best = Some((d, (a, b)));
                         }
@@ -1825,11 +1827,11 @@ impl FamilyEditor {
         let pick_plane = |p: egui::Pos2| -> Option<Guid> { plane_at(&c.drawing, &c.staged, p) };
         let kind = self.views.dim_kind;
         let radial = kind.is_round();
-        let angular = kind == bimcraft_core::family::DimKind::Angular;
+        let angular = kind == openarchistudio_core::family::DimKind::Angular;
         let circles = radial && self.views.dimensioning.is_some();
         let crossing = angular && self.views.dimensioning.is_some();
         // Radial and Diameter Dimension pick a circle or an arc by its edge, Angular Dimension lines, the others references.
-        let tool_kind = if circles || crossing { kind } else { bimcraft_core::family::DimKind::Aligned };
+        let tool_kind = if circles || crossing { kind } else { openarchistudio_core::family::DimKind::Aligned };
         let gone = self.forms_out_of_view();
         let reference_at = |p: egui::Pos2| -> Option<DimRef> {
             let f = family.as_ref()?;
@@ -1848,7 +1850,7 @@ impl FamilyEditor {
         };
         // Pivots (F7d): their marks, and the selected element's grips.
         let pivots = match family.as_ref() {
-            Some(f) if editable => bimcraft_core::family::constraints::pivot_marks(f, &values, &c.staged, which),
+            Some(f) if editable => openarchistudio_core::family::constraints::pivot_marks(f, &values, &c.staged, which),
             _ => Vec::new(),
         };
         let grips = match family.as_ref() {
@@ -1861,7 +1863,7 @@ impl FamilyEditor {
         // one Align offers too (the last).
         let mut lines = drawn_lines(&c.drawing, pane.min);
         for m in marks.iter().filter(|m| !m.alignment) {
-            if m.kind == bimcraft_core::family::DimKind::Angular {
+            if m.kind == openarchistudio_core::family::DimKind::Angular {
                 // Where its lines cross out to its arc, along each.
                 if let Some(v) = m.points.first() {
                     lines.extend(m.points.iter().skip(1).map(|p| [on_screen(*v), on_screen(*p)]));
@@ -1954,8 +1956,9 @@ impl FamilyEditor {
                 }
                 // A circle or an arc picked by Radial or Diameter Dimension: the circle or the arc itself.
                 if radial
-                    && let Some(round) =
-                        bimcraft_core::family::constraints::sketch_circles(f, &values, &c.staged, which).into_iter().find(|x| x.r == *r)
+                    && let Some(round) = openarchistudio_core::family::constraints::sketch_circles(f, &values, &c.staged, which)
+                        .into_iter()
+                        .find(|x| x.r == *r)
                 {
                     let (centre, radius) = (round.centre, round.radius);
                     match round.arc {
@@ -2057,7 +2060,7 @@ impl FamilyEditor {
                     .iter()
                     .find(|q| q.guid == g)
                     .cloned()
-                    .or_else(|| bimcraft_core::family::datums().into_iter().find(|d| d.guid == g))?;
+                    .or_else(|| openarchistudio_core::family::datums().into_iter().find(|d| d.guid == g))?;
                 return plane_trace(&c.staged, which, &plane.frame());
             }
             let q = at_view(p);
@@ -2071,7 +2074,7 @@ impl FamilyEditor {
             // An edge the view draws a form with, as Pick Lines takes: never its hull's chord.
             for i in (0..f.forms.len()).filter(|i| !hidden.get(*i).copied().unwrap_or(false)) {
                 for (a, b) in fv::outline_edges(f, &values, &c.staged, which, i) {
-                    let d = bimcraft_core::geom::dist_to_segment(q, a, b);
+                    let d = openarchistudio_core::geom::dist_to_segment(q, a, b);
                     if d <= reach && a.dist(b) > 1e-6 && best.is_none_or(|(e, _)| d < e) {
                         best = Some((d, (a, b)));
                     }
@@ -2114,13 +2117,15 @@ impl FamilyEditor {
         } else {
             None
         };
-        let snap_reach =
-            bimcraft_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(crate::canvas::PICK) / view.scale };
+        let snap_reach = openarchistudio_core::snap::Reach {
+            point: crate::canvas::SNAP / view.scale,
+            line: f64::from(crate::canvas::PICK) / view.scale,
+        };
         let snapped = |p: egui::Pos2| {
             let q = at_view(p);
-            let found = bimcraft_core::snap::among(&traces, &segments, &[], q, snap_reach, previous.as_slice(), false, &snaps);
+            let found = openarchistudio_core::snap::among(&traces, &segments, &[], q, snap_reach, previous.as_slice(), false, &snaps);
             // A family's free point is the pointer's: the project's 10 mm step is too coarse to draw a family with.
-            if found.kind == bimcraft_core::snap::Kind::Free { q } else { found.at }
+            if found.kind == openarchistudio_core::snap::Kind::Free { q } else { found.at }
         };
         if self.views.modify.is_some() {
             let pieces: Vec<[egui::Pos2; 2]> =
@@ -2231,7 +2236,7 @@ impl FamilyEditor {
         if self.views.pivoting.is_some()
             && let (Some(h), Some(f)) = (response.hover_pos(), family.as_ref())
         {
-            let targets = bimcraft_core::family::constraints::pivot_targets(f, &values, &c.staged, which);
+            let targets = openarchistudio_core::family::constraints::pivot_targets(f, &values, &c.staged, which);
             let (_, p) = super::pivot::target(&c.staged, which, &targets, at_view(h), &on_screen);
             painter.circle_stroke(screen(c.staged.to_view(which, p)), 7.0, Stroke::new(2.0, PICKED));
         }
@@ -2253,8 +2258,11 @@ impl FamilyEditor {
         if let Some(Some(first)) = self.views.drawing
             && let Some(hover) = response.hover_pos()
         {
-            let hover =
-                if ui.input(|i| i.modifiers.shift) { screen(bimcraft_core::snap::orthogonal_step(first, at_view(hover)).0) } else { hover };
+            let hover = if ui.input(|i| i.modifiers.shift) {
+                screen(openarchistudio_core::snap::orthogonal_step(first, at_view(hover)).0)
+            } else {
+                hover
+            };
             painter.line_segment([screen(first), hover], Stroke::new(1.5, PICKED));
         }
         // Measure's ruler: from its first click to the pointer, and the one laid in this view, read beside it.
@@ -2272,7 +2280,7 @@ impl FamilyEditor {
                 // Beside the ruler, on its upper side, clear of it whatever its slope.
                 let n = (pb - pa).normalized().rot90();
                 let n = if n.y > 0.0 { -n } else { n };
-                let text = super::measure::read(&bimcraft_core::snap::ruler(a, b), base.units);
+                let text = super::measure::read(&openarchistudio_core::snap::ruler(a, b), base.units);
                 // On a backing of the canvas's colour, so it reads over what the view draws.
                 let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), PICKED);
                 let size = galley.size();
@@ -2391,7 +2399,7 @@ impl FamilyEditor {
         // What a click selects (FE-1): an element, or (inner none) nothing.
         let mut select: Option<Option<Picked>> = None;
         let mut symbol_move: Option<(usize, Option<SymbolNode>, P2)> = None;
-        let mut pin: Option<(Guid, (bimcraft_core::family::PivotPoint, bimcraft_core::family::PivotAt))> = None;
+        let mut pin: Option<(Guid, (openarchistudio_core::family::PivotPoint, openarchistudio_core::family::PivotAt))> = None;
         let mut grip_moved: Option<super::pivot::GripMove> = None;
         // A grip pressed (F7d): the rotate grip, or a line's end; the drag is the grip's.
         if editable
@@ -2482,7 +2490,7 @@ impl FamilyEditor {
                 // Measure: a ruler by two clicks, snapped as a Modify tool's points are; Shift keeps it square.
                 let first = self.views.measuring.as_ref().and_then(|m| m.first);
                 let at = match first {
-                    Some(a) if ui.input(|i| i.modifiers.shift) => bimcraft_core::snap::orthogonal_step(a, snapped(p)).0,
+                    Some(a) if ui.input(|i| i.modifiers.shift) => openarchistudio_core::snap::orthogonal_step(a, snapped(p)).0,
                     _ => snapped(p),
                 };
                 measure_at = Some(at);
@@ -2490,7 +2498,7 @@ impl FamilyEditor {
                 match first {
                     None => self.views.drawing = Some(Some(q)),
                     Some(a) => {
-                        let q = if ui.input(|i| i.modifiers.shift) { bimcraft_core::snap::orthogonal_step(a, q).0 } else { q };
+                        let q = if ui.input(|i| i.modifiers.shift) { openarchistudio_core::snap::orthogonal_step(a, q).0 } else { q };
                         if self.views.drawing_line {
                             // Reference Line (FE-11): on the view's work plane, where the view looks onto it.
                             let host = self.views.work_plane();
@@ -2515,7 +2523,7 @@ impl FamilyEditor {
                 // Component (T6a): an instance on the view's work plane, where the click is on it.
                 let host = self.views.work_plane();
                 if let Some(f) = family.as_ref()
-                    && let Some((at, offset)) = bimcraft_core::family::nested::on_plane(f, &host, c.staged.from_view(which, q))
+                    && let Some((at, offset)) = openarchistudio_core::family::nested::on_plane(f, &host, c.staged.from_view(which, q))
                 {
                     place_at = Some((host, (at.0, at.1), offset));
                 }
@@ -3077,16 +3085,19 @@ impl FamilyEditor {
 /// The planes' traces and the reference lines, symbols' lines and forms' edges a Modify tool's or a drag's points snap to,
 /// dropping what `avoid` names: what a drag moves must not attract its own point.
 fn snap_targets(
-    f: &bimcraft_core::family::Family,
-    values: &std::collections::BTreeMap<String, bimcraft_core::family::Val>,
+    f: &openarchistudio_core::family::Family,
+    values: &std::collections::BTreeMap<String, openarchistudio_core::family::Val>,
     st: &Staged,
     which: Which,
     avoid: &[Picked],
 ) -> SnapTargets {
     let mut traces = Vec::new();
     let mut segments = Vec::new();
-    let planes =
-        f.planes.iter().cloned().chain(bimcraft_core::family::datums().into_iter().filter(|d| !f.planes.iter().any(|p| p.guid == d.guid)));
+    let planes = f
+        .planes
+        .iter()
+        .cloned()
+        .chain(openarchistudio_core::family::datums().into_iter().filter(|d| !f.planes.iter().any(|p| p.guid == d.guid)));
     for p in planes {
         if avoid.contains(&Picked::Plane(p.guid)) {
             continue;
@@ -3103,7 +3114,7 @@ fn snap_targets(
     }
     if let Ok(marks) = f.marks(values) {
         for mark in marks {
-            if let bimcraft_core::family::Mark::Line(pts) = mark {
+            if let openarchistudio_core::family::Mark::Line(pts) = mark {
                 for w in pts.windows(2) {
                     segments.push((w[0], w[1]));
                 }
@@ -3131,18 +3142,20 @@ impl FamilyEditor {
         let values = self.values();
         // Shift keeps the drag square from where it began; a snap off the axis would break that, so it is not asked for.
         if square && let Some(base) = from.last().copied() {
-            return bimcraft_core::geom::micron(bimcraft_core::snap::orthogonal_step(base, q).0);
+            return openarchistudio_core::geom::micron(openarchistudio_core::snap::orthogonal_step(base, q).0);
         }
         let (traces, segments) = snap_targets(&f, &values, st, which, avoid);
-        let reach =
-            bimcraft_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(crate::canvas::PICK) / view.scale };
+        let reach = openarchistudio_core::snap::Reach {
+            point: crate::canvas::SNAP / view.scale,
+            line: f64::from(crate::canvas::PICK) / view.scale,
+        };
         // A perpendicular override uses the press as its origin. Other drags avoid passive angle steps from the press.
         let snaps = self.active_snaps();
         let from = if self.snap_once.is_some() && snaps.perpendicular { from } else { &[] };
-        let found = bimcraft_core::snap::among(&traces, &segments, &[], q, reach, from, false, &snaps);
+        let found = openarchistudio_core::snap::among(&traces, &segments, &[], q, reach, from, false, &snaps);
         // A family's free point is the pointer's: the project's 10 mm step is too coarse to draw a family with.
         // A formed outline's point can carry floating noise (100.000066), so a family's snap lands on a micron.
-        if found.kind == bimcraft_core::snap::Kind::Free { q } else { bimcraft_core::geom::micron(found.at) }
+        if found.kind == openarchistudio_core::snap::Kind::Free { q } else { openarchistudio_core::geom::micron(found.at) }
     }
 
     /// How close view `which` is, by the wheel over it, and where, moved by the middle button (its `scale`, pixels a mm).
@@ -3166,7 +3179,7 @@ impl FamilyEditor {
 
     /// The work plane {3D} shows, while Work Plane > Show is on in a family that isn't adaptive, or a Modify tool is in hand
     /// there, whose clicks land on it: its frame.
-    pub(crate) fn shown_work_plane_3d(&self) -> Option<bimcraft_core::family::Frame> {
+    pub(crate) fn shown_work_plane_3d(&self) -> Option<openarchistudio_core::family::Frame> {
         let tooling = self.views.shown.is_none() && self.views.modify.is_some() && !self.sketching();
         if self.adaptive.is_some() || !(self.views.show_work_plane || tooling) {
             return None;
@@ -3179,10 +3192,13 @@ impl FamilyEditor {
 /// (`workplane::patch`) over what the family takes up (`extents`) and [`WORK_PLANE_MARGIN`] round, tinted as the plans tint it,
 /// with a grid through the family's origin about 5 to 20 lines across (`workplane::grid_step`) and its outline; depth tested,
 /// so a form in front of it hides it.
-pub(crate) fn work_plane_mark(f: &bimcraft_core::family::Frame, extents: ([f64; 3], [f64; 3])) -> Option<bimcraft_core::view3d::PlaneMark> {
-    let plane = bimcraft_core::workplane::Frame { origin: f.origin, normal: f.z };
+pub(crate) fn work_plane_mark(
+    f: &openarchistudio_core::family::Frame,
+    extents: ([f64; 3], [f64; 3]),
+) -> Option<openarchistudio_core::view3d::PlaneMark> {
+    let plane = openarchistudio_core::workplane::Frame { origin: f.origin, normal: f.z };
     let p = crate::workplane::patch(plane, extents, WORK_PLANE_MARGIN, [0.0; 3])?;
-    let step = bimcraft_core::workplane::grid_step((p.hi.0 - p.lo.0).max(p.hi.1 - p.lo.1));
+    let step = openarchistudio_core::workplane::grid_step((p.hi.0 - p.lo.0).max(p.hi.1 - p.lo.1));
     Some(crate::workplane::plane_mark(p, step))
 }
 
@@ -3192,7 +3208,7 @@ pub(crate) fn work_plane_mark(f: &bimcraft_core::family::Frame, extents: ([f64; 
 /// beside the opening rather than a second opening in the wall. None when nothing is hidden.
 fn ghosts(
     f: &Family,
-    values: &BTreeMap<String, bimcraft_core::family::Val>,
+    values: &BTreeMap<String, openarchistudio_core::family::Val>,
     hidden: impl Fn(usize) -> bool,
     by_view: &[bool],
 ) -> Option<Family> {
@@ -3208,8 +3224,8 @@ fn ghosts(
 /// opening rather than as a second opening in the wall. None when it takes none.
 pub(super) fn apart_family(
     f: &Family,
-    values: &BTreeMap<String, bimcraft_core::family::Val>,
-    on: impl Fn(usize, &bimcraft_core::family::Form) -> bool,
+    values: &BTreeMap<String, openarchistudio_core::family::Val>,
+    on: impl Fn(usize, &openarchistudio_core::family::Form) -> bool,
 ) -> Option<Family> {
     let mut g = f.clone();
     let mut any = false;
@@ -3227,11 +3243,11 @@ pub(super) fn apart_family(
         return None;
     }
     if g.category.hosted() {
-        let wall = match values.get(bimcraft_core::family::WALL) {
-            Some(bimcraft_core::family::Val::Number(t)) => *t,
-            _ => bimcraft_core::family::DEFAULT_WALL,
+        let wall = match values.get(openarchistudio_core::family::WALL) {
+            Some(openarchistudio_core::family::Val::Number(t)) => *t,
+            _ => openarchistudio_core::family::DEFAULT_WALL,
         };
-        let p = serde_json::from_value(json!({"name": bimcraft_core::family::WALL, "value": wall})).ok()?;
+        let p = serde_json::from_value(json!({"name": openarchistudio_core::family::WALL, "value": wall})).ok()?;
         g.parameters.push(p);
         g.category = Category::Generic;
         g.operation = None;
@@ -3250,7 +3266,7 @@ pub(super) fn drawn_lines(d: &Drawing, min: egui::Pos2) -> Vec<[egui::Pos2; 2]> 
     let at = |p: &(f32, f32)| min + vec2(p.0, p.1);
     let mut out = Vec::new();
     for prim in &d.prims {
-        if let bimcraft_core::render::Prim::Line { pts, closed, .. } = prim {
+        if let openarchistudio_core::render::Prim::Line { pts, closed, .. } = prim {
             out.extend(pts.windows(2).map(|w| [at(&w[0]), at(&w[1])]));
             if *closed && let (Some(a), Some(b)) = (pts.last(), pts.first()) {
                 out.push([at(a), at(b)]);
@@ -3267,7 +3283,7 @@ pub(super) fn plane_strokes(d: &Drawing, st: &Staged, g: Guid, min: egui::Pos2) 
     let mut out = Vec::new();
     for (prim, owner) in d.prims.iter().zip(&d.owners) {
         if owner.and_then(|o| st.plane_of(o)) == Some(g)
-            && let bimcraft_core::render::Prim::Line { pts, .. } = prim
+            && let openarchistudio_core::render::Prim::Line { pts, .. } = prim
         {
             out.extend(pts.windows(2).map(|w| [at(&w[0]), at(&w[1])]));
         }
@@ -3277,7 +3293,7 @@ pub(super) fn plane_strokes(d: &Drawing, st: &Staged, g: Guid, min: egui::Pos2) 
 
 /// Where a plane of frame `f` crosses view `which`: its trace across the view's room, ends in the view's millimetres. None
 /// for a plane the view looks straight at (or askew), which has none.
-pub(super) fn plane_trace(st: &Staged, which: Which, f: &bimcraft_core::family::Frame) -> Option<(P2, P2)> {
+pub(super) fn plane_trace(st: &Staged, which: Which, f: &openarchistudio_core::family::Frame) -> Option<(P2, P2)> {
     let eye = match which {
         Which::Plan | Which::Ceiling => [0.0, 0.0, 1.0],
         Which::Elevation(side) => {

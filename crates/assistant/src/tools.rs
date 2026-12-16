@@ -4,8 +4,8 @@
 //! model steered by a note inside the project must not be able to write the user's disk), no picture (the model has no use for
 //! a PNG's bytes), and every answer is capped at [`MAX_RESULT`].
 
-use bimcraft_core::bridge::{self, Access, Request};
-use bimcraft_core::engine::{Session, find, touches_files};
+use openarchistudio_core::bridge::{self, Access, Request};
+use openarchistudio_core::engine::{Session, find, touches_files};
 use serde_json::{Value, json};
 
 use crate::{Call, MAX_RESULT, MAX_TODO_TEXT, MAX_TODOS, clip};

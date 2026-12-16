@@ -135,7 +135,7 @@ comes in frozen to its own footprint, the same both ways (`import::Reader::footp
 straight up, else the outline of its body's underside; voids under a square millimetre are dropped): the file's word for
 where the room is, which the walls round it, or none in a room model, needn't agree with. Where the walls do agree (the loop
 they make round its point, at their centre lines or their faces, has the footprint's area to within 0.5%, and no room before it
-has that space), it keeps what the walls make both ways instead, since a file gives one measure (BIMCraft writes the project's)
+has that space), it keeps what the walls make both ways instead, since a file gives one measure (OpenArchiStudio writes the project's)
 and the walls give both. One whose footprint the model can't keep comes in unfrozen, found from the walls. A room has a type (`Room::type_name`, `types.room`, `RoomType`; a new
 project's `Standard`, which a file from before format 20 is given by `Model::migrate`), and a room type may name a floor type and a
 ceiling type (`type {category: room, floor, floor_offset, ceiling, ceiling_offset}`): each of its rooms then has a floor and a
@@ -247,7 +247,7 @@ continue to read the same roof data.
 
 Tests: `sketch::tests::extrusion_profile_*` covers ordering, invalid topology, shared modify, identity, attached-wall
 heights and reopen/history; `tests/sketch3d.rs` covers contextual activation, Finish/Cancel and real grip/numeric editing
-of a rotated/offset roof in both desktop profiles. `BIMCRAFT_EXTRUSION_DUMP` requests optional graphics captures.
+of a rotated/offset roof in both desktop profiles. `OPENARCHISTUDIO_EXTRUSION_DUMP` requests optional graphics captures.
 
 The **Floor**, **Ceiling**, **Roof** and **Shaft** tools and Boundary Line open one empty contour sketch: a floor, a
 ceiling, a roof, a shaft and a Framing System are all drawn and finished by the same code
@@ -494,7 +494,7 @@ holds it too (`template {stairs}`, taken `from` a plan) and controls it as a set
 and View Templates has the template's own Stair Display row. A stair's plan edges are
 references a dimension measures to (`Face::Edge`, `stairs::reference_edges`). IFC writes a stair's flights, landings, stringers
 (`IfcMember .STRINGER.`) and finishes as its type builds them, with `Pset_StairCommon`, `Pset_StairFlightCommon`, the flights'
-lengths and `BIMCraft_Stair` (the stair and its type as JSON), which an import makes a stair again. `stair_storeys` makes a
+lengths and `OpenArchiStudio_Stair` (the stair and its type as JSON), which an import makes a stair again. `stair_storeys` makes a
 multistorey stair a stair for each storey; `stair_sketch {back}` makes a converted stair the stair it was (`Stair::unsketched`).
 A project's **building code** is the rules its stairs are held to (the codes, their sources, a project's own, XML, and the
 rule that every check is fast and spatial: [building codes](building-codes.md)): a new stair starts with its riser, going and

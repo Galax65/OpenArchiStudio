@@ -1,9 +1,9 @@
 //! The grips of the elevation selected alone, through the app with no window: the press that takes its line, the drag that shows it
 //! elsewhere, the `move` the release runs, and a drag that is cancelled.
 
-use bimcraft_core::elevation;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Section};
+use openarchistudio_core::elevation;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Section};
 
 use crate::app::App;
 

@@ -3,12 +3,12 @@
 //! Multi-Select`) and, once it has appeared, is the one shown until the selection goes. A tab is its panels, a panel its buttons, a button
 //! one `Act`: data, so a test reads it with no window. The one chrome of the window: every tool and dialog of slices 3 to 9 is a button
 //! here, lit by naming its id in `WIRED` and giving `App::family_tool` an arm, and keyed as the older row's button was (`Button::key`), so
-//! a test finds it where it always did. A button Revit has and BIMCraft has not is drawn greyed.
+//! a test finds it where it always did. A button Revit has and OpenArchiStudio has not is drawn greyed.
 
-use bimcraft_core::family::DimKind;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::select as picked;
-use bimcraft_core::graphics::Detail;
+use openarchistudio_core::family::DimKind;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::select as picked;
+use openarchistudio_core::graphics::Detail;
 
 use super::FamilyDoc;
 use super::adaptive::Draw;
@@ -212,7 +212,7 @@ pub enum Act {
     Delete,
     /// A tool, by its id: lit once `WIRED` has it.
     Tool(&'static str),
-    /// Revit's own, which BIMCraft has not: greyed.
+    /// Revit's own, which OpenArchiStudio has not: greyed.
     Never,
 }
 

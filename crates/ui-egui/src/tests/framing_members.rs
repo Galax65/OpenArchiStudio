@@ -2,8 +2,8 @@
 //! out and Reset Members brings it back; the wall type's layers mark the one framed; the Framing drop-down.
 
 use super::*;
-use bimcraft_core::sketch::SketchLine;
 use egui_kittest::kittest::{By, NodeT};
+use openarchistudio_core::sketch::SketchLine;
 
 /// A framed 2x4 wall, 4 m east from the origin, 2700 tall, selected.
 const FRAMED: &str = r#"wall {"points": [[0, 0], [4000, 0]], "type": "Timber Frame - 134mm", "height": 2700}
@@ -51,7 +51,7 @@ fn delete_leaves_the_picked_member_out_never_the_wall_and_reset_members_brings_i
     key(&mut h, Key::Delete);
     let m = &h.state().session.model;
     assert!(m.wall(id).is_some(), "the wall is still there");
-    let f = bimcraft_core::framing::wall(m, id).ok().flatten().unwrap();
+    let f = openarchistudio_core::framing::wall(m, id).ok().flatten().unwrap();
     assert!(!f.members.iter().any(|x| x.key == "stud/start"), "the stud isn't");
     assert_eq!(h.state().framing_member, None);
     h.run();
@@ -125,7 +125,7 @@ fn frame_refuses_a_wall_with_no_structure_layer_and_its_framing_row_is_disabled(
     press(&mut h, "Structure");
     press(&mut h, "Frame");
     if egui::Popup::is_any_open(&h.ctx) {
-        press(&mut h, bimcraft_core::framing::DEFAULT_TYPE);
+        press(&mut h, openarchistudio_core::framing::DEFAULT_TYPE);
     }
     let said = &h.state().status;
     assert!(said.error && said.text.to_lowercase().contains("structure layer"), "{}", said.text);
@@ -146,14 +146,14 @@ wall {"points": [[0, 3000], [4000, 3000]], "type": "Timber Frame - 205mm"}"#);
     h.run();
     press(&mut h, "Structure");
     press(&mut h, "Edit Type");
-    choose(&mut h, "Framing", bimcraft_core::framing::EXTERIOR_TYPE);
+    choose(&mut h, "Framing", openarchistudio_core::framing::EXTERIOR_TYPE);
     press(&mut h, "OK");
     let m = &h.state().session.model;
     let t = &m.types.wall["Timber Frame - 205mm"];
-    assert_eq!(t.framing.as_deref(), Some(bimcraft_core::framing::EXTERIOR_TYPE), "{}", h.state().status.text);
+    assert_eq!(t.framing.as_deref(), Some(openarchistudio_core::framing::EXTERIOR_TYPE), "{}", h.state().status.text);
     assert_eq!((t.layers[2].thickness, t.thickness), (140.0, 185.0), "the framed layer as deep as 2x6s");
     for id in [100002, 100003] {
-        assert!(bimcraft_core::framing::wall(m, id).ok().flatten().is_some(), "wall {id} framed with its type");
+        assert!(openarchistudio_core::framing::wall(m, id).ok().flatten().is_some(), "wall {id} framed with its type");
     }
 }
 
@@ -208,7 +208,7 @@ fn a_framing_types_picture_names_rows_the_list_has_and_its_headers_are_edited_th
     set(&mut h, "Header Depth", "235");
     set(&mut h, "Depth", "140");
     press(&mut h, "OK");
-    let t = &h.state().session.model.types.framing[bimcraft_core::framing::DEFAULT_TYPE];
+    let t = &h.state().session.model.types.framing[openarchistudio_core::framing::DEFAULT_TYPE];
     assert_eq!((t.headers[0].depth, t.depth), (235.0, 140.0), "{}", h.state().status.text);
 }
 
@@ -218,7 +218,7 @@ fn a_new_manual_system_takes_its_type_and_contour_at_finish() {
     h.state_mut().new_framing_system();
     h.run();
     assert!(
-        !h.state().session.model.elements.iter().any(|(_, e)| matches!(e, bimcraft_core::model::Element::FramingSystem(_))),
+        !h.state().session.model.elements.iter().any(|(_, e)| matches!(e, openarchistudio_core::model::Element::FramingSystem(_))),
         "nothing is made before Finish"
     );
     let corners = [P2(0.0, 0.0), P2(4000.0, 0.0), P2(4000.0, 4000.0), P2(0.0, 4000.0)];
@@ -230,7 +230,7 @@ fn a_new_manual_system_takes_its_type_and_contour_at_finish() {
         .elements
         .iter()
         .find_map(|(id, e)| match e {
-            bimcraft_core::model::Element::FramingSystem(s) => Some((*id, s)),
+            openarchistudio_core::model::Element::FramingSystem(s) => Some((*id, s)),
             _ => None,
         })
         .expect("a new system");
@@ -255,7 +255,7 @@ fn edit_type_of_a_system_with_no_type_gives_it_one_instead_of_a_nameless_dialog(
     h.state_mut().edit_type();
     let m = &h.state().session.model;
     let sys = match m.elements.get(id) {
-        Some(bimcraft_core::model::Element::FramingSystem(s)) => s,
+        Some(openarchistudio_core::model::Element::FramingSystem(s)) => s,
         _ => panic!("the system is there"),
     };
     assert!(!sys.type_name.trim().is_empty(), "Edit Type gives the system a type");
@@ -276,7 +276,7 @@ fn system_rule(h: &Harness<BimApp>) -> (Option<String>, Option<f64>, Option<f64>
         .elements
         .iter()
         .find_map(|(_, e)| match e {
-            bimcraft_core::model::Element::FramingSystem(s) => Some(s),
+            openarchistudio_core::model::Element::FramingSystem(s) => Some(s),
             _ => None,
         })
         .expect("the system");
@@ -290,7 +290,7 @@ fn auto_member_section(h: &Harness<BimApp>) -> Vec<(f64, f64)> {
         .elements
         .iter()
         .filter_map(|(_, e)| match e {
-            bimcraft_core::model::Element::FramingMember(mb) if mb.key.starts_with("auto/") => Some((mb.width, mb.depth)),
+            openarchistudio_core::model::Element::FramingMember(mb) if mb.key.starts_with("auto/") => Some((mb.width, mb.depth)),
             _ => None,
         })
         .collect()

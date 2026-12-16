@@ -102,8 +102,8 @@ pub(crate) struct Decided {
 
 impl Decided {
     /// The answers about shared nested families, as the core takes them.
-    fn answers(&self) -> BTreeMap<String, bimcraft_core::family::Keep> {
-        use bimcraft_core::family::Keep;
+    fn answers(&self) -> BTreeMap<String, openarchistudio_core::family::Keep> {
+        use openarchistudio_core::family::Keep;
         self.shared.iter().map(|(n, s)| (n.clone(), if *s == Shared::Project { Keep::Project } else { Keep::Family })).collect()
     }
 }
@@ -234,7 +234,7 @@ impl BimApp {
             probe["overwrite"] = json!("version");
         }
         match self.exec("family", &probe) {
-            Err(e) if e.contains(bimcraft_core::family::constraints::INVALID_DIMENSIONS) => Some(e),
+            Err(e) if e.contains(openarchistudio_core::family::constraints::INVALID_DIMENSIONS) => Some(e),
             _ => None,
         }
     }
@@ -304,7 +304,7 @@ impl BimApp {
         // The name it loads under, as the command works it out; a file that isn't a family says so as the load would.
         // A file whose dimensions measure to nothing loads under its name all the same, once they are deleted: asked below.
         let named = self.exec("family", &json!({"path": path.to_string_lossy(), "dry_run": true})).or_else(|e| {
-            if e.contains(bimcraft_core::family::constraints::INVALID_DIMENSIONS) {
+            if e.contains(openarchistudio_core::family::constraints::INVALID_DIMENSIONS) {
                 self.exec("family", &json!({"path": path.to_string_lossy(), "dry_run": true, "invalid_dimensions": "delete"}))
             } else {
                 Err(e)

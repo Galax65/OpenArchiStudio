@@ -35,7 +35,7 @@ fn conventional_family_opens_as_a_document_in_both_profiles() {
 fn closing_a_new_family_document_does_not_change_the_project() {
     let mut h = app("");
     let before = h.state().session.model.to_json().unwrap();
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     press(&mut h, "Close Family");
     assert!(h.state().active_family().is_none());
@@ -46,7 +46,7 @@ fn closing_a_new_family_document_does_not_change_the_project() {
 fn family_draft_history_never_undoes_the_project() {
     let mut h = wide(BOX);
     let before = h.state().session.model.to_json().unwrap();
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     type_into(&mut h, "Family name", "Draft");
     // Commit the text edit's transaction before asking for document Undo.
@@ -65,7 +65,7 @@ fn family_draft_history_never_undoes_the_project() {
 #[test]
 fn equals_associates_a_form_property_and_can_create_and_remove_a_parameter() {
     let mut h = wide("");
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     // The form selected in the Project Browser: its Properties' Extrusion End.
     super::family_views::select_form(&mut h, 1);
@@ -81,15 +81,15 @@ fn equals_associates_a_form_property_and_can_create_and_remove_a_parameter() {
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
     let f = &h.state().session.model.families["Family1"];
-    assert_eq!(f.forms[0].to, bimcraft_core::family::Expr::Formula("Overall height".into()));
-    assert!(f.parameters.iter().any(|p| p.name == "Overall height" && p.kind == bimcraft_core::family::Kind::Length));
+    assert_eq!(f.forms[0].to, openarchistudio_core::family::Expr::Formula("Overall height".into()));
+    assert!(f.parameters.iter().any(|p| p.name == "Overall height" && p.kind == openarchistudio_core::family::Kind::Length));
     associate(&mut h, "Associate Family Parameter: Extrusion End");
     press(&mut h, "<None>");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
     // Loaded once already, the project has it otherwise now.
     press(&mut h, "Overwrite the existing version");
-    assert_eq!(h.state().session.model.families["Family1"].forms[0].to, bimcraft_core::family::Expr::Number(750.));
+    assert_eq!(h.state().session.model.families["Family1"].forms[0].to, openarchistudio_core::family::Expr::Number(750.));
 }
 
 #[test]
@@ -117,14 +117,14 @@ fn associations_filter_yesno_and_material_and_preserve_the_project_until_load() 
     press(&mut h, "Load into Project");
     press(&mut h, "Overwrite the existing version");
     let f = &h.state().session.model.families["Associations"];
-    assert_eq!(f.forms[0].visible, Some(bimcraft_core::family::Expr::Formula("Lit".into())));
+    assert_eq!(f.forms[0].visible, Some(openarchistudio_core::family::Expr::Formula("Lit".into())));
     assert_eq!(f.forms[0].material, "Finish");
 }
 
 #[test]
 fn loading_an_edited_document_keeps_connectors_reference_geometry_and_symbols() {
-    use bimcraft_core::family::{Face, PlaneRef, RefLine, Reference};
-    use bimcraft_core::ids::Guid;
+    use openarchistudio_core::family::{Face, PlaneRef, RefLine, Reference};
+    use openarchistudio_core::ids::Guid;
     let mut h = wide("");
     let mut f = h.state().session.model.families.values().find(|f| !f.connectors.is_empty()).unwrap().clone();
     let plane_guid = Guid::from_u128(0xdddddddd_dddd_4ddd_8ddd_dddddddddd11);
@@ -178,7 +178,7 @@ fn loading_an_edited_document_keeps_connectors_reference_geometry_and_symbols() 
 #[test]
 fn canceling_family_types_does_not_leave_changes_in_document_history() {
     let mut h = app("");
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     type_into(&mut h, "Family name", "Draft");
     press(&mut h, "Family Types");
@@ -221,7 +221,7 @@ fn family_preview(dark: bool, light_canvas: bool) -> (Harness<'static, BimApp>, 
     let mut state = BimApp::new(Session::new());
     state.light_canvas = light_canvas;
     state.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
-    state.new_family(bimcraft_core::family::Category::Generic);
+    state.new_family(openarchistudio_core::family::Category::Generic);
     let uploads = PreviewUploads::default();
     let mut h = Harness::builder()
         .with_size([1280., 800.])
@@ -233,10 +233,10 @@ fn family_preview(dark: bool, light_canvas: bool) -> (Harness<'static, BimApp>, 
 #[test]
 fn family_document_preview_uses_the_canvas_palette_and_redraws_when_it_changes() {
     let (mut h, uploads) = family_preview(true, true);
-    assert_eq!(uploads.take(&h).map(|(c, _)| c), Some(crate::canvas::color(bimcraft_core::render::PAPER)));
+    assert_eq!(uploads.take(&h).map(|(c, _)| c), Some(crate::canvas::color(openarchistudio_core::render::PAPER)));
     h.state_mut().light_canvas = false;
     h.run();
-    assert_eq!(uploads.take(&h).map(|(c, _)| c), Some(crate::canvas::color(bimcraft_core::render::PAPER)));
+    assert_eq!(uploads.take(&h).map(|(c, _)| c), Some(crate::canvas::color(openarchistudio_core::render::PAPER)));
 }
 #[test]
 fn family_document_preview_does_not_draw_the_scratch_projects_levels() {
@@ -248,7 +248,7 @@ fn family_document_preview_does_not_draw_the_scratch_projects_levels() {
 fn family_browser_scrolls_to_forms_in_a_short_window() {
     let mut h = app("");
     h.set_size(vec2(900., 640.));
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     h.get_by_label("1. Extrusion").scroll_to_me();
     h.run();
@@ -260,7 +260,7 @@ fn family_browser_scrolls_to_forms_in_a_short_window() {
 fn a_symbols_rows_are_tied_through_the_dialog_adaptive_rows_and_form_visibility_share() {
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().new_family(bimcraft_core::family::Category::Generic);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
     // Annotate > Detail > Symbolic Line's Arc: made selected, its rows in Properties.
     press(&mut h, "Annotate");
@@ -281,10 +281,10 @@ fn a_symbols_rows_are_tied_through_the_dialog_adaptive_rows_and_form_visibility_
     press(&mut h, "Load into Project");
     let f = &h.state().session.model.families["Family1"];
     let arc = f.symbols[0].arc.as_ref().unwrap();
-    assert_eq!(arc.radius, bimcraft_core::family::Expr::Formula("Width".into()));
-    assert_eq!(f.symbols[0].visible, Some(bimcraft_core::family::Expr::Formula("Swing".into())));
+    assert_eq!(arc.radius, openarchistudio_core::family::Expr::Formula("Width".into()));
+    assert_eq!(f.symbols[0].visible, Some(openarchistudio_core::family::Expr::Formula("Swing".into())));
     let swing = f.parameters.iter().find(|p| p.name == "Swing").unwrap();
-    assert_eq!((swing.kind, &swing.value), (bimcraft_core::family::Kind::YesNo, &json!(true)));
+    assert_eq!((swing.kind, &swing.value), (openarchistudio_core::family::Kind::YesNo, &json!(true)));
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn a_load_into_project_refused_stays_said_in_the_document_until_the_draft_change
 /// connectors and an adaptive definition.
 #[test]
 fn every_family_comes_back_from_the_document_as_it_went_in() {
-    use bimcraft_core::family::{Category, Family, Group, Kind, Parameter};
+    use openarchistudio_core::family::{Category, Family, Group, Kind, Parameter};
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
     let mut table = h.state().session.model.families["Table"].clone();
@@ -331,8 +331,8 @@ fn every_family_comes_back_from_the_document_as_it_went_in() {
             name: "Fire Rating".into(),
             kind: Kind::Text,
             value: json!("EI 60"),
-            group: Some(bimcraft_core::family::Under::Group(Group::IdentityData)),
-            shared: bimcraft_core::model::Guid::parse("6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"),
+            group: Some(openarchistudio_core::family::Under::Group(Group::IdentityData)),
+            shared: openarchistudio_core::model::Guid::parse("6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"),
             ..Parameter::default()
         },
         Parameter { name: "Reach".into(), reporting: true, value: json!(450.0), ..Parameter::default() },
@@ -341,7 +341,7 @@ fn every_family_comes_back_from_the_document_as_it_went_in() {
     table.merge_options(&json!({"work_plane_based": true, "always_vertical": false, "default_elevation": 900.0, "shared": true})).unwrap();
     let adaptive = Family {
         types: [("A".into(), Default::default())].into(),
-        adaptive: Some(bimcraft_core::adaptive::four_point_panel()),
+        adaptive: Some(openarchistudio_core::adaptive::four_point_panel()),
         ..Family::default()
     };
     let mut put = |name: &str, f: &Family| {
@@ -455,7 +455,7 @@ fn the_unsaved_mark_is_the_active_documents() {
 #[test]
 fn the_delete_key_takes_a_selected_form_or_plane_away() {
     use super::family_views::{click_family, editor, select_form, view};
-    use bimcraft_core::family::views::Which;
+    use openarchistudio_core::family::views::Which;
     let script = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "ref_planes": [{"guid": "11111111-1111-4111-8111-000000000001", "name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}], "forms": [{"guid": "22222222-2222-4222-8222-000000000001", "host": {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}, "profile": [[0, 0], [300, 0], [300, 500], [0, 500]], "to": 400}, {"profile": [[600, 0], [800, 0], [800, 300], [600, 300]], "to": 500}], "dimensions": [{"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}, {"form": "22222222-2222-4222-8222-000000000001", "end": "end"}], "view": "front", "at": [0, 0, 700]}]}"#;
     let mut h = wide(script);
     h.set_size(vec2(1600.0, 1200.0));
@@ -476,7 +476,7 @@ fn the_delete_key_takes_a_selected_form_or_plane_away() {
     assert!(!editor(&h).planes.iter().any(|p| p.name == "Edge"), "the plane deleted");
     // A datum stays.
     click_family(&mut h, [0.0, -1000.0, 0.0]);
-    assert_eq!(editor(&h).selected_plane(), Some(bimcraft_core::family::CENTER_LEFT_RIGHT));
+    assert_eq!(editor(&h).selected_plane(), Some(openarchistudio_core::family::CENTER_LEFT_RIGHT));
     key(&mut h, Key::Delete);
     assert_eq!(editor(&h).planes.len(), 3, "the datums stay");
 }
@@ -540,8 +540,8 @@ fn the_forms_tab_shows_a_locked_forms_corners_as_the_type_previewed_flexes_it() 
         let f = editor(h).draft_family().unwrap();
         let v = f.values(t, &Default::default()).unwrap();
         let flexed = f.flexed(&v).unwrap();
-        let x = |e: &bimcraft_core::family::Expr| match e {
-            bimcraft_core::family::Expr::Number(x) => *x,
+        let x = |e: &openarchistudio_core::family::Expr| match e {
+            openarchistudio_core::family::Expr::Number(x) => *x,
             other => panic!("{other:?}"),
         };
         flexed.forms[0].corners().unwrap().iter().map(|c| x(&c[0])).collect::<Vec<f64>>()
@@ -555,12 +555,12 @@ fn the_forms_tab_shows_a_locked_forms_corners_as_the_type_previewed_flexes_it() 
     assert_eq!(xs(&h, "Small"), [-300.0, 300.0, 300.0, -300.0]);
     assert!(h.query_by_label_contains("Set by its dimensions and locks for the type Small: Edit Extrusion").is_some());
     let drawn = editor(&h).draft_family().unwrap();
-    assert_eq!(drawn.forms[0].corners().unwrap()[0][0], bimcraft_core::family::Expr::Number(-500.0), "the drawn numbers stay");
+    assert_eq!(drawn.forms[0].corners().unwrap()[0][0], openarchistudio_core::family::Expr::Number(-500.0), "the drawn numbers stay");
     // Its End, which no constraint sets, stays typed: a value typed there goes to the form.
     assert!(!h.get_by_label("Extrusion End").accesskit_node().is_disabled());
     type_into(&mut h, "Extrusion End", "150");
     key(&mut h, Key::Enter);
-    assert_eq!(editor(&h).draft_family().unwrap().forms[0].to, bimcraft_core::family::Expr::Number(150.0));
+    assert_eq!(editor(&h).draft_family().unwrap().forms[0].to, openarchistudio_core::family::Expr::Number(150.0));
     // The note wraps inside the palette.
     let note = h.get_by_label_contains("Set by its dimensions and locks").rect();
     assert!(note.right() <= 300.0, "{note:?}");

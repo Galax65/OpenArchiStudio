@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::Model;
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::Model;
 use rune::{Env, FileDialogOptions, Key, KeyEvent, Mods, Runtime};
 
 use super::for_open;
@@ -95,7 +95,7 @@ fn a_family_document_shown_is_put_aside_so_the_box_is_over_the_project_it_replac
     let mut rt = window();
     rt.update(|s, _| {
         s.use_revit(Some(reader));
-        s.new_family(bimcraft_core::family::Category::Furniture);
+        s.new_family(openarchistudio_core::family::Category::Furniture);
         assert!(s.families.active.is_some());
         s.open_path(PathBuf::from("/a/House.rvt"));
     });
@@ -157,10 +157,10 @@ fn the_top_bar_offers_the_import_report_while_its_project_is_open() {
 
 #[test]
 fn open_offers_revit_projects_only_where_this_build_reads_them_and_families_as_a_kind_of_their_own() {
-    let options = for_open(FileDialogOptions::default().filter("OpenArchiStudio", &["bimc", "ifc"]));
+    let options = for_open(FileDialogOptions::default().filter("OpenArchiStudio", &["arch", "ifc"]));
     let (project, family) = (&options.filters[0], &options.filters[1]);
     assert_eq!(project.1.contains(&"rvt".to_string()), cfg!(feature = "rvt"));
-    assert!(project.1.contains(&"bimc".to_string()) && project.1.contains(&"ifc".to_string()));
+    assert!(project.1.contains(&"arch".to_string()) && project.1.contains(&"ifc".to_string()));
     assert_eq!(family.1, ["bimf".to_string()]);
     assert_eq!(options.filters.len(), 2);
 }

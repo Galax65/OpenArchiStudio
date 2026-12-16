@@ -5,8 +5,10 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::electrical::{EARTHINGS, MATERIALS, MAX_SIZES, MAX_SYSTEMS, MAX_VOLTAGES, MAX_WIRE_TYPES, Voltage, WireSize, WireType};
-use bimcraft_core::model::Model;
+use openarchistudio_core::electrical::{
+    EARTHINGS, MATERIALS, MAX_SIZES, MAX_SYSTEMS, MAX_VOLTAGES, MAX_WIRE_TYPES, Voltage, WireSize, WireType,
+};
+use openarchistudio_core::model::Model;
 use rune::TextEdit;
 use serde_json::{Value, json};
 

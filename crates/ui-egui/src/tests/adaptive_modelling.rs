@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::adaptive_view::Draw;
-use bimcraft_core::adaptive::{Definition, Evaluated, Host, Operation};
-use bimcraft_core::family::Category;
+use openarchistudio_core::adaptive::{Definition, Evaluated, Host, Operation};
+use openarchistudio_core::family::Category;
 
 /// The app with a new family open on its Adaptive tab, made adaptive, on a screen wide enough for the view.
 fn modelling() -> Harness<'static, BimApp> {
@@ -173,7 +173,7 @@ fn placing_the_panel() -> Harness<'static, BimApp> {
     let mut h = app("");
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":bimcraft_core::adaptive::four_point_panel()}))
+        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     h.state_mut().component = Some(("Adaptive panel".into(), "A".into()));
     h.state_mut().set_tool(Tool::Component);
@@ -310,7 +310,7 @@ fn edit_family_on_a_deformed_instance_shows_the_family_straight_until_it_is_repl
     h.set_size(vec2(1800., 1000.));
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":bimcraft_core::adaptive::four_point_panel()}))
+        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     // Point 3 raised 260 mm in this instance: the instance leans.
     let raised = json!({"family":"Adaptive panel","at":[0,0],"adaptive":{"frames":{"3":{"origin":[1200,900,500]}}}});
@@ -353,7 +353,9 @@ fn a_point_drawn_on_the_placement_plane_chosen_lies_on_it_as_in_revit() {
     assert!(at[1].abs() < 1e-6 && (at[0] - 800.).abs() < 20. && (at[2] - 600.).abs() < 20., "on the plane y = 0: {at:?}");
     assert_eq!(
         d.work_plane(&id),
-        Some(bimcraft_core::adaptive::WorkPlane::Plane(bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::CENTER_FRONT_BACK)))
+        Some(openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::family::PlaneRef::Plane(
+            openarchistudio_core::family::CENTER_FRONT_BACK
+        )))
     );
     // Properties says so, as Revit's Work Plane.
     tool(&mut h, "Modify");
@@ -380,8 +382,10 @@ fn placement_plane_lists_the_familys_own_named_planes_and_a_point_drawn_on_one_l
     let id = d.nodes.last().map(|n| n.id.clone()).expect("a point made");
     let at = d.evaluate(&Default::default(), &d.preview).origin(&id).expect("it evaluates");
     assert!((at[1] + 400.).abs() < 1e-6 && (at[0] - 800.).abs() < 20. && (at[2] - 600.).abs() < 20., "on the plane y = -400: {at:?}");
-    let face = bimcraft_core::family::PlaneRef::Plane(bimcraft_core::ids::Guid::parse("1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8").unwrap());
-    assert_eq!(d.work_plane(&id), Some(bimcraft_core::adaptive::WorkPlane::Plane(face)));
+    let face = openarchistudio_core::family::PlaneRef::Plane(
+        openarchistudio_core::ids::Guid::parse("1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8").unwrap(),
+    );
+    assert_eq!(d.work_plane(&id), Some(openarchistudio_core::adaptive::WorkPlane::Plane(face)));
     tool(&mut h, "Modify");
     assert!(h.query_all_by_label("Reference Plane : Face").count() >= 1, "Properties names it as its Work Plane");
 }
@@ -398,7 +402,9 @@ fn pick_in_placement_plane_takes_the_plane_clicked_in_the_view_as_in_revit() {
     assert!(!ed.modeller.picking_plane, "picked");
     assert_eq!(
         ed.modeller.work_plane,
-        bimcraft_core::adaptive::WorkPlane::Plane(bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::CENTER_FRONT_BACK))
+        openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::family::PlaneRef::Plane(
+            openarchistudio_core::family::CENTER_FRONT_BACK
+        ))
     );
     assert!(definition(&h).nodes.is_empty(), "a pick places nothing");
     assert_eq!(combo_value(&h, "Placement Plane"), "Reference Plane : Center (Front/Back)");
@@ -413,7 +419,7 @@ fn a_point_clicked_near_another_snaps_onto_it_as_in_revit() {
     // Drawn on the parent's own XY plane, clicked a few pixels off it: on it exactly, no offset.
     if let Some(ed) = h.state_mut().active_family_mut() {
         ed.modeller.work_plane =
-            bimcraft_core::adaptive::WorkPlane::Point { point: parent.clone(), plane: bimcraft_core::adaptive::Plane::Xy };
+            openarchistudio_core::adaptive::WorkPlane::Point { point: parent.clone(), plane: openarchistudio_core::adaptive::Plane::Xy };
     }
     h.run();
     let near = h.state().active_family().unwrap().modeller.screen([500., 500., 0.]) + vec2(4.0, -3.0);
@@ -425,7 +431,7 @@ fn a_point_clicked_near_another_snaps_onto_it_as_in_revit() {
     assert_eq!(r.origin(&child), r.origin(&parent), "snapped onto its parent");
     assert!(
         matches!(&d.nodes.last().unwrap().operation, Operation::Point { host: Host::Plane { point, .. }, transform } if *point == parent
-            && transform.offset.iter().all(|o| *o == bimcraft_core::family::Expr::Number(0.))),
+            && transform.offset.iter().all(|o| *o == openarchistudio_core::family::Expr::Number(0.))),
         "hosted on its plane at no offset: {:?}",
         d.nodes.last()
     );
@@ -474,7 +480,11 @@ fn the_view_house_looks_from_the_side_clicked_and_home_goes_home_as_in_revit() {
     assert_eq!((now.azimuth, now.elevation), (-90., 0.), "seen from the front");
     click_at(&mut h, crate::view_house::home_rect(house).center());
     let home = h.state().active_family().unwrap().modeller.camera.unwrap();
-    assert_eq!((home.azimuth, home.elevation), (bimcraft_core::view3d::AZIMUTH, bimcraft_core::view3d::ELEVATION), "home again");
+    assert_eq!(
+        (home.azimuth, home.elevation),
+        (openarchistudio_core::view3d::AZIMUTH, openarchistudio_core::view3d::ELEVATION),
+        "home again"
+    );
     assert!(definition(&h).nodes.is_empty(), "the house's clicks select and place nothing");
 }
 
@@ -529,8 +539,8 @@ fn move_copy_and_rotate_take_the_selection_from_two_clicks_as_in_revit() {
 /// The value of `name` in the type the family document previews.
 fn parameter(h: &Harness<BimApp>, name: &str) -> Option<f64> {
     match h.state().active_family()?.values().get(name)? {
-        bimcraft_core::family::Val::Number(x) => Some(*x),
-        bimcraft_core::family::Val::Text(_) => None,
+        openarchistudio_core::family::Val::Number(x) => Some(*x),
+        openarchistudio_core::family::Val::Text(_) => None,
     }
 }
 
@@ -576,7 +586,7 @@ fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_a_family_parame
         Operation::Point { transform, .. } => transform.offset[2].clone(),
         _ => panic!("a point"),
     };
-    assert_eq!(tied(&h), bimcraft_core::family::Expr::Formula("Panel Offset".into()));
+    assert_eq!(tied(&h), openarchistudio_core::family::Expr::Formula("Panel Offset".into()));
     // The type's value changed in Family Types moves the point.
     tool(&mut h, "Family Types");
     type_into(&mut h, "Parameter Value Panel Offset", "800");
@@ -590,7 +600,7 @@ fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_a_family_parame
     equals(&mut h, "OffsetZ (mm)");
     press(&mut h, "<None>");
     press(&mut h, "OK");
-    assert_eq!(tied(&h), bimcraft_core::family::Expr::Number(800.));
+    assert_eq!(tied(&h), openarchistudio_core::family::Expr::Number(800.));
 }
 
 #[test]
@@ -607,7 +617,7 @@ fn pick_takes_a_points_plane_even_with_a_reference_plane_in_front_of_it_as_in_re
         let ed = h.state().active_family().unwrap();
         assert!(!ed.modeller.picking_plane, "picked");
         assert!(
-            matches!(&ed.modeller.work_plane, bimcraft_core::adaptive::WorkPlane::Point { point: p, .. } if *p == point),
+            matches!(&ed.modeller.work_plane, openarchistudio_core::adaptive::WorkPlane::Point { point: p, .. } if *p == point),
             "one of the point's planes, {off:?}: {:?}",
             ed.modeller.work_plane
         );
@@ -618,13 +628,15 @@ fn pick_takes_a_points_plane_even_with_a_reference_plane_in_front_of_it_as_in_re
     let ed = h.state().active_family().unwrap();
     assert_eq!(
         ed.modeller.work_plane,
-        bimcraft_core::adaptive::WorkPlane::Plane(bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::CENTER_FRONT_BACK))
+        openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::family::PlaneRef::Plane(
+            openarchistudio_core::family::CENTER_FRONT_BACK
+        ))
     );
 }
 
 #[test]
 fn family_ortho_shift_constrains_move_on_horizontal_and_vertical_3d_work_planes() {
-    use bimcraft_core::family::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
+    use openarchistudio_core::family::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
     for (plane, target) in [(REF_LEVEL, [650.0, 200.0, 0.0]), (CENTER_FRONT_BACK, [650.0, 0.0, 200.0])] {
         let mut h = modelling();
         tool(&mut h, "Line");
@@ -641,7 +653,7 @@ fn family_ortho_shift_constrains_move_on_horizontal_and_vertical_3d_work_planes(
         };
         let ed = h.state_mut().active_family_mut().unwrap();
         ed.modeller.selection = vec![node.id.clone()];
-        ed.modeller.work_plane = bimcraft_core::adaptive::WorkPlane::Plane(PlaneRef::Plane(plane));
+        ed.modeller.work_plane = openarchistudio_core::adaptive::WorkPlane::Plane(PlaneRef::Plane(plane));
         h.run();
         tool(&mut h, "Move");
         click_model(&mut h, [0.0, 0.0, 0.0], Modifiers::NONE);
@@ -707,7 +719,7 @@ fn family_ortho_shift_line_from_a_raised_point_snaps_to_an_axis_point_on_the_pla
 
 #[test]
 fn family_ortho_point_drag_uses_rotated_plane_axes_and_reads_shift_each_frame() {
-    use bimcraft_core::adaptive::{Frame, Plane, Transform, WorkPlane};
+    use openarchistudio_core::adaptive::{Frame, Plane, Transform, WorkPlane};
     let mut h = modelling();
     let d = h.state_mut().active_family_mut().unwrap().adaptive.as_mut().unwrap();
     let anchor = d.add_point([-2000.0, -2000.0, 0.0]);
@@ -1040,7 +1052,7 @@ fn tab_over_a_point_on_a_line_lets_point_element_host_the_new_point_on_the_line(
     tool(&mut h, "Point");
     let at = [1970., 0., 0.];
     let m = &h.state().active_family().unwrap().modeller;
-    assert!(m.screen(CORNERS[1]).distance(m.screen(at)) < bimcraft_core::adaptive::REACH as f32);
+    assert!(m.screen(CORNERS[1]).distance(m.screen(at)) < openarchistudio_core::adaptive::REACH as f32);
     tab_at(&mut h, at);
     click_model(&mut h, at, Modifiers::NONE);
     assert!(
@@ -1087,7 +1099,7 @@ fn tab_in_a_dialog_over_the_modelling_view_moves_focus_to_the_next_field() {
 
 #[test]
 fn adaptive_tab_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_S3_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_S3_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for profile in [true, false] {
         for (look, theme, light_canvas) in [

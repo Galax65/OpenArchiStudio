@@ -1,5 +1,5 @@
 //! The `.bima` file: a project's assets taken out to share with another project, and brought in from one. It's a zip, as a
-//! `.bimc` is ([`crate::bimc`]): `assets.json` says what it holds, and each picture is a file of its own beside it,
+//! `.arch` is ([`crate::project_file`]): `assets.json` says what it holds, and each picture is a file of its own beside it,
 //! `images/<id>.png` or `images/<id>.jpg`, the file as the project held it, byte for byte: a JPEG stays the JPEG it came in
 //! as, and loses nothing a second time.
 //!
@@ -192,7 +192,7 @@ pub fn export(m: &Model, sel: &Selection) -> Result<(Vec<u8>, BTreeMap<&'static 
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     let mut entries: Vec<(&str, &[u8], bool)> = vec![(ENTRY, json.as_bytes(), true)];
     entries.extend(images.iter().map(|(n, b)| (n.as_str(), b.as_slice(), false)));
-    Ok((crate::bimc::zip_files(&entries)?, counts))
+    Ok((crate::project_file::zip_files(&entries)?, counts))
 }
 
 /// What an import did: each asset's `(kind, name)` added, replaced, skipped, renamed `(kind, from, to)`, or left out with why.
@@ -223,7 +223,7 @@ pub fn import(m: &mut Model, bytes: &[u8], sel: &Selection, existing: Existing) 
     if bytes.len() as u64 > MAX_FILE {
         return Err(format!("it's {} bytes; an assets file is up to {MAX_FILE}", bytes.len()));
     }
-    let files: BTreeMap<String, Vec<u8>> = crate::bimc::unzip_files(bytes, MAX_FILE * 4)?.into_iter().collect();
+    let files: BTreeMap<String, Vec<u8>> = crate::project_file::unzip_files(bytes, MAX_FILE * 4)?.into_iter().collect();
     let json = files.get(ENTRY).ok_or_else(|| format!("it is a zip without an `{ENTRY}`: not an OpenArchiStudio assets file"))?;
     let raw: Value = serde_json::from_slice(json).map_err(|e| format!("its `{ENTRY}` isn't JSON: {e}"))?;
     let format = raw.get("format").and_then(Value::as_u64).ok_or_else(|| format!("its `{ENTRY}` has no `format`"))?;

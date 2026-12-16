@@ -68,15 +68,17 @@ fn rs_opens_macros_and_never_runs_the_pyaddin_open_in_the_player() {
 #[test]
 fn the_macros_button_tooltip_shows_rs() {
     let mut h = app(BOX);
-    h.set_size(vec2(2200.0, 900.0));
-    press(&mut h, "Manage");
+    topmost(&mut h, "Options");
+    // Macros is the last group in the scrollable Options menu.
+    h.get_by_label("Run Script").scroll_to_me();
+    h.run();
     let at = h.get_by_label("Run Script").rect().center();
     h.hover_at(at);
     for _ in 0..30 {
         h.step();
     }
     let text = painted_text(&h);
-    assert!(text.iter().any(|t| t.contains("Run Script: commands") && t.contains("(RS)")), "{text:?}");
+    assert!(text.iter().any(|t| t.contains("Run Script: commands") && t.contains("(RS)")), "Run Script at {at:?}: {text:?}");
 }
 
 #[test]

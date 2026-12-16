@@ -114,7 +114,7 @@ pointer lights its members in the hover colour (`groups::hover_lit`; in a plan, 
 is seen before Tab steps into it. Move, Copy, Rotate and Mirror show a group where a click would leave it by its members, which
 own its lines and faces (`BimApp::moving`), in a plan, the 3D view and a section; in a section or an elevation a model group moves
 and copies along the view only, as it stands on its level (`move {view}` refuses a rise), so the pointer is held level with the
-base point. `BIMCRAFT_GROUP_MOVE_DUMP=<folder>` with `group_move_previews_in_three_looks` writes the three previews. A command the core refuses as a group
+base point. `OPENARCHISTUDIO_GROUP_MOVE_DUMP=<folder>` with `group_move_previews_in_three_looks` writes the three previews. A command the core refuses as a group
 conflict opens Group Changed (`groups::Conflict`): Ungroup, Create New Type or Cancel, which run it again through
-`resolve_group`. `BIMCRAFT_GROUPS_DUMP=<folder>` with the test
+`resolve_group`. `OPENARCHISTUDIO_GROUPS_DUMP=<folder>` with the test
 `group_screenshots` writes pictures of these, light and dark.

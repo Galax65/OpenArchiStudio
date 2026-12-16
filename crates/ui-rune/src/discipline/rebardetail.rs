@@ -3,9 +3,9 @@
 //! or one of the project's), and makes the details, with the sheet if asked, as one undo step. egui's `rebar_detail.rs` is the model; what the detail looks
 //! like as a view is the sheet and schedule views'.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::units::Units;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Value, json};
 

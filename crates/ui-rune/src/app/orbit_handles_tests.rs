@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use bimcraft_core::handles::Handle;
+use openarchistudio_core::handles::Handle;
 use serde_json::json;
 
 use crate::app::App;

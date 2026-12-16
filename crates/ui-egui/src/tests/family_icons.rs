@@ -32,16 +32,16 @@ fn a_selected_forms_properties_show_its_own_tools_icon() {
 }
 
 /// The Create tab in both profiles and the three looks, and a sheet of the new icons at the ribbon's size, at a list's and
-/// enlarged four times: saved where `BIMCRAFT_FAMILY_CREATE_ICONS_DUMP` says (only then).
+/// enlarged four times: saved where `OPENARCHISTUDIO_FAMILY_CREATE_ICONS_DUMP` says (only then).
 #[test]
 fn family_create_tab_icons_screenshots() {
-    let Ok(dir) = std::env::var("BIMCRAFT_FAMILY_CREATE_ICONS_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_FAMILY_CREATE_ICONS_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
     let dir = std::path::Path::new(&dir);
     let script = super::family_drag_move::family_with("");
-    for (profile, rev) in [("rev", true), ("bimcraft", false)] {
+    for (profile, rev) in [("rev", true), ("openarchistudio", false)] {
         for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
-            let mut h = if rev { app(&script) } else { bimcraft(&script) };
+            let mut h = if rev { app(&script) } else { openarchistudio(&script) };
             h.set_size(vec2(1900.0, 900.0));
             h.state_mut().edit_family("Movers");
             h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });

@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::selection::{self, CATEGORY, Group};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::selection::{self, CATEGORY, Group};
 use rune::TextEdit;
 
 use super::{Cell, Choice, Discipline, Foot, Host, Outcome, Section};

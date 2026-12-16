@@ -6,11 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::clipboard::{self as core_clip, Clip, Copied, Source};
-use bimcraft_core::family::views::{Staged, Which, form_corners};
-use bimcraft_core::family::{Family, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::clipboard::{self as core_clip, Clip, Copied, Source};
+use openarchistudio_core::family::views::{Staged, Which, form_corners};
+use openarchistudio_core::family::{Family, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
 use super::edit::{copy_said, copying_of};
 use crate::family::select::Picked;
@@ -62,7 +62,7 @@ pub fn blocked(held: Option<&Held>, name: &str) -> Option<String> {
 /// Whether `text` from the system clipboard is a family's copy made in another window (not `held`'s): what a paste refuses, naming the
 /// family. None when it is this window's own copy, or no family's at all (this window's copy is pasted then).
 pub fn foreign(text: &str, held: Option<&Held>) -> Option<String> {
-    if bimcraft_core::clipboard::is_clipboard(text) {
+    if openarchistudio_core::clipboard::is_clipboard(text) {
         return Some(
             t("The clipboard holds a project's elements: paste them on the project's tab, or copy in the family again.").to_string(),
         );

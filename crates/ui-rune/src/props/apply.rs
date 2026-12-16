@@ -2,7 +2,7 @@
 //! `modify` (a view's crop as `crop`), nested through the field's dots and given the ids the palette shows, so it is checked,
 //! rolled back when it breaks a rule and undone like any other change. This is the only place that makes those params.
 
-use bimcraft_core::units::Units;
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use super::kind::{Kind, nested, parse};

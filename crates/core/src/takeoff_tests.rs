@@ -244,7 +244,7 @@ fn a_takeoff_is_saved_with_the_project_and_placed_on_a_sheet() {
     s.execute("sheet", &serde_json::json!({})).unwrap();
     s.execute("place", &serde_json::json!({"sheet": "A101", "view": "Materials"})).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("takeoff.bimc");
+    let path = dir.path().join("takeoff.arch");
     s.execute("save", &serde_json::json!({"path": path.to_str().unwrap()})).unwrap();
     let mut back = Session::new();
     back.execute("open", &serde_json::json!({"path": path.to_str().unwrap()})).unwrap();

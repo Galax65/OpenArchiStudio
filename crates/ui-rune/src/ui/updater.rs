@@ -1,6 +1,6 @@
-//! The updater's banner under the top bar (a newer BIMCraft is out, coming down, ready, being put in place) and the rows Settings holds
+//! The updater's banner under the top bar (a newer OpenArchiStudio is out, coming down, ready, being put in place) and the rows Settings holds
 //! for it: the check at startup, a check now, and the version the user skipped. A handler only calls a method of `App`
-//! (`app/updater.rs`), which passes it on to `bimcraft-update`.
+//! (`app/updater.rs`), which passes it on to `openarchistudio-update`.
 
 use rune::tok::{Theme, type_};
 use rune::{El, Tx, row, text};

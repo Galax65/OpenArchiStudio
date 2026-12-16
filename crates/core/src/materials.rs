@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 use serde_json::Value;
 
 use crate::model::{MAX_TEXT, Material, Model, ParameterKind, PatternLayer};

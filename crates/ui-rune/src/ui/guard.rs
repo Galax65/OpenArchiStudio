@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use rune::{CloseResponse, El, FileDialogOptions, QuitResponse, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
@@ -32,7 +32,8 @@ fn follow(next: Next, tx: &mut Tx) {
         Next::Nothing => {}
         Next::Close => tx.close_window(),
         Next::SaveAs(pending) => {
-            let options = FileDialogOptions { file_name: Some("Project.bimc".into()), ..super::topbar::project_files(t("Save")) };
+            let options = FileDialogOptions { file_name: Some("Project.arch".into()), title: t("Save").to_string(), ..Default::default() }
+                .filter("OpenArchiStudio", &openarchistudio_core::files::SAVED);
             tx.save_file(options, move |s: &mut App, answer, tx| match answer {
                 Ok(Some(path)) => follow(s.saved_as_then(pending, path), tx),
                 Ok(None) => {}

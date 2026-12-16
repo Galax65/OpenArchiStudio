@@ -168,7 +168,7 @@ impl Case<'_> {
 }
 
 fn dir() -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("bimcraft-codes-matrix-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("openarchistudio-codes-matrix-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -235,8 +235,8 @@ fn every_utilitys_method_held_every_way_comes_through_every_operation_as_a_plain
     let mut refused: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     // While working, every utility and method with one case in five of the rest, a different one for each (seconds); in CI,
-    // or with `BIMCRAFT_MATRIX=full`, every case (about 40 s).
-    let full = std::env::var_os("CI").is_some() || std::env::var("BIMCRAFT_MATRIX").is_ok_and(|v| v == "full");
+    // or with `OPENARCHISTUDIO_MATRIX=full`, every case (about 40 s).
+    let full = std::env::var_os("CI").is_some() || std::env::var("OPENARCHISTUDIO_MATRIX").is_ok_and(|v| v == "full");
     let mut n = 0usize;
     for code in all.iter().copied().filter(|c| !c.amends.is_empty()) {
         for key in ["unit_demand", "building_demand", "entrance"] {
@@ -599,7 +599,7 @@ fn a_file_holding_a_broken_method_under_another_still_opens_and_takes_other_edit
     let mut s = cpfl_under_enel();
     let cpfl = s.model_mut().codes.own.iter_mut().find(|c| c.code == "cpfl").unwrap();
     cpfl.sections.get_mut("unit_demand").and_then(Value::as_object_mut).unwrap().insert("method".into(), json!("oops"));
-    let path = dir().join("broken-under.bimc");
+    let path = dir().join("broken-under.arch");
     run(&mut s, "save", json!({"path": path}));
     let mut s = Session::new();
     run(&mut s, "open", json!({"path": path}));
@@ -960,7 +960,7 @@ mod at_the_limit {
     }
 
     #[test]
-    fn reset_and_switch_restore_starters_at_limit_and_bimc_roundtrip() {
+    fn reset_and_switch_restore_starters_at_limit_and_arch_roundtrip() {
         let mut s = Session::new();
         let project: Map<String, Value> = SECTIONS
             .iter()
@@ -978,7 +978,7 @@ mod at_the_limit {
         bc(&mut s, json!({"create":"Site","amendments":["Site"],"amend":"Site","rules":project})).unwrap();
         fill(&mut s, &SECTIONS, Some("Site"));
         let before = state(&s);
-        let file = dir().join("G6 at limit.bimc");
+        let file = dir().join("G6 at limit.arch");
         run(&mut s, "save", json!({"path":file}));
         let mut t = Session::new();
         run(&mut t, "open", json!({"path":file}));
@@ -1188,7 +1188,7 @@ mod at_the_limit {
                     assert_eq!(section(&fresh, key), section(&s, key));
                     assert_eq!(model(&fresh, key), model(&s, key));
                 }
-                let project = dir().join(format!("{name}.bimc"));
+                let project = dir().join(format!("{name}.arch"));
                 let expected = state(&s);
                 run(&mut s, "save", json!({"path":project}));
                 // `fresh` holds an unsaved import and has no file: replacing it is the point of this check.
@@ -1241,7 +1241,7 @@ mod at_the_limit {
 }
 
 /// A utility's entrance or building method with a number below zero (a breaker, a factor) is refused, whether given in an
-/// edit or found in a file; every one of BIMCraft's own has none.
+/// edit or found in a file; every one of OpenArchiStudio's own has none.
 mod not_negative {
     use super::*;
 
@@ -1279,7 +1279,7 @@ mod not_negative {
         amend(&mut s, "fecoergs", "entrance", with("entrance", "fecoergs", |_| {})).unwrap();
         let own = s.model_mut().codes.own.iter_mut().find(|c| c.code == "fecoergs").unwrap();
         own.sections.get_mut("entrance").unwrap()["tables"][0]["rows"][0]["breaker_a"][0] = json!(-1);
-        let path = dir().join("negative-breaker.bimc");
+        let path = dir().join("negative-breaker.arch");
         run(&mut s, "save", json!({"path": path}));
         assert!(Session::new().execute("open", &json!({"path": path})).is_err());
     }
@@ -1310,7 +1310,7 @@ mod not_negative {
 
 #[test]
 fn two_versions_of_a_utility_answer_by_the_one_on_top() {
-    // A project's copy of a utility (`Lower`, its method changed) and BIMCraft's, both held: the one on top answers, in
+    // A project's copy of a utility (`Lower`, its method changed) and OpenArchiStudio's, both held: the one on top answers, in
     // either order, for every utility's method (G3, G3b).
     let mut asked = 0;
     for code in of(Discipline::Electrical).filter(|c| !c.amends.is_empty()) {
@@ -1498,10 +1498,10 @@ mod one_on_top {
             for params in [&p, &implicit] {
                 probe(&mut failed, "before persistence", &mut s, "demand", params, &expected);
             }
-            let bimc = dir().join("g3-same-identity.bimc");
-            run(&mut s, "save", json!({"path": bimc, "compress": true}));
+            let project_file = dir().join("g3-same-identity.arch");
+            run(&mut s, "save", json!({"path": project_file, "compress": true}));
             let mut reopened = Session::new();
-            run(&mut reopened, "open", json!({"path": bimc}));
+            run(&mut reopened, "open", json!({"path": project_file}));
             let xml = dir().join("g3-same-identity.xml");
             run(&mut s, "building_code_export", json!({"path": xml, "discipline": "electrical", "name": "ReviewExport"}));
             let mut imported = Session::new();
@@ -1509,7 +1509,7 @@ mod one_on_top {
             let mut saved = Session::new();
             *saved.model_mut() = (*s.model).clone();
             bc(&mut saved, json!({"save": "ReviewSave"}));
-            for (label, t) in [("bimc", &mut reopened), ("xml", &mut imported), ("building_code save", &mut saved)] {
+            for (label, t) in [("arch", &mut reopened), ("xml", &mut imported), ("building_code save", &mut saved)] {
                 assert_eq!(display(t, "unit_demand"), before, "{order:?} {label}");
                 for params in [&p, &implicit] {
                     probe(&mut failed, label, t, "demand", params, &expected);
@@ -1612,11 +1612,11 @@ mod one_on_top {
                     );
                 };
                 check("before", &mut s);
-                let bimc = dir().join("g3r2-building.bimc");
-                run(&mut s, "save", json!({"path": bimc, "compress": true}));
+                let project_file = dir().join("g3r2-building.arch");
+                run(&mut s, "save", json!({"path": project_file, "compress": true}));
                 let mut reopened = Session::new();
-                run(&mut reopened, "open", json!({"path": bimc}));
-                check("bimc", &mut reopened);
+                run(&mut reopened, "open", json!({"path": project_file}));
+                check("arch", &mut reopened);
                 let xml = dir().join("g3r2-building.xml");
                 run(&mut s, "building_code_export", json!({"path": xml, "discipline": "electrical", "name": "BuildingExport"}));
                 let mut imported = Session::new();
@@ -1711,10 +1711,10 @@ mod one_on_top {
             }
         };
         check(&mut s);
-        let bimc = dir().join("g3r2-project-edits.bimc");
-        run(&mut s, "save", json!({"path": bimc, "compress": true}));
+        let project_file = dir().join("g3r2-project-edits.arch");
+        run(&mut s, "save", json!({"path": project_file, "compress": true}));
         let mut reopened = Session::new();
-        run(&mut reopened, "open", json!({"path": bimc}));
+        run(&mut reopened, "open", json!({"path": project_file}));
         check(&mut reopened);
         let xml = dir().join("g3r2-project-edits.xml");
         run(&mut s, "building_code_export", json!({"path": xml, "discipline": "electrical", "name": "EditExport"}));
@@ -1810,7 +1810,7 @@ mod one_on_top {
         let mut s = Session::new();
         let rules = changed(cpfl, "unit_demand", 1);
         s.model_mut().codes.electrical.changes.insert("unit_demand".into(), rules.as_object().unwrap().clone());
-        let path = dir().join("g3-legacy-unheld.bimc");
+        let path = dir().join("g3-legacy-unheld.arch");
         run(&mut s, "save", json!({"path": path}));
         let mut t = Session::new();
         run(&mut t, "open", json!({"path": path}));
@@ -1824,8 +1824,8 @@ mod one_on_top {
 }
 
 #[test]
-fn a_utility_held_alone_answers_as_bimcrafts_own_word_for_word() {
-    // Held as BIMCraft has it, alone: `demand` answers exactly as BIMCraft's own, its source too, by name and by none.
+fn a_utility_held_alone_answers_as_openarchistudios_own_word_for_word() {
+    // Held as OpenArchiStudio has it, alone: `demand` answers exactly as OpenArchiStudio's own, its source too, by name and by none.
     for code in of(Discipline::Electrical).filter(|c| !c.amends.is_empty()) {
         for key in ["unit_demand", "entrance"] {
             if !code.sections.contains_key(key) {
@@ -1836,7 +1836,7 @@ fn a_utility_held_alone_answers_as_bimcrafts_own_word_for_word() {
             run(&mut held, "building_code", json!({"discipline": "electrical", "set": code.amends, "amendments": [code.code]}));
             let mut none = Session::new();
             let named = run(&mut held, cmd, probe.clone());
-            assert_eq!(named, run(&mut none, cmd, probe.clone()), "{} {key}: held alone, as BIMCraft's own", code.code);
+            assert_eq!(named, run(&mut none, cmd, probe.clone()), "{} {key}: held alone, as OpenArchiStudio's own", code.code);
             let mut implicit = probe.clone();
             if let Some(o) = implicit.as_object_mut() {
                 o.remove("utility");
@@ -1920,10 +1920,10 @@ mod review_g3b {
     }
 
     #[test]
-    fn unit_above_two_entrances_survives_bimc_and_reset() {
+    fn unit_above_two_entrances_survives_arch_and_reset() {
         let mut s = mixed_layers();
         let before = breaker(&mut s, &fecoergs());
-        let path = dir().join("review-g3b-mixed.bimc");
+        let path = dir().join("review-g3b-mixed.arch");
         run(&mut s, "save", json!({"path": path, "compress": true}));
         let mut reopened = Session::new();
         run(&mut reopened, "open", json!({"path": path}));
@@ -2032,7 +2032,7 @@ mod review_g3b {
         let method = changed(find(D, "fecoergs").unwrap(), "entrance", 1);
         let changes = json!({"tables": method["tables"]});
         s.model_mut().codes.choice_mut(D).changes.insert("entrance".into(), changes.as_object().unwrap().clone());
-        let path = dir().join("review-g3b-legacy-project-change.bimc");
+        let path = dir().join("review-g3b-legacy-project-change.arch");
         run(&mut s, "save", json!({"path": path}));
         let mut opened = Session::new();
         run(&mut opened, "open", json!({"path": path}));
@@ -2055,7 +2055,7 @@ mod review_g3b {
         choose(&mut s, &["Entrada antiga", "Entrada quebrada", "hidropan"]);
         s.model_mut().codes.own.iter_mut().find(|c| c.code == "Entrada quebrada").unwrap().sections.get_mut("entrance").unwrap()["tables"] =
             json!("invalid");
-        let path = dir().join("review-g3b-invalid.bimc");
+        let path = dir().join("review-g3b-invalid.arch");
         run(&mut s, "save", json!({"path": path}));
         let mut opened = Session::new();
         run(&mut opened, "open", json!({"path": path}));
@@ -2143,7 +2143,7 @@ mod review_g3br2 {
         cemig_celesc_answers(&mut imported);
         bc(&mut s, json!({"save": "S".repeat(64)}));
         cemig_celesc_answers(&mut s);
-        let path = dir().join("g3br2.bimc");
+        let path = dir().join("g3br2.arch");
         run(&mut s, "save", json!({"path": path, "compress": true}));
         let mut reopened = Session::new();
         run(&mut reopened, "open", json!({"path": path}));
@@ -2209,7 +2209,7 @@ mod legacy_demand_review {
     }
 
     fn reopen(s: &mut Session, name: &str) -> Session {
-        let path = dir().join(format!("legacy-demand-review-{name}.bimc"));
+        let path = dir().join(format!("legacy-demand-review-{name}.arch"));
         run(s, "save", json!({"path": path}));
         let mut reopened = Session::new();
         run(&mut reopened, "open", json!({"path": path}));
@@ -2654,7 +2654,7 @@ mod unreadable_method_contract_review {
     }
 
     fn legacy_file(s: &mut Session, name: &str) -> std::path::PathBuf {
-        let path = dir().join(format!("unreadable-contract-{name}.bimc"));
+        let path = dir().join(format!("unreadable-contract-{name}.arch"));
         run(s, "save", json!({"path": path}));
         path
     }

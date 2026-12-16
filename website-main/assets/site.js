@@ -134,7 +134,7 @@
     const meta = $("[data-hero-meta]");
     if (!rec) {
       btn.href = "/download";
-      if (label) label.textContent = "Get BIMCraft for your computer";
+      if (label) label.textContent = "Get OpenArchiStudio for your computer";
       if (meta) meta.textContent = "Windows · macOS · Linux · desktop only";
       return;
     }

@@ -1,9 +1,9 @@
 //! The typed length and angle through the app, with no window: digits after the first point, Tab to the angle, Enter placing the point,
 //! Backspace and Escape, a click spending what was typed, and Rotate's angle.
 
-use bimcraft_core::draw::Shape;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::draw::Shape;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::select::How;

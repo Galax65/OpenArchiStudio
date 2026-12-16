@@ -6,9 +6,9 @@
 //! command's form takes them).
 //! A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, SectionBox};
-use bimcraft_core::view3d::{P3, box_grips, move_box_face};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, SectionBox};
+use openarchistudio_core::view3d::{P3, box_grips, move_box_face};
 use serde_json::json;
 
 use super::App;

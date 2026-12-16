@@ -10,8 +10,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use bimcraft_core::engine;
-use bimcraft_core::shortcuts::{self, Target};
+use openarchistudio_core::engine;
+use openarchistudio_core::shortcuts::{self, Target};
 
 /// The text of every `.rs` file under `dir`, but the test files the extractor skips too (`tests`, `*_tests`).
 fn sources(dir: &Path, out: &mut String) {
@@ -46,7 +46,7 @@ fn messages(pot: &str) -> HashSet<String> {
 }
 
 fn template() -> HashSet<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../translations/ui/bimcraft-ui.pot");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../translations/ui/openarchistudio-ui.pot");
     messages(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
 }
 

@@ -52,9 +52,9 @@
       "--locked",
       "--workspace",
       "--exclude",
-      "bimcraft",
+      "openarchistudio",
       "--exclude",
-      "bimcraft-ui-egui"
+      "openarchistudio-ui-egui"
     ],
     "exit_code": 0,
     "seconds": 1311.97
@@ -66,9 +66,9 @@
       "build",
       "--locked",
       "-p",
-      "bimcraft",
+      "openarchistudio",
       "-p",
-      "bimcraft-cli"
+      "openarchistudio-cli"
     ],
     "exit_code": 0,
     "seconds": 158.91

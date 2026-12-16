@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use bimcraft_core::draw::Shape;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, Category, DimKind, PlaneRef, REF_LEVEL};
-use bimcraft_core::geom::P2;
+use openarchistudio_core::draw::Shape;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, Category, DimKind, PlaneRef, REF_LEVEL};
+use openarchistudio_core::geom::P2;
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;

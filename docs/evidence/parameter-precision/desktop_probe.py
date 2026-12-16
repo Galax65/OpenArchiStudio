@@ -1,7 +1,7 @@
 """Launch an isolated desktop, run MCP, capture it and clean up only that process.
 
 Usage: python3 desktop_probe.py DESKTOP CLI OUTPUT_DIR [--capture]
-Run mcp_probe.py standalone first to produce fixture.bimc.
+Run mcp_probe.py standalone first to produce fixture.arch.
 """
 import json
 import os
@@ -15,11 +15,11 @@ capture = "--capture" in sys.argv[4:]
 folder = Path(directory).resolve()
 preferences = folder / "desktop-preferences"
 preferences.mkdir(exist_ok=False)
-environment = dict(os.environ, BIMCRAFT_FAVORITES=str(preferences / "favorites.json"), BIMCRAFT_NO_UPDATE_CHECK="1")
+environment = dict(os.environ, OPENARCHISTUDIO_FAVORITES=str(preferences / "favorites.json"), OPENARCHISTUDIO_NO_UPDATE_CHECK="1")
 scenario = folder / "desktop-scenario.txt"
 scenario.write_text(f"wait 30\nidle 30\nscreenshot {folder / 'desktop-plan.png'}\nview 3d\nwait 30\nscreenshot {folder / 'desktop-3d.png'}\nquit\n")
 with (folder / "desktop.log").open("w") as log:
-    command = [desktop, str(folder / "fixture.bimc"), "--control", "0"]
+    command = [desktop, str(folder / "fixture.arch"), "--control", "0"]
     if capture:
         command += ["--bench", str(scenario), "--bench-out", str(folder / "desktop-frames.json")]
     process = subprocess.Popen(command, env=environment, stdout=log, stderr=log)

@@ -2,7 +2,7 @@
 //! Options Bar's numbers when they are wrong, and a sketch's undo, closing and plan.
 
 use super::*;
-use bimcraft_core::curves::Curve;
+use openarchistudio_core::curves::Curve;
 
 const TWO_LINES: &str =
     "detail_line {\"start\": [1000, 1000], \"end\": [4000, 1000]}\ndetail_line {\"start\": [5000, 2000], \"end\": [5000, 5000]}";

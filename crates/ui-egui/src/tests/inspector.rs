@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn a_walls_layers_are_drawn_and_a_click_on_them_sets_its_location_line_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         let wall = ids(&h, "wall")[0];
         h.state_mut().selection = vec![wall];
         h.run();
@@ -27,7 +27,7 @@ fn a_walls_layers_are_drawn_and_a_click_on_them_sets_its_location_line_in_both_p
 fn which_way_a_door_opens_is_picked_from_four_pictures_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\ndoor {{\"at\": [2000, 0]}}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let door = ids(&h, "door")[0];
         h.state_mut().selection = vec![door];
         h.run();
@@ -51,7 +51,7 @@ fn which_way_a_door_opens_is_picked_from_four_pictures_in_both_profiles() {
 fn a_room_types_colour_floor_and_ceiling_are_set_in_its_type_properties_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\nroom {{\"point\": [4000, 3000]}}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let room = ids(&h, "room")[0];
         h.state_mut().selection = vec![room];
         h.run();
@@ -89,7 +89,7 @@ fn a_room_types_colour_floor_and_ceiling_are_set_in_its_type_properties_in_both_
 fn a_floors_slope_is_drawn_at_its_angle_and_stepped_on_its_picture_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\nfloor {{\"slope\": 2, \"arrow\": [[0, 3000], [8000, 3000]]}}\nfloor {{\"offset\": 3000}}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let [sloped, flat] = ids(&h, "floor")[..] else { panic!("two floors") };
         h.state_mut().selection = vec![sloped];
         h.run();
@@ -119,7 +119,7 @@ fn a_floors_slope_is_drawn_at_its_angle_and_stepped_on_its_picture_in_both_profi
 fn what_an_element_is_tied_to_is_a_link_that_selects_it_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\ndoor {{\"at\": [2000, 0]}}\nroof {{}}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let (walls, door, roof) = (ids(&h, "wall"), ids(&h, "door")[0], ids(&h, "roof")[0]);
         let (south, east, west) = (walls[0], walls[1], walls[3]);
         let session = &mut h.state_mut().session;
@@ -150,7 +150,7 @@ fn what_an_element_is_tied_to_is_a_link_that_selects_it_in_both_profiles() {
 fn a_walls_top_offset_is_a_row_under_its_top_constraint_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\nwall {{\"points\": [[0, -2000], [4000, -2000]], \"height\": 2700}}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         let (connected, free) = (ids(&h, "wall")[0], ids(&h, "wall")[4]);
         let value = |h: &Harness<BimApp>| h.get_by_role_and_label(Role::TextInput, "Top Offset").value().unwrap_or_default();
         // To Level 2, it shows 0 where the wall's JSON leaves the offset out, and sets one through `modify`.
@@ -211,7 +211,7 @@ fn door_space_and_pointer_choose_the_leaf_shown_before_and_after_a_click() {
         let model = &h.state().session.model;
         let (hinge, tip) = leaf(1.0, -1.0);
         assert!(model.opening_marks(&model.elements[&door]).iter().any(|mark| matches!(mark,
-            (bimcraft_core::family::Mark::Line(p), ..) if p.len() == 2 && p[0].dist(hinge) < 1.0 && p[1].dist(tip) < 1.0)));
+            (openarchistudio_core::family::Mark::Line(p), ..) if p.len() == 2 && p[0].dist(hinge) < 1.0 && p[1].dist(tip) < 1.0)));
     }
 }
 
@@ -239,7 +239,7 @@ fn door_space_cycles_the_opens_choices_with_one_undo_each_and_reopens() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
     h.run();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("door.bimcraft");
+    let path = dir.path().join("door.arch");
     h.state_mut().session.execute("save", &json!({"path":path})).unwrap();
     let mut reopened = Session::new();
     reopened.execute("open", &json!({"path":path})).unwrap();

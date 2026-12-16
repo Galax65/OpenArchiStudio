@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{self, TryRecvError};
 
-use bimcraft_plugin::Plugins;
+use openarchistudio_plugin::Plugins;
 
 use super::App;
 use crate::discipline::pluginpanel::PanelDialog;
@@ -82,7 +82,7 @@ impl App {
         let loaded = self.plugin_host.plugins.iter().filter(|p| p.status.is_loaded());
         let functions = loaded.flat_map(|p| {
             p.manifest.functions.iter().map(|f| crate::finder::PluginFn {
-                id: bimcraft_plugin::command_id(&p.manifest.id, &f.id),
+                id: openarchistudio_plugin::command_id(&p.manifest.id, &f.id),
                 label: f.label.clone(),
                 plugin: p.manifest.name.clone(),
             })
@@ -141,7 +141,7 @@ impl App {
                 Ok((text, format)) => self.open_report(label.to_string(), &text, format),
                 Err(why) => {
                     let plugin = id.strip_prefix("plugin:").and_then(|rest| rest.split_once(':')).map_or("plugins", |(plugin, _)| plugin);
-                    self.plugin_host.note(plugin, bimcraft_plugin::Level::Warning, why);
+                    self.plugin_host.note(plugin, openarchistudio_plugin::Level::Warning, why);
                 }
             }
         }
@@ -150,8 +150,8 @@ impl App {
 }
 
 /// The ribbon's tabs of the loaded plugins, and the common Plugins tab with a button for each panel they declare.
-pub(super) fn tabs_of(host: &Plugins, buttons: &[bimcraft_pyaddins::Button]) -> Vec<bimcraft_plugin::RibbonTab> {
-    use bimcraft_plugin::{RibbonCommand, RibbonPanel, RibbonTab};
+pub(super) fn tabs_of(host: &Plugins, buttons: &[openarchistudio_pyaddins::Button]) -> Vec<openarchistudio_plugin::RibbonTab> {
+    use openarchistudio_plugin::{RibbonCommand, RibbonPanel, RibbonTab};
     let mut tabs = host.tabs();
     let commands: Vec<RibbonCommand> = host
         .panels()

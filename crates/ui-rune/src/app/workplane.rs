@@ -1,11 +1,11 @@
 //! The 3D view's work plane in the window, after egui's `workplane.rs`: the top bar's Work Plane button names it and opens Revit's Work Plane
 //! dialog. Current Work Plane says it (`Level : Level 1`, `Reference Plane : Ramp`, a surface or three points and how steep, the offset),
 //! Dissociate leaves a work plane on a reference plane where it is, and Specify a new Work Plane takes a level or a named reference plane of
-//! the project with an offset along its normal. The core keeps and resolves it (`bimcraft_core::workplane`, the `work_plane` command). Not
+//! the project with an offset along its normal. The core keeps and resolves it (`openarchistudio_core::workplane`, the `work_plane` command). Not
 //! here yet: Show (the plane's grid drawn into the 3D picture), the Pick a plane, Pick a line and Pick three points, and the work plane
 //! of components. A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::workplane;
+use openarchistudio_core::workplane;
 use rune::TextEdit;
 use serde_json::json;
 

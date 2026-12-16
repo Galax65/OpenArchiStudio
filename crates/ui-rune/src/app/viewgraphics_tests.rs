@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::views::ViewKind;

@@ -8,11 +8,11 @@
 //! neither saved, nor a step of its history, nor an unsaved change; it goes when the family closes.
 use super::tabs::DocId;
 use super::*;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::graphics::{Graphics, Override, VisualStyle};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::ViewRange;
 use egui::{Button, Grid, TextEdit};
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::graphics::{Graphics, Override, VisualStyle};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::ViewRange;
 use std::collections::BTreeSet;
 
 /// What the family document's views keep of their graphics for the session.
@@ -23,7 +23,7 @@ pub(crate) struct Kept {
     /// Each plan's View Range; none set, a project plan's default.
     ranges: BTreeMap<Which, ViewRange>,
     /// {3D}'s Graphic Display Options.
-    pub(crate) display: bimcraft_core::view3d::DisplayOptions,
+    pub(crate) display: openarchistudio_core::view3d::DisplayOptions,
     /// The box {3D} is cut to, its least and greatest corners in the family's axes, while Selection Box keeps one.
     pub(crate) section_box: Option<([f64; 3], [f64; 3])>,
     /// The View Range dialog, open on a plan: its four fields as typed, and why OK was refused.
@@ -40,7 +40,7 @@ const REVEALED: [u8; 3] = [255, 0, 255];
 
 /// What Reveal Hidden Elements draws a hidden element with: magenta, cut and seen.
 fn revealed() -> Override {
-    let magenta = bimcraft_core::graphics::Style { color: Some(REVEALED), ..Default::default() };
+    let magenta = openarchistudio_core::graphics::Style { color: Some(REVEALED), ..Default::default() };
     Override { projection: magenta.clone(), cut: magenta, ..Default::default() }
 }
 
@@ -102,9 +102,9 @@ impl Kept {
 
     /// The colour view `which` draws plane `g`'s trace in while it reveals what it hides and hides the plane: magenta. None
     /// otherwise.
-    pub(crate) fn revealed_plane(&self, which: Option<Which>, g: Guid) -> Option<bimcraft_core::render::Rgb> {
+    pub(crate) fn revealed_plane(&self, which: Option<Which>, g: Guid) -> Option<openarchistudio_core::render::Rgb> {
         let [r, g2, b] = REVEALED;
-        (self.revealing(which) && self.hidden_by_element(which, g)).then_some(bimcraft_core::render::Rgb(r, g2, b))
+        (self.revealing(which) && self.hidden_by_element(which, g)).then_some(openarchistudio_core::render::Rgb(r, g2, b))
     }
 
     /// Whether view `which` hides element `g` by itself, revealed or not.
@@ -189,7 +189,7 @@ pub(crate) fn lay_over(graphics: &mut Graphics, own: &Graphics) {
 impl FamilyEditor {
     /// The category its forms are of, as Visibility/Graphics lists it.
     pub(crate) fn forms_category(&self) -> &'static str {
-        self.view_categories().0.first().copied().unwrap_or(bimcraft_core::graphics::COMPONENT)
+        self.view_categories().0.first().copied().unwrap_or(openarchistudio_core::graphics::COMPONENT)
     }
 
     /// Form `i`'s GUID: what a view's graphics name it by.
@@ -225,8 +225,8 @@ impl FamilyEditor {
     pub(crate) fn apart_forms(
         &self,
         which: Option<Which>,
-        f: &bimcraft_core::family::Family,
-        values: &BTreeMap<String, bimcraft_core::family::Val>,
+        f: &openarchistudio_core::family::Family,
+        values: &BTreeMap<String, openarchistudio_core::family::Val>,
         by_view: &[bool],
     ) -> Vec<(usize, Override)> {
         let own = self.views.kept.graphics_of(which);
@@ -257,7 +257,7 @@ impl FamilyEditor {
         let own = match self.category {
             Category::Door => "door",
             Category::Window => "window",
-            c => bimcraft_core::graphics::component_category(c).unwrap_or(bimcraft_core::graphics::COMPONENT),
+            c => openarchistudio_core::graphics::component_category(c).unwrap_or(openarchistudio_core::graphics::COMPONENT),
         };
         let mut model = vec![own];
         if self.category.hosted() {
@@ -310,7 +310,7 @@ impl BimApp {
     }
 
     /// The Graphic Display Options dialog's OK or Apply on a family document's {3D}.
-    pub(crate) fn family_display_done(&mut self, doc: DocId, options: bimcraft_core::view3d::DisplayOptions) {
+    pub(crate) fn family_display_done(&mut self, doc: DocId, options: openarchistudio_core::view3d::DisplayOptions) {
         if let Some(ed) = self.family_of_mut(doc) {
             ed.views.kept.display = options;
         }
@@ -370,7 +370,7 @@ impl BimApp {
                 (Some(top), Some(cut), Some(bottom), Some(depth)) => {
                     // As the project checks a plan's: within reach, and top ≥ cut plane ≥ bottom ≥ view depth.
                     let range = ViewRange { top, cut, bottom, depth, ..ViewRange::default() };
-                    match bimcraft_core::model::range_ok(t("Ref. Level"), &range) {
+                    match openarchistudio_core::model::range_ok(t("Ref. Level"), &range) {
                         // OK on what the dialog showed of a plan that had none sets none: it still sees every form.
                         Ok(()) if range == ViewRange::default() && !ed.views.kept.ranges.contains_key(&d.which) => {}
                         Ok(()) => {

@@ -190,7 +190,7 @@ fn a_familys_text_types_are_kept_in_a_project_and_a_family_file() {
     assert!(f.text_types["Big"].bold);
     assert_eq!(f.symbols[0].text.as_ref().unwrap().angle, Some(Expr::Number(15.0)));
     // A family file, as Save Family writes one, loaded into another project.
-    let dir = std::env::temp_dir().join(format!("bimcraft-family-text-types-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-family-text-types-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Tag.bimf");
     std::fs::write(&path, serde_json::to_string(&s.model.families["Tag"]).unwrap()).unwrap();

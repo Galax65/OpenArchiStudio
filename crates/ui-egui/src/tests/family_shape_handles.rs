@@ -4,9 +4,9 @@
 //! left as it was. A void shows them too, and an elevation shows the sides it sees edge-on, beside the Start and End handles.
 use super::family_views::{editor, open, view};
 use super::*;
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{Expr, Family};
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{Expr, Family};
 
 const L: &str = "55555555-5555-4555-8555-000000000001";
 const WEST: &str = "55555555-5555-4555-8555-000000000002";
@@ -262,10 +262,10 @@ fn an_end_a_lock_holds_has_no_handle() {
 }
 
 /// The L selected in plan with its handles, the same after its notch's floor is dragged up, and Front with its side and end
-/// handles (Back, which sees the notch's wall across it), saved where `BIMCRAFT_SHAPE_HANDLES_DUMP` says (only then).
+/// handles (Back, which sees the notch's wall across it), saved where `OPENARCHISTUDIO_SHAPE_HANDLES_DUMP` says (only then).
 #[test]
 fn family_shape_handles_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SHAPE_HANDLES_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SHAPE_HANDLES_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(&family());
     h.set_size(vec2(1600.0, 1000.0));
@@ -430,8 +430,8 @@ fn a_thin_slots_handle_is_not_greyed_and_takes_a_widening_drag() {
 /// not drawn.) An edge whose numbers are formulas drags too, the formula kept with the move added.
 #[test]
 fn a_handle_is_never_greyed_by_where_a_probe_would_take_it() {
-    use bimcraft_core::family::handles as hs;
-    use bimcraft_core::family::sketch::FormLine;
+    use openarchistudio_core::family::handles as hs;
+    use openarchistudio_core::family::sketch::FormLine;
     let n = |x: f64| Expr::Number(x);
     let line = |a: [f64; 2], b: [f64; 2], turn: Option<f64>| FormLine {
         curve: FormCurve::Line { start: [n(a[0]), n(a[1])], end: [n(b[0]), n(b[1])], turn: turn.map(n) },
@@ -444,7 +444,7 @@ fn a_handle_is_never_greyed_by_where_a_probe_would_take_it() {
         Expr::Formula(f) => Err(f.clone()),
     };
     // Out of the solid round a hole is toward the arc's centre: a millimetre that way takes it below nothing.
-    let out = [bimcraft_core::geom::P2(1.0, 0.0), bimcraft_core::geom::P2(-1.0, 0.0)]
+    let out = [openarchistudio_core::geom::P2(1.0, 0.0), openarchistudio_core::geom::P2(-1.0, 0.0)]
         .into_iter()
         .find(|o| hs::offset_lines(&lines, 1, *o, 1.0, &mut num).is_err())
         .expect("a way the arc shrinks");

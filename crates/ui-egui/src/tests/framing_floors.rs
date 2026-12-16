@@ -39,7 +39,7 @@ fn structural(h: &mut Harness<BimApp>, label: &str) {
     press(h, label);
     // A new project has two framing types, so Frame drops them down: the default one, as Frame alone would take.
     if label == "Frame" && egui::Popup::is_any_open(&h.ctx) {
-        press(h, bimcraft_core::framing::DEFAULT_TYPE);
+        press(h, openarchistudio_core::framing::DEFAULT_TYPE);
     }
 }
 
@@ -119,7 +119,7 @@ fn a_floors_framing_and_joist_direction_are_set_in_properties() {
     // Framed, its joists' direction: blank, square to its longest edge, until it's typed.
     assert_eq!(h.get_by_role_and_label(Role::TextInput, DIRECTION).value().unwrap_or_default(), "");
     let way = |h: &Harness<BimApp>| match h.state().session.model.elements.get(floor) {
-        Some(Element::Floor(f)) => bimcraft_core::framing::floor::angle(f),
+        Some(Element::Floor(f)) => openarchistudio_core::framing::floor::angle(f),
         _ => f64::NAN,
     };
     assert!((way(&h) - 90.0).abs() < 1e-9, "the joists span the short way: {}", way(&h));
@@ -258,11 +258,11 @@ fn floor_framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
     }
 }
 
-/// What floor framing looks like in the window, for a person to look at: `BIMCRAFT_FRAMING_DUMP=<folder>` writes the Structure
+/// What floor framing looks like in the window, for a person to look at: `OPENARCHISTUDIO_FRAMING_DUMP=<folder>` writes the Structure
 /// tab with a framed floor selected, its Properties and its framing type's Type Properties, light and dark.
 #[test]
 fn floor_framing_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FRAMING_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FRAMING_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let save = |h: &mut Harness<BimApp>, name: &str| {
@@ -278,7 +278,7 @@ fn floor_framing_screenshots() {
         press(&mut h, "Structure");
         press(&mut h, "Frame");
         if egui::Popup::is_any_open(&h.ctx) {
-            press(&mut h, bimcraft_core::framing::DEFAULT_TYPE);
+            press(&mut h, openarchistudio_core::framing::DEFAULT_TYPE);
         }
         type_into(&mut h, DIRECTION, "90");
         key(&mut h, Key::Enter);

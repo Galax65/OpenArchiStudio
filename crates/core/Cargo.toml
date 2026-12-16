@@ -1,6 +1,6 @@
 [package]
-name = "bimcraft-core"
-description = "BIMCraft building model, command engine, views, sheets and IFC export"
+name = "openarchistudio-core"
+description = "OpenArchiStudio building model, command engine, views, sheets and IFC export"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,7 +15,7 @@ default = ["laz"]
 laz = ["dep:laz"]
 
 [dependencies]
-bimcraft-i18n = { workspace = true }
+openarchistudio-i18n = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 tiny-skia = { workspace = true }
@@ -45,7 +45,7 @@ quick-xml = { version = "0.41", features = ["serialize"] }
 rustix = { version = "1.1.5", features = ["fs"] }
 
 [build-dependencies]
-bimcraft-i18n = { workspace = true, features = ["catalog"] }
+openarchistudio-i18n = { workspace = true, features = ["catalog"] }
 
 [dev-dependencies]
 # Decodes the JPEG XL pictures exports write, to check they are lossless.

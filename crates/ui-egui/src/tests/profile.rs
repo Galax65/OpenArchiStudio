@@ -7,7 +7,7 @@ fn old_profiles_open_with_the_toolbox_and_navigator() {
     let dir = std::env::temp_dir().join(format!("oas-settings-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("settings.json");
-    for old in ["rev", "bimcraft"] {
+    for old in ["rev", "openarchistudio"] {
         std::fs::write(&file, json!({"profile":old,"layout":"floating","theme":"dark"}).to_string()).unwrap();
         let mut h = app(BOX);
         h.state_mut().use_settings(file.clone());
@@ -36,7 +36,7 @@ fn palette_cards(h: &Harness<BimApp>, from: f32, to: f32) -> Vec<egui::Rect> {
 
 #[test]
 fn a_long_value_in_a_views_properties_never_pushes_its_card_past_the_one_under_it() {
-    for (mut h, from, to) in [(app(BOX), 900.0, 1280.0), (bimcraft(BOX), 900.0, 1280.0)] {
+    for (mut h, from, to) in [(app(BOX), 900.0, 1280.0), (openarchistudio(BOX), 900.0, 1280.0)] {
         for look in ["plan", "3D"] {
             if look == "3D" {
                 shortcut(&mut h, "3D");
@@ -51,7 +51,7 @@ fn a_long_value_in_a_views_properties_never_pushes_its_card_past_the_one_under_i
 #[test]
 fn find_runs_a_tool_or_opens_a_view_by_what_is_typed_in_both_profiles() {
     for profile in [false, true] {
-        let mut h = bimcraft(BOX);
+        let mut h = openarchistudio(BOX);
         h.state_mut().compact = profile;
         h.run();
         let find = |h: &mut Harness<BimApp>, text: &str| {
@@ -71,8 +71,8 @@ fn find_runs_a_tool_or_opens_a_view_by_what_is_typed_in_both_profiles() {
         find(&mut h, "plan level 2");
         assert_eq!(h.state().sheet, Sheet::Plan(level_2), "{profile:?}");
     }
-    // BIMCraft's title bar has a button for it.
-    let mut h = bimcraft(BOX);
+    // OpenArchiStudio's title bar has a button for it.
+    let mut h = openarchistudio(BOX);
     press(&mut h, "Find");
     assert!(h.state().find.is_some());
     key(&mut h, Key::Escape);

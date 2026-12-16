@@ -2,11 +2,11 @@
 //! `session.model`, draws it with `render::draw`, picks with `Drawing::pick`, and changes the model only through
 //! `Session::execute`. It holds no widget: the elements are `ui`'s, so everything here is tested without a window.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::MAX_POINTS;
-use bimcraft_core::render::{self, Drawing};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::MAX_POINTS;
+use openarchistudio_core::render::{self, Drawing};
 use rune::{Live, Pixels, TextEdit};
 use serde_json::{Value, json};
 
@@ -76,7 +76,7 @@ pub const SETTLE: f64 = 0.15;
 const ZOOM_TIME: f64 = 0.12;
 
 /// How the plan reaches the screen: as Rune shapes (strokes and polygons the renderer draws), or as the core's own raster of it
-/// (`render::raster`, tiny-skia on the CPU) shown as one image. `BIMCRAFT_RUNE_PLAN=pixels` picks the second: it is what a machine
+/// (`render::raster`, tiny-skia on the CPU) shown as one image. `OPENARCHISTUDIO_RUNE_PLAN=pixels` picks the second: it is what a machine
 /// with no graphics card may do better at, and the measurement in docs/areas/rune-ui.md compares the two.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlanMode {
@@ -87,7 +87,7 @@ pub enum PlanMode {
 
 impl PlanMode {
     pub fn from_env() -> PlanMode {
-        match std::env::var("BIMCRAFT_RUNE_PLAN").as_deref() {
+        match std::env::var("OPENARCHISTUDIO_RUNE_PLAN").as_deref() {
             Ok("pixels") => PlanMode::Pixels,
             _ => PlanMode::Shapes,
         }
@@ -96,7 +96,7 @@ impl PlanMode {
 
 /// How the plan follows the camera. `Exact` asks the core to draw it again for every wheel notch and pan step. `Live` moves the last
 /// drawing through Rune's live offset and scale and draws it exactly once the camera is still, and the wheel eases the scale to its
-/// target over `ZOOM_TIME` instead of jumping. Both open in `Live` now (2026-12-08); `BIMCRAFT_RUNE_CAMERA=exact` keeps the old path.
+/// target over `ZOOM_TIME` instead of jumping. Both open in `Live` now (2026-12-08); `OPENARCHISTUDIO_RUNE_CAMERA=exact` keeps the old path.
 /// Measured with no graphics card (docs/areas/rune-ui.md): on Windows' software adapter `Live` costs a twenty-fifth of `Exact` on a
 /// wheel notch over the house; on Linux's software Vulkan path it was mixed, and the GL path now used on a card made `Live` the
 /// default here too. To be measured again on the Linux CPU renderer.
@@ -109,10 +109,10 @@ pub enum CameraMode {
 
 impl CameraMode {
     pub fn from_env() -> CameraMode {
-        CameraMode::pick(std::env::var("BIMCRAFT_RUNE_CAMERA").ok().as_deref())
+        CameraMode::pick(std::env::var("OPENARCHISTUDIO_RUNE_CAMERA").ok().as_deref())
     }
 
-    /// What `BIMCRAFT_RUNE_CAMERA` says, else `Live`.
+    /// What `OPENARCHISTUDIO_RUNE_CAMERA` says, else `Live`.
     pub fn pick(asked: Option<&str>) -> CameraMode {
         match asked {
             Some("exact") => CameraMode::Exact,
@@ -148,18 +148,18 @@ pub struct App {
     pub clip_text: Option<String>,
     pub clip_out: Option<String>,
     /// The plugins of the user's folder, put in the session's registry (`app/plugins.rs`), and the thread still reading them.
-    pub plugin_host: bimcraft_plugin::Plugins,
-    plugin_job: Option<std::sync::mpsc::Receiver<bimcraft_plugin::Plugins>>,
+    pub plugin_host: openarchistudio_plugin::Plugins,
+    plugin_job: Option<std::sync::mpsc::Receiver<openarchistudio_plugin::Plugins>>,
     /// The ribbon's tabs after the built-in ones: PyAddins' (with the buttons made of scripts) and the plugins' (with a button for each of their panels),
     /// and how many times they were made again. The PyAddins folder the buttons are read from (`app/pyaddins.rs`).
-    pub plugin_tabs: Vec<bimcraft_plugin::RibbonTab>,
+    pub plugin_tabs: Vec<openarchistudio_plugin::RibbonTab>,
     pub plugin_rev: u64,
-    pyaddin_store: Option<bimcraft_pyaddins::Store>,
+    pyaddin_store: Option<openarchistudio_pyaddins::Store>,
     /// What the dialogs that keep it typed the last time, by their own keys (`Host::keep_texts`): not kept past the window.
     pub dialog_memory: std::collections::BTreeMap<String, Vec<String>>,
     /// The project was replaced while a discipline dialog was out working: it is not put back (`app/discipline.rs`).
     discipline_stale: bool,
-    pyaddin_buttons: Vec<bimcraft_pyaddins::store::Button>,
+    pyaddin_buttons: Vec<openarchistudio_pyaddins::store::Button>,
     pub paste_asked: Option<crate::clip::Mode>,
     pub pasting: Option<String>,
     /// The underlay of the plan shown, drawn through the camera, and whether it is over the plan's lines (`app/underlay.rs`).
@@ -253,7 +253,7 @@ pub struct App {
     /// The updater, once the desktop has attached one: none in a window made by a test, so no test phones home (`app/updater.rs`).
     pub updater: Option<updater::Slot>,
     /// The model as it was when the project was opened or last saved: the project is modified when the session's is another (`app/updater.rs`).
-    pub saved_model: std::sync::Arc<bimcraft_core::model::Model>,
+    pub saved_model: std::sync::Arc<openarchistudio_core::model::Model>,
     /// The close guard's question, the recovery copies (`app/guard.rs`, `app/autosave.rs`) and the swap warning (`app/swap.rs`).
     pub guard: guard::Guard,
     pub autosave: autosave::Autosave,
@@ -288,9 +288,9 @@ impl App {
             letters: Typed::default(),
             clip_text: None,
             clip_out: None,
-            plugin_host: bimcraft_plugin::Plugins::empty(),
+            plugin_host: openarchistudio_plugin::Plugins::empty(),
             plugin_job: None,
-            plugin_tabs: plugins::tabs_of(&bimcraft_plugin::Plugins::empty(), &[]),
+            plugin_tabs: plugins::tabs_of(&openarchistudio_plugin::Plugins::empty(), &[]),
             plugin_rev: 0,
             pyaddin_store: None,
             dialog_memory: std::collections::BTreeMap::new(),
@@ -953,7 +953,7 @@ impl App {
         if crate::revit::is_revit(&path) {
             return self.open_revit(&path);
         }
-        if bimcraft_core::files::is_family(&path) {
+        if openarchistudio_core::files::is_family(&path) {
             return self.open_family_file(&path);
         }
         // Not `run`, which settles at once: the project that came in would be drawn once through what the last one hid for now.
@@ -977,7 +977,7 @@ impl App {
 
     /// Whether the project has a file to save to.
     pub fn has_file(&self) -> bool {
-        self.session.path.is_some()
+        self.session.path.as_deref().is_some_and(|p| !openarchistudio_core::files::is_legacy_project(p))
     }
 
     pub fn save(&mut self) -> bool {
@@ -990,6 +990,8 @@ impl App {
     }
 
     pub fn save_as(&mut self, path: std::path::PathBuf) -> bool {
+        use openarchistudio_core::files;
+        let path = if path.extension().is_none() || files::is_legacy_project(&path) { path.with_extension(files::PROJECT) } else { path };
         // The text the core is given: a name that is not text is not a crash (`json!` unwraps what it cannot serialise).
         let text = path.to_string_lossy().into_owned();
         let saved = self.run("save", &json!({ "path": text }));

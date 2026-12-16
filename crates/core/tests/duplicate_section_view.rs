@@ -1,7 +1,7 @@
 //! Plain section duplication through the command used by the Project Browser.
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 #[test]

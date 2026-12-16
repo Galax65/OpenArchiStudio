@@ -2,8 +2,8 @@
 //! symbol and nested tests): what each selection shows, what an edit of a row comes to, Associate Family Parameter, the browser's moves,
 //! and that hostile text is refused with the draft left as it was.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::{ConnectorKind, Cuts, Domain, Flow, Load, REF_LEVEL};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::{ConnectorKind, Cuts, Domain, Flow, Load, REF_LEVEL};
 use rune::TextEdit;
 
 use super::*;
@@ -35,7 +35,7 @@ fn edit(d: &mut FamilyDoc, field: Field, e: Edit) -> Result<(), String> {
     d.edit(made).map(|_| ())
 }
 
-fn form(d: &FamilyDoc, i: usize) -> bimcraft_core::family::Form {
+fn form(d: &FamilyDoc, i: usize) -> openarchistudio_core::family::Form {
     d.family().and_then(|f| f.forms.get(i)).cloned().expect("a form")
 }
 
@@ -335,7 +335,7 @@ fn a_symbols_rows_are_its_numbers_and_one_symbol_patch_changes_them() {
     edit(&mut d, Field::SymbolText, Edit::Text("D1")).expect("text");
     edit(&mut d, Field::SymbolAlign, Edit::Choice(1)).expect("centred");
     let label = d.family().and_then(|f| f.symbols[2].text.clone()).expect("the label");
-    assert_eq!((label.value.as_str(), label.align), ("D1", bimcraft_core::family::Align::Center));
+    assert_eq!((label.value.as_str(), label.align), ("D1", openarchistudio_core::family::Align::Center));
     // A dot, and its Visible.
     pick(&mut d, Picked::Symbol(3));
     edit(&mut d, Field::SymbolRadius, Edit::Text("30")).expect("a radius");
@@ -352,7 +352,9 @@ fn a_doors_symbol_may_be_drawn_in_a_subcategory() {
     let mut d = doc(Category::Door);
     d.edit(json!({"symbols": [{"line": [[0, 0], [0, 900]]}]})).expect("a symbol");
     pick(&mut d, Picked::Symbol(0));
-    let Some(sub) = bimcraft_core::graphics::subcategories(Category::Door.graphics_category()).next().map(|s| s.name) else { return };
+    let Some(sub) = openarchistudio_core::graphics::subcategories(Category::Door.graphics_category()).next().map(|s| s.name) else {
+        return;
+    };
     assert!(panel(&d).row("symbolsub").is_some());
     edit(&mut d, Field::SymbolSub, Edit::Choice(1)).expect("a subcategory");
     assert_eq!(d.family().and_then(|f| f.symbols[0].subcategory.clone()).as_deref(), Some(sub));

@@ -7,21 +7,21 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::fills::make::{self, Made};
-use bimcraft_core::fills::{self, FillPattern, FilledRegionType, HatchLine, MAX_SPACING, MIN_SPACING, Target};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::render::{PAPER, Rgb};
 use egui::{
     Align, Button, Color32, ComboBox, Context, DragValue, Grid, Id as UiId, Layout, RichText, ScrollArea, Sense, Shape, Stroke, TextEdit,
     Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::fills::make::{self, Made};
+use openarchistudio_core::fills::{self, FillPattern, FilledRegionType, HatchLine, MAX_SPACING, MIN_SPACING, Target};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::render::{PAPER, Rgb};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -918,8 +918,8 @@ impl BimApp {
         let (text, error) = if !named && target.exists() {
             (tf("{} already exists: save under a name ending in .pat to replace it.", &[&target.display().to_string()]), true)
         } else {
-            let text = bimcraft_core::pat::write(patterns.iter().map(|(n, p)| (n, p)));
-            match bimcraft_core::autosave::atomic_write(&target, &text) {
+            let text = openarchistudio_core::pat::write(patterns.iter().map(|(n, p)| (n, p)));
+            match openarchistudio_core::autosave::atomic_write(&target, &text) {
                 Ok(()) => (tf("Fill patterns exported to {}", &[&target.display().to_string()]), false),
                 Err(e) => (e, true),
             }
@@ -938,7 +938,7 @@ const WIDTH: f32 = 560.0;
 const MADE_HEIGHT: f32 = 300.0;
 
 /// The pattern lines picked made, on the canvas's paper: three tiles each way about the one picked, which is outlined.
-fn made_preview(ui: &mut Ui, made: &Made, of: Option<&str>, units: bimcraft_core::units::Units) {
+fn made_preview(ui: &mut Ui, made: &Made, of: Option<&str>, units: openarchistudio_core::units::Units) {
     ui.add_space(6.0);
     let head = of.map_or_else(|| t("New pattern from lines").to_string(), |name| tf("{} redefined from lines", &[name]));
     ui.label(RichText::new(head).strong());

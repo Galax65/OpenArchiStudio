@@ -23,7 +23,7 @@ fn on_map(h: &Harness<BimApp>, p: P2) -> Pos2 {
 #[test]
 fn the_minimap_shows_the_plan_and_a_click_on_it_centres_the_view_there_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         assert!(h.query_by_label(PICTURE).is_none(), "rev {rev}: it starts folded, so the tree keeps its room");
         press(&mut h, "Minimap");
         assert!(h.query_by_label(PICTURE).is_some(), "rev {rev}: a plan has its minimap");
@@ -40,7 +40,7 @@ fn the_minimap_shows_the_plan_and_a_click_on_it_centres_the_view_there_in_both_p
 #[test]
 fn a_drag_on_the_minimap_pans_the_view_as_it_goes_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         press(&mut h, "Minimap");
         let start = centre(&h);
         let by = P2(2000.0, -1000.0);
@@ -79,7 +79,7 @@ fn a_drag_on_the_minimap_pans_the_view_as_it_goes_in_both_profiles() {
 fn the_minimap_folds_away_maps_a_section_and_shows_nothing_for_a_schedule_or_the_3d_view_in_both_profiles() {
     for rev in [false, true] {
         let script = format!("{BOX}\nsection {{\"start\": [-1000, 3000], \"end\": [9000, 3000]}}");
-        let mut h = if rev { app(&script) } else { bimcraft(&script) };
+        let mut h = if rev { app(&script) } else { openarchistudio(&script) };
         press(&mut h, "Minimap");
         assert!(h.query_by_label(PICTURE).is_some(), "rev {rev}: unfolded");
         press(&mut h, "Minimap");

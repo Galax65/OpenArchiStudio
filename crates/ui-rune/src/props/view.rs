@@ -3,8 +3,8 @@
 //! the view template controls is shown and not changed here, as in egui (`graphics.rs`, `graphics_properties`). Each is a command of its
 //! own (`scale`, `detail`, `graphics`) given the view, not a `modify` (`panel::Via`).
 
-use bimcraft_core::graphics::{Detail, Group as Controls, Orientation};
-use bimcraft_core::model::{Id, Model};
+use openarchistudio_core::graphics::{Detail, Group as Controls, Orientation};
+use openarchistudio_core::model::{Id, Model};
 use serde_json::{Value, json};
 
 use super::kind::Kind;
@@ -24,7 +24,7 @@ fn pick(label: &str, value: Value) -> Pick {
 /// The Graphics rows of the plan of `level`.
 pub fn rows(m: &Model, level: Id) -> Vec<Row> {
     let units = m.units;
-    let own = bimcraft_core::graphics::graphics_of(m, level).cloned().unwrap_or_default();
+    let own = openarchistudio_core::graphics::graphics_of(m, level).cloned().unwrap_or_default();
     let shown = own.resolved(m).into_owned();
     let via = |command: &'static str, key: &'static str| Some(Via { command, key, view: json!(level) });
     let controlled = |g: Controls| own.controlled_by(m, g).is_some();

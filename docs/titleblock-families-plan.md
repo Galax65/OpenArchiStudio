@@ -7,7 +7,7 @@ it for a sheet, and the sheet takes its paper size from it, named or custom, and
 of its own any more. It replaces today's title block
 (`titleblock.rs`, the View > Title Blocks dialog), including reading a title block from a DXF or DWG.
 
-This file is the plan for the work and the record of what Revit does and what BIMCraft does now. Each stage below is a
+This file is the plan for the work and the record of what Revit does and what OpenArchiStudio does now. Each stage below is a
 pull request of its own on `main`.
 
 ## How Revit does it
@@ -40,7 +40,7 @@ families or help text.
 - **From a CAD drawing.** Export the old title block from the CAD program, open a title block template, Import CAD, explode
   or keep it, delete the placeholder texts and put labels in their place.
 
-## What BIMCraft has now
+## What OpenArchiStudio has now
 
 ### Title blocks (`titleblock.rs`, `title_starters.rs`, `crates/ui-egui/src/titleblocks.rs`)
 

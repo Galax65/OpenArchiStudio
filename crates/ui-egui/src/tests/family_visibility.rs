@@ -4,9 +4,9 @@
 use super::family_views::{around, darkest, editor, open, select_form, view};
 use super::preview_visibility::toggle;
 use super::*;
-use bimcraft_core::family::Visibility;
-use bimcraft_core::family::views::{Side, Which};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::Visibility;
+use openarchistudio_core::family::views::{Side, Which};
 
 /// A door: two jambs, a head, a leaf (form 4) 760 wide and 40 thick on the wall's centre with `leaf` settings, and a
 /// symbolic swing in Opening.
@@ -106,7 +106,7 @@ fn the_documents_detail_level_greys_a_form_not_ticked_for_it() {
     let top = [0.0, 0.0, 2000.0];
     assert!(darkest(&around(&h, &pictures, top, 2)) < 200, "Fine: the leaf's top in ink");
     choose_detail(&mut h, "Coarse");
-    assert_eq!(editor(&h).views.detail, bimcraft_core::graphics::Detail::Coarse);
+    assert_eq!(editor(&h).views.detail, openarchistudio_core::graphics::Detail::Coarse);
     let shown = darkest(&around(&h, &pictures, top, 2));
     assert!((200..700).contains(&shown), "Coarse: halftone, {shown}");
 }
@@ -134,8 +134,8 @@ fn project() -> Harness<'static, BimApp> {
 fn door_prims(h: &Harness<BimApp>) -> usize {
     let m = &h.state().session.model;
     let id = m.elements.iter().find(|(_, e)| matches!(e, Element::Door(_))).map(|(id, _)| *id).unwrap();
-    let view = bimcraft_core::render::View { angle: 0.0, scale: 0.5, cx: 3000.0, cy: 300.0, width: 800, height: 800 };
-    let d = bimcraft_core::render::draw(m, 100000, view);
+    let view = openarchistudio_core::render::View { angle: 0.0, scale: 0.5, cx: 3000.0, cy: 300.0, width: 800, height: 800 };
+    let d = openarchistudio_core::render::draw(m, 100000, view);
     d.owners.iter().filter(|o| **o == Some(id)).count()
 }
 
@@ -144,7 +144,7 @@ fn the_view_control_bars_detail_level_changes_what_a_placed_door_draws_in_plan_a
     let mut h = project();
     let fine = door_prims(&h);
     choose_detail(&mut h, "Coarse");
-    assert_eq!(plan_graphics(&h, 100000).detail, bimcraft_core::graphics::Detail::Coarse);
+    assert_eq!(plan_graphics(&h, 100000).detail, openarchistudio_core::graphics::Detail::Coarse);
     assert!(door_prims(&h) < fine, "Coarse: the swing goes ({} against {fine})", door_prims(&h));
     // The 3D view has a Detail Level of its own now, kept by its view.
     h.state_mut().open_sheet(Sheet::View3D);
@@ -152,15 +152,15 @@ fn the_view_control_bars_detail_level_changes_what_a_placed_door_draws_in_plan_a
     choose_detail(&mut h, "Coarse");
     let m = &h.state().session.model;
     let v = m.default_3d().expect("the 3D view made when its level changed");
-    assert_eq!(bimcraft_core::graphics::graphics_of(m, v).map(|g| g.detail), Some(bimcraft_core::graphics::Detail::Coarse));
-    let look = bimcraft_core::graphics::Look::of(m, v);
-    assert_eq!(look.forms().detail, bimcraft_core::graphics::Detail::Coarse, "what the 3D view draws the leaf by");
+    assert_eq!(openarchistudio_core::graphics::graphics_of(m, v).map(|g| g.detail), Some(openarchistudio_core::graphics::Detail::Coarse));
+    let look = openarchistudio_core::graphics::Look::of(m, v);
+    assert_eq!(look.forms().detail, openarchistudio_core::graphics::Detail::Coarse, "what the 3D view draws the leaf by");
 }
 
-/// What the dialog and the door family's plan look like, in the three looks, when `BIMCRAFT_F8_DUMP` names a folder.
+/// What the dialog and the door family's plan look like, in the three looks, when `OPENARCHISTUDIO_F8_DUMP` names a folder.
 #[test]
 fn visibility_settings_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_F8_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F8_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(&door(r#"{"plan": false, "coarse": false}"#));

@@ -2,7 +2,7 @@
 //! (`properties.rs`, `rows`), a copy to fold into the core the first time egui adopts it, so a new category is one row here and nothing in
 //! the window. The English is the catalogs' key; `msg!` marks the labels a table selects indirectly for `cargo i18n`.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use super::kind::Kind::{self, *};
 
@@ -311,7 +311,7 @@ pub fn rows(category: &str) -> &'static [Def] {
             ("Quantities", "rebar_kg", msg!("Rebar Weight"), Shown),
             ("Quantities", "rebar_ratio", msg!("Rebar Ratio"), Shown),
         ],
-        run if bimcraft_core::model::RUN_CATEGORIES.contains(&run) => &[
+        run if openarchistudio_core::model::RUN_CATEGORIES.contains(&run) => &[
             ("Constraints", "level", msg!("Reference Level"), Level),
             ("Constraints", "offset", msg!("Start Level Offset"), Length),
             ("Constraints", "end_offset", msg!("End Level Offset"), Limit(msg!("Same as start"))),

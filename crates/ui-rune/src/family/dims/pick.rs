@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::constraints::{self, DimMark};
-use bimcraft_core::family::views::{Staged, Which};
-use bimcraft_core::family::{DimKind, DimRef, DimView, Family, FamilyDimension, Spot, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::constraints::{self, DimMark};
+use openarchistudio_core::family::views::{Staged, Which};
+use openarchistudio_core::family::{DimKind, DimRef, DimView, Family, FamilyDimension, Spot, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
 use super::geom::{NEAR, V, off};
 use crate::lang::t;
@@ -119,7 +119,7 @@ pub fn crosses_last(flexed: &Family, values: &BTreeMap<String, Val>, which: Whic
 
 /// Where a plane of `frame` crosses view `which`: its trace across the view's room, ends in the view's millimetres. None for a plane the
 /// view looks straight at (or askew), which has none.
-fn plane_trace(st: &Staged, which: Which, f: &bimcraft_core::family::Frame) -> Option<(P2, P2)> {
+fn plane_trace(st: &Staged, which: Which, f: &openarchistudio_core::family::Frame) -> Option<(P2, P2)> {
     let eye = which.eye();
     let n = f.z;
     if (n[0] * eye[0] + n[1] * eye[1] + n[2] * eye[2]).abs() > 1e-6 {

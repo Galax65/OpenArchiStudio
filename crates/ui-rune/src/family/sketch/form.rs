@@ -5,16 +5,16 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::curves::{self, Curve};
-use bimcraft_core::draw::{self as shapes, Options, Shape};
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::sketch::{FormLine, Targets};
-use bimcraft_core::family::{DimKind, Expr, FamilyDimension, PlaneRef};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Model;
-use bimcraft_core::sketch::SketchLine;
-use bimcraft_core::snap::{Found, Kind, Reach, Snaps, among};
+use openarchistudio_core::curves::{self, Curve};
+use openarchistudio_core::draw::{self as shapes, Options, Shape};
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::sketch::{FormLine, Targets};
+use openarchistudio_core::family::{DimKind, Expr, FamilyDimension, PlaneRef};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::sketch::SketchLine;
+use openarchistudio_core::snap::{Found, Kind, Reach, Snaps, among};
 use rune::TextEdit;
 
 use super::lines::{Drag, Lines};

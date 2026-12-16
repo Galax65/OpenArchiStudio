@@ -30,7 +30,7 @@ fn hide_and_isolate(h: &mut Harness<BimApp>) {
         }
         assert!(h.state().temporary().is_some_and(|t| t.hides()), "{letters} hides something for now");
         let shown = h.state_mut().view_model();
-        let look = bimcraft_core::graphics::Look::of_3d_view(&shown, h.state().active_3d());
+        let look = openarchistudio_core::graphics::Look::of_3d_view(&shown, h.state().active_3d());
         assert!(!look.shows(hidden), "{letters}: the view's look hides {hidden}");
         // A click where the hidden wall was finds what is behind it, or nothing: never the hidden wall.
         let at = if hidden == front { on_front } else { on_back };
@@ -226,7 +226,7 @@ fn turned_to_a_side_the_3d_view_works_on_a_plane_facing_it_moves_go_up_and_level
     let front = ids(&h, "wall")[0];
     // From the front, as the triad turns it.
     let cam = h.state().orbit.camera.unwrap();
-    h.state_mut().orbit.camera = Some(bimcraft_core::triad::turned(cam, bimcraft_core::triad::End::MinusY));
+    h.state_mut().orbit.camera = Some(openarchistudio_core::triad::turned(cam, openarchistudio_core::triad::End::MinusY));
     h.run();
     let y = h.state().orbit.camera.unwrap().target[1];
     h.state_mut().selection = vec![front];
@@ -252,7 +252,7 @@ fn turned_to_a_side_the_3d_view_works_on_a_plane_facing_it_moves_go_up_and_level
     );
     // Orbited away, the view's own plane is back.
     let cam = h.state().orbit.camera.unwrap();
-    h.state_mut().orbit.camera = Some(bimcraft_core::view3d::Camera { azimuth: cam.azimuth + 30.0, elevation: 30.0, ..cam });
+    h.state_mut().orbit.camera = Some(openarchistudio_core::view3d::Camera { azimuth: cam.azimuth + 30.0, elevation: 30.0, ..cam });
     assert!(h.state().facing_now().is_none());
 }
 
@@ -292,7 +292,7 @@ fn in_a_section_a_level_is_placed_by_a_click_copied_up_and_moved_down() {
 
 #[test]
 fn the_3d_views_properties_open_the_background_dialog_and_ok_sets_it() {
-    use bimcraft_core::view3d::background::Background;
+    use openarchistudio_core::view3d::background::Background;
     let mut h = app(TWO);
     press(&mut h, "Default 3D View");
     let now = |h: &Harness<BimApp>| crate::background::of(&h.state().session.model, h.state().active_3d());
@@ -307,7 +307,7 @@ fn the_3d_views_properties_open_the_background_dialog_and_ok_sets_it() {
     assert!(h.state().background_dialog.is_none());
     let b = now(&h);
     assert_eq!(b.fill.kind(), "gradient", "one command sets it");
-    let bimcraft_core::view3d::background::Fill::Gradient { stops } = &b.fill else { panic!() };
+    let openarchistudio_core::view3d::background::Fill::Gradient { stops } = &b.fill else { panic!() };
     assert_eq!(stops.len(), 4);
     assert!(stops.iter().any(|s| s.at == 75.0), "halfway between the last two: {stops:?}");
     assert!(b.ground.is_some(), "the horizon is on");
@@ -352,7 +352,7 @@ fn on_the_plane_facing_a_side_moves_snap_to_levels_and_constrain_keeps_them_squa
     press(&mut h, "Default 3D View");
     let front = ids(&h, "wall")[0];
     let cam = h.state().orbit.camera.unwrap();
-    h.state_mut().orbit.camera = Some(bimcraft_core::triad::turned(cam, bimcraft_core::triad::End::MinusY));
+    h.state_mut().orbit.camera = Some(openarchistudio_core::triad::turned(cam, openarchistudio_core::triad::End::MinusY));
     h.run();
     let y = h.state().orbit.camera.unwrap().target[1];
     let base_z = |h: &Harness<BimApp>| {

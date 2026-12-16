@@ -5,9 +5,9 @@
 
 use std::path::Path;
 
-use bimcraft_core::family::{Category, Family, Group, Kind, Parameter, Under};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::shared_parameters::SharedFile;
+use openarchistudio_core::family::{Category, Family, Group, Kind, Parameter, Under};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::shared_parameters::SharedFile;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 

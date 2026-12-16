@@ -14,7 +14,7 @@
 //! Vietnamese is a project's language too: the window's catalog is `translations/ui/vi.po`, the drawings'
 //! `translations/project/vi.po`, and the window's own fonts and a drawing's lettering both have its letters.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 mod font;
 #[cfg(test)]
@@ -38,9 +38,9 @@ const _: &[&str] = &[
 
 use std::cell::Cell;
 
-use bimcraft_core::language::Language;
 use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
 use egui::{Context, FontData, Id};
+use openarchistudio_core::language::Language;
 
 /// The interface's language: one of a project's languages, or Turkish, or Simplified or Traditional Chinese.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -236,7 +236,7 @@ pub fn t(english: &str) -> &str {
 pub fn translated_in(lang: Lang, english: &str) -> Option<&'static str> {
     match lang {
         Lang::Vietnamese | Lang::Turkish | Lang::Chinese | Lang::TraditionalChinese => {
-            bimcraft_i18n::translated(CATALOGS, lang.code(), "", english)
+            openarchistudio_i18n::translated(CATALOGS, lang.code(), "", english)
         }
         other => translated(other.project(), english),
     }
@@ -247,12 +247,12 @@ pub fn translated(language: Language, english: &str) -> Option<&'static str> {
     if language == Language::English {
         return None;
     }
-    bimcraft_i18n::translated(CATALOGS, language.code(), "", english)
+    openarchistudio_i18n::translated(CATALOGS, language.code(), "", english)
 }
 
 /// A message whose meaning is distinguished by a PO `msgctxt`.
 pub fn tc<'a>(context: &str, english: &'a str) -> &'a str {
-    bimcraft_i18n::translated(CATALOGS, get().code(), context, english).unwrap_or(english)
+    openarchistudio_i18n::translated(CATALOGS, get().code(), context, english).unwrap_or(english)
 }
 
 /// `template` translated, its `{}`s filled with `args` in order.
@@ -411,7 +411,7 @@ pub fn category(category: &str, several: bool) -> String {
     let (context, english) = if several { ("category-plural", many) } else { ("category", one) };
     // A category the family editor already names (Casework, Outlets…) is named as it does where the catalogs have no word for it
     // as a category.
-    bimcraft_i18n::translated(CATALOGS, get().code(), context, english).map_or_else(|| t(english), |named| named).to_string()
+    openarchistudio_i18n::translated(CATALOGS, get().code(), context, english).map_or_else(|| t(english), |named| named).to_string()
 }
 
 #[cfg(test)]

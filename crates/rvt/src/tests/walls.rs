@@ -1,8 +1,8 @@
 //! Walls: their lines and arcs, heights, levels, types, layers and the side their exterior is on.
 
 use crate::project_fixture::{Block, Lev, Mat, Project, Rec, TypeRec, arc_bytes, layers_bytes, line_bytes, name_bytes, orientation_bytes};
-use bimcraft_core::import::Imported;
-use bimcraft_core::model::{Element, Function, Id, Wall};
+use openarchistudio_core::import::Imported;
+use openarchistudio_core::model::{Element, Function, Id, Wall};
 
 pub(super) const WALLS: i64 = -2_000_011;
 
@@ -28,7 +28,7 @@ pub(super) fn walls(i: &Imported) -> Vec<(Id, &Wall)> {
 }
 
 /// The GUID of the level named `name`: what an element's `level` holds.
-pub(super) fn level_named(i: &Imported, name: &str) -> bimcraft_core::ids::Guid {
+pub(super) fn level_named(i: &Imported, name: &str) -> openarchistudio_core::ids::Guid {
     i.model.levels().into_iter().find(|(_, l)| l.name == name).map(|(id, _)| i.model.guid(id)).unwrap()
 }
 
@@ -102,7 +102,7 @@ fn a_wall_whose_exterior_is_to_the_right_of_its_line_is_turned_round() {
     straight(&mut p, 100, true);
     let i = import(&p);
     let (_, w) = walls(&i)[0];
-    assert_eq!((w.start.0, w.end.0), (6096.0, 0.0), "the exterior is to the left of a BIMCraft wall");
+    assert_eq!((w.start.0, w.end.0), (6096.0, 0.0), "the exterior is to the left of a OpenArchiStudio wall");
     // With no orientation in its data the wall stays as drawn, and the import says so.
     let mut q = base(2024);
     straight(&mut q, 100, false);
@@ -293,8 +293,8 @@ fn walls_whose_types_have_no_layers_come_in_as_curtain_walls_that_draw_nothing_o
     }
     let i = import(&p);
     // A type with no compound structure is a curtain wall or a storefront, whose panels and mullions are elements of their own:
-    // each of its walls comes in as a BIMCraft curtain wall of a pattern of neither panels nor mullions, 0 mm thick, set out by
-    // its exterior face, which draws nothing of its own. A curved one, which a BIMCraft curtain wall cannot be, is left out.
+    // each of its walls comes in as a OpenArchiStudio curtain wall of a pattern of neither panels nor mullions, 0 mm thick, set out by
+    // its exterior face, which draws nothing of its own. A curved one, which a OpenArchiStudio curtain wall cannot be, is left out.
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     assert_eq!(walls(&i).len(), 4, "{:?}", i.skipped);
     let said = |what: &str| i.skipped.iter().find(|s| s.contains(what)).cloned().unwrap_or_default();
@@ -303,14 +303,14 @@ fn walls_whose_types_have_no_layers_come_in_as_curtain_walls_that_draw_nothing_o
         assert!(said("draws nothing of its own").contains(id), "{id}: {:?}", i.skipped);
     }
     assert!(said("curved").contains("104") && said("curved").contains("left out"), "{:?}", i.skipped);
-    let curtain: Vec<(bimcraft_core::model::Id, &bimcraft_core::model::Wall)> =
+    let curtain: Vec<(openarchistudio_core::model::Id, &openarchistudio_core::model::Wall)> =
         walls(&i).into_iter().filter(|(_, w)| i.model.types.wall[&w.type_name].curtain.is_some()).collect();
     assert_eq!(curtain.len(), 3);
-    assert!(curtain.iter().all(|(_, w)| w.location == bimcraft_core::model::Location::ExteriorFinish));
+    assert!(curtain.iter().all(|(_, w)| w.location == openarchistudio_core::model::Location::ExteriorFinish));
     let storefront = &i.model.types.wall["Storefront"];
     assert!(storefront.thickness == 0.0 && storefront.layers.is_empty(), "{storefront:?}");
     let ids: std::collections::HashSet<_> = curtain.iter().map(|(id, _)| *id).collect();
-    assert!(bimcraft_core::view3d::Scene::new(&i.model).boxes(&ids).is_empty());
+    assert!(openarchistudio_core::view3d::Scene::new(&i.model).boxes(&ids).is_empty());
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn the_walls_of_the_architectural_sample_are_those_of_rvt_rss_export_of_the_same
                 );
             }
             // Along it, within the thickest wall that could cut it back (500 mm covers the sample's).
-            let ring = bimcraft_core::walls::outline(&i.model, m);
+            let ring = openarchistudio_core::walls::outline(&i.model, m);
             let (a, b) = ring.iter().fold(((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)), |(lo, hi), p| {
                 ((lo.0.min(p.0), lo.1.min(p.1)), (hi.0.max(p.0), hi.1.max(p.1)))
             });
@@ -725,7 +725,7 @@ fn a_wall_is_drawn_in_3d_as_its_graphics_draw_it_until_it_is_edited() {
     let [(id, w)] = walls(&i)[..] else { panic!("{:?}", i.skipped) };
     let shape = w.imported.as_ref().unwrap_or_else(|| panic!("{:?}", i.skipped));
     assert_eq!(shape.parts.iter().map(|p| p.tris.len()).sum::<usize>(), 12);
-    assert_eq!(bimcraft_core::imported::key(&i.model, id), Some(shape.key), "drawn for the wall as it came in");
+    assert_eq!(openarchistudio_core::imported::key(&i.model, id), Some(shape.key), "drawn for the wall as it came in");
     assert!(
         i.skipped.iter().any(|s| s.contains("1 wall: it is drawn in 3D as its own graphics draw it") && s.contains("100")),
         "{:?}",
@@ -733,15 +733,15 @@ fn a_wall_is_drawn_in_3d_as_its_graphics_draw_it_until_it_is_edited() {
     );
     // Where it stands: its record box.
     let ids: std::collections::HashSet<Id> = [id].into();
-    let boxes = bimcraft_core::view3d::Scene::new(&i.model).boxes(&ids);
+    let boxes = openarchistudio_core::view3d::Scene::new(&i.model).boxes(&ids);
     let [(lo, hi)] = boxes.values().copied().collect::<Vec<_>>()[..] else { panic!("{boxes:?}") };
     let got = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
     let want = [0.0, 0.0, 0.0, 6096.0, 228.6, 3048.0];
     assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1.0), "{got:?} against {want:?}");
     // Moved, it is no longer the wall its shape was drawn for.
-    let mut s = bimcraft_core::engine::Session::new();
+    let mut s = openarchistudio_core::engine::Session::new();
     s.reset(i.model, None);
     s.execute("move", &serde_json::json!({"ids": [id], "by": [0, 1000]})).unwrap_or_else(|e| panic!("{e}"));
     let Some(Element::Wall(w)) = s.model.elements.get(id) else { panic!("no wall") };
-    assert_ne!(bimcraft_core::imported::key(&s.model, id), w.imported.as_ref().map(|x| x.key));
+    assert_ne!(openarchistudio_core::imported::key(&s.model, id), w.imported.as_ref().map(|x| x.key));
 }

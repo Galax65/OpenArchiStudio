@@ -9,11 +9,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Model, paper};
-use bimcraft_core::render::Drawing;
-use bimcraft_core::sheet::DENSITY;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Model, paper};
+use openarchistudio_core::render::Drawing;
+use openarchistudio_core::sheet::DENSITY;
 use rune::{Live, Pixels};
 
 use crate::camera::Camera;

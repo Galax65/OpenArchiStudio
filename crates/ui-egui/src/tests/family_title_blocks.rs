@@ -5,10 +5,10 @@
 //! Category and Parameters has its Folding Marks and Drawing Area; and it loads into a project.
 use super::family_views::{click_family, editor};
 use super::*;
-use bimcraft_core::family::Category;
-use bimcraft_core::family::title_block::{SHEET_RIGHT, SHEET_TOP};
-use bimcraft_core::geom::P2;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::title_block::{SHEET_RIGHT, SHEET_TOP};
+use openarchistudio_core::geom::P2;
 
 /// The window on a blank project, a new title block open.
 fn opened() -> Harness<'static, BimApp> {
@@ -20,7 +20,7 @@ fn opened() -> Harness<'static, BimApp> {
 }
 
 /// The open family's draft, built.
-fn draft(h: &Harness<BimApp>) -> bimcraft_core::family::Family {
+fn draft(h: &Harness<BimApp>) -> openarchistudio_core::family::Family {
     editor(h).draft_family().unwrap()
 }
 
@@ -57,11 +57,11 @@ fn its_paper_is_changed_in_family_types_and_another_size_is_another_type() {
     assert_eq!(f.paper("A1"), Some(P2(841.0, 594.0)), "a type of its own size");
     // The border follows each: its top right corner under the paper's.
     let v = f.values("A1", &Default::default()).unwrap();
-    let marks = bimcraft_core::family::annotation::marks_indexed(&f, &v).unwrap();
+    let marks = openarchistudio_core::family::annotation::marks_indexed(&f, &v).unwrap();
     let far = marks
         .iter()
         .filter_map(|(_, m)| match m {
-            bimcraft_core::family::annotation::PaperMark::Line { pts, .. } => pts.iter().map(|p| p.0).reduce(f64::max),
+            openarchistudio_core::family::annotation::PaperMark::Line { pts, .. } => pts.iter().map(|p| p.0).reduce(f64::max),
             _ => None,
         })
         .fold(0.0, f64::max);
@@ -125,10 +125,10 @@ fn a_title_block_loads_into_the_project() {
 }
 
 /// A new A3 title block's canvas, and the same with Symbolic Line on, in the three looks, to look at: run with
-/// `BIMCRAFT_TITLE_BLOCK_DUMP` a folder.
+/// `OPENARCHISTUDIO_TITLE_BLOCK_DUMP` a folder.
 #[test]
 fn a_title_block_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_TITLE_BLOCK_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_TITLE_BLOCK_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let save = |h: &mut Harness<BimApp>, what: &str| {

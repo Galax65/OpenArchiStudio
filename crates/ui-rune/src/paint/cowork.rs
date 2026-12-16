@@ -2,7 +2,7 @@
 //! looks from (a dot at the eye and a dashed line to what they look at). Their names are text elements (`ui/cowork.rs`). A child of
 //! `paint` so it reaches the helpers that make strokes.
 
-use bimcraft_core::render::Rgb;
+use openarchistudio_core::render::Rgb;
 use rune::{LineCap, Shape};
 
 use super::{Painted, dashes, ink, points};

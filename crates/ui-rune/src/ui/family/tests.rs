@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::{Side, Which};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 

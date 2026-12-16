@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bimcraft_core::geo::{Bbox, Reply};
+use openarchistudio_core::geo::{Bbox, Reply};
 use serde_json::Value;
 
 use crate::cache::{Cache, key};

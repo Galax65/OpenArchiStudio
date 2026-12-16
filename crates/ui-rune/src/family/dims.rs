@@ -7,9 +7,9 @@
 //! changes in the draft: every change is worked out on a copy of the family, solved for the type previewed, and sent as one `family` command,
 //! so it is one step of the document's history and the core says again what it refuses) and `shown` (the marks of the view shown).
 
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimKind, DimRef};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimKind, DimRef};
+use openarchistudio_core::ids::Guid;
 
 mod edit;
 pub mod geom;

@@ -28,7 +28,7 @@ fn digits_typed_after_a_point_are_a_length_in_the_status_bar_and_escape_gives_th
     assert!(rt.state.typed.is_empty(), "with no tool the digit is nobody's");
     rt.update(|s, _| {
         s.set_tool("wall");
-        s.picked.push(bimcraft_core::geom::P2(-30000.0, -30000.0));
+        s.picked.push(openarchistudio_core::geom::P2(-30000.0, -30000.0));
     });
     key(&mut rt, Key::Text("35".into()));
     key(&mut rt, Key::Text("0".into()));

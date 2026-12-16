@@ -4,9 +4,9 @@
 //! family closes; the view wears the project's cyan frame while it hides anything, beside Preview Visibility's orange one.
 use super::preview_visibility::{Pictures, differ, outlines, preview, toggle};
 use super::*;
-use bimcraft_core::adaptive::{Definition, WorkPlane};
-use bimcraft_core::family::{Category, Planes};
 use egui::{Color32, Shape};
+use openarchistudio_core::adaptive::{Definition, WorkPlane};
+use openarchistudio_core::family::{Category, Planes};
 
 /// The project's Temporary Hide/Isolate frame.
 const CYAN: Color32 = Color32::from_rgb(0, 190, 220);

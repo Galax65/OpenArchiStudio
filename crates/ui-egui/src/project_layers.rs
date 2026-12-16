@@ -1,7 +1,7 @@
 //! Project layers, shared by the Info Box, Quick Options and view settings.
 use super::*;
 use crate::{icons::Icon, objects::controls};
-use bimcraft_core::project_layers::{Catalogue, Layer, assignable};
+use openarchistudio_core::project_layers::{Catalogue, Layer, assignable};
 
 #[derive(Default)]
 pub(crate) struct Palette {
@@ -136,6 +136,7 @@ impl BimApp {
         let mut key = id.map_or(0, |v| m.layer_combination(v));
         let old = key;
         let (r, response) = ui.allocate_exact_size(vec2(21., 21.), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t(msg!("Layers"))));
         let p = ui.painter();
         for n in (0..3).rev() {
             let c = r.center() + vec2(0., n as f32 * 3.5 - 3.);
@@ -513,7 +514,7 @@ fn edit_name(ui: &mut Ui, d: &mut Dialog, field: Field) {
 fn next<'a>(ids: impl Iterator<Item = &'a u32>) -> u32 {
     ids.copied().max().unwrap_or_default().saturating_add(1)
 }
-fn switches(ui: &mut Ui, c: &mut bimcraft_core::project_layers::Combination, key: u32, enabled: bool) {
+fn switches(ui: &mut Ui, c: &mut openarchistudio_core::project_layers::Combination, key: u32, enabled: bool) {
     ui.add_enabled_ui(enabled && key != 0, |ui| {
         for (set, lock) in [(&mut c.hidden, false), (&mut c.locked, true)] {
             let on = set.contains(&key);

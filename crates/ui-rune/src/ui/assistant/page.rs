@@ -2,7 +2,7 @@
 //! one typed, kept sealed when the user ticks Remember, or one saved under a passphrase and locked), the tokens counted by project and the
 //! saved chats. A handler only calls a method of `App` (`app/assistant.rs`); the key is shown as dots and never shown back.
 
-use bimcraft_assistant::{Provider, seal};
+use openarchistudio_assistant::{Provider, seal};
 use rune::tok::{Theme, type_};
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, Select, SelectAppearance, TextInput};

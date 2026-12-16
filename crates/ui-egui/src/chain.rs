@@ -1,18 +1,18 @@
 //! Tab's candidates in the project's views: a single line, or the tangent chain of lines it belongs to.
 //!
-//! [`bimcraft_core::chain`] builds the chain from geometry alone; this module says which elements of a view are lines and
+//! [`openarchistudio_core::chain`] builds the chain from geometry alone; this module says which elements of a view are lines and
 //! which of them may join: only the same category (a detail line never joins a wall), and only what the view draws (hidden
 //! categories and elements are not in `drawn`). The family editor builds its own candidates from its reference lines and
 //! planes, which are not model elements.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::chain::{
+use openarchistudio_core::chain::{
     CHAIN_ANGLE_TOL, CHAIN_JOIN_TOL, CHAIN_MAX, Chain, ChainEnds, ChainLine, ChainPoint, tangent_chain, tangent_chain3d,
 };
-use bimcraft_core::curves::Curve;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
 
 use crate::lang::{t, tf};
 
@@ -174,7 +174,7 @@ pub(crate) fn order_3d(m: &Model, near: Vec<(Id, f64)>) -> Vec<Id> {
 pub(crate) fn order_under(m: &Model, view: Id, at: P2, under: Vec<Id>, ranked: &BTreeMap<Id, f64>) -> Vec<Id> {
     let distance = |id: Id| {
         ranked.get(&id).copied().or_else(|| {
-            bimcraft_core::groups::members(m, id)
+            openarchistudio_core::groups::members(m, id)
                 .into_iter()
                 .filter_map(|member| ranked.get(&member).copied())
                 .min_by(|a, b| a.total_cmp(b))

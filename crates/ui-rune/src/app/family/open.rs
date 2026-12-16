@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use bimcraft_core::family::Category;
+use openarchistudio_core::family::Category;
 
 use crate::app::App;
 use crate::family::{DocId, FamilyDoc};

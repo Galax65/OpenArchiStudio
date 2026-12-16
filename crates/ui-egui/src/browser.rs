@@ -4,15 +4,15 @@
 //! case aside) must match an entry's name or the name of a group it is in, so `ceiling 2` finds Level 2's ceiling plan,
 //! and what matched is marked.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::{Align, Button, Key, Layout, Rect, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo, WidgetType, vec2};
 
-use bimcraft_core::browser::{self as org, Tree as OrgTree};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::{Element, Id, MAX_TEXT};
-use bimcraft_core::schedule;
+use openarchistudio_core::browser::{self as org, Tree as OrgTree};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::{Element, Id, MAX_TEXT};
+use openarchistudio_core::schedule;
 
 use crate::icons::{self, Icon};
 use crate::lang::{t, tf};
@@ -233,7 +233,7 @@ enum BrowserDelete {
 /// What a click on an entry does.
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
-    BookSettings(Option<bimcraft_core::ids::Guid>),
+    BookSettings(Option<openarchistudio_core::ids::Guid>),
     LayoutSettings(Id),
     AssignMaster(Id, String),
     /// A group: it folds.
@@ -1191,7 +1191,9 @@ impl BimApp {
             }
             let header = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.;
-                state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                let toggle = state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                let what = tf("Open or close {}", &[&node.label]);
+                toggle.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &what));
                 let icon = if node.label == self.session.model.name { Icon::Home } else { Icon::LibraryFolder };
                 let r = tree_row(ui, false, Some((icon, pal().text)), text, Sense::click(), ui.available_width());
                 if r.clicked() {
@@ -1966,9 +1968,9 @@ impl BimApp {
                     _ => return None,
                 };
                 let kind = match tb.kind {
-                    bimcraft_core::table::TableKind::Table => t("TextTable"),
-                    bimcraft_core::table::TableKind::Legend => t("Legend"),
-                    bimcraft_core::table::TableKind::Notes => t("Note Block"),
+                    openarchistudio_core::table::TableKind::Table => t("TextTable"),
+                    openarchistudio_core::table::TableKind::Legend => t("Legend"),
+                    openarchistudio_core::table::TableKind::Notes => t("Note Block"),
                 };
                 let title = if tb.title.trim().is_empty() { kind.to_string() } else { format!("{kind}: {}", tb.title) };
                 Some((*id, title, sheet))
@@ -2236,7 +2238,7 @@ impl BimApp {
                 let label = match (scan.index().is_some(), scan.indexed()) {
                     (true, None) if guest => tf("{} (index on host)", &[name]),
                     (true, None) => tf("{} (index missing)", &[name]),
-                    (true, Some(ix)) => format!("{name} ({})", bimcraft_core::memory::bytes(ix.source().size())),
+                    (true, Some(ix)) => format!("{name} ({})", openarchistudio_core::memory::bytes(ix.source().size())),
                     (false, _) => name.clone(),
                 };
                 let id = placed.iter().find(|(_, c)| c == name).map(|(id, _)| *id)?;
@@ -2275,7 +2277,7 @@ impl BimApp {
         let m = &self.session.model;
         let delete = |params: serde_json::Value| vec![(msg!("Delete Family"), Act::Do("delete_type", params))];
         let type_menu = |params: serde_json::Value| vec![(msg!("Select All Instances"), Act::Instances(params))];
-        let system = SYSTEM_FAMILIES.iter().chain(&bimcraft_core::model::RUN_CATEGORIES).filter_map(|category| {
+        let system = SYSTEM_FAMILIES.iter().chain(&openarchistudio_core::model::RUN_CATEGORIES).filter_map(|category| {
             let names = m.type_names(category);
             let mut leaves: Vec<Node> =
                 names
@@ -2317,7 +2319,7 @@ impl BimApp {
                 (!names.is_empty())
                     .then(|| Node::group(&crate::lang::category(category, true), false, vec![Node::group(family, false, leaves)]))
             });
-        let family_node = |name: &str, f: &bimcraft_core::family::Family| {
+        let family_node = |name: &str, f: &openarchistudio_core::family::Family| {
             let types = f
                 .types
                 .keys()
@@ -2610,7 +2612,7 @@ mod tests {
     /// A view's icon is in the accent once it is on a sheet, and only then.
     #[test]
     fn a_views_icon_says_whether_it_is_on_a_sheet() {
-        use bimcraft_core::engine::Session;
+        use openarchistudio_core::engine::Session;
         let mut s = Session::new();
         s.script("sheet {\"name\": \"Plans\"}\nplace {\"sheet\": \"A101\", \"view\": \"Level 1\"}").unwrap();
         let app = BimApp::new(s);
@@ -2624,7 +2626,7 @@ mod tests {
 
     #[test]
     fn schedules_and_views_are_drag_sources_and_panel_schedules_are_not() {
-        use bimcraft_core::engine::Session;
+        use openarchistudio_core::engine::Session;
         let mut s = Session::new();
         s.script("schedule {\"name\": \"My Schedule\", \"category\": \"multicategory\"}").unwrap();
         let app = BimApp::new(s);

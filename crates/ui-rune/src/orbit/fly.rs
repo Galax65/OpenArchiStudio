@@ -2,7 +2,7 @@
 //! W and S fly forward and back where the view looks, A and D to the side, Q rises and E falls; the mouse looks round, the eye standing
 //! still; the wheel sets how fast it flies and Shift flies faster. The camera is the core's (`Camera::flown`).
 
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::view3d::Camera;
 
 /// How far the view turns for a point the mouse moves, degrees.
 const LOOK_DEGREES: f64 = 0.15;

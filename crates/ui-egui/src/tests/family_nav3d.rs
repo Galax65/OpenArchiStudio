@@ -5,8 +5,8 @@
 use super::preview_visibility::{Pictures, cabinet};
 use super::*;
 use crate::spacemouse::SpaceMouse;
-use bimcraft_core::triad::{self, End};
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::triad::{self, End};
+use openarchistudio_core::view3d::Camera;
 
 /// The cabinet's first box's front, and its second's, in the family's axes.
 const PLINTH: [f64; 3] = [500.0, 0.0, 250.0];
@@ -140,7 +140,11 @@ fn the_view_house_turns_the_family_s_3d() {
     assert_eq!(h.state().active_family().unwrap().selected_form(), None, "the house's clicks select nothing");
     click_at(&mut h, home);
     let now = camera(&h);
-    assert_eq!((now.azimuth, now.elevation), (bimcraft_core::view3d::AZIMUTH, bimcraft_core::view3d::ELEVATION), "home again");
+    assert_eq!(
+        (now.azimuth, now.elevation),
+        (openarchistudio_core::view3d::AZIMUTH, openarchistudio_core::view3d::ELEVATION),
+        "home again"
+    );
 }
 
 #[test]
@@ -233,13 +237,13 @@ fn named_ink(cam: Camera, rect: egui::Rect, hover: Option<Pos2>, names: f32, at:
 }
 
 /// The house with the pointer on a side, an edge and a corner, names shown, from the default view, from the front and from
-/// below, four times its size: saved where `BIMCRAFT_VIEWCUBE_DUMP` says (only then).
+/// below, four times its size: saved where `OPENARCHISTUDIO_VIEWCUBE_DUMP` says (only then).
 #[test]
 fn view_house_zones_screenshots() {
-    let Ok(dir) = std::env::var("BIMCRAFT_VIEWCUBE_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_VIEWCUBE_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
     let (h, _) = opened();
-    let home = Camera { azimuth: bimcraft_core::view3d::AZIMUTH, elevation: bimcraft_core::view3d::ELEVATION, ..camera(&h) };
+    let home = Camera { azimuth: openarchistudio_core::view3d::AZIMUTH, elevation: openarchistudio_core::view3d::ELEVATION, ..camera(&h) };
     let front = Camera { azimuth: -90.0, elevation: 0.0, ..home };
     let below = Camera { azimuth: 30.0, elevation: -35.0, ..home };
     let back = Camera { azimuth: 135.0, elevation: 50.0, ..home };
@@ -323,7 +327,7 @@ fn the_view_house_s_edges_and_corners_look_from_between_its_sides() {
 #[test]
 fn the_view_house_lights_the_zone_under_the_pointer_on_every_side_that_shows_it() {
     let (h, _) = opened();
-    let cam = Camera { azimuth: bimcraft_core::view3d::AZIMUTH, elevation: bimcraft_core::view3d::ELEVATION, ..camera(&h) };
+    let cam = Camera { azimuth: openarchistudio_core::view3d::AZIMUTH, elevation: openarchistudio_core::view3d::ELEVATION, ..camera(&h) };
     let rect = egui::Rect::from_min_size(egui::pos2(60.0, 20.0), vec2(crate::view_house::SIZE, crate::view_house::SIZE));
     let edge = crate::view_house::zone_points(&cam, rect, [1, -1, 0]);
     let corner = crate::view_house::zone_points(&cam, rect, [1, -1, 1]);
@@ -346,11 +350,11 @@ fn the_view_house_lights_the_zone_under_the_pointer_on_every_side_that_shows_it(
     assert_eq!(lit[..5], plain[..5]);
 }
 
-/// The family editor's window with its {3D}, the pointer over the view house: saved where `BIMCRAFT_VIEW_HOUSE_DUMP` says (only
+/// The family editor's window with its {3D}, the pointer over the view house: saved where `OPENARCHISTUDIO_VIEW_HOUSE_DUMP` says (only
 /// then), in the light look and the dark.
 #[test]
 fn family_view_house_window_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_VIEW_HOUSE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_VIEW_HOUSE_DUMP") else { return };
     let folder = std::path::Path::new(&folder);
     std::fs::create_dir_all(folder).unwrap();
     for dark in [false, true] {
@@ -377,10 +381,10 @@ fn family_view_house_window_screenshots() {
 }
 
 /// The view house turned all the way round at seven heights, every 15 degrees, on one sheet with the names shown: saved
-/// where `BIMCRAFT_VIEW_HOUSE_DUMP` says (only then), to see it whole as it spins.
+/// where `OPENARCHISTUDIO_VIEW_HOUSE_DUMP` says (only then), to see it whole as it spins.
 #[test]
 fn view_house_turntable_screenshot() {
-    let Ok(dir) = std::env::var("BIMCRAFT_VIEW_HOUSE_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_VIEW_HOUSE_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
     let (h, _) = opened();
     let base = camera(&h);

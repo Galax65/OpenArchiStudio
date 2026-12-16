@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::Instant;
 
-use bimcraft_core::{engine::Session, model::Element, render, view3d};
+use openarchistudio_core::{engine::Session, model::Element, render, view3d};
 use serde_json::{Value, json};
 
 fn timed<T>(report: &mut Value, name: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
@@ -175,12 +175,13 @@ fn run() -> Result<(), String> {
         // A point snapped near Level 1's walls, as the pointer moves while drawing: the first fills what the model keeps.
         if !skipped("snap") {
             let level = s.model.levels().first().map(|(id, _)| *id).ok_or("no levels")?;
-            let (reach, snaps) = (bimcraft_core::snap::Reach { point: 300.0, line: 300.0 }, bimcraft_core::snap::Snaps::default());
+            let (reach, snaps) =
+                (openarchistudio_core::snap::Reach { point: 300.0, line: 300.0 }, openarchistudio_core::snap::Snaps::default());
             let mut times = Vec::new();
             for i in 0..repeats.max(5) * 4 {
-                let p = bimcraft_core::geom::P2(3000.0 * (i % 10) as f64 + 50.0, 2050.0);
+                let p = openarchistudio_core::geom::P2(3000.0 * (i % 10) as f64 + 50.0, 2050.0);
                 let start = Instant::now();
-                black_box(bimcraft_core::snap::snap(&s.model, level, p, reach, &[], false, &snaps));
+                black_box(openarchistudio_core::snap::snap(&s.model, level, p, reach, &[], false, &snaps));
                 times.push(start.elapsed().as_secs_f64() * 1000.0);
             }
             report["ms"]["snap_first"] = json!(times[0]);
@@ -202,7 +203,7 @@ fn run() -> Result<(), String> {
         let text = timed(&mut report, "native_serialize", || s.model.to_json())?;
         report["native_bytes"] = json!(text.len());
         if !skipped("reopen") {
-            let reopened = timed(&mut report, "native_read", || bimcraft_core::model::Model::from_json(&text))?;
+            let reopened = timed(&mut report, "native_read", || openarchistudio_core::model::Model::from_json(&text))?;
             if reopened.elements.len() != s.model.elements.len() {
                 return Err("the project read back has another number of elements".into());
             }
@@ -363,8 +364,8 @@ fn measure_after_edit(
             plans.push(since(start));
         }
         let start = Instant::now();
-        let (view_id, sc) = bimcraft_core::schedule::standard(&s.model, "door");
-        black_box(bimcraft_core::schedule::table_kept(&s.model, view_id, &sc)?);
+        let (view_id, sc) = openarchistudio_core::schedule::standard(&s.model, "door");
+        black_box(openarchistudio_core::schedule::table_kept(&s.model, view_id, &sc)?);
         tables.push(since(start));
         if !inspect_skipped {
             let start = Instant::now();
@@ -478,7 +479,7 @@ fn measure_section_after_edit(
     let mut before = std::sync::Arc::clone(&s.model);
     let mut work = render::SectionWork::new_deferred(&before);
     let view = render::section_fit_with(&before, &work, id, 1600, 1000);
-    let picture = |m: &bimcraft_core::model::Model, work: &render::SectionWork, kept| {
+    let picture = |m: &openarchistudio_core::model::Model, work: &render::SectionWork, kept| {
         render::section_picture_kept_cancellable(m, work, (id, view), &[], kept, &|| false).ok_or_else(|| format!("{name} has no picture"))
     };
     let (_, mut kept) = picture(&before, &work, None)?;
@@ -544,7 +545,7 @@ fn measure_sheets(report: &mut Value, s: &mut Session, repeats: usize, scene_ski
         }
         let Some(id) = sheet(s, number) else { continue };
         let d = timed(report, &format!("sheet_{name}_draw"), || {
-            bimcraft_core::sheet::draw(&s.model, id).ok_or_else(|| format!("sheet {number} doesn't draw"))
+            openarchistudio_core::sheet::draw(&s.model, id).ok_or_else(|| format!("sheet {number} doesn't draw"))
         })?;
         report[format!("sheet_{name}_primitives")] = json!(d.prims.len());
     }
@@ -592,10 +593,10 @@ fn finish(
     let dir = std::path::Path::new(dir);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let name = report["fixture"].as_str().unwrap_or("model").trim_start_matches("synthetic-").to_string();
-    std::fs::write(dir.join(format!("{name}.bimc")), text).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{name}.arch")), text).map_err(|e| e.to_string())?;
     let skipped = report["skipped"].as_array().is_some_and(|a| a.iter().any(|s| s == "ifc"));
     if !skipped {
-        let ifc = timed(report, "ifc_export", || Ok(bimcraft_core::ifc::export(&s.model)))?;
+        let ifc = timed(report, "ifc_export", || Ok(openarchistudio_core::ifc::export(&s.model)))?;
         std::fs::write(dir.join(format!("{name}.ifc")), ifc).map_err(|e| e.to_string())?;
     }
     if let Some(png) = plan {

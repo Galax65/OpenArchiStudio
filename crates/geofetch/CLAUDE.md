@@ -1,7 +1,7 @@
-# bimcraft-geofetch
+# openarchistudio-geofetch
 
 Fetches OpenStreetMap buildings (Overpass) and the map tiles of the area picker for the desktop app, behind the core's `GeoSource`
-hook (`bimcraft_core::geo`). The root rule lists what may reach the network: of this crate, the desktop's `main` attaches it, and the
+hook (`openarchistudio_core::geo`). The root rule lists what may reach the network: of this crate, the desktop's `main` attaches it, and the
 core, the CLI and the MCP server do not depend on it (a test in `lib.rs` reads their manifests). A command a plugin or a Co-Work
 guest runs never fetches; the user's tools and scripts, an agent on the control port and the assistant may ask `fetch_osm`. It depends on the core (for `Bbox`,
 `GeoSource`), never the other way. What it takes from the network is hostile: a request goes only to a host and path `net::Allow`
@@ -17,7 +17,7 @@ decoded under limits after its header is checked, and what is kept on disk is ch
 - What a server says is hostile, and is still the best clue: an error status keeps its number and carries a short reason made of the
   first bytes of its page (`net::reason`, one line of plain text), so a 400 names the parameter it did not like.
 - Time is injected (`Cache::with_clock`, `Overpass::with_pause`), so no test waits or depends on the date.
-- `cargo test -p bimcraft-geofetch` runs in a few seconds.
+- `cargo test -p openarchistudio-geofetch` runs in a few seconds.
 
 ## Modules
 

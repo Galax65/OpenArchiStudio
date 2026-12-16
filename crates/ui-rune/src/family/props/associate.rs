@@ -3,8 +3,8 @@
 //! its own. OK ties the row to the one chosen, or with `<None>` unties it, keeping what it came to. Tying is one `family` command, a new
 //! parameter in the same one, so a single Undo takes both back.
 
-use bimcraft_core::family::{Expr, Family, Kind as Holds, Val};
-use bimcraft_core::model::Model;
+use openarchistudio_core::family::{Expr, Family, Kind as Holds, Val};
+use openarchistudio_core::model::Model;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -143,7 +143,7 @@ pub fn ok(doc: &FamilyDoc, project: &Model, a: &Associating) -> Result<Value, St
     let one = doc.selection.only().ok_or_else(stale)?;
     let Some(instance) = a.new else { return tie_patch(&ctx, one, &a.field, a.holds, a.chosen.as_deref()) };
     let name = a.name.text.trim().to_string();
-    if !bimcraft_core::family::nameable(&name) {
+    if !openarchistudio_core::family::nameable(&name) {
         return Err(tf("`{}` is not a name a parameter can have", &[&name]));
     }
     if family.parameters.iter().any(|p| p.name.trim() == name) {

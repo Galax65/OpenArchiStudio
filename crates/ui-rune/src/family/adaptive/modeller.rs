@@ -3,10 +3,10 @@
 //! method takes the definition and its evaluation it works on, and changes the definition it is given: the app commits that as one
 //! `family {adaptive}` command (`app/family/adaptive.rs`), so a drag can move a working copy and commit on release.
 
-use bimcraft_core::adaptive::{Definition, Evaluation, Frame, Picked, WorkPlane, gizmo_end};
-use bimcraft_core::family::Planes;
-use bimcraft_core::geom::P2;
-use bimcraft_core::view3d::{Camera, P3};
+use openarchistudio_core::adaptive::{Definition, Evaluation, Frame, Picked, WorkPlane, gizmo_end};
+use openarchistudio_core::family::Planes;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::view3d::{Camera, P3};
 
 use super::edits::{movable, selection_centre};
 use super::geometry::{ARROW, PLANE_REACH, fit, room};
@@ -185,7 +185,7 @@ pub fn orthogonal_cursor(p: P3, m: &Modeller, r: &Evaluation, planes: Planes, sh
     };
     let frame = m.work_plane.frame(r, planes)?;
     let (from, to) = (frame.inverse_point(from), frame.inverse_point(p));
-    let (to, _) = bimcraft_core::snap::orthogonal_step(P2(from[0], from[1]), P2(to[0], to[1]));
+    let (to, _) = openarchistudio_core::snap::orthogonal_step(P2(from[0], from[1]), P2(to[0], to[1]));
     let height = if matches!(m.tool, Draw::Line(_)) { 0.0 } else { from[2] };
     Some(frame.point([to.0, to.1, height]))
 }
@@ -387,7 +387,7 @@ impl Modeller {
                 let Some(mut target) = cam.on(px(to), start, frame.z) else { return false };
                 if shift {
                     let (origin, local) = (frame.inverse_point(start), frame.inverse_point(target));
-                    let (q, _) = bimcraft_core::snap::orthogonal_step(P2(origin[0], origin[1]), P2(local[0], local[1]));
+                    let (q, _) = openarchistudio_core::snap::orthogonal_step(P2(origin[0], origin[1]), P2(local[0], local[1]));
                     target = frame.point([q.0, q.1, origin[2]]);
                 }
                 move_point(d, r, &id, target)

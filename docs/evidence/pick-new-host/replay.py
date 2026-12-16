@@ -38,7 +38,7 @@ def stop():
     assert process.wait(timeout=30) == 0, process.stderr.read()
 
 def save(stage):
-    for ext in ['bimc', 'bimcraft', 'ifc', 'glb']:
+    for ext in ['arch', 'bimc', 'ifc', 'glb']:
         execute('save', {'path': str(folder/f'{stage}.{ext}')})
     for view, suffix in [('Level 1', 'plan'), ('{3D}', '3d')]:
         execute('render', dict(view=view, width=1200, height=800, path=str(folder/f'{stage}-{suffix}.png')))
@@ -105,7 +105,7 @@ try:
         assert execute('elements',{}) == after
         stop()
     # Fresh process reads the saved native file; this applies equally to a desktop-made file.
-    start(folder/'after.bimc')
+    start(folder/'after.arch')
     assert execute('elements',{}) == after
     host_quantities(3.69)
     execute('delete',{'ids':[source]})
@@ -113,7 +113,7 @@ try:
         assert next(x for x in rows(o['category']) if x['guid']==o['guid'])
     execute('undo'); assert execute('elements',{}) == after
     stop()
-    start('--read-only',folder/'after.bimc')
+    start('--read-only',folder/'after.arch')
     execute('pick_new_host',dict(id=opening_rows[0]['guid'],wall=source,offset=1500),error=True)
     assert execute('elements',{}) == after
     stop()

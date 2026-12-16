@@ -1,10 +1,10 @@
 //! What the views' job makes, run here in one go (the thread only hands it a request): every view of every kind of family, and what a
 //! click, a hover and a box find in the Front elevation of a blank piece of furniture.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::Category;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::{Side, Which};
 
 use super::*;
 use crate::family::category::CATEGORIES;

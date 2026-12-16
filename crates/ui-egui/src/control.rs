@@ -1,7 +1,7 @@
 //! The control port (issue 41): a window started with `--control PORT`, or whose user opened it in File > Settings > Agents, listens
-//! on its own machine's address, and an agent that `bimcraft-cli mcp --connect` works on the project the window has open, as the
+//! on its own machine's address, and an agent that `openarchistudio-cli mcp --connect` works on the project the window has open, as the
 //! user does, rather than on a headless copy of its own. The protocol, what an agent may ask and may not, and the file that has the
-//! port and the token are `bimcraft_core::bridge`; this is the threads that listen, the frame that answers, what Settings keeps of
+//! port and the token are `openarchistudio_core::bridge`; this is the threads that listen, the frame that answers, what Settings keeps of
 //! it ([`Agents`]: whether the window opens it, on which port, and whether agents may edit or only read), and the state the view
 //! control bar shows (off, listening, how many agents, read-only).
 //!
@@ -20,10 +20,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::bridge::{self, Access, Entry, Error, Lifecycle, MAX_LINE, Request};
-use bimcraft_core::ids::Guid;
-use bimcraft_i18n::msg;
 use egui::{Context, RichText, Ui, vec2};
+use openarchistudio_core::bridge::{self, Access, Entry, Error, Lifecycle, MAX_LINE, Request};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -305,7 +305,7 @@ impl BimApp {
     pub fn use_control(&mut self, control: Control) {
         let port = control.entry.port.to_string();
         self.status = crate::Status {
-            text: crate::lang::tf("An agent can work on this project: bimcraft-cli mcp --connect {}", &[&port]),
+            text: crate::lang::tf("An agent can work on this project: openarchistudio-cli mcp --connect {}", &[&port]),
             error: false,
         };
         self.control = Some(control);
@@ -342,9 +342,9 @@ impl BimApp {
     pub(crate) fn agents_toggle(&mut self, ui: &mut egui::Ui) {
         let on = self.control.is_some();
         let tip = crate::lang::t(if on {
-            bimcraft_i18n::msg!("Let agents work on this project: on. Click to stop them")
+            openarchistudio_i18n::msg!("Let agents work on this project: on. Click to stop them")
         } else {
-            bimcraft_i18n::msg!("Let agents work on this project: off. Click to let them")
+            openarchistudio_i18n::msg!("Let agents work on this project: off. Click to let them")
         });
         if crate::toggle_button(ui, crate::icons::Icon::Ai, crate::lang::t("AI agents"), on, tip).clicked() {
             self.set_agents(!on);
@@ -400,7 +400,7 @@ impl BimApp {
             None => pal().muted,
         };
         let tip = msg!(
-            "The control port, through which an agent works on this project (bimcraft-cli mcp --connect): whether it is open, how many \
+            "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many \
              agents are connected, and whether they may only read. Click for File > Settings > Agents"
         );
         let button = egui::Button::new(RichText::new(&state).size(12.0).color(ink)).frame(false).min_size(vec2(0.0, 25.0));
@@ -428,14 +428,18 @@ impl BimApp {
             crate::Sheet::Ceiling(id) => ("ceiling", Some(id), m.plan_level(id).is_some()),
             crate::Sheet::View3D => ("3d", self.active_3d(), true),
             crate::Sheet::Section(id) => (
-                if matches!(m.elements.get(id), Some(bimcraft_core::model::Element::Elevation(_))) { "elevation" } else { "section" },
+                if matches!(m.elements.get(id), Some(openarchistudio_core::model::Element::Elevation(_))) {
+                    "elevation"
+                } else {
+                    "section"
+                },
                 Some(id),
                 m.section(id).is_some(),
             ),
             crate::Sheet::Paper(id) => ("sheet", Some(id), m.sheet(id).is_some()),
-            crate::Sheet::Schedule(category) => ("schedule", bimcraft_core::schedule::standard(m, category).0, true),
+            crate::Sheet::Schedule(category) => ("schedule", openarchistudio_core::schedule::standard(m, category).0, true),
             crate::Sheet::Table(id) => {
-                ("schedule", Some(id), matches!(m.elements.get(id), Some(bimcraft_core::model::Element::Schedule(_))))
+                ("schedule", Some(id), matches!(m.elements.get(id), Some(openarchistudio_core::model::Element::Schedule(_))))
             }
             // A family document's view: not the project's, so it has no id here.
             crate::Sheet::Family(..) => ("family", None, true),

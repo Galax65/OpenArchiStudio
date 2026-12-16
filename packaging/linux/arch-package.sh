@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build an Arch Linux package from a BIMCraft Linux tarball, with makepkg:
+# Build an Arch Linux package from a OpenArchiStudio Linux tarball, with makepkg:
 #
-#   $DIST/bimcraft-<version>-linux-<arch>.pkg.tar.zst     sudo pacman -U <file>
+#   $DIST/openarchistudio-<version>-linux-<arch>.pkg.tar.zst     sudo pacman -U <file>
 #
 # Usage: packaging/linux/arch-package.sh [--arch x86_64|aarch64|riscv64] [TARBALL]
 #
-# TARBALL defaults to $DIST/bimcraft-<version>-linux-<arch>.tar.gz, from package.sh. The architecture
+# TARBALL defaults to $DIST/openarchistudio-<version>-linux-<arch>.tar.gz, from package.sh. The architecture
 # defaults to the host's and may be another's: the package only holds the tarball's files, so it
 # needs no cross build. Needs makepkg (on Arch, or in the archlinux:base-devel image, as CI does)
 # and an ordinary user, which makepkg insists on.
@@ -28,7 +28,7 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-BASENAME="bimcraft-$VERSION-linux-$ARCH"
+BASENAME="openarchistudio-$VERSION-linux-$ARCH"
 TARBALL="${TARBALL:-$DIST/$BASENAME.tar.gz}"
 [ -f "$TARBALL" ] || { echo "error: $TARBALL not found (run packaging/linux/package.sh --formats tar first)" >&2; exit 1; }
 for tool in makepkg bsdtar zstd; do
@@ -36,23 +36,22 @@ for tool in makepkg bsdtar zstd; do
 done
 [ "$(id -u)" != 0 ] || { echo "error: makepkg refuses to run as root" >&2; exit 1; }
 
-echo "==> BIMCraft $VERSION Arch package for $ARCH from $(basename "$TARBALL")"
+echo "==> OpenArchiStudio $VERSION Arch package for $ARCH from $(basename "$TARBALL")"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/bimcraft-arch.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/openarchistudio-arch.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 STAGE="$WORK/stage"
 mkdir -p "$STAGE"
 tar -xzf "$TARBALL" -C "$STAGE" --strip-components=1
-[ -x "$STAGE/bin/bimcraft" ] || { echo "error: $TARBALL has no bin/bimcraft" >&2; exit 1; }
+[ -x "$STAGE/bin/openarchistudio" ] || { echo "error: $TARBALL has no bin/openarchistudio" >&2; exit 1; }
 
 # pkgver allows no hyphen: 0.5.0-rc.1 becomes 0.5.0_rc.1.
 sed -e "s|@STAGE@|$STAGE|g" -e "s|@PKGVER@|${VERSION//-/_}|g" -e "s|@ARCH@|$ARCH|g" >"$WORK/PKGBUILD" <<'PKGBUILD'
-pkgname=bimcraft
+pkgname=openarchistudio
 pkgver=@PKGVER@
 pkgrel=1
 pkgdesc='Open-source building information modeling: plans, sections, 3D, schedules and IFC'
 arch=('@ARCH@')
-url='https://github.com/IPedrax/BIMCraft'
 license=('Apache-2.0')
 # The window and OpenGL are loaded while it runs. Without the X11 libraries a session that isn't Wayland
 # gets no window at all, so they are dependencies (an optional dependency isn't installed with the package).
@@ -64,7 +63,7 @@ optdepends=(
   'xdg-desktop-portal: file dialogs'
   'dbus: file dialogs through the portal'
 )
-conflicts=('bimcraft-bin' 'bimcraft-git')
+conflicts=('openarchistudio-bin' 'openarchistudio-git')
 options=('!strip' '!debug')
 
 package() {
@@ -73,9 +72,9 @@ package() {
   find "$pkgdir/usr" -type d -exec chmod 0755 {} +
   find "$pkgdir/usr" -type f -perm /111 -exec chmod 0755 {} +
   find "$pkgdir/usr" -type f ! -perm /111 -exec chmod 0644 {} +
-  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$pkgdir"/usr/share/doc/bimcraft/LICENSE-* "$pkgdir"/usr/share/doc/bimcraft/NOTICE
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$pkgdir"/usr/share/doc/openarchistudio/LICENSE-* "$pkgdir"/usr/share/doc/openarchistudio/NOTICE
   for font in ibm-plex-sans ibm-plex-mono; do
-    install -Dm644 "$pkgdir/usr/share/doc/bimcraft/fonts/$font/OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/fonts/$font/OFL.txt"
+    install -Dm644 "$pkgdir/usr/share/doc/openarchistudio/fonts/$font/OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/fonts/$font/OFL.txt"
   done
 }
 PKGBUILD

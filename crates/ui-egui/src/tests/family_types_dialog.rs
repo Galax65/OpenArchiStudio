@@ -2,8 +2,8 @@
 //! search, one table (Parameter, Value, Formula, Lock) under the groups' headings, and New, Edit and Delete Parameter under it.
 //! Everything goes to the draft; Cancel puts back what the dialog began from.
 use super::*;
-use bimcraft_core::family::{Expr, Family, Group};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::{Expr, Family, Group};
 
 const CABINET: &str = r#"family {"name": "Cabinet", "category": "generic", "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "formula": "Width / 2"}, {"name": "Depth", "value": 600}, {"name": "Show Top", "kind": "yesno", "group": "visibility", "value": true}, {"name": "Note", "kind": "text", "instance": true, "value": "dry"}], "types": {"A": {}, "B": {"Width": 600}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]], "to": "Height"}]}"#;
 
@@ -180,7 +180,7 @@ fn new_edit_and_delete_parameter_and_a_parameter_in_use_is_not_deleted() {
     let f = draft(&h);
     let shelf = f.parameters.iter().find(|p| p.name == "Shelf").unwrap();
     assert!(shelf.instance);
-    assert_eq!(shelf.group(), bimcraft_core::family::Under::Group(Group::Constraints));
+    assert_eq!(shelf.group(), openarchistudio_core::family::Under::Group(Group::Constraints));
     assert!(h.query_by_label("Shelf (default)").is_some());
     assert!(h.get_by_label("Constraints").rect().top() < h.get_by_label("Dimensions").rect().top());
     // A name taken is refused in Parameter Properties.
@@ -281,7 +281,7 @@ fn a_parameter_goes_under_a_heading_of_the_familys_own_listed_after_revits_group
     type_into(&mut h, "Or a heading of its own:", "Finishes");
     ok_over(&mut h);
     let code = draft(&h).parameters.iter().find(|p| p.name == "Finish Code").cloned().unwrap();
-    assert_eq!(code.group(), bimcraft_core::family::Under::Own("Finishes".into()));
+    assert_eq!(code.group(), openarchistudio_core::family::Under::Own("Finishes".into()));
     // Its heading comes after the groups of Revit's the family uses.
     assert!(h.get_by_label("Finishes").rect().top() > h.get_by_label("Dimensions").rect().top());
 }
@@ -297,7 +297,7 @@ fn a_shared_parameter_is_picked_from_a_loaded_dictionary_and_edited_from_it() {
         s.execute("dictionary", &json!({"path": path, "add": add})).unwrap();
         s.execute("dictionary_mount", &json!({"path": path})).unwrap();
     }
-    let read = bimcraft_core::parameters::table::read_dictionary_file(&path).unwrap();
+    let read = openarchistudio_core::parameters::table::read_dictionary_file(&path).unwrap();
     let fire = read.parameters.iter().find(|q| q.name == "Fire Rating").and_then(|q| q.guid).unwrap();
     h.set_size(vec2(1800.0, 1000.0));
     h.state_mut().edit_family("Cabinet");
@@ -315,7 +315,7 @@ fn a_shared_parameter_is_picked_from_a_loaded_dictionary_and_edited_from_it() {
     let f = draft(&h);
     let p = f.parameters.iter().find(|p| p.name == "Fire Rating").expect("added from the dictionary");
     assert_eq!(p.shared, Some(fire));
-    assert_eq!(p.kind, bimcraft_core::family::Kind::Length);
+    assert_eq!(p.kind, openarchistudio_core::family::Kind::Length);
     assert!(p.instance, "the dictionary's scope");
     // Edit Parameter on it opens on the loaded dictionary that holds its GUID.
     press(&mut h, "Fire Rating (default)");

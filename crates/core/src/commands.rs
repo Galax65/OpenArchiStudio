@@ -2,7 +2,7 @@
 //! millimetres. Commands build elements; [`Model::check`] then validates the whole model, so a
 //! command only has to read its parameters carefully.
 
-use bimcraft_i18n::{msg, ui_msg};
+use openarchistudio_i18n::{msg, ui_msg};
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -127,7 +127,7 @@ pub static ALL: &[Command] = &[
     other_files(
         "open",
         ui_msg!("Open"),
-        "{path, as_template?, discard_current?} a .bimc project (and the .bimcraft of earlier versions), or an .ifc read into a new one, as \
+        "{path, as_template?, discard_current?} an .arch project, or an .ifc read into a new one, as \
          large as the memory the machine has free allows (8 times a project's size, 14 times an IFC's; without the apps' meter, under 256 \
          and 512 MiB) (its `elements` by category, `generic` the components of IFC classes OpenArchiStudio has no element for, `skipped` what was \
          left out and why). The current project is saved to its own file first when it has unsaved changes (one that has never been \
@@ -182,7 +182,7 @@ pub static ALL: &[Command] = &[
         "insert",
         ui_msg!("Insert from File"),
         &[],
-        "{path, ids?: [id, …], same_parameters?: [name, …]} elements of another project (.bimc, .bimcraft or .ifc) brought into this one: those `ids` names \
+        "{path, ids?: [id, …], same_parameters?: [name, …]} elements of another project (.arch or .ifc) brought into this one: those `ids` names \
          (their ids there), else all of them, and what they point at that this project hasn't (a level not asked for is \
          this project's of the same name, where it has one). A whole file reuses a level of the same name only at the same \
          elevation, when the source level has default settings, no viewport on a sheet and no primary plan of its own. \
@@ -199,7 +199,7 @@ pub static ALL: &[Command] = &[
         "link",
         ui_msg!("Link Model"),
         &["LK"],
-        "{path, name?, at?: [x, y], angle?: degrees, by?: manual|base|shared, location?} another project (.bimc, .bimcraft or .ifc) \
+        "{path, name?, at?: [x, y], angle?: degrees, by?: manual|base|shared, location?} another project (.arch or .ifc) \
          shown in this one as a reference that \
          can't be edited, as Revit's Link Revit: its walls, floors, roofs, columns, stairs and the rest of what it builds are \
          drawn in the plans, sections and 3D views, halftone, and snapped to; nothing of it is selected, scheduled, checked or \
@@ -226,7 +226,7 @@ pub static ALL: &[Command] = &[
         "reload_from",
         ui_msg!("Reload From"),
         &[],
-        "{id, path} Reload From, as Manage Links has it: the file `path` (a .bimc, .bimcraft or .ifc) read in place of the one \
+        "{id, path} Reload From, as Manage Links has it: the file `path` (an .arch or .ifc) read in place of the one \
          link `id` reads, for every link of that file, each staying where it stands and loaded again if it was unloaded. A \
          relative `path` is relative to this project's file. A file that can't be read changes nothing. Returns `path`, \
          `links` (their names) and `elements`, how many the file holds",
@@ -307,7 +307,7 @@ pub static ALL: &[Command] = &[
     other_files(
         "save",
         ui_msg!("Save"),
-        "{path?, ifc_origin?, compress?} .bimc saves the project (Save As with a path); .bimt saves it as a template, which `open` starts \
+        "{path?, ifc_origin?, compress?} .arch saves the project (Save As with a path); .bimt saves it as a template, which `open` starts \
          a new project from, and the project keeps its own file (the reply says `template: true`): compact JSON, \
          or with `compress: true` the same JSON in a zip of one entry, `project.json`, deflated on every core (several times \
          smaller, slower to save and open; a .json path is always plain; `open` reads either); .ifc exports IFC4, its \
@@ -6060,7 +6060,7 @@ mod max_file_tests {
         // Issue #264: an IFC file of 282,607,463 bytes was refused as too large; a project or a family keeps its 256 MiB.
         assert!(max_file("ifc") > 282_607_463);
         assert_eq!(max_file("ifc"), 512 << 20);
-        for other in ["bimcraft", "json", "", "ifczip", "IFC"] {
+        for other in ["arch", "json", "", "ifczip", "IFC"] {
             assert_eq!(max_file(other), MAX_FILE, "{other}");
         }
     }
@@ -6128,8 +6128,8 @@ pub(crate) fn new_at(
     stories: crate::model::StorySettings,
 ) -> R {
     let c = "new";
-    if !matches!(ext(file).as_str(), "bimc" | "bimcraft" | "json") {
-        return Err(bad(c, format!("{}: a project is .bimc, .bimcraft or .json; a template is made with `save`", file.display())));
+    if !matches!(ext(file).as_str(), crate::files::PROJECT | "json") {
+        return Err(bad(c, format!("{}: a project is .arch or .json; a template is made with `save`", file.display())));
     }
     if file.exists() && !overwrite {
         return Err(bad(c, format!("{} exists; pass overwrite: true", file.display())));
@@ -6327,7 +6327,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
         for e in i.model.elements.values() {
             *counts.entry(e.category()).or_default() += 1;
         }
-        // What came in as generic components, of the IFC classes BIMCraft has no element for.
+        // What came in as generic components, of the IFC classes OpenArchiStudio has no element for.
         let generic = i
             .model
             .elements
@@ -6342,7 +6342,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     stage(ui_msg!("Reading the file"));
     let bytes = std::fs::read(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
     // A project in its container takes what its JSON does: held to the memory there is for that, or to the fixed size.
-    let inflated = crate::bimc::is_zip(&bytes).then(|| crate::bimc::inflated_size(&bytes)).flatten();
+    let inflated = crate::project_file::is_zip(&bytes).then(|| crate::project_file::inflated_size(&bytes)).flatten();
     let budget = match inflated {
         Some(json) => match memory::Budget::start(json, memory::PROJECT) {
             Ok(Some(b)) => b,
@@ -6357,8 +6357,8 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let budget = budget.watched(progress.clone());
     let most = budget.left().unwrap_or(MAX_FILE);
     stage(ui_msg!("Unpacking the project"));
-    let text =
-        crate::bimc::unpack(bytes, most).map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
+    let text = crate::project_file::unpack(bytes, most)
+        .map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
     let (mut m, left_out) = Model::read_within(&text, &budget).map_err(|e| match budget.check() {
         Ok(()) => bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())),
         Err(_) => bad(c, format!("{}: {e}", path.display())),
@@ -6398,7 +6398,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     if template {
         reply["template"] = json!(true);
     }
-    // A formula saying a name its family lacks, which this BIMCraft refuses a command making: the file opens, saying so.
+    // A formula saying a name its family lacks, which this OpenArchiStudio refuses a command making: the file opens, saying so.
     let mut warnings: Vec<String> = repairs;
     warnings.extend(s.model.families.iter().flat_map(|(n, f)| f.unknown_names().into_iter().map(move |w| format!("family `{n}`: {w}"))));
     if !warnings.is_empty() {
@@ -6865,7 +6865,7 @@ fn export_assets(s: &mut Session, p: &Value) -> R {
     }
     let (bytes, counts) = crate::bima::export(&s.model, &sel).map_err(|e| bad(c, e))?;
     let full = beside(s, &path);
-    crate::bimc::write(&full, &bytes).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
+    crate::project_file::write(&full, &bytes).map_err(|e| bad(c, format!("{}: {e}", full.display())))?;
     let mut reply = json!({"path": full.to_string_lossy()});
     for (kind, n) in counts {
         reply[kind] = json!(n);
@@ -6929,8 +6929,11 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         }
     }
     let format = ext(&path);
+    if crate::files::is_legacy_project(&path) {
+        return Err(bad(c, "Legacy projects are read-only. Save as .arch to keep your changes."));
+    }
     if format == "pln" {
-        return Err(bad(c, "Archicad PLN is read-only. Save the project as a .bimc file."));
+        return Err(bad(c, "Archicad PLN is read-only. Save the project as an .arch file."));
     }
     let options = crate::export::Options { ifc_origin: ifc_origin(c, p)?, ..Default::default() };
     if format == "ifc" {
@@ -6969,14 +6972,14 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
     let compressed = write_project(s, c, p, &path)?;
     // A template is a copy for new projects to start from: the project still saves to its own file.
     if format == crate::files::TEMPLATE {
-        return Ok(json!({"path": path, "format": "bimcraft", "compressed": compressed, "template": true}));
+        return Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "template": true}));
     }
     // A read-only session writes a copy: the file it writes is not the project's own, and its own stays unsaved.
     if s.read_only.is_none() {
         s.path = Some(path.clone());
         s.mark_saved();
     }
-    Ok(json!({"path": path, "format": "bimcraft", "compressed": compressed, "saved": true}))
+    Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "saved": true}))
 }
 
 /// The project written to `path` as `save` and `autosave` write it: its JSON compact, zipped where `p` says `compress: true` and
@@ -6990,9 +6993,9 @@ fn write_project(s: &Session, c: &str, p: &Value, path: &Path) -> Result<bool, S
     };
     let text = s.model.to_json().map_err(|e| bad(c, e))?;
     if compress {
-        let bytes = crate::bimc::pack(&text, 6).map_err(|e| bad(c, e))?;
+        let bytes = crate::project_file::pack(&text, 6).map_err(|e| bad(c, e))?;
         drop(text);
-        crate::bimc::write(path, &bytes).map_err(|e| bad(c, e))?;
+        crate::project_file::write(path, &bytes).map_err(|e| bad(c, e))?;
     } else {
         crate::autosave::atomic_write(path, &text).map_err(|e| bad(c, e))?;
     }
@@ -7180,7 +7183,7 @@ fn autosave(s: &mut Session, p: &Value) -> R {
     }
     // As large as the project is: `recover` opens it held to the memory that's free, as `open` does.
     let compressed = write_project(s, "autosave", p, &path)?;
-    Ok(json!({"path": path, "format": "bimcraft", "compressed": compressed}))
+    Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed}))
 }
 
 fn recover(s: &mut Session, p: &Value) -> R {
@@ -9450,7 +9453,7 @@ fn within(c: &str, p: &Value, key: &str, default: f64, lo: f64, hi: f64) -> Resu
 }
 
 /// A choice among `names`, as text; `default` when absent.
-/// A set of rules an electrical command follows: the project's (its code, amendments and changes), or one of BIMCraft's library.
+/// A set of rules an electrical command follows: the project's (its code, amendments and changes), or one of OpenArchiStudio's library.
 enum Held<T: 'static> {
     Project(Box<T>),
     Library(&'static T),
@@ -9467,7 +9470,7 @@ impl<T> std::ops::Deref for Held<T> {
 }
 
 /// The rules of electrical section `key` a command follows: the project's where `param` names none or names the project's own
-/// (`name` says a set's name), else BIMCraft's of that name, from `all`. `own_only` takes the project's only where one of its
+/// (`name` says a set's name), else OpenArchiStudio's of that name, from `all`. `own_only` takes the project's only where one of its
 /// codes or changes holds the section, not the library's (a utility's method, which no project follows by default).
 fn held<T: serde::de::DeserializeOwned>(
     s: &Session,
@@ -9500,7 +9503,7 @@ fn held<T: serde::de::DeserializeOwned>(
     }
 }
 
-/// The rules of electrical section `key` a command follows: the project's, else BIMCraft's.
+/// The rules of electrical section `key` a command follows: the project's, else OpenArchiStudio's.
 fn rules_of<T: serde::de::DeserializeOwned>(s: &Session, c: &str, key: &str, all: &'static [T]) -> Result<Held<T>, String> {
     held(s, c, &Value::Null, (key, ""), all, |_| "", false)?
         .ok_or_else(|| bad(c, format!("the building codes have no `{key}` section (Manage > Building Codes > Electrical)")))
@@ -10185,7 +10188,7 @@ fn building_demand(s: &mut Session, p: &Value) -> R {
     let names = || bd::methods().iter().map(|m| m.standard.as_str()).collect::<Vec<_>>().join(", ");
     let utilities = || bd::methods().iter().flat_map(|m| m.utilities.iter().map(String::as_str)).collect::<Vec<_>>().join(", ");
     // The project's method (its utility's amendment or its country's code, as it changed them) where it names none, or names
-    // the project's own; else BIMCraft's by the standard's or the utility's name.
+    // the project's own; else OpenArchiStudio's by the standard's or the utility's name.
     let project = s.model.section_as::<bd::Method>(crate::codes::Discipline::Electrical, "building_demand").filter(|(_, own)| *own);
     let project = project.map(|(m, _)| m);
     let (standard_asked, utility_asked) = (string(c, p, "standard")?, string(c, p, "utility")?);
@@ -10195,7 +10198,7 @@ fn building_demand(s: &mut Session, p: &Value) -> R {
     use crate::codes::{Identity, MethodFor};
     let who = standard_asked.as_deref().map(Identity::Standard).or(utility_asked.as_deref().map(Identity::Utility));
     // Of the project's amendments' own methods, wherever they stand, the one on top for the standard or utility asked (a
-    // utility under another answers by its own), the project's or BIMCraft's: a copy under BIMCraft's own is passed over.
+    // utility under another answers by its own), the project's or OpenArchiStudio's: a copy under OpenArchiStudio's own is passed over.
     // A layer over it whose method for it can't be read is refused, not passed over; naming neither, the one on top.
     let on_top = s
         .model
@@ -10208,7 +10211,7 @@ fn building_demand(s: &mut Session, p: &Value) -> R {
     let m: Held<bd::Method> = match who {
         Some(w) => match project.filter(|m| m.is_for(&w)).map(|m| (m, true)).or(on_top) {
             Some((m, true)) => Held::Project(Box::new(m)),
-            // BIMCraft's on top, for a utility: its method of that standard.
+            // OpenArchiStudio's on top, for a utility: its method of that standard.
             Some((m, false)) if matches!(w, Identity::Utility(_)) && bd::methods().iter().any(|x| x.standard == m.standard) => {
                 Held::Library(
                     bd::methods().iter().find(|x| x.standard == m.standard).ok_or_else(|| bad(c, format!("no method `{}`", m.standard)))?,
@@ -10492,7 +10495,7 @@ fn demand(s: &mut Session, p: &Value) -> R {
         )
     })?;
     // The utility's method, of the layers that hold one for it (its service entrance, by its id or a member's, or its unit
-    // demand, the project's or BIMCraft's), the one on top: never another utility's layered with it, never a version under
+    // demand, the project's or OpenArchiStudio's), the one on top: never another utility's layered with it, never a version under
     // another of its own. A member of a group of utilities answers by its group's methods too (its unit demand is the group's).
     let asked = Identity::Utility(&utility);
     let groups: Vec<String> = s
@@ -10527,7 +10530,7 @@ fn demand(s: &mut Session, p: &Value) -> R {
     }
     let project = unit.and_then(|(u, source, own, _)| match own {
         true => Some((u, source.unwrap_or_else(|| "changed in this project".into()))),
-        // BIMCraft's on top: its own, with its own source.
+        // OpenArchiStudio's on top: its own, with its own source.
         false => d::find(&utility).cloned(),
     });
     if project.is_none()
@@ -11279,7 +11282,7 @@ fn bath_volumes(s: &mut Session, p: &Value) -> R {
 fn hydrant_size(s: &mut Session, p: &Value) -> R {
     use crate::hydrant;
     let c = "hydrant_size";
-    // The project's rules: its plumbing code's Hydrants (CBPMESP IT 22 in BIMCraft's library).
+    // The project's rules: its plumbing code's Hydrants (CBPMESP IT 22 in OpenArchiStudio's library).
     let rules = s.model.rules::<hydrant::HydrantRules>();
     let keys: Vec<&str> = rules.types.iter().map(|t| t.key.as_str()).collect();
     let columns = rules.reserve.len().max(1) as f64;
@@ -12012,7 +12015,7 @@ fn point_cloud(s: &mut Session, p: &Value) -> R {
 const INDEX_BYTES: u64 = 64 << 20;
 
 /// Where `point_cloud` builds the index of scan `name` from `paths`, as its `index` says, if it does: in a folder beside the
-/// project named for it, `house_clouds/` beside `house.bimc`; beside the scan's first file while the project has none.
+/// project named for it, `house_clouds/` beside `house.arch`; beside the scan's first file while the project has none.
 fn index_at(s: &Session, c: &str, p: &Value, paths: &[PathBuf], name: &str) -> Result<Option<PathBuf>, String> {
     let wanted = match p.get("index") {
         None | Some(Value::Null) => None,
@@ -12039,7 +12042,7 @@ fn index_at(s: &Session, c: &str, p: &Value, paths: &[PathBuf], name: &str) -> R
 }
 
 /// Where this project keeps the index of scan `name`: in the folder of indexes `cache` (the user's), named for the project and
-/// the scan; else in its folder of them beside it (`house_clouds/` beside `house.bimc`), or, while it has no file, in `scan_dir`,
+/// the scan; else in its folder of them beside it (`house_clouds/` beside `house.arch`), or, while it has no file, in `scan_dir`,
 /// beside the scan's first file.
 pub(crate) fn index_home(s: &Session, name: &str, cache: Option<&std::path::Path>, scan_dir: Option<&std::path::Path>) -> PathBuf {
     let file: String = name.chars().map(|ch| if ch.is_alphanumeric() || " -_.()".contains(ch) { ch } else { '_' }).collect();
@@ -12055,7 +12058,7 @@ pub(crate) fn index_home(s: &Session, name: &str, cache: Option<&std::path::Path
     dir.join(format!("{}.bimpc", file.trim()))
 }
 
-/// The folder of indexes beside the project at `project`: `house_clouds/` beside `house.bimc`.
+/// The folder of indexes beside the project at `project`: `house_clouds/` beside `house.arch`.
 fn clouds_folder(project: &std::path::Path) -> PathBuf {
     let stem = project.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     project.parent().map_or_else(|| PathBuf::from(format!("{stem}_clouds")), |d| d.join(format!("{stem}_clouds")))
@@ -13198,7 +13201,7 @@ fn property_line(s: &mut Session, p: &Value) -> R {
     let name = match string(c, p, "name")? {
         Some(n) => n,
         None => {
-            let word = m.language.word(bimcraft_i18n::msg!("Property Line"));
+            let word = m.language.word(openarchistudio_i18n::msg!("Property Line"));
             let taken: BTreeSet<&str> = m
                 .elements
                 .values()
@@ -13240,7 +13243,7 @@ fn toposolid(s: &mut Session, p: &Value) -> R {
     let name = match string(c, p, "name")? {
         Some(n) => n,
         None => {
-            let word = m.language.word(bimcraft_i18n::msg!("Toposolid"));
+            let word = m.language.word(openarchistudio_i18n::msg!("Toposolid"));
             let taken: BTreeSet<&str> = m
                 .elements
                 .values()
@@ -30082,7 +30085,7 @@ fn custom_standard_export(s: &mut Session, p: &Value) -> R {
     let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the .bimstd file to write, is required"))?;
     let definition =
         s.model.standards.get(&name).cloned().ok_or_else(|| bad(c, format!("there's no technical standard `{name}` of the project's")))?;
-    let file = StandardFile { format: "bimcraft-standard".into(), version: 1, standard: definition };
+    let file = StandardFile { format: "openarchistudio-standard".into(), version: 1, standard: definition };
     let text = serde_json::to_string_pretty(&file).map_err(|e| bad(c, e.to_string()))?;
     let path = crate::files::named(PathBuf::from(path), &[crate::files::STANDARD]);
     std::fs::write(&path, text).map_err(|e| bad(c, format!("writing {}: {e}", path.display())))?;
@@ -30101,7 +30104,7 @@ fn custom_standard_import(s: &mut Session, p: &Value) -> R {
     let value: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{path} isn't a .bimstd file: {e}")))?;
     let mut definition: crate::standards::StandardDefinition = if value.get("standard").is_some() {
         let format = value.get("format").and_then(Value::as_str).unwrap_or_default();
-        if format != "bimcraft-standard" {
+        if format != "openarchistudio-standard" && format != "bimcraft-standard" {
             return Err(bad(c, format!("{path} isn't an OpenArchiStudio standard file: its format is `{format}`")));
         }
         serde_json::from_value(value.get("standard").cloned().unwrap_or_default()).map_err(|e| bad(c, format!("{path}: {e}")))?

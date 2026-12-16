@@ -5,15 +5,15 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::draw::Shape;
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::sketch::Targets;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{CENTER_FRONT_BACK, Category, DimKind, DimRef, Expr, Frame, PlaneRef, REF_LEVEL};
-use bimcraft_core::geom::P2;
-use bimcraft_core::snap::{Kind, Snaps};
-use bimcraft_core::units::Units;
+use openarchistudio_core::draw::Shape;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::sketch::Targets;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{CENTER_FRONT_BACK, Category, DimKind, DimRef, Expr, Frame, PlaneRef, REF_LEVEL};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::snap::{Kind, Snaps};
+use openarchistudio_core::units::Units;
 
 use super::*;
 use crate::family::select::Picked;
@@ -113,9 +113,9 @@ fn escape_lets_go_of_the_points_then_the_tool_and_a_click_that_is_no_number_does
 fn a_sketch_is_held_to_its_size_and_a_typed_formula_is_cut() {
     let mut lines = Lines::default();
     for k in 0..1100 {
-        lines.add(bimcraft_core::sketch::SketchLine::new(P2(f64::from(k), 0.0), P2(f64::from(k), 10.0)));
+        lines.add(openarchistudio_core::sketch::SketchLine::new(P2(f64::from(k), 0.0), P2(f64::from(k), 10.0)));
     }
-    assert_eq!(lines.lines.len(), bimcraft_core::family::sketch::MAX_SKETCH);
+    assert_eq!(lines.lines.len(), openarchistudio_core::family::sketch::MAX_SKETCH);
     let long = "x".repeat(5000);
     assert!(matches!(text_expr(&long), Expr::Formula(f) if f.chars().count() <= 200));
     assert_eq!(text_expr("  "), Expr::Number(0.0));

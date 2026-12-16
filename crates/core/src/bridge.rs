@@ -1,17 +1,17 @@
 //! The bridge (issue 41): how an agent works on the project a window has open. The window, started with `--control PORT`,
-//! listens on a local port; `bimcraft-cli mcp --connect` is the MCP server of a headless session, and with a port it runs
+//! listens on a local port; `openarchistudio-cli mcp --connect` is the MCP server of a headless session, and with a port it runs
 //! its tools on the window's session instead. One JSON request a line, one JSON reply a line:
 //!
 //! - `{"token": T, "op": "hello"}` asks which app is there, what project it has open and whether agents may only read it;
 //! - `{"token": T, "op": "execute", "command": "wall", "params": {...}}` runs a command, as `Session::execute` does;
 //! - `{"token": T, "op": "script", "text": "...", "atomic": false}` runs a script (`Session::script`, or all or nothing);
 //!   with `"dry_run": true` it is tried and taken back, and the reply says what it would do (`Session::script_dry_run`);
-//! - `{"token": T, "op": "lifecycle", "action": "save|new|open", "file": "/home/u/house.bimc"}` saves, creates or opens a
+//! - `{"token": T, "op": "lifecycle", "action": "save|new|open", "file": "/home/u/house.arch"}` saves, creates or opens a
 //!   project file: the one narrow door through which an agent may replace the project, with the current one auto-saved first;
 //! - `{"token": T, "op": "catalog"}` is the command catalog, with the window's plugin commands (`Session::catalog`);
 //! - `{"token": T, "op": "context"}` reads the desktop selection and active view, answered by the window in its frame.
 //!
-//! `execute` and `script` may say `"read_only": true`: the agent's side asks to only read (`bimcraft-cli mcp --connect
+//! `execute` and `script` may say `"read_only": true`: the agent's side asks to only read (`openarchistudio-cli mcp --connect
 //! --read-only`). The reply is `{"ok": value}` or `{"error": text}`. The token is made when the window starts and kept in a file
 //! only the user can read ([`Entry`]), so another user's process on the machine, or a web page that tries the port, is turned
 //! away. An agent never replaces the window's project ([`REFUSED`]), and while the user lets agents only read it
@@ -46,13 +46,14 @@ pub const LET_EDIT: &str = "the user lets agents edit it in the window, with Fil
 
 /// What a refusal says when the agent's own side asked to only read.
 pub const ASKED: &str =
-    "this agent's connection asked to only read it (bimcraft-cli mcp --connect --read-only): connect without --read-only to edit";
+    "this agent's connection asked to only read it (openarchistudio-cli mcp --connect --read-only): connect without --read-only to edit";
 
 /// The file the window leaves its port and token in, in the folder of the user's favorites.
 pub const FILE: &str = "bridge.json";
 
 /// A headless session has neither a desktop selection nor an active view.
-pub const NO_CONTEXT: &str = "desktop context requires a connected window: start bimcraft --control 0 and use bimcraft-cli mcp --connect";
+pub const NO_CONTEXT: &str =
+    "desktop context requires a connected window: start OpenArchiStudio --control 0 and use openarchistudio-cli mcp --connect";
 
 /// A request, read.
 #[derive(Debug, PartialEq)]
@@ -235,7 +236,7 @@ fn answer(session: &mut Session, request: &Request, access: Access) -> Result<Va
     match request {
         Request::Context => Err(NO_CONTEXT.into()),
         Request::Hello => Ok(json!({
-            "app": "bimcraft",
+            "app": "openarchistudio",
             "version": env!("CARGO_PKG_VERSION"),
             "project": session.model.name,
             "read_only": access == Access::Read,
@@ -423,7 +424,7 @@ mod tests {
         assert_eq!(walls(&s), 1);
         // hello says what is there.
         let hello = run(&mut s, &Request::Hello, Access::Edit).unwrap();
-        assert_eq!((hello["app"].as_str(), hello["project"].as_str()), (Some("bimcraft"), Some(s.model.name.as_str())));
+        assert_eq!((hello["app"].as_str(), hello["project"].as_str()), (Some("openarchistudio"), Some(s.model.name.as_str())));
         // catalog is the engine's list, and the window's plugin commands with it.
         let catalog = run(&mut s, &Request::Catalog, Access::Edit).unwrap();
         assert!(catalog.as_array().is_some_and(|list| list.iter().any(|c| c["id"] == json!("wall"))));
@@ -502,7 +503,7 @@ mod tests {
         assert!(run(&mut s, &script("inspect\nschedule {\"category\": \"walls\"}", true), Access::Read).is_ok());
         // Replacing the project is refused whatever the window lets, and says what the user does instead.
         for access in [Access::Edit, Access::Read] {
-            let e = run(&mut s, &execute("open", json!({"path": "/nowhere.bimcraft"})), access).unwrap_err();
+            let e = run(&mut s, &execute("open", json!({"path": "/nowhere.arch"})), access).unwrap_err();
             assert!(e.contains("would replace the project") && e.contains("File > Open"), "{e}");
         }
         // Let edit, the same agent's edit goes through.
@@ -549,11 +550,11 @@ mod tests {
 
     #[test]
     fn lifecycle_saves_creates_and_opens_a_file_with_the_current_project_saved_first() {
-        let dir = std::env::temp_dir().join(format!("bimcraft-bridge-lifecycle-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-bridge-lifecycle-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let a = dir.join("a.bimc");
-        let b = dir.join("b.bimc");
+        let a = dir.join("a.arch");
+        let b = dir.join("b.arch");
         let lifecycle = |action, file: &std::path::Path, discard_current| Request::Lifecycle {
             action,
             file: Some(file.to_path_buf()),
@@ -569,7 +570,7 @@ mod tests {
             Ok(lifecycle(Lifecycle::New, &a, false))
         );
         assert!(matches!(
-            parse(&json!({"token": T, "op": "lifecycle", "action": "open", "file": "house.bimc"}).to_string(), T),
+            parse(&json!({"token": T, "op": "lifecycle", "action": "open", "file": "house.arch"}).to_string(), T),
             Err(Error::Request(why)) if why.contains("absolute")
         ));
         assert!(matches!(
@@ -598,14 +599,14 @@ mod tests {
         assert!(e.contains("write over the project's own file") && e.contains("read-only for agents"), "{e}");
         assert!(std::sync::Arc::ptr_eq(&kept, &s.model));
         // A copy is not the project's file: a read-only agent may write it and the session keeps its own.
-        run(&mut s, &lifecycle(Lifecycle::Save, &dir.join("copy.bimc"), false), Access::Read).unwrap();
+        run(&mut s, &lifecycle(Lifecycle::Save, &dir.join("copy.arch"), false), Access::Read).unwrap();
         assert!(s.path.as_deref() == Some(a.as_path()) && std::sync::Arc::ptr_eq(&kept, &s.model));
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn the_file_keeps_a_port_and_a_token_for_the_user_alone_and_is_removed_only_by_its_own_window() {
-        let dir = std::env::temp_dir().join(format!("bimcraft-bridge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-bridge-{}", std::process::id()));
         let path = dir.join("nested").join(FILE);
         let entry = Entry { port: 40123, token: "abc".into() };
         assert_eq!(read_entry(&path), None, "no file");

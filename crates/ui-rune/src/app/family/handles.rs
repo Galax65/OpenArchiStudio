@@ -3,10 +3,10 @@
 //! click. The press that is none of theirs goes on to the view's own handlers. What a handle is and what a drag comes to is
 //! `family::handles`'s; this reaches the document shown and says what was refused in the strip.
 
-use bimcraft_core::family::PivotAt;
-use bimcraft_core::family::PivotPoint;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::PivotAt;
+use openarchistudio_core::family::PivotPoint;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
 use crate::app::{App, CLICK};
 use crate::family::dims::Tool;

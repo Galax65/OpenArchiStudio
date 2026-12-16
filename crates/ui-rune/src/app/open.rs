@@ -51,7 +51,7 @@ impl App {
     }
 
     /// Opens the first view of a kind by its short name (`section`, `elevation`, `sheet`, `schedule`, `ceiling`, `3d`): what the
-    /// measurement starts a window on (`BIMCRAFT_RUNE_VIEW`). False for another name, or a project with none of that kind.
+    /// measurement starts a window on (`OPENARCHISTUDIO_RUNE_VIEW`). False for another name, or a project with none of that kind.
     pub fn open_named(&mut self, name: &str) -> bool {
         let first = |group: &str| self.views.groups.iter().find(|g| g.label == group).and_then(|g| g.entries.first()).map(|e| e.kind);
         let kind = match name {

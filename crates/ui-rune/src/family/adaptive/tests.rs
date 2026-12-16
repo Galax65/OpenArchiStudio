@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::adaptive::{Definition, Evaluated, Evaluation, Host, Operation, WorkPlane, four_point_panel};
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::{CENTER_FRONT_BACK, Category, PlaneRef, Planes, REF_LEVEL};
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::adaptive::{Definition, Evaluated, Evaluation, Host, Operation, WorkPlane, four_point_panel};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::{CENTER_FRONT_BACK, Category, PlaneRef, Planes, REF_LEVEL};
+use openarchistudio_core::view3d::P3;
 
 use super::modeller::orthogonal_cursor;
 use super::*;
@@ -162,7 +162,7 @@ fn what_the_core_refuses_to_a_click_or_to_make_adaptive_comes_back_in_its_words(
     make_adaptive(&mut rig.d, &[hosted, free.clone()]).expect("the free point is taken");
     assert_eq!(rig.d.number(&free), Some(1));
     // A click on a work plane that has gone is refused in the core's words, and places nothing.
-    rig.m.work_plane = WorkPlane::Point { point: "gone".into(), plane: bimcraft_core::adaptive::Plane::Xy };
+    rig.m.work_plane = WorkPlane::Point { point: "gone".into(), plane: openarchistudio_core::adaptive::Plane::Xy };
     let before = rig.d.clone();
     let why = rig.click_with([500., 500., 0.], false, false).expect_err("no point is placed on a plane that has gone");
     assert!(why.contains("gone"), "{why}");
@@ -237,7 +237,7 @@ fn a_point_clicked_near_another_snaps_onto_it_and_a_chain_of_one_point_does_not_
     rig.click([500., 500., 0.]);
     let parent = rig.d.nodes[0].id.clone();
     // Drawn on the parent's own XY plane, clicked a few points off it: on it exactly, no offset.
-    rig.m.work_plane = WorkPlane::Point { point: parent.clone(), plane: bimcraft_core::adaptive::Plane::Xy };
+    rig.m.work_plane = WorkPlane::Point { point: parent.clone(), plane: openarchistudio_core::adaptive::Plane::Xy };
     let near = rig.at([500., 500., 0.]);
     let (r, at) = (rig.r(), (near.0 + 4.0, near.1 - 3.0));
     rig.m.click(&mut rig.d, &r, Planes::default(), at, false, false).expect("a click");

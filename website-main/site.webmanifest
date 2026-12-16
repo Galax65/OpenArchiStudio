@@ -1,6 +1,6 @@
 {
-  "name": "BIMCraft",
-  "short_name": "BIMCraft",
+  "name": "OpenArchiStudio",
+  "short_name": "OpenArchiStudio",
   "description": "Free, open-source BIM software.",
   "start_url": "/",
   "display": "browser",

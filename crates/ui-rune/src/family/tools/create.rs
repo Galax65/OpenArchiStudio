@@ -3,13 +3,13 @@
 //! connector of each kind with what it needs to be whole (made where egui's buttons make them, for Properties to give their numbers), and
 //! an instance of a nested family put on a work plane by a click. Pure: each makes the part, and `edit::put` makes the draft hold it.
 
-use bimcraft_core::family::views::{Side, Staged, Which, new_line, new_plane};
-use bimcraft_core::family::{
+use openarchistudio_core::family::views::{Side, Staged, Which, new_line, new_plane};
+use openarchistudio_core::family::{
     CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Connector, ConnectorKind, ConnectorSystem, Domain, Expr, Family, Flow, Frame, Load,
     NestedInstance, PlaneRef, REF_LEVEL, RefLine, RefPlane, Symbol, nested,
 };
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 use serde_json::json;
 
 use crate::lang::t;

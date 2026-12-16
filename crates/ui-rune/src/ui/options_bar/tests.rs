@@ -1,6 +1,6 @@
 //! The Options Bar driven as a person drives it, headless: the tool picked, the bar over the plan, a tap on a list and on one of its options.
 
-use bimcraft_core::model::Location;
+use openarchistudio_core::model::Location;
 use rune::{Env, Runtime};
 
 use crate::app::App;

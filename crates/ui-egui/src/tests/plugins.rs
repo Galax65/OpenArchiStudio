@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use bimcraft_core::sample::SAMPLE;
-use bimcraft_plugin::Plugins;
+use openarchistudio_core::sample::SAMPLE;
+use openarchistudio_plugin::Plugins;
 use serde_json::json;
 
 use crate::plugins::{ReportFormat, report_parts};
@@ -13,7 +13,7 @@ use super::*;
 /// A folder whose module is the sample plugin's build named beside it: the app's own `refresh` then finds it,
 /// as it would a plugin a user built. Without the build it writes nothing and says so: the window's tests then skip.
 fn folder(path: &Path) -> Option<()> {
-    let module = bimcraft_plugin::testing::sample_wasm_or_skip()?;
+    let module = openarchistudio_plugin::testing::sample_wasm_or_skip()?;
     let plugin = path.join("sample");
     std::fs::create_dir_all(&plugin).unwrap();
     std::fs::write(plugin.join("sample_plugin.wasm"), module).unwrap();
@@ -35,7 +35,7 @@ fn folder(path: &Path) -> Option<()> {
 /// The window's plugins for `path`, read as the app reads them.
 /// The window with the folder's plugins, or none when the sample plugin wasn't built: a test then skips.
 fn window_with_plugins(path: &Path) -> Option<Harness<'static, BimApp>> {
-    bimcraft_plugin::testing::sample_wasm_or_skip()?;
+    openarchistudio_plugin::testing::sample_wasm_or_skip()?;
     Some(app_with_plugins(path))
 }
 
@@ -183,7 +183,7 @@ fn the_plugins_window_allows_updating_and_shows_the_channel() {
 #[test]
 fn the_update_confirmation_says_why_it_needs_a_yes() {
     let mut h = app(SAMPLE);
-    h.state_mut().plugin_update_prompt = Some(bimcraft_plugin::update::ConsentPrompt {
+    h.state_mut().plugin_update_prompt = Some(openarchistudio_plugin::update::ConsentPrompt {
         plugin: "sample".into(),
         reasons: vec!["the publisher's key changed".into(), "the new version asks for files".into()],
         ..Default::default()
@@ -229,7 +229,7 @@ fn a_plugin_function_that_needs_a_file_asks_for_it_in_the_system_dialog() {
     }));
     std::fs::write(&manifest, serde_json::to_string_pretty(&value).unwrap()).unwrap();
     let Some(mut h) = window_with_plugins(dir.path()) else { return };
-    let project = dir.path().join("Other.bimcraft");
+    let project = dir.path().join("Other.arch");
     std::fs::write(&project, h.state().session.model.to_json().unwrap()).unwrap();
 
     // Without the permission the click says what to allow and begins no dialog at all: a folder the plugin may not
@@ -284,7 +284,7 @@ fn a_new_project_keeps_the_plugins_their_tab_and_their_commands() {
     new_project(&mut h);
     assert!(h.state().session.model.name == "Project", "a new project");
     assert_eq!(h.state().plugin_tabs.len(), 1, "the plugin's tab stays");
-    assert_eq!(h.state().plugins.plugins[0].status, bimcraft_plugin::Status::Loaded);
+    assert_eq!(h.state().plugins.plugins[0].status, openarchistudio_plugin::Status::Loaded);
     assert!(h.state().session.external_command("plugin:sample:summary").is_some(), "its commands stay registered");
     assert!(h.query_by_label("Areas").is_some(), "and the tab is drawn again");
 }
@@ -418,7 +418,7 @@ fn the_plugins_window_lists_a_plugin_and_switches_it_off_so_its_tab_goes() {
     h.run();
     assert_eq!(h.state().plugin_tabs.len(), 0, "the disabled plugin's tab is gone");
     assert!(h.state().session.external_command("plugin:sample:summary").is_none());
-    assert!(h.state().plugins.plugins[0].status == bimcraft_plugin::Status::Disabled);
+    assert!(h.state().plugins.plugins[0].status == openarchistudio_plugin::Status::Disabled);
     // Switched back on, the folder is read again — this time with the built module, as an app's own read would
     // have it (`use_plugins` after the state change; the file names a module the folder doesn't keep).
     press(&mut h, "Enable");

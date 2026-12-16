@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::graphics::Detail;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::graphics::Detail;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::app::App;
@@ -117,7 +117,7 @@ fn the_pointer_over_the_piece_tints_it_and_a_drag_turns_the_camera_and_selects_n
     let at = middle(&rt);
     rt.pointer_move(at.0, at.1);
     rt.frame(0.2);
-    assert_eq!(rt.state.families.active_doc().and_then(|d| d.scene.hover), Some(bimcraft_core::family::views::Part::Form(0)));
+    assert_eq!(rt.state.families.active_doc().and_then(|d| d.scene.hover), Some(openarchistudio_core::family::views::Part::Form(0)));
     let before = rt.state.families.active_doc().and_then(|d| d.scene.orbit.camera).expect("a camera");
     rt.pointer_down(at.0, at.1);
     for k in 1..=4 {

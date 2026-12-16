@@ -11,10 +11,10 @@ mod shell;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use bimcraft_core::geo::{self, Bbox, Layers, Prefetched, Reply};
-use bimcraft_core::places;
-use bimcraft_i18n::msg;
 use egui::{Align, Button, Context, Grid, Id as UiId, Layout, Response, RichText, ScrollArea, TextEdit, Ui};
+use openarchistudio_core::geo::{self, Bbox, Layers, Prefetched, Reply};
+use openarchistudio_core::places;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -217,7 +217,7 @@ impl BimApp {
                 if offline {
                     ui.label(
                         RichText::new(t(
-                            "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none).",
+                            "This OpenArchiStudio has no network access (OPENARCHISTUDIO_NO_NETWORK is set, or it runs in a sandbox that has none).",
                         ))
                         .color(pal().error),
                     );

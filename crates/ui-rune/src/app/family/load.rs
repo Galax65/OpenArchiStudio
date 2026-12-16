@@ -49,7 +49,7 @@ impl App {
 
     /// Add to Favorites: the family kept in the user's Favorites file.
     pub fn add_family_to_favorites(&mut self, id: DocId) -> bool {
-        let favorites = self.families.favorites.clone().or_else(bimcraft_core::favorites::default_path);
+        let favorites = self.families.favorites.clone().or_else(openarchistudio_core::favorites::default_path);
         let Some(doc) = self.families.get_mut(id) else { return false };
         let result = doc.add_to_favorites(favorites.as_deref());
         self.family_result(result)

@@ -64,7 +64,7 @@ pub struct TypeDialog {
     /// The names of the category's types: what the dialog can show instead.
     pub names: Vec<String>,
     /// The project's units, to read the lengths typed here.
-    pub units: bimcraft_core::units::Units,
+    pub units: openarchistudio_core::units::Units,
     /// The type as the project holds it: what Apply compares the typed fields with.
     pub json: Value,
     pub fields: Vec<TypeField>,

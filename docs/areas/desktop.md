@@ -4,7 +4,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
 
 The Project Browser (`browser.rs`) builds its tree as `Node`s and draws it through its tab (`browser::Tab`) and its search
 (`browser::spans`, wildcards and all, a pure function with its tests): a new kind of entry is a `Node` in `browser_tree`.
-Its views, sheets and schedules come from the core's organization (`bimcraft_core::browser::organize`, the
+Its views, sheets and schedules come from the core's organization (`openarchistudio_core::browser::organize`, the
 [organization](#the-project-browsers-organization) below): `row_leaf` turns each of the core's rows into a `Node`. A row is
 drawn by `browser::tree_row`, not egui's selectable label, which pads an unhovered row one stroke less than a hovered one and
 so moved its name as the pointer came over it; the row's icon goes in front of its name, muted while what it stands for is on
@@ -39,7 +39,7 @@ does not take it; with no row to rename it falls through, and F2 opens the Floor
 
 ### The Project Browser's organization
 
-As Revit's Browser Organization and Archicad's View Map, the project (`Model::browser`, `bimcraft_core::browser`) organizes
+As Revit's Browser Organization and Archicad's View Map, the project (`Model::browser`, `openarchistudio_core::browser`) organizes
 the browser's three trees, views, sheets and schedules, one of two ways, the same for all three (`browser::Mode`). By
 parameters (the default), each tree is grouped by the scheme in force for it: a library entry (`Model::browser_schemes`,
 `library::Kind::BrowserScheme`) of up to six levels, each a field and optionally its first n characters (a sheet number's
@@ -71,7 +71,7 @@ bottom, or floating windows), apart from its drawing, so tests and the settings 
 `Palette` and its body in `palette_body`. A view's tab floats it in a window (`BimApp::floating`; `views` are the tabs and
 `front` the one the views' area shows): the active view (`BimApp::sheet`) takes the tools, any other on screen draws through
 `view_pane` as it is, with the canvas `at_rest` and `passive` set so it takes no clicks, and a click makes it active. Widget
-ids inside a view are per view (`push_id`), so two views on screen never clash. The start page is `start.rs` (`BimApp::home`; the desktop's `main` shows it when given no file, the quick access bar's Home and Ctrl+D bring it back over a project and go back to it, `BimApp::toggle_home`, and `Home::over` says there is one behind it): its tiles' pictures are drawn on a thread (`start::picture`, a project file's 3D view) and a test waits for them with `Home::settled`. Its Sample Project button (`Pending::Sample`, `BimApp::open_sample`) builds the sample house, `bimcraft_core::sample::SAMPLE`, as a project with no file, so Save asks where to put it; it goes through `guard` like New and Open, and the script's steps are not undo steps, as with `--sample`. Its Families group (New Family, its categories dropped down, and Open Family…) opens a family document over the page ([families](families.md)). File > Settings is `settings.rs`, the user's
+ids inside a view are per view (`push_id`), so two views on screen never clash. The start page is `start.rs` (`BimApp::home`; the desktop's `main` shows it when given no file, the quick access bar's Home and Ctrl+D bring it back over a project and go back to it, `BimApp::toggle_home`, and `Home::over` says there is one behind it): its tiles' pictures are drawn on a thread (`start::picture`, a project file's 3D view) and a test waits for them with `Home::settled`. Its Sample Project button (`Pending::Sample`, `BimApp::open_sample`) builds the sample house, `openarchistudio_core::sample::SAMPLE`, as a project with no file, so Save asks where to put it; it goes through `guard` like New and Open, and the script's steps are not undo steps, as with `--sample`. Its Families group (New Family, its categories dropped down, and Open Family…) opens a family document over the page ([families](families.md)). File > Settings is `settings.rs`, the user's
 `settings.json` beside the favorites (`BimApp::use_settings`, which the desktop's `main` calls; tests never write it unless
 they hand it a file): what it keeps is `Settings`, written when it changes, between drags; a setting still to come goes on
 its page greyed out (`later`).
@@ -83,7 +83,7 @@ desktop (`own_window.rs`, an egui immediate viewport), so it can be dragged off 
 the system's title bar, on any system (`own_window::borderless`: no decorations, and on macOS no title bar, title or traffic
 lights either): each draws its own header, whose ground moves the window by the system's own move (`StartDrag`), so the
 system's snapping works, and thin zones along its edges resize it (`BeginResize` on Windows and Linux; macOS can't be asked,
-so there the window follows the pointer, `own_window::resized`). While BIMCraft has the focus its windows lie over the main
+so there the window follows the pointer, `own_window::resized`). While OpenArchiStudio has the focus its windows lie over the main
 one (`WindowLevel::AlwaysOnTop`); while another app has it they are ordinary windows. A floating view's header has Full Screen,
 Minimize (the system's), Dock (back onto the tab bar) and Close, and the system's close (Alt+F4, Cmd+W) closes it as Close does; the
 keys typed in it that nothing there took go to the main window's next frame (`BimApp::forwarded`, `raw_input_hook`), so
@@ -175,7 +175,7 @@ that goes on after a save (the unsaved-changes prompt's Save) is that `then`. A 
 
 An ask made while the window is drawn is queued and begun at the frame's end (`BimApp::start_dialogs`), where the frame's
 `eframe::Frame` is known: the dialog is parented with `rfd::AsyncFileDialog::set_parent`, so the window manager keeps it above
-BIMCraft and gives it the focus (issue 49). A dialog that does not answer within `DIALOG_TIMEOUT` (60 s) is let go, the status
+OpenArchiStudio and gives it the focus (issue 49). A dialog that does not answer within `DIALOG_TIMEOUT` (60 s) is let go, the status
 says so, and the next ask opens a new one; a second ask while one is still within the timeout says which dialog is open
 instead of silently doing nothing. The portal window belongs to another process and is not closed by the timeout: the user
 answers or cancels it.
@@ -187,10 +187,10 @@ still for half a second, and writes nothing for a window left as it started; `ma
 changed) is made smaller, once, in the first frame that knows the screen (`fitted`: 96% by 90% of it, never below the least a
 window can be), and centred when it has taken the size.
 
-The control port (`control.rs`, issue 41) is how an agent works on the project the window has open: `bimcraft --control PORT` binds
+The control port (`control.rs`, issue 41) is how an agent works on the project the window has open: `openarchistudio --control PORT` binds
 only 127.0.0.1, makes a token of 128 random bits and writes both to `bridge.json` beside the favorites (for the user alone; the
-window takes it away when it closes), and `bimcraft-cli mcp --connect` runs its tools on the window's session. The protocol is
-`bimcraft_core::bridge`. Generic `execute` and `script` cannot replace the project (`bridge::REFUSED`: `new`, `open`, `recover`,
+window takes it away when it closes), and `openarchistudio-cli mcp --connect` runs its tools on the window's session. The protocol is
+`openarchistudio_core::bridge`. Generic `execute` and `script` cannot replace the project (`bridge::REFUSED`: `new`, `open`, `recover`,
 `highrise`, by any name, and a script is read through before it runs), but the narrow `lifecycle` request behind the MCP tools
 `save`, `new` and `open` can: it works on a file, and `new` and `open` first save the current project to its own file when it has
 unsaved changes (one that has never been saved needs `discard_current: true`). A connection thread reads a line (at most 16 MB), checks the token, and hands the request to the
@@ -341,7 +341,7 @@ Scale (RE, `scale.rs`) is `Tool::Scale(Step)`: `Choose` while its popup asks how
 percentage and the length from one use to the next), `Base(factor)` waiting for the point that stays, `First` and `Second(a)` for
 the two points (snapped through `found`, Shift squaring the second, a line and its length following the cursor), and
 `Length(a, b)` while the popup at the second click asks the length they come to. It starts only in a plan, a ceiling plan, a
-section or an elevation and with something selected it takes (`bimcraft_core::scale::scalable`, and in a plan or a ceiling plan
+section or an elevation and with something selected it takes (`openarchistudio_core::scale::scalable`, and in a plan or a ceiling plan
 `scale::in_plan`'s model elements too: `BimApp::scale_takes`; `BimApp::scale_refused` says why not), and runs the core's
 `scale_elements` in the view's own terms, so a section's detail lines scale by its along and up; a section sends only its
 annotation, since its points aren't a plan's. In a plan the model elements are laid out bigger or smaller at their heights:
@@ -377,7 +377,7 @@ in the canvas's hover ink before a click, so a face and a centre line are told a
 riser, tread and width.
 With Modify (and in a sketch, a family document's plan or elevation, and the 3D view) `Tab` lights the tangent chain of the
 line under the pointer: every line joined to it at a shared end, corners included, the whole rectangle or closed contour at once
-(`bimcraft_core::chain::tangent_chain`, `Canvas::chain_candidates`). Where three or more lines meet, the chain takes the
+(`openarchistudio_core::chain::tangent_chain`, `Canvas::chain_candidates`). Where three or more lines meet, the chain takes the
 straightest continuation and does not branch; a T junction or a crossing in the middle joins nothing. A chain keeps to its
 own category, so a detail line never joins a wall or a grid, a reference line never joins a plane, and only what the view
 draws is in it. The first `Tab` lights the chain, the next the line alone and the next line's chain, `Shift+Tab` steps back,
@@ -449,8 +449,8 @@ it raises or lowers the eye, about the middle of the picture, while the window h
 view, and only a 3D one: plans, sections and sheets it leaves alone, and a 3D view drawn beside the active one too. A camera
 view's position is written back once the cap rests, and wheel turns 3DxWare may make of the cap are ignored while it moves. The
 desktop app starts its reader (`BimApp::space_mouse`, Windows only for now), which reads the device's HID reports itself (with
-3DxWare running too, while its profile for BIMCraft passes the axes on as `HIDMultiAxis_*`), the axes found in its report
-descriptor (`spacemouse/descriptor.rs`). With `BIMCRAFT_SPACEMOUSE_LOG=<file>` the reader logs what it found and every report.
+3DxWare running too, while its profile for OpenArchiStudio passes the axes on as `HIDMultiAxis_*`), the axes found in its report
+descriptor (`spacemouse/descriptor.rs`). With `OPENARCHISTUDIO_SPACEMOUSE_LOG=<file>` the reader logs what it found and every report.
 
 A window selected alone in Modify has a contrasting perimeter and its mark above the head in 3D.
 Dragging its body slides it along and up its straight host wall. Shift holds the sill at its starting height,
@@ -490,7 +490,7 @@ of an edge or a point on a face, whatever the work plane: each segment's length 
 along each axis (`dims3d::reading`). A click on the first point of three or more closes it, and if they lie in one plane its area
 reads too (`dims3d::chain_reading`); Enter ends a chain, Esc clears it. Trim/Extend works in the 3D view as in a plan (`BimApp::trim_click`).
 
-Startup (`apps/bimcraft/src/startup.rs`). A release build on Windows has no console, so a start that fails must say itself: `bimcraft.log`
+Startup (`apps/openarchistudio/src/startup.rs`). A release build on Windows has no console, so a start that fails must say itself: `openarchistudio.log`
 and `graphics.json` sit beside the favorites (`startup::Files::beside`). `startup::begin` runs once the arguments are read (never for
 `--version` or `--help`, which return before it), writes the log's first line and the panic hook, and picks the graphics for this start
 (`Mark`: the choice, and whether the last start finished). A start is marked unfinished until its window has stayed up for `SURVIVE` (15 s)
@@ -501,13 +501,13 @@ reordering the ladder cannot change what a kept mark means; 0.8.0's marks (`"cho
 entries in the interface's PO catalogs). `WGPU_BACKEND` set by the user switches all of it off. A new way for the start to fail goes through `startup::note`, not `eprintln!` alone.
 
 Frame pacing (`ui-egui/src/pacing.rs`). On Linux and macOS the system's vertical sync paces the window (wgpu's `AutoVsync`). On Windows it
-held the window to a fraction of the screen's rate: measured with `bimcraft --bench` on the highrise (Radeon RX 590, 59 Hz, 2026-11-15), a
+held the window to a fraction of the screen's rate: measured with `openarchistudio --bench` on the highrise (Radeon RX 590, 59 Hz, 2026-11-15), a
 frame the window made in 2 to 4 ms came every 31 ms over Vulkan, every 33 to 47 ms over OpenGL and every 265 ms over DirectX 12, whatever the
 frame latency or the timer's resolution, and every 1.3 to 3.6 ms without vsync. So on Windows (`pacing::system_policy`) the window starts
 with `AutoNoVsync`, switches to Mailbox once its card is known to be DirectX 12 (`present_for`: it never tears; over Vulkan and OpenGL
 `AutoNoVsync` is Immediate, which may tear), and `BimApp::frames` sleeps at the start of each frame (`logic`, its first pass only: egui's
 sizing pass comes at once) so that frames come no closer than the monitor's refresh (`Pacer`, the rate asked of winit once a second,
-60 Hz where it doesn't say). eframe counts that wait in the frame's `cpu_usage`; the benchmark's `cpu_ms` leaves it out (`Pacer::slept`). Every step of the same benchmark then ran at 16.9 to 17.0 ms on every backend. `BIMCRAFT_VSYNC=1` keeps the
+60 Hz where it doesn't say). eframe counts that wait in the frame's `cpu_usage`; the benchmark's `cpu_ms` leaves it out (`Pacer::slept`). Every step of the same benchmark then ran at 16.9 to 17.0 ms on every backend. `OPENARCHISTUDIO_VSYNC=1` keeps the
 driver's vsync, to compare. The tests have no pacer (`frames: None`). The core's own times on Windows matched Linux's (`docs/performance.md`), so
 a Windows-only slowness is to be looked for in presentation first: run the benchmark and compare the frames' interval with their `cpu_ms`.
 
@@ -524,9 +524,9 @@ start to the next (a gap of over 1.5 s is a pause, not a cost), and frames no cl
 followed by 400 ms of rest, never more than a second. Input that comes meanwhile is gathered into the next frame, and `BimApp::pace`
 still cuts it after a click, so a click lands where it was made. Settings > Performance > Frame rate limit (Automatic, 60, 30, 15, 10;
 `frame_limit` in `settings.json`, `pacing::Limit`) caps the rate on any adapter; on Linux, where vsync paces a card, a limit makes the
-pacer wait too (`Pacer::active`). `BIMCRAFT_SOFTWARE=1` draws on a software adapter anyway (DirectX 12's WARP on Windows; on Linux
+pacer wait too (`Pacer::active`). `OPENARCHISTUDIO_SOFTWARE=1` draws on a software adapter anyway (DirectX 12's WARP on Windows; on Linux
 lavapipe where Mesa has it), to reproduce a machine with no card, or for a user whose driver is broken; like `WGPU_BACKEND` it is never
-kept. wgpu's, egui-wgpu's and eframe's own warnings now reach `bimcraft.log` (`apps/bimcraft/src/wgpu_log.rs`: the first 20 of a start,
+kept. wgpu's, egui-wgpu's and eframe's own warnings now reach `openarchistudio.log` (`apps/openarchistudio/src/wgpu_log.rs`: the first 20 of a start,
 then one line a minute counting the rest), and the frames whose surface wgpu couldn't give are counted (`on_surface_status`,
 `pacing::surface_failures`) and reported by the benchmark per step and in all (`surface_failures`). Not changed, for now: dithering
 (egui-wgpu's renderer is made before the adapter is known, so it would mean choosing the adapter before the window); the 3D view's CPU
@@ -535,7 +535,7 @@ fix follows.
 
 The window drawn on the processor (`ui-egui/src/software/`). WARP's cost is emulating a whole Direct3D 12 device, not egui's few
 triangles, so where the machine has no graphics card the window doesn't use wgpu at all. `main` chooses before the window opens
-(`software::choose`): `BIMCRAFT_RENDERER=software` or `gpu` (the user's, logged, never kept); else Settings > Performance > Drawing
+(`software::choose`): `OPENARCHISTUDIO_RENDERER=software` or `gpu` (the user's, logged, never kept); else Settings > Performance > Drawing
 (Automatic, Graphics card, Processor: `drawing` in `settings.json`, read at the next start); else the processor when the graphics
 ladder reached its last rung, `software` (`startup.rs`: every backend died; a 0.12.0 mark that ended on OpenGL moves on to it);
 else wgpu lists the adapters (`software::adapters`, no device made) and the processor draws when every one is a software one or
@@ -574,7 +574,7 @@ a body that fitted its rows grew over a few frames, and a click meant for one ro
 ### Archicad profile
 
 Choose **File > Settings > User Interface > Archicad**. The project keeps its units, language and names.
-The menu bar opens BIMCraft's command panels. **Tools** includes the other disciplines, plugins and keyboard settings.
+The menu bar opens OpenArchiStudio's command panels. **Tools** includes the other disciplines, plugins and keyboard settings.
 The next row has file, editing and view commands. The Info Box below it follows the tool or selection.
 Use the type picker to change type and the button beside it to edit the type. The toolbox on the left has folding groups. **Marquee** starts a selection
 rectangle on the plan even over an element. **Pointer** restores picking and dragging.
@@ -589,25 +589,25 @@ Pick a preset from the project scale menu on the title bar. Use **Edit Tools** t
 **Done** saves the changes in the active preset.
 The family editor keeps its own ribbon.
 
-The settings file stores this palette arrangement separately from the one shared by BIMCraft and Rev.
+The settings file stores this palette arrangement separately from the one shared by OpenArchiStudio and Rev.
 **Reset Palette Layout** restores the current profile's panels. See [keyboard shortcuts](shortcuts.md) for the
 automatic switch and manual overrides. The profile changes the workspace only. File formats are unchanged.
 
-BIMCraft's tools and Find. BIMCraft has no ribbon: its tools are the Tools palette (`dock::Palette::Tools`, `BimApp::tool_column`), a
+OpenArchiStudio's tools and Find. OpenArchiStudio has no ribbon: its tools are the Tools palette (`dock::Palette::Tools`, `BimApp::tool_column`), a
 palette like the others, so it docks on any side, floats and closes, and the settings file keeps where (one a file from before it never
 named docks first on the left). Down its left a rail of the ribbon's tabs (`TABS`, each with an icon); beside it, as rows under their panels'
 names (`ribbon::rows`, which draws a tab's own panel code in the list mode a folded panel uses), the Select panel once
 (`ribbon::skip_select`), the contextual tab's rows named for the tool in hand or the selection, and the open tab's. The rows scroll both ways
-and never widen the column. Rev never shows the palette (`show` puts it away each frame) and BIMCraft brings it back. BIMCraft's default
-layout (`Docking::default`) is the Tools palette on the left and Properties over the Project Browser on the right, which BIMCraft calls the
+and never widen the column. Rev never shows the palette (`show` puts it away each frame) and OpenArchiStudio brings it back. OpenArchiStudio's default
+layout (`Docking::default`) is the Tools palette on the left and Properties over the Project Browser on the right, which OpenArchiStudio calls the
 Inspector and the Navigator (`Palette::label`); Rev resets to Revit's (`Docking::revit`). Find (`find.rs`, Ctrl+K in both profiles, and a
-button on BIMCraft's title bar) lists every action a shortcut can be given (`shortcuts::ACTIONS`, with its keys) and every view the browser
+button on OpenArchiStudio's title bar) lists every action a shortcut can be given (`shortcuts::ACTIONS`, with its keys) and every view the browser
 opens (`BimApp::openable`), by every word typed (`find::matches`); Enter takes the first, a click the one clicked, Escape or a click beside it
-closes it. BIMCraft and Rev share keyboard shortcuts. The tests of what the tools do drive Rev's ribbon (`app` is Rev's, with Revit's
-layout); BIMCraft's own chrome is tested through `bimcraft` (`tests/profile.rs`, `tests/look.rs`, `tests/smallest.rs`).
+closes it. OpenArchiStudio and Rev share keyboard shortcuts. The tests of what the tools do drive Rev's ribbon (`app` is Rev's, with Revit's
+layout); OpenArchiStudio's own chrome is tested through `openarchistudio` (`tests/profile.rs`, `tests/look.rs`, `tests/smallest.rs`).
 
 The profiles differ in looks only: every feature one has, the other has too, the way its look shows it (Find is a wide button on
-BIMCraft's title bar and an icon among Rev's; the tools are the Tools palette or the ribbon). Scale, Edit Tools and presets (`presets.rs`)
+OpenArchiStudio's title bar and an icon among Rev's; the tools are the Tools palette or the ribbon). Scale, Edit Tools and presets (`presets.rs`)
 are window settings in `settings.json`, never in a project, and work the same on both. The project's scale (`presets::Scale`: Sketch,
 Studio, Team, Team the default so nobody loses a tool) leaves out panels and tools a project doesn't need yet (`Scale::hides`, by English
 name: below Team design options, links and inquiry, in Sketch also sheets, phasing and view templates); a chip on the title bar of both
@@ -626,8 +626,8 @@ header (or a tab of a stack of palettes, and a floating palette's title) takes t
 knows (`Palette::known`), ticked while it is open, and a tick closes or opens it at once through `Docking::show`, as View > User Interface's
 boxes do; the menu stays open for several and closes with the palette it hangs from. The Tools palette is left out of every palette list —
 this menu, Settings, the app bar's Palettes menu, View > User Interface and the preset editor — as the ribbon is: it is the tools' surface,
-the ribbon in Rev and the left column in BIMCraft, not a palette. `Palette::switchable` is that list. Tools has no close box either, and
-BIMCraft keeps it in the layout whatever a file or a preset said: a layout that closed it has it back on the next frame, as the ribbon is
+the ribbon in Rev and the left column in OpenArchiStudio, not a palette. `Palette::switchable` is that list. Tools has no close box either, and
+OpenArchiStudio keeps it in the layout whatever a file or a preset said: a layout that closed it has it back on the next frame, as the ribbon is
 always there; **Reset Palette Layout** remains for the palettes that do close. A tab every panel of which is hidden says so, with a button that brings them all back. **Done** in Edit
 Tools keeps the palette layout, the panels and the tools in the preset the window wears (the one ticked in the Project scale chip); with
 no preset chosen it changes the window only and says so. The ribbon and the
@@ -700,7 +700,7 @@ and 5%, the one they share lit, a click setting `slope` through `modify` as the 
 floor with no slope arrow says it is flat and how to slope it, with a button that starts the Slope Arrow tool for it: the picture
 never makes up an arrow, since `Model::check` refuses a sloped floor without one.
 
-What an element is tied to, the same in both profiles (Rev's in its ruled grid, BIMCraft's as Inspector rows). Each tie is a link,
+What an element is tied to, the same in both profiles (Rev's in its ruled grid, OpenArchiStudio's as Inspector rows). Each tie is a link,
 named by the other element's category and id, that makes it the selection, which every view shows. In the element's own rows: a
 door's or a window's Host Wall, a railing's, a spot's and a tag's host (`Kind::Link`), and beside a wall's greyed Top and Base is
 Attached, the roof or floor it is attached to. For one element, a Tied To group (`properties::ties`) lists the rest: a wall's
@@ -815,7 +815,7 @@ the plane drawn in the 3D view whether or not the dialog is up) and Dissociate (
 plane: `work_plane {dissociate}`, leaving it where the plane is now). Specify a new Work Plane takes it four ways (`By`): Name, a level or
 a named reference plane of the project (`workplane::choices`); Pick a plane, a face of the model; Pick a line and use the work plane it
 was sketched in, a wall, a beam, a pipe or another element drawn along a line, whose level is taken (`workplane::sketched_in`); Pick
-three points (BIMCraft's own); and one Offset for each, along the plane's normal (up from a level, out from a surface). As Revit's, OK
+three points (OpenArchiStudio's own); and one Offset for each, along the plane's normal (up from a level, out from a surface). As Revit's, OK
 by name runs `work_plane` at once; OK with a Pick closes the dialog while the pick is made (`Picking`) and the click sets the plane
 (the third, for points), Esc going back to the dialog: Pick a plane and Pick a line light the face under the pointer (`Scene::face_at`,
 the element's triangles in the plane of the one hit); Pick three points snaps each click to the corner seen nearest the pointer within
@@ -928,7 +928,7 @@ sideways with the wheel in a window too narrow for it.
 The look. `style.rs` holds the tokens: the palettes, light and dark, with a dark app bar; the
 card frame (`style::card`: 8 px corners, a hairline border and a soft shadow, standing `GAP` off the edges it's told to); IBM Plex Sans
 and Mono (`assets/fonts`, SIL OFL 1.1; built into the executable, so `NOTICE` names them with their versions and sha256 and every package
-carries it and both OFL.txt, as `copy_docs` in `packaging/env.sh`, `bimcraft.wxs` and `portable.ps1` do: `tests/fonts.rs` checks), with
+carries it and both OFL.txt, as `copy_docs` in `packaging/env.sh`, `openarchistudio.wxs` and `portable.ps1` do: `tests/fonts.rs` checks), with
 `style::semibold` for titles and tabs (the body's face until the window has loaded it, a frame after `apply`). The semibold face is a
 family of its own, and egui does not fall back across families, so the fonts with the hanzi and the Hangul join every family in
 `style::families` (`lang::use_cjk_font`), whatever language the window speaks. `BimApp::show` paints the active view's ground (`backdrop`) under everything, then the app bar (Home, File, the
@@ -952,8 +952,8 @@ window draws): `accent` is for fills, strokes and the drawing, `accent_ink` for 
 colours goes in that test.
 
 Profiles. File > Settings > User Interface > Profile picks the interface the window wears (`style::Profile`, kept in `settings.json` as
-`profile`, a name this version doesn't know read as the default): BIMCraft's own, the default, or Rev, the ribbon tool its users know.
-They differ in where things are, never in what the window is drawn in: Rev has the ribbon where BIMCraft has the Tools palette (`BimApp::show`), Revit's
+`profile`, a name this version doesn't know read as the default): OpenArchiStudio's own, the default, or Rev, the ribbon tool its users know.
+They differ in where things are, never in what the window is drawn in: Rev has the ribbon where OpenArchiStudio has the Tools palette (`BimApp::show`), Revit's
 palette layout and names (`Docking::revit`, `Palette::label`), and Find as an icon among the app bar's. The cards, the colours, the dark
 app bar with File on it, the pills of the ribbon's and the view's tabs, the Options Bar over the view and the Layout choice are one code path and one
 palette in both, so a change to the look reaches both.
@@ -992,7 +992,7 @@ wide for the window makes room from the right, on the last frame's widths (`ribb
 over to its list (`ribbon::handed_over`: counted, not drawn), and when one tool left isn't room enough it folds to one button that lists
 them all, and the panel before it is asked; what still doesn't fit scrolls sideways. A panel drawn with `ribbon::yielding` is asked
 first and hands over all but its first tool at most (the family document's Model and Datum, whose last tools are greyed, not in
-BIMCraft yet); one drawn with `ribbon::kept` is asked last, once every other has folded (the family document's Family Editor, Load
+OpenArchiStudio yet); one drawn with `ribbon::kept` is asked last, once every other has folded (the family document's Family Editor, Load
 into Project). Once every panel has made what room it can, `ribbon::tab` asks no frame more. A tool that drops a list of choices down (Project
 Units, Schedules, Duplicate View...) goes through `ribbon::choices`, never `Popup::menu` on its own button: egui keeps one
 popup open, so a popup of a row's own closes the panel's list that holds the row, and with it itself. In a list the choices are a
@@ -1017,9 +1017,9 @@ set, so a default the user deleted does not creep back. Controls: All, Assigned,
 Export (`txt`/`json`), Help (Markdown) and Reset All. The text format is `action = binding`, one line per binding, `#` comments; the same parser reads the old
 `{"WA": "Wall"}` JSON, `<Shortcut … Shortcuts="WA#W1"/>` and `WA - Wall` / `WA = Wall` lines. Import has a preview with line-numbered errors and conflicts,
 replace and merge modes, and writes `shortcuts.bak` beside the settings before applying; Markdown is a read-only cheat sheet and is refused on import.
-The BIMCraft profile keeps the Revit-style sequences and adds chords; Home is `Ctrl+D`, `Ctrl+U` is free, and the guides are
+The OpenArchiStudio profile keeps the Revit-style sequences and adds chords; Home is `Ctrl+D`, `Ctrl+U` is free, and the guides are
 `F8` only. `F2` is the Project Browser's Rename, a fixed function key beside F8 that Keyboard Shortcuts does not configure. A text field keeps its letters but allows Save, Save As, Open, New, Find, Settings, Export PDF and Properties (Ctrl+P and Ctrl+1); dialogs and
-menus keep all global bindings away. A key never carries Revit's name for a tool BIMCraft lacks (Sun Settings, Detail and Model Line, Split Face, Brace, Beam System,
+menus keep all global bindings away. A key never carries Revit's name for a tool OpenArchiStudio lacks (Sun Settings, Detail and Model Line, Split Face, Brace, Beam System,
 Reference Plane, the duct tools): it waits for the tool.
 `BimApp::keys` checks bindings before the tool's contextual keys, and a binding that finds nothing to run reports it in the status bar rather than falling through.
 Tests: `tests/shortcuts_kept.rs` and the unit tests in `shortcuts.rs`. Match Properties (MA) is the `match_properties`
@@ -1155,7 +1155,7 @@ choice and explicit eave acknowledgment through `modify`. A project change inval
 Overall, selected-edge and sketch pitch fields accept an optional degree suffix as well as ratios and percentages.
 They show full-precision degree text, preserving an unchanged angle through a focus/Enter cycle. Roof Area is net
 sloped surface; Plan Area is its net projection, and Openings Area is measured on the surface, as in `quantities.md`.
-Tests and capture switches: `tests/sketch.rs`, `BIMCRAFT_ROOF_MULTI_DUMP` and `BIMCRAFT_ROOF_CHOICE_DUMP`.
+Tests and capture switches: `tests/sketch.rs`, `OPENARCHISTUDIO_ROOF_MULTI_DUMP` and `OPENARCHISTUDIO_ROOF_CHOICE_DUMP`.
 
 A spot elevation and a level draw their label in a type, chosen in the Type Selector: Edit Type in Properties (or the Project
 Browser) opens Spot Elevation Type Properties or Level Type Properties (`leveltypes.rs`). The dialogs set the label's units
@@ -1336,7 +1336,7 @@ Changing them is one command, so Undo is one step.
 
 ## Benchmarking the window
 
-`bimcraft --bench SCENARIO [--bench-out REPORT.json] [FILE]` runs a scenario on the real window and times every frame
+`openarchistudio --bench SCENARIO [--bench-out REPORT.json] [FILE]` runs a scenario on the real window and times every frame
 (`bench.rs`): what a headless test measures is the core's work alone; this is what the user waits for, the frames the window
 shows on its own thread, with the card, the workers and the compositor as they are. A scenario is a step a line:
 
@@ -1346,7 +1346,7 @@ select wall                  every element of a category selected (`select 10000
 keys HH                      the letters typed, as a keyboard shortcut is
 click 640 520                a primary click at that point of the window, in points (`rclick`, the secondary button)
 hover 700 500                the pointer moved there, nothing pressed
-open /path/tower.bimc        File > Open (a big file opens on a thread, with its progress box)
+open /path/tower.arch        File > Open (a big file opens on a thread, with its progress box)
 wait 900                     until nothing is being made (the open, a plan, the 3D scene) for five frames, at most 900 s
 zoom in 8                    eight notches of the wheel over the middle of the view, a frame apart (`out` the other way)
 pan 300 150 30               a middle-button drag, 300 px right and 150 down, over 30 frames
@@ -1360,8 +1360,8 @@ quit
 
 Each step prints a line on standard error (its time, its frames, the median, 95th percentile and longest frame, the memory
 allocated) and the report has every frame's interval, and the frames whose surface wgpu couldn't give (`surface_failures`, per step
-and in all: a swap chain that timed out). To measure a machine without a graphics card on one that has it, set `BIMCRAFT_SOFTWARE=1`,
-and on Windows hold the process to two cores: `cmd /c start "" /affinity 3 bimcraft.exe --sample --bench bench.txt --bench-out out.json`. A benchmark sends nothing to the network. Every frame is drawn while it
+and in all: a swap chain that timed out). To measure a machine without a graphics card on one that has it, set `OPENARCHISTUDIO_SOFTWARE=1`,
+and on Windows hold the process to two cores: `cmd /c start "" /affinity 3 OpenArchiStudio.exe --sample --bench bench.txt --bench-out out.json`. A benchmark sends nothing to the network. Every frame is drawn while it
 runs, as if the user kept moving.
 
 Run it where frames are presented: a locked or hidden window gets no frames from its compositor (Wayland withholds them), so
@@ -1369,7 +1369,7 @@ on a machine nobody is at, start a virtual one and point the window at it:
 
 ```sh
 kwin_wayland --virtual --width 1920 --height 1080 --socket wayland-bench --no-lockscreen &
-WAYLAND_DISPLAY=wayland-bench bimcraft --bench tower.scenario --bench-out run.json
+WAYLAND_DISPLAY=wayland-bench openarchistudio --bench tower.scenario --bench-out run.json
 ```
 
 The window still draws on the real card; only the presentation is virtual. To see where a slow frame goes, sample the window's
@@ -1379,7 +1379,7 @@ samples are the ones to fix. Measured with it on the annotated 100-storey tower 
 ## Compressed save
 
 File > Settings > Files has **Compressed save** (a tick in the File menu too), off at first and kept in `settings.json`: on, Save
-and Save As write the project as `save {compress: true}` does, its JSON in a zip (`bimcraft_core::bimc`), several times smaller
+and Save As write the project as `save {compress: true}` does, its JSON in a zip (`openarchistudio_core::bimc`), several times smaller
 and slower to save and open, as the box says; off, plain JSON. Exports take no such choice, and Open reads either.
 
 
@@ -1406,7 +1406,7 @@ command and invalidation of a pending user pick. Rehosting changes the model, no
 
 ## Project templates
 
-A project template is a `.bimt`: the same content as a `.bimc`. The core's `open` reads one (or any project given
+A project template is a `.bimt`: the same content as an `.arch`. The core's `open` reads one (or any project given
 `as_template: true`) and lets the file go: the session has no path, its undo history is empty, and the reply says `template:
 true`, so Save asks where to put the new project and the template is never written over. `save` of a `.bimt` writes a template
 and leaves the session's path as it was: the project still saves to its own file.

@@ -43,7 +43,7 @@ pub fn for_open(mut options: FileDialogOptions) -> FileDialogOptions {
             extensions.push("rvt".to_string());
         }
     }
-    options.filter(t("OpenArchiStudio family"), &[bimcraft_core::files::FAMILY])
+    options.filter(t("OpenArchiStudio family"), &[openarchistudio_core::files::FAMILY])
 }
 
 #[cfg(test)]

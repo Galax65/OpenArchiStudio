@@ -1,6 +1,6 @@
 [package]
-name = "bimcraft-geofetch"
-description = "BIMCraft's fetcher: OpenStreetMap buildings from Overpass and elevation from tiles, for the desktop app"
+name = "openarchistudio-geofetch"
+description = "OpenArchiStudio's fetcher: OpenStreetMap buildings from Overpass and elevation from tiles, for the desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,7 @@ workspace = true
 testing = []
 
 [dependencies]
-bimcraft-core = { workspace = true }
+openarchistudio-core = { workspace = true }
 serde_json = { workspace = true }
 ureq = { workspace = true }
 ring = { workspace = true }

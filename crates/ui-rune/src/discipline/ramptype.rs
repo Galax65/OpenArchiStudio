@@ -2,8 +2,8 @@
 //! material, and how plans draw it, as a stair type's Graphics: the ways it shows on the level below, its own and the level above, the lines, fill
 //! and symbols. The type is the selected ramp's. OK or Apply sends it as one `type` command, which changes the type everywhere it is used.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
 use rune::TextEdit;
 use serde_json::json;
 
@@ -57,8 +57,8 @@ impl RampType {
         let mut picked = vec![String::new(); PICKS];
         picked[MATERIAL] = kind.material.clone();
         picked[FILL] = kind.fill.clone();
-        picked[LINE_VISIBLE] = usual_style(m, kind.line_visible.clone(), bimcraft_core::lines::MEDIUM);
-        picked[LINE_HIDDEN] = usual_style(m, kind.line_hidden.clone(), bimcraft_core::lines::HIDDEN);
+        picked[LINE_VISIBLE] = usual_style(m, kind.line_visible.clone(), openarchistudio_core::lines::MEDIUM);
+        picked[LINE_HIDDEN] = usual_style(m, kind.line_hidden.clone(), openarchistudio_core::lines::HIDDEN);
         picked[ARROW] = key_of(&ARROWS, &word(serde_json::to_value(kind.arrow))).to_string();
         picked[WALK_START] = key_of(&WALK_STARTS, &word(serde_json::to_value(kind.walk_start))).to_string();
         picked[CUT_MARK] = key_of(&CUT_MARKS, &word(serde_json::to_value(kind.cut_mark))).to_string();

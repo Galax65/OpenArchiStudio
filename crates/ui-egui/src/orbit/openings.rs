@@ -5,8 +5,8 @@
 //! its type's.
 
 use super::*;
-use bimcraft_core::model::Element;
-use bimcraft_core::walls::{self, Axis};
+use openarchistudio_core::model::Element;
+use openarchistudio_core::walls::{self, Axis};
 use serde_json::Value;
 
 /// The colour of a shadow of what a click would make: a grey-blue, filled faintly, edged stronger.
@@ -67,7 +67,7 @@ impl BimApp {
         let w = base.wall(host)?;
         let cat = if door { "door" } else { "window" };
         let mut params = self.typed(cat, json!({"wall": host, "at": [hit.at[0].round(), hit.at[1].round()]}));
-        let Ok(Element::Door(o) | Element::Window(o)) = bimcraft_core::opening_of(base, &params, door) else {
+        let Ok(Element::Door(o) | Element::Window(o)) = openarchistudio_core::opening_of(base, &params, door) else {
             return Some(OpeningAim { params, ghost: None });
         };
         // The middle of its stretch of wall, within SNAP px of it: how many mm a pixel is there, along the wall.
@@ -88,7 +88,7 @@ impl BimApp {
         } else {
             params["flip_facing"] = json!(side ^ self.window_flip_facing);
         }
-        let placed = bimcraft_core::model::Opening { offset, ..o };
+        let placed = openarchistudio_core::model::Opening { offset, ..o };
         let e = if door { Element::Door(placed.clone()) } else { Element::Window(placed.clone()) };
         let ghost = base.opening_type(&e).zip(base.opening_placement(&placed)).map(|(size, at)| {
             let (o3, along, across) = (at.origin, at.axes[0], at.axes[1]);

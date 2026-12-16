@@ -4,11 +4,11 @@
 //! over the picture. Create's buttons (Extrusion, Blend, Revolve, Sweep, Swept Blend and their void forms) and Edit are the ribbon's. A
 //! handler only calls a method of `App` (`app/family/sketch.rs`).
 
-use bimcraft_core::draw::Shape as Draw;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::{DimKind, Frame};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::TOL;
+use openarchistudio_core::draw::Shape as Draw;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::{DimKind, Frame};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::TOL;
 use rune::tok::{Theme, type_};
 use rune::{Color, El, LineCap, Phase, PointerButton, Shape, Tx, canvas as shapes, el, row, text};
 use rune_kit::{Checkbox, Kit, TextInput};

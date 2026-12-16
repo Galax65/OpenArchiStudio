@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bimcraft_assistant::{Provider, Usage, model_ok, seal};
+use openarchistudio_assistant::{Provider, Usage, model_ok, seal};
 use serde_json::{Value, json};
 
 use super::MAX_PROJECTS;
@@ -16,7 +16,7 @@ use super::MAX_PROJECTS;
 pub struct Stored {
     pub provider: Provider,
     pub model: String,
-    /// The key as `bimcraft_assistant::seal` seals it; Debug of this struct shows it as the file does (sealed, never as typed).
+    /// The key as `openarchistudio_assistant::seal` seals it; Debug of this struct shows it as the file does (sealed, never as typed).
     pub sealed: Option<String>,
     pub usage: BTreeMap<String, Usage>,
 }

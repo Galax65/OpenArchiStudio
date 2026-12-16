@@ -1,7 +1,7 @@
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::{render, sheet};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::{render, sheet};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, command: &str, args: Value) -> Result<Value, String> {
@@ -90,7 +90,7 @@ fn north_arrows_persist_and_follow_their_plan_when_duplicated_or_deleted() -> Re
     let arrow = id(&run(&mut s, "north_arrow", json!({"at": [1200, 2100], "view": plan}))?)?;
     let copied = id(&run(&mut s, "duplicate_view", json!({"view": plan, "mode": "detailing"}))?)?;
     let dir = tempfile::tempdir().map_err(|err| err.to_string())?;
-    let path = dir.path().join("north.bimc");
+    let path = dir.path().join("north.arch");
     run(&mut s, "save", json!({"path": path}))?;
     let mut reopened = Session::new();
     run(&mut reopened, "open", json!({"path": path}))?;

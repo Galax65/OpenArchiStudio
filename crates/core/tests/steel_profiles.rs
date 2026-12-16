@@ -1,7 +1,7 @@
 //! Structural sections through the public command interface.
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
     use serde_json::json;
 
     #[test]
@@ -30,7 +30,7 @@ mod tests {
             .unwrap();
         assert_eq!(schedule["rows"][0][0], "IPE 300");
         assert_eq!(schedule["rows"][0][1], 53.81);
-        let path = std::env::temp_dir().join(format!("steel-public-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("steel-public-{}.arch", std::process::id()));
         session.execute("save", &json!({"path":path})).unwrap();
         let mut reopened = Session::new();
         let opened = reopened.execute("open", &json!({"path":path})).unwrap();
@@ -44,7 +44,7 @@ mod tests {
 
     #[test]
     fn steel_type_plate_edits_refresh_cached_sections_without_changing_elements() {
-        use bimcraft_core::render::{self, SectionCache};
+        use openarchistudio_core::render::{self, SectionCache};
         let mut s = Session::new();
         s.execute("type", &json!({"category":"beam","name":"Tube","shape":"RHS","width":200,"depth":200,"thickness":8})).unwrap();
         s.execute("beam", &json!({"points":[[0,0],[4000,0]],"type":"Tube","offset":3000})).unwrap();
@@ -81,7 +81,7 @@ mod tests {
             let y = s.model.elements.len() as f64 * 1000.0;
             s.execute("beam", &json!({"points":[[0,y],[6000,y]],"type":name})).unwrap();
         }
-        let ifc = bimcraft_core::ifc::export(&s.model);
+        let ifc = openarchistudio_core::ifc::export(&s.model);
         assert_eq!(ifc.matches("=IFCISHAPEPROFILEDEF(").count(), 2);
         assert_eq!(ifc.matches("=IFCUSHAPEPROFILEDEF(").count(), 1);
         assert_eq!(ifc.matches("=IFCRECTANGLEHOLLOWPROFILEDEF(").count(), 1);
@@ -97,7 +97,7 @@ mod tests {
         assert_eq!(globals.len(), unique.len());
         // The header's FILE_NAME carries the clock, which may tick between the two exports.
         let body = |f: &str| f.lines().filter(|l| !l.starts_with("FILE_NAME(")).collect::<Vec<_>>().join("\n");
-        assert_eq!(body(&ifc), body(&bimcraft_core::ifc::export(&s.model)));
+        assert_eq!(body(&ifc), body(&openarchistudio_core::ifc::export(&s.model)));
     }
 
     #[test]
@@ -116,7 +116,7 @@ mod tests {
 
 #[cfg(test)]
 mod picking {
-    use bimcraft_core::{engine::Session, geom::P2, render};
+    use openarchistudio_core::{engine::Session, geom::P2, render};
     use serde_json::json;
 
     #[test]
@@ -133,7 +133,7 @@ mod picking {
 
 #[cfg(test)]
 mod native_versions {
-    use bimcraft_core::{engine::Session, model::Model};
+    use openarchistudio_core::{engine::Session, model::Model};
     use serde_json::json;
 
     #[test]
@@ -158,7 +158,7 @@ mod native_versions {
         assert_eq!(reopened.elements, steel.model.elements);
         // The same pre-lenient version gate must continue to reject future geometry formats.
         let mut future = encoded;
-        future["format"] = json!(bimcraft_core::model::FORMAT + 1);
+        future["format"] = json!(openarchistudio_core::model::FORMAT + 1);
         let error = Model::read(&serde_json::to_string(&future).unwrap()).unwrap_err();
         assert!(error.contains("saved by a newer OpenArchiStudio"), "{error}");
     }
@@ -166,7 +166,7 @@ mod native_versions {
 
 #[cfg(test)]
 mod sloped_hollow_bounds {
-    use bimcraft_core::{
+    use openarchistudio_core::{
         bounds::{Bounds, BoundsCache},
         engine::Session,
         render::{self, SectionOverlay, SectionWork},
@@ -270,7 +270,7 @@ mod sloped_hollow_bounds {
                 assert_eq!((a.pick(x, y), a.face(x, y), a.covered(x, y)), (b.pick(x, y), b.face(x, y), b.covered(x, y)));
             }
         }
-        if let Some(directory) = std::env::var_os("BIMCRAFT_STEEL_BOUNDS_EVIDENCE") {
+        if let Some(directory) = std::env::var_os("OPENARCHISTUDIO_STEEL_BOUNDS_EVIDENCE") {
             let directory = std::path::PathBuf::from(directory);
             std::fs::create_dir_all(&directory).unwrap();
             std::fs::write(directory.join("sloped-chs-deferred.png"), a.png().unwrap()).unwrap();

@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::constraints::Unsat;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimKind, DimRef, DimView, Expr, Extent, Family, FamilyDimension};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Lock;
+use openarchistudio_core::family::constraints::Unsat;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimKind, DimRef, DimView, Expr, Extent, Family, FamilyDimension};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Lock;
 use rune::{Key, KeyEvent, Mods};
 use serde_json::{Value, json};
 
@@ -181,7 +181,7 @@ fn select_form(app: &mut App, i: usize) {
 }
 
 fn ends(app: &App, i: usize) -> Vec<[f64; 4]> {
-    use bimcraft_core::family::sketch::FormCurve;
+    use openarchistudio_core::family::sketch::FormCurve;
     let n = |e: &Expr| match e {
         Expr::Number(x) => *x,
         Expr::Formula(_) => f64::INFINITY,
@@ -239,7 +239,7 @@ fn a_selected_strings_padlocks_and_eq_are_clicked_and_one_too_many_is_refused_an
         let d = doc(&app);
         (d.dims.shown.marks[0].clone(), d.views.current().expect("a view").lines.view)
     };
-    let screen_of = |q: bimcraft_core::geom::P2| {
+    let screen_of = |q: openarchistudio_core::geom::P2| {
         let (x, y) = view.px(q);
         v(x, y)
     };
@@ -287,7 +287,7 @@ fn a_padlock_standing_on_a_plane_is_clicked_through_the_tools_press_and_the_dime
         let d = doc(&app);
         (d.dims.shown.marks[0].clone(), d.views.current().expect("a view").lines.view)
     };
-    let screen_of = |q: bimcraft_core::geom::P2| {
+    let screen_of = |q: openarchistudio_core::geom::P2| {
         let (x, y) = view.px(q);
         v(x, y)
     };
@@ -407,8 +407,8 @@ fn pivot_pins_a_selected_line_where_two_planes_cross_and_its_grip_swings_it_with
     assert!(app.family_pivot_tool());
     click(&mut app, [-447.0, 2.0, 0.0]);
     let pivot = doc(&app).draft_pivot(g(LEAF)).cloned().expect("a pivot");
-    assert!(matches!(pivot.to, bimcraft_core::family::PivotPoint::Crossing(..)), "{:?}", pivot.to);
-    assert_eq!(pivot.at, bimcraft_core::family::PivotAt::Start);
+    assert!(matches!(pivot.to, openarchistudio_core::family::PivotPoint::Crossing(..)), "{:?}", pivot.to);
+    assert_eq!(pivot.at, openarchistudio_core::family::PivotAt::Start);
     assert!(doc(&app).dims.tool.is_none(), "the click used the tool");
     // Its Swing Angle tied to the parameter, limits 0 to 90 (the Properties rows' job).
     let tied = app.families.active_doc_mut().expect("a document").change_pivot(g(LEAF), |slot| {

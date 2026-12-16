@@ -48,8 +48,8 @@ fn a_view_specific_copy_offers_the_plans_like_the_one_it_came_from_by_name() {
     let made = app.session.execute("detail_line", &json!({"view": level, "start": [1000, 1000], "end": [3000, 1000]}));
     let line = made.expect("a detail line")["id"].as_u64().expect("its id");
     let m = &app.session.model;
-    let copied = bimcraft_core::clipboard::copy(m, &[line], Some(level)).expect("copied");
-    let clip = bimcraft_core::clipboard::read(&copied.text).expect("read");
+    let copied = openarchistudio_core::clipboard::copy(m, &[line], Some(level)).expect("copied");
+    let clip = openarchistudio_core::clipboard::read(&copied.text).expect("read");
     let like = views_like(m, &clip);
     assert!(like.iter().any(|(id, _)| *id == level), "the plan it was drawn in: {like:?}");
     assert!(like.windows(2).all(|w| w[0].1 <= w[1].1), "by name: {like:?}");

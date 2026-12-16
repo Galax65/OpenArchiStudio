@@ -1,9 +1,9 @@
 //! A family's plan, elevation and {3D} are drawn below the view tabs that float over the view's top, and fitted to what
 //! they draw, lettering included: an elevation's plane names along its top, a plan's elevation marks' names at its sides, and
-//! {3D}'s box all show, in the BIMCraft profile's narrower view as in the Rev profile's.
+//! {3D}'s box all show, in the OpenArchiStudio profile's narrower view as in the Rev profile's.
 use super::family_views::{editor, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::views::{Side, Which};
 
 const BOX: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}]}"#;
 
@@ -15,7 +15,7 @@ fn tabs_foot(h: &Harness<BimApp>) -> f32 {
 #[test]
 fn family_views_are_drawn_below_the_tabs_and_show_all_they_draw() {
     for own in [true, false] {
-        let mut h = if own { bimcraft(BOX) } else { app(BOX) };
+        let mut h = if own { openarchistudio(BOX) } else { app(BOX) };
         h.set_size(egui::vec2(1600.0, 1000.0));
         h.state_mut().edit_family("Box");
         h.run();

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in BIMCraft does not work as it should
+description: Something in OpenArchiStudio does not work as it should
 title: "[Bug Report] "
 labels: ["bug"]
 body:
@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for reporting this. A bug that can be reproduced can be fixed, so the more of this form you fill in, the faster it goes.
 
-        Please look through the [issues](https://github.com/IPedrax/BIMCraft/issues?q=is%3Aissue) first. If yours is there, add what you know to it instead of opening another.
+        Please look through the open issues first. If yours is there, add what you know to it instead of opening another.
 
   - type: checkboxes
     id: checks
@@ -17,7 +17,7 @@ body:
       options:
         - label: I looked through the open and closed issues and did not find this one.
           required: true
-        - label: I am not attaching Autodesk files (`.rvt`, `.rfa`) or anything copied from Autodesk's products. BIMCraft is clean-room.
+        - label: I am not attaching Autodesk files (`.rvt`, `.rfa`) or anything copied from Autodesk's products. OpenArchiStudio is clean-room.
           required: true
 
   - type: textarea
@@ -33,7 +33,7 @@ body:
     attributes:
       label: Steps to reproduce
       description: |
-        From a fresh start, one step to a line. Say which tool you were using (Wall, Door, Modify, Demolish and so on) and in which view (plan, section, sheet or 3D). Starting from the sample house (`bimcraft --sample`) makes the steps easy to follow.
+        From a fresh start, one step to a line. Say which tool you were using (Wall, Door, Modify, Demolish and so on) and in which view (plan, section, sheet or 3D). Starting from the sample house (`openarchistudio --sample`) makes the steps easy to follow.
       placeholder: |
         1. Open the sample house
         2. Choose Architecture > Wall
@@ -47,7 +47,7 @@ body:
       label: Where does it happen?
       options:
         - Desktop app (the window)
-        - Command line or MCP server (bimcraft-cli)
+        - Command line or MCP server (openarchistudio-cli)
         - IFC import or export
         - Plans, sections, sheets, schedules or PDF output
         - Installer
@@ -58,8 +58,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: BIMCraft version
-      description: "Windows: Settings > Apps > Installed apps > BIMCraft, or the installer's file name (bimcraft-1.0.0-pre.1-windows-x64.msi). Built from source: the tag, or the output of git rev-parse --short HEAD."
+      label: OpenArchiStudio version
+      description: "Windows: Settings > Apps > Installed apps > OpenArchiStudio, or the installer's file name (openarchistudio-1.0.0-pre.1-windows-x64.msi). Built from source: the tag, or the output of git rev-parse --short HEAD."
       placeholder: "1.0.0-pre.1"
     validations:
       required: true
@@ -94,7 +94,7 @@ body:
     attributes:
       label: A project or commands that show it
       description: |
-        The surest way to see a problem is to run it. Paste the commands that build it (for example `bimcraft-cli run --cmd 'wall {"points": [[0,0],[8000,0]]}'`), or drag a small project into this box. GitHub takes only some kinds of file, so zip a `.bimcraft` or `.ifc` file first. Screenshots or a short screen recording help when the problem is how something looks or feels.
+        The surest way to see a problem is to run it. Paste the commands that build it (for example `openarchistudio-cli run --cmd 'wall {"points": [[0,0],[8000,0]]}'`), or drag a small project into this box. GitHub takes only some kinds of file, so zip a `.arch` or `.ifc` file first. Screenshots or a short screen recording help when the problem is how something looks or feels.
 
         This is a public repository: attach only what you are happy to share.
 

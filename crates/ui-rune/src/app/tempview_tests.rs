@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::views::ViewKind;
@@ -165,9 +165,9 @@ fn a_project_that_replaces_this_one_starts_with_nothing_hidden_for_now() {
 
 #[test]
 fn opening_a_project_draws_it_once_and_without_what_the_last_one_hid_for_now() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-open-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     let mut app = App::sample();
     assert!(app.save_as(file.clone()), "{:?}", app.message);
     let first = walls(&app)[0];

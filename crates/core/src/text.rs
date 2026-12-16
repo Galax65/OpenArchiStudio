@@ -45,11 +45,11 @@ pub const LETTERING: &str = "OpenArchiStudio Lettering";
 
 /// Older projects store the original family name in their text and annotation styles.
 pub(crate) fn is_lettering(name: &str) -> bool {
-    name.eq_ignore_ascii_case(LETTERING) || name.eq_ignore_ascii_case("BIMCraft Lettering")
+    name.eq_ignore_ascii_case(LETTERING) || name.eq_ignore_ascii_case("OpenArchiStudio Lettering")
 }
 pub const SANS: &str = "IBM Plex Sans";
 pub const MONO: &str = "IBM Plex Mono";
-/// The fonts every BIMCraft has.
+/// The fonts every OpenArchiStudio has.
 pub const BUNDLED: [&str; 3] = [SANS, MONO, LETTERING];
 
 /// Where a face's letters come from.
@@ -876,7 +876,7 @@ mod tests {
         // A font no one has, and Arial where nothing stands in: Plex Sans. Ours, by name.
         assert_eq!(resolve_in(&index, "Futura", false, false).source, Source::Sans);
         assert_eq!(resolve_in(&system::Index::default(), "Arial", false, false).source, Source::Sans);
-        assert_eq!(resolve_in(&index, "bimcraft LETTERING", true, false), Face::bundled(Source::Lettering, true, false));
+        assert_eq!(resolve_in(&index, "openarchistudio LETTERING", true, false), Face::bundled(Source::Lettering, true, false));
         assert_eq!(known_in(&index, "arial").as_deref(), Some("Arial"));
         assert_eq!(known_in(&index, "liberation SANS").as_deref(), Some("Liberation Sans"));
         assert_eq!(known_in(&system::Index::default(), "Futura"), None);

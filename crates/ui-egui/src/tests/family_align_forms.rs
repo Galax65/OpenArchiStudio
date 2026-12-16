@@ -4,13 +4,13 @@
 //! edge (click-select, Aligned Dimension).
 use super::family_views::{click_family, editor, open};
 use super::*;
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, DimRef, Family};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, DimRef, Family};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
-type Values = std::collections::BTreeMap<String, bimcraft_core::family::Val>;
+type Values = std::collections::BTreeMap<String, openarchistudio_core::family::Val>;
 
 fn project() -> Harness<'static, BimApp> {
     let mut s = Session::new();
@@ -48,7 +48,7 @@ fn flexed(h: &Harness<BimApp>) -> Family {
 
 /// Form `i`'s straight sketch lines of `f` (flexed) with `values`: start and end, in the plane's axes.
 pub(super) fn lines_of(f: &Family, values: &Values, i: usize) -> Vec<(Guid, [f64; 2], [f64; 2])> {
-    let n = |e: &bimcraft_core::family::Expr| crate::adaptive_editor::worth(e, values).unwrap();
+    let n = |e: &openarchistudio_core::family::Expr| crate::adaptive_editor::worth(e, values).unwrap();
     f.forms[i]
         .sketch
         .iter()
@@ -97,7 +97,7 @@ fn draw_box(h: &mut Harness<BimApp>, a: P2, b: P2) -> usize {
     button(h, "Rectangle");
     // Each corner as given, snaps off: a default plan fits its four elevation marks, so a pixel is millimetres a snap reaches
     // over.
-    let snaps = std::mem::replace(&mut h.state_mut().snaps, bimcraft_core::snap::Snaps::none());
+    let snaps = std::mem::replace(&mut h.state_mut().snaps, openarchistudio_core::snap::Snaps::none());
     click_plane(h, a);
     click_plane(h, b);
     h.state_mut().snaps = snaps;
@@ -190,7 +190,7 @@ fn the_blank_generic_box_s_side_and_end_align_in_an_elevation() {
     let z = editor(&h).planes.iter().find(|p| p.guid == top).map(|p| p.start[2]).unwrap();
     let to = crate::adaptive_editor::worth(&form.to, &editor(&h).values()).unwrap();
     assert!((to - z).abs() < 1e-6 && (z - 1000.0).abs() < 0.1, "its top on the plane: {to} {z} {}", status(&h));
-    let end = DimRef::Form(form.guid, bimcraft_core::family::Extent::End);
+    let end = DimRef::Form(form.guid, openarchistudio_core::family::Extent::End);
     assert!(locks(&h).contains(&vec![DimRef::Plane(top), end]), "{:?}", locks(&h));
 }
 
@@ -237,10 +237,10 @@ fn a_click_inside_a_form_says_what_of_it_align_takes() {
 }
 
 /// The blank Generic box in plan before Align, aligned to Center (Front/Back) with the padlock offered, and locked; and its
-/// side in Front aligned to Center (Left/Right). `align-*.png` where `BIMCRAFT_ALIGN_DUMP` says (only then).
+/// side in Front aligned to Center (Left/Right). `align-*.png` where `OPENARCHISTUDIO_ALIGN_DUMP` says (only then).
 #[test]
 fn align_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_ALIGN_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_ALIGN_DUMP") else { return };
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("align-{name}.png"))).unwrap();

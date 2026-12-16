@@ -5,10 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::element_json_with;
-use bimcraft_core::model::{Element, Guid, Id, Location, Model};
-use bimcraft_core::rooms::Rooms;
-use bimcraft_core::units::Units;
+use openarchistudio_core::element_json_with;
+use openarchistudio_core::model::{Element, Guid, Id, Location, Model};
+use openarchistudio_core::rooms::Rooms;
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use super::extras;

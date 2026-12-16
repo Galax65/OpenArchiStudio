@@ -134,7 +134,9 @@ impl Raster {
     /// A raster that draws on `threads` threads (one: on the caller's).
     pub fn new(threads: usize) -> Raster {
         let pool = (threads > 1)
-            .then(|| rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|n| format!("bimcraft-paint-{n}")).build().ok())
+            .then(|| {
+                rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|n| format!("openarchistudio-paint-{n}")).build().ok()
+            })
             .flatten();
         Raster { textures: HashMap::new(), pool }
     }

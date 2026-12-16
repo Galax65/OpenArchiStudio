@@ -122,7 +122,7 @@ pub(crate) fn check(id: &str, params: &Value) -> Result<(), String> {
 }
 
 pub(in crate::central) fn configure(session: &mut Session, root: &Path) {
-    session.path = Some(root.join("project.bimc"));
+    session.path = Some(root.join("project.arch"));
     session.central_root = Some(root.to_path_buf());
 }
 
@@ -174,7 +174,7 @@ pub(in crate::central) struct Staging {
 impl Staging {
     fn new(share: &Path) -> Result<Self, String> {
         let mut builder = tempfile::Builder::new();
-        builder.prefix("bimcraft-imports-");
+        builder.prefix("openarchistudio-imports-");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -434,7 +434,7 @@ mod tests {
         let valid = input_dir.path().join("valid.pat");
         fs::write(&valid, pattern("Private Hatch")).unwrap();
         let first = format!("import_fill_patterns {}", json!({"path": valid}));
-        for later in ["save {\"path\":\"links/project.bimc\"}", "move {\"ids\":[999999999],\"by\":[1,2]}"] {
+        for later in ["save {\"path\":\"links/project.arch\"}", "move {\"ids\":[999999999],\"by\":[1,2]}"] {
             assert!(replica.script(&format!("{first}\n{later}")).is_err());
             assert!(empty_files(root.path()));
             assert!(replica.staging.is_none());
@@ -503,7 +503,7 @@ mod tests {
         assert_eq!(replica.script_dry_run(&folder, linked).unwrap(), preview);
         fs::write(root.path().join(&name), bytes).unwrap();
         assert_eq!(replica.script_dry_run(&folder, &second).unwrap(), preview);
-        assert!(replica.script_dry_run(&folder, "link {\"path\":\"links/../project.bimc\"}").is_err());
+        assert!(replica.script_dry_run(&folder, "link {\"path\":\"links/../project.arch\"}").is_err());
     }
 
     #[test]
@@ -568,7 +568,7 @@ mod tests {
     fn a_link_replays_its_recorded_model_even_if_the_source_moves() {
         let root = tempfile::tempdir().unwrap();
         let mut folder = Folder::create_at(root.path(), (*Session::new().model).clone()).unwrap();
-        let name = "links/frame.bimc";
+        let name = "links/frame.arch";
         let target = root.path().join(name);
         let mut frame = Session::new();
         frame.execute("wall", &json!({"points":[[0,0],[2400,0]]})).unwrap();
@@ -593,14 +593,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let folder = Folder::create_at(root.path(), (*Session::new().model).clone()).unwrap();
-        let out = other.path().join("private.bimc");
+        let out = other.path().join("private.arch");
         fs::write(&out, super::super::snapshot::encode(&Session::new().model).unwrap()).unwrap();
-        symlink(&out, root.path().join("links/shortcut.bimc")).unwrap();
+        symlink(&out, root.path().join("links/shortcut.arch")).unwrap();
         let mut replica = Replica::join_folder(&folder, "author").unwrap();
-        assert!(replica.run("link", &json!({"path":"links/shortcut.bimc"})).is_err());
-        assert!(replica.run("save", &json!({"path":"links/saved.bimc"})).is_err());
+        assert!(replica.run("link", &json!({"path":"links/shortcut.arch"})).is_err());
+        assert!(replica.run("save", &json!({"path":"links/saved.arch"})).is_err());
         assert!(replica.run("point_cloud", &json!({"path":"links/scan.pts","index":true})).is_err());
-        assert!(!root.path().join("links/saved.bimc").exists());
+        assert!(!root.path().join("links/saved.arch").exists());
         assert!(replica.pending().is_empty());
     }
 }

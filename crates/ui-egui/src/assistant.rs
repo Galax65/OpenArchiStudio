@@ -1,6 +1,6 @@
 //! The Assistant palette (AI): a chat with a model of the user's choice (Anthropic, OpenAI, Google or OpenRouter, whose own list of
 //! models is read from the router) that manages the project open
-//! in this window. The chat, its provider clients and its tools are `bimcraft-assistant`'s; this is the palette that holds the
+//! in this window. The chat, its provider clients and its tools are `openarchistudio-assistant`'s; this is the palette that holds the
 //! user's provider, model and key, says before the first send that the project's contents go to the provider, and takes the
 //! chat's turns in the frame ([`BimApp::poll_assistant`]), where what the model asks for runs on the window's session as a
 //! command from a button does: the user sees it made, undoes it as one step, and saves it.
@@ -14,11 +14,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use bimcraft_assistant::net::Net;
-use bimcraft_assistant::{Chat, Line, Provider, Status, Todo, Usage, clip, key_ok, model_ok, seal};
-use bimcraft_core::bridge::Access;
-use bimcraft_i18n::msg;
 use egui::{Color32, Context, Frame, Key, RichText, ScrollArea, Shape, Stroke, TextEdit, Ui, Vec2};
+use openarchistudio_assistant::net::Net;
+use openarchistudio_assistant::{Chat, Line, Provider, Status, Todo, Usage, clip, key_ok, model_ok, seal};
+use openarchistudio_core::bridge::Access;
+use openarchistudio_i18n::msg;
 
 use crate::BimApp;
 use crate::lang::{t, tf};
@@ -50,8 +50,8 @@ pub struct State {
     pub model: String,
     /// The key typed in the palette; the environment's comes before it.
     pub key: Secret,
-    /// Keep the key between sessions: in `settings.json`, scrambled under the secret built into BIMCraft, or, with `protect`, encrypted
-    /// under a passphrase (`bimcraft_assistant::seal`).
+    /// Keep the key between sessions: in `settings.json`, scrambled under the secret built into OpenArchiStudio, or, with `protect`, encrypted
+    /// under a passphrase (`openarchistudio_assistant::seal`).
     pub remember: bool,
     /// Also protect the saved key with a passphrase the user types, once a session, and not only with the built-in secret.
     pub protect: bool,
@@ -82,7 +82,7 @@ pub struct State {
     /// reads that project's saved chat), and the revision of the chat that file holds.
     chat_for: Option<Option<std::path::PathBuf>>,
     saved_rev: usize,
-    /// The models OpenRouter is serving, from its own catalogue (`bimcraft_assistant::openrouter::catalog`); none until the palette asks.
+    /// The models OpenRouter is serving, from its own catalogue (`openarchistudio_assistant::openrouter::catalog`); none until the palette asks.
     pub(crate) catalog: Option<Vec<String>>,
     /// The reply from a catalogue fetch on its way, none when none is.
     catalog_pending: Option<std::sync::mpsc::Receiver<Result<Vec<String>, String>>>,
@@ -351,7 +351,7 @@ impl State {
         self.catalog_problem = None;
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let result = bimcraft_assistant::openrouter::catalog(net.as_ref());
+            let result = openarchistudio_assistant::openrouter::catalog(net.as_ref());
             let _ = tx.send(result);
             ctx.request_repaint();
         });
@@ -420,7 +420,7 @@ impl BimApp {
         let Some(chat) = a.chat.as_mut().filter(|c| !c.busy()) else { return };
         match &a.chat_for {
             None => {
-                if let Some(v) = path.as_deref().and_then(|p| bimcraft_assistant::saved::read(&dir, p)) {
+                if let Some(v) = path.as_deref().and_then(|p| openarchistudio_assistant::saved::read(&dir, p)) {
                     chat.restore(&v, provider);
                 }
                 a.saved_rev = chat.revision();
@@ -432,10 +432,10 @@ impl BimApp {
         let rev = chat.revision();
         if let (Some(project), true) = (path, rev != a.saved_rev) {
             if rev == 0 {
-                bimcraft_assistant::saved::remove(&dir, &project);
+                openarchistudio_assistant::saved::remove(&dir, &project);
             } else {
                 // shortcut: a failed write is dropped silently; the next change tries again.
-                let _ = bimcraft_assistant::saved::write(&dir, &project, chat);
+                let _ = openarchistudio_assistant::saved::write(&dir, &project, chat);
             }
             a.saved_rev = rev;
         }
@@ -444,7 +444,7 @@ impl BimApp {
     /// What the palette shows, laid out as Claude Code's is: a header with the model, the conversation (what the user wrote in a box,
     /// the model's reasoning folded apart from its answers, each tool call with its result under it), the checklist the model is
     /// working through, and the box the user writes in, with the files attached to the message. All of it is one column that scrolls and
-    /// sticks to the bottom as the conversation grows, so a short stack of palettes (BIMCraft's Navigator) still reaches every part of it.
+    /// sticks to the bottom as the conversation grows, so a short stack of palettes (OpenArchiStudio's Navigator) still reaches every part of it.
     pub(crate) fn assistant_palette(&mut self, ui: &mut Ui) {
         if self.assistant.chat.is_none() {
             Frame::new().inner_margin(8.0).show(ui, |ui| {
@@ -881,7 +881,7 @@ fn log_line(ui: &mut Ui, i: usize, line: &Line) {
 
 /// Names the palette and its choices for Undo's list: an undo step the assistant made, `Assistant: <what was asked>`.
 pub(crate) fn step_label(label: &str) -> Option<String> {
-    label.strip_prefix(&format!("{}: ", bimcraft_assistant::LABEL)).map(|asked| tf(msg!("Assistant: {}"), &[asked]))
+    label.strip_prefix(&format!("{}: ", openarchistudio_assistant::LABEL)).map(|asked| tf(msg!("Assistant: {}"), &[asked]))
 }
 
 /// A count with its thousands told apart: 1,234,567.

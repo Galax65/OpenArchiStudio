@@ -13,8 +13,11 @@ struct Folder(PathBuf);
 impl Folder {
     fn new(plugins: &[(&str, &str)]) -> Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir =
-            std::env::temp_dir().join(format!("bimcraft-rune-plugins-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "openarchistudio-rune-plugins-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         for (id, manifest) in plugins {
             let at = dir.join(id);
             assert!(std::fs::create_dir_all(&at).is_ok());

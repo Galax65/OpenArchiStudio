@@ -99,8 +99,8 @@ fn the_configured_home_shortcut_and_back_arrow_go_between_the_start_page_and_the
 #[test]
 fn recent_files_are_tiles_with_a_picture_that_open_with_a_click() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (project(dir.path(), "office.bimcraft"), project(dir.path(), "school.bimcraft"));
-    let gone = dir.path().join("gone.bimcraft");
+    let (a, b) = (project(dir.path(), "office.arch"), project(dir.path(), "school.arch"));
+    let gone = dir.path().join("gone.arch");
     let mut h = home(dir.path(), &[&a, &b, &gone]);
     settle(&mut h);
     assert!(h.state().home.has_picture(&std::path::absolute(&a).unwrap()));
@@ -110,12 +110,12 @@ fn recent_files_are_tiles_with_a_picture_that_open_with_a_click() {
     assert_eq!(h.state().home.found(&std::path::absolute(&a).unwrap()), Some(true));
     assert_eq!(h.state().home.found(&std::path::absolute(&gone).unwrap()), Some(false));
     // A file that's gone can be taken off the list.
-    h.get_by_label("gone.bimcraft").click_secondary();
+    h.get_by_label("gone.arch").click_secondary();
     h.run();
     press(&mut h, "Remove from List");
-    assert!(h.query_by_label("gone.bimcraft").is_none());
+    assert!(h.query_by_label("gone.arch").is_none());
     assert_eq!(h.state().recent.paths().len(), 2);
-    press(&mut h, "school.bimcraft");
+    press(&mut h, "school.arch");
     assert!(!h.state().home.shown);
     assert_eq!(h.state().session.path.as_deref().and_then(|p| p.file_name()), b.file_name());
     assert_eq!(walls(&h).len(), 4);
@@ -123,8 +123,8 @@ fn recent_files_are_tiles_with_a_picture_that_open_with_a_click() {
 
 #[test]
 fn the_footer_says_whether_an_update_is_out() {
-    use bimcraft_update::testing::{Fake, release_json};
-    use bimcraft_update::{LATEST_URL, Updater, Version};
+    use openarchistudio_update::testing::{Fake, release_json};
+    use openarchistudio_update::{LATEST_URL, Updater, Version};
     let dir = tempfile::tempdir().unwrap();
     let offer = |tag: &str| {
         let net = std::sync::Arc::new(Fake::default().answer(LATEST_URL, release_json(tag, None)));
@@ -144,12 +144,12 @@ fn the_footer_says_whether_an_update_is_out() {
 }
 
 /// The ids of every element a model holds, to compare two models by what they are made of.
-fn element_ids(m: &bimcraft_core::model::Model) -> Vec<Id> {
+fn element_ids(m: &openarchistudio_core::model::Model) -> Vec<Id> {
     m.elements.iter().map(|(id, _)| *id).collect()
 }
 
-/// The sample house, built the way `bimcraft --sample` builds it.
-fn sample_model() -> bimcraft_core::model::Model {
+/// The sample house, built the way `openarchistudio --sample` builds it.
+fn sample_model() -> openarchistudio_core::model::Model {
     let mut s = Session::new();
     s.script(SAMPLE).unwrap();
     (*s.model).clone()
@@ -175,8 +175,8 @@ fn the_start_page_opens_the_sample_house_in_rev() {
 }
 
 #[test]
-fn the_start_page_opens_the_sample_house_in_bimcraft() {
-    opens_the_sample(bimcraft(""));
+fn the_start_page_opens_the_sample_house_in_openarchistudio() {
+    opens_the_sample(openarchistudio(""));
 }
 
 #[test]

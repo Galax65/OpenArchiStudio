@@ -2,7 +2,7 @@
 //! plain pick replaces the selection, Ctrl adds to it, Shift takes away; a box dragged left to right takes what it holds
 //! (a window), right to left what it touches (crossing).
 
-use bimcraft_core::ids::Id;
+use openarchistudio_core::ids::Id;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {

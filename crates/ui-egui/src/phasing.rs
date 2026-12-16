@@ -7,14 +7,14 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::sync::Arc;
 
-use bimcraft_core::graphics::{Graphics, Group, Override};
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::phasing::{self, PhaseFilter, Presentation, Status};
 use egui::{Align, Button, ComboBox, Context, Grid, Id as UiId, Layout, Popup, RichText, ScrollArea, TextEdit, Ui, vec2};
+use openarchistudio_core::graphics::{Graphics, Group, Override};
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::phasing::{self, PhaseFilter, Presentation, Status};
 use serde_json::{Value, json};
 
 use crate::BimApp;

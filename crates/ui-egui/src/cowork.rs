@@ -1,6 +1,6 @@
 //! Co-Work in the window (COWORK-PLAN.md, [Co-Work](../../../docs/areas/cowork.md)): Collaborate > Co-Work (CW) hosts this
 //! window's project or joins another's, and Settings > Co-Work keeps the name, the address and port, and whether the host is
-//! visible on the network. The session itself is `bimcraft_cowork::live`: the window pumps it once a pass ([`BimApp::pump`]),
+//! visible on the network. The session itself is `openarchistudio_cowork::live`: the window pumps it once a pass ([`BimApp::pump`]),
 //! and a guest's commands go through it from [`BimApp::exec`]. A guest's project is the host's, kept read-only in this
 //! window ([`GUEST`]), and stays so when the session ends, to save as a copy.
 //!
@@ -14,14 +14,14 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::cowork::{Look, MAX_SELECTION, On, Presence};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Id, Model};
-use bimcraft_core::render::{Drawing, Prim, View};
-use bimcraft_core::view3d::{Camera, P3, Scene};
-use bimcraft_cowork::live::{Happened, Hosting, Joined, Other, VERSION};
-use bimcraft_cowork::{Code, DISCOVERY_PORT, Found, HostConfig, PORT, Timing, discover, lan_address};
 use egui::{Color32, Context, FontId, Id as UiId, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, vec2};
+use openarchistudio_core::cowork::{Look, MAX_SELECTION, On, Presence};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::render::{Drawing, Prim, View};
+use openarchistudio_core::view3d::{Camera, P3, Scene};
+use openarchistudio_cowork::live::{Happened, Hosting, Joined, Other, VERSION};
+use openarchistudio_cowork::{Code, DISCOVERY_PORT, Found, HostConfig, PORT, Timing, discover, lan_address};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -63,7 +63,7 @@ impl Default for Prefs {
     fn default() -> Self {
         let name = ["USER", "USERNAME"].iter().find_map(|v| std::env::var(v).ok()).unwrap_or_default();
         Prefs {
-            name: name.chars().take(bimcraft_cowork::MAX_NAME).collect(),
+            name: name.chars().take(openarchistudio_cowork::MAX_NAME).collect(),
             addr: "0.0.0.0".into(),
             port: PORT,
             visible: true,
@@ -83,7 +83,7 @@ impl Prefs {
 
     pub fn from_json(v: &Value, base: Prefs) -> Prefs {
         Prefs {
-            name: v["name"].as_str().map_or(base.name, |n| n.chars().take(bimcraft_cowork::MAX_NAME).collect()),
+            name: v["name"].as_str().map_or(base.name, |n| n.chars().take(openarchistudio_cowork::MAX_NAME).collect()),
             addr: v["addr"].as_str().filter(|a| a.parse::<IpAddr>().is_ok()).map_or(base.addr, str::to_string),
             port: v["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(base.port),
             visible: v["visible"].as_bool().unwrap_or(base.visible),
@@ -178,7 +178,7 @@ impl BimApp {
                     continue;
                 }
                 Happened::ChatSay { peer, name, text, files } => {
-                    let taken = match bimcraft_assistant::wire::files_from(&files) {
+                    let taken = match openarchistudio_assistant::wire::files_from(&files) {
                         Some(files) => self.chat_on_host(ctx, peer, &name, &text, files),
                         None => Err(t("The files with that message weren't ones the assistant takes").to_string()),
                     };
@@ -719,7 +719,7 @@ impl BimApp {
                             ui.add_sized([220.0, 22.0], egui::TextEdit::singleline(&mut d.address).hint_text(hint));
                         });
                         if let Some(digits) = d.shown.as_ref().filter(|_| d.joining.is_some()) {
-                            let said = bimcraft_i18n::msg!("Asking the host to let you in. Read out these digits: the host lets you in only if they see the same: {}");
+                            let said = openarchistudio_i18n::msg!("Asking the host to let you in. Read out these digits: the host lets you in only if they see the same: {}");
                             ui.label(tf(said, &[digits]));
                         } else if d.joining.is_some() {
                             ui.label(RichText::new(t("Joining…")).color(pal().muted));
@@ -791,7 +791,7 @@ impl BimApp {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(t("Your name:"));
-            ui.add_sized([200.0, 22.0], egui::TextEdit::singleline(&mut p.name).char_limit(bimcraft_cowork::MAX_NAME));
+            ui.add_sized([200.0, 22.0], egui::TextEdit::singleline(&mut p.name).char_limit(openarchistudio_cowork::MAX_NAME));
         });
         ui.horizontal(|ui| {
             ui.label(t("Listen on:"));
@@ -891,7 +891,7 @@ pub(crate) fn others_of(live: &Option<Live>) -> Option<&BTreeMap<u32, Other>> {
 }
 
 /// What each person in a window's session is editing for the moment: each element's GUID and whose it is (0, the host).
-pub(crate) fn leases_of(live: &Option<Live>) -> BTreeMap<bimcraft_core::ids::Guid, u32> {
+pub(crate) fn leases_of(live: &Option<Live>) -> BTreeMap<openarchistudio_core::ids::Guid, u32> {
     match live {
         Some(Live::Host(h)) => h.leases(),
         Some(Live::Guest(j)) => j.leases().clone(),
@@ -991,7 +991,7 @@ pub(crate) fn paint_3d(p: &Painter, live: &Option<Live>, seen: &mut Seen, m: &Mo
         seen.boxes = Some((at, wanted, boxes));
     }
     for (c, b) in seen.boxes.iter().flat_map(|(_, _, b)| b) {
-        for [a, z] in bimcraft_core::view3d::box_edges(*b) {
+        for [a, z] in openarchistudio_core::view3d::box_edges(*b) {
             let (a, z) = (screen(a), screen(z));
             if a.is_finite() && z.is_finite() {
                 p.line_segment([a, z], Stroke::new(2.0, colour(*c)));

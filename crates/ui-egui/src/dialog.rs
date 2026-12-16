@@ -3,7 +3,7 @@
 //! the window's thread (AppKit wants that, and the sheet it opens does not block) and waited for on a thread of its own: the
 //! window keeps its event loop, and the path comes back in a later frame.
 //!
-//! A dialog is made parented to the window (issue 49): the window manager then keeps it above BIMCraft and gives it the
+//! A dialog is made parented to the window (issue 49): the window manager then keeps it above OpenArchiStudio and gives it the
 //! focus. The parent window is only known while a frame runs, so an ask made while the window is drawn is queued and begun
 //! at the frame's end, where [`BimApp::start_dialogs`] has the frame. A dialog that never answers is let go after
 //! [`DIALOG_TIMEOUT`], so the next ask works again instead of being ignored forever.
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use egui::Context;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use crate::lang::{t, tf};
 use crate::{BimApp, Status};

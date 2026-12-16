@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::snap::Kind as Snap;
-use bimcraft_i18n::msg;
 use egui::{Align, ComboBox, Context, Event, Id as UiId, Key, Layout, Modifiers, RichText, ScrollArea, TextEdit, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::snap::Kind as Snap;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::graphics;
@@ -276,7 +276,7 @@ pub enum PresetChoice {
 }
 
 impl PresetChoice {
-    /// The choice a set that starts from `profile` shows: its own built-in preset, or BIMCraft's for
+    /// The choice a set that starts from `profile` shows: its own built-in preset, or OpenArchiStudio's for
     /// a set that has no starting set of its own.
     pub fn for_profile(profile: Profile) -> PresetChoice {
         match profile {
@@ -576,7 +576,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.snap.reset", "Turn Snap Override Off", Category::Snaps, ActionKind::Immediate, "Turn Snap Override Off"),
 ];
 
-/// The chords the BIMCraft profile starts with. The two-letter sequences come from the desktop's
+/// The chords the OpenArchiStudio profile starts with. The two-letter sequences come from the desktop's
 /// own table and the commands' aliases.
 const DEFAULT_CHORDS: &[(&str, &[&str])] = &[
     ("cmd.save", &["Ctrl+S"]),
@@ -672,7 +672,7 @@ fn build_registry() -> Registry {
         push(ActionDef { id: Arc::from(id), label, category, kind, defaults: Vec::new(), menu: None, legacy: Some(legacy) }, &mut actions);
     }
 
-    for c in bimcraft_core::engine::commands() {
+    for c in openarchistudio_core::engine::commands() {
         let kind = if TOOL_COMMANDS.contains(&c.id) {
             ActionKind::Tool
         } else if DIALOG_COMMANDS.contains(&c.id) {
@@ -1642,7 +1642,7 @@ impl Config {
             // Older versions saved every binding even without user changes. Only migrate
             // untouched built-ins. An edited set (including a named preset) stays custom.
             let legacy_count = match obj.get("profile").and_then(Value::as_str) {
-                Some("bimcraft") => Some(DEFAULT_CHORDS.len()),
+                Some("openarchistudio" | "bimcraft") => Some(DEFAULT_CHORDS.len()),
                 Some("revit") => Some(10),
                 _ => None,
             };
@@ -2938,7 +2938,7 @@ impl BimApp {
                 true
             }
             _ => {
-                let label = bimcraft_core::engine::find(id).map(|c| c.label);
+                let label = openarchistudio_core::engine::find(id).map(|c| c.label);
                 let Some(label) = label else { return false };
                 if self.execute_shortcut_action(label) {
                     return true;
@@ -3066,9 +3066,9 @@ impl BimApp {
             "Cabling" => self.set_tool(Tool::Run("cable", None)),
             "Reinforce" => self.open_reinforce(),
             "Reference Plane" => self.set_tool(Tool::ReferencePlane(None)),
-            "Wireframe" => self.set_visual_style(bimcraft_core::graphics::VisualStyle::Wireframe),
-            "Hidden Line" => self.set_visual_style(bimcraft_core::graphics::VisualStyle::HiddenLine),
-            "Shaded" => self.set_visual_style(bimcraft_core::graphics::VisualStyle::Shaded),
+            "Wireframe" => self.set_visual_style(openarchistudio_core::graphics::VisualStyle::Wireframe),
+            "Hidden Line" => self.set_visual_style(openarchistudio_core::graphics::VisualStyle::HiddenLine),
+            "Shaded" => self.set_visual_style(openarchistudio_core::graphics::VisualStyle::Shaded),
             "Fly Mode" => self.toggle_fly(),
             "Building Codes" => {
                 self.codes_dialog = Some(crate::codes::CodesDialog::new(&self.session.model));
@@ -3095,7 +3095,7 @@ impl BimApp {
             // A curtain wall's tools, on the one alone selected.
             "Curtain Grid" => {
                 if let Some(wall) = self.curtain_alone() {
-                    self.set_tool(Tool::CurtainGrid { wall, way: bimcraft_core::curtain::GridWay::Vertical });
+                    self.set_tool(Tool::CurtainGrid { wall, way: openarchistudio_core::curtain::GridWay::Vertical });
                 }
             }
             "Add/Remove Segments" => {
@@ -3668,11 +3668,11 @@ impl BimApp {
             self.ask_file(ctx, dialog, false, |app, path| app.preview_shortcuts_file(&path));
         }
         if export_asked {
-            let dialog = rfd::AsyncFileDialog::new().set_file_name("bimcraft-shortcuts.txt");
+            let dialog = rfd::AsyncFileDialog::new().set_file_name("openarchistudio-shortcuts.txt");
             self.ask_file(ctx, dialog, true, |app, path| app.export_shortcuts_file(&path));
         }
         if md_asked {
-            let dialog = rfd::AsyncFileDialog::new().set_file_name("bimcraft-shortcuts.md").add_filter("Markdown (*.md)", &["md"]);
+            let dialog = rfd::AsyncFileDialog::new().set_file_name("openarchistudio-shortcuts.md").add_filter("Markdown (*.md)", &["md"]);
             self.ask_file(ctx, dialog, true, |app, path| app.export_shortcuts_markdown(&path));
         }
         if apply {
@@ -4008,7 +4008,7 @@ impl BimApp {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
 
     #[test]
     fn chords_and_sequences_parse_in_the_canonical_form() {
@@ -4119,7 +4119,7 @@ mod tests {
         for a in registry().actions() {
             assert!(ids.insert(a.id.to_string()), "duplicate id {}", a.id);
         }
-        for c in bimcraft_core::engine::commands() {
+        for c in openarchistudio_core::engine::commands() {
             assert!(registry().get(&format!("cmd.{}", c.id)).is_some(), "missing cmd.{}", c.id);
         }
         for label in ACTIONS {
@@ -4129,7 +4129,7 @@ mod tests {
 
     #[test]
     fn every_core_command_keeps_its_own_label_and_conduit_is_not_conduit_fill() {
-        for c in bimcraft_core::engine::commands() {
+        for c in openarchistudio_core::engine::commands() {
             let action = registry().get(&format!("cmd.{}", c.id)).unwrap();
             assert_eq!(action.label, c.label, "cmd.{}", c.id);
         }
@@ -4242,7 +4242,7 @@ mod tests {
     #[test]
     fn the_help_file_is_not_an_import_and_markdown_is_a_file_to_read_only() {
         let _ = Session::new();
-        assert_eq!(parse_shortcuts("# BIMCraft — keyboard shortcuts\n").bindings.len(), 0);
+        assert_eq!(parse_shortcuts("# OpenArchiStudio — keyboard shortcuts\n").bindings.len(), 0);
     }
 
     #[test]

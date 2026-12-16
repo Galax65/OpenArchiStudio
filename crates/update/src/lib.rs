@@ -1,4 +1,4 @@
-//! The updater: asks GitHub for the latest release of BIMCraft, compares its tag with the running version, and downloads the
+//! The updater: asks GitHub for the latest release of OpenArchiStudio, compares its tag with the running version, and downloads the
 //! file a newer release carries for this kind of install (a [`Target`]), checking it against the SHA-256 digest GitHub gives for
 //! it, and against the release's checksum file where there is one, before anything runs it. Only the desktop app uses it: the
 //! core, the CLI and the MCP server never phone home.
@@ -35,10 +35,10 @@ pub use detect::Install;
 pub use updater::{Handover, Note, State, Updater, may_phone_home};
 
 /// The repository releases are read from and downloaded of.
-const REPO: &str = "IPedrax/BIMCraft";
+const REPO: &str = "OpenArchiStudio/OpenArchiStudio";
 
 /// GitHub's latest published release: not a draft, not a pre-release.
-pub const LATEST_URL: &str = "https://api.github.com/repos/IPedrax/BIMCraft/releases/latest";
+pub const LATEST_URL: &str = "https://api.github.com/repos/OpenArchiStudio/OpenArchiStudio/releases/latest";
 
 /// The most of a reply to [`LATEST_URL`] that is read: GitHub's is about 7 KB, release notes and all.
 pub const MAX_JSON: u64 = 1 << 20;
@@ -73,7 +73,7 @@ pub struct Release {
 /// The file of a release that updates an install, as far as it can be trusted before it's downloaded.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Installer {
-    /// `bimcraft-<version>-windows-x64.msi` for Windows: also the file's name once downloaded, so it holds no path.
+    /// `openarchistudio-<version>-windows-x64.msi` for Windows: also the file's name once downloaded, so it holds no path.
     pub name: String,
     /// On github.com, in this repository's releases, built from the tag and the name.
     pub url: String,
@@ -116,7 +116,7 @@ pub enum Target {
     Windows,
     /// A Linux AppImage, which is one file.
     AppImage(Arch),
-    /// BIMCraft.app from the macOS disk image: one build for Intel and Apple silicon alike.
+    /// OpenArchiStudio.app from the macOS disk image: one build for Intel and Apple silicon alike.
     MacApp,
 }
 
@@ -124,17 +124,17 @@ impl Target {
     /// The update's file in release `version`, named as the release workflow names it.
     pub fn asset_name(self, version: &str) -> String {
         match self {
-            Target::Windows => format!("bimcraft-{version}-windows-x64.msi"),
-            Target::AppImage(arch) => format!("bimcraft-{version}-linux-{}.AppImage", arch.name()),
-            Target::MacApp => format!("bimcraft-{version}-macos-universal.dmg"),
+            Target::Windows => format!("openarchistudio-{version}-windows-x64.msi"),
+            Target::AppImage(arch) => format!("openarchistudio-{version}-linux-{}.AppImage", arch.name()),
+            Target::MacApp => format!("openarchistudio-{version}-macos-universal.dmg"),
         }
     }
 }
 
-/// What `bimcraft --version` prints for `version`. The updater runs the new build to see it, and the desktop prints it with this, so that
+/// What `openarchistudio --version` prints for `version`. The updater runs the new build to see it, and the desktop prints it with this, so that
 /// rewording it can't make every installed copy refuse the next update.
 pub fn version_line(version: &str) -> String {
-    format!("bimcraft {version}")
+    format!("openarchistudio {version}")
 }
 
 /// The version a release tag names: `v0.5.0` is 0.5.0. Anything else (no `v`, a pre-release, build metadata, leading zeros,

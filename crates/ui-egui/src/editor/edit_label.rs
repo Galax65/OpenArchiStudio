@@ -7,21 +7,21 @@
 //! double click of one, and Properties' Edit opens it too; OK gives the label its parts, and Cancel takes a new one away. The
 //! whole visit is one step of the document's Undo.
 
-use bimcraft_core::family::{Category, LabelPart};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::{Model, Scope};
-use bimcraft_core::parameters::{definition, family_kind};
-use bimcraft_i18n::msg;
 use egui::{
     Align, Button, Checkbox, ComboBox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, TextEdit, Ui, WidgetInfo, WidgetType, vec2,
 };
+use openarchistudio_core::family::{Category, LabelPart};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::{Model, Scope};
+use openarchistudio_core::parameters::{definition, family_kind};
+use openarchistudio_i18n::msg;
 
 use super::types_dialog::read_parameters;
 use super::{FamilyEditor, KINDS, ParamText, Part, kind_name};
 use crate::lang::{t, tf};
 use crate::popup::Modal;
 use crate::style::pal;
-use bimcraft_core::family::Kind as Holds;
+use openarchistudio_core::family::Kind as Holds;
 
 /// Where Category Parameters lists its parameters from.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,7 +166,7 @@ impl FamilyEditor {
         if self.params.iter().any(|p| p.name.trim() == row.name) {
             return Err(tf("The family has a parameter named {} already, which isn't this shared one.", &[&row.name]));
         }
-        let original = bimcraft_core::family::Parameter { shared: Some(g), of: row.of, ..Default::default() };
+        let original = openarchistudio_core::family::Parameter { shared: Some(g), of: row.of, ..Default::default() };
         self.params.push(ParamText {
             original,
             name: row.name.clone(),
@@ -192,7 +192,7 @@ impl FamilyEditor {
             // scale, and the project's information, filled in where it is placed.
             .chain(
                 (self.category == Category::TitleBlock)
-                    .then_some(bimcraft_core::family::title_block::BUILT_IN)
+                    .then_some(openarchistudio_core::family::title_block::BUILT_IN)
                     .into_iter()
                     .flatten()
                     .filter(|(n, _)| !self.params.iter().any(|p| p.name.trim() == *n))
@@ -267,7 +267,7 @@ impl FamilyEditor {
                 d.error = Some(tf("The family has a parameter named {} already.", &[&name]));
             } else {
                 self.params.push(ParamText {
-                    original: bimcraft_core::family::Parameter::default(),
+                    original: openarchistudio_core::family::Parameter::default(),
                     name: name.clone(),
                     kind,
                     instance,

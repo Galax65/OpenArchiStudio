@@ -95,16 +95,16 @@ fn minimize_maximize_and_close_sit_in_the_windows_corner_and_ask_the_system() {
 fn the_app_bars_empty_space_moves_the_window_and_a_double_click_maximizes_it() {
     let mut h = own(BOX);
     let close = caption(&h, "Close");
-    // Between the project's name, in the middle, and the Palettes button by the caption buttons.
-    let palettes = h.get_by_label("Palettes").rect();
-    let empty = pos2(palettes.left() - 40.0, close.center().y);
+    // The title ends before the three caption buttons. The menus and toolbar sit on the next rows.
+    let minimize = caption(&h, "Minimize");
+    let empty = pos2(minimize.left() - 40.0, close.center().y);
     let moved = gesture(&mut h, &[empty, empty + vec2(12.0, 4.0), empty + vec2(30.0, 8.0)]);
     assert_eq!(moved.iter().filter(|c| matches!(c, ViewportCommand::StartDrag)).count(), 1, "{moved:?}");
     let mut twice = gesture(&mut h, &[empty]);
     twice.extend(gesture(&mut h, &[empty]));
     assert!(twice.contains(&ViewportCommand::Maximized(true)), "{twice:?}");
-    // The bar's buttons keep their presses: dragging from Undo, or from Palettes, doesn't move the window.
-    for button in [h.get_by_label("Undo").rect().center(), palettes.center()] {
+    // Dragging a toolbar or caption button must not start a window drag.
+    for button in [h.get_by_label("Undo").rect().center(), minimize.center()] {
         let from = gesture(&mut h, &[button, button + vec2(12.0, 4.0), button + vec2(30.0, 8.0)]);
         assert!(!from.iter().any(|c| matches!(c, ViewportCommand::StartDrag)), "{button:?}: {from:?}");
     }
@@ -260,7 +260,7 @@ fn measuring() -> egui::Context {
 fn the_windows_title_names_the_file_before_the_project() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
-    h.state_mut().session.path = Some(dir.path().join("Sample House.bimcraft"));
+    h.state_mut().session.path = Some(dir.path().join("Sample House.arch"));
     let title = "Sample House · Project · Floor Plan: Level 1 · OpenArchiStudio";
     assert_eq!(h.state().window_title("Floor Plan: Level 1"), title);
     assert!(asked(&mut h).contains(&ViewportCommand::Title(title.to_owned())), "the system's bar hears it");
@@ -277,18 +277,18 @@ fn a_project_never_saved_keeps_the_title_it_had() {
 fn the_windows_own_title_bar_names_the_file_too() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
-    h.state_mut().session.path = Some(dir.path().join("Sample House.bimcraft"));
+    h.state_mut().session.path = Some(dir.path().join("Sample House.arch"));
     let title = h.state().bar_title("Floor Plan: Level 1", 2000.0, &measuring());
     assert_eq!(title, "Sample House · Project · Floor Plan: Level 1");
     assert_eq!(title.split(" · ").count(), 3, "the file, the project and the view");
-    assert!(!title.contains(".bimcraft"), "the file's extension stays out of the bar");
+    assert!(!title.contains(".arch"), "the file's extension stays out of the bar");
 }
 
 #[test]
 fn the_unsaved_star_stays_on_the_project_name() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
-    h.state_mut().session.path = Some(dir.path().join("Sample House.bimcraft"));
+    h.state_mut().session.path = Some(dir.path().join("Sample House.arch"));
     let _ = h.state_mut().run("wall", json!({"points": [[0, 0], [1000, 0]]}));
     assert_eq!(h.state().window_title("Floor Plan: Level 1"), "Sample House · Project* · Floor Plan: Level 1 · OpenArchiStudio");
     assert_eq!(h.state().bar_title("Floor Plan: Level 1", 2000.0, &measuring()), "Sample House · Project · Floor Plan: Level 1");
@@ -299,7 +299,7 @@ fn a_long_file_name_gives_way_to_the_project_and_the_view() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
     let stem = "a".repeat(120);
-    h.state_mut().session.path = Some(dir.path().join(format!("{stem}.bimcraft")));
+    h.state_mut().session.path = Some(dir.path().join(format!("{stem}.arch")));
     let ctx = measuring();
     assert_eq!(h.state().bar_title("Floor Plan: Level 1", 200.0, &ctx), "Project · Floor Plan: Level 1");
     assert!(h.state().bar_title("Floor Plan: Level 1", 2000.0, &ctx).starts_with(&format!("{stem} · ")));
@@ -310,9 +310,9 @@ fn a_long_file_name_gives_way_to_the_project_and_the_view() {
 fn save_as_renames_the_file_in_the_title_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
-    h.state_mut().session.path = Some(dir.path().join("First.bimcraft"));
+    h.state_mut().session.path = Some(dir.path().join("First.arch"));
     assert!(h.state().window_title("Floor Plan: Level 1").starts_with("First · "));
-    h.state_mut().session.path = Some(dir.path().join("Second.bimcraft"));
+    h.state_mut().session.path = Some(dir.path().join("Second.arch"));
     let title = "Second · Project · Floor Plan: Level 1 · OpenArchiStudio";
     assert_eq!(h.state().window_title("Floor Plan: Level 1"), title);
     assert!(asked(&mut h).contains(&ViewportCommand::Title(title.to_owned())));
@@ -322,7 +322,7 @@ fn save_as_renames_the_file_in_the_title_at_once() {
 fn a_family_document_keeps_its_own_title_and_never_the_projects_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
-    h.state_mut().session.path = Some(dir.path().join("Sample House.bimcraft"));
+    h.state_mut().session.path = Some(dir.path().join("Sample House.arch"));
     h.state_mut().edit_family("Table");
     let family = h.state().family_title().expect("the family document has the window");
     assert!(!family.contains("Sample House"), "the project's file is no part of a family's title");

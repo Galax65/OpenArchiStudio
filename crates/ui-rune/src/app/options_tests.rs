@@ -1,8 +1,8 @@
 //! The Options Bar through the app, with no window: what is set joins the click's params, the Type Selector of the tool in hand picks the
 //! type, a field that is no height refuses the click, and Chain off ends the chain after each wall.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Location};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Location};
 use rune::TextEdit;
 use serde_json::Value;
 
@@ -26,7 +26,7 @@ fn walls(app: &App) -> Vec<Id> {
 /// What the core says of the wall made last.
 fn newest(app: &App) -> Value {
     let id = walls(app).into_iter().max().unwrap_or_default();
-    bimcraft_core::element_json(&app.session.model, id)
+    openarchistudio_core::element_json(&app.session.model, id)
 }
 
 fn typed(app: &mut App, key: &str, text: &str) {
@@ -128,7 +128,7 @@ fn chain_off_ends_the_chain_after_each_wall_and_a_beam_takes_its_justification_a
     assert!(app.message.is_none(), "{:?}", app.message);
     assert_eq!(app.session.model.elements.len(), before + 1);
     let beam = app.session.model.elements.iter().find(|(_, e)| e.category() == "beam").map(|(id, _)| *id).unwrap_or_default();
-    let json = bimcraft_core::element_json(&app.session.model, beam);
+    let json = openarchistudio_core::element_json(&app.session.model, beam);
     assert_eq!((json["justify"].clone(), json["offset"].clone()), (serde_json::json!("bottom"), serde_json::json!(150.0)));
     assert!(app.picked.is_empty(), "Chain is off for the beam too");
 }

@@ -2,11 +2,11 @@
 //! patch or a strip in the family's axes, and the family's insertion point. The window projects them through the camera the picture was
 //! taken with (`Camera::project`) and draws them as shapes, so they are not depth tested as the card's marks are.
 
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::{Family, PlaneRef};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::view3d::P3;
-use bimcraft_core::workplane::Frame;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::{Family, PlaneRef};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::view3d::P3;
+use openarchistudio_core::workplane::Frame;
 
 use super::Staged3;
 use crate::family::select::Selection;

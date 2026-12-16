@@ -1,10 +1,10 @@
 //! What rooms' own floors and ceilings cost on the benchmark tower: a wall moved with and without them, every room's made
-//! at once, and an edit that bounds nothing. `cargo run --release -p bimcraft-core --example room_finishes [storeys] [centre|finish]`.
+//! at once, and an edit that bounds nothing. `cargo run --release -p openarchistudio-core --example room_finishes [storeys] [centre|finish]`.
 
 use std::time::Instant;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::model::Element;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 fn main() -> Result<(), String> {

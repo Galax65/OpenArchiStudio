@@ -2,8 +2,8 @@
 //! with lengths and areas in the project's units (`Units::with_unit`, `Units::area`, `Units::parse`) and every number and size checked,
 //! since an element's JSON and what is typed are hostile. Files and commands stay in millimetres.
 
-use bimcraft_core::model::{MAX_COORD, MAX_POINTS};
-use bimcraft_core::units::Units;
+use openarchistudio_core::model::{MAX_COORD, MAX_POINTS};
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use crate::lang::tf;

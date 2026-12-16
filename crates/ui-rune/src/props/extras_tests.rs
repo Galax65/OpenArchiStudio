@@ -1,7 +1,7 @@
 //! The rows the project's data adds to the palette, with no window: the project's parameters of the category and a component's family
 //! parameters, and an edit of each through the palette as `modify` with `params`.
 
-use bimcraft_core::model::{Element, Id, Location};
+use openarchistudio_core::model::{Element, Id, Location};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -123,7 +123,7 @@ fn a_components_family_parameters_are_rows_under_the_headings_and_an_edit_reache
     app.palette.fields[label].edit = TextEdit::new("Kitchen");
     assert!(app.commit_field(label), "{:?}", app.message);
     for id in &ids {
-        let values = bimcraft_core::element_json(&app.session.model, *id)["values"].clone();
+        let values = openarchistudio_core::element_json(&app.session.model, *id)["values"].clone();
         assert_eq!(values["Height"], json!(1000.0), "{id}: {values}");
         assert_eq!(values["Label"], json!("Kitchen"), "{id}: {values}");
         assert_ne!(values["Padded"].as_f64().unwrap_or(0.0), 0.0, "{id}: {values}");
@@ -168,7 +168,7 @@ fn block<'a>(app: &'a App, kind: &str) -> Option<&'a Block> {
 }
 
 fn json_of(app: &App, id: Id, key: &str) -> Value {
-    bimcraft_core::element_json(&app.session.model, id)[key].clone()
+    openarchistudio_core::element_json(&app.session.model, id)[key].clone()
 }
 
 #[test]

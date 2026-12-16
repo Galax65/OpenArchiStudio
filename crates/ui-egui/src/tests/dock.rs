@@ -242,7 +242,7 @@ fn settings_open_from_the_file_menu_and_set_the_theme_the_ribbon_and_the_palette
 
 #[test]
 fn the_settings_file_keeps_the_window_as_it_was_left() {
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-settings-{}", std::process::id())).join("settings.json");
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-settings-{}", std::process::id())).join("settings.json");
     let _ = std::fs::remove_file(&file);
     let mut h = app(BOX);
     h.state_mut().use_settings(file.clone());
@@ -273,7 +273,7 @@ fn dark_ui_with_light_canvas_is_saved_and_old_settings_keep_their_canvas() {
     let mut h = app(BOX);
     h.state_mut().use_settings(file.clone());
     h.run();
-    assert!(crate::canvas::color(bimcraft_core::render::PAPER).r() < 40);
+    assert!(crate::canvas::color(openarchistudio_core::render::PAPER).r() < 40);
     press(&mut h, "View");
     press(&mut h, "Dark Mode");
     pick(&mut h, Role::RadioButton, "Dark UI, Light Canvas");
@@ -284,11 +284,11 @@ fn dark_ui_with_light_canvas_is_saved_and_old_settings_keep_their_canvas() {
     again.state_mut().use_settings(file.clone());
     again.run();
     assert!(crate::style::dark());
-    assert_eq!(crate::canvas::color(bimcraft_core::render::PAPER), egui::Color32::WHITE);
+    assert_eq!(crate::canvas::color(openarchistudio_core::render::PAPER), egui::Color32::WHITE);
     press(&mut again, "View");
     press(&mut again, "Dark Mode");
     pick(&mut again, Role::RadioButton, "Dark");
-    assert!(crate::canvas::color(bimcraft_core::render::PAPER).r() < 40);
+    assert!(crate::canvas::color(openarchistudio_core::render::PAPER).r() < 40);
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(kept["light_canvas"], false);
 }
@@ -325,7 +325,7 @@ fn a_layout_reads_back_as_written_and_a_hostile_one_reads_as_sense() {
 #[test]
 fn a_palette_dropped_at_the_top_of_another_goes_above_it_in_its_own_stack_in_both_profiles() {
     for rev in [true, false] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         let (side, first, second) =
             if rev { (Side::Left, "Properties", "Project Browser") } else { (Side::Right, "Inspector", "Navigator") };
         let stacks = |h: &Harness<BimApp>| docking(h).side(side).iter().map(|s| s.tabs.clone()).collect::<Vec<_>>();
@@ -340,7 +340,7 @@ fn a_palette_dropped_at_the_top_of_another_goes_above_it_in_its_own_stack_in_bot
 
 #[test]
 fn the_app_bars_palettes_menu_brings_a_closed_palette_back_and_resets_the_layout() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().show_palette(Palette::Browser, false);
     h.run();
     press(&mut h, "Palettes");
@@ -354,7 +354,7 @@ fn the_app_bars_palettes_menu_brings_a_closed_palette_back_and_resets_the_layout
 
 #[test]
 fn the_tools_palette_has_no_close_box_and_comes_back_if_a_layout_closed_it() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     assert!(h.query_by_label("Close Tools").is_none(), "the tools are the ribbon's place: no box closes them");
     assert!(h.query_by_label("Close Inspector").is_some(), "the other palettes close as they did");
     // A preset or an older file may have closed them: the next frame brings them back, as the ribbon is always there.
@@ -372,7 +372,7 @@ fn the_switchable_palettes_are_the_known_ones_without_tools() {
 
 #[test]
 fn the_settings_palette_list_leaves_the_tools_palette_out() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     press(&mut h, "Settings");
     assert!(h.query_all_by_role_and_label(Role::CheckBox, "Tools").next().is_none(), "Settings lists palettes, not the tools' surface");
     press(&mut h, "Close");
@@ -781,7 +781,7 @@ fn the_bottom_left_corner_belongs_to_the_bottom_zone() {
 
 #[test]
 fn resetting_the_palette_layout_brings_panels_and_tools_back() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().docking.put(Palette::Tools, Target::Side(Side::Right));
     h.state_mut().tools_hidden.insert("Door".to_string());
     h.state_mut().panels_hidden.insert("tab:View/Phasing".to_string());
@@ -838,8 +838,8 @@ fn the_palettes_menu_closes_with_its_own_palette_and_does_not_reopen() {
 }
 
 #[test]
-fn the_palettes_menu_opens_on_the_inspectors_header_in_bimcraft() {
-    let mut h = bimcraft(BOX);
+fn the_palettes_menu_opens_on_the_inspectors_header_in_openarchistudio() {
+    let mut h = openarchistudio(BOX);
     let at = header_of(&h, crate::lang::t("Inspector"));
     right_click_at(&mut h, at);
     h.get_by_role_and_label(Role::CheckBox, crate::lang::t("Navigator")).click();
@@ -888,7 +888,7 @@ fn a_floating_view_goes_full_screen_and_back() {
 
 #[test]
 fn palettes_have_no_full_screen() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().docking.put(Palette::Properties, Target::Float(pos2(40.0, 50.0)));
     h.run();
     assert!(h.query_by_label_contains("Full Screen").is_none(), "only floating views go full screen");

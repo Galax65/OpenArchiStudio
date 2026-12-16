@@ -1,8 +1,8 @@
 //! What the next click would make, drawn over the plan: the curves a Draw panel shape makes of the points picked and the pointer, as
 //! thin strokes in the accent colour, each as the core samples it (a closed one comes back to its start). In the canvas's points.
 
-use bimcraft_core::curves::Curve;
-use bimcraft_core::render::View;
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::render::View;
 use rune::{LineCap, Shape};
 
 use super::{Painted, Palette, points, reaches};
@@ -28,7 +28,7 @@ pub fn ghost(curves: &[Curve], view: &View, pal: &Palette) -> Painted {
 
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::geom::P2;
+    use openarchistudio_core::geom::P2;
 
     use super::*;
 

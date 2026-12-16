@@ -31,7 +31,7 @@ fn labelled(key: &'static str, label: &str, shown: &str, th: &Theme, on_press: i
 }
 
 pub(super) fn project_files(title: &str) -> FileDialogOptions {
-    FileDialogOptions { title: title.to_string(), ..Default::default() }.filter("OpenArchiStudio", &["bimc", "bimcraft", "bimt", "ifc"])
+    FileDialogOptions { title: title.to_string(), ..Default::default() }.filter("OpenArchiStudio", &openarchistudio_core::files::MODELS)
 }
 
 /// Open: the system's dialog asks which project, and the method the answer runs opens it.
@@ -55,7 +55,8 @@ pub(super) fn save(s: &mut App, tx: &mut Tx) {
 
 /// Save As: the system's dialog asks where, and the method the answer runs saves there.
 pub(super) fn save_as(tx: &mut Tx) {
-    let options = FileDialogOptions { file_name: Some("Project.bimc".into()), ..project_files(t("Save")) };
+    let options = FileDialogOptions { file_name: Some("Project.arch".into()), title: t("Save").to_string(), ..Default::default() }
+        .filter("OpenArchiStudio", &openarchistudio_core::files::SAVED);
     tx.save_file(options, |s: &mut App, answer, _| match answer {
         Ok(Some(path)) => {
             s.save_as(path);

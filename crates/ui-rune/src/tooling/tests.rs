@@ -1,9 +1,9 @@
 //! The tools' machine, tested as the pure function it is: points in, a step out, and the params the core takes.
 
-use bimcraft_core::draw::{Options, Shape};
-use bimcraft_core::family::Category;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Model;
+use openarchistudio_core::draw::{Options, Shape};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Model;
 use serde_json::json;
 
 use super::*;
@@ -68,7 +68,7 @@ fn every_palette_tool_that_draws_has_a_spec_and_every_spec_names_a_command_the_c
     assert_eq!(ids.len(), n, "ids are unique");
     for s in SPECS {
         assert!(crate::tools::label(s.id).is_some(), "{} is a tool of the palette", s.id);
-        assert!(bimcraft_core::engine::find(s.command).is_some(), "{} makes `{}`, which the core has", s.id, s.command);
+        assert!(openarchistudio_core::engine::find(s.command).is_some(), "{} makes `{}`, which the core has", s.id, s.command);
     }
     for &(id, _) in crate::tools::MODIFY {
         // Array has no command in the core and Scale needs a typed factor: neither is a tool of this machine yet.
@@ -207,7 +207,7 @@ fn a_fixture_tool_places_the_first_family_of_its_kind_and_says_so_when_there_is_
     assert_eq!(cmds[0].0, "component");
     assert!(cmds[0].1["family"].is_string() && cmds[0].1["type"].is_string(), "{:?}", cmds[0].1);
     assert_eq!(cmds[0].1["at"], json!([3000.0, 3000.0]));
-    w.model.families = std::collections::BTreeMap::<String, bimcraft_core::family::Family>::new().into();
+    w.model.families = std::collections::BTreeMap::<String, openarchistudio_core::family::Family>::new().into();
     let c = w.ctx();
     let fixtures = [
         "component",
@@ -378,8 +378,13 @@ fn align_holds_the_first_line_and_offset_copies_a_wall_across_to_the_point() {
 #[test]
 fn pick_lines_makes_the_walls_along_the_element_clicked_beside_it_by_the_offset_and_pick_faces_wants_a_mass() {
     let w = world();
-    let wall =
-        w.model.elements.iter().find(|(_, e)| matches!(e, bimcraft_core::model::Element::Wall(_))).map(|(id, _)| *id).expect("a wall");
+    let wall = w
+        .model
+        .elements
+        .iter()
+        .find(|(_, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)))
+        .map(|(id, _)| *id)
+        .expect("a wall");
     let ctx = Ctx { hovered: Some(wall), shape: Shape::PickLines, ..w.ctx() };
     let (cmds, keep) = run_of(advance(of("wall"), &ctx, &pts(&[(-300.0, 3500.0)])));
     assert_eq!((cmds.len(), cmds[0].0, keep), (1, "wall", Chain::No), "one wall along its line, and the chain is over");
@@ -402,7 +407,7 @@ fn corner() -> (World, Id, Id) {
     let mut wall = |a: [f64; 2], b: [f64; 2]| {
         let made = app.session.execute("wall", &json!({"points": [a, b], "level": level}));
         assert!(made.is_ok(), "{made:?}");
-        let walls = app.session.model.elements.iter().filter(|(_, e)| matches!(e, bimcraft_core::model::Element::Wall(_)));
+        let walls = app.session.model.elements.iter().filter(|(_, e)| matches!(e, openarchistudio_core::model::Element::Wall(_)));
         walls.map(|(id, _)| *id).max().expect("a wall")
     };
     let a = wall([-30000.0, -30000.0], [-26000.0, -30000.0]);

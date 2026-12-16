@@ -8,8 +8,8 @@ use super::*;
 use crate::adaptive_editor::{Field, Slot, associating, worth};
 use crate::icons::Icon;
 use crate::ribbon;
-use bimcraft_core::family::Val;
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::Val;
+use openarchistudio_core::units::Units;
 
 /// The largest length or angle a row takes, mm or degrees.
 const LIMIT: f64 = 1e7;
@@ -83,7 +83,7 @@ impl FamilyEditor {
 }
 
 /// The name Properties' Work Plane gives the plane a form is drawn on, as Placement Plane lists it (`Planes::listed`).
-fn host_label(planes: bimcraft_core::family::Planes, host: &PlaneRef) -> String {
+fn host_label(planes: openarchistudio_core::family::Planes, host: &PlaneRef) -> String {
     match planes.listed().into_iter().find(|(p, _)| p == host) {
         Some((_, label)) => t(&label).to_string(),
         // An unnamed plane of the family's own, which Revit does not list either.
@@ -190,7 +190,7 @@ impl BimApp {
                 ui.end_row();
                 return;
             }
-            use bimcraft_core::family::forms::FormKind;
+            use openarchistudio_core::family::forms::FormKind;
             let kind = f.original.kind();
             let (end, start, u) = match kind {
                 _ if f.revolve => (msg!("End Angle"), msg!("Start Angle"), None),
@@ -272,7 +272,7 @@ impl BimApp {
             // F10d: what a door's or a window's void cuts: the forms listed before it and the wall, whatever its place in
             // the list; the wall alone (an opening's void round its frame); or the forms alone (a sash's light).
             if f.void && hosted {
-                use bimcraft_core::family::Cuts;
+                use openarchistudio_core::family::Cuts;
                 let l = ui.label(t("Cuts"));
                 let name = |c: Cuts| match c {
                     Cuts::Both => t("Forms and Host"),
@@ -356,8 +356,8 @@ pub(super) fn depth(ui: &mut Ui, units: Units, f: &mut FormText, values: &BTreeM
 }
 
 /// The Mode panel's Edit tool for a form of `kind`, as Revit names it.
-pub(crate) fn edit_label(kind: bimcraft_core::family::forms::FormKind) -> &'static str {
-    use bimcraft_core::family::forms::FormKind;
+pub(crate) fn edit_label(kind: openarchistudio_core::family::forms::FormKind) -> &'static str {
+    use openarchistudio_core::family::forms::FormKind;
     match kind {
         FormKind::Revolve => msg!("Edit Revolve"),
         FormKind::Blend => msg!("Edit Blend"),

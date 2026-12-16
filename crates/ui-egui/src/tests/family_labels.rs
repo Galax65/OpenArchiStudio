@@ -4,8 +4,8 @@
 //! family's `{Parameter}` text opens as a label.
 use super::family_views::{click_family, editor, open};
 use super::*;
-use bimcraft_core::family::{Category, LabelPart};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::{Category, LabelPart};
 
 /// A new Generic Annotation family with the Label tool's click at [20, 10]: Edit Label open on the new label.
 fn labelled() -> Harness<'static, BimApp> {
@@ -73,7 +73,7 @@ fn new_parameter_makes_one_of_the_familys_and_the_label_shows_it() {
     press(&mut h, "OK");
     let f = editor(&h).draft_family().unwrap();
     let p = f.parameters.iter().find(|p| p.name == "Drawn By").expect("made");
-    assert_eq!(p.kind, bimcraft_core::family::Kind::Text);
+    assert_eq!(p.kind, openarchistudio_core::family::Kind::Text);
     let (parts, value) = label(&h, 0);
     assert_eq!(parts[0].sample, "AB");
     assert_eq!(value, "{Drawn By}");
@@ -94,7 +94,7 @@ fn list_from(h: &mut Harness<BimApp>, from: &str) {
 }
 
 /// The family parameter named `name` in the draft.
-fn family_parameter(h: &Harness<BimApp>, name: &str) -> bimcraft_core::family::Parameter {
+fn family_parameter(h: &Harness<BimApp>, name: &str) -> openarchistudio_core::family::Parameter {
     editor(h).draft_family().unwrap().parameters.iter().find(|p| p.name == name).cloned().unwrap_or_else(|| panic!("no {name}"))
 }
 
@@ -103,7 +103,7 @@ fn a_project_parameter_comes_into_the_family_shared_and_the_label_shows_it() {
     let mut h = labelled();
     h.state_mut().run("parameter", serde_json::json!({"name": "Drawn By", "kind": "text", "categories": ["wall"]}));
     h.run();
-    let guid = bimcraft_core::parameters::definition(&h.state().session.model, "Drawn By").and_then(|d| d.guid).unwrap();
+    let guid = openarchistudio_core::parameters::definition(&h.state().session.model, "Drawn By").and_then(|d| d.guid).unwrap();
     assert!(h.query_by_label("New Parameter…").is_some(), "offered while the family's parameters are listed");
     list_from(&mut h, "Project Parameters");
     assert!(h.query_by_label("New Parameter…").is_none(), "it makes a family parameter, so it goes with the project's");
@@ -113,7 +113,7 @@ fn a_project_parameter_comes_into_the_family_shared_and_the_label_shows_it() {
     press(&mut h, "OK");
     let p = family_parameter(&h, "Drawn By");
     assert_eq!(p.shared, Some(guid), "shared, as the project's, so the project fills it in");
-    assert_eq!(p.kind, bimcraft_core::family::Kind::Text);
+    assert_eq!(p.kind, openarchistudio_core::family::Kind::Text);
     assert_eq!(label(&h, 0).1, "{Drawn By}");
     // Added again, it is the one the family has now, not another.
     h.state_mut().active_family_mut().unwrap().open_edit_label(0, false);
@@ -154,7 +154,7 @@ fn a_dictionarys_parameter_comes_in_from_one_the_project_has_loaded_or_from_its_
             .unwrap();
     }
     let guid = |file: &str, name: &str| {
-        let read = bimcraft_core::parameters::table::read_dictionary_file(file).unwrap();
+        let read = openarchistudio_core::parameters::table::read_dictionary_file(file).unwrap();
         read.parameters.iter().find(|q| q.name == name).and_then(|q| q.guid).unwrap()
     };
     h.run();
@@ -185,9 +185,9 @@ fn a_label_shows_label_until_it_has_a_parameter_then_the_parameters_name_until_i
         let ed = editor(h);
         let mut f = ed.draft_family().unwrap();
         f.samples = true;
-        let marks = bimcraft_core::family::annotation::marks_indexed(&f, &ed.values()).unwrap();
+        let marks = openarchistudio_core::family::annotation::marks_indexed(&f, &ed.values()).unwrap();
         match marks.into_iter().next().map(|(_, m)| m) {
-            Some(bimcraft_core::family::annotation::PaperMark::Label { text, .. }) => text,
+            Some(openarchistudio_core::family::annotation::PaperMark::Label { text, .. }) => text,
             other => panic!("no label: {other:?}"),
         }
     };
@@ -253,10 +253,10 @@ fn an_older_familys_parameter_text_opens_as_a_label() {
 }
 
 /// Edit Label on a label of two parts, one picked, and New Parameter asked for, in the three looks, to look at: run with
-/// `BIMCRAFT_LABELS_DUMP` a folder.
+/// `OPENARCHISTUDIO_LABELS_DUMP` a folder.
 #[test]
 fn edit_label_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_LABELS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_LABELS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
     let script = LABELLED.replace('\n', " ").replace(
         r#"{"parameter": "Height", "prefix": "x"}"#,

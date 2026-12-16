@@ -8,7 +8,7 @@ use std::path::PathBuf;
 fn shell(name: &str) -> PathBuf {
     let mut s = Session::new();
     s.script(BOX).unwrap();
-    let path = std::env::temp_dir().join(format!("bimcraft-ui-link-{name}-{}.bimcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-link-{name}-{}.arch", std::process::id()));
     s.execute("save", &json!({"path": path})).unwrap();
     path
 }
@@ -154,7 +154,7 @@ fn link_model_asks_how_to_position_the_file_and_links_it_by_shared_coordinates()
     let made = links(&h);
     assert_eq!(made.len(), 1, "{}", h.state().status.text);
     let Some(Element::Link(l)) = h.state().session.model.elements.get(made[0]) else { panic!() };
-    assert_eq!(l.by, bimcraft_core::link::By::Shared);
+    assert_eq!(l.by, openarchistudio_core::link::By::Shared);
     assert!(h.state().link_box.is_none(), "the box closed");
 }
 
@@ -193,8 +193,8 @@ fn shell_ifc(name: &str) -> PathBuf {
     let mut s = Session::new();
     s.script(BOX).unwrap();
     s.execute("project_info", &json!({"client": "Owner"})).unwrap();
-    let path = std::env::temp_dir().join(format!("bimcraft-ui-link-{name}-{}.ifc", std::process::id()));
-    std::fs::write(&path, bimcraft_core::ifc::export(&s.model)).unwrap();
+    let path = std::env::temp_dir().join(format!("openarchistudio-ui-link-{name}-{}.ifc", std::process::id()));
+    std::fs::write(&path, openarchistudio_core::ifc::export(&s.model)).unwrap();
     path
 }
 

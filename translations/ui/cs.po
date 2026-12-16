@@ -1,6 +1,6 @@
 #
 msgid ""
-msgstr "Project-Id-Version: BIMCraft\nLast-Translator: Smatli\nLanguage: cs\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr "Project-Id-Version: OpenArchiStudio\nLast-Translator: Smatli\nLanguage: cs\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #: crates/ui-egui/src/lib.rs:720
 msgid " Left out: {}{}."
@@ -1768,8 +1768,8 @@ msgstr ""
 
 #: crates/ui-egui/src/control.rs:308
 #: crates/ui-rune/src/app/control.rs:58
-msgid "An agent can work on this project: bimcraft-cli mcp --connect {}"
-msgstr "Na tomto projektu může pracovat agent: bimcraft-cli mcp --connect {}"
+msgid "An agent can work on this project: openarchistudio-cli mcp --connect {}"
+msgstr "Na tomto projektu může pracovat agent: openarchistudio-cli mcp --connect {}"
 
 #: crates/ui-rune/src/family/sketch/dims.rs:90
 msgid "An aligned dimension measures straight lines: pick two that are parallel."
@@ -2540,7 +2540,7 @@ msgstr ""
 msgid "OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
 msgstr ""
 
-#: apps/bimcraft/src/startup.rs:163
+#: apps/openarchistudio/src/startup.rs:163
 msgid "OpenArchiStudio couldn't start"
 msgstr "Aplikaci OpenArchiStudio se nepodařilo spustit"
 
@@ -13253,8 +13253,8 @@ msgstr "Naslouchat na:"
 
 #: crates/ui-egui/src/settings.rs:1164
 #: crates/ui-rune/src/ui/control.rs:41
-msgid "Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}"
-msgstr "Naslouchá na 127.0.0.1, port {}: agenti se připojují příkazem bimcraft-cli mcp --connect {}"
+msgid "Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}"
+msgstr "Naslouchá na 127.0.0.1, port {}: agenti se připojují příkazem openarchistudio-cli mcp --connect {}"
 
 #: crates/core/src/fixtures.rs:289
 #: crates/ui-egui/src/properties.rs:4696
@@ -16525,8 +16525,8 @@ msgid "Opens"
 msgstr "Otevírání"
 
 #: crates/ui-egui/src/settings.rs:1145
-msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
-msgstr "Otevře řídicí port hned a při každém spuštění aplikace OpenArchiStudio: agent se připojí příkazem bimcraft-cli mcp --connect. Dostupný je jen z tohoto počítače a pouze s tokenem v souboru bridge.json vedle vašich oblíbených položek"
+msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with openarchistudio-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
+msgstr "Otevře řídicí port hned a při každém spuštění aplikace OpenArchiStudio: agent se připojí příkazem openarchistudio-cli mcp --connect. Dostupný je jen z tohoto počítače a pouze s tokenem v souboru bridge.json vedle vašich oblíbených položek"
 
 #: crates/ui-egui/src/updates.rs:100
 msgid "Opens the release page on GitHub. This copy can't update itself."
@@ -18716,7 +18716,7 @@ msgstr "Profil 2"
 msgid "Profile 2: sketch the profile at the path's end, square to it"
 msgstr "Profil 2: načrtněte profil na konci cesty, kolmo k ní"
 
-#: apps/bimcraft/src/main.rs:486
+#: apps/openarchistudio/src/main.rs:486
 #: crates/core/src/title_starters.rs:35
 #: crates/core/src/title_starters.rs:55
 #: crates/core/src/title_starters.rs:75
@@ -24464,8 +24464,8 @@ msgid "The contour was cancelled."
 msgstr ""
 
 #: crates/ui-egui/src/control.rs:403
-msgid "The control port, through which an agent works on this project (bimcraft-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
-msgstr "Řídicí port, kterým agent pracuje na tomto projektu (bimcraft-cli mcp --connect): zda je otevřený, kolik agentů je připojeno a zda smějí jen číst. Kliknutím otevřete Soubor > Nastavení > Agenti"
+msgid "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
+msgstr "Řídicí port, kterým agent pracuje na tomto projektu (openarchistudio-cli mcp --connect): zda je otevřený, kolik agentů je připojeno a zda smějí jen číst. Kliknutím otevřete Soubor > Nastavení > Agenti"
 
 #: crates/core/src/codes.rs:580
 msgid "The current each cable carries, the corrections for heat, grouping and soil, voltage drop, cable sizes and breakers."
@@ -25600,7 +25600,7 @@ msgid "Thinking"
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs:220
-msgid "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
+msgid "This OpenArchiStudio has no network access (OPENARCHISTUDIO_NO_NETWORK is set, or it runs in a sandbox that has none)."
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs:356
@@ -29687,7 +29687,7 @@ msgstr ""
 msgid "{number} is the view's Number in Properties, or Numbering: Automatic."
 msgstr ""
 
-#: apps/bimcraft/src/startup.rs:157
+#: apps/openarchistudio/src/startup.rs:157
 msgid "{}\n\nThe details are in {}."
 msgstr "{}\n\nPodrobnosti naleznete v {}."
 

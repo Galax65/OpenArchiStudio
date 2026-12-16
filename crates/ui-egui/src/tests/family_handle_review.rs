@@ -7,7 +7,7 @@
 use super::family_handle_params::{drag, handle, opened_on, press_move, release, screen, status, value};
 use super::family_views::{editor, open, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::views::{Side, Which};
 
 /// A box from x -500 to 500, y -300 to 300, from 0 up to `top`, with `params` and `types`.
 fn boxed(params: &str, types: &str, top: &str) -> String {
@@ -133,7 +133,7 @@ fn a_label_holds_the_side_before_an_eq_listed_first() {
 #[test]
 fn every_handle_a_door_shows_drags_or_is_greyed_saying_why() {
     let (mut h, _) = open(&boxed(W, r#"{"T": {}}"#, "Width / 2"), "R");
-    h.state_mut().new_family(bimcraft_core::family::Category::Door);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Door);
     h.run();
     view(&mut h, Some(Which::Plan));
     let forms = editor(&h).draft_family().unwrap().forms.len();

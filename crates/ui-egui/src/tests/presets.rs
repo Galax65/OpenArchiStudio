@@ -1,4 +1,4 @@
-//! BIMCraft's Tools palette as the user has it: the project's scale, the tools taken out of it (Edit Tools), and named presets of
+//! OpenArchiStudio's Tools palette as the user has it: the project's scale, the tools taken out of it (Edit Tools), and named presets of
 //! all of it with where the palettes are.
 
 use egui_kittest::kittest::NodeT;
@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 /// A settings file of a test's own, in a folder of its own.
 fn settings_file(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir.join("settings.json")
 }
@@ -46,7 +46,7 @@ fn offered(h: &Harness<BimApp>, tool: &str, panel: &str) -> bool {
 #[test]
 fn the_project_scale_leaves_out_what_a_project_does_not_need_yet_in_both_profiles_and_is_switched_at_any_time() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         assert_eq!(h.state().scale, Scale::Team, "everything to begin with, so nobody loses a tool");
         press(&mut h, "Manage");
         assert!(offered(&h, "Design Options", "Design Options"), "rev {rev}");
@@ -80,7 +80,7 @@ fn revs_ribbon_takes_tools_out_as_the_tools_palette_does_and_has_find() {
 #[test]
 fn edit_tools_takes_a_tool_out_of_the_palette_and_puts_it_back_and_the_settings_file_keeps_it() {
     let file = settings_file("edit-tools");
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().use_settings(file.clone());
     h.run();
     press(&mut h, "Edit Tools");
@@ -115,7 +115,7 @@ fn edit_tools_takes_a_tool_out_of_the_palette_and_puts_it_back_and_the_settings_
 #[test]
 fn a_preset_keeps_the_palettes_the_tools_and_the_scale_and_brings_them_back() {
     let file = settings_file("presets");
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().use_settings(file.clone());
     h.state_mut().scale = Scale::Team;
     h.state_mut().tools_hidden.insert("Window".to_string());
@@ -178,7 +178,7 @@ fn resetting_a_preset_gives_the_standard_layout_of_its_profile_and_keeps_it() {
 #[test]
 fn a_panel_taken_out_in_edit_tools_leaves_the_tab_and_comes_back() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         // Hide the panel with its box.
         if rev {
             press(&mut h, "Team");
@@ -225,7 +225,7 @@ fn a_panel_taken_out_in_edit_tools_leaves_the_tab_and_comes_back() {
 
 #[test]
 fn a_hidden_panel_is_still_listed_in_edit_tools_with_its_tools_tickable() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().panels_hidden.insert("tab:Architecture/Build".to_string());
     h.run();
     press(&mut h, "Edit Tools");
@@ -240,7 +240,7 @@ fn a_hidden_panel_is_still_listed_in_edit_tools_with_its_tools_tickable() {
 
 #[test]
 fn a_tab_whose_panels_are_all_hidden_says_so_and_the_button_brings_them_back() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     for panel in ["Select", "Build", "Circulation", "Room & Area", "Opening", "Datum"] {
         h.state_mut().panels_hidden.insert(format!("tab:Architecture/{panel}"));
     }
@@ -256,7 +256,7 @@ fn a_tab_whose_panels_are_all_hidden_says_so_and_the_button_brings_them_back() {
 
 #[test]
 fn a_preset_switches_palettes_panels_tools_and_scale_together() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     let a = Preset {
         name: "Design".into(),
         docking: Docking::default(),
@@ -290,7 +290,7 @@ fn a_preset_switches_palettes_panels_tools_and_scale_together() {
 #[test]
 fn switching_to_a_rev_preset_turns_the_ribbon_on_and_back_without_rewriting_the_file() {
     let file = settings_file("rev-preset");
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().use_settings(file.clone());
     let p = Preset {
         name: "Documentation".into(),
@@ -339,7 +339,7 @@ fn revs_profile_does_not_rewrite_the_saved_palettes_or_the_presets() {
 
 #[test]
 fn a_preset_reset_to_the_standard_view_keeps_its_name_profile_and_leaves_the_window_alone() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     let p = Preset {
         name: "Doc".into(),
         docking: Docking::default(),
@@ -367,7 +367,7 @@ fn a_preset_reset_to_the_standard_view_keeps_its_name_profile_and_leaves_the_win
 
 #[test]
 fn several_presets_are_kept_and_chosen_from_the_project_scale_menu() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     press(&mut h, "Settings");
     type_into(&mut h, "Preset name:", "Design");
     press(&mut h, "Save Preset");
@@ -386,7 +386,7 @@ fn several_presets_are_kept_and_chosen_from_the_project_scale_menu() {
 
 #[test]
 fn edit_tools_done_keeps_the_palette_layout_and_panels_in_the_selected_preset() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     let p = Preset {
         name: "Design".into(),
         docking: Docking::default(),
@@ -428,7 +428,7 @@ fn find_opens_with_ctrl_f_as_with_ctrl_k() {
 
 #[test]
 fn panel_groups_list_every_tab_once_in_ribbon_order() {
-    let h = bimcraft(BOX);
+    let h = openarchistudio(BOX);
     let groups = h.state().panel_groups();
     let tabs: Vec<&str> = groups.iter().map(|(tab, _)| tab.as_str()).collect();
     let expected = [
@@ -456,7 +456,7 @@ fn panel_groups_list_every_tab_once_in_ribbon_order() {
 
 #[test]
 fn known_panel_keys_is_the_flat_panel_groups() {
-    let h = bimcraft(BOX);
+    let h = openarchistudio(BOX);
     let flat: BTreeSet<String> =
         h.state().panel_groups().iter().flat_map(|(tab, panels)| panels.iter().map(move |panel| format!("tab:{tab}/{panel}"))).collect();
     assert_eq!(h.state().known_panel_keys(), flat, "one list for the menu and the preset editor");
@@ -548,8 +548,8 @@ fn the_menu_opens_on_a_folded_panel_and_in_the_tools_palette() {
     assert!(folded.height() > 40.0, "the panel folded to its button");
     right_click(&mut h, Role::Button, "Plumbing & Piping ▾");
     h.get_by_role_and_label(Role::CheckBox, "Plumbing & Piping");
-    // BIMCraft: the panel's name in the Tools palette takes the right click too.
-    let mut h = bimcraft(BOX);
+    // OpenArchiStudio: the panel's name in the Tools palette takes the right click too.
+    let mut h = openarchistudio(BOX);
     press(&mut h, "View");
     let at = palette_panel(&h, "Sheet Composition");
     right_click_at(&mut h, at);
@@ -576,7 +576,7 @@ fn the_menu_leaves_the_edit_tools_box_alone() {
 #[test]
 fn a_menu_toggle_reaches_the_settings_file_and_waits_for_done_to_reach_the_preset() {
     let file = settings_file("panel-menu");
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().use_settings(file.clone());
     let p = Preset {
         name: "Design".into(),

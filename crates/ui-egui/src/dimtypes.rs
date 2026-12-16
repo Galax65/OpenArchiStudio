@@ -5,11 +5,11 @@
 
 use crate::popup::Modal;
 
-use bimcraft_core::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
-use bimcraft_core::model::{DimKind, Element, Id, Model};
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{ComboBox, Context, DragValue, Grid, Id as UiId, RichText, TextEdit};
+use openarchistudio_core::dims::{Background, DimString, DimensionType, Read, Tick, Witness};
+use openarchistudio_core::model::{DimKind, Element, Id, Model};
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -79,7 +79,7 @@ impl BimApp {
         let types = &m.dimension_types;
         match self.types.get("dimension") {
             Some(name) if types.contains_key(name) => Some(name.clone()),
-            _ => bimcraft_core::dims::default_type(types, kind).cloned(),
+            _ => openarchistudio_core::dims::default_type(types, kind).cloned(),
         }
     }
 
@@ -88,7 +88,7 @@ impl BimApp {
         let Some(mut d) = self.dimension_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
         let names: Vec<String> = model.dimension_types.keys().cloned().collect();
-        let fonts = bimcraft_core::text::families();
+        let fonts = openarchistudio_core::text::families();
         let locked = model.adopt_dimension_types;
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let r = Modal::new(UiId::new("dimension-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
@@ -134,8 +134,8 @@ impl BimApp {
                         ],
                     );
                     tb.drag(t("Tick Mark Size"), mm(&mut d.t.tick_size));
-                    tb.drag(t("Line Weight"), DragValue::new(&mut d.t.line_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
-                    tb.drag(t("Tick Mark Line Weight"), DragValue::new(&mut d.t.tick_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
+                    tb.drag(t("Line Weight"), DragValue::new(&mut d.t.line_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
+                    tb.drag(t("Tick Mark Line Weight"), DragValue::new(&mut d.t.tick_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN));
                     tb.drag(t("Dimension Line Extension"), mm(&mut d.t.line_extension));
                     choice(
                         tb,

@@ -2,7 +2,7 @@
 //! and arcs, each making walls along what its clicks draw (`tooling.rs`, `draw::make`). It is there only while the tool in hand takes
 //! a shape, so the plan has no element for it otherwise.
 
-use bimcraft_core::draw::Shape;
+use openarchistudio_core::draw::Shape;
 use rune::tok::{self, Theme, type_};
 use rune::{El, col, el, row, text};
 

@@ -10,9 +10,9 @@ use super::*;
 use crate::adaptive_editor::{Associating, Field, NestedSlot, Tied, associating, equals, worth};
 use crate::icons::Icon;
 use crate::ribbon;
-use bimcraft_core::family::nested::{self, Nesting};
-use bimcraft_core::family::{Keep, NestedInstance, Under, Val};
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::nested::{self, Nesting};
+use openarchistudio_core::family::{Keep, NestedInstance, Under, Val};
+use openarchistudio_core::units::Units;
 
 /// The largest number a row takes, mm or degrees.
 const LIMIT: f64 = 1e7;
@@ -46,7 +46,7 @@ impl FamilyEditor {
             self.last_component = self.placing.clone();
         }
         if self.placing.is_some() && self.views.shown.is_none() {
-            self.views.show(Some(bimcraft_core::family::views::Which::Plan));
+            self.views.show(Some(openarchistudio_core::family::views::Which::Plan));
         }
     }
 
@@ -473,7 +473,7 @@ pub(super) fn placing_options(ui: &mut Ui, ed: &mut FamilyEditor) {
 }
 
 /// The name Properties' Work Plane gives the plane an instance stands on, as Placement Plane lists it (`Planes::listed`).
-fn host_label(planes: bimcraft_core::family::Planes, host: &PlaneRef) -> String {
+fn host_label(planes: openarchistudio_core::family::Planes, host: &PlaneRef) -> String {
     match planes.listed().into_iter().find(|(p, _)| p == host) {
         Some((_, label)) => t(&label).to_string(),
         None => t("Reference Plane").to_string(),

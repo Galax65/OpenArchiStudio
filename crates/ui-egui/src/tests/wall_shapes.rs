@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn wall(h: &Harness<BimApp>) -> (Id, bimcraft_core::model::Wall) {
+fn wall(h: &Harness<BimApp>) -> (Id, openarchistudio_core::model::Wall) {
     let m = &h.state().session.model;
     m.elements
         .iter()
@@ -52,7 +52,7 @@ fn on_face(h: &Harness<BimApp>, view: Id, id: Id, q: P2) -> egui::Pos2 {
     let w = m.wall(id).unwrap_or_else(|| panic!("no wall"));
     let p = w.start + (w.end - w.start).unit() * q.0;
     let shown = h.state().canvas.view(view).unwrap_or_else(|| panic!("the section isn't drawn"));
-    let (cam, _) = bimcraft_core::render::section_camera(m, view, shown).unwrap_or_else(|| panic!("no camera"));
+    let (cam, _) = openarchistudio_core::render::section_camera(m, view, shown).unwrap_or_else(|| panic!("no camera"));
     let (x, y, _) = cam.project([p.0, p.1, m.own_base(w) + q.1]);
     h.state().canvas.rect.min + egui::vec2(x as f32, y as f32)
 }

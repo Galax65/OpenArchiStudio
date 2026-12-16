@@ -2,7 +2,7 @@
 //! Temporary Hide/Isolate, and Preview Visibility's orange one with its name over it) and the note that says what resets them. The Detail
 //! Level, Preview Visibility and Temporary Hide/Isolate buttons are the ribbon's View tab (`family/ribbon.rs`).
 
-use bimcraft_core::render::Rgb;
+use openarchistudio_core::render::Rgb;
 use rune::tok::{Theme, type_};
 use rune::{El, el, text};
 

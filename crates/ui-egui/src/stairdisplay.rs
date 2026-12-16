@@ -2,10 +2,10 @@
 //! type says (its Floor Plan Display) or as the view says. One row in a plan's Properties and in View Templates opens it; a
 //! template that includes it says it for every plan following it (`Group::Stairs`), and those plans can't change it.
 
-use bimcraft_core::graphics::{self, Group};
-use bimcraft_core::model::{Id, PlanShow, PlanShows};
-use bimcraft_i18n::msg;
 use egui::{Align, Context, Layout};
+use openarchistudio_core::graphics::{self, Group};
+use openarchistudio_core::model::{Id, PlanShow, PlanShows};
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use crate::BimApp;

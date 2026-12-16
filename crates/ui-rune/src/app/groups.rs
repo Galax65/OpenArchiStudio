@@ -1,12 +1,12 @@
 //! Groups in the window, after egui's `groups.rs`: Create Group (GP) of a selection all of one kind, Ungroup (UG), Edit Group (GE) with Add,
-//! Remove, Finish and Cancel, and Exclude (EM) and Restore All Excluded (RA). The core makes and keeps them (`bimcraft_core::groups`, the
+//! Remove, Finish and Cancel, and Exclude (EM) and Restore All Excluded (RA). The core makes and keeps them (`openarchistudio_core::groups`, the
 //! group commands); this reads the selection for what it can be asked, runs the command and selects what it made. They are items of the plan's
 //! menu (`App::group_items`) and what the Revit shortcuts type (`app/keys.rs`). Not here yet: Place Model Group and Place Detail Group, Repeating
 //! Detail, Add and Remove as picks on the canvas (a click takes an element in or out), and the question a change that would break a group asks.
 //! A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::groups::{self as core_groups, Kind};
-use bimcraft_core::ids::Id;
+use openarchistudio_core::groups::{self as core_groups, Kind};
+use openarchistudio_core::ids::Id;
 use serde_json::{Value, json};
 
 use super::App;

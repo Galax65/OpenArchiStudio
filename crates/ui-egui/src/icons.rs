@@ -1,4 +1,4 @@
-//! BIMCraft's icon catalog. The desktop paints the large SVG above 19 points and the separately
+//! OpenArchiStudio's icon catalog. The desktop paints the large SVG above 19 points and the separately
 //! drawn compact SVG at smaller sizes. Both use the caller's ink. The original 24-point outlines
 //! are also available to clients of the geometry API and the JSON catalog exporter.
 

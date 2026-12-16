@@ -13,10 +13,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bimcraft_core::family::{Category, Expr, Family, Kind as Holds, Val};
-use bimcraft_core::ids::{Guid, Id};
-use bimcraft_core::model::Model;
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::{Category, Expr, Family, Kind as Holds, Val};
+use openarchistudio_core::ids::{Guid, Id};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
@@ -372,7 +372,7 @@ pub fn part(id: Id, guid: Guid, fields: Value) -> Result<Value, String> {
     };
     if !guid.is_nil() {
         map.insert("guid".into(), json!(guid));
-    } else if !bimcraft_core::ids::unset(&id) {
+    } else if !openarchistudio_core::ids::unset(&id) {
         map.insert("id".into(), json!(id));
     } else {
         return Err(t("It has no id yet: apply what is open first").to_string());

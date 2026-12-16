@@ -70,15 +70,15 @@ def post(url, data):
     request = urllib.request.Request(
         url,
         json.dumps(data).encode(),
-        {"Content-Type": "application/json", "User-Agent": "DiscordBot (https://github.com/IPedrax/BIMCraft, 1)"},
+        {"Content-Type": "application/json", "User-Agent": "OpenArchiStudio-Release/1"},
     )
     urllib.request.urlopen(request, timeout=30).read()
 
 
 def self_test():
-    release = {"name": "BIMCraft v1.2.3", "url": "https://example.test/r", "body": "## What's Changed\n* a fix"}
+    release = {"name": "OpenArchiStudio v1.2.3", "url": "https://example.test/r", "body": "## What's Changed\n* a fix"}
     out = payload(release, "123456789")
-    assert out["content"] == "<@&123456789> BIMCraft v1.2.3 is out."
+    assert out["content"] == "<@&123456789> OpenArchiStudio v1.2.3 is out."
     assert out["allowed_mentions"] == {"roles": ["123456789"]}
     assert out["embeds"][0]["description"] == release["body"]
     for bad in ("", "  ", "everyone", "1> @everyone"):

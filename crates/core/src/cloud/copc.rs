@@ -499,7 +499,7 @@ pub(crate) mod tests {
     }
 
     fn opened(bytes: &[u8], name: &str) -> Result<Copc, String> {
-        let dir = std::env::temp_dir().join(format!("bimcraft-copc-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-copc-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("scan.copc.laz");
         std::fs::write(&path, bytes).unwrap();

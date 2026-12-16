@@ -4,10 +4,10 @@
 //! (a panel by its column and row, a mullion by the line it runs along), and what is picked is given a type below. OK or Apply puts the pattern on the type
 //! as one `type` command. The type is the selected curtain wall's.
 
-use bimcraft_core::curtain::{Continuous, CurtainLayout, Fit, Join, Justify, MullionPick};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::units::Units;
+use openarchistudio_core::curtain::{Continuous, CurtainLayout, Fit, Join, Justify, MullionPick};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::units::Units;
 use rune::TextEdit;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -124,7 +124,7 @@ impl Pattern {
         let (Some(name), Some(l)) = (name, layout) else {
             return Err(t("Select a curtain wall to edit its pattern first.").to_string());
         };
-        let sizes = |d: &bimcraft_core::curtain::Direction| edits(d.segments.iter().map(|s| m.field(*s)));
+        let sizes = |d: &openarchistudio_core::curtain::Direction| edits(d.segments.iter().map(|s| m.field(*s)));
         let mut d = Pattern {
             name,
             units: m.units,
@@ -314,8 +314,8 @@ impl Pattern {
 
     fn refresh(&mut self, m: &Model) {
         let _ = self.read();
-        let module = |w: &bimcraft_core::curtain::Direction| m.length(w.segments.iter().sum());
-        let thick = bimcraft_core::curtain::envelope(m, &self.l).map_or(0.0, |(a, b)| a + b);
+        let module = |w: &openarchistudio_core::curtain::Direction| m.length(w.segments.iter().sum());
+        let thick = openarchistudio_core::curtain::envelope(m, &self.l).map_or(0.0, |(a, b)| a + b);
         self.note = tf("Module {} x {}, thickness {}", &[&module(&self.l.columns), &module(&self.l.rows), &m.length(thick)]);
     }
 

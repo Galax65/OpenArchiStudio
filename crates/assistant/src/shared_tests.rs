@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use bimcraft_core::bridge::Access;
-use bimcraft_core::engine::Session;
+use openarchistudio_core::bridge::Access;
+use openarchistudio_core::engine::Session;
 use serde_json::json;
 
 use crate::attach::{Attached, Body};

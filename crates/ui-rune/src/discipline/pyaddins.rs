@@ -1,16 +1,16 @@
-//! PyAddins' Player: the user's Python scripts (`bimcraft_pyaddins`), each with a form of what its `main` asks for, run in the user's own Python in
+//! PyAddins' Player: the user's Python scripts (`openarchistudio_pyaddins`), each with a form of what its `main` asks for, run in the user's own Python in
 //! a process of its own, which changes the model only through commands (checked, one undo step for the whole run). Pick a script, fill its form,
 //! Run; what it prints and how it ended are shown under it, and Stop ends it. Closing the dialog stops a run (the process is killed when it is
 //! dropped). egui's `pyaddins.rs` is the model. The dialog has three pages: the player, New Script (a name, and a script to start from) and the Python and editor
 //! settings (with the agent skill's install). The ribbon's buttons made of scripts run a script from the window's own state (`App::run_pyaddin_button`, `app/pyaddins.rs`).
 
-use bimcraft_core::engine::Mark;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::units::Units;
-use bimcraft_pyaddins::inputs::{self, Description, Input, Kind};
-use bimcraft_pyaddins::run::MAX_LOG;
-use bimcraft_pyaddins::{Event, Run, Store};
+use openarchistudio_core::engine::Mark;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::units::Units;
+use openarchistudio_pyaddins::inputs::{self, Description, Input, Kind};
+use openarchistudio_pyaddins::run::MAX_LOG;
+use openarchistudio_pyaddins::{Event, Run, Store};
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
@@ -32,7 +32,7 @@ const TEMPLATE: &str = r#""""Dummy script: every kind of field the Player makes,
 __title__ = "Dummy Script"
 from typing import Annotated, Literal
 
-import bimcraft as bc
+import openarchistudio as bc
 
 
 def main(dummy_level: bc.Level,
@@ -422,8 +422,8 @@ impl PyAddins {
         if let Some(store) = &self.store {
             python.push(vec![Cell::text(tf("Scripts are kept in {}", &[&store.dir.display().to_string()]), 700.0)]);
         }
-        let home = bimcraft_pyaddins::skill::home();
-        let installed = home.as_deref().is_some_and(bimcraft_pyaddins::skill::installed);
+        let home = openarchistudio_pyaddins::skill::home();
+        let installed = home.as_deref().is_some_and(openarchistudio_pyaddins::skill::installed);
         let mut agents = vec![vec![Cell::text(
             t(
                 "Claude Code and Codex write PyAddins for you with OpenArchiStudio's skill: install it, then give the agent OpenArchiStudio's tools.",
@@ -437,7 +437,7 @@ impl PyAddins {
             None => {}
         }
         agents.push(vec![Cell::text(t("Then, in a terminal, with the window started as OpenArchiStudio --control 0:"), 700.0)]);
-        for c in bimcraft_pyaddins::skill::mcp_commands(&bimcraft_pyaddins::skill::cli_beside()) {
+        for c in openarchistudio_pyaddins::skill::mcp_commands(&openarchistudio_pyaddins::skill::cli_beside()) {
             agents.push(vec![Cell::text(c, 700.0)]);
         }
         vec![Section::new(t("Python"), python), Section::new(t("AI agents"), agents)]
@@ -548,8 +548,8 @@ impl Discipline for PyAddins {
                 }
             }
             "skill" => {
-                if let Some(home) = bimcraft_pyaddins::skill::home() {
-                    self.skill = Some(bimcraft_pyaddins::skill::install(&home).map(|written| {
+                if let Some(home) = openarchistudio_pyaddins::skill::home() {
+                    self.skill = Some(openarchistudio_pyaddins::skill::install(&home).map(|written| {
                         written.iter().map(|(agent, file)| format!("{agent}: {}", file.display())).collect::<Vec<_>>().join("\n")
                     }));
                 }
@@ -628,8 +628,8 @@ impl Discipline for PyAddins {
         match self.page {
             Page::Naming => return vec![Foot::new("create", t("Create"), true), Foot::new("back", t("Cancel"), false)],
             Page::Settings => {
-                let home = bimcraft_pyaddins::skill::home();
-                let installed = home.as_deref().is_some_and(bimcraft_pyaddins::skill::installed);
+                let home = openarchistudio_pyaddins::skill::home();
+                let installed = home.as_deref().is_some_and(openarchistudio_pyaddins::skill::installed);
                 return vec![
                     Foot {
                         on: home.is_some(),

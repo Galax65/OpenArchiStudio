@@ -3,10 +3,10 @@
 //! new one there when it lies level.
 
 use super::*;
-use bimcraft_core::walls::Plane;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::walls::Plane;
 
-fn frame(h: &Harness<BimApp>) -> bimcraft_core::workplane::Frame {
+fn frame(h: &Harness<BimApp>) -> openarchistudio_core::workplane::Frame {
     let m = &h.state().session.model;
     m.work_plane(m.default_3d()).resolve(m).unwrap()
 }
@@ -255,10 +255,10 @@ fn pick_a_line_takes_the_level_a_wall_was_drawn_on_and_show_draws_the_grid_with_
     assert!(h.state().show_work_plane && h.state().work_plane.is_none());
 }
 
-/// The project's Work Plane dialog and a plane picked, Show on, rendered for a look (`BIMCRAFT_T12_DUMP`: a folder).
+/// The project's Work Plane dialog and a plane picked, Show on, rendered for a look (`OPENARCHISTUDIO_T12_DUMP`: a folder).
 #[test]
 fn project_work_plane_dialog_pictures() {
-    let Ok(folder) = std::env::var("BIMCRAFT_T12_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_T12_DUMP") else { return };
     let folder = std::path::Path::new(&folder);
     let mut h = with_ramp();
     h.set_size(vec2(1600.0, 1000.0));

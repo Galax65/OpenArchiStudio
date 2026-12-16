@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use crate::app::App;
@@ -26,7 +26,7 @@ fn camera_view() -> (App, u64) {
     (app, id)
 }
 
-fn stored(app: &App, id: u64) -> bimcraft_core::model::ViewCamera {
+fn stored(app: &App, id: u64) -> openarchistudio_core::model::ViewCamera {
     match app.session.model.elements.get(id) {
         Some(Element::View3D(v)) => v.camera.expect("a camera"),
         other => panic!("a 3D view: {other:?}"),

@@ -1,11 +1,11 @@
 //! Browser Organization, from the Project Browser's right-click menu: how the browser organizes its views, sheets and
 //! schedules, by parameters as Revit's schemes do or by hand in folders as Archicad's View Map does. What it shows is the
-//! core's [`bimcraft_core::browser`]; OK runs its commands as one undo step.
+//! core's [`openarchistudio_core::browser`]; OK runs its commands as one undo step.
 
-use bimcraft_core::browser::{self as org, Field, GroupBy, MAX_CHARS, MAX_LEVELS, Mode, Scheme, Tree};
-use bimcraft_core::ids::Guid;
-use bimcraft_i18n::msg;
 use egui::{Align, Context, Layout, RichText};
+use openarchistudio_core::browser::{self as org, Field, GroupBy, MAX_CHARS, MAX_LEVELS, Mode, Scheme, Tree};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -74,7 +74,7 @@ impl BimApp {
             Some((t, at)) => m.browser.at(t, &at).map(|f| f.folders.iter().map(|f| f.name.clone()).collect()).unwrap_or_default(),
             None => m.browser.branch(tree).folders.iter().map(|f| f.name.clone()).collect(),
         };
-        let base = t(if tree == Tree::Sheets { bimcraft_i18n::msg!("New subset") } else { "New Folder" }).to_string();
+        let base = t(if tree == Tree::Sheets { openarchistudio_i18n::msg!("New subset") } else { "New Folder" }).to_string();
         let name = (1..=siblings.len() + 1)
             .map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") })
             .find(|n| !siblings.contains(n))
@@ -259,7 +259,7 @@ fn scheme_editor(ui: &mut egui::Ui, d: &mut OrgDialog, k: usize, tree: Tree, fie
 impl OrgDialog {
     /// The commands OK runs: the schemes deleted, made and changed, then the mode and the schemes in force, in the order that
     /// turns the grouping picked into folders.
-    fn commands(&self, m: &bimcraft_core::model::Model) -> Vec<(&'static str, Value)> {
+    fn commands(&self, m: &openarchistudio_core::model::Model) -> Vec<(&'static str, Value)> {
         let mut out = Vec::new();
         for s in &self.schemes {
             match (&s.was, s.gone) {

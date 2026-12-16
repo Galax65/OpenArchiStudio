@@ -58,14 +58,14 @@ fn tab_waits_for_the_pick_buffer_when_the_3d_camera_changes() {
     let mut h = app(&format!("{BOXES}\n{}", r#"component {"family":"Rear Box","type":"Standard","at":[5000,0]}"#));
     press(&mut h, "Default 3D View");
     let camera =
-        bimcraft_core::view3d::Camera { target: [20_000., 200., 5_000.], scale: 0.2, lens: None, ..h.state().orbit.camera.unwrap() };
+        openarchistudio_core::view3d::Camera { target: [20_000., 200., 5_000.], scale: 0.2, lens: None, ..h.state().orbit.camera.unwrap() };
     h.state_mut().orbit.camera = Some(camera);
     let at = h.state().orbit.rect.center();
     h.hover_at(at);
     h.run();
     assert_eq!(h.state().project_tab.current(), None);
 
-    h.state_mut().orbit.camera = Some(bimcraft_core::view3d::Camera { target: [5300., 200., 400.], ..camera });
+    h.state_mut().orbit.camera = Some(openarchistudio_core::view3d::Camera { target: [5300., 200., 400.], ..camera });
     key(&mut h, Key::Tab);
     h.run();
     click_at(&mut h, at);
@@ -111,8 +111,14 @@ fn tab_follows_the_rear_face_of_a_section_box_during_a_drag() {
     h.state_mut().cut_fills_3d = false;
     press(&mut h, "Default 3D View");
     let cam = h.state().orbit.camera.unwrap();
-    h.state_mut().orbit.camera =
-        Some(bimcraft_core::view3d::Camera { azimuth: -90., elevation: 16., target: [5300., 450., 450.], scale: 0.3, lens: None, ..cam });
+    h.state_mut().orbit.camera = Some(openarchistudio_core::view3d::Camera {
+        azimuth: -90.,
+        elevation: 16.,
+        target: [5300., 450., 450.],
+        scale: 0.3,
+        lens: None,
+        ..cam
+    });
     h.run();
     let front = find(&h, |e| matches!(e, Element::Component(c) if c.family == "Front Box"));
     let rear = find(&h, |e| matches!(e, Element::Component(c) if c.family == "Rear Box"));

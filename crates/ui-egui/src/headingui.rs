@@ -1,11 +1,11 @@
 //! The Heading group of a type's dialog: the annotation family a heading draws, its type and
 //! offset, the owner values its parameters read, and the built-in label and text offset.
 
-use bimcraft_core::family::Family;
-use bimcraft_core::headings::{Heading, HeadingFamily};
-use bimcraft_core::model::Model;
-use bimcraft_i18n::msg;
 use egui::{DragValue, TextEdit};
+use openarchistudio_core::family::Family;
+use openarchistudio_core::headings::{Heading, HeadingFamily};
+use openarchistudio_core::model::Model;
+use openarchistudio_i18n::msg;
 
 use crate::lang::t;
 use crate::typeprops::Table;

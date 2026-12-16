@@ -31,7 +31,7 @@ impl BimApp {
             .selection
             .iter()
             .copied()
-            .filter(|id| matches!(self.session.model.elements.get(id), Some(bimcraft_core::model::Element::Mass(_))))
+            .filter(|id| matches!(self.session.model.elements.get(id), Some(openarchistudio_core::model::Element::Mass(_))))
             .collect();
         if masses.is_empty() {
             self.status = crate::Status { text: t("Select the buildings (masses) first.").to_string(), error: true };

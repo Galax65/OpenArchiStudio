@@ -5,9 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::family::sketch::MAX_SKETCH;
-use bimcraft_core::geom::{self, P2};
-use bimcraft_core::sketch::SketchLine;
+use openarchistudio_core::family::sketch::MAX_SKETCH;
+use openarchistudio_core::geom::{self, P2};
+use openarchistudio_core::sketch::SketchLine;
 
 /// A drag with Modify: a picked line's end, which every line end there follows.
 #[derive(Clone, Copy, Debug, PartialEq)]

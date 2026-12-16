@@ -11,7 +11,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn dir(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("bimcraft-codes-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("openarchistudio-codes-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -126,7 +126,7 @@ fn amendments_go_in_any_order_and_a_change_goes_into_the_amendment_edited() {
     run(&mut s, "building_code", json!({"amend": "City", "rules": {"stairs": {"landing_length": 1300}}}));
     assert!(s.model.codes.architectural.changes.is_empty(), "no longer the project's own");
 
-    // One of BIMCraft's amendments is changed as the project's copy, listed once; reset gives the library's back.
+    // One of OpenArchiStudio's amendments is changed as the project's copy, listed once; reset gives the library's back.
     let p = Discipline::Plumbing;
     run(&mut s, "building_code", json!({"discipline": "plumbing", "set": "nbr", "amendments": ["cbpmesp-it22"]}));
     let before = s.model.resolve_code(p, "hydrants").value["max_speed"].clone();
@@ -388,7 +388,7 @@ fn code_rules_says_each_rule_s_value_layer_source_and_kind() {
 #[test]
 fn the_plumbing_commands_size_by_the_project_s_code_and_say_where_the_rain_is_from() {
     let mut s = Session::new();
-    // As BIMCraft ships it: the library's numbers.
+    // As OpenArchiStudio ships it: the library's numbers.
     let r = run(&mut s, "water_size", json!({"flow": 1.5}));
     let dn = r["dn"].as_f64().unwrap();
     // A project that allows only 2 m/s: a larger pipe for the same flow.
@@ -807,7 +807,7 @@ fn the_electrical_commands_follow_the_project_s_code_and_what_it_changed() {
     run(&mut s, "building_code", json!({"discipline": "electrical", "amend": "cemig", "rules": {"building_demand": {"min_dwellings": 3}}}));
     let r = run(&mut s, "building_demand", flats.clone());
     assert_eq!(r["standard"], "CEMIG ND-5.2");
-    // Named, BIMCraft's: the project's copy is the one by that name.
+    // Named, OpenArchiStudio's: the project's copy is the one by that name.
     assert!(s.execute("building_demand", &json!({"utility": "CEMIG", "dwellings": [{"count": 3, "area": 60}]})).is_ok());
     assert!(s.execute("building_demand", &json!({"utility": "CELESC", "dwellings": [{"count": 3, "area": 60}]})).is_ok());
 
@@ -977,7 +977,7 @@ fn setting_the_base_in_force_again_keeps_its_amendments_for_every_base() {
         run(&mut s, "building_code", json!({"discipline": "electrical", "set": base.code}));
         assert_eq!(s.model.codes.electrical.amendments, vec!["Site".to_string()], "{}", base.code);
         assert_eq!(s.model.resolve_code(e, "surge").value["follow_current"], json!(50), "{}", base.code);
-        // Each of BIMCraft's amendments over it, as well.
+        // Each of OpenArchiStudio's amendments over it, as well.
         for a in of(e).filter(|c| c.amends == base.code) {
             let mut s = Session::new();
             run(&mut s, "building_code", json!({"discipline": "electrical", "set": base.code, "amendments": [a.code]}));
@@ -1849,7 +1849,7 @@ fn a_setting_taken_away_stays_away_over_an_amendment_chosen_before_it_that_was_m
 
 #[test]
 fn every_column_of_every_utility_s_entrance_tables_has_its_kind_and_every_cell_fits_it() {
-    // What the window takes a cell typed in as, against every value BIMCraft's codes hold there.
+    // What the window takes a cell typed in as, against every value OpenArchiStudio's codes hold there.
     let def = section_def(Discipline::Electrical, "entrance").unwrap();
     let mut cells = 0;
     let mut by_code = std::collections::BTreeMap::new();
@@ -1899,14 +1899,14 @@ fn every_column_of_every_utility_s_entrance_tables_has_its_kind_and_every_cell_f
         }
     }
     assert!(cells > 500, "cells asked ({cells})");
-    // Every utility BIMCraft has an entrance for is asked.
+    // Every utility OpenArchiStudio has an entrance for is asked.
     let with_entrance = of(Discipline::Electrical).filter(|c| c.sections.get("entrance").is_some_and(|e| e["tables"].is_array())).count();
     assert_eq!(by_code.len(), with_entrance, "{by_code:?}");
 }
 
 #[test]
 fn every_column_of_every_building_demand_method_s_tables_has_its_kind_and_every_cell_fits_it() {
-    // The kinds `building_demand::Method` gives its tables' fields, written out here, against every value BIMCraft holds.
+    // The kinds `building_demand::Method` gives its tables' fields, written out here, against every value OpenArchiStudio holds.
     let def = section_def(Discipline::Electrical, "building_demand").unwrap();
     let want = |at: &[&str]| -> Option<ColumnKind> {
         match at {
@@ -1969,7 +1969,7 @@ fn every_column_of_every_building_demand_method_s_tables_has_its_kind_and_every_
 
 #[test]
 fn every_column_of_every_unit_demand_method_s_tables_has_its_kind_and_every_cell_fits_it() {
-    // The kinds `demand::Method`'s tables give their fields, written out here, against every value BIMCraft holds.
+    // The kinds `demand::Method`'s tables give their fields, written out here, against every value OpenArchiStudio holds.
     let def = section_def(Discipline::Electrical, "unit_demand").unwrap();
     let texts = ["name", "measurement", "junction_box", "system", "kind", "use", "network", "annex", "beyond"];
     let want = |at: &[&str]| -> Option<ColumnKind> {
@@ -2154,7 +2154,7 @@ fn a_method_is_found_for_a_standard_as_written_and_for_a_utility_whatever_the_ca
     let s = held(Some("celesc"));
     assert_eq!(found(&s, Some(Identity::Utility("Celesc"))), Err(("celesc".to_string(), 1)));
     assert_eq!(found(&s, Some(Identity::Standard(hidropan))), at(hidropan, 0));
-    // The project's own says so, and BIMCraft's does not.
+    // The project's own says so, and OpenArchiStudio's does not.
     let mut s = held(None);
     let mut v = find(e, "celesc").unwrap().sections["building_demand"].clone();
     v["factor"] = json!(2.0);

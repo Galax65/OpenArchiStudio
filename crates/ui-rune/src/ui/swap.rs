@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use bimcraft_core::memory;
+use openarchistudio_core::memory;
 use rune::tok::{Theme, type_};
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, Kit};

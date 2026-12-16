@@ -6,8 +6,8 @@
 //! planes drawn and moved.
 use super::preview_visibility::{CABINET, Pictures, toggle};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
 use egui::Color32;
+use openarchistudio_core::family::views::{Side, Which};
 
 /// A box from Ref. Level to 2 m, east and behind the origin, crossing the plan's cut plane, and a plane of its own, Edge.
 const BOX_FAMILY: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}]}"#;
@@ -108,7 +108,7 @@ pub(super) fn select_form(h: &mut Harness<BimApp>, n: usize) {
     press(h, &label);
 }
 
-fn plane<'a>(h: &'a Harness<'_, BimApp>, name: &str) -> &'a bimcraft_core::family::RefPlane {
+fn plane<'a>(h: &'a Harness<'_, BimApp>, name: &str) -> &'a openarchistudio_core::family::RefPlane {
     editor(h).planes.iter().find(|p| p.name == name).expect("the plane")
 }
 
@@ -240,7 +240,7 @@ fn a_click_selects_a_form_or_a_plane_and_a_selected_plane_moves_by_a_drag() {
     // A datum is selected, never moved.
     click_family(&mut h, [0.0, -1000.0, 0.0]);
     let center = editor(&h).selected_plane().unwrap();
-    assert_eq!(center, bimcraft_core::family::CENTER_LEFT_RIGHT);
+    assert_eq!(center, openarchistudio_core::family::CENTER_LEFT_RIGHT);
     let (a, b) = (editor(&h).views.screen_of([0.0, 0.0, 0.0]).unwrap(), editor(&h).views.screen_of([300.0, 0.0, 0.0]).unwrap());
     drag_screen(&mut h, a, b, PointerButton::Primary);
     assert!(editor(&h).planes.iter().all(|p| !p.datum() || p.as_datum()), "the datums as they are");
@@ -306,7 +306,7 @@ fn a_sill_plane_on_ref_level_is_picked_with_tab_and_dimensioned_to() {
     view(&mut h, Some(Which::Elevation(Side::Front)));
     let sill = plane(&h, "Sill").guid;
     let head = plane(&h, "Head").guid;
-    let level = bimcraft_core::family::REF_LEVEL;
+    let level = openarchistudio_core::family::REF_LEVEL;
     // Both drawn there: the pointer over them finds both.
     hover_family(&mut h, [-1300.0, 0.0, 0.0]);
     let mut under = editor(&h).views.under.clone();
@@ -336,13 +336,13 @@ fn a_sill_plane_on_ref_level_is_picked_with_tab_and_dimensioned_to() {
     click_family(&mut h, [-1300.0, 0.0, 1200.0]);
     click_family(&mut h, [-1700.0, 0.0, 600.0]);
     let d = editor(&h).dimensions.last().unwrap().clone();
-    assert_eq!(d.refs, vec![bimcraft_core::family::DimRef::Plane(sill), bimcraft_core::family::DimRef::Plane(head)]);
+    assert_eq!(d.refs, vec![openarchistudio_core::family::DimRef::Plane(sill), openarchistudio_core::family::DimRef::Plane(head)]);
     // The blank window ships with Sill, Align-locked to Ref. Level, and builds.
-    let blank = crate::editor::FamilyEditor::blank(bimcraft_core::family::Category::Window).draft_family().unwrap();
+    let blank = crate::editor::FamilyEditor::blank(openarchistudio_core::family::Category::Window).draft_family().unwrap();
     let sill = blank.planes.iter().find(|p| p.name == "Sill").expect("the blank's Sill");
     assert!(sill.start[2] == 0.0 && sill.end[2] == 0.0, "on Ref. Level");
     let lock = blank.dimensions.iter().find(|d| d.alignment).expect("its lock");
-    assert_eq!(lock.refs, vec![bimcraft_core::family::DimRef::Plane(level), bimcraft_core::family::DimRef::Plane(sill.guid)]);
+    assert_eq!(lock.refs, vec![openarchistudio_core::family::DimRef::Plane(level), openarchistudio_core::family::DimRef::Plane(sill.guid)]);
     assert_eq!(blank.check(&|_| true), Ok(()));
 }
 
@@ -350,7 +350,10 @@ fn a_sill_plane_on_ref_level_is_picked_with_tab_and_dimensioned_to() {
 fn work_plane_set_picks_a_plane_and_show_tints_it() {
     let (mut h, _) = boxed();
     view(&mut h, Some(Which::Elevation(Side::Front)));
-    assert_eq!(editor(&h).views.work_plane(), bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::CENTER_FRONT_BACK));
+    assert_eq!(
+        editor(&h).views.work_plane(),
+        openarchistudio_core::family::PlaneRef::Plane(openarchistudio_core::family::CENTER_FRONT_BACK)
+    );
     let edge = plane(&h, "Edge").guid;
     // Set: the Work Plane dialog (T12); Pick a plane, OK, then Edge's trace. Seen edge-on here, so Go To View: Left.
     super::family_work_plane::set(&mut h);
@@ -362,12 +365,12 @@ fn work_plane_set_picks_a_plane_and_show_tints_it() {
     assert!(editor(&h).views.go_to.is_some(), "Edge is upright across Front: Go To View");
     press(&mut h, "Open View");
     assert_eq!(editor(&h).views.shown, Some(Which::Elevation(Side::Left)));
-    assert_eq!(editor(&h).views.work_plane(), bimcraft_core::family::PlaneRef::Plane(edge), "picked, set in Left");
+    assert_eq!(editor(&h).views.work_plane(), openarchistudio_core::family::PlaneRef::Plane(edge), "picked, set in Left");
     press(&mut h, "Show");
     assert!(editor(&h).views.show_work_plane);
     // Each view keeps its own: the plan's is still Ref. Level.
     view(&mut h, Some(Which::Plan));
-    assert_eq!(editor(&h).views.work_plane(), bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::REF_LEVEL));
+    assert_eq!(editor(&h).views.work_plane(), openarchistudio_core::family::PlaneRef::Plane(openarchistudio_core::family::REF_LEVEL));
 }
 
 /// Where family point `p` is on screen in {3D}.
@@ -396,18 +399,22 @@ fn work_plane_show_draws_the_work_plane_into_3d_hidden_by_the_forms_in_front_of_
     press(&mut h, "Show");
     h.run();
     assert!(editor(&h).views.show_work_plane);
-    assert_eq!(editor(&h).views.work_plane(), bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::REF_LEVEL), "{{3D}}'s own");
+    assert_eq!(
+        editor(&h).views.work_plane(),
+        openarchistudio_core::family::PlaneRef::Plane(openarchistudio_core::family::REF_LEVEL),
+        "{{3D}}'s own"
+    );
     assert_ne!(preview_at(&h, &pictures, ON_PLANE), plane, "Ref. Level tinted where it is seen");
     assert_eq!(preview_at(&h, &pictures, ON_BOX), front, "the box in front of it keeps its colours");
     // Set to Center (Front/Back), upright through the origin, in front of the box: the box behind it is tinted.
     if let Some(ed) = h.state_mut().active_family_mut() {
-        ed.views.set_work_plane(bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::CENTER_FRONT_BACK));
+        ed.views.set_work_plane(openarchistudio_core::family::PlaneRef::Plane(openarchistudio_core::family::CENTER_FRONT_BACK));
     }
     h.run();
     assert_ne!(preview_at(&h, &pictures, low), box_low, "the box seen through it");
     // The plans keep theirs.
     view(&mut h, Some(Which::Plan));
-    assert_eq!(editor(&h).views.work_plane(), bimcraft_core::family::PlaneRef::Plane(bimcraft_core::family::REF_LEVEL));
+    assert_eq!(editor(&h).views.work_plane(), openarchistudio_core::family::PlaneRef::Plane(openarchistudio_core::family::REF_LEVEL));
     press(&mut h, "Show");
     view(&mut h, None);
     assert_eq!(preview_at(&h, &pictures, ON_PLANE), plane, "off");
@@ -502,10 +509,10 @@ fn an_adaptive_familys_plans_and_elevations_only_show_it() {
 }
 
 /// The family's floor plan and Front elevation as the window shows them, with two named planes close together and a reference
-/// line, and {3D} with Work Plane > Show on, saved where `BIMCRAFT_F4_DUMP` says (only then).
+/// line, and {3D} with Work Plane > Show on, saved where `OPENARCHISTUDIO_F4_DUMP` says (only then).
 #[test]
 fn family_views_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_F4_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_F4_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let script = BOX_FAMILY.replace(
         r#""ref_planes": ["#,

@@ -3,7 +3,7 @@
 //! at once. Grid snapping is the window's too (`Snapper::grid_snapping`): a free point goes to the nearest crossing of the view's enabled
 //! background grid. egui's Guide style (how the alignment guides are drawn) is left out: Rune draws one.
 
-use bimcraft_core::snap::{Kind as Snap, Snaps};
+use openarchistudio_core::snap::{Kind as Snap, Snaps};
 use rune::TextEdit;
 
 use super::{Cell, Choice, Discipline, Foot, Host, Outcome, Section};
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn grid_snapping_is_switched_in_the_dialog_and_takes_a_free_point_to_the_views_enabled_grid() {
-        use bimcraft_core::geom::P2;
+        use openarchistudio_core::geom::P2;
         let mut app = App::sample();
         assert!(app.open_discipline(crate::discipline::Kind::Snaps));
         assert!(!app.snapper.grid_snapping, "off until the user switches it on");

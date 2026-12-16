@@ -3,9 +3,9 @@
 Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the map, and this file is read when the area is touched.
 
 - Revit files: Autodesk's files are never committed. Download sample projects into folders of their own outside the repo (the
-  URLs, sizes and hashes are in [docs/rvt-provenance.md](../rvt-provenance.md)), then `BIMCRAFT_RVT_SAMPLES=<folder> cargo test -p
-  bimcraft-rvt` runs the real-file tests (they skip when it is unset; the variable takes several folders, parted like a PATH) and
-  `bimcraft-cli info x.rvt` shows what a file holds. `bimcraft-cli run x.rvt --save /tmp/plan.png` imports one (`--cmd 'render
+  URLs, sizes and hashes are in [docs/rvt-provenance.md](../rvt-provenance.md)), then `OPENARCHISTUDIO_RVT_SAMPLES=<folder> cargo test -p
+  openarchistudio-rvt` runs the real-file tests (they skip when it is unset; the variable takes several folders, parted like a PATH) and
+  `openarchistudio-cli info x.rvt` shows what a file holds. `openarchistudio-cli run x.rvt --save /tmp/plan.png` imports one (`--cmd 'render
   {"view": "{3D}", "path": "/tmp/3d.png"}'` for the 3D view; look at both) and `--save out.ifc` writes it as IFC, which IfcOpenShell
   validates (`express_rules=True`) and builds shapes of, to compare with rvt-rs's own export. After touching the reader, compare it
   with rvt-rs built from its own clone and target directory on the same files (a measuring stick, never a dependency), pin what
@@ -13,7 +13,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   new kind of element), and add a row to the provenance document for every module and every format finding. Mutation checks of the
   reader go on a scratch copy of the workspace with its own target, as the other crates' do.
 
-  The import (`crates/rvt/src/import.rs`) reads a Revit file into a `bimcraft_core` model and says what it left out. `build` runs one
+  The import (`crates/rvt/src/import.rs`) reads a Revit file into a `openarchistudio_core` model and says what it left out. `build` runs one
   survey of the file (`inventory::Survey`: the records of the categories it maps, the type records, the levels), then one reader per
   kind in this order, because each reads what the one before made: levels, walls, floors and ceilings, roofs, doors and windows
   (hosted in the walls made), columns, rooms (their point found among the walls made). A reader takes the newest copy of a record
@@ -28,7 +28,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   of its `OST_SketchLines` (the owner of a curve is the one id among its second reference list's that is a floor, a ceiling or a
   roof, first, middle or last; a curve's record reads as both a line and an arc, and the box it carries says which it is);
   a floor edited with Revit's shape tools comes in shaped by its top's vertices, which its data holds, its top at the height most
-  of them have (the creases between them are BIMCraft's own, and a variable layer's level underside is not read); a sketch that
+  of them have (the creases between them are OpenArchiStudio's own, and a variable layer's level underside is not read); a sketch that
   does not close is tried again without the lines that cannot bound it (another sketch's, past the element's box, and a line
   drawn twice); a shaft opening (`OST_ShaftOpening`) is a shaft of the outline its graphics draw, which draw it as a solid, a prism
   standing upright from its bottom to its top (`floors::outline_of`: its bottom's outline, on the level at or below it, as tall
@@ -147,23 +147,23 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   a truss, a beam system) is left out where its box holds a box of its parts' categories, which come in on their own. Conduits come
   in as boxes and not as runs: the finding that a duct's or a cable tray's data holds its line (below) was made on those two
   categories, and no conduit was looked at. A curtain wall (a wall of a type with no layers that a panel, a mullion or a grid line
-  names as its host) comes in as a BIMCraft curtain wall of a pattern of neither panels nor mullions, 0 mm thick and set out by its
+  names as its host) comes in as a OpenArchiStudio curtain wall of a pattern of neither panels nor mullions, 0 mm thick and set out by its
   exterior face, which draws nothing of its own: its panels and mullions come in as components with their shapes, so its facade is
-  Revit's. A curved one, which a BIMCraft curtain wall cannot be, is left out, and a wall of a type with no layers that nothing
+  Revit's. A curved one, which a OpenArchiStudio curtain wall cannot be, is left out, and a wall of a type with no layers that nothing
   names comes in as the plane of its box. A door or a window set in a wall comes in with **its shape** where its
   graphics draw one that reads (`generic::drawn_where_it_stands`, the components' reading): a family of the door or window
   category of its Revit family's name, its types Revit's (each shape and size a type, numbered on), each with `Width` and
   `Height` (the hole in the wall, from its box) and the shape in the opening's own axes as a mesh (`openings::OpeningFamilies`);
   one whose graphics draw nothing (a schematic opening cut) or do not read keeps a type of the project's own, the size of its
   box, and the note says why. The hole is the rectangle of its box: an arched one's arch is not read. A door or a window whose nearest wall is a curtain wall (a door panel of the grid) is set
-  in no other wall: a BIMCraft curtain wall holds one only in a wall in its cell, so it comes in as a component of a generic family
+  in no other wall: a OpenArchiStudio curtain wall holds one only in a wall in its cell, so it comes in as a component of a generic family
   of its Revit family's name, with its shape (`openings::in_curtain`, `Import::in_curtain`, `generic::Scope::Only`). A curtain grid
   line (class `CurtainGridLine`) is left out, its box being no body. A wall, a floor, a roof, a ceiling, a column, a beam, a pipe, a duct or a cable tray made (all but a curtain wall) is **drawn in 3D as
   its own graphics draw it** (`imported.rs`, once the walls, floors, roofs, openings, columns and framing are made):
   `generic::drawn_where_it_stands`, the components' reading and checks, gives its triangles in the project's axes, kept as the
   element's `imported` shape by material (Revit's corners as its joins cut them, a wall's lean and edited outline and the holes of
   its doors and windows, a roof's and a floor's slopes where they come in level, a column's section where it comes in as the
-  rectangle of its box, a beam's section and the ends its joins cut). It stays a BIMCraft element, which plans, schedules and IFC read; the shape is drawn only while the
+  rectangle of its box, a beam's section and the ends its joins cut). It stays a OpenArchiStudio element, which plans, schedules and IFC read; the shape is drawn only while the
   element is as it came in (`finish` gives it the key of the model as checked), and its own geometry once it is edited. One whose
   graphics do not read, or are not the box they give round their solids, keeps its own geometry, with a note why; one the file
   holds no graphics of, with none; a floor or a ceiling whose sketch came in as one element for each loop keeps them, each drawn
@@ -194,7 +194,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   sketch lines' chain as the profile of its top, with its type's thickness square to each slope, cut plumb, and it comes in only where
   the box that makes is the record's box to a millimetre (`roofs::extruded`): rvt-rs does not read it, so the provenance row says it is
   read from the sample's bytes. The desktop (`crates/ui-egui/src/revit.rs`) never depends on this crate: the window has a hook,
-  `BimApp::revit: Option<Importer>`, which `apps/bimcraft`'s `main` fills when built with the `rvt` feature, so a test never reads a real
+  `BimApp::revit: Option<Importer>`, which `apps/openarchistudio`'s `main` fills when built with the `rvt` feature, so a test never reads a real
   file and a build without it has no `.rvt` option (`open_extensions`) and says why when given one. `open_revit` reads the file on a thread
   of its own behind `catch_unwind`; `poll_revit` takes the answer each frame (a refusal, a panic or a lost thread is a status message),
   `importing_box` holds the window still (keys stand down, `os_requests` queues the files that come meanwhile, the last wins, and Quit is

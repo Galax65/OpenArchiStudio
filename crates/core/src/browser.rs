@@ -16,7 +16,7 @@ pub mod layouts;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{Guid, Id};

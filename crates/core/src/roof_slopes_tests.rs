@@ -219,7 +219,7 @@ fn roof_sketch_defines_slope_makes_a_shed_and_edits_in_one_history_step() {
     run(&mut s, "redo", json!({}));
     assert_eq!(*s.model, *after);
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("shed.bimcraft");
+    let path = dir.path().join("shed.arch");
     run(&mut s, "save", json!({"path": path}));
     let mut reopened = Session::new();
     run(&mut reopened, "open", json!({"path": path}));
@@ -507,7 +507,7 @@ fn independent_pitches_keep_net_surface_and_plan_quantities_distinct_through_his
     run(&mut s, "redo", json!({}));
     check(&mut s, 2.0 / 3.0);
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("independent-pitches.bimcraft");
+    let path = dir.path().join("independent-pitches.arch");
     run(&mut s, "save", json!({"path": path}));
     run(&mut s, "open", json!({"path": path}));
     check(&mut s, 2.0 / 3.0);

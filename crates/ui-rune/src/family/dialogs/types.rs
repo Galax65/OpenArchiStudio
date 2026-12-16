@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::family::{Family, FamilyDimension, Kind, Parameter, Under, Val};
-use bimcraft_core::model::Lock;
+use openarchistudio_core::family::{Family, FamilyDimension, Kind, Parameter, Under, Val};
+use openarchistudio_core::model::Lock;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 

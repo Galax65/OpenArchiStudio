@@ -5,8 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use bimcraft_core::import::Imported;
-use bimcraft_i18n::msg;
+use openarchistudio_core::import::Imported;
+use openarchistudio_i18n::msg;
 
 use super::App;
 use crate::discipline::report::Format;
@@ -95,7 +95,7 @@ impl App {
         true
     }
 
-    /// A Revit project that came in is the project now: new, unsaved (saving asks for a `.bimc` name) and in no list of recent files.
+    /// A Revit project that came in is the project now: new, unsaved (saving asks for an `.arch` name) and in no list of recent files.
     fn install_revit(&mut self, file: &str, imported: Imported) {
         let elements = imported.model.elements.len();
         let left = imported.skipped.iter().filter_map(|n| revit::count_left_out(n)).sum::<usize>();

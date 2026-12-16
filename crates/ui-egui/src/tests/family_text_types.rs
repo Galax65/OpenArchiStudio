@@ -6,8 +6,8 @@
 use super::family_views::{click_family, editor, open};
 use super::*;
 use crate::editor::text_types::{named, own};
-use bimcraft_core::family::Category;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::Category;
 
 /// A project with a Generic Annotation family `Tag` whose one text is lettered in the project's text type `Note` and has
 /// none of its own, as a family made before families had text types; open in its document.
@@ -52,7 +52,7 @@ fn a_text_placed_in_a_new_annotation_family_is_in_the_projects_text_type_taken_a
     h.run();
     let f = editor(&h).draft_family().unwrap();
     let text = f.symbols[0].text.as_ref().unwrap();
-    assert_eq!(text.angle, Some(bimcraft_core::family::Expr::Number(30.0)));
+    assert_eq!(text.angle, Some(openarchistudio_core::family::Expr::Number(30.0)));
     assert_eq!(text.text_type.as_deref(), Some(default.as_str()));
     assert!(f.text_types.contains_key(&default));
 }
@@ -98,7 +98,7 @@ fn duplicate_makes_a_type_of_the_familys_and_ok_puts_the_text_on_it_as_tall_as_i
     assert_eq!(named(ed), vec!["Title".to_string()], "OK puts the text on the type shown");
     assert!(own(ed)["Title"].underline && !own(ed)["Note"].underline);
     let f = ed.draft_family().unwrap();
-    assert_eq!(f.symbols[0].text.as_ref().unwrap().height, bimcraft_core::family::Expr::Number(4.0), "as tall as Title says");
+    assert_eq!(f.symbols[0].text.as_ref().unwrap().height, openarchistudio_core::family::Expr::Number(4.0), "as tall as Title says");
     assert!(!h.state().session.model.text_types.contains_key("Title"), "nothing of it reaches the project's types");
 }
 
@@ -129,21 +129,21 @@ fn the_type_selector_puts_the_text_on_another_of_the_familys_types() {
         .active_family_mut()
         .unwrap()
         .text_types
-        .insert("Big".into(), bimcraft_core::text::TextType { size: 7.0, ..bimcraft_core::text::TextType::default() });
+        .insert("Big".into(), openarchistudio_core::text::TextType { size: 7.0, ..openarchistudio_core::text::TextType::default() });
     h.run();
     press(&mut h, "Type Selector");
     press(&mut h, "Big");
     let ed = editor(&h);
     assert_eq!(named(ed), vec!["Big".to_string()]);
-    assert_eq!(ed.draft_family().unwrap().symbols[0].text.as_ref().unwrap().height, bimcraft_core::family::Expr::Number(7.0));
+    assert_eq!(ed.draft_family().unwrap().symbols[0].text.as_ref().unwrap().height, openarchistudio_core::family::Expr::Number(7.0));
     assert_eq!(ed.text_type, "Big", "the next text placed is in it too");
 }
 
 /// A tag's texts in its own types, one turned and one framed, the selected one's Properties with its Type Selector, and Text
-/// Type Properties on the family's type, in the three looks, to look at: run with `BIMCRAFT_TEXT_TYPES_DUMP` a folder.
+/// Type Properties on the family's type, in the three looks, to look at: run with `OPENARCHISTUDIO_TEXT_TYPES_DUMP` a folder.
 #[test]
 fn family_text_types_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_TEXT_TYPES_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_TEXT_TYPES_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
     let script = r#"family {"name": "Tag", "category": "annotation", "types": {"Standard": {}},
  "text_types": {"Title": {"size": 6, "bold": true}, "Framed": {"size": 3.5, "border": true, "border_offset": 1.5}},

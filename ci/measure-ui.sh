@@ -28,7 +28,7 @@ trap 'kill "$pid" 2>/dev/null || true' EXIT
 win=""
 for _ in $(seq 1 240); do
     win=$(xdotool search --onlyvisible --pid "$pid" 2>/dev/null | tail -1 || true)
-    [ -n "$win" ] || win=$(xdotool search --onlyvisible --name BIMCraft 2>/dev/null | tail -1 || true)
+    [ -n "$win" ] || win=$(xdotool search --onlyvisible --name OpenArchiStudio 2>/dev/null | tail -1 || true)
     [ -n "$win" ] && break
     if ! kill -0 "$pid" 2>/dev/null; then
         echo "$name: exited before it showed a window"

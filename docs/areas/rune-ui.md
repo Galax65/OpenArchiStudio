@@ -1,12 +1,12 @@
 # The Rune UI
 
-BIMCraft's desktop is `crates/ui-rune`, drawn by [Rune](https://github.com/anomalyco/rune), a pre-release native Rust UI framework,
+OpenArchiStudio's desktop is `crates/ui-rune`, drawn by [Rune](https://github.com/anomalyco/rune), a pre-release native Rust UI framework,
 and it is the only one: the user ruled on 2026-12-04 that Rune is the default and only UI ("The ruling of 2026-12-04", the last section
 here), and the egui window (`crates/ui-egui`, 317 files and 172,000 lines with its tests, with `BimApp` in `lib.rs` as its hub, and the
-app `apps/bimcraft`) was removed from the tree that day. It is in git history, in the last commit before the one that deleted it. This
+app `apps/openarchistudio`) was removed from the tree that day. It is in git history, in the last commit before the one that deleted it. This
 file began as the plan to replace egui, and it keeps that plan's measurements and the dated paragraph of each round, so most lines
-below still name egui and the binary `bimcraft-rune` (the name until the ruling, `bimcraft` now): read them as what Rune was measured
-against and ported from. The BIMCraft and Rev profiles are one app with a shared look. Notes for working in the crate:
+below still name egui and the binary `openarchistudio-rune` (the name until the ruling, `openarchistudio` now): read them as what Rune was measured
+against and ported from. The OpenArchiStudio and Rev profiles are one app with a shared look. Notes for working in the crate:
 [crates/ui-rune/CLAUDE.md](../../crates/ui-rune/CLAUDE.md).
 
 Why: egui is immediate mode and repaints the whole interface when the pointer moves, which pins a CPU on a machine with no graphics
@@ -20,7 +20,7 @@ A window of the sample house that works end to end, small on purpose:
 |---|---|---|
 | `app.rs`, `app/tests.rs` | the state and what its handlers do; the only place that meets the core (`render::draw`, `Drawing::pick`, `Session::execute` for every change: `delete`, `undo`, `redo`, `modify`, `open`, `save`) | 31, no window |
 | `ui/` | the plan canvas, the top bar (Open and Save through the system's file dialogs, Undo, Redo), the Tools palette or the ribbon, Properties (a `rune_kit::TextInput` for each field the core may take a `modify` of), the browser of levels, the status bar, as functions of `App` | 17, Rune's headless `Runtime` (dialogs answered by the test) |
-| `project.rs`, `profile.rs` | where a project comes from (`--sample`, `--highrise`, a file through `open`), and the two profiles of one app: BIMCraft's palette, Rev's ribbon | 2 |
+| `project.rs`, `profile.rs` | where a project comes from (`--sample`, `--highrise`, a file through `open`), and the two profiles of one app: OpenArchiStudio's palette, Rev's ribbon | 2 |
 | `camera.rs` | pan, zoom and Zoom In Region in the core's `View`, hostile numbers refused | 6 |
 | `select.rs` | what a click or a box does to the selection: Ctrl adds, Shift takes away, a plain pick replaces; a box left to right takes what it holds, right to left what it touches (stage 3, slice 1) | 3 |
 | `paint.rs`, `paint/snap.rs` | a `Drawing` as Rune shapes: strokes, polygons, dashes split, lettering through `text::triangles`, colours in linear light, the box being dragged; and what a pick shows: the points picked, the guides, the glyph of the snap | 7, 6 |
@@ -53,7 +53,7 @@ the workspace root, and cargo applies a patch to every crate of the workspace. e
 workspace would build one of the two UIs wrong.
 
 **Chosen: `crates/ui-rune` is a workspace of its own**, excluded from the root (`exclude` in the root `Cargo.toml`), with its own
-`Cargo.lock` and a pinned toolchain (Rune's, 1.99.1, in `rust-toolchain.toml`). It depends on `bimcraft-core` and `bimcraft-i18n` by
+`Cargo.lock` and a pinned toolchain (Rune's, 1.99.1, in `rust-toolchain.toml`). It depends on `openarchistudio-core` and `openarchistudio-i18n` by
 path, and nothing depends on it. Against the other option, a branch that drops egui: that one cannot merge to main while egui ships,
 and it forks every outside contribution to the UI. The cost of a workspace of its own is that `cargo test --workspace` does not reach
 it, so `.github/workflows/rune-ui.yml` runs fmt, clippy and tests on Linux, Windows and macOS (a path filter: this crate, the core,
@@ -66,7 +66,7 @@ Checked: the manifest test (`only_the_desktop_app_can_reach_the_network`) reads 
 `cargo tree -i` finds none of `ureq`, `reqwest`, `hyper`, `rustls`, `native-tls`, `openssl`, `h2` or `curl` anywhere in the 492 packages
 of the Rune graph: Rune brings no HTTP client. Licences: 484 of the packages are MIT, Apache-2.0, Zlib, BSD or Unicode-3.0 (or their
 combinations; counted at the first pin); `r-efi` offers LGPL beside MIT and Apache-2.0. Rune's `ogg-audio` default feature is left off because it
-brings MPL-2.0 audio decoders on macOS and BIMCraft plays no sound, and so is `hunspell`, which brings `spellbook` (MPL-2.0; at the first pin Rune
+brings MPL-2.0 audio decoders on macOS and OpenArchiStudio plays no sound, and so is `hunspell`, which brings `spellbook` (MPL-2.0; at the first pin Rune
 compiled it for the web only, at the second it is out of the lock), with `png` (the web's) and `wayland-csd-title`. `NOTICE` carries
 Rune's MIT notice and Inter's (OFL) with its text in `assets/fonts/inter/OFL.txt`, and every package carries that file as
 `fonts/inter/OFL.txt`, as it carries the Plex ones.
@@ -92,8 +92,8 @@ stays on the plan), settles for 12 seconds (45 for the tower), and sits idle for
 The process's CPU time (user and system, every thread, so the software rasterizer's threads too) is read over each stretch and divided by
 the events. Every UI ran twice, one after the other; a table gives the range of the two. Idle is 0.00 cores for every UI, egui included.
 *Cores* is CPU seconds a second (4 is the machine); the other columns are CPU milliseconds an event, the nearest thing to a frame's cost
-that the same method gives both toolkits. Rune is `bimcraft-rune` of this branch: the top bar, a Tools palette of 36 rows (the BIMCraft
-profile) or a ribbon (Rev's), the plan, Properties, the levels of the browser and the status bar. egui is `bimcraft` as it is on this
+that the same method gives both toolkits. Rune is `openarchistudio-rune` of this branch: the top bar, a Tools palette of 36 rows (the OpenArchiStudio
+profile) or a ribbon (Rev's), the plan, Properties, the levels of the browser and the status bar. egui is `openarchistudio` as it is on this
 branch's base (ec8b641df) and as main has it since 73aceeae8, the join of PR 628 (frames paced by their cost on a software adapter, one
 in flight).
 
@@ -102,7 +102,7 @@ in flight).
 | UI | pointer: cores | pointer: CPU ms a move | wheel: ms a notch | drag: ms a move | memory MB |
 |---|---|---|---|---|---|
 | egui, base of this branch (ec8b641df) | 2.499 to 2.714 | 42.61 to 45.09 | 388.5 to 413.8 | 49.55 to 52.45 | 476 to 495 |
-| egui, main since PR 628's join (`BIMCRAFT_SOFTWARE=1`) | 1.23 to 1.362 | 21.05 to 23.32 | 219 to 233.5 | 27.64 to 29.68 | 461 to 480 |
+| egui, main since PR 628's join (`OPENARCHISTUDIO_SOFTWARE=1`) | 1.23 to 1.362 | 21.05 to 23.32 | 219 to 233.5 | 27.64 to 29.68 | 461 to 480 |
 | Rune on lavapipe (its default) | 2.616 to 2.794 | 43.08 to 46.18 | 72.1 to 72.55 | 25.18 to 26.45 | 265 to 267 |
 | Rune on its CPU renderer | 0.178 | 2.89 | 42.45 | 22.16 to 22.2 | 91 |
 | Rune on its CPU renderer, Rev's ribbon | 0.115 to 0.117 | 1.9 to 1.91 | 40.3 to 40.45 | 21.51 to 21.61 | 91 |
@@ -110,7 +110,7 @@ in flight).
 | Rune on lavapipe, the plan as an image | 3.324 to 3.536 | 55.15 to 58.65 | 102.15 to 104.1 | 28.06 to 29.14 | 259 to 260 |
 | Rune on its CPU renderer, the plan as an image | 0.169 to 0.173 | 2.77 to 2.85 | 79.75 to 80.05 | 27.7 to 27.73 | 90 |
 
-**Linux, a big project**: three storeys of the annotated reference tower, saved by `bimcraft-cli` and opened by both (about 30,000
+**Linux, a big project**: three storeys of the annotated reference tower, saved by `openarchistudio-cli` and opened by both (about 30,000
 elements; the plan of a level is the dense picture the Rune window shows):
 
 | UI | pointer: cores | pointer: CPU ms a move | wheel: ms a notch | drag: ms a move | memory MB |
@@ -125,7 +125,7 @@ elements; the plan of a level is the dense picture the Rune window shows):
 | UI | pointer: cores | pointer: CPU ms a move | wheel: ms a notch | drag: ms a move | memory MB |
 |---|---|---|---|---|---|
 | egui, main since PR 628's join (it finds the missing card itself) | 3.198 to 3.328 | 102.15 to 107.04 | 76.95 to 85.47 | 58.61 to 62.95 | 179 to 194 |
-| the same with `BIMCRAFT_SOFTWARE=1` | 3.3 to 3.324 | 106.43 to 106.95 | 81.02 to 81.56 | 61.17 to 62.83 | 178 to 179 |
+| the same with `OPENARCHISTUDIO_SOFTWARE=1` | 3.3 to 3.324 | 106.43 to 106.95 | 81.02 to 81.56 | 61.17 to 62.83 | 178 to 179 |
 | Rune on WARP (its default) | 1.374 to 1.41 | 38.57 to 39 | 83.2 to 84.69 | 58.69 to 58.88 | 390 to 405 |
 | Rune on its CPU renderer | 0.1 to 0.151 | 2.99 to 4.29 | 48.36 to 60.78 | 33.28 to 33.83 | 62 to 64 |
 | Rune on its CPU renderer, Rev's ribbon | 0.086 to 0.12 | 2.57 to 3.61 | 50.94 to 63.52 | 32.91 to 35 | 62 to 63 |
@@ -157,7 +157,7 @@ elements; the plan of a level is the dense picture the Rune window shows):
   the core would serve both UIs. Rune on the GPU path with the tower is 31 ms on Linux and 95 to 97 on Windows (3.3 cores).
 - **Memory**: Rune on its CPU renderer 91 MB on the house and 660 MB on the tower, against egui's 460 to 495 and 3.4 to 3.6 GB; on Windows
   62 MB and 1 GB against 180 to 195 MB and 4.2 to 4.5 GB, and Rune on WARP with the tower 4.7 to 4.9 GB.
-- **The plan as the core's own raster in one image** (`BIMCRAFT_RUNE_PLAN=pixels`, `render::raster`) is no better: the same 3 ms of hover
+- **The plan as the core's own raster in one image** (`OPENARCHISTUDIO_RUNE_PLAN=pixels`, `render::raster`) is no better: the same 3 ms of hover
   on the CPU renderer, 55 to 59 ms on lavapipe, and on the CPU renderer a wheel notch 1.9 times dearer than as shapes. The shapes stay.
 - **The wheel and a drag**: Rune 42 ms a notch on the CPU renderer (72 on lavapipe), egui 389 to 414 (219 to 233 with the join); a drag
   22 ms a move, egui 50 to 52 (28 to 30). Not to be taken at face value: a drag costs the same 22 ms in every Rune variant, which points at
@@ -183,7 +183,7 @@ elements; the plan of a level is the dense picture the Rune window shows):
   pan step two fifths), level over the tower there, and mixed or worse on Linux and on any software-GPU path, where Rune seems to draw
   a scaled subtree again in full each frame (the cost sits in the live frames, not in the core). I have not profiled why. The window
   therefore opened in `CameraMode::Live` on Windows and `Exact` elsewhere; since 2026-12-08 it opens in `Live` everywhere
-  (`BIMCRAFT_RUNE_CAMERA=exact` keeps the old path): Linux now draws through GL, where the software-Vulkan caveat does not apply, and the
+  (`OPENARCHISTUDIO_RUNE_CAMERA=exact` keeps the old path): Linux now draws through GL, where the software-Vulkan caveat does not apply, and the
   wheel eases to its target over 0.12 s instead of jumping. To be measured again when Rune's Linux CPU renderer is released. A real card,
   which composites a scaled layer for nothing, was not measured.
 
@@ -246,7 +246,7 @@ the Windows house, 92 to 95 on the tower.
 **What could not be measured here, and bears on the answer.**
 
 1. **dansity's own Windows VM.** A GitHub Windows runner is the same class of machine (no card, WARP, 4 vCPUs) and egui itself says so, but
-   it is not that VM: `bimcraft-rune --software` on it is the check that settles the case, and the artifact `bimcraft-rune-windows` of
+   it is not that VM: `openarchistudio-rune --software` on it is the check that settles the case, and the artifact `openarchistudio-rune-windows` of
    the run is the binary to give them.
 2. **A chrome as dense as egui's.** egui here is the whole app (Tools, Inspector, Navigator, view bar, status bar); Rune's window now has
    a top bar, a palette or a ribbon, Properties, a browser and a status bar (about 150 elements). It costs the CPU renderer nothing, but
@@ -268,7 +268,7 @@ pin of 2026-12-01 (`3c25119c6`) holds: `App::cpu_first(CpuFirst::Only)` and `Win
 still overrides the builder), a Windows rule that a machine whose only adapters are software ones (WARP) stays on the CPU painter under `Auto`
 (#2130), and the Linux half (#2150: under `Auto` the background GPU is still made after the first frame, but when its adapter is
 `DeviceType::Cpu`, lavapipe or llvmpipe, the window stays on the CPU painter and hands over only for a frame that needs a GPU-only feature).
-`software.rs` is now `CpuFirst::Only` on the `App`, for `--software` and `BIMCRAFT_SOFTWARE=1`, with no second start; the default (`Auto`)
+`software.rs` is now `CpuFirst::Only` on the `App`, for `--software` and `OPENARCHISTUDIO_SOFTWARE=1`, with no second start; the default (`Auto`)
 needs no flag on those machines. A pinned `WGPU_ADAPTER_NAME`, `RUNE_CPU_FIRST=0` or `CpuFirst::Off` opts out of the rule.
 
 ## GL on Linux (2026-12-08)
@@ -284,7 +284,7 @@ this crate calls wgpu: Cargo unifies features across the graph, so Rune's own `w
 (`rune-gpu/src/pick.rs`) takes it where no Vulkan adapter is usable.
 
 To force the GL adapter, name it the way `glxinfo -B` prints it: `WGPU_ADAPTER_NAME=NVC1`; `WGPU_POWER_PREF=low` or `high` steers
-the choice too. `--software` (or `BIMCRAFT_SOFTWARE=1`) still forces Rune's CPU painter and is unchanged.
+the choice too. `--software` (or `OPENARCHISTUDIO_SOFTWARE=1`) still forces Rune's CPU painter and is unchanged.
 
 Status: the dependency was added on 2026-12-08; `cargo check` compiles it, and on the Fermi machine Rune ran on the GL
 backend: `WGPU_ADAPTER_NAME=NVC1` logs `GPU "NVC1" (wgpu; Gl, Other)` and a headless snapshot of the sample house renders 14,683
@@ -336,7 +336,7 @@ palettes that dock to an edge or float) is rebuilt over `SplitView`, `TabStrip` 
 **Tables.** `rune_kit::Table` is virtualised (100,000 rows scroll at 0.4 ms a frame, 3.4 ms when rows mount, on Apple silicon, by
 Rune's own figures, not checked here), keeps selection, sort and column widths in a `TableState`, resizes columns by their header
 edge, and exposes `grid`, `row`, `columnheader` and `gridcell` to screen readers. Cells are elements, so an editable cell is a
-`TextInput` in the cell. No frozen columns, grouping or cell selection: BIMCraft's schedules (`schedule::Table` is already in the core)
+`TextInput` in the cell. No frozen columns, grouping or cell selection: OpenArchiStudio's schedules (`schedule::Table` is already in the core)
 need frozen headings and grouped rows, built over `Table`'s row hook. `Tree` and `FileTree` (50,000 files at 0.4 ms) are the Project
 Browser's base.
 
@@ -347,7 +347,7 @@ field and the Assistant's composer. The note a person writes on the plan is the 
 Rune's marks do not hold (no size or family per run), so notes keep the core's run model and use Rune for the caret, selection and IME
 of an editor drawn on the canvas.
 
-**A ribbon of the density BIMCraft needs.** There is none in the kit. It has `Button` in five `ControlSize`s (Mini to ExtraLarge),
+**A ribbon of the density OpenArchiStudio needs.** There is none in the kit. It has `Button` in five `ControlSize`s (Mini to ExtraLarge),
 `IconButton`, `SegmentedControl`, `Menu`, `Popover`, `Select`, `Tooltip` and `Keybind`, and Taffy's flexbox, which folds a panel when
 its row runs out of room better than egui's immediate layout does. The ribbon (`ribbon.rs`, 827 lines) is built from those, from a
 table of tabs, panels and buttons that lives in the core and that both UIs draw (see below). Not measured: the density of a full
@@ -359,7 +359,7 @@ asked of the platform's own fallback when it is first laid out (fontconfig in pr
 macOS; no folder is walked and no process is started), so Chinese needs no font search of ours (egui's `lang/font.rs`, 228 lines,
 does one). Vietnamese and Polish are Latin Extended: Inter and Plex carry them. A text type that names a system font
 (`TextStyle::family(Family::Named("Arial"))`) loads the installed face on first use and falls back to the sans slot when it is not
-there; BIMCraft's notes on the plan do not depend on it, since the core reads the fonts and draws their outlines itself. (run) On the runner, with `fonts-noto-cjk` installed, `LC_ALL=zh_CN.UTF-8`
+there; OpenArchiStudio's notes on the plan do not depend on it, since the core reads the fonts and draws their outlines itself. (run) On the runner, with `fonts-noto-cjk` installed, `LC_ALL=zh_CN.UTF-8`
 draws 墙, 门, 窗, 属性, 删除, 撤销 and 重做 in the palette and Properties through the system fallback, beside Inter's Latin where the
 catalog has no Chinese ("Curtain Wall"); `vi_VN` draws the stacked Vietnamese marks (Cột kết cấu, Ống luồn dây, Thuộc tính) in Inter;
 `pl_PL` draws ł, ś and ó (Właściwości, Ściana, Usuń). Not tried: no CJK font installed, Korean and Japanese, right to left.
@@ -372,7 +372,7 @@ only, so size and position keep going in `settings.json` as `window.rs` does now
 returns an error when the desktop has no portal, where egui's `rfd` falls back to GTK; the asks are `tx.open_file`, `tx.save_file` and
 `tx.open_folder` with a callback, and a headless run answers them from a script (`Runtime::resolve_file_dialog`), which makes Open and
 Save testable. The system language stays `sys-locale` through `lang.rs`; Rune has its own catalog crate (`rune-i18n`, ICU4X) that
-BIMCraft does not need. Rune's web target (WebGPU, experimental, `WEB.md`) is not a goal: BIMCraft is a desktop app.
+OpenArchiStudio does not need. Rune's web target (WebGPU, experimental, `WEB.md`) is not a goal: OpenArchiStudio is a desktop app.
 
 **Windows and macOS builds.** Rune's README: on Windows the MSVC toolchain needs only the Visual Studio C++ build tools; the GNU
 toolchain also needs MinGW-w64's binutils for `dlltool`. On macOS the default Metal backend is Rune's own (objc2), with shader libraries
@@ -417,7 +417,7 @@ against Rune's `Runtime`, scenario by scenario, as each area arrives):
 |---|---|---|
 | `lib.rs` (`BimApp`: ribbon, menus, tools, tabs, files) | 8,000 | split into `app/` slices and `ui/shell/` |
 | `canvas.rs`, `retained.rs`, `motion.rs`, `guide_refs.rs`, `draw.rs`, grips, zoom, minimap | 11,600 | `canvas/`; `retained.rs` and `motion.rs` are egui painter work (kept triangles, a motion mesh) and are not ported: `memo` and shape layers do their job |
-| `ribbon.rs`, `dock.rs`, `style.rs`, `titlebar.rs`, `icons.rs`, `popup.rs`, `window.rs`, `settings.rs`, `shortcuts.rs`, `profile.rs`, `start.rs`, `find.rs`, `context.rs` | 12,500 | `ui/shell/`, `style/` (the Rev and BIMCraft profiles as tokens), the shared tables below |
+| `ribbon.rs`, `dock.rs`, `style.rs`, `titlebar.rs`, `icons.rs`, `popup.rs`, `window.rs`, `settings.rs`, `shortcuts.rs`, `profile.rs`, `start.rs`, `find.rs`, `context.rs` | 12,500 | `ui/shell/`, `style/` (the Rev and OpenArchiStudio profiles as tokens), the shared tables below |
 | `properties.rs`, `browser.rs`, `footer.rs`, `filter.rs` | 6,400 | `ui/panels/` over `Table`, `Tree` and the core's forms |
 | the manage dialogs (Building Codes, Parameters, Coordinates, Graphics, Materials, Line Weights, Object Styles, Standards, Templates, Phasing, Links, Type Properties and the rest) | 18,200 | `ui/dialogs/` from form schemas the core builds |
 | the 3D view (`orbit.rs`, `gpu.rs`, `triad.rs`, `fly.rs`, `spacemouse.rs`, `section_box.rs`, `camera.rs`) | 8,900 | `ui/view3d/`: first the core's software picture as `rune::Pixels` (no GPU needed, as today's fallback), then a mesh pass through Rune's `Compositor` |
@@ -431,7 +431,7 @@ against Rune's `Runtime`, scenario by scenario, as each area arrives):
 that touches `crates/ui-egui` as little as it can (the egui side adopts it when it is ready, and a contributor's change to the old
 copy keeps merging until then):
 
-1. **The tool and command registry**: tabs, panels and buttons with their command ids, icon ids, Revit shortcuts and the BIMCraft and Rev
+1. **The tool and command registry**: tabs, panels and buttons with their command ids, icon ids, Revit shortcuts and the OpenArchiStudio and Rev
    profiles, as data. Both UIs draw the same table, and one test fails when a command has an entry in one UI and not the other, which
    is how the parity rule is kept by a machine and not by memory. It is the most valuable piece and the one the 4,187 lines of
    `shortcuts.rs` and the ribbon's code are part of.
@@ -467,7 +467,7 @@ window whichever way it goes, a click leaves it armed, Escape disarms it) and Pr
 answer to the naive wheel and drag of "What costs what", and its measurement there is mixed: a wheel notch or a pan moves the last drawing through
 `live_offset` and `live_scale` (`App::glide`; hover and picks map the pointer back into the drawing), and the core draws it exactly once the camera has been
 still for 150 ms (`ui::poll`) or a click, a box or a command needs it. It is the default everywhere since 2026-12-08 (`CameraMode`;
-`BIMCRAFT_RUNE_CAMERA=exact` keeps the old path), and the wheel eases the scale to its target over 0.12 s rather than jumping. Rune's `Live` is a lock-free 128-bit atomic and asserts that the CPU has them, so the
+`OPENARCHISTUDIO_RUNE_CAMERA=exact` keeps the old path), and the wheel eases the scale to its target over 0.12 s rather than jumping. Rune's `Live` is a lock-free 128-bit atomic and asserts that the CPU has them, so the
 crate would stop at start on one that does not (x86_64 before 2007, riscv64); Rune's own platforms have them. Slice 4, snapping, is built
 (`snapping.rs`, `paint/snap.rs`, `App::landing`, `picked`, `pick_point`): with a tool in hand the pointer lands as egui's does, through the core's
 `snap::snap` (what the plan has there, an angle step from the last point picked, else the nearest 10 mm) and the temporary alignment guides
@@ -495,15 +495,15 @@ window yet (`App::seam`). A field commits on Enter only: the kit gives no focus 
 need `ureq`, and the root rule on the network said which crates may. The user ruled on 2026-11-30 that this crate may depend on the three, and the
 manifest test lists it among the desktop's. Round 5 ported them (see "Round 5 merged" below).
 
-**The views merged (2026-11-26).** `IPedrax-Test/Rune-GUI-views` joined after its own check was green. It had four conflicts, all of the kind both sides were right about: `lib.rs` starts from the settings and then from `BIMCRAFT_RUNE_VIEW`; the top bar keeps Find and Settings and adds the PDF and PNG buttons; `ui/mod.rs` lists every module and its poll keeps the window-size save and the views' answer; `app.rs` keeps the dialogs' and settings' modules with the views' and `refresh` makes the palette and the temporary dimensions, then follows the view. The right-click menu now wraps the canvas of the view shown, not the plan only; it opens from the plan and `open_view` closes it. A read of the combination found two seams, both fixed with a test or a line: with nothing selected the palette shows a floor plan's own properties only while a floor plan is on screen (`refresh_panel` reads the view, not the last level), and the schedule's table follows the theme. Not checked: a tool left in hand when a section, sheet, schedule or 3D view is opened stays highlighted in the palette; the snap is cleared by `leave`, and these canvases do not read it, but no test says so.
+**The views merged (2026-11-26).** `work/Rune-GUI-views` joined after its own check was green. It had four conflicts, all of the kind both sides were right about: `lib.rs` starts from the settings and then from `OPENARCHISTUDIO_RUNE_VIEW`; the top bar keeps Find and Settings and adds the PDF and PNG buttons; `ui/mod.rs` lists every module and its poll keeps the window-size save and the views' answer; `app.rs` keeps the dialogs' and settings' modules with the views' and `refresh` makes the palette and the temporary dimensions, then follows the view. The right-click menu now wraps the canvas of the view shown, not the plan only; it opens from the plan and `open_view` closes it. A read of the combination found two seams, both fixed with a test or a line: with nothing selected the palette shows a floor plan's own properties only while a floor plan is on screen (`refresh_panel` reads the view, not the last level), and the schedule's table follows the theme. Not checked: a tool left in hand when a section, sheet, schedule or 3D view is opened stays highlighted in the palette; the snap is cleared by `leave`, and these canvases do not read it, but no test says so.
 
-**Round 3 merged (2026-11-29).** Three branches, each green alone, joined on a throwaway branch (`IPedrax-Test/Rune-GUI-merge-r3`) before Rune-GUI took them: the dialogs (Coordinates, Classification, Title Blocks, the Publisher's sets, the Start dialog), the views (the clipboard, underlay, groups, the work plane, the two-letter shortcuts) and the properties (the tools' leftovers and five discipline dialogs). The seven and eleven conflicts were all lists both sides had added to (modules, the fields of `Dialogs`, the dialog layers, Find's hits, the module map), so each kept both; Escape now gives up a waiting paste first and then what is typed. A read of the combination, before any run, found what no branch had alone: views and properties each gave `App` a field called `typed` (the letters of a shortcut waiting, and the length and angle typed at a point), so the shortcut's is now `letters`, and the merge had dropped a `cfg(test)` from `reading_tests`. It also found that the typed shortcuts RF, QT, BL and CU opened the generic form where Find opens a dialog of its own; they open the dialogs now (`app/keys.rs`, with a test). The throwaway's Rune UI run (46281504806) was green on all three systems. Three small seams are left, none tested: a typed length keeps showing in the status bar after another view opens (`open_view` clears the points picked, not the length), opening or replacing a project leaves a waiting paste and a typed length, and Find lists two rows called Materials (the library manager, first, and the Quantities page). The paste's `choose` dialog does not close the others either, which only matters with none open.
+**Round 3 merged (2026-11-29).** Three branches, each green alone, joined on a throwaway branch (`work/Rune-GUI-merge-r3`) before Rune-GUI took them: the dialogs (Coordinates, Classification, Title Blocks, the Publisher's sets, the Start dialog), the views (the clipboard, underlay, groups, the work plane, the two-letter shortcuts) and the properties (the tools' leftovers and five discipline dialogs). The seven and eleven conflicts were all lists both sides had added to (modules, the fields of `Dialogs`, the dialog layers, Find's hits, the module map), so each kept both; Escape now gives up a waiting paste first and then what is typed. A read of the combination, before any run, found what no branch had alone: views and properties each gave `App` a field called `typed` (the letters of a shortcut waiting, and the length and angle typed at a point), so the shortcut's is now `letters`, and the merge had dropped a `cfg(test)` from `reading_tests`. It also found that the typed shortcuts RF, QT, BL and CU opened the generic form where Find opens a dialog of its own; they open the dialogs now (`app/keys.rs`, with a test). The throwaway's Rune UI run (46281504806) was green on all three systems. Three small seams are left, none tested: a typed length keeps showing in the status bar after another view opens (`open_view` clears the points picked, not the length), opening or replacing a project leaves a waiting paste and a typed length, and Find lists two rows called Materials (the library manager, first, and the Quantities page). The paste's `choose` dialog does not close the others either, which only matters with none open.
 
-**Round 4 merged (2026-11-30).** Three more branches, each green alone, joined on a throwaway branch (`IPedrax-Test/Rune-GUI-merge-r4`) before Rune-GUI took them: the dialogs (Snaps, Filter on the selection, Technical Standards, Manage Links, the first slice of Building Codes, the Start dialog's template list, Browse on a form's file field), the views (perspective, a camera view's own camera, the hover tint, the section box with its grips, handles on a wall or column, a schedule sorted by its headers, a view or a note dragged on a sheet, WF, HL, SD, EH and VH) and the properties (Ramp Type, Run Script, the Markdown report dialog, the PyAddins Player, Plugins, Reinforcement Detail). The dialogs were a fast-forward; the views conflicted only in the crate's `CLAUDE.md` map and the properties in the two discipline files (`Kind` has 17 variants now and `Host` has both sets of methods), and each kept both sides. A read of the combination found what no conflict marker showed: a test of the dialogs' Find rows called `ranked` with the two arguments it had before the properties added the plugins' list, and the `pub mod` list of `discipline.rs` was out of order for rustfmt. The throwaway's first run (46435284357) failed on those two; after the fix its Rune UI run (46437214298) was green on all three systems. Seams left, none tested: typing PY, DD, RS, BC or CK does not open the new dialogs (DD opens the generic form, PY says it is not in this window yet, and Find lists two rows called DD); `ui/schedule/tests.rs` is declared nowhere, so its tests have never run here; `discipline_tick` puts its dialog back over one that a tick opened; and with a dialog open the shortcuts and Escape cannot reach the plan or the 3D grips.
+**Round 4 merged (2026-11-30).** Three more branches, each green alone, joined on a throwaway branch (`work/Rune-GUI-merge-r4`) before Rune-GUI took them: the dialogs (Snaps, Filter on the selection, Technical Standards, Manage Links, the first slice of Building Codes, the Start dialog's template list, Browse on a form's file field), the views (perspective, a camera view's own camera, the hover tint, the section box with its grips, handles on a wall or column, a schedule sorted by its headers, a view or a note dragged on a sheet, WF, HL, SD, EH and VH) and the properties (Ramp Type, Run Script, the Markdown report dialog, the PyAddins Player, Plugins, Reinforcement Detail). The dialogs were a fast-forward; the views conflicted only in the crate's `CLAUDE.md` map and the properties in the two discipline files (`Kind` has 17 variants now and `Host` has both sets of methods), and each kept both sides. A read of the combination found what no conflict marker showed: a test of the dialogs' Find rows called `ranked` with the two arguments it had before the properties added the plugins' list, and the `pub mod` list of `discipline.rs` was out of order for rustfmt. The throwaway's first run (46435284357) failed on those two; after the fix its Rune UI run (46437214298) was green on all three systems. Seams left, none tested: typing PY, DD, RS, BC or CK does not open the new dialogs (DD opens the generic form, PY says it is not in this window yet, and Find lists two rows called DD); `ui/schedule/tests.rs` is declared nowhere, so its tests have never run here; `discipline_tick` puts its dialog back over one that a tick opened; and with a dialog open the shortcuts and Escape cannot reach the plan or the 3D grips.
 
-**Round 5 merged (2026-11-30).** Five branches, each green alone, joined on a throwaway branch (`IPedrax-Test/Rune-GUI-merge-r5`) before Rune-GUI took them: the dialogs (a typed PY, RS, BC, CK or DD opens its dialog and Find lists each once, Map System, Fill Pattern Lines, Reload From in Manage Links, Building Codes slices 2, 3, 5 and 6), the views (Temporary Hide and Isolate, Fly Mode, the camera view's camera written back, Move in a section, and the schedule tests that no `mod` had declared, which run now), the properties (the reading and paste seams, DD shows its result, the plugins' ribbon tabs and panels, the PyAddins pages and per-script buttons, the Pipe Fitting, Equipment, Wire, Lightning Protection and Data tools, the Reinforcement and Circuits tabs, the audit of the discipline tabs), the network rule (`IPedrax-Test/Rune-GUI-network`: the manifest test lists this crate among the desktop's and the manifest carries the updater, the assistant and Co-Work) and, on it, the updater's banner and the Assistant's panel, and Co-Work. The dialogs were a fast-forward and the views merged clean; Co-Work conflicted with the views in twelve files, the properties with both in four and the Assistant in six, all of them lists whose two sides were kept, apart from the places where the two features meet: the 3D view and the section ask with Co-Work's tint and the views' hidden-for-now copy of the model together, `Orbit::follow_camera` is `fly_to`, and `ui::poll` runs the fly, Co-Work and camera blocks in turn. Reading the combination found what no marker showed: the Assistant and Co-Work each declared a `talked` in `ui::poll` (Rust accepts a second `let`, so the first would have been lost; the Assistant's is `chatted`), and `forget_old_project` had to take in what each branch had put beside it: the views' hidden-for-now state, the Assistant's chat and Co-Work's session, with a Co-Work join calling it too (the review found the join keeping all three). Seams left, none tested: the Assistant's tools and a script's requests run on the local session and not through Co-Work's funnel, so a guest's are refused (the funnel's test cannot see them); a camera view's write-back is a history step, which Co-Work's join guard counts as a change; `open_path` settles once with the old hidden-for-now state before it forgets it; Restart and install does not ask to save first; files cannot be dropped on the Assistant's panel; the shared AI chat of Co-Work is not joined yet (both halves are in this tree now); and, as before, with a dialog open the shortcuts and Escape cannot reach the plan or the 3D grips.
+**Round 5 merged (2026-11-30).** Five branches, each green alone, joined on a throwaway branch (`work/Rune-GUI-merge-r5`) before Rune-GUI took them: the dialogs (a typed PY, RS, BC, CK or DD opens its dialog and Find lists each once, Map System, Fill Pattern Lines, Reload From in Manage Links, Building Codes slices 2, 3, 5 and 6), the views (Temporary Hide and Isolate, Fly Mode, the camera view's camera written back, Move in a section, and the schedule tests that no `mod` had declared, which run now), the properties (the reading and paste seams, DD shows its result, the plugins' ribbon tabs and panels, the PyAddins pages and per-script buttons, the Pipe Fitting, Equipment, Wire, Lightning Protection and Data tools, the Reinforcement and Circuits tabs, the audit of the discipline tabs), the network rule (`work/Rune-GUI-network`: the manifest test lists this crate among the desktop's and the manifest carries the updater, the assistant and Co-Work) and, on it, the updater's banner and the Assistant's panel, and Co-Work. The dialogs were a fast-forward and the views merged clean; Co-Work conflicted with the views in twelve files, the properties with both in four and the Assistant in six, all of them lists whose two sides were kept, apart from the places where the two features meet: the 3D view and the section ask with Co-Work's tint and the views' hidden-for-now copy of the model together, `Orbit::follow_camera` is `fly_to`, and `ui::poll` runs the fly, Co-Work and camera blocks in turn. Reading the combination found what no marker showed: the Assistant and Co-Work each declared a `talked` in `ui::poll` (Rust accepts a second `let`, so the first would have been lost; the Assistant's is `chatted`), and `forget_old_project` had to take in what each branch had put beside it: the views' hidden-for-now state, the Assistant's chat and Co-Work's session, with a Co-Work join calling it too (the review found the join keeping all three). Seams left, none tested: the Assistant's tools and a script's requests run on the local session and not through Co-Work's funnel, so a guest's are refused (the funnel's test cannot see them); a camera view's write-back is a history step, which Co-Work's join guard counts as a change; `open_path` settles once with the old hidden-for-now state before it forgets it; Restart and install does not ask to save first; files cannot be dropped on the Assistant's panel; the shared AI chat of Co-Work is not joined yet (both halves are in this tree now); and, as before, with a dialog open the shortcuts and Escape cannot reach the plan or the 3D grips.
 
-**Round 6 merged (2026-12-01).** Three branches, each green alone on three systems and each a fast-forward of Rune-GUI 3c4c8b7be, joined on a throwaway branch (`IPedrax-Test/Rune-GUI-merge-r6`) before Rune-GUI took them: the dialogs (drawn cells: the Coordinates dial and world map and the Fill Patterns preview; grid snapping in Manage Snaps; Building Codes' rule forms; Restart and install asking to save first; files dropped on the Assistant's panel), the properties (the palette's rows from the project's data, the curtain module drawn, previews of runs and components, Reinforce keeping what was typed for the next host of its kind, a dialog that does not outlive its project) and the views (the shared AI chat joined to Co-Work; the ways around the funnel, a script's requests and the Assistant's tools, relayed by the host's pump as egui does; the camera kept as a step named Camera that the join guard does not count; `open_path` through `exec`; shortcuts and Escape left to a dialog that is open, as egui does). The views and the dialogs joined clean and the properties met the dialogs in three files, all kept on both sides: `paint.rs` takes the documented `pub rgb8`, `ui/discipline.rs` both import lists, `dialog_tests.rs` both new tests. Scans of the combination (a method, field, variant, `mod` or `let` in `ui::poll` defined twice; a signature one branch changed that another calls) found nothing. Left, each in its area's doc: the level and window grips and Linked 3D View of the views; the properties' layers picture, floor slope presets, opening picker and sketch rows; the Coordinates map and Restart and install, which only state-level tests have exercised, never a real window. The Compositor pass and docking still wait for a measurement run.
+**Round 6 merged (2026-12-01).** Three branches, each green alone on three systems and each a fast-forward of Rune-GUI 3c4c8b7be, joined on a throwaway branch (`work/Rune-GUI-merge-r6`) before Rune-GUI took them: the dialogs (drawn cells: the Coordinates dial and world map and the Fill Patterns preview; grid snapping in Manage Snaps; Building Codes' rule forms; Restart and install asking to save first; files dropped on the Assistant's panel), the properties (the palette's rows from the project's data, the curtain module drawn, previews of runs and components, Reinforce keeping what was typed for the next host of its kind, a dialog that does not outlive its project) and the views (the shared AI chat joined to Co-Work; the ways around the funnel, a script's requests and the Assistant's tools, relayed by the host's pump as egui does; the camera kept as a step named Camera that the join guard does not count; `open_path` through `exec`; shortcuts and Escape left to a dialog that is open, as egui does). The views and the dialogs joined clean and the properties met the dialogs in three files, all kept on both sides: `paint.rs` takes the documented `pub rgb8`, `ui/discipline.rs` both import lists, `dialog_tests.rs` both new tests. Scans of the combination (a method, field, variant, `mod` or `let` in `ui::poll` defined twice; a signature one branch changed that another calls) found nothing. Left, each in its area's doc: the level and window grips and Linked 3D View of the views; the properties' layers picture, floor slope presets, opening picker and sketch rows; the Coordinates map and Restart and install, which only state-level tests have exercised, never a real window. The Compositor pass and docking still wait for a measurement run.
 
 ## The ruling of 2026-12-04: Rune is the default and only UI
 
@@ -522,21 +522,21 @@ the default path costs what the CPU painter costs ("The default path after the b
 **Skipped by the ruling, and not done.** No run on dansity's Windows VM: the Windows gate was met on a GitHub runner, which is the same
 class of machine and not that VM. Nobody has used this build for a day of real work. Say so in any release note that claims more.
 
-**What the ruling changed in the tree.** `crates/ui-egui` and `apps/bimcraft` are deleted. The Rune binary is `bimcraft`
-(`[[bin]] name = "bimcraft"`), and the release builds it from `crates/ui-rune` in every package ([packaging](packaging.md)). What the
+**What the ruling changed in the tree.** `crates/ui-egui` and `apps/openarchistudio` are deleted. The Rune binary is `openarchistudio`
+(`[[bin]] name = "openarchistudio"`), and the release builds it from `crates/ui-rune` in every package ([packaging](packaging.md)). What the
 egui `main` did that Rune's did not was added first, in pieces: the front door (`cli.rs`, `identity.rs`, `main.rs`: `--version`
-exactly `bimcraft <version>`, `--help`, `--finish-update`, the icon, the app id, the memory meter), the guard of the user's work (close,
+exactly `openarchistudio <version>`, `--help`, `--finish-update`, the icon, the app id, the memory meter), the guard of the user's work (close,
 macOS Quit, Open With and drops ask first; autosave, recovery copies, the swap banner), the agents' door (`--control`, Settings >
-Agents, `bimcraft-cli mcp --connect`), Revit and DWG in the window (`bimcraft-rvt`, `bimcraft-dwg`), and the packages.
+Agents, `openarchistudio-cli mcp --connect`), Revit and DWG in the window (`openarchistudio-rvt`, `openarchistudio-dwg`), and the packages.
 
 **What egui had and Rune does not.** Each area's "Not done" paragraph in [the plan tools](rune-ui-tools.md), [the dialogs](rune-ui-dialogs.md),
 [the properties](rune-ui-properties.md) and [the views](rune-ui-views.md) is the list of what it left out, and the ruling accepted
 them. Beyond those, on purpose or not yet built:
 
-- **Startup**: no startup log (`bimcraft.log`) and no graphics ladder with a crash mark. Rune retries a failed card and then draws on its
+- **Startup**: no startup log (`openarchistudio.log`) and no graphics ladder with a crash mark. Rune retries a failed card and then draws on its
   CPU painter, and a driver that kills the process leaves nothing for the next start to learn from.
-- **Flags**: `--tower` and `--bench` are known and refused in words (`bimcraft-cli run --cmd 'tower {"annotation":true}' --save
-  tower.bimc` makes the project; Rune's `--script` replaces the frame timer). An unknown option is an error with exit code 2 (egui's was 1).
+- **Flags**: `--tower` and `--bench` are known and refused in words (`openarchistudio-cli run --cmd 'tower {"annotation":true}' --save
+  tower.arch` makes the project; Rune's `--script` replaces the frame timer). An unknown option is an error with exit code 2 (egui's was 1).
 - **Settings and input**: no way to rebind a shortcut and no shortcut profiles (the Keyboard Shortcuts list is read-only; [shortcuts](shortcuts.md)
   describes egui's editor), no 3D mouse, no Settings > Files autosave row (`autosave_minutes` in `settings.json` is read), and no Co-Work host
   question at close when guests are in.
@@ -548,7 +548,7 @@ them. Beyond those, on purpose or not yet built:
 
 **What no run has proved.** A GUI start from any package (no job opens one), Flatpak's GUI and portals, an Intel macOS slice, Linux on
 `ubuntu-22.04` and on arm64, `+crt-static` on Windows, and the update from an installed 0.12.0 to this build on each system. The gate
-every installed copy applies is `bimcraft --version`, asserted by the release jobs. **riscv64 is not packaged**: Rune asserts lock-free
+every installed copy applies is `openarchistudio --version`, asserted by the release jobs. **riscv64 is not packaged**: Rune asserts lock-free
 128-bit atomics when `Live::new` runs in `App::new`, so a board without them stops at start (inferred, never run); the APT index keeps
 riscv64 only for the old versions it still lists. macOS stays at 11 (Rune's own bundles ask for 13, but its library falls back to wgpu
 below that; read in its changelog, never run).

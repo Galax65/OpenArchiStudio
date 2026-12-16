@@ -1,17 +1,17 @@
-//! Revit's Draw panel for detail lines, sketches and walls: which shape the next clicks draw (`bimcraft_core::draw`),
+//! Revit's Draw panel for detail lines, sketches and walls: which shape the next clicks draw (`openarchistudio_core::draw`),
 //! the Options Bar's Sides, Radius and Offset, what a click makes, and the preview under the cursor. Also Join into
 //! Polyline and Explode Polyline on detail lines and sketch lines.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::curves::{self, Curve, Fields};
-use bimcraft_core::draw::{self, Options};
-pub(crate) use bimcraft_core::draw::{Shape, element_curve};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, TOL};
-use bimcraft_core::sketch::SketchLine;
-use bimcraft_core::walls;
 use egui::{Painter, PointerButton, Pos2, Rect, Response, Shape as Paint, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use openarchistudio_core::curves::{self, Curve, Fields};
+use openarchistudio_core::draw::{self, Options};
+pub(crate) use openarchistudio_core::draw::{Shape, element_curve};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, TOL};
+use openarchistudio_core::sketch::SketchLine;
+use openarchistudio_core::walls;
 use serde_json::{Value, json};
 
 use crate::icons::Icon;
@@ -356,7 +356,7 @@ impl BimApp {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let half = shapes.len().div_ceil(2).max(1);
                 for (k, row) in shapes.chunks(half).enumerate() {
-                    // In BIMCraft's Tools palette each button is a row of the column, so a row side by side is one under another.
+                    // In OpenArchiStudio's Tools palette each button is a row of the column, so a row side by side is one under another.
                     crate::clipboard::row(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 1.0;
                         for &s in row {
@@ -582,7 +582,7 @@ impl BimApp {
                 continue;
             }
             let value = if *name == "Angle" { text.trim().trim_end_matches('°').parse::<f64>().ok() } else { units.parse(&text) };
-            match value.filter(|v| v.is_finite() && *v > 0.0 && *v <= bimcraft_core::model::MAX_COORD) {
+            match value.filter(|v| v.is_finite() && *v > 0.0 && *v <= openarchistudio_core::model::MAX_COORD) {
                 Some(v) => values[i] = Some(v),
                 None => {
                     let what = if *name == "Angle" { "`{}` is not an angle" } else { "`{}` is not a length" };
@@ -858,7 +858,7 @@ impl BimApp {
     /// The radius typed for Fillet Arc, when what's typed is one.
     pub(crate) fn typed_radius(&self) -> Option<f64> {
         let radius = self.session.model.units.parse(&self.typed_length);
-        radius.filter(|r| r.is_finite() && *r > 0.0 && *r <= bimcraft_core::model::MAX_COORD)
+        radius.filter(|r| r.is_finite() && *r > 0.0 && *r <= openarchistudio_core::model::MAX_COORD)
     }
 
     /// Enter with a radius typed for Fillet Arc: the fillet of that radius, or what's wrong with it (the lines stay picked).
@@ -911,7 +911,7 @@ impl BimApp {
         let (a, b) = self.fillet_curves()?;
         let (pa, pb) = (a.vertices(), b.vertices());
         let (&[a0, a1], &[b0, b1]) = (pa.as_slice(), pb.as_slice()) else { return None };
-        let corner = bimcraft_core::geom::line_intersection(a0, a1, b0, b1)?;
+        let corner = openarchistudio_core::geom::line_intersection(a0, a1, b0, b1)?;
         let far = |p: P2, q: P2| if p.dist(corner) > q.dist(corner) { p } else { q };
         curves::fillet_radius(far(a0, a1), corner, far(b0, b1), at)
     }
@@ -1233,7 +1233,14 @@ impl BimApp {
 
     /// A drag from a handle of the selected detail line (a corner, a control point, a point it passes through, a centre)
     /// moves it there, snapped; on release the line is redrawn so, as one step.
-    pub(crate) fn line_grip_drag(&mut self, ui: &Ui, response: &Response, rect: Rect, view: &bimcraft_core::render::View, level: Id) {
+    pub(crate) fn line_grip_drag(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        rect: Rect,
+        view: &openarchistudio_core::render::View,
+        level: Id,
+    ) {
         let Some(id) = self.line_gripped() else {
             self.drawing.grip = None;
             return;
@@ -1283,7 +1290,7 @@ impl BimApp {
     }
 
     /// The selected detail line's grips, and while one is dragged to the cursor, the line as it would be.
-    pub(crate) fn line_grip_overlay(&self, p: &Painter, rect: Rect, view: &bimcraft_core::render::View, cursor: Option<P2>) {
+    pub(crate) fn line_grip_overlay(&self, p: &Painter, rect: Rect, view: &openarchistudio_core::render::View, cursor: Option<P2>) {
         let Some(id) = self.line_gripped() else { return };
         let Some(c) = element_curve(&self.session.model, id) else { return };
         let at = |q: P2| -> Pos2 {
@@ -1335,7 +1342,7 @@ impl BimApp {
         let m = &self.session.model;
         let name = self.types.get("wall").map(String::as_str).or_else(|| m.default_type("wall"))?;
         let ty = m.types.wall.get(name)?;
-        use bimcraft_core::model::Location;
+        use openarchistudio_core::model::Location;
         let loc = if ty.curtain.is_some() && self.wall_location != Location::InteriorFinish {
             Location::ExteriorFinish
         } else {

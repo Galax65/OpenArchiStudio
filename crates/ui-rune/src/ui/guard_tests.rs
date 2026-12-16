@@ -4,9 +4,9 @@
 
 use std::path::PathBuf;
 
-use bimcraft_core::autosave::Backup;
-use bimcraft_core::engine::Session;
-use bimcraft_update::testing::Scratch;
+use openarchistudio_core::autosave::Backup;
+use openarchistudio_core::engine::Session;
+use openarchistudio_update::testing::Scratch;
 use rune::{CloseResponse, Env, FileDialogKind, Key, KeyEvent, Mods, QuitResponse, Runtime, Shell};
 use serde_json::json;
 
@@ -120,7 +120,7 @@ fn escape_cancels_the_question_and_the_plans_keys_are_not_read_while_it_is_up() 
 #[test]
 fn save_asks_where_for_a_project_with_no_file_and_closes_only_when_it_is_saved() {
     let dir = Scratch::new("guard-ui-save");
-    let file = dir.0.join("house.bimc");
+    let file = dir.0.join("house.arch");
     let mut rt = window();
     wall(&mut rt);
     ask_close(&mut rt);
@@ -145,7 +145,7 @@ fn save_asks_where_for_a_project_with_no_file_and_closes_only_when_it_is_saved()
 #[test]
 fn save_goes_to_the_projects_file_and_a_save_that_fails_leaves_the_window() {
     let dir = Scratch::new("guard-ui-save-file");
-    let file = dir.0.join("house.bimc");
+    let file = dir.0.join("house.arch");
     let mut rt = window();
     rt.update(|s, _| {
         assert!(s.save_as(file.clone()), "{:?}", s.message);
@@ -159,7 +159,7 @@ fn save_goes_to_the_projects_file_and_a_save_that_fails_leaves_the_window() {
 
     let mut rt = window();
     wall(&mut rt);
-    rt.update(|s, _| s.session.path = Some(dir.0.join("no-such-folder").join("house.bimc")));
+    rt.update(|s, _| s.session.path = Some(dir.0.join("no-such-folder").join("house.arch")));
     ask_close(&mut rt);
     tap(&mut rt, "unsaved-save");
     assert!(rt.shell_request.is_none() && rt.state.dirty(), "the window stays, with its changes");
@@ -182,7 +182,7 @@ fn a_macos_quit_asks_as_a_close_does() {
 #[test]
 fn a_project_dropped_on_the_window_opens_and_asks_first_when_the_project_has_changes() {
     let dir = Scratch::new("guard-ui-drop");
-    let (a, b) = (project_file(&dir, "a.bimc"), project_file(&dir, "b.bimc"));
+    let (a, b) = (project_file(&dir, "a.arch"), project_file(&dir, "b.arch"));
     let mut rt = window();
     let plan = rt.find("plan").expect("the plan");
     rt.drop_files(vec![a.clone()], Some(plan));
@@ -204,7 +204,7 @@ fn a_project_dropped_on_the_window_opens_and_asks_first_when_the_project_has_cha
 #[test]
 fn a_file_the_system_opens_with_the_app_is_a_drop_without_the_pointer() {
     let dir = Scratch::new("guard-ui-with");
-    let file = project_file(&dir, "a.bimc");
+    let file = project_file(&dir, "a.arch");
     let mut rt = window();
     rt.update(|s, tx| open_files(s, std::slice::from_ref(&file), tx));
     rt.frame(0.0);
@@ -214,7 +214,7 @@ fn a_file_the_system_opens_with_the_app_is_a_drop_without_the_pointer() {
 #[test]
 fn the_top_bars_open_asks_first_when_the_project_has_changes() {
     let dir = Scratch::new("guard-ui-open");
-    let file = project_file(&dir, "a.bimc");
+    let file = project_file(&dir, "a.arch");
     let mut rt = window();
     wall(&mut rt);
     tap(&mut rt, "open");

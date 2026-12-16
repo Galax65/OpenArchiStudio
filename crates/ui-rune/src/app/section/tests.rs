@@ -182,7 +182,7 @@ fn the_element_under_the_pointer_is_tinted_in_the_picture_in_its_own_tint_and_le
 
 #[test]
 fn move_in_a_section_takes_two_points_of_the_drawing_plane_and_moves_what_is_selected_by_them() {
-    use bimcraft_core::geom::P2;
+    use openarchistudio_core::geom::P2;
     let mut app = App::sample();
     let ViewKind::Section(id) = open_section(&mut app) else { panic!("a section") };
     let made = app.session.execute("detail_line", &json!({"view": id, "start": [1000, 1000], "end": [3000, 1000]})).expect("a detail line");

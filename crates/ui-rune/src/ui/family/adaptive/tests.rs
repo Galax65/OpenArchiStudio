@@ -2,9 +2,9 @@
 //! adaptive offers to become so, and its {3D} is then the modelling view; the tool buttons set the tool, a click on the canvas places a
 //! point, a drag moves it, Make Adaptive numbers it, and the Test Placement buttons reach the project.
 
-use bimcraft_core::adaptive::Operation;
-use bimcraft_core::family::Category;
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::adaptive::Operation;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::view3d::P3;
 use rune::{Env, Runtime};
 
 use crate::app::App;

@@ -3,10 +3,10 @@
 //! Style menu, in both looks of the window; OK and Apply run `graphic_display_options` on the view the 3D tab shows, which both
 //! painters (the processor's and the card's) draw as it says.
 
-use bimcraft_core::graphics::VisualStyle;
-use bimcraft_core::model::Element;
-use bimcraft_core::view3d::{DisplayOptions, MAX_SILHOUETTE};
 use egui::{Align, Checkbox, ComboBox, Context, Id as UiId, Layout, RichText};
+use openarchistudio_core::graphics::VisualStyle;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::view3d::{DisplayOptions, MAX_SILHOUETTE};
 use serde_json::json;
 
 use crate::lang::{t, tf};

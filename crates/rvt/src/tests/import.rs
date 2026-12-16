@@ -1,14 +1,14 @@
-//! A Revit file read into a BIMCraft model.
+//! A Revit file read into a OpenArchiStudio model.
 
 use super::walls::base;
 use crate::project_fixture::{Lev, Project, Rec};
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
-fn import(p: &Project) -> bimcraft_core::import::Imported {
+fn import(p: &Project) -> openarchistudio_core::import::Imported {
     crate::import(&p.file(), "house").unwrap()
 }
 
-fn level_list(i: &bimcraft_core::import::Imported) -> Vec<(String, f64)> {
+fn level_list(i: &openarchistudio_core::import::Imported) -> Vec<(String, f64)> {
     i.model.levels().into_iter().map(|(_, l)| (l.name.clone(), l.elevation)).collect()
 }
 

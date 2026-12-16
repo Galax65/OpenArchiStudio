@@ -3,7 +3,7 @@ __title__ = "MEP Penetration Check"
 
 from typing import Annotated, Literal
 
-import bimcraft as bc
+import openarchistudio as bc
 
 
 def main(

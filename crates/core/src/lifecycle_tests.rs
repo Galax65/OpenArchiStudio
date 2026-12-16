@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::engine::Session;
 
 fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-lifecycle-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-lifecycle-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -27,7 +27,7 @@ fn counts(path: &Path) -> serde_json::Value {
 #[test]
 fn dirty_is_the_model_since_it_was_last_opened_created_or_saved() {
     let dir = dir("dirty");
-    let project = dir.join("house.bimc");
+    let project = dir.join("house.arch");
     let mut s = Session::new();
     assert!(!s.dirty(), "a new project is clean");
     s.execute("wall", &wall()).unwrap();
@@ -54,8 +54,8 @@ fn dirty_is_the_model_since_it_was_last_opened_created_or_saved() {
 #[test]
 fn open_saves_the_changed_project_to_its_own_file_and_says_where() {
     let dir = dir("open");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     {
         let mut made = Session::new();
         made.execute("wall", &wall()).unwrap();
@@ -83,7 +83,7 @@ fn open_saves_the_changed_project_to_its_own_file_and_says_where() {
 #[test]
 fn a_project_that_was_never_saved_is_refused_unless_it_may_be_discarded() {
     let dir = dir("never-saved");
-    let b = dir.join("b.bimc");
+    let b = dir.join("b.arch");
     let mut made = Session::new();
     made.execute("wall", &wall()).unwrap();
     made.execute("save", &json!({"path": b})).unwrap();
@@ -101,14 +101,14 @@ fn a_project_that_was_never_saved_is_refused_unless_it_may_be_discarded() {
 #[test]
 fn a_failed_open_leaves_the_saved_project_open_and_names_the_file() {
     let dir = dir("failed-open");
-    let a = dir.join("a.bimc");
-    let missing = dir.join("missing.bimc");
+    let a = dir.join("a.arch");
+    let missing = dir.join("missing.arch");
     let mut s = Session::new();
     s.execute("wall", &wall()).unwrap();
     s.execute("save", &json!({"path": a})).unwrap();
     s.execute("wall", &json!({"points": [[0, 3000], [4000, 3000]]})).unwrap();
     let e = s.execute("open", &json!({"path": missing})).unwrap_err();
-    assert!(e.contains("missing.bimc"), "{e}");
+    assert!(e.contains("missing.arch"), "{e}");
     assert!(s.path.as_deref() == Some(a.as_path()), "still the project it was");
     assert!(!s.dirty());
     assert_eq!(counts(&a)["wall"], 2, "it was saved first");
@@ -118,8 +118,8 @@ fn a_failed_open_leaves_the_saved_project_open_and_names_the_file() {
 #[test]
 fn new_writes_an_empty_project_and_refuses_to_overwrite_until_told_to() {
     let dir = dir("new");
-    let a = dir.join("a.bimc");
-    let b = dir.join("b.bimc");
+    let a = dir.join("a.arch");
+    let b = dir.join("b.arch");
     let mut s = Session::new();
     s.execute("wall", &wall()).unwrap();
     s.execute("save", &json!({"path": a})).unwrap();
@@ -145,7 +145,7 @@ fn new_writes_an_empty_project_and_refuses_to_overwrite_until_told_to() {
 #[test]
 fn new_of_a_project_never_saved_is_refused_unless_discarded() {
     let dir = dir("new-never-saved");
-    let b = dir.join("b.bimc");
+    let b = dir.join("b.arch");
     let mut s = Session::new();
     s.execute("wall", &wall()).unwrap();
     let e = s.execute("new", &json!({"file": b})).unwrap_err();
@@ -159,13 +159,13 @@ fn new_of_a_project_never_saved_is_refused_unless_discarded() {
 #[test]
 fn a_write_that_fails_leaves_the_project_and_its_history_as_they_were() {
     let dir = dir("read-only");
-    let a = dir.join("a.bimc");
+    let a = dir.join("a.arch");
     let mut s = Session::new();
     s.execute("wall", &wall()).unwrap();
     s.execute("save", &json!({"path": a})).unwrap();
     s.execute("wall", &json!({"points": [[0, 3000], [4000, 3000]]})).unwrap();
     // A file in a folder that isn't there cannot be written, and a `new` there must not reset the session.
-    let missing = dir.join("nowhere").join("b.bimc");
+    let missing = dir.join("nowhere").join("b.arch");
     let e = s.execute("new", &json!({"file": missing})).unwrap_err();
     assert!(e.contains("nowhere"), "{e}");
     assert!(s.path.as_deref() == Some(a.as_path()));

@@ -1,6 +1,6 @@
 //! A machine with no graphics card. Rune opens a window on its CPU renderer and, under `CpuFirst::Auto`, makes a GPU in the background
 //! (docs/areas/rune-ui.md); on a software adapter (lavapipe, WARP) the newer Rune stays on the CPU painter itself, and
-//! `CpuFirst::Only` never makes the GPU at all. `--software`, or `BIMCRAFT_SOFTWARE=1` as the egui app has it since issue 628, asks for
+//! `CpuFirst::Only` never makes the GPU at all. `--software`, or `OPENARCHISTUDIO_SOFTWARE=1` as the egui app has it since issue 628, asks for
 //! `Only`. `RUNE_CPU_FIRST` (`only`, `auto`, `off`) still overrides whatever the program asks, inside Rune.
 
 use std::ffi::OsString;
@@ -9,7 +9,7 @@ use rune::CpuFirst;
 
 pub const FLAG: &str = "--software";
 
-/// Whether this start asked for the CPU renderer: the flag, or `BIMCRAFT_SOFTWARE=1`.
+/// Whether this start asked for the CPU renderer: the flag, or `OPENARCHISTUDIO_SOFTWARE=1`.
 pub fn wanted(args: &[OsString], software: Option<&str>) -> bool {
     args.iter().any(|a| a == FLAG) || software == Some("1")
 }

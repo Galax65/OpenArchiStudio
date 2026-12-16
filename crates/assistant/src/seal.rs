@@ -3,8 +3,8 @@
 //!
 //! **Built in (`bc1`)** is the default: the key is stretched from a secret built into the program. That is no secret from anyone who has
 //! the program: it keeps the saved key from being read at a glance in a file that gets copied (a backup, a synced folder, a settings
-//! file sent for support), and not from someone who has the file and a BIMCraft. The official builds are made with the secret in
-//! `BIMCRAFT_KEY_SECRET`, a GitHub Actions secret, so the text is not in this repository; any other build (a source build, the tests)
+//! file sent for support), and not from someone who has the file and a OpenArchiStudio. The official builds are made with the secret in
+//! `OPENARCHISTUDIO_KEY_SECRET`, a GitHub Actions secret, so the text is not in this repository; any other build (a source build, the tests)
 //! uses [`DEV_SECRET`], which is public, and a key saved by one kind of build does not open in the other (the user types it again).
 //!
 //! **Under a passphrase (`bc2`)** is what the user may add: the key is stretched from a passphrase the user types, and from nothing
@@ -46,7 +46,7 @@ impl Kind {
         }
     }
 }
-/// What a build without `BIMCRAFT_KEY_SECRET` seals with: public, so such a build hides nothing, and says so ([`built_with_secret`]).
+/// What a build without `OPENARCHISTUDIO_KEY_SECRET` seals with: public, so such a build hides nothing, and says so ([`built_with_secret`]).
 pub const DEV_SECRET: &str = "bimcraft-development-build-not-a-secret";
 /// Rounds of PBKDF2: with a secret the program carries, more would protect nothing, so only enough to make the key from the salt.
 pub const ITERATIONS: u32 = 10_000;
@@ -67,14 +67,14 @@ const WRONG_PASSPHRASE: &str = "Wrong passphrase, or the saved key was changed";
 
 /// The secret this build seals with: the one it was built with, else [`DEV_SECRET`].
 fn secret() -> &'static str {
-    match option_env!("BIMCRAFT_KEY_SECRET") {
+    match option_env!("OPENARCHISTUDIO_KEY_SECRET") {
         Some(s) if !s.trim().is_empty() => s,
         _ => DEV_SECRET,
     }
 }
 
 /// Whether this build has a secret of its own: the official builds do, and a release must (the release workflow sets
-/// `BIMCRAFT_REQUIRE_KEY_SECRET`, and a test fails the release when a build has none).
+/// `OPENARCHISTUDIO_REQUIRE_KEY_SECRET`, and a test fails the release when a build has none).
 pub fn built_with_secret() -> bool {
     secret() != DEV_SECRET
 }

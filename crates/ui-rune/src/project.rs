@@ -1,12 +1,12 @@
 //! Where a project comes from, and what the program's arguments ask: `--sample` (the default), `--highrise`, a file (opened by the
-//! core's `open`, as egui does), and `--rev` or `--bimcraft` for the profile. A flag this crate does not know (Rune's own, `--software`)
+//! core's `open`, as egui does), and `--rev` or `--openarchistudio` for the profile. A flag this crate does not know (Rune's own, `--software`)
 //! is left to whoever reads it, and the last project named wins, as in the egui app.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::sample::SAMPLE;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::sample::SAMPLE;
 use serde_json::json;
 
 use crate::profile::Profile;
@@ -26,7 +26,7 @@ pub struct Start {
 
 impl Default for Start {
     fn default() -> Start {
-        Start { source: Source::Sample, profile: Profile::Bimcraft }
+        Start { source: Source::Sample, profile: Profile::OpenArchiStudio }
     }
 }
 
@@ -38,7 +38,7 @@ pub fn parse(args: &[OsString]) -> Start {
             Some("--sample") => start.source = Source::Sample,
             Some("--highrise") => start.source = Source::Highrise,
             Some("--rev") => start.profile = Profile::Rev,
-            Some("--bimcraft") => start.profile = Profile::Bimcraft,
+            Some("--openarchistudio") => start.profile = Profile::OpenArchiStudio,
             Some(flag) if flag.starts_with('-') => {}
             _ => start.source = Source::File(PathBuf::from(arg)),
         }
@@ -49,10 +49,10 @@ pub fn parse(args: &[OsString]) -> Start {
 /// Whether the window opens the file once it is up, not the core's `open` at the start: a Revit file takes minutes to read, and a family
 /// opens in a document of its own over a project left as it is (egui's `open_later`). The start is then an empty project.
 pub fn opens_later(path: &Path) -> bool {
-    crate::revit::is_revit(path) || bimcraft_core::files::is_family(path)
+    crate::revit::is_revit(path) || openarchistudio_core::files::is_family(path)
 }
 
-/// A session as a window starts one: the DWG reader and writer of `bimcraft-dwg` handed to it (`dwg.rs`).
+/// A session as a window starts one: the DWG reader and writer of `openarchistudio-dwg` handed to it (`dwg.rs`).
 fn fresh() -> Session {
     let mut session = Session::new();
     crate::dwg::attach(&mut session);
@@ -91,9 +91,9 @@ mod tests {
     fn the_arguments_name_a_project_and_a_profile() {
         assert_eq!(parse(&args(&[])), Start::default());
         assert_eq!(parse(&args(&["--highrise", "--rev"])), Start { source: Source::Highrise, profile: Profile::Rev });
-        assert_eq!(parse(&args(&["house.bimc"])).source, Source::File("house.bimc".into()));
-        assert_eq!(parse(&args(&["a.bimc", "--sample"])).source, Source::Sample, "the last project wins");
-        assert_eq!(parse(&args(&["--rev", "--bimcraft"])).profile, Profile::Bimcraft);
+        assert_eq!(parse(&args(&["house.arch"])).source, Source::File("house.arch".into()));
+        assert_eq!(parse(&args(&["a.arch", "--sample"])).source, Source::Sample, "the last project wins");
+        assert_eq!(parse(&args(&["--rev", "--openarchistudio"])).profile, Profile::OpenArchiStudio);
         assert_eq!(parse(&args(&["--software"])), Start::default(), "a flag this crate does not know asks nothing of it");
     }
 
@@ -106,15 +106,15 @@ mod tests {
             let (session, why) = load(&Source::File(path.into()));
             assert!(why.is_none() && session.path.is_none(), "{name}: {why:?}");
         }
-        for name in ["house.bimc", "house.bimcraft", "house.ifc", "family.json", "house"] {
+        for name in ["house.arch", "house.bimc", "house.ifc", "family.json", "house"] {
             assert!(!opens_later(std::path::Path::new(name)), "{name}");
         }
-        assert!(load(&Source::File("/no/such/project.bimc".into())).1.is_some(), "a project is still the core's to open");
+        assert!(load(&Source::File("/no/such/project.arch".into())).1.is_some(), "a project is still the core's to open");
     }
 
     #[test]
     fn a_project_that_will_not_open_leaves_an_empty_one_and_says_why() {
-        let (session, why) = load(&Source::File("/no/such/project.bimc".into()));
+        let (session, why) = load(&Source::File("/no/such/project.arch".into()));
         assert!(why.is_some());
         assert!(session.path.is_none(), "an empty project has no file");
         let (session, why) = load(&Source::Sample);

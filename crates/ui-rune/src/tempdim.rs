@@ -7,10 +7,10 @@
 //! adopts it**. Not here from there: a curved wall's arc length, Make Dimension Permanent, which side of a wall the line is drawn on
 //! (away from the middle of the view there; here the wall's left), and a dimension's constraints (locks and equality).
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model, Opening, TOL, Wall};
-use bimcraft_core::walls::Axis;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model, Opening, TOL, Wall};
+use openarchistudio_core::walls::Axis;
 use serde_json::json;
 
 use crate::lang::{t, tf};

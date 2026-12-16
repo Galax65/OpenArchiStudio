@@ -20,8 +20,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use bimcraft_core::family::{Kind, Parameter};
-use bimcraft_core::model::{Element, Id};
+use openarchistudio_core::family::{Kind, Parameter};
+use openarchistudio_core::model::{Element, Id};
 
 use crate::graphics::{Layouts, Obj, Tree, Value};
 use crate::import::{Facts, Import, clip, origin};

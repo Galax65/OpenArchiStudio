@@ -1,8 +1,8 @@
 //! The right-click menu in the app: where it is open, the items the moment offers (`context::items`) and what each does. A child of
 //! `app`, so it reaches the private handlers (`run`); `app.rs` only declares it.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Element;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::App;

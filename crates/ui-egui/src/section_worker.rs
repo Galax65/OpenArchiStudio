@@ -1,8 +1,8 @@
 //! Section jobs retain geometry on the worker and publish picture/picking/overlay together.
 use crate::view_worker::Cancel;
-use bimcraft_core::model::{Id, Model};
-use bimcraft_core::render::{self, Rgb, View};
-use bimcraft_core::view3d::{Image, MAX_SIDE};
+use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::render::{self, Rgb, View};
+use openarchistudio_core::view3d::{Image, MAX_SIDE};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
@@ -99,7 +99,7 @@ impl Making {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (m, w, s) = (Arc::clone(model), Arc::clone(work), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
-            .name("bimcraft-section-card".into())
+            .name("openarchistudio-section-card".into())
             .spawn(move || render::section_card_cancellable(&m, &w, id, &|| s.load(std::sync::atomic::Ordering::Relaxed)))
             .ok()?;
         Some(Making { model: Arc::clone(model), id, stop, thread: Some(thread), made: None })
@@ -288,7 +288,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
     use serde_json::json;
 
     fn request() -> Request {
@@ -358,7 +358,7 @@ component {"family":"Desk","type":"1400 x 700","at":[30000,3000],"angle":37,"off
         assert!(renderer.kept.is_some(), "the processor's picture is kept for an edit");
         near(&panned);
         // An edit: the processor's picture, and the new state's card being made.
-        let mut s = bimcraft_core::engine::Session::new();
+        let mut s = openarchistudio_core::engine::Session::new();
         s.model = Arc::clone(&first.model);
         s.execute("wall", &json!({"points": [[2000, 1000], [6000, 1000]]})).unwrap();
         let edited = Request { model: Arc::clone(&s.model), view: Some(view), ..first.clone() };

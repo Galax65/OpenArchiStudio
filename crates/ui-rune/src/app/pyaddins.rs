@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_plugin::{RibbonCommand, RibbonPanel, RibbonTab};
-use bimcraft_pyaddins::{Button, Store};
+use openarchistudio_plugin::{RibbonCommand, RibbonPanel, RibbonTab};
+use openarchistudio_pyaddins::{Button, Store};
 
 use super::App;
 use super::discipline::Open;

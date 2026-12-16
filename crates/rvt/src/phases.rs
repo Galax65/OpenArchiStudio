@@ -15,8 +15,8 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::model::{Element, Id};
-use bimcraft_core::phasing::{CREATED, DEMOLISHED};
+use openarchistudio_core::model::{Element, Id};
+use openarchistudio_core::phasing::{CREATED, DEMOLISHED};
 use serde_json::Value;
 
 use crate::import::{Facts, Import, clip, origin};

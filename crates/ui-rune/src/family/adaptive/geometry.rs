@@ -1,8 +1,8 @@
 //! What the modelling view frames (egui's `adaptive_view.rs`: `room`, `extent`, `fit`), pure: the box everything the family takes up
 //! fills, the box the datums are drawn over, and the camera from Revit's default 3D orientation that shows both.
 
-use bimcraft_core::adaptive::{Evaluated, Evaluation};
-use bimcraft_core::view3d::{AZIMUTH, Camera, ELEVATION, P3};
+use openarchistudio_core::adaptive::{Evaluated, Evaluation};
+use openarchistudio_core::view3d::{AZIMUTH, Camera, ELEVATION, P3};
 
 /// The gizmo's arrows, points long on screen.
 pub const ARROW: f64 = 60.0;

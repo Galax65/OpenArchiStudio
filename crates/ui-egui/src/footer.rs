@@ -4,18 +4,18 @@
 //! changed ([`BimApp::view_model`]), made once for each model and each setting, through the same `graphics` command the
 //! project's own changes go through; Apply to View makes the same change for good.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::graphics::{self, ANNOTATION, Detail, Group, MODEL, VisualStyle};
-use bimcraft_core::model::{Element, Id, Model};
 use egui::{
     Color32, FontId, Frame, Key, Margin, Popup, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
     WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::graphics::{self, ANNOTATION, Detail, Group, MODEL, VisualStyle};
+use openarchistudio_core::model::{Element, Id, Model};
 use serde_json::{Value, json};
 
 use crate::graphics::controlled_note;

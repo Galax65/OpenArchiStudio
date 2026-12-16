@@ -1,8 +1,8 @@
 //! Framing systems in the window, with no window: the type made for them, the manual system and its contour, Place by 2 Clicks
 //! and the report. Commands go through the core, as the buttons' do.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 use super::*;
 

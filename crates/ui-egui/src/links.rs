@@ -15,18 +15,18 @@ use crate::style::pal;
 const POSITIONS: [(&str, &str, &str); 3] = [
     (
         "manual",
-        bimcraft_i18n::msg!("Auto - Origin to Origin"),
-        bimcraft_i18n::msg!("Its internal origin on this project's: where it was modelled, as it was modelled"),
+        openarchistudio_i18n::msg!("Auto - Origin to Origin"),
+        openarchistudio_i18n::msg!("Its internal origin on this project's: where it was modelled, as it was modelled"),
     ),
     (
         "base",
-        bimcraft_i18n::msg!("Auto - Project Base Point to Project Base Point"),
-        bimcraft_i18n::msg!("Its Project Base Point on this project's, turned as the two base points are"),
+        openarchistudio_i18n::msg!("Auto - Project Base Point to Project Base Point"),
+        openarchistudio_i18n::msg!("Its Project Base Point on this project's, turned as the two base points are"),
     ),
     (
         "shared",
-        bimcraft_i18n::msg!("Auto - By Shared Coordinates"),
-        bimcraft_i18n::msg!("Where its shared coordinates put it in the world: the two projects agree on the site"),
+        openarchistudio_i18n::msg!("Auto - By Shared Coordinates"),
+        openarchistudio_i18n::msg!("Where its shared coordinates put it in the world: the two projects agree on the site"),
     ),
 ];
 
@@ -47,9 +47,7 @@ impl LinkBox {
 
 /// What Link Model offers: a project of any of its names, or an IFC file.
 pub(crate) fn link_extensions() -> Vec<&'static str> {
-    let mut extensions = bimcraft_core::files::PROJECTS.to_vec();
-    extensions.push("ifc");
-    extensions
+    openarchistudio_core::files::MODELS.to_vec()
 }
 
 impl BimApp {

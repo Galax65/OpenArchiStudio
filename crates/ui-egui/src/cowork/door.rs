@@ -1,14 +1,14 @@
 //! Who comes into a session and who hosts it: someone without the code asks to join (Ask to Join), and the host lets them in once
-//! the two have compared the digits both windows show (`bimcraft_cowork::knock`); and a host hands the session to a guest (Make
+//! the two have compared the digits both windows show (`openarchistudio_cowork::knock`); and a host hands the session to a guest (Make
 //! Host, or Hand Over and Close), whose window hosts it from its copy while the others move there.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 
-use bimcraft_cowork::live::{Joined, VERSION};
-use bimcraft_cowork::{PORT, Timing, knock};
 use egui::{Context, Id as UiId, RichText};
+use openarchistudio_cowork::live::{Joined, VERSION};
+use openarchistudio_cowork::{PORT, Timing, knock};
 
 use super::{Dialog, GUEST, Live, look_up};
 use crate::BimApp;

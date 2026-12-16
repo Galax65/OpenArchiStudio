@@ -1,5 +1,5 @@
-use bimcraft_core::cowork::Presence;
-use bimcraft_cowork::Code;
+use openarchistudio_core::cowork::Presence;
+use openarchistudio_cowork::Code;
 
 use super::*;
 use crate::app::App;
@@ -52,7 +52,7 @@ fn a_view_is_named_by_its_kind_and_the_guid_of_its_element_and_found_again_by_th
     assert_eq!(flat.kind, "3d");
     assert!(m.default_3d().is_some(), "the sample's sheet places the default 3D view, which makes it");
     assert_eq!(view_of(m, &flat), Some(ViewKind::View3D(m.default_3d())), "the default 3D view as the Project Browser lists it");
-    let bare = bimcraft_core::engine::Session::new();
+    let bare = openarchistudio_core::engine::Session::new();
     let named = on_screen(&bare.model, ViewKind::View3D(None)).expect("a project with none still names it");
     assert_eq!(
         (named.of, view_of(&bare.model, &named)),
@@ -71,7 +71,7 @@ fn a_name_that_names_nothing_here_is_no_view() {
         assert_eq!(view_of(m, &On { kind: kind.into(), of: guid }), None, "{kind:?}");
     }
     assert_eq!(view_of(m, &On { kind: "plan".into(), of: None }), None, "a plan with no element");
-    let gone = Some(bimcraft_core::ids::Guid::new());
+    let gone = Some(openarchistudio_core::ids::Guid::new());
     assert_eq!(view_of(m, &On { kind: "plan".into(), of: gone }), None, "an element this project has not");
     assert_eq!(view_of(m, &On { kind: "3d".into(), of: guid }), Some(ViewKind::View3D(None)), "a 3D view that is not one is the default");
 }

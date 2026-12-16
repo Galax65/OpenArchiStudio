@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bimcraft_assistant::testing::Fake;
+use openarchistudio_assistant::testing::Fake;
 use rune::{Env, Runtime};
 use serde_json::json;
 
@@ -80,7 +80,7 @@ fn the_panel_is_drawn_only_when_shown_and_says_so_in_a_window_with_no_network() 
     let mut rt = window(Fake::default());
     assert!(rt.find("assistant").is_none(), "hidden until AI");
     rt.update(|s, _| {
-        s.run_target(bimcraft_core::shortcuts::Target::Desktop("Assistant"));
+        s.run_target(openarchistudio_core::shortcuts::Target::Desktop("Assistant"));
     });
     rt.frame(0.0);
     assert!(
@@ -144,7 +144,7 @@ fn the_settings_page_holds_the_provider_the_model_and_the_key_and_never_shows_th
 
 #[test]
 fn a_file_dropped_on_the_panel_is_attached_to_the_message_and_one_dropped_elsewhere_is_not() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-assistant-drop-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-assistant-drop-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let file = dir.join("notes.txt");
     std::fs::write(&file, "the walls are 200 thick").expect("a file");
@@ -161,7 +161,10 @@ fn a_file_dropped_on_the_panel_is_attached_to_the_message_and_one_dropped_elsewh
     rt.drop_files(vec![file.clone(), dir.join("not-there.txt")], Some(panel));
     rt.frame(0.0);
     assert_eq!(attached(&rt), Some(1), "the file that can be read is attached");
-    assert!(rt.state.assistant.log().iter().any(|l| matches!(l, bimcraft_assistant::Line::Note(_))), "and the one that cannot is said");
+    assert!(
+        rt.state.assistant.log().iter().any(|l| matches!(l, openarchistudio_assistant::Line::Note(_))),
+        "and the one that cannot is said"
+    );
     assert!(rt.find("assistant-file-0").is_some(), "its chip is there to take it off");
     let _ = std::fs::remove_dir_all(&dir);
 }

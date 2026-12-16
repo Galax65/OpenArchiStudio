@@ -2,13 +2,13 @@
 //! line goes; the dimension is the view's, drawn over its picture on either painter, and stays as the view turns.
 
 use super::*;
-use bimcraft_core::dims3d;
-use bimcraft_core::model::Dimension3D;
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::dims3d;
+use openarchistudio_core::model::Dimension3D;
+use openarchistudio_core::view3d::P3;
 
-/// The 3D view of the box, with the Aligned Dimension tool on: in Rev's profile, or with `own` BIMCraft's.
+/// The 3D view of the box, with the Aligned Dimension tool on: in Rev's profile, or with `own` OpenArchiStudio's.
 fn dimensioning_in(own: bool) -> Harness<'static, BimApp> {
-    let mut h = if own { bimcraft(BOX) } else { app(BOX) };
+    let mut h = if own { openarchistudio(BOX) } else { app(BOX) };
     shortcut(&mut h, "3D");
     assert_eq!(h.state().sheet, Sheet::View3D);
     shortcut(&mut h, "DI");

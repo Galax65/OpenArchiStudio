@@ -24,7 +24,7 @@ fn phasing(h: &Harness<BimApp>) -> (Option<String>, Option<String>) {
 #[test]
 fn the_renovation_filter_sets_the_phase_and_the_phase_filter_a_view_shows_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         // A view with no phasing of its own shows everything.
         assert_eq!(shows(&h, "Renovation"), "All", "rev {rev}");
         choose(&mut h, "Renovation", "Demolition");
@@ -52,7 +52,7 @@ fn the_renovation_filter_sets_the_phase_and_the_phase_filter_a_view_shows_in_bot
 
 #[test]
 fn a_view_template_that_sets_the_phase_greys_the_renovation_filter_out() {
-    let mut h = bimcraft(BOX);
+    let mut h = openarchistudio(BOX);
     h.state_mut().run("template", json!({"name": "Phased", "from": 100000, "controls": ["phase"]}));
     h.state_mut().run("graphics", json!({"view": 100000, "template": "Phased"}));
     h.run();
@@ -61,9 +61,9 @@ fn a_view_template_that_sets_the_phase_greys_the_renovation_filter_out() {
 
 #[test]
 fn a_visibility_set_saved_on_the_bar_switches_a_view_at_a_click_in_both_profiles() {
-    use bimcraft_core::graphics::Group;
+    use openarchistudio_core::graphics::Group;
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         let hides_walls = |h: &Harness<BimApp>| plan_graphics(h, 100000).resolved(&h.state().session.model).hides("wall");
         assert_eq!(shows(&h, "Visibility Set"), "<None>", "rev {rev}: the view's own settings");
         // Walls hidden and the demolition shown, saved under a name: a template of what the view shows and its phase, which
@@ -108,13 +108,13 @@ fn drawn_box(h: &mut Harness<BimApp>) -> Option<([f64; 3], [f64; 3])> {
     let was = std::mem::replace(&mut app.sheet, Sheet::View3D);
     let model = app.view_model();
     app.sheet = was;
-    bimcraft_core::graphics::Look::of_3d(&model).section_box()
+    openarchistudio_core::graphics::Look::of_3d(&model).section_box()
 }
 
 #[test]
 fn the_linked_3d_view_floats_beside_the_plan_cut_to_what_the_plan_shows_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         let project = Arc::clone(&h.state().session.model);
         assert!(drawn_box(&mut h).is_none(), "rev {rev}");
         press(&mut h, "Linked 3D View");

@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::units::Units;
 use egui::{Align, ComboBox, Context, Id as UiId, Layout, RichText, TextEdit, Ui, WidgetInfo, WidgetType};
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use crate::lang::{category, t, tf};
@@ -196,7 +196,7 @@ pub(crate) enum Form {
 }
 
 impl Form {
-    fn of(m: &bimcraft_core::model::Model, e: &Element) -> Option<Form> {
+    fn of(m: &openarchistudio_core::model::Model, e: &Element) -> Option<Form> {
         match e {
             Element::Beam(_) => Some(Form::Beam),
             Element::Column(_) | Element::StructuralColumn(_) if m.column_type(e).is_some_and(|t| t.round) => Some(Form::RoundColumn),

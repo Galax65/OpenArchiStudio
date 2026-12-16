@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bimcraft_core::geom::P2;
+use openarchistudio_core::geom::P2;
 
 use super::*;
 use crate::paper::framed;
@@ -118,13 +118,13 @@ fn on_a_viewport(app: &App) -> Option<((f32, f32), u64)> {
     let (w, h) = app.paper.size;
     (0..(h as u32)).step_by(3).flat_map(|y| (0..(w as u32)).step_by(3).map(move |x| (x as f32, y as f32))).find_map(|q| {
         let id = app.paper.pick(q.0, q.1)?;
-        matches!(app.session.model.elements.get(id), Some(bimcraft_core::model::Element::Viewport(_))).then_some((q, id))
+        matches!(app.session.model.elements.get(id), Some(openarchistudio_core::model::Element::Viewport(_))).then_some((q, id))
     })
 }
 
 fn placed(app: &App, id: u64) -> P2 {
     match app.session.model.elements.get(id) {
-        Some(bimcraft_core::model::Element::Viewport(v)) => v.at,
+        Some(openarchistudio_core::model::Element::Viewport(v)) => v.at,
         _ => panic!("a viewport"),
     }
 }

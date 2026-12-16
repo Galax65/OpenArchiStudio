@@ -8,7 +8,7 @@ use super::family_views::{editor, open, view};
 use super::*;
 use crate::editor::modify::Tool as M;
 use crate::editor::select_box::Picked;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::views::Which;
 
 /// Center (Front/Back), the family's upright plane through its origin, facing front.
 const FRONT_BACK: &str = "9e3c0a10-1f0b-4d8c-8a5e-0000000000a2";
@@ -114,7 +114,7 @@ fn editor_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::Fami
 fn an_upright_work_plane_moves_up_and_down() {
     let mut h = in_3d();
     // Work Plane > Set, for {3D}: Center (Front/Back), upright through the origin.
-    let plane = bimcraft_core::family::PlaneRef::Plane(super::family_drag_move::g(FRONT_BACK));
+    let plane = openarchistudio_core::family::PlaneRef::Plane(super::family_drag_move::g(FRONT_BACK));
     ed(&mut h).views.set_work_plane(plane);
     pick(&mut h, &[Picked::Form(0)]);
     let (before, ends) = (corner(&h, 0), serde_json::to_value(&family(&h).forms[0]).unwrap());
@@ -213,10 +213,10 @@ fn a_form_hidden_in_3d_is_not_taken_by_a_tool_there() {
 }
 
 /// Move and Rotate mid-way in {3D}, the work plane shown under them, the rubber band and the box where the click would put
-/// the form, in the three looks: saved where `BIMCRAFT_MODIFY_3D_DUMP` says (only then).
+/// the form, in the three looks: saved where `OPENARCHISTUDIO_MODIFY_3D_DUMP` says (only then).
 #[test]
 fn modify_in_3d_screenshots() {
-    let Ok(dir) = std::env::var("BIMCRAFT_MODIFY_3D_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_MODIFY_3D_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
     for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         for (name, tool, first, then) in

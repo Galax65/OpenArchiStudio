@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use bimcraft_assistant::chat::{Pays, Remote};
-use bimcraft_assistant::{Attached, Line, Msg, Provider, Reply, Todo, complete, key_ok, model_ok, wire};
-use bimcraft_cowork::live::{AiKey, payer};
 use egui::{Context, Id as UiId, RichText};
+use openarchistudio_assistant::chat::{Pays, Remote};
+use openarchistudio_assistant::{Attached, Line, Msg, Provider, Reply, Todo, complete, key_ok, model_ok, wire};
+use openarchistudio_cowork::live::{AiKey, payer};
 use serde_json::{Value, json};
 
 use super::Live;
@@ -51,9 +51,9 @@ impl Lending {
 
     pub fn label(self) -> &'static str {
         match self {
-            Lending::Ask => bimcraft_i18n::msg!("Ask me first"),
-            Lending::Always => bimcraft_i18n::msg!("Always"),
-            Lending::Never => bimcraft_i18n::msg!("Never"),
+            Lending::Ask => openarchistudio_i18n::msg!("Ask me first"),
+            Lending::Always => openarchistudio_i18n::msg!("Always"),
+            Lending::Never => openarchistudio_i18n::msg!("Never"),
         }
     }
 }
@@ -126,7 +126,7 @@ impl BimApp {
                 let lends = self.cowork_prefs.lending != Lending::Never && self.cowork_ai.lent != Some(false);
                 let has = a.chat.is_some() && key_ok(&a.key()) && model_ok(a.model.trim());
                 j.ai_key(has.then(|| AiKey { provider: a.provider.key().into(), model: a.model.trim().into(), lends }));
-                let mut used = bimcraft_assistant::Usage::default();
+                let mut used = openarchistudio_assistant::Usage::default();
                 self.cowork_ai.flights.retain(|(reference, rx)| match rx.try_recv() {
                     Ok(got) => {
                         if let Ok(r) = &got {
@@ -141,7 +141,7 @@ impl BimApp {
                         false
                     }
                 });
-                if used != bimcraft_assistant::Usage::default() {
+                if used != openarchistudio_assistant::Usage::default() {
                     let project = self.session.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                     self.assistant.add_usage(project, used);
                 }

@@ -47,10 +47,10 @@ fn save_as(s: &App, tx: &mut Tx, id: DocId) {
     let name = s.families.get(id).map(FamilyDoc::name).unwrap_or_default();
     let options = FileDialogOptions {
         title: t("Save As").to_string(),
-        file_name: Some(bimcraft_core::files::file_name(&name, bimcraft_core::files::FAMILY)),
+        file_name: Some(openarchistudio_core::files::file_name(&name, openarchistudio_core::files::FAMILY)),
         ..Default::default()
     }
-    .filter(t("OpenArchiStudio family"), &[bimcraft_core::files::FAMILY]);
+    .filter(t("OpenArchiStudio family"), &[openarchistudio_core::files::FAMILY]);
     tx.save_file(options, move |s: &mut App, answer, _| match answer {
         Ok(Some(path)) => {
             s.save_family_to(id, path);
@@ -126,7 +126,7 @@ fn bar(doc: &FamilyDoc, th: &Theme) -> El {
 /// The document's views, one button each (the shown one lit), and the zoom commands.
 fn views_bar(doc: &FamilyDoc, th: &Theme) -> El {
     let mut bar = row().key("family-views").w_full().h(HEIGHT).px(10.0).gap(8.0).center_y().fill(th.card);
-    for (i, which) in bimcraft_core::family::views::Which::ALL.into_iter().enumerate() {
+    for (i, which) in openarchistudio_core::family::views::Which::ALL.into_iter().enumerate() {
         bar = bar.child(button(
             format!("family-view-{i}"),
             t(label(which)).to_string(),

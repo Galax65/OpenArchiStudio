@@ -1,8 +1,8 @@
 //! The selection set with no window: what a click or a box does to it, in the order picked, and what follows an edit.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::Category;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::ids::Guid;
 
 use super::*;
 use crate::family::{DocId, FamilyDoc};

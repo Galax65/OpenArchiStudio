@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
-use bimcraft_core::family::{Kind as Holds, Under};
-use bimcraft_core::model::{Element, Id, Location, Model, ParameterKind, Scope};
-use bimcraft_core::phasing;
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::{Kind as Holds, Under};
+use openarchistudio_core::model::{Element, Id, Location, Model, ParameterKind, Scope};
+use openarchistudio_core::phasing;
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use super::kind::{self, Kind};
@@ -245,7 +245,7 @@ fn layers_block(m: &Model, ids: &[Id], all: &[Value]) -> Option<Block> {
         let held = shared.first().filter(|l| shared.iter().all(|x| x == *l)).copied();
         // The first of `ALL` ends on top where lines share a place, as the first wins a tie in egui.
         for (i, loc) in Location::ALL.into_iter().enumerate().rev() {
-            let x = (bimcraft_core::walls::depth(thickness, layers, loc) / thickness) as f32 * W;
+            let x = (openarchistudio_core::walls::depth(thickness, layers, loc) / thickness) as f32 * W;
             patches.push(patch([x - 6.0, 0.0, 12.0, height], [30, 30, 30], 2.0, held == Some(loc), t(loc.label()), i));
         }
         if let Some(loc) = held {

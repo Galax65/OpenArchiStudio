@@ -1,9 +1,9 @@
 //! Cross-snapshot reuse begins with isolated primitives; the full renderer is the oracle.
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::model::{Element, Id, Model};
-    use bimcraft_core::render::{self, SectionCache, SectionWork};
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::model::{Element, Id, Model};
+    use openarchistudio_core::render::{self, SectionCache, SectionWork};
     use serde_json::json;
 
     fn fixture() -> (Session, Id, Id, Id) {

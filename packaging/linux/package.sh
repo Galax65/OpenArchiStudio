@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build and package BIMCraft for Linux (<arch> is x86_64 or aarch64, the host's, or riscv64 cross-built):
+# Build and package OpenArchiStudio for Linux (<arch> is x86_64 or aarch64, the host's, or riscv64 cross-built):
 #
-#   $DIST/bimcraft-<version>-linux-<arch>.AppImage        any distro with glibc >= the build host's
-#   $DIST/bimcraft-<version>-linux-<arch>.AppImage.zsync  its delta updates (needs zsyncmake)
-#   $DIST/bimcraft-<version>-linux-<arch>.deb             Debian, Ubuntu, Mint, Pop!_OS, ...
-#   $DIST/bimcraft-<version>-linux-<arch>.rpm             Fedora, openSUSE, RHEL, ...
-#   $DIST/bimcraft-<version>-linux-<arch>.tar.gz          a plain tree (bin/, share/)
+#   $DIST/openarchistudio-<version>-linux-<arch>.AppImage        any distro with glibc >= the build host's
+#   $DIST/openarchistudio-<version>-linux-<arch>.AppImage.zsync  its delta updates (needs zsyncmake)
+#   $DIST/openarchistudio-<version>-linux-<arch>.deb             Debian, Ubuntu, Mint, Pop!_OS, ...
+#   $DIST/openarchistudio-<version>-linux-<arch>.rpm             Fedora, openSUSE, RHEL, ...
+#   $DIST/openarchistudio-<version>-linux-<arch>.tar.gz          a plain tree (bin/, share/)
 #
 # Usage: packaging/linux/package.sh [--skip-build] [--formats "appimage deb rpm tar"]
 #
@@ -22,7 +22,7 @@ set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=io.github.ipedrax.bimcraft
+APP_ID=local.openarchistudio.desktop
 
 SKIP_BUILD=0
 FORMATS="appimage deb rpm tar"
@@ -45,16 +45,16 @@ esac
 case " $FORMATS " in
   *" appimage "*) [ -z "${CROSS_TARGET:-}" ] || { echo "error: no AppImage for a cross build: --formats \"deb rpm tar\"" >&2; exit 2; } ;;
 esac
-export BIMCRAFT_MAINTAINER="${BIMCRAFT_MAINTAINER:-IPedrax <https://github.com/IPedrax/BIMCraft>}"
-BASENAME="bimcraft-$VERSION-linux-$ARCH"
+export OPENARCHISTUDIO_MAINTAINER="${OPENARCHISTUDIO_MAINTAINER:-OpenArchiStudio contributors}"
+BASENAME="openarchistudio-$VERSION-linux-$ARCH"
 
-echo "==> BIMCraft $VERSION for Linux $ARCH ($FORMATS)"
+echo "==> OpenArchiStudio $VERSION for Linux $ARCH ($FORMATS)"
 
 if [ "$SKIP_BUILD" = 0 ]; then
   if [ -n "${CROSS_TARGET:-}" ]; then
-    (cd "$ROOT" && cargo build --release --locked -p bimcraft -p bimcraft-cli --target "$CROSS_TARGET")
+    (cd "$ROOT" && cargo build --release --locked -p openarchistudio -p openarchistudio-cli --target "$CROSS_TARGET")
   else
-    (cd "$ROOT" && cargo build --release --locked -p bimcraft -p bimcraft-cli)
+    (cd "$ROOT" && cargo build --release --locked -p openarchistudio -p openarchistudio-cli)
   fi
 fi
 BIN="$CARGO_TARGET_DIR/${CROSS_TARGET:+$CROSS_TARGET/}release"
@@ -63,9 +63,9 @@ STAGE="$WORK/root"
 rm -rf "$WORK"
 
 # ---- a tree every format is made from ----------------------------------------------------------
-install -Dm755 "$BIN/bimcraft" "$STAGE/usr/bin/bimcraft"
-install -Dm755 "$BIN/bimcraft-cli" "$STAGE/usr/bin/bimcraft-cli"
-"${CROSS_COMPILE:-}strip" "$STAGE/usr/bin/bimcraft" "$STAGE/usr/bin/bimcraft-cli"
+install -Dm755 "$BIN/OpenArchiStudio" "$STAGE/usr/bin/openarchistudio"
+install -Dm755 "$BIN/openarchistudio-cli" "$STAGE/usr/bin/openarchistudio-cli"
+"${CROSS_COMPILE:-}strip" "$STAGE/usr/bin/openarchistudio" "$STAGE/usr/bin/openarchistudio-cli"
 install -Dm644 "$HERE/$APP_ID.desktop" "$STAGE/usr/share/applications/$APP_ID.desktop"
 install -Dm644 "$HERE/$APP_ID.mime.xml" "$STAGE/usr/share/mime/packages/$APP_ID.xml"
 mkdir -p "$STAGE/usr/share/metainfo"
@@ -77,8 +77,8 @@ for size in 16 24 32 48 64 128 256 512; do
   install -Dm644 "$ICONS-$size.png" "$HICOLOR/${size}x${size}/apps/$APP_ID.png"
 done
 install -Dm644 "$ICONS.svg" "$HICOLOR/scalable/apps/$APP_ID.svg"
-mkdir -p "$STAGE/usr/share/doc/bimcraft"
-copy_docs "$STAGE/usr/share/doc/bimcraft"
+mkdir -p "$STAGE/usr/share/doc/openarchistudio"
+copy_docs "$STAGE/usr/share/doc/openarchistudio"
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$STAGE/usr/share/applications/$APP_ID.desktop"
@@ -112,10 +112,10 @@ fi
 
 # ---- AppImage ----------------------------------------------------------------------------------
 if has appimage; then
-  APPDIR="$WORK/BIMCraft.AppDir"
+  APPDIR="$WORK/OpenArchiStudio.AppDir"
   # The docs stay: the licences, the notice and the fonts' OFL go with every copy of the executable that holds the fonts.
   cp -R "$STAGE" "$APPDIR"
-  ln -s usr/bin/bimcraft "$APPDIR/AppRun"
+  ln -s usr/bin/openarchistudio "$APPDIR/AppRun"
   cp "$HERE/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
   cp "$ICONS-256.png" "$APPDIR/$APP_ID.png"
   ln -s "$APP_ID.png" "$APPDIR/.DirIcon"
@@ -136,12 +136,15 @@ if has appimage; then
   # fetch only the blocks that changed in a newer release, through the .zsync published beside
   # each AppImage. `latest` is the newest release that isn't a pre-release; a fork's builds
   # point at its own releases through GITHUB_REPOSITORY.
-  REPO="${GITHUB_REPOSITORY:-IPedrax/BIMCraft}"
-  UPDATE_INFO="gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|bimcraft-*-linux-$ARCH.AppImage.zsync"
+  REPO="${GITHUB_REPOSITORY:-}"
+  UPDATE_INFO=()
+  if [[ -n "$REPO" ]]; then
+    UPDATE_INFO=(-u "gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|openarchistudio-*-linux-$ARCH.AppImage.zsync")
+  fi
   # Extract-and-run works without FUSE (containers, CI); the AppImage it writes embeds the static
   # runtime, so users don't need libfuse2 either. appimagetool writes the .zsync, when zsyncmake
   # is there, into the directory it runs in, hence the cd.
-  (cd "$DIST" && ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream -u "$UPDATE_INFO" "$APPDIR" "$OUT")
+  (cd "$DIST" && ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "${UPDATE_INFO[@]}" "$APPDIR" "$OUT")
   echo "wrote $OUT"
   if [ -s "$OUT.zsync" ]; then
     echo "wrote $OUT.zsync"
@@ -151,11 +154,11 @@ if has appimage; then
 fi
 
 if [ -z "${CROSS_TARGET:-}" ]; then
-  "$STAGE/usr/bin/bimcraft-cli" --version
-  "$STAGE/usr/bin/bimcraft" --version
+  "$STAGE/usr/bin/openarchistudio-cli" --version
+  "$STAGE/usr/bin/openarchistudio" --version
 elif [ -n "${EMULATOR:-}" ]; then
-  "$EMULATOR" "$STAGE/usr/bin/bimcraft-cli" --version
-  "$EMULATOR" "$STAGE/usr/bin/bimcraft" --version
+  "$EMULATOR" "$STAGE/usr/bin/openarchistudio-cli" --version
+  "$EMULATOR" "$STAGE/usr/bin/openarchistudio" --version
 fi
 echo "==> done"
 ls -lh "$DIST"

@@ -1,6 +1,6 @@
 //! The assistant's chat in a Co-Work session, the parts that need no window, after egui's `cowork/chat.rs`: the host's chat is everyone's
 //! (a guest's message runs in the host's window as the guest's, the chat goes out after each change, and a guest's panel shows it); whoever
-//! has an AI key pays with it, and one who has none is lent one (`bimcraft_cowork::live::payer`: the host's while the host lends it, else
+//! has an AI key pays with it, and one who has none is lent one (`openarchistudio_cowork::live::payer`: the host's while the host lends it, else
 //! the first guest in join order who lends). A key never leaves its machine: a turn on a guest's key asks that guest's window, which makes the
 //! request itself. What the window does with these is `app/cowork/ai.rs`.
 
@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use bimcraft_assistant::{Line, Provider, Reply, Todo, wire};
+use openarchistudio_assistant::{Line, Provider, Reply, Todo, wire};
 use serde_json::{Value, json};
 
 /// The most requests a guest's key makes for a session in a minute: a host could otherwise run up its owner's bill.

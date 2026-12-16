@@ -3,8 +3,8 @@ use super::family_views::{click_family, editor, view};
 use super::*;
 use crate::Once;
 use crate::shortcuts::{canonical_action, parse_binding};
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::snap::Kind;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::snap::Kind;
 
 fn begin_sketch(h: &mut Harness<BimApp>) {
     for label in ["Extrusion", "Line"] {
@@ -83,7 +83,7 @@ fn sketch_picks_use_the_override_then_return_to_the_family_settings() {
     let mut h = plan();
     begin_sketch(&mut h);
     let ed = h.state_mut().active_family_mut().unwrap();
-    ed.snaps = bimcraft_core::snap::Snaps::only(Kind::Endpoint);
+    ed.snaps = openarchistudio_core::snap::Snaps::only(Kind::Endpoint);
     ed.snaps_edited = true;
     shortcut(&mut h, "SN");
     click_plan(&mut h, 505.0, 493.0);
@@ -104,7 +104,7 @@ fn sketch_picks_use_the_override_then_return_to_the_family_settings() {
     click_plan(&mut h, 507.0, 486.0);
     let point = editor(&h).sketch.as_ref().unwrap().points[0];
     assert!(point.dist(P2(500.0, 500.0)) < 1.0, "{point:?}");
-    assert_eq!(editor(&h).snaps, bimcraft_core::snap::Snaps::only(Kind::Endpoint));
+    assert_eq!(editor(&h).snaps, openarchistudio_core::snap::Snaps::only(Kind::Endpoint));
 }
 
 #[test]

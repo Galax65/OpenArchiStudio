@@ -3,8 +3,8 @@
 //! when it is loaded, so it brings them into another project.
 use super::family_views::{click_family, editor};
 use super::*;
-use bimcraft_core::family::Category;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::Category;
 
 #[test]
 fn a_line_picks_a_project_style_and_the_family_keeps_it_when_loaded() {

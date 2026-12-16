@@ -3,16 +3,16 @@
 //! or what the window shows.
 
 use crate::DimMode;
-use bimcraft_core::element_json;
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{DimKind, Element, Guid, Id};
-use bimcraft_core::pen::Pen;
-use bimcraft_core::sample::SAMPLE;
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhase, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use openarchistudio_core::element_json;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{DimKind, Element, Guid, Id};
+use openarchistudio_core::pen::Pen;
+use openarchistudio_core::sample::SAMPLE;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -45,7 +45,7 @@ fn wide(script: &str) -> Harness<'static, BimApp> {
 }
 
 /// The same workspace in floating palette mode.
-fn bimcraft(script: &str) -> Harness<'static, BimApp> {
+fn openarchistudio(script: &str) -> Harness<'static, BimApp> {
     harness(script, 0.25, false)
 }
 
@@ -480,7 +480,7 @@ fn same_point(a: [f64; 3], b: [f64; 3]) -> bool {
 
 #[test]
 fn the_window_draws_a_thin_stroke_s_soft_edge_past_a_clip_as_the_kept_triangles_do() {
-    for h in [app(""), bimcraft("")] {
+    for h in [app(""), openarchistudio("")] {
         assert!(!h.ctx.tessellation_options(|o| o.coarse_tessellation_culling), "style::tessellation");
     }
 }
@@ -787,7 +787,7 @@ wall {"points":[[0,0],[8000,0],[8000,6000],[0,6000]],"closed":true,"height":7200
         tool(&mut h, name);
         assert_eq!(h.state().sheet, Sheet::Plan(upper));
         let s = &h.state().session;
-        let preview = bimcraft_core::opening_of(&s.model, &json!({"at":[point.0,point.1],"level":"Upper"}), name == "Door").unwrap();
+        let preview = openarchistudio_core::opening_of(&s.model, &json!({"at":[point.0,point.1],"level":"Upper"}), name == "Door").unwrap();
         let (Element::Door(o) | Element::Window(o)) = preview else { panic!("not an opening") };
         assert_eq!(s.model.opening_frame(&o).unwrap().2, expected, "preview {name}");
         click(&mut h, point);
@@ -1471,7 +1471,7 @@ fn ma_gives_the_walls_selected_after_the_first_its_type_in_one_undo_step() {
 }
 
 #[test]
-fn keys_for_tools_bimcraft_lacks_are_bound_to_nothing_rather_than_to_another_tool() {
+fn keys_for_tools_openarchistudio_lacks_are_bound_to_nothing_rather_than_to_another_tool() {
     // RL is Revit's Reload Latest and SX its Snap to Points, so PyAddins' Reload is LS and its Stop XS.
     for keys in ["SU", "LI", "SF", "BR", "BS", "RN", "CV", "TF", "DA", "FD", "RL", "SX"] {
         let mut app = BimApp::new(Session::new());
@@ -1504,11 +1504,11 @@ fn the_level_and_grid_tools_add_datums() {
 #[test]
 fn saving_writes_the_project_and_exports_by_extension() {
     let mut h = app(SAMPLE);
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     h.state_mut().session.execute("level", &json!({"elevation": 6000})).unwrap();
     assert!(h.state().dirty());
-    let project = dir.join("house.bimcraft");
+    let project = dir.join("house.arch");
     assert!(h.state_mut().save_to(&project));
     assert!(!h.state().dirty() && h.state().session.path.as_deref() == Some(project.as_path()));
     for (name, starts) in [("house.ifc", &b"ISO-10303-21"[..]), ("scene.glb", b"glTF"), ("plan.png", b"\x89PNG"), ("plan.svg", b"<svg")] {
@@ -1521,7 +1521,7 @@ fn saving_writes_the_project_and_exports_by_extension() {
 
 #[test]
 fn file_export_lists_export_publisher_and_print_set_in_both_profiles_and_an_export_leaves_the_project_unsaved() {
-    for (name, mut h) in [("Rev", app(SAMPLE)), ("BIMCraft", bimcraft(SAMPLE))] {
+    for (name, mut h) in [("Rev", app(SAMPLE)), ("OpenArchiStudio", openarchistudio(SAMPLE))] {
         press(&mut h, "File");
         // The submenu's label carries its arrow too.
         h.get_by_label_contains("Export").click();
@@ -1536,7 +1536,7 @@ fn file_export_lists_export_publisher_and_print_set_in_both_profiles_and_an_expo
         }
     }
     let mut h = app(SAMPLE);
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-gltf-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-gltf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     h.state_mut().session.execute("level", &json!({"elevation": 6000})).unwrap();
     assert!(h.state_mut().save_to(&dir.join("house.glb")), "{}", h.state().status.text);
@@ -1547,7 +1547,7 @@ fn file_export_lists_export_publisher_and_print_set_in_both_profiles_and_an_expo
 #[test]
 fn import_3d_model_brings_an_objs_objects_in_on_the_plans_level_selected_and_says_what_came_in() {
     let mut h = app("");
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-mesh-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-mesh-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let obj = "o Table\nv 0 0 0\nv 1 0 0\nv 1 0 1\nv 0 0 1\nv 0 0.75 0\nf 1 2 3 4\nf 1 2 5\no Lamp\nv 2 0 0\nv 2.2 0 0\nv 2 1.5 0\nf 6 7 8\nl 1 2\n";
     std::fs::write(dir.join("room.obj"), obj).unwrap();
@@ -1994,7 +1994,7 @@ fn a_project_in_feet_and_inches_offers_the_architects_and_engineers_scales() {
 
 #[test]
 fn the_view_control_bar_sets_a_views_scale_and_detail_level() {
-    use bimcraft_core::graphics::Detail;
+    use openarchistudio_core::graphics::Detail;
     let mut h = app(&format!("{BOX}\nsection {{\"start\": [-1000, 3000], \"end\": [9000, 3000]}}"));
     let section = ids(&h, "section")[0];
     let g = |h: &Harness<BimApp>, id| plan_graphics(h, id);
@@ -2037,7 +2037,7 @@ fn the_view_control_bar_sets_a_views_scale_and_detail_level() {
 
 #[test]
 fn the_view_control_bar_sets_the_3d_views_visual_style_and_wf_hl_and_sd_do_too() {
-    use bimcraft_core::graphics::{Look, VisualStyle};
+    use openarchistudio_core::graphics::{Look, VisualStyle};
     let mut h = app(BOX);
     let style = |h: &Harness<BimApp>| Look::of_3d(&h.state().session.model).style();
     press(&mut h, "Default 3D View");
@@ -2090,7 +2090,7 @@ fn choose(h: &mut Harness<BimApp>, label: &str, option: &str) {
 
 #[test]
 fn properties_of_a_view_show_and_set_its_scale_detail_level_and_visual_style() {
-    use bimcraft_core::graphics::{Detail, Look, VisualStyle};
+    use openarchistudio_core::graphics::{Detail, Look, VisualStyle};
     let mut h = app(&format!("{BOX}\nsection {{\"start\": [-1000, 3000], \"end\": [9000, 3000]}}"));
     let section = ids(&h, "section")[0];
     let steps = |h: &Harness<BimApp>| h.state().session.history().len();
@@ -2131,7 +2131,7 @@ fn properties_of_a_view_show_and_set_its_scale_detail_level_and_visual_style() {
     assert_eq!((combo_value(&h, "View Scale"), combo_value(&h, "Detail Level")), ("1 : 100".into(), "Fine".into()));
     choose(&mut h, "View Scale", "1 : 200");
     choose(&mut h, "Detail Level", "Medium");
-    let g = bimcraft_core::graphics::graphics_of(&h.state().session.model, section).unwrap();
+    let g = openarchistudio_core::graphics::graphics_of(&h.state().session.model, section).unwrap();
     assert_eq!((g.scale, g.detail), (Some(200.0), Detail::Medium));
     assert_eq!((plan_graphics(&h, 100000).scale, plan_graphics(&h, 100000).detail), (Some(75.0), Detail::Coarse));
     // The 3D view: a visual style and (F8) a detail level, no scale.
@@ -2202,12 +2202,12 @@ fn the_door_and_window_tools_sketch_what_a_click_would_put_in_the_wall() {
 
 #[test]
 fn a_door_pointed_at_a_wall_shows_how_far_it_stands_from_the_ends() {
-    use bimcraft_core::model::Element;
+    use openarchistudio_core::model::Element;
     let m = app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}")).state().session.model.clone();
     let Some(Element::Door(o)) = m.elements.values().find(|e| matches!(e, Element::Door(_))) else { panic!("no door") };
     let ctx = egui::Context::default();
     let painter = egui::Painter::new(ctx, egui::LayerId::background(), egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)));
-    let v = bimcraft_core::render::View { angle: 0.0, scale: 0.06, cx: 4000.0, cy: 3000.0, width: 800, height: 600 };
+    let v = openarchistudio_core::render::View { angle: 0.0, scale: 0.06, cx: 4000.0, cy: 3000.0, width: 800, height: 600 };
     let spans: Vec<String> = crate::canvas::opening_dimensions(&painter, &m, &v, o).into_iter().map(|(_, text, _)| text).collect();
     assert_eq!(spans, ["1900", "5900"]);
 }
@@ -3082,9 +3082,9 @@ fn files_the_system_opens_open_as_from_the_menu_and_quit_asks_first() {
     // macOS hands the app a file Finder opened, and Quit from the Dock, as Apple events, not arguments.
     use crate::OsEvent;
     use std::{cell::RefCell, rc::Rc};
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-os-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-os-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let (house, box_) = (dir.join("house.bimcraft"), dir.join("box.bimcraft"));
+    let (house, box_) = (dir.join("house.arch"), dir.join("box.arch"));
     for (script, path) in [(SAMPLE, &house), (BOX, &box_)] {
         let mut s = Session::new();
         s.script(script).unwrap();
@@ -3122,7 +3122,7 @@ fn open_recent(h: &mut Harness<BimApp>) {
 
 /// Where a test keeps its recent files, and a folder with two projects to open.
 fn recent_rig(tag: &str) -> (Harness<'static, BimApp>, std::path::PathBuf, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-recent-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-recent-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut h = app(SAMPLE);
@@ -3134,9 +3134,9 @@ fn recent_rig(tag: &str) -> (Harness<'static, BimApp>, std::path::PathBuf, std::
 #[test]
 fn a_window_told_of_no_file_keeps_no_recent_files_and_offers_none() {
     let mut h = app(SAMPLE);
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-recent-none-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-recent-none-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(h.state_mut().save_to(&dir.join("a.bimcraft")));
+    assert!(h.state_mut().save_to(&dir.join("a.arch")));
     assert!(h.state().recent.paths().is_empty(), "so no test writes the user's own list");
     press(&mut h, "File");
     assert!(h.query_by_label("Open Recent").is_some());
@@ -3146,34 +3146,34 @@ fn a_window_told_of_no_file_keeps_no_recent_files_and_offers_none() {
 #[test]
 fn saved_and_opened_projects_are_listed_in_open_recent_newest_first_and_exports_are_not() {
     let (mut h, dir, file) = recent_rig("list");
-    for name in ["a.bimcraft", "b.bimcraft", "plan.png", "house.pdf", "house.ifc", "scene.glb"] {
+    for name in ["a.arch", "b.arch", "plan.png", "house.pdf", "house.ifc", "scene.glb"] {
         assert!(h.state_mut().save_to(&dir.join(name)), "{name}");
     }
     // An IFC or glTF export leaves the project unsaved and is not a file to come back to.
     let names = |h: &Harness<BimApp>| h.state().recent.labels();
-    assert_eq!(names(&h), ["b.bimcraft", "a.bimcraft"]);
+    assert_eq!(names(&h), ["b.arch", "a.arch"]);
     // Opening one moves it to the top; an IFC file that is opened (imported) is listed too.
-    assert!(h.state_mut().open_path(&dir.join("a.bimcraft")));
+    assert!(h.state_mut().open_path(&dir.join("a.arch")));
     assert!(h.state_mut().open_path(&dir.join("house.ifc")));
-    assert!(h.state_mut().open_path(&dir.join("a.bimcraft")));
-    assert_eq!(names(&h), ["a.bimcraft", "house.ifc", "b.bimcraft"], "once each, though the window was started over each time");
+    assert!(h.state_mut().open_path(&dir.join("a.arch")));
+    assert_eq!(names(&h), ["a.arch", "house.ifc", "b.arch"], "once each, though the window was started over each time");
     // The list is in the file, for the next time the app starts.
     let mut next = BimApp::new(Session::new());
     next.keep_recent_in(file);
-    assert_eq!(next.recent.labels(), ["a.bimcraft", "house.ifc", "b.bimcraft"]);
+    assert_eq!(next.recent.labels(), ["a.arch", "house.ifc", "b.arch"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn choosing_a_recent_file_opens_it_after_asking_about_unsaved_changes() {
     let (mut h, dir, _) = recent_rig("choose");
-    assert!(h.state_mut().save_to(&dir.join("sample.bimcraft")));
+    assert!(h.state_mut().save_to(&dir.join("sample.arch")));
     h.state_mut().session.execute("wall", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
     let walls_now = walls(&h).len();
     let choose = |h: &mut Harness<BimApp>| {
         press(h, "File");
         open_recent(h);
-        press(h, "sample.bimcraft");
+        press(h, "sample.arch");
     };
     choose(&mut h);
     press(&mut h, "Cancel");
@@ -3181,23 +3181,23 @@ fn choosing_a_recent_file_opens_it_after_asking_about_unsaved_changes() {
     choose(&mut h);
     press(&mut h, "Don't Save");
     assert_eq!(walls(&h).len(), walls_now - 1, "the saved project, without the wall added since");
-    assert_eq!(h.state().session.path.as_deref(), Some(dir.join("sample.bimcraft").as_path()));
-    assert_eq!(h.state().recent.labels(), ["sample.bimcraft"], "the list survived starting the window over");
+    assert_eq!(h.state().session.path.as_deref(), Some(dir.join("sample.arch").as_path()));
+    assert_eq!(h.state().recent.labels(), ["sample.arch"], "the list survived starting the window over");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_recent_file_that_has_gone_is_said_and_dropped_and_clear_empties_the_list() {
     let (mut h, dir, file) = recent_rig("gone");
-    for name in ["gone.bimcraft", "kept.bimcraft"] {
+    for name in ["gone.arch", "kept.arch"] {
         assert!(h.state_mut().save_to(&dir.join(name)));
     }
-    std::fs::remove_file(dir.join("gone.bimcraft")).unwrap();
+    std::fs::remove_file(dir.join("gone.arch")).unwrap();
     press(&mut h, "File");
     open_recent(&mut h);
-    press(&mut h, "gone.bimcraft");
+    press(&mut h, "gone.arch");
     assert!(h.state().status.error, "{}", h.state().status.text);
-    assert_eq!(h.state().recent.labels(), ["kept.bimcraft"]);
+    assert_eq!(h.state().recent.labels(), ["kept.arch"]);
     assert_eq!(listed_in(&file), 1, "and the file says so");
     press(&mut h, "File");
     open_recent(&mut h);
@@ -3214,7 +3214,7 @@ fn listed_in(file: &std::path::Path) -> usize {
 #[test]
 fn opening_an_ifc_file_imports_it_and_says_what_came_in() {
     let mut h = app(SAMPLE);
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-ifc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-ifc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let ifc = dir.join("house.ifc");
     assert!(h.state_mut().save_to(&ifc));
@@ -3230,7 +3230,7 @@ fn opening_an_ifc_file_imports_it_and_says_what_came_in() {
 
 #[test]
 fn dark_mode_turns_the_window_and_the_drawing_dark() {
-    use bimcraft_core::render::{PAPER, Rgb};
+    use openarchistudio_core::render::{PAPER, Rgb};
     let mut h = app(BOX);
     assert!(!crate::style::dark(), "light, as the system's theme is here");
     press(&mut h, "View");
@@ -3249,8 +3249,8 @@ fn dark_mode_turns_the_window_and_the_drawing_dark() {
 
 #[test]
 fn dark_ui_with_light_canvas_is_shared_with_settings_and_survives_new_projects() {
-    use bimcraft_core::render::{PAPER, Rgb};
     use egui_kittest::kittest::NodeT;
+    use openarchistudio_core::render::{PAPER, Rgb};
     let mut h = app(BOX);
     press(&mut h, "View");
     press(&mut h, "Dark Mode");
@@ -3414,7 +3414,7 @@ fn crop_view_and_its_grips_frame_plans_and_sections() {
     // A section uncropped has no crop region to drag: it shows all there is along its line.
     browse(&mut h, "Section 1");
     assert_eq!(field(&h, section, "crop"), Value::Null);
-    assert!(bimcraft_core::render::crop_region(&h.state().session.model, section).is_none());
+    assert!(openarchistudio_core::render::crop_region(&h.state().session.model, section).is_none());
     // Cropped, its top dragged down; its start, dragged along its line: what's on screen stays put.
     crop_view(&mut h);
     assert_eq!(field(&h, section, "crop"), json!([-600.0, 3600.0]));
@@ -3574,7 +3574,7 @@ fn place_view_menu_keeps_long_view_titles_separate_on_the_sheet() {
     let viewports = ids(&h, "viewport");
     assert_eq!(viewports.len(), 2);
     let Sheet::Paper(id) = h.state().sheet else { panic!("placing a view must keep the sheet open") };
-    let d = bimcraft_core::sheet::draw(&h.state().session.model, id).unwrap();
+    let d = openarchistudio_core::sheet::draw(&h.state().session.model, id).unwrap();
     let bounds: Vec<_> = viewports
         .iter()
         .map(|id| {
@@ -3677,9 +3677,9 @@ fn project_units_offer_the_decimals_their_units_allow_and_the_project_keeps_the_
 
 #[test]
 fn a_format_writes_the_sign_after_the_number_with_its_text() {
-    use bimcraft_core::dims::{PositiveSign, Signs, ZeroSign};
-    use bimcraft_core::units::Quantity;
     use egui_kittest::kittest::NodeT;
+    use openarchistudio_core::dims::{PositiveSign, Signs, ZeroSign};
+    use openarchistudio_core::units::Quantity;
     let mut h = app(&format!("{BOX}\nunits {}", json!({"length": "m", "decimals": 3})));
     press(&mut h, "Manage");
     press(&mut h, "Project Units");
@@ -3701,7 +3701,7 @@ fn a_format_writes_the_sign_after_the_number_with_its_text() {
     assert_eq!(o.positive, Some(PositiveSign::Always));
     // A drawing label takes the Length format when the project sets no signs of its own: 3.600+P.
     let signs = h.state().session.model.drawing_signs(Signs { positive: PositiveSign::Always, zero: ZeroSign::Signed, ..Signs::default() });
-    assert_eq!(bimcraft_core::dims::signed(bimcraft_core::units::Units::Metres, Some(3), &signs, 3600.0), "3.600+P");
+    assert_eq!(openarchistudio_core::dims::signed(openarchistudio_core::units::Units::Metres, Some(3), &signs, 3600.0), "3.600+P");
 }
 
 #[test]
@@ -4153,7 +4153,11 @@ fn duplicate_copies_a_types_layers() {
     let types = &h.state().session.model.types.wall;
     // The same layers, each a copy with an id and a GUID of its own.
     let bare = |n: &str| {
-        types[n].layers.iter().map(|l| bimcraft_core::model::Layer { id: 0, guid: Default::default(), ..l.clone() }).collect::<Vec<_>>()
+        types[n]
+            .layers
+            .iter()
+            .map(|l| openarchistudio_core::model::Layer { id: 0, guid: Default::default(), ..l.clone() })
+            .collect::<Vec<_>>()
     };
     assert_eq!(bare("Exterior copy"), bare("Exterior - 300mm"));
     assert!(types["Exterior copy"].layers.iter().zip(&types["Exterior - 300mm"].layers).all(|(a, b)| a.id != b.id && a.guid != b.guid));
@@ -4335,7 +4339,7 @@ fn rotating_a_camera_about_its_eye_keeps_the_eye_and_turns_the_target() {
 
 #[test]
 fn rotate_centre_shows_a_walls_snap_before_the_click_and_takes_it() {
-    use bimcraft_core::snap::Kind;
+    use openarchistudio_core::snap::Kind;
     let mut h = wide(BOX);
     click(&mut h, P2(4000.0, 0.0));
     press(&mut h, "Rotate");
@@ -4381,7 +4385,7 @@ fn rotate_takes_an_angle_typed_over_the_view() {
 
 #[test]
 fn rotate_centre_snaps_to_a_notes_anchor() {
-    use bimcraft_core::snap::Kind;
+    use openarchistudio_core::snap::Kind;
     let mut h = wide(&format!("{BOX}\ntext {{\"text\": \"Note\", \"at\": [4000, 3000], \"leader\": [5000, 3000]}}"));
     click(&mut h, P2(4000.0, 0.0));
     press(&mut h, "Rotate");
@@ -4825,7 +4829,7 @@ fn gable_edge_stands_a_roof_edge_upright_and_slopes_it_again() {
 
 #[test]
 fn the_materials_window_edits_the_projects_library() {
-    use bimcraft_core::model::Pattern;
+    use openarchistudio_core::model::Pattern;
     let mut h = app(BOX);
     press(&mut h, "Manage");
     press(&mut h, "Materials");
@@ -4911,19 +4915,19 @@ fn a_multi_category_schedule_is_made_from_the_new_schedule_dialog_and_lists_wall
     let sc = ids(&h, "schedule")[0];
     assert_eq!(h.state().sheet, Sheet::Table(sc));
     let Some(Element::Schedule(s)) = h.state().session.model.elements.get(sc).cloned() else { panic!("no schedule {sc}") };
-    assert_eq!(s.of, bimcraft_core::schedule::MULTI);
-    let t = bimcraft_core::schedule::table(&h.state().session.model, &s).unwrap();
+    assert_eq!(s.of, openarchistudio_core::schedule::MULTI);
+    let t = openarchistudio_core::schedule::table(&h.state().session.model, &s).unwrap();
     let cats: Vec<&str> = t.rows.iter().filter_map(|r| r[0].as_str()).collect();
     assert!(cats.contains(&"wall") && cats.contains(&"door"), "{cats:?}");
 }
 
 #[test]
 fn the_new_schedule_dialog_lists_categories_alphabetically() {
-    let mut expected: Vec<String> = bimcraft_core::schedule::categories().iter().map(|c| crate::lang::category(c, true)).collect();
+    let mut expected: Vec<String> = openarchistudio_core::schedule::categories().iter().map(|c| crate::lang::category(c, true)).collect();
     expected.sort_by_key(|name| name.to_lowercase());
-    expected.insert(0, crate::lang::category(bimcraft_core::schedule::MULTI, true));
+    expected.insert(0, crate::lang::category(openarchistudio_core::schedule::MULTI, true));
 
-    let actual: Vec<String> = std::iter::once(bimcraft_core::schedule::MULTI)
+    let actual: Vec<String> = std::iter::once(openarchistudio_core::schedule::MULTI)
         .chain(crate::properties::new_schedule_categories())
         .map(|c| crate::lang::category(c, true))
         .collect();
@@ -4948,12 +4952,12 @@ fn the_new_schedule_dialog_sorts_categories_as_the_interface_names_them() {
         let mut h = app(BOX);
         h.state_mut().lang = language;
         h.run();
-        let rows: Vec<String> = std::iter::once(bimcraft_core::schedule::MULTI)
+        let rows: Vec<String> = std::iter::once(openarchistudio_core::schedule::MULTI)
             .chain(crate::properties::new_schedule_categories())
             .map(|c| crate::lang::category(c, true))
             .collect();
-        assert_eq!(rows.len(), bimcraft_core::schedule::categories().len() + 1, "{language:?}");
-        assert_eq!(rows[0], crate::lang::category(bimcraft_core::schedule::MULTI, true), "{language:?}");
+        assert_eq!(rows.len(), openarchistudio_core::schedule::categories().len() + 1, "{language:?}");
+        assert_eq!(rows[0], crate::lang::category(openarchistudio_core::schedule::MULTI, true), "{language:?}");
         assert!(
             rows[1..].windows(2).all(|w| crate::lang::sort_key(&w[0]) <= crate::lang::sort_key(&w[1])),
             "{language:?} is not alphabetical: {rows:?}"
@@ -4982,7 +4986,7 @@ fn is_title_case(name: &str) -> bool {
 fn every_schedule_category_name_is_title_case() {
     use crate::lang::{Lang, category, set};
     set(Lang::English);
-    for key in std::iter::once(bimcraft_core::schedule::MULTI).chain(bimcraft_core::schedule::categories()) {
+    for key in std::iter::once(openarchistudio_core::schedule::MULTI).chain(openarchistudio_core::schedule::categories()) {
         for several in [false, true] {
             let name = category(key, several);
             assert!(is_title_case(&name), "{key} (several: {several}): {name:?}");
@@ -4998,7 +5002,7 @@ fn every_schedule_category_starts_with_a_capital_in_every_interface_language() {
             continue; // Hanzi has no case.
         }
         set(language);
-        for key in std::iter::once(bimcraft_core::schedule::MULTI).chain(bimcraft_core::schedule::categories()) {
+        for key in std::iter::once(openarchistudio_core::schedule::MULTI).chain(openarchistudio_core::schedule::categories()) {
             for several in [false, true] {
                 let name = category(key, several);
                 assert!(name.chars().next().is_some_and(char::is_uppercase), "{language:?} {key}: {name:?} starts in lower case");
@@ -5010,7 +5014,7 @@ fn every_schedule_category_starts_with_a_capital_in_every_interface_language() {
 
 #[test]
 fn the_core_category_list_keeps_the_models_order_and_keys() {
-    let categories = bimcraft_core::schedule::categories();
+    let categories = openarchistudio_core::schedule::categories();
     assert_eq!(categories.len(), 36);
     assert_eq!(categories.first().copied(), Some("propertyline"));
     assert_eq!(&categories[..4], ["propertyline", "room", "door", "window"]);
@@ -5103,7 +5107,7 @@ fn a_schedule_of_the_projects_own_is_deleted_from_the_browser_and_its_tab_closes
 
 #[test]
 fn a_new_schedule_takes_its_fields_filter_and_sorting_from_schedule_properties() {
-    use bimcraft_core::schedule::{Filter, Op, Sort};
+    use openarchistudio_core::schedule::{Filter, Op, Sort};
     let rooms = r#"wall {"points": [[5000,0],[5000,6000]], "type": "Interior - 100mm"}
 room {"point": [6500, 3000], "name": "Kitchen"}
 room {"point": [2000, 3000], "name": "Living"}"#;
@@ -5225,7 +5229,7 @@ fn a_new_schedule_named_as_another_view_stays_open_to_be_named_again() {
 }
 
 /// Move the cursor over the plan to a model point; what the tool's pick there would snap to.
-fn hover(h: &mut Harness<BimApp>, p: P2) -> Option<bimcraft_core::snap::Found> {
+fn hover(h: &mut Harness<BimApp>, p: P2) -> Option<openarchistudio_core::snap::Found> {
     let at = h.state().screen(p);
     h.hover_at(at);
     h.run();
@@ -5251,12 +5255,12 @@ fn degrees(a: P2, b: P2) -> f64 {
 /// steps the length to the angle — and the reading brackets the field that takes the digits, so the move is seen.
 #[test]
 fn tab_over_a_wall_steps_its_faces_and_away_from_it_the_numbers() {
-    use bimcraft_core::model::Face;
+    use openarchistudio_core::model::Face;
     let mut h = app(r#"wall {"points": [[0,0],[6000,0]]}"#);
     let (id, ext) = {
         let m = &h.state().session.model;
         let id = ids(&h, "wall")[0];
-        (id, bimcraft_core::walls::faces(m, m.wall(id).expect("the wall")).0)
+        (id, openarchistudio_core::walls::faces(m, m.wall(id).expect("the wall")).0)
     };
     tool(&mut h, "Wall");
     click(&mut h, P2(0.0, 1000.0));
@@ -5355,7 +5359,7 @@ fn a_typed_length_draws_the_line_at_it_and_a_click_places_it() {
     assert!(h.state().typed_length.is_empty() && h.state().drawing.other.is_empty(), "the number is spent");
     let wall = ids(&h, "wall")[0];
     let m = &h.state().session.model;
-    let length = bimcraft_core::walls::Axis::of(m.wall(wall).expect("the wall")).length();
+    let length = openarchistudio_core::walls::Axis::of(m.wall(wall).expect("the wall")).length();
     assert!((length - 500.0).abs() < 0.01, "the wall is 500 long: {length}");
 }
 
@@ -5694,7 +5698,7 @@ fn a_selected_runs_ends_are_grips_that_drag_one_end_with_snaps_and_ctrl_keeps_th
 #[test]
 fn a_selected_grids_ends_are_grips_that_each_drag_one_end_as_one_undo_step_in_both_profiles() {
     let script = r#"grid {"start": [0, -2000], "end": [0, 8000]}"#;
-    for (name, mut h) in [("Rev", app(script)), ("BIMCraft", bimcraft(script))] {
+    for (name, mut h) in [("Rev", app(script)), ("OpenArchiStudio", openarchistudio(script))] {
         let grid = ids(&h, "grid")[0];
         let ends = |h: &Harness<BimApp>| match h.state().session.model.elements.get(grid) {
             Some(Element::Grid(g)) => (g.start, g.end),
@@ -5778,7 +5782,7 @@ wall {"points": [[0,6000],[1000,6000]]}"#);
 #[test]
 fn a_snap_shortcut_overrides_the_snaps_for_the_next_pick_only() {
     use crate::Once;
-    use bimcraft_core::snap::Kind;
+    use openarchistudio_core::snap::Kind;
     let mut h = app(BOX);
     tool(&mut h, "Wall");
     let kind = |h: &mut Harness<BimApp>, p: P2| hover(h, p).map(|f| f.kind);
@@ -5883,7 +5887,7 @@ fn committing_a_walls_angle_unchanged_turns_nothing() {
 
 #[test]
 fn an_arcs_through_point_sticks_to_what_is_there_but_not_to_angle_guides() {
-    use bimcraft_core::snap::Kind;
+    use openarchistudio_core::snap::Kind;
     let mut h = app(BOX);
     tool(&mut h, "Wall");
     press(&mut h, "Start-End-Radius Arc");
@@ -5931,8 +5935,8 @@ fn a_typed_length_too_long_is_refused_and_a_far_point_does_not_stall_the_guide()
 }
 
 /// The graphics the plan of `level` holds.
-fn plan_graphics(h: &Harness<BimApp>, level: Id) -> bimcraft_core::graphics::Graphics {
-    bimcraft_core::graphics::graphics_of(&h.state().session.model, level).cloned().unwrap()
+fn plan_graphics(h: &Harness<BimApp>, level: Id) -> openarchistudio_core::graphics::Graphics {
+    openarchistudio_core::graphics::graphics_of(&h.state().session.model, level).cloned().unwrap()
 }
 
 #[test]
@@ -6047,7 +6051,7 @@ fn visibility_graphics_is_a_table_each_cell_overriding_its_own_part() {
 /// What Level 1's plan shows of the model it is drawn from, as the view control bar leaves it.
 fn plan_shows(h: &mut Harness<BimApp>, id: Id) -> bool {
     let model = h.state_mut().view_model();
-    bimcraft_core::graphics::Look::of(&model, 100000).shows(id)
+    openarchistudio_core::graphics::Look::of(&model, 100000).shows(id)
 }
 
 #[test]
@@ -6090,7 +6094,7 @@ fn temporary_hide_and_isolate_change_what_a_view_shows_and_nothing_in_the_projec
     // What is hidden for now is the view's: another view has all of it.
     h.state_mut().sheet = Sheet::View3D;
     let model = h.state_mut().view_model();
-    assert!(bimcraft_core::graphics::Look::of_3d(&model).shows(door));
+    assert!(openarchistudio_core::graphics::Look::of_3d(&model).shows(door));
 }
 
 #[test]
@@ -6130,7 +6134,7 @@ fn isolating_leaves_out_the_annotation_the_selection_isnt_too() {
     let (walls, grid) = (ids(&h, "wall"), ids(&h, "grid")[0]);
     let seen = |h: &mut Harness<BimApp>, id: Id| {
         let model = h.state_mut().view_model();
-        bimcraft_core::graphics::Look::of(&model, 100000).shows(id)
+        openarchistudio_core::graphics::Look::of(&model, 100000).shows(id)
     };
     assert!(seen(&mut h, grid));
     // Isolate Category (IC) on a wall: the walls, and neither the grid nor anything else.
@@ -6284,7 +6288,7 @@ fn temporary_hide_and_isolate_want_a_selection_and_a_view_with_graphics_and_belo
     // What one view hides for now another that hides the same keeps shown until it does: each is its own.
     let shows = |h: &mut Harness<BimApp>, level: Id| {
         let model = h.state_mut().view_model();
-        bimcraft_core::graphics::Look::of(&model, level).shows(walls[0])
+        openarchistudio_core::graphics::Look::of(&model, level).shows(walls[0])
     };
     for level in [100_000, 100_001] {
         h.state_mut().open_sheet(Sheet::Plan(level));
@@ -6326,8 +6330,10 @@ fn reveal_hidden_elements_shows_what_the_view_hides_for_good_and_apply_makes_a_h
     shortcut(&mut h, "RH");
     assert!(plan_shows(&mut h, walls[0]), "revealed");
     let model = h.state_mut().view_model();
-    let magenta =
-        bimcraft_core::graphics::graphics_of(&model, 100000).and_then(|g| g.elements.get(&gid(&h, walls[0]))).cloned().unwrap_or_default();
+    let magenta = openarchistudio_core::graphics::graphics_of(&model, 100000)
+        .and_then(|g| g.elements.get(&gid(&h, walls[0])))
+        .cloned()
+        .unwrap_or_default();
     assert_eq!((magenta.projection.color, magenta.cut.color), (Some([255, 0, 255]), Some([255, 0, 255])), "drawn in magenta, cut or seen");
     assert!(
         !plan_graphics(&h, 100000).elements.is_empty() && plan_graphics(&h, 100000).elements[&gid(&h, walls[0])].hidden,
@@ -6342,7 +6348,7 @@ fn reveal_hidden_elements_shows_what_the_view_hides_for_good_and_apply_makes_a_h
     shortcut(&mut h, "RH");
     let model = h.state_mut().view_model();
     let colours = |id: &Id| {
-        let o = bimcraft_core::graphics::graphics_of(&model, 100000)
+        let o = openarchistudio_core::graphics::graphics_of(&model, 100000)
             .and_then(|g| g.elements.get(&model.guid(*id)))
             .cloned()
             .unwrap_or_default();
@@ -6504,7 +6510,7 @@ fn is_disabled(h: &Harness<BimApp>, role: Role, label: &str) -> bool {
 
 #[test]
 fn a_templates_controls_are_ticked_and_unticked_one_at_a_time() {
-    use bimcraft_core::graphics::Group;
+    use openarchistudio_core::graphics::Group;
     let mut h = app(BOX);
     h.state_mut().session.execute("template", &json!({"name": "T", "from": 100000, "controls": ["categories"]})).unwrap();
     shortcut(&mut h, "VT");
@@ -6541,7 +6547,7 @@ fn the_3d_view_leaves_out_what_its_graphics_hide() {
     pick(&mut h, Role::CheckBox, "Walls");
     press(&mut h, "OK");
     let id = h.state().session.model.default_3d().unwrap();
-    assert!(bimcraft_core::graphics::graphics_of(&h.state().session.model, id).unwrap().hides("wall"));
+    assert!(openarchistudio_core::graphics::graphics_of(&h.state().session.model, id).unwrap().hides("wall"));
     click_at(&mut h, at);
     assert!(h.state().selection.is_empty(), "no wall to pick");
 }
@@ -6677,7 +6683,7 @@ fn a_tool_with_choices_of_its_own_opens_them_from_a_panels_list() {
 /// (#367), and picking it puts the project in it.
 #[test]
 fn project_language_lists_every_project_language_and_picks_vietnamese() {
-    use bimcraft_core::language::Language;
+    use openarchistudio_core::language::Language;
     let mut h = app(BOX);
     h.state_mut().tab = Tab::Manage;
     h.run();
@@ -6782,7 +6788,7 @@ fn the_phasing_dialog_adds_renames_and_combines_phases() {
 
 #[test]
 fn phase_filters_are_made_and_set_status_by_status_in_the_phasing_dialog() {
-    use bimcraft_core::phasing::{Presentation, Status};
+    use openarchistudio_core::phasing::{Presentation, Status};
     let mut h = app(BOX);
     let filter = |h: &Harness<BimApp>, name: &str| h.state().session.model.phase_filters.get(name).cloned();
     shortcut(&mut h, "PH");
@@ -6813,8 +6819,8 @@ fn phase_filters_are_made_and_set_status_by_status_in_the_phasing_dialog() {
 
 #[test]
 fn a_statuss_graphic_overrides_are_applied_as_one_command() {
-    use bimcraft_core::phasing::Status;
     use egui_kittest::kittest::NodeT;
+    use openarchistudio_core::phasing::Status;
     let mut h = app(BOX);
     let over = |h: &Harness<BimApp>, s: Status| h.state().session.model.phase_overrides.get(&s).cloned().unwrap_or_default();
     let steps = h.state().session.history().len();
@@ -6826,13 +6832,13 @@ fn a_statuss_graphic_overrides_are_applied_as_one_command() {
     assert_eq!(over(&h, Status::Demolished).cut.weight, None);
     press(&mut h, "Apply Overrides");
     assert_eq!(over(&h, Status::Demolished).cut.weight, Some(Pen(10)));
-    assert_eq!(over(&h, Status::Demolished).cut.dash, Some(bimcraft_core::graphics::Dash::Dashed), "the rest stays as it was");
+    assert_eq!(over(&h, Status::Demolished).cut.dash, Some(openarchistudio_core::graphics::Dash::Dashed), "the rest stays as it was");
     assert_eq!(h.state().session.history().len(), steps + 1, "one command");
     // Unticked again, the patch takes that one away and leaves the rest.
     pick(&mut h, Role::CheckBox, "Cut: Line weight");
     press(&mut h, "Apply Overrides");
     assert_eq!(over(&h, Status::Demolished).cut.weight, None);
-    assert_eq!(over(&h, Status::Demolished).cut.dash, Some(bimcraft_core::graphics::Dash::Dashed));
+    assert_eq!(over(&h, Status::Demolished).cut.dash, Some(openarchistudio_core::graphics::Dash::Dashed));
     // A phase filter hides what it doesn't display; overrides draw, so no transparency to set.
     assert!(h.query_by_label("Transparency").is_none());
     // Another status, edited and dropped by moving on.
@@ -6860,7 +6866,7 @@ fn the_active_design_option_in_the_status_bar_is_what_new_walls_are_made_in() {
     assert_eq!(plan_graphics(&h, 100000).options["Massing"], "Low");
     let low = draw_wall(&mut h, P2(2000.0, 3000.0), P2(6000.0, 3000.0));
     assert_eq!(option(&h, low), Some(json!("Massing: Low")));
-    let look = bimcraft_core::graphics::Look::of(&h.state().session.model, 1);
+    let look = openarchistudio_core::graphics::Look::of(&h.state().session.model, 1);
     assert!(look.shows(low) && look.shows(main), "what was made in it is in the view");
     // Back to the main model: what is made now is in none.
     pick(&mut h, Role::ComboBox, "Active design option:");
@@ -7063,7 +7069,7 @@ fn demolished(h: &Harness<BimApp>, id: Id) -> Option<Value> {
 
 #[test]
 fn demolish_takes_what_is_clicked_down_in_the_views_phase_and_a_second_click_takes_it_back() {
-    use bimcraft_core::phasing::{self, Status};
+    use openarchistudio_core::phasing::{self, Status};
     let mut h = app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}\nphase {{\"name\": \"Demolition\", \"before\": \"New Construction\"}}"));
     let wall = find(&h, |e| matches!(e, Element::Wall(w) if w.start == P2(0.0, 0.0)));
     let east = find(&h, |e| matches!(e, Element::Wall(w) if w.start == P2(8000.0, 0.0)));
@@ -7232,7 +7238,7 @@ fn pt_picks_the_paint_tool_in_3d_from_any_view_and_ks_lists_it() {
 
 #[test]
 fn the_materials_window_gives_a_material_a_texture_and_keeps_it_in_the_favorites_for_other_projects() {
-    let file = std::env::temp_dir().join(format!("bimcraft-ui-favorites-{}.json", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-ui-favorites-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&file);
     let mut h = app(BOX);
     h.state_mut().favorites_path = Some(file.clone());
@@ -7256,7 +7262,7 @@ fn the_materials_window_gives_a_material_a_texture_and_keeps_it_in_the_favorites
     assert!(h.state().status.error && texture(&h) == Some(t));
     // Kept in the Favorites, once, whatever it is now.
     pick(&mut h, Role::CheckBox, "Favorite Brick");
-    let kept = bimcraft_core::favorites::Favorites::read(&file).unwrap();
+    let kept = openarchistudio_core::favorites::Favorites::read(&file).unwrap();
     assert_eq!(kept.materials["Brick"].material.texture.as_ref().map(|t| t.angle), Some(45.0));
     // And, from the Favorites window, into the project again, under another name, since it has that one.
     press(&mut h, "Close");
@@ -7264,7 +7270,7 @@ fn the_materials_window_gives_a_material_a_texture_and_keeps_it_in_the_favorites
     press(&mut h, "Add to Project");
     assert_eq!(h.state().session.model.materials["Brick 2"].texture.as_ref().map(|t| t.angle), Some(45.0));
     press(&mut h, "Remove");
-    assert!(bimcraft_core::favorites::Favorites::read(&file).unwrap().materials.is_empty());
+    assert!(openarchistudio_core::favorites::Favorites::read(&file).unwrap().materials.is_empty());
     let _ = std::fs::remove_file(file);
 }
 
@@ -7307,7 +7313,7 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     type_into(&mut h, "Family name", "Cupboard Door");
     press(&mut h, "Load into Project and Close");
     let f = &h.state().session.model.families["Cupboard Door"];
-    assert_eq!(f.category, bimcraft_core::family::Category::Door);
+    assert_eq!(f.category, openarchistudio_core::family::Category::Door);
     assert!(f.parameters.iter().any(|p| p.name == "Width") && !f.forms.is_empty());
 }
 
@@ -7633,7 +7639,7 @@ fn update_to_face_makes_what_was_made_by_face_follow_the_selected_mass_again() {
 fn show_mass_hides_and_shows_the_masses_in_the_view_on_screen() {
     let mut h = app(&format!("{BOX}\nmass {{\"boundary\": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], \"height\": 3000}}"));
     let hidden = |h: &Harness<BimApp>, view| {
-        bimcraft_core::graphics::graphics_of(&h.state().session.model, view)
+        openarchistudio_core::graphics::graphics_of(&h.state().session.model, view)
             .is_some_and(|g| g.categories.get("mass").is_some_and(|o| o.hidden))
     };
     assert!(!hidden(&h, 100_000));
@@ -7666,8 +7672,8 @@ mod updates {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use bimcraft_update::testing::{Fake, Scratch, release_json};
-    use bimcraft_update::{Handover, LATEST_URL, State, Target, Updater, Version};
+    use openarchistudio_update::testing::{Fake, Scratch, release_json};
+    use openarchistudio_update::{Handover, LATEST_URL, State, Target, Updater, Version};
 
     use super::*;
 
@@ -7690,8 +7696,10 @@ mod updates {
     fn rig(tag: &str, installing: bool) -> Rig {
         let mut h = app(BOX);
         let dir = Scratch::new("ui-updates");
-        let installer_url =
-            format!("https://github.com/IPedrax/BIMCraft/releases/download/{tag}/bimcraft-{}-windows-x64.msi", tag.trim_start_matches('v'));
+        let installer_url = format!(
+            "https://github.com/OpenArchiStudio/OpenArchiStudio/releases/download/{tag}/openarchistudio-{}-windows-x64.msi",
+            tag.trim_start_matches('v')
+        );
         let net = Arc::new(Fake::default().answer(LATEST_URL, release_json(tag, Some(INSTALLER))).answer(&installer_url, INSTALLER));
         let handed: Handed = Arc::default();
         let (log, failing) = (Arc::clone(&handed), Arc::new(AtomicBool::new(false)));
@@ -7787,7 +7795,7 @@ mod updates {
     #[test]
     fn restart_keeps_the_project_open_and_asks_about_unsaved_changes_first() {
         let mut r = rig("v0.5.0", true);
-        let project = r.dir.0.join("house.bimcraft");
+        let project = r.dir.0.join("house.arch");
         assert!(r.h.state_mut().save_to(&project));
         r.h.state_mut().session.execute("wall", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
         assert!(r.h.state().dirty());
@@ -7854,7 +7862,7 @@ mod updates {
         // A project that is saved, with a wall in its history that Ctrl+Z could take out: nothing is asked when the install starts.
         let bare = app(BOX).state().view_rect;
         r.h.state_mut().session.execute("wall", &json!({"points": [[0, 0], [0, 9000]]})).unwrap();
-        assert!(r.h.state_mut().save_to(&r.dir.0.join("house.bimcraft")));
+        assert!(r.h.state_mut().save_to(&r.dir.0.join("house.arch")));
         r.updater().check_at_startup();
         wait(&mut r.h, |app| app.has_update_banner());
         r.h.get_by_label("Update now").click();
@@ -7912,7 +7920,7 @@ mod updates {
             let commands = &h.output().platform_output.commands;
             commands.iter().filter_map(|c| if let egui::OutputCommand::OpenUrl(u) = c { Some(u.url.clone()) } else { None }).collect()
         };
-        let page = "https://github.com/IPedrax/BIMCraft/releases/tag/v0.5.0";
+        let page = "https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/v0.5.0";
         for button in ["Download", "What's new"] {
             r.h.get_by_label(button).click();
             r.h.step();
@@ -7962,7 +7970,7 @@ mod updates {
         let net = Arc::clone(&r.net);
         r.updater().check_at_startup();
         assert_eq!(net.asked().len(), 1, "no check at startup once it's off");
-        let settings = bimcraft_update::prefs::Prefs::load(&r.dir.0.join("update.json"));
+        let settings = openarchistudio_update::prefs::Prefs::load(&r.dir.0.join("update.json"));
         assert!(!settings.check, "kept in the settings file");
     }
 
@@ -7982,7 +7990,7 @@ mod updates {
     #[test]
     fn a_download_that_fails_its_check_says_why_and_the_offer_stays() {
         let mut r = rig("v0.5.0", true);
-        let url = "https://github.com/IPedrax/BIMCraft/releases/download/v0.5.0/bimcraft-0.5.0-windows-x64.msi";
+        let url = "https://github.com/OpenArchiStudio/OpenArchiStudio/releases/download/v0.5.0/openarchistudio-0.5.0-windows-x64.msi";
         let net = Arc::new(Fake::default().answer(LATEST_URL, release_json("v0.5.0", Some(INSTALLER))).answer(url, "another file"));
         let updater =
             Updater::new(net, Version::new(0, 4, 0), None, || {}).inline().target(Some(Target::Windows)).in_folder(r.dir.0.clone());
@@ -8134,7 +8142,7 @@ fn a_family_instance_selected_offers_edit_family_on_the_right_click_as_revit_doe
     let mut h = app("");
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":bimcraft_core::adaptive::four_point_panel()}))
+        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     let result = h.state_mut().session.execute("component", &json!({"family":"Adaptive panel","at":[0,0]})).unwrap();
     let id = serde_json::from_value(result["id"].clone()).unwrap();
@@ -8256,10 +8264,7 @@ fn a_selected_levels_plane_has_a_grip_on_each_edge_in_3d_that_drags_it() {
 fn run_script_tries_then_runs_in_parts_and_writes_only_when_run() {
     let mut h = app(BOX);
     let walls = ids(&h, "wall").len();
-    // Manage grew past what a narrower window shows of it: wide enough for its last panel.
-    h.set_size(vec2(2200.0, 900.0));
-    press(&mut h, "Manage");
-    press(&mut h, "Run Script");
+    shortcut(&mut h, "RS");
     let field = "Commands, one a line (id {json params}; # starts a comment):";
     let script = "# two walls\nwall {\"points\": [[20000, 0], [24000, 0]]}\nwall {\"points\": [[20000, 3000], [24000, 3000]]}";
     type_into(&mut h, field, script);
@@ -8274,9 +8279,9 @@ fn run_script_tries_then_runs_in_parts_and_writes_only_when_run() {
     assert!(!h.state().status.error && h.state().status.text.starts_with("Ran 2 lines as one undo step."), "{}", h.state().status.text);
     assert_eq!(h.state().session.history().last().copied(), Some("Script"));
     // A save is a barrier: Try checks it and writes nothing; Run writes it.
-    let file = std::env::temp_dir().join(format!("bimcraft-run-script-{}.bimc", std::process::id()));
+    let file = std::env::temp_dir().join(format!("openarchistudio-run-script-{}.arch", std::process::id()));
     let _ = std::fs::remove_file(&file);
-    press(&mut h, "Run Script");
+    shortcut(&mut h, "RS");
     type_into(&mut h, field, &format!("wall {{\"points\": [[30000, 0], [34000, 0]]}}\nsave {{\"path\": {}}}", json!(file)));
     press(&mut h, "Try");
     assert!(!file.exists(), "Try writes no file");
@@ -8286,7 +8291,7 @@ fn run_script_tries_then_runs_in_parts_and_writes_only_when_run() {
     assert_eq!(ids(&h, "wall").len(), walls + 3);
     assert!(!h.state().status.error && h.state().status.text.contains("saved"), "{}", h.state().status.text);
     let _ = std::fs::remove_file(&file);
-    press(&mut h, "Run Script");
+    shortcut(&mut h, "RS");
     type_into(&mut h, field, "wall {\"points\": [[30000, 0], [34000, 0]]}\nnope");
     press(&mut h, "Run");
     assert_eq!(ids(&h, "wall").len(), walls + 3, "the failing part was taken back");
@@ -8300,7 +8305,7 @@ fn select_by_id_finds_elements_by_id_guid_or_ifc_globalid_says_what_it_missed_an
     let mut h = app(&format!("{BOX}\nwall {{\"points\": [[20000, 20000], [23000, 20000]], \"level\": \"Level 2\"}}"));
     let walls = ids(&h, "wall");
     let (high, low) = (walls[4], walls[1]);
-    let ifc = bimcraft_core::ifc::compress(gid(&h, low).as_u128());
+    let ifc = openarchistudio_core::ifc::compress(gid(&h, low).as_u128());
     // Manage grew with Room Area Computation and Technical Standards: the ribbon folds Inquiry away in a narrower window.
     h.set_size(vec2(1800.0, 900.0));
     press(&mut h, "Manage");
@@ -8327,7 +8332,7 @@ fn select_by_id_finds_elements_by_id_guid_or_ifc_globalid_says_what_it_missed_an
     assert_eq!(h.state().sheet, Sheet::Plan(100_001));
     assert!(!h.state().status.error);
     // A material's id is the library's, not an element to select: it says so, and the selection stays.
-    let brick = h.state().session.model.library.id(&bimcraft_core::library::Kind::Material, "Brick").unwrap();
+    let brick = h.state().session.model.library.id(&openarchistudio_core::library::Kind::Material, "Brick").unwrap();
     press(&mut h, "Select by ID");
     type_into(&mut h, "IDs, GUIDs or IFC GlobalIds, as many as you like:", &brick.to_string());
     assert!(h.query_by_label("Finds 1 in the library, not elements.").is_some());
@@ -8356,7 +8361,7 @@ fn ids_of_selection_shows_each_ones_id_guid_and_ifc_globalid_and_copies_them() {
     h.run();
     from_list(&mut h, "Inquiry", "IDs of Selection");
     let (a, b) = (gid(&h, walls[0]), gid(&h, walls[2]));
-    for text in [walls[0].to_string(), a.to_string(), bimcraft_core::ifc::compress(b.as_u128()), "2 selected.".to_string()] {
+    for text in [walls[0].to_string(), a.to_string(), openarchistudio_core::ifc::compress(b.as_u128()), "2 selected.".to_string()] {
         assert!(h.query_by_label(&text).is_some(), "{text}");
     }
     press(&mut h, "Copy GUIDs");
@@ -8381,12 +8386,12 @@ fn plan_cache_reuses_drawings_and_invalidates_geometry_view_and_ceiling() {
     let mut s = Session::new();
     s.script(BOX).unwrap();
     let level = s.model.levels()[0].0;
-    let view = bimcraft_core::render::plan(&s.model, level, 800, 600).view;
+    let view = openarchistudio_core::render::plan(&s.model, level, 800, 600).view;
     let mut cache = crate::canvas::PlanCache::default();
     let first = cache.drawing(&s.model, level, view, false);
     let again = cache.drawing(&s.model, level, view, false);
     assert!(Arc::ptr_eq(&first, &again), "idle and pointer-only frames reuse geometry");
-    let zoom = cache.drawing(&s.model, level, bimcraft_core::render::View { scale: view.scale * 2.0, ..view }, false);
+    let zoom = cache.drawing(&s.model, level, openarchistudio_core::render::View { scale: view.scale * 2.0, ..view }, false);
     assert!(!Arc::ptr_eq(&first, &zoom));
     let ceiling = cache.drawing(&s.model, level, view, true);
     assert!(!Arc::ptr_eq(&first, &ceiling));
@@ -8406,7 +8411,7 @@ fn plan_cache_reuses_drawings_and_invalidates_geometry_view_and_ceiling() {
 #[test]
 fn opening_a_file_with_fields_a_newer_version_added_says_they_are_left_out() {
     let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("newer.bimcraft");
+    let project = dir.path().join("newer.arch");
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
     let mut v = serde_json::to_value(&*s.model).unwrap();
@@ -8418,7 +8423,7 @@ fn opening_a_file_with_fields_a_newer_version_added_says_they_are_left_out() {
     h.run();
     assert_eq!(walls(&h).len(), 1);
     let status = &h.state().status;
-    assert!(!status.error && status.text.contains("newer.bimcraft opened without 2 fields"), "{}", status.text);
+    assert!(!status.error && status.text.contains("newer.arch opened without 2 fields"), "{}", status.text);
 }
 
 #[test]
@@ -8466,7 +8471,7 @@ fn a_view_tabs_close_button_is_part_of_its_tab() {
 /// command, and undo puts it back.
 #[test]
 fn room_area_computation_is_set_from_manage_and_undone() {
-    use bimcraft_core::model::RoomArea;
+    use openarchistudio_core::model::RoomArea;
     let mut h = app(BOX);
     // Manage grew with Electrical Settings: the ribbon folds Room Area Computation away in a narrower window.
     h.set_size(vec2(1800.0, 900.0));
@@ -8495,10 +8500,10 @@ fn adaptive_family_editor_reopens_exact_failed_instance_and_keeps_valid_dependen
     let mut h = app("");
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":bimcraft_core::adaptive::four_point_panel()}))
+        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
-    let p = bimcraft_core::adaptive::Placement {
-        frames: [(2, bimcraft_core::adaptive::Frame::at([0., 0., 0.]))].into(),
+    let p = openarchistudio_core::adaptive::Placement {
+        frames: [(2, openarchistudio_core::adaptive::Frame::at([0., 0., 0.]))].into(),
         context: "Failed panel 7".into(),
         ..Default::default()
     };
@@ -8530,7 +8535,7 @@ fn adaptive_test_frames_place_where_they_are_even_on_a_raised_level() {
     h.state_mut().session.execute("modify", &json!({"id": level, "elevation": 1000})).unwrap();
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":bimcraft_core::adaptive::four_point_panel()}))
+        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     h.set_size(vec2(1800., 1000.));
     h.state_mut().edit_family("Adaptive panel");
@@ -8542,7 +8547,7 @@ fn adaptive_test_frames_place_where_they_are_even_on_a_raised_level() {
     let c = placed.next().unwrap_or_else(|| panic!("an instance is placed: {problem:?}"));
     let f = &m.families["Adaptive panel"];
     let d = f.adaptive.as_ref().unwrap();
-    let low = |pieces: Vec<bimcraft_core::family::Piece>| {
+    let low = |pieces: Vec<openarchistudio_core::family::Piece>| {
         pieces.iter().flat_map(|p| p.tris.iter().flatten()).map(|q| q[2]).fold(f64::INFINITY, f64::min)
     };
     let want = low(d.evaluate(&f.values("A", &Default::default()).unwrap(), &d.preview).pieces());
@@ -8550,10 +8555,10 @@ fn adaptive_test_frames_place_where_they_are_even_on_a_raised_level() {
 }
 
 /// The Color dialog a swatch opens, over Visibility/Graphics' Line Graphics, in the three looks, to look at: run with
-/// `BIMCRAFT_COLOUR_UI_DUMP` a folder.
+/// `OPENARCHISTUDIO_COLOUR_UI_DUMP` a folder.
 #[test]
 fn the_color_dialog_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_COLOUR_UI_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_COLOUR_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOX);
@@ -8569,10 +8574,10 @@ fn the_color_dialog_in_three_looks() {
     }
 }
 
-/// The View Range and Halftone/Underlay dialogs in the three looks, to look at: run with `BIMCRAFT_VIEW_RANGE_UI_DUMP` a folder.
+/// The View Range and Halftone/Underlay dialogs in the three looks, to look at: run with `OPENARCHISTUDIO_VIEW_RANGE_UI_DUMP` a folder.
 #[test]
 fn view_range_and_halftone_dialogs_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_VIEW_RANGE_UI_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_VIEW_RANGE_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOX);
@@ -8591,7 +8596,7 @@ fn view_range_and_halftone_dialogs_in_three_looks() {
 
 #[test]
 fn adaptive_editor_visual_preview_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_ADAPTIVE_UI_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_ADAPTIVE_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app("");
@@ -8599,7 +8604,10 @@ fn adaptive_editor_visual_preview_in_three_looks() {
         h.state_mut().light_canvas = light_canvas;
         h.state_mut()
             .session
-            .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":bimcraft_core::adaptive::four_point_panel()}))
+            .execute(
+                "family",
+                &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}),
+            )
             .unwrap();
         h.set_size(vec2(1600., 1000.));
         h.state_mut().edit_family("Adaptive panel");
@@ -8747,10 +8755,10 @@ fn a_3d_view_of_a_model_bigger_than_the_memory_free_says_so_plainly_and_shows_ev
     assert_eq!(h.state().selection, [door]);
 }
 
-/// The 3D view's memory note in the three looks, to look at: run with `BIMCRAFT_HEAVY_UI_DUMP` a folder.
+/// The 3D view's memory note in the three looks, to look at: run with `OPENARCHISTUDIO_HEAVY_UI_DUMP` a folder.
 #[test]
 fn the_3d_memory_note_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_HEAVY_UI_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_HEAVY_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}"));

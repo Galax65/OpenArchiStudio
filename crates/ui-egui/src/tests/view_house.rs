@@ -6,14 +6,14 @@
 use super::*;
 use crate::orbit::Orbit;
 use crate::view_house::{self, Gizmo, Zone};
-use bimcraft_core::model::Element;
-use bimcraft_core::view3d::{AZIMUTH, Camera, ELEVATION};
+use openarchistudio_core::model::Element;
+use openarchistudio_core::view3d::{AZIMUTH, Camera, ELEVATION};
 
 const SECTION: &str = r#"section {"start": [-1000, 3000], "end": [9000, 3000], "depth": 2000, "name": "Cut Across"}"#;
 
 /// The 3D view open, in the profile (Rev's if `rev`), on `script`.
 fn three_d(rev: bool, script: &str) -> Harness<'static, BimApp> {
-    let mut h = if rev { app(script) } else { bimcraft(script) };
+    let mut h = if rev { app(script) } else { openarchistudio(script) };
     h.state_mut().open_sheet(Sheet::View3D);
     h.run();
     h
@@ -58,21 +58,21 @@ fn the_house_stands_left_of_the_navigation_bar_in_both_profiles_and_the_triad_on
         let (house, nav) = (house(&h), h.state().nav_corner(view));
         assert!(view.contains_rect(house), "rev {rev}: {house:?} in {view:?}");
         assert!(house.right() < nav.x && (house.top() - nav.y).abs() < 1.0, "rev {rev}: beside the navigation bar");
-        assert_eq!(h.state().triad_at(bimcraft_core::triad::End::PlusZ), None, "rev {rev}: the house alone, no triad");
+        assert_eq!(h.state().triad_at(openarchistudio_core::triad::End::PlusZ), None, "rev {rev}: the house alone, no triad");
         // From Revit's default view the roof, the front with its door and the right side with its window are seen.
         let sides: Vec<&str> = view_house::sides_seen(&camera(&h), house).into_iter().map(|s| s.1).collect();
         assert_eq!(sides, ["TOP", "FRONT", "RIGHT"], "rev {rev}");
         // The menu's Navigation Triad: the triad where the house stood, and the house gone; its own menu brings the house back.
         house_menu(&mut h, &["Navigation Triad"]);
         assert_eq!(h.state().gizmos.project, Gizmo::Triad, "rev {rev}");
-        let top = h.state().triad_at(bimcraft_core::triad::End::PlusZ).expect("the triad shows");
+        let top = h.state().triad_at(openarchistudio_core::triad::End::PlusZ).expect("the triad shows");
         assert!(house.contains(top), "rev {rev}: where the house was");
         let empty = h.state().triad_empty().expect("a place with no end");
         right_click_at(&mut h, empty);
         h.get_all_by_label("View House").last().expect("the triad's menu offers the house").click();
         h.run();
         assert_eq!(h.state().gizmos.project, Gizmo::House, "rev {rev}");
-        assert_eq!(h.state().triad_at(bimcraft_core::triad::End::PlusZ), None, "rev {rev}: never both");
+        assert_eq!(h.state().triad_at(openarchistudio_core::triad::End::PlusZ), None, "rev {rev}: never both");
     }
 }
 
@@ -231,15 +231,15 @@ fn the_gizmo_picked_is_kept_for_the_next_start_and_each_default_is_its_environme
 }
 
 /// The window with the sample house's 3D view, the pointer over the view house (its names, an edge lit) and its menu open,
-/// in the three looks and both profiles: saved where `BIMCRAFT_VIEW_HOUSE_DUMP` says (only then).
+/// in the three looks and both profiles: saved where `OPENARCHISTUDIO_VIEW_HOUSE_DUMP` says (only then).
 #[test]
 fn view_house_window_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_VIEW_HOUSE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_VIEW_HOUSE_DUMP") else { return };
     let folder = std::path::Path::new(&folder);
     std::fs::create_dir_all(folder).unwrap();
     for rev in [true, false] {
         for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
-            let mut h = if rev { app("") } else { bimcraft("") };
+            let mut h = if rev { app("") } else { openarchistudio("") };
             h.set_size(vec2(1500., 950.));
             h.state_mut().show_start_page();
             h.run();
@@ -249,7 +249,7 @@ fn view_house_window_screenshots() {
             h.state_mut().open_sheet(Sheet::View3D);
             h.run();
             h.run();
-            let profile = if rev { "rev" } else { "bimcraft" };
+            let profile = if rev { "rev" } else { "openarchistudio" };
             let edge = zone(&h, [1, -1, 0])[0];
             h.hover_at(edge);
             h.run();

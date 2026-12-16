@@ -2,7 +2,7 @@
 //! ("Wall (1)", "Walls (3)") and the filter of a mixed selection. A copy of egui's `lang::category` (a duplicate to fold into the core,
 //! with the table of rows, the first time egui adopts it); the catalogs it reads are egui's, so its words are translated already.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use crate::lang::{t, tc};
 

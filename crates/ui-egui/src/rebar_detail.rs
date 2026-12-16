@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id};
-use bimcraft_core::render::View;
-use bimcraft_core::sheet::{self, DENSITY};
-use bimcraft_core::units::Units;
 use egui::{Align, Checkbox, Color32, ComboBox, Context, Id as UiId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id};
+use openarchistudio_core::render::View;
+use openarchistudio_core::sheet::{self, DENSITY};
+use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
 
 use crate::canvas::{Place, paint};
@@ -66,7 +66,7 @@ impl DetailDialog {
 }
 
 /// The first sheet number A101, A102, … that no sheet has.
-fn free_number(m: &bimcraft_core::model::Model) -> String {
+fn free_number(m: &openarchistudio_core::model::Model) -> String {
     let taken: std::collections::BTreeSet<&str> = m.sheets().into_iter().filter_map(|id| m.sheet(id)).map(|s| s.number.as_str()).collect();
     (101..).map(|n| format!("A{n}")).find(|n| !taken.contains(n.as_str())).unwrap_or_default()
 }

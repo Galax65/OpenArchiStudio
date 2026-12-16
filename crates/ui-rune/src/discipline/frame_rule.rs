@@ -4,7 +4,7 @@
 use super::{Cell, Choice, Discipline, Foot, Host, Outcome, Section};
 use crate::framing;
 use crate::lang::{t, tf};
-use bimcraft_core::model::Model;
+use openarchistudio_core::model::Model;
 
 pub struct FrameRule {
     rules: Vec<String>,
@@ -70,7 +70,7 @@ impl Discipline for FrameRule {
         match action {
             "ok" => {
                 let Some(rule) = self.rules.get(self.pick).cloned() else { return Outcome::Keep };
-                let ids: Vec<bimcraft_core::ids::Id> = host.selection().to_vec();
+                let ids: Vec<openarchistudio_core::ids::Id> = host.selection().to_vec();
                 let count = ids.len().to_string();
                 match host.execute("frame", &serde_json::json!({"ids": ids, "type": rule})) {
                     Ok(done) => {

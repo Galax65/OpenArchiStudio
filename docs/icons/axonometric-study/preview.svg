@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="830" viewBox="0 0 1120 830">
-<title>BIMCraft modeling tools — 15 icon pairs</title>
+<title>OpenArchiStudio modeling tools — 15 icon pairs</title>
 <defs>
 <g id="wall-32">
 <g fill="none" stroke="#353535" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
@@ -409,7 +409,7 @@
 </defs>
 <rect x="0" y="0" width="1120" height="830" rx="0" fill="#f8f8f4"/>
 <rect x="0" y="0" width="1120" height="7" rx="0" fill="#466857"/>
-<text x="40" y="39" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" font-weight="600" letter-spacing="1.2" fill="#446453">BIMCRAFT   /   INTERFACE DESIGN</text>
+<text x="40" y="39" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" font-weight="600" letter-spacing="1.2" fill="#446453">OPENARCHISTUDIO   /   INTERFACE DESIGN</text>
 <text x="40" y="99" text-anchor="start" font-family="Cormorant Garamond, Georgia, serif" font-size="62" font-weight="600" letter-spacing="0" fill="#24362c">Modeling tools</text>
 <text x="1080" y="78" text-anchor="end" font-family="Adwaita Sans, sans-serif" font-size="20" font-weight="550" letter-spacing="0" fill="#25392e">Ribbon and compact icons</text>
 <text x="1080" y="101" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="13" font-weight="400" letter-spacing="0" fill="#526058">15 commands   /   32 &amp; 16 px</text>

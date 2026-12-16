@@ -8,14 +8,14 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::clipboard::{Clip, PasteRefused};
-use bimcraft_core::family::constraints::{
+use openarchistudio_core::family::clipboard::{Clip, PasteRefused};
+use openarchistudio_core::family::constraints::{
     Copies, CopyRefused, Copying, DimView, Edit, MoveRefused, Moving, Named, Stays, Transform, TransformRefused, Transforming,
 };
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DATUMS, Expr, Extent, Family, PlaneRef, Spot, Unsat, Val};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DATUMS, Expr, Extent, Family, PlaneRef, Spot, Unsat, Val};
+use openarchistudio_core::ids::Guid;
 use serde_json::json;
 
 use crate::family::FamilyDoc;

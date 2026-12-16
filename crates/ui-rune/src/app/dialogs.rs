@@ -3,7 +3,7 @@
 //! was typed, is kept here and said inside the dialog (a status line can sit under a modal's buttons), and what a command replied is
 //! shown in the dialog too.
 
-use bimcraft_core::engine;
+use openarchistudio_core::engine;
 use rune::TextEdit;
 use serde_json::Value;
 

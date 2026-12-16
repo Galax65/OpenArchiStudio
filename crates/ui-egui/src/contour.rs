@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::curves::{Curve, Fields};
-use bimcraft_core::geom::{P2, Region};
-use bimcraft_core::model::{Element, Id, Model, TOL};
-use bimcraft_core::sketch::{self as solver, Problem, SketchLine};
-use bimcraft_core::units::Units;
-use bimcraft_core::walls::Plane;
+use openarchistudio_core::curves::{Curve, Fields};
+use openarchistudio_core::geom::{P2, Region};
+use openarchistudio_core::model::{Element, Id, Model, TOL};
+use openarchistudio_core::sketch::{self as solver, Problem, SketchLine};
+use openarchistudio_core::units::Units;
+use openarchistudio_core::walls::Plane;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -472,7 +472,7 @@ impl BimApp {
     /// The level and offset a contour begun on a work plane stands at: the matrix's host, or `level` itself when it is a plan.
     fn host_of(&self, level: Id, surface: Option<Plane>) -> Option<(Id, f64)> {
         match surface {
-            Some(surface) => bimcraft_core::workplane::host(&self.session.model, surface, P2(0.0, 0.0)),
+            Some(surface) => openarchistudio_core::workplane::host(&self.session.model, surface, P2(0.0, 0.0)),
             None => Some((level, 0.0)),
         }
     }
@@ -502,7 +502,7 @@ impl BimApp {
         let given = surface.is_some();
         let structural = self.floor_structural;
         let (level, offset) = match surface {
-            Some(surface) => match bimcraft_core::workplane::host(&m, surface, P2(0.0, 0.0)) {
+            Some(surface) => match openarchistudio_core::workplane::host(&m, surface, P2(0.0, 0.0)) {
                 Some(host) => host,
                 None => return,
             },

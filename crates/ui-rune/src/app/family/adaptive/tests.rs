@@ -3,13 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::adaptive::{Evaluated, Frame, Host, Operation, WorkPlane, four_point_panel};
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::{CENTER_FRONT_BACK, Category, PlaneRef};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Element;
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::adaptive::{Evaluated, Frame, Host, Operation, WorkPlane, four_point_panel};
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::{CENTER_FRONT_BACK, Category, PlaneRef};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Element;
+use openarchistudio_core::view3d::P3;
 use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 
@@ -380,7 +380,9 @@ fn create_form_takes_the_depth_typed_and_a_bad_depth_goes_back_to_the_one_in_for
     let d = def(&app);
     let form = d.nodes.iter().find(|n| matches!(n.operation, Operation::Extrude { .. })).expect("a form");
     assert!(form.appearance.void, "Void Form makes a void");
-    assert!(matches!(&form.operation, Operation::Extrude { distance, .. } if *distance == bimcraft_core::family::Expr::Number(500.0)));
+    assert!(
+        matches!(&form.operation, Operation::Extrude { distance, .. } if *distance == openarchistudio_core::family::Expr::Number(500.0))
+    );
 }
 
 #[test]

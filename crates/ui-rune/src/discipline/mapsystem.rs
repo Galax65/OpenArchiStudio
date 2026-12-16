@@ -4,9 +4,9 @@
 //! `latitude` and `longitude`. The dial of project north and true north, and the offline world map (dragged to pan, scrolled to zoom, a
 //! click puts its latitude and longitude in the boxes, each location a pin) are drawn cells (`Cell::Canvas`, `mapdraw.rs`), as egui's are.
 
-use bimcraft_core::crs::{self, Info};
-use bimcraft_core::model::Model;
-use bimcraft_core::places::{self, Kind as PlaceKind, Place};
+use openarchistudio_core::crs::{self, Info};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::places::{self, Kind as PlaceKind, Place};
 use rune::TextEdit;
 use serde_json::json;
 

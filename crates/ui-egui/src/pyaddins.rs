@@ -1,5 +1,5 @@
 //! The PyAddins tab and the Script Automation palette (its Player): the user's Python scripts from their PyAddins folder
-//! (`bimcraft_pyaddins`), each a row that opens to a form of what its `main` asks for and runs it, and ribbon buttons made of
+//! (`openarchistudio_pyaddins`), each a row that opens to a form of what its `main` asks for and runs it, and ribbon buttons made of
 //! them. The folder is read again whenever it changes while the tab or the palette is shown, so a script an agent writes
 //! is there a moment later. A run is a process of the user's Python; its commands are answered here, a few each frame, as
 //! an agent's are, and the whole run is one undo step. Stop kills it; Restart runs the last script again with the same
@@ -10,12 +10,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use bimcraft_core::bridge;
-use bimcraft_core::engine::Mark;
-use bimcraft_i18n::msg;
-use bimcraft_pyaddins::store::Stamp;
-use bimcraft_pyaddins::{Button, Description, Event, Kind, Python, Run, Store, inputs};
 use egui::{Align, ComboBox, Context, Frame, Id as UiId, Layout, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, vec2};
+use openarchistudio_core::bridge;
+use openarchistudio_core::engine::Mark;
+use openarchistudio_i18n::msg;
+use openarchistudio_pyaddins::store::Stamp;
+use openarchistudio_pyaddins::{Button, Description, Event, Kind, Python, Run, Store, inputs};
 use serde_json::{Map, Value, json};
 
 use crate::dock::Palette;
@@ -35,7 +35,7 @@ const TEMPLATE: &str = r#""""Dummy script: every kind of field the Player makes,
 __title__ = "Dummy Script"
 from typing import Annotated, Literal
 
-import bimcraft as bc
+import openarchistudio as bc
 
 
 def main(dummy_level: bc.Level,
@@ -192,7 +192,7 @@ impl PyAddins {
     fn python(&mut self) -> Result<Python, String> {
         if self.python.is_none() {
             let set = self.store.as_ref().and_then(Store::python_setting);
-            self.python = Some(bimcraft_pyaddins::python::find(set.as_deref()));
+            self.python = Some(openarchistudio_pyaddins::python::find(set.as_deref()));
         }
         self.python.clone().unwrap_or_else(|| Err("no Python".into()))
     }
@@ -324,7 +324,7 @@ impl BimApp {
             for e in events {
                 match e {
                     Event::Print { text, err } => {
-                        if last.log.len() >= bimcraft_pyaddins::run::MAX_LOG {
+                        if last.log.len() >= openarchistudio_pyaddins::run::MAX_LOG {
                             last.log.remove(0);
                         }
                         last.log.push((text, err));
@@ -479,7 +479,7 @@ impl BimApp {
                         change = true;
                         ui.close();
                     }
-                    let chosen = bimcraft_pyaddins::store::chosen_dir().is_some();
+                    let chosen = openarchistudio_pyaddins::store::chosen_dir().is_some();
                     if ui.add_enabled(chosen, egui::Button::new(t("Use Default Folder"))).clicked() {
                         default = true;
                         ui.close();
@@ -699,7 +699,7 @@ impl BimApp {
 
     /// A field's value as the form starts it: its default, in the project's units; a library name with none, the first of its
     /// kind that `taken` (the fields before it) hasn't, so two lists of types start on two types.
-    fn first_field(&self, i: &bimcraft_pyaddins::Input, taken: &[String]) -> Field {
+    fn first_field(&self, i: &openarchistudio_pyaddins::Input, taken: &[String]) -> Field {
         match (&i.kind, &i.default) {
             (Kind::Library(kind), None) => {
                 let names: Vec<&str> = self
@@ -826,7 +826,7 @@ impl BimApp {
     /// Opens the folder where the scripts are, so one can be added, renamed or removed by hand.
     fn open_scripts_folder(&mut self) {
         if let Some(dir) = self.pyaddins.store.as_ref().map(|s| s.dir.clone())
-            && let Err(e) = bimcraft_pyaddins::folder::show(&dir)
+            && let Err(e) = openarchistudio_pyaddins::folder::show(&dir)
         {
             self.status = Status { text: e, error: true };
         }
@@ -835,7 +835,7 @@ impl BimApp {
     /// Keeps the scripts in `dir` from now on (`None`: the default), remembers the choice for the MCP server too, and reads
     /// the folder.
     fn set_scripts_folder(&mut self, dir: Option<PathBuf>) {
-        if let Err(e) = bimcraft_pyaddins::store::set_chosen_dir(dir.as_deref()) {
+        if let Err(e) = openarchistudio_pyaddins::store::set_chosen_dir(dir.as_deref()) {
             self.status = Status { text: e, error: true };
             return;
         }
@@ -1019,8 +1019,8 @@ impl BimApp {
         if let Some(mut d) = self.pyaddins.python_dialog.take() {
             let (mut close, mut save, mut find, mut install) = (false, false, false, false);
             let found = self.pyaddins.python();
-            let home = bimcraft_pyaddins::skill::home();
-            let installed = home.as_deref().is_some_and(bimcraft_pyaddins::skill::installed);
+            let home = openarchistudio_pyaddins::skill::home();
+            let installed = home.as_deref().is_some_and(openarchistudio_pyaddins::skill::installed);
             let r = Modal::new(UiId::new("pyaddins-python"), t("Python")).width(560.0).show(ctx, |ui| {
                 crate::popup::body(ui, |ui| {
                     ui.label(
@@ -1071,7 +1071,7 @@ impl BimApp {
                     }
                     ui.add_space(4.0);
                     ui.label(RichText::new(t("Then, in a terminal, with the window started as OpenArchiStudio --control 0:")).small().color(pal().muted));
-                    for c in bimcraft_pyaddins::skill::mcp_commands(&bimcraft_pyaddins::skill::cli_beside()) {
+                    for c in openarchistudio_pyaddins::skill::mcp_commands(&openarchistudio_pyaddins::skill::cli_beside()) {
                         ui.add(egui::Label::new(RichText::new(c).monospace().small()).selectable(true));
                     }
                 });
@@ -1084,7 +1084,7 @@ impl BimApp {
                 });
             });
             if install && let Some(home) = &home {
-                d.skill = Some(bimcraft_pyaddins::skill::install(home).map(|written| {
+                d.skill = Some(openarchistudio_pyaddins::skill::install(home).map(|written| {
                     written.iter().map(|(agent, file)| format!("{agent}: {}", file.display())).collect::<Vec<_>>().join("\n")
                 }));
             }
@@ -1144,7 +1144,7 @@ impl BimApp {
 }
 
 /// The panel a new button goes in.
-pub(crate) const DEFAULT_PANEL: &str = bimcraft_pyaddins::store::PANEL;
+pub(crate) const DEFAULT_PANEL: &str = openarchistudio_pyaddins::store::PANEL;
 
 #[cfg(test)]
 mod tests {

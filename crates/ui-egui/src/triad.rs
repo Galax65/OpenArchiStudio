@@ -1,4 +1,4 @@
-//! The navigation triad in a corner of the 3D view (`bimcraft_core::triad`): the x, y and z axes turning with the camera, with
+//! The navigation triad in a corner of the 3D view (`openarchistudio_core::triad`): the x, y and z axes turning with the camera, with
 //! their negative ends marked. A click on an end turns the camera to look from that side (top, bottom, front, back, left, right),
 //! and a second click on the same end to the opposite side. With Alt held, a click on an end sets the work plane square to that
 //! axis (the `work_plane` command), and a click on the triad's empty space goes back to the level. Hovering an end names the
@@ -8,9 +8,9 @@
 //! processor and on the graphics card. Its widget lies over the view's, so a click or a drag on it never reaches the model behind
 //! it, and the view under it is not hovered. It is a triad, not a cube.
 
-use bimcraft_core::triad::{self, End, Placed};
-use bimcraft_core::view3d::{Camera, P3};
 use egui::{Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use openarchistudio_core::triad::{self, End, Placed};
+use openarchistudio_core::view3d::{Camera, P3};
 use serde_json::json;
 
 use crate::canvas::{click_modifiers, tag};
@@ -227,9 +227,9 @@ impl BimApp {
     /// sketches on. Nothing to do (and no undo step) where it is there already.
     pub(crate) fn triad_level(&mut self) {
         let m = &self.session.model;
-        let own = m
-            .default_3d()
-            .is_some_and(|v| matches!(m.elements.get(v), Some(bimcraft_core::model::Element::View3D(v3)) if v3.work_plane.is_some()));
+        let own = m.default_3d().is_some_and(
+            |v| matches!(m.elements.get(v), Some(openarchistudio_core::model::Element::View3D(v3)) if v3.work_plane.is_some()),
+        );
         if !own {
             self.status = Status { text: t("The work plane is on the level already").into(), error: false };
         } else if self.run("work_plane", json!({})).is_some() {

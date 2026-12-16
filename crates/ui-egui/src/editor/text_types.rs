@@ -4,9 +4,9 @@
 //! says, its alignment, wrap, Rotation and Visible are each text's own. A family opened takes in the project's text types
 //! its texts name, so it letters the same in any project it goes to.
 
-use bimcraft_core::model::Model;
-use bimcraft_core::text::{DEFAULT_SIZE, TextType};
 use egui::{Align2, Button, FontId, Popup, Rect, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, vec2};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::text::{DEFAULT_SIZE, TextType};
 
 use super::{FamilyEditor, Part};
 use crate::BimApp;

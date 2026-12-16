@@ -5,7 +5,7 @@ use super::*;
 use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT;
 
-fn the_box(h: &Harness<BimApp>) -> (Id, bimcraft_core::scope_box::ScopeBox) {
+fn the_box(h: &Harness<BimApp>) -> (Id, openarchistudio_core::scope_box::ScopeBox) {
     h.state()
         .session
         .model
@@ -95,7 +95,7 @@ fn a_selected_box_shows_an_arrow_on_each_face_in_3d() {
     h.state_mut().open_3d(None);
     h.state_mut().selection = vec![b];
     h.run_steps(4);
-    assert_eq!(bimcraft_core::handles::of(&h.state().session.model, b).len(), 6);
+    assert_eq!(openarchistudio_core::handles::of(&h.state().session.model, b).len(), 6);
 }
 
 #[test]
@@ -118,19 +118,19 @@ fn a_click_near_a_boxs_edge_in_3d_selects_it() {
     );
 }
 
-/// What a selected scope box looks like, for a person to look at: `BIMCRAFT_SCOPE_BOX_DUMP=<folder>` writes a turned box with
+/// What a selected scope box looks like, for a person to look at: `OPENARCHISTUDIO_SCOPE_BOX_DUMP=<folder>` writes a turned box with
 /// its grips, the grids on it and its Properties in a plan turned with it, and the box in 3D with its arrows, in both profiles
 /// and the three looks.
 #[test]
 fn scope_box_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SCOPE_BOX_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SCOPE_BOX_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let script = format!(
         "{BOX}\ngrid {{\"start\": [2000, 0], \"end\": [2000, 1000]}}\ngrid {{\"start\": [0, 3000], \"end\": [1000, 3000]}}\n\
          scope_box {{\"name\": \"Wing A\", \"min\": [-1000, -1000], \"max\": [9000, 7000], \"rotation\": 15}}"
     );
     type Build = fn(&str) -> Harness<'static, BimApp>;
-    let profiles: [(&str, Build); 2] = [("Rev", wide), ("BIMCraft", bimcraft)];
+    let profiles: [(&str, Build); 2] = [("Rev", wide), ("OpenArchiStudio", openarchistudio)];
     for (profile, build) in profiles {
         for look in ["Light", "Dark", "Dark UI, Light Canvas"] {
             let mut h = build(&script);

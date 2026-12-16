@@ -48,7 +48,7 @@ fn a_parameter_renamed_in_another_copy_is_still_itself_when_its_elements_come_in
     there.reset((*here.model).clone(), None);
     run(&mut there, "parameter", json!({"name": "Fire Rating", "rename": "Fire Class"}));
     run(&mut there, "modify", json!({"id": wall, "params": {"Fire Class": "EI90"}}));
-    let path = saved(&mut there, "there.bimcraft");
+    let path = saved(&mut there, "there.arch");
     let r = run(&mut here, "insert", json!({"path": path, "ids": [wall]}));
     assert_eq!(r["parameters"]["Fire Class"], "Fire Rating", "{r}");
     assert_eq!(here.model.parameters.len(), 1, "one parameter: {:?}", here.model.parameters.keys());
@@ -64,7 +64,7 @@ fn two_parameters_of_one_name_and_different_guids_stay_apart_unless_said_to_be_t
     let (mut there, other) = walled();
     run(&mut there, "parameter", json!({"name": "Rating", "categories": ["wall"]}));
     run(&mut there, "modify", json!({"id": other, "params": {"Rating": "acoustic"}}));
-    let path = saved(&mut there, "there.bimcraft");
+    let path = saved(&mut there, "there.arch");
 
     let mut apart = Session::new();
     apart.reset((*here.model).clone(), None);
@@ -92,7 +92,7 @@ fn only_what_comes_in_uses_comes_along_and_a_parameter_takes_on_the_categories_i
     run(&mut there, "parameter", json!({"name": "Used", "categories": ["wall"]}));
     run(&mut there, "parameter", json!({"name": "Unused", "kind": "number", "categories": ["roof"]}));
     run(&mut there, "modify", json!({"id": wall, "params": {"Used": "x"}}));
-    let path = saved(&mut there, "there.bimcraft");
+    let path = saved(&mut there, "there.arch");
     let mut here = Session::new();
     run(&mut here, "insert", json!({"path": path, "ids": [wall]}));
     assert_eq!(here.model.parameters.keys().collect::<Vec<_>>(), ["Used"]);
@@ -119,7 +119,7 @@ fn a_value_a_parameter_here_cant_hold_is_left_off_and_said_and_the_rest_comes_in
     run(&mut there, "modify", json!({"id": wall, "params": {"Rate": "high"}}));
     run(&mut here, "parameter", json!({"name": "Rate", "kind": "number"}));
     let n = walls(&here).len();
-    let path = saved(&mut there, "there.bimcraft");
+    let path = saved(&mut there, "there.arch");
     let r = run(&mut here, "insert", json!({"path": path, "ids": [wall]}));
     assert_eq!(walls(&here).len(), n + 1);
     assert!(r["left_out"].to_string().contains("Rate"), "{r}");
@@ -161,14 +161,14 @@ fn the_new_kinds_hold_their_values_and_go_through_a_file_and_ifc() {
     }
     assert!(s.execute("modify", &json!({"id": wall, "params": {"Panels": 1.5}})).is_err(), "a whole number");
     run(&mut s, "modify", json!({"id": wall, "params": {"Panels": 3, "Paint Area": 12.5, "Fill": 2.0, "Pitch": 30.0}}));
-    let path = saved(&mut s, "kinds.bimcraft");
+    let path = saved(&mut s, "kinds.arch");
     let mut again = Session::new();
     run(&mut again, "open", json!({"path": path}));
     assert_eq!(again.model.parameters["Paint Area"].kind, ParameterKind::Area);
 
     let ifc = file("kinds.ifc");
     run(&mut s, "save", json!({"path": ifc}));
-    let text = crate::bimc::read_to_string(&ifc).unwrap();
+    let text = crate::project_file::read_to_string(&ifc).unwrap();
     for needle in ["IFCINTEGER(3)", "IFCAREAMEASURE(12.5", "IFCVOLUMEMEASURE(2", "IFCPLANEANGLEMEASURE(0.5235"] {
         assert!(text.contains(needle), "{needle}");
     }
@@ -337,8 +337,8 @@ fn a_dictionary_is_made_shared_followed_and_opened_without_its_file() {
     run(&mut s, "modify", json!({"id": wall, "params": {"Fire Rating": "EI60"}}));
 
     // The project opens with the dictionary gone, and its name goes by GUID in the file.
-    let saved_at = saved(&mut s, "p.bimcraft");
-    let text = crate::bimc::read_to_string(&saved_at).unwrap();
+    let saved_at = saved(&mut s, "p.arch");
+    let text = crate::project_file::read_to_string(&saved_at).unwrap();
     assert!(text.contains(&format!("\"dictionary\":\"{}\"", dict_guid.unwrap())), "by GUID in a file");
     let moved = file("elsewhere.bimparams");
     std::fs::rename(&path, &moved).unwrap();
@@ -347,7 +347,7 @@ fn a_dictionary_is_made_shared_followed_and_opened_without_its_file() {
     assert_eq!(opened.model.parameters["Cost"].dictionary.as_deref(), Some("office"));
 
     // A new version: nothing changes until it's imported, then a rename and a new description follow, by GUID.
-    let d: Value = serde_json::from_str(&crate::bimc::read_to_string(&moved).unwrap()).unwrap();
+    let d: Value = serde_json::from_str(&crate::project_file::read_to_string(&moved).unwrap()).unwrap();
     let cost = d["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Cost").unwrap()["guid"].clone();
     run(
         &mut opened,
@@ -676,7 +676,7 @@ fn a_type_s_values_follow_it_through_a_rename_a_delete_a_copy_and_a_file() {
     let r = run(&mut s, "type_parameter", json!({"category": "wall", "type": "A3"}));
     assert_eq!(r["values"]["Rating"], "EI60", "{r}");
 
-    let path = saved(&mut s, "typed.bimcraft");
+    let path = saved(&mut s, "typed.arch");
     let mut opened = Session::new();
     run(&mut opened, "open", json!({"path": path}));
     assert_eq!(field(&opened, a, "Rating").as_deref(), Some("EI60"), "through a file");
@@ -719,7 +719,7 @@ fn a_type_parameter_goes_out_in_ifc_on_each_element_of_the_type() {
     typed(&mut s, "A", json!("EI60"));
     let path = file("typed.ifc");
     run(&mut s, "save", json!({"path": path}));
-    let text = crate::bimc::read_to_string(&path).unwrap();
+    let text = crate::project_file::read_to_string(&path).unwrap();
     assert!(text.contains("IFCPROPERTYSINGLEVALUE('Rating',$,IFCTEXT('EI60'),$)"), "its value, in the property set");
 }
 
@@ -728,7 +728,7 @@ fn insert_from_file_brings_a_type_s_values_and_leaves_off_a_value_that_is_a_type
     let (mut there, a, _) = two_types();
     run(&mut there, "parameter", json!({"name": "Rating", "scope": "type"}));
     typed(&mut there, "A", json!("EI60"));
-    let path = saved(&mut there, "types_there.bimcraft");
+    let path = saved(&mut there, "types_there.arch");
     let mut here = Session::new();
     run(&mut here, "insert", json!({"path": path, "ids": [a]}));
     let copy = *walls(&here).last().unwrap();
@@ -738,7 +738,7 @@ fn insert_from_file_brings_a_type_s_values_and_leaves_off_a_value_that_is_a_type
     let (mut other, b, _) = two_types();
     run(&mut other, "modify", json!({"id": b, "params": {"Rating": "mine"}}));
     let guid = other.model.library.guid(&crate::library::Kind::Parameter, "Rating").unwrap();
-    let path = saved(&mut other, "instance_there.bimcraft");
+    let path = saved(&mut other, "instance_there.arch");
     let mut here = Session::new();
     here.reset((*other.model).clone(), None);
     run(&mut here, "parameter", json!({"name": "Rating", "scope": "type"}));
@@ -797,7 +797,7 @@ fn hidden_and_hide_when_empty_are_gone_and_editable_stays() {
     assert!(s.model.parameters["Rating"].read_only);
     let path = file("columns.csv");
     run(&mut s, "parameter_export", json!({"path": path}));
-    let text = crate::bimc::read_to_string(&path).unwrap();
+    let text = crate::project_file::read_to_string(&path).unwrap();
     let head = text.lines().next().unwrap();
     assert!(head.contains("Instance/Type") && head.contains("User Modifiable"), "{head}");
     assert!(!head.contains("Visible") && !head.contains("Hide"), "{head}");
@@ -916,7 +916,7 @@ fn a_family_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s()
     let e = s.execute("parameter", &json!({"name": "Code", "rename": "Mark Code"})).unwrap_err();
     assert!(e.contains("Plinth"), "{e}");
     // And comes through a file, tied.
-    let path = saved(&mut s, "tied.bimcraft");
+    let path = saved(&mut s, "tied.arch");
     let mut opened = Session::new();
     run(&mut opened, "open", json!({"path": path}));
     let q = opened.model.families["Plinth"].parameters.iter().find(|q| q.name == "Code").unwrap();
@@ -936,7 +936,7 @@ fn a_dictionary_loaded_stays_with_the_project_and_several_can_be() {
     assert!(!s.model.parameters.contains_key("Code"), "loading takes nothing into the project");
 
     // Through a file.
-    let path = saved(&mut s, "mounted.bimcraft");
+    let path = saved(&mut s, "mounted.arch");
     let mut opened = Session::new();
     run(&mut opened, "open", json!({"path": path}));
     assert_eq!(opened.model.dictionaries["two"].path, two);

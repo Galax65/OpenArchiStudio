@@ -1,7 +1,6 @@
 # The website as a container: `server.js` and the files it serves, no dependencies.
 FROM node:22-alpine
-LABEL org.opencontainers.image.source="https://github.com/IPedrax/BIMCraft" \
-      org.opencontainers.image.description="BIMCraft's website" \
+LABEL org.opencontainers.image.description="OpenArchiStudio's website" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app

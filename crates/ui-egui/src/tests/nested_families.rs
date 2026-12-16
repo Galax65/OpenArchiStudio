@@ -3,8 +3,8 @@
 //! Edit Family on it, changed in its own document and loaded back into the host, Family Already Exists asking how.
 use super::family_views::{editor, view};
 use super::*;
-use bimcraft_core::family::Expr;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::Expr;
+use openarchistudio_core::family::views::Which;
 
 const EXISTS: &str = "Family Already Exists";
 const VERSION: &str = "Overwrite the existing version";
@@ -133,10 +133,10 @@ fn edit_family_on_a_nested_family_loads_it_back_into_the_host_asking_family_alre
 }
 
 /// The cabinet's floor plan with the box placed and selected, its Properties showing, and the box's own document opened over
-/// it by Edit Family, saved where `BIMCRAFT_T6_DUMP` says (only then).
+/// it by Edit Family, saved where `OPENARCHISTUDIO_T6_DUMP` says (only then).
 #[test]
 fn nested_families_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_T6_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_T6_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut h = placed(dir.path());

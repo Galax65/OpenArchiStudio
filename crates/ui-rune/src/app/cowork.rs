@@ -1,6 +1,6 @@
 //! Co-Work in `App`, after egui's `cowork.rs`: the dialog's handlers (host this project, join another, leave, kick), the session pumped once
 //! a frame from `ui::poll`, a guest's commands sent to the host through `exec`, where this window is told to the others (`cowork_presence`)
-//! and followed, and the session as it goes on when the project in the window is replaced. The session itself is `bimcraft_cowork::live`;
+//! and followed, and the session as it goes on when the project in the window is replaced. The session itself is `openarchistudio_cowork::live`;
 //! a window that is in none costs nothing here. A child of `app` so it reaches the private handlers. Asking to join and handing the session
 //! over are `cowork/door.rs`.
 
@@ -8,13 +8,13 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 
-use bimcraft_core::cowork::{Look, MAX_SELECTION, Presence};
-use bimcraft_core::engine;
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::Rgb;
-use bimcraft_core::view3d::Camera;
-use bimcraft_cowork::live::{Happened, Hosting, Joined, VERSION};
-use bimcraft_cowork::{Code, DISCOVERY_PORT, HostConfig, Timing, discover};
+use openarchistudio_core::cowork::{Look, MAX_SELECTION, Presence};
+use openarchistudio_core::engine;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::Rgb;
+use openarchistudio_core::view3d::Camera;
+use openarchistudio_cowork::live::{Happened, Hosting, Joined, VERSION};
+use openarchistudio_cowork::{Code, DISCOVERY_PORT, HostConfig, Timing, discover};
 use serde_json::Value;
 
 use super::App;
@@ -91,7 +91,7 @@ impl App {
     }
 
     /// The window gave the threads a way to wake it: what they call when something has come in.
-    pub fn cowork_wake_with(&mut self, wake: bimcraft_cowork::Wake) {
+    pub fn cowork_wake_with(&mut self, wake: openarchistudio_cowork::Wake) {
         self.cowork.waker = wake;
     }
 
@@ -114,7 +114,7 @@ impl App {
 
     /// The names the dialog's boxes hold, kept for the next host or join.
     fn cowork_name(&mut self) -> String {
-        let typed: String = self.cowork.name.text.trim().chars().take(bimcraft_cowork::MAX_NAME).collect();
+        let typed: String = self.cowork.name.text.trim().chars().take(openarchistudio_cowork::MAX_NAME).collect();
         self.cowork.prefs.name = typed.clone();
         typed
     }
@@ -175,7 +175,7 @@ impl App {
         // Made here: the interface's language is this thread's.
         let unknown = tf(
             "Couldn't find {}: type an IP address or a name, with a port after a colon if it isn't {}",
-            &[&typed, &bimcraft_cowork::PORT.to_string()],
+            &[&typed, &openarchistudio_cowork::PORT.to_string()],
         );
         let name = self.cowork_name();
         let wake = Arc::clone(&self.cowork.waker);
@@ -375,7 +375,7 @@ impl App {
                 return false;
             }
             Happened::ChatSay { peer, name, text, files } => {
-                let taken = match bimcraft_assistant::wire::files_from(&files) {
+                let taken = match openarchistudio_assistant::wire::files_from(&files) {
                     Some(files) => self.cowork_chat_on_host(peer, &name, &text, files),
                     None => Err(t("The files with that message weren't ones the assistant takes").to_string()),
                 };

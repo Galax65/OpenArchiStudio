@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata, for software centres. package.sh substitutes @VERSION@ and @DATE@. -->
+<component type="desktop-application">
+  <id>local.openarchistudio.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>OpenArchiStudio</name>
+  <summary>Model buildings and draw them</summary>
+  <developer id="local.openarchistudio">
+    <name>OpenArchiStudio contributors</name>
+  </developer>
+  <description>
+    <p>
+      OpenArchiStudio is an open-source building information modeling application. Draw walls, floors,
+      roofs, ceilings, stairs, doors and windows on levels; the plans, sections, elevations and
+      3D view are drawn from the one model, and rooms, schedules and sheets follow it.
+    </p>
+    <p>
+      It saves its own projects, opens and saves IFC, exports PNG, SVG and PDF, and can be driven
+      by AI agents through its command line and MCP server.
+    </p>
+  </description>
+  <launchable type="desktop-id">local.openarchistudio.desktop.desktop</launchable>
+  <icon type="stock">local.openarchistudio.desktop</icon>
+  <!-- Only url types appstream 0.15 knows (Ubuntu 22.04, where CI validates): no vcs-browser. -->
+  <categories>
+    <category>Graphics</category>
+    <category>Engineering</category>
+  </categories>
+  <keywords>
+    <keyword>BIM</keyword>
+    <keyword>IFC</keyword>
+    <keyword>architecture</keyword>
+    <keyword>building</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">900</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <provides>
+    <binary>openarchistudio</binary>
+    <binary>openarchistudio-cli</binary>
+    <mediatype>application/x-openarchistudio</mediatype>
+    <mediatype>application/x-openarchistudio-family</mediatype>
+    <mediatype>application/x-ifc</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

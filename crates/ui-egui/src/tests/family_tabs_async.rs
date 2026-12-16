@@ -210,13 +210,13 @@ fn no_dialog_begun() -> bool {
     crate::dialog::BEGUN.with(|b| b.borrow().is_empty())
 }
 
-/// The project saved to `dir/House.bimcraft`, then changed so it is unsaved; Box open as a document, renamed `name`. The
+/// The project saved to `dir/House.arch`, then changed so it is unsaved; Box open as a document, renamed `name`. The
 /// project's file and what it held when saved.
 fn saved_project_and_a_changed_family(dir: &std::path::Path, name: &str) -> (Harness<'static, BimApp>, std::path::PathBuf, Vec<u8>) {
     let mut h = app(&format!("{BOX}\n{FAMILIES}"));
     h.set_size(vec2(1600.0, 1000.0));
     h.run();
-    let project = dir.join("House.bimcraft");
+    let project = dir.join("House.arch");
     assert!(h.state_mut().save_to(&project));
     let held = std::fs::read(&project).unwrap();
     h.state_mut().run("wall", json!({"points": [[0, 8000], [4000, 8000]]}));

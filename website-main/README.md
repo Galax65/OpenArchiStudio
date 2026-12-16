@@ -1,6 +1,8 @@
-# BIMCraft website
+# OpenArchiStudio website
 
-The public site: a home page, a download page, and links to the wiki, Discord and GitHub. It lives in this repository but is not
+The local build has no public repository or domain. Set `OPENARCHISTUDIO_REPOSITORY` to `owner/repo` to enable GitHub release downloads. Before deploying, replace the example host in the site configuration and point the redirects in `vercel.json` to the published project.
+
+A local preview of the site: a home page, a download page, and links to the wiki, Discord and GitHub. It lives in this repository but is not
 part of the Rust workspace: Cargo, CI and the project's tests and rules don't apply here.
 
 No release files are stored here. Every download link goes through one small function that redirects to the matching file of
@@ -30,7 +32,7 @@ the newest release on GitHub.
 - `linux-<arch>-<format>`, with `arch` x86_64, aarch64 or riscv64 and `format` appimage, flatpak, deb, rpm, arch or tar
   (riscv64 has deb, rpm and tar only); `linux` is x86_64's AppImage
 
-Files are matched by their start and ending (`bimcraft-` … `-windows-x64.msi`), so the version in between can be anything. If
+Files are matched by their start and ending (`openarchistudio-` … `-windows-x64.msi`), so the version in between can be anything. If
 the release workflow renames its files, update `TARGETS` in `api/_release.js`.
 
 ## Deploying on Vercel
@@ -44,7 +46,7 @@ the release workflow renames its files, update `TARGETS` in `api/_release.js`.
 ### Links to keep up to date
 
 - **Discord:** the invite is in `vercel.json` (`/discord`); every Discord link on the site goes through it.
-- **Domain:** canonical URLs, social cards, `sitemap.xml` and `robots.txt` use `https://bimcraft.app`.
+- **Domain:** canonical URLs, social cards, `sitemap.xml` and `robots.txt` use `https://openarchistudio.example`.
 
 ## Running it on a server of our own
 
@@ -54,9 +56,9 @@ Only the files found at start are served, from memory, by the exact path asked. 
 path reaches anything else.
 
 `Dockerfile` makes an image of it, and `.github/workflows/website-image.yml` publishes that image to
-`ghcr.io/ipedrax/bimcraft-website` on every change to this folder on main. The package is public, so the server pulls it without logging in.
+`ghcr.io/<owner>/openarchistudio-website` on every change to this folder on main. Set `OPENARCHISTUDIO_IMAGE` to the published image before deploying.
 
-The server runs `deploy/compose.yml` behind its web server (`deploy/nginx.conf`: HTTPS for bimcraft.app, then port 8081) and
+The server runs `deploy/compose.yml` behind its web server (`deploy/nginx.conf`: HTTPS for openarchistudio.example, then port 8081) and
 `deploy/update.sh` from cron every five minutes, which pulls the newest image and restarts the container only when there is one. A new
 release needs nothing from it: the download links ask GitHub, and keep the answer five minutes.
 

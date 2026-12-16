@@ -7,7 +7,7 @@
 //! it is read, and the new folder is unpacked beside the old one and renamed into place only after every check:
 //! a failure at any step leaves the version that worked.
 //!
-//! The network is [`bimcraft_update::Net`] — the app updater's trait, with the desktop's HTTPS behind it and a
+//! The network is [`openarchistudio_update::Net`] — the app updater's trait, with the desktop's HTTPS behind it and a
 //! table of answers in tests. State (pinned keys, history, settings) is the plugin folder's `state.json`, shared
 //! with the window through one mutex.
 
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
 
-use bimcraft_update::{Net, Version, sha256_of};
+use openarchistudio_update::{Net, Version, sha256_of};
 
 use crate::manifest::{MAX_MODULE, Manifest, SUPPORTED, check_https_url, check_public_key, decode_prefixed, spoken};
 use crate::{Level, Log, MAX_HISTORY, StateFile, UpdateRecord, lock, write_state};
@@ -566,7 +566,7 @@ impl Updater {
         let current_manifest = Manifest::read(&target.manifest_path).ok();
         let old_version = current_manifest.as_ref().map(|m| m.version.clone()).unwrap_or_else(|| target.version.clone());
         let backup_version = Manifest::read(&chosen.join(crate::MANIFEST)).map(|m| m.version).unwrap_or_else(|_| "unknown".into());
-        let digest = bimcraft_update::sha256_file(&chosen.join(crate::MANIFEST)).map(|d| hex(&d)).unwrap_or_default();
+        let digest = openarchistudio_update::sha256_file(&chosen.join(crate::MANIFEST)).map(|d| hex(&d)).unwrap_or_default();
         let aside = fresh_temp(parent, &target.id)?;
         let aside = aside.join("current");
         std::fs::rename(&target.folder, &aside).map_err(|e| format!("{}: {e}", target.folder.display()))?;
@@ -629,7 +629,7 @@ impl Updater {
             .map(|path| {
                 let manifest = Manifest::read(&path.join(crate::MANIFEST)).ok();
                 let version = manifest.map(|m| m.version).unwrap_or_else(|| "unknown".into());
-                let sha256 = bimcraft_update::sha256_file(&path.join(crate::MANIFEST)).map(|d| hex(&d)).unwrap_or_default();
+                let sha256 = openarchistudio_update::sha256_file(&path.join(crate::MANIFEST)).map(|d| hex(&d)).unwrap_or_default();
                 let at = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 BackupInfo { path, version, at, sha256 }
             })
@@ -670,8 +670,8 @@ impl Updater {
 
         let pinned = lock(&self.state).update.get(&target.id).cloned();
         let settings = lock(&self.state).settings.clone();
-        let host = bimcraft_update::net::host_of(&feed.module.url);
-        let feed_host = bimcraft_update::net::host_of(&target.feed);
+        let host = openarchistudio_update::net::host_of(&feed.module.url);
+        let feed_host = openarchistudio_update::net::host_of(&target.feed);
         // A key only the feed itself names proves nothing: with none in the manifest and none pinned, the feed is unsigned.
         let anchored = target.public_key.is_some() || pinned.as_ref().is_some_and(|p| !p.key.is_empty());
         let mut key_change = false;

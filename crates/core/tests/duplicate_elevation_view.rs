@@ -1,8 +1,8 @@
 //! Plain elevation duplication through the command used by the Project Browser.
-use bimcraft_core::engine::Session;
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id};
-use bimcraft_core::render::{self, View};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id};
+use openarchistudio_core::render::{self, View};
 use serde_json::json;
 
 #[cfg(test)]
@@ -110,7 +110,7 @@ fn duplicate_elevation_leaves_annotation_and_survives_save_reopen() {
     expected.graphics.scale = Some(25.0);
     let (source_guid, copy_guid) = (s.model.guid(source), s.model.guid(copy));
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("elevations.bimcraft");
+    let path = dir.path().join("elevations.arch");
     s.execute("save", &json!({"path": path})).unwrap();
     let mut reopened = Session::new();
     let opened = reopened.execute("open", &json!({"path": path})).unwrap();

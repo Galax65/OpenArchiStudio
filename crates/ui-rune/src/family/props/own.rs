@@ -2,7 +2,7 @@
 //! options Family Category and Parameters lists (egui's `options.rs`). An edit is one `family` patch: a `rename`, or `options` merged
 //! over what the family has, so the document's history takes it as it takes every other change.
 
-use bimcraft_core::family::{Expr, Kind as Holds};
+use openarchistudio_core::family::{Expr, Kind as Holds};
 use serde_json::{Value, json};
 
 use super::num::{self, MAX_TYPED};

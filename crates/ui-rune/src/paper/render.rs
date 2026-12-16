@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Model, paper};
-use bimcraft_core::render::{self, Drawing, View};
-use bimcraft_core::sheet::{self, DENSITY};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Model, paper};
+use openarchistudio_core::render::{self, Drawing, View};
+use openarchistudio_core::sheet::{self, DENSITY};
 
 use crate::worker::Cancelled;
 

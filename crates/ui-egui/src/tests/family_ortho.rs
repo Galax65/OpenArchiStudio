@@ -1,8 +1,8 @@
 //! FE-2: Shift uses the project's orthogonal constraint in family views.
 use super::family_views::{editor, open, view};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
 
 const FAMILY: &str = r#"family {"name":"Ortho","types":{"T":{}},"forms":[{"profile":[[400,300],[1400,300],[1400,900],[400,900]],"to":1500}],"ref_planes":[{"name":"Edge","start":[-400,-2000,0],"end":[-400,2000,0],"up":[0,0,1]}]}"#;
 
@@ -65,7 +65,7 @@ fn family_ortho_shift_constrains_sketch_lines_in_plan_elevation_and_3d() {
 
 #[test]
 fn family_ortho_shift_leaves_other_shapes_and_an_arcs_third_point_free() {
-    use bimcraft_core::draw::Shape;
+    use openarchistudio_core::draw::Shape;
     for shape in [Shape::Rectangle, Shape::Circle, Shape::Inscribed, Shape::Circumscribed, Shape::Arc, Shape::CentreArc] {
         let mut drawings = Vec::new();
         for shifted in [false, true] {
@@ -136,7 +136,7 @@ fn family_ortho_shift_constrains_a_reference_plane_drag_from_its_origin() {
 
 #[test]
 fn family_ortho_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_ORTHO_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_ORTHO_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for profile in [true, false] {
         for (name, theme, light_canvas) in [

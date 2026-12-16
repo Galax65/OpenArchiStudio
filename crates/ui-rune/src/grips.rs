@@ -4,9 +4,9 @@
 //! egui adopts it. Not here from there: the angle to click and type beside a wall's end, a Fixed Grid wall's stay in its pattern's
 //! lengths, and the grips of a stair, a section, a callout or a shape's points.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model, TOL};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model, TOL};
 use serde_json::json;
 
 use crate::tooling::Command;

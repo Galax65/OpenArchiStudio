@@ -3,7 +3,7 @@
 //! shows in its title bar and the taskbar.
 
 /// The window's app id, also the `.desktop` file's name and its `StartupWMClass`, the Flatpak's id and the macOS bundle's identifier.
-pub const APP_ID: &str = "io.github.ipedrax.bimcraft";
+pub const APP_ID: &str = "local.openarchistudio.desktop";
 
 /// The logo as a PNG, which Rune decodes (256 pixels is what it asks of one).
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -23,7 +23,7 @@ mod tests {
 
     #[test]
     fn the_app_id_is_the_one_the_launcher_names() {
-        let desktop = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/linux/io.github.ipedrax.bimcraft.desktop");
+        let desktop = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/linux/local.openarchistudio.desktop.desktop");
         let text = std::fs::read_to_string(desktop).unwrap();
         assert!(desktop.ends_with(&format!("{APP_ID}.desktop")));
         assert!(text.lines().any(|l| l == format!("StartupWMClass={APP_ID}")), "{text}");

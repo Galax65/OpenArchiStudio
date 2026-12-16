@@ -9,12 +9,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::curves::Curve;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{DimKind, DimRef, DimView, Family, FamilyDimension, Frame, MAX_DIMENSIONS};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::sketch::SketchLine;
+use openarchistudio_core::curves::Curve;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{DimKind, DimRef, DimView, Family, FamilyDimension, Frame, MAX_DIMENSIONS};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::sketch::SketchLine;
 
 use super::form::{Dimensioning, FormSketch, is_axis};
 use crate::family::FamilyDoc;

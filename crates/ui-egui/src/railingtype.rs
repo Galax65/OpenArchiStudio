@@ -6,18 +6,18 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{
-    Element, Id, Model, PanelPart, ParameterKind, PartAt, PartShape, Placing, PostKind, PostPart, RailPart, RailingPartKind, RailingType,
-    Scope, Transition,
-};
-use bimcraft_core::railings::{self, Piece, Which};
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{
     Color32, Context, DragValue, Grid, Id as UiId, Layout, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType,
     pos2, vec2,
 };
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{
+    Element, Id, Model, PanelPart, ParameterKind, PartAt, PartShape, Placing, PostKind, PostPart, RailPart, RailingPartKind, RailingType,
+    Scope, Transition,
+};
+use openarchistudio_core::railings::{self, Piece, Which};
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -496,7 +496,7 @@ impl RailingEditor {
     fn preview(&mut self, ui: &mut Ui, m: &Model, size: egui::Vec2) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 0.0, crate::canvas::color(bimcraft_core::render::PAPER));
+        p.rect_filled(rect, 0.0, crate::canvas::color(openarchistudio_core::render::PAPER));
         p.rect_stroke(rect, 0.0, Stroke::new(1.0, pal().border), egui::StrokeKind::Inside);
         let t = self.draft();
         let along = sample_length(&self.posts);
@@ -659,25 +659,27 @@ pub(crate) enum HostPick {
 /// Edit Hosts: the railing whose hosts are being picked, and what a click does now (none: it selects as ever).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HostEdit {
-    pub(crate) railing: bimcraft_core::model::Id,
+    pub(crate) railing: openarchistudio_core::model::Id,
     pub(crate) pick: Option<HostPick>,
 }
 
 impl BimApp {
     /// The one railing selected.
-    fn railing_selected(&self) -> Option<bimcraft_core::model::Id> {
+    fn railing_selected(&self) -> Option<openarchistudio_core::model::Id> {
         match self.selection.as_slice() {
-            [id] if matches!(self.session.model.elements.get(*id), Some(bimcraft_core::model::Element::Railing(_))) => Some(*id),
+            [id] if matches!(self.session.model.elements.get(*id), Some(openarchistudio_core::model::Element::Railing(_))) => Some(*id),
             _ => None,
         }
     }
 
     /// The hosts of the railing whose hosts are being edited, lit as the selection is.
-    pub(crate) fn railing_hosts_lit(&self) -> Vec<bimcraft_core::model::Id> {
+    pub(crate) fn railing_hosts_lit(&self) -> Vec<openarchistudio_core::model::Id> {
         let Some(e) = self.railing_hosts else { return Vec::new() };
         let m = &self.session.model;
         match m.elements.get(e.railing) {
-            Some(bimcraft_core::model::Element::Railing(rl)) => railings::hosts(rl).into_iter().filter_map(|g| m.elements.id(g)).collect(),
+            Some(openarchistudio_core::model::Element::Railing(rl)) => {
+                railings::hosts(rl).into_iter().filter_map(|g| m.elements.id(g)).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -696,8 +698,8 @@ impl BimApp {
 
     /// Add or Remove picking: the first stair, ramp or floor among `found` joins the railing's hosts or leaves them, and
     /// the railing stays selected. Whether a pick was taken so.
-    pub(crate) fn railing_host_pick_up(&mut self, found: &[bimcraft_core::model::Id]) -> bool {
-        use bimcraft_core::model::Element;
+    pub(crate) fn railing_host_pick_up(&mut self, found: &[openarchistudio_core::model::Id]) -> bool {
+        use openarchistudio_core::model::Element;
         let Some(HostEdit { railing, pick: Some(pick) }) = self.railing_hosts else { return false };
         let m = Arc::clone(&self.session.model);
         let host =
@@ -753,16 +755,16 @@ impl BimApp {
 
 /// The plane Edit Path draws a railing's line on in the 3D view: the top of the first floor or roof it stands on, else
 /// its level, as high as its base offset.
-pub(crate) fn path_plane(m: &Model, id: bimcraft_core::model::Id) -> Option<bimcraft_core::walls::Plane> {
-    let Some(bimcraft_core::model::Element::Railing(rl)) = m.elements.get(id) else { return None };
+pub(crate) fn path_plane(m: &Model, id: openarchistudio_core::model::Id) -> Option<openarchistudio_core::walls::Plane> {
+    let Some(openarchistudio_core::model::Element::Railing(rl)) = m.elements.get(id) else { return None };
     let hosted = railings::hosts(rl).into_iter().filter_map(|g| m.elements.id(g)).find_map(|h| m.sketch_plane(h));
-    Some(hosted.unwrap_or_else(|| bimcraft_core::walls::Plane::flat(m.elevation(rl.level) + rl.base_offset)))
+    Some(hosted.unwrap_or_else(|| openarchistudio_core::walls::Plane::flat(m.elevation(rl.level) + rl.base_offset)))
 }
 
 /// The project's parameters for `category` of `scope` (a part's type or its own), each a row: text typed, a number or a
 /// length dragged, yes or no ticked. Left as it was, a value is not set.
 pub(crate) fn part_params(ui: &mut Ui, m: &Model, category: &str, scope: Scope, values: &mut BTreeMap<String, Value>) -> bool {
-    let list: Vec<(&String, &bimcraft_core::model::ProjectParameter)> =
+    let list: Vec<(&String, &openarchistudio_core::model::ProjectParameter)> =
         m.parameters.iter().filter(|(_, p)| p.scope == scope && p.categories.iter().any(|c| c == category)).collect();
     if list.is_empty() {
         return false;
@@ -828,7 +830,7 @@ const DEFAULT_STYLE: &str = msg!("(Default)");
 
 impl RailingRows {
     pub(crate) fn new(m: &Model, ty: &RailingType) -> RailingRows {
-        let way = |w: bimcraft_core::model::PlanShow| {
+        let way = |w: openarchistudio_core::model::PlanShow| {
             crate::stairtype::plan_ways().into_iter().find(|(x, _)| *x == w).map(|(_, l)| t_(l)).unwrap_or_default()
         };
         let style = |s: &str| if s.is_empty() { t(DEFAULT_STYLE).to_string() } else { s.to_string() };
@@ -980,7 +982,7 @@ impl BimApp {
         let made = railings::made(m, rl);
         let Some(piece) = railings::parts(m, rl).into_iter().find(|p| p.at == at) else { return };
         ui.label(RichText::new(part_title(&at)).strong());
-        let sub = bimcraft_core::graphics::sub(at.kind.category()).map_or(at.kind.category(), |x| x.name);
+        let sub = openarchistudio_core::graphics::sub(at.kind.category()).map_or(at.kind.category(), |x| x.name);
         let (class, kind, user) = railings::ifc_class(at.kind);
         let ifc = format!("{class}.{}", user.unwrap_or(kind));
         ui.label(RichText::new(tf("Category: Railings > {}, in IFC {}", &[t(sub), &ifc])).small().color(pal().muted));

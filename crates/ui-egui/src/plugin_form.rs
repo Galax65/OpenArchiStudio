@@ -2,9 +2,9 @@
 //! are the call's parameters. The schema is free JSON, so what the window doesn't understand is a text field that says
 //! so: it never refuses a plugin whose parameters it can't read.
 
-use bimcraft_core::model::Model;
-use bimcraft_plugin::{Choice, Function};
 use egui::{Align, ComboBox, Context, Id as UiId, Label, Layout, RichText, TextEdit, Ui};
+use openarchistudio_core::model::Model;
+use openarchistudio_plugin::{Choice, Function};
 use serde_json::{Map, Value, json};
 
 use crate::lang::{t, tf};
@@ -27,7 +27,7 @@ struct PluginField {
     max: Option<f64>,
 }
 
-/// What a field is: the schema's `type` and its `x-bimcraft` kinds.
+/// What a field is: the schema's `type` and its `x-openarchistudio` kinds.
 #[derive(Clone, Debug, PartialEq)]
 enum Kind {
     Bool,
@@ -187,14 +187,14 @@ impl PluginForm {
 }
 
 fn kind_of(property: &Value) -> Kind {
-    if let Some(kind) = property.get("x-bimcraft").and_then(|x| x.get("kind")).and_then(Value::as_str) {
+    if let Some(kind) = property.get("x-openarchistudio").and_then(|x| x.get("kind")).and_then(Value::as_str) {
         return match kind {
             "level" => Kind::Level,
             "length" => Kind::Length,
             "selection" => Kind::Selection,
             "path" => Kind::Path,
             other if other.starts_with("library:") => Kind::Library(other["library:".len()..].to_string()),
-            other => Kind::Unsupported(format!("x-bimcraft kind `{other}`")),
+            other => Kind::Unsupported(format!("x-openarchistudio kind `{other}`")),
         };
     }
     match property.get("enum").and_then(Value::as_array) {
@@ -232,7 +232,7 @@ fn range(field: &PluginField, value: f64) -> Result<(), String> {
 struct FormInfo {
     model_levels: Vec<String>,
     library: Vec<(String, String)>,
-    units: bimcraft_core::units::Units,
+    units: openarchistudio_core::units::Units,
 }
 
 impl FormInfo {

@@ -2,7 +2,7 @@
 //! the palette follows it, a refusal is said and changes nothing, Associate Family Parameter ties and unties through its own handlers, the
 //! browser moves, selects and deletes, and a button of the ribbon does what its `Act` says.
 
-use bimcraft_core::family::{Category, Expr};
+use openarchistudio_core::family::{Category, Expr};
 use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 
@@ -21,7 +21,7 @@ fn doc(a: &App) -> &FamilyDoc {
     a.families.active_doc().expect("a document")
 }
 
-fn form_of(a: &App, i: usize) -> bimcraft_core::family::Form {
+fn form_of(a: &App, i: usize) -> openarchistudio_core::family::Form {
     doc(a).family().and_then(|f| f.forms.get(i)).cloned().expect("a form")
 }
 
@@ -192,7 +192,7 @@ fn a_button_of_the_ribbon_does_what_its_act_says() {
     assert!(doc(&a).selection.is_empty());
     // A wired tool runs the method the older row's button ran: Coarse sets the Detail Level, Extrusion starts a sketch.
     assert!(a.family_act(Act::Tool("detail-coarse"), "Coarse"));
-    assert_eq!(doc(&a).scene.display.detail, bimcraft_core::graphics::Detail::Coarse);
+    assert_eq!(doc(&a).scene.display.detail, openarchistudio_core::graphics::Detail::Coarse);
     assert!(a.family_act(Act::Tool("extrusion"), "Extrusion"));
     assert!(doc(&a).sketching());
 }

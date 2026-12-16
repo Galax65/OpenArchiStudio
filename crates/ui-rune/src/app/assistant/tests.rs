@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bimcraft_assistant::testing::Fake;
-use bimcraft_assistant::{Line, Provider, Status};
+use openarchistudio_assistant::testing::Fake;
+use openarchistudio_assistant::{Line, Provider, Status};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -60,7 +60,7 @@ fn walls(app: &App) -> usize {
 }
 
 fn folder(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-rune-assistant-app-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-rune-assistant-app-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     dir
 }
@@ -191,7 +191,7 @@ fn a_project_replaced_ends_the_conversation_and_a_reply_on_its_way_does_not_act_
 #[test]
 fn a_chat_is_kept_for_each_saved_project_and_comes_back_with_it() {
     let dir = folder("chats");
-    let (settings, project) = (dir.join("settings.json"), dir.join("house.bimc"));
+    let (settings, project) = (dir.join("settings.json"), dir.join("house.arch"));
     let (mut one, _net) = window(Fake::default().reply(200, anthropic(json!([{"type": "text", "text": "Hello."}]), "end_turn", 1, 1)));
     one.prefs.path = Some(settings.clone());
     assert!(one.save_as(project.clone()), "{:?}", one.message);
@@ -244,8 +244,8 @@ fn the_providers_the_models_and_a_sealed_key_are_kept_in_settings_json_and_never
     assert_eq!(next.assistant.key(), KEY);
     next.assistant_remember(false);
     assert!(std::fs::read_to_string(&settings).is_ok_and(|t| t.contains("\"key_sealed\": null")), "forgotten when Remember is off");
-    next.assistant_usage_filter("/a.bimc");
-    assert_eq!(next.assistant.usage_filter.as_deref(), Some("/a.bimc"));
+    next.assistant_usage_filter("/a.arch");
+    assert_eq!(next.assistant.usage_filter.as_deref(), Some("/a.arch"));
     next.assistant_usage_filter("");
     assert!(next.assistant.usage_filter.is_none());
     let _ = std::fs::remove_dir_all(&dir);

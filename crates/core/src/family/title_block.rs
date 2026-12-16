@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use super::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Expr, Family, Kind, Val, number};
@@ -272,7 +272,7 @@ pub fn lettered(m: &Model, sheet: impl crate::model::Key) -> Result<Vec<String>,
         .collect())
 }
 
-/// The name a project's title block family made for it by BIMCraft takes: Revit's default template's is alike.
+/// The name a project's title block family made for it by OpenArchiStudio takes: Revit's default template's is alike.
 pub const DEFAULT: &str = msg!("Default Title Block");
 
 /// The name of the type of a title block of paper `paper`, mm, given as `size` (`A1`, `500 x 300`): its named size, or its

@@ -1,5 +1,5 @@
 //! Who comes into a session and who hosts it, after egui's `cowork/door.rs`: someone without the code asks to join (Ask to Join), and the
-//! host lets them in once the two have compared the digits both windows show (`bimcraft_cowork::knock`); and a host hands the session to a
+//! host lets them in once the two have compared the digits both windows show (`openarchistudio_cowork::knock`); and a host hands the session to a
 //! guest (Make Host), whose window hosts it from its copy while the others move there. Not here: Hand Over and Close, the question a host
 //! with guests in is asked when its window closes (this window has no hook for a close yet). A child of `app::cowork`.
 
@@ -7,8 +7,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 
-use bimcraft_cowork::live::{Joined, VERSION};
-use bimcraft_cowork::{PORT, Timing, knock};
+use openarchistudio_cowork::live::{Joined, VERSION};
+use openarchistudio_cowork::{PORT, Timing, knock};
 use rune::TextEdit;
 use serde_json::Value;
 

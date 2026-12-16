@@ -13,7 +13,7 @@
 use super::select_box::Picked;
 use super::*;
 use crate::adaptive_view::Hidden;
-use bimcraft_core::adaptive::{Definition, Operation as Node};
+use openarchistudio_core::adaptive::{Definition, Operation as Node};
 use std::collections::BTreeSet;
 
 /// What the family document's view counts as a category, for Hide and Isolate Category.
@@ -39,7 +39,7 @@ pub(crate) struct Temp {
     /// An adaptive family's elements, by id.
     nodes: BTreeSet<String>,
     /// A family's reference planes, by GUID, selected in a plan or an elevation (F4).
-    planes: BTreeSet<bimcraft_core::ids::Guid>,
+    planes: BTreeSet<openarchistudio_core::ids::Guid>,
     kinds: BTreeSet<Kind>,
 }
 
@@ -51,7 +51,7 @@ impl Temp {
 }
 
 /// The category an adaptive family's element `n` is drawn as.
-fn kind_of(n: &bimcraft_core::adaptive::Node) -> Kind {
+fn kind_of(n: &openarchistudio_core::adaptive::Node) -> Kind {
     match n.operation {
         _ if n.is_form() => Kind::Forms,
         Node::Point { .. } => Kind::Points,
@@ -129,8 +129,8 @@ impl FamilyEditor {
                 }
             };
         // The planes selected in a plan or an elevation, and every plane of the family's own (the datums are Planes alone).
-        let plane: BTreeSet<bimcraft_core::ids::Guid> = self.picked_planes().collect();
-        let every_plane: BTreeSet<bimcraft_core::ids::Guid> = self.planes.iter().filter(|p| !p.level).map(|p| p.guid).collect();
+        let plane: BTreeSet<openarchistudio_core::ids::Guid> = self.picked_planes().collect();
+        let every_plane: BTreeSet<openarchistudio_core::ids::Guid> = self.planes.iter().filter(|p| !p.level).map(|p| p.guid).collect();
         let t = &mut self.document.temp;
         match asked {
             Asked::Hide { category: false } => {
@@ -162,7 +162,7 @@ impl FamilyEditor {
     }
 
     /// Whether plane `g` (a datum or the family's own) is hidden for now, in a plan or an elevation.
-    pub(super) fn temp_hidden_plane(&self, g: bimcraft_core::ids::Guid) -> bool {
+    pub(super) fn temp_hidden_plane(&self, g: openarchistudio_core::ids::Guid) -> bool {
         let t = &self.document.temp;
         t.kinds.contains(&Kind::Planes) || t.planes.contains(&g) || self.kept_hides(self.views.shown, g)
     }
@@ -188,7 +188,7 @@ impl FamilyEditor {
         }
         let which = self.views.shown;
         let t = std::mem::take(&mut self.document.temp);
-        let mut forms: Vec<bimcraft_core::ids::Guid> =
+        let mut forms: Vec<openarchistudio_core::ids::Guid> =
             self.forms.iter().filter(|f| t.forms.contains(&f.tag)).map(|f| f.original.guid).collect();
         forms.extend(t.planes.iter().copied());
         self.views.kept.hide(which, &forms);

@@ -1,10 +1,10 @@
 # The website on the server that also runs the portfolio. It joins the portfolio's Docker network, so its nginx reaches the container as
-# bimcraft-website:8080; no port is published. On another machine, publish a port instead (ports: ["127.0.0.1:8081:8080"]) and drop the network.
-name: bimcraft-website
+# openarchistudio-website:8080; no port is published. On another machine, publish a port instead (ports: ["127.0.0.1:8081:8080"]) and drop the network.
+name: openarchistudio-website
 services:
   website:
-    image: ghcr.io/ipedrax/bimcraft-website:latest
-    container_name: bimcraft-website
+    image: ${OPENARCHISTUDIO_IMAGE:-openarchistudio-website:latest}
+    container_name: openarchistudio-website
     pull_policy: always
     restart: unless-stopped
     read_only: true
@@ -18,8 +18,8 @@ services:
     # Optional, for GitHub's API limit: GITHUB_TOKEN=<a token with no permissions> in a file named .env next to this one.
     environment:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-    networks: [ipedrax-net]
+    networks: [openarchistudio-net]
 
 networks:
-  ipedrax-net:
+  openarchistudio-net:
     external: true

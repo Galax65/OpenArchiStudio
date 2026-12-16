@@ -4,9 +4,9 @@
 //! (its own angle, or its parameter). What a dimension holds, and a form's face, are refused in words that say why.
 use super::family_views::{click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{CENTER_LEFT_RIGHT, DimRef, Family, Val};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{CENTER_LEFT_RIGHT, DimRef, Family, Val};
+use openarchistudio_core::ids::Guid;
 
 const SLANT: &str = "77777777-7777-4777-8777-000000000001";
 const EAST: &str = "77777777-7777-4777-8777-000000000002";
@@ -77,7 +77,7 @@ fn pane(h: &Harness<BimApp>) -> Vec<[f64; 3]> {
     let form = f.forms.iter().find(|x| x.guid == g(PANE)).unwrap();
     let frame = f.frame(&form.host).unwrap();
     let ls = super::family_align_forms::lines_of(&f, &editor(h).values(), 1);
-    ls.iter().map(|(_, a, _)| frame.point(bimcraft_core::geom::P2(a[0], a[1]), 0.0)).collect()
+    ls.iter().map(|(_, a, _)| frame.point(openarchistudio_core::geom::P2(a[0], a[1]), 0.0)).collect()
 }
 
 fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -176,7 +176,7 @@ fn a_sketch_line_turns_onto_a_slanted_plane_in_sketch_mode() {
     let u = (0.15f64 / 0.15f64.hypot(1.0), 1.0 / 0.15f64.hypot(1.0));
     let along = (-1000.0 - 450.0) * u.0 + 600.0 * u.1;
     let foot = (450.0 + u.0 * along, u.1 * along);
-    let near = |p: bimcraft_core::geom::P2| (p.0 - foot.0).hypot(p.1 - foot.1) < 2e-3;
+    let near = |p: openarchistudio_core::geom::P2| (p.0 - foot.0).hypot(p.1 - foot.1) < 2e-3;
     assert!(near(on[0].start()) || near(on[0].end()), "an end at {foot:?}: {all:?}");
     assert!(s.offer.is_some(), "its padlock offered");
 }
@@ -218,10 +218,10 @@ fn a_pivoted_plane_or_line_turns_about_its_pivot_onto_the_reference() {
 }
 
 /// Slant before and after Align turns it onto Center (Left/Right), with the padlock: `align-rotate-*.png` where
-/// `BIMCRAFT_ALIGN_DUMP` says (only then).
+/// `OPENARCHISTUDIO_ALIGN_DUMP` says (only then).
 #[test]
 fn align_rotate_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_ALIGN_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_ALIGN_DUMP") else { return };
     let mut h = app(&family());
     h.set_size(egui::vec2(1600.0, 1000.0));
     h.state_mut().edit_family("Turns");

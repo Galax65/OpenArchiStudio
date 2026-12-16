@@ -7,18 +7,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::favorites::{self, Favorites};
-use bimcraft_core::materials::{BUILT_IN, CATEGORY, CUBE_VIEW, cube};
-use bimcraft_core::model::{Material, Model, ParameterKind, Pattern, PatternLayer};
-use bimcraft_core::render::pattern_swatch;
-use bimcraft_core::standard_colors::{self, Collection, Kept};
-use bimcraft_core::texture::{FILL_MAX_BYTES, FILL_MAX_SIDE, Kind as TextureKind, Sampler, Texture};
-use bimcraft_i18n::msg;
 use egui::{
     Align, Button, Color32, ColorImage, ComboBox, Context, Grid, Id as UiId, Layout, Mesh, Painter, Pos2, Rect, Response, RichText,
     ScrollArea, Sense, Shape, Slider, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::favorites::{self, Favorites};
+use openarchistudio_core::materials::{BUILT_IN, CATEGORY, CUBE_VIEW, cube};
+use openarchistudio_core::model::{Material, Model, ParameterKind, Pattern, PatternLayer};
+use openarchistudio_core::render::pattern_swatch;
+use openarchistudio_core::standard_colors::{self, Collection, Kept};
+use openarchistudio_core::texture::{FILL_MAX_BYTES, FILL_MAX_SIDE, Kind as TextureKind, Sampler, Texture};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{self, t, tf};
@@ -234,7 +234,7 @@ pub(crate) fn paint_choice(ui: &Ui, rect: Rect, model: &Model, (pattern, fill): 
         painter.rect_filled(rect, 0.0, colour);
     }
     for [a, b] in swatch.lines {
-        let at = |q: bimcraft_core::geom::P2| rect.min + vec2(q.0 as f32, q.1 as f32);
+        let at = |q: openarchistudio_core::geom::P2| rect.min + vec2(q.0 as f32, q.1 as f32);
         painter.line_segment([at(a), at(b)], Stroke::new(1.0, colour));
     }
 }

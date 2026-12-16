@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::model::Model;
-use bimcraft_core::progress::{CANCELLED, Progress};
-use bimcraft_i18n::msg;
 use egui::{Context, Id, ProgressBar, RichText};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::progress::{CANCELLED, Progress};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -102,7 +102,7 @@ impl BimApp {
             // Read as the command reads it (its own links not followed), and handed to it.
             Then::Link { .. } | Then::Import => {
                 let spawned = std::thread::Builder::new().name("read".into()).spawn(move || {
-                    let read = bimcraft_core::engine::read_project(&to, Some(watched)).map(|m| (m, None, Value::Null));
+                    let read = openarchistudio_core::engine::read_project(&to, Some(watched)).map(|m| (m, None, Value::Null));
                     let _ = send.send(read);
                 });
                 return self.started(spawned, path, file, then, progress, answer);
@@ -171,7 +171,7 @@ impl BimApp {
                 self.opened(&path, &reply);
                 if crate::pln::is_pln(&path) {
                     self.open_3d(None);
-                    self.status.text = tf("Opened {} as a new project. Save as .bimc to keep it.", &[&file]);
+                    self.status.text = tf("Opened {} as a new project. Save as .arch to keep it.", &[&file]);
                     self.pln_notes(&reply);
                 }
             }

@@ -80,7 +80,7 @@ fn patterns_and_styles_name_their_users() {
 
 #[test]
 fn a_picture_says_which_materials_its_texture_is() {
-    let dir = std::env::temp_dir().join(format!("bimcraft-assets-{}-picture", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-assets-{}-picture", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("oak.png");
     png(&path);
@@ -96,7 +96,7 @@ fn a_picture_says_which_materials_its_texture_is() {
 
 /// A folder of this test's own, empty.
 fn dir(test: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-bima-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-bima-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -129,7 +129,7 @@ fn a_bima_takes_what_an_asset_needs_and_brings_it_back_with_its_guid() {
     assert_eq!((v["line_styles"].clone(), v["line_patterns"].clone(), v["fill_types"].clone()), (json!(1), json!(1), json!(0)), "{v}");
     // It's a zip of the JSON and the picture's PNG, as the project holds it.
     let bytes = std::fs::read(&path).unwrap();
-    let files = crate::bimc::unzip_files(&bytes, 1 << 26).unwrap();
+    let files = crate::project_file::unzip_files(&bytes, 1 << 26).unwrap();
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     let id = a.model.materials["Oak"].texture.as_ref().unwrap().image.clone();
     assert_eq!(names, vec!["assets.json".to_string(), format!("images/{id}.png")]);
@@ -194,9 +194,9 @@ fn a_hostile_or_newer_assets_file_is_refused_without_harm() {
         p.to_string_lossy().into_owned()
     };
     let not_zip = bad("text.bima", b"not a zip");
-    let newer = crate::bimc::zip_files(&[("assets.json", br#"{"format": 999}"#, true)]).unwrap();
+    let newer = crate::project_file::zip_files(&[("assets.json", br#"{"format": 999}"#, true)]).unwrap();
     let newer = bad("newer.bima", &newer);
-    let lying = crate::bimc::zip_files(&[
+    let lying = crate::project_file::zip_files(&[
         (
             "assets.json",
             br#"{"format": 1, "pictures": {"x": {"name": "x", "file": "images/x.png"}}, "materials": {"M": {"value": {"colour": 3}}}}"#,
@@ -206,7 +206,7 @@ fn a_hostile_or_newer_assets_file_is_refused_without_harm() {
     ])
     .unwrap();
     let lying = bad("lying.bima", &lying);
-    let mut damaged = crate::bimc::zip_files(&[("assets.json", br#"{"format": 1}"#, true)]).unwrap();
+    let mut damaged = crate::project_file::zip_files(&[("assets.json", br#"{"format": 1}"#, true)]).unwrap();
     let n = damaged.len();
     damaged[n / 3] ^= 0xff;
     let damaged = bad("damaged.bima", &damaged);

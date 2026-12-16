@@ -6,9 +6,9 @@ use super::family_selection::command;
 use super::family_views::{around, darkest, editor, open, view};
 use super::preview_visibility::{differ, preview};
 use super::*;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::graphics::VisualStyle;
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::graphics::VisualStyle;
 
 /// A box from Ref. Level to 2 m, east and behind the origin, crossing the plan's cut plane.
 const BOX: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}]}"#;
@@ -250,18 +250,18 @@ fn view_range_sets_a_plans_range_alone() {
 }
 
 /// The family's Visibility/Graphics on its plan, {3D} in Wireframe, the plan's View Range and the plan in Thin Lines, in the
-/// three looks, when `BIMCRAFT_FAMILY_VIEW_GRAPHICS_DUMP` names a folder.
+/// three looks, when `OPENARCHISTUDIO_FAMILY_VIEW_GRAPHICS_DUMP` names a folder.
 #[test]
 fn family_view_graphics_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_VIEW_GRAPHICS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_VIEW_GRAPHICS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas, own) in [
         ("light", false, false, false),
         ("dark", true, false, false),
         ("dark-ui-light-canvas", true, true, false),
-        ("bimcraft-profile", false, false, true),
+        ("openarchistudio-profile", false, false, true),
     ] {
-        let mut h = if own { bimcraft(BOX) } else { app(BOX) };
+        let mut h = if own { openarchistudio(BOX) } else { app(BOX) };
         h.set_size(egui::vec2(1600.0, 1000.0));
         h.state_mut().edit_family("Box");
         h.run();

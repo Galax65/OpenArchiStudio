@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Install a locally built BIMCraft over the packaged /usr/bin/bimcraft.
+# Install a locally built OpenArchiStudio over the packaged /usr/bin/openarchistudio.
 #
 # Run as root: sudo bash packaging/linux/install-binary.sh
 #
-# Copies target/release/bimcraft (override: BIMCRAFT_BINARY) into /usr/bin/bimcraft:
+# Copies target/release/openarchistudio (override: OPENARCHISTUDIO_BINARY) into /usr/bin/openarchistudio:
 # the installed file is backed up beside it first, then replaced atomically with
-# a temporary file in the same directory and `mv -f`, so a running BIMCraft keeps
+# a temporary file in the same directory and `mv -f`, so a running OpenArchiStudio keeps
 # its old inode instead of hitting ETXTBSY. Finishes with a self-check of the
 # release, its permissions and its size, printed under VERIFICATION.
 #
-# Needs Bash 4 or later. Close BIMCraft before running this: an open process keeps
+# Needs Bash 4 or later. Close OpenArchiStudio before running this: an open process keeps
 # running the old binary, and unsaved edits are lost if it is killed instead.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-TARGET=/usr/bin/bimcraft
-SOURCE="${BIMCRAFT_BINARY:-$ROOT/target/release/bimcraft}"
+TARGET=/usr/bin/openarchistudio
+SOURCE="${OPENARCHISTUDIO_BINARY:-$ROOT/target/release/openarchistudio}"
 
 # Keep the terminal open after a double click, on success and on any failure.
 pause_on_exit() {
@@ -36,7 +36,7 @@ fail() {
 if [ "$(id -u)" -ne 0 ]; then
   fail "run this script as root: sudo bash $0"
 fi
-[ -f "$SOURCE" ] || fail "no binary at $SOURCE: build it first with cargo build --release -p bimcraft, or set BIMCRAFT_BINARY"
+[ -f "$SOURCE" ] || fail "no binary at $SOURCE: build it first with cargo build --release -p openarchistudio, or set OPENARCHISTUDIO_BINARY"
 
 EXPECTED_VERSION="$("$SOURCE" --version 2>/dev/null)" || fail "$SOURCE --version failed: the binary is broken"
 [ -n "$EXPECTED_VERSION" ] || fail "$SOURCE --version printed nothing"

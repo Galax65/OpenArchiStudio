@@ -1,7 +1,7 @@
 //! A curtain wall type's Edit Pattern, with no window: the grid's sizes typed, the pieces ticked and given a type, the borders and fits,
 //! and the pattern on the type through the `type` command.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 
 use super::*;
 use crate::app::App;

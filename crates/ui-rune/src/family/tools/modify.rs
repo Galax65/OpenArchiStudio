@@ -4,10 +4,10 @@
 //! state of the tool, or the edit it asks for), the view's way into the family's axes (`Space`), the status line's prompt and why a tool
 //! cannot be picked (`blocked`), and the map a tool would do with the pointer where it is (`preview_map`). `edit.rs` does the edits.
 
-use bimcraft_core::family::constraints::Transform;
-use bimcraft_core::family::views::{Staged, Which};
-use bimcraft_core::geom::P2;
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::constraints::Transform;
+use openarchistudio_core::family::views::{Staged, Which};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::units::Units;
 
 use crate::family::select::Picked;
 use crate::lang::{t, tf};
@@ -183,7 +183,7 @@ impl Space {
 /// The drag's way in the view, from where the button went down: what the selection moves by. With Shift held it is square to the view's
 /// axes, from where the drag began; nothing else reads the pointer for a move.
 pub fn delta(from: P2, to: P2, shift: bool) -> P2 {
-    let to = if shift { bimcraft_core::snap::orthogonal_step(from, to).0 } else { to };
+    let to = if shift { openarchistudio_core::snap::orthogonal_step(from, to).0 } else { to };
     P2(to.0 - from.0, to.1 - from.1)
 }
 
@@ -258,7 +258,7 @@ pub fn snap_to(q: P2, traces: &[(P2, P2)], reach: f64) -> P2 {
     let near: Vec<(f64, (P2, P2))> = traces
         .iter()
         .filter(|(a, b)| a.dist(*b) > 1e-9)
-        .map(|s| (bimcraft_core::geom::dist_to_segment(q, s.0, s.1), *s))
+        .map(|s| (openarchistudio_core::geom::dist_to_segment(q, s.0, s.1), *s))
         .filter(|(d, _)| *d <= reach)
         .collect();
     let crossing = |(a, b): (P2, P2), (c, d): (P2, P2)| -> Option<P2> {
@@ -430,7 +430,7 @@ pub fn click(tool: Tool, c: &Click) -> Next {
         },
         Tool::Mirror { draw: true, start: None } => Next::Tool(Tool::Mirror { draw: true, start: Some(q) }),
         Tool::Mirror { draw: true, start: Some(a) } => {
-            let b = if c.shift { bimcraft_core::snap::orthogonal_step(a, q).0 } else { q };
+            let b = if c.shift { openarchistudio_core::snap::orthogonal_step(a, q).0 } else { q };
             if a.dist(b) < 1e-6 {
                 return said("Click the axis' second point away from its first.");
             }

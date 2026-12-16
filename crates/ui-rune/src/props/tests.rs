@@ -1,9 +1,9 @@
 //! The palette's logic over real projects, with no window: the sample house and a tower with its drawings, every category they have,
 //! one element and several, a mixed selection and the plan's own view; and an edit carried to the core and read back.
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::model::{Id, Model};
-use bimcraft_core::sample::tower::{Drawings, Plate, drawn};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::sample::tower::{Drawings, Plate, drawn};
 use serde_json::json;
 
 use super::apply::{self, Edit};

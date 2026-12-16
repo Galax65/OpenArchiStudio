@@ -8,8 +8,8 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::model::Id;
 use egui::{Align, Context, Layout, RichText, Ui};
+use openarchistudio_core::model::Id;
 use serde_json::json;
 
 use crate::find::Found;
@@ -71,7 +71,7 @@ impl BimApp {
             .filter_map(|(title, found)| {
                 let id = element_of(&found)?;
                 let g = m.elements.guid(id)?;
-                (bimcraft_core::printset::printable(m, g) && seen.insert(id)).then(|| (id, title, m.sheet(id).is_some()))
+                (openarchistudio_core::printset::printable(m, g) && seen.insert(id)).then(|| (id, title, m.sheet(id).is_some()))
             })
             .collect()
     }
@@ -140,7 +140,8 @@ impl BimApp {
                     ui.horizontal(|ui| {
                         let label = if *naming == Naming::New { t("New name") } else { t("Rename to") };
                         let l = ui.label(label);
-                        let edit = egui::TextEdit::singleline(name).char_limit(bimcraft_core::printset::MAX_NAME).desired_width(240.0);
+                        let edit =
+                            egui::TextEdit::singleline(name).char_limit(openarchistudio_core::printset::MAX_NAME).desired_width(240.0);
                         let r = ui.add(edit).labelled_by(l.id);
                         r.request_focus();
                         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -288,7 +289,8 @@ impl BimApp {
                 ui.label(tf("A print set of the {} views and sheets picked.", &[&n.views.len().to_string()]));
                 ui.horizontal(|ui| {
                     let l = ui.label(t("Name"));
-                    let edit = egui::TextEdit::singleline(&mut n.name).char_limit(bimcraft_core::printset::MAX_NAME).desired_width(240.0);
+                    let edit =
+                        egui::TextEdit::singleline(&mut n.name).char_limit(openarchistudio_core::printset::MAX_NAME).desired_width(240.0);
                     let r = ui.add(edit).labelled_by(l.id);
                     r.request_focus();
                     ok = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -320,7 +322,7 @@ impl BimApp {
 
 impl Dialog {
     /// Shows set `name` as it is saved; none, nothing checked.
-    fn show_set(&mut self, m: &bimcraft_core::model::Model, name: Option<String>) {
+    fn show_set(&mut self, m: &openarchistudio_core::model::Model, name: Option<String>) {
         self.checked = name
             .as_ref()
             .and_then(|n| m.print_sets.get(n))

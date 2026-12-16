@@ -119,7 +119,7 @@ Usual complaints:
 - **Several hosts.** A railing follows stairs, ramps and floors together: a stair and the floor it comes up to. Picked as
   Edit Group picks members: Edit Hosts, then Add and Remove, clicking the hosts.
 - **No top rail and handrail types.** Revit's split is too complicated. A railing type is made visually, as Archicad's and
-  BIMCraft's curtain wall Edit Pattern are: add a part, click it, set its shape (rectangle, circle; a custom profile later),
+  OpenArchiStudio's curtain wall Edit Pattern are: add a part, click it, set its shape (rectangle, circle; a custom profile later),
   material, height and offset.
 - **Rails** are named, so any upright can go up to one ("up to Rail1") or stand on one.
 - **Uprights** are of two kinds: a post stands on the host; a baluster stands where its bottom says (the host or a rail),
@@ -210,7 +210,7 @@ From the user's project (a stair turning twice, a stick railing with a rail 150 
 - **Starter types.** The project's two types, Stick Railing - 1000mm and Panel Railing - 1000mm, and their material
   RAL 7035 Light grey, are in every new project beside Railing - 1000mm, which stays the default.
 
-## What the research suggested for BIMCraft
+## What the research suggested for OpenArchiStudio
 
 Proposals, to settle before building:
 
@@ -232,7 +232,7 @@ Proposals, to settle before building:
 7. **Hosts:** stair, ramp, floor edge, roof edge, toposolid, and sketched on a level with a slope.
 8. **Gates**, later.
 
-Each is a command or a parameter, tested through its output (the 3D scene, the plan), as the rest of BIMCraft.
+Each is a command or a parameter, tested through its output (the 3D scene, the plan), as the rest of OpenArchiStudio.
 
 ## Sources
 

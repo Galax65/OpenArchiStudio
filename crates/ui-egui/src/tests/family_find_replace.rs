@@ -107,11 +107,11 @@ fn a_brace_in_what_replaces_it_is_refused() {
     assert_eq!(texts(&h), before);
 }
 
-/// Find/Replace open on the family's text, in the light and the dark look, saved where `BIMCRAFT_FIND_REPLACE_DUMP` says
+/// Find/Replace open on the family's text, in the light and the dark look, saved where `OPENARCHISTUDIO_FIND_REPLACE_DUMP` says
 /// (only then).
 #[test]
 fn find_replace_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FIND_REPLACE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FIND_REPLACE_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (look, dark) in [("light", false), ("dark", true)] {
         let mut h = open();

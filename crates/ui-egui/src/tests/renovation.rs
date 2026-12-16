@@ -11,7 +11,7 @@ fn phases(h: &Harness<BimApp>, id: Id) -> (Option<Value>, Option<Value>) {
 }
 
 fn palette(script: &str, rev: bool) -> Harness<'static, BimApp> {
-    let mut h = if rev { wide(script) } else { bimcraft(script) };
+    let mut h = if rev { wide(script) } else { openarchistudio(script) };
     h.state_mut().show_palette(Palette::Renovation, true);
     h.run();
     h
@@ -39,7 +39,7 @@ fn a_wall_drawn_to_demolish_stands_before_the_work_and_comes_down_in_it_in_both_
         // At first it follows the view, as the tools always have: a view of no phase of its own makes nothing phased.
         assert!(chosen(&h, "Follow the View"), "rev {rev}");
         push(&mut h, "Draw To Demolish");
-        assert_eq!(h.state().drawn_as, Some(bimcraft_core::phasing::Status::Demolished), "rev {rev}");
+        assert_eq!(h.state().drawn_as, Some(openarchistudio_core::phasing::Status::Demolished), "rev {rev}");
         let down = draw_wall(&mut h, P2(2000.0, 1500.0), P2(6000.0, 1500.0));
         assert_eq!(phases(&h, down), (None, Some(json!(NEW))), "rev {rev}: the first phase, taken down in the work");
         // It stays chosen in any view, until another is.
@@ -153,16 +153,16 @@ fn a_status_set_through_the_control_port_is_the_one_the_palette_shows() {
     let mut h = palette(BOX, false);
     h.state_mut().run("renovation", json!({"status": "new"}));
     h.run();
-    assert_eq!(h.state().drawn_as, Some(bimcraft_core::phasing::Status::New));
+    assert_eq!(h.state().drawn_as, Some(openarchistudio_core::phasing::Status::New));
     let new = draw_wall(&mut h, P2(2000.0, 1500.0), P2(6000.0, 1500.0));
     assert_eq!(phases(&h, new), (Some(json!(NEW)), None));
 }
 
-/// What the palette looks like, for a person to look at: `BIMCRAFT_RENOVATION_DUMP=<folder>` writes the window with the palette
+/// What the palette looks like, for a person to look at: `OPENARCHISTUDIO_RENOVATION_DUMP=<folder>` writes the window with the palette
 /// open, a wall drawn to demolish and selected, in both profiles, light and dark, in English and Italian.
 #[test]
 fn renovation_palette_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_RENOVATION_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_RENOVATION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for rev in [false, true] {
         for (dark, look) in [(false, "light"), (true, "dark")] {
@@ -177,7 +177,7 @@ fn renovation_palette_screenshots() {
                     h.ctx.set_theme(egui::Theme::Dark);
                 }
                 h.run();
-                let name = format!("renovation_{}_{look}_{lang:?}.png", if rev { "rev" } else { "bimcraft" });
+                let name = format!("renovation_{}_{look}_{lang:?}.png", if rev { "rev" } else { "openarchistudio" });
                 h.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
             }
         }
@@ -191,7 +191,7 @@ fn menu_shows(h: &Harness<BimApp>) -> String {
 
 #[test]
 fn the_comparative_shows_every_status_overridden_and_makes_its_filter_once() {
-    use bimcraft_core::phasing::{PhaseFilter, Presentation::Overridden as O};
+    use openarchistudio_core::phasing::{PhaseFilter, Presentation::Overridden as O};
     let all = PhaseFilter { new: O, existing: O, demolished: O, temporary: O };
     let mut h = palette(BOX, false);
     let filters = |h: &Harness<BimApp>| h.state().session.model.phase_filters.len();

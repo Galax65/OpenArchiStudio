@@ -10,12 +10,12 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use bimcraft_i18n::msg;
 use egui::epaint::text::VariationCoords;
 use egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Shadow, Stroke, TextStyle, Theme,
     ThemePreference, Ui, vec2,
 };
+use openarchistudio_i18n::msg;
 
 /// A theme's colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -609,7 +609,7 @@ pub fn families() -> [FontFamily; 3] {
     [FontFamily::Proportional, FontFamily::Monospace, FontFamily::Name(SEMIBOLD.into())]
 }
 // The core's, which text types letter notes in: the window holds one copy.
-use bimcraft_core::text::{PLEX_MONO, PLEX_SANS};
+use openarchistudio_core::text::{PLEX_MONO, PLEX_SANS};
 
 /// IBM Plex Sans (regular, and semibold as a family of its own) and Plex Mono first, egui's own faces behind them for the
 /// symbols Plex hasn't.
@@ -826,7 +826,7 @@ mod tests {
         for canvas in ["light", "dark"] {
             CANVAS_DARK.with(|d| d.set(canvas == "dark"));
             let p = canvas_pal();
-            let paper = crate::canvas::color(bimcraft_core::render::PAPER);
+            let paper = crate::canvas::color(openarchistudio_core::render::PAPER);
             for (what, a, b) in [("fills", p.hover_fill, p.select_fill), ("strokes", p.hover, p.accent)] {
                 if apart(a, b) < 35.0 {
                     fails.push(format!("{canvas} canvas: hover and selection {what} are {:.0} apart", apart(a, b)));

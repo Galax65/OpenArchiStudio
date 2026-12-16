@@ -2,7 +2,7 @@
 __title__ = "Change Wall Type"
 from typing import Annotated
 
-import bimcraft as bc
+import openarchistudio as bc
 
 
 def main(from_type: Annotated[str, bc.Library("type:wall")],

@@ -184,8 +184,8 @@ fn exclude_restore_edit_group_and_place_model_group_have_their_shortcuts() {
 }
 
 #[test]
-fn create_group_is_in_bimcrafts_tools_palette_too() {
-    let mut h = bimcraft(BOX);
+fn create_group_is_in_openarchistudios_tools_palette_too() {
+    let mut h = openarchistudio(BOX);
     let walls = ids(&h, "wall");
     h.state_mut().selection = walls.clone();
     h.run();
@@ -265,13 +265,13 @@ fn create_group_is_offered_for_a_selection_of_one_kind_only() {
     assert_eq!(h.state().groupable(), None, "a wall and a line are two kinds");
     h.state_mut().selection = walls.clone();
     h.run();
-    assert_eq!(h.state().groupable(), Some(bimcraft_core::groups::Kind::Model));
+    assert_eq!(h.state().groupable(), Some(openarchistudio_core::groups::Kind::Model));
     shortcut(&mut h, "GP");
     assert_eq!(ids(&h, "modelgroup").len(), 1);
     assert_eq!(ids(&h, "wall"), walls, "its walls stay");
     h.state_mut().selection = line.clone();
     h.run();
-    assert_eq!(h.state().groupable(), Some(bimcraft_core::groups::Kind::Detail));
+    assert_eq!(h.state().groupable(), Some(openarchistudio_core::groups::Kind::Detail));
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn create_group_of_a_mixed_selection_asks_which_kind_and_leaves_the_rest_out() {
     press(&mut h, &format!("Model elements only ({})", walls.len()));
     assert!(h.state().group_split.is_none());
     assert_eq!(ids(&h, "modelgroup").len(), 1);
-    assert_eq!(bimcraft_core::groups::group_of(&h.state().session.model, line[0]), None, "the line left out");
+    assert_eq!(openarchistudio_core::groups::group_of(&h.state().session.model, line[0]), None, "the line left out");
     // Undone, GP asks the same, and the detail elements make a detail group.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
@@ -346,7 +346,7 @@ fn in_edit_group_only_members_pick_and_add_and_remove_are_picks() {
     assert!(h.state().session.group_scope().is_some_and(|s| !s.editable(walls[0])));
     press(&mut h, "Finish Edit Group");
     assert_eq!(h.state().group_pick, None);
-    let members = bimcraft_core::groups::members(&h.state().session.model, group[0]);
+    let members = openarchistudio_core::groups::members(&h.state().session.model, group[0]);
     assert!(members.contains(&loose) && !members.contains(&walls[0]), "{members:?}");
 }
 
@@ -392,8 +392,8 @@ fn in_3d_a_click_takes_a_group_lit_whole_and_edit_group_greys_and_blocks_the_res
     let groups = ids(&h, "modelgroup");
     h.state_mut().selection.clear();
     press(&mut h, "Default 3D View");
-    let mine = bimcraft_core::groups::members(&h.state().session.model, groups[0]);
-    let other = bimcraft_core::groups::members(&h.state().session.model, groups[1]);
+    let mine = openarchistudio_core::groups::members(&h.state().session.model, groups[0]);
+    let other = openarchistudio_core::groups::members(&h.state().session.model, groups[1]);
     let at = h.state().screen3([2000.0, -100.0, 1500.0]);
     click_at(&mut h, at);
     assert_eq!(h.state().selection, [groups[0]], "the group, not its wall");
@@ -439,11 +439,11 @@ fn place_model_group_puts_one_where_clicked() {
     assert_eq!(ids(&h, "wall").len(), 6);
 }
 
-/// What groups look like, for a person to look at: `BIMCRAFT_GROUPS_DUMP=<folder>` writes a group selected with the Group panel,
+/// What groups look like, for a person to look at: `OPENARCHISTUDIO_GROUPS_DUMP=<folder>` writes a group selected with the Group panel,
 /// Edit Group's panel and the conflict dialog, light and dark.
 #[test]
 fn group_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_GROUPS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_GROUPS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap_or_default();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let save = |h: &mut Harness<BimApp>, name: &str| {
@@ -606,10 +606,10 @@ fn moving_a_group_shows_its_members_moving_in_every_view() {
 }
 
 /// A group moved in a plan, the 3D view and a section, its preview before the click, in the three looks, to look at: run with
-/// `BIMCRAFT_GROUP_MOVE_DUMP` a folder.
+/// `OPENARCHISTUDIO_GROUP_MOVE_DUMP` a folder.
 #[test]
 fn group_move_previews_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_GROUP_MOVE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_GROUP_MOVE_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let script = format!("{CORNER}\nsection {{\"name\": \"Across\", \"start\": [-1000, 1500], \"end\": [5000, 1500]}}");
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {

@@ -3,7 +3,7 @@
   "crates/ui-egui/src/stairtype.rs": "f62b9fc9d04817f105093df170aae6fbeebddaeb1fa5d2465fe464390cc33974",
   "crates/ui-egui/src/tests.rs": "724cb8080d5ee0a7585b70f513e2c5c7258f5b8a2ba5469950188cb08ebb17b2",
   "crates/ui-egui/src/typeprops.rs": "c4ba3fbcb267d9436b9c1a179c2ab8bd05c299fac68777538f5b648dbbf9c96b",
-  "translations/ui/bimcraft-ui.pot": "45dfab3385a1609c71f24e2332a550b0d433ebdc34127892acecf35b8eb6beb8",
+  "translations/ui/openarchistudio-ui.pot": "45dfab3385a1609c71f24e2332a550b0d433ebdc34127892acecf35b8eb6beb8",
   "translations/ui/cs.po": "2bad0bbd7e3000afbedce2cbcd69dacc6d6f7a52fbcad35df5dbf69607748aa1",
   "translations/ui/de.po": "c696d5f3f27e0cd7799577b7f92e298176aa0bd0c986dff7870973aa9d342e12",
   "translations/ui/es.po": "8c44b05ec274379e6d1e9a7fd5bfede4210e4f092b36642667b2cb0710918760",

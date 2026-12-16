@@ -2,12 +2,12 @@
 //! structural floors. A tool that makes a run takes its category (`Tool::Run`), and one that makes a column or a footing
 //! takes its (`Tool::Stand`), so a tab that draws pipes or conduits adds a button and a row to the tables here, not a tool.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Justify, Model, TOL};
-use bimcraft_core::{runs_of, stood_of};
 use egui::{ComboBox, TextEdit, Ui};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Justify, Model, TOL};
+use openarchistudio_core::{runs_of, stood_of};
 use serde_json::{Value, json};
 
 use crate::DimMode;
@@ -18,7 +18,7 @@ use crate::{BimApp, Status, Tool, big_button, panel, ribbon, top_params};
 
 /// The command that makes elements of `category`.
 pub(crate) fn command(category: &str) -> &'static str {
-    bimcraft_core::command_of(category)
+    openarchistudio_core::command_of(category)
 }
 
 /// The title of the contextual tab while the tool is on.
@@ -78,7 +78,7 @@ impl BimApp {
         self.run_kept.insert(self.run_loaded, was);
         let zero = self.session.model.length(0.0);
         (self.run_justify, self.beam_offset) =
-            self.run_kept.remove(category).unwrap_or_else(|| (bimcraft_core::runs::default_justify(category), zero));
+            self.run_kept.remove(category).unwrap_or_else(|| (openarchistudio_core::runs::default_justify(category), zero));
         self.run_loaded = category;
     }
 

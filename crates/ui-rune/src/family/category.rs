@@ -1,7 +1,7 @@
 //! The categories a family may be of, in the order New Family offers them, and their English names (egui's `category_label`): the
 //! words go through `lang::t` where they are drawn.
 
-use bimcraft_core::family::Category;
+use openarchistudio_core::family::Category;
 
 pub const CATEGORIES: [Category; 20] = [
     Category::Furniture,

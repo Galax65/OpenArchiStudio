@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::graphics::Look;
-use bimcraft_core::model::{Id, Model};
-use bimcraft_core::view3d::gpu::Mesh;
-use bimcraft_core::view3d::{self, Camera, NodeDots, Want};
+use openarchistudio_core::graphics::Look;
+use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::view3d::gpu::Mesh;
+use openarchistudio_core::view3d::{self, Camera, NodeDots, Want};
 
 /// A node of an index open ([`Want::key`]).
 pub(crate) type Key = (u64, usize);
@@ -71,7 +71,7 @@ impl<J: Job> Pool<J> {
         let mut started = 0;
         for n in 0..threads {
             let shared = Arc::clone(&shared);
-            if std::thread::Builder::new().name(format!("bimcraft-nodes-{n}")).spawn(move || serve(&shared)).is_ok() {
+            if std::thread::Builder::new().name(format!("openarchistudio-nodes-{n}")).spawn(move || serve(&shared)).is_ok() {
                 started += 1;
             }
         }
@@ -488,9 +488,9 @@ impl Stream {
 /// What the tests of streaming share.
 #[cfg(test)]
 pub(crate) mod testing {
-    use bimcraft_core::cloud::{self, Cloud};
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::model::{Element, Id};
+    use openarchistudio_core::cloud::{self, Cloud};
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::model::{Element, Id};
 
     /// A red face 4 m by 3 m standing at `at` (mm), 1 cm between its points, in a scan whose index (built in `dir`) has levels
     /// below the few points the project holds: what the 3D view streams.
@@ -607,8 +607,8 @@ mod tests {
 
     #[test]
     fn a_view_reads_the_nodes_it_wants_and_on_the_card_packs_them_for_its_mesh_once() {
-        use bimcraft_core::engine::Session;
-        use bimcraft_core::view3d::{AZIMUTH, ELEVATION, Scene};
+        use openarchistudio_core::engine::Session;
+        use openarchistudio_core::view3d::{AZIMUTH, ELEVATION, Scene};
         let dir = tempfile::tempdir().unwrap();
         let mut s = Session::new();
         let id = testing::indexed_scan(&mut s, dir.path(), [0.0, 0.0]);

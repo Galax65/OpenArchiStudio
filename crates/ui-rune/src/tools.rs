@@ -1,4 +1,4 @@
-//! The Tools palette's table: BIMCraft's own profile has no ribbon, a column of tools by discipline. Data, no widget. This is the
+//! The Tools palette's table: OpenArchiStudio's own profile has no ribbon, a column of tools by discipline. Data, no widget. This is the
 //! piece of the migration plan that goes to the core first (docs/areas/rune-ui.md, "what stays shared"): a table of tabs, panels and
 //! tools with their command ids and shortcuts that both front ends draw. Here it is a short table of the first tools, kept by id.
 

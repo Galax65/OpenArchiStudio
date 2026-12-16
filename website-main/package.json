@@ -1,7 +1,7 @@
 {
-  "name": "bimcraft-website",
+  "name": "openarchistudio-website",
   "private": true,
-  "description": "BIMCraft's website: static pages and one function that links to the newest GitHub release.",
+  "description": "OpenArchiStudio's website: static pages and one function that links to the newest GitHub release.",
   "type": "module",
   "engines": {
     "node": ">=20"

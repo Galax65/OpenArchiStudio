@@ -35,7 +35,7 @@ pub use local::{LocalShare, probe};
 const FOLDER_FORMAT: u32 = 1;
 const APP: &str = env!("CARGO_PKG_VERSION");
 /// Until FORMAT 21 ships, the package version alone cannot distinguish incompatible builds.
-pub const BUILD: &str = env!("BIMCRAFT_BUILD_ID");
+pub const BUILD: &str = env!("OPENARCHISTUDIO_BUILD_ID");
 const EVERY: u64 = 100;
 const SMALL: u64 = 16 * 1024;
 const ENTRY_LIMIT: u64 = 16 * 1024 * 1024;
@@ -200,7 +200,7 @@ fn log(version: u64) -> String {
     format!("log/{version:020}.json")
 }
 fn project(version: u64) -> String {
-    format!("snapshots/{version:020}.bimc")
+    format!("snapshots/{version:020}.arch")
 }
 fn record(version: u64) -> String {
     format!("snapshots/{version:020}.json")
@@ -330,7 +330,14 @@ impl<S: Share> Folder<S> {
         if meta.head.version != version || meta.head.snapshot != version {
             return Err(format!("central snapshot {version} has the wrong version"));
         }
-        let Some(bytes) = share.read(&project(version), snapshot::LIMIT)? else { return Ok(None) };
+        // Existing central folders keep their original, immutable snapshots.
+        let bytes = match share.read(&project(version), snapshot::LIMIT)? {
+            Some(bytes) => bytes,
+            None => {
+                let Some(bytes) = share.read(&format!("snapshots/{version:020}.bimc"), snapshot::LIMIT)? else { return Ok(None) };
+                bytes
+            }
+        };
         if hash(&bytes) != meta.sha256 {
             return Err(format!("central snapshot {version} failed its SHA-256 check"));
         }

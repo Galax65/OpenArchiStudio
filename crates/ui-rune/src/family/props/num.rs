@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::{Expr, Kind as Holds, Val};
-use bimcraft_core::units::Units;
+use openarchistudio_core::family::{Expr, Kind as Holds, Val};
+use openarchistudio_core::units::Units;
 use serde_json::Value;
 
 use crate::lang::tf;
@@ -59,7 +59,7 @@ pub fn split_top(s: &str) -> Vec<&str> {
 pub fn worth(e: &Expr, values: &BTreeMap<String, Val>) -> Option<f64> {
     match e {
         Expr::Number(x) => Some(*x).filter(|x| x.is_finite()),
-        Expr::Formula(f) => bimcraft_core::family::eval(f, &mut |n| match values.get(n) {
+        Expr::Formula(f) => openarchistudio_core::family::eval(f, &mut |n| match values.get(n) {
             Some(Val::Number(x)) => Ok(*x),
             _ => Err(format!("`{n}` is not a number")),
         })

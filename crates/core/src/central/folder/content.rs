@@ -292,7 +292,7 @@ mod tests {
         let item = json!({"data": [1, 2, 3]});
         let original = delta(
             json!({"images":{"i":item},"pdfs":{"p":item},"clouds":{"c":item},"cads":{"d":item},"families":{"f":item}}),
-            json!({"missing-link.bimc":null,"linked.bimc":"{\"name\":\"A linked model\"}"}),
+            json!({"missing-link.arch":null,"linked.arch":"{\"name\":\"A linked model\"}"}),
         );
         let mut packed = original.clone();
         store(&share, "first", &mut packed).unwrap();
@@ -302,8 +302,8 @@ mod tests {
         assert_eq!(fs::read_dir(root.path().join("files")).unwrap().count(), 2);
         if let Delta::Settings { entries, links, .. } = &packed {
             assert!(entries["images"]["i"]["content"].as_str().unwrap().starts_with("files/"));
-            assert!(links["linked.bimc"].as_deref().unwrap().starts_with("files/"));
-            assert_eq!(links["missing-link.bimc"], None);
+            assert!(links["linked.arch"].as_deref().unwrap().starts_with("files/"));
+            assert_eq!(links["missing-link.arch"], None);
         } else {
             panic!("expected a settings delta");
         }
@@ -364,7 +364,7 @@ mod tests {
         let mut replica = Replica::join(reader.central(), "reader");
         let mut linked = Session::new();
         linked.execute("wall", &json!({"points":[[0,0],[2400,0]]})).unwrap();
-        let name = "links/frame.bimc";
+        let name = "links/frame.arch";
         fs::write(root.path().join(name), snapshot::encode(&linked.model).unwrap()).unwrap();
         writer.submit("writer", 0, Batch::Commands(vec![("link".into(), json!({"path":name}))])).unwrap().unwrap();
         fs::remove_file(root.path().join(name)).unwrap();

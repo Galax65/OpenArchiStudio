@@ -1,7 +1,7 @@
 //! The sheet shown: what its canvas's handlers do to `App`, which asks the sheet's thread (`paper::Paper`) for the picture and takes it
 //! in. As in a section, the selection and the hovered element are the model's: a click on a view of the sheet selects its viewport.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use serde_json::json;
 
 use super::{App, CLICK};

@@ -1,8 +1,8 @@
 //! DWG drawings, as the DXF text the core reads.
 //!
-//! DWG has no permissively licensed reader of BIMCraft's own, so this crate is a bridge: the `acadrust` crate (MPL-2.0, used
+//! DWG has no permissively licensed reader of OpenArchiStudio's own, so this crate is a bridge: the `acadrust` crate (MPL-2.0, used
 //! unmodified as a separate library; its DWG code is ported from ACadSharp, MIT, and follows the Open Design Alliance's
-//! published DWG specification) reads the file, and its DXF writer writes what it read as ASCII DXF, which `bimcraft-core`'s
+//! published DWG specification) reads the file, and its DXF writer writes what it read as ASCII DXF, which `openarchistudio-core`'s
 //! `dxf.rs` reads as it reads any other. Nothing outside this crate sees `acadrust`'s types, and the core never depends on
 //! it: the apps hand a `Session` a DWG reader ([`reader`], the core's `cad::DwgReader`), as the window is handed the Revit reader.
 //!
@@ -37,7 +37,7 @@ pub struct Limits {
 impl Limits {
     /// 128 MB of DWG (the largest real drawing measured was 77 MB), and as much DXF as the core's DXF reader reads
     /// (`dxf::MAX_BYTES`, 512 MB).
-    pub const DEFAULT: Limits = Limits { dwg_bytes: 128 << 20, dxf_bytes: bimcraft_core::dxf::MAX_BYTES };
+    pub const DEFAULT: Limits = Limits { dwg_bytes: 128 << 20, dxf_bytes: openarchistudio_core::dxf::MAX_BYTES };
 }
 
 /// A DWG read: the DXF it became, and notes on what the read left out.
@@ -260,7 +260,7 @@ fn run_child(
 
 /// The DWG reader an app hands its `Session`: this app itself, started as the child that reads one ([`in_child`]). None when
 /// the app can't say where its own program is.
-pub fn reader() -> Option<bimcraft_core::cad::DwgReader> {
+pub fn reader() -> Option<openarchistudio_core::cad::DwgReader> {
     let exe = std::env::current_exe().ok()?;
     Some(std::sync::Arc::new(move |path: &Path| in_child(&exe, path, CHILD_TIME).map(|read| (read.dxf, read.notes))))
 }
@@ -274,7 +274,7 @@ fn drain(stream: impl Read, cap: u64) -> Vec<u8> {
 
 // ---------- Writing ----------
 
-/// The oldest DWG written: AutoCAD 2004 (AC1018). A 2000 DWG has no true colours, which every drawing BIMCraft writes uses.
+/// The oldest DWG written: AutoCAD 2004 (AC1018). A 2000 DWG has no true colours, which every drawing OpenArchiStudio writes uses.
 const OLDEST: acadrust::DxfVersion = acadrust::DxfVersion::AC1018;
 
 /// The DWG the DXF `dxf` becomes, within `limits` (the DXF's size checked before the library reads it, the DWG's after it
@@ -386,7 +386,7 @@ pub struct Dwg {
     exe: std::path::PathBuf,
 }
 
-impl bimcraft_core::export::Format for Dwg {
+impl openarchistudio_core::export::Format for Dwg {
     fn id(&self) -> &'static str {
         "dwg"
     }
@@ -396,26 +396,26 @@ impl bimcraft_core::export::Format for Dwg {
     fn extension(&self) -> &'static str {
         "dwg"
     }
-    fn family(&self) -> bimcraft_core::export::Family {
-        bimcraft_core::export::Family::Line
+    fn family(&self) -> openarchistudio_core::export::Family {
+        openarchistudio_core::export::Family::Line
     }
-    fn status(&self) -> bimcraft_core::export::Status {
-        bimcraft_core::export::Status::Experimental
+    fn status(&self) -> openarchistudio_core::export::Status {
+        openarchistudio_core::export::Status::Experimental
     }
-    fn takes(&self) -> &'static [bimcraft_core::export::Takes] {
-        &[bimcraft_core::export::Takes::Drawing]
+    fn takes(&self) -> &'static [openarchistudio_core::export::Takes] {
+        &[openarchistudio_core::export::Takes::Drawing]
     }
     fn write(
         &self,
-        items: &[bimcraft_core::export::Prepared],
-        options: &bimcraft_core::export::Options,
-        ctx: &bimcraft_core::export::Ctx,
-    ) -> Result<Vec<bimcraft_core::export::Out>, String> {
-        let dxf = bimcraft_core::export::formats::Dxf.write(items, options, ctx)?;
+        items: &[openarchistudio_core::export::Prepared],
+        options: &openarchistudio_core::export::Options,
+        ctx: &openarchistudio_core::export::Ctx,
+    ) -> Result<Vec<openarchistudio_core::export::Out>, String> {
+        let dxf = openarchistudio_core::export::formats::Dxf.write(items, options, ctx)?;
         dxf.into_iter()
             .map(|out| {
                 let bytes = write_in_child(&self.exe, &out.bytes, CHILD_TIME, ctx.cancelled)?;
-                Ok(bimcraft_core::export::Out { suffix: out.suffix, bytes })
+                Ok(openarchistudio_core::export::Out { suffix: out.suffix, bytes })
             })
             .collect()
     }
@@ -423,7 +423,7 @@ impl bimcraft_core::export::Format for Dwg {
 
 /// The DWG writer an app registers with its `Session`'s exports: this app itself, started as the child that writes one. None
 /// when the app can't say where its own program is.
-pub fn writer() -> Option<std::sync::Arc<dyn bimcraft_core::export::Format>> {
+pub fn writer() -> Option<std::sync::Arc<dyn openarchistudio_core::export::Format>> {
     let exe = std::env::current_exe().ok()?;
     Some(std::sync::Arc::new(Dwg { exe }))
 }

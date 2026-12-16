@@ -22,7 +22,7 @@ fn temp(name: &str) -> String {
 
 #[test]
 fn a_parameter_is_made_in_the_table_applied_at_once_and_given_values_in_properties() {
-    use bimcraft_core::model::ParameterKind;
+    use openarchistudio_core::model::ParameterKind;
     let mut h = app(BOX);
     open(&mut h);
     assert!(
@@ -147,7 +147,7 @@ fn an_import_shows_what_it_would_do_asks_what_it_cant_tell_and_then_does_it() {
     let m = &h.state().session.model;
     assert_eq!(m.parameters["Odd"].categories, ["column"]);
     assert_eq!(m.parameters["Rating 2"].categories, ["door"]);
-    assert_eq!(m.library.guid(&bimcraft_core::library::Kind::Parameter, "Rating 2").unwrap().to_string(), other);
+    assert_eq!(m.library.guid(&openarchistudio_core::library::Kind::Parameter, "Rating 2").unwrap().to_string(), other);
     assert_eq!(m.parameter_map["Gizmos"].as_deref(), Some("column"), "kept for next time");
     assert!(h.query_by_label("Parameters: 4   New: 0   Changed: 0   Unchanged: 4   To delete: 0").is_some());
 }
@@ -194,9 +194,12 @@ fn a_dictionary_is_made_filled_and_taken_from_in_the_window() {
     press(&mut h, "Add Checked to Dictionary");
     press(&mut h, "office");
     assert!(h.query_by_label("The checked parameters were added to office.").is_some());
-    let read = bimcraft_core::parameters::table::read_dictionary_file(&path).unwrap();
+    let read = openarchistudio_core::parameters::table::read_dictionary_file(&path).unwrap();
     assert_eq!(read.parameters[0].name, "Fire Rating");
-    assert_eq!(read.parameters[0].guid, h.state().session.model.library.guid(&bimcraft_core::library::Kind::Parameter, "Fire Rating"));
+    assert_eq!(
+        read.parameters[0].guid,
+        h.state().session.model.library.guid(&openarchistudio_core::library::Kind::Parameter, "Fire Rating")
+    );
 
     // Into another project, from the dictionary's own table.
     let mut other = app(BOX);
@@ -211,7 +214,7 @@ fn a_dictionary_is_made_filled_and_taken_from_in_the_window() {
     press(&mut other, "Import");
     let m = &other.state().session.model;
     assert_eq!(m.parameters["Fire Rating"].dictionary.as_deref(), Some("office"));
-    assert_eq!(m.library.guid(&bimcraft_core::library::Kind::Parameter, "Fire Rating"), read.parameters[0].guid);
+    assert_eq!(m.library.guid(&openarchistudio_core::library::Kind::Parameter, "Fire Rating"), read.parameters[0].guid);
     press(&mut other, "Parameters");
     assert!(other.query_by_label("Shared: office").is_some(), "the table says so");
 }
@@ -249,7 +252,7 @@ fn pick_in(h: &mut Harness<BimApp>, combo: &str, option: &str) {
 
 #[test]
 fn a_parameter_made_a_type_s_is_wiped_off_elements_and_set_in_type_properties() {
-    use bimcraft_core::model::Scope;
+    use openarchistudio_core::model::Scope;
     let mut h = app(BOX);
     let wall = ids(&h, "wall")[0];
     h.state_mut().run("parameter", json!({"name": "Rating", "categories": ["wall"]}));
@@ -269,7 +272,7 @@ fn a_parameter_made_a_type_s_is_wiped_off_elements_and_set_in_type_properties() 
     press(&mut h, "Edit Type");
     type_role(&mut h, Role::TextInput, "Rating", "EI60");
     press(&mut h, "OK");
-    assert_eq!(bimcraft_core::schedule::field_text(&h.state().session.model, wall, "Rating").as_deref(), Some("EI60"));
+    assert_eq!(openarchistudio_core::schedule::field_text(&h.state().session.model, wall, "Rating").as_deref(), Some("EI60"));
     key(&mut h, Key::Escape);
 
     // And back: each type's value comes down to its elements.
@@ -283,7 +286,7 @@ fn a_parameter_made_a_type_s_is_wiped_off_elements_and_set_in_type_properties() 
 #[test]
 fn many_categories_break_onto_new_lines_and_the_window_stays_its_width() {
     let mut h = app(BOX);
-    let all: Vec<&str> = bimcraft_core::model::PARAMETER_CATEGORIES.to_vec();
+    let all: Vec<&str> = openarchistudio_core::model::PARAMETER_CATEGORIES.to_vec();
     h.state_mut().run("parameter", json!({"name": "Few", "categories": ["wall"]}));
     open(&mut h);
     let right = |h: &Harness<BimApp>| h.get_by_role_and_label(Role::Button, "Close").rect().right();
@@ -321,7 +324,7 @@ fn two_families(h: &mut Harness<BimApp>) {
 
 #[test]
 fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
-    use bimcraft_core::family::Val;
+    use openarchistudio_core::family::Val;
     let mut h = app(BOX);
     two_families(&mut h);
     h.state_mut().run("parameter", json!({"name": "Code", "kind": "text", "categories": ["component"]}));
@@ -349,7 +352,7 @@ fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
             assert_eq!(f.values(ty, &Default::default()).unwrap()["Mark"], Val::Text("M1".into()), "{family} {ty}: on every type");
         }
         let code = f.parameters.iter().find(|q| q.name == "Code").unwrap();
-        assert_eq!(code.shared, m.library.guid(&bimcraft_core::library::Kind::Parameter, "Code"));
+        assert_eq!(code.shared, m.library.guid(&openarchistudio_core::library::Kind::Parameter, "Code"));
     }
     assert!(h.query_by_label("Families checked: 2   Parameters to create: 0").is_some(), "the table is empty again");
     press(&mut h, "Clear");
@@ -358,7 +361,7 @@ fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
 
 #[test]
 fn a_dictionary_s_parameter_is_edited_saved_as_a_revision_and_pushed_to_the_project() {
-    use bimcraft_core::model::Scope;
+    use openarchistudio_core::model::Scope;
     let path = temp("office.bimparams");
     let mut h = app(BOX);
     h.state_mut().run("dictionary", json!({"path": path, "add": [{"name": "Code", "kind": "text", "categories": ["wall"]}]}));
@@ -375,7 +378,7 @@ fn a_dictionary_s_parameter_is_edited_saved_as_a_revision_and_pushed_to_the_proj
     key(&mut h, Key::Escape);
     pick_in(&mut h, "Instance or Type of Code", "Type");
     press(&mut h, "Save Dictionary");
-    let read = bimcraft_core::parameters::table::read_dictionary_file(&path).unwrap();
+    let read = openarchistudio_core::parameters::table::read_dictionary_file(&path).unwrap();
     assert_eq!(read.revision, 2);
     assert_eq!(read.parameters[0].categories, vec!["floor", "wall"]);
     assert_eq!(read.parameters[0].scope, Some(Scope::Type));
@@ -393,7 +396,7 @@ fn a_dictionary_s_parameter_is_edited_saved_as_a_revision_and_pushed_to_the_proj
 
 #[test]
 fn an_import_shows_instance_or_type_and_lets_it_be_picked_row_by_row_or_for_all() {
-    use bimcraft_core::model::Scope;
+    use openarchistudio_core::model::Scope;
     let path = temp("rows.csv");
     std::fs::write(&path, "Name,Kind,Categories\nOne,text,wall\nTwo,text,wall\nThree,text,wall\n").unwrap();
     let mut h = app(BOX);
@@ -453,7 +456,7 @@ fn dictionaries_stay_loaded_after_the_window_closes_and_one_is_picked_from_a_dro
     key(&mut h, Key::Escape);
     assert!(h.get_by_role_and_label(Role::RadioButton, "Use two").accesskit_node().is_disabled(), "not while there are changes to save");
     press(&mut h, "Save Dictionary");
-    let read = bimcraft_core::parameters::table::read_dictionary_file(&one).unwrap();
+    let read = openarchistudio_core::parameters::table::read_dictionary_file(&one).unwrap();
     assert_eq!(read.parameters[0].categories, vec!["floor", "wall"]);
     press(&mut h, "Edit");
     pick(&mut h, Role::CheckBox, "Check Parameter 1");
@@ -475,7 +478,7 @@ fn a_dictionary_s_group_values_are_picked_in_its_table_and_greyed_for_a_type_par
     h.run();
     pick_in(&mut h, "Group values of Code", "Vary by group instance");
     press(&mut h, "Save Dictionary");
-    let read = bimcraft_core::parameters::table::read_dictionary_file(&path).unwrap();
+    let read = openarchistudio_core::parameters::table::read_dictionary_file(&path).unwrap();
     assert_eq!(read.parameters[0].vary_by_group, Some(true));
     pick(&mut h, Role::CheckBox, "Check Code");
     press(&mut h, "Add Checked to Project");
@@ -555,7 +558,7 @@ fn add_checked_to_dictionary_waits_for_a_dictionary_and_for_something_checked() 
 
 #[test]
 fn a_room_type_gets_a_type_parameter_from_the_window_and_its_value_in_type_properties() {
-    use bimcraft_core::model::Scope;
+    use openarchistudio_core::model::Scope;
     let mut h = app(&format!("{BOX}\nroom {{\"point\": [4000, 3000]}}"));
     let room = ids(&h, "room")[0];
     h.state_mut().run("parameter", json!({"name": "Cleaning", "categories": ["room"]}));
@@ -570,13 +573,13 @@ fn a_room_type_gets_a_type_parameter_from_the_window_and_its_value_in_type_prope
     press(&mut h, "Edit Type");
     type_role(&mut h, Role::TextInput, "Cleaning", "Daily");
     press(&mut h, "OK");
-    assert_eq!(bimcraft_core::schedule::field_text(&h.state().session.model, room, "Cleaning").as_deref(), Some("Daily"));
+    assert_eq!(openarchistudio_core::schedule::field_text(&h.state().session.model, room, "Cleaning").as_deref(), Some("Daily"));
 }
 
-/// Project Parameters' pages in the three looks, to look at: run with `BIMCRAFT_PARAMETERS_UI_DUMP` a folder.
+/// Project Parameters' pages in the three looks, to look at: run with `OPENARCHISTUDIO_PARAMETERS_UI_DUMP` a folder.
 #[test]
 fn project_parameters_pages_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_PARAMETERS_UI_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_PARAMETERS_UI_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let dictionary = std::path::Path::new(&folder).join("office.bimparams").to_string_lossy().into_owned();
     let _ = std::fs::remove_file(&dictionary);
@@ -632,7 +635,7 @@ fn the_categories_tab_lists_every_category_in_three_columns_without_scrolling() 
     let at = |h: &Harness<BimApp>, n: &str| h.get_by_role_and_label(Role::CheckBox, n).rect();
     let (walls, floors, ceilings) = (at(&h, "Walls"), at(&h, "Floors"), at(&h, "Ceilings"));
     assert!((walls.top() - floors.top()).abs() < 1.0 && (walls.top() - ceilings.top()).abs() < 1.0, "three in a row");
-    let names: Vec<String> = bimcraft_core::model::PARAMETER_CATEGORIES.iter().map(|c| crate::lang::category(c, true)).collect();
+    let names: Vec<String> = openarchistudio_core::model::PARAMETER_CATEGORIES.iter().map(|c| crate::lang::category(c, true)).collect();
     let last = at(&h, names.last().unwrap());
     let close = h.get_by_role_and_label(Role::Button, "Close").rect();
     assert!(last.bottom() < close.top() - 40.0, "the last one shows without scrolling: {last:?}, Close at {close:?}");

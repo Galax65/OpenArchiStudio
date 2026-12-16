@@ -4,9 +4,9 @@
 //! a minus) and, once it has something, takes everything after it, a unit, feet and inches or a fraction, which `Units::parse` reads.
 //! The pure part: what is typed, and the point it makes.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{MAX_COORD, TOL};
-use bimcraft_core::units::Units;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{MAX_COORD, TOL};
+use openarchistudio_core::units::Units;
 
 use crate::lang::{t, tf};
 

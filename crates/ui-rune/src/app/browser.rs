@@ -2,7 +2,7 @@
 //! Properties; a linked model is selected), the tab, and the right-click menu with what its items do. What the browser lists, and the
 //! search, are `views.rs`; the elements are `ui/browser.rs`.
 
-use bimcraft_core::ids::Id;
+use openarchistudio_core::ids::Id;
 use serde_json::json;
 
 use super::App;

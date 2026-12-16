@@ -1,6 +1,6 @@
 //! The swap banner on screen, headless: a reading given to the app, the banner read back and its Dismiss pressed.
 
-use bimcraft_core::memory::Pressure;
+use openarchistudio_core::memory::Pressure;
 use rune::{Env, Runtime};
 
 use super::view;

@@ -1,5 +1,5 @@
 //! The map an area is picked on: a window with OpenStreetMap's map in it, to drag and zoom, where a drag draws the box to fetch (Pick
-//! on Map in the area box). The site's own place is Manage > Location's. What it draws is `bimcraft_core::map`'s: this file is the
+//! on Map in the area box). The site's own place is Manage > Location's. What it draws is `openarchistudio_core::map`'s: this file is the
 //! window, the tile loader and the pictures.
 //!
 //! Tiles come from the fetcher the session holds (`GeoSource::tile`), two at a time on threads of their own, and only the ones the
@@ -12,13 +12,13 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::geo::parse_coordinates;
-use bimcraft_core::geo::{Bbox, Fetcher, MAX_FETCH_AREA_KM2, Tile};
-use bimcraft_core::map::{MapView, TileKey, box_note};
 use egui::{
     Align, Align2, Button, Color32, ColorImage, Context, FontId, Id as UiId, Layout, PointerButton, Pos2, Rect, RichText, Sense, Stroke,
     StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
+use openarchistudio_core::geo::parse_coordinates;
+use openarchistudio_core::geo::{Bbox, Fetcher, MAX_FETCH_AREA_KM2, Tile};
+use openarchistudio_core::map::{MapView, TileKey, box_note};
 
 use crate::BimApp;
 use crate::lang::{t, tf};
@@ -189,7 +189,7 @@ impl BimApp {
 
     /// Opens the map to pick a box (for the area box), at what the box holds already, or at the site's place, or at the world.
     pub(crate) fn open_map(&mut self, pick: Pick) {
-        let origin = bimcraft_core::geo::Projector::of(&self.session.model).and_then(|p| p.origin()).ok();
+        let origin = openarchistudio_core::geo::Projector::of(&self.session.model).and_then(|p| p.origin()).ok();
         let world = MapView::new(10.0, 30.0, 2.0);
         let size = (720.0, f64::from(HEIGHT));
         let typed = |s: &str| crate::properties::number(s);

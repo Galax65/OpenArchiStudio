@@ -4,16 +4,16 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_core::lines::{LinePattern, LineStyle, SOLID, Segment};
-use bimcraft_core::model::Model;
-use bimcraft_core::pen::{MAX_PEN, Pen};
 use egui::{
     Align, Button, ComboBox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, Sense, TextEdit, Ui, WidgetInfo, WidgetType, vec2,
 };
+use openarchistudio_core::lines::{LinePattern, LineStyle, SOLID, Segment};
+use openarchistudio_core::model::Model;
+use openarchistudio_core::pen::{MAX_PEN, Pen};
 use serde_json::{Value, json};
 
 use crate::graphics::pen_name;
@@ -327,7 +327,7 @@ impl BimApp {
         let Some(mut d) = self.line_styles_dialog.take() else { return };
         let (mut ok, mut apply, mut cancel) = (false, false, false);
         let editing = d.creator.is_some();
-        let drawn = bimcraft_core::lines::make::from_drawn(&self.session.model, &self.selection);
+        let drawn = openarchistudio_core::lines::make::from_drawn(&self.session.model, &self.selection);
         let r = Modal::new(UiId::new("line-styles"), t("Line Styles")).width(640.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 if editing {
@@ -430,7 +430,7 @@ impl BimApp {
     pub(crate) fn line_style_options(&mut self, ui: &mut Ui) {
         let m = &self.session.model;
         if !m.line_styles.contains_key(&self.line_style) {
-            self.line_style = bimcraft_core::lines::default_style(&m.line_styles, m.language).cloned().unwrap_or_default();
+            self.line_style = openarchistudio_core::lines::default_style(&m.line_styles, m.language).cloned().unwrap_or_default();
         }
         let l = ui.label(t("Line Style:"));
         let c = ComboBox::from_id_salt("detail-line-style").selected_text(&self.line_style).width(160.0).show_ui(ui, |ui| {

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="297mm" height="210mm" viewBox="0 0 1122.52 793.7">
-<title>BIMCraft icon cut sheet</title>
+<title>OpenArchiStudio icon cut sheet</title>
 <defs>
 <g id="wall-32">
 <g fill="none" stroke="#353535" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
@@ -408,7 +408,7 @@
 </g>
 </defs>
 <rect x="0" y="0" width="1122.52" height="793.7" rx="0" fill="white"/>
-<text x="42" y="43" text-anchor="start" font-family="Adwaita Sans, sans-serif" font-size="26" font-weight="650" letter-spacing="0" fill="#2d3630">BIMCraft   /   Modeling tools</text>
+<text x="42" y="43" text-anchor="start" font-family="Adwaita Sans, sans-serif" font-size="26" font-weight="650" letter-spacing="0" fill="#2d3630">OpenArchiStudio   /   Modeling tools</text>
 <text x="42" y="70" text-anchor="start" font-family="Adwaita Sans, sans-serif" font-size="19" font-weight="500" letter-spacing="0" fill="#446453">Icon cut sheet</text>
 <text x="1080" y="43" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="12" font-weight="400" letter-spacing="0" fill="#526058">A4 landscape   /   Print at 100%</text>
 <text x="1080" y="69" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="12" font-weight="400" letter-spacing="0" fill="#526058">Upper pair at 2×   ·   Lower pair at 1×</text>
@@ -578,5 +578,5 @@
 <text x="939" y="710" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="0" fill="#526058">32 px</text>
 <text x="1027" y="710" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="10" font-weight="400" letter-spacing="0" fill="#526058">16 px</text>
 <text x="42" y="762" text-anchor="start" font-family="Adwaita Sans, sans-serif" font-size="11" font-weight="400" letter-spacing="0" fill="#526058">Thin rules mark the card edges.</text>
-<text x="1082" y="762" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400" letter-spacing="0" fill="#526058">BIMCraft  /  Icon study</text>
+<text x="1082" y="762" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="11" font-weight="400" letter-spacing="0" fill="#526058">OpenArchiStudio  /  Icon study</text>
 </svg>

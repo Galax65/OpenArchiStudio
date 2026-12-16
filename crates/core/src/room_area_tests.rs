@@ -56,7 +56,7 @@ fn the_setting_is_saved_and_a_file_without_it_reads_as_centre() {
     let mut s = Session::new();
     box_with_room(&mut s);
     run(&mut s, "room_area", json!({"at": "finish"}));
-    let path = std::env::temp_dir().join(format!("bimcraft-test-{}-room-area.bimcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-test-{}-room-area.arch", std::process::id()));
     run(&mut s, "save", json!({"path": path}));
     let mut t = Session::new();
     run(&mut t, "open", json!({"path": path}));
@@ -139,7 +139,7 @@ fn a_walls_room_measurement_is_saved_with_the_project() {
     run(&mut s, "room_area", json!({"at": "wall"}));
     let (long, _) = walls(&mut s).into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
     run(&mut s, "modify", json!({"id": long, "room_area": "finish"}));
-    let path = std::env::temp_dir().join(format!("bimcraft-test-{}-wall-area.bimcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-test-{}-wall-area.arch", std::process::id()));
     run(&mut s, "save", json!({"path": path}));
     let mut t = Session::new();
     run(&mut t, "open", json!({"path": path}));

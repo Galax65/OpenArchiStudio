@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::TryRecvError;
 
-use bimcraft_i18n::msg;
-use bimcraft_plugin::{Broken, Entry, Level, Plugin, Plugins, Status, UpdateRecord, UpdateSettings, update};
 use egui::{Align, Context, Id as UiId, Label, Layout, RichText, ScrollArea, Ui};
+use openarchistudio_i18n::msg;
+use openarchistudio_plugin::{Broken, Entry, Level, Plugin, Plugins, Status, UpdateRecord, UpdateSettings, update};
 
 use crate::markdown::{self, Document};
 use crate::popup::Modal;
@@ -398,7 +398,7 @@ impl BimApp {
         }
     }
 
-    /// A plugin tab that is open while the folder is read again gives way to BIMCraft's own: its index may name another tab
+    /// A plugin tab that is open while the folder is read again gives way to OpenArchiStudio's own: its index may name another tab
     /// now, or none.
     fn leave_a_gone_plugin_tab(&mut self) {
         if matches!(self.tab, Tab::Plugin(_)) {
@@ -469,7 +469,7 @@ impl BimApp {
     }
 
     /// A loaded plugin's function, by its command id.
-    fn plugin_function(&self, id: &str) -> Option<bimcraft_plugin::Function> {
+    fn plugin_function(&self, id: &str) -> Option<openarchistudio_plugin::Function> {
         let (plugin, function) = id.strip_prefix("plugin:")?.split_once(':')?;
         let p = self.plugins.plugins.iter().find(|p| p.manifest.id == plugin && p.status.is_loaded())?;
         p.manifest.functions.iter().find(|f| f.id == function).cloned()
@@ -739,7 +739,7 @@ struct ViewFacts {
 
 impl PluginView {
     fn of(p: &Plugin, facts: ViewFacts) -> PluginView {
-        let host = p.manifest.update_feed().map(|u| bimcraft_update::net::host_of(&u.feed)).unwrap_or_default();
+        let host = p.manifest.update_feed().map(|u| openarchistudio_update::net::host_of(&u.feed)).unwrap_or_default();
         let key = p.manifest.update.as_ref().map(|u| short_key(u.key())).unwrap_or_default();
         PluginView {
             id: p.manifest.id.clone(),

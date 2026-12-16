@@ -1,6 +1,6 @@
 //! Show as Underlay through the app, with no window: the engine keeps the underlay with the view, and the plan on screen draws it.
 
-use bimcraft_core::underlay;
+use openarchistudio_core::underlay;
 use serde_json::json;
 
 use crate::app::App;

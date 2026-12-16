@@ -1,5 +1,5 @@
 //! Custom paper is checked in saved PDFs and actual PNG headers, including its bounds.
-use bimcraft_core::engine::Session;
+use openarchistudio_core::engine::Session;
 use serde_json::json;
 
 fn save_pdf(session: &mut Session, path: &std::path::Path) -> Result<Vec<u8>, String> {
@@ -39,7 +39,7 @@ fn custom_paper_keeps_its_order_and_exact_media_box_after_reopening() {
         let text = String::from_utf8_lossy(&bytes);
         assert_eq!(text.matches("/MediaBox").count(), 1);
         assert!(media_box_is(&text, points), "{size}");
-        let file = dir.path().join("custom.bimcraft");
+        let file = dir.path().join("custom.arch");
         session.execute("save", &json!({"path": file})).unwrap();
         let mut reopened = Session::new();
         reopened.execute("open", &json!({"path": file})).unwrap();
@@ -116,12 +116,12 @@ fn custom_paper_with_a_title_block_is_its_types_and_with_none_the_sheets_own() {
     // it, as small as custom paper goes. What the family draws there is the family's to fit.
     let mut session = Session::new();
     let id = session.execute("sheet", &json!({"size": "150x100", "number": "S1"})).unwrap()["id"].as_u64().unwrap();
-    assert_eq!(session.model.sheet_paper(id), Some(bimcraft_core::geom::P2(150.0, 100.0)));
+    assert_eq!(session.model.sheet_paper(id), Some(openarchistudio_core::geom::P2(150.0, 100.0)));
     let (_, a) = session.model.title_block_on(id).unwrap();
     let ty = a.type_name.clone();
     let family = a.family.clone();
     assert!(session.model.families[&family].types.contains_key(&ty), "{ty}");
     // With none, its own paper, however small custom paper goes.
     let none = session.execute("sheet", &json!({"size": "100x100", "title_block": "none"})).unwrap()["id"].as_u64().unwrap();
-    assert_eq!(session.model.sheet_paper(none), Some(bimcraft_core::geom::P2(100.0, 100.0)));
+    assert_eq!(session.model.sheet_paper(none), Some(openarchistudio_core::geom::P2(100.0, 100.0)));
 }

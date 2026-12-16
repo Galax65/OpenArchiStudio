@@ -4,8 +4,8 @@
 //! a labelled one measures one segment, a reference must be parallel to the dimension's, a lock or EQ isn't lost silently.
 use super::family_views::{click_family, editor, open, view};
 use super::*;
-use bimcraft_core::family::DimRef;
-use bimcraft_core::family::views::Which;
+use openarchistudio_core::family::DimRef;
+use openarchistudio_core::family::views::Which;
 
 const LEFT: &str = "11111111-1111-4111-8111-000000000001";
 const RIGHT: &str = "11111111-1111-4111-8111-000000000002";
@@ -31,7 +31,7 @@ fn dim(refs: &[&str], more: &str) -> String {
     format!(r#"{{"refs": [{}], "at": [0, -700, 0]{more}}}"#, refs.join(", "))
 }
 
-fn g(s: &str) -> bimcraft_core::ids::Guid {
+fn g(s: &str) -> openarchistudio_core::ids::Guid {
     serde_json::from_value(json!(s)).unwrap()
 }
 
@@ -162,7 +162,7 @@ fn ew_takes_a_forms_end_and_works_in_an_elevation() {
     assert!(matches!(r[1], DimRef::Form(..)), "{r:?}");
     // Front: the planes seen edge on, the dimension along x below the level.
     let front = format!(r#"{{"refs": [{}, {}], "at": [0, 0, -700], "view": "front"}}"#, plane(LEFT), plane(RIGHT));
-    let mut h = editing_in(&front, Which::Elevation(bimcraft_core::family::views::Side::Front), [200.0, 0.0, -700.0]);
+    let mut h = editing_in(&front, Which::Elevation(openarchistudio_core::family::views::Side::Front), [200.0, 0.0, -700.0]);
     click_family(&mut h, [0.0, 0.0, 600.0]);
     assert_eq!(refs(&h), planes(&[LEFT, CENTER_LR, RIGHT]));
 }

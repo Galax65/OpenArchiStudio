@@ -1,5 +1,5 @@
 //! The clipboard in the window: Copy to Clipboard and Cut keep the selection as the core's text (`copy_to_clipboard`, `cut_to_clipboard`),
-//! on the system clipboard so another BIMCraft window pastes it, and in this window too for a system clipboard that has lost it; Paste
+//! on the system clipboard so another OpenArchiStudio window pastes it, and in this window too for a system clipboard that has lost it; Paste
 //! places it (`paste`): by hand in a plan (a click puts the middle of the copy down), or Aligned, to the same place, to the view on
 //! screen, to the levels or the views a dialog lists. The system clipboard is the window's to reach (`ui::clipboard_io`, which has the
 //! `Tx`): what is to go on it waits in `clip_out`, and a paste asks for it by `paste_asked`. After egui's `clipboard.rs`; the logic with
@@ -7,8 +7,8 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::clipboard as core_clip;
-use bimcraft_core::ids::Id;
+use openarchistudio_core::clipboard as core_clip;
+use openarchistudio_core::ids::Id;
 use serde_json::{Value, json};
 
 use super::App;
@@ -65,7 +65,7 @@ impl App {
         self.paste_asked.take()
     }
 
-    /// A paste of `text` (the system clipboard's; none, or not BIMCraft's: this window's own copy), placed as `mode` says.
+    /// A paste of `text` (the system clipboard's; none, or not OpenArchiStudio's: this window's own copy), placed as `mode` says.
     pub fn pasted_text(&mut self, text: Option<String>, mode: Mode) {
         let text = match text {
             Some(text) if core_clip::is_clipboard(&text) => Some(text),

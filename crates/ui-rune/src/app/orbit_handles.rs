@@ -1,13 +1,13 @@
-//! The handles of the wall or column selected alone in a 3D view (`bimcraft_core::handles`, egui's `orbit.rs`): a wall's two ends and an
+//! The handles of the wall or column selected alone in a 3D view (`openarchistudio_core::handles`, egui's `orbit.rs`): a wall's two ends and an
 //! arrow-less square on its top and its base, a column's place and its top and base. A press on one takes it; a drag moves it, over the plane
 //! of its height for the ends and the place, up or down its plumb line (landing on a level within reach) for a top or a base, and the
 //! element is drawn as it would stand; let go, the core's command for that move runs (`handles::command`: `move` or `modify`, one undo
 //! step). Not here: the snaps a plan lends the ends (the pointer's own place, to 10 mm), the level and window handles, and the work plane's
 //! surface under a handle. A child of `app` so it reaches the private handlers.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::handles::{self, Handle};
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::handles::{self, Handle};
+use openarchistudio_core::view3d::P3;
 
 use super::App;
 use crate::orbit::HandleHold;

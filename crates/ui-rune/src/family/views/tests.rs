@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::Category;
-use bimcraft_core::family::views::Side;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::views::Side;
 
 use super::*;
 use crate::family::{DocId, FamilyDoc};

@@ -1,4 +1,4 @@
-use bimcraft_core::engine::Session;
+use openarchistudio_core::engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, command: &str, args: Value) -> Result<Value, String> {

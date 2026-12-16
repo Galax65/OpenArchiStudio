@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use bimcraft_core::files;
-use bimcraft_i18n::msg;
 use egui::{Button, Context, Id as UiId, Layout, RichText, ScrollArea, Ui, vec2};
+use openarchistudio_core::files;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -22,7 +22,7 @@ pub const MAX_KEPT: usize = 200;
 /// One file over this isn't ours, and is ignored.
 const MAX_FILE: u64 = 256 << 10;
 use crate::{icons::Icon, objects::controls};
-use bimcraft_core::{language::Language, model::StorySettings};
+use openarchistudio_core::{language::Language, model::StorySettings};
 
 #[derive(Default)]
 pub(crate) struct Draft {

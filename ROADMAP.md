@@ -1,11 +1,10 @@
-# BIMCraft roadmap
+# OpenArchiStudio roadmap
 
-BIMCraft is a clean-room building information modeler in pure Rust. It follows the workflow of the established BIM tools,
+OpenArchiStudio is a clean-room building information modeler in pure Rust. It follows the workflow of the established BIM tools,
 Revit among them, but it shares no content or text with any of them, and reads Revit's own files only under the fence in
 principle 5. This roadmap is based on what the
 code does today: what is missing, and the order that makes sense to build it in. What works now is in
-[docs/status.md](docs/status.md), and the rules every change follows are in [CLAUDE.md](CLAUDE.md). Ideas not scheduled yet, from
-other BIM tools and users' wishes, are discussed in [Discussions](https://github.com/IPedrax/BIMCraft/discussions/categories/ideas).
+[docs/status.md](docs/status.md), and the rules every change follows are in [CLAUDE.md](CLAUDE.md).
 
 Sizes are rough effort for one developer working with agents: **S** a few days, **M** one to two weeks, **L** a month,
 **XL** several months. There are no calendar dates. A release ships when its exit criteria are met.
@@ -20,8 +19,8 @@ Sizes are rough effort for one developer working with agents: **S** a few days, 
   Editor, adaptive families), textures by material or from a picture, Paint, favorites kept for every project, model and
   detail groups, copy and paste, project templates, Co-Work, the AI assistant, plugins and PyAddins, and packages for Windows,
   Linux (AppImage, Flatpak, deb, rpm, Arch, tarball, riscv64) and macOS. Auto-update from GitHub releases is done for the Windows installer's copy, an AppImage and the macOS app.
-- **The file** is a `.bimc` project (compact JSON, or zipped with Compressed save) with a `format` version (21 now): an
-  older file, `.bimcraft` and `.json` ones too, is migrated on open, and a newer one is refused, saying so. A field this
+- **The file** is an `.arch` project (compact JSON, or zipped with Compressed save) with a `format` version (21 now): an
+  older file, `.arch` and `.json` ones too, is migrated on open, and a newer one is refused, saying so. A field this
   version doesn't know (a newer one's, in the same format) is left out and named, and the rest opens; commands still refuse
   a key they don't know.
 - **Ids and GUIDs**, as Revit's ElementId and UniqueId: every element, every library entry (types, materials, families,
@@ -48,7 +47,7 @@ Sizes are rough effort for one developer working with agents: **S** a few days, 
 2. **A complete single-user architectural workflow before new disciplines.** Someone should be able to take a small
    building from concept to a printed set (curtain walls, detailing, area plans, revisions) before structure or MEP begins.
 3. **Agents are first-class.** Every release adds to the API in step with the UI, because the command architecture makes
-   that cheap and it is what sets BIMCraft apart.
+   that cheap and it is what sets OpenArchiStudio apart.
 4. **The rules stay.** Everything is a command, validation lives in `Model::check`, the core has no UI, tests come first
    and nothing panics. A feature lands as commands with tests, then as a tool.
 5. **Clean room.** File formats come from public specifications (IFC, DXF, gbXML, BCF, glTF), and a format with no public
@@ -131,7 +130,7 @@ The goal is a printable, coordinated drawing set.
 | Keynotes from a user-supplied keynote table (no bundled third-party data) | M |
 
 **Exit criteria**: a small house's permit set (plans, reflected ceiling plans, sections, elevations, details, schedules,
-an area plan and the revision history) prints from BIMCraft alone.
+an area plan and the revision history) prints from OpenArchiStudio alone.
 
 ### 0.8: Families and content, the rest
 
@@ -150,7 +149,7 @@ left is mostly content.
 | ~~Visibility per view direction and detail level for a family's forms and symbols~~: done | M |
 | Sections that cut family forms: done for doors, windows, casework, generic models, equipment, racks and pipe fittings and accessories (poché in the form's own shape, holes left open); furniture and fixtures are shown beyond the cut, as in Revit; left: a form's material's cut pattern in place of poché | S |
 | A starter content library: original, openly licensed (CC0 or CC-BY) doors, windows, furniture, casework, fixtures and profiles (32 families ship today: furniture, casework, doors, windows, and the Plumbing, Electrical, SPDA and Data tabs' fixtures) | L (ongoing) |
-| A curated GitHub repository of openly licensed families, browsed, previewed and loaded from inside BIMCraft (search, categories, thumbnails, versions). Clean-room content only, checked before it's accepted; the download goes through the same rules as the updater (capped, digest-checked, never run) | M |
+| A curated GitHub repository of openly licensed families, browsed, previewed and loaded from inside OpenArchiStudio (search, categories, thumbnails, versions). Clean-room content only, checked before it's accepted; the download goes through the same rules as the updater (capped, digest-checked, never run) | M |
 | Material roughness for the 3D view (textures are done; materials' surface and cut patterns as the project's fill patterns: done) | M |
 
 **Exit criteria**: a user draws a parametric window in the family editor, places it, flexes its types, and it schedules
@@ -159,17 +158,17 @@ and exports to IFC correctly. Met: `crates/ui-egui/src/tests/family_exit.rs` doe
 
 ### 0.9: Interoperability
 
-The goal is that BIMCraft fits into a mixed-software office.
+The goal is that OpenArchiStudio fits into a mixed-software office.
 
 | Item | Size | Notes |
 |---|---|---|
 | ~~DXF import (as a link or underlay in a view) and DXF export of views and sheets~~ | L | Import done: `import_cad`, `cad_layers`, `reload_cad` and `cad_query`, Insert > Import CAD and Link CAD, Visibility/Graphics' Imported Categories ([docs/areas/cad-import.md](docs/areas/cad-import.md)). Export done: DXF of any view or sheet, and DWG through the same writer (experimental) ([export](docs/areas/export.md)); ~~images and PDFs placed in plans~~ are done (`image`, Insert > Image and Insert > PDF); exploding an import into detail lines is still to come. DWG comes in through acadrust (MPL-2.0, unmodified; section 6). Use the public DXF reference |
 | DWG and DXF export setups as Revit's (Modify DWG/DXF Export Setup) | L | Today a view or sheet goes out as one model-space drawing: a layer a category, true colours with their nearest index, pens as lineweights, dashes as linetypes, and every fill a solid HATCH with a pattern's lines exploded into lines. To come, as named setups kept in the project and picked in File > Export: **layers** by category and subcategory, cut and projection apart, from an editable table or a standard (AIA, ISO 13567, BS 1192), and overrides by view filter; **colours** by layer, by index or true colour; **linetypes** from the line patterns, with LTSCALE and paper-space scaling; **lineweights** from the pens by a table; **hatches** as real HATCH patterns from the fill patterns (a `.pat` written alongside), not exploded lines, and solid fills only where the view fills; **text** as TEXT and MTEXT in a chosen font rather than strokes; **units** and **coordinates** (internal, Project Base Point, survey, shared); **solids** of a 3D view as polymeshes or ACIS; **sheets** in paper space with each view in a viewport, or as external references; the **version** (2000 to 2018); rooms and areas as closed polylines; and the setup's report of what was mapped. A DWG that AutoCAD and BricsCAD open without an audit fix is the test |
 | Print and export: File > Export… (Ctrl+P) | M | Done: every format, a page preview, extents (all of a view or a region drawn in it), colour, greyscale or black and white for drawings of every format, a paper of its own size, printing to a system printer (CUPS; Windows through the PDF reader's PrintTo, untested), and PDF settings: PDF/A-1b, 2b, 2u, 3b and 4 checked by krilla as written, version, vector or raster pages, cut marks on tiled pages, title and author; a list of pages typed; print sets (Revit's View/Sheet Sets) made in their window or from views picked in the Project Browser; the Publisher (File > Export > Publisher…): publishing sets saved in the project, folders of print sets each written as a format, file names from parameters, sets passed between projects as XML ([export](docs/areas/export.md)). Left: in the Publisher, a tree of nested folders, a set sent to a printer and a page preview in an entry's settings; print setups saved in the project, a print preview of several sheets, PDF layers by category, and PDF/A-3 with the IFC attached |
-| Revit `.rvt` reader, in three parts, all done: the container, metadata and element inventory (`bimcraft-cli info`); the elements into the model (levels, walls, floors, ceilings, doors, windows, columns, rooms and roofs, through `run`, `convert` and the MCP `open`); File > Open in the desktop (a thread of its own, a report of what was left out) | L | Read only under the fence in [docs/rvt-provenance.md](docs/rvt-provenance.md); `crates/rvt`, Apache-2.0 only. IFC stays the way out. ~~Curtain walls~~ come in with their panels and mullions (curved ones are left out). Left in the import: sloped floors and roofs by footprint, roofs by extrusion that are not a straight-line profile, a column's section shape, stairs and railings, groups, door swings, the join lists, and names for the categories `info` prints as bare ids (no table of Autodesk's `BuiltInCategory` values to check against a file was found). The desktop cannot cancel an import in flight |
-| ~~Linked models: other `.bimcraft` and IFC files as references, positioned shared or origin to origin~~ | L | Done: `link` and `reload`, Manage > Link Model, a Linked Models group in the Project Browser; positioned origin to origin, base point to base point or by shared coordinates (PR #284). Links in sections' cut poché by category, a link's own view overrides, hiding or unloading one in a view, and nested links are still to come (issue #36) |
+| Revit `.rvt` reader, in three parts, all done: the container, metadata and element inventory (`openarchistudio-cli info`); the elements into the model (levels, walls, floors, ceilings, doors, windows, columns, rooms and roofs, through `run`, `convert` and the MCP `open`); File > Open in the desktop (a thread of its own, a report of what was left out) | L | Read only under the fence in [docs/rvt-provenance.md](docs/rvt-provenance.md); `crates/rvt`, Apache-2.0 only. IFC stays the way out. ~~Curtain walls~~ come in with their panels and mullions (curved ones are left out). Left in the import: sloped floors and roofs by footprint, roofs by extrusion that are not a straight-line profile, a column's section shape, stairs and railings, groups, door swings, the join lists, and names for the categories `info` prints as bare ids (no table of Autodesk's `BuiltInCategory` values to check against a file was found). The desktop cannot cancel an import in flight |
+| ~~Linked models: other `.arch` and IFC files as references, positioned shared or origin to origin~~ | L | Done: `link` and `reload`, Manage > Link Model, a Linked Models group in the Project Browser; positioned origin to origin, base point to base point or by shared coordinates (PR #284). Links in sections' cut poché by category, a link's own view overrides, hiding or unloading one in a view, and nested links are still to come (issue #36) |
 | ~~North arrow annotation~~ | S | A plan symbol points to the active location's true north in either orientation and on sheets (`north_arrow`, [coordinates](docs/areas/coordinates.md#orientation-plans-turned-to-true-north)) |
-| Map: the Coordinates window shows OpenStreetMap tiles in WGS84 with the building's footprint at its place, and a click there sets latitude and longitude | M | Left from PR #284 ([plan](docs/coordinates-plan.md) stage 8). Needs a rule change, since only `crates/update` reaches the network: a `crates/map` under the same rules for hostile input, OSM's tile usage policy (a User-Agent naming BIMCraft, visible attribution, no bulk prefetching, a cache that honours the headers), off with one setting, never reached by tests. The tile server (OSM's or a configurable URL) is the owner's to decide. An offline Natural Earth world map stands in today |
+| Map: the Coordinates window shows OpenStreetMap tiles in WGS84 with the building's footprint at its place, and a click there sets latitude and longitude | M | Left from PR #284 ([plan](docs/coordinates-plan.md) stage 8). Needs a rule change, since only `crates/update` reaches the network: a `crates/map` under the same rules for hostile input, OSM's tile usage policy (a User-Agent naming OpenArchiStudio, visible attribution, no bulk prefetching, a cache that honours the headers), off with one setting, never reached by tests. The tile server (OSM's or a configurable URL) is the owner's to decide. An offline Natural Earth world map stands in today |
 | Sun: `sun` computes geometric solar azimuth and altitude for a date, time and the project's place or explicit coordinates, using NOAA's public formulas | M | The command is available offline. Sun Path and 3D shadows remain |
 | IFC export completeness: the rest of `Pset_*Common` (`LoadBearing` and a phased project's `Status` are written), `Qto_*BaseQuantities` of the rest (spaces, walls, slabs, doors, windows, beams and columns have theirs), space boundaries, ~~classification references~~ (done: `IfcClassificationReference`s from the Classification Manager, read back too), ~~an IFC4x3 option~~ (done: IFC4.3 ADD2, and IFC2x3) | L | Keep validating with IfcOpenShell |
 | ~~glTF 2.0 and OBJ export (for visualisation and the web)~~ | M | Done, with STL, through the export engine ([export](docs/areas/export.md)) |
@@ -210,7 +209,7 @@ end-to-end project (model, document, print, IFC) on all three operating systems.
 
 ## 4. API, MCP and automation track
 
-This runs alongside the releases, roughly one item per release, because agent use is BIMCraft's distinguishing strength.
+This runs alongside the releases, roughly one item per release, because agent use is OpenArchiStudio's distinguishing strength.
 
 | Item | Size | Target |
 |---|---|---|
@@ -252,7 +251,7 @@ stages, each useful on its own.
      the lanes.
 2. **History and diff** (M): a project keeps its command log with authors and times; compare two versions by element
    GUID; restore a version. This is useful alone and is the foundation for the next step.
-3. **Central model with element ownership** (XL): `bimcraft-server` (Rust, self-hostable) holds the central model.
+3. **Central model with element ownership** (XL): `openarchistudio-server` (Rust, self-hostable) holds the central model.
    Clients keep a local copy, borrow the elements they edit (ownership per element, worksets as groupings for
    visibility and loading), and synchronise by sending command logs that the server replays and validates with
    `Model::check`. Conflicts are prevented by ownership rather than merged, which is the conventional and predictable

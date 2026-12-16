@@ -2,19 +2,19 @@
 
 The user's own tools, in Python, as pyRevit's buttons and Dynamo Player's scripts are in Revit. The code is `crates/pyaddins`
 (no UI: the folder, finding Python, a script's inputs, a run), the desktop's `crates/ui-egui/src/pyaddins.rs` (the PyAddins
-tab and the Script Automation palette) and the MCP server's `apps/bimcraft-cli/src/pyaddins.rs` (the `pyaddin_*` tools). The
-skill agents follow to write one is [skills/bimcraft-pyaddins/SKILL.md](../../skills/bimcraft-pyaddins/SKILL.md).
+tab and the Script Automation palette) and the MCP server's `apps/openarchistudio-cli/src/pyaddins.rs` (the `pyaddin_*` tools). The
+skill agents follow to write one is [skills/openarchistudio-pyaddins/SKILL.md](../../skills/openarchistudio-pyaddins/SKILL.md).
 
 ## Where scripts live
 
 A script is a `.py` file in the user's PyAddins folder, beside the favorites and the settings (`pyaddins/scripts/<name>.py`;
-`BIMCRAFT_PYADDINS` puts the folder elsewhere, and PyAddins > Folder > **Change Folder…** chooses one, kept beside the
+`OPENARCHISTUDIO_PYADDINS` puts the folder elsewhere, and PyAddins > Folder > **Change Folder…** chooses one, kept beside the
 favorites in `pyaddins-path` so the MCP server finds it too; the dialog chooses the **PyAddins folder**, whose `scripts/`
 holds the `.py` files, `buttons.json` and `settings.json` staying beside it; **Use Default Folder** goes back, and
-`BIMCRAFT_PYADDINS` still wins over a chosen one). The Player names the folder it reads above its search. **A project never
-carries code**: a `.bimcraft` file has no scripts in it, so
+`OPENARCHISTUDIO_PYADDINS` still wins over a chosen one). The Player names the folder it reads above its search. **A project never
+carries code**: an `.arch` file has no scripts in it, so
 opening someone's project runs nothing. The buttons made of scripts are `pyaddins/buttons.json` (label, script, ribbon panel,
-tooltip, the input values it runs with); the Python set in PyAddins > Python is `pyaddins/settings.json`; `pyaddins/lib/bimcraft.py`
+tooltip, the input values it runs with); the Python set in PyAddins > Python is `pyaddins/settings.json`; `pyaddins/lib/openarchistudio.py`
 is the module scripts import, written by the app when it isn't this version's. A name is letters, digits, spaces, `_` and `-`;
 a script is at most 1 MB, and the folder lists 500 at most. A `.py` whose name has anything else in it (`Change Wall Type
 (copy).py`, say) is not a script: the Player keeps a warning above its list naming those files and saying what a name may
@@ -36,14 +36,14 @@ moment later, and a deleted script takes its buttons with it.
 
 ## Python
 
-BIMCraft bundles no Python. A script runs in the one PyAddins > Python names, or else the first of `py -3` (Windows),
-`python3` and `python` that answers and is **3.9 or newer** (macOS's own is 3.9). `bimcraft.py` is the standard library alone
-and reads as 3.9 does; a script may use whatever its Python has installed (pandas, openpyxl…). `BIMCRAFT_TEST_PYTHON` runs the
+OpenArchiStudio bundles no Python. A script runs in the one PyAddins > Python names, or else the first of `py -3` (Windows),
+`python3` and `python` that answers and is **3.9 or newer** (macOS's own is 3.9). `openarchistudio.py` is the standard library alone
+and reads as 3.9 does; a script may use whatever its Python has installed (pandas, openpyxl…). `OPENARCHISTUDIO_TEST_PYTHON` runs the
 crate's tests in another interpreter, the oldest supported, say.
 
 ## A run
 
-`bimcraft.py run SCRIPT` in a process of its own (`run.rs`), so nothing it does takes the window down, and Stop kills it. On
+`openarchistudio.py run SCRIPT` in a process of its own (`run.rs`), so nothing it does takes the window down, and Stop kills it. On
 Unix it leads a process group of its own, and Stop kills the group (through the system's `kill`, since std signals no group),
 so what the script started, which would hold its streams open, goes with it; on Windows Stop kills Python alone. It
 speaks JSON a line at a time on its own standard input and output: the app sends `{"inputs", "selection"}` first; the script
@@ -52,14 +52,14 @@ sends `execute` and `script` requests (each answered `{"ok"}` or `{"error"}`), `
 (the traceback of the script's own lines; a refused command is `line N: CommandError: …`). A line that is no message, or one
 past 16 MB, ends the run.
 
-The requests go through `bimcraft_core::bridge::run`, as an agent's do: each a command, checked and rolled back on its own
+The requests go through `openarchistudio_core::bridge::run`, as an agent's do: each a command, checked and rolled back on its own
 failure, and nothing that replaces the project (`new`, `open`…). A command that fails raises `bc.CommandError` in Python; what
 the script did before it stays done. The whole run is **one undo step**, `PyAddin` (`Session::mark` and `Session::squash`, since
 the window answers a run's requests a few each frame). `with bc.batch():` sends the commands inside it together, all or nothing.
 
 ## Inputs: the Player's form
 
-What a script asks for is its `main`'s parameters, read by Python's own parser without running anything (`bimcraft.py
+What a script asks for is its `main`'s parameters, read by Python's own parser without running anything (`openarchistudio.py
 describe`, `inputs.rs`): `bool` (a check box), `int`, `float`, `str`, `Literal["a", "b"]` (a list), `bc.Length` (typed in the
 project's units, given in mm), `bc.Level` (the project's levels), `bc.Selection = bc.SELECTION` (element ids; by default what
 is selected), `Annotated[str, bc.Library("type:wall")]` (the library's names of that kind) and `Annotated[float, bc.Range(lo,
@@ -71,7 +71,7 @@ wrong kind, one out of its range, or one `main` doesn't take is an error that na
 
 ## The desktop
 
-The **PyAddins** tab (after Manage; in BIMCraft's profile, on the Tools palette's rail): Player (PY: the Script Automation
+The **PyAddins** tab (after Manage; in OpenArchiStudio's profile, on the Tools palette's rail): Player (PY: the Script Automation
 palette), Reload (LS: the folder, and Python, again), Python (the path, what was found, the editor scripts open in, where the
 scripts are, and the skill for agents), New Script (NS: the Dummy Script, a dummy of every kind of field, to copy from, under
 the first free name), Folder (Open Folder: the scripts folder in the system's file manager, to add, rename or remove a
@@ -114,23 +114,23 @@ tool (`pyaddin_save`, `pyaddin_delete`, `pyaddin_button`, `pyaddin_run`, and any
 folder (`READS` in the CLI's `pyaddins.rs`). A run can't be let through and trusted to the session's read-only, since a script
 is Python of its own: it could write over the project's file, or any other.
 
-The skill (`skills/bimcraft-pyaddins/SKILL.md`) is built into the programs (`skill.rs`): `bimcraft-cli skill install [DIR]` and
+The skill (`skills/openarchistudio-pyaddins/SKILL.md`) is built into the programs (`skill.rs`): `openarchistudio-cli skill install [DIR]` and
 PyAddins > Python's Install Skill write it where Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`, as OpenAI's
 skills documentation has it) read skills, and say the `claude mcp add` and `codex mcp add` lines that give each the MCP server;
-`bimcraft-cli skill` prints it. It writes the skill with a marker line after it, and replaces only a file that has both the
-skill's `name: bimcraft-pyaddins` and that line: any other file there (the user's own skill of that name, say) is left as it
+`openarchistudio-cli skill` prints it. It writes the skill with a marker line after it, and replaces only a file that has both the
+skill's `name: openarchistudio-pyaddins` and that line: any other file there (the user's own skill of that name, say) is left as it
 is, nothing is written for either agent, and the error names the file. The repository has no `.claude/skills` or
 `.agents/skills` of its own, so an agent working in a checkout loads the skill only when the user installs it.
 
 ## Decisions, and why
 
-- **A tab of its own, PyAddins**, as pyRevit has its own: the user's tools stay apart from BIMCraft's, and a new button never
+- **A tab of its own, PyAddins**, as pyRevit has its own: the user's tools stay apart from OpenArchiStudio's, and a new button never
   moves a built-in one. A button with no panel goes in the PyAddins panel.
 - **No Python bundled.** Python is the language BIM people know (pyRevit, Dynamo's Python node), and most already have one;
   bundling would add 15-25 MB to every installer, a second runtime to keep patched, and still not have the user's packages.
   The cost is a step for a user without Python, which PyAddins > Python and the run's error say how to take.
 - **3.9 or newer.** What macOS ships and every supported Linux has; the client is the standard library alone, so a newer
-  Python (3.15 today) needs nothing from BIMCraft. Older ones are end-of-life.
+  Python (3.15 today) needs nothing from OpenArchiStudio. Older ones are end-of-life.
 - **A process of its own, not Python inside the app.** In-process (PyO3) would be faster per call, but a crash in a C
   extension would take the window and the user's unsaved work down, which breaks the first rule (never crash); Stop could not
   kill it; and the app would be tied to one Python's ABI. A round trip is well under a millisecond, and `bc.batch()` sends many

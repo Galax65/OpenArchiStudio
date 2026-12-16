@@ -4,11 +4,11 @@
 //! words are shown in the dialog. A view template that controls the range shows it and does not change it. Several plans at once (measured from the level of
 //! each) and the picture egui shows are not here. Opened by the palette's View Range row (`App::open_view_range`), not from Find.
 
-use bimcraft_core::graphics::Group as Controls;
-use bimcraft_core::ids::{Guid, Id};
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::units::Units;
-use bimcraft_core::view_range::{Base, Plane, ViewRange};
+use openarchistudio_core::graphics::Group as Controls;
+use openarchistudio_core::ids::{Guid, Id};
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::units::Units;
+use openarchistudio_core::view_range::{Base, Plane, ViewRange};
 use rune::TextEdit;
 use serde_json::{Value, json};
 

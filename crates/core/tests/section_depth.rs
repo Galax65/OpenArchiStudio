@@ -3,11 +3,11 @@
 
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::engine::Session;
-    use bimcraft_core::geom::P2;
-    use bimcraft_core::model::{Element, FORMAT, Id, Model};
-    use bimcraft_core::render::{self, POCHE, Prim};
-    use bimcraft_core::view3d::Scene;
+    use openarchistudio_core::engine::Session;
+    use openarchistudio_core::geom::P2;
+    use openarchistudio_core::model::{Element, FORMAT, Id, Model};
+    use openarchistudio_core::render::{self, POCHE, Prim};
+    use openarchistudio_core::view3d::Scene;
     use serde_json::{Value, json};
 
     fn run(s: &mut Session, command: &str, p: Value) -> Value {
@@ -222,9 +222,9 @@ mod tests {
     #[test]
     fn a_file_keeps_both_clips_and_an_old_one_opens_at_the_line() {
         let mut f = fixture(Some(500.0), Some(2150.0));
-        let dir = std::env::temp_dir().join(format!("bimcraft-section-depth-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-section-depth-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("depth.bimc").to_string_lossy().into_owned();
+        let path = dir.join("depth.arch").to_string_lossy().into_owned();
         run(&mut f.s, "save", json!({"path": path}));
         let mut back = Session::new();
         run(&mut back, "open", json!({"path": path}));

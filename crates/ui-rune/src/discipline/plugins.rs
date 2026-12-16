@@ -1,9 +1,9 @@
 //! The Plugins dialog (egui's Manage > Plugins): what the plugin folder holds, what was loaded, switched off or failed and why, the file access
 //! each plugin asks for and the user allows or takes back, the plugin log, and a Refresh that reads the folder again without a restart. A plugin
-//! is a folder with `plugin.json` and its WASM module; BIMCraft runs its functions in a sandbox, through commands (`bimcraft_plugin`), which Find lists
+//! is a folder with `plugin.json` and its WASM module; OpenArchiStudio runs its functions in a sandbox, through commands (`openarchistudio_plugin`), which Find lists
 //! and runs. Plugin names, labels and log lines are the plugins' own data and are not translated; the words around them are.
 
-use bimcraft_plugin::{Broken, Entry, Level, Plugin, Plugins, Status};
+use openarchistudio_plugin::{Broken, Entry, Level, Plugin, Plugins, Status};
 use rune::TextEdit;
 
 use super::{Cell, Discipline, Foot, Host, Outcome, Section};

@@ -3,12 +3,12 @@
 //! shown as it goes (`orbit.rs`). What the box keeps, and where its grips are, is the core's (`view3d::box_grips`). Linked 3D
 //! View floats the 3D view beside a plan and cuts it, for now, to what the plan shows.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::model::{Element, Id, MAX_COORD, MIN_SECTION_BOX, Model, SectionBox};
-use bimcraft_core::render::View;
-use bimcraft_core::view3d::{Camera, P3, box_edges, box_grips};
 use egui::{Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2};
+use openarchistudio_core::model::{Element, Id, MAX_COORD, MIN_SECTION_BOX, Model, SectionBox};
+use openarchistudio_core::render::View;
+use openarchistudio_core::view3d::{Camera, P3, box_edges, box_grips};
 use serde_json::json;
 
 use crate::dock::VIEW_SIZE;

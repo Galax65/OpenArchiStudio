@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_i18n::msg;
 use egui::{Align, Button, Color32, Context, Id as UiId, Layout, RichText, ScrollArea, Sense, vec2};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -283,7 +283,7 @@ impl BimApp {
         }
         if import {
             let existing = EXISTING[d.existing].0;
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio assets"), &[bimcraft_core::files::ASSETS]);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio assets"), &[openarchistudio_core::files::ASSETS]);
             self.ask_file(ctx, dialog, false, move |app, path| {
                 app.import_assets_from(&path, existing);
             });
@@ -291,8 +291,8 @@ impl BimApp {
         if export_some || export_all {
             let chosen = if export_all { json!({}) } else { d.chosen() };
             let dialog = rfd::AsyncFileDialog::new()
-                .add_filter(t("OpenArchiStudio assets"), &[bimcraft_core::files::ASSETS])
-                .set_file_name(format!("{}.{}", self.session.model.name, bimcraft_core::files::ASSETS));
+                .add_filter(t("OpenArchiStudio assets"), &[openarchistudio_core::files::ASSETS])
+                .set_file_name(format!("{}.{}", self.session.model.name, openarchistudio_core::files::ASSETS));
             self.ask_file(ctx, dialog, true, move |app, path| {
                 app.export_assets_to(&path, chosen);
             });
@@ -304,7 +304,7 @@ impl BimApp {
 }
 
 /// A small square of what asset `name` of `kind` looks like: a material's colour, a line style's.
-fn swatch(ui: &mut egui::Ui, m: &bimcraft_core::model::Model, kind: &str, name: &str) {
+fn swatch(ui: &mut egui::Ui, m: &openarchistudio_core::model::Model, kind: &str, name: &str) {
     let colour = match kind {
         "materials" => m.materials.get(name).map(|x| x.color),
         "line_styles" => m.line_styles.get(name).map(|x| x.color),

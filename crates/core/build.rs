@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BUILD_ID: &str = "BIMCRAFT_BUILD_ID";
+const BUILD_ID: &str = "OPENARCHISTUDIO_BUILD_ID";
 const SOURCE_INPUTS: &[&str] = &[
     "Cargo.toml",
     "Cargo.lock",
@@ -35,7 +35,7 @@ fn main() -> Result<(), String> {
         _ => return Err(format!("{BUILD_ID} must be 1 to 128 ASCII letters, digits, hyphens, underscores or periods")),
     };
     println!("cargo:rustc-env={BUILD_ID}={id}");
-    bimcraft_i18n::catalog::compile(&root.join("translations/project"), &Path::new(&out).join("catalogs.rs"))
+    openarchistudio_i18n::catalog::compile(&root.join("translations/project"), &Path::new(&out).join("catalogs.rs"))
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {

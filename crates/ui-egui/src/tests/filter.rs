@@ -95,11 +95,11 @@ fn filter_by_drops_its_list_inside_the_dialog() {
     }
 }
 
-/// The Filter dialog of one wall with Filter by's list open, in the three looks, to look at: run with `BIMCRAFT_FILTER_DUMP` a
+/// The Filter dialog of one wall with Filter by's list open, in the three looks, to look at: run with `OPENARCHISTUDIO_FILTER_DUMP` a
 /// folder.
 #[test]
 fn the_filter_dialog_in_three_looks() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FILTER_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FILTER_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let (mut h, walls, _) = house();

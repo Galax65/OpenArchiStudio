@@ -38,17 +38,17 @@
 //! Select Elements by Face on or off), is the element's and draws none: it moves the selection (`drag_move.rs`), the
 //! element selected first if it isn't. {3D} has no box: a drag there turns the view.
 use super::*;
-use bimcraft_core::family::constraints::DimMark;
-use bimcraft_core::family::views::{self as fv, Staged, Which};
-use bimcraft_core::family::{FamilyDimension, Val};
-use bimcraft_core::geom::{P2, SelectBox};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::render::{Drawing, View};
 use egui::{Modifiers, Painter, Pos2, Response};
+use openarchistudio_core::family::constraints::DimMark;
+use openarchistudio_core::family::views::{self as fv, Staged, Which};
+use openarchistudio_core::family::{FamilyDimension, Val};
+use openarchistudio_core::geom::{P2, SelectBox};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::render::{Drawing, View};
 
 /// One thing selected in a family document that isn't adaptive: the core's, with what any front end needs of a selection
 /// (`family::select`: Filter's kinds, Select by ID).
-pub(crate) use bimcraft_core::family::select::Picked;
+pub(crate) use openarchistudio_core::family::select::Picked;
 
 /// What a click or a box does with what it takes, by the keys held: Ctrl adds it, Shift takes it away, else it
 /// is the selection.
@@ -361,7 +361,7 @@ pub(super) struct Scene<'a> {
     pub(super) dimensions: &'a [FamilyDimension],
     pub(super) connectors: &'a [super::connector_marks::Mark],
     /// The document's Detail Level, which says which symbols its plans draw.
-    pub(super) detail: bimcraft_core::graphics::Detail,
+    pub(super) detail: openarchistudio_core::graphics::Detail,
     /// The forms the view leaves out, by place: Temporary Hide/Isolate's, and while Preview Visibility is on those their
     /// Visibility Settings hide there (F8). No box takes them, and no click or drag picks them.
     pub(super) hidden: &'a [bool],
@@ -429,7 +429,7 @@ impl Scene<'_> {
                 let pts: Vec<Pos2> = m.points.iter().map(|q| self.screen(*q)).collect();
                 match (m.kind, pts.split_first()) {
                     // An angle's: from where its lines cross out along each.
-                    (bimcraft_core::family::DimKind::Angular, Some((v, rays))) => rays.iter().map(|r| [*v, *r]).collect(),
+                    (openarchistudio_core::family::DimKind::Angular, Some((v, rays))) => rays.iter().map(|r| [*v, *r]).collect(),
                     _ => pts.windows(2).map(|w| [w[0], w[1]]).collect(),
                 }
             }
@@ -440,10 +440,10 @@ impl Scene<'_> {
                 }
                 // An annotation family draws paper marks, its fills included; the plan marks serve the other families.
                 if self.family.is_paper()
-                    && let Ok(marks) = bimcraft_core::family::annotation::marks_indexed(self.family, self.values)
+                    && let Ok(marks) = openarchistudio_core::family::annotation::marks_indexed(self.family, self.values)
                     && let Some((_, mark)) = marks.into_iter().find(|(j, _)| *j == i)
                 {
-                    use bimcraft_core::family::annotation::PaperMark;
+                    use openarchistudio_core::family::annotation::PaperMark;
                     return match mark {
                         PaperMark::Line { pts, .. } => open(&pts),
                         PaperMark::Fill { rings, .. } => rings
@@ -467,14 +467,14 @@ impl Scene<'_> {
                         }
                         PaperMark::Label { .. } => {
                             // What its lettering takes, in its text type: its frame's four sides.
-                            match bimcraft_core::render::annotation_label_corners(&self.staged.model, self.family, &mark) {
+                            match openarchistudio_core::render::annotation_label_corners(&self.staged.model, self.family, &mark) {
                                 Some(c) => open(&[c[0], c[1], c[2], c[3], c[0]]),
                                 None => Vec::new(),
                             }
                         }
                     };
                 }
-                use bimcraft_core::family::Mark;
+                use openarchistudio_core::family::Mark;
                 match self.family.symbol_mark(i, self.values, Some(self.detail)) {
                     Ok(Some(Mark::Line(pts))) => open(&pts),
                     Ok(Some(Mark::Dot { centre, radius })) => {
@@ -487,7 +487,7 @@ impl Scene<'_> {
                         open(&ring)
                     }
                     Ok(Some(Mark::Label { at, height, text, align })) => {
-                        bimcraft_core::family::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
+                        openarchistudio_core::family::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
                     }
                     // A fill's rings, each closed: picked and boxed by its outline, as its lines would be.
                     Ok(Some(Mark::Fill { rings, .. })) => rings
@@ -647,7 +647,7 @@ impl Scene<'_> {
             selected.iter().copied().filter(|s| matches!(s, Picked::Symbol(_))).find(|s| {
                 self.pieces(*s).iter().any(|[a, b]| {
                     let (a, b, c) = (P2(a.x.into(), a.y.into()), P2(b.x.into(), b.y.into()), P2(p.x.into(), p.y.into()));
-                    bimcraft_core::geom::dist_to_segment(c, a, b) <= 6.0
+                    openarchistudio_core::geom::dist_to_segment(c, a, b) <= 6.0
                 })
             })
         };
@@ -676,7 +676,7 @@ impl Scene<'_> {
                 // An annotation family's symbols drawn again over the view, owned by one the canvas lights, as a project's
                 // canvas lights a selected element: a text in its own lettering in the selection's colour, a line at its weight.
                 Picked::Symbol(i) if self.family.is_paper() && matches!(self.which, Which::Plan | Which::Ceiling) => {
-                    let alone = bimcraft_core::render::annotation_symbols(
+                    let alone = openarchistudio_core::render::annotation_symbols(
                         self.drawing,
                         &self.staged.model,
                         self.family,
@@ -699,7 +699,7 @@ impl Scene<'_> {
 
 /// The owner a selected symbol of an annotation family is drawn again as, which the canvas lights: no element's id
 /// (those count up from 100000, the library's down from 999999).
-const SELECTED_SYMBOL: bimcraft_core::model::Id = 1;
+const SELECTED_SYMBOL: openarchistudio_core::model::Id = 1;
 
 /// Whether `at` is still where a box began at `from`: within the few pixels each way (`canvas::STILL`) the project's
 /// canvas lets a drag go and still be a click. A move of the selection and a plane's drag wait for the hand to leave it too.

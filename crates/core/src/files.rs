@@ -1,12 +1,8 @@
-//! The extensions of BIMCraft's files: what a save writes, and what an open still reads (discussion 310).
-//!
-//! A project is a `.bimc`, its backup a `.bimb`, a template a `.bimt`, a family a `.bimf` and a set of assets a `.bima`; a template and a backup hold the
-//! same JSON as a project. They are short because a long extension eats into a path where systems limit its length. What
-//! earlier versions wrote still opens: a project's `.bimcraft` (and the `.revcraft` before it), and a family's `.json`.
+//! Native project files and the extensions accepted for opening and linking older models.
 use std::path::{Path, PathBuf};
 
 /// A project's, which Save As offers first.
-pub const PROJECT: &str = "bimc";
+pub const PROJECT: &str = "arch";
 /// A project's backup, the recovery copy autosave keeps.
 pub const BACKUP: &str = "bimb";
 pub const TEMPLATE: &str = "bimt";
@@ -17,14 +13,15 @@ pub const ASSETS: &str = "bima";
 /// A technical standard of the project's, taken out to share or brought back (`standards.rs`).
 pub const STANDARD: &str = "bimstd";
 
-/// A project before the short names, and before that.
-pub const OLD_PROJECT: &str = "bimcraft";
-pub const OLDER_PROJECT: &str = "revcraft";
+/// Older project files can be opened, but Save As always suggests the native extension.
+pub const LEGACY: [&str; 3] = ["bimc", "bimcraft", "revcraft"];
 /// A family before the short names.
 pub const OLD_FAMILY: &str = "json";
 
 /// Every extension a project is read under, the default first.
-pub const PROJECTS: [&str; 5] = [PROJECT, TEMPLATE, BACKUP, OLD_PROJECT, OLDER_PROJECT];
+pub const PROJECTS: [&str; 6] = [PROJECT, TEMPLATE, BACKUP, LEGACY[0], LEGACY[1], LEGACY[2]];
+/// Native models and IFC files offered by the project and link dialogs.
+pub const MODELS: [&str; 7] = [PROJECT, TEMPLATE, BACKUP, LEGACY[0], LEGACY[1], LEGACY[2], "ifc"];
 /// What Save As offers: a project or a template.
 pub const SAVED: [&str; 2] = [PROJECT, TEMPLATE];
 /// What a family dialog lists, the one Save Family writes first.
@@ -37,6 +34,10 @@ fn has<S: AsRef<str>>(path: &Path, extensions: &[S]) -> bool {
 /// Whether `path` is named as a project of any of its names.
 pub fn is_project(path: &Path) -> bool {
     has(path, &PROJECTS)
+}
+
+pub fn is_legacy_project(path: &Path) -> bool {
+    has(path, &LEGACY)
 }
 
 /// Whether `path` is named as a family at sight. A `.json` is not: it may be anything, and one that holds a project opens as one.

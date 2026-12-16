@@ -19,7 +19,7 @@ fn chord(h: &mut Harness<BimApp>, modifiers: Modifiers, k: Key) {
     h.run();
 }
 
-fn note(h: &Harness<BimApp>, id: Id) -> bimcraft_core::model::Note {
+fn note(h: &Harness<BimApp>, id: Id) -> openarchistudio_core::model::Note {
     match h.state().session.model.elements.get(id) {
         Some(Element::Text(n)) => n.clone(),
         e => panic!("{id} is {e:?}"),

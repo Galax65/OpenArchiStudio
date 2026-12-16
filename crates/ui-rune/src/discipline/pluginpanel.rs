@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::units::Units;
-use bimcraft_plugin::{Column, EnabledWhen, Level, PanelAnswer, PanelTable, PluginPanel, Unit, Widget};
+use openarchistudio_core::units::Units;
+use openarchistudio_plugin::{Column, EnabledWhen, Level, PanelAnswer, PanelTable, PluginPanel, Unit, Widget};
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
@@ -238,7 +238,7 @@ impl PanelDialog {
             }
         };
         self.error = None;
-        let id = bimcraft_plugin::command_id(&self.panel.plugin, function);
+        let id = openarchistudio_plugin::command_id(&self.panel.plugin, function);
         match host.execute(&id, &Value::Object(params)) {
             Ok(reply) => {
                 for (level, line) in self.answered(&reply) {

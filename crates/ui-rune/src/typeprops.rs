@@ -3,8 +3,8 @@
 //! rest (a wall's layers) is shown and left to the commands made for it. What is changed goes to the core as one `type` command with
 //! just the fields that differ, which "creates the type, or changes it everywhere it's used". The dialog is `ui/types.rs`.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
 use serde_json::{Map, Value};
 
 use crate::props::{self, Kind, Row};
@@ -50,7 +50,7 @@ pub fn names(model: &Model, category: &str) -> Vec<String> {
 
 /// The type the element `id` is of, when it has one the project holds.
 pub fn of_element(model: &Model, id: Id) -> Option<TypeKey> {
-    let json = bimcraft_core::element_json(model, id);
+    let json = openarchistudio_core::element_json(model, id);
     let (category, name) = (word(json["category"].as_str()?), json["type"].as_str()?);
     all(model).into_iter().map(|(k, _)| k).find(|k| k.category == category && k.name == name)
 }

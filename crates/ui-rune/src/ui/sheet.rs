@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::lang::t;
 use crate::paint::{self, Palette};
 use crate::select::How;
-use bimcraft_core::render::Rgb;
+use openarchistudio_core::render::Rgb;
 
 fn layer(key: &'static str, shape: Shape) -> El {
     canvas(shape).key(key).inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

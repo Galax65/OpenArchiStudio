@@ -21,7 +21,7 @@ localized_name("de", "Glatte Tür")
 
 ```powershell
 python -X utf8 tools/object-library/oas.py tools/object-library/examples target/my-objects
-.\target\debug\bimcraft-cli.exe run --cmd 'family {"path":"target/my-objects/converted/door.bimf"}' --cmd 'family {"path":"target/my-objects/converted/transom.bimf"}' --save target/my-objects/demo.bimc
+.\target\debug\openarchistudio-cli.exe run --cmd 'family {"path":"target/my-objects/converted/door.bimf"}' --cmd 'family {"path":"target/my-objects/converted/transom.bimf"}' --save target/my-objects/demo.arch
 ```
 
 Откройте проект и выберите **Дверь → Ctrl+T → Гладкая дверь** или **Окно → Ctrl+T → Окно с фрамугой**. Для размещения нужна стена. Примеры [двери](examples/door.oas) и [окна с фрамугой](examples/transom.oas) можно доработать независимо.

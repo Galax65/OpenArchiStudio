@@ -39,7 +39,7 @@ fn family_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
         assert_eq!(draft_operation(&h), Some(operation));
         // Saved and opened again, the project's family keeps it, and the door is the same element.
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vertical-gate.bimcraft");
+        let path = dir.path().join("vertical-gate.arch");
         let guid = h.state().session.model.elements.guid(door).unwrap();
         h.state_mut().session.execute("save", &json!({"path": path})).unwrap();
         h.state_mut().session.execute("open", &json!({"path": path})).unwrap();

@@ -8,7 +8,7 @@
 use egui::{Align, Button, Context, Id as UiId, Layout, RichText, ScrollArea, TextEdit};
 use serde_json::Value;
 
-use bimcraft_core::engine::{FileStep, PlanStep, ScriptMode, ScriptPlan, ScriptReport};
+use openarchistudio_core::engine::{FileStep, PlanStep, ScriptMode, ScriptPlan, ScriptReport};
 
 use crate::lang::{t, tf};
 use crate::popup::Modal;

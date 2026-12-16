@@ -1,23 +1,23 @@
 //! Modify > Clipboard: Copy to Clipboard (Ctrl+C), Cut to Clipboard (Ctrl+X) and Paste (Ctrl+V) with Revit's Aligned options
 //! ([copy and paste](../../../docs/areas/copy-paste.md)). What's copied goes on the system clipboard as the core's text, so
-//! another BIMCraft window pastes it; the window keeps its own copy too, for a system clipboard that has lost it.
+//! another OpenArchiStudio window pastes it; the window keeps its own copy too, for a system clipboard that has lost it.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use bimcraft_core::clipboard::{self as clip, Clip, Frame};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Guid, Id};
-use bimcraft_core::render::{self, Drawing, View};
 use egui::{Align, Button, Context, Event, Layout, RichText, ScrollArea, Ui, ViewportCommand};
+use openarchistudio_core::clipboard::{self as clip, Clip, Frame};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Guid, Id};
+use openarchistudio_core::render::{self, Drawing, View};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
 use crate::popup::Modal;
 use crate::{BimApp, Sheet, Status, Tool};
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 /// How long a paste the ribbon asked the system clipboard for waits for its text, seconds, before taking the window's own.
 const PASTE_WAIT: f64 = 0.3;
@@ -389,7 +389,7 @@ impl BimApp {
         ctx.request_repaint();
     }
 
-    /// A paste of `text` (the system clipboard's; none, or not BIMCraft's: the window's own copy), as `mode` places it.
+    /// A paste of `text` (the system clipboard's; none, or not OpenArchiStudio's: the window's own copy), as `mode` places it.
     pub(crate) fn pasted_text(&mut self, text: Option<String>, mode: PasteMode) {
         // On a family tab, the family's clipboard.
         if self.active_family().is_some() {
@@ -397,7 +397,7 @@ impl BimApp {
             return;
         }
         // A family's copy, made since: the clipboard's last copy isn't the project's, so its older one isn't pasted.
-        if text.as_deref().is_some_and(bimcraft_core::family::clipboard::is_family_clipboard) {
+        if text.as_deref().is_some_and(openarchistudio_core::family::clipboard::is_family_clipboard) {
             self.status = Status { text: t("The clipboard holds a family's copy: paste it in a family tab.").into(), error: true };
             return;
         }

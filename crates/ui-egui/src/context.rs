@@ -4,7 +4,7 @@
 //! moment offers, and [`BimApp::act`] does what one says. A new item is an [`Action`] variant, its
 //! label (a row in `lang::WORDS`), the group it joins in `context_items`, and its arm in `act`.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use egui::{Button, Response};
 
@@ -88,7 +88,7 @@ pub(crate) enum Action {
     SelectAlongGrid,
     /// Change Base Level: the selection put on a level where it stands (`change_level`). `None` is the item that opens the
     /// list of levels; `Some` the level picked from it.
-    ChangeLevel(Option<bimcraft_core::model::Id>),
+    ChangeLevel(Option<openarchistudio_core::model::Id>),
     /// The selection to the clipboard, taken away or kept; and the clipboard pasted by hand (`clipboard.rs`).
     Cut,
     CopyToClipboard,
@@ -176,7 +176,7 @@ impl Item {
 }
 
 /// The levels Change Base Level offers: each level's id, what the list says of it, and whether the selection is on it.
-pub(crate) type Levels = Vec<(bimcraft_core::model::Id, String, bool)>;
+pub(crate) type Levels = Vec<(openarchistudio_core::model::Id, String, bool)>;
 
 /// The menu of `groups` on `response`'s right click; the item clicked goes to `chosen`. Free of the
 /// app, so a view drawing in a closure that holds it can still offer the menu. `levels` are Change Base Level's.
@@ -239,8 +239,7 @@ impl BimApp {
         if some {
             let m = &self.session.model;
             // A camera picked in a plan: open its 3D view, or delete it.
-            let camera =
-                matches!(self.selection.as_slice(), [id] if matches!(m.elements.get(id), Some(bimcraft_core::model::Element::View3D(_))));
+            let camera = matches!(self.selection.as_slice(), [id] if matches!(m.elements.get(id), Some(openarchistudio_core::model::Element::View3D(_))));
             if self.curtain_mullion_picked() {
                 groups.push(vec![Item::new(Action::SelectAlongGrid, true)]);
             }
@@ -263,7 +262,7 @@ impl BimApp {
                         self.selection
                             .iter()
                             .filter_map(|id| m.elements.get(*id))
-                            .any(|e| bimcraft_core::selection::instance_type(e).is_some()),
+                            .any(|e| openarchistudio_core::selection::instance_type(e).is_some()),
                     ),
                     Item::new(Action::Delete, true),
                 ]);
@@ -275,7 +274,7 @@ impl BimApp {
                 // Tab picked is excluded.
                 // A mixed selection groups too: Create Group asks which kind to make of it.
                 let groupable = self.groupable().is_some() || {
-                    let split = bimcraft_core::groups::split(&self.session.model, &self.selection);
+                    let split = openarchistudio_core::groups::split(&self.session.model, &self.selection);
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
@@ -297,7 +296,7 @@ impl BimApp {
                 .selection
                 .iter()
                 .filter_map(|id| match m.elements.get(*id) {
-                    Some(bimcraft_core::model::Element::Wall(w)) => Some(w.join),
+                    Some(openarchistudio_core::model::Element::Wall(w)) => Some(w.join),
                     Some(e) => e.run().map(|r| r.join),
                     _ => None,
                 })
@@ -314,7 +313,7 @@ impl BimApp {
                 ]);
             }
             // What stands on a level may go on another, where it is.
-            if bimcraft_core::relevel::can_change_level(m, &self.selection) {
+            if openarchistudio_core::relevel::can_change_level(m, &self.selection) {
                 groups.push(vec![Item::new(Action::ChangeLevel(None), true)]);
             }
             if !joins.is_empty() {
@@ -325,7 +324,7 @@ impl BimApp {
             }
             // A dimension selected alone may have its references edited.
             if let [id] = self.selection.as_slice()
-                && let Some(bimcraft_core::model::Element::Dimension(d)) = m.elements.get(*id)
+                && let Some(openarchistudio_core::model::Element::Dimension(d)) = m.elements.get(*id)
                 && !d.alignment
             {
                 groups.push(vec![Item::new(Action::EditDimensionReferences, true)]);
@@ -423,7 +422,7 @@ impl BimApp {
 
     /// Pin every selected element, or unpin them, as one command; those already as asked are left.
     pub(crate) fn set_pinned(&mut self, pinned: bool) {
-        let ids: Vec<bimcraft_core::model::Id> =
+        let ids: Vec<openarchistudio_core::model::Id> =
             self.selection.iter().copied().filter(|id| self.session.model.is_pinned(*id) != pinned).collect();
         if !ids.is_empty() {
             self.run(if pinned { "pin" } else { "unpin" }, serde_json::json!({"ids": ids}));
@@ -433,7 +432,7 @@ impl BimApp {
     /// Turn the joins of every selected wall and run off or on, as one command: the flag acts on the
     /// whole element, both ends alike, and is saved with it.
     fn set_joins(&mut self, join: bool) {
-        let ids: Vec<bimcraft_core::model::Id> = self
+        let ids: Vec<openarchistudio_core::model::Id> = self
             .selection
             .iter()
             .copied()
@@ -442,7 +441,7 @@ impl BimApp {
                     .model
                     .elements
                     .get(*id)
-                    .is_some_and(|e| matches!(e, bimcraft_core::model::Element::Wall(_)) || e.run().is_some())
+                    .is_some_and(|e| matches!(e, openarchistudio_core::model::Element::Wall(_)) || e.run().is_some())
             })
             .collect();
         if !ids.is_empty() {
@@ -456,7 +455,7 @@ impl BimApp {
         let mut names = Vec::new();
         for id in &self.selection {
             match m.elements.get(*id) {
-                Some(bimcraft_core::model::Element::CadImport(ci)) if m.cads.get(&ci.cad).is_some_and(|c| c.path().is_some()) => {
+                Some(openarchistudio_core::model::Element::CadImport(ci)) if m.cads.get(&ci.cad).is_some_and(|c| c.path().is_some()) => {
                     if !names.contains(&ci.cad) {
                         names.push(ci.cad.clone());
                     }

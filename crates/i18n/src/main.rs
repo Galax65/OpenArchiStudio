@@ -1,9 +1,9 @@
-use bimcraft_i18n::catalog::{self, Document};
+use openarchistudio_i18n::catalog::{self, Document};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 fn template(root: &Path, domain: &str) -> PathBuf {
-    root.join("translations").join(domain).join(format!("bimcraft-{domain}.pot"))
+    root.join("translations").join(domain).join(format!("openarchistudio-{domain}.pot"))
 }
 
 fn run(root: &Path, action: &str) -> Result<(), String> {

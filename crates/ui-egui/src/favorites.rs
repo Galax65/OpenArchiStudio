@@ -7,13 +7,13 @@ use crate::popup::Modal;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use bimcraft_core::favorites::{self, Favorites};
-use bimcraft_core::model::Material;
-use bimcraft_core::texture::{Picture, Sampler};
 use egui::{
     Align, Color32, ColorImage, Context, Id as UiId, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle,
     TextureOptions, Ui, pos2, vec2,
 };
+use openarchistudio_core::favorites::{self, Favorites};
+use openarchistudio_core::model::Material;
+use openarchistudio_core::texture::{Picture, Sampler};
 use serde_json::json;
 
 use crate::lang::{t, tf};
@@ -34,7 +34,7 @@ pub(crate) struct FavoritesDialog {
 }
 
 /// A family's category, as the window names it.
-fn category_name(c: bimcraft_core::family::Category) -> String {
+fn category_name(c: openarchistudio_core::family::Category) -> String {
     crate::editor::category_label(c)
 }
 
@@ -159,7 +159,7 @@ impl BimApp {
                             .title_blocks
                             .iter()
                             .filter(|(n, _)| !f.families.contains_key(*n))
-                            .map(|(n, e)| (n, bimcraft_core::family::Category::TitleBlock, e.title_block.sizes.join(", ")));
+                            .map(|(n, e)| (n, openarchistudio_core::family::Category::TitleBlock, e.title_block.sizes.join(", ")));
                         let listed = f
                             .families
                             .iter()

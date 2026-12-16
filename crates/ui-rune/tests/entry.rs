@@ -1,5 +1,5 @@
 //! The program's front door, through the real binary: what an installed copy of the last release asks of a new build before it updates
-//! (`bimcraft --version`, which must print `bimcraft <version>` and nothing else, and make no window), and what a start with options it
+//! (`openarchistudio --version`, which must print `openarchistudio <version>` and nothing else, and make no window), and what a start with options it
 //! does not know does. A regression that opened a window instead would hang on a runner with a display, so each run is held to a minute.
 
 use std::path::Path;
@@ -25,10 +25,10 @@ fn root_version() -> Result<String, String> {
     Err("the root manifest has no [workspace.package] version".into())
 }
 
-/// The binary cargo built for these tests, whatever it is called (the packaging names it `bimcraft`).
+/// The binary cargo built for these tests, whatever it is called (the packaging names it `openarchistudio`).
 fn exe() -> Result<&'static str, String> {
-    option_env!("CARGO_BIN_EXE_bimcraft")
-        .or(option_env!("CARGO_BIN_EXE_bimcraft-rune"))
+    option_env!("CARGO_BIN_EXE_openarchistudio")
+        .or(option_env!("CARGO_BIN_EXE_openarchistudio-rune"))
         .ok_or_else(|| "cargo gave no path to the binary".to_string())
 }
 
@@ -60,14 +60,14 @@ fn the_manifest_version_is_the_roots() -> Result<(), String> {
 
 #[test]
 fn the_version_is_said_exactly_and_before_any_window() -> Result<(), String> {
-    let want = format!("bimcraft {}\n", root_version()?);
+    let want = format!("openarchistudio {}\n", root_version()?);
     for flag in ["--version", "-V"] {
         let out = run(&[flag])?;
         assert!(out.status.success(), "{flag}: {:?}", out.status);
         assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flag}");
     }
     // Wherever it stands among the other arguments, and ahead of an option nobody knows.
-    let out = run(&["house.bimc", "--version", "--frobnicate"])?;
+    let out = run(&["house.arch", "--version", "--frobnicate"])?;
     assert_eq!((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()), (true, want));
     Ok(())
 }
@@ -78,7 +78,7 @@ fn help_is_ours_and_asks_for_no_window() -> Result<(), String> {
         let out = run(&[flag])?;
         assert!(out.status.success(), "{flag}: {:?}", out.status);
         let said = String::from_utf8_lossy(&out.stdout);
-        assert!(said.starts_with("USAGE: bimcraft "), "{flag}: {said}");
+        assert!(said.starts_with("USAGE: openarchistudio "), "{flag}: {said}");
     }
     Ok(())
 }
@@ -91,7 +91,7 @@ fn an_option_nobody_knows_ends_the_start_with_code_two_and_no_window() -> Result
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}");
         let said = String::from_utf8_lossy(&out.stderr);
-        assert!(said.starts_with("bimcraft: ") && said.contains("USAGE: bimcraft"), "{args:?}: {said}");
+        assert!(said.starts_with("openarchistudio: ") && said.contains("USAGE: openarchistudio"), "{args:?}: {said}");
     }
     Ok(())
 }

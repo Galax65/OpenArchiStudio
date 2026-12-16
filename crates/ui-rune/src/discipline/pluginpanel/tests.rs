@@ -1,6 +1,6 @@
 //! A plugin's panel with no window: the widgets as rows, the values as a call's parameters, an answer filling them, and a button waiting for its condition.
 
-use bimcraft_plugin::{Choice as Offer, Column, Dock, EnabledWhen};
+use openarchistudio_plugin::{Choice as Offer, Column, Dock, EnabledWhen};
 use serde_json::json;
 
 use super::*;

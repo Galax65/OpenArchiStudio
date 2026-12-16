@@ -3,7 +3,7 @@
 //! which one a point is on ([`pick`]), the camera a click turns to ([`turned`]), and the work plane square to an end's axis
 //! ([`plane`]). The removed egui window drew it and took the clicks; Rune's 3D view has no triad yet.
 
-use bimcraft_i18n::ui_msg;
+use openarchistudio_i18n::ui_msg;
 
 use crate::view3d::{Camera, P3, dot};
 use crate::workplane::{Frame, Surface};

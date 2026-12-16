@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Id, Model};
 use egui::{Button, Context, Id as UiId};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Id, Model};
 
 use crate::lang::{t, tf};
 use crate::popup::Modal;
@@ -35,8 +35,8 @@ pub(crate) fn traces(m: &Model, id: Id) -> Vec<(P2, P2)> {
             .filter(|up| up.abs() > 1e-6 && up.abs() < 1e6)
             .map(|up| (P2(lo, up), P2(hi, up))),
     );
-    if bimcraft_core::curtain::pattern(m, w).is_some() {
-        let l = bimcraft_core::curtain::layout(m, w);
+    if openarchistudio_core::curtain::pattern(m, w).is_some() {
+        let l = openarchistudio_core::curtain::layout(m, w);
         if !l.free {
             out.extend(l.columns.iter().skip(1).map(|c| (P2(c.from, lo), P2(c.from, hi))));
             out.extend(l.rows.iter().skip(1).map(|r| (P2(lo, r.from), P2(hi, r.from))));
@@ -46,8 +46,8 @@ pub(crate) fn traces(m: &Model, id: Id) -> Vec<(P2, P2)> {
 }
 
 /// Whether a shape draws only straight lines, all a curtain wall's profile takes: its grid is cut along them.
-pub(crate) fn straight(shape: bimcraft_core::draw::Shape) -> bool {
-    use bimcraft_core::draw::Shape;
+pub(crate) fn straight(shape: openarchistudio_core::draw::Shape) -> bool {
+    use openarchistudio_core::draw::Shape;
     matches!(shape, Shape::Line | Shape::Rectangle | Shape::RotatedRectangle | Shape::Inscribed | Shape::Circumscribed | Shape::Polyline)
 }
 
@@ -55,7 +55,7 @@ pub(crate) fn straight(shape: bimcraft_core::draw::Shape) -> bool {
 /// curtain wall, whose profile and attachments cut its grid together.
 pub(crate) fn profile_editable(m: &Model, id: Id) -> bool {
     m.wall(id).is_some_and(|w| {
-        let curtain = bimcraft_core::curtain::pattern(m, w).is_some();
+        let curtain = openarchistudio_core::curtain::pattern(m, w).is_some();
         w.arc == 0.0 && w.slant == 0.0 && (curtain || (w.attach_top.is_none() && w.attach_base.is_none())) && w.panel_of.is_none()
     })
 }
@@ -114,11 +114,11 @@ impl BimApp {
         let loops = if w.profile.is_empty() { vec![rectangle(w.start.dist(w.end), m.top_z(w) - m.base_z(w))] } else { w.profile.clone() };
         let lines = loops
             .iter()
-            .flat_map(|l| (0..l.len()).map(move |i| bimcraft_core::sketch::SketchLine::new(l[i], l[(i + 1) % l.len()])))
+            .flat_map(|l| (0..l.len()).map(move |i| openarchistudio_core::sketch::SketchLine::new(l[i], l[(i + 1) % l.len()])))
             .collect();
         self.start_sketch(crate::sketch::Of::Profile(id), lines);
         if self.editing_curtain_profile() && !straight(self.drawing.sketch) {
-            self.drawing.sketch = bimcraft_core::draw::Shape::Line;
+            self.drawing.sketch = openarchistudio_core::draw::Shape::Line;
         }
         self.status = crate::Status {
             text: t("Edit Profile: sketch the wall's outline, and any holes, on its face; then Finish Edit Mode").into(),
@@ -130,7 +130,7 @@ impl BimApp {
     pub(crate) fn editing_curtain_profile(&self) -> bool {
         let m = &self.session.model;
         matches!(self.sketch.as_ref().map(|sk| sk.of), Some(crate::sketch::Of::Profile(id))
-            if m.wall(id).is_some_and(|w| bimcraft_core::curtain::pattern(m, w).is_some()))
+            if m.wall(id).is_some_and(|w| openarchistudio_core::curtain::pattern(m, w).is_some()))
     }
 
     /// Go To View, while it's open: Open View opens the view picked and sketches the wall's profile there.

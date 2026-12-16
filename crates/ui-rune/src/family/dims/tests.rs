@@ -4,11 +4,11 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::constraints::{Edit, Unsat};
-use bimcraft_core::family::{DimView, Expr, Extent, Family, FamilyDimension};
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Lock;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::constraints::{Edit, Unsat};
+use openarchistudio_core::family::{DimView, Expr, Extent, Family, FamilyDimension};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Lock;
 use serde_json::{Value, json};
 
 use super::geom::{Clicked, V, clicked, crosses, degrees, lock_at, lock_rect, padlock_spot, v};
@@ -228,8 +228,8 @@ fn what_a_solve_answers_with_is_written_to_a_copy_and_only_what_differs_is_sent(
     assert!(same == before);
 }
 
-fn mark(points: [P2; 2]) -> bimcraft_core::family::constraints::DimMark {
-    bimcraft_core::family::constraints::DimMark {
+fn mark(points: [P2; 2]) -> openarchistudio_core::family::constraints::DimMark {
+    openarchistudio_core::family::constraints::DimMark {
         index: 0,
         points: points.to_vec(),
         along: P2(1.0, 0.0),

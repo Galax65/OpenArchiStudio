@@ -22,9 +22,9 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::{Column, ColumnType, Element, Justify, Run, RunType};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::{Column, ColumnType, Element, Justify, Run, RunType};
 
 use crate::import::{Facts, Import, kind, level_at, micron, mm, point};
 use crate::inventory::Gathered;

@@ -1,15 +1,15 @@
 //! The Assistant's slice of `App`: the panel shown or hidden, a message sent with the provider, the model and the key the panel holds, the
-//! chat's turns taken in the frame (what the model asks for runs on the window's session through `bimcraft_core::bridge`, as a connected
+//! chat's turns taken in the frame (what the model asks for runs on the window's session through `openarchistudio_core::bridge`, as a connected
 //! agent's calls do: nothing changes the project but `Session::execute`, and the user undoes the turn as one step), the files picked for
 //! a message, the tokens counted by project and the chat kept for each saved project. The chat, the provider clients and the tools are
-//! `bimcraft-assistant`'s. A window starts with no network, so a test never reaches a provider.
+//! `openarchistudio-assistant`'s. A window starts with no network, so a test never reaches a provider.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bimcraft_assistant::net::Net;
-use bimcraft_assistant::{Chat, Line, Provider, Usage, key_ok, model_ok};
-use bimcraft_core::bridge::Access;
+use openarchistudio_assistant::net::Net;
+use openarchistudio_assistant::{Chat, Line, Provider, Usage, key_ok, model_ok};
+use openarchistudio_core::bridge::Access;
 use rune::TextEdit;
 
 use super::App;
@@ -268,7 +268,7 @@ impl App {
         let Some(chat) = a.chat.as_mut().filter(|c| !c.busy()) else { return };
         match &a.chat_for {
             None => {
-                if let Some(v) = path.as_deref().and_then(|p| bimcraft_assistant::saved::read(&dir, p)) {
+                if let Some(v) = path.as_deref().and_then(|p| openarchistudio_assistant::saved::read(&dir, p)) {
                     chat.restore(&v, provider);
                 }
                 a.saved_rev = chat.revision();
@@ -280,10 +280,10 @@ impl App {
         let rev = chat.revision();
         if let (Some(project), true) = (path, rev != a.saved_rev) {
             if rev == 0 {
-                bimcraft_assistant::saved::remove(&dir, &project);
+                openarchistudio_assistant::saved::remove(&dir, &project);
             } else {
                 // shortcut: a failed write is dropped; the next change tries again.
-                let _ = bimcraft_assistant::saved::write(&dir, &project, chat);
+                let _ = openarchistudio_assistant::saved::write(&dir, &project, chat);
             }
             a.saved_rev = rev;
         }

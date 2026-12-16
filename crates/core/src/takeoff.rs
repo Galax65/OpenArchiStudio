@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

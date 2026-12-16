@@ -1,7 +1,7 @@
 //! The grips through the app, with no window: the press that takes an end, the drag, the move, and Escape.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 

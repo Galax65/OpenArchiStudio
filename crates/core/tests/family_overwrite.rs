@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use bimcraft_core::engine::Session;
+use openarchistudio_core::engine::Session;
 use serde_json::{Value, json};
 
 #[allow(clippy::panic)] // Command assertion helper used only by these integration tests.
@@ -63,7 +63,7 @@ fn version_replaces_definition_but_keeps_project_values() {
     assert_eq!(f.types["New type"]["Width"], json!(300));
     assert!(f.symbols.is_empty(), "omitted definition fields reset on explicit replacement");
     assert_eq!(f.forms[0].guid, old_form);
-    assert_eq!(f.forms[0].corners().unwrap()[2][1], bimcraft_core::family::Expr::Number(40.0));
+    assert_eq!(f.forms[0].corners().unwrap()[2][1], openarchistudio_core::family::Expr::Number(40.0));
     s.execute("undo", &json!({})).unwrap();
     assert!(s.model.to_json().unwrap() == before, "the project snapshot changed");
 }
@@ -83,7 +83,7 @@ fn version_and_values_uses_incoming_values() {
 #[test]
 fn omitted_policy_keeps_legacy_merge_and_file_cannot_choose_policy() {
     let (mut s, _dir, file) = setup();
-    let mut data: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     data["overwrite"] = json!("no");
     std::fs::write(&file, data.to_string()).unwrap();
     run(&mut s, json!({"path":file}));
@@ -123,7 +123,7 @@ fn reload_keeps_explicit_instance_values_and_rolls_back_incompatible_changes() {
         run(&mut s, json!({"path":file, "overwrite":policy}));
         assert_eq!(s.model.elements.get(id).unwrap(), &instance);
         let before = s.model.to_json().unwrap();
-        let mut data: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+        let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
         data["parameters"][1]["instance"] = json!(false);
         std::fs::write(&file, data.to_string()).unwrap();
         for dry in [true, false] {
@@ -144,7 +144,7 @@ fn incoming_formulas_win_and_removed_parameters_do_not_survive_in_types() {
         {"name":"Removed","kind":"number","value":7}
     ], "types":{"A":{"Removed":9}}}),
     );
-    let mut data: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     data["parameters"][0]["formula"] = json!("Height * 2");
     data["types"]["A"] = json!({});
     data["types"]["New type"] = json!({});
@@ -162,7 +162,7 @@ fn incoming_formulas_win_and_removed_parameters_do_not_survive_in_types() {
 fn new_types_keep_incoming_defaults_while_existing_types_keep_project_defaults() {
     let (mut s, _dir, file) = setup();
     run(&mut s, json!({"name":"Reload", "types":{"A":{"Width":null}}}));
-    let mut data: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     data["types"]["New type"] = json!({});
     std::fs::write(&file, data.to_string()).unwrap();
     run(&mut s, json!({"path":file,"overwrite":"version"}));
@@ -179,7 +179,7 @@ fn renamed_family_loads_as_new_and_renamed_type_is_added_without_moving_instance
     let instance = s.model.elements.get(id).unwrap().clone();
     let original = s.model.families["Reload"].clone();
     run(&mut s, json!({"name":"Reload","save":file}));
-    let mut data: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     data["name"] = json!("Renamed family");
     std::fs::write(&file, data.to_string()).unwrap();
     run(&mut s, json!({"path":file,"overwrite":"no"}));
@@ -225,7 +225,7 @@ fn reload_only_carries_values_between_matching_shared_identities() {
     ] {
         let mut s = Session::new();
         run(&mut s, json!({"name":"Identity", "parameters":[{"name":"Size","value":100,"shared":old_shared}],"types":{"A":{"Size":150}}}));
-        let kind = bimcraft_core::library::Kind::FamilyParameter;
+        let kind = openarchistudio_core::library::Kind::FamilyParameter;
         let old_entry = s.model.library.guid(&kind, "Identity: Size").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("identity.json");
@@ -258,7 +258,7 @@ fn reload_keeps_values_by_shared_guid_when_the_incoming_family_swaps_parameter_n
             {"name":"Width", "shared":width, "value":10}, {"name":"Depth", "shared":depth, "value":20}
         ], "types":{"A":{"Width":11,"Depth":21}, "Project only":{"Width":12}}}),
         );
-        let kind = bimcraft_core::library::Kind::FamilyParameter;
+        let kind = openarchistudio_core::library::Kind::FamilyParameter;
         let width_entry = s.model.library.guid(&kind, "Panel: Width").unwrap();
         let depth_entry = s.model.library.guid(&kind, "Panel: Depth").unwrap();
         run(
@@ -277,8 +277,8 @@ fn reload_keeps_values_by_shared_guid_when_the_incoming_family_swaps_parameter_n
         assert_eq!(family.types["Project only"]["Depth"], 12);
         assert_eq!(family.types["Project only"]["Width"], 20);
         let values = family.values("Incoming only", &Default::default()).unwrap();
-        assert_eq!(values["Depth"], bimcraft_core::family::Val::Number(30.0));
-        assert_eq!(values["Width"], bimcraft_core::family::Val::Number(40.0));
+        assert_eq!(values["Depth"], openarchistudio_core::family::Val::Number(30.0));
+        assert_eq!(values["Width"], openarchistudio_core::family::Val::Number(40.0));
     }
 }
 
@@ -304,7 +304,7 @@ fn reload_moves_shared_instance_overrides_to_the_new_name_and_undo_restores_them
         assert!(!params.contains_key("Height"));
         assert_eq!(s.model.families["Panel"].parameters[0].value, default);
         // The group definition must carry the same key when the project is reopened and the group placed again.
-        let (model, left_out) = bimcraft_core::model::Model::read(&s.model.to_json().unwrap()).unwrap();
+        let (model, left_out) = openarchistudio_core::model::Model::read(&s.model.to_json().unwrap()).unwrap();
         assert!(left_out.is_empty());
         let mut reopened = Session::new();
         reopened.model = std::sync::Arc::new(model);
@@ -379,10 +379,10 @@ fn family_type_reload_keeps_values_null_and_uses_incoming_category() {
 
 #[test]
 fn reload_preserves_reference_planes_lines_and_form_hosts() {
-    use bimcraft_core::family::{Expr, Family, Form};
-    use bimcraft_core::family::{Face, PlaneRef, RefLine, Reference};
-    use bimcraft_core::ids::Guid;
-    use bimcraft_core::model::Model;
+    use openarchistudio_core::family::{Expr, Family, Form};
+    use openarchistudio_core::family::{Face, PlaneRef, RefLine, Reference};
+    use openarchistudio_core::ids::Guid;
+    use openarchistudio_core::model::Model;
     let plane_guid = Guid::from_u128(0xcccccccc_cccc_4ccc_8ccc_cccccccccc11);
     let line_guid = Guid::from_u128(0xcccccccc_cccc_4ccc_8ccc_cccccccccc12);
     let mut f = Family::default();
@@ -406,7 +406,7 @@ fn reload_preserves_reference_planes_lines_and_form_hosts() {
     });
     f.forms.push(Form {
         host: PlaneRef::Line(line_guid, Face::Vertical),
-        sketch: bimcraft_core::family::sketch::profile_lines(
+        sketch: openarchistudio_core::family::sketch::profile_lines(
             &[[0., 0.], [10., 0.], [10., 10.], [0., 10.]].into_iter().map(|p| p.map(Expr::Number)).collect::<Vec<_>>(),
         ),
         to: Expr::Number(20.),
@@ -422,7 +422,7 @@ fn reload_preserves_reference_planes_lines_and_form_hosts() {
     let before = s.model.families["Hosted reload"].clone();
     let old_pieces = before.pieces(&before.values("A", &Default::default()).unwrap()).unwrap();
     run(&mut s, json!({"name":"Hosted reload","save":file}));
-    let mut source: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut source: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     source["forms"][0]["to"] = json!(40);
     std::fs::write(&file, source.to_string()).unwrap();
     run(&mut s, json!({"path":file,"overwrite":"version"}));
@@ -441,7 +441,7 @@ fn reload_preserves_reference_planes_lines_and_form_hosts() {
 
 #[test]
 fn reload_replaces_all_family_options_and_resets_omitted_defaults() {
-    use bimcraft_core::family::{Expr, Family};
+    use openarchistudio_core::family::{Expr, Family};
     let old_options = json!({"work_plane_based":true,"always_vertical":false,"default_elevation":450,"cut_with_voids_when_loaded":true,"shared":true,
         "room_calculation_point":["Width / 2",0,0],"cut_in_views":false,"omniclass":{"number":"23.30","title":"Original"}});
     for policy in [None, Some("no"), Some("version"), Some("version_and_values")] {
@@ -477,7 +477,7 @@ fn reload_replaces_all_family_options_and_resets_omitted_defaults() {
 
 #[test]
 fn loading_and_reloading_a_file_keeps_nondefault_family_options() {
-    use bimcraft_core::family::{Expr, Family};
+    use openarchistudio_core::family::{Expr, Family};
     let mut f = Family::default();
     f.types.insert("A".into(), Default::default());
     let options = json!({"work_plane_based":true,"always_vertical":false,"default_elevation":300,"cut_with_voids_when_loaded":true,"shared":true,
@@ -492,7 +492,7 @@ fn loading_and_reloading_a_file_keeps_nondefault_family_options() {
     run(&mut s, json!({"path":file}));
     assert_eq!(s.model.families["Incoming options"].options_json(), f.options_json());
     run(&mut s, json!({"name":"Incoming options","save":file}));
-    let mut value: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut value: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     assert!(value.get("options").is_none());
     assert_eq!(value["omniclass"]["title"], "Incoming");
     value["room_calculation_point"] = json!([11, 22, 33]);
@@ -510,7 +510,7 @@ fn loading_and_reloading_a_file_keeps_nondefault_family_options() {
 fn saved(s: &mut Session, name: &str, dir: &tempfile::TempDir, change: impl FnOnce(&mut Value)) -> std::path::PathBuf {
     let file = dir.path().join(format!("{name}.json"));
     run(s, json!({"name":name,"save":file}));
-    let mut value: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let mut value: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     change(&mut value);
     std::fs::write(&file, value.to_string()).unwrap();
     file
@@ -518,7 +518,7 @@ fn saved(s: &mut Session, name: &str, dir: &tempfile::TempDir, change: impl FnOn
 
 #[test]
 fn reload_keeps_components_hosted_on_planes_and_faces_where_they_are() {
-    use bimcraft_core::model::Element;
+    use openarchistudio_core::model::Element;
     for policy in [None, Some("version"), Some("version_and_values")] {
         let mut s = Session::new();
         run(
@@ -575,9 +575,9 @@ fn reload_keeps_components_hosted_on_planes_and_faces_where_they_are() {
 
 #[test]
 fn reload_keeps_adaptive_definitions_and_placed_points() {
-    use bimcraft_core::adaptive::{Operation, four_point_panel};
-    use bimcraft_core::family::Expr;
-    use bimcraft_core::model::Element;
+    use openarchistudio_core::adaptive::{Operation, four_point_panel};
+    use openarchistudio_core::family::Expr;
+    use openarchistudio_core::model::Element;
     let distance = |s: &Session| {
         let d = s.model.families["Panel"].adaptive.as_ref().expect("the family is still adaptive");
         d.nodes
@@ -628,7 +628,7 @@ fn reload_keeps_adaptive_definitions_and_placed_points() {
             assert!(builds, "{policy:?}: component {id} no longer builds");
         }
         s.model.check().unwrap();
-        let (restored, left_out) = bimcraft_core::model::Model::read(&s.model.to_json().unwrap()).unwrap();
+        let (restored, left_out) = openarchistudio_core::model::Model::read(&s.model.to_json().unwrap()).unwrap();
         assert!(left_out.is_empty(), "{left_out:?}");
         assert_eq!(restored.families["Panel"].adaptive, s.model.families["Panel"].adaptive);
     }
@@ -639,7 +639,7 @@ fn reload_refuses_formulas_naming_what_the_incoming_family_lacks() {
     for policy in [None, Some("version"), Some("version_and_values")] {
         for (at, formula) in [("parameter", "Width * 2"), ("form", "Depth + 10")] {
             let (mut s, _dir, file) = setup();
-            let mut data: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+            let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
             if at == "parameter" {
                 // The project family has Width; the incoming one drops it while a formula still says it.
                 data["parameters"][0] = json!({"name":"Length","kind":"length","value":200});
@@ -673,7 +673,7 @@ fn reload_refuses_formulas_naming_what_the_incoming_family_lacks() {
 #[test]
 fn a_definition_loads_as_its_file_would_under_every_policy() {
     let (mut s, _dir, file) = setup();
-    let definition: Value = serde_json::from_str(&bimcraft_core::bimc::read_to_string(&file).unwrap()).unwrap();
+    let definition: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
     let before = s.model.to_json().unwrap();
     let reply = run(&mut s, json!({"definition":definition,"overwrite":"no"}));
     assert_eq!(reply["overwritten"], false);

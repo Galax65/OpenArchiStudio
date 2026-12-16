@@ -6,8 +6,8 @@
 //! it does not, and then the first is dropped and the second waits in its place (so `YWA` is `WA`). A letter that begins none does
 //! nothing. Escape, or time, drops what waits.
 
-use bimcraft_core::engine;
-use bimcraft_core::shortcuts::{self, Target};
+use openarchistudio_core::engine;
+use openarchistudio_core::shortcuts::{self, Target};
 
 use crate::lang::t;
 

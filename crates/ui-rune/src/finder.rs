@@ -2,8 +2,8 @@
 //! the words typed in its name, its id or its Revit-style shortcut, best matches first. egui's `find.rs` is the model for it; the
 //! dialog (`ui/find.rs`) draws the list and `App::pick_found` does what a row says.
 
-use bimcraft_core::engine;
-use bimcraft_core::ids::Id;
+use openarchistudio_core::engine;
+use openarchistudio_core::ids::Id;
 
 use crate::family::DocId;
 use crate::lang::t;

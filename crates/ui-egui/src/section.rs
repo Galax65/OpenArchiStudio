@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, Model};
-use bimcraft_core::render::{self, Rgb, View};
-use bimcraft_core::view3d::{Image, MAX_SIDE};
 use egui::{Color32, ColorImage, Context, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, Model};
+use openarchistudio_core::render::{self, Rgb, View};
+use openarchistudio_core::view3d::{Image, MAX_SIDE};
 use serde_json::json;
 
 use crate::canvas::{PICK, Place, click_modifiers, color, paint};
@@ -628,7 +628,7 @@ impl BimApp {
             // A curtain wall selected shows by its outline, and the part Tab has picked, and the one it would go to, on it.
             if self.curtain_part.is_none() {
                 for w in self.selection.iter().filter_map(|i| model.wall(*i).filter(|_| crate::curtain::is_curtain(&model, *i))) {
-                    let ring = bimcraft_core::curtain::outline_on_face(&model, w).iter().map(|c| screen(*c)).collect();
+                    let ring = openarchistudio_core::curtain::outline_on_face(&model, w).iter().map(|c| screen(*c)).collect();
                     crate::curtain::mark_wall(&p, ring);
                 }
             }
@@ -652,7 +652,7 @@ impl BimApp {
             self.curtain_part_aim(aim);
             let face_mark = |p: &egui::Painter, wall: Id, part, picked: bool| {
                 let l = self.curtain_laid.of(&model, wall);
-                for ring in model.wall(wall).map_or_else(Vec::new, |w| bimcraft_core::curtain::face_rings(&l, &model, w, part)) {
+                for ring in model.wall(wall).map_or_else(Vec::new, |w| openarchistudio_core::curtain::face_rings(&l, &model, w, part)) {
                     crate::curtain::mark_part(p, ring.iter().map(|c| screen(*c)).collect(), picked);
                 }
             };
@@ -668,11 +668,11 @@ impl BimApp {
             if let Tool::CurtainSegment { wall } = self.tool {
                 let aim = local.zip(model.wall(wall)).and_then(|(q, w)| {
                     let at = (f64::from(q.0), f64::from(q.1));
-                    bimcraft_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
+                    openarchistudio_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
                 });
                 self.curtain_segment_aim(aim);
                 if let Some((wall, at)) = self.curtain_segment_hover
-                    && let Some([a, b]) = model.wall(wall).and_then(|w| bimcraft_core::curtain::segment_on_face(&model, w, at))
+                    && let Some([a, b]) = model.wall(wall).and_then(|w| openarchistudio_core::curtain::segment_on_face(&model, w, at))
                 {
                     p.line_segment([screen(a), screen(b)], egui::Stroke::new(3.0, canvas_pal().accent));
                 }
@@ -681,13 +681,13 @@ impl BimApp {
             if let Tool::CurtainGrid { wall, .. } = self.tool {
                 let aim = local.zip(model.wall(wall)).and_then(|(q, w)| {
                     let at = (f64::from(q.0), f64::from(q.1));
-                    bimcraft_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
+                    openarchistudio_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
                 });
                 self.curtain_grid_aim(aim);
                 if let Some((wall, at, way)) = self.curtain_grid_hover()
                     && let Some(w) = model.wall(wall)
                 {
-                    let [a, b] = bimcraft_core::curtain::line_on_face(&model, w, way, at);
+                    let [a, b] = openarchistudio_core::curtain::line_on_face(&model, w, way, at);
                     p.line_segment([screen(a), screen(b)], egui::Stroke::new(2.0, canvas_pal().accent));
                 }
             }
@@ -745,9 +745,9 @@ impl BimApp {
             let p = view.mm(q);
             // What the view shows there first: a stair's nosing, a detail line's end, a note's anchor, a level, the corner of
             // the wall or the window under the cursor.
-            let reach = bimcraft_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(PICK) / view.scale };
-            let found = bimcraft_core::drawing_plane::snap(&model, id, hovered, p, reach, &[], false, &snaps);
-            if !matches!(found.kind, bimcraft_core::snap::Kind::Free) {
+            let reach = openarchistudio_core::snap::Reach { point: crate::canvas::SNAP / view.scale, line: f64::from(PICK) / view.scale };
+            let found = openarchistudio_core::drawing_plane::snap(&model, id, hovered, p, reach, &[], false, &snaps);
+            if !matches!(found.kind, openarchistudio_core::snap::Kind::Free) {
                 return found.at;
             }
             if snapping && let Some(at) = grid.nearest(p) {
@@ -782,7 +782,7 @@ impl BimApp {
         }
         // What a click would paste: the box round it, its middle at the cursor.
         if self.tool == Tool::Paste
-            && let Some(frame) = bimcraft_core::clipboard::Frame::of(&model, id)
+            && let Some(frame) = openarchistudio_core::clipboard::Frame::of(&model, id)
             && let Some([lo, hi]) = self.paste_extent(&frame)
             && let Some(cursor) = ui.input(|i| i.pointer.latest_pos()).filter(|c| rect.contains(*c))
         {
@@ -808,7 +808,7 @@ impl BimApp {
                 };
                 let on = wall.and_then(|w| model.wall(w)).zip(render::section_camera(&model, id, view)).and_then(|(w, (cam, _))| {
                     let at = (f64::from(q.0), f64::from(q.1));
-                    bimcraft_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
+                    openarchistudio_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
                 });
                 self.curtain_face_click(on);
             }
@@ -871,7 +871,7 @@ impl BimApp {
 mod worker_tests {
     use super::*;
     use crate::Sheet;
-    use bimcraft_core::engine::Session;
+    use openarchistudio_core::engine::Session;
     use std::time::{Duration, Instant};
 
     fn harness() -> (egui_kittest::Harness<'static, BimApp>, Id) {

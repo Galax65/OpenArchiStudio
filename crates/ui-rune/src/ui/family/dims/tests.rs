@@ -2,11 +2,11 @@
 //! ribbon's dimension buttons put a tool in hand, Create Parameter's dialog opens for a dimension selected, and the question "Constraints are not
 //! satisfied" is answered by its buttons.
 
-use bimcraft_core::family::constraints::Unsat;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::Which;
-use bimcraft_core::family::{Category, DimKind, DimRef, DimView, FamilyDimension};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::constraints::Unsat;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::Which;
+use openarchistudio_core::family::{Category, DimKind, DimRef, DimView, FamilyDimension};
+use openarchistudio_core::ids::Guid;
 use rune::{Env, Runtime};
 use serde_json::json;
 

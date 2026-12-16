@@ -4,10 +4,10 @@
 
 use std::ops::{Add, Mul, Neg, Sub};
 
-use bimcraft_core::family::constraints::DimMark;
-use bimcraft_core::family::{DimKind, FamilyDimension};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::constraints::DimMark;
+use openarchistudio_core::family::{DimKind, FamilyDimension};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Guid;
 
 /// How near a click must be to what it picks, in points.
 pub const NEAR: f32 = 7.0;

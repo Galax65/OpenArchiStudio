@@ -1,7 +1,7 @@
 //! The right-click menu's actions through the app, with no window.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::Element;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::Element;
 
 use crate::app::App;
 use crate::context::Action;

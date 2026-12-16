@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::lang::t;
 use crate::paint::{self, Palette};
 use crate::select::How;
-use bimcraft_core::render::{PAPER, Rgb};
+use openarchistudio_core::render::{PAPER, Rgb};
 
 pub fn view(s: &App) -> El {
     let pal = Palette::dark();

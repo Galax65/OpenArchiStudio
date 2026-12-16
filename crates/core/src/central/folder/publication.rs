@@ -140,7 +140,7 @@ impl<S: Share> Folder<S> {
     fn wait_visible(&self, name: &str, occupied: bool) -> Result<Vec<u8>, String> {
         // Wait at least as long as the publication probe. A known winner may remain hidden
         // through a second cache interval, even though no other file can claim this name.
-        let ms = std::env::var("BIMCRAFT_CENTRAL_WAIT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(10_000);
+        let ms = std::env::var("OPENARCHISTUDIO_CENTRAL_WAIT_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(10_000);
         let mut left = Duration::from_millis(ms.clamp(2_000, 60_000)) * if occupied { 2 } else { 1 };
         let mut delay = Duration::from_millis(10);
         loop {

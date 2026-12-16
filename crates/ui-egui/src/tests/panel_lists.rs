@@ -46,10 +46,10 @@ fn a_projects_panels_name_lists_its_tools_with_every_tool_in_sight() {
 }
 
 /// The project's Architecture tab and the family's Create tab at 1900 wide, and Architecture at 900, where panels hand tools
-/// over and fold; in Rev, light and dark. Saved where `BIMCRAFT_PANEL_LISTS_DUMP` says (only then).
+/// over and fold; in Rev, light and dark. Saved where `OPENARCHISTUDIO_PANEL_LISTS_DUMP` says (only then).
 #[test]
 fn panel_lists_screenshots() {
-    let Ok(dir) = std::env::var("BIMCRAFT_PANEL_LISTS_DUMP") else { return };
+    let Ok(dir) = std::env::var("OPENARCHISTUDIO_PANEL_LISTS_DUMP") else { return };
     std::fs::create_dir_all(&dir).unwrap();
     let dir = std::path::Path::new(&dir);
     for (look, dark) in [("light", false), ("dark", true)] {

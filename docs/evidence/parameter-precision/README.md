@@ -2,7 +2,7 @@
 
 **November 25 refresh:** see [the current conflict refresh report](refresh-2026-11-25.md) for the base, units/Angle compatibility checks and headless validation boundary. The [November 21 report](refresh-2026-11-21.md) and original November 18 test-first, visual and runtime evidence below remain historical and tied to their original builds.
 
-BIMCraft Rust v0.12.0, refreshed against upstream `e61e6d6d6999416ea2282de7d3d60b84ccce2401`. Upstream `c4a3fa25` repaired metric field formatting, and `faaee4fa` added project decimal settings. This PR retains those changes and addresses the remaining raw-value/history regressions. There is no new core formatter or precision UI.
+OpenArchiStudio Rust v0.12.0, refreshed against upstream `e61e6d6d6999416ea2282de7d3d60b84ccce2401`. Upstream `c4a3fa25` repaired metric field formatting, and `faaee4fa` added project decimal settings. This PR retains those changes and addresses the remaining raw-value/history regressions. There is no new core formatter or precision UI.
 
 ## Test-first evidence
 
@@ -15,7 +15,7 @@ The synthetic regressions replayed on unchanged new main before this repair: **s
 | Edit another field, reorder/duplicate a layer, or edit a room offset | 3.000123456789 → 3 mm | Original stored value |
 | Edit Width, Apply, unchanged OK, one Undo | Width stays 125 mm | Width returns to 55 mm |
 
-The first candidate and its metric reproduction are preserved in [commit f4f0bf50](https://github.com/drsurfbum/BIMCraft-Rust/tree/f4f0bf50cc94bdf3b7fd8d5367d5d9f0f3f834f9/docs/evidence/parameter-precision). Its formatting implementation was superseded by upstream and is not part of this final diff.
+The first candidate and its metric reproduction are preserved in [commit f4f0bf50](https://github.com/drsurfbum/OpenArchiStudio-Rust/tree/f4f0bf50cc94bdf3b7fd8d5367d5d9f0f3f834f9/docs/evidence/parameter-precision). Its formatting implementation was superseded by upstream and is not part of this final diff.
 
 ## Repair and scope
 
@@ -33,17 +33,17 @@ The focused suite has 13 behavioral tests plus optional visual capture. It cover
 
 ```sh
 cargo test --locked --workspace precision_
-BIMCRAFT_PRECISION_DUMP=/absolute/output/folder cargo test --locked --workspace precision_screenshots
-python3 docs/evidence/parameter-precision/mcp_probe.py /absolute/path/bimcraft-cli /absolute/output/folder
+OPENARCHISTUDIO_PRECISION_DUMP=/absolute/output/folder cargo test --locked --workspace precision_screenshots
+python3 docs/evidence/parameter-precision/mcp_probe.py /absolute/path/openarchistudio-cli /absolute/output/folder
 ```
 
-The refresh preserves upstream field appearance. Captures: [Rev light](after/rev-light.png), [Rev dark](after/rev-dark.png), [Rev light canvas](after/rev-light-canvas.png), [BIMCraft light](after/bimcraft-light.png), [BIMCraft dark](after/bimcraft-dark.png), [BIMCraft light canvas](after/bimcraft-light-canvas.png). Six profile/theme captures verify presentation; the raw-value table and assertions establish behavior. Automated captures are not manual user acceptance.
+The refresh preserves upstream field appearance. Captures: [Rev light](after/rev-light.png), [Rev dark](after/rev-dark.png), [Rev light canvas](after/rev-light-canvas.png), [OpenArchiStudio light](after/openarchistudio-light.png), [OpenArchiStudio dark](after/openarchistudio-dark.png), [OpenArchiStudio light canvas](after/openarchistudio-light-canvas.png). Six profile/theme captures verify presentation; the raw-value table and assertions establish behavior. Automated captures are not manual user acceptance.
 
 ## Revit comparison
 
 Reference versions: Revit LT 2026 [Project Units](https://help.autodesk.com/cloudhelp/2026/ENU/RevitLT-Customize/files/GUID-3AC18F2E-AEB3-43F5-A77A-4E9B72CE9357.htm) and Revit API 26.4.0.0 [FormatOptions.Accuracy](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/bbba6604-8961-3a26-4e1f-73c2a2169464.htm). Documentation references, not native Revit observations. No Autodesk prose/assets copied into implementation or fixtures.
 
-| Workflow | Bounded BIMCraft Rust evidence |
+| Workflow | Bounded OpenArchiStudio Rust evidence |
 |---|---|
 | Display versus stored precision | Retains upstream display settings and untouched model values. Documentation supports treating display rounding separately. |
 | Activation and type/instance distinction | Select the synthetic element, Edit Type, stage edits. Type commands remain shared by UI/MCP; adjacent instance/project-type paths tested. |

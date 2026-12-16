@@ -164,7 +164,7 @@ pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     // also reads the core for its `msg!` and `ui_msg!` markers (the labels of commands and shortcuts) and for nothing else of it.
     // A folder that is not there is an error.
     let read: &[&str] = match domain {
-        "ui" => &["crates/ui-egui/src", "apps/bimcraft/src", "crates/ui-rune/src"],
+        "ui" => &["crates/ui-egui/src", "apps/openarchistudio/src", "crates/ui-rune/src"],
         "project" => &["crates/core/src"],
         _ => return Err(format!("unknown domain {domain:?}")),
     };
@@ -188,9 +188,9 @@ pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     Ok(Document {
         entries,
         header:
-            "Project-Id-Version: BIMCraft\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+            "Project-Id-Version: OpenArchiStudio\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
                 .into(),
-        header_comments: vec![format!("# BIMCraft {domain} translation template."), "# SPDX-License-Identifier: MIT OR Apache-2.0".into()],
+        header_comments: vec![format!("# OpenArchiStudio {domain} translation template."), "# SPDX-License-Identifier: MIT OR Apache-2.0".into()],
         ..Document::default()
     })
 }
@@ -244,7 +244,7 @@ mod tests {
     /// The egui window's two folders, which the interface's template needs beside Rune's.
     fn egui_window(root: &Path) {
         write(root, "crates/ui-egui/src/e.rs", r#"fn f() { t("Egui words"); }"#);
-        write(root, "apps/bimcraft/src/main.rs", "fn main() {}");
+        write(root, "apps/openarchistudio/src/main.rs", "fn main() {}");
     }
 
     #[test]

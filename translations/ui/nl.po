@@ -1,7 +1,7 @@
-# BIMCraft translations: Dutch (Nederlands, Belgian usage).
+# OpenArchiStudio translations: Dutch (Nederlands, Belgian usage).
 # SPDX-License-Identifier: MIT OR Apache-2.0
 msgid ""
-msgstr "Project-Id-Version: BIMCraft\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
+msgstr "Project-Id-Version: OpenArchiStudio\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: crates/ui-egui/src/lib.rs:720
 msgid " Left out: {}{}."
@@ -1769,8 +1769,8 @@ msgstr "De punten van een adaptieve familie worden geplaatst waar op elke instan
 
 #: crates/ui-egui/src/control.rs:308
 #: crates/ui-rune/src/app/control.rs:58
-msgid "An agent can work on this project: bimcraft-cli mcp --connect {}"
-msgstr "Een agent kan aan dit project werken: bimcraft-cli mcp --connect {}"
+msgid "An agent can work on this project: openarchistudio-cli mcp --connect {}"
+msgstr "Een agent kan aan dit project werken: openarchistudio-cli mcp --connect {}"
 
 #: crates/ui-rune/src/family/sketch/dims.rs:90
 msgid "An aligned dimension measures straight lines: pick two that are parallel."
@@ -2541,7 +2541,7 @@ msgstr "OpenArchiStudio-assets"
 msgid "OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
 msgstr "OpenArchiStudio kan {} niet gebruiken in de scriptmap: een naam bestaat uit letters, cijfers, spaties, _ en -."
 
-#: apps/bimcraft/src/startup.rs:163
+#: apps/openarchistudio/src/startup.rs:163
 msgid "OpenArchiStudio couldn't start"
 msgstr "OpenArchiStudio kon niet starten"
 
@@ -13254,8 +13254,8 @@ msgstr "Luisteren op:"
 
 #: crates/ui-egui/src/settings.rs:1164
 #: crates/ui-rune/src/ui/control.rs:41
-msgid "Listening on 127.0.0.1, port {}: agents connect with bimcraft-cli mcp --connect {}"
-msgstr "Luistert op 127.0.0.1, poort {}: agents verbinden met bimcraft-cli mcp --connect {}"
+msgid "Listening on 127.0.0.1, port {}: agents connect with openarchistudio-cli mcp --connect {}"
+msgstr "Luistert op 127.0.0.1, poort {}: agents verbinden met openarchistudio-cli mcp --connect {}"
 
 #: crates/core/src/fixtures.rs:289
 #: crates/ui-egui/src/properties.rs:4696
@@ -16526,8 +16526,8 @@ msgid "Opens"
 msgstr "Openingsrichting"
 
 #: crates/ui-egui/src/settings.rs:1145
-msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
-msgstr "Opent de besturingspoort nu en telkens wanneer OpenArchiStudio start: een agent verbindt met bimcraft-cli mcp --connect. Alleen deze computer kan ze bereiken, en alleen met het token in bridge.json naast je favorieten"
+msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with openarchistudio-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
+msgstr "Opent de besturingspoort nu en telkens wanneer OpenArchiStudio start: een agent verbindt met openarchistudio-cli mcp --connect. Alleen deze computer kan ze bereiken, en alleen met het token in bridge.json naast je favorieten"
 
 #: crates/ui-egui/src/updates.rs:100
 msgid "Opens the release page on GitHub. This copy can't update itself."
@@ -18717,7 +18717,7 @@ msgstr "Profiel 2"
 msgid "Profile 2: sketch the profile at the path's end, square to it"
 msgstr "Profiel 2: schets het profiel aan het einde van het pad, haaks erop"
 
-#: apps/bimcraft/src/main.rs:486
+#: apps/openarchistudio/src/main.rs:486
 #: crates/core/src/title_starters.rs:35
 #: crates/core/src/title_starters.rs:55
 #: crates/core/src/title_starters.rs:75
@@ -24465,8 +24465,8 @@ msgid "The contour was cancelled."
 msgstr ""
 
 #: crates/ui-egui/src/control.rs:403
-msgid "The control port, through which an agent works on this project (bimcraft-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
-msgstr "De besturingspoort waarlangs een agent aan dit project werkt (bimcraft-cli mcp --connect): of ze open is, hoeveel agents verbonden zijn en of ze alleen mogen lezen. Klik voor Bestand > Instellingen > Agents"
+msgid "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many agents are connected, and whether they may only read. Click for File > Settings > Agents"
+msgstr "De besturingspoort waarlangs een agent aan dit project werkt (openarchistudio-cli mcp --connect): of ze open is, hoeveel agents verbonden zijn en of ze alleen mogen lezen. Klik voor Bestand > Instellingen > Agents"
 
 #: crates/core/src/codes.rs:580
 msgid "The current each cable carries, the corrections for heat, grouping and soil, voltage drop, cable sizes and breakers."
@@ -25601,8 +25601,8 @@ msgid "Thinking"
 msgstr "Denkt na"
 
 #: crates/ui-egui/src/site/mod.rs:220
-msgid "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
-msgstr "Dit exemplaar van OpenArchiStudio heeft geen netwerktoegang (BIMCRAFT_NO_NETWORK is ingesteld, of het draait in een sandbox zonder netwerk)."
+msgid "This OpenArchiStudio has no network access (OPENARCHISTUDIO_NO_NETWORK is set, or it runs in a sandbox that has none)."
+msgstr "Dit exemplaar van OpenArchiStudio heeft geen netwerktoegang (OPENARCHISTUDIO_NO_NETWORK is ingesteld, of het draait in een sandbox zonder netwerk)."
 
 #: crates/ui-egui/src/site/mod.rs:356
 #: crates/ui-egui/src/site/mod.rs:403
@@ -29688,7 +29688,7 @@ msgstr "{3D}"
 msgid "{number} is the view's Number in Properties, or Numbering: Automatic."
 msgstr "{number} is het Nummer van de weergave in Eigenschappen, of Nummering: automatisch."
 
-#: apps/bimcraft/src/startup.rs:157
+#: apps/openarchistudio/src/startup.rs:157
 msgid "{}\n\nThe details are in {}."
 msgstr "{}\n\nDe details staan in {}."
 

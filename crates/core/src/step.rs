@@ -72,7 +72,7 @@ pub fn parse_within(text: &[u8], budget: &crate::memory::Budget) -> Result<File,
     }
     p.expect(b';')?;
     if let Some(p) = budget.progress() {
-        p.stage(bimcraft_i18n::ui_msg!("Reading the IFC file"), text.len() as u64);
+        p.stage(openarchistudio_i18n::ui_msg!("Reading the IFC file"), text.len() as u64);
     }
     if let Some(entities) = on_every_core(text, p.i, budget)? {
         return Ok(File { schema, entities });

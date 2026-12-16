@@ -9,12 +9,12 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::handles as hs;
-use bimcraft_core::family::sketch::{FormCurve, FormLine};
-use bimcraft_core::family::{Expr, Family, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::handles as hs;
+use openarchistudio_core::family::sketch::{FormCurve, FormLine};
+use openarchistudio_core::family::{Expr, Family, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::view3d::Camera;
 
 use super::params::{Drive, Target, drive};
 use super::reader;
@@ -61,7 +61,7 @@ fn middle(lines: &[FormLine], num: &mut dyn FnMut(&Expr) -> Result<f64, String>)
             FormCurve::Circle { centre, .. } => Some(P2(num(&centre[0]).ok()?, num(&centre[1]).ok()?)),
         })
         .collect::<Option<_>>()?;
-    (!pts.is_empty()).then(|| bimcraft_core::geom::centroid(&pts))
+    (!pts.is_empty()).then(|| openarchistudio_core::geom::centroid(&pts))
 }
 
 /// Form `i`'s (an extrusion's or a Blend's) handles in {3D}, as the type `ty` flexes it (`values` its values): none for another kind.

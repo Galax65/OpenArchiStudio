@@ -40,7 +40,7 @@ fn structural(h: &mut Harness<BimApp>, label: &str) {
     press(h, label);
     // A new project has two framing types, so Frame drops them down: the default one, as Frame alone would take.
     if label == "Frame" && egui::Popup::is_any_open(&h.ctx) {
-        press(h, bimcraft_core::framing::DEFAULT_TYPE);
+        press(h, openarchistudio_core::framing::DEFAULT_TYPE);
     }
 }
 
@@ -235,11 +235,11 @@ fn roof_framing_speaks_portuguese_and_spanish_and_leaves_no_english() {
     }
 }
 
-/// What roof framing looks like in the window, for a person to look at: `BIMCRAFT_FRAMING_DUMP=<folder>` writes the Structure
+/// What roof framing looks like in the window, for a person to look at: `OPENARCHISTUDIO_FRAMING_DUMP=<folder>` writes the Structure
 /// tab with a framed roof selected, its Properties and its framing type's Type Properties, light and dark.
 #[test]
 fn roof_framing_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_FRAMING_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FRAMING_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (dark, look) in [(false, "light"), (true, "dark")] {
         let save = |h: &mut Harness<BimApp>, name: &str| {
@@ -255,7 +255,7 @@ fn roof_framing_screenshots() {
         press(&mut h, "Structure");
         press(&mut h, "Frame");
         if egui::Popup::is_any_open(&h.ctx) {
-            press(&mut h, bimcraft_core::framing::DEFAULT_TYPE);
+            press(&mut h, openarchistudio_core::framing::DEFAULT_TYPE);
         }
         save(&mut h, "structure");
         h.get_by_label("Edit Framing Type").scroll_to_me();

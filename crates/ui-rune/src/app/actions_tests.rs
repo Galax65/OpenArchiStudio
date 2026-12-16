@@ -47,7 +47,7 @@ fn the_action_tabs_hold_the_structure_and_electrical_panels_of_egui_in_two_tabs_
             "framing_info",
         ]
         .contains(&id);
-        assert!(dialog || bimcraft_core::engine::find(id).is_some(), "{id} is no command of the core");
+        assert!(dialog || openarchistudio_core::engine::find(id).is_some(), "{id} is no command of the core");
     }
 }
 

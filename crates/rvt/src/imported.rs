@@ -1,6 +1,6 @@
-//! Each wall, floor, roof, ceiling, column, beam, pipe, duct and cable tray made, drawn in 3D as its own graphics draw it ([`bimcraft_core::model::ImportedShape`]):
+//! Each wall, floor, roof, ceiling, column, beam, pipe, duct and cable tray made, drawn in 3D as its own graphics draw it ([`openarchistudio_core::model::ImportedShape`]):
 //! Revit's corners as its joins cut them, a wall's lean, an outline as it was edited, the holes its doors and windows cut, a roof's
-//! and a floor's slopes, a column's and a beam's section. The element stays BIMCraft's, made by its own module from its record, which plans,
+//! and a floor's slopes, a column's and a beam's section. The element stays OpenArchiStudio's, made by its own module from its record, which plans,
 //! schedules and IFC read; the model draws its shape in 3D while it is as it came in (its key is set once the model is checked,
 //! `import::finish`), and its own geometry once it is edited.
 //!
@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bimcraft_core::model::{Id, ImportedPart, ImportedShape, MAX_IMPORTED_PARTS, MAX_IMPORTED_TRIANGLES};
+use openarchistudio_core::model::{Id, ImportedPart, ImportedShape, MAX_IMPORTED_PARTS, MAX_IMPORTED_TRIANGLES};
 
 use crate::import::{Facts, Import, origin};
 use crate::inventory::Gathered;
@@ -76,7 +76,7 @@ pub(crate) fn shaped(cx: &mut Import, f: &Facts, g: &Gathered) {
         let Some((kind, ids)) = made.get(&r.id) else { continue };
         let takes = |id: &Id| {
             cx.model.elements.get(*id).is_some_and(|e| {
-                let curtain = matches!(e, bimcraft_core::model::Element::Wall(w) if w.curtain.is_some());
+                let curtain = matches!(e, openarchistudio_core::model::Element::Wall(w) if w.curtain.is_some());
                 !curtain && e.clone().imported_mut().is_some()
             })
         };

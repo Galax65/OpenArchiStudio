@@ -4,9 +4,9 @@
 //! way, asking Go To View (the views that see the profile's plane flat) where the view shown doesn't. The profile's plane is
 //! marked where it crosses the path. Modify | Sweep's Finish makes the form, one step of the history.
 use super::*;
-use bimcraft_core::family::forms::FormKind;
-use bimcraft_core::family::views::{Side, Which};
 use egui::accesskit::Role;
+use openarchistudio_core::family::forms::FormKind;
+use openarchistudio_core::family::views::{Side, Which};
 
 const FAMILY: &str = r#"family {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[2000, 2000], [2400, 2000], [2400, 2300], [2000, 2300]], "from": 0, "to": 300}]}"#;
 
@@ -262,10 +262,10 @@ fn edit_sweep_opens_the_sweeps_own_mode_with_its_path_and_profile() {
 }
 
 /// Each step of making a sweep, from its own mode to Sketch Path and Edit Profile, in the light and the dark look, saved where
-/// `BIMCRAFT_SWEEP_MODES_DUMP` says (only then).
+/// `OPENARCHISTUDIO_SWEEP_MODES_DUMP` says (only then).
 #[test]
 fn sweep_modes_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_SWEEP_MODES_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_SWEEP_MODES_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (look, dark) in [("light", false), ("dark", true)] {
         let mut h = open();
@@ -313,7 +313,7 @@ fn a_nested_cancel_takes_back_a_dimension_made_in_it() {
     button(&mut h, "Finish Edit Mode");
     button(&mut h, "Edit Profile");
     // A dimension made while Edit Profile is open, as the Dimension tool makes one.
-    let dim: bimcraft_core::family::FamilyDimension =
+    let dim: openarchistudio_core::family::FamilyDimension =
         serde_json::from_value(serde_json::json!({"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}], "at": [0, 0, 0]})).unwrap();
     h.state_mut().active_family_mut().unwrap().sketch.as_mut().unwrap().dims.push(dim);
     h.run();

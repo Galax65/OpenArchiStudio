@@ -35,10 +35,10 @@ fn a_dialogs_path_is_acted_on_in_a_later_frame_and_the_window_goes_on_meanwhile(
     h.step();
     h.step();
     assert!(h.state().dialog.is_some() && h.state().status.text.is_empty(), "no answer yet: nothing done, and the frames run");
-    tx.send(Some(vec!["/projects/house.bimcraft".into()])).unwrap();
+    tx.send(Some(vec!["/projects/house.arch".into()])).unwrap();
     h.step();
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status.text, "/projects/house.bimcraft");
+    assert_eq!(h.state().status.text, "/projects/house.arch");
     // A dialog that picks several gives them all, in order.
     let tx = open_dialog(&mut h);
     tx.send(Some(vec!["/scans/a.ply".into(), "/scans/b.ply".into()])).unwrap();

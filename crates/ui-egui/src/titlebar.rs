@@ -4,7 +4,7 @@
 //! and resizing are the system's own (`StartDrag`, `BeginResize`), so Windows' snapping to the screen's edges works as it does
 //! with the system's bar, and Close asks as the system's Close does, so unsaved work is still asked about.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use egui::{Color32, CursorIcon, Id, LayerId, Order, PointerButton, Rect, ResizeDirection, Sense, Stroke, StrokeKind, Ui, ViewportCommand};
 use egui::{WidgetInfo, WidgetType, pos2, vec2};

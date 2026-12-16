@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::geom::P2;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::geom::P2;
 use rune::{Env, Runtime};
 
 use crate::app::App;

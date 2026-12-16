@@ -7,15 +7,15 @@
 
 use crate::popup::Modal;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Element, Id, LeaderKind, Model, Note};
-use bimcraft_core::render::{self, Drawing};
-use bimcraft_core::text::{self, Format, Layout, Style, TextType};
-use bimcraft_i18n::msg;
 use egui::{
     Button, ComboBox, Context, DragValue, Event, Id as UiId, Key, PointerButton, Pos2, Response, RichText, Shape, Stroke, TextEdit, Ui,
     vec2,
 };
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Element, Id, LeaderKind, Model, Note};
+use openarchistudio_core::render::{self, Drawing};
+use openarchistudio_core::text::{self, Format, Layout, Style, TextType};
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::canvas::{Place, paint};
@@ -73,7 +73,7 @@ impl NoteEdit {
     /// is written with on the Family Editor's canvas (`editor/writing.rs`).
     pub(crate) fn plain(text: &str) -> NoteEdit {
         let note = Note {
-            view: bimcraft_core::ids::Guid::default(),
+            view: openarchistudio_core::ids::Guid::default(),
             ceiling: false,
             at: P2(0.0, 0.0),
             text: String::new(),
@@ -611,7 +611,10 @@ impl BimApp {
                         // As Revit's: how it's drawn, then its lettering.
                         tb.group("Graphics");
                         tb.color(t("Color"), &mut d.t.color);
-                        tb.drag(t("Border Line Weight"), DragValue::new(&mut d.t.border_pen.0).range(0..=bimcraft_core::pen::MAX_PEN));
+                        tb.drag(
+                            t("Border Line Weight"),
+                            DragValue::new(&mut d.t.border_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN),
+                        );
                         tb.check(t("Show Border"), &mut d.t.border);
                         tb.drag(
                             t("Leader/Border Offset"),
@@ -738,7 +741,7 @@ impl BimApp {
         let Some(ed) = self.family_of_mut(doc) else { return };
         let free = |ed: &crate::editor::FamilyEditor, name: &str| -> Result<String, String> {
             let name = name.trim();
-            if name.is_empty() || name.chars().count() > bimcraft_core::model::MAX_TEXT {
+            if name.is_empty() || name.chars().count() > openarchistudio_core::model::MAX_TEXT {
                 return Err(t("A text type needs a name").to_string());
             }
             if ed.text_types.contains_key(name) {

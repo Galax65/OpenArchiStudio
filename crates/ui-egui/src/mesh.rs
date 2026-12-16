@@ -126,9 +126,9 @@ impl PdfPageBox {
         let _ = std::thread::Builder::new().name("pdf-thumbnails".into()).spawn(move || {
             // A hostile PDF that panics hayro ends this thread, nothing more.
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= bimcraft_core::pdf_in::MAX_BYTES);
+                let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= openarchistudio_core::pdf_in::MAX_BYTES);
                 let Some(bytes) = small.then(|| std::fs::read(&file).ok()).flatten() else { return };
-                let _ = bimcraft_core::pdf_in::thumbnails(bytes, THUMB, |n, w, h, rgba| {
+                let _ = openarchistudio_core::pdf_in::thumbnails(bytes, THUMB, |n, w, h, rgba| {
                     let image = egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], &rgba);
                     !halt.load(std::sync::atomic::Ordering::Relaxed) && tx.send((n as u64, image)).is_ok()
                 });

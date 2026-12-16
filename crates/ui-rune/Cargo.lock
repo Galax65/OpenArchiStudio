@@ -451,10 +451,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "bimcraft-assistant"
+name = "openarchistudio-assistant"
 version = "1.0.0-pre.1"
 dependencies = [
- "bimcraft-core",
+ "openarchistudio-core",
  "ring",
  "serde_json",
  "tempfile",
@@ -462,10 +462,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "bimcraft-core"
+name = "openarchistudio-core"
 version = "1.0.0-pre.1"
 dependencies = [
- "bimcraft-i18n",
+ "openarchistudio-i18n",
  "crs-definitions",
  "encoding_rs",
  "flate2",
@@ -492,34 +492,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "bimcraft-cowork"
+name = "openarchistudio-cowork"
 version = "1.0.0-pre.1"
 dependencies = [
- "bimcraft-core",
+ "openarchistudio-core",
  "flate2",
  "ring",
  "serde_json",
 ]
 
 [[package]]
-name = "bimcraft-dwg"
+name = "openarchistudio-dwg"
 version = "1.0.0-pre.1"
 dependencies = [
  "acadrust",
- "bimcraft-core",
+ "openarchistudio-core",
 ]
 
 [[package]]
-name = "bimcraft-i18n"
+name = "openarchistudio-i18n"
 version = "1.0.0-pre.1"
 
 [[package]]
-name = "bimcraft-plugin"
+name = "openarchistudio-plugin"
 version = "1.0.0-pre.1"
 dependencies = [
  "base64 0.22.1",
- "bimcraft-core",
- "bimcraft-update",
+ "openarchistudio-core",
+ "openarchistudio-update",
  "ring",
  "serde",
  "serde_json",
@@ -528,19 +528,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "bimcraft-pyaddins"
+name = "openarchistudio-pyaddins"
 version = "1.0.0-pre.1"
 dependencies = [
- "bimcraft-core",
+ "openarchistudio-core",
  "serde_json",
  "trash",
 ]
 
 [[package]]
-name = "bimcraft-rvt"
+name = "openarchistudio-rvt"
 version = "1.0.0-pre.1"
 dependencies = [
- "bimcraft-core",
+ "openarchistudio-core",
  "cfb",
  "flate2",
  "memchr",
@@ -548,18 +548,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "bimcraft-ui-rune"
+name = "openarchistudio-ui-rune"
 version = "1.0.0-pre.1"
 dependencies = [
- "bimcraft-assistant",
- "bimcraft-core",
- "bimcraft-cowork",
- "bimcraft-dwg",
- "bimcraft-i18n",
- "bimcraft-plugin",
- "bimcraft-pyaddins",
- "bimcraft-rvt",
- "bimcraft-update",
+ "openarchistudio-assistant",
+ "openarchistudio-core",
+ "openarchistudio-cowork",
+ "openarchistudio-dwg",
+ "openarchistudio-i18n",
+ "openarchistudio-plugin",
+ "openarchistudio-pyaddins",
+ "openarchistudio-rvt",
+ "openarchistudio-update",
  "cap",
  "rune",
  "rune-kit",
@@ -570,7 +570,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bimcraft-update"
+name = "openarchistudio-update"
 version = "1.0.0-pre.1"
 dependencies = [
  "ring",

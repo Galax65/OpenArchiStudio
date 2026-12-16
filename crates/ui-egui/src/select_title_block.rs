@@ -4,14 +4,14 @@ use crate::{
     P2,
     objects::{controls, section},
 };
-use bimcraft_core::model::{Element, Id, Model, PAPER_SIZES, SheetOrientation, paper};
 use egui::{ComboBox, Context, Id as UiId, ScrollArea};
+use openarchistudio_core::model::{Element, Id, Model, PAPER_SIZES, SheetOrientation, paper};
 use serde_json::json;
 
 use crate::lang::t;
 use crate::popup::Modal;
 use crate::{BimApp, Sheet};
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 /// The dialog: for a new sheet (`sheet` none) or the sheet given, and the choice picked: `Family: Type`, or none for None.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,13 +21,13 @@ pub(crate) struct SelectTitleBlock {
     /// Some("") creates a master, Some(name) edits it.
     editor: Option<String>,
     master: Option<String>,
-    pub(crate) subset: Option<bimcraft_core::ids::Guid>,
+    pub(crate) subset: Option<openarchistudio_core::ids::Guid>,
     number: String,
     name: String,
     size: String,
     dimensions: Option<[String; 2]>,
-    info: bimcraft_core::browser::layouts::Info,
-    settings: bimcraft_core::browser::layouts::Settings,
+    info: openarchistudio_core::browser::layouts::Info,
+    settings: openarchistudio_core::browser::layouts::Settings,
     portrait: bool,
     error: Option<String>,
     fit: bool,
@@ -90,8 +90,10 @@ impl SelectTitleBlock {
         self.size = master.size.clone();
         self.settings = master.settings.clone();
         self.portrait = master.orientation == SheetOrientation::Portrait;
-        self.dimensions =
-            self.paper().filter(|_| bimcraft_core::model::named_paper(&self.size).is_none()).map(|P2(w, h)| [w.to_string(), h.to_string()]);
+        self.dimensions = self
+            .paper()
+            .filter(|_| openarchistudio_core::model::named_paper(&self.size).is_none())
+            .map(|P2(w, h)| [w.to_string(), h.to_string()]);
         self.picked = master.title_block.clone();
         self.fit = self.picked.as_ref().is_some_and(|s| !s.is_empty() && !s.contains(": "));
     }
@@ -151,9 +153,9 @@ impl BimApp {
             master: item.and_then(|s| s.master.clone()),
             subset: sheet.and_then(|id| {
                 m.browser
-                    .folders(bimcraft_core::browser::Tree::Sheets)
+                    .folders(openarchistudio_core::browser::Tree::Sheets)
                     .into_iter()
-                    .find(|f| f.items.contains(&bimcraft_core::browser::Item::View(m.guid(id))))
+                    .find(|f| f.items.contains(&openarchistudio_core::browser::Item::View(m.guid(id))))
                     .map(|f| f.guid)
             }),
             picked,
@@ -166,7 +168,7 @@ impl BimApp {
             info: item
                 .and_then(|s| s.info.as_deref())
                 .cloned()
-                .unwrap_or_else(|| bimcraft_core::browser::layouts::Info { automatic: sheet.is_none(), ..Default::default() }),
+                .unwrap_or_else(|| openarchistudio_core::browser::layouts::Info { automatic: sheet.is_none(), ..Default::default() }),
             error: None,
             fit: false,
             drawing: None,
@@ -183,7 +185,7 @@ impl BimApp {
         } else if let Some(name) = d.master.clone() {
             d.choose_master(m, &name);
         }
-        if bimcraft_core::model::named_paper(&d.size).is_none()
+        if openarchistudio_core::model::named_paper(&d.size).is_none()
             && let Some(P2(w, h)) = d.paper()
         {
             d.dimensions = Some([w.to_string(), h.to_string()]);
@@ -240,7 +242,7 @@ impl BimApp {
                                     }
                                 });
                         });
-                        let folders = m.browser.folders(bimcraft_core::browser::Tree::Sheets);
+                        let folders = m.browser.folders(openarchistudio_core::browser::Tree::Sheets);
                         if !folders.is_empty() {
                             ui.horizontal(|ui| {
                                 caption(ui, 144., t(msg!("Subset")));
@@ -403,7 +405,7 @@ impl BimApp {
                                                 ui.add_sized([width, 22.], egui::Label::new(text));
                                             }
                                             if let Some(src) = m.elements.id(v.view)
-                                                && bimcraft_core::graphics::graphics_of(&m, src).is_some()
+                                                && openarchistudio_core::graphics::graphics_of(&m, src).is_some()
                                             {
                                                 let combo = d.source_combos.entry(src).or_insert_with(|| m.layer_combination(src));
                                                 layout_combo(ui, &m, src, combo);
@@ -450,7 +452,7 @@ impl BimApp {
             return;
         }
         if load {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Title Block"), &bimcraft_core::files::FAMILIES);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Title Block"), &openarchistudio_core::files::FAMILIES);
             self.ask_file(ctx, dialog, false, |app, path| app.load_family_file(&path));
         }
         if ok {
@@ -515,9 +517,9 @@ impl BimApp {
                 }
                 let folder = m
                     .browser
-                    .folders(bimcraft_core::browser::Tree::Sheets)
+                    .folders(openarchistudio_core::browser::Tree::Sheets)
                     .into_iter()
-                    .find(|f| f.items.contains(&bimcraft_core::browser::Item::View(m.guid(id))))
+                    .find(|f| f.items.contains(&openarchistudio_core::browser::Item::View(m.guid(id))))
                     .map(|f| f.guid);
                 if !d.only_drawing && folder != d.subset {
                     cmds.push(("browser_move", json!({"tree":"sheets","to":d.subset,"views":[m.guid(id)]})));

@@ -84,7 +84,7 @@ impl Worker {
         let (jobs, inbox) = mpsc::channel();
         let (outbox, notes) = mpsc::channel();
         std::thread::Builder::new()
-            .name("bimcraft-autosave".into())
+            .name("openarchistudio-autosave".into())
             .spawn(move || {
                 let mut leases = BTreeMap::new();
                 for job in inbox {

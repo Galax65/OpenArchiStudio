@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::schedule::{self, Column, Kind};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::schedule::{self, Column, Kind};
 use rune_kit::{SortDir, TableState};
 use serde_json::Value;
 

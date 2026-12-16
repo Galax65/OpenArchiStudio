@@ -1,15 +1,15 @@
 //! Revit files in the window's state, with no window: a file read on a thread of its own and coming in as a new unsaved project, what a
 //! refusal, a panic or a missing reader leaves (the project, and a message), the report that opens by itself, one file at a time, the file
 //! named at the start, and the family that opens the way egui opens one. A fake reader stands in for the real one, which the last tests
-//! (with the `rvt` feature) give the synthetic project of `bimcraft-rvt`.
+//! (with the `rvt` feature) give the synthetic project of `openarchistudio-rvt`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::Category;
-use bimcraft_core::model::Model;
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::Category;
+use openarchistudio_core::model::Model;
 
 use super::*;
 use crate::profile::Profile;
@@ -136,7 +136,7 @@ fn a_project_that_comes_in_is_new_and_unsaved_and_its_report_opens_by_itself() {
     wait(&mut app);
     assert!(!Arc::ptr_eq(&app.session.model, &before));
     assert_eq!(app.session.model.name, "Fake");
-    assert!(app.session.path.is_none(), "saving asks for a .bimc name");
+    assert!(app.session.path.is_none(), "saving asks for an .arch name");
     assert!(app.dirty(), "an import is work nobody has saved: closing or replacing it asks first");
     let n = app.session.model.elements.len();
     let count = if n == 1 { "1 element".to_string() } else { format!("{n} elements") };
@@ -190,7 +190,7 @@ fn one_file_is_read_at_a_time() {
 #[test]
 fn nothing_is_opened_over_a_revit_file_being_read() {
     let dir = folder("while-reading");
-    let file = dir.join("house.bimc");
+    let file = dir.join("house.arch");
     assert!(App::sample().save_as(file.clone()));
     let (open, read) = gated();
     let mut app = App::new(Session::new());
@@ -208,7 +208,7 @@ fn nothing_is_opened_over_a_revit_file_being_read() {
 
 #[test]
 fn a_revit_file_named_at_the_start_is_read_once_the_window_is_up() {
-    let mut app = App::start(&Start { source: Source::File(PathBuf::from("/a/House.rvt")), profile: Profile::Bimcraft });
+    let mut app = App::start(&Start { source: Source::File(PathBuf::from("/a/House.rvt")), profile: Profile::OpenArchiStudio });
     assert!(app.message.is_none(), "the core's open did not refuse it: {:?}", app.message);
     assert!(!app.importing(), "the window comes first");
     let (open, read) = gated();
@@ -223,7 +223,7 @@ fn a_revit_file_named_at_the_start_is_read_once_the_window_is_up() {
 
 #[test]
 fn a_revit_file_named_at_the_start_of_a_build_with_no_reader_says_why() {
-    let mut app = App::start(&Start { source: Source::File(PathBuf::from("/a/House.rvt")), profile: Profile::Bimcraft });
+    let mut app = App::start(&Start { source: Source::File(PathBuf::from("/a/House.rvt")), profile: Profile::OpenArchiStudio });
     assert!(app.poll_revit());
     assert!(said(&app).contains("without Revit support"));
     assert!(!app.importing());
@@ -243,7 +243,7 @@ fn family_file(name: &str) -> PathBuf {
 #[test]
 fn a_family_named_at_the_start_opens_in_a_document_of_its_own_once_the_window_is_up() {
     let path = family_file("start");
-    let mut app = App::start(&Start { source: Source::File(path.clone()), profile: Profile::Bimcraft });
+    let mut app = App::start(&Start { source: Source::File(path.clone()), profile: Profile::OpenArchiStudio });
     assert!(app.message.is_none(), "the core's open did not refuse it: {:?}", app.message);
     assert!(app.families.docs().is_empty(), "the window comes first");
     let project = Arc::clone(&app.session.model);
@@ -306,7 +306,7 @@ fn the_start_dialogs_open_takes_a_revit_file_and_a_family_as_the_window_does() {
 #[cfg(feature = "rvt")]
 mod real {
     use super::*;
-    use bimcraft_rvt::project_fixture::Project;
+    use openarchistudio_rvt::project_fixture::Project;
 
     #[test]
     fn an_rvt_file_opens_through_the_real_reader_and_a_hostile_one_is_refused_with_the_model_unchanged() {

@@ -1,21 +1,21 @@
 //! Co-Work in the window (COWORK-PLAN.md, [Co-Work](../../../docs/areas/cowork.md)), the parts that need no window: what the user keeps
-//! (`Prefs`), the window's session (`Live`: `bimcraft_cowork::live`'s host or guest), what the Co-Work dialog holds (`State`), where a
+//! (`Prefs`), the window's session (`Live`: `openarchistudio_cowork::live`'s host or guest), what the Co-Work dialog holds (`State`), where a
 //! Join goes (`address`), the colours of the others, and which view a presence names. The session is pumped from `ui::poll`
 //! (`app/cowork.rs`); a guest's commands go through it from `App::exec`. A guest's project is the host's, kept read-only in this window
-//! ([`GUEST`]), and stays so when the session ends, to save as a copy. After egui's `cowork.rs`; the nets are `bimcraft_cowork`'s.
+//! ([`GUEST`]), and stays so when the session ends, to save as a copy. After egui's `cowork.rs`; the nets are `openarchistudio_cowork`'s.
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use bimcraft_core::cowork::On;
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
-use bimcraft_core::render::Rgb;
-use bimcraft_cowork::live::{Hosting, Joined, Other};
-use bimcraft_cowork::{Code, Found, MAX_NAME, PORT};
+use openarchistudio_core::cowork::On;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
+use openarchistudio_core::render::Rgb;
+use openarchistudio_cowork::live::{Hosting, Joined, Other};
+use openarchistudio_cowork::{Code, Found, MAX_NAME, PORT};
 use rune::TextEdit;
 
 use crate::lang::t;
@@ -89,7 +89,7 @@ pub struct State {
     /// The shared AI chat: what the host sent, what a lent key is asked and answers (`cowork/ai.rs`).
     pub ai: ai::Ai,
     /// What the session's threads call when something has come in for the window (the window gives it, `AppSpec::setup`).
-    pub waker: bimcraft_cowork::Wake,
+    pub waker: openarchistudio_cowork::Wake,
     pub name: TextEdit,
     pub code: TextEdit,
     pub address: TextEdit,
@@ -120,7 +120,7 @@ pub struct State {
     pub tinted: Vec<(Id, Rgb)>,
     /// When this window last said where it is, and what it said (nothing is sent twice).
     pub sent: Option<f64>,
-    pub said: Option<bimcraft_core::cowork::Presence>,
+    pub said: Option<openarchistudio_core::cowork::Presence>,
 }
 
 impl Default for State {

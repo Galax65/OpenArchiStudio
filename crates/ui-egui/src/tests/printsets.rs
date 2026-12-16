@@ -52,7 +52,7 @@ fn ctrl_picks_views_in_the_browser_and_its_right_click_makes_them_a_print_set() 
     let m = &h.state().session.model;
     let set = m.print_sets.get("Plans only").expect("saved under its name");
     assert_eq!(set.views, vec![m.guid(l[0]), m.guid(l[1])]);
-    assert!(m.library.id(&bimcraft_core::library::Kind::PrintSet, "Plans only").is_some(), "with an id of its own");
+    assert!(m.library.id(&openarchistudio_core::library::Kind::PrintSet, "Plans only").is_some(), "with an id of its own");
     assert!(h.state().name_set.is_none());
 }
 
@@ -164,7 +164,7 @@ fn pages_take_a_typed_list() {
     type_into(&mut h, "Pages to print", "1, 3-4");
     assert_eq!(
         h.state().export_dialog.as_ref().unwrap().options.page.pages,
-        Some(bimcraft_core::export::page::Pages::List("1, 3-4".into()))
+        Some(openarchistudio_core::export::page::Pages::List("1, 3-4".into()))
     );
     pick(&mut h, Role::RadioButton, "All");
     assert_eq!(h.state().export_dialog.as_ref().unwrap().options.page.pages, None);

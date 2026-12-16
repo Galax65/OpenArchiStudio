@@ -4,8 +4,8 @@
 //! yet: Pick a plane and Pick a line (a click in a view, slice 6), Show (a tint in a view), Go To View (the view's work plane needs the
 //! views of the later slices) and the work plane of a form being sketched (slice 8).
 
-use bimcraft_core::family::{PlaneRef, Planes};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::{PlaneRef, Planes};
+use openarchistudio_core::ids::Guid;
 use rune::TextEdit;
 use serde_json::json;
 

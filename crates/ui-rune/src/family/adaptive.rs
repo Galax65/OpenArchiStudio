@@ -14,10 +14,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::adaptive::{Definition, Evaluation};
-use bimcraft_core::family::{Planes, RefLine, RefPlane, Val};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
+use openarchistudio_core::adaptive::{Definition, Evaluation};
+use openarchistudio_core::family::{Planes, RefLine, RefPlane, Val};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
 use rune::TextEdit;
 use serde_json::Value;
 

@@ -10,10 +10,10 @@
 //! Not here from egui: the ViewCube (a face clicked looks from that side), Temporary Hide/Isolate of an adaptive family's elements, and
 //! the project's Properties of a point (slice 4).
 
-use bimcraft_core::adaptive::{Evaluated, Plane, Show, WorkPlane, gizmo_end};
-use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, REF_LEVEL};
-use bimcraft_core::render::{PAPER, Rgb};
-use bimcraft_core::view3d::{Camera, P3};
+use openarchistudio_core::adaptive::{Evaluated, Plane, Show, WorkPlane, gizmo_end};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, REF_LEVEL};
+use openarchistudio_core::render::{PAPER, Rgb};
+use openarchistudio_core::view3d::{Camera, P3};
 use rune::tok::{Theme, type_};
 use rune::{Color, El, LineCap, Phase, PointerButton, Shape, Tx, canvas as shapes, el, row, text};
 use rune_kit::{Kit, TextInput};
@@ -209,7 +209,7 @@ fn datums(cam: &Camera, seen: &Seen, work: &WorkPlane, lit: Option<&WorkPlane>, 
         seen.basis.planes().listed().into_iter().skip(3).filter(|(own, _)| matches!(own, PlaneRef::Plane(_))).enumerate()
     {
         let Ok(f) = seen.basis.planes().frame(&own) else { continue };
-        let f = bimcraft_core::adaptive::Frame::from(f);
+        let f = openarchistudio_core::adaptive::Frame::from(f);
         let corners: Vec<P3> = (0..8).map(|k| f.inverse_point([[a, b][k & 1][0], [a, b][(k >> 1) & 1][1], [a, b][k >> 2][2]])).collect();
         let span = |i: usize| {
             (corners.iter().map(|c| c[i]).fold(f64::INFINITY, f64::min), corners.iter().map(|c| c[i]).fold(f64::NEG_INFINITY, f64::max))
@@ -345,7 +345,7 @@ fn preview(cam: &Camera, doc: &FamilyDoc, seen: &Seen, pal: &Palette) -> Shape {
 /// The points: a placement point filled and numbered, a shape handle a filled square, a reference point a ring, a hosted one a small
 /// ring; each with its own planes and axes when Show Reference Planes says so, and the snap a click would take drawn as a square.
 fn points(cam: &Camera, doc: &FamilyDoc, seen: &Seen, pal: &Palette) -> (Shape, Vec<El>) {
-    use bimcraft_core::adaptive::PointType;
+    use openarchistudio_core::adaptive::PointType;
     let (m, d, r) = (&doc.adaptive.modeller, &seen.basis.d, &seen.eval);
     let hovered = m.hovered.as_ref().map(|h| h.id());
     let drawing = matches!(m.tool, Draw::Point | Draw::Line(_));
@@ -419,7 +419,7 @@ fn points(cam: &Camera, doc: &FamilyDoc, seen: &Seen, pal: &Palette) -> (Shape, 
             _ => {
                 let hosted = d.nodes.iter().any(|n| {
                     &n.id == id
-                        && matches!(&n.operation, bimcraft_core::adaptive::Operation::Point { host, .. } if !matches!(host, bimcraft_core::adaptive::Host::World { .. }))
+                        && matches!(&n.operation, openarchistudio_core::adaptive::Operation::Point { host, .. } if !matches!(host, openarchistudio_core::adaptive::Host::World { .. }))
                 });
                 shape = shape.fill(ring(s, if hosted { 2.5 } else { 3.5 }), color);
             }

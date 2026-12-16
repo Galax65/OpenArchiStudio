@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::{Part, Which};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::{Part, Which};
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;

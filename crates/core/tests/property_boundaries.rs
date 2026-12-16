@@ -1,7 +1,7 @@
 //! Property boundaries exercised through the command API and exchanged output.
 #[cfg(test)]
 mod tests {
-    use bimcraft_core::{engine::Session, ifc, import, model::Model, render};
+    use openarchistudio_core::{engine::Session, ifc, import, model::Model, render};
     use serde_json::{Value, json};
 
     fn run(s: &mut Session, command: &str, params: Value) -> Value {
@@ -78,22 +78,22 @@ mod tests {
 
     #[test]
     fn printed_sheet_preserves_room_pixels_when_a_centered_property_is_added_and_reopened() {
-        use bimcraft_core::sheet;
+        use openarchistudio_core::sheet;
         for scale in [100, 200] {
             let (mut s, room, level) = centered_room();
             let sh =
                 run(&mut s, "sheet", json!({"number":"S-01","name":"Synthetic label coexistence","size":"A3"}))["id"].as_u64().unwrap();
             let vp = run(&mut s, "place", json!({"sheet":"S-01","view":"Level 1","scale":scale,"at":[210,165]}))["id"].as_u64().unwrap();
             let (frame, offset) = sheet::frame(&s.model, vp).unwrap();
-            let room_anchor_x = offset.0 + frame.px(bimcraft_core::geom::P2(9000.0, 5000.0)).0;
+            let room_anchor_x = offset.0 + frame.px(openarchistudio_core::geom::P2(9000.0, 5000.0)).0;
             let original_room = text_ink(&render::draw_at(&s.model, level, frame, 1.0), room);
             let b = ink_box(&original_room);
             let before = tiny_skia::Pixmap::decode_png(&render::png(&sheet::draw(&s.model, sh).unwrap()).unwrap()).unwrap();
             let plot = centered_plot(&mut s, "Synthetic boundary");
             let path = tempfile::tempdir().unwrap();
-            run(&mut s, "save", json!({"path":path.path().join("coexisting.bimcraft")}));
+            run(&mut s, "save", json!({"path":path.path().join("coexisting.arch")}));
             let mut reopened = Session::new();
-            run(&mut reopened, "open", json!({"path":path.path().join("coexisting.bimcraft")}));
+            run(&mut reopened, "open", json!({"path":path.path().join("coexisting.arch")}));
             assert_eq!(reopened.model.elements, s.model.elements);
             let (frame, new_offset) = sheet::frame(&reopened.model, vp).unwrap();
             // The plot expands the viewport framing, but the sheet center and room anchor stay fixed.
@@ -110,7 +110,7 @@ mod tests {
             }
             let inner = render::draw_at(&reopened.model, level, frame, 1.0);
             assert_separate(ink_box(&text_ink(&inner, plot)), ink_box(&text_ink(&inner, room)));
-            assert!((new_offset.0 + frame.px(bimcraft_core::geom::P2(9000.0, 5000.0)).0 - room_anchor_x).abs() < 1.0);
+            assert!((new_offset.0 + frame.px(openarchistudio_core::geom::P2(9000.0, 5000.0)).0 - room_anchor_x).abs() < 1.0);
             run(&mut reopened, "render", json!({"view":"S-01","path":path.path().join("sheet.pdf")}));
             assert!(std::fs::read(path.path().join("sheet.pdf")).unwrap().starts_with(b"%PDF-"));
         }
@@ -192,7 +192,7 @@ mod tests {
         let mut s = Session::new();
         run(&mut s, "property_line", json!({"points":[[0,0],[6000,0],[6000,4000],[0,4000]]}));
         for params in [
-            json!({"points": vec![[0,0]; bimcraft_core::model::MAX_POINTS + 1]}),
+            json!({"points": vec![[0,0]; openarchistudio_core::model::MAX_POINTS + 1]}),
             json!({"points": [[0,0],[1e100,0],[0,4000]]}),
             json!({"name":" ","points": [[0,0],[6000,0],[0,4000]]}),
             json!({"points": [[0,0],[1,1]]}),
@@ -224,7 +224,11 @@ mod tests {
             assert_eq!(segment["length"], 2828.43);
         }
         assert_eq!(
-            bimcraft_core::site::bearing(bimcraft_core::geom::P2(0.0, 0.0), bimcraft_core::geom::P2(-0.0001, 1000.0), 0.0),
+            openarchistudio_core::site::bearing(
+                openarchistudio_core::geom::P2(0.0, 0.0),
+                openarchistudio_core::geom::P2(-0.0001, 1000.0),
+                0.0
+            ),
             ("N 0°00'00\" E".into(), 0.0)
         );
     }
@@ -254,7 +258,7 @@ mod tests {
 
     #[test]
     fn boundaries_move_copy_undo_and_refresh_the_level_lookup_without_losing_identity() {
-        use bimcraft_core::geom::P2;
+        use openarchistudio_core::geom::P2;
         let mut s = Session::new();
         let made = run(&mut s, "property_line", json!({"points":[[0,0],[6000,0],[6000,4000],[0,4000]]}));
         let id = made["id"].as_u64().unwrap();
@@ -298,7 +302,7 @@ mod tests {
         let (model, left) = Model::read(&native.to_string()).unwrap();
         assert_eq!(left, [format!("/elements/{id}/future_field")]);
         assert_eq!(model.guid(id), s.model.guid(id));
-        native["format"] = json!(bimcraft_core::model::FORMAT + 1);
+        native["format"] = json!(openarchistudio_core::model::FORMAT + 1);
         assert!(Model::read(&native.to_string()).unwrap_err().contains("newer OpenArchiStudio"));
     }
 
@@ -335,7 +339,7 @@ mod tests {
         assert_ne!(malformed, step);
         let loaded = import::ifc(malformed.as_bytes(), "synthetic malformed metadata").unwrap();
         let plot = loaded.model.elements.get(s.model.guid(id)).unwrap();
-        let bimcraft_core::model::Element::PropertyLine(plot) = plot else { panic!("expected the valid boundary") };
+        let openarchistudio_core::model::Element::PropertyLine(plot) = plot else { panic!("expected the valid boundary") };
         assert_eq!(plot.name, "Property Line 1", "metadata lists must correspond to the footprint curve count");
         assert_eq!(plot.points.len(), 3);
         assert_eq!(plot.level, s.model.level_of(s.model.elements.get(id).unwrap()).unwrap());

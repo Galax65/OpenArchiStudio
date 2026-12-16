@@ -8,7 +8,7 @@
 //! values elements hold among their parameters, under names no project parameter may take, so
 //! copies, `modify`, schedules and view filters reach them as they reach any other.
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -823,7 +823,7 @@ mod tests {
         let room = run(&mut s, "room", json!({"point": [4000, 3000]}))["id"].as_u64().unwrap();
         run(&mut s, "modify", json!({"id": room, "params": {"Phase Created": "New Construction"}}));
         // Saved with the project and read back.
-        let path = std::env::temp_dir().join(format!("bimcraft-phase-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-phase-{}.arch", std::process::id()));
         run(&mut s, "graphics", json!({"view": 100000, "phase": "Existing", "phase_filter": "Show New"}));
         run(&mut s, "phase", json!({"name": "Demolition", "before": "New Construction"}));
         run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
@@ -968,7 +968,7 @@ mod tests {
         // The 3D view: nothing of any wall in a phase before any was made but the first's.
         run(&mut s, "graphics", json!({"view": "{3D}", "phase": "Existing", "phase_filter": "Show New"}));
         let shown = |pm: &tiny_skia::Pixmap| pm.pixels().iter().filter(|c| (c.red(), c.green(), c.blue()) != (255, 255, 255)).count();
-        let path = std::env::temp_dir().join(format!("bimcraft-phase3d-{}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-phase3d-{}.png", std::process::id()));
         run(&mut s, "render", json!({"view": "{3D}", "width": 200, "height": 150, "path": path.to_str().unwrap()}));
         let pm = tiny_skia::Pixmap::load_png(&path).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -1061,7 +1061,7 @@ mod tests {
         let mut t = Session::new();
         let wall = run(&mut t, "wall", json!({"points": [[0, 0], [4000, 0]]}))["ids"][0].as_u64().unwrap();
         run(&mut t, "option", json!({"set": "Facade", "options": ["Brick", "Glass"]}));
-        let path = std::env::temp_dir().join(format!("bimcraft-phase3d-default-{}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-phase3d-default-{}.png", std::process::id()));
         let drawn = |t: &mut Session| {
             run(t, "render", json!({"view": "{3D}", "width": 200, "height": 150, "path": path.to_str().unwrap()}));
             let pm = tiny_skia::Pixmap::load_png(&path).unwrap();
@@ -1417,10 +1417,10 @@ mod tests {
     fn a_file_whose_project_parameter_is_named_like_a_phase_or_an_option_opens_with_it_renamed() {
         let mut s = Session::new();
         let walls = house(&mut s);
-        let path = std::env::temp_dir().join(format!("bimcraft-reserved-{}.bimcraft", std::process::id()));
+        let path = std::env::temp_dir().join(format!("openarchistudio-reserved-{}.arch", std::process::id()));
         run(&mut s, "save", json!({"path": path.to_str().unwrap()}));
         // What the version before phases let a project do.
-        let mut file: Value = serde_json::from_str(&crate::bimc::read_to_string(&path).unwrap()).unwrap();
+        let mut file: Value = serde_json::from_str(&crate::project_file::read_to_string(&path).unwrap()).unwrap();
         file["parameters"] = json!({"Design Option": {"kind": "text", "categories": ["wall"]}});
         file["elements"][walls[0].to_string()]["params"] = json!({"Design Option": "Brick facade"});
         std::fs::write(&path, file.to_string()).unwrap();

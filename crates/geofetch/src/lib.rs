@@ -16,7 +16,7 @@ pub mod tiles;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bimcraft_core::geo::{Bbox, Fetcher, GeoSource, Reply, Tile};
+use openarchistudio_core::geo::{Bbox, Fetcher, GeoSource, Reply, Tile};
 
 use crate::cache::Cache;
 use crate::net::{Allow, Net, OVERPASS, Ureq};
@@ -38,7 +38,7 @@ impl Geofetch {
         Geofetch { overpass: Overpass::new(net.clone(), cache.clone(), endpoint), tiles: OsmTiles::new(net, cache) }
     }
 
-    /// The fetcher the desktop app attaches, or none where it is not wanted: `BIMCRAFT_NO_NETWORK` set, or a Flatpak, which is not
+    /// The fetcher the desktop app attaches, or none where it is not wanted: `OPENARCHISTUDIO_NO_NETWORK` set, or a Flatpak, which is not
     /// given the network. `cache_dir` is where replies and tiles are kept (none: not kept); `endpoint` is an Overpass server of the
     /// user's own, which must be https and named (an address of this machine or network is refused).
     pub fn desktop(cache_dir: Option<PathBuf>, endpoint: Option<&str>) -> Result<Option<Fetcher>, String> {
@@ -57,7 +57,7 @@ impl Geofetch {
             Some(e) => Allow::standard().with_endpoint(e)?,
             None => Allow::standard(),
         };
-        if flatpak || env("FLATPAK_ID").is_some_and(|v| !v.is_empty()) || env("BIMCRAFT_NO_NETWORK").is_some_and(|v| !v.is_empty()) {
+        if flatpak || env("FLATPAK_ID").is_some_and(|v| !v.is_empty()) || env("OPENARCHISTUDIO_NO_NETWORK").is_some_and(|v| !v.is_empty()) {
             return Ok(None);
         }
         let fetcher = Geofetch::new(Arc::new(Ureq::new(allow)), Arc::new(Cache::new(cache_dir)), endpoint.unwrap_or(OVERPASS));
@@ -108,14 +108,15 @@ mod tests {
     fn only_the_desktop_app_can_reach_the_network_through_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         // Nothing but the desktop depends on it: not the core, the CLI or the MCP server, nor the interface (the desktop's main attaches it).
-        for manifest in ["crates/core/Cargo.toml", "apps/bimcraft-cli/Cargo.toml", "crates/ui-egui/Cargo.toml", "crates/update/Cargo.toml"]
+        for manifest in
+            ["crates/core/Cargo.toml", "apps/openarchistudio-cli/Cargo.toml", "crates/ui-egui/Cargo.toml", "crates/update/Cargo.toml"]
         {
             let text = std::fs::read_to_string(root.join(manifest)).unwrap();
-            assert!(!text.contains("bimcraft-geofetch"), "{manifest} depends on bimcraft-geofetch");
+            assert!(!text.contains("openarchistudio-geofetch"), "{manifest} depends on openarchistudio-geofetch");
         }
         // And it depends on none of what is not its business: the updater, the interface, the other readers.
         let own = std::fs::read_to_string(root.join("crates/geofetch/Cargo.toml")).unwrap();
-        for dep in ["bimcraft-update", "bimcraft-ui-egui", "bimcraft-dwg", "bimcraft-rvt", "reqwest", "hyper"] {
+        for dep in ["openarchistudio-update", "openarchistudio-ui-egui", "openarchistudio-dwg", "openarchistudio-rvt", "reqwest", "hyper"] {
             assert!(!own.contains(dep), "geofetch depends on {dep}");
         }
     }
@@ -165,13 +166,16 @@ mod tests {
         assert!(Geofetch::desktop_in(&none, false, Some(dir.0.clone()), None).unwrap().is_some());
         assert!(Geofetch::desktop_in(&none, true, None, None).unwrap().is_none(), "a Flatpak has no network");
         assert!(Geofetch::desktop_in(&set("FLATPAK_ID", "org.example"), false, None, None).unwrap().is_none());
-        assert!(Geofetch::desktop_in(&set("BIMCRAFT_NO_NETWORK", "1"), false, None, None).unwrap().is_none());
-        assert!(Geofetch::desktop_in(&set("BIMCRAFT_NO_NETWORK", ""), false, None, None).unwrap().is_some(), "empty is not set");
+        assert!(Geofetch::desktop_in(&set("OPENARCHISTUDIO_NO_NETWORK", "1"), false, None, None).unwrap().is_none());
+        assert!(Geofetch::desktop_in(&set("OPENARCHISTUDIO_NO_NETWORK", ""), false, None, None).unwrap().is_some(), "empty is not set");
         // A server of the user's own, if it is one that may be used.
         assert!(Geofetch::desktop_in(&none, false, None, Some("https://overpass.example.org/api/interpreter")).unwrap().is_some());
         for bad in ["http://overpass.example.org/api/interpreter", "https://127.0.0.1/api/interpreter", "overpass"] {
             assert!(Geofetch::desktop_in(&none, false, None, Some(bad)).is_err(), "{bad}");
         }
-        assert_eq!(cache_dir(Path::new("/home/a/.config/bimcraft/favorites.json")), Path::new("/home/a/.config/bimcraft/cache"));
+        assert_eq!(
+            cache_dir(Path::new("/home/a/.config/openarchistudio/favorites.json")),
+            Path::new("/home/a/.config/openarchistudio/cache")
+        );
     }
 }

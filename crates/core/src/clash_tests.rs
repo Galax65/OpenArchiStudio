@@ -54,7 +54,7 @@ fn linked_clashes_use_placement_and_keep_the_source_identity() {
     let pipe_id = run(&mut linked, "pipe", json!({"points":[[0,-800],[0,800]],"offset":-250}))["ids"][0].as_u64().unwrap();
     let guid = linked.model.guid(pipe_id).to_string();
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("services.bimc");
+    let source = temp.path().join("services.arch");
     run(&mut linked, "save", json!({"path":source}));
 
     let mut host = Session::new();
@@ -134,7 +134,7 @@ fn federation_checks_two_placements_but_ignores_internal_pairs_in_each_link() {
     run(&mut source, "beam", json!({"points":[[0,0],[4000,0]]}));
     run(&mut source, "pipe", json!({"points":[[2000,-800],[2000,800]],"offset":-250}));
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("discipline.bimc");
+    let path = tmp.path().join("discipline.arch");
     run(&mut source, "save", json!({"path":path}));
 
     let mut host = Session::new();

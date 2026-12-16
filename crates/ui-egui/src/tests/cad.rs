@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use bimcraft_core::cad::Colors;
+use openarchistudio_core::cad::Colors;
 
 use super::*;
 
@@ -33,7 +33,7 @@ fn drawing(test: &str, name: &str) -> PathBuf {
     let text = format!(
         "0\nSECTION\n2\nHEADER\n{header}0\nENDSEC\n0\nSECTION\n2\nTABLES\n{table}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n"
     );
-    let dir = std::env::temp_dir().join(format!("bimcraft-ui-cad-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-ui-cad-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, text).unwrap();
@@ -45,7 +45,7 @@ fn imports(h: &Harness<BimApp>) -> Vec<Id> {
     m.elements.iter().filter(|(_, e)| matches!(e, Element::CadImport(_))).map(|(id, _)| *id).collect()
 }
 
-fn import(h: &Harness<BimApp>, id: Id) -> bimcraft_core::model::CadImport {
+fn import(h: &Harness<BimApp>, id: Id) -> openarchistudio_core::model::CadImport {
     let Some(Element::CadImport(ci)) = h.state().session.model.elements.get(id) else { panic!("{id} isn't an import") };
     ci.clone()
 }
@@ -175,7 +175,7 @@ fn a_right_click_reloads_a_linked_drawing_from_its_file() {
 #[test]
 fn a_dwg_comes_in_through_the_box_with_the_reader_the_app_is_given_and_its_notes_on_the_status_bar() {
     let mut h = app(BOX);
-    // The desktop hands its session `bimcraft-dwg`'s reader; a test hands it one that gives a DXF's text.
+    // The desktop hands its session `openarchistudio-dwg`'s reader; a test hands it one that gives a DXF's text.
     let dxf = std::fs::read(drawing("dwg-reader", "plan.dxf")).unwrap();
     h.state_mut().session.dwg = Some(std::sync::Arc::new(move |_: &std::path::Path| {
         Ok((dxf.clone(), vec!["3 of the DWG's object records couldn't be read and were left out".into()]))

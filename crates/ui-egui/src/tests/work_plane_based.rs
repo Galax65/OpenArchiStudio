@@ -209,10 +209,10 @@ fn edit_work_plane_puts_a_selected_component_on_a_named_plane_a_picked_face_or_a
     assert_eq!(field(&h, c, "work_plane"), json!("Level : Level 1"));
 }
 
-/// The project's Edit Work Plane dialog, rendered for a look (`BIMCRAFT_T12_DUMP`: a folder).
+/// The project's Edit Work Plane dialog, rendered for a look (`OPENARCHISTUDIO_T12_DUMP`: a folder).
 #[test]
 fn component_edit_work_plane_picture() {
-    let Ok(folder) = std::env::var("BIMCRAFT_T12_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_T12_DUMP") else { return };
     let mut h = app(&format!("{BOX}\n{SIGN}\ncomponent {{\"family\": \"Sign\", \"at\": [2000, 3000], \"host\": {{\"plane\": \"Ramp\"}}}}"));
     h.set_size(vec2(1600.0, 1000.0));
     let c = *ids(&h, "component").last().unwrap();

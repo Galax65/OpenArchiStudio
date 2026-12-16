@@ -1,5 +1,5 @@
 //! Revit files with no window: which names are Revit's, how a note says what it left out, the report as text, a file read on a thread of
-//! its own whatever the reader does, and (with the `rvt` feature) the real reader on the synthetic project of `bimcraft-rvt`.
+//! its own whatever the reader does, and (with the `rvt` feature) the real reader on the synthetic project of `openarchistudio-rvt`.
 
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,7 @@ fn a_revit_file_is_named_by_its_extension_and_only_a_project_is_read() {
     for name in ["house.rvt", "HOUSE.RVT", "chair.rfa", "plan.rte", "chair.rft", "/a/b/c.Rvt"] {
         assert!(is_revit(Path::new(name)), "{name}");
     }
-    for name in ["house.bimc", "house.rvtx", "house.ifc", "rvt", "house.rvt.bak", ""] {
+    for name in ["house.arch", "house.rvtx", "house.ifc", "rvt", "house.rvt.bak", ""] {
         assert!(!is_revit(Path::new(name)), "{name}");
     }
     assert!(is_project(Path::new("house.RVT")));
@@ -49,8 +49,8 @@ fn a_note_that_says_left_out_counts_its_elements_and_no_other_note_counts() {
 
 #[test]
 fn what_came_in_is_counted_by_category_the_most_first_and_every_element_once() {
-    let mut s = bimcraft_core::engine::Session::new();
-    s.script(bimcraft_core::sample::SAMPLE).expect("the sample house");
+    let mut s = openarchistudio_core::engine::Session::new();
+    s.script(openarchistudio_core::sample::SAMPLE).expect("the sample house");
     let counts = tally(&s.model);
     assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), s.model.elements.len());
     assert!(counts.windows(2).all(|w| w[0].1 > w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)), "{counts:?}");
@@ -108,7 +108,7 @@ fn a_reader_that_panics_gives_a_message_and_no_one_else_notices() {
 #[cfg(feature = "rvt")]
 mod real {
     use super::*;
-    use bimcraft_rvt::project_fixture::{Lev, Project};
+    use openarchistudio_rvt::project_fixture::{Lev, Project};
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rune-revit-{}-{name}", std::process::id()));
@@ -140,7 +140,7 @@ mod real {
             Lev { owner: Some(4321), ..Lev::new(11, "Inside", 5.0) },
             Lev { named: false, ..Lev::new(12, "x", 9.0) },
         ];
-        let imported = bimcraft_rvt::import(&p.file(), "house").expect("a project");
+        let imported = openarchistudio_rvt::import(&p.file(), "house").expect("a project");
         let left: usize = imported.skipped.iter().filter_map(|n| count_left_out(n)).sum();
         assert_eq!(left, 2, "{:?}", imported.skipped);
     }

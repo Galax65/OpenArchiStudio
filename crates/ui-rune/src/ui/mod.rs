@@ -6,7 +6,7 @@ use std::time::Duration;
 use rune::tok;
 use rune::{Cx, El, Key, KeyEvent, Tx, col, row};
 
-use bimcraft_core::shortcuts;
+use openarchistudio_core::shortcuts;
 
 use crate::app::App;
 use crate::keys;
@@ -64,11 +64,11 @@ pub fn view(s: &App, _: &mut Cx<App>) -> El {
     // The Assistant's panel, when it is shown, stands between the plan and the Properties.
     let chat = assistant::panel(s, &th, &mut layer);
     let middle = match s.profile {
-        Profile::Bimcraft => row().grow(1.0).min_h(0.0).child(tools::palette(s, &th)).child(canvas).children(chat).child(side),
+        Profile::OpenArchiStudio => row().grow(1.0).min_h(0.0).child(tools::palette(s, &th)).child(canvas).children(chat).child(side),
         Profile::Rev => row().grow(1.0).min_h(0.0).child(canvas).children(chat).child(side),
     };
     let top = match s.profile {
-        Profile::Bimcraft => None,
+        Profile::OpenArchiStudio => None,
         Profile::Rev => Some(ribbon::ribbon(s, &th)),
     };
     // A dialog that is open is a scrim and a panel over the whole window: absolute children of the root, so nothing wraps the plan.
@@ -269,7 +269,7 @@ pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// What the clipboard asks of the system: the text a copy left goes on the system clipboard, and a paste asked for reads it and places what
-/// it holds (this window's own copy where it holds none of BIMCraft's). A key and a menu item only ask; the `Tx` is here.
+/// it holds (this window's own copy where it holds none of OpenArchiStudio's). A key and a menu item only ask; the `Tx` is here.
 fn clipboard_io(s: &mut App, tx: &mut Tx) {
     if let Some(text) = s.take_clip_out() {
         tx.copy(text);

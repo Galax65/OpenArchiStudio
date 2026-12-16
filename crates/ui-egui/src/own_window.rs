@@ -1,7 +1,7 @@
 //! Windows of the app's own on the desktop: a floating view, a floating palette or a dialog as a system window of its own
 //! (an egui viewport), so it can be dragged off the main window onto any screen. None wears the system's title bar, on any
 //! system: each draws its own header, whose ground moves the window by the system's own move (`StartDrag`), and thin zones
-//! along its edges resize it. While BIMCraft has the focus its windows stay over the main one; while another app has it,
+//! along its edges resize it. While OpenArchiStudio has the focus its windows stay over the main one; while another app has it,
 //! they go back to being ordinary windows, so they never lie over someone else's work.
 //!
 //! Where egui can't open a window (the tests' harness), [`native`] is false and the callers draw their windows inside the
@@ -32,7 +32,7 @@ fn origin(ctx: &Context) -> Pos2 {
     ctx.input_for(ViewportId::ROOT, |i| i.viewport().inner_rect.map(|r| r.min)).unwrap_or(Pos2::ZERO)
 }
 
-/// Whether any of BIMCraft's windows has the keyboard's focus.
+/// Whether any of OpenArchiStudio's windows has the keyboard's focus.
 pub(crate) fn app_focused(ctx: &Context) -> bool {
     ctx.input_for(ViewportId::ROOT, |i| i.raw.viewports.values().any(|v| v.focused == Some(true)))
 }

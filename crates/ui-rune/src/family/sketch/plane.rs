@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use bimcraft_core::family::forms::{self, FormKind};
-use bimcraft_core::family::sketch as fs;
-use bimcraft_core::family::views::{Side, Staged, Which};
-use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Expr, Family, Frame, PlaneRef, REF_LEVEL, Val};
-use bimcraft_core::geom::P2;
-use bimcraft_core::view3d::Camera;
+use openarchistudio_core::family::forms::{self, FormKind};
+use openarchistudio_core::family::sketch as fs;
+use openarchistudio_core::family::views::{Side, Staged, Which};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Expr, Family, Frame, PlaneRef, REF_LEVEL, Val};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::view3d::Camera;
 
 use super::form::{FormSketch, Part, REACH, text_expr};
 use crate::family::scene::worth;

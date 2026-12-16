@@ -8,11 +8,11 @@
 //! parameter that labels none or that a formula works out. Lookup tables and type catalogs are not here.
 use super::*;
 use crate::properties::group_header;
-use bimcraft_core::family::{Group, Under, Val};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::Scope;
-use bimcraft_core::parameters::{family_kind, table};
-use bimcraft_core::shared_parameters::SharedFile;
+use openarchistudio_core::family::{Group, Under, Val};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::Scope;
+use openarchistudio_core::parameters::{family_kind, table};
+use openarchistudio_core::shared_parameters::SharedFile;
 use std::collections::BTreeSet;
 
 /// The widths of the table's columns: a parameter's name, its value, its formula and its lock.
@@ -411,7 +411,7 @@ fn row(
             let d = &mut dimensions[k];
             d.locked.retain(|l| l.segment != 0);
             if on {
-                d.locked.insert(0, bimcraft_core::model::Lock { segment: 0, length });
+                d.locked.insert(0, openarchistudio_core::model::Lock { segment: 0, length });
             }
         }
     }

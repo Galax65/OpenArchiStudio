@@ -5,10 +5,10 @@
 use std::collections::{BTreeMap, HashSet};
 use std::net::IpAddr;
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::{Drawing, Rgb};
-use bimcraft_cowork::lan_address;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::{Drawing, Rgb};
+use openarchistudio_cowork::lan_address;
 use rune::tok::{Theme, type_};
 use rune::{El, Tx, canvas, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Dialog, Kit, TextInput};
@@ -192,8 +192,9 @@ fn outside_part(s: &App, k: &Kit, rows: &mut Vec<El>) {
     rows.push(line(k, t("Code:"), code));
     rows.push(line(k, t("Address:"), address));
     if let (Some(digits), true) = (&c.shown, c.joining.is_some()) {
-        let said =
-            bimcraft_i18n::msg!("Asking the host to let you in. Read out these digits: the host lets you in only if they see the same: {}");
+        let said = openarchistudio_i18n::msg!(
+            "Asking the host to let you in. Read out these digits: the host lets you in only if they see the same: {}"
+        );
         rows.push(note(k, "cowork-digits", tf(said, &[digits])));
     } else if c.joining.is_some() {
         rows.push(faint(k, "cowork-joining", t("Joining…").to_string()));

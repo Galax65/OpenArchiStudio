@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use bimcraft_core::graphics::Detail;
-use bimcraft_core::shortcuts::Target;
+use openarchistudio_core::graphics::Detail;
+use openarchistudio_core::shortcuts::Target;
 
 use crate::app::{App, CLICK};
 use crate::family::scene::{Asked, picked_of, void_of};
@@ -191,9 +191,9 @@ impl App {
             Step::Run(Target::Command("dimension")) => {
                 // While a form is sketched DI is the sketch's own Aligned Dimension (slice 8), which makes the dimension the sketch keeps.
                 if self.family_sketching() {
-                    self.family_sketch_dimension(bimcraft_core::family::DimKind::Aligned);
+                    self.family_sketch_dimension(openarchistudio_core::family::DimKind::Aligned);
                 } else {
-                    self.family_dimension_tool(bimcraft_core::family::DimKind::Aligned);
+                    self.family_dimension_tool(openarchistudio_core::family::DimKind::Aligned);
                 }
                 true
             }

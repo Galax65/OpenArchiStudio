@@ -9,18 +9,18 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bimcraft_core::coordinates::{Coordinates, Frame, Frames, Location, MAX_LOCATIONS, Move, NONE, Point};
-use bimcraft_core::crs::{self, Info};
-use bimcraft_core::geom::P2;
-use bimcraft_core::library::Kind;
-use bimcraft_core::model::{Element, Georeference, Id, Model};
-use bimcraft_core::places::{self, Kind as PlaceKind, Place, Suggestion};
-use bimcraft_core::units::Units;
-use bimcraft_i18n::msg;
 use egui::{
     Align, Button, ComboBox, Context, CornerRadius, DragValue, Frame as UiFrame, Grid, Id as UiId, Layout, Margin, RichText, ScrollArea,
     Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_core::coordinates::{Coordinates, Frame, Frames, Location, MAX_LOCATIONS, Move, NONE, Point};
+use openarchistudio_core::crs::{self, Info};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::library::Kind;
+use openarchistudio_core::model::{Element, Georeference, Id, Model};
+use openarchistudio_core::places::{self, Kind as PlaceKind, Place, Suggestion};
+use openarchistudio_core::units::Units;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -1110,7 +1110,7 @@ fn world_map(ui: &mut Ui, d: &mut CoordinatesDialog) {
         }
     }
     let (coast, border) = (Stroke::new(1.1, pal().muted), Stroke::new(0.6, pal().border));
-    for l in bimcraft_core::world::lines() {
+    for l in openarchistudio_core::world::lines() {
         let pts: Vec<egui::Pos2> = l.points.iter().map(|q| to_px(at, zoom, *q)).collect();
         let bounds = egui::Rect::from_points(&pts);
         if !bounds.intersects(rect) {
@@ -1326,7 +1326,7 @@ impl BimApp {
             .model
             .elements
             .values()
-            .filter(|e| matches!(e, Element::Link(l) if l.by != bimcraft_core::link::By::Manual))
+            .filter(|e| matches!(e, Element::Link(l) if l.by != openarchistudio_core::link::By::Manual))
             .count();
         let (mut yes, mut no) = (false, false);
         let r = Modal::new(UiId::new("coordinates-reset"), t("Reset Coordinates")).width(460.0).show(ctx, |ui| {
@@ -1411,7 +1411,7 @@ impl BimApp {
     pub(crate) fn points_in_3d(&self) -> Vec<(Point, [f64; 3])> {
         let m = &self.session.model;
         let Some(v) = self.active_3d() else { return Vec::new() };
-        let Some(g) = bimcraft_core::graphics::graphics_of(m, v) else { return Vec::new() };
+        let Some(g) = openarchistudio_core::graphics::graphics_of(m, v) else { return Vec::new() };
         let g = g.resolved(m);
         Point::ALL.into_iter().filter(|p| !g.hides(p.subcategory())).map(|p| (p, p.at(&m.coordinates))).collect()
     }

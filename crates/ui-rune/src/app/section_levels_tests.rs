@@ -3,9 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::render::View;
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::render::View;
 
 use crate::app::App;
 use crate::views::ViewKind;

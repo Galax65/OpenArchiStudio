@@ -1,7 +1,7 @@
 //! What stands where the next click would put it: a wall's outline by its type and location line, a door in the wall under the pointer,
 //! a column of the type picked.
 
-use bimcraft_core::model::Location;
+use openarchistudio_core::model::Location;
 
 use super::*;
 use crate::app::App;
@@ -125,7 +125,7 @@ fn a_family_tool_stands_the_first_family_of_its_kind_at_the_point_and_none_where
         }
     }
     let mut none: Model = (*app.session.model).clone();
-    none.families = std::collections::BTreeMap::<String, bimcraft_core::family::Family>::new().into();
+    none.families = std::collections::BTreeMap::<String, openarchistudio_core::family::Family>::new().into();
     for tool in ["component", "plumbing_fixture", "outlet"] {
         assert!(element(&none, &s, tool, level, at, 100.0).is_none(), "{tool}: no family, no ghost");
     }

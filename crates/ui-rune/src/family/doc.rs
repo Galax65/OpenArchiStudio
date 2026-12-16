@@ -7,10 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::{Category, DimKind, DimRef, DimView, Family, FamilyDimension, REF_LEVEL, RefPlane};
-use bimcraft_core::ids::Guid;
-use bimcraft_core::model::{Lock, Model};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::{Category, DimKind, DimRef, DimView, Family, FamilyDimension, REF_LEVEL, RefPlane};
+use openarchistudio_core::ids::Guid;
+use openarchistudio_core::model::{Lock, Model};
 use serde_json::{Value, json};
 
 use super::docs::DocId;
@@ -97,7 +97,7 @@ impl FamilyDoc {
         Ok(FamilyDoc::new(id, session, None, None))
     }
 
-    /// Open Family: the family in the file at `path` (BIMCraft's own JSON, as Load Family reads it), the project left as it is. A file
+    /// Open Family: the family in the file at `path` (OpenArchiStudio's own JSON, as Load Family reads it), the project left as it is. A file
     /// that is not a family says why.
     pub fn from_file(id: DocId, base: &Model, path: &Path) -> Result<FamilyDoc, String> {
         let session = draft(base, &json!({"path": path.to_string_lossy()}))?;

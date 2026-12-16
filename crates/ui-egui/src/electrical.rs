@@ -6,10 +6,12 @@
 
 use std::collections::BTreeSet;
 
-use bimcraft_core::electrical::{EARTHINGS, MATERIALS, MAX_SIZES, MAX_SYSTEMS, MAX_VOLTAGES, MAX_WIRE_TYPES, Voltage, WireSize, WireType};
-use bimcraft_core::model::Model;
-use bimcraft_i18n::msg;
 use egui::{Button, ComboBox, DragValue, Grid, RichText, TextEdit, Ui, WidgetInfo, WidgetType};
+use openarchistudio_core::electrical::{
+    EARTHINGS, MATERIALS, MAX_SIZES, MAX_SYSTEMS, MAX_VOLTAGES, MAX_WIRE_TYPES, Voltage, WireSize, WireType,
+};
+use openarchistudio_core::model::Model;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};

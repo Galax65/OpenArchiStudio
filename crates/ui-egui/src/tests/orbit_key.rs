@@ -3,7 +3,7 @@
 //! character). Kept in the settings file.
 
 use super::*;
-use bimcraft_core::view3d::P3;
+use openarchistudio_core::view3d::P3;
 
 /// A point on the south wall's outer face (`BOX`'s walls are 200 mm thick about their lines), as `working3d.rs` uses.
 const FACE: P3 = [5000.0, -100.0, 1500.0];

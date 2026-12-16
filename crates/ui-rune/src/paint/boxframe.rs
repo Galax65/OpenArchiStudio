@@ -2,8 +2,8 @@
 //! accent and the one under the pointer in the hover colour. After egui's `section_box::draw`, which draws an arrow on a face that is not
 //! square to the screen; here the squares only. What is behind the eye is cut off (`Camera::in_front`), a corner that is no number is left out.
 
-use bimcraft_core::handles::Handle;
-use bimcraft_core::view3d::{Camera, P3, box_edges, box_grips};
+use openarchistudio_core::handles::Handle;
+use openarchistudio_core::view3d::{Camera, P3, box_edges, box_grips};
 use rune::{LineCap, Shape};
 
 use super::{Painted, Palette, points};

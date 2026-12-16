@@ -5,8 +5,8 @@
 //! load the family into the project first, as Load into Project does, so they ask "Family Already Exists" when the project has another
 //! version: answer it, then press again (the family is then in, and nothing is asked).
 
-use bimcraft_core::adaptive::{Host, Operation, Placement};
-use bimcraft_core::model::Element;
+use openarchistudio_core::adaptive::{Host, Operation, Placement};
+use openarchistudio_core::model::Element;
 use serde_json::{Value, json};
 
 use crate::app::App;

@@ -3,8 +3,8 @@
 //! `open_view`), so a shortcut and its button cannot differ. An entry this window cannot do yet says so in the status bar, and does
 //! nothing else.
 
-use bimcraft_core::engine;
-use bimcraft_core::shortcuts::Target;
+use openarchistudio_core::engine;
+use openarchistudio_core::shortcuts::Target;
 use serde_json::json;
 
 use super::App;
@@ -192,9 +192,9 @@ impl App {
                 self.zoom_fit();
                 true
             }
-            "Wireframe" => self.orbit_visual_style(bimcraft_core::graphics::VisualStyle::Wireframe),
-            "Hidden Line" => self.orbit_visual_style(bimcraft_core::graphics::VisualStyle::HiddenLine),
-            "Shaded" => self.orbit_visual_style(bimcraft_core::graphics::VisualStyle::Shaded),
+            "Wireframe" => self.orbit_visual_style(openarchistudio_core::graphics::VisualStyle::Wireframe),
+            "Hidden Line" => self.orbit_visual_style(openarchistudio_core::graphics::VisualStyle::HiddenLine),
+            "Shaded" => self.orbit_visual_style(openarchistudio_core::graphics::VisualStyle::Shaded),
             "Hide Element" => self.view_hide_selection(false),
             "Hide Category" => self.view_hide_selection(true),
             "Fly Mode" => self.orbit_fly_toggle(),
@@ -306,7 +306,7 @@ impl App {
         };
         let Some(like) = model.elements.get(*id) else { return false };
         let category = like.category();
-        let kind = |id| bimcraft_core::element_json(&model, id).get("type").and_then(|v| v.as_str()).map(str::to_string);
+        let kind = |id| openarchistudio_core::element_json(&model, id).get("type").and_then(|v| v.as_str()).map(str::to_string);
         let wanted = kind(*id);
         let ids: Vec<_> =
             model.elements.iter().filter(|(_, e)| e.category() == category).map(|(i, _)| *i).filter(|i| kind(*i) == wanted).collect();

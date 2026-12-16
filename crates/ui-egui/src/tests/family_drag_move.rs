@@ -7,10 +7,10 @@
 use super::family_views::{editor, open, view};
 use super::*;
 use crate::editor::select_box::{How, Picked};
-use bimcraft_core::family::sketch::FormCurve;
-use bimcraft_core::family::views::{Side, Which};
-use bimcraft_core::family::{Expr, Family};
-use bimcraft_core::ids::Guid;
+use openarchistudio_core::family::sketch::FormCurve;
+use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::family::{Expr, Family};
+use openarchistudio_core::ids::Guid;
 
 pub(super) const A: &str = "fe700000-0000-4000-8000-000000000001";
 pub(super) const EDGE: &str = "fe700000-0000-4000-8000-000000000002";
@@ -508,10 +508,10 @@ fn a_selected_dimensions_line_moves_and_what_it_measures_stays() {
 }
 
 /// A and Edge selected in plan before, during and after a move, and A moved up in Front, saved where
-/// `BIMCRAFT_DRAG_MOVE_DUMP` says (only then).
+/// `OPENARCHISTUDIO_DRAG_MOVE_DUMP` says (only then).
 #[test]
 fn family_drag_move_screenshots() {
-    let Ok(folder) = std::env::var("BIMCRAFT_DRAG_MOVE_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_DRAG_MOVE_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(&family_with(""));
     h.set_size(vec2(1600.0, 1000.0));
@@ -558,7 +558,7 @@ fn wall_y(h: &Harness<BimApp>) -> f64 {
     family(h).planes.iter().find(|p| p.guid == g(WALL)).unwrap().start[1]
 }
 
-fn line_on_wall(h: &Harness<BimApp>) -> bimcraft_core::family::RefLine {
+fn line_on_wall(h: &Harness<BimApp>) -> openarchistudio_core::family::RefLine {
     family(h).lines.iter().find(|l| l.guid == g(ON_WALL)).unwrap().clone()
 }
 

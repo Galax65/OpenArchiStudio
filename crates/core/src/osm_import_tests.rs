@@ -182,7 +182,7 @@ fn the_same_buildings_come_from_json_xml_and_a_file() {
         assert!(m.footprint().iter().zip(ma.footprint()).all(|(p, q)| (p.0 - q.0).abs() < 1.0 && (p.1 - q.1).abs() < 1.0));
     }
     // A file beside the project.
-    let dir = std::env::temp_dir().join(format!("bimcraft-osm-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-osm-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("block.json"), &json_text).unwrap();
     let mut d = placed();
@@ -656,7 +656,7 @@ fn the_projects_information_keeps_openstreetmaps_credit_once_in_the_same_undo_st
 
     // Through the project's file and IFC.
     let dir = tempfile::tempdir().unwrap();
-    let native = dir.path().join("osm.bimcraft").to_string_lossy().into_owned();
+    let native = dir.path().join("osm.arch").to_string_lossy().into_owned();
     run(&mut s, "save", json!({"path": native}));
     let mut again = Session::new();
     run(&mut again, "open", json!({"path": native}));

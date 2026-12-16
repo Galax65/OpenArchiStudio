@@ -1,4 +1,4 @@
-//! Revit files on the desktop. The reader, `bimcraft-rvt`, is Apache-2.0 only (docs/rvt-provenance.md), so this crate never depends
+//! Revit files on the desktop. The reader, `openarchistudio-rvt`, is Apache-2.0 only (docs/rvt-provenance.md), so this crate never depends
 //! on it: the desktop's `main` attaches one as an [`Importer`], and a window without one (every test, a build with
 //! `--no-default-features`) offers no `.rvt` and says why when it is given one. A file is read on a thread of its own while a box
 //! says so and holds the window still; what comes back replaces the project as a new unsaved one, and a refusal, a panic or a
@@ -6,7 +6,7 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use bimcraft_core::import::Imported;
 use egui::{Align, Context, Id, Label, Layout, RichText, ScrollArea};
+use openarchistudio_core::import::Imported;
 
 use crate::lang::{category, t, tf};
 use crate::style::pal;
@@ -25,11 +25,11 @@ use crate::{BimApp, Status};
 /// Reads a Revit project into a model, or says why not. It runs on a thread of its own, and may take minutes on a big file.
 pub type Importer = Arc<dyn Fn(&Path) -> Result<Imported, String> + Send + Sync>;
 
-/// The extensions File > Open offers: a project's every name (`.bimcraft` and `.revcraft` are from before the short ones), `.ifc`,
+/// The extensions File > Open offers: a project's every name (including legacy extensions), `.ifc`,
 /// `.pln`, and `.rvt` only with a reader.
 pub fn open_extensions(revit: bool) -> Vec<&'static str> {
-    let mut extensions = bimcraft_core::files::PROJECTS.to_vec();
-    extensions.extend(["ifc", "pln"]);
+    let mut extensions = openarchistudio_core::files::MODELS.to_vec();
+    extensions.push("pln");
     if revit {
         extensions.push("rvt");
     }
@@ -176,7 +176,7 @@ impl BimApp {
         }
     }
 
-    /// A Revit project that came in is the project now: new, unsaved (saving asks for a `.bimc` name) and in no list of recent files.
+    /// A Revit project that came in is the project now: new, unsaved (saving asks for an `.arch` name) and in no list of recent files.
     fn install_revit(&mut self, file: &str, imported: Imported) {
         let elements = imported.model.elements.len();
         let left = imported.skipped.iter().filter_map(|n| count_left_out(n)).sum::<usize>();

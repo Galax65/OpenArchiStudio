@@ -1,18 +1,18 @@
 //! The Assistant's state, with no window: the provider, the model and the key the user chose, the agreement to send the project's contents
-//! to the provider, the tokens counted by project and the chat once the desktop has given it a network (`bimcraft-assistant`'s `Chat`,
+//! to the provider, the tokens counted by project and the chat once the desktop has given it a network (`openarchistudio-assistant`'s `Chat`,
 //! which owns the conversation, its tools and its files). `app/assistant.rs` is its slice of `App` and `ui/assistant/` draws it.
 //!
 //! A window starts with no network (`attach` is the desktop's, as the updater's is), so a test never reaches a provider. The key is read
 //! from the environment first (the provider's own variable), else typed in the panel, and is kept for the session or, when the user
-//! ticks Remember, in `settings.json` as `bimcraft_assistant::seal` seals it (scrambled under a secret built in, or encrypted under a
+//! ticks Remember, in `settings.json` as `openarchistudio_assistant::seal` seals it (scrambled under a secret built in, or encrypted under a
 //! passphrase): never as typed, never in a project, a log or the chat. `Secret` prints as nothing, and so does nothing here that holds one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use bimcraft_assistant::net::Net;
-use bimcraft_assistant::{Chat, Line, Provider, Usage, key_ok, model_ok, seal};
+use openarchistudio_assistant::net::Net;
+use openarchistudio_assistant::{Chat, Line, Provider, Usage, key_ok, model_ok, seal};
 use rune::TextEdit;
 
 use crate::lang::t;
@@ -56,7 +56,7 @@ pub struct State {
     pub model: TextEdit,
     /// The key typed in the panel; the environment's comes before it.
     pub key: TextEdit,
-    /// Keep the key between sessions: in `settings.json`, scrambled under the secret built into BIMCraft, or, with `protect`, encrypted
+    /// Keep the key between sessions: in `settings.json`, scrambled under the secret built into OpenArchiStudio, or, with `protect`, encrypted
     /// under a passphrase.
     pub remember: bool,
     /// Also protect the saved key with a passphrase the user types once a session, and not only with the built-in secret.

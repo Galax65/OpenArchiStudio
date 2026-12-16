@@ -1,8 +1,8 @@
 //! Attribute selectors shared by the Info Box and element settings.
 use super::*;
 use crate::{icons::Icon, objects::controls};
-use bimcraft_core::model::{Material, Pattern};
 use egui::{FontId, Rect, Sense, Shape, Stroke, StrokeKind, WidgetInfo, WidgetType};
+use openarchistudio_core::model::{Material, Pattern};
 
 #[derive(Default, Clone)]
 struct Filter {
@@ -54,7 +54,7 @@ fn material_sample(ui: &Ui, model: &Model, rect: Rect, mat: &Material) {
         if let Some(texture) = texture {
             let key = egui::Id::new(("attribute-preview", mat.color, format!("{texture:?}")));
             let tile = ui.data(|d| d.get_temp::<egui::TextureHandle>(key)).or_else(|| {
-                let rgb = bimcraft_core::texture::Sampler::new(texture, mat.color, &model.images)?.swatch(48);
+                let rgb = openarchistudio_core::texture::Sampler::new(texture, mat.color, &model.images)?.swatch(48);
                 let tile = ui.ctx().load_texture("attribute", egui::ColorImage::from_rgb([48, 48], &rgb), egui::TextureOptions::LINEAR);
                 ui.data_mut(|d| d.insert_temp(key, tile.clone()));
                 Some(tile)
@@ -349,7 +349,7 @@ impl BimApp {
     }
 
     pub(crate) fn finish_selector(&mut self, ui: &mut Ui, model: &Model) {
-        use bimcraft_core::paint;
+        use openarchistudio_core::paint;
         let Some(e) = self.selection.first().and_then(|id| model.elements.get(*id)) else { return };
         let category = e.category();
         let faces = paint::faces(category);

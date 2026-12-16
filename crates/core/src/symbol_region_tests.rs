@@ -342,7 +342,7 @@ fn an_annotations_fill_draws_in_its_colour_and_each_family_takes_its_own_key() {
 
 /// A folder of its own for a test's files.
 fn folder(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("bimcraft-region-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-region-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

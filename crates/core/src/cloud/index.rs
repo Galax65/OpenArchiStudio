@@ -1,5 +1,5 @@
 //! A scan's index (`.bimpc`): every point of it, in an octree on disk, so a view reads only what it shows at the detail it
-//! shows it (`cloud/lod.rs`), and a project holds only the top of it. BIMCraft's own format, written here and described in
+//! shows it (`cloud/lod.rs`), and a project holds only the top of it. OpenArchiStudio's own format, written here and described in
 //! `docs/areas/point-clouds.md`; the method, each level a grid sample of what's below it, is Potree's (Schütz, 2016).
 //!
 //! The file, little-endian: a header of [`HEADER`] bytes, the nodes' points, then the table of nodes. A point's place is a
@@ -621,7 +621,7 @@ pub(crate) fn build_tuned(
     };
     // Measured: how far each file reaches, and how it's shaded.
     if let Some(p) = &progress {
-        p.stage(bimcraft_i18n::ui_msg!("Measuring the scan"), 0);
+        p.stage(openarchistudio_i18n::ui_msg!("Measuring the scan"), 0);
     }
     let mut measured = Vec::with_capacity(files.len());
     for f in &mut files {
@@ -682,7 +682,7 @@ pub(crate) fn build_tuned(
     std::fs::create_dir_all(&tmp).map_err(|e| format!("the index's folder {} can't be made: {e}", tmp.display()))?;
     let _tidy_tmp = Tidy(tmp.clone(), true);
     if let Some(p) = &progress {
-        p.stage(bimcraft_i18n::ui_msg!("Sorting the points"), count);
+        p.stage(openarchistudio_i18n::ui_msg!("Sorting the points"), count);
     }
     let mut buckets: HashMap<[u32; 3], (BufWriter<File>, u64)> = HashMap::new();
     let bucket_path = |level: u8, key: [u32; 3]| tmp.join(format!("{level}-{}-{}-{}", key[0], key[1], key[2]));
@@ -738,7 +738,7 @@ pub(crate) fn build_tuned(
 
     // Built: each bucket by a worker of its own, as many at once as there's memory for; then the levels above them.
     if let Some(p) = &progress {
-        p.stage(bimcraft_i18n::ui_msg!("Building the index"), count);
+        p.stage(openarchistudio_i18n::ui_msg!("Building the index"), count);
     }
     let file = File::create(&part).map_err(|e| format!("the index {} can't be written: {e}", part.display()))?;
     let _tidy_part = Tidy(part.clone(), false);
@@ -950,7 +950,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bimcraft-index-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-index-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("scan.bimpc")

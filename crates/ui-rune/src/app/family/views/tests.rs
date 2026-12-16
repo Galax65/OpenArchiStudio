@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use bimcraft_core::family::Category;
-use bimcraft_core::family::select::Picked;
-use bimcraft_core::family::views::{Side, Which};
+use openarchistudio_core::family::Category;
+use openarchistudio_core::family::select::Picked;
+use openarchistudio_core::family::views::{Side, Which};
 
 use super::*;
 
@@ -117,10 +117,10 @@ fn the_wheel_zoom_to_fit_and_previous_pan_zoom_reach_the_view_shown() {
     assert_eq!(views(&app).frame().0, 2.0, "back to the frame before the fit");
     assert!(!app.family_previous_zoom(), "that was the only one");
     app.family_pan(10.0, 5.0);
-    assert_ne!(views(&app).frame().1, bimcraft_core::geom::P2(0.0, 0.0));
+    assert_ne!(views(&app).frame().1, openarchistudio_core::geom::P2(0.0, 0.0));
     // Another view has a frame of its own.
     app.family_show(Which::Ceiling);
-    assert_eq!(views(&app).frame(), (1.0, bimcraft_core::geom::P2(0.0, 0.0)));
+    assert_eq!(views(&app).frame(), (1.0, openarchistudio_core::geom::P2(0.0, 0.0)));
 }
 
 #[test]

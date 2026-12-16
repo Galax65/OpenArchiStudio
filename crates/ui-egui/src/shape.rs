@@ -2,13 +2,13 @@
 //! the selected floor's or flat roof's shape, the same from a plan and from the 3D view, each one command. The views find
 //! the plan point; this runs it.
 
-use bimcraft_core::geom::P2;
-use bimcraft_core::model::{Floor, Id, Model, Shape, TOL};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{Floor, Id, Model, Shape, TOL};
 use serde_json::{Value, json};
 
-use bimcraft_core::geom;
-use bimcraft_core::view3d::{P3, shape_handles};
 use egui::{Align, Align2, FontId, Key, Painter, Pos2, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType, vec2};
+use openarchistudio_core::geom;
+use openarchistudio_core::view3d::{P3, shape_handles};
 
 use crate::lang::{t, tf};
 use crate::style::pal;
@@ -97,9 +97,9 @@ impl Base {
     /// Its name on the Options Bar.
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Base::Floor => bimcraft_i18n::msg!("Unshaped Top"),
-            Base::Level => bimcraft_i18n::msg!("Level"),
-            Base::Project => bimcraft_i18n::msg!("Project Zero"),
+            Base::Floor => openarchistudio_i18n::msg!("Unshaped Top"),
+            Base::Level => openarchistudio_i18n::msg!("Level"),
+            Base::Project => openarchistudio_i18n::msg!("Project Zero"),
         }
     }
 
@@ -203,8 +203,8 @@ pub(crate) fn draw_marks(p: &Painter, marks: &Marks, to: impl Fn(P3) -> Pos2, pi
 
 /// A shape snap's marker at `at`, as a plan's snaps draw theirs: a square on a point or corner, a triangle on an edge's
 /// middle, a diamond along an edge.
-pub(crate) fn snap_marker(p: &Painter, at: Pos2, kind: bimcraft_core::view3d::ShapeSnap) {
-    use bimcraft_core::view3d::ShapeSnap;
+pub(crate) fn snap_marker(p: &Painter, at: Pos2, kind: openarchistudio_core::view3d::ShapeSnap) {
+    use openarchistudio_core::view3d::ShapeSnap;
     let stroke = Stroke::new(2.0, pal().accent);
     match kind {
         ShapeSnap::Endpoint => {
@@ -313,7 +313,7 @@ impl BimApp {
         for at in picked {
             match shape.points.iter_mut().find(|p| p.at.dist(at) <= TOL) {
                 Some(p) => p.z = lift(at),
-                None => shape.points.push(bimcraft_core::model::ShapePoint { at, z: lift(at), ..Default::default() }),
+                None => shape.points.push(openarchistudio_core::model::ShapePoint { at, z: lift(at), ..Default::default() }),
             }
         }
         self.edit_shape(floor, &shape);
@@ -461,7 +461,7 @@ impl BimApp {
         let folds = self.shape_picked_folds();
         let Some((floor, f)) = self.floor_selected().filter(|_| !folds.is_empty()) else { return };
         let mut shape = f.shape.clone();
-        shape.lines.extend(folds.into_iter().map(|(a, b)| bimcraft_core::model::SplitLine { a, b, ..Default::default() }));
+        shape.lines.extend(folds.into_iter().map(|(a, b)| openarchistudio_core::model::SplitLine { a, b, ..Default::default() }));
         self.edit_shape(floor, &shape);
     }
 

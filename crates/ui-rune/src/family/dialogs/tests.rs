@@ -2,7 +2,7 @@
 //! from the commands' effect on the draft (the project's family is never touched). Replays the intent of egui's `family_types_dialog`,
 //! `family_formulas` and `family_category_dialog`.
 
-use bimcraft_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Expr, Family, Group, PlaneRef, Under, Visibility};
+use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Expr, Family, Group, PlaneRef, Under, Visibility};
 use serde_json::json;
 
 use super::Kind;
@@ -346,7 +346,7 @@ fn a_parameter_whose_kind_changes_starts_again_from_the_new_kinds_value() {
     assert!(error(&app).is_empty(), "{}", error(&app));
     let f = draft(&app);
     let note = &f.parameters[place(&app, "Note")];
-    assert_eq!((note.kind, note.value.clone()), (bimcraft_core::family::Kind::Number, json!(0.0)));
+    assert_eq!((note.kind, note.value.clone()), (openarchistudio_core::family::Kind::Number, json!(0.0)));
 }
 
 #[test]

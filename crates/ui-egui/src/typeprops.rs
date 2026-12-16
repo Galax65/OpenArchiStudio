@@ -3,12 +3,12 @@
 //! folds); and OK, Cancel and Apply at the foot. The dialogs (`properties.rs` for the project's own types and a family's,
 //! `notes.rs` for text types, `fillpatterns.rs` for filled region types) keep their own state and commands, and draw with these.
 
-use bimcraft_i18n::msg;
 use egui::text::{CCursor, CCursorRange};
 use egui::{
     Align, Button, DragValue, Frame, Grid, Id as UiId, Key, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
     UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
+use openarchistudio_i18n::msg;
 
 use crate::lang::t;
 use crate::properties::{combo, group_header};

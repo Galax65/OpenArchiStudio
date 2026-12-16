@@ -8,7 +8,7 @@ Sizes follow DISCUSSIONS-PLAN.md: S is a day or two, M about a week, L more.
 
 ## What was asked
 
-- The host opens a project and starts Co-Work. The window opens a port that other BIMCraft users connect to.
+- The host opens a project and starts Co-Work. The window opens a port that other OpenArchiStudio users connect to.
 - Guests find hosts on the same LAN without typing an address, and join with a code. From outside the LAN they join with the
   host's IP and port. The window listens on 0.0.0.0 by default; anything beyond that (forwarding, firewalls, VPNs) is the
   user's to set up, and the app doesn't try.
@@ -77,7 +77,7 @@ It's a star: guests connect to the host and never to each other. At most 8 guest
 - **Start.** Collaborate > Start Co-Work (shortcut CW). The window listens on the address and port Settings > Co-Work keeps
   (0.0.0.0 and 41730 by default), makes a code, and shows the code with a Copy button, the port, and the machine's LAN address.
   The LAN address comes from the system's routing (a UDP socket connected to a documentation address, then `local_addr`;
-  nothing is sent). The dialog says nothing about routers, and BIMCraft never asks a server for a public address, since that
+  nothing is sent). The dialog says nothing about routers, and OpenArchiStudio never asks a server for a public address, since that
   would phone home.
 - **Discovery.** While hosting, the host answers on UDP 41731. The Join dialog broadcasts a small "who hosts?" datagram once a
   second and lists the replies with the sender's address: the host's name, the project's name, the version, and a tag (32 bits
@@ -232,7 +232,7 @@ Colours come from eight distinct ones, given in join order with the host first, 
   File > Settings > Assistant > Lend my key in Co-Work keeps a standing one (Ask, Always, Never). A guest's own messages on their
   own key need no ask, only the usual notice of what is sent where.
 - **The key stays home.** When a turn runs on a guest's key, each round of it is a remote completion: the host sends
-  `ai_request` with the conversation, and the guest's machine calls `bimcraft_assistant::complete` with its own key, provider
+  `ai_request` with the conversation, and the guest's machine calls `openarchistudio_assistant::complete` with its own key, provider
   and model, on a thread, and sends back `ai_reply`. The lender checks the conversation's size (`MAX_HISTORY`) and caps requests
   per minute, because a host could otherwise run up its bill. `Msg` gains a JSON form with a round-trip test.
 - **One conversation across keys.** Each provider sends its own earlier replies back exactly as they came (`reply.raw` in
@@ -254,7 +254,7 @@ Colours come from eight distinct ones, given in join order with the host first, 
   to `logic`, and the network threads call `request_repaint` when something arrives. A minimised host answers within about
   100 ms. Agents on the control port gain the same.
 - **Closed.** When the host's window closes (after the unsaved-changes question, if there is one), the Co-Work host is dropped,
-  and its `Drop` sends `ended` ("Ana closed BIMCraft") to every guest before it hangs up, as the control port's `Drop` hangs up
+  and its `Drop` sends `ended` ("Ana closed OpenArchiStudio") to every guest before it hangs up, as the control port's `Drop` hangs up
   its agents. Ending the session, opening another project and kicking send `ended` with their own reason.
 - **Vanished.** A host that crashes or loses its network sends nothing. The host sends `ping` every 5 seconds, and a guest that
   hears nothing for 15 seconds says "Lost the connection to Ana". The two messages differ, so a guest knows whether the host
@@ -324,7 +324,7 @@ Each slice ships alone, starts with its failing tests, and passes the three chec
 
 ### 2. The transport, `crates/cowork` (M): built
 
-- New crate, depended on only by the desktop (`crates/ui-egui`, `apps/bimcraft`): the TCP listener (0.0.0.0 by default) and
+- New crate, depended on only by the desktop (`crates/ui-egui`, `apps/openarchistudio`): the TCP listener (0.0.0.0 by default) and
   connector, the Noise handshake on `ring`, frames, join codes, the `op` messages, the host's relay of presence, `ping`, caps
   and rate limits, UDP discovery. It carries JSON and knows nothing of egui.
 - Tests first, all on this machine's address:
@@ -338,7 +338,7 @@ Each slice ships alone, starts with its failing tests, and passes the three chec
 
 ### 3. Hosting and joining in the desktop (M): built
 
-As built, beyond what follows: the session's logic is `bimcraft_cowork::live` (`Hosting`, `Joined`), so it is tested with no
+As built, beyond what follows: the session's logic is `openarchistudio_cowork::live` (`Hosting`, `Joined`), so it is tested with no
 window; a kick keeps that address out for the session; a message over 64 KB goes deflated (inflated to at most 256 MB); a whole
 model carries the models its links read; a guest with unsaved changes is refused rather than asked. Left for later: a guest's
 Undo list, a refused undo's elements lit in the other's colour (slice 4), asking the host before it quits.
@@ -346,7 +346,7 @@ Undo list, a refused undo's elements lit in the other's colour (slice 4), asking
 - `crates/ui-egui/src/cowork.rs`: Start, Join (with the list of hosts found), Leave and End, kick, Guests may edit; the guest's
   funnel; the host's broadcast; the guest's copy kept read-only; Settings > Co-Work (display name, listen address and port,
   Visible on this network, Guests use my AI key or their own); the state on the view control bar next to the agents'; the
-  title says "House, Ana's Co-Work". In the Rev profile a Collaborate tab, in BIMCraft's the Tools palette and Find; shortcut
+  title says "House, Ana's Co-Work". In the Rev profile a Collaborate tab, in OpenArchiStudio's the Tools palette and Find; shortcut
   CW, listed by KS.
 - `BimApp` implements `App::logic`, and answering guests and agents, sending deltas and polling the assistant move there.
 - Ctrl+Z and Ctrl+Y on any window of a session are "undo my own" and "redo my own"; a failed undo says who, and lights up the
@@ -450,7 +450,7 @@ not the lanes.
   server, keeps discovery on the LAN, and is tested on this machine's address. The detail goes in a new
   `docs/areas/cowork.md` and `crates/cowork/CLAUDE.md`, and the module map gains the three new modules. CLAUDE.md stays under
   3,000 words (`agent_docs`).
-- `crates/update`'s `network_offenders` test: `bimcraft-cowork` joins the crates only the desktop may depend on.
+- `crates/update`'s `network_offenders` test: `openarchistudio-cowork` joins the crates only the desktop may depend on.
 - `docs/areas/assistant.md`: the shared conversation, the modes, the ask, turns across keys.
 - ROADMAP.md, 1.x: Co-Work goes in as live co-editing on a host's window, before the central server with element ownership,
   which it doesn't replace (no server, no offline work, no ownership).

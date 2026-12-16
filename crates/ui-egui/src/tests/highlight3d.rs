@@ -4,8 +4,8 @@
 use super::family_views::{editor, view};
 use super::preview_visibility::Pictures;
 use super::*;
-use bimcraft_core::family::views::{Part, Which};
 use egui::Color32;
+use openarchistudio_core::family::views::{Part, Which};
 
 /// A cabinet: a plinth 600 by 400, 300 high, and a top 600 by 400 from 700 to 800; a void through the top; a reference plane
 /// of its own, Edge, upright at x = -450; and a reference line on Ref. Level in front of it.
@@ -33,7 +33,7 @@ fn nest_box(h: &mut Harness<BimApp>, dir: &std::path::Path) {
     click_at(h, at);
     h.run();
     if let Some(ed) = h.state_mut().active_family_mut() {
-        ed.nested_instances[0].offset = bimcraft_core::family::Expr::Number(300.0);
+        ed.nested_instances[0].offset = openarchistudio_core::family::Expr::Number(300.0);
     }
     key(h, Key::Escape);
     view(h, None);
@@ -134,7 +134,7 @@ fn the_pointer_over_a_form_or_a_nested_instance_lights_it_and_a_click_selects_it
     let cam = ed.drawn_3d().unwrap().cam;
     let f = ed.draft_family().unwrap();
     let (x, y, _) = cam.project(NESTED);
-    assert_eq!(bimcraft_core::family::views::part_at_3d(&f, &ed.values(), &cam, (x, y)), Some(Part::Nested(0)));
+    assert_eq!(openarchistudio_core::family::views::part_at_3d(&f, &ed.values(), &cam, (x, y)), Some(Part::Nested(0)));
 }
 
 #[test]
@@ -203,14 +203,14 @@ fn the_project_s_work_plane_is_drawn_into_its_3d_picture_where_it_is_seen_and_no
     assert_ne!(in_project(&h, &pictures, middle), floor, "on the floor it lies on");
 }
 
-/// The project's 3D view and the family's {3D}, saved where `BIMCRAFT_P1_DUMP` says (only then); with `BIMCRAFT_P1_CROPS`
+/// The project's 3D view and the family's {3D}, saved where `OPENARCHISTUDIO_P1_DUMP` says (only then); with `OPENARCHISTUDIO_P1_CROPS`
 /// (x, y, w, h; ';' between), those parts of each three times as big.
 #[test]
 fn p1_pictures() {
-    let Ok(folder) = std::env::var("BIMCRAFT_P1_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_P1_DUMP") else { return };
     let folder = std::path::Path::new(&folder);
     std::fs::create_dir_all(folder).unwrap();
-    let crops: Vec<[u32; 4]> = std::env::var("BIMCRAFT_P1_CROPS")
+    let crops: Vec<[u32; 4]> = std::env::var("OPENARCHISTUDIO_P1_CROPS")
         .unwrap_or_default()
         .split(';')
         .filter_map(|c| c.split(',').map(|v| v.trim().parse().ok()).collect::<Option<Vec<u32>>>()?.try_into().ok())
@@ -313,7 +313,7 @@ fn a_door_s_form_selected_in_3d_is_tinted_where_it_stands_in_the_wall_and_nothin
         .renderer(pictures.clone())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(Session::new()));
     h.run();
-    h.state_mut().new_family(bimcraft_core::family::Category::Door);
+    h.state_mut().new_family(openarchistudio_core::family::Category::Door);
     h.run();
     let before = kept(&h, &pictures, "family-preview");
     ed_mut(&mut h).select_form(1);

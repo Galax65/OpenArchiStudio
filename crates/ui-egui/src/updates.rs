@@ -1,17 +1,17 @@
-//! Updates: the banner under the Options Bar that says a newer BIMCraft is out (or coming down, or ready), the box that holds the
-//! window while one is put in place, and the File menu's two items. Checking, downloading and installing are `bimcraft-update`'s;
+//! Updates: the banner under the Options Bar that says a newer OpenArchiStudio is out (or coming down, or ready), the box that holds the
+//! window while one is put in place, and the File menu's two items. Checking, downloading and installing are `openarchistudio-update`'s;
 //! this draws what it says and passes the user's clicks on. A window starts with no updater, so a test never phones home: the
 //! desktop's `main` attaches one.
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use bimcraft_update::{Note, State};
 use egui::{Button, Color32, Context, Frame, Id, OpenUrl, ProgressBar, RichText, Stroke, Ui, ViewportCommand, vec2};
+use openarchistudio_update::{Note, State};
 
 use crate::lang::{t, tf};
 use crate::style::pal;

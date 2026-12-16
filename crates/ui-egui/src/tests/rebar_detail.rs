@@ -21,7 +21,7 @@ fn window_on(window: fn(&str) -> Harness<'static, BimApp>, bars: bool) -> Harnes
 
 #[test]
 fn dd_opens_the_dialog_and_make_makes_the_detail_and_opens_its_tab_in_both_profiles() {
-    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, bimcraft];
+    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, openarchistudio];
     for window in windows {
         let mut h = window_on(window, true);
         let steps = h.state().session.history().len();
@@ -37,9 +37,9 @@ fn dd_opens_the_dialog_and_make_makes_the_detail_and_opens_its_tab_in_both_profi
         // Its tab draws, read-only: a frame passes and nothing it shows is selected.
         h.run();
         assert!(h.state().selection.len() <= 1);
-        let rows = bimcraft_core::browser::rows(&h.state().session.model, bimcraft_core::browser::Tree::Schedules);
+        let rows = openarchistudio_core::browser::rows(&h.state().session.model, openarchistudio_core::browser::Tree::Schedules);
         assert_eq!(
-            rows.iter().filter(|r| r.kind == bimcraft_core::browser::RowKind::RebarDetail).count(),
+            rows.iter().filter(|r| r.kind == openarchistudio_core::browser::RowKind::RebarDetail).count(),
             1,
             "the Project Browser lists it"
         );
@@ -113,7 +113,7 @@ fn dd_makes_the_detail_of_a_column_a_footing_and_a_floor_in_both_profiles() {
         (r#"footing {"at": [3000, 3000], "type": "Footing 1200 x 1200"}"#, "footing", footing),
         (r#"floor {"boundary": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]]}"#, "floor", floor),
     ];
-    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, bimcraft];
+    let windows: [fn(&str) -> Harness<'static, BimApp>; 2] = [app, openarchistudio];
     for window in windows {
         for (script, category, spec) in &members {
             let mut h = window(&format!("{BOX}\n{script}"));

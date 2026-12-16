@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=OpenArchiStudio
+GenericName=Building Information Modeling
+Comment=Model buildings: walls, floors, roofs, rooms, sheets and schedules; open and save IFC
+Exec=openarchistudio %F
+TryExec=openarchistudio
+Icon=local.openarchistudio.desktop
+Terminal=false
+StartupNotify=true
+StartupWMClass=local.openarchistudio.desktop
+Categories=Graphics;Engineering;3DGraphics;
+MimeType=application/x-openarchistudio;application/x-openarchistudio-family;application/x-ifc;
+Keywords=bim;ifc;architecture;building;cad;revit;floor plan;

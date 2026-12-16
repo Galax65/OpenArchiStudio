@@ -14,8 +14,11 @@ struct Folder(PathBuf);
 impl Folder {
     fn new(scripts: &[(&str, &str)]) -> (Folder, Store) {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir =
-            std::env::temp_dir().join(format!("bimcraft-rune-pyaddins-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "openarchistudio-rune-pyaddins-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let store = Store::new(&dir);
         for (name, code) in scripts {
             assert!(store.save(name, code).is_ok(), "{name} saved");
@@ -30,7 +33,7 @@ impl Drop for Folder {
     }
 }
 
-const COUNTER: &str = "import bimcraft as bc\n\n\ndef main(count: int = 2, label: str = \"x\", loud: bool = False):\n    \"\"\"Prints what it was given.\"\"\"\n    print(\"count\", count, label, loud)\n    return \"done\"\n";
+const COUNTER: &str = "import openarchistudio as bc\n\n\ndef main(count: int = 2, label: str = \"x\", loud: bool = False):\n    \"\"\"Prints what it was given.\"\"\"\n    print(\"count\", count, label, loud)\n    return \"done\"\n";
 
 /// Every box on the dialog, by name.
 fn names(d: &PyAddins) -> Vec<String> {
@@ -115,7 +118,7 @@ fn a_value_that_is_no_number_is_said_with_its_name_and_nothing_runs() {
 #[test]
 fn a_script_that_fails_says_why_and_its_commands_are_one_undo_step() {
     let mut app = App::sample();
-    let code = "import bimcraft as bc\n\n\ndef main():\n    \"\"\"Fails.\"\"\"\n    raise ValueError(\"no good\")\n";
+    let code = "import openarchistudio as bc\n\n\ndef main():\n    \"\"\"Fails.\"\"\"\n    raise ValueError(\"no good\")\n";
     let (_folder, store) = Folder::new(&[("fails", code)]);
     if !python_here(&store) {
         return;

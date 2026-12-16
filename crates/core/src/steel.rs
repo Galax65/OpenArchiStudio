@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
 use crate::model::{Element, Guid, Id, Model, Rebar, TOL};

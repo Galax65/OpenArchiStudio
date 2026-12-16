@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "bimcraft-plugin-sdk"
+name = "openarchistudio-plugin-sdk"
 version = "1.0.0-pre.1"
 dependencies = [
  "serde_json",
@@ -43,7 +43,7 @@ dependencies = [
 name = "sample-plugin"
 version = "0.1.0"
 dependencies = [
- "bimcraft-plugin-sdk",
+ "openarchistudio-plugin-sdk",
  "serde_json",
 ]
 

@@ -86,7 +86,7 @@ fn makemut_insert_from_file_cleans_the_selected_view_and_preserves_destination_w
         g.linework.push(line(key));
     }
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("view.bimcraft");
+    let path = dir.path().join("view.arch");
     from.execute("save", &json!({"path":path})).unwrap();
 
     let before = std::sync::Arc::clone(&to.model);

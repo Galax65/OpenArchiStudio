@@ -69,13 +69,13 @@ impl Theme {
 
 fn profile_code(p: Profile) -> &'static str {
     match p {
-        Profile::Bimcraft => "bimcraft",
+        Profile::OpenArchiStudio => "openarchistudio",
         Profile::Rev => "rev",
     }
 }
 
 fn profile_from(code: &str) -> Option<Profile> {
-    [Profile::Bimcraft, Profile::Rev].into_iter().find(|p| profile_code(*p) == code)
+    [Profile::OpenArchiStudio, Profile::Rev].into_iter().find(|p| profile_code(*p) == code)
 }
 
 /// How the window was left: its size in points and whether it was maximized. Only the size is kept, never the place (Wayland tells an
@@ -153,7 +153,7 @@ impl Settings {
 
 /// Where the settings file is: beside the favorites, in the user's own configuration folder.
 pub fn default_path() -> Option<PathBuf> {
-    bimcraft_core::favorites::default_path().map(|favorites| favorites.with_file_name(FILE))
+    openarchistudio_core::favorites::default_path().map(|favorites| favorites.with_file_name(FILE))
 }
 
 /// The settings file as JSON: none when it is not there, is too big or is not JSON.
@@ -191,7 +191,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bimcraft-rune-settings-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openarchistudio-rune-settings-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a folder");
         dir
     }
@@ -203,10 +203,10 @@ mod tests {
         assert_eq!(read(json!({})), base, "an empty file changes nothing");
         assert_eq!(read(json!(7)), base, "nor does one that is no object");
         let v = read(
-            json!({"language": "zh_TW", "theme": "dark", "profile": "bimcraft", "window": {"width": 1500, "height": 900, "maximized": true}}),
+            json!({"language": "zh_TW", "theme": "dark", "profile": "openarchistudio", "window": {"width": 1500, "height": 900, "maximized": true}}),
         );
         assert_eq!(v.language.as_deref(), Some("zh_TW"));
-        assert_eq!((v.theme, v.profile), (Theme::Dark, Some(Profile::Bimcraft)));
+        assert_eq!((v.theme, v.profile), (Theme::Dark, Some(Profile::OpenArchiStudio)));
         assert_eq!(v.window, Window { size: Some([1500.0, 900.0]), maximized: true });
         let bad =
             read(json!({"language": "klingon", "theme": 3, "profile": "x", "window": {"width": 1e9, "height": -4, "maximized": "yes"}}));

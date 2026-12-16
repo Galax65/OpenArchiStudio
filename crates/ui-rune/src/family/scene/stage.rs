@@ -8,13 +8,13 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bimcraft_core::engine::Session;
-use bimcraft_core::family::views::{self as fv, Part};
-use bimcraft_core::family::{Category, DEFAULT_WALL, Expr, Family, Val, WALL};
-use bimcraft_core::graphics::{Graphics, Override};
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Material, Model, View3D};
-use bimcraft_core::view3d::{AZIMUTH, ELEVATION, P3};
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::family::views::{self as fv, Part};
+use openarchistudio_core::family::{Category, DEFAULT_WALL, Expr, Family, Val, WALL};
+use openarchistudio_core::graphics::{Graphics, Override};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Material, Model, View3D};
+use openarchistudio_core::view3d::{AZIMUTH, ELEVATION, P3};
 use serde_json::json;
 
 use super::{Display, GHOST, hide};
@@ -67,7 +67,7 @@ impl Staged3 {
 pub fn worth(e: &Expr, values: &BTreeMap<String, Val>) -> Option<f64> {
     match e {
         Expr::Number(x) => Some(*x),
-        Expr::Formula(f) => bimcraft_core::family::eval(f, &mut |n| match values.get(n) {
+        Expr::Formula(f) => openarchistudio_core::family::eval(f, &mut |n| match values.get(n) {
             Some(Val::Number(x)) => Ok(*x),
             _ => Err(format!("`{n}` is not a number")),
         })

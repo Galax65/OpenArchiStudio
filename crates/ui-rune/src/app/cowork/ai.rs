@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use bimcraft_assistant::chat::{Pays, Remote};
-use bimcraft_assistant::{Attached, Line, Msg, Provider, Usage, complete, key_ok, model_ok, wire};
-use bimcraft_cowork::live::{AiKey, payer};
+use openarchistudio_assistant::chat::{Pays, Remote};
+use openarchistudio_assistant::{Attached, Line, Msg, Provider, Usage, complete, key_ok, model_ok, wire};
+use openarchistudio_cowork::live::{AiKey, payer};
 use rune::TextEdit;
 use serde_json::Value;
 

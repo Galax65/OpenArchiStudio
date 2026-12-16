@@ -2,10 +2,10 @@
 //! family's options), and the same options in Properties' Other group when nothing is selected. Both edit the draft: the
 //! dialog's visit is one step of the document's history, Cancel puts back what it began from, and Properties' rows undo.
 use super::*;
-use bimcraft_core::family::{Category, Expr, Family};
-use bimcraft_core::geom::P2;
-use bimcraft_core::render::{self, Prim};
 use egui_kittest::kittest::NodeT;
+use openarchistudio_core::family::{Category, Expr, Family};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::render::{self, Prim};
 
 const VERSION: &str = "Overwrite the existing version";
 
@@ -76,16 +76,16 @@ fn value(h: &Harness<'_, BimApp>, label: &str) -> String {
 
 /// Whether a section across the middle of the box (0..1000 square, 500 tall) fills its cut, poché, in `model`.
 fn box_cut(h: &Harness<BimApp>) -> bool {
-    let mut s = bimcraft_core::engine::Session::new();
+    let mut s = openarchistudio_core::engine::Session::new();
     s.model = Arc::clone(&h.state().session.model);
     let id = s.model.elements.iter().find(|(_, e)| e.family().is_some_and(|(f, _)| f == "Box")).map(|(id, _)| *id).unwrap();
     let sec = s.execute("section", &json!({"start": [-500, 500], "end": [1500, 500]})).unwrap()["id"].as_u64().unwrap();
     let view = render::section_fit(&s.model, sec, 1000, 800);
     let d = render::section(&s.model, sec, view);
     d.prims.iter().zip(&d.owners).filter(|(_, o)| **o == Some(id)).any(|(p, _)| match p {
-        Prim::Fill { rings, .. } => {
-            rings.iter().any(|r| bimcraft_core::geom::contains(&r.iter().map(|q| view.mm(*q)).collect::<Vec<_>>(), P2(1000.0, 250.0)))
-        }
+        Prim::Fill { rings, .. } => rings
+            .iter()
+            .any(|r| openarchistudio_core::geom::contains(&r.iter().map(|q| view.mm(*q)).collect::<Vec<_>>(), P2(1000.0, 250.0))),
         _ => false,
     })
 }

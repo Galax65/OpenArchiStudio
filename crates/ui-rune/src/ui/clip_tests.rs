@@ -1,7 +1,7 @@
 //! Ctrl+C, Ctrl+X, Ctrl+V and the menu's clipboard items, driven as a person drives them, headless, over Rune's memory clipboard standing
 //! for the system's: the text a copy leaves on it, the text a paste reads from it, and this window's own copy where it holds none.
 
-use bimcraft_core::model::Element;
+use openarchistudio_core::model::Element;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{on_key, poll, view};
@@ -48,7 +48,7 @@ fn ctrl_c_leaves_the_selection_as_text_on_the_system_clipboard_and_ctrl_x_takes_
     let wall = select_a_wall(&mut rt);
     press(&mut rt, Key::Command('c'), ctrl());
     let text = mem.text().map(|t| t.to_string()).expect("the system clipboard holds the copy");
-    assert!(bimcraft_core::clipboard::is_clipboard(&text), "BIMCraft's own text: {text:.40}");
+    assert!(openarchistudio_core::clipboard::is_clipboard(&text), "OpenArchiStudio's own text: {text:.40}");
     assert_eq!(rt.state.clip_text.as_deref(), Some(text.as_str()), "and the window keeps it too");
     assert!(rt.state.session.model.elements.get(wall).is_some(), "a copy leaves the wall");
     press(&mut rt, Key::Command('x'), ctrl());

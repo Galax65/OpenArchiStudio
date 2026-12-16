@@ -54,7 +54,7 @@ fn tab_changes_what_a_detail_lines_cursor_shows() {
 #[test]
 fn a_walls_angle_is_typed_after_its_length_with_tab_in_both_profiles() {
     for rev in [false, true] {
-        let mut h = if rev { app("") } else { bimcraft("") };
+        let mut h = if rev { app("") } else { openarchistudio("") };
         tool(&mut h, "Wall");
         click(&mut h, P2(0.0, 0.0));
         h.event(Event::Text("3000".into()));

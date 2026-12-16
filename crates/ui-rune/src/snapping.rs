@@ -7,12 +7,12 @@
 //! wall face, and the references a rest on a point marks. So the guides come from the points picked so far and, with
 //! `Snaps::guides_from_whole_model`, from the whole plan; egui's default also takes the wall the chain began on and the grids near.
 
-use bimcraft_core::alignment::{AlignmentAxis, AlignmentConfig, AlignmentGuideService, AlignmentResult, GuideContext, GuideSource};
-use bimcraft_core::geom::P2;
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::Model;
-use bimcraft_core::render::View;
-use bimcraft_core::snap::{self, Found, Kind, Reach, Snaps};
+use openarchistudio_core::alignment::{AlignmentAxis, AlignmentConfig, AlignmentGuideService, AlignmentResult, GuideContext, GuideSource};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::render::View;
+use openarchistudio_core::snap::{self, Found, Kind, Reach, Snaps};
 
 use crate::lang::{t, tf};
 
@@ -144,7 +144,7 @@ impl Snapper {
         if !self.grid_snapping || square || !matches!(found.kind, Kind::Free | Kind::Angle) {
             return None;
         }
-        bimcraft_core::graphics::graphics_of(m, level)?.resolved(m).background_grid.nearest(p)
+        openarchistudio_core::graphics::graphics_of(m, level)?.resolved(m).background_grid.nearest(p)
     }
 
     /// The guides a point that landed as `f` takes: a free point any, a point on an angle guide one that keeps it on that guide, a

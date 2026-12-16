@@ -2,8 +2,8 @@
 //! control bar's Visual Style menu open, alike in both looks of the window.
 
 use super::*;
-use bimcraft_core::graphics::Look;
-use bimcraft_core::view3d::DisplayOptions;
+use openarchistudio_core::graphics::Look;
+use openarchistudio_core::view3d::DisplayOptions;
 
 fn options(h: &Harness<BimApp>) -> DisplayOptions {
     Look::of_3d(&h.state().session.model).display()
@@ -24,7 +24,7 @@ fn button_of_dialog(h: &mut Harness<BimApp>, label: &str) {
 #[test]
 fn graphic_display_options_open_by_gd_and_from_the_visual_style_menu_in_both_looks_and_set_the_3d_views() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         // A plan has none to set, and says so.
         shortcut(&mut h, "GD");
         assert!(!open(&h) && h.state().status.error, "rev {rev}");
@@ -69,7 +69,7 @@ fn graphic_display_options_open_by_gd_and_from_the_visual_style_menu_in_both_loo
 #[test]
 fn hidden_line_draws_its_edges_whatever_the_view_says_so_show_edges_is_greyed_out() {
     for rev in [false, true] {
-        let mut h = if rev { app(BOX) } else { bimcraft(BOX) };
+        let mut h = if rev { app(BOX) } else { openarchistudio(BOX) };
         shortcut(&mut h, "3D");
         shortcut(&mut h, "HL");
         shortcut(&mut h, "GD");

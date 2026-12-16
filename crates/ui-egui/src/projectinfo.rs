@@ -2,9 +2,9 @@
 //! author, organization, building) and its values of the project parameters for the project. OK runs `project_info` with
 //! what changed; a refusal is said in the dialog, which stays open.
 
-use bimcraft_core::model::{Model, ParameterKind, Scope};
-use bimcraft_core::project_info::{CATEGORY, FIELDS};
 use egui::{Align, Context, Grid, Id as UiId, Layout, RichText, TextEdit, WidgetInfo, WidgetType};
+use openarchistudio_core::model::{Model, ParameterKind, Scope};
+use openarchistudio_core::project_info::{CATEGORY, FIELDS};
 use serde_json::{Map, Value, json};
 
 use crate::lang::t;

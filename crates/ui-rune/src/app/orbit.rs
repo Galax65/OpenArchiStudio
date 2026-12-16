@@ -3,8 +3,8 @@
 //! Revit's navigation, as egui has it: the wheel zooms about the point under the pointer, the middle button pans, Shift with it orbits
 //! round the point of the surface under the pointer where the drag began; the primary button picks, or drags out a box.
 
-use bimcraft_core::ids::Id;
-use bimcraft_core::model::{Element, Model};
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::{Element, Model};
 use serde_json::json;
 
 use super::{App, CLICK};

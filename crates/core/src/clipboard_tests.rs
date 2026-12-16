@@ -170,12 +170,12 @@ fn a_dimension_without_what_it_measures_and_what_cant_be_copied_are_left_out_say
     assert!(e.contains("level"), "{e}");
     let e = err(&mut s, "paste", json!({"mode": "same_place"}));
     assert!(e.contains("empty"), "{e}");
-    let e = err(&mut s, "paste", json!({"clipboard": "{\"bimcraft\": \"clipboard\"}", "mode": "same_place"}));
+    let e = err(&mut s, "paste", json!({"clipboard": "{\"openarchistudio\": \"clipboard\"}", "mode": "same_place"}));
     assert!(e.contains("no OpenArchiStudio"), "{e}");
     let e = err(
         &mut s,
         "paste",
-        json!({"clipboard": "{\"bimcraft\": \"bimcraft clipboard\", \"version\": 99, \"source\": {\"project\": 1, \"ids\": []}, \"project\": {}}", "mode": "same_place"}),
+        json!({"clipboard": "{\"openarchistudio\": \"openarchistudio clipboard\", \"version\": 99, \"source\": {\"project\": 1, \"ids\": []}, \"project\": {}}", "mode": "same_place"}),
     );
     assert!(e.contains("newer"), "{e}");
 }
@@ -192,7 +192,7 @@ pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
         ("cut_to_clipboard", json!({"ids": all})),
         ("cut_to_clipboard", json!({"ids": [100000, 100002]})),
         ("paste", json!({"clipboard": cut, "mode": "same_place"})),
-        ("paste", json!({"clipboard": s.replace("bimcraft clipboard", "x"), "mode": "same_place"})),
+        ("paste", json!({"clipboard": s.replace("openarchistudio clipboard", "x"), "mode": "same_place"})),
         ("paste", json!({"clipboard": 5, "mode": "same_place"})),
         ("paste", json!({"clipboard": text, "mode": "levels", "levels": [100000, "x", 100002, null]})),
         ("paste", json!({"clipboard": text, "mode": "levels", "levels": "Level 1"})),

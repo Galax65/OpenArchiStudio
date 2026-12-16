@@ -4,10 +4,10 @@
 
 use crate::popup::Modal;
 
-use bimcraft_i18n::msg;
+use openarchistudio_i18n::msg;
 
-use bimcraft_core::inquiry::{self, Names};
 use egui::{Align, Button, Context, Grid, Id as UiId, Label, Layout, RichText, ScrollArea, TextEdit};
+use openarchistudio_core::inquiry::{self, Names};
 
 use crate::lang::{category, t, tf};
 use crate::{BimApp, Sheet, Status};
