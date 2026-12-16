@@ -729,7 +729,12 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
     sheet.paper()?;
     let paper = m.sheet_paper(id)?;
     // What is on it, in the order of its ids: its viewports, and the 2D drawn on it.
-    let on: Vec<(Id, &Element)> = m.on_sheet(id).into_iter().filter_map(|id| Some((id, m.elements.get(id)?))).collect();
+    let on: Vec<(Id, &Element)> = m
+        .on_sheet(id)
+        .into_iter()
+        .filter(|item| m.elements.id(id).is_none_or(|v| m.layer_visible(v, *item)))
+        .filter_map(|id| Some((id, m.elements.get(id)?)))
+        .collect();
     let views: Vec<(Id, &Viewport)> = on
         .iter()
         .filter_map(|&(vid, e)| match e {

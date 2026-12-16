@@ -1053,10 +1053,10 @@ mod tests {
         let dir = std::path::Path::new("target/a3-verification/looks");
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("size.txt"), format!("{} {}", SIDE[0], SIDE[1])).unwrap();
-        for profile in [crate::style::Profile::Rev, crate::style::Profile::BimCraft] {
+        for profile in [true, false] {
             for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
                 let mut app = crate::BimApp::new(Session::new());
-                app.profile = profile;
+                app.compact = profile;
                 app.light_canvas = light_canvas;
                 app.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
                 app.new_family(bimcraft_core::family::Category::Generic);

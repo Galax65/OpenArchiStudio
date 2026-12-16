@@ -85,6 +85,6 @@ fn every_palette_the_ui_shows_comes_from_known() {
     // A plugin's palette joins the list with the registry, and its name is `plugin:<plugin id>:<panel id>`.
     assert_eq!(Palette::named("plugin:rooms:areas", &known), None, "no plugin is loaded in this test");
     // Docked or floated, a palette is the same one: the layout's names all come back to known.
-    let d = Docking::revit();
-    assert_eq!(d.docked(Palette::Properties), Some(Side::Left));
+    let d = Docking::default();
+    assert_eq!(d.docked(Palette::Properties), Some(Side::Right));
 }

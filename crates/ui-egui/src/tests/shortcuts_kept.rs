@@ -58,7 +58,7 @@ fn reset_all_in_the_dialog_is_kept_too() {
     assert!(has(&h, "ZW", "Door"));
 
     press(&mut h, "Reset All");
-    h.state_mut().shortcuts_dialog.pending = Shortcuts::defaults(crate::shortcuts::Profile::BimCraft);
+    h.state_mut().shortcuts_dialog.pending = Shortcuts::defaults(crate::shortcuts::Profile::Archicad);
     press(&mut h, "Apply Changes");
     assert!(!has(&h, "ZW", "Door"));
     press(&mut h, "Close");

@@ -4735,6 +4735,29 @@ pub fn stair_types() -> BTreeMap<String, StairType> {
     let built = |c: Construction| Some(c);
     BTreeMap::from([
         ("Monolithic 150mm".to_string(), StairType { waist: 150.0, construction: built(Construction::Monolithic), ..StairType::default() }),
+        ("Monolithic 180mm".to_string(), StairType { waist: 180.0, construction: built(Construction::Monolithic), ..StairType::default() }),
+        ("Monolithic 200mm".to_string(), StairType { waist: 200.0, construction: built(Construction::Monolithic), ..StairType::default() }),
+        (
+            "Twin stringers 60 x 240".to_string(),
+            StairType {
+                stringer_width: 60.0,
+                stringer_depth: 240.0,
+                tread_thickness: 40.0,
+                riser_thickness: 20.0,
+                construction: built(Construction::Stringers),
+                ..open.clone()
+            },
+        ),
+        (
+            "Spine 160 x 300".to_string(),
+            StairType {
+                carriage_width: 160.0,
+                carriage_depth: 300.0,
+                tread_thickness: 60.0,
+                construction: built(Construction::Carriage),
+                ..open.clone()
+            },
+        ),
         (
             "Stringers - Open Risers".to_string(),
             StairType { stringer_width: 50.0, stringer_depth: 300.0, construction: built(Construction::Stringers), ..open.clone() },
@@ -5967,6 +5990,8 @@ pub struct Model {
     /// BIMCraft's own has none and its file leaves them out, so it took no `FORMAT` step.
     #[serde(default, skip_serializing_if = "crate::ifc::SpatialGuids::is_empty")]
     pub spatial_guids: crate::ifc::SpatialGuids,
+    #[serde(default, skip_serializing_if = "crate::project_layers::Book::is_default")]
+    pub project_layers: crate::project_layers::Book,
     /// The elements pinned where they are, by GUID: commands that place, draw or delete them refuse them until `unpin`. One of
     /// FORMAT 18's: a build that reads up to 17 would leave it out of a file and let them move.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -6577,6 +6602,7 @@ impl Model {
             model_groups: BTreeMap::new(),
             title_blocks: BTreeMap::new(),
             title_values: BTreeMap::new(),
+            project_layers: Default::default(),
             pinned: BTreeSet::new(),
             reinforcement: BTreeMap::new(),
             print_sets: BTreeMap::new(),
@@ -14969,6 +14995,7 @@ impl Model {
             georeference,
             spatial_guids,
             pinned,
+            project_layers,
             demand_factors,
             coordinates,
             classification,
@@ -15040,6 +15067,7 @@ impl Model {
             && *georeference == o.georeference
             && *spatial_guids == o.spatial_guids
             && *pinned == o.pinned
+            && *project_layers == o.project_layers
             && *demand_factors == o.demand_factors
             && *coordinates == o.coordinates
             && *classification == o.classification

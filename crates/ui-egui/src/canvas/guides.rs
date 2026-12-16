@@ -1,0 +1,212 @@
+//! Guide lines belong to a plan view. They are separate from expiring snap references.
+use super::*;
+use bimcraft_i18n::msg;
+
+#[derive(Default)]
+pub(crate) struct Guides {
+    pub hidden: bool,
+    lines: BTreeMap<Id, Vec<LineRef>>,
+}
+
+#[derive(Clone, Copy)]
+struct LineRef {
+    at: P2,
+    normal: P2,
+}
+
+impl LineRef {
+    fn distance(self, p: P2) -> f64 {
+        (p - self.at).dot(self.normal)
+    }
+
+    fn crossing(self, other: Self) -> Option<P2> {
+        let d = self.normal.perp();
+        let k = d.dot(other.normal);
+        (k.abs() > 1e-8).then(|| self.at - d * (other.distance(self.at) / k))
+    }
+}
+
+impl Guides {
+    pub(crate) fn clear(&mut self, key: Id) {
+        self.lines.remove(&key);
+    }
+
+    // A real model vertex wins. Keep Shift locked to its ray even when crossing a guide.
+    pub(super) fn snap(&self, key: Id, v: &View, q: (f32, f32), found: Found, square: bool) -> Option<Found> {
+        if self.hidden || !matches!(found.kind, Kind::Free | Kind::Angle) {
+            return None;
+        }
+        let lines = self.lines.get(&key)?;
+        let p = if square { found.at } else { v.mm(q) };
+        let reach = SNAP / v.scale;
+        let nearby = || lines.iter().copied().filter(|l| l.distance(p).abs() <= reach);
+        let nearest = nearby().min_by(|a, b| a.distance(p).abs().total_cmp(&b.distance(p).abs()))?;
+        let crossing = if square {
+            let g = found.guide?;
+            let (s, c) = g.angle.to_radians().sin_cos();
+            nearest.crossing(LineRef { at: g.from, normal: P2(-s, c) })
+        } else {
+            nearby().filter_map(|l| nearest.crossing(l)).min_by(|a, b| (*a - p).length().total_cmp(&(*b - p).length()))
+        }
+        .filter(|at| (*at - p).length() <= reach * 1.42);
+        if square && crossing.is_none() {
+            return None;
+        }
+        Some(Found {
+            at: crossing.unwrap_or_else(|| p - nearest.normal * nearest.distance(p)),
+            kind: if crossing.is_some() { Kind::Intersection } else { Kind::Nearest },
+            source: None,
+            face: None,
+            guide: None,
+        })
+    }
+
+    pub(super) fn paint(&mut self, ui: &mut Ui, rect: Rect, key: Id, view: &View, painter: &Painter) {
+        if self.hidden || rect.width() < 80.0 || rect.height() < 80.0 {
+            return;
+        }
+        let ink = Color32::from_rgb(227, 136, 35);
+        let cursor = ui.input(|i| i.pointer.latest_pos());
+        let world = |p: Pos2| view.mm((p.x - rect.left(), p.y - rect.top()));
+        let draw = |line: LineRef| {
+            let c = world(rect.center());
+            let center = pos(rect.min, view.px(c - line.normal * line.distance(c)));
+            let (x, y) = view.along(line.normal.perp());
+            let d = vec2(x as f32, y as f32).normalized() * rect.size().length();
+            painter.extend(Shape::dashed_line(&[center - d, center + d], Stroke::new(1.0, ink), 8., 4.));
+            center
+        };
+        let lines = self.lines.entry(key).or_default();
+        let mut remove = None;
+        for (i, line) in lines.iter_mut().enumerate() {
+            let center = draw(*line);
+            let dir = line.normal.perp();
+            let (x, y) = view.along(dir);
+            let grip = center + vec2(x as f32, y as f32).normalized() * 48.;
+            let hit = Rect::from_center_size(grip, vec2(16., 16.)).intersect(rect);
+            if !hit.is_positive() {
+                continue;
+            }
+            let r = ui
+                .interact(hit, ui.id().with(("guide", key, i)), egui::Sense::drag())
+                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_text(t(msg!("Move the guide or drag it outside to remove it")));
+            painter.circle_filled(grip, if r.hovered() { 5. } else { 3. }, ink);
+            if let Some(pt) = cursor {
+                if r.dragged() {
+                    line.at = world(pt);
+                }
+                if r.drag_stopped() {
+                    if rect.contains(pt) {
+                        line.at = world(pt);
+                    } else {
+                        remove = Some(i);
+                    }
+                }
+            }
+        }
+        if let Some(i) = remove {
+            lines.remove(i);
+        }
+        for (i, base) in [rect.center_top(), rect.center_bottom(), rect.left_center(), rect.right_center()].into_iter().enumerate() {
+            let h = i < 2;
+            let r = Rect::from_center_size(base, if h { vec2(34., 32.) } else { vec2(32., 34.) }).intersect(rect);
+            let response = ui
+                .interact(r, ui.id().with(("guide-tab", key, i)), egui::Sense::drag())
+                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_text(t(msg!("Drag a guide into the plan")));
+            painter.rect_filled(r, 3., if response.hovered() { crate::style::pal().select_fill } else { crate::style::pal().border });
+            let d = if h { vec2(15., 0.) } else { vec2(0., 15.) };
+            painter.extend(Shape::dashed_line(&[r.center() - d, r.center() + d], Stroke::new(1.4, ink), 5., 3.));
+            if (response.dragged() || response.drag_stopped())
+                && let Some(pt) = cursor
+            {
+                let normal = (world(base + d) - world(base)).unit().perp();
+                let line = LineRef { at: world(pt), normal };
+                draw(line);
+                if response.drag_stopped() && rect.shrink(16.).contains(pt) {
+                    lines.push(line);
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
+    if selection.is_empty() || selection.len() > 128 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for &id in selection {
+        use bimcraft_core::model::Face;
+        if !d.owners.contains(&Some(id)) {
+            continue;
+        }
+        let c = match m.elements.get(id) {
+            Some(Element::Component(c)) if c.adaptive.is_none() => c,
+            Some(Element::Door(_) | Element::Window(_)) => {
+                // Use exactly the jambs and axis that dimensions and magnetic snaps use.
+                for (reference, (a, b)) in m.reference_lines(id) {
+                    match reference.face {
+                        Face::Start | Face::End => out.extend([(id, a), (id, b)]),
+                        Face::Centre => out.push((id, (a + b) * 0.5)),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let pieces = m.component_pieces(c);
+        if let Some(nodes) = snap::object_nodes(c, pieces.into_iter().flat_map(|piece| piece.outline)) {
+            out.extend(nodes.map(|p| (id, p)));
+        }
+        out.push((id, c.at));
+    }
+    out
+}
+
+pub(super) fn near_node(nodes: &[(Id, P2)], v: &View, q: (f32, f32)) -> Option<(Id, P2)> {
+    let point = v.mm(q);
+    let distance = |p: P2| (p - point).length() * v.scale;
+    nodes.iter().copied().filter(|(_, p)| distance(*p) <= 8.).min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+}
+
+pub(super) fn paint_nodes(p: &Painter, rect: Rect, nodes: &[(Id, P2)], v: &View, q: Option<(f32, f32)>) {
+    let hot = q.and_then(|q| near_node(nodes, v, q));
+    for &(id, pt) in nodes {
+        let at = pos(rect.min, v.px(pt));
+        let active = hot == Some((id, pt));
+        let ink = if active { canvas_pal().accent } else { canvas_pal().text };
+        p.circle(at, if active { 5. } else { 3.3 }, ink, Stroke::new(1., canvas_pal().surface));
+        if active {
+            p.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+    }
+}
+
+impl BimApp {
+    pub(super) fn drag_feedback(&self, sc: &Scene, base: P2, q: (f32, f32), by: P2, square: bool) {
+        let f = self.snap_without(sc.m, sc.level, sc.v, q, &[base], square, &self.selection);
+        let alignments = self.alignments_for(sc.m, sc.level, sc.v, &f, &[base], GuideAt { at: sc.v.mm(q), square });
+        let tip = base + by;
+        let at = sc.screen(tip);
+        let ink = canvas_pal().accent;
+        sc.p.extend(Shape::dashed_line(&[sc.screen(base), at], Stroke::new(1., ink), 5., 4.));
+        if (tip - Self::on_guide(f, &alignments)).length() < 0.01 {
+            let lock = self.show_alignments(sc, &alignments, Some(base));
+            self.show_snap(sc, &Found { at: tip, ..f }, lock);
+            if f.source.is_some_and(|id| !self.selection.contains(&id))
+                && let Some(target) = self.mark_target(sc, q, &f)
+            {
+                self.dwell_tick(sc, q, target);
+                self.show_dwell(sc, q, target);
+            } else {
+                self.canvas.dwell.set(None);
+            }
+        }
+        sc.p.circle_stroke(at, 6., Stroke::new(1.5, ink));
+        let text = format!("{}    {:.1}°", sc.m.field(by.length()), by.1.atan2(by.0).to_degrees());
+        tag(sc.p, at + vec2(16., 20.), Align2::LEFT_TOP, text);
+    }
+}

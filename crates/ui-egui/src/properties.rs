@@ -2623,7 +2623,7 @@ impl BimApp {
         // vary by group instance change here, the rest greyed.
         let group_scope = self.session.group_scope();
         let held = bimcraft_core::groups::held(&model, &self.selection, group_scope.as_ref());
-        if !crate::style::archicad() || self.family_doc() {
+        if self.family_doc() {
             ui.add_enabled_ui(held.is_none(), |ui| self.type_selector(ui, &model, subject));
         }
         self.held_by_others(ui);
@@ -5686,7 +5686,13 @@ impl BimApp {
         if ok {
             let m = &self.session.model;
             if d.elements.is_empty() {
-                self.component = Some((d.family.clone(), d.name.clone()));
+                if let Some(f) = m.families.get(&d.family).filter(|f| f.category.hosted()) {
+                    let cat = f.category.graphics_category();
+                    self.opening_families.insert(cat, d.family.clone());
+                    self.types.insert(cat, d.name.clone());
+                } else {
+                    self.component = Some((d.family.clone(), d.name.clone()));
+                }
             } else if self.elements_json(m, &d.elements).iter().any(|j| j["type"].as_str() != Some(d.name.as_str())) {
                 self.run("modify", json!({"ids": d.elements, "type": d.name}));
             }

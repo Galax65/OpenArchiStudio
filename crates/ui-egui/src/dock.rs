@@ -190,10 +190,9 @@ impl Palette {
     /// Browser the Navigator. A plugin's palette is named by its plugin and its panel's title; [`Palette::title`] puts
     /// `Plugin:` before them.
     pub fn label(self) -> &'static str {
-        match (self, crate::style::rev()) {
-            (Palette::Properties, false) if !crate::style::archicad() => msg!("Inspector"),
-            (Palette::Browser, false) => msg!("Navigator"),
-            (Palette::Plugin(i), _) => plugin_palette(i).map_or("", |p| p.plugin_name),
+        match self {
+            Palette::Browser => msg!("Navigator"),
+            Palette::Plugin(i) => plugin_palette(i).map_or("", |p| p.plugin_name),
             _ => self.name(),
         }
     }
@@ -292,8 +291,6 @@ pub enum Target {
     Float(Pos2),
 }
 
-/// How wide a side holding the Tools palette alone starts, in points.
-const TOOLS_WIDTH: f32 = 240.0;
 /// How much wider the right side starts than the left, in points.
 const RIGHT_EXTRA: f32 = 12.0;
 /// A palette's window, when it starts floating.
@@ -331,7 +328,7 @@ impl Default for Docking {
     fn default() -> Docking {
         Docking {
             left: vec![Stack::of(Palette::Tools)],
-            right: vec![Stack::of(Palette::Properties), Stack::of(Palette::Browser)],
+            right: vec![Stack::of(Palette::Browser), Stack::of(Palette::Properties)],
             bottom: Vec::new(),
             floats: Vec::new(),
             home: BTreeMap::new(),
@@ -342,23 +339,6 @@ impl Default for Docking {
 }
 
 impl Docking {
-    pub fn archicad() -> Docking {
-        Docking { right: vec![Stack::of(Palette::Browser), Stack::of(Palette::Properties)], ..Docking::default() }
-    }
-
-    /// Rev's, as Revit's: Properties over the Project Browser, down the left side.
-    pub fn revit() -> Docking {
-        Docking {
-            left: vec![Stack::of(Palette::Properties), Stack::of(Palette::Browser)],
-            right: Vec::new(),
-            bottom: Vec::new(),
-            floats: Vec::new(),
-            home: BTreeMap::from([(Palette::Tools, Side::Left)]),
-            unknown: Vec::new(),
-            unknown_open: Vec::new(),
-        }
-    }
-
     pub fn side(&self, side: Side) -> &[Stack] {
         match side {
             Side::Left => &self.left,
@@ -750,52 +730,28 @@ enum Land {
 }
 
 impl BimApp {
-    /// A stack as this frame draws it: in Rev the ribbon is the tools, so the Tools palette is left out of the drawing and takes no
-    /// room, though it stays in the layout as the user's intent (`Docking::show`). None when nothing of it is left to draw.
-    fn drawn_stack(&self, stack: &Stack) -> Option<Stack> {
-        if !crate::style::rev() || !stack.tabs.contains(&Palette::Tools) {
-            return Some(stack.clone());
-        }
-        let tabs: Vec<Palette> = stack.tabs.iter().copied().filter(|p| *p != Palette::Tools).collect();
-        if tabs.is_empty() {
-            return None;
-        }
-        let active = stack.shown().and_then(|p| tabs.iter().position(|q| *q == p)).unwrap_or(0);
-        Some(Stack { tabs, active })
-    }
-
     /// The docked palettes, round the views; call between the bars and the views.
     pub(crate) fn docks(&mut self, ui: &mut Ui) {
-        // BIMCraft's tools are its ribbon in another dress, so they are part of its layout whatever a file or a preset said: a layout
-        // that closed them has them back. Rev draws the ribbon instead and keeps them in the layout as the user's intent. The window's
-        // own profile, not the frame's look: a preset switches it as it is applied, before `style` catches up.
-        if self.profile != crate::style::Profile::Rev {
-            self.docking.show(Palette::Tools, true);
-        }
+        self.docking.show(Palette::Tools, true);
         self.drop_headers.clear();
         // The side holds the stacks' cards; between them and round them, the view's ground.
         let frame = Frame::NONE;
         for side in Side::ALL {
-            let stacks: Vec<Stack> = self.docking.side(side).iter().filter_map(|s| self.drawn_stack(s)).collect();
+            let stacks: Vec<Stack> = self.docking.side(side).to_vec();
             if stacks.is_empty() {
                 continue;
             }
             // A side of the Tools palette alone is a rail and a column of names wide.
             let tools = stacks.len() == 1 && stacks[0].tabs == [Palette::Tools];
-            let ac = crate::style::archicad();
-            let width = match (ac, tools) {
-                (true, true) => (ui.available_width() * 0.115).clamp(152.0, 215.0),
-                (true, false) => (ui.available_width() * 0.22).clamp(224.0, 365.0),
-                (false, true) => TOOLS_WIDTH,
-                _ => 290.0,
-            };
+            let width =
+                if tools { (ui.available_width() * 0.106).clamp(164.0, 245.0) } else { (ui.available_width() * 0.20).clamp(235.0, 395.0) };
             // A palette's content must never widen the side it docks on over most of the view: a plugin's table, or a
             // long label, would otherwise push the dock across the drawing. It is still resizable up to this cap.
             let most = (ui.available_width() * 0.5).max(320.0);
             let panel = match side {
-                Side::Left => Panel::left(if ac { "ac-left" } else { "dock-left" }).default_size(width),
+                Side::Left => Panel::left("ac-left").default_size(width),
                 // The right side's card meets the window's edge, where its scroll bar must clear the edge that resizes the window.
-                Side::Right => Panel::right(if ac { "ac-right" } else { "dock-right" }).default_size(width + RIGHT_EXTRA),
+                Side::Right => Panel::right("ac-right").default_size(width + RIGHT_EXTRA),
                 Side::Bottom => Panel::bottom("dock-bottom").default_size(240.0),
             };
             panel
@@ -835,8 +791,8 @@ impl BimApp {
             let id = UiId::new(("dock", side, stack.tabs[0]));
             // An even share of what's left, but of the last two the first takes a little more (Properties over the
             // Project Browser, as they start).
-            let share = if n - i == 2 && crate::style::archicad() && stack.shown() == Some(Palette::Browser) {
-                0.76
+            let share = if n - i == 2 && stack.shown() == Some(Palette::Browser) {
+                0.84
             } else if n - i == 2 {
                 0.55
             } else {
@@ -862,7 +818,7 @@ impl BimApp {
         for f in self.docking.floats.clone() {
             let Some(origin) = f.stack.tabs.first().copied() else { continue };
             // In Rev the Tools palette is left out of the drawing, but its window (with others in it) stays as it is in the layout.
-            let Some(stack) = self.drawn_stack(&f.stack) else { continue };
+            let stack = f.stack.clone();
             let Some(first) = stack.tabs.first().copied() else { continue };
             // Where the system lets the app open windows, one of its own, which goes to any screen.
             if crate::own_window::native(ctx) {
@@ -910,7 +866,7 @@ impl BimApp {
     /// A stack: its title (or its tabs), its Dock menu and its close button, then the palette it shows.
     fn stack_ui(&mut self, ui: &mut Ui, stack: &Stack, floating: bool) {
         let Some(shown) = stack.shown() else { return };
-        let ac = crate::style::archicad() && crate::style::compact() && stack.tabs.len() == 1 && !floating;
+        let ac = crate::style::compact() && stack.tabs.len() == 1 && !floating;
         let (rect, back) = ui.allocate_exact_size(vec2(ui.available_width(), if ac { 25. } else { 32. }), Sense::click_and_drag());
         let p = ui.painter();
         p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, pal().border));
@@ -1054,8 +1010,7 @@ impl BimApp {
             }
             Palette::Browser if self.family_doc() => self.family_browser(ui),
             Palette::Browser => self.browser_palette(ui),
-            Palette::Tools if crate::style::archicad() && !self.family_doc() => self.ac_tools(ui),
-            Palette::Tools => self.tool_column(ui),
+            Palette::Tools => self.ac_tools(ui),
             Palette::Assistant => self.assistant_palette(ui),
             Palette::Scripts => self.scripts_palette(ui),
             Palette::Renovation => self.renovation_palette(ui),

@@ -1186,3 +1186,111 @@ msgstr "Да"
 #: crates/core/src/sheet/detail.rs:361
 msgid "spatial"
 msgstr "пространственный"
+
+msgid "Coffee Table"
+msgstr "Журнальный столик"
+
+msgid "Bench"
+msgstr "Скамья"
+
+msgid "Stool"
+msgstr "Табурет"
+
+msgid "Bookcase"
+msgstr "Книжный стеллаж"
+
+msgid "Bedside Table"
+msgstr "Прикроватная тумба"
+
+msgid "Glazed Door"
+msgstr "Дверь с остеклением"
+
+msgid "Panel Door"
+msgstr "Филёнчатая дверь"
+
+msgid "Mullion Width"
+msgstr "Ширина импоста"
+
+msgid "Stile Width"
+msgstr "Ширина обвязки"
+
+msgid "Panel Height"
+msgstr "Высота нижней панели"
+
+msgid "Divided Window"
+msgstr "Окно с переплётом"
+
+msgid "Plan Opening Angle"
+msgstr "Угол открывания на плане"
+
+msgid "Model Opening Angle"
+msgstr "Угол открывания в 3D"
+
+msgid "Handle Height"
+msgstr "Высота ручки"
+
+msgid "Left Sash Angle"
+msgstr "Угол левой створки"
+
+msgid "Right Sash Angle"
+msgstr "Угол правой створки"
+
+msgid "Sill Board"
+msgstr "Подоконная доска"
+
+msgid "Sill Projection"
+msgstr "Выступ доски"
+
+msgid "Sill Thickness"
+msgstr "Толщина доски"
+
+msgid "Sill Extension"
+msgstr "Выпуск по краям"
+
+msgid "Sill Material"
+msgstr "Материал доски"
+
+msgid "Top Transom Height"
+msgstr "Высота верхней фрамуги"
+
+msgid "Bottom Transom Height"
+msgstr "Высота нижней фрамуги"
+
+msgid "Sash Count"
+msgstr "Число створок"
+
+msgid "Outer Casing"
+msgstr "Наружный наличник"
+
+msgid "Inner Casing"
+msgstr "Внутренний наличник"
+
+msgid "Outer Side Width"
+msgstr "Ширина наружных стоек"
+
+msgid "Inner Side Width"
+msgstr "Ширина внутренних стоек"
+
+msgid "Outer Head Width"
+msgstr "Ширина наружного верха"
+
+msgid "Inner Head Width"
+msgstr "Ширина внутреннего верха"
+
+msgid "Outer Casing Depth"
+msgstr "Толщина снаружи"
+
+msgid "Inner Casing Depth"
+msgstr "Толщина изнутри"
+
+msgid "Outer Bottom Casing"
+msgstr "Наружная нижняя планка"
+
+msgid "Inner Bottom Casing"
+msgstr "Внутренняя нижняя планка"
+
+msgid "Outer Casing Finish"
+msgstr "Наружное покрытие наличника"
+
+msgid "Inner Casing Finish"
+msgstr "Внутреннее покрытие наличника"

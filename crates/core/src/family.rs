@@ -3817,6 +3817,56 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, Family> 
         }),
     ));
     // A chair: its seat, its back over the seat's rear edge, and its legs.
+    // Independent furniture built from the same constrained solids as the rest of the library.
+    for (name, sizes) in [
+        (w(msg!("Coffee Table")), [(1000, 550, 420), (800, 800, 400)]),
+        (w(msg!("Bench")), [(1200, 400, 450), (1800, 450, 450)]),
+        (w(msg!("Stool")), [(360, 360, 450), (420, 420, 650)]),
+    ] {
+        let mut forms = legs(&width, &depth, &top);
+        forms.push(block(
+            [neg(&half_w), f(format!("-{depth} / 2")), f(half_w.clone()), f(format!("{depth} / 2"))],
+            f(top.clone()),
+            f(height.clone()),
+            &mat,
+        ));
+        let types: serde_json::Map<String, Value> =
+            sizes.into_iter().map(|(x, y, z)| (format!("{x} x {y} x {z}"), json!({&width:x, &depth:y, &height:z}))).collect();
+        families.push((name, json!({
+            "parameters": [size(&width, 1000.0),size(&depth, 550.0),size(&height, 420.0),size(&thick, 35.0),size(&leg, 45.0),material(&mat, &timber)],
+            "types":types,"forms":forms
+        })));
+    }
+    for (name, shelves, sizes) in
+        [(w(msg!("Bookcase")), 5, [(800, 300, 1800), (1000, 350, 2100)]), (w(msg!("Bedside Table")), 2, [(450, 400, 500), (600, 450, 550)])]
+    {
+        let x = format!("{width} / 2 - {thick}");
+        let y = format!("{depth} / 2");
+        let mut forms = vec![
+            block([neg(&half_w), neg(&y), neg(&x), f(y.clone())], n(0.0), f(height.clone()), &mat),
+            block([f(x.clone()), neg(&y), f(half_w.clone()), f(y.clone())], n(0.0), f(height.clone()), &mat),
+            block([neg(&x), f(format!("{y} - {thick}")), f(x.clone()), f(y.clone())], n(0.0), f(height.clone()), &mat),
+        ];
+        for i in 0..=shelves {
+            let z = format!("({height} - {thick}) * {i} / {shelves}");
+            forms.push(block(
+                [neg(&x), neg(&y), f(x.clone()), f(format!("{y} - {thick}"))],
+                f(z.clone()),
+                f(format!("{z} + {thick}")),
+                &mat,
+            ));
+        }
+        let types: serde_json::Map<String, Value> =
+            sizes.into_iter().map(|(x, y, z)| (format!("{x} x {y} x {z}"), json!({&width:x,&depth:y,&height:z}))).collect();
+        families.push((
+            name,
+            json!({
+                "parameters":[size(&width,800.0),size(&depth,300.0),size(&height,1800.0),size(&thick,20.0),material(&mat,&timber)],
+                "types":types,"forms":forms
+            }),
+        ));
+    }
+
     let under = format!("{seat} - {thick}");
     let mut forms = vec![
         block(
@@ -4008,12 +4058,16 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
     let (left, right) = (format!("-{width} / 2 + {frame}"), format!("{width} / 2 - {frame}"));
     let (half_w, minus_half_w) = (format!("{width} / 2"), format!("-{width} / 2"));
     let (half_t, minus_half_t) = (format!("{wall} / 2"), format!("-{wall} / 2"));
-    let under_head = format!("{height} - {frame}");
+    let upper = w(msg!("Top Transom Height"));
+    let lower = w(msg!("Bottom Transom Height"));
+    let count = w(msg!("Sash Count"));
+    let under_head = format!("({height} - {frame} - {upper})");
+    let jamb_top = format!("{height} - {frame}");
     let door_frame = |bx: Block<'_>| {
         vec![
-            bx([&minus_half_w, &left], [&minus_half_t, &half_t], ["0", &under_head], &frame_mat),
-            bx([&right, &half_w], [&minus_half_t, &half_t], ["0", &under_head], &frame_mat),
-            bx([&minus_half_w, &half_w], [&minus_half_t, &half_t], [&under_head, height], &frame_mat),
+            bx([&minus_half_w, &left], [&minus_half_t, &half_t], ["0", &jamb_top], &frame_mat),
+            bx([&right, &half_w], [&minus_half_t, &half_t], ["0", &jamb_top], &frame_mat),
+            bx([&minus_half_w, &half_w], [&minus_half_t, &half_t], [&jamb_top, height], &frame_mat),
         ]
     };
     let leaf_y = [format!("-{leaf} / 2"), format!("{leaf} / 2")];
@@ -4047,6 +4101,38 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
     ));
 
     // A double door: two leaves, each hinged on its jamb, meeting in the middle.
+    // Rails, stiles and infill follow both the selected type and the opening dimensions.
+    let stile = w(msg!("Stile Width"));
+    let rail = w(msg!("Panel Height"));
+    for (name, light) in [(w(msg!("Glazed Door")), true), (w(msg!("Panel Door")), false)] {
+        let mut forms = door_frame(&block);
+        let x1 = format!("{left} + {stile}");
+        let x2 = format!("{right} - {stile}");
+        let z = format!("{under_head} - {stile}");
+        let y = [&leaf_y[0][..], &leaf_y[1][..]];
+        for span in [[&left, &x1], [&x2, &right]] {
+            forms.push(block([span[0], span[1]], y, ["0", &under_head], &leaf_mat));
+        }
+        forms.push(block([&x1, &x2], y, ["0", &rail], &leaf_mat));
+        forms.push(block([&x1, &x2], y, [&z, &under_head], &leaf_mat));
+        let (inset, surface) = if light { (["-4", "4"], &glass) } else { (["-10", "10"], &leaf_mat) };
+        forms.push(block([&x1, &x2], inset, [&rail, &z], surface));
+        forms.extend(handle([&format!("{right} - 100"), &format!("{right} - 30")], &block));
+        out.push((
+            name,
+            json!({
+                "category":"door", "operation":"swing",
+                "parameters":[size(width,900.0),size(height,2100.0),size(&frame,50.0),size(&leaf,44.0),size(&stile,115.0),
+                    size(&rail,if light {350.0} else {680.0}),material(&leaf_mat,&timber),material(&frame_mat,&timber)],
+                "types":sizes(&[("700 x 2000",700.0,2000.0),("800 x 2100",800.0,2100.0),("900 x 2100",900.0,2100.0),
+                    ("1000 x 2200",1000.0,2200.0),("1100 x 2400",1100.0,2400.0)]),
+                "forms":forms,
+                "symbols":[{"line":[[&left,&half_t],[&left,&format!("{wall} / 2 + {run}")]],"subcategory":OPENING},
+                    {"arc":{"centre":[&left,&half_t],"radius":&run,"from":0,"to":90},"subcategory":OPENING}]
+            }),
+        ));
+    }
+
     let each = format!("({width} - 2 * {frame}) / 2");
     let mut forms = door_frame(&block);
     forms.push(block([&left, "-1"], [&leaf_y[0], &leaf_y[1]], ["0", &under_head], &leaf_mat));
@@ -4098,13 +4184,13 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
     // The frame of a window: its jambs, its head and its sill, as deep as it says or as the wall is, if that's less.
     let deep = format!("min({depth}, {wall})");
     let (half_d, minus_half_d) = (format!("{deep} / 2"), format!("-{deep} / 2"));
-    let (inner_l, inner_r, inner_b, inner_t) = (left.clone(), right.clone(), frame.clone(), under_head.clone());
+    let (inner_l, inner_r, inner_b, inner_t) = (left.clone(), right.clone(), format!("({frame} + {lower})"), under_head.clone());
     let window_frame = |bx: Block<'_>| {
         vec![
             bx([&minus_half_w, &inner_l], [&minus_half_d, &half_d], ["0", height], &frame_mat),
             bx([&inner_r, &half_w], [&minus_half_d, &half_d], ["0", height], &frame_mat),
-            bx([&inner_l, &inner_r], [&minus_half_d, &half_d], [&inner_t, height], &frame_mat),
-            bx([&inner_l, &inner_r], [&minus_half_d, &half_d], ["0", &inner_b], &frame_mat),
+            bx([&inner_l, &inner_r], [&minus_half_d, &half_d], [&jamb_top, height], &frame_mat),
+            bx([&inner_l, &inner_r], [&minus_half_d, &half_d], ["0", &frame], &frame_mat),
         ]
     };
     let window_sizes = sizes(&[("1200 x 1500", 1200.0, 1500.0), ("600 x 900", 600.0, 900.0), ("1800 x 1200", 1800.0, 1200.0)]);
@@ -4135,7 +4221,46 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
     // A casement window: two sashes meeting in the middle, each a box with a void through it, its bars 40 wide
     // (20 where the sashes meet), and its pane after the void, so the void leaves it whole; the void cuts the sash alone.
     let mut forms = window_frame(&block);
-    let sash = |outer: [&str; 2], bars: [i32; 2]| -> Vec<Value> {
+    // Divide the clear opening, so changing the frame never moves the perimeter.
+    let mullion = w(msg!("Mullion Width"));
+    for (columns, rows) in [(2, 1), (3, 1), (4, 1), (2, 2), (3, 2), (4, 2), (3, 3)] {
+        let mut forms = window_frame(&block);
+        let mut symbols = Vec::new();
+        let pitch = |span: &str, count| format!("(({span} - 2 * {frame} + {mullion}) / {count})");
+        let u = pitch(width, columns);
+        let v = pitch(&format!("{height} - {lower} - {upper}"), rows);
+        for col in 0..columns {
+            let start = format!("{inner_l} + {col} * {u}");
+            let stop = format!("{start} + {u} - {mullion}");
+            if col > 0 {
+                forms.push(block([&format!("{start} - {mullion}"), &start], [&minus_half_d, &half_d], [&inner_b, &inner_t], &frame_mat));
+                symbols.push(json!({"line":[[&start,&minus_half_d],[&start,&half_d]],"subcategory":OPENING}));
+            }
+            for row in 0..rows {
+                let bottom = format!("{inner_b} + {row} * {v}");
+                let high = format!("{bottom} + {v} - {mullion}");
+                if row > 0 {
+                    forms.push(block([&start, &stop], [&minus_half_d, &half_d], [&format!("{bottom} - {mullion}"), &bottom], &frame_mat));
+                }
+                forms.push(pane([&start, &stop], [&bottom, &high]));
+            }
+        }
+        let mut sizes = serde_json::Map::new();
+        for (bay, h) in [(400, 1200), (500, 1500), (600, 1500), (750, 1800), (900, 2100)] {
+            let x = columns * bay;
+            sizes.insert(format!("{x} x {h}"), json!({width:x,height:h,sill:if h>1800 {450} else {900}}));
+        }
+        out.push((
+            format!("{} {columns} × {rows}", w(msg!("Divided Window"))),
+            json!({
+                "category":"window","operation":"fixed","parameters":[size(width,1500.0),size(height,1500.0),size(sill,900.0),
+                    size(&frame,50.0),size(&depth,90.0),size(&mullion,60.0),material(&frame_mat,&metal)],
+                "types":sizes,"forms":forms,"symbols":symbols
+            }),
+        ));
+    }
+
+    let sash = |outer: [&str; 2], bars: [&str; 2]| -> Vec<Value> {
         let inside = [format!("({}) + {}", outer[0], bars[0]), format!("({}) - {}", outer[1], bars[1])];
         let (low, high) = (format!("{inner_b} + 40"), format!("{inner_t} - 40"));
         let mut hole = block([&inside[0], &inside[1]], ["-30", "30"], [&low, &high], "");
@@ -4144,8 +4269,18 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
         hole["cuts"] = json!("forms");
         vec![block(outer, ["-20", "20"], [&inner_b, &inner_t], &frame_mat), hole, pane([&inside[0], &inside[1]], [&low, &high])]
     };
-    forms.extend(sash([&inner_l, "-1"], [40, 20]));
-    forms.extend(sash(["1", &inner_r], [20, 40]));
+    for i in 0..4 {
+        let start = format!("({inner_l}) + {i} * ({run}) / {count} + {}", if i == 0 { 0 } else { 1 });
+        let end = format!("({inner_l}) + {} * ({run}) / {count} - if({count} < {},0,1)", i + 1, i + 2);
+        let far_stile = format!("if({count} < {},40,20)", i + 2);
+        let mut leaf = sash([&start, &end], [if i == 0 { "40" } else { "20" }, &far_stile]);
+        for form in &mut leaf {
+            if i >= 1 {
+                form["visible"] = json!(format!("{count} > {i}"));
+            }
+        }
+        forms.extend(leaf);
+    }
     out.push((
         w(msg!("Casement Window")),
         json!({
@@ -4191,6 +4326,168 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
             ]
         }),
     ));
+    // Rotation is part of the definition so the model, preview and exports use the
+    // same opening. Rotate glazing, hardware and voids together about the jamb.
+    let rotate = |forms: &mut [Value], pivot: &str, a: &str| {
+        for form in forms {
+            for pt in form["profile"].as_array_mut().expect("rectangular starter part") {
+                let x = pt[0].as_str().expect("x formula");
+                let y = pt[1].as_str().expect("y formula");
+                *pt = json!([
+                    format!("({pivot}) + (({x}) - ({pivot})) * cos({a}) - ({y}) * sin({a})"),
+                    format!("(({x}) - ({pivot})) * sin({a}) + ({y}) * cos({a})")
+                ]);
+            }
+        }
+    };
+    let plan = w(msg!("Plan Opening Angle"));
+    let model = w(msg!("Model Opening Angle"));
+    let handle_z = w(msg!("Handle Height"));
+    let angle = |name: &str, v: f64| json!({"name":name,"kind":"angle","value":v});
+    let left_angle = w(msg!("Left Sash Angle"));
+    let right_angle = w(msg!("Right Sash Angle"));
+    let board = w(msg!("Sill Board"));
+    let projection = w(msg!("Sill Projection"));
+    let thickness = w(msg!("Sill Thickness"));
+    let extension = w(msg!("Sill Extension"));
+    let finish = w(msg!("Sill Material"));
+    for (_, part) in &mut out {
+        match (part["category"].as_str(), part["operation"].as_str()) {
+            (Some("door"), Some("swing")) => {
+                part["parameters"].as_array_mut().unwrap().extend([angle(&plan, 90.), angle(&model, 0.), size(&handle_z, 1000.)]);
+                let forms = part["forms"].as_array_mut().unwrap();
+                for form in forms.iter_mut().rev().take(2) {
+                    form["from"] = json!(handle_z);
+                    form["to"] = json!(format!("{handle_z} + 30"));
+                }
+                rotate(&mut forms[3..], &left, &model);
+                part["symbols"][0]["line"][1] =
+                    json!([format!("({left}) + ({run}) * cos({plan})"), format!("({half_t}) + ({run}) * sin({plan})")]);
+                part["symbols"][1]["arc"]["to"] = json!(plan);
+                part["symbols"][1]["visible"] = json!(format!("{plan} > 0"));
+            }
+            (Some("door"), Some("double-swing")) => {
+                part["parameters"].as_array_mut().unwrap().extend([angle(&plan, 90.), angle(&model, 0.), size(&handle_z, 1000.)]);
+                let forms = part["forms"].as_array_mut().unwrap();
+                for form in &mut forms[5..] {
+                    form["from"] = json!(handle_z);
+                    form["to"] = json!(format!("{handle_z} + 30"));
+                }
+                for range in [3..4, 5..7] {
+                    rotate(&mut forms[range], &left, &model);
+                }
+                for range in [4..5, 7..9] {
+                    rotate(&mut forms[range], &right, &format!("-{model}"));
+                }
+                for (i, pivot, sign) in [(0, &left, "+"), (2, &right, "-")] {
+                    part["symbols"][i]["line"][1] =
+                        json!([format!("({pivot}) {sign} ({each}) * cos({plan})"), format!("({half_t}) + ({each}) * sin({plan})")]);
+                    part["symbols"][i + 1]["visible"] = json!(format!("{plan} > 0"));
+                }
+                part["symbols"][1]["arc"]["to"] = json!(plan);
+                part["symbols"][3]["arc"]["from"] = json!(format!("180 - {plan}"));
+            }
+            (Some("window"), op) => {
+                if op == Some("double-swing") {
+                    part["parameters"].as_array_mut().unwrap().push(json!({"name":count,"kind":"integer","value":2}));
+                    part["parameters"].as_array_mut().unwrap().extend([angle(&left_angle, 0.), angle(&right_angle, 0.), angle(&plan, 0.)]);
+                    let forms = part["forms"].as_array_mut().unwrap();
+                    let mut symbols = Vec::new();
+                    for i in 0..4 {
+                        let j = 4 + 3 * i;
+                        let opens_left = i % 2 == 0;
+                        let hinge = format!("({left}) + {} * ({run}) / {count}", if opens_left { i } else { i + 1 });
+                        let a = if opens_left { left_angle.clone() } else { format!("-{right_angle}") };
+                        rotate(&mut forms[j..j + 3], &hinge, &a);
+                        let sign = if opens_left { "+" } else { "-" };
+                        symbols.push(json!({"line":[[&hinge,"0"],[format!("({hinge}) {sign} ({run}) / {count} * cos({plan})"),format!("({run}) / {count} * sin({plan})")]],
+                            "visible":format!("if({count} > {i},{plan} > 0,0)"),"subcategory":OPENING}));
+                    }
+                    part["symbols"] = json!(symbols);
+                }
+                part["parameters"].as_array_mut().unwrap().extend([
+                    json!({"name":board,"kind":"yesno","value":false}),
+                    size(&projection, 30.),
+                    size(&thickness, 25.),
+                    size(&extension, 30.),
+                    material(&finish, &timber),
+                ]);
+                let mut sill_board = block(
+                    [&format!("{minus_half_w} - {extension}"), &format!("{half_w} + {extension}")],
+                    [&format!("{minus_half_t} - {projection}"), &minus_half_d],
+                    [&format!("-{thickness}"), "0"],
+                    &finish,
+                );
+                sill_board["visible"] = json!(board);
+                part["forms"].as_array_mut().unwrap().push(sill_board);
+            }
+            _ => {}
+        }
+        let window = part["category"] == "window";
+        let mut extra = vec![size(&upper, 0.)];
+        let mut accessories = vec![];
+        let y = if window { [&minus_half_d[..], &half_d[..]] } else { [&minus_half_t[..], &half_t[..]] };
+        let on = |mut piece: Value, when: String| {
+            piece["visible"] = json!(when);
+            piece
+        };
+        // The lite height is measured from the outside edge. Zero removes the
+        // crossbar and the glass, leaving the full opening to the main leaves.
+        let top_bar = format!("{height} - {upper}");
+        accessories.push(on(block([&left, &right], y, [&under_head, &top_bar], &frame_mat), format!("{upper} > 0")));
+        accessories.push(on(pane([&left, &right], [&top_bar, &format!("{height} - {frame}")]), format!("{upper} > 0")));
+        if window {
+            extra.push(size(&lower, 0.));
+            accessories.push(on(block([&left, &right], y, [&lower, &inner_b], &frame_mat), format!("{lower} > 0")));
+            accessories.push(on(pane([&left, &right], [&frame, &lower]), format!("{lower} > 0")));
+        }
+        let flag = |name: &str| json!({"name":name,"kind":"yesno","value":false});
+        for (outer, names) in [
+            (
+                true,
+                [
+                    msg!("Outer Casing"),
+                    msg!("Outer Side Width"),
+                    msg!("Outer Head Width"),
+                    msg!("Outer Casing Depth"),
+                    msg!("Outer Casing Finish"),
+                    msg!("Outer Bottom Casing"),
+                ],
+            ),
+            (
+                false,
+                [
+                    msg!("Inner Casing"),
+                    msg!("Inner Side Width"),
+                    msg!("Inner Head Width"),
+                    msg!("Inner Casing Depth"),
+                    msg!("Inner Casing Finish"),
+                    msg!("Inner Bottom Casing"),
+                ],
+            ),
+        ] {
+            let [enabled, side, head, deep, mat, bottom] = names.map(w);
+            extra.extend([flag(&enabled), size(&side, 65.), size(&head, 65.), size(&deep, 18.), material(&mat, &timber)]);
+            let span_l = format!("{minus_half_w} - {side}");
+            let span_r = format!("{half_w} + {side}");
+            let edges = if outer {
+                [half_t.clone(), format!("{half_t} + {deep}")]
+            } else {
+                [format!("{minus_half_t} - {deep}"), minus_half_t.clone()]
+            };
+            let y = [edges[0].as_str(), edges[1].as_str()];
+            for span in [[&span_l, &minus_half_w], [&half_w, &span_r]] {
+                accessories.push(on(block([span[0], span[1]], y, ["0", height], &mat), enabled.clone()));
+            }
+            accessories.push(on(block([&span_l, &span_r], y, [height, &format!("{height} + {head}")], &mat), enabled.clone()));
+            if window {
+                extra.push(flag(&bottom));
+                accessories.push(on(block([&span_l, &span_r], y, [&format!("-{head}"), "0"], &mat), format!("if({enabled},{bottom},0)")));
+            }
+        }
+        part["parameters"].as_array_mut().unwrap().extend(extra);
+        part["forms"].as_array_mut().unwrap().extend(accessories);
+    }
     out
 }
 

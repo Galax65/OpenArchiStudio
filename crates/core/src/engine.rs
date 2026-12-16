@@ -178,6 +178,7 @@ const COPIES: [&str; 3] = ["copy", "mirror", "rotate"];
 
 #[cfg_attr(test, derive(Clone))]
 pub struct Session {
+    pub layer_context: (Option<Id>, Option<u32>),
     pub model: Arc<Model>,
     /// Where the model was opened from or last saved to.
     pub path: Option<PathBuf>,
@@ -441,6 +442,7 @@ impl Session {
             saved: Some(Arc::clone(&model)),
             model,
             path: None,
+            layer_context: Default::default(),
             phase: None,
             option: None,
             demolish: None,
@@ -955,6 +957,9 @@ impl Session {
                 // from before may break; Insert from File brings in what it finds.
                 // (Before the check, which would name a bow tie of no area by that, not by what to redraw.)
                 // A family made or changed says only names it has in its formulas, which a file from before may break.
+                if cmd.undoable && !REPLACES.contains(&cmd.id) {
+                    crate::project_layers::keep(self, &before, first_new, cmd.id)?;
+                }
                 let edited = if cmd.undoable && cmd.id != "insert" {
                     self.model.check_edits(&before, cmd.id, params).and_then(|()| crate::family::check_family_edits(&self.model, &before))
                 } else {

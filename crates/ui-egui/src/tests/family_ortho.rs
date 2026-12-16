@@ -138,7 +138,7 @@ fn family_ortho_shift_constrains_a_reference_plane_drag_from_its_origin() {
 fn family_ortho_screenshots() {
     let Ok(folder) = std::env::var("BIMCRAFT_FAMILY_ORTHO_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for profile in [crate::style::Profile::Rev, crate::style::Profile::BimCraft] {
+    for profile in [true, false] {
         for (name, theme, light_canvas) in [
             ("light", egui::ThemePreference::Light, false),
             ("dark", egui::ThemePreference::Dark, false),
@@ -160,7 +160,7 @@ fn family_ortho_screenshots() {
             h.hover_at(pos);
             h.run();
             h.render().unwrap().save(std::path::Path::new(&folder).join(format!("fe2-{profile:?}-{name}-plan.png"))).unwrap();
-            if profile == crate::style::Profile::Rev && name == "light" {
+            if profile && name == "light" {
                 h.event(Event::ModifiersChanged(Modifiers::NONE));
                 view(&mut h, None);
                 let pos = sketch_point(&h, P2(1130.0, 590.0));

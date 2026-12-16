@@ -880,7 +880,7 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
                 session.script(script).unwrap();
                 let mut app = BimApp::new(session);
                 if rev {
-                    (app.profile, app.docking) = (crate::style::Profile::Rev, crate::dock::Docking::revit());
+                    app.compact = true;
                 }
                 if card {
                     app.card = crate::gpu::Card::with(crate::gpu::Gpu::new(&state).unwrap());

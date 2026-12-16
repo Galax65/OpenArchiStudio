@@ -1,0 +1,16 @@
+object("Flush Door", "door")
+Width = length(900)
+Height = length(2100)
+Frame = length(50)
+Leaf = length(40)
+Finish = material("Timber")
+
+x = -Width / 2
+span = Width - 2 * Frame
+surface(Finish)
+for i in range(2):
+    box(x + i * (Width - Frame), -Wall / 2, 0, Frame, Wall, Height - Frame)
+box(x, -Wall / 2, Height - Frame, Width, Wall, Frame)
+box(x + Frame, -Leaf / 2, 0, span, Leaf, Height - Frame)
+line(x + Frame, Wall / 2, x + Frame, Wall / 2 + span)
+arc(x + Frame, Wall / 2, span, 0, 90)

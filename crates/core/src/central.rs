@@ -468,6 +468,7 @@ const BY_ENTRY: &[&str] = &[
     "materials",
     "library",
     "pinned",
+    "project_layers",
     "parameters",
     "dictionaries",
     "parameter_map",

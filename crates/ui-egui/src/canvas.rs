@@ -3,6 +3,9 @@
 //! selection (click, Ctrl adds, Shift takes away, Tab for what's underneath, boxes), dragging,
 //! the tools' points, temporary dimensions, and previews of what a click would do.
 
+mod guides;
+pub(crate) use guides::Guides;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -10,8 +13,8 @@ use std::sync::{Arc, Weak};
 use bimcraft_core::alignment::{AlignmentAxis, AlignmentResult};
 use bimcraft_core::geom::{self, P2, micron};
 use bimcraft_core::model::{
-    Clearance, Column, Component, DEFAULT_HEIGHT, DimKind, Dimension, Element, Extrusion, Face, Floor, Id, Landing, Line, MAX_COORD, Mass,
-    Model, Ramp, Reference, Roof, Section, Spot, Stair, TOL, Tag, Wall,
+    Clearance, Column, DEFAULT_HEIGHT, DimKind, Dimension, Element, Extrusion, Face, Floor, Id, Landing, Line, MAX_COORD, Mass, Model,
+    Ramp, Reference, Roof, Section, Spot, Stair, TOL, Tag, Wall,
 };
 use bimcraft_core::render::{self, Drawing, Prim, Rgb, View};
 use bimcraft_core::snap::{self, Found, Kind, Reach, Snaps};
@@ -2142,6 +2145,12 @@ impl BimApp {
             }
             None => snap::snap_with(m, view, v.mm(at), reach, from, square, &snaps, self.underlay.segments(view)),
         };
+        if self.snap_once.is_none()
+            && self.drawing_fixed_curtain().is_none()
+            && let Some(point) = self.ac.guides.snap(view, v, at, found, square)
+        {
+            return point;
+        }
         if matches!(found.kind, Kind::Free | Kind::Angle)
             && !square
             && self.snap_once.is_none()
@@ -2180,6 +2189,12 @@ impl BimApp {
             }
             None => snap::snap_without(m, view, v.mm(at), reach, from, square, &snaps, self.underlay.segments(view), &avoid),
         };
+        if self.snap_once.is_none()
+            && self.drawing_fixed_curtain().is_none()
+            && let Some(point) = self.ac.guides.snap(view, v, at, found, square)
+        {
+            return point;
+        }
         if matches!(found.kind, Kind::Free | Kind::Angle)
             && !square
             && self.snap_once.is_none()
@@ -2949,6 +2964,11 @@ impl BimApp {
         let chain_members = c.chain_members();
 
         // While a note is written here, the pointer is its editor's.
+        let nodes = if self.tool == Tool::Modify && !self.ac.marquee && !sketching && !self.outline_pending {
+            guides::selected_nodes(&model, &d, &self.selection)
+        } else {
+            Vec::new()
+        };
         let writing = self.writing_in(key);
         let crop = self.crop_grips(ui, &response, rect, &view, key);
         let callout = self.callout_grips(ui, &response, rect, &view, key);
@@ -2993,13 +3013,18 @@ impl BimApp {
             self.canvas.drag = Some(if outline_walls || self.ac.marquee {
                 Drag::Box(o)
             } else {
-                match d.pick(o, PICK) {
-                    Some(id) => {
-                        self.grab(id);
-                        let base = self.snap_point(&model, level, &view, o, &[], false);
-                        Drag::Move { base }
+                if let Some((id, base)) = guides::near_node(&nodes, &view, o) {
+                    self.grab(id);
+                    Drag::Move { base }
+                } else {
+                    match d.pick(o, PICK) {
+                        Some(id) => {
+                            self.grab(id);
+                            let base = self.snap_point(&model, level, &view, o, &[], false);
+                            Drag::Move { base }
+                        }
+                        None => Drag::Box(o),
                     }
-                    None => Drag::Box(o),
                 }
             });
         }
@@ -3396,10 +3421,16 @@ impl BimApp {
         // A group hovered or selected: a dashed frame round its members and a cross at its origin, as Revit draws one.
         group_frames(&p, &model, &d, &lit, hover_lit);
         p.extend(self.framing_grip_shapes(&model, &view, rect));
+        self.ac.guides.paint(ui, rect, key, &view, &p);
+        if self.canvas.drag.is_none() {
+            guides::paint_nodes(&p, rect, &nodes, &view, local);
+        }
         match (self.canvas.drag, local) {
             (Some(Drag::Move { base, .. }), Some(q)) => {
                 let square = ui.input(|i| i.modifiers.shift) || self.constrain;
                 let by = self.dragged(&model, level, &view, base, q, &self.selection, square);
+                let scene = Scene { p: &p, m: &model, d: &d, place: d.place, level, key, v: &view };
+                self.drag_feedback(&scene, base, q, by, square);
                 let (a, b) = (view.px(base), view.px(base + by));
                 // An elevation dragged alone: its mark as it will stand, turned round past the line it looks at.
                 let turned = match self.selection.as_slice() {
@@ -3537,7 +3568,7 @@ impl BimApp {
     /// The navigation bar of view `id`, at its top right as in Revit: fit, zoom in, zoom out.
     pub(crate) fn nav_bar(&mut self, ui: &mut Ui, rect: Rect, id: Id) {
         // The Archicad workspace puts navigation on the view control bar, where one exists.
-        if crate::style::archicad() && self.graphic_view().is_some() {
+        if self.graphic_view().is_some() {
             return;
         }
         let bar = Rect::from_min_size(self.nav_corner(rect), vec2(32.0, 80.0));
@@ -3918,6 +3949,7 @@ impl BimApp {
     pub(crate) fn typed(&self, cat: &str, mut p: Value) -> Value {
         if matches!(cat, "door" | "window") {
             // Of a family, by default the project's usual door or window of one; else one of the project's own types.
+            self.object_defaults(cat, &mut p);
             let (family, ty) = self.opening_pick(cat);
             if let Some(f) = family {
                 p["family"] = json!(f);
@@ -4424,11 +4456,16 @@ impl BimApp {
                     }
                 } else if let Some((family, ty)) = self.placing() {
                     let at = self.snap_point(m, level, v, at, &[], false);
-                    let z = m.elevation(level);
-                    self.place_component(
-                        json!({"family": family, "type": ty, "at": point(at), "level": level, "angle": self.component_angle}),
-                        z,
-                    );
+                    let c = self.object_at(m, family, ty, level, at);
+                    let mut params = json!({"family": c.family, "type": c.type_name, "at": point(c.at),
+                        "level":level, "angle": c.angle, "mirrored":c.mirrored});
+                    if self.tool == Tool::Component {
+                        self.object_defaults("component", &mut params);
+                        if let Some(z) = self.ac.objects.offset {
+                            params["offset"] = json!(z);
+                        }
+                    }
+                    self.place_component(params, m.elevation(level));
                 }
             }
             &Tool::Stand(category) => {
@@ -7283,21 +7320,7 @@ impl BimApp {
                     && let Some((family, type_name)) = self.placing()
                 {
                     let at = self.found(sc, q, &[], false);
-                    let angle = self.component_angle;
-                    let c = Component {
-                        tilt: None,
-                        adaptive: None,
-                        family,
-                        type_name,
-                        level: m.guid(level),
-                        at,
-                        angle,
-                        offset: 0.0,
-                        mirrored: false,
-                        params: Default::default(),
-                        host: None,
-                        panel: None,
-                    };
+                    let c = self.object_at(m, family, type_name, level, at);
                     let e = Element::Component(c);
                     sketched(&e);
                     for (_, at, text, _) in standing_dimensions(p, m, v, &e) {

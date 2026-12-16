@@ -288,7 +288,7 @@ fn selected_window_pictures() {
     let Ok(folder) = std::env::var("BIMCRAFT_DRAG_DUMP") else { return };
     let folder = std::path::Path::new(&folder);
     std::fs::create_dir_all(folder).unwrap();
-    for (profile_name, profile) in [("rev", crate::style::Profile::Rev), ("bimcraft", crate::style::Profile::BimCraft)] {
+    for (profile_name, profile) in [("compact", true), ("floating", false)] {
         for (look, theme, light_canvas) in [
             ("light", egui::ThemePreference::Light, false),
             ("dark", egui::ThemePreference::Dark, false),

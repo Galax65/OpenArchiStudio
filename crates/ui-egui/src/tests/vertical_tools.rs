@@ -92,7 +92,7 @@ fn vertical_tools_draw_trim_numeric_move_history_and_switch_cancel() {
 fn vertical_tools_screenshots_in_both_profiles_and_three_looks() {
     let Ok(folder) = std::env::var("BIMCRAFT_VERTICAL_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for (profile, name) in [(crate::style::Profile::Rev, "rev"), (crate::style::Profile::BimCraft, "bimcraft")] {
+    for (profile, name) in [(true, "compact"), (false, "floating")] {
         for (theme, light, look) in
             [(egui::Theme::Light, false, "light"), (egui::Theme::Dark, false, "dark"), (egui::Theme::Dark, true, "dark-light")]
         {

@@ -605,6 +605,10 @@ impl BimApp {
             _ => None,
         };
         let Some(view) = picked_detail.map_or_else(|| self.graphic_view(), |id| Some(json!(id))) else { return };
+        ui.horizontal(|ui| {
+            ui.label(t(msg!("Layer Combination")));
+            self.combination_picker(ui, view.clone(), 125.);
+        });
         let model = Arc::clone(&self.session.model);
         let own = picked_detail.map_or_else(|| self.graphics_now(), |id| self.graphics_for(id));
         let shown = picked_detail.map_or_else(|| self.graphics_shown(), |id| self.graphics_shown_for(id));

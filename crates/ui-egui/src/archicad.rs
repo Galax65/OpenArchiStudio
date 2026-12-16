@@ -6,34 +6,16 @@ use super::*;
 pub(crate) struct Workspace {
     pub entered: bool,
     pub marquee: bool,
-    pub other_dock: Option<dock::Docking>,
+    pub guides: crate::canvas::Guides,
+    pub objects: crate::objects::Library,
+    pub layers: crate::project_layers::Palette,
+    pub stair: Option<crate::stairsettings::Dialog>,
     pub recent: [Option<Sheet>; 3],
 }
 
 impl BimApp {
-    /// Keep a user's other palette arrangement intact when moving in and out of this workspace.
-    pub(crate) fn change_profile(&mut self, next: style::Profile) {
-        use style::Profile;
-        if self.profile == next {
-            return;
-        }
-        let entering = next == Profile::Archicad;
-        if entering || self.profile == Profile::Archicad {
-            let layout = self.ac.other_dock.take().unwrap_or_else(|| match next {
-                Profile::Archicad => dock::Docking::archicad(),
-                Profile::Rev => dock::Docking::revit(),
-                Profile::BimCraft => dock::Docking::default(),
-            });
-            self.ac.other_dock = Some(std::mem::replace(&mut self.docking, layout));
-            self.ac.marquee = false;
-            self.follow_layout_shortcuts(entering);
-        }
-        self.profile = next;
-    }
-
     pub(crate) fn ac_title(&mut self, ui: &mut Ui, view: &str) {
         ui.horizontal(|ui| {
-            self.scale_chip(ui);
             let room = (ui.available_width() - 3.0 * titlebar::BUTTON_WIDTH).max(0.0);
             let caption = self.window_title(view);
             ui.add_sized(
@@ -80,6 +62,8 @@ impl BimApp {
                     }
                 });
                 menu("Tools").ui(ui, |ui| {
+                    self.scale_chip(ui);
+                    ui.separator();
                     if ui.button(t(if self.editing_tools { "Done" } else { "Edit Tools" })).clicked() {
                         self.edit_tools(!self.editing_tools);
                         ui.close();
@@ -135,6 +119,29 @@ impl BimApp {
                     if button(ui, Icon::Redo, "Redo") {
                         self.run("redo", json!({}));
                     }
+                    ui.separator();
+                    if ui.selectable_label(self.snaps.alignment_guides, t(msg!("Snap Guides and Points"))).clicked() {
+                        self.toggle_alignment_guides();
+                    }
+                    if button(ui, Icon::Snaps, "Snaps") {
+                        self.show_snaps = true;
+                    }
+                    if ui.selectable_label(!self.ac.guides.hidden, t(msg!("Guide Lines"))).clicked() {
+                        self.ac.guides.hidden = !self.ac.guides.hidden;
+                    }
+                    ui.menu_button("...", |ui| {
+                        ui.checkbox(&mut self.snaps.mark_on_hover, t("Mark references on hover"));
+                        ui.checkbox(&mut self.snaps.endpoint, t("Endpoint"));
+                        ui.checkbox(&mut self.snaps.midpoint, t("Midpoint"));
+                        ui.checkbox(&mut self.snaps.intersection, t("Intersection"));
+                        ui.checkbox(&mut self.snaps.centre, t("Centre"));
+                        if ui.button(t(msg!("Remove All Guide Lines"))).clicked() {
+                            if let Some(key) = self.plan_key() {
+                                self.ac.guides.clear(key);
+                            }
+                            ui.close();
+                        }
+                    });
                     ui.separator();
                     if button(ui, Icon::Home, "Home") {
                         self.toggle_home();
@@ -194,6 +201,11 @@ impl BimApp {
                     let scope = self.session.group_scope();
                     let held = bimcraft_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();
                     let subject = self.subject();
+                    let settings = if self.selection.is_empty() { msg!("Default Settings") } else { msg!("Selection Settings") };
+                    if ui.add_enabled(!held, egui::Button::new(t(settings)).frame_when_inactive(false)).on_hover_text("Ctrl+T").clicked() {
+                        self.open_element_settings();
+                    }
+                    ui.separator();
                     // Use the same picker as Properties, including hosted families and group restrictions.
                     ui.allocate_ui_with_layout(vec2(225., 50.), egui::Layout::top_down(Align::Min), |ui| {
                         ui.shrink_clip_rect(ui.max_rect());
@@ -207,6 +219,7 @@ impl BimApp {
                         self.toggle_properties();
                     }
                     ui.separator();
+                    self.layer_selector(ui);
                     if let Some(target) = self.target() {
                         let shape = self.shape();
                         let geometry = icon_button(ui, draw::icon(shape), shape.label());
@@ -230,6 +243,16 @@ impl BimApp {
 
     fn ac_menu(&mut self, ui: &mut Ui, tab: Tab) {
         ui.set_width(245.0);
+        if matches!(tab, Tab::Annotate | Tab::Manage) && self.layer_view().is_some() {
+            let menu = if tab == Tab::Manage { msg!("Element Attributes") } else { msg!("Layers") };
+            egui::containers::menu::SubMenuButton::new(t(menu)).ui(ui, |ui| {
+                if ui.button(format!("{}    Ctrl+L", t(msg!("Layers")))).clicked() {
+                    self.layer_settings();
+                    ui.close();
+                }
+            });
+            ui.separator();
+        }
         ScrollArea::vertical().max_height(ui.ctx().content_rect().height() * 0.72).show(ui, |ui| {
             ribbon::rows(ui, |ui| self.tab_content(ui, tab));
         });
@@ -239,9 +262,8 @@ impl BimApp {
     pub(crate) fn ac_tools(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().id_salt("ac-toolbox").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let edit = if self.editing_tools { "Done" } else { "Edit Tools" };
-            if ui.button(t(edit)).clicked() {
-                self.edit_tools(!self.editing_tools);
+            if self.editing_tools && ui.button(t("Done")).clicked() {
+                self.edit_tools(false);
             }
             if self.editing_tools || !ribbon::panel_hidden("tab:Architecture/Select") {
                 ribbon::rows(ui, |ui| {
@@ -272,9 +294,9 @@ impl BimApp {
                 (Icon::Door, "Door", Tool::Door),
                 (Icon::Window, "Window", Tool::Window),
                 (Icon::Shaft, "Shaft", Tool::Shaft(None)),
-                (Icon::Room, "Room", Tool::Room),
+                (Icon::Room, msg!("Zone"), Tool::Room),
                 (Icon::Mass, "Mass", Tool::Mass(Vec::new())),
-                (Icon::Component, "Component", Tool::Component),
+                (Icon::Component, msg!("Object"), Tool::Component),
                 (Icon::Ceiling, "Ceiling", Tool::Ceiling),
                 (Icon::Ramp, "Ramp", Tool::Ramp(Vec::new())),
             ];
@@ -294,7 +316,7 @@ impl BimApp {
                                 "Beam" => "tab:Structure/Structure",
                                 "Stair" | "Railing" | "Ramp" => "tab:Architecture/Circulation",
                                 "Shaft" => "tab:Architecture/Opening",
-                                "Room" => "tab:Architecture/Room & Area",
+                                "Zone" => "tab:Architecture/Room & Area",
                                 "Mass" => "tab:Massing/Conceptual Mass",
                                 "Level" | "Grid" => "tab:Architecture/Datum",
                                 "Section" | "Elevation" | "Callout" => "tab:View/Create",
@@ -334,7 +356,7 @@ fn group(ui: &mut Ui, label: &str, default: bool) -> bool {
     let label = t(label);
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, open, label));
     let p = ui.painter();
-    p.rect_filled(rect, 0.0, if r.hovered() { pal().hover_fill } else { pal().control });
+    p.rect_filled(rect, 0.0, if r.hovered() { pal().hover_fill } else { pal().bar });
     if r.has_focus() {
         p.rect_stroke(rect, 0.0, style::focus_ring(), StrokeKind::Inside);
     }

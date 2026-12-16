@@ -139,7 +139,26 @@ fn on_face(c: &str, m: &Model, element: Guid, face: FaceRole, given: (bool, P3))
 /// The `component` command: a family's type placed on a level, or on a reference plane (`host`).
 pub(super) fn component(s: &mut Session, p: &Value) -> R {
     let c = "component";
-    only(c, p, &["family", "type", "at", "level", "angle", "offset", "mirrored", "params", "adaptive", "host"])?;
+    only(
+        c,
+        p,
+        &[
+            "family",
+            "type",
+            "at",
+            "level",
+            "angle",
+            "offset",
+            "mirrored",
+            "params",
+            "adaptive",
+            "host",
+            "plan_pen",
+            "model_fill",
+            "plan_view",
+            "model_view",
+        ],
+    )?;
     let m = &s.model;
     let family = string(c, p, "family")?.ok_or_else(|| bad(c, "`family` is required; `inspect` lists the families"))?;
     let f = m.families.get(&family).ok_or_else(|| {
@@ -243,7 +262,9 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
             comp
         }
     };
+    let level = s.model.elements.id(comp.level);
     let id = s.model_mut().insert(Element::Component(comp));
+    object_appearance(s, p, id, level)?;
     Ok(json!({"id": id}))
 }
 

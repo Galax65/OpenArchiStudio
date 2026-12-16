@@ -26,7 +26,7 @@ use crate::assistant::Secret;
 use crate::dock::{Docking, Palette, Policy};
 use crate::lang::{Lang, t, tf};
 use crate::presets::{Preset, Scale, hidden_from_json, panels_from_json, presets_from_json};
-use crate::style::{GuideStyle, Profile, Scheme, pal};
+use crate::style::{GuideStyle, Scheme, pal};
 use crate::updates::failed;
 
 /// The settings file's name, in the folder of the favorites.
@@ -101,7 +101,6 @@ pub struct Settings {
     pub light_canvas: bool,
     /// The Compact layout: the bars and palettes flush to the window's edges, not floating cards.
     pub compact: bool,
-    pub profile: Profile,
     /// A preset's colours when dark, and the user's accent.
     pub scheme: Scheme,
     pub accent: Option<[u8; 3]>,
@@ -116,9 +115,7 @@ pub struct Settings {
     pub panels_hidden: BTreeSet<String>,
     pub presets: Vec<Preset>,
     pub language: Lang,
-    pub ribbon_minimized: bool,
     pub docking: Docking,
-    pub other_dock: Option<Docking>,
     pub autosave_minutes: u32,
     /// Draw the 3D view on the graphics card, when there is one.
     pub gpu_3d: bool,
@@ -193,11 +190,11 @@ impl Settings {
             ThemePreference::Light => "light",
             ThemePreference::System => "system",
         };
-        let mut settings = json!({
+        let settings = json!({
             "theme": theme,
             "light_canvas": self.light_canvas,
             "layout": if self.compact { "compact" } else { "floating" },
-            "profile": self.profile.code(),
+            "profile": "archicad",
             "scheme": self.scheme.code(),
             "accent": self.accent,
             "panel_colour": self.panel_colour,
@@ -208,7 +205,6 @@ impl Settings {
             "panels_hidden": self.panels_hidden,
             "presets": self.presets.iter().map(Preset::to_json).collect::<Vec<_>>(),
             "language": self.language.code(),
-            "ribbon_minimized": self.ribbon_minimized,
             "palettes": self.docking.to_json(&Palette::known()),
             "autosave_minutes": self.autosave_minutes,
             "gpu_3d": self.gpu_3d,
@@ -236,9 +232,6 @@ impl Settings {
             "assistant": self.assistant_json(),
             "cowork": self.cowork.to_json(),
         });
-        if let Some(other) = &self.other_dock {
-            settings["alternate_palettes"] = other.to_json(&Palette::known());
-        }
         settings
     }
 
@@ -257,11 +250,11 @@ impl Settings {
             theme,
             light_canvas: theme == ThemePreference::Dark && v["light_canvas"].as_bool().unwrap_or(base.light_canvas),
             compact: match v["layout"].as_str() {
+                _ if matches!(v["profile"].as_str(), Some("bimcraft" | "rev")) => true,
                 Some("compact") => true,
                 Some("floating") => false,
                 _ => base.compact,
             },
-            profile: v["profile"].as_str().and_then(Profile::from_code).unwrap_or(base.profile),
             scheme: v["scheme"].as_str().and_then(Scheme::from_code).unwrap_or(base.scheme),
             accent: own("accent", base.accent),
             panel_colour: own("panel_colour", base.panel_colour),
@@ -272,14 +265,13 @@ impl Settings {
             panels_hidden: if v["panels_hidden"].is_array() { panels_from_json(&v["panels_hidden"]) } else { base.panels_hidden },
             presets: if v["presets"].is_array() { presets_from_json(&v["presets"]) } else { base.presets },
             language: v["language"].as_str().and_then(Lang::from_code).unwrap_or(base.language),
-            ribbon_minimized: v["ribbon_minimized"].as_bool().unwrap_or(base.ribbon_minimized),
-            other_dock: v["alternate_palettes"]
-                .is_object()
-                .then(|| Docking::from_json(&v["alternate_palettes"], Policy::Live, &Palette::known())),
-            docking: if v["palettes"].is_object() {
+            docking: if matches!(v["profile"].as_str(), Some("bimcraft" | "rev")) {
+                v.get("alternate_palettes")
+                    .filter(|p| p.is_object())
+                    .map(|p| Docking::from_json(p, Policy::Live, &Palette::known()))
+                    .unwrap_or_default()
+            } else if v["palettes"].is_object() {
                 Docking::from_json(&v["palettes"], Policy::Live, &Palette::known())
-            } else if v["profile"] == "archicad" {
-                Docking::archicad()
             } else {
                 base.docking
             },
@@ -308,11 +300,7 @@ impl Settings {
             view_name: v["view_name"].as_bool().unwrap_or(base.view_name),
             orbit_modifier: v["orbit_modifier"].as_str().and_then(crate::orbit::OrbitModifier::from_key).unwrap_or(base.orbit_modifier),
             show_units: v["show_units"].as_bool().unwrap_or(base.show_units),
-            shortcuts: if v["profile"] == "archicad" && !v["shortcuts"].is_object() {
-                crate::shortcuts::Config::defaults(crate::shortcuts::Profile::Archicad)
-            } else {
-                shortcuts_from(&v["shortcuts"], base.shortcuts)
-            },
+            shortcuts: shortcuts_from(&v["shortcuts"], base.shortcuts),
             system_title_bar: v["system_title_bar"].as_bool().unwrap_or(base.system_title_bar),
             agents_listen: v["agents"]["listen"].as_bool().unwrap_or(base.agents_listen),
             agents_port: v["agents"]["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(base.agents_port),
@@ -522,7 +510,7 @@ impl BimApp {
 
     /// Keeps the settings in `path`: what it holds now, and from now on what changes.
     pub fn use_settings(&mut self, path: PathBuf) {
-        let now = self.settings_now(ThemePreference::System);
+        let now = self.settings_now(ThemePreference::Light);
         let raw = read(&path);
         // An old key-to-action object is migrated to version 2, and the file is written back.
         let migrating = raw
@@ -534,8 +522,8 @@ impl BimApp {
             Some(v) => Settings::from_json(&v, now),
             None => now,
         };
-        (self.lang, self.ribbon_min, self.docking) = (kept.language, kept.ribbon_minimized, kept.docking.clone());
-        (self.compact, self.profile, self.scale) = (kept.compact, kept.profile, kept.scale);
+        (self.lang, self.docking) = (kept.language, kept.docking.clone());
+        (self.compact, self.scale) = (kept.compact, kept.scale);
         (self.scheme, self.accent) = (kept.scheme, kept.accent);
         (self.panel_colour, self.canvas_colour, self.text_colour) = (kept.panel_colour, kept.canvas_colour, kept.text_colour);
         (self.tools_hidden, self.presets) = (kept.tools_hidden.clone(), kept.presets.clone());
@@ -561,7 +549,6 @@ impl BimApp {
         (self.show_origin, self.show_view_name) = (kept.origin_marker, kept.view_name);
         self.orbit_modifier = kept.orbit_modifier;
         self.show_units = kept.show_units;
-        self.ac.other_dock = kept.other_dock.clone();
         self.shortcuts = crate::shortcuts::Shortcuts::from_config(&kept.shortcuts);
         self.shortcut_presets = kept.shortcuts.presets.clone();
         self.active_shortcut_preset = kept.shortcuts.active_preset.clone();
@@ -606,7 +593,6 @@ impl BimApp {
             theme,
             light_canvas: self.light_canvas,
             compact: self.compact,
-            profile: self.profile,
             scheme: self.scheme,
             accent: self.accent,
             panel_colour: self.panel_colour,
@@ -617,9 +603,7 @@ impl BimApp {
             panels_hidden: self.panels_hidden.clone(),
             presets: self.presets.clone(),
             language: self.lang,
-            ribbon_minimized: self.ribbon_min,
             docking: self.docking.clone(),
-            other_dock: self.ac.other_dock.clone(),
             autosave_minutes: self.autosave.interval_minutes,
             gpu_3d: self.card.wanted,
             frame_limit: self.frame_limit,
@@ -752,16 +736,7 @@ impl BimApp {
                 self.show_palette(p, on);
             }
         }
-        let (tip, layout) = match self.profile {
-            Profile::BimCraft => (
-                msg!("The tools on the left, the Inspector over the Navigator on the right, every panel and tool shown again, as at first"),
-                Docking::default(),
-            ),
-            Profile::Archicad => (msg!("Toolbox on the left, Navigator above Properties on the right"), Docking::archicad()),
-            Profile::Rev => {
-                (msg!("Properties over the Project Browser on the left, every panel and tool shown again, as at first"), Docking::revit())
-            }
-        };
+        let (tip, layout) = (msg!("Toolbox on the left, Navigator above Properties on the right"), Docking::default());
         if ui.button(t("Reset Palette Layout")).on_hover_text(t(tip)).clicked() {
             self.docking = layout;
             // The standard layout shows every panel and every tool again: what Edit Tools took out is put back.
@@ -771,18 +746,6 @@ impl BimApp {
     }
 
     fn interface_page(&mut self, ui: &mut Ui, ctx: &Context) {
-        heading(ui, msg!("Profile"));
-        ui.horizontal(|ui| {
-            for (profile, tip) in [
-                (Profile::BimCraft, msg!("BIMCraft's own: the tools in a palette, the Inspector and the Navigator on the right")),
-                (Profile::Rev, msg!("The ribbon over the view, Properties and the Project Browser on the left")),
-                (Profile::Archicad, msg!("Toolbox, Info Box and Navigator. Unmodified default shortcuts follow this profile.")),
-            ] {
-                if ui.radio(self.profile == profile, profile.name()).on_hover_text(t(tip)).clicked() {
-                    self.change_profile(profile);
-                }
-            }
-        });
         heading(ui, msg!("Presets"));
         self.presets_section(ui);
         heading(ui, msg!("Theme"));
@@ -852,9 +815,6 @@ impl BimApp {
                 }
             }
         });
-        heading(ui, msg!("Ribbon"));
-        ui.checkbox(&mut self.ribbon_min, t("Minimize the ribbon to its tabs"))
-            .on_hover_text(t("Double-clicking a tab's name does the same; a click on a tab then shows its tools until one is picked"));
         if self.own_title_bar {
             heading(ui, msg!("Title bar"));
             let mut system = self.system_title_bar;

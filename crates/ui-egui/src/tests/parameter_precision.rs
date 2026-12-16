@@ -129,7 +129,7 @@ units {"length":"m"}"#,
 fn precision_screenshots() {
     let Ok(folder) = std::env::var("BIMCRAFT_PRECISION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for (profile, name) in [(crate::style::Profile::Rev, "rev"), (crate::style::Profile::BimCraft, "bimcraft")] {
+    for (profile, name) in [(true, "compact"), (false, "floating")] {
         for (theme, light_canvas, look) in
             [(egui::Theme::Light, false, "light"), (egui::Theme::Dark, false, "dark"), (egui::Theme::Dark, true, "light-canvas")]
         {

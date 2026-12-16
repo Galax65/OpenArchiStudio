@@ -5,12 +5,12 @@ use super::*;
 #[test]
 fn a_sheets_size_and_orientation_are_chosen_from_dropdowns_and_custom_takes_numbers() {
     // A sheet with a title block is on its type's paper: Size and Orientation are a sheet's of none, as Revit's.
-    let mut h = harness("sheet {\"size\": \"A4\"}", 0.25, crate::style::Profile::BimCraft);
+    let mut h = harness("sheet {\"size\": \"A4\"}", 0.25, false);
     let titled = ids(&h, "sheet")[0];
     h.state_mut().open_sheet(Sheet::Paper(titled));
     h.run();
     assert!(h.query_by_role_and_label(Role::ComboBox, "Size").is_none(), "its title block type's paper");
-    let mut h = harness("sheet {\"size\": \"A4\", \"title_block\": \"none\"}", 0.25, crate::style::Profile::BimCraft);
+    let mut h = harness("sheet {\"size\": \"A4\", \"title_block\": \"none\"}", 0.25, false);
     let sheet = ids(&h, "sheet")[0];
     h.state_mut().open_sheet(Sheet::Paper(sheet));
     h.run();
@@ -44,7 +44,7 @@ fn a_viewport_turns_in_properties_and_by_rotate() {
            sheet {"name": "Plans"}
            place {"sheet": "A101", "view": "Level 1"}"#,
         0.25,
-        crate::style::Profile::Rev,
+        true,
     );
     let sheet = ids(&h, "sheet")[0];
     let viewport = ids(&h, "viewport")[0];
@@ -75,7 +75,7 @@ fn a_viewport_turns_in_properties_and_by_rotate() {
 
 #[test]
 fn a_sheets_title_block_is_shown_and_set_to_none_in_properties_in_both_profiles_and_every_look() {
-    for profile in crate::style::Profile::ALL {
+    for profile in [true, false] {
         for (theme, light_canvas) in
             [(egui::ThemePreference::Light, false), (egui::ThemePreference::Dark, false), (egui::ThemePreference::Dark, true)]
         {

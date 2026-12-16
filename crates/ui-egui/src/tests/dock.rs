@@ -59,7 +59,7 @@ fn the_project_browser_scrolls_from_anywhere_across_its_palette() {
 #[test]
 fn palettes_dock_left_right_or_bottom_float_and_close_by_their_menus() {
     let mut h = app(BOX);
-    assert_eq!(*docking(&h), Docking::revit(), "Rev's: Properties over the Project Browser, on the left");
+    assert_eq!(*docking(&h), Docking::default(), "Rev's: Properties over the Project Browser, on the left");
     dock_by_menu(&mut h, "Properties", "Dock Right");
     assert_eq!(docking(&h).docked(Palette::Properties), Some(Side::Right));
     assert!(at(&h, "Dock Properties").x > 1000.0, "drawn down the right side");
@@ -211,39 +211,6 @@ fn a_view_tabs_menu_floats_it_and_closing_its_window_closes_it() {
 }
 
 #[test]
-fn double_clicking_a_ribbon_tab_folds_the_ribbon_to_its_tabs() {
-    let mut h = app_at(BOX, 0.05);
-    assert!(h.query_by_label("Wall").is_some());
-    let tab = at(&h, "Architecture");
-    h.hover_at(tab);
-    h.run();
-    for pressed in [true, false, true, false] {
-        h.event(Event::PointerButton { pos: tab, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
-    }
-    h.run();
-    assert!(h.state().ribbon_min && h.query_by_label("Wall").is_none(), "only the tabs");
-    // A tab clicked shows its tools over the view until one is picked.
-    h.run_steps(15);
-    press(&mut h, "Structure");
-    assert!(h.query_by_label("Beam").is_some());
-    press(&mut h, "Beam");
-    assert_eq!(h.state().tool, Tool::Run("beam", None));
-    assert!(h.query_by_label("Beam").is_none(), "folded again");
-    // Or until a click lands elsewhere, or Esc.
-    press(&mut h, "Structure");
-    click_at(&mut h, pos2(700.0, 500.0));
-    assert!(h.query_by_label("Beam").is_none());
-    press(&mut h, "Structure");
-    key(&mut h, Key::Escape);
-    assert!(h.query_by_label("Beam").is_none());
-    // Its arrow opens it again.
-    press(&mut h, "Expand the Ribbon");
-    assert!(!h.state().ribbon_min && h.query_by_label("Beam").is_some());
-    press(&mut h, "Minimize the Ribbon");
-    assert!(h.state().ribbon_min);
-}
-
-#[test]
 fn settings_open_from_the_file_menu_and_set_the_theme_the_ribbon_and_the_palettes() {
     let mut h = app(BOX);
     press(&mut h, "File");
@@ -253,15 +220,12 @@ fn settings_open_from_the_file_menu_and_set_the_theme_the_ribbon_and_the_palette
     pick(&mut h, Role::RadioButton, "Dark");
     assert!(crate::style::dark());
     // The page runs below the fold now, so these are pressed as a screen reader does.
-    h.get_by_role_and_label(Role::CheckBox, "Minimize the ribbon to its tabs").click_accesskit();
-    h.run();
-    assert!(h.state().ribbon_min);
     h.get_by_role_and_label(Role::CheckBox, "Project Browser").click_accesskit();
     h.run();
     assert!(!docking(&h).shown(Palette::Browser));
     h.get_by_label("Reset Palette Layout").click_accesskit();
     h.run();
-    assert_eq!(*docking(&h), Docking::revit(), "Rev's layout, in Rev");
+    assert_eq!(*docking(&h), Docking::default(), "Standard workspace");
     // What is still to come shows, greyed out.
     press(&mut h, "Performance");
     assert!(h.get_by_label("Smooth lines (anti-aliasing)").accesskit_node().is_disabled());
@@ -285,18 +249,17 @@ fn the_settings_file_keeps_the_window_as_it_was_left() {
     h.run();
     assert!(!file.exists(), "nothing changed, nothing written");
     dock_by_menu(&mut h, "Properties", "Dock Right");
-    press(&mut h, "Minimize the Ribbon");
     press(&mut h, "Settings");
     pick(&mut h, Role::RadioButton, "Dark");
     press(&mut h, "Close");
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!((kept["theme"].as_str(), kept["ribbon_minimized"].as_bool()), (Some("dark"), Some(true)));
+    assert_eq!(kept["theme"], "dark");
     // A window started on the same file is as this one was left.
     let mut again = app(BOX);
     again.state_mut().use_settings(file.clone());
     again.run();
     assert_eq!(again.state().docking.docked(Palette::Properties), Some(Side::Right));
-    assert!(again.state().ribbon_min && again.ctx.options(|o| o.theme_preference) == egui::ThemePreference::Dark);
+    assert!(again.ctx.options(|o| o.theme_preference) == egui::ThemePreference::Dark);
     assert_eq!(crate::settings::language_in(&file), Some(crate::lang::Lang::English));
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }

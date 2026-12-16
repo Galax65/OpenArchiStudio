@@ -32,7 +32,7 @@ fn app(script: &str) -> Harness<'static, BimApp> {
 /// The app with frames `step` seconds apart. Each queued event runs a frame, so a double click
 /// (two clicks within 300 ms) needs short ones.
 fn app_at(script: &str, step: f32) -> Harness<'static, BimApp> {
-    harness(script, step, crate::style::Profile::Rev)
+    harness(script, step, true)
 }
 
 /// `app` in a window wide enough for a selected wall's Modify tab: at 1280 its panels fold into lists (Clipboard, Modify, View...),
@@ -44,21 +44,18 @@ fn wide(script: &str) -> Harness<'static, BimApp> {
     h
 }
 
-/// The app on a script in BIMCraft's own profile: no ribbon, the Tools palette down the left, the Inspector and the Navigator down
-/// the right. `app` is Rev's, with Revit's palette layout: the tests of what the tools do were written round the ribbon.
+/// The same workspace in floating palette mode.
 fn bimcraft(script: &str) -> Harness<'static, BimApp> {
-    harness(script, 0.25, crate::style::Profile::BimCraft)
+    harness(script, 0.25, false)
 }
 
-fn harness(script: &str, step: f32, profile: crate::style::Profile) -> Harness<'static, BimApp> {
+fn harness(script: &str, step: f32, compact: bool) -> Harness<'static, BimApp> {
     let mut s = Session::new();
     s.script(script).unwrap();
     // The model a test starts on is what the window has open, not an unsaved change of the empty project before it.
     s.mark_saved();
     let mut app = BimApp::new(s);
-    if profile == crate::style::Profile::Rev {
-        (app.profile, app.docking) = (profile, crate::dock::Docking::revit());
-    }
+    app.compact = compact;
     let mut h = Harness::builder()
         .with_size([1280.0, 800.0])
         .with_max_steps(32)
@@ -3824,7 +3821,7 @@ fn nothing_a_translated_interface_shows_is_left_in_english() {
             }
         }
     }
-    for (_, list) in crate::shortcuts::Shortcuts::defaults(crate::shortcuts::Profile::BimCraft).actions() {
+    for (_, list) in crate::shortcuts::Shortcuts::defaults(crate::shortcuts::Profile::Archicad).actions() {
         for b in list {
             keys.push(crate::shortcuts::display_binding(*b));
         }

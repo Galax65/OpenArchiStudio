@@ -59,8 +59,6 @@ thread_local! {
     static LISTING: Cell<bool> = const { Cell::new(false) };
     /// Whether the rows drawn now are BIMCraft's Tools palette, each panel's under its name ([`rows`]).
     static IN_PALETTE: Cell<bool> = const { Cell::new(false) };
-    /// Whether the tabs' Select panel is left out: the Tools palette draws it once, over the tabs it shows.
-    static SKIP_SELECT: Cell<bool> = const { Cell::new(false) };
     /// What the ribbon and the Tools palette leave out this frame, and whether Edit Tools is on (`presets.rs`).
     static TOOL_RULES: RefCell<(std::collections::BTreeSet<String>, Scale, bool)> = RefCell::new(Default::default());
     /// Whether a tab's tools are being drawn, on the ribbon or in the Tools palette: the rules apply there alone, not to the view
@@ -318,16 +316,6 @@ fn note_panel(key: &str) {
 /// The panel keys drawn since the window started, for the preset editor: taken once a frame.
 pub(crate) fn take_seen_panels() -> Vec<String> {
     SEEN_PANELS.with(|s| std::mem::take(&mut *s.borrow_mut()).into_iter().collect())
-}
-
-/// Leaves the tabs' Select panel out of what is drawn next, or puts it back.
-pub(crate) fn skip_select(skip: bool) {
-    SKIP_SELECT.with(|s| s.set(skip));
-}
-
-/// Whether the Select panel is being left out.
-pub(crate) fn skipping_select() -> bool {
-    SKIP_SELECT.with(Cell::get)
 }
 
 /// Counts a ribbon tool, and says whether its panel has handed it over to its list: then it isn't drawn on the ribbon. A

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::BimApp;
 use crate::dock::{Docking, Palette, Policy};
 use crate::lang::t;
-use crate::style::{Profile, pal};
+use crate::style::pal;
 
 /// The most presets kept, and the longest name one has.
 pub const MOST: usize = 32;
@@ -98,16 +98,13 @@ pub struct Preset {
     pub panels_hidden: BTreeSet<String>,
     /// The tools left out of the palette and the ribbon.
     pub hidden: BTreeSet<String>,
-    /// The interface the preset was kept in; None for one from before profiles were part of a preset: applying it leaves the
-    /// window's profile alone.
-    pub profile: Option<Profile>,
     pub scale: Scale,
     pub compact: bool,
 }
 
 impl Preset {
     pub fn to_json(&self) -> Value {
-        let mut v = json!({
+        let v = json!({
             "name": self.name,
             "palettes": self.docking.to_json(&Palette::known()),
             "panels_hidden": self.panels_hidden,
@@ -115,9 +112,6 @@ impl Preset {
             "scale": self.scale.code(),
             "layout": if self.compact { "compact" } else { "floating" },
         });
-        if let Some(profile) = self.profile {
-            v["profile"] = json!(profile.code());
-        }
         v
     }
 
@@ -129,7 +123,6 @@ impl Preset {
             docking: Docking::from_json(&v["palettes"], Policy::Preset, &Palette::known()),
             panels_hidden: panels_from_json(&v["panels_hidden"]),
             hidden: hidden_from_json(&v["tools_hidden"]),
-            profile: v["profile"].as_str().and_then(Profile::from_code),
             scale: v["scale"].as_str().and_then(Scale::from_code).unwrap_or_default(),
             compact: v["layout"] == "compact",
         })
@@ -137,29 +130,21 @@ impl Preset {
 
     /// Its line in Settings: the profile it is kept in (the window's while it has none), how many palettes it shows, how many
     /// panels it hides, and its scale.
-    pub fn summary(&self, window: Profile) -> String {
+    pub fn summary(&self) -> String {
         let palettes = Palette::known().into_iter().filter(|p| self.docking.shown(*p)).count();
-        let profile = self.profile.unwrap_or(window).name();
         crate::lang::tf(
             "{} · {} palettes · {} panels hidden · {}",
-            &[profile, &palettes.to_string(), &self.panels_hidden.len().to_string(), self.scale.name()],
+            &["Archicad", &palettes.to_string(), &self.panels_hidden.len().to_string(), self.scale.name()],
         )
     }
 
-    /// The standard view of the preset's profile: its layout (`Docking::default` for BIMCraft, `Docking::revit` for Rev, and the
-    /// window's while the preset has no profile), no hidden panels or tools, Team and the floating layout. The name and the profile
-    /// are the preset's own: `window` is only what an old preset without one borrows.
-    pub(crate) fn reset_to_standard(&mut self, window: Profile) {
-        let profile = self.profile.unwrap_or(window);
-        self.docking = match profile {
-            Profile::BimCraft => Docking::default(),
-            Profile::Rev => Docking::revit(),
-            Profile::Archicad => Docking::archicad(),
-        };
+    /// Return to the standard toolbox and Navigator, retaining the preset name.
+    pub(crate) fn reset_to_standard(&mut self) {
+        self.docking = Docking::default();
         self.panels_hidden.clear();
         self.hidden.clear();
         self.scale = Scale::Team;
-        self.compact = false;
+        self.compact = true;
     }
 }
 
@@ -207,9 +192,6 @@ impl BimApp {
     /// Puts the window as `p` keeps it: its profile first (the layout is drawn by it), then the palettes, the panels, the tools,
     /// the scale and the layout.
     pub(crate) fn apply_preset(&mut self, p: &Preset) {
-        if let Some(profile) = p.profile {
-            self.change_profile(profile);
-        }
         self.docking = p.docking.clone();
         self.panels_hidden = p.panels_hidden.clone();
         self.tools_hidden = p.hidden.clone();
@@ -225,7 +207,6 @@ impl BimApp {
             docking: self.docking.clone(),
             panels_hidden: self.panels_hidden.clone(),
             hidden: self.tools_hidden.clone(),
-            profile: Some(self.profile),
             scale: self.scale,
             compact: self.compact,
         }
@@ -314,7 +295,6 @@ impl BimApp {
                 .small()
                 .color(pal().muted),
         );
-        let window = self.profile;
         let mut gone = None;
         let mut opening = None;
         for (i, p) in self.presets.clone().iter().enumerate() {
@@ -332,7 +312,7 @@ impl BimApp {
                     gone = Some(i);
                 }
             });
-            ui.label(RichText::new(p.summary(window)).small().color(pal().muted));
+            ui.label(RichText::new(p.summary()).small().color(pal().muted));
         }
         if let Some(editor) = opening {
             self.preset_editor = Some(editor);
@@ -386,17 +366,6 @@ impl BimApp {
         let mut update = false;
         let r = crate::popup::Modal::new(egui::Id::new("preset-editor"), title).width(560.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                ui.label(RichText::new(t("This preset keeps its own palettes, panels and profile")).color(pal().muted));
-                ui.add_space(4.0);
-                crate::settings::heading(ui, msg!("Profile"));
-                ui.horizontal(|ui| {
-                    for profile in Profile::ALL {
-                        // A preset from before profiles were kept in them has none: neither is picked until the user picks one.
-                        if ui.radio(draft.profile == Some(profile), profile.name()).clicked() {
-                            draft.profile = Some(profile);
-                        }
-                    }
-                });
                 crate::settings::heading(ui, msg!("Project scale"));
                 ui.horizontal(|ui| {
                     for scale in Scale::ALL {
@@ -443,8 +412,7 @@ impl BimApp {
             draft = self.preset_now(&editor.name);
         }
         if reset {
-            // The profile is the user's choice in this dialog and stays: the layout is the standard one for it.
-            draft.reset_to_standard(self.profile);
+            draft.reset_to_standard();
         }
         if let Some(mut kept) = self.preset_editor.take() {
             if ok {
@@ -511,10 +479,9 @@ mod tests {
     fn presets_read_back_as_written_and_a_hostile_list_reads_as_sense() {
         let p = Preset {
             name: "Documentation".into(),
-            docking: Docking::revit(),
+            docking: Docking::default(),
             panels_hidden: BTreeSet::from(["tab:View/Phasing".to_string()]),
             hidden: BTreeSet::from(["Door".to_string()]),
-            profile: Some(Profile::Rev),
             scale: Scale::Team,
             compact: true,
         };

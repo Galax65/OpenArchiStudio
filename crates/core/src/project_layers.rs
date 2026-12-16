@@ -1,0 +1,195 @@
+//! Project layers are separate from material plies and the layers of imported CAD files.
+//! Keys survive renames. A drawing resolves its source view; paper has one independent combination.
+use crate::model::{Changed, Element, Guid, Id, Model};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Combination {
+    pub name: String,
+    pub hidden: BTreeSet<u32>,
+    pub locked: BTreeSet<u32>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    pub name: String,
+    pub folder: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalogue {
+    pub layers: BTreeMap<u32, Layer>,
+    pub combinations: BTreeMap<u32, Combination>,
+}
+impl Default for Catalogue {
+    fn default() -> Self {
+        let layers = [
+            (0, "General", ""),
+            (1, "Walls", "Building"),
+            (2, "Floors", "Building"),
+            (3, "Roofs", "Building"),
+            (4, "Stairs", "Building"),
+            (5, "Structure", "Building"),
+            (6, "Furniture", "Interior"),
+            (7, "Equipment", "Interior"),
+            (8, "Annotations", "Documentation"),
+            (9, "Drawings", "Documentation"),
+            (10, "Site", "Site"),
+            (11, "Zones", "Documentation"),
+        ]
+        .into_iter()
+        .map(|(id, name, folder)| (id, Layer { name: name.into(), folder: folder.into() }))
+        .collect();
+        let combinations = [
+            (0, "All layers", vec![]),
+            (1, "Working plans", vec![10]),
+            (2, "Structural plans", vec![6, 7, 10, 11]),
+            (3, "Furnishing plans", vec![3, 10, 11]),
+            (4, "Presentation", vec![8, 11]),
+        ]
+        .into_iter()
+        .map(|(id, name, hidden)| (id, Combination { name: name.into(), hidden: hidden.into_iter().collect(), locked: BTreeSet::new() }))
+        .collect();
+        Self { layers, combinations }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Book {
+    pub catalogue: Catalogue,
+    pub members: BTreeMap<Guid, u32>,
+    pub layout: u32,
+}
+impl Book {
+    pub fn is_default(&self) -> bool {
+        self.members.is_empty() && self.layout == 0 && self.catalogue == Catalogue::default()
+    }
+    pub fn validate(&self, m: &Model) -> Result<(), String> {
+        let c = &self.catalogue;
+        let mut names = BTreeSet::new();
+        if (0..=11).any(|k| !c.layers.contains_key(&k))
+            || c.layers.values().any(|l| l.name.trim().is_empty() || !names.insert(l.name.trim().to_lowercase()))
+        {
+            return Err("Missing standard layer or duplicate layer name".into());
+        }
+        names.clear();
+        if !c.combinations.contains_key(&0)
+            || !c.combinations.contains_key(&self.layout)
+            || c.combinations.iter().any(|(id, v)| {
+                v.name.trim().is_empty()
+                    || !names.insert(v.name.trim().to_lowercase())
+                    || (*id == 0 && (!v.hidden.is_empty() || !v.locked.is_empty()))
+                    || v.hidden.iter().chain(v.locked.iter()).any(|l| *l == 0 || !c.layers.contains_key(l))
+            })
+        {
+            return Err("Invalid layer combination or duplicate name".into());
+        }
+        if self.members.values().any(|l| !c.layers.contains_key(l))
+            || m.elements
+                .values()
+                .filter_map(crate::graphics::graphics_of_element)
+                .any(|g| !c.combinations.contains_key(&g.layer_combination))
+        {
+            return Err("This layer or combination is in use".into());
+        }
+        Ok(())
+    }
+}
+pub fn automatic(e: &Element) -> u32 {
+    match e.category() {
+        "wall" | "door" | "window" => 1,
+        "floor" | "ceiling" => 2,
+        "roof" => 3,
+        "stair" | "railing" | "ramp" => 4,
+        "column" | "beam" | "foundation" | "rebar" | "framing" => 5,
+        "component" | "furniture" => 6,
+        "pipe" | "duct" | "conduit" | "equipment" | "wire" => 7,
+        "text" | "note" | "dimension" | "tag" | "line" | "detail" | "region" | "annotation" | "grid" | "spot" | "leader" => 8,
+        "viewport" => 9,
+        "topography" | "toposolid" | "site" | "terrain" => 10,
+        "room" | "space" => 11,
+        _ => 0,
+    }
+}
+impl Model {
+    pub fn layer_owner(&self, id: Id) -> Id {
+        if matches!(self.elements.get(id), Some(Element::Window(_) | Element::Door(_))) { self.host_of(id).unwrap_or(id) } else { id }
+    }
+    pub fn project_layer(&self, id: Id) -> u32 {
+        let id = self.layer_owner(id);
+        self.project_layers.members.get(&self.guid(id)).copied().unwrap_or_else(|| self.elements.get(id).map_or(0, automatic))
+    }
+    pub fn layer_combination(&self, view: Id) -> u32 {
+        if self.sheet(view).is_some() {
+            self.project_layers.layout
+        } else {
+            crate::graphics::graphics_of(self, view).map_or(0, |g| g.layer_combination)
+        }
+    }
+    pub fn layer_state(&self, view: Id) -> Option<&Combination> {
+        self.project_layers.catalogue.combinations.get(&self.layer_combination(view))
+    }
+    pub fn layer_visible(&self, view: Id, id: Id) -> bool {
+        self.layer_state(view).is_none_or(|c| c.hidden.is_empty() || !c.hidden.contains(&self.project_layer(id)))
+    }
+}
+
+pub fn assignable(e: &Element) -> bool {
+    !matches!(e, Element::Sheet(_))
+        && crate::graphics::graphics_of_element(e).is_none()
+        && (crate::graphics::drawn(e.category()) || matches!(e, Element::Viewport(_) | Element::Component(_) | Element::Annotation(_)))
+}
+
+// Locks are scoped to the view in which the user is editing. Validate actual changes,
+// including deletions through hosts, before the engine commits its undo step.
+pub(crate) fn keep(s: &mut crate::engine::Session, before: &Model, first: Id, cmd: &str) -> Result<(), String> {
+    let (view, target) = s.layer_context;
+    let active = view.and_then(|id| before.layer_state(id));
+    if let Some(state) = active.filter(|c| !c.locked.is_empty())
+        && cmd != "layers"
+    {
+        let changed = match s.model.elements.changed_since(&before.elements) {
+            Changed::Ids(ids) => ids,
+            Changed::All => before.elements.keys().copied().collect(),
+        };
+        for id in changed {
+            if let Some(old) = before.elements.get(id)
+                && assignable(old)
+                && state.locked.contains(&before.project_layer(id))
+                && s.model.elements.get(id) != Some(old)
+            {
+                return Err(format!("Layer locked: {}", before.project_layers.catalogue.layers[&before.project_layer(id)].name));
+            }
+        }
+    }
+    if !s.model.project_layers.members.is_empty() && s.model.project_layers.members.keys().any(|g| s.model.elements.id(*g).is_none()) {
+        let m = s.model_mut();
+        m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
+    }
+    if view.is_none() || first >= s.model.next_id || cmd == "layers" {
+        return Ok(());
+    }
+    let mut add = Vec::new();
+    for id in first..s.model.next_id {
+        let Some(_) = s.model.elements.get(id).filter(|e| assignable(e)) else { continue };
+        if s.model.layer_owner(id) != id {
+            if active.is_some_and(|c| c.locked.contains(&s.model.project_layer(id))) {
+                return Err("Layer of host wall is locked".into());
+            }
+            continue;
+        }
+        let layer = target.filter(|k| s.model.project_layers.catalogue.layers.contains_key(k)).unwrap_or_else(|| s.model.project_layer(id));
+        if active.is_some_and(|c| c.locked.contains(&layer) || c.hidden.contains(&layer)) {
+            return Err(format!("Layer hidden or locked: {}", s.model.project_layers.catalogue.layers[&layer].name));
+        }
+        if target.is_some() {
+            add.push((s.model.guid(id), layer));
+        }
+    }
+    if !add.is_empty() {
+        s.model_mut().project_layers.members.extend(add);
+    }
+    Ok(())
+}

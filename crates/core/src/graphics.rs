@@ -708,6 +708,8 @@ impl From<Applied> for AppliedJson {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Graphics {
+    #[serde(skip_serializing_if = "is_zero_layer")]
+    pub layer_combination: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -780,6 +782,9 @@ pub struct Linework {
     pub style: Option<String>,
 }
 
+fn is_zero_layer(id: &u32) -> bool {
+    *id == 0
+}
 impl Graphics {
     pub fn is_default(&self) -> bool {
         *self == Graphics::default()
@@ -1367,6 +1372,7 @@ static LINKED: std::sync::LazyLock<Override> = std::sync::LazyLock::new(|| Overr
 /// What [`Look::with`] reads of the model besides its elements, and what it was given: a look kept with the model is of these.
 #[derive(Clone)]
 pub(crate) struct LookOf {
+    project_layers: crate::project_layers::Book,
     own: Graphics,
     phases: Vec<String>,
     phase_filters: BTreeMap<String, crate::phasing::PhaseFilter>,
@@ -1383,6 +1389,7 @@ impl LookOf {
     pub(crate) fn of(m: &Model, own: &Graphics) -> LookOf {
         LookOf {
             own: own.clone(),
+            project_layers: m.project_layers.clone(),
             phases: m.phases.clone(),
             phase_filters: m.phase_filters.clone(),
             phase_overrides: m.phase_overrides.clone(),
@@ -1400,6 +1407,7 @@ impl LookOf {
         self.families.is_of(&m.families)
             && self.types.is_of(&m.types)
             && self.own == *own
+            && self.project_layers == m.project_layers
             && self.halftone == m.halftone
             && self.phases == m.phases
             && self.phase_filters == m.phase_filters
@@ -1551,7 +1559,7 @@ impl Look {
     /// nothing in the project is phased, in an option, a mass or a link's.
     pub(crate) fn looks_at_each(m: &Model, own: &Graphics) -> bool {
         let linked = m.elements.keys().next_back().is_some_and(|id| crate::link::is_linked(*id));
-        !(own.draws_as_is() && !linked && !crate::phasing::any(m) && m.rare("mass").is_empty())
+        !(own.layer_combination == 0 && own.draws_as_is() && !linked && !crate::phasing::any(m) && m.rare("mass").is_empty())
     }
 
     /// What [`Look::with`] starts from: the view's own, before any element.
@@ -1841,6 +1849,16 @@ impl<'a> Each<'a> {
 
     /// What graphics `g` say of element `id`, `e`, written into `look`.
     fn put(&self, m: &Model, g: &Graphics, id: Id, e: &Element, look: &mut Into) {
+        if g.layer_combination != 0
+            && m.project_layers
+                .catalogue
+                .combinations
+                .get(&g.layer_combination)
+                .is_some_and(|c| !c.hidden.is_empty() && c.hidden.contains(&m.project_layer(id)))
+        {
+            look.hidden.insert(id);
+            return;
+        }
         let linked = crate::link::is_linked(id);
         let cat = category_of(m, e);
         if !drawn(cat) {

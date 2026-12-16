@@ -380,7 +380,7 @@ impl BimApp {
                     // Onto a second row where the view is narrower than the bar, never under the palettes beside it.
                     ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    if crate::style::archicad() {
+                    {
                         if self.sheet == Sheet::View3D && icon_button(ui, Icon::View3D, "Home View").clicked() {
                             self.home3d();
                         }
@@ -395,6 +395,7 @@ impl BimApp {
                         }
                         ui.separator();
                     }
+                    if let Some(view)=self.layer_view(){self.combination_picker(ui,view,128.);ui.separator();}
                     match (self.graphic_view(), self.sheet == Sheet::View3D) {
                         (Some(view), false) => self.scale_and_detail(ui, &view),
                         (_, true) => {

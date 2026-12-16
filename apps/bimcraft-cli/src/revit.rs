@@ -1,13 +1,13 @@
-//! Revit files (`.rvt`, `.rfa`) on the command line: `info` reads one with `bimcraft-rvt`, which is Apache-2.0 only (see
+//! Revit projects (`.rvt`) on the command line: `info` reads one with `bimcraft-rvt`, which is Apache-2.0 only (see
 //! docs/rvt-provenance.md) and so sits behind the `rvt` feature, and `open` imports one into the session as a new project.
 
 use bimcraft_core::engine::Session;
 use serde_json::Value;
 
-/// Whether a path names a Revit file: a project, a family, a template or a family template.
+/// Whether a path names a Revit file: a project or project template.
 pub fn is_revit(path: &str) -> bool {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    matches!(ext.as_str(), "rvt" | "rfa" | "rte" | "rft")
+    matches!(ext.as_str(), "rvt" | "rte")
 }
 
 #[cfg(not(feature = "rvt"))]

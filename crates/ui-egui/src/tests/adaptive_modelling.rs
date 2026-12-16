@@ -1089,15 +1089,15 @@ fn tab_in_a_dialog_over_the_modelling_view_moves_focus_to_the_next_field() {
 fn adaptive_tab_screenshots() {
     let Ok(folder) = std::env::var("BIMCRAFT_S3_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for profile in [crate::style::Profile::Rev, crate::style::Profile::BimCraft] {
+    for profile in [true, false] {
         for (look, theme, light_canvas) in [
             ("light", egui::ThemePreference::Light, false),
             ("dark", egui::ThemePreference::Dark, false),
             ("mixed", egui::ThemePreference::Dark, true),
         ] {
             let (mut h, ..) = super::family_temporary_hide::adaptive();
-            if profile == crate::style::Profile::BimCraft {
-                h.state_mut().profile = profile;
+            if !profile {
+                h.state_mut().compact = profile;
                 h.state_mut().docking = Default::default();
             }
             h.ctx.options_mut(|options| options.theme_preference = theme);

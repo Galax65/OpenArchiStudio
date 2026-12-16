@@ -477,7 +477,20 @@ impl<'a> Scene<'a> {
             near_components.truncate(MAX_COMPONENTS);
             for (_, id) in near_components {
                 let Some(Element::Component(c)) = m.elements.get(id) else { continue };
-                for ring in components.plan_rings(c) {
+                let rings = components.plan_rings(c);
+                if let Some(nodes) = object_nodes(c, rings.iter().flatten().copied()) {
+                    for (i, p) in nodes.into_iter().enumerate() {
+                        let kind = if i == 4 {
+                            Kind::Centre
+                        } else if i % 2 == 0 {
+                            Kind::Endpoint
+                        } else {
+                            Kind::Midpoint
+                        };
+                        s.points.push((p, kind, Some(id)));
+                    }
+                }
+                for ring in rings {
                     s.ring(&ring, Some(id));
                 }
                 for (mark, _) in m.component_marks(c) {
@@ -1282,6 +1295,30 @@ pub fn corner(prev: P2, last: P2, next: P2) -> Option<f64> {
     }
     let turn = norm(bearing(next - last) - bearing(last - prev));
     Some(180.0 - if turn > 180.0 { 360.0 - turn } else { turn })
+}
+
+/// Nine handles in local plan axes, left to right from the top. Use the actual
+/// transformed outlines, including mirrored instances and offset family origins.
+pub fn object_nodes(c: &crate::model::Component, points: impl Iterator<Item = P2>) -> Option<[P2; 9]> {
+    let (sin, cos) = c.angle.to_radians().sin_cos();
+    let x = P2(cos, sin);
+    let y = P2(-sin, cos);
+    let mut lo = P2(f64::INFINITY, f64::INFINITY);
+    let mut hi = P2(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in points {
+        let d = p - c.at;
+        let (u, v) = (d.dot(x), d.dot(y));
+        lo = P2(lo.0.min(u), lo.1.min(v));
+        hi = P2(hi.0.max(u), hi.1.max(v));
+    }
+    if ![lo.0, lo.1, hi.0, hi.1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    Some(std::array::from_fn(|i| {
+        let u = lo.0 + (hi.0 - lo.0) * (i % 3) as f64 / 2.0;
+        let v = hi.1 - (hi.1 - lo.1) * (i / 3) as f64 / 2.0;
+        c.at + x * u + y * v
+    }))
 }
 
 /// With a line before the last of `from`, the corner it makes with one going on in direction `d`.

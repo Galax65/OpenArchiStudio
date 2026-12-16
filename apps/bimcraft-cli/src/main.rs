@@ -23,8 +23,8 @@ const USAGE: &str = "USAGE:
       .bimc (the project; .bimt a template, which open starts a new project from), .ifc (IFC4), .glb (the 3D view's scene as glTF), .svg or .png (the lowest level's plan).
       Scripts may name a line `@name = ID {json}`; later values use `@name`, `$last`, `$-2` or a field such as `@walls.ids.0`.
       --highrise builds an original 20-storey performance sample (about 10,000 elements).
-  bimcraft-cli info FILE         levels, element counts, types and warnings of a project or an IFC file; of a Revit .rvt or
-                                 .rfa file, its release, last save, levels and element counts by category
+  bimcraft-cli info FILE         levels, element counts, types and warnings of a project or an IFC file; of a Revit .rvt
+                                 file, its release, last save, levels and element counts by category
   bimcraft-cli convert IN OUT    a project, an IFC file or a Revit .rvt file to .ifc, .glb, .svg, .png or .bimc
   bimcraft-cli commands          every command and its parameters
   bimcraft-cli central probe FOLDER
@@ -541,8 +541,10 @@ modify {"id":"$last","mark":"Entry"}"#,
             "BasicFileInfo",
             &bimcraft_rvt::fixture::basic_file_info(&bimcraft_rvt::fixture::Basic::default()),
         )]);
-        let family = revit_file("chair.rfa", &bytes);
-        let info: Value = serde_json::from_str(&cli_out(&["info", &family]).unwrap()).unwrap();
+        assert!(!crate::revit::is_revit("chair.rfa"));
+        assert!(!crate::revit::is_revit("chair.RFT"));
+        let project = revit_file("empty.rvt", &bytes);
+        let info: Value = serde_json::from_str(&cli_out(&["info", &project]).unwrap()).unwrap();
         assert_eq!(info["revit"]["release"], 2024);
         assert!(info["elements"]["error"].as_str().unwrap().contains("Formats/Latest"), "{info}");
         assert!(cli_out(&["info", "/no/such/file.rvt"]).unwrap_err().contains("/no/such/file.rvt"));

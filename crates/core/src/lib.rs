@@ -276,6 +276,7 @@ pub mod progress;
 pub mod project_info;
 #[cfg(test)]
 mod project_info_tests;
+pub mod project_layers;
 #[cfg(test)]
 mod pset_tests;
 pub mod publish;

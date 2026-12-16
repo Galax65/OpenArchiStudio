@@ -23,7 +23,7 @@ fn pick_new_host_is_a_contextual_action_and_one_undo() {
     assert_eq!(field(&h, id, "host"), before);
 }
 
-fn selected(profile: crate::style::Profile) -> (Harness<'static, BimApp>, Id) {
+fn selected(profile: bool) -> (Harness<'static, BimApp>, Id) {
     let mut h = harness(MODEL, 0.25, profile);
     let id = ids(&h, "window")[0];
     h.state_mut().selection = vec![id];
@@ -34,7 +34,7 @@ fn selected(profile: crate::style::Profile) -> (Harness<'static, BimApp>, Id) {
 
 #[test]
 fn pick_new_host_hover_cancel_and_invalid_click_leave_the_model_untouched() {
-    for profile in [crate::style::Profile::Rev, crate::style::Profile::BimCraft] {
+    for profile in [true, false] {
         let (mut h, _) = selected(profile);
         let before = Arc::clone(&h.state().session.model);
         let history = h.state().session.history().len();
@@ -54,7 +54,7 @@ fn pick_new_host_hover_cancel_and_invalid_click_leave_the_model_untouched() {
 #[test]
 fn pick_new_host_does_not_commit_a_preview_after_another_edit_or_view_change() {
     for change_view in [false, true] {
-        let (mut h, id) = selected(crate::style::Profile::Rev);
+        let (mut h, id) = selected(true);
         let host = field(&h, id, "host");
         press(&mut h, "Pick New Host");
         hover(&mut h, P2(3500.0, 3000.0));
@@ -74,7 +74,7 @@ fn pick_new_host_does_not_commit_a_preview_after_another_edit_or_view_change() {
 
 #[test]
 fn pick_new_host_is_disabled_outside_plans_or_for_pinned_openings() {
-    let (mut h, id) = selected(crate::style::Profile::Rev);
+    let (mut h, id) = selected(true);
     assert!(h.state().context_items().iter().flatten().any(|i| i.action == Action::PickNewHost && i.enabled));
     h.state_mut().exec("pin", &json!({"ids": [id]})).unwrap();
     assert!(h.state().context_items().iter().flatten().any(|i| i.action == Action::PickNewHost && !i.enabled));
@@ -85,7 +85,7 @@ fn pick_new_host_is_disabled_outside_plans_or_for_pinned_openings() {
 
 #[test]
 fn pick_new_host_cancels_when_the_selection_changes() {
-    let (mut h, _) = selected(crate::style::Profile::Rev);
+    let (mut h, _) = selected(true);
     press(&mut h, "Pick New Host");
     let before = Arc::clone(&h.state().session.model);
     h.state_mut().selection = ids(&h, "wall");
@@ -98,7 +98,7 @@ fn pick_new_host_cancels_when_the_selection_changes() {
 fn pick_new_host_screenshots() {
     let Ok(folder) = std::env::var("BIMCRAFT_REHOST_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for (profile, name) in [(crate::style::Profile::Rev, "rev"), (crate::style::Profile::BimCraft, "bimcraft")] {
+    for (profile, name) in [(true, "compact"), (false, "floating")] {
         for (theme, light_canvas, look) in
             [(egui::Theme::Light, false, "light"), (egui::Theme::Dark, false, "dark"), (egui::Theme::Dark, true, "light-canvas")]
         {
@@ -126,7 +126,7 @@ fn pick_new_host_screenshots() {
 
 #[test]
 fn pick_new_host_preview_and_click_agree_with_a_moved_family_origin() {
-    let (mut h, id) = selected(crate::style::Profile::Rev);
+    let (mut h, id) = selected(true);
     h.state_mut()
         .exec(
             "family",

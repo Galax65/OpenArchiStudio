@@ -578,9 +578,7 @@ impl BimApp {
                 let name = t(tab.name());
                 // Named apart from the ribbon's Schedules and the tree's Families, for screen readers and tests.
                 let what = tf("List {}", &[name]);
-                let font = TextStyle::Small.resolve(ui.style()).clone();
-                let text = (on && !crate::style::archicad()).then(|| ui.painter().layout_no_wrap(name.to_string(), font, pal().text));
-                let width = 26.0 + text.as_ref().map_or(0.0, |g| g.size().x + 6.0);
+                let width = 28.0;
                 let sense = if tab.ready() { Sense::click() } else { Sense::hover() };
                 let (rect, r) = ui.allocate_exact_size(vec2(width, 24.0), sense);
                 r.widget_info(|| WidgetInfo::selected(WidgetType::Button, tab.ready(), on, &what));
@@ -603,9 +601,6 @@ impl BimApp {
                 };
                 let icon = Rect::from_center_size(rect.left_center() + vec2(13.0, 0.0), vec2(16.0, 16.0));
                 icons::paint(p, tab.icon(), icon, ink);
-                if let Some(g) = text {
-                    p.galley(rect.left_center() + vec2(24.0, -g.size().y / 2.0), g, pal().accent_ink);
-                }
                 let r = if tab.ready() { r.on_hover_text(&what) } else { r.on_hover_text(t("Coming in a later version")) };
                 if r.clicked() {
                     self.browser_tab = tab;
@@ -634,13 +629,7 @@ impl BimApp {
                     if !self.browser_find.is_empty() && icon_button(ui, Icon::Close, "Clear the Search").clicked() {
                         self.browser_find.clear();
                     }
-                    let hint = if focused {
-                        String::new()
-                    } else if crate::style::archicad() {
-                        t("Search Project Map…").to_string()
-                    } else {
-                        t("Search…").to_string()
-                    };
+                    let hint = if focused { String::new() } else { t("Search Project Map…").to_string() };
                     let edit = TextEdit::singleline(&mut self.browser_find)
                         .id(id)
                         .hint_text(hint)
@@ -1593,7 +1582,7 @@ impl BimApp {
         let mut out = Vec::new();
         if wants(Tab::Views) {
             let browser = &self.session.model.browser;
-            if crate::style::archicad() && tab == Tab::All && browser.mode.is_parameters() && browser.views.scheme.is_none() {
+            if tab == Tab::All && browser.mode.is_parameters() && browser.views.scheme.is_none() {
                 // Use the project map only for the default grouping. A custom scheme or manual folder owns its name and order.
                 for mut group in org::organize(&self.session.model, OrgTree::Views) {
                     let mut ceilings = false;
@@ -1646,7 +1635,7 @@ impl BimApp {
             out.push(scans);
         }
         // Keeping to one kind, its group is all there is: what's in it, without it.
-        if tab == Tab::All && crate::style::archicad() {
+        if tab == Tab::All {
             return vec![Node::group(&self.session.model.name, true, out)];
         }
         if tab != Tab::All && out.len() == 1 {

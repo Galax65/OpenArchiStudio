@@ -136,6 +136,7 @@ impl BimApp {
     /// phase, which leaves no value. A status chosen on the Renovation palette overrides the view's: what is drawn is
     /// made, and taken down, in the phases of that status over the phase the view shows.
     pub(crate) fn made_in(&mut self) {
+        self.session.layer_context = (self.layer_id(), self.tool_layer());
         let m = &self.session.model;
         let own = self.graphics_now();
         let g = own.resolved(m);

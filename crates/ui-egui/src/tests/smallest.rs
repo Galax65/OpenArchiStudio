@@ -5,7 +5,6 @@ use egui::{Rect, Shape, pos2, vec2};
 
 use super::titlebar::own;
 use super::*;
-use crate::style::Profile;
 use crate::window::MIN_SIZE;
 
 fn least() -> egui::Vec2 {
@@ -32,13 +31,12 @@ fn cards(h: &Harness<BimApp>) -> Vec<Rect> {
 }
 
 /// The looks the window is laid out in: each profile in the Floating and Compact layouts.
-const LOOKS: [(bool, Profile); 4] = [(false, Profile::BimCraft), (true, Profile::BimCraft), (false, Profile::Rev), (true, Profile::Rev)];
+const LOOKS: [bool; 2] = [true, false];
 
 /// The window brought down to the least a window can be: from the start, or from a bigger one the palettes were sized in.
-fn at_the_least((compact, profile): (bool, Profile), from_bigger: bool) -> Harness<'static, BimApp> {
+fn at_the_least(compact: bool, from_bigger: bool) -> Harness<'static, BimApp> {
     let mut h = own(BOX);
     h.state_mut().compact = compact;
-    h.state_mut().profile = profile;
     if from_bigger {
         h.run();
     } else {
@@ -106,61 +104,6 @@ fn the_title_stays_between_the_quick_access_and_the_caption_buttons_whatever_the
             if name == "House" && size.x > 1000.0 {
                 assert!((title.center().x - size.x / 2.0).abs() < 1.0, "a title that fits is in the window's middle: {said}");
             }
-        }
-    }
-}
-
-#[test]
-fn the_tab_just_picked_is_in_view_though_the_tabs_run_past_the_window() {
-    // The ribbon's tabs: BIMCraft has none.
-    {
-        let profile = Profile::Rev;
-        let mut h = own(BOX);
-        h.state_mut().profile = profile;
-        h.set_size(least());
-        h.run();
-        let in_view = |h: &Harness<BimApp>, label: &str| {
-            let (tab, fold) = (h.get_by_label(label).rect(), h.get_by_label("Minimize the Ribbon").rect());
-            assert!(
-                tab.left() >= 0.0 && tab.right() <= fold.left(),
-                "`{label}` {tab:?} is in the tabs, which run to where the fold button {fold:?} starts ({profile:?})"
-            );
-        };
-        // A tab far along the row.
-        h.state_mut().tab = crate::Tab::Manage;
-        h.run();
-        h.run();
-        in_view(&h, "Manage");
-        // And a tool's contextual tab, which comes after them all.
-        h.state_mut().tab = crate::Tab::Architecture;
-        h.run();
-        tool(&mut h, "Wall");
-        h.run();
-        in_view(&h, "Modify | Place Wall");
-    }
-}
-
-#[test]
-fn the_options_bar_stays_clear_of_the_zoom_buttons_and_inside_the_window_at_the_least_a_window_can_be() {
-    for profile in [Profile::BimCraft, Profile::Rev] {
-        let mut h = own(BOX);
-        h.state_mut().profile = profile;
-        h.set_size(least());
-        h.run();
-        tool(&mut h, "Wall");
-        h.run();
-        // The bar itself, and each of its fields, are in the window; none of the view's zoom buttons is under any of them.
-        let bar = h.state().options_rect;
-        let w = window(least());
-        assert!(w.contains_rect(bar), "the bar {bar:?} is off the window ({profile:?})");
-        for (label, role) in [("Height:", Role::Label), ("Location Line:", Role::Label), ("Chain", Role::CheckBox)] {
-            let r = h.get_by_role_and_label(role, label).rect();
-            assert!(bar.contains_rect(r), "`{label}` {r:?} is out of the bar {bar:?} ({profile:?})");
-        }
-        for label in ["Zoom to Fit", "Zoom In", "Zoom Out"] {
-            let button = h.get_by_label(label).rect();
-            assert!(!button.intersect(bar).is_positive(), "`{label}` {button:?} is under the Options Bar {bar:?} ({profile:?})");
-            assert!(w.contains_rect(button), "`{label}` {button:?} is off the window ({profile:?})");
         }
     }
 }

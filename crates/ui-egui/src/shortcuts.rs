@@ -151,20 +151,16 @@ impl Category {
 /// The built-in starting sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
-    BimCraft,
-    Revit,
     Archicad,
     Empty,
     Custom,
 }
 
 impl Profile {
-    pub const CHOICES: [Profile; 4] = [Profile::BimCraft, Profile::Revit, Profile::Archicad, Profile::Empty];
+    pub const CHOICES: [Profile; 2] = [Profile::Archicad, Profile::Empty];
 
     pub fn code(self) -> &'static str {
         match self {
-            Profile::BimCraft => "bimcraft",
-            Profile::Revit => "revit",
             Profile::Archicad => "archicad",
             Profile::Empty => "empty",
             Profile::Custom => "custom",
@@ -173,8 +169,6 @@ impl Profile {
 
     pub fn from_code(code: &str) -> Option<Profile> {
         match code.to_ascii_lowercase().as_str() {
-            "bimcraft" => Some(Profile::BimCraft),
-            "revit" => Some(Profile::Revit),
             "archicad" => Some(Profile::Archicad),
             "empty" => Some(Profile::Empty),
             "custom" => Some(Profile::Custom),
@@ -184,9 +178,7 @@ impl Profile {
 
     pub fn name(self) -> &'static str {
         match self {
-            Profile::BimCraft => "BIMCraft",
-            Profile::Revit => "Revit-like",
-            Profile::Archicad => "Archicad-like",
+            Profile::Archicad => "Archicad",
             Profile::Empty => "Empty",
             Profile::Custom => "Custom",
         }
@@ -288,7 +280,7 @@ impl PresetChoice {
     /// a set that has no starting set of its own.
     pub fn for_profile(profile: Profile) -> PresetChoice {
         match profile {
-            Profile::Custom => PresetChoice::BuiltIn(Profile::BimCraft),
+            Profile::Custom => PresetChoice::BuiltIn(Profile::Archicad),
             p => PresetChoice::BuiltIn(p),
         }
     }
@@ -540,6 +532,7 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.edit.rotate_copy", msg!("Rotate a Copy"), Category::Edit, ActionKind::Tool, "Rotate a Copy"),
     ("ui.edit.mirror", msg!("Mirror About Line"), Category::Edit, ActionKind::Tool, "Mirror About Line"),
     ("ui.edit.mirror_copy", msg!("Mirror a Copy"), Category::Edit, ActionKind::Tool, "Mirror a Copy"),
+    ("ui.view.layers", msg!("Layers"), Category::View, ActionKind::Dialog, "Layers"),
     ("ui.edit.element_settings", msg!("Element Settings"), Category::Edit, ActionKind::Dialog, "Element Settings"),
     ("ui.view.home", "Home", Category::View, ActionKind::Immediate, "Home"),
     ("ui.view.zoom_fit", "Zoom to Fit", Category::View, ActionKind::Immediate, "Zoom to Fit"),
@@ -614,7 +607,7 @@ const DEFAULT_CHORDS: &[(&str, &[&str])] = &[
     ("ui.view.alignment_guides", &["F8"]),
 ];
 
-/// The Archicad-like profile's extra chords, and its `Ctrl+D` for Move.
+/// The Archicad profile's extra chords, and its `Ctrl+D` for Move.
 const ARCHICAD_CHORDS: &[(&str, &[&str])] = &[
     ("cmd.move", &["Ctrl+D"]),
     ("cmd.rotate", &["Ctrl+E"]),
@@ -624,6 +617,7 @@ const ARCHICAD_CHORDS: &[(&str, &[&str])] = &[
     ("Create Group", &["Ctrl+G"]),
     ("Ungroup", &["Ctrl+Shift+G"]),
     ("ui.edit.element_settings", &["Ctrl+T"]),
+    ("ui.view.layers", &["Ctrl+L"]),
     ("ui.view.last_plan", &["F2"]),
     ("ui.view.last_3d", &["F3"]),
     ("ui.view.perspective", &["Shift+F3"]),
@@ -1645,6 +1639,19 @@ impl Config {
                     PresetChoice::User(name) => presets.iter().any(|p| &p.name == name),
                 })
                 .map(|c| c.key());
+            // Older versions saved every binding even without user changes. Only migrate
+            // untouched built-ins. An edited set (including a named preset) stays custom.
+            let legacy_count = match obj.get("profile").and_then(Value::as_str) {
+                Some("bimcraft") => Some(DEFAULT_CHORDS.len()),
+                Some("revit") => Some(10),
+                _ => None,
+            };
+            if let Some(count) = legacy_count
+                && active_preset.is_none()
+                && bindings == Shortcuts::initial(Profile::Archicad, &DEFAULT_CHORDS[..count], false).to_config().bindings
+            {
+                return Config { presets, ..Config::defaults(Profile::Archicad) };
+            }
             return Config { version: 2, profile, bindings, active_preset, presets };
         }
         // The old format: key -> English action name. Each becomes a sequence over the base profile.
@@ -1672,7 +1679,7 @@ impl Config {
 
 impl Default for Config {
     fn default() -> Config {
-        Config::defaults(Profile::BimCraft)
+        Config::defaults(Profile::Archicad)
     }
 }
 
@@ -1688,7 +1695,7 @@ pub struct Shortcuts {
 
 impl Default for Shortcuts {
     fn default() -> Self {
-        Shortcuts::defaults(Profile::BimCraft)
+        Shortcuts::defaults(Profile::Archicad)
     }
 }
 
@@ -1696,10 +1703,13 @@ impl Shortcuts {
     /// The starting bindings of `profile`, from the registry's sequences and the profile's chords.
     pub fn defaults(profile: Profile) -> Shortcuts {
         let chords: &[(&str, &[&str])] = match profile {
-            Profile::BimCraft | Profile::Archicad => DEFAULT_CHORDS,
-            Profile::Revit => &DEFAULT_CHORDS[..10],
+            Profile::Archicad => DEFAULT_CHORDS,
             Profile::Empty | Profile::Custom => &[],
         };
+        Self::initial(profile, chords, profile == Profile::Archicad)
+    }
+
+    fn initial(profile: Profile, chords: &[(&str, &[&str])], overrides: bool) -> Shortcuts {
         let mut s = Shortcuts {
             profile,
             by_action: BTreeMap::new(),
@@ -1731,7 +1741,7 @@ impl Shortcuts {
                 }
             }
         }
-        if profile == Profile::Archicad {
+        if overrides {
             for (action, specs) in ARCHICAD_CHORDS {
                 if let Some(id) = registry().resolve(action) {
                     for spec in *specs {
@@ -1946,7 +1956,7 @@ impl Shortcuts {
 
     pub fn from_config(config: &Config) -> Shortcuts {
         if config.version != 2 {
-            return Shortcuts::defaults(Profile::BimCraft);
+            return Shortcuts::defaults(Profile::Archicad);
         }
         let mut s = Shortcuts::empty(config.profile);
         for (action, keys) in &config.bindings {
@@ -1984,31 +1994,7 @@ pub fn defaults_for_action(profile: Profile, id: &str) -> Vec<Binding> {
         static DEFAULTS: OnceLock<Shortcuts> = OnceLock::new();
         return DEFAULTS.get_or_init(|| Shortcuts::defaults(profile)).bindings(id).to_vec();
     }
-    let Some(def) = registry().get(id) else { return Vec::new() };
-    if !def.kind.bindable() || profile == Profile::Empty || profile == Profile::Custom {
-        return Vec::new();
-    }
-    let mut out: Vec<Binding> = def.defaults.iter().filter_map(|s| parse_binding(s).ok()).collect();
-    let chord_sets: &[&[(&str, &[&str])]] = match profile {
-        Profile::BimCraft => &[DEFAULT_CHORDS],
-        Profile::Archicad => &[],
-        Profile::Revit => &[&DEFAULT_CHORDS[..10]],
-        Profile::Empty | Profile::Custom => &[],
-    };
-    for set in chord_sets {
-        for (action, specs) in *set {
-            if *action == id || registry().resolve(action).as_deref() == Some(id) {
-                for spec in *specs {
-                    if let Ok(b) = parse_binding(spec)
-                        && !out.contains(&b)
-                    {
-                        out.push(b);
-                    }
-                }
-            }
-        }
-    }
-    out
+    Vec::new()
 }
 
 /// The live bindings, for the ribbon tooltips that are drawn without the app at hand.
@@ -2754,19 +2740,6 @@ impl BimApp {
         self.shortcuts_dialog.preset_note = Some(tf("Preset “{}” deleted.", &[name]));
     }
 
-    /// Follow the layout only for untouched defaults. Named presets and hand-edited bindings stay in charge.
-    pub(crate) fn follow_layout_shortcuts(&mut self, entering: bool) {
-        let (from, to) = if entering { (Profile::BimCraft, Profile::Archicad) } else { (Profile::Archicad, Profile::BimCraft) };
-        if self.shortcuts.profile != from
-            || self.active_shortcut_preset.is_some()
-            || self.shortcuts.to_config().bindings != Config::defaults(from).bindings
-        {
-            return;
-        }
-        self.shortcuts = Shortcuts::defaults(to);
-        publish(&self.shortcuts);
-    }
-
     fn apply_shortcuts(&mut self) {
         self.shortcuts = self.shortcuts_dialog.pending.clone();
         self.active_shortcut_preset = self.shortcuts_dialog.active_preset.clone();
@@ -2849,13 +2822,12 @@ impl BimApp {
                 self.rotate_copy = false;
                 self.execute_shortcut_action("Rotate")
             }
+            "ui.view.layers" => {
+                self.layer_settings();
+                true
+            }
             "ui.edit.element_settings" => {
-                if self.type_subject().is_some() {
-                    self.edit_type();
-                } else {
-                    self.show_palette(crate::dock::Palette::Properties, true);
-                    self.docking.activate(crate::dock::Palette::Properties);
-                }
+                self.open_element_settings();
                 true
             }
             "ui.view.plan" => {
@@ -4161,21 +4133,19 @@ mod tests {
             let action = registry().get(&format!("cmd.{}", c.id)).unwrap();
             assert_eq!(action.label, c.label, "cmd.{}", c.id);
         }
-        let s = Shortcuts::defaults(Profile::BimCraft);
+        let s = Shortcuts::defaults(Profile::Archicad);
         assert_ne!(s.source("cmd.conduit"), "cantchanged", "Conduit is a tool");
         assert_eq!(s.source("cmd.conduit_fill"), "cantchanged", "Conduit Fill needs parameters");
     }
 
     #[test]
-    fn the_bimcraft_profile_has_home_on_ctrl_d_ctrl_u_free_and_f8_for_the_guides() {
-        let s = Shortcuts::defaults(Profile::BimCraft);
-        assert_eq!(s.binding_owner(parse_binding("Ctrl+D").unwrap()).map(|s| s.to_string()), Some("ui.view.home".to_string()));
+    fn the_archicad_profile_has_move_on_ctrl_d_ctrl_u_free_and_f8_for_the_guides() {
+        let s = Shortcuts::defaults(Profile::Archicad);
         assert!(s.binding_owner(parse_binding("Ctrl+U").unwrap()).is_none());
         let guides = registry().resolve("ui.view.alignment_guides").unwrap();
         assert!(s.bindings(&guides).contains(&parse_binding("F8").unwrap()));
         assert!(!s.bindings(&guides).contains(&parse_binding("F11").unwrap()));
-        let archicad = Shortcuts::defaults(Profile::Archicad);
-        assert_eq!(archicad.binding_owner(parse_binding("Ctrl+D").unwrap()).map(|s| s.to_string()), Some("cmd.move".to_string()));
+        assert_eq!(s.binding_owner(parse_binding("Ctrl+D").unwrap()).map(|x| x.as_ref()), Some("cmd.move"));
     }
 
     #[test]
@@ -4250,7 +4220,7 @@ mod tests {
 
     #[test]
     fn markdown_lists_every_action_and_every_active_binding_in_two_columns() {
-        let mut s = Shortcuts::defaults(Profile::BimCraft);
+        let mut s = Shortcuts::defaults(Profile::Archicad);
         let id = registry().resolve("cmd.beam").unwrap();
         s.add_binding(&id, parse_binding("Ctrl+Alt+B").unwrap(), true).unwrap();
         let md = markdown(&s, &MarkdownOptions { include_date: false, ..MarkdownOptions::default() });
@@ -4277,12 +4247,12 @@ mod tests {
 
     #[test]
     fn a_preset_snapshots_a_set_and_reads_back() {
-        let mut s = Shortcuts::defaults(Profile::BimCraft);
+        let mut s = Shortcuts::defaults(Profile::Archicad);
         let id = registry().resolve("cmd.wall").unwrap();
         s.add_binding(&id, parse_binding("Ctrl+Shift+W").unwrap(), true).unwrap();
         let preset = ShortcutPreset::from_shortcuts("  Work  ", &s).unwrap();
         assert_eq!(preset.name, "Work");
-        assert_eq!(preset.base, Profile::BimCraft);
+        assert_eq!(preset.base, Profile::Archicad);
         assert_eq!(preset.to_shortcuts().to_config().bindings, s.to_config().bindings);
         assert_eq!(ShortcutPreset::from_json(&preset.to_json()), Some(preset));
         assert!(ShortcutPreset::from_shortcuts("   ", &s).is_none());
@@ -4291,11 +4261,11 @@ mod tests {
 
     #[test]
     fn settings_keep_the_presets_and_drop_the_broken_ones() {
-        let base = Config::defaults(Profile::BimCraft);
+        let base = Config::defaults(Profile::Archicad);
         let mut config = base.clone();
         config.presets.push(ShortcutPreset {
             name: "Work".into(),
-            base: Profile::BimCraft,
+            base: Profile::Archicad,
             bindings: vec![("cmd.wall".into(), vec!["WA".into()])],
         });
         config.active_preset = Some("Work".into());
@@ -4316,8 +4286,8 @@ mod tests {
 
     #[test]
     fn a_built_in_preset_and_a_users_preset_of_that_name_are_told_apart() {
-        assert_eq!(PresetChoice::BuiltIn(Profile::Revit).key(), "builtin:revit");
-        assert_eq!(PresetChoice::from_key("builtin:revit"), Some(PresetChoice::BuiltIn(Profile::Revit)));
+        assert_eq!(PresetChoice::BuiltIn(Profile::Archicad).key(), "builtin:archicad");
+        assert_eq!(PresetChoice::from_key("builtin:archicad"), Some(PresetChoice::BuiltIn(Profile::Archicad)));
         assert_eq!(PresetChoice::from_key("Work"), Some(PresetChoice::User("Work".into())));
         assert_eq!(PresetChoice::from_key("builtin:custom"), None);
         assert!(builtin_named("revit-like").is_some());

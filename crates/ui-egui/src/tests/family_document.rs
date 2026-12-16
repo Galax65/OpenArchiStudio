@@ -18,7 +18,7 @@ fn associate(h: &mut Harness<BimApp>, label: &str) {
 
 #[test]
 fn conventional_family_opens_as_a_document_in_both_profiles() {
-    for profile in [crate::style::Profile::Rev, crate::style::Profile::BimCraft] {
+    for profile in [true, false] {
         let mut h = harness("", 0.25, profile);
         h.set_size(vec2(1600.0, 800.0));
         h.state_mut().edit_family("Table");

@@ -66,25 +66,25 @@ pub const LIGHT: Palette = Palette {
     accent: rgb(0x2678DA),
     accent_ink: rgb(0x2064B5),
     hover: rgb(0x5B9BE6),
-    select_fill: rgb(0xD6E6FA),
+    select_fill: rgb(0xC9E8FF),
     hover_fill: rgb(0xE2EAF6),
     text: rgb(0x262A32),
     muted: rgb(0x636873),
     icon: rgb(0x3A404C),
-    panel: rgb(0xFAFBFC),
-    bar: rgb(0xECEEF2),
-    control: rgb(0xE0E3E9),
-    border: rgb(0xD0D4DC),
+    panel: rgb(0xEFEFEF),
+    bar: rgb(0xE2E2E2),
+    control: rgb(0xFFFFFF),
+    border: rgb(0xBEBEBE),
     error: rgb(0xCC2020),
     context: rgb(0x15803D),
     context_fill: rgb(0xDCFCE7),
     on_context: rgb(0xFFFFFF),
     surface: rgb(0xFFFFFF),
     desk: rgb(0xD4D4D4),
-    app_bar: rgb(0x343840),
-    app_bar_text: rgb(0xE6EAF2),
-    app_bar_muted: rgb(0xBEC3CB),
-    app_bar_hover: rgb(0x4A4F59),
+    app_bar: rgb(0xF0F3F8),
+    app_bar_text: rgb(0x22272B),
+    app_bar_muted: rgb(0x505962),
+    app_bar_hover: rgb(0xD8DEE5),
     shadow: Color32::from_rgba_premultiplied(9, 10, 12, 46),
 };
 
@@ -339,9 +339,6 @@ thread_local! {
     static GROUND: Cell<Option<Color32>> = const { Cell::new(None) };
     /// Whether this frame lays the window out flush (Compact) rather than in cards (Floating).
     static COMPACT: Cell<bool> = const { Cell::new(false) };
-    static ARCHICAD: Cell<bool> = const { Cell::new(false) };
-    /// Whether this frame wears the Rev profile.
-    static REV: Cell<bool> = const { Cell::new(false) };
     /// The colours this frame is drawn in (`palette`), set by `follow`.
     static CURRENT: Cell<Palette> = const { Cell::new(LIGHT) };
     /// Whether what's drawn now is on the dark app bar, where icons are light.
@@ -502,41 +499,6 @@ impl GuideStyle {
     }
 }
 
-/// The window's tools and palette layout, independent of theme and project.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Profile {
-    #[default]
-    BimCraft,
-    Rev,
-    Archicad,
-}
-
-impl Profile {
-    pub const ALL: [Profile; 3] = [Profile::BimCraft, Profile::Rev, Profile::Archicad];
-
-    /// Its name, which is its label too: a name, so never translated.
-    pub fn name(self) -> &'static str {
-        match self {
-            Profile::BimCraft => "BIMCraft",
-            Profile::Rev => "Rev",
-            Profile::Archicad => "Archicad",
-        }
-    }
-
-    /// What the settings file keeps.
-    pub fn code(self) -> &'static str {
-        match self {
-            Profile::BimCraft => "bimcraft",
-            Profile::Rev => "rev",
-            Profile::Archicad => "archicad",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Profile> {
-        Profile::ALL.into_iter().find(|p| p.code() == code)
-    }
-}
-
 /// How the window is drawn beyond the theme: what the user kept on the View tab and in Settings.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Look {
@@ -544,7 +506,6 @@ pub struct Look {
     pub light_canvas: bool,
     /// The cards sit flush and square (Compact) rather than floating.
     pub compact: bool,
-    pub profile: Profile,
     /// A preset's colours when dark, and the user's accent.
     pub scheme: Scheme,
     pub accent: Option<[u8; 3]>,
@@ -562,8 +523,6 @@ pub fn follow(ctx: &Context, look: Look) {
     CANVAS_DARK.with(|d| d.set(ground.map_or(dark() && !look.light_canvas, |g| ink_on(g) == Color32::WHITE)));
     GROUND.with(|g| g.set(ground));
     COMPACT.with(|c| c.set(look.compact));
-    ARCHICAD.with(|a| a.set(look.profile == Profile::Archicad));
-    REV.with(|r| r.set(look.profile == Profile::Rev));
     CURRENT.with(|c| c.set(palette(dark(), look)));
     // The widgets' look is the context's, set for both themes: again only when the look changes (the profile, the colours).
     let styled = egui::Id::new("styled-look");
@@ -575,18 +534,9 @@ pub fn follow(ctx: &Context, look: Look) {
     SEMIBOLD_ON.with(|s| s.set(semibold));
 }
 
-pub fn archicad() -> bool {
-    ARCHICAD.with(Cell::get)
-}
-
 /// Whether this frame is laid out flush: the Compact layout.
 pub fn compact() -> bool {
     COMPACT.with(Cell::get)
-}
-
-/// Whether this frame wears the Rev profile.
-pub fn rev() -> bool {
-    REV.with(Cell::get)
 }
 
 /// The gap round the cards: none in the Compact layout.
@@ -681,7 +631,7 @@ fn fonts() -> FontDefinitions {
 pub fn apply(ctx: &Context) {
     ctx.set_fonts(fonts());
     ctx.options_mut(|o| {
-        o.theme_preference = ThemePreference::System;
+        o.theme_preference = ThemePreference::Light;
         o.fallback_theme = Theme::Light;
         tessellation(o);
     });
@@ -860,7 +810,7 @@ mod tests {
     /// rows draw `select_fill`, `hover` and `accent_ink`. Only the drawing asked for deeper ones, and those are `CANVAS_LIGHT`'s.
     #[test]
     fn the_light_interface_keeps_its_tints() {
-        assert_eq!((LIGHT.accent_ink, LIGHT.hover, LIGHT.select_fill), (rgb(0x2064B5), rgb(0x5B9BE6), rgb(0xD6E6FA)));
+        assert_eq!((LIGHT.accent_ink, LIGHT.hover, LIGHT.select_fill), (rgb(0x2064B5), rgb(0x5B9BE6), rgb(0xC9E8FF)));
     }
 
     /// What the drawing paints on its paper, from the canvas's palette: what a click would pick (hover) and what is picked are

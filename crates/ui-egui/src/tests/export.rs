@@ -258,9 +258,9 @@ fn pdf_creator_and_producer_can_be_set_omitted_and_reset_in_the_dialog() {
 fn pdf_settings_screenshots() {
     let Ok(folder) = std::env::var("BIMCRAFT_PDF_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    for profile in crate::style::Profile::ALL {
+    for profile in [true, false] {
         for (dark, light_canvas, look) in [(false, false, "light"), (true, false, "dark"), (true, true, "dark-light-canvas")] {
-            let mut h = if profile == crate::style::Profile::Rev { app(SAMPLE) } else { bimcraft(SAMPLE) };
+            let mut h = if profile { app(SAMPLE) } else { bimcraft(SAMPLE) };
             h.ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
             h.state_mut().light_canvas = light_canvas;
             h.key_press_modifiers(Modifiers::COMMAND, Key::P);

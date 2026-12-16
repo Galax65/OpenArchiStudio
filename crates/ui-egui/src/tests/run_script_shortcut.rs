@@ -8,7 +8,7 @@ use crate::shortcuts::{
 
 #[test]
 fn the_two_run_script_actions_have_distinct_ids_labels_and_hints() {
-    publish(&Shortcuts::defaults(Profile::BimCraft));
+    publish(&Shortcuts::defaults(Profile::Archicad));
     let manage = registry().get("ui.manage.run_script").expect("Manage > Macros > Run Script is an action");
     assert_eq!(manage.label, "Run Script");
     assert_eq!(manage.category, Category::Manage);
@@ -20,7 +20,7 @@ fn the_two_run_script_actions_have_distinct_ids_labels_and_hints() {
     assert_eq!(registry().by_label("Run Script").map(|a| a.id.to_string()), Some("ui.manage.run_script".to_string()));
     assert_eq!(registry().by_label("Run PyAddin Script").map(|a| a.id.to_string()), Some("ui.pyaddins.run_script".to_string()));
     assert_eq!(registry().actions().iter().filter(|a| a.label == "Run Script").count(), 1);
-    let set = Shortcuts::defaults(Profile::BimCraft);
+    let set = Shortcuts::defaults(Profile::Archicad);
     assert_eq!(set.hints("ui.manage.run_script", 2), ["RS"]);
     assert!(set.hints("ui.pyaddins.run_script", 2).is_empty(), "PyAddins starts with no shortcut");
     assert!(tip_with_shortcuts("Run Script", "tip").ends_with("(RS)"));
@@ -81,7 +81,7 @@ fn the_macros_button_tooltip_shows_rs() {
 
 #[test]
 fn old_legacy_run_script_ids_and_names_move_to_the_macros_action() {
-    let base = Config::defaults(Profile::BimCraft);
+    let base = Config::defaults(Profile::Archicad);
     let version_two = json!({
         "version": 2,
         "profile": "custom",

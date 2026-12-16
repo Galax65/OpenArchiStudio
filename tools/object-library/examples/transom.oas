@@ -1,0 +1,21 @@
+object("Transom", "window")
+Width = length(1500)
+Height = length(1700)
+Sill = length(900)
+Frame = length(55)
+Depth = length(80)
+Head = length(350)
+Finish = material("Timber")
+
+left = -Width / 2
+front = -Depth / 2
+span = Width - Frame * 2
+surface(Finish)
+for i in range(2):
+    box(left + i * (Width - Frame), front, 0, Frame, Depth, Height)
+    box(left + Frame, front, i * (Height - Frame), span, Depth, Frame)
+box(left + Frame, front, Height - Head, span, Depth, Frame)
+surface("Glass")
+box(left + Frame, -3, Frame, span, 6, Height - Head - Frame)
+box(left + Frame, -3, Height - Head + Frame, span, 6, Head - Frame * 2)
+line(left + Frame, 0, Width / 2 - Frame, 0)

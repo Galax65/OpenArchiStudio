@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::TryRecvError;
 
 use bimcraft_i18n::msg;
-use bimcraft_plugin::{Broken, Entry, Level, Plugin, Plugins, RibbonTab, Status, UpdateRecord, UpdateSettings, update};
+use bimcraft_plugin::{Broken, Entry, Level, Plugin, Plugins, Status, UpdateRecord, UpdateSettings, update};
 use egui::{Align, Context, Id as UiId, Label, Layout, RichText, ScrollArea, Ui};
 
 use crate::markdown::{self, Document};
@@ -404,11 +404,6 @@ impl BimApp {
         if matches!(self.tab, Tab::Plugin(_)) {
             self.tab = Tab::Architecture;
         }
-    }
-
-    /// What a plugin tab is called: its manifest's name, or the common Plugins section for one that declared none.
-    pub(crate) fn plugin_tab_name(&self, tab: &RibbonTab) -> String {
-        tab.name.clone().unwrap_or_else(|| t("Plugins").to_string())
     }
 
     /// A plugin tab's panels: each of its functions a button, which runs it with no parameters. A function that answers

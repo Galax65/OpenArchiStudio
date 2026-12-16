@@ -33,7 +33,7 @@ fn project() -> Harness<'static, BimApp> {
     let mut s = Session::new();
     s.script(PROJECT).unwrap();
     let mut app = BimApp::new(s);
-    (app.profile, app.docking) = (crate::style::Profile::Rev, crate::dock::Docking::revit());
+    app.compact = true;
     let mut h = Harness::builder()
         .with_size([1600.0, 1100.0])
         .with_max_steps(32)

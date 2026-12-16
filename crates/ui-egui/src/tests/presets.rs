@@ -6,7 +6,6 @@ use egui_kittest::kittest::NodeT;
 use super::*;
 use crate::dock::{Docking, Palette, Side, Target};
 use crate::presets::{MOST_PANELS, PANEL_KEY, Preset, Scale, panels_from_json, presets_from_json};
-use crate::style::Profile;
 use std::collections::BTreeSet;
 
 /// A settings file of a test's own, in a folder of its own.
@@ -157,56 +156,23 @@ fn a_preset_without_panels_reads_with_none_hidden() {
     let p = &kept[0];
     assert!(p.panels_hidden.is_empty());
     assert!(p.hidden.is_empty());
-    assert_eq!(p.profile, None, "an old preset leaves the window's profile alone");
-}
-
-#[test]
-fn a_preset_profile_reads_back_and_an_old_preset_leaves_the_profile_alone() {
-    let mut p = Preset {
-        name: "Documentation".into(),
-        docking: Docking::revit(),
-        panels_hidden: BTreeSet::from(["tab:View/Phasing".to_string()]),
-        hidden: BTreeSet::new(),
-        profile: Some(Profile::Rev),
-        scale: Scale::Team,
-        compact: false,
-    };
-    let kept = presets_from_json(&json!([p.to_json()]));
-    let back = &kept[0];
-    assert_eq!(back.profile, Some(Profile::Rev));
-    assert_eq!(back.panels_hidden, p.panels_hidden);
-    p.profile = None;
-    let kept = presets_from_json(&json!([p.to_json()]));
-    let back = &kept[0];
-    assert_eq!(back.profile, None);
-    assert!(!p.to_json().as_object().unwrap().contains_key("profile"), "none is not written");
 }
 
 #[test]
 fn resetting_a_preset_gives_the_standard_layout_of_its_profile_and_keeps_it() {
     let mut p = Preset {
         name: "Doc".into(),
-        docking: Docking::revit(),
+        docking: Docking::default(),
         panels_hidden: BTreeSet::from(["tab:View/Phasing".to_string()]),
         hidden: BTreeSet::from(["Door".to_string()]),
-        profile: Some(Profile::Rev),
         scale: Scale::Sketch,
         compact: true,
     };
-    p.reset_to_standard(Profile::BimCraft);
-    assert_eq!(p.docking, Docking::revit(), "the standard view of its own profile, not the window's");
-    assert_eq!(p.profile, Some(Profile::Rev));
+    p.reset_to_standard();
+    assert_eq!(p.docking, Docking::default(), "the standard view of its own profile, not the window's");
     assert!(p.panels_hidden.is_empty() && p.hidden.is_empty());
-    assert_eq!((p.scale, p.compact), (Scale::Team, false));
+    assert_eq!((p.scale, p.compact), (Scale::Team, true));
     assert_eq!(p.name, "Doc");
-    p.profile = Some(Profile::BimCraft);
-    p.reset_to_standard(Profile::Rev);
-    assert_eq!(p.docking, Docking::default());
-    // An old preset has no profile to keep: the window's standard view is used and none is written.
-    p.profile = None;
-    p.reset_to_standard(Profile::Rev);
-    assert_eq!(p.docking, Docking::revit());
-    assert_eq!(p.profile, None);
 }
 
 #[test]
@@ -296,29 +262,25 @@ fn a_preset_switches_palettes_panels_tools_and_scale_together() {
         docking: Docking::default(),
         panels_hidden: BTreeSet::from(["tab:View/Phasing".to_string()]),
         hidden: BTreeSet::from(["Window".to_string()]),
-        profile: Some(Profile::BimCraft),
         scale: Scale::Sketch,
         compact: false,
     };
     let mut b = a.clone();
     b.name = "Docs".into();
-    b.docking = Docking::revit();
+    b.docking = Docking::default();
     b.panels_hidden.clear();
     b.hidden.clear();
-    b.profile = Some(Profile::Rev);
     b.scale = Scale::Team;
     b.compact = true;
     h.state_mut().presets = vec![a.clone(), b.clone()];
     // From the chip, as a user switches, in either order.
     press(&mut h, "Team");
     press(&mut h, "Docs");
-    assert_eq!(h.state().profile, Profile::Rev);
-    assert_eq!(h.state().docking, Docking::revit());
+    assert_eq!(h.state().docking, Docking::default());
     assert!(h.state().panels_hidden.is_empty() && h.state().tools_hidden.is_empty());
     assert_eq!((h.state().scale, h.state().compact), (Scale::Team, true));
     press(&mut h, "Team");
     press(&mut h, "Design");
-    assert_eq!(h.state().profile, Profile::BimCraft);
     assert_eq!(h.state().docking, Docking::default());
     assert!(h.state().panels_hidden.contains("tab:View/Phasing"));
     assert!(h.state().tools_hidden.contains("Window"));
@@ -335,7 +297,6 @@ fn switching_to_a_rev_preset_turns_the_ribbon_on_and_back_without_rewriting_the_
         docking: Docking::default(),
         panels_hidden: BTreeSet::new(),
         hidden: BTreeSet::new(),
-        profile: Some(Profile::Rev),
         scale: Scale::Team,
         compact: false,
     };
@@ -343,7 +304,6 @@ fn switching_to_a_rev_preset_turns_the_ribbon_on_and_back_without_rewriting_the_
     h.run();
     press(&mut h, "Team");
     press(&mut h, "Documentation");
-    assert_eq!(h.state().profile, Profile::Rev);
     assert_eq!(h.state().docking, Docking::default(), "the Tools palette stays in the layout as the user's intent");
     assert!(h.query_by_label("Minimize the Ribbon").is_some(), "the ribbon is on");
     h.run_steps(5);
@@ -363,7 +323,6 @@ fn revs_profile_does_not_rewrite_the_saved_palettes_or_the_presets() {
         docking: Docking::default(),
         panels_hidden: BTreeSet::from(["tab:View/Phasing".to_string()]),
         hidden: BTreeSet::new(),
-        profile: Some(Profile::Rev),
         scale: Scale::Sketch,
         compact: false,
     };
@@ -383,10 +342,9 @@ fn a_preset_reset_to_the_standard_view_keeps_its_name_profile_and_leaves_the_win
     let mut h = bimcraft(BOX);
     let p = Preset {
         name: "Doc".into(),
-        docking: Docking::revit(),
+        docking: Docking::default(),
         panels_hidden: BTreeSet::from(["tab:View/Phasing".to_string()]),
         hidden: BTreeSet::from(["Door".to_string()]),
-        profile: Some(Profile::Rev),
         scale: Scale::Sketch,
         compact: true,
     };
@@ -401,10 +359,9 @@ fn a_preset_reset_to_the_standard_view_keeps_its_name_profile_and_leaves_the_win
     press(&mut h, "OK");
     let kept = &h.state().presets[0];
     assert_eq!(kept.name, "Doc");
-    assert_eq!(kept.profile, Some(Profile::Rev), "the profile is the preset's own");
-    assert_eq!(kept.docking, Docking::revit(), "the standard view of its profile");
+    assert_eq!(kept.docking, Docking::default(), "the standard view of its profile");
     assert!(kept.panels_hidden.is_empty() && kept.hidden.is_empty());
-    assert_eq!((kept.scale, kept.compact), (Scale::Team, false));
+    assert_eq!((kept.scale, kept.compact), (Scale::Team, true));
     assert_eq!((h.state().docking.clone(), h.state().panels_hidden.clone(), h.state().tools_hidden.clone()), before);
 }
 
@@ -435,7 +392,6 @@ fn edit_tools_done_keeps_the_palette_layout_and_panels_in_the_selected_preset() 
         docking: Docking::default(),
         panels_hidden: BTreeSet::new(),
         hidden: BTreeSet::new(),
-        profile: Some(Profile::BimCraft),
         scale: Scale::Sketch,
         compact: false,
     };
@@ -627,7 +583,6 @@ fn a_menu_toggle_reaches_the_settings_file_and_waits_for_done_to_reach_the_prese
         docking: Docking::default(),
         panels_hidden: BTreeSet::new(),
         hidden: BTreeSet::new(),
-        profile: Some(Profile::BimCraft),
         scale: Scale::Team,
         compact: false,
     };

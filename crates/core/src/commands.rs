@@ -3907,6 +3907,7 @@ pub static ALL: &[Command] = &[
         schedule,
         Files::Write,
     ),
+    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
@@ -8075,6 +8076,61 @@ fn graphics_reply(g: &Graphics) -> Value {
     })
 }
 
+fn project_layers(s: &mut Session, p: &Value) -> R {
+    let c = "layers";
+    only(c, p, &["catalogue", "view", "combination", "layer", "ids"])?;
+    if let Some(v) = p.get("catalogue") {
+        let cat = serde_json::from_value(v.clone()).map_err(|e| bad(c, e))?;
+        s.model_mut().project_layers.catalogue = cat;
+    }
+    let view = match p.get("view") {
+        Some(Value::String(n)) if n == "{3D}" => {
+            s.model.default_3d().or_else(|| p.get("combination").map(|_| s.model_mut().insert(Element::View3D(View3D::default_view()))))
+        }
+        Some(n) => Some(n.as_u64().ok_or_else(|| bad(c, "expected a view or layout id"))?),
+        None => None,
+    };
+    let number = |key: &str| p[key].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(c, format!("expected numeric {key}")));
+    if p.get("combination").is_some() {
+        let id = view.ok_or_else(|| bad(c, "choose a view or layout"))?;
+        let key = number("combination")?;
+        if !s.model.project_layers.catalogue.combinations.contains_key(&key) {
+            return Err(bad(c, "unknown combination"));
+        }
+        if s.model.sheet(id).is_some() {
+            s.model_mut().project_layers.layout = key;
+        } else {
+            let source = s.model.plan_source(id);
+            let mut g = graphics::graphics_of(&s.model, source).cloned().ok_or_else(|| bad(c, "not a graphical view"))?;
+            g.layer_combination = key;
+            set_graphics(s.model_mut(), source, g);
+        }
+    }
+    if p.get("layer").is_some() {
+        let layer = number("layer")?;
+        if !s.model.project_layers.catalogue.layers.contains_key(&layer) {
+            return Err(bad(c, "unknown layer"));
+        }
+        let state = view.and_then(|v| s.model.layer_state(v));
+        let mut add = Vec::new();
+        for id in ids_param(c, &s.model, p)? {
+            let id = s.model.layer_owner(id);
+            if !s.model.elements.get(id).is_some_and(crate::project_layers::assignable) {
+                return Err(bad(c, "element cannot be assigned a layer"));
+            }
+            if state.is_some_and(|v| v.locked.contains(&layer) || v.locked.contains(&s.model.project_layer(id))) {
+                return Err(bad(c, "layer locked"));
+            }
+            add.push((s.model.guid(id), layer));
+        }
+        s.model_mut().project_layers.members.extend(add);
+    }
+    let m = &s.model;
+    m.project_layers.validate(m).map_err(|e| bad(c, e))?;
+    let ids = if p.get("ids").is_some() { ids_param(c, m, p)? } else { Vec::new() };
+    let assigned: BTreeMap<_, _> = ids.into_iter().map(|id| (id, m.project_layer(id))).collect();
+    Ok(json!({"catalogue":m.project_layers.catalogue,"combination":view.map(|id|m.layer_combination(id)),"layers":assigned}))
+}
 fn view_graphics(s: &mut Session, p: &Value) -> R {
     let c = "graphics";
     let is_3d = matches!(p.get("view"), Some(Value::String(n)) if n.eq_ignore_ascii_case("{3D}") || n.eq_ignore_ascii_case("3D"));
@@ -14877,10 +14933,29 @@ fn window(s: &mut Session, p: &Value) -> R {
     opening(s, p, false)
 }
 
+fn object_appearance(s: &mut Session, p: &Value, id: Id, level: Option<Id>) -> Result<(), String> {
+    // Apply optional appearance through the same validated overrides as the view editor.
+    // The placement and its pen / surface are one transaction, including for Co-Work.
+    for (field, view_key, fallback) in [("plan_pen", "plan_view", json!(level)), ("model_fill", "model_view", json!("{3D}"))] {
+        if let Some(color) = p.get(field).filter(|v| !v.is_null()) {
+            let view = p.get(view_key).unwrap_or(&fallback);
+            let style = if field == "plan_pen" {
+                json!({"projection":{"color":color},"cut":{"color":color}})
+            } else {
+                json!({"projection":{"fill":color}})
+            };
+            view_graphics(s, &json!({"view":view,"elements":{id.to_string():style}}))?;
+        }
+    }
+    Ok(())
+}
+
 fn opening(s: &mut Session, p: &Value, is_door: bool) -> R {
     let o = build_opening(&s.model, p, is_door)?;
     let (host, offset, mark) = (s.model.elements.id(o.host), o.offset, o.mark.clone());
     let id = s.model_mut().insert(if is_door { Element::Door(o) } else { Element::Window(o) });
+    let level = host.and_then(|h| s.model.wall(h)).and_then(|w| s.model.elements.id(w.level));
+    object_appearance(s, p, id, level)?;
     Ok(json!({"id": id, "host": host, "offset": offset, "mark": mark}))
 }
 
@@ -21929,7 +22004,7 @@ fn sheet_orientation(c: &str, v: &Value) -> Result<SheetOrientation, String> {
 fn title_block(s: &mut Session, p: &Value) -> R {
     use crate::family::title_block as tb;
     let c = "title_block";
-    only(c, p, &["sheet", "type", "name", "starter", "path", "units", "sizes"])?;
+    only(c, p, &["sheet", "type", "name", "starter", "path", "units", "sizes", "fit"])?;
     // On a sheet: put one there, change it, or take it off.
     if let Some(v) = p.get("sheet").filter(|v| !v.is_null()) {
         let m = &s.model;
@@ -21941,7 +22016,8 @@ fn title_block(s: &mut Session, p: &Value) -> R {
             return Err(bad(c, "`type` is the title block to put on the sheet, \"Family: Type\", or \"none\" to take it off"));
         }
         let which = TitleChoice::of(c, p.get("type"))?;
-        let placed = put_title_block(s.model_mut(), sheet, which, None).map_err(|e| bad(c, e))?;
+        let paper = if flag(c, p, "fit")? { m.sheet(sheet).and_then(|sh| sh.paper()) } else { None };
+        let placed = put_title_block(s.model_mut(), sheet, which, paper).map_err(|e| bad(c, e))?;
         let id = s.model.title_block_on(sheet).map(|(id, _)| id);
         return Ok(json!({"sheet": sheet, "title_block": placed, "id": id}));
     }

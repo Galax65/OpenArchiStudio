@@ -32049,3 +32049,483 @@ msgstr "Верх"
 #: crates/ui-egui/src/lib.rs:3153
 #~ msgid "open a sheet to drop a schedule on it"
 #~ msgstr "Откройте лист для размещения спецификации"
+
+msgid "Guide Lines"
+msgstr "Направляющие линии"
+
+msgid "Snap Guides and Points"
+msgstr "Направляющие и точки привязки"
+
+msgid "Remove All Guide Lines"
+msgstr "Удалить все направляющие"
+
+msgid "Drag a guide into the plan"
+msgstr "Перетащите направляющую на план"
+
+msgid "Move the guide or drag it outside to remove it"
+msgstr "Переместите направляющую или вытяните её за пределы плана"
+
+msgid "Object"
+msgstr "Объект"
+
+msgid "Zone"
+msgstr "Зона"
+
+msgid "Object Settings"
+msgstr "Параметры объекта"
+
+msgid "Default Settings"
+msgstr "Параметры по умолчанию"
+
+msgid "Selection Settings"
+msgstr "Параметры выбранного"
+
+msgid "Object Library"
+msgstr "Библиотека объектов"
+
+msgid "Preview and Positioning"
+msgstr "Просмотр и расположение"
+
+msgid "Insertion point"
+msgstr "Точка вставки"
+
+msgid "Original origin"
+msgstr "Исходная точка"
+
+msgid "Floor Plan and Section"
+msgstr "План этажа и разрез"
+
+msgid "3D Model"
+msgstr "3D-модель"
+
+msgid "Surface override"
+msgstr "Замена покрытия"
+
+msgid "Plan pen"
+msgstr "Перо на плане"
+
+msgid "Plan view"
+msgstr "План этажа"
+
+msgid "Model view"
+msgstr "3D-вид"
+
+msgid "Restore original colours"
+msgstr "Вернуть исходные цвета"
+
+msgid "Mirror object"
+msgstr "Отразить объект"
+
+msgid "Height above story"
+msgstr "Высота над этажом"
+
+msgid "Object parameters"
+msgstr "Параметры объекта"
+
+msgid "Type dimensions and materials"
+msgstr "Размеры и материалы типа"
+
+msgid "Search library"
+msgstr "Поиск по библиотеке"
+
+msgid "Object type"
+msgstr "Тип объекта"
+
+msgid "Changes affect all instances of this type"
+msgstr "Изменения затронут все экземпляры типа"
+
+msgid "Use the current plan and 3D view"
+msgstr "Для текущего плана и 3D-вида"
+
+msgid "Place object"
+msgstr "Разместить объект"
+
+msgid "No matching objects"
+msgstr "Подходящих объектов нет"
+
+msgid "The selection changed. Open settings again."
+msgstr "Выбор изменился. Откройте параметры заново."
+
+msgid "Door Settings"
+msgstr "Параметры двери"
+
+msgid "Window Settings"
+msgstr "Параметры окна"
+
+msgid "Click a cross on the plan symbol"
+msgstr "Выберите крестик на 2D-символе"
+
+msgid "Object Parameters"
+msgstr "Параметры объекта"
+
+msgid "Reset parameters"
+msgstr "Сбросить параметры"
+
+msgid "Edit shared type"
+msgstr "Изменить общий тип"
+
+msgid "Floor Plan · 2D"
+msgstr "План этажа · 2D"
+
+msgid "Model · 3D"
+msgstr "Модель · 3D"
+
+msgid "Electrical equipment"
+msgstr "Электрооборудование"
+
+msgid "Keep proportions"
+msgstr "Сохранять пропорции"
+
+msgid "Swap hinges"
+msgstr "Сменить петли"
+
+msgid "Reverse facing"
+msgstr "Обратить сторону"
+
+msgid "System type · schematic preview"
+msgstr "Системный тип · схема"
+
+msgid "System type"
+msgstr "Системный тип"
+
+msgid "Sill of selected window"
+msgstr "Подоконник этого окна"
+
+msgid "Plan Opening Angle"
+msgstr "Угол открывания на плане"
+
+msgid "Model Opening Angle"
+msgstr "Угол открывания в 3D"
+
+msgid "Handle Height"
+msgstr "Высота ручки"
+
+msgid "Left Sash Angle"
+msgstr "Угол левой створки"
+
+msgid "Right Sash Angle"
+msgstr "Угол правой створки"
+
+msgid "Sill Board"
+msgstr "Подоконная доска"
+
+msgid "Sill Projection"
+msgstr "Выступ доски"
+
+msgid "Sill Thickness"
+msgstr "Толщина доски"
+
+msgid "Sill Extension"
+msgstr "Выпуск по краям"
+
+msgid "Sill Material"
+msgstr "Материал доски"
+
+msgid "Top Transom Height"
+msgstr "Высота верхней фрамуги"
+
+msgid "Bottom Transom Height"
+msgstr "Высота нижней фрамуги"
+
+msgid "Sash Count"
+msgstr "Число створок"
+
+msgid "Outer Casing"
+msgstr "Наружный наличник"
+
+msgid "Inner Casing"
+msgstr "Внутренний наличник"
+
+msgid "Outer Side Width"
+msgstr "Ширина наружных стоек"
+
+msgid "Inner Side Width"
+msgstr "Ширина внутренних стоек"
+
+msgid "Outer Head Width"
+msgstr "Ширина наружного верха"
+
+msgid "Inner Head Width"
+msgstr "Ширина внутреннего верха"
+
+msgid "Outer Casing Depth"
+msgstr "Толщина снаружи"
+
+msgid "Inner Casing Depth"
+msgstr "Толщина изнутри"
+
+msgid "Outer Bottom Casing"
+msgstr "Наружная нижняя планка"
+
+msgid "Inner Bottom Casing"
+msgstr "Внутренняя нижняя планка"
+
+msgid "Outer Casing Finish"
+msgstr "Наружное покрытие наличника"
+
+msgid "Inner Casing Finish"
+msgstr "Внутреннее покрытие наличника"
+
+msgid "Shape and transoms"
+msgstr "Форма и фрамуги"
+
+msgid "Frame and leaf"
+msgstr "Коробка и створка"
+
+msgid "Opening type and angles"
+msgstr "Тип и угол открывания"
+
+msgid "Exterior casing"
+msgstr "Наружный наличник"
+
+msgid "Interior casing"
+msgstr "Внутренний наличник"
+
+msgid "Sill board settings"
+msgstr "Подоконная доска"
+
+msgid "Part surfaces"
+msgstr "Покрытия деталей"
+
+msgid "Door leaves"
+msgstr "Количество полотен"
+
+msgid "A height of zero removes the transom."
+msgstr "Чтобы убрать фрамугу, задайте высоту 0 мм."
+
+msgid "Inside frame · mm"
+msgstr "В свету коробки · мм"
+
+msgid "Door and opening settings"
+msgstr "Параметры двери и открывания"
+
+msgid "Window and opening settings"
+msgstr "Параметры окна и открывания"
+
+msgid "Front view"
+msgstr "Фасад"
+
+msgid "Floor plan and section"
+msgstr "План этажа и разрез"
+
+msgid "Classification and properties"
+msgstr "Классификация и свойства"
+
+msgid "Transom height must exceed the frame width and leave space for the leaves."
+msgstr "Высота фрамуги должна превышать ширину профиля и оставлять место для створок."
+
+msgid "Layer of host wall"
+msgstr "Слой стены"
+
+msgid "Layer Combinations"
+msgstr "Комбинации слоёв"
+
+msgid "Layer Combination"
+msgstr "Комбинация слоёв"
+
+msgid "Layer Settings…"
+msgstr "Параметры слоёв…"
+
+msgid "Element Attributes"
+msgstr "Реквизиты элементов"
+
+msgid "Layers (Layout Book)"
+msgstr "Слои (Книга макетов)"
+
+msgid "Layers (Model Views)"
+msgstr "Слои (Модельные виды)"
+
+msgid "New combination"
+msgstr "Новая комбинация"
+
+msgid "Combination"
+msgstr "Комбинация"
+
+msgid "Search layers"
+msgstr "Поиск слоёв"
+
+msgid "All folders"
+msgstr "Все папки"
+
+msgid "New layer"
+msgstr "Новый слой"
+
+msgid "Layer is in use"
+msgstr "На этом слое есть элементы"
+
+msgid "Show all"
+msgstr "Показать все"
+
+msgid "Hide all"
+msgstr "Скрыть все"
+
+msgid "Layout layers affect all sheets. Each drawing uses its source view."
+msgstr "Слои макетов общие для всех листов. Каждый чертёж использует настройки своего вида."
+
+msgid "Changing a combination updates all views and drawings that use it."
+msgstr "Изменения комбинации применяются ко всем связанным видам и чертежам."
+
+msgid "Structural plans"
+msgstr "Планы конструкций"
+
+msgid "Working plans"
+msgstr "Рабочие планы"
+
+msgid "Furnishing plans"
+msgstr "Планы мебели"
+
+msgid "All layers"
+msgstr "Все слои"
+
+msgid "Presentation"
+msgstr "Подача"
+
+msgid "Zones"
+msgstr "Зоны"
+
+msgid "Documentation"
+msgstr "Документация"
+
+msgid "Interior"
+msgstr "Интерьер"
+
+msgid "Drawings"
+msgstr "Чертежи"
+
+msgid "Annotations"
+msgstr "Аннотации"
+
+msgid "Hide"
+msgstr "Скрыть"
+
+msgid "Building"
+msgstr "Здание"
+
+msgid "Layout Settings"
+msgstr "Параметры макета"
+
+msgid "Identification and format"
+msgstr "Идентификация и формат"
+
+msgid "Layout ID"
+msgstr "ID макета"
+
+msgid "Fit title block to paper"
+msgstr "Подогнать основную надпись под формат листа"
+
+msgid "Drawings on layout"
+msgstr "Чертежи на макете"
+
+msgid "Layout Book"
+msgstr "Книга макетов"
+
+msgid "Source view layers"
+msgstr "Слои исходного вида"
+
+msgid "Stair Settings"
+msgstr "Параметры лестницы"
+
+msgid "Geometry and Positioning"
+msgstr "Форма и расположение"
+
+msgid "Flight and landing"
+msgstr "Марш и площадка"
+
+msgid "Riser"
+msgstr "Подступенок"
+
+msgid "Maximum riser"
+msgstr "Макс. высота подступенка"
+
+msgid "Going"
+msgstr "Ширина проступи"
+
+msgid "Monolithic"
+msgstr "Монолитная"
+
+msgid "Stringers"
+msgstr "Тетивы"
+
+msgid "Carriage"
+msgstr "Косоур"
+
+msgid "Treads"
+msgstr "Проступи"
+
+msgid "Waist thickness"
+msgstr "Толщина марша"
+
+msgid "Tread thickness"
+msgstr "Толщина проступи"
+
+msgid "Riser thickness"
+msgstr "Толщина подступенка"
+
+msgid "Support landings"
+msgstr "Опоры площадок"
+
+msgid "Tread finish thickness"
+msgstr "Отделка проступи"
+
+msgid "Finish projection"
+msgstr "Выступ отделки"
+
+msgid "Side projection"
+msgstr "Боковой выступ"
+
+msgid "Square"
+msgstr "Прямой"
+
+msgid "Rounded"
+msgstr "Скруглённый"
+
+msgid "Chamfered"
+msgstr "С фаской"
+
+msgid "Bullnose"
+msgstr "Полукруглый"
+
+msgid "Riser finish thickness"
+msgstr "Отделка подступенка"
+
+msgid "Finish material"
+msgstr "Материал отделки"
+
+msgid "Unchecked limits follow project rules"
+msgstr "Без переопределения действуют правила проекта"
+
+msgid "Home Story"
+msgstr "Собственный этаж"
+
+msgid "Rounded walking line"
+msgstr "Скруглить линию хода"
+
+msgid "Number treads on plan"
+msgstr "Нумерация ступеней на плане"
+
+msgid "Check stair dimensions"
+msgstr "Проверьте размеры лестницы"
+
+msgid "Stair finishes"
+msgstr "Отделка"
+
+msgid "Stairs"
+msgstr "Лестницы"
+
+msgid "Doors"
+msgstr "Двери"
+
+msgid "Equipment"
+msgstr "Оборудование"
+
+msgid "Site"
+msgstr "Генплан"
+
+msgid "Run: Left"
+msgstr "Слева"
+
+msgid "Run: Center"
+msgstr "По центру"
+
+msgid "Run: Right"
+msgstr "Справа"
