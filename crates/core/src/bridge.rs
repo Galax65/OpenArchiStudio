@@ -252,7 +252,7 @@ fn answer(session: &mut Session, request: &Request, access: Access) -> Result<Va
                 if let Some(how) = session.read_only {
                     return Err(format!("`new` would replace the project, {}: {how}", crate::engine::READ_ONLY));
                 }
-                crate::commands::new_at(session, file, name.as_deref(), *overwrite, *discard_current, None)
+                crate::commands::new_at(session, file, name.as_deref(), *overwrite, *discard_current, None, Default::default())
             }
             Lifecycle::Open => {
                 let Some(file) = file else { return Err("open: `file` is required".into()) };

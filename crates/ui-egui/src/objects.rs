@@ -1034,8 +1034,37 @@ fn opening_measurements(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
     ui.strong(format!("{:.0} × {:.0}", w - 2. * b, h));
 }
 
-fn material_caption<'a>(m: &Model, key: &'a str) -> &'a str {
-    const NAMES: &[&str] = &["Timber", "Metal", "Glass", "Fabric", "Porcelain", "Concrete", "PVC", "Plaster", "Steel", "Brick"];
+pub(crate) fn material_caption<'a>(m: &Model, key: &'a str) -> &'a str {
+    const NAMES: &[&str] = &[
+        "Timber",
+        "Metal",
+        "Glass",
+        "Fabric",
+        "Porcelain",
+        "Concrete",
+        "PVC",
+        "Plaster",
+        "Steel",
+        "Brick",
+        "Insulation",
+        "Sand",
+        "Concrete block",
+        "Screed",
+        "Gypsum board",
+        "Ceramic tile",
+        "Roof tiles",
+        "Copper",
+        "Grass",
+        "Gravel",
+        "Wood",
+        "Paving",
+        "Water",
+        "Pine",
+        "OSB",
+        "MDF",
+        "Siding",
+        "Marble",
+    ];
     m.language.find(key, NAMES).map_or(key, |english| crate::lang::get().project().word(english))
 }
 
@@ -1141,19 +1170,12 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                 match p.kind {
                     Kind::Material => {
                         let mut text = v.as_str().unwrap_or_default().to_owned();
-                        ComboBox::from_id_salt("material")
-                            .width(if matches!(d.page, TRIM_IN | TRIM_OUT) { 101. } else { 187. })
-                            .selected_text(material_caption(m, &text))
-                            .show_ui(ui, |ui| {
-                                for name in m.materials.keys() {
-                                    ui.selectable_value(&mut text, name.clone(), material_caption(m, name));
-                                }
-                            });
-                        if let Some(mat) = m.materials.get(&text) {
-                            let [r, g, b] = mat.color;
-                            let (rect, _) = ui.allocate_exact_size(vec2(22., 16.), Sense::hover());
-                            ui.painter().rect_filled(rect, 1., Color32::from_rgb(r, g, b));
-                        }
+                        crate::attributes::material_parameter(
+                            ui,
+                            m,
+                            if matches!(d.page, TRIM_IN | TRIM_OUT) { 128. } else { 214. },
+                            &mut text,
+                        );
                         if v.as_str() != Some(text.as_str()) {
                             v = json!(text);
                         }

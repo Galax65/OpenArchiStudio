@@ -6065,8 +6065,29 @@ fn ext(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
+pub(crate) fn story_settings(p: &Value) -> Result<crate::model::StorySettings, String> {
+    use crate::model::StorySettings;
+    let mut stories = StorySettings::default();
+    if let Some(count) = p.get("story_count") {
+        stories.count = count
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| StorySettings::COUNT.contains(n))
+            .ok_or("story_count must be an integer from 1 to 100")?;
+    }
+    if let Some(height) = p.get("story_height") {
+        stories.height = height
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| StorySettings::HEIGHT.contains(n))
+            .ok_or("story_height must be from 100 to 100000 mm")?;
+    }
+    Ok(stories)
+}
+
 fn new(s: &mut Session, p: &Value) -> R {
     let c = "new";
+    let stories = story_settings(p).map_err(|e| bad(c, e))?;
     let language = match string(c, p, "language")? {
         Some(code) => Some(language_param(c, &code)?),
         None => None,
@@ -6081,11 +6102,11 @@ fn new(s: &mut Session, p: &Value) -> R {
     };
     if let Some(file) = file {
         let name = string(c, p, "name")?;
-        return new_at(s, Path::new(&file), name.as_deref(), flag(c, p, "overwrite")?, flag(c, p, "discard_current")?, language);
+        return new_at(s, Path::new(&file), name.as_deref(), flag(c, p, "overwrite")?, flag(c, p, "discard_current")?, language, stories);
     }
     let language = language.unwrap_or(Language::English);
     let name = string(c, p, "name")?.unwrap_or_else(|| language.word("Project").into());
-    s.reset(Model::new_in(&name, language), None);
+    s.reset(Model::with_stories(&name, language, stories), None);
     Ok(json!({"name": name, "language": language.code()}))
 }
 
@@ -6099,6 +6120,7 @@ pub(crate) fn new_at(
     overwrite: bool,
     discard_current: bool,
     language: Option<Language>,
+    stories: crate::model::StorySettings,
 ) -> R {
     let c = "new";
     if !matches!(ext(file).as_str(), "bimc" | "bimcraft" | "json") {
@@ -6120,7 +6142,7 @@ pub(crate) fn new_at(
         .or_else(|| file.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| language.word("Project").into());
-    let model = Model::new_in(&name, language);
+    let model = Model::with_stories(&name, language, stories);
     let text = model.to_json().map_err(|e| bad(c, e))?;
     crate::autosave::atomic_write(file, &text).map_err(|e| bad(c, e))?;
     s.reset(model, Some(file.to_path_buf()));
@@ -11726,10 +11748,7 @@ fn level(s: &mut Session, p: &Value) -> R {
     let taken: BTreeSet<&str> = m.levels().into_iter().map(|(_, l)| l.name.as_str()).collect();
     let name = match string(c, p, "name")? {
         Some(n) => n,
-        None => {
-            let level = m.language.word("Level");
-            (taken.len() + 1..).map(|n| format!("{level} {n}")).find(|n| !taken.contains(n.as_str())).unwrap_or_default()
-        }
+        None => (taken.len() + 1..).map(|n| m.language.story_name(n)).find(|n| !taken.contains(n.as_str())).unwrap_or_default(),
     };
     let extent = match p.get("extent") {
         v if absent(v) => None,
@@ -14645,7 +14664,8 @@ fn wall(s: &mut Session, p: &Value) -> R {
         v if absent(v) => height.is_none().then(|| m.level_above(level)).flatten(),
         _ => Some(level_param(c, m, p, "top_level")?),
     };
-    let base_offset = num(c, p, "base_offset")?.unwrap_or(0.0);
+    let base_unlinked = flag(c, p, "base_unlinked")?;
+    let base_offset = num(c, p, "base_offset")?.unwrap_or_else(|| if base_unlinked { m.elevation(level) } else { 0. });
     let top_offset = num(c, p, "top_offset")?.unwrap_or(0.0);
     let height = height.unwrap_or(DEFAULT_HEIGHT);
     let arc = num(c, p, "arc")?.unwrap_or(0.0);
@@ -14702,6 +14722,7 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 end: *b,
                 top_level,
                 height,
+                base_unlinked,
                 base_offset,
                 top_offset,
                 arc,
@@ -20316,6 +20337,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             end,
             top_level: None,
             height: ridge - front,
+            base_unlinked: false,
             base_offset,
             top_offset: 0.0,
             arc: 0.0,
@@ -25413,6 +25435,7 @@ const PLACED_BY: &[&str] = &[
     "join",
     "attach_top",
     "attach_base",
+    "base_unlinked",
     "base_offset",
     "top_offset",
     "limit_offset",
@@ -25637,6 +25660,14 @@ fn modify(s: &mut Session, p: &Value) -> R {
             }
         }
         let mut e2 = serde_json::from_value::<Element>(v).map_err(|e| bad(c, format!("element {id}: {e}")))?;
+        // Changing the datum alone must not move the wall. A supplied offset
+        // is already expressed in the new datum.
+        if let (Element::Wall(old), Element::Wall(new)) = (e, &mut e2)
+            && new.base_unlinked != old.base_unlinked
+            && !fields.contains_key("base_offset")
+        {
+            new.base_offset = m.own_base(old) - if new.base_unlinked { 0. } else { m.elevation(new.level) };
+        }
         // A Framing System put on another of its types takes the type's kind and rule; its contour and members stay.
         if let (Element::FramingSystem(old), Element::FramingSystem(new)) = (e, &mut e2)
             && (old.type_name != new.type_name || fields.contains_key("type"))

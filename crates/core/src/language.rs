@@ -52,7 +52,15 @@ impl Language {
         Language::Russian,
     ];
 
-    /// Its code in commands and files: en, pt, es, sv, cs, fr, de, nl, it, pl, vi, ru.
+    /// Default name for a new storey. Existing names are project data.
+    pub fn story_name(self, number: usize) -> String {
+        match self {
+            Self::Russian => format!("{number}-й этаж"),
+            _ => format!("{} {number}", self.word("Level")),
+        }
+    }
+
+    /// Locale code used in files and commands.
     pub fn code(self) -> &'static str {
         self.of(["en", "pt", "es", "sv", "cs", "fr", "de", "nl", "it", "pl", "vi", "ru"])
     }

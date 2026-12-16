@@ -133,9 +133,17 @@ fn annotation(h: &mut Harness<BimApp>, item: &str) {
 /// A tool from the Architecture tab: a tool's contextual tab takes the ribbon, as in Revit. With a contextual tab the tabs are
 /// wider than the window and scrolled to it, so the Architecture tab is scrolled back into view first, as a user would.
 fn tool(h: &mut Harness<BimApp>, label: &str) {
-    h.get_by_label("Architecture").scroll_to_me();
+    // The toolbox exposes model tools directly. Projection is initially collapsed.
+    let label = match label {
+        "Room" => "Zone",
+        "Component" => "Object",
+        other => other,
+    };
+    if matches!(label, "Level" | "Grid" | "Section" | "Elevation" | "Callout") && h.query_by_label(label).is_none() {
+        press(h, "Projection");
+    }
+    h.get_by_label(label).scroll_to_me();
     h.run();
-    press(h, "Architecture");
     press(h, label);
 }
 
@@ -4849,11 +4857,11 @@ fn the_materials_window_edits_the_projects_library() {
 #[test]
 fn a_floor_types_layers_go_from_its_top_down() {
     use egui_kittest::kittest::{By, NodeT};
-    let mut h = app(BOX);
-    tool(&mut h, "Floor");
-    press(&mut h, "Walls' Outline");
-    press(&mut h, "DRAW");
-    press(&mut h, "Finish Edit Mode");
+    let mut h = wide(BOX);
+    // Sketch actions are in the scrollable toolbox and the Info Box.
+    for action in ["Floor", "Walls' Outline", "DRAW", "Finish Edit Mode"] {
+        tool(&mut h, action);
+    }
     press(&mut h, "Edit Type");
     // A layer on top of its structure: tiles, 10 mm.
     press(&mut h, "Insert Layer");

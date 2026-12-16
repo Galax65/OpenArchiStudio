@@ -692,6 +692,36 @@ pub(crate) fn layer_bands(model: &Model, name: &str) -> Vec<(f32, Option<[u8; 3]
 }
 
 /// Wall type `name` as its section shows it, in `rect`: its layers side by side; a curtain wall's panels between mullions.
+fn type_sample(ui: &Ui, rect: Rect, model: &Model, category: &str, name: &str) {
+    if category == "wall" {
+        wall_type_sample(ui, rect, model, name);
+        return;
+    }
+    let layers = match category {
+        "floor" => model.types.floor.get(name).map(|t| t.layers.as_slice()),
+        "roof" => model.types.roof.get(name).map(|t| t.layers.as_slice()),
+        "ceiling" => model.types.ceiling.get(name).map(|t| t.layers.as_slice()),
+        _ => None,
+    }
+    .unwrap_or_default();
+    let total = layers.iter().map(|l| l.thickness).sum::<f64>();
+    if total <= 0. {
+        icons::paint(ui.painter(), icon(category), rect.shrink(2.), pal().icon);
+        return;
+    }
+    let mut y = rect.top();
+    for layer in layers {
+        let h = (layer.thickness / total) as f32 * rect.height();
+        let band = Rect::from_min_size(egui::pos2(rect.left(), y), vec2(rect.width(), h));
+        let fill =
+            model.materials.get(&layer.material).map_or(pal().control, |m| egui::Color32::from_rgb(m.color[0], m.color[1], m.color[2]));
+        ui.painter().rect_filled(band, 0., fill);
+        ui.painter().line_segment([band.left_top(), band.right_top()], Stroke::new(1., pal().muted));
+        y += h;
+    }
+    ui.painter().rect_stroke(rect, 0., Stroke::new(1., pal().muted), StrokeKind::Inside);
+}
+
 fn wall_type_sample(ui: &Ui, rect: Rect, model: &Model, name: &str) {
     let p = ui.painter();
     let line = Stroke::new(1.0, pal().muted);
@@ -784,7 +814,7 @@ fn type_rows(category: &str) -> &'static [(&'static str, &'static str, &'static 
     }
 }
 
-fn icon(category: &str) -> Icon {
+pub(crate) fn icon(category: &str) -> Icon {
     match category {
         "wall" => Icon::Wall,
         "door" => Icon::Door,
@@ -2624,7 +2654,7 @@ impl BimApp {
         let group_scope = self.session.group_scope();
         let held = bimcraft_core::groups::held(&model, &self.selection, group_scope.as_ref());
         if self.family_doc() {
-            ui.add_enabled_ui(held.is_none(), |ui| self.type_selector(ui, &model, subject));
+            ui.add_enabled_ui(held.is_none(), |ui| self.type_selector(ui, &model, subject, false));
         }
         self.held_by_others(ui);
         let (filter, ids, rows) = match subject {
@@ -3167,7 +3197,7 @@ impl BimApp {
 
     /// The Type Selector: the category and the type of what the palette shows, a drop-down of
     /// the category's types.
-    pub(crate) fn type_selector(&mut self, ui: &mut Ui, model: &Model, subject: Subject) {
+    pub(crate) fn type_selector(&mut self, ui: &mut Ui, model: &Model, subject: Subject, compact: bool) {
         let (category, mut current) = match subject {
             Subject::Element(id) => match model.elements.get(id) {
                 Some(e) => (e.category(), self.elements_json(model, &[id]).first().and_then(|j| j["type"].as_str().map(String::from))),
@@ -3249,7 +3279,10 @@ impl BimApp {
         // A floor or a ceiling that follows a room is of the type the room's type names.
         let followed = matches!(subject, Subject::Element(_) | Subject::Elements(_)) && self.follows_a_room(&self.palette_ids());
         let enabled = !names.is_empty() && !followed;
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), if enabled { Sense::click() } else { Sense::hover() });
+        let (rect, r) = ui.allocate_exact_size(
+            vec2(ui.available_width(), if compact { crate::info_box::HEIGHT } else { 50.0 }),
+            if enabled { Sense::click() } else { Sense::hover() },
+        );
         r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, enabled, t("Type Selector")));
         let p = ui.painter();
         p.rect(
@@ -3259,10 +3292,18 @@ impl BimApp {
             Stroke::new(1.0, if r.hovered() && enabled { pal().hover } else { pal().border }),
             StrokeKind::Inside,
         );
-        let swatch = Rect::from_min_size(rect.min + vec2(5.0, 5.0), vec2(40.0, 40.0));
+        let swatch = if compact {
+            Rect::from_center_size(rect.left_center() + vec2(18., 0.), vec2(29., 26.))
+        } else {
+            Rect::from_min_size(rect.min + vec2(5.0, 5.0), vec2(40.0, 40.0))
+        };
         p.rect_filled(swatch, 2.0, pal().bar);
-        icons::paint(p, icon(category), swatch.shrink(8.0), pal().icon);
-        let x = swatch.right() + 10.0;
+        if let Some(name) = current.as_deref().filter(|_| matches!(category, "wall" | "floor" | "ceiling" | "roof")) {
+            type_sample(ui, swatch.shrink(2.), model, category, name);
+        } else {
+            icons::paint(p, icon(category), swatch.shrink(if compact { 2. } else { 8.0 }), pal().icon);
+        }
+        let x = swatch.right() + 6.0;
         let family = match subject {
             Subject::Plan(_) => t("Floor Plan").to_string(),
             Subject::CeilingPlan => t("Ceiling Plan").to_string(),
@@ -3274,10 +3315,23 @@ impl BimApp {
             Some((f, t)) => (display(f), Some(t.clone())),
             None => (family, current.clone()),
         };
-        let first = if below.is_some() { rect.top() + 16.0 } else { rect.center().y };
-        p.text(egui::pos2(x, first), Align2::LEFT_CENTER, family, FontId::proportional(13.0), pal().text);
-        if let Some(t) = &below {
-            p.text(egui::pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, t, FontId::proportional(12.5), pal().muted);
+        if compact {
+            let label = if picked_pair.is_some() { &family } else { below.as_ref().unwrap_or(&family) };
+            let r_text = Rect::from_min_max(egui::pos2(x, rect.top()), rect.max - vec2(18., 0.));
+            crate::attributes::caption(ui, r_text, label, pal().text);
+            r.clone().on_hover_text(if let Some(ty) = &below { format!("{family} · {ty}") } else { family.clone() });
+        } else {
+            let first = if below.is_some() { rect.top() + 16.0 } else { rect.center().y };
+            p.text(egui::pos2(x, first), Align2::LEFT_CENTER, family, FontId::proportional(13.0), pal().text);
+            if let Some(t) = &below {
+                ui.painter_at(Rect::from_min_max(rect.min, rect.max - vec2(20., 0.))).text(
+                    egui::pos2(x, rect.top() + 34.0),
+                    Align2::LEFT_CENTER,
+                    t,
+                    FontId::proportional(12.5),
+                    pal().muted,
+                );
+            }
         }
         if enabled {
             let c = egui::pos2(rect.right() - 14.0, rect.center().y);
@@ -3307,9 +3361,9 @@ impl BimApp {
                     for n in names {
                         ui.horizontal(|ui| {
                             let mut clicked = false;
-                            if walls {
+                            if matches!(category, "wall" | "floor" | "ceiling" | "roof") {
                                 let (swatch, sample) = ui.allocate_exact_size(LAYERS, Sense::click());
-                                wall_type_sample(ui, swatch, model, n);
+                                type_sample(ui, swatch, model, category, n);
                                 clicked |= sample.clicked();
                             }
                             let row = egui::Button::selectable(current.as_ref() == Some(n), (n.as_str(), egui::Atom::grow())).truncate();
@@ -3459,7 +3513,11 @@ impl BimApp {
                         Length if followed && key == "offset" => LengthShown,
                         kind => kind,
                     };
-                    let label = t(label);
+                    let label = if key == "base_offset" && ids.iter().all(|i| model.wall(*i).is_some_and(|w| w.base_unlinked)) {
+                        t("Project Zero")
+                    } else {
+                        t(label)
+                    };
                     let name = ui.label(label);
                     // A row whose name doesn't say all it does: what it means, on hover.
                     let name = match model.elements.get(id) {
@@ -3544,6 +3602,26 @@ impl BimApp {
                         Level if followed && key == "level" => {
                             ui.label(RichText::new(level_name(val)).color(pal().muted));
                         }
+                        Level if key == "level" && model.wall(id).is_some() => {
+                            let none = t("Unconnected");
+                            let options: Vec<String> = std::iter::once(none.to_owned()).chain(levels.iter().cloned()).collect();
+                            let free = ids.iter().filter(|i| model.wall(**i).is_some_and(|w| w.base_unlinked)).count();
+                            let now = if free == ids.len() {
+                                none.to_owned()
+                            } else if free != 0 {
+                                t("Multiple").to_owned()
+                            } else {
+                                level_name(val)
+                            };
+                            if let Some(l) = combo(ui, (id, key), name.id, &now, &options) {
+                                if l == none {
+                                    change = Some(("base_unlinked", Ok(json!(true))));
+                                } else {
+                                    change = Some((key, Ok(json!(l))));
+                                    also = Some(("base_unlinked", json!(false)));
+                                }
+                            }
+                        }
                         Level => {
                             if let Some(l) = combo(ui, (id, key), name.id, &level_name(val), &levels) {
                                 change = Some((key, Ok(json!(l))));
@@ -3597,6 +3675,12 @@ impl BimApp {
                             let options: Vec<String> = std::iter::once(none.to_string()).chain(levels.iter().cloned()).collect();
                             let current = if val.is_null() { none.to_string() } else { level_name(val) };
                             if let Some(l) = combo(ui, (id, key), name.id, &current, &options) {
+                                if l == none
+                                    && ids.len() == 1
+                                    && let Some(w) = model.wall(id)
+                                {
+                                    also = Some(("height", json!(model.own_top(w) - model.own_base(w))));
+                                }
                                 change = Some((key, Ok(if l == none { Value::Null } else { json!(l) })));
                             }
                         }

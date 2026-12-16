@@ -2886,6 +2886,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             end: w.end,
             top_level,
             height: (height * 1000.0).round() / 1000.0,
+            base_unlinked: false,
             base_offset: ((w.z.0 - elevation(w.level)) * 1000.0).round() / 1000.0,
             top_offset: 0.0,
             arc: w.arc,

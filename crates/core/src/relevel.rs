@@ -52,7 +52,12 @@ pub fn can_change_level(m: &Model, ids: &[Id]) -> bool {
 fn moved(e: &Element, to: crate::ids::Guid, by: f64) -> Element {
     let mut e = e.clone();
     match &mut e {
-        Element::Wall(w) => (w.level, w.base_offset) = (to, w.base_offset + by),
+        Element::Wall(w) => {
+            w.level = to;
+            if !w.base_unlinked {
+                w.base_offset += by;
+            }
+        }
         Element::Shaft(sh) => (sh.level, sh.base_offset) = (to, sh.base_offset + by),
         Element::Mass(ms) => (ms.level, ms.base_offset) = (to, ms.base_offset + by),
         Element::Room(r) => (r.level, r.base_offset) = (to, r.base_offset + by),

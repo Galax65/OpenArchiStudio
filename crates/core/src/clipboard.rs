@@ -880,7 +880,7 @@ fn relevel(e: &mut Element, from: &Model, to: &Model, levels: &BTreeMap<Guid, Op
     match e {
         Element::Wall(w) if lost(&w.top_level) => {
             let top = w.top_level.map_or(0.0, |t| from.elevation(t)) + w.top_offset;
-            w.height = (top - from.elevation(w.level) - w.base_offset).max(1.0);
+            w.height = (top - from.own_base(w)).max(1.0);
             (w.top_level, w.top_offset) = (None, 0.0);
         }
         Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) if lost(&c.top_level) => {

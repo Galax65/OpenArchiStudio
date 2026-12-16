@@ -3090,6 +3090,7 @@ fn panel_plan(m: &Model) -> PanelPlan {
                         end: axis.at(u1, plane),
                         top_level: None,
                         height: v1 - v0,
+                        base_unlinked: host.base_unlinked,
                         base_offset: host.base_offset + v0,
                         top_offset: 0.0,
                         arc: 0.0,
@@ -3136,6 +3137,7 @@ fn same_fit(a: &Wall, b: &Wall) -> bool {
         && a.end.dist(b.end) < 1e-6
         && a.top_level == b.top_level
         && near(a.height, b.height)
+        && a.base_unlinked == b.base_unlinked
         && near(a.base_offset, b.base_offset)
         && near(a.top_offset, b.top_offset)
         && near(a.arc, b.arc)

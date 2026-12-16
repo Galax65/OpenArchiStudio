@@ -254,7 +254,7 @@ fn own_heights(elements: &Elements, w: &crate::model::Wall) -> Option<(f64, f64)
         Some(Element::Level(l)) => l.elevation,
         _ => 0.0,
     };
-    let base = elevation(w.level) + w.base_offset;
+    let base = if w.base_unlinked { w.base_offset } else { elevation(w.level) + w.base_offset };
     Some((base, w.top_level.map_or(base + w.height, |t| elevation(t) + w.top_offset)))
 }
 

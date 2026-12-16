@@ -21,6 +21,111 @@ pub const MAX_SHOWN: usize = 10;
 pub const MAX_KEPT: usize = 200;
 /// One file over this isn't ours, and is ignored.
 const MAX_FILE: u64 = 256 << 10;
+use crate::{icons::Icon, objects::controls};
+use bimcraft_core::{language::Language, model::StorySettings};
+
+#[derive(Default)]
+pub(crate) struct Draft {
+    pub stories: StorySettings,
+    pub language: Option<Language>,
+}
+
+impl Draft {
+    fn panel(&mut self, ui: &mut Ui) {
+        use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind};
+        let Some(lang) = self.language.as_mut() else { return };
+        let stories = &mut self.stories;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t(msg!("Story presets"))).strong());
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("new-language").width(145.).selected_text(lang.label()).show_ui(ui, |ui| {
+                    for l in Language::ALL {
+                        ui.selectable_value(lang, l, l.label());
+                    }
+                });
+                ui.label(t(msg!("Project language")));
+            });
+        });
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 3. * ui.spacing().item_spacing.x) / 4.;
+            for (name, count, height) in [
+                (msg!("One story"), 1, 3000),
+                (msg!("Two stories"), 2, 3000),
+                (msg!("Three stories"), 3, 3300),
+                (msg!("Apartment block"), 9, 3000),
+            ] {
+                let preset = StorySettings { count, height };
+                let (r, button) = ui.allocate_exact_size(vec2(width, 61.), Sense::click());
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t(name)));
+                if button.clicked() {
+                    *stories = preset;
+                }
+                let on = *stories == preset;
+                let pen = if on { controls::blue(ui) } else { pal().muted };
+                let fill = if on || button.hovered() { controls::selected(ui) } else { pal().surface };
+                ui.painter().rect(r, 2., fill, Stroke::new(1., if on { pen } else { pal().border }), StrokeKind::Inside);
+                let p = ui.painter_at(r);
+                let c = r.center_top() + vec2(0., 36.);
+                let h = (30. / count as f32).min(10.);
+                let ink = Stroke::new(1., pen);
+                p.line_segment([c - vec2(22., 0.), c + vec2(22., 0.)], ink);
+                for i in 1..=count {
+                    let top = c - vec2(15., h * i as f32);
+                    p.rect_stroke(Rect::from_min_size(top, vec2(30., h + 1.)), 0., ink, StrokeKind::Inside);
+                    for x in [4., 13., 22.] {
+                        p.rect_filled(Rect::from_min_size(top + vec2(x, 2.), vec2(4., (h - 4.).max(1.))), 0., pen);
+                    }
+                }
+                p.text(
+                    c + vec2(0., 12.),
+                    Align2::CENTER_CENTER,
+                    t(name),
+                    FontId::proportional(12.),
+                    if on && ui.visuals().dark_mode { Color32::WHITE } else { pal().text },
+                );
+            }
+        });
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            ui.label(t(msg!("Story count")));
+            ui.add(egui::DragValue::new(&mut stories.count).range(StorySettings::COUNT));
+            ui.separator();
+            ui.label(t(msg!("Story height (mm)")));
+            ui.add_enabled(stories.count > 1, egui::DragValue::new(&mut stories.height).speed(10.).range(StorySettings::HEIGHT));
+        });
+        ui.add_space(4.);
+        controls::well().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ScrollArea::vertical().id_salt("new-stories").max_height(90.).auto_shrink([false, false]).show(ui, |ui| {
+                for n in (1..=stories.count).rev() {
+                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 21.), Sense::hover());
+                    if n == 1 {
+                        ui.painter().rect_filled(r, 0., controls::selected(ui));
+                    }
+                    controls::picture(ui, Icon::Level, r.left_center() + vec2(13., 0.), 16., pal().icon);
+                    ui.painter().text(
+                        r.left_center() + vec2(30., 0.),
+                        Align2::LEFT_CENTER,
+                        lang.story_name(n),
+                        FontId::proportional(13.),
+                        pal().text,
+                    );
+                    ui.painter().text(
+                        r.right_center() - vec2(12., 0.),
+                        Align2::RIGHT_CENTER,
+                        format!("{:+.3} m", (n - 1) as f64 * f64::from(stories.height) / 1000.),
+                        FontId::monospace(12.),
+                        pal().text,
+                    );
+                }
+            });
+        });
+        ui.add_space(6.);
+        ui.separator();
+    }
+}
+
 /// What the list's file is called.
 const FILE: &str = "templates.json";
 
@@ -162,6 +267,7 @@ impl BimApp {
 
     /// New Project (File > New > Project, Ctrl+N, the start page): the popup that asks what to start from.
     pub fn new_project(&mut self) {
+        self.ac.draft = Draft { language: Some(self.lang.project()), ..Default::default() };
         self.new_project_popup = true;
         self.new_project_focus = true;
     }
@@ -199,22 +305,26 @@ impl BimApp {
         let shown: Vec<(String, PathBuf)> =
             self.templates.labels().into_iter().zip(self.templates.paths().iter().cloned()).take(MAX_SHOWN).collect();
         let more = self.templates.paths().len().saturating_sub(MAX_SHOWN);
-        let r = Modal::new(UiId::new("new-project"), t("New Project")).width(360.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("new-project"), t("New Project")).width(484.0).show(ctx, |ui| {
             let visible = ui.is_visible();
             crate::popup::body(ui, |ui| {
+                self.ac.draft.panel(ui);
                 ui.label(RichText::new(t("Start from a template")).strong());
                 ui.add_space(4.0);
                 if shown.is_empty() {
                     ui.label(RichText::new(t("No templates yet: Browse… picks one, and New lists it from then on.")).color(pal().muted));
                 }
-                ScrollArea::vertical().id_salt("new-project-templates").max_height(280.0).show(ui, |ui| {
-                    for (label, path) in &shown {
-                        let button = Button::new(label.as_str()).min_size(vec2(ui.available_width(), 0.0));
-                        if ui.add(button).on_hover_text(path.to_string_lossy()).clicked() {
-                            choice = Some(Choice::Template(path.clone()));
+                ScrollArea::vertical()
+                    .id_salt("new-project-templates")
+                    .max_height((ctx.content_rect().height() - 440.).clamp(54., 200.))
+                    .show(ui, |ui| {
+                        for (label, path) in &shown {
+                            let button = Button::new(label.as_str()).min_size(vec2(ui.available_width(), 0.0));
+                            if ui.add(button).on_hover_text(path.to_string_lossy()).clicked() {
+                                choice = Some(Choice::Template(path.clone()));
+                            }
                         }
-                    }
-                });
+                    });
                 if more > 0 {
                     let text = tf("{} more in Settings > Templates; move one up to list it here.", &[&more.to_string()]);
                     ui.label(RichText::new(text).small().color(pal().muted));
@@ -246,7 +356,8 @@ impl BimApp {
             // (a template, Browse… or Cancel) in this frame. The key is taken so it can't press the next dialog's
             // buttons. Only the visible pass takes it: a dialog in a window of its own is measured first in an
             // invisible pass, and the key belongs to the window that is shown.
-            let entered = visible && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            let entered =
+                visible && !egui::Popup::is_any_open(ctx) && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             if choice.is_none() && entered {
                 choice = Some(Choice::Empty);
             }

@@ -32694,3 +32694,93 @@ msgstr "Размер чертежа"
 
 msgid "Hidden drawings"
 msgstr "Скрыто чертежей"
+
+msgid "Story presets"
+msgstr "Наборы этажей"
+
+msgid "One story"
+msgstr "Один этаж"
+
+msgid "Two stories"
+msgstr "Два этажа"
+
+msgid "Three stories"
+msgstr "Три этажа"
+
+msgid "Apartment block"
+msgstr "Жилой дом"
+
+msgid "Project language"
+msgstr "Язык проекта"
+
+msgid "Story count"
+msgstr "Этажей"
+
+msgid "Story height (mm)"
+msgstr "Высота этажа (мм)"
+
+msgid "Surface overrides"
+msgstr "Замена покрытий"
+
+msgid "Exterior face"
+msgstr "Наружная поверхность"
+
+msgid "Interior face"
+msgstr "Внутренняя поверхность"
+
+msgid "Top face"
+msgstr "Верхняя поверхность"
+
+msgid "Bottom face"
+msgstr "Нижняя поверхность"
+
+msgid "By construction"
+msgstr "По конструкции"
+
+msgid "Folder view"
+msgstr "По папкам"
+
+msgid "List view"
+msgstr "Списком"
+
+msgid "With textures"
+msgstr "С текстурами"
+
+msgid "With hatches"
+msgstr "Со штриховкой"
+
+msgid "Plain surfaces"
+msgstr "Однотонные"
+
+msgid "No matches"
+msgstr "Нет совпадений"
+
+msgid "Cut and surface"
+msgstr "Сечение и поверхность"
+
+msgid "Building material"
+msgstr "Строительный материал"
+
+msgid "Current selection"
+msgstr "Выделено"
+
+msgid "From template"
+msgstr "Из шаблона"
+
+msgid "Appearance"
+msgstr "Внешний вид"
+
+msgid "Layer assignment"
+msgstr "Слой элемента"
+
+msgid "Override surface"
+msgstr "Заменить покрытие"
+
+msgid "Assigned material"
+msgstr "Назначенный материал"
+
+msgid "Story name"
+msgstr "Название этажа"
+
+msgid "Custom preset"
+msgstr "Свой набор"

@@ -336,7 +336,14 @@ pub enum FileStep {
     /// `open {"path": …}`: another project in this one's place, after the current one is saved when it changed.
     Open { path: PathBuf, discard_current: bool },
     /// `new {…}`: an empty project, written to `path` when there is one.
-    New { path: Option<PathBuf>, name: Option<String>, overwrite: bool, discard_current: bool, language: Option<crate::language::Language> },
+    New {
+        path: Option<PathBuf>,
+        name: Option<String>,
+        overwrite: bool,
+        discard_current: bool,
+        language: Option<crate::language::Language>,
+        stories: crate::model::StorySettings,
+    },
 }
 
 impl FileStep {
@@ -1381,6 +1388,7 @@ impl Session {
                     None => None,
                 };
                 Ok(FileStep::New {
+                    stories: crate::commands::story_settings(params)?,
                     path,
                     name: text("name")?,
                     overwrite: flag("overwrite")?,
@@ -1467,8 +1475,9 @@ impl Session {
                 }
                 report.replaced = true;
             }
-            FileStep::New { path: Some(path), name, overwrite, discard_current, language } => {
-                let reply = crate::commands::new_at(self, path, name.as_deref(), *overwrite, *discard_current, *language).map_err(at)?;
+            FileStep::New { path: Some(path), name, overwrite, discard_current, language, stories } => {
+                let reply =
+                    crate::commands::new_at(self, path, name.as_deref(), *overwrite, *discard_current, *language, *stories).map_err(at)?;
                 if let Some(saved) = reply["saved_current"].as_str() {
                     report.saved.push(cwd_path(Path::new(saved)));
                 }
@@ -1476,13 +1485,13 @@ impl Session {
                 report.recent.push(path.clone());
                 report.replaced = true;
             }
-            FileStep::New { path: None, name, discard_current, language, .. } => {
+            FileStep::New { path: None, name, discard_current, language, stories, .. } => {
                 if !*discard_current && let Some(saved) = self.auto_save_current("new").map_err(at)? {
                     report.saved.push(saved);
                 }
                 let language = language.unwrap_or(self.model.language);
                 let name = name.clone().filter(|name| !name.is_empty()).unwrap_or_else(|| language.word("Project").into());
-                self.reset(Model::new_in(&name, language), None);
+                self.reset(Model::with_stories(&name, language, *stories), None);
                 self.mark_saved();
                 report.replaced = true;
             }

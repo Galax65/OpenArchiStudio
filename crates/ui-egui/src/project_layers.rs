@@ -97,10 +97,11 @@ impl BimApp {
             .filter(|&l| self.selection.iter().all(|&id| m.project_layer(id) == l))
             .or_else(|| empty.then(|| self.tool_layer()).flatten());
         let before = current;
-        ui.vertical(|ui| {
-            ui.weak(t(if inherited { msg!("Layer of host wall") } else { msg!("Layer") }));
-            ui.add_enabled_ui(!inherited, |ui| self.layer_field(ui, &mut current, empty));
-        });
+        ui.add_enabled_ui(!inherited, |ui| self.layer_field(ui, &mut current, empty)).response.on_hover_text(t(if inherited {
+            msg!("Layer of host wall")
+        } else {
+            msg!("Layer")
+        }));
         if before == current {
             return;
         }
@@ -116,24 +117,6 @@ impl BimApp {
         if let Some(k) = current {
             self.ac.layers.defaults.push((self.tool.clone(), k));
         }
-    }
-    pub(crate) fn layer_field(&self, ui: &mut Ui, current: &mut Option<u32>, empty: bool) {
-        let m = &self.session.model;
-        let cat = &m.project_layers.catalogue;
-        let state = self.layer_id().and_then(|v| m.layer_state(v));
-        let title =
-            current.and_then(|k| cat.layers.get(&k)).map_or_else(|| if empty { t("Automatic") } else { t("Multiple") }, |l| t(&l.name));
-        ComboBox::from_id_salt("info-layer").width(151.).selected_text(title).show_ui(ui, |ui| {
-            if empty {
-                ui.selectable_value(current, None, t("Automatic"));
-            }
-            for (&k, l) in &cat.layers {
-                let enabled = state.is_none_or(|s| !s.locked.contains(&k) && (!empty || !s.hidden.contains(&k)));
-                ui.add_enabled_ui(enabled, |ui| {
-                    ui.selectable_value(current, Some(k), t(&l.name));
-                });
-            }
-        });
     }
     pub(crate) fn push_layer_change(&self, id: Id, layer: Option<u32>, commands: &mut Vec<(&str, Value)>) {
         if let Some(layer) = layer

@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Default)]
 pub(crate) struct Workspace {
+    pub draft: crate::project_templates::Draft,
     pub entered: bool,
     pub map_visible: bool,
     pub marquee: bool,
@@ -211,18 +212,29 @@ impl BimApp {
             });
             ui.separator();
             ScrollArea::horizontal().id_salt("ac-info-scroll").auto_shrink([false, true]).show(ui, |ui| {
+                let button_height = ui.spacing().interact_size.y;
+                ui.spacing_mut().interact_size.y = 50.;
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = button_height;
                     let model = self.session.model.clone();
                     let scope = self.session.group_scope();
                     let held = bimcraft_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();
                     let subject = self.subject();
-                    let settings = if self.selection.is_empty() { msg!("Default Settings") } else { msg!("Selection Settings") };
-                    if ui.add_enabled(!held, egui::Button::new(t(settings)).frame_when_inactive(false)).on_hover_text("Ctrl+T").clicked() {
+                    let selected = !self.selection.is_empty();
+                    if selected {
+                        ui.spacing_mut().item_spacing.x = 4.;
+                        ui.spacing_mut().interact_size.y = crate::info_box::HEIGHT;
+                        self.selection_header(ui, &model, subject, held);
+                    } else if ui
+                        .add_enabled(!held, egui::Button::new(t(msg!("Default Settings"))).frame_when_inactive(false))
+                        .on_hover_text("Ctrl+T")
+                        .clicked()
+                    {
                         self.open_element_settings();
                     }
                     ui.separator();
                     // Use the same picker as Properties, including hosted families and group restrictions.
-                    self.layer_selector(ui);
+                    ui.add_enabled_ui(!held, |ui| self.layer_selector(ui));
                     if self.tool == Tool::Modify && self.selection.is_empty() && self.note_edit.is_none() {
                         if mode_button(ui, Icon::Modify, "Pointer", !self.ac.marquee) {
                             self.set_tool(Tool::Modify);
@@ -234,9 +246,22 @@ impl BimApp {
                         }
                         ui.separator();
                     }
-                    ui.allocate_ui_with_layout(vec2(208., 48.), egui::Layout::top_down(Align::Min), |ui| {
+                    if selected {
+                        ui.add_enabled_ui(!held, |ui| self.selection_geometry(ui, &model));
+                    }
+                    let size = if selected {
+                        let wide = self
+                            .selection
+                            .first()
+                            .and_then(|id| model.elements.get(*id))
+                            .is_some_and(|e| matches!(e, Element::Door(_) | Element::Window(_) | Element::Component(_)));
+                        vec2(if wide { 213. } else { 161. }, crate::info_box::HEIGHT)
+                    } else {
+                        vec2(208., 50.)
+                    };
+                    ui.allocate_ui_with_layout(size, egui::Layout::top_down(Align::Min), |ui| {
                         ui.shrink_clip_rect(ui.max_rect());
-                        ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject));
+                        ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject, selected));
                     });
                     if self.type_subject().is_some() {
                         if icon_button(ui, Icon::TypeProperties, msg!("Edit type properties")).clicked() {
@@ -246,6 +271,14 @@ impl BimApp {
                         self.toggle_properties();
                     }
                     ui.separator();
+                    ui.add_enabled_ui(!held, |ui| {
+                        if selected && !self.drawn_selection(&model).is_empty() && self.graphic_view().is_some() {
+                            self.selection_graphics(ui);
+                        }
+                        self.selection_dimensions(ui, &model);
+                        self.finish_selector(ui, &model);
+                    });
+                    ui.spacing_mut().interact_size.y = button_height;
                     if let Some(target) = self.target() {
                         let shape = self.shape();
                         let geometry = if target == draw::Target::Wall {

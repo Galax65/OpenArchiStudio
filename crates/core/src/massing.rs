@@ -199,6 +199,7 @@ pub fn follow(e: &mut Element, ms: &Mass, mass: Id, face: Face) -> Result<(), St
             }
             // Counter-clockwise, the mass is to the left of its edge; a wall faces out to its left, so it runs the other way.
             (w.start, w.end, w.level, w.base_offset) = (b, a, ms.level, ms.base_offset);
+            w.base_unlinked = false;
             w.top_level = ms.top_level;
             if ms.top_level.is_none() {
                 w.height = ms.height;

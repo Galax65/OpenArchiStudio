@@ -488,6 +488,10 @@ pub struct Wall {
     /// Top constraint: a level, or none for an unconnected wall `height` tall.
     #[serde(default)]
     pub top_level: Option<Guid>,
+    /// Keep the home story for plan ownership while measuring the base from project zero.
+    /// Existing walls store a relative offset from the story.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub base_unlinked: bool,
     #[serde(default)]
     pub height: f64,
     #[serde(default)]
@@ -6020,6 +6024,22 @@ pub struct Model {
     pub code_cache: crate::codes::Cache,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StorySettings {
+    pub count: usize,
+    pub height: u32,
+}
+
+impl Default for StorySettings {
+    fn default() -> Self {
+        Self { count: 2, height: 3000 }
+    }
+}
+impl StorySettings {
+    pub const COUNT: std::ops::RangeInclusive<usize> = 1..=100;
+    pub const HEIGHT: std::ops::RangeInclusive<u32> = 100..=100000;
+}
+
 impl Model {
     /// What technical standard (NBR, ISO, ANSI, EU, JIS) drawing conventions follow: the project's own, else ISO. A project made
     /// before standards existed has none, and its sheets are not changed by guessing one from its language or units.
@@ -6542,6 +6562,10 @@ impl Model {
 
     /// An empty project in `language`: its two levels named in it.
     pub fn new_in(name: &str, language: Language) -> Model {
+        Self::with_stories(name, language, StorySettings::default())
+    }
+
+    pub(crate) fn with_stories(name: &str, language: Language, stories: StorySettings) -> Model {
         let standard = match language {
             Language::Portuguese => Some(crate::standards::StandardRef::Builtin(crate::standards::TechnicalStandard::Nbr)),
             _ => None,
@@ -6891,9 +6915,9 @@ impl Model {
         m.types.stair = stair_types();
         m.types.ramp = ramp_types();
         crate::curtain::starter_types(&mut m);
-        let level = language.word("Level");
-        m.insert(Element::Level(Level::new(format!("{level} 1"), 0.0)));
-        m.insert(Element::Level(Level::new(format!("{level} 2"), 3000.0)));
+        for i in 0..stories.count {
+            m.insert(Element::Level(Level::new(language.story_name(i + 1), i as f64 * f64::from(stories.height))));
+        }
         m.sync_library();
         m
     }
@@ -8363,7 +8387,7 @@ impl Model {
     /// Its base by its level and offset, whatever it's attached to: where its doors' and windows'
     /// sills are measured from.
     pub fn own_base(&self, w: &Wall) -> f64 {
-        self.elevation(w.level) + w.base_offset
+        if w.base_unlinked { w.base_offset } else { self.elevation(w.level) + w.base_offset }
     }
 
     /// Its top by its top constraint, whatever it's attached to: its top level and its top offset above that, or its base and its
@@ -15679,6 +15703,7 @@ mod tests {
             end: b,
             top_level: None,
             height: 3000.0,
+            base_unlinked: false,
             base_offset: 0.0,
             top_offset: 0.0,
             arc: 0.0,

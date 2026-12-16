@@ -14,6 +14,7 @@ mod adaptive_place;
 mod adaptive_view;
 mod archicad;
 mod assistant;
+mod attributes;
 mod background;
 mod background_grid;
 pub mod bench;
@@ -54,6 +55,7 @@ mod framing_members;
 mod framing_ui;
 mod gpu;
 mod halftone;
+mod info_box;
 mod plugin_form;
 mod plugin_panels;
 mod printsets;
@@ -5364,8 +5366,8 @@ impl BimApp {
         match p {
             Pending::Recover(backup) => self.recover_backup(backup),
             Pending::New => {
-                // In the interface's language: its levels named in it.
-                if self.run("new", json!({"language": self.lang.project().code()})).is_some() {
+                let draft = &self.ac.draft;
+                if self.run("new",json!({"language":draft.language.unwrap_or_else(||self.lang.project()).code(), "story_count":draft.stories.count, "story_height":draft.stories.height})).is_some(){
                     self.retire_autosave();
                     self.reopened();
                     self.autosave_document();
@@ -7284,6 +7286,7 @@ impl BimApp {
         let mut fields = |ui: &mut Ui| {
             ui.set_min_height(24.0);
             if let Some(name) = self.context()
+                && self.selection.is_empty()
                 && self.target().is_none()
                 && ui.available_width() > 760.
             {

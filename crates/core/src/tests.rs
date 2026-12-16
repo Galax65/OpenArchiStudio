@@ -2329,18 +2329,22 @@ fn a_new_project_comes_with_a_library_of_families() {
         let names: Vec<&str> = m.families.keys().map(String::as_str).collect();
         assert_eq!(
             names.len(),
-            10 + 6 + crate::fixtures::library(language).len(),
-            "{names:?}: furniture, fittings, a door's and a window's of three kinds each, and the tabs' fixtures"
+            15 + 5 + 10 + crate::fixtures::library(language).len(),
+            "{names:?}: furniture and fittings, five doors, ten windows including seven divided windows, and fixtures"
         );
         // Every type of every family places and builds: a component's as one, a door's or a window's in a wall's opening.
         let mut s = Session::new();
         s.reset(m.clone(), None);
-        run(&mut s, "wall", json!({"points": [[-30000, 5000], [30000, 5000]]}));
-        let mut along = -27500.0;
+        // Allow a separate bay for each opening size, including the wider divided windows.
+        let bays: usize = m.families.values().filter(|f| f.category.hosted()).map(|f| f.types.len()).sum();
+        let spacing = 6000.0;
+        let half = (bays + 1) as f64 * spacing / 2.0;
+        run(&mut s, "wall", json!({"points": [[-half, 5000], [half, 5000]]}));
+        let mut along = -half;
         for (family, f) in &m.families {
             for t in f.types.keys().filter(|_| f.category.hosted()) {
                 let kind = if f.category == crate::family::Category::Door { "door" } else { "window" };
-                along += 2500.0;
+                along += spacing;
                 let id = run(&mut s, kind, json!({"at": [along, 5000], "family": family, "type": t}))["id"].as_u64().unwrap();
                 let (pieces, strokes) = s.model.opening_local(&s.model.elements[&id]).unwrap_or_else(|| panic!("{family}: {t}"));
                 assert!(!pieces.is_empty() && (f.category != crate::family::Category::Door || !strokes.is_empty()), "{family}: {t}");
