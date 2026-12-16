@@ -91,7 +91,7 @@ fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_r
 #[test]
 fn the_open_and_link_dialogs_list_every_project_extension_and_the_family_dialogs_both_of_theirs() {
     let open = open_extensions(false);
-    for e in ["bimc", "bimt", "bimb", "bimcraft", "revcraft", "ifc"] {
+    for e in ["bimc", "bimt", "bimb", "bimcraft", "revcraft", "ifc", "pln"] {
         assert!(open.contains(&e), "File > Open lists .{e}: {open:?}");
     }
     assert_eq!(open[0], "bimc", "the project's own comes first");
@@ -202,8 +202,10 @@ fn a_file_missing_a_line_pattern_opens_and_its_note_says_what_was_replaced_and_c
     let said = h.state().status.text.clone();
     assert!(said.contains("line pattern `Chain` was replaced with Solid"), "{said}");
     h.run();
-    press(&mut h, "Copy");
-    assert!(h.query_by_label("Copied").is_some() && h.query_by_label("Copy").is_none(), "the button says it was pressed");
+    // The toolbar has its own Copy button. The note sits at the bottom of the view.
+    h.get_all_by_label("Copy").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+    assert!(h.query_by_label("Copied").is_some(), "the note's button says it was pressed");
     press(&mut h, "Dismiss");
     assert!(h.state().status.text.is_empty());
 }

@@ -138,14 +138,14 @@ impl BimApp {
             if crate::opening::big(&path) && !matches!(app.cowork, Some(crate::cowork::Live::Guest(_))) {
                 app.read_in_background(&path, crate::opening::Then::Import);
             } else {
-                app.import_ifc_path(&path);
+                app.insert_project(&path);
             }
         });
     }
 
-    /// Brings the elements of the IFC file at `path` into the project (`insert`), one undo step; the status bar says how many
+    /// Brings the elements of a file into the project (`insert`), one undo step; the status bar says how many
     /// came in and how many of their values were left out.
-    pub(crate) fn import_ifc_path(&mut self, path: &Path) -> bool {
+    pub(crate) fn insert_project(&mut self, path: &Path) -> bool {
         let Some(reply) = self.run("insert", json!({"path": path.to_string_lossy()})) else { return false };
         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let count = reply["ids"].as_object().map_or(0, |ids| ids.len());

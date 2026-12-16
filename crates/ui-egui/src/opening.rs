@@ -37,7 +37,7 @@ pub(crate) enum Then {
     Open { template: bool },
     /// Link Model: `link`, positioned `by` (`location` for shared coordinates).
     Link { by: &'static str, location: String },
-    /// Insert > Import IFC: its elements come into the project (`insert`).
+    /// Import IFC or PLN into the current project (`insert`).
     Import,
 }
 
@@ -58,6 +58,21 @@ pub(crate) struct Opening {
 }
 
 impl BimApp {
+    /// Choose a PLN first. Only replacing the project needs the unsaved-changes guard.
+    pub(crate) fn pln_dialog(&mut self, ctx: &Context, insert: bool) {
+        let dialog = rfd::AsyncFileDialog::new().add_filter("Archicad PLN", &["pln"]);
+        let later = ctx.clone();
+        self.ask_file(ctx, dialog, false, move |app, path| {
+            if !crate::pln::is_pln(&path) {
+                app.status = Status { text: t(msg!("Choose an Archicad .pln file.")).into(), error: true };
+            } else if insert {
+                app.read_in_background(&path, Then::Import);
+            } else {
+                app.guard(crate::Pending::OpenPath(path), &later);
+            }
+        });
+    }
+
     /// Starts reading the project at `path` on a thread of its own. Whether it started: the project is replaced later, by
     /// [`poll_opening`](Self::poll_opening), and only if the file comes through.
     pub(crate) fn open_in_background(&mut self, path: &Path, template: bool) -> bool {
@@ -76,8 +91,14 @@ impl BimApp {
         let (send, answer) = channel();
         let (to, watched, dwg) = (path.to_path_buf(), Arc::clone(&progress), self.session.dwg.clone());
         let index_dir = self.session.index_dir.clone();
+        if crate::pln::is_pln(path) && matches!(self.cowork, Some(crate::cowork::Live::Guest(_))) {
+            self.status = Status { text: t(msg!("PLN import requires a local project.")).into(), error: true };
+            return false;
+        }
         let template = match then {
             Then::Open { template } => template,
+            // Keep the conversion notes for an import as well as an open.
+            Then::Import if crate::pln::is_pln(path) => false,
             // Read as the command reads it (its own links not followed), and handed to it.
             Then::Link { .. } | Then::Import => {
                 let spawned = std::thread::Builder::new().name("read".into()).spawn(move || {
@@ -88,11 +109,6 @@ impl BimApp {
             }
         };
         let spawned = std::thread::Builder::new().name("open".into()).spawn(move || {
-            if crate::pln::is_pln(&to) {
-                let read = crate::pln::read(&to, watched).map(|(model, warning)| (model, None, json!({"pln_warning": warning})));
-                let _ = send.send(read);
-                return;
-            }
             let mut s = Session::new();
             s.dwg = dwg;
             // `open` looks there for the scans' indexes the project's paths don't find.
@@ -142,18 +158,21 @@ impl BimApp {
             }
             Err(TryRecvError::Disconnected) => Err("the read stopped without an answer".to_string()),
         };
-        let Some(Opening { then, path, file, .. }) = self.opening.take() else { return };
+        let Some(Opening { then, path, file, progress, .. }) = self.opening.take() else { return };
+        // Cancel can arrive between the worker's last check and this frame.
+        let answer = progress.check().and(answer);
         match (answer, then) {
             (Ok((model, at, reply)), Then::Open { .. }) => {
                 self.session.reset_shared(model, at);
+                if crate::pln::is_pln(&path) {
+                    self.session.mark_unsaved();
+                }
                 self.status = Status::default();
                 self.opened(&path, &reply);
                 if crate::pln::is_pln(&path) {
                     self.open_3d(None);
-                    self.status.text = format!("{} · PLN → OpenArchiStudio · {}", file, t("Save As"));
-                    if let Some(warning) = reply["pln_warning"].as_str() {
-                        self.status.text.push_str(&format!("\n{warning}"));
-                    }
+                    self.status.text = tf("Opened {} as a new project. Save as .bimc to keep it.", &[&file]);
+                    self.pln_notes(&reply);
                 }
             }
             // The command takes the model read; what it didn't take is let go.
@@ -162,21 +181,36 @@ impl BimApp {
                 self.link_path_by(&path, by, &location);
                 self.session.ready = None;
             }
-            (Ok((model, _, _)), Then::Import) => {
+            (Ok((model, _, reply)), Then::Import) => {
                 self.session.ready = Some((path.clone(), model));
-                self.import_ifc_path(&path);
+                if self.insert_project(&path) {
+                    self.pln_notes(&reply);
+                }
                 self.session.ready = None;
             }
             (Err(e), _) if e.ends_with(CANCELLED) => {
                 self.status = Status { text: tf("Reading {} was cancelled; the project stays as it was.", &[&file]), error: false };
             }
             (Err(e), Then::Open { .. }) => {
-                self.status = Status { text: e, error: true };
-                if !crate::pln::is_pln(&path) {
+                if crate::pln::is_pln(&path) {
+                    self.status = Status { text: tf("Couldn't read {}: {}", &[&file, &e]), error: true };
+                    self.forget_recent_if_gone(&path);
+                } else {
+                    self.status = Status { text: e, error: true };
                     self.open_failed(&path);
                 }
             }
             (Err(e), _) => self.status = Status { text: tf("Couldn't read {}: {}", &[&file, &e]), error: true },
+        }
+    }
+
+    fn pln_notes(&mut self, reply: &Value) {
+        for (key, message) in [("proxies", msg!("Objects shown by size only: {}.")), ("skipped_drawings", msg!("Drawings not placed: {}."))]
+        {
+            if let Some(n) = reply[key].as_u64().filter(|n| *n != 0) {
+                self.status.text.push(' ');
+                self.status.text.push_str(&tf(message, &[&n.to_string()]));
+            }
         }
     }
 

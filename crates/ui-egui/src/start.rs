@@ -157,6 +157,7 @@ fn ago(when: SystemTime) -> String {
 enum Click {
     New,
     Open,
+    Pln,
     /// The start page's New Family: a family of the category picked, in its document.
     NewFamily(bimcraft_core::family::Category),
     /// The start page's Open Family…: a family file, in its document.
@@ -333,6 +334,7 @@ impl BimApp {
         match click {
             Click::New => self.new_project(),
             Click::Open => self.guard(Pending::Open, &ctx),
+            Click::Pln => self.pln_dialog(&ctx, false),
             Click::NewFamily(c) => {
                 self.new_family(c);
                 self.family_from_start_page();
@@ -383,9 +385,13 @@ impl BimApp {
             *click = Some(Click::New);
         }
         ui.add_space(10.0);
-        let what = if self.revit.is_some() { msg!("A project, an IFC or a Revit file.") } else { msg!("A project or an IFC file.") };
+        let what = if self.revit.is_some() { "OpenArchiStudio, PLN, IFC, Revit" } else { "OpenArchiStudio, PLN, IFC" };
         if action(ui, Icon::Open, msg!("Open…"), what, &shortcut("cmd.open")).clicked() {
             *click = Some(Click::Open);
+        }
+        ui.add_space(10.0);
+        if action(ui, Icon::ImportCad, msg!("Open PLN…"), msg!("Open an Archicad file as a new project."), "").clicked() {
+            *click = Some(Click::Pln);
         }
         ui.add_space(10.0);
         if action(ui, Icon::Plan, msg!("Sample Project"), msg!("A small house to look around in."), "").clicked() {

@@ -11723,6 +11723,46 @@ msgstr "Импорт штриховок"
 msgid "Import IFC"
 msgstr "Импорт IFC"
 
+#: crates/ui-egui/src/start.rs
+msgid "Open PLN…"
+msgstr "Открыть PLN…"
+
+#: crates/ui-egui/src/start.rs
+msgid "Open an Archicad file as a new project."
+msgstr "Открыть файл Archicad как новый проект."
+
+#: crates/ui-egui/src/lib.rs
+msgid "Import PLN into Project…"
+msgstr "Импортировать PLN в проект…"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Import PLN"
+msgstr "Импорт PLN"
+
+#: crates/ui-egui/src/lib.rs
+msgid "Insert the elements of an Archicad PLN file into this project. Undo removes the import."
+msgstr "Вставить элементы из PLN в текущий проект. Импорт можно отменить одним действием."
+
+#: crates/ui-egui/src/opening.rs
+msgid "Choose an Archicad .pln file."
+msgstr "Выберите файл Archicad с расширением .pln."
+
+#: crates/ui-egui/src/opening.rs
+msgid "PLN import requires a local project."
+msgstr "Для импорта PLN откройте локальный проект."
+
+#: crates/ui-egui/src/opening.rs
+msgid "Opened {} as a new project. Save as .bimc to keep it."
+msgstr "Файл {} открыт как новый проект. Сохраните его в формате .bimc."
+
+#: crates/ui-egui/src/opening.rs
+msgid "Objects shown by size only: {}."
+msgstr "Показаны только габариты объектов: {}."
+
+#: crates/ui-egui/src/opening.rs
+msgid "Drawings not placed: {}."
+msgstr "Не размещено чертежей: {}."
+
 #: crates/ui-egui/src/lib.rs:6635
 msgid "Import IFC: an IFC file's elements brought into this project as its own, to be edited, on its levels where they have the same name; Link Model shows one without bringing it in"
 msgstr "Импортировать элементы IFC для редактирования в проекте, совмещая одноимённые уровни. Для просмотра без импорта используйте «Связать модель»"

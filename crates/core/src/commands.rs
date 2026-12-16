@@ -6162,8 +6162,12 @@ pub(crate) fn open_at(s: &mut Session, file: &Path, discard_current: bool, p: &V
     }
     let reply = open_file(s, &params)?;
     let mut reply = with_links(s, reply);
-    // The links are re-read after the file is opened and may touch the model: the baseline must follow them.
-    s.mark_saved();
+    // The baseline follows reloaded links. A read-only PLN starts an unsaved project.
+    if crate::pln::is_pln(file) {
+        s.mark_unsaved();
+    } else {
+        s.mark_saved();
+    }
     reply["saved_current"] = saved_current.map_or(Value::Null, |path| json!(path));
     Ok(reply)
 }
@@ -6273,6 +6277,17 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     } || ext(&path) == crate::files::TEMPLATE;
     let size = std::fs::metadata(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?.len();
     let ifc = ext(&path) == "ifc";
+    if crate::pln::is_pln(&path) {
+        let imported = crate::pln::read(&path, s.progress.clone().unwrap_or_default())?;
+        let mut counts = BTreeMap::<&str, usize>::new();
+        for element in imported.model.elements.values() {
+            *counts.entry(element.category()).or_default() += 1;
+        }
+        let reply = json!({"path": path, "name": imported.model.name, "format": "PLN", "elements": counts,
+            "proxies": imported.proxies, "skipped_drawings": imported.skipped_drawings});
+        s.reset_shared(imported.model, None);
+        return Ok(reply);
+    }
     // Held to the memory the machine has free, where the app measures it; else to a fixed size.
     let budget = match memory::Budget::start(size, if ifc { memory::IFC } else { memory::PROJECT }) {
         Ok(Some(budget)) => budget,
@@ -6909,6 +6924,9 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         }
     }
     let format = ext(&path);
+    if format == "pln" {
+        return Err(bad(c, "Archicad PLN is read-only. Save the project as a .bimc file."));
+    }
     let options = crate::export::Options { ifc_origin: ifc_origin(c, p)?, ..Default::default() };
     if format == "ifc" {
         save_through(s, c, "ifc4", &[None], &options, &path)?;

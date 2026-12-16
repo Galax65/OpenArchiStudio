@@ -270,6 +270,7 @@ pub mod pdf_in;
 pub mod pen;
 pub mod phasing;
 pub mod places;
+pub mod pln;
 pub mod plumbing;
 pub mod printset;
 pub mod progress;

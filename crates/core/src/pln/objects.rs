@@ -1,0 +1,523 @@
+//! Parametric approximations from numeric project descriptors, without
+//! consulting library names, GDL scripts, textures or external paths.
+use super::*;
+use families::Shape;
+use std::f64::consts::TAU;
+
+impl Project<'_> {
+    pub(super) fn objects(&mut self) -> Result<()> {
+        let db = self.db;
+        let mut owners = HashMap::<Id, usize>::new();
+        for kind in ["window", "door", "object"] {
+            for &id in db.ids(kind) {
+                self.progress.check()?;
+                for part in db.many(db.get(id), "part") {
+                    *owners.entry(part).or_default() += 1;
+                }
+            }
+        }
+        for &id in db.ids("object") {
+            self.progress.check()?;
+            self.progress.step(1);
+            let v = db.get(id);
+            let parts = db.many(v, "part");
+            let [part] = parts.as_slice() else { continue };
+            if owners[part] != 1 || ["master", "marker", "stair"].iter().any(|k| !db.many(v, k).is_empty()) {
+                continue;
+            }
+            if ["tread", "riser", "stair-member", "stair-plate"]
+                .iter()
+                .any(|k| db.many(v, k).iter().any(|&parent| !db.many(db.get(parent), "stair").is_empty()))
+            {
+                continue;
+            }
+            let p = Params::load(db, *part, "object")?;
+            let placement = || -> Result<_> {
+                let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
+                let bounds = db.one(v, "bounds")?;
+                let [x, y, a, z, w, mut d] =
+                    [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
+                let [l, r, b, t] = [bounds.number(48)?, bounds.number(56)?, bounds.number(64)?, bounds.number(72)?];
+                require((bounds.number(114)? - x).hypot(bounds.number(122)? - y) < 0.0001 && l < r && b < t, "component footprint")?;
+                let h = p.first(&["fullheight", "zzyzx"], 0.);
+                require(w > 0.001 && w < 100. && d > 0.001 && d < 100. && h > 1. && h < 1e5, "component size")?;
+                let mirrored = v.byte(124)? != 0;
+                let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
+                let lo = p.get("ac_bottomlevel");
+                let mut offset = z * 1000. + if (p.get("ac_toplevel") - lo - h).abs() < 0.1 { lo } else { 0. };
+                let mut centre = [500. * (l + r), 500. * (b + t)];
+                if p.get("ifc_subtype") == 33. {
+                    match p.get("ifc_predefinedtype") as u32 {
+                        10 => {
+                            if p.get("icornercisterntype") > 0. {
+                                d = d.max(t - b - 0.02);
+                            }
+                            centre = [1000. * (x + a.sin() * d / 2.), 1000. * (y - a.cos() * d / 2.)];
+                        }
+                        8 => offset += (p.get("h_stand") - p.first(&["frontheightfrombottom"], h * 0.22)).max(0.),
+                        5 if p.get("hcountertop") > 0. => offset = z * 1000. + p.get("hcountertop") - h,
+                        _ => {}
+                    }
+                }
+                let item = json!({"at":centre.map(round),"level":self.levels[level].name,"offset":round(offset),"angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
+                let span = if angle == 0. && !mirrored { (y - b) * 1000. } else { 0. };
+                Ok((item, round(w * 1000.), round(d * 1000.), h, span))
+            };
+            let Ok((item, w, d, h, span)) = placement() else {
+                // Retain a size type without inventing a position.
+                let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
+                if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
+                    let mut shape = Shape { dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
+                    shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
+                    self.families.register("generic", "Габарит", shape, None);
+                }
+                continue;
+            };
+            let shape = Shape { dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
+            let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
+            let (category, name) = obj.assemble(span);
+            if name == "Габарит" {
+                self.families.proxies += 1;
+            }
+            self.families.register(category, name, obj.shape, Some(item));
+        }
+        Ok(())
+    }
+}
+
+struct Object<'a> {
+    p: &'a Params,
+    shape: Shape,
+    w: f64,
+    d: f64,
+    h: f64,
+    surfaces: &'a HashMap<usize, String>,
+}
+
+// Relative coordinates in the family, centred in plan and based at zero in Z.
+fn coord(axis: &str, x: impl Into<Value>) -> String {
+    let value = x.into();
+    if let Some(expr) = value.as_str() {
+        return expr.into();
+    }
+    let t = value.as_f64().unwrap_or_default() - if axis == "Height" { 0. } else { 0.5 };
+    if t.abs() < 1e-8 {
+        return "0".into();
+    }
+    format!("{}{axis} * {}", if t < 0. { "-" } else { "" }, (t.abs() * 1e7).round() / 1e7)
+}
+fn ellipse(x: f64, y: f64, rx: f64, ry: f64) -> Vec<[f64; 2]> {
+    (0..24)
+        .map(|i| {
+            let a = i as f64 * TAU / 24.;
+            [x + rx * a.cos(), y + ry * a.sin()]
+        })
+        .collect()
+}
+impl Object<'_> {
+    fn finish(&mut self, name: &'static str, keys: &[&str]) -> &'static str {
+        for &k in keys {
+            if self.p.has(k)
+                && let Some(mat) = self.surfaces.get(&(self.p.get(k) as usize))
+            {
+                self.shape.dims[name] = json!(mat);
+                return name;
+            }
+        }
+        ""
+    }
+    fn block(&mut self, [x, u, y, v]: [f64; 4], z: impl Into<Value>, top: impl Into<Value>, mat: &str) {
+        self.shape.block(
+            [&coord("Width", x), &coord("Width", u)],
+            [&coord("Height", z), &coord("Height", top)],
+            [&coord("Depth", y), &coord("Depth", v)],
+            mat,
+        );
+    }
+    fn oval(&mut self, [x, y, rx, ry]: [f64; 4], z: impl Into<Value>, top: impl Into<Value>, mat: &str, vertical: bool) {
+        let (plane, b, c) = if vertical { ("xz", "Height", "Depth") } else { ("xy", "Depth", "Height") };
+        let profile: Vec<_> = ellipse(x, y, rx, ry).into_iter().map(|[a, t]| [coord("Width", a), coord(b, t)]).collect();
+        let mut form = json!({"plane":plane,"profile":profile,"from":coord(c,z),"to":coord(c,top)});
+        if !mat.is_empty() {
+            form["material"] = json!(mat);
+        }
+        self.shape.forms.push(form);
+    }
+    fn rim(&mut self, pts: &[[f64; 2]], base: f64, mat: &str) {
+        let mut add = |points: &[[f64; 2]], lo: f64, hi: f64| {
+            let profile: Vec<_> = points.iter().map(|&[x, y]| [coord("Width", x), coord("Depth", y)]).collect();
+            let mut form = json!({"profile":profile,"from":coord("Height",lo),"to":coord("Height",hi)});
+            if !mat.is_empty() {
+                form["material"] = json!(mat);
+            }
+            self.shape.forms.push(form);
+        };
+        add(pts, base - 0.09, base);
+        let inside = |p: [f64; 2]| p.map(|x| 0.5 + (x - 0.5) * 0.8);
+        for (&a, &b) in pts.iter().zip(pts.iter().cycle().skip(1)) {
+            add(&[a, b, inside(b), inside(a)], base, 1.);
+        }
+    }
+    fn legs(&mut self, top: impl Into<Value>, mat: &str, size: f64, inset: f64) {
+        let z = top.into();
+        let ends = [inset, 1. - size - inset];
+        for x in ends {
+            for y in ends {
+                self.block([x, x + size, y, y + size], 0, z.clone(), mat);
+            }
+        }
+    }
+    fn assemble(&mut self, span: f64) -> (&'static str, &'static str) {
+        let p = self.p;
+        let code = p.get("ifc_predefinedtype") as u32;
+        if p.get("ifc_subtype") == 33. && matches!(code, 1 | 2 | 4 | 5 | 8 | 9 | 10) {
+            return ("plumbing", self.plumbing(code, span));
+        }
+        if p.has("machineheight") || p.has("cooktoptype_m") {
+            return ("generic", self.appliance());
+        }
+        if p.get("gs_bed_height") > 0. {
+            return ("furniture", self.bed());
+        }
+        if p.get("gs_seat_height") > 0. && p.has("gs_seat_mat") {
+            return ("furniture", self.seat());
+        }
+        if p.has("gs_top_mat") && p.has("gs_leg_mat") {
+            return ("furniture", self.table());
+        }
+        if ["drawer_num", "icupboarddoors", "inumshelves", "cabinetheight", "freezer_w", "bfreezer"].iter().any(|k| p.has(k)) {
+            let fridge = p.has("freezer_w") || p.has("bfreezer");
+            return (if fridge { "generic" } else { "casework" }, self.storage(fridge));
+        }
+        self.block([0., 1., 0., 1.], 0, 1, "");
+        ("generic", "Габарит")
+    }
+    fn table(&mut self) -> &'static str {
+        let p = self.p;
+        let top = self.finish("TopFinish", &["gs_top_mat"]);
+        let leg = self.finish("SupportFinish", &["gs_leg_mat"]);
+        let thick = p.first(&["thicktabletop", "gs_table_thickness"], self.h * 0.06);
+        self.shape.dims["TopThickness"] = json!(thick.min(self.h * 0.4));
+        let z = "Height - TopThickness";
+        if (p.get("itypetableend") > 0. || p.get("temp_aa") > 0.) && (self.w - self.d).abs() < 1. {
+            self.oval([0.5, 0.5, 0.5, 0.5], z, 1, top, false);
+            self.legs(z, leg, 0.05, 0.16);
+            return "Круглый стол";
+        }
+        self.block([0., 1., 0., 1.], z, 1, top);
+        self.shape.dims["LegWidth"] = json!((0.14 * self.w.min(self.d)).min(p.first(&["legwidth", "gs_leg_width"], 42.)));
+        for x in ["-Width * 0.43", "Width * 0.43 - LegWidth"] {
+            for y in ["-Depth * 0.43", "Depth * 0.43 - LegWidth"] {
+                self.shape.block([x, &format!("{x} + LegWidth")], ["0", z], [y, &format!("{y} + LegWidth")], leg);
+            }
+        }
+        "Стол"
+    }
+    fn seat(&mut self) -> &'static str {
+        let p = self.p;
+        let frame = self.finish("SupportFinish", &["gs_frame_mat", "legmat"]);
+        let seat = self.finish("SeatFinish", &["gs_seat_mat"]);
+        let back = self.finish("BackFinish", &["gs_back_mat", "gs_seat_mat"]);
+        self.shape.dims["SeatHeight"] = json!((self.h * 0.87).min(p.get("gs_seat_height")));
+        let n = p.get("seatnum_a").min(10.);
+        if n > 0. {
+            let corner = p.get("seatnum_b") > 0.;
+            let y = if corner { 0.58 } else { 0. };
+            self.block([0.03, 0.97, y, 0.96], 0.08, "SeatHeight * 0.74", frame);
+            self.block([0.02, 0.98, 0.85, 1.], "SeatHeight * 0.74", 1, back);
+            for i in 0..n as usize {
+                let i = i as f64;
+                self.block([0.07 + 0.86 * i / n, 0.066 + 0.86 * (i + 1.) / n, y, 0.85], "SeatHeight * 0.74", "SeatHeight", seat);
+            }
+            for x in [0., 0.93] {
+                self.block([x, x + 0.07, y, 0.95], 0.08, 0.91, back);
+            }
+            if corner {
+                self.block([0.71, 0.96, 0., y], 0.08, "SeatHeight", seat);
+                self.block([0.94, 1., 0., y], 0.08, 1, back);
+                for [x, y] in [[0.05, 0.63], [0.91, 0.63], [0.05, 0.87], [0.91, 0.87], [0.76, 0.035], [0.91, 0.035]] {
+                    self.block([x, x + 0.03, y, y + 0.03], 0, 0.08, frame);
+                }
+                return "Угловой диван";
+            }
+            self.legs(0.08, frame, 0.025, 0.06);
+            return "Диван";
+        }
+        if p.get("gs_chair_style_m") > 0. && p.get("gs_seat_thk") > 0. && self.w > 1000. {
+            for [x, y, w, d] in [[0., 0.7, 0.7, 0.3], [0.7, 0., 0.3, 1.]] {
+                self.block([x, x + w, y, y + d], "SeatHeight * 0.86", "SeatHeight", seat);
+                for a in [x + 0.025, x + w - 0.07] {
+                    for b in [y + 0.025, y + d - 0.07] {
+                        self.block([a, a + 0.045, b, b + 0.045], 0, "SeatHeight * 0.86", frame);
+                    }
+                }
+            }
+            self.block([0., 0.96, 0.96, 1.], "SeatHeight", 1, back);
+            self.block([0.96, 1., 0., 1.], "SeatHeight", 1, back);
+            return "Угловая скамья";
+        }
+        let office = p.has("rollmat");
+        let z = "SeatHeight * 0.85";
+        if office {
+            self.oval([0.5, 0.5, 0.055, 0.055], 0.055, z, frame, false);
+            self.block([0.02, 0.98, 0.47, 0.53], 0.04, 0.08, frame);
+            self.block([0.47, 0.53, 0.02, 0.98], 0.04, 0.08, frame);
+            for [x, y] in [[0.05, 0.5], [0.95, 0.5], [0.5, 0.05], [0.5, 0.95]] {
+                self.oval([x, y, 0.05, 0.05], 0, 0.045, frame, false);
+            }
+        } else {
+            self.legs(z, frame, 0.075, 0.04);
+        }
+        self.block([0., 1., 0., 1.], z, "SeatHeight", seat);
+        for x in [0.035, 0.9] {
+            self.block([x, x + 0.065, 0.865, 0.965], "SeatHeight", 0.95, frame);
+        }
+        self.block([0.015, 0.985, 0.885, 1.], 0.65, 1, back);
+        if p.get("gs_armrest") > 0. || p.has("cushthk") {
+            for x in [0., 0.91] {
+                self.block([x, x + 0.09, 0.12, 0.92], "SeatHeight", 0.72, frame);
+            }
+        }
+        if office { "Кресло на опоре" } else { "Сиденье со спинкой" }
+    }
+    fn bed(&mut self) -> &'static str {
+        let frame = self.finish("FrameFinish", &["frmat", "gs_frame_mat"]);
+        let m = self.finish("MattressFinish", &["mmat", "gs_matrace_mat"]);
+        let pillow = self.finish("PillowFinish", &["pillow_mat", "mmat"]);
+        let bunk = self.h > self.p.get("gs_bed_height") * 3.;
+        self.legs(if bunk { 1. } else { 0.35 }, frame, 0.05, 0.02);
+        let layers: &[f64] = if bunk { &[0.22, 0.84] } else { &[0.61] };
+        for &z in layers {
+            self.block([0., 1., 0., 1.], z - 0.17, z - 0.11, frame);
+            self.block([0.025, 0.975, 0.02, 0.945], z - 0.11, z, m);
+            let pillows: &[f64] = if self.w >= 1400. { &[0.27, 0.73] } else { &[0.5] };
+            for &x in pillows {
+                self.block([x - 0.2, x + 0.2, 0.74, 0.92], z, z + 0.07, pillow);
+            }
+        }
+        self.block([0., 1., 0.95, 1.], 0.3, 1, frame);
+        if bunk {
+            for x in [0.06, 0.9] {
+                self.block([x, x + 0.045, 0., 0.05], 0, 1.1, frame);
+            }
+            for z in [0.14, 0.32, 0.5, 0.68, 0.86, 1.04] {
+                self.block([0.1, 0.9, 0., 0.04], z, z + 0.034, frame);
+            }
+            return "Двухъярусная кровать";
+        }
+        "Кровать"
+    }
+    fn storage(&mut self, fridge: bool) -> &'static str {
+        let p = self.p;
+        let case = self.finish("CaseFinish", &["gs_cabinet_mat", "spmat", "matcabinet", "gs_frame_mat"]);
+        let front = self.finish("FrontFinish", &["gs_front_mat", "gs_door_mat", "gs_upper_mat", "gs_cabinet_mat", "matcabinet"]);
+        let handle = self.finish("HandleFinish", &["gs_knob_mat", "handle_mat", "vpmat"]);
+        if p.get("inumshelves") > 0. {
+            let shelf = self.finish("ShelfFinish", &["shmat", "spmat"]);
+            self.block([0., 1., 0.97, 1.], 0, 1, case);
+            for x in [0., 0.97] {
+                self.block([x, x + 0.03, 0., 0.97], 0, 1, case);
+            }
+            let n = (p.get("inumshelves") + 1.).min(18.);
+            for j in 0..=n as usize {
+                let z = 0.98 * j as f64 / n;
+                self.block([0.03, 0.97, 0., 0.97], z, z + 0.02, shelf);
+            }
+            if p.get("inumvertpanels") > 0. {
+                self.block([0.49, 0.51, 0., 0.97], 0.02, 0.98, case);
+            }
+            return "Стеллаж";
+        }
+        self.block([0., 1., 0.09, 1.], 0, 1, case);
+        if fridge {
+            if p.has("freezer_w") {
+                for x in [0., 0.5] {
+                    self.block([x + 0.005, x + 0.495, 0.045, 0.09], 0.04, 0.99, front);
+                }
+                for x in [0.44, 0.53] {
+                    self.block([x, x + 0.025, -0.09, 0.045], 0.26, 0.7, handle);
+                }
+                return "Двухдверный холодильник";
+            }
+            for [a, b] in [[0.04, 0.71], [0.72, 0.995]] {
+                self.block([0.005, 0.995, 0.045, 0.09], a, b, front);
+                self.block([0.07, 0.1, 0., 0.045], a + 0.06, b - 0.05, handle);
+            }
+            return "Холодильник";
+        }
+        let n = p.first(&["drawer_num", "drawernum"], 1.).min(12.);
+        let m = p.first(&["icupboarddoors"], 1.).min(6.);
+        for i in 0..n as usize {
+            for j in 0..m as usize {
+                let (i, j) = (i as f64, j as f64);
+                let x = (j + 0.5) / m;
+                self.block([j / m + 0.005, (j + 1.) / m - 0.005, 0.04, 0.09], i / n + 0.005, (i + 1.) / n - 0.005, front);
+                self.block([x - 0.09 / m, x + 0.09 / m, 0., 0.04], (i + 0.72) / n, (i + 0.8) / n, handle);
+            }
+        }
+        "Корпусная мебель"
+    }
+    fn appliance(&mut self) -> &'static str {
+        let wash = self.p.has("machineheight");
+        let body = self.finish("CaseFinish", &["matappliance", "b_mat"]);
+        let trim = self.finish("TrimFinish", &["matdoorframe", "p_mat"]);
+        let glass = self.finish("GlassFinish", &["matglass", "g_mat"]);
+        self.block([0., 1., 0.08, 1.], 0, if wash { 1. } else { 0.97 }, body);
+        self.block([0.025, 0.975, 0.025, 0.08], 0.79, 0.94, trim);
+        if wash {
+            self.oval([0.5, 0.43, 0.365, 0.255], 0.035, 0.08, trim, true);
+            self.oval([0.5, 0.43, 0.285, 0.205], 0, 0.035, glass, true);
+            return "Стиральная машина";
+        }
+        self.block([0.045, 0.955, 0.02, 0.08], 0.09, 0.73, trim);
+        self.block([0.1, 0.9, 0., 0.02], 0.18, 0.63, glass);
+        self.block([0.12, 0.88, -0.08, 0.04], 0.65, 0.69, trim);
+        for x in [0.25, 0.75] {
+            for y in [0.28, 0.75] {
+                self.oval([x, y, 0.16, 0.16], 0.97, 1, trim, false);
+            }
+        }
+        "Плита"
+    }
+    fn plumbing(&mut self, code: u32, span: f64) -> &'static str {
+        let p = self.p;
+        let body = self.finish(
+            "BodyFinish",
+            &["gs_bowl_mat", "gs_basin_mat", "gs_tub_mat", "gs_tub_inside_mat", "gs_sink_mat", "mattray", "gs_cabinet_mat"],
+        );
+        let trim = self.finish("TrimFinish", &["gs_tap_mat", "gs_drain_mat", "gs_con_mat", "gs_knob_mat", "matframe"]);
+        if matches!(code, 2 | 8 | 10) {
+            let seat = self.finish("SeatFinish", &["matseatcover", "gs_bowl_mat"]);
+            let rails = p.get("igrabbars") > 0.;
+            self.oval([0.5, 0.65, 0.31, 0.34], if rails { 0.35 } else { 0. }, 0.51, body, false);
+            self.oval([0.5, 0.51, 0.42, 0.46], 0.43, 0.69, body, false);
+            self.oval([0.5, 0.5, 0.5, 0.5], 0.64, if code == 8 { 0.74 } else { 0.89 }, body, false);
+            if code == 8 {
+                self.block([0.09, 0.91, 0.85, 1.], 0.4, 1, body);
+                self.oval([0.5, 0.4, 0.32, 0.28], 0.74, 0.755, trim, false);
+                return "Писсуар";
+            }
+            self.oval([0.5, 0.39, 0.45, 0.38], 0.89, 0.95, seat, false);
+            if p.get("blid") > 0. {
+                self.oval([0.5, 0.39, 0.455, 0.385], 0.95, 1, seat, false);
+            } else {
+                self.oval([0.5, 0.39, 0.31, 0.28], 0.95, 1, trim, false);
+            }
+            if code == 2 {
+                return "Биде";
+            }
+            let corner = p.get("icornercisterntype") > 0.;
+            if p.get("iflushtype") == 1. && ["cisternwidth", "cisterndepth", "cisternheight"].iter().all(|k| p.get(k) > 0.) {
+                let tank = self.finish("TankFinish", &["gs_tank_mat", "gs_bowl_mat"]);
+                for k in ["Width", "Depth", "Height"] {
+                    self.shape.dims[format!("Tank{k}")] = json!(p.get(&format!("cistern{}", k.to_lowercase())));
+                }
+                self.block([0.23, 0.77, 0.71, 0.99], 0.47, 1, body);
+                let top = "Height + TankHeight";
+                if corner {
+                    self.shape.forms.push(json!({"profile":[["-TankWidth / 2","Depth / 2 - TankDepth / 2"],[0,"Depth / 2 - TankDepth"],["TankWidth / 2","Depth / 2 - TankDepth / 2"],[0,"Depth / 2"]],"from":"Height","to":top,"material":tank}));
+                } else {
+                    let x = ["-TankWidth / 2", "TankWidth / 2"];
+                    let y = ["Depth / 2 - TankDepth", "Depth / 2"];
+                    self.shape.block(x, ["Height", top], y, tank);
+                    self.shape.block(x, [top, "Height + TankHeight + TankHeight / 30"], y, seat);
+                }
+            }
+            if rails {
+                let rail = self.finish("RailFinish", &["matgrabbar", "gs_con_mat"]);
+                let mut length = p.first(&["sgb_length"], 900.);
+                if length < span && span < 2. * length {
+                    length = span;
+                }
+                let offset = p.first(&["sgb_dist"], 300.);
+                let size = p.first(&["gripbardiameter"], 30.);
+                self.shape.dims["RailHeight"] = json!(p.first(&["rearsidegb_distfromfloor"], 900.));
+                self.shape.dims["RailLength"] = json!(length);
+                self.shape.dims["RailOffset"] = json!(offset);
+                self.shape.dims["RailSize"] = json!(size);
+                self.shape.dims["SideClearance"] = json!(p.first(&["daxisfromwall"], offset + size));
+                let z = ["RailHeight", "RailHeight + RailSize"];
+                let y = "Depth / 2 - RailLength";
+                self.shape.block(["-RailOffset", "SideClearance"], z, ["Depth * 0.44", "Depth / 2"], rail);
+                for x in ["-RailOffset - RailSize", "RailOffset"] {
+                    let range = [x, &format!("{x} + RailSize")];
+                    self.shape.block(range, z, [y, "Depth / 2"], rail);
+                    self.shape.block(range, ["Height * 0.4", "RailHeight"], [y, "Depth / 2 - RailLength + RailSize"], rail);
+                }
+                return "Унитаз с поручнями";
+            }
+            return if corner { "Угловой унитаз" } else { "Унитаз" };
+        }
+        if code == 4 && p.has("icabintype") {
+            let glass = self.finish("GlassFinish", &["matglass"]);
+            self.block([0., 1., 0., 1.], 0, 0.075, body);
+            for x in [0., 0.975] {
+                for y in [0., 0.975] {
+                    self.block([x, x + 0.025, y, y + 0.025], 0.075, 1, trim);
+                }
+                self.block([x + 0.008, x + 0.017, 0.025, 0.975], 0.08, 0.99, glass);
+            }
+            self.block([0.025, 0.975, 0., 0.025], 0.075, 0.99, glass);
+            self.block([0.025, 0.975, 0.98, 1.], 0.075, 0.99, glass);
+            for y in [0., 0.975] {
+                self.block([0.025, 0.975, y, y + 0.025], 0.98, 1, trim);
+            }
+            return "Душевая кабина";
+        }
+        if code == 1 && p.get("gs_bathtub_form_m") > 0. {
+            let feet = self.finish("FeetFinish", &["gs_leg_mat", "footing_mat"]);
+            self.legs(0.26, feet, 0.055, 0.22);
+            self.oval([0.5, 0.5, 0.38, 0.38], 0.23, 0.55, body, false);
+            self.oval([0.5, 0.5, 0.46, 0.46], 0.52, 0.9, body, false);
+            self.rim(&ellipse(0.5, 0.5, 0.5, 0.5), 0.89, body);
+            return "Отдельностоящая ванна";
+        }
+        if code == 1 && p.get("dep") > 0. {
+            self.rim(&[[0., 1.], [0., 0.], [0.46, 0.], [0.62, 0.06], [0.81, 0.19], [0.94, 0.38], [1., 0.54], [1., 1.]], 0.1, body);
+            self.oval([0.4, 0.6, 0.03, 0.03], 0.1, 0.11, trim, false);
+            if p.get("tapheight") > 0. {
+                self.block([0.08, 0.14, 0.91, 0.98], 1, "Height + 75", trim);
+                self.block([0.08, 0.14, 0.76, 0.98], "Height + 75", "Height + 95", trim);
+            }
+            return "Угловая ванна";
+        }
+        let cabinet = p.has("gs_cabinet_mat");
+        if cabinet {
+            self.block([0.025, 0.975, 0.04, 0.98], 0, 0.85, body);
+            for x in [0.035, 0.505] {
+                self.block([x, x + 0.46, 0., 0.04], 0.07, 0.82, body);
+                self.block([x + 0.17, x + 0.29, 0., 0.018], 0.7, 0.74, trim);
+            }
+        }
+        let (base, lip) = if cabinet { (0.85, 0.89) } else { (0., 0.25) };
+        self.block([0., 1., 0., 1.], base, lip, body);
+        for x in [0., 0.925] {
+            self.block([x, x + 0.075, 0., 1.], lip, 1, body);
+        }
+        for y in [0., 0.89] {
+            self.block([0.075, 0.925, y, y + 0.11], lip, 1, body);
+        }
+        let double = matches!(code, 5 | 9) && self.w > self.d * 1.95;
+        if double {
+            self.block([0.465, 0.535, 0.11, 0.89], lip, 1, body);
+        }
+        let drains: &[f64] = if double { &[0.28, 0.72] } else { &[0.5] };
+        for &x in drains {
+            self.oval([x, 0.62, 0.03, 0.044], lip, lip + 0.025, trim, false);
+        }
+        if (p.get("tapheight") > 0. || p.get("itapgroup") > 0.) && matches!(code, 1 | 9) && !double {
+            self.block([0.465, 0.535, 0.9, 0.98], 1, "Height + 75", trim);
+            self.block([0.47, 0.53, 0.73, 0.98], "Height + 75", "Height + 95", trim);
+        }
+        if cabinet {
+            return "Умывальник с тумбой";
+        }
+        match code {
+            1 => "Ванна",
+            4 => "Душевой поддон",
+            5 => "Мойка",
+            9 if double => "Двойной умывальник",
+            _ => "Умывальник",
+        }
+    }
+}

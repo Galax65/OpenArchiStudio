@@ -4,8 +4,6 @@
 use super::*;
 use std::path::PathBuf;
 
-use egui_kittest::kittest::NodeT;
-
 /// A box of walls saved to a file of its own: the path.
 fn shell(name: &str) -> PathBuf {
     let mut s = Session::new();
@@ -13,11 +11,6 @@ fn shell(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("bimcraft-ui-link-{name}-{}.bimcraft", std::process::id()));
     s.execute("save", &json!({"path": path})).unwrap();
     path
-}
-
-fn in_browser<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<'a> {
-    let entries = h.get_all_by_label(label).filter(|n| n.rect().center().x < 290.0 && n.accesskit_node().role() == Role::Button);
-    entries.min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap()
 }
 
 const FIND: &str = "Search the Project Browser";
@@ -54,7 +47,7 @@ fn the_project_browser_lists_linked_models_and_a_click_selects_one_for_propertie
     let _ = std::fs::remove_file(&path);
     assert!(h.query_by_label("Linked Models").is_some());
     type_into(&mut h, FIND, &name);
-    in_browser(&h, &name).click();
+    browser_row_node(&h, &name).click();
     h.run();
     assert_eq!(h.state().selection, links(&h));
     assert!(h.query_by_label("Origin").is_some() && h.query_by_label("Angle").is_some(), "its parameters show");
@@ -69,7 +62,7 @@ fn a_right_click_on_a_linked_model_deletes_it() {
     let name = path.file_stem().unwrap().to_string_lossy().into_owned();
     let _ = std::fs::remove_file(&path);
     type_into(&mut h, FIND, &name);
-    in_browser(&h, &name).click_secondary();
+    browser_row_node(&h, &name).click_secondary();
     h.run();
     press(&mut h, "Delete");
     assert!(links(&h).is_empty());
@@ -97,8 +90,14 @@ fn a_link_whose_file_is_missing_is_listed_as_not_loaded_and_reload_says_so() {
 fn the_insert_tab_offers_link_model_once_and_the_linked_models_group_reloads_them_all() {
     let path = shell("manage");
     let mut h = app("");
-    press(&mut h, "Manage");
-    assert!(h.query_by_label("Link Model").is_none(), "Link Model is the Insert tab's, not Manage's too");
+    h.set_size(vec2(1600.0, 1400.0));
+    h.run();
+    // Choose the menu bar entry, not the toolbar button with the same label.
+    h.get_all_by_label("Options").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+    assert!(h.query_by_label("Link Model").is_none(), "Link Model belongs to Insert, not Options");
+    h.key_press(Key::Escape);
+    h.run();
     press(&mut h, "Insert");
     assert!(h.query_by_label("Link Model").is_some());
     h.state_mut().link_path(&path);
@@ -134,7 +133,10 @@ fn a_walls_levels_and_a_plan_views_level_and_parent_are_named_in_properties() {
     h.state_mut().selection = vec![w];
     h.run();
     h.run();
-    let shown = |h: &Harness<BimApp>, label: &str| h.get_by_role_and_label(Role::ComboBox, label).value();
+    // Both the Info Box and the Properties palette show the constraints.
+    let shown = |h: &Harness<BimApp>, label: &str| {
+        h.get_all_by_role_and_label(Role::ComboBox, label).max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().value()
+    };
     assert_eq!(shown(&h, "Base Constraint").as_deref(), Some("Level 1"));
     assert_eq!(shown(&h, "Top Constraint").as_deref(), Some("Level 2"));
 }
@@ -163,7 +165,10 @@ fn the_aligned_dimension_measures_from_a_linked_wall_to_the_projects_own() {
     let mut h = app(r#"column {"at": [3000, 3000]}"#);
     h.state_mut().link_path(&path);
     h.run();
-    press(&mut h, "Annotate");
+    h.set_size(vec2(1600.0, 1400.0));
+    h.run();
+    h.get_all_by_label("Document").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
     press(&mut h, "Aligned");
     // The linked box's west wall, by its centre line at x = 0, then the column's line across it at x = 3000.
     click(&mut h, P2(0.0, 3000.0));
@@ -231,9 +236,12 @@ fn a_big_ifc_is_linked_and_imported_from_a_thread_of_its_own_and_drawn() {
 fn the_insert_tab_has_import_ifc_and_a_small_file_comes_in_at_once() {
     let path = shell_ifc("button");
     let mut h = app("");
+    h.set_size(vec2(1600.0, 1400.0));
+    h.run();
     press(&mut h, "Insert");
     assert!(h.query_by_label("Import IFC").is_some(), "on the Insert tab");
-    assert!(h.state_mut().import_ifc_path(&path));
+    assert!(h.query_by_label("Import PLN").is_some(), "PLN is available alongside IFC");
+    assert!(h.state_mut().insert_project(&path));
     h.run();
     let _ = std::fs::remove_file(&path);
     assert_eq!(h.state().session.model.elements.values().filter(|e| e.category() == "wall").count(), 4);

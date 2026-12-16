@@ -102,7 +102,7 @@ mod panelsched;
 mod paper;
 mod parameters;
 mod phasing;
-pub mod pln;
+pub use bimcraft_core::pln;
 mod plugins;
 mod popup;
 mod presets;
@@ -5148,13 +5148,9 @@ impl BimApp {
         self.ask_file(ctx, dialog, true, move |app, p| then(app, files::named(p, &exts)));
     }
 
-    /// Open a project, or import an IFC file and say what came in and what was left out.
+    /// Open a project, or import a supported exchange file.
     pub(crate) fn open_path(&mut self, path: &Path) -> bool {
         if pln::is_pln(path) {
-            if matches!(self.cowork, Some(cowork::Live::Guest(_))) {
-                self.status = Status { text: "PLN import requires a local project".into(), error: true };
-                return false;
-            }
             return self.open_in_background(path, false);
         }
         if revit::is_revit(path) {
@@ -5340,6 +5336,7 @@ impl BimApp {
         self.opens.extend(dropped);
         // A Revit file being read holds the files that come meanwhile, which are opened in turn once it is over: the last one wins.
         if !self.importing()
+            && !self.opening_busy()
             && let Some(path) = self.opens.pop()
         {
             self.opens.clear();
@@ -5382,16 +5379,9 @@ impl BimApp {
             }
             Pending::Open => {
                 let revit = self.revit.is_some();
-                let name = t(if revit { msg!("OpenArchiStudio project, IFC or Revit") } else { "OpenArchiStudio project or IFC" });
-                let mut extensions = revit::open_extensions(revit);
-                let dialog = if pln::available() {
-                    extensions.push("pln");
-                    rfd::AsyncFileDialog::new()
-                        .add_filter(format!("{name}, Archicad PLN"), &extensions)
-                        .add_filter("Archicad PLN", &["pln"])
-                } else {
-                    rfd::AsyncFileDialog::new().add_filter(name, &extensions)
-                };
+                let name = if revit { "OpenArchiStudio, Archicad PLN, IFC, Revit" } else { "OpenArchiStudio, Archicad PLN, IFC" };
+                let dialog =
+                    rfd::AsyncFileDialog::new().add_filter(name, &revit::open_extensions(revit)).add_filter("Archicad PLN", &["pln"]);
                 self.ask_file(ctx, dialog, false, |app, path| {
                     app.open_path(&path);
                 });
@@ -5674,11 +5664,17 @@ impl BimApp {
             if item(ui, msg!("Project…"), cmd(Key::O)) {
                 self.guard(Pending::Open, ctx);
             }
+            if item(ui, "Archicad PLN…", None) {
+                self.pln_dialog(ctx, false);
+            }
             if item(ui, msg!("Family…"), None) {
                 self.open_family(ctx);
             }
         });
         self.recent_menu(ui, ctx);
+        if !self.family_doc() && item(ui, msg!("Import PLN into Project…"), None) {
+            self.pln_dialog(ctx, true);
+        }
         // On a family tab, Save and Save As are the family document's, and say so: the project is never saved from there.
         let save_as = Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S));
         if self.active_family().is_some() {
@@ -6425,6 +6421,10 @@ impl BimApp {
             );
             if big_button(ui, Icon::ImportCad, "Import IFC", self.opening_busy(), tip).clicked() {
                 self.import_ifc_dialog(ui.ctx());
+            }
+            let tip = msg!("Insert the elements of an Archicad PLN file into this project. Undo removes the import.");
+            if big_button(ui, Icon::ImportCad, msg!("Import PLN"), self.opening_busy(), tip).clicked() {
+                self.pln_dialog(ui.ctx(), true);
             }
             let tip = msg!(
                 "Image: a PNG or JPEG picture placed under the model in the plans of this plan's level, moved and sized as an element"

@@ -1,0 +1,304 @@
+//! Hosted openings. Keep widths, host and sill even without usable panels.
+use super::*;
+use families::Shape;
+const L: &str = "-Width / 2";
+const R: &str = "Width / 2";
+const A: &str = "-Width / 2 + Frame";
+const B: &str = "Width / 2 - Frame";
+const TOP: &str = "Height - Frame";
+const BACK: &str = "HostHalf - Depth";
+const FACE: &str = "HostHalf";
+const FRAME: &str = "FrameFinish";
+const PANEL: &str = "PanelFinish";
+const DEPTH: [&str; 2] = [BACK, FACE];
+const GLASS: [&str; 2] = ["HostHalf - Depth / 2 - Glass / 2", "HostHalf - Depth / 2 + Glass / 2"];
+
+impl Project<'_> {
+    pub(super) fn opening(&mut self, v: Data<'_>, kind: &str, floor: usize) -> Result<()> {
+        let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
+        let host = self.walls.get(&self.db.link(v, "wall")?).ok_or("missing host wall")?;
+        let [width, height] = v.point(123)?;
+        let offset = host.length - v.mm(247)?;
+        require(offset >= width / 2. && offset <= host.length - width / 2., "opening extent")?;
+        let window = kind == "window";
+        let level = &self.levels[&host.level];
+        let mut item = json!({"wall":host.id,"offset":offset,"level":level.name});
+        let mut dims = json!({"Width":width,"Height":height,"HostHalf":host.half});
+        if window {
+            // The sill can be tied to a different storey than its host.
+            let sill = v.mm(287)?;
+            let z = if sill == 0. { v.mm(255)? } else { round(sill + self.levels[&floor].elevation - level.elevation) };
+            dims["Sill Height"] = json!(z);
+            item["sill"] = json!(z);
+        } else if v.byte(118)? != 0 {
+            item["flip_hand"] = json!(true);
+        }
+        let mut s = Shape { dims: dims.clone(), ..Shape::default() };
+        let name = match self.panels(&mut s, p, window, width, height, host.surface) {
+            Ok(label) => label,
+            Err(_) => {
+                self.families.proxies += 1;
+                s = Shape { dims, ..Shape::default() };
+                s.block([L, R], ["0", "Height"], ["-HostHalf", FACE], "");
+                format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
+            }
+        };
+        self.families.register(kind, &name, s, Some(item));
+        Ok(())
+    }
+    fn panels(&self, s: &mut Shape, mut p: Params, window: bool, width: f64, height: f64, host: usize) -> Result<String> {
+        let frame = p.first(&["ifc_liningthickness", "gs_frame_width"], 0.);
+        let depth = p.first(&["ifc_liningdepth", "gs_frame_thk"], 0.);
+        require(
+            !p.panels.is_empty() && frame > 0. && 2. * frame < width.min(height) && depth > 0. && depth <= width.max(height),
+            "frame dimensions",
+        )?;
+        let mat = |p: &Params, keys: &[&str]| self.finish(p.first(keys, 0.) as usize);
+        s.dims["Frame"] = json!(frame);
+        s.dims["Depth"] = json!(depth);
+        s.dims[FRAME] = json!(mat(&p, &["gs_frame_mat"])?);
+        s.dims[PANEL] = json!(mat(&p, &[if window { "gs_glass_mat" } else { "gs_leaf_mat" }])?);
+        let circle = window && p.get("gs_masonry_arch_int") == 7. && p.get("gs_res") > 0.;
+        let spring = p.get(if window { "gs_shoulderheight" } else { "gs_shoulder_h" });
+        let arch = p.get("gs_masonry_arch_int") == 5. && frame < spring && spring < height - frame;
+        let sliding = p.get("ms_slidingwidth") > 0.;
+        if !window {
+            if sliding && p.panels.len() == 1 && p.panels[0][1] == 0. && p.get("gs_leaf_panel_width") > 0. {
+                let n = (p.get("ac_leaf_width") / p.get("gs_leaf_panel_width")).round() as usize;
+                require((1..=8).contains(&n), "sliding leaf count")?;
+                p.panels = vec![[p.get("gs_leaf_thk"), 1., 0., 0.]; n];
+            }
+            let t = p.get("ifc_transomoffset");
+            if frame < t && t < height - 2. * frame {
+                s.dims["TransomHeight"] = json!(height - t);
+            }
+            let glazed = p.get("glass_area_mm2") > 0.;
+            if (glazed || !s.dims["TransomHeight"].is_null() || arch)
+                && let Ok(glass) = mat(&p, &["gs_leaf_glass_mat", "gs_glass_mat"])
+            {
+                s.dims["Glazing"] = json!(glass);
+                s.dims["Glass"] = json!(p.first(&["gs_glass_thk"], 10.));
+                if glazed && !arch {
+                    s.dims["Rail"] = json!((width / (5. * p.panels.len() as f64)).min(height / 8.).min(95.));
+                }
+            }
+        }
+        if circle || arch {
+            s.dims["Surround"] = json!(self.finish(host)?);
+            if window {
+                s.dims["Glass"] = json!(p.first(&["gs_glass_thk"], 10.));
+            }
+            if arch {
+                s.dims["Shoulder"] = json!(spring);
+            }
+            require(window || !s.dims["Glazing"].is_null(), "arch infill")?;
+            return Ok(curved(s, window, circle).into());
+        }
+        if window {
+            return grid(s, &p, depth);
+        }
+        leaves(s, &p, frame, depth)?;
+        if p.get("ifc_casingthickness") > 0. && p.get("ifc_casingdepth") > 0. {
+            s.dims["Casing"] = json!(p.get("ifc_casingthickness"));
+            s.dims["Trim"] = json!(p.get("ifc_casingdepth"));
+            let l = "-Width / 2 - Casing + Frame / 3";
+            let r = "Width / 2 + Casing - Frame / 3";
+            for y in [[FACE, "HostHalf + Trim"], ["-HostHalf - Trim", "-HostHalf"]] {
+                s.block([l, &format!("{l} + Casing")], ["0", TOP], y, FRAME);
+                s.block([&format!("{r} - Casing"), r], ["0", TOP], y, FRAME);
+                s.block([l, r], [TOP, "Height + Casing - Frame / 3"], y, FRAME);
+            }
+        }
+        Ok(if sliding { "Раздвижная дверь".into() } else { format!("Дверь · {}", p.panels.len()) })
+    }
+}
+
+fn curved(s: &mut Shape, window: bool, circle: bool) -> &'static str {
+    let shoulder = if circle { "Height / 2" } else { "Shoulder" };
+    let point = |i: usize, inner: bool| {
+        let a = i as f64 * std::f64::consts::PI / 16.;
+        let inset = if inner { " - Frame" } else { "" };
+        let x = format!("{}(Width / 2{inset}) * {:.7}", if a.cos() < 0. { "-" } else { "" }, a.cos().abs());
+        let z = format!("{shoulder} {} (Height - {shoulder}{inset}) * {:.7}", if i <= 16 { "+" } else { "-" }, a.sin().abs());
+        json!([x, z])
+    };
+    let end = if circle { 32 } else { 16 };
+    for start in (0..end).step_by(8) {
+        let range = start..=start + 8;
+        let mut rim: Vec<_> = range.clone().map(|i| point(i, false)).collect();
+        let mut surround = vec![json!([if matches!(start, 0 | 24) { R } else { L }, if start < 16 { "Height" } else { "0" }])];
+        surround.extend_from_slice(&rim);
+        rim.extend(range.rev().map(|i| point(i, true)));
+        s.forms.push(json!({"plane":"xz","profile":rim,"from":BACK,"to":FACE,"material":FRAME}));
+        s.forms.push(json!({"plane":"xz","profile":surround,"from":"-HostHalf","to":FACE,"material":"Surround"}));
+    }
+    let mut glass: Vec<_> = (0..if circle { 32 } else { 17 }).map(|i| point(i, true)).collect();
+    if !circle {
+        let bottom = if window { "Frame" } else { "0" };
+        for x in [[L, A], [B, R]] {
+            s.block(x, [bottom, shoulder], DEPTH, FRAME);
+        }
+        if window {
+            s.block([L, R], ["0", "Frame"], DEPTH, FRAME);
+        }
+        glass.extend([json!([A, bottom]), json!([B, bottom])]);
+    }
+    s.forms.push(json!({"plane":"xz","profile":glass,"from":GLASS[0],"to":GLASS[1],"material":if window{PANEL}else{"Glazing"}}));
+    if !window {
+        s.block(["-Frame / 2", "Frame / 2"], ["0", TOP], DEPTH, PANEL);
+        s.block([A, B], ["0", "Frame * 2"], DEPTH, PANEL);
+    }
+    if circle {
+        "Круглое окно"
+    } else if window {
+        "Арочное окно"
+    } else {
+        "Арочная дверь"
+    }
+}
+
+#[derive(Default)]
+struct Grid {
+    panes: Vec<[String; 2]>,
+    bars: Vec<[String; 2]>,
+}
+fn spans(s: &mut Shape, p: &Params, vertical: bool) -> Result<Grid> {
+    let (dim, bar, mut start, end) =
+        if vertical { ("Width", "Mullion", A.to_string(), B) } else { ("Height", "Transom", "Frame".to_string(), TOP) };
+    let width = if vertical { p.first(&["gs_mullion_w", "ifc_mullionthickness"], 0.) } else { p.get("ifc_transomthickness") };
+    let size = s.dims[dim].as_f64().ok_or("missing dimension")?;
+    let frame = s.dims["Frame"].as_f64().ok_or("missing frame")?;
+    let mut previous = frame;
+    let mut grid = Grid::default();
+    for order in ["first", "second"] {
+        let cut = p.get(&format!("ifc_{order}{}offset", bar.to_lowercase()));
+        if cut == 0. {
+            continue;
+        }
+        let centre = cut * size;
+        require(width > 0. && previous < centre - width / 2. && centre + width / 2. < size - frame, "invalid grid")?;
+        previous = centre + width / 2.;
+        s.dims[bar] = json!(width);
+        let key = format!("Ratio{dim}{}", grid.bars.len() + 1);
+        s.dims[&key] = json!(cut);
+        let line = format!("{}{dim} * {key}", if vertical { "-Width / 2 + " } else { "" });
+        let lo = format!("{line} - {bar} / 2");
+        let hi = format!("{line} + {bar} / 2");
+        grid.panes.push([start, lo.clone()]);
+        grid.bars.push([lo, hi.clone()]);
+        start = hi;
+    }
+    grid.panes.push([start, end.into()]);
+    Ok(grid)
+}
+fn grid(s: &mut Shape, p: &Params, depth: f64) -> Result<String> {
+    let x = spans(s, p, true)?;
+    let z = spans(s, p, false)?;
+    let (cols, rows) = (x.panes.len(), z.panes.len());
+    let full = p.panels.iter().find(|r| r[3] == 1. || r[3] == 3.).map(|r| if r[3] == 1. { 0 } else { 1 });
+    let split =
+        p.panels.len() == 3 && cols == 2 && rows == 2 && full.is_some() && [4., 5.].iter().all(|n| p.panels.iter().any(|r| r[3] == *n));
+    let glass = p.get("gs_glass_thk");
+    require((split || p.panels.len() == cols * rows) && glass > 0. && glass <= depth, "window panels")?;
+    s.dims["Glass"] = json!(glass);
+    for edge in [[L, A], [B, R]] {
+        s.block(edge, ["Frame", TOP], DEPTH, FRAME);
+    }
+    for [a, b] in &x.bars {
+        s.block([a, b], ["Frame", TOP], DEPTH, FRAME);
+    }
+    for edge in [["0", "Frame"], [TOP, "Height"]] {
+        s.block([L, R], edge, DEPTH, FRAME);
+    }
+    for (col, [a, b]) in x.panes.iter().enumerate() {
+        if split && Some(col) == full {
+            s.block([a, b], ["Frame", TOP], GLASS, PANEL);
+            continue;
+        }
+        for [c, d] in &z.bars {
+            s.block([a, b], [c, d], DEPTH, FRAME);
+        }
+        for (row, [c, d]) in z.panes.iter().enumerate() {
+            if !split && p.get("gs_sash_width") > 0. && p.panels[col * rows + row][0] > 0. && p.panels[col * rows + row][1] > 0. {
+                s.dims["Sash"] = json!(p.get("gs_sash_width"));
+                let [l, r, lo, hi] = [format!("{a} + Sash"), format!("{b} - Sash"), format!("{c} + Sash"), format!("{d} - Sash")];
+                let sash = ["HostHalf - Sash / 2", "HostHalf + Sash / 2"];
+                s.block([a, &l], [&lo, &hi], sash, FRAME);
+                s.block([&r, b], [&lo, &hi], sash, FRAME);
+                s.block([a, b], [c, &lo], sash, FRAME);
+                s.block([a, b], [&hi, d], sash, FRAME);
+                s.block([&l, &r], [&lo, &hi], GLASS, PANEL);
+            } else {
+                s.block([a, b], [c, d], GLASS, PANEL);
+            }
+        }
+    }
+    Ok(if split { "Окно с боковой панелью".into() } else { format!("Окно {cols}×{rows}") })
+}
+
+fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
+    let rebate = p.get("gs_rebate_width");
+    let leaf = if p.panels[0][0] == 0. { p.get("gs_leaf_thk") } else { p.panels[0][0] };
+    require(
+        rebate < frame && leaf > 0. && leaf < depth && p.panels.iter().all(|r| r[1] > 0. && (r[0] == 0. || r[0] == leaf)),
+        "leaf dimensions",
+    )?;
+    s.dims["Leaf"] = json!(leaf);
+    let (jamb, mut head) = if rebate > 0. {
+        s.dims["Rebate"] = json!(rebate);
+        ("(Frame - Rebate)", "Height - Frame + Rebate")
+    } else {
+        ("Frame", TOP)
+    };
+    let joint = "HostHalf - Depth + Leaf";
+    for (y, edge, top) in [([joint, FACE], "Frame", TOP), ([BACK, joint], jamb, head)] {
+        s.block([L, &format!("{L} + {edge}")], ["0", top], y, FRAME);
+        s.block([&format!("{R} - {edge}"), R], ["0", top], y, FRAME);
+        s.block([L, R], [top, "Height"], y, FRAME);
+    }
+    if !s.dims["TransomHeight"].is_null() {
+        require(!s.dims["Glazing"].is_null(), "transom glazing")?;
+        head = "Height - TransomHeight";
+        let base = "Height - TransomHeight + Frame";
+        s.block([A, B], [head, base], DEPTH, FRAME);
+        s.block([A, B], [base, TOP], [BACK, "HostHalf - Depth + Glass"], "Glazing");
+    }
+    let total: f64 = p.panels.iter().map(|r| r[1]).sum();
+    let mut cumulative = 0.;
+    let start = format!("{L} + {jamb}");
+    let mut x = start.clone();
+    for (i, r) in p.panels.iter().enumerate() {
+        cumulative += r[1];
+        let end = if i + 1 == p.panels.len() {
+            format!("{R} - {jamb}")
+        } else {
+            let key = format!("RatioLeaf{}", i + 1);
+            s.dims[&key] = json!(cumulative / total);
+            format!("{start} + (Width - 2 * {jamb}) * {key}")
+        };
+        let y = [BACK, joint];
+        if s.dims["Rail"].is_null() {
+            s.block([&x, &end], ["0", head], y, PANEL);
+        } else {
+            let (a, b, t) = (format!("{x} + Rail"), format!("{end} - Rail"), format!("{head} - Rail"));
+            s.block([&x, &a], ["0", head], y, PANEL);
+            s.block([&b, &end], ["0", head], y, PANEL);
+            s.block([&a, &b], ["0", "Rail * 1.5"], y, PANEL);
+            s.block([&a, &b], [&t, head], y, PANEL);
+            s.block(
+                [&a, &b],
+                ["Rail * 1.5", &t],
+                ["HostHalf - Depth + Leaf / 2 - Glass / 2", "HostHalf - Depth + Leaf / 2 + Glass / 2"],
+                "Glazing",
+            );
+        }
+        if r[2] == 1. && [1., 2., 3.].contains(&r[3]) {
+            let (hinge, from, to) = if r[3] == 3. { (&end, 180, 270) } else { (&x, -90, 0) };
+            let radius = format!("({end}) - ({x})");
+            s.symbols.push(json!({"line":[[hinge,BACK],[hinge,format!("{BACK} - ({radius})")]],"subcategory":"Opening"}));
+            s.symbols.push(json!({"arc":{"centre":[hinge,BACK],"radius":radius,"from":from,"to":to},"subcategory":"Opening"}));
+        }
+        x = end;
+    }
+    Ok(())
+}

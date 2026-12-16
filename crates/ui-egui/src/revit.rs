@@ -26,10 +26,10 @@ use crate::{BimApp, Status};
 pub type Importer = Arc<dyn Fn(&Path) -> Result<Imported, String> + Send + Sync>;
 
 /// The extensions File > Open offers: a project's every name (`.bimcraft` and `.revcraft` are from before the short ones), `.ifc`,
-/// and `.rvt` only with a reader.
+/// `.pln`, and `.rvt` only with a reader.
 pub fn open_extensions(revit: bool) -> Vec<&'static str> {
     let mut extensions = bimcraft_core::files::PROJECTS.to_vec();
-    extensions.push("ifc");
+    extensions.extend(["ifc", "pln"]);
     if revit {
         extensions.push("rvt");
     }

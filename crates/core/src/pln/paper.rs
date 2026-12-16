@@ -1,0 +1,169 @@
+//! Native title blocks, layouts and placed views.
+use super::*;
+
+fn point(v: Data<'_>, at: usize) -> Result<[f64; 2]> {
+    let p = v.point::<2>(at)?;
+    require(p.iter().all(|x| x.abs() < 20000.), "drawing extent")?;
+    Ok(p.map(|x| (x * 1e4).round() / 1e4))
+}
+fn annotations(v: Data<'_>, symbols: &mut Vec<Value>) -> Result<()> {
+    let mut at = None;
+    for offset in [181, 214] {
+        if let Some(i) = v.0.len().checked_sub(offset)
+            && i >= 8
+            && (v.real(i - 8)? - 1.).abs() < 1e-8
+            && [v.real(i)?, v.real(i + 8)?].iter().all(|&x| x > 0. && x < 1.25)
+        {
+            at = Some(i);
+            break;
+        }
+    }
+    let i = at.ok_or("title block text position")?;
+    let [x, y] = point(v, i)?;
+    let wide = v.real(i + 16)? >= 100.;
+    let value = v.text(141)?;
+    let lines: Vec<_> = value.trim().split('\r').collect();
+    for (j, &s) in lines.iter().enumerate() {
+        let parameter = match s.trim_matches(['<', '>']) {
+            "LAYOUTNAME" => "Sheet Name",
+            "LAYOUTID" => "Sheet Number",
+            "DRAWINGSCALE" => "Scale",
+            "PROJECTNAME" => "Project Name",
+            "PROJECTNUMBER" => "Project Number",
+            _ => "",
+        };
+        let height = if s.starts_with("ПРОЕКТНАЯ") {
+            5.
+        } else if wide {
+            3.2
+        } else {
+            2.2
+        };
+        let row = y - (j as f64 - (lines.len() - 1) as f64 / 2.) * if wide { 6. } else { 4. };
+        let mut text = json!({"at":[x,row],"height":height,"align":"center","valign":"middle","value":""});
+        if parameter.is_empty() {
+            let mut inside = false;
+            let literal: String = s
+                .chars()
+                .filter(|&c| match c {
+                    '<' => {
+                        inside = true;
+                        false
+                    }
+                    '>' => {
+                        inside = false;
+                        false
+                    }
+                    _ => !inside,
+                })
+                .collect();
+            let literal = literal.trim_matches([' ', '-']);
+            if literal.is_empty() {
+                continue;
+            }
+            text["value"] = json!(literal);
+        } else {
+            text["parts"] = json!([{"parameter":parameter,"sample":""}]);
+        }
+        symbols.push(json!({"text":text}));
+    }
+    Ok(())
+}
+fn paper_size(name: &str, [x, y]: [f64; 2]) -> [usize; 2] {
+    let sizes = [[841, 1189], [594, 841], [420, 594], [297, 420], [210, 297]];
+    let sheet = name.match_indices(['A', 'А']).find_map(|(i, a)| {
+        let mut chars = name[i + a.len()..].chars();
+        let k = chars.next()?.to_digit(10)? as usize;
+        if chars.next().is_some_and(|c| c.is_alphanumeric() || c == '_') { None } else { sizes.get(k).copied() }
+    });
+    let distance = |[w, h]: [usize; 2]| (x.min(y) - w as f64).abs() + (x.max(y) - h as f64).abs();
+    let [w, h] = sheet.or_else(|| sizes.into_iter().min_by(|&a, &b| distance(a).total_cmp(&distance(b)))).unwrap_or([210, 297]);
+    if x > y { [h, w] } else { [w, h] }
+}
+
+impl Project<'_> {
+    pub(super) fn book(&mut self) -> Result<()> {
+        let db = self.db;
+        let mut skipped = 0;
+        self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
+        for &id in db.ids("master") {
+            self.progress.check()?;
+            let v = db.get(id);
+            let name = v.text(59)?;
+            let mut symbols = Vec::new();
+            let mut extent = [0.0_f64; 2];
+            for kind in ["line", "border"] {
+                for ref_id in db.many(v, kind) {
+                    let r = db.get(ref_id);
+                    let [x, y] = point(r, 164)?;
+                    let [a, b] = point(r, 180)?;
+                    extent = [extent[0].max(x).max(a), extent[1].max(y).max(b)];
+                    if kind == "line" {
+                        symbols.push(json!({"line":[[x,y],[a,b]]}));
+                    } else {
+                        symbols.push(json!({"line":[[x,y],[a,y],[a,b],[x,b],[x,y]]}));
+                    }
+                }
+            }
+            for note in db.many(v, "note") {
+                annotations(db.get(note), &mut symbols)?;
+            }
+            let [w, h] = paper_size(&name, extent);
+            self.session.execute("family",&json!({"category":"title_block","name":name,"types":{"PLN":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols}))?;
+            self.progress.step(1);
+        }
+        let mut numbers = HashSet::new();
+        let mut sheets = Vec::new();
+        for &id in db.ids("layout") {
+            let v = db.get(id);
+            let source = v.text(65 + 2 * v.int(59)?)?;
+            let mut number = if source.is_empty() { (sheets.len() + 1).to_string() } else { source.clone() };
+            let mut n = 1;
+            while !numbers.insert(number.clone()) {
+                n += 1;
+                number = format!("{source} ({n})");
+            }
+            sheets.push((number.len() > 1 && number.chars().all(|x| x.is_ascii_digit()), number, id));
+        }
+        sheets.sort();
+        let mut views = HashSet::new();
+        for (_, number, id) in sheets {
+            self.progress.check()?;
+            let v = db.get(id);
+            let master = db.one(v, "master")?.text(59)?;
+            self.session.execute("sheet", &json!({"number":number,"name":v.text(59)?,"title_block":format!("{master}: PLN")}))?;
+            for key in db.many(v, "drawref") {
+                let drawing = || -> Result<_> {
+                    let item = db.get(key);
+                    let view = db.one(item, "drawing")?;
+                    let ratio = view.number(642)?;
+                    require((0.0001..=1.).contains(&ratio), "drawing scale")?;
+                    Ok((item.text(101)?.trim().to_owned(), point(view, 120)?, (1. / ratio).round() as u32))
+                };
+                let Ok((name, at, scale)) = drawing() else {
+                    skipped += 1;
+                    continue;
+                };
+                if !self.levels.values().any(|l| l.name == name) && !views.contains(&name) {
+                    let facing = match name.split_whitespace().next().unwrap_or_default() {
+                        "Западный" => "west",
+                        "Северный" => "north",
+                        "Восточный" => "east",
+                        "Южный" => "south",
+                        _ => "",
+                    };
+                    if facing.is_empty() || !name.to_lowercase().contains("фасад") {
+                        skipped += 1;
+                        continue;
+                    }
+                    self.session.execute("elevation", &json!({"facing":facing,"name":name}))?;
+                    views.insert(name.clone());
+                }
+                self.session.execute("place", &json!({"sheet":number,"view":name,"at":at,"scale":scale}))?;
+            }
+            self.progress.step(1);
+        }
+        self.skipped_drawings = skipped;
+        Ok(())
+    }
+}

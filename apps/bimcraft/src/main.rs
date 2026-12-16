@@ -22,7 +22,7 @@ mod wgpu_log;
 
 const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
        OpenArchiStudio [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
-  FILE       a .bimc project (or a .bimt or earlier .bimcraft) to open, a .bimf family, or an .ifc or .rvt (Revit) file to import
+  FILE       a .bimc project (or a .bimt or earlier .bimcraft), a .bimf family, or an .ifc, .pln (Archicad) or .rvt (Revit) file
   --sample   start on the sample house
   --highrise start on the original 20-storey performance sample
   --tower    start on the 100-storey reference tower with its annotation (1.2 million elements)
@@ -35,7 +35,7 @@ const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --to
              may edit): it prints the code and what happens, and saves the shared project to --save as it changes
   --version  the release
 
-Use the local launcher for experimental .pln import. Set BIMCRAFT_NO_NETWORK=1 to stop map downloads.";
+PLN import is experimental and read-only. Set BIMCRAFT_NO_NETWORK=1 to stop map downloads.";
 
 /// What the desktop knows the app by: Wayland's app id and X11's window class, which a Linux desktop
 /// matches to the `.desktop` file of that name for the window's icon, and the macOS bundle's identifier.
