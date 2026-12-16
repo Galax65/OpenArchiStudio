@@ -1,4 +1,5 @@
 //! Layout properties and drawing references shared by creation and editing.
+mod drawing;
 use crate::{P2, objects::section};
 use bimcraft_core::model::{Element, Id, Model, PAPER_SIZES, SheetOrientation, paper};
 use egui::{ComboBox, Context, Id as UiId, ScrollArea};
@@ -21,6 +22,9 @@ pub(crate) struct SelectTitleBlock {
     error: Option<String>,
     fit: bool,
     layout_combo: u32,
+    drawing: Option<Id>,
+    only_drawing: bool,
+    placements: std::collections::BTreeMap<Id, drawing::Placement>,
     source_combos: std::collections::BTreeMap<Id, u32>,
 }
 
@@ -77,6 +81,9 @@ impl BimApp {
             portrait: item.is_some_and(|s| s.orientation == SheetOrientation::Portrait),
             error: None,
             fit: false,
+            drawing: None,
+            only_drawing: false,
+            placements: Default::default(),
             layout_combo: m.project_layers.layout,
             source_combos: Default::default(),
         };
@@ -95,9 +102,22 @@ impl BimApp {
         let m = self.session.model.clone();
         let all = choices(&m);
         let (mut ok, mut cancel, mut load) = (false, false, false);
-        let title = if d.sheet.is_some() { t(msg!("Layout Settings")) } else { t("New Sheet") };
+        let title = if d.drawing.is_some() {
+            t(msg!("Drawing Settings"))
+        } else if d.sheet.is_some() {
+            t(msg!("Layout Settings"))
+        } else {
+            t("New Sheet")
+        };
         let r = Modal::new(UiId::new("select-title-block"), title).width(633.).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
+                if let Some(id) = d.drawing {
+                    self.drawing_panel(ui, &mut d, id);
+                    if let Some(err) = &d.error {
+                        ui.colored_label(crate::pal().error, err);
+                    }
+                    return;
+                }
                 section(ui, msg!("Identification and format"), true, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
@@ -204,8 +224,15 @@ impl BimApp {
                                     let name = m.view_name(v.view).unwrap_or("—");
                                     let source = m.elements.id(v.view);
                                     ui.horizontal(|ui| {
-                                        ui.add_sized([200., 21.], egui::Label::new(name).truncate()).on_hover_text(name);
-                                        ui.label(format!("1:{:.0}  {:.0}°", v.scale, v.angle));
+                                        if ui
+                                            .add_sized([165., 22.], egui::Button::new(name).truncate())
+                                            .on_hover_text(t(msg!("Drawing Settings")))
+                                            .clicked()
+                                        {
+                                            d.drawing = Some(key);
+                                        }
+                                        let (scale, angle) = d.placements.get(&key).map_or((v.scale, v.angle), |q| (q.scale, q.angle));
+                                        ui.label(format!("1:{scale:.0}  {angle:.0}°"));
                                         if let Some(src) = source
                                             && bimcraft_core::graphics::graphics_of(&m, src).is_some()
                                         {
@@ -229,6 +256,9 @@ impl BimApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ok = ui.add_sized([90., 24.], egui::Button::new(t("OK"))).clicked();
                     cancel = ui.add_sized([90., 24.], egui::Button::new(t("Cancel"))).clicked();
+                    if d.drawing.is_some() && !d.only_drawing && ui.button(t(msg!("Back to layout"))).clicked() {
+                        d.drawing = None;
+                    }
                 });
             });
         });
@@ -255,9 +285,15 @@ impl BimApp {
             }
             if let Some(id) = d.sheet {
                 p["id"] = json!(id);
-                let mut cmds = vec![("modify", p)];
+                let mut cmds = Vec::new();
+                if !d.only_drawing {
+                    cmds.push(("modify", p));
+                }
+                for (&key, item) in &d.placements {
+                    item.commands(key, self, &mut cmds);
+                }
                 let old = m.title_block_on(id).map(|(_, a)| format!("{}: {}", a.family, a.type_name));
-                if old != d.picked || d.fit {
+                if !d.only_drawing && (old != d.picked || d.fit) {
                     cmds.push(("title_block", json!({"sheet":id,"type":which,"fit":d.fit})));
                 }
                 for (&view, &key) in d.source_combos.iter().chain(std::iter::once((&id, &d.layout_combo))) {
@@ -265,8 +301,14 @@ impl BimApp {
                         cmds.push(("layers", json!({"view":view,"combination":key})));
                     }
                 }
+                if cmds.is_empty() {
+                    return;
+                }
                 match self.exec_batch(title, &cmds) {
-                    Ok(_) => return,
+                    Ok(_) => {
+                        self.keep_visible_selection();
+                        return;
+                    }
                     Err(e) => d.error = Some(e),
                 }
             } else {

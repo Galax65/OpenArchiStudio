@@ -13,6 +13,7 @@ pub(crate) struct Dialog {
     current: u32,
     layer: u32,
     search: String,
+    tree: bool,
     folder: String,
     error: Option<String>,
 }
@@ -59,6 +60,7 @@ impl BimApp {
             layer,
             folder: String::new(),
             search: String::new(),
+            tree: true,
             error: None,
         });
     }
@@ -190,7 +192,7 @@ impl BimApp {
                         ui.set_width(287.);
                         ui.strong(t(msg!("Layer Combinations")));
                         ui.weak(format!("{} · {}", t(msg!("Layer")), t(&d.catalogue.layers[&d.layer].name)));
-                        ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(280.).show(ui, |ui| {
+                        ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(409.).show(ui, |ui| {
                             for (&key, c) in &mut d.catalogue.combinations {
                                 ui.horizontal(|ui| {
                                     if ui
@@ -225,39 +227,82 @@ impl BimApp {
                     ui.add_space(11.);
                     ui.vertical(|ui| {
                         ui.set_width(515.);
-                        ui.strong(t(msg!("Layers")));
                         ui.horizontal(|ui| {
-                            ui.add(TextEdit::singleline(&mut d.search).hint_text(t(msg!("Search layers"))).desired_width(251.));
-                            let folders: std::collections::BTreeSet<_> =
-                                d.catalogue.layers.values().map(|l| &l.folder).filter(|n| !n.is_empty()).collect();
-                            ComboBox::from_id_salt("folders")
-                                .selected_text(if d.folder.is_empty() { t(msg!("All folders")) } else { t(&d.folder) })
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut d.folder, String::new(), t(msg!("All folders")));
-                                    for name in folders {
-                                        ui.selectable_value(&mut d.folder, name.clone(), t(name));
-                                    }
-                                });
+                            ui.strong(t(msg!("Layers")));
+                            ui.add_space(12.);
+                            if ui.selectable_label(d.tree, t("Folder")).clicked() {
+                                d.tree = true;
+                            }
+                            if ui.selectable_label(!d.tree, t(msg!("List"))).clicked() {
+                                d.tree = false;
+                                d.folder.clear();
+                            }
                         });
+                        ui.horizontal(|ui| {
+                            ui.add(TextEdit::singleline(&mut d.search).hint_text(t(msg!("Search layers"))).desired_width(420.));
+                            if ui.add_enabled(!d.search.is_empty(), egui::Button::new("×")).clicked() {
+                                d.search.clear();
+                            }
+                        });
+                        if d.tree {
+                            egui::Frame::new().fill(pal().surface).inner_margin(3.).show(ui, |ui| {
+                                ScrollArea::vertical().id_salt("layer-folders").auto_shrink([false, false]).max_height(102.).show(
+                                    ui,
+                                    |ui| {
+                                        if crate::objects::folder_row(ui, t(msg!("All folders")), d.folder.is_empty(), 470.) {
+                                            d.folder.clear();
+                                        }
+                                        let mut folders = BTreeMap::new();
+                                        for l in d.catalogue.layers.values().filter(|l| !l.folder.is_empty()) {
+                                            *folders.entry(l.folder.as_str()).or_insert(0usize) += 1;
+                                        }
+                                        ui.indent("layer-subfolders", |ui| {
+                                            for (name, count) in folders {
+                                                if crate::objects::folder_row(
+                                                    ui,
+                                                    &format!("{}  ({count})", t(name)),
+                                                    d.folder == name,
+                                                    438.,
+                                                ) {
+                                                    d.folder = name.into();
+                                                }
+                                            }
+                                        });
+                                    },
+                                );
+                            });
+                        }
+                        ui.horizontal(|ui| {
+                            ui.add_space(62.);
+                            ui.add_sized([238., 19.], egui::Label::new(egui::RichText::new(t("Name")).strong()));
+                            ui.strong(t("Folder"));
+                        });
+                        ui.separator();
                         let mut draft = d.catalogue.combinations[&d.current].clone();
                         let c = &mut draft;
                         let q = d.search.to_lowercase();
-                        ScrollArea::vertical().auto_shrink([false, false]).max_height(280.).id_salt("project-layers").show(ui, |ui| {
-                            for (&key, l) in &d.catalogue.layers {
-                                if (!d.folder.is_empty() && d.folder != l.folder) || !t(&l.name).to_lowercase().contains(&q) {
-                                    continue;
-                                }
-                                ui.horizontal(|ui| {
-                                    switches(ui, c, key, true);
-                                    if ui.add_sized([238., 22.], egui::Button::selectable(key == d.layer, t(&l.name)).truncate()).clicked()
-                                    {
-                                        d.layer = key;
-                                        d.error = None;
+                        ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .max_height(if d.tree { 235. } else { 349. })
+                            .id_salt(("project-layers", &d.folder, &q))
+                            .show(ui, |ui| {
+                                for (&key, l) in &d.catalogue.layers {
+                                    if (d.tree && !d.folder.is_empty() && d.folder != l.folder) || !t(&l.name).to_lowercase().contains(&q) {
+                                        continue;
                                     }
-                                    ui.weak(t(&l.folder));
-                                });
-                            }
-                        });
+                                    ui.horizontal(|ui| {
+                                        switches(ui, c, key, true);
+                                        if ui
+                                            .add_sized([238., 22.], egui::Button::selectable(key == d.layer, t(&l.name)).truncate())
+                                            .clicked()
+                                        {
+                                            d.layer = key;
+                                            d.error = None;
+                                        }
+                                        ui.weak(t(&l.folder));
+                                    });
+                                }
+                            });
                         ui.separator();
                         if draft != d.catalogue.combinations[&d.current] {
                             if d.current == 0 {

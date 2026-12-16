@@ -17,7 +17,8 @@ pub(crate) struct Dialog {
     layer: Option<u32>,
     top: Option<Option<Id>>,
     height: String,
-    offsets: f64,
+    base_offset: f64,
+    top_offset: f64,
     width: f64,
     riser: f64,
     going: f64,
@@ -60,7 +61,8 @@ impl BimApp {
             layer: id.map(|key| m.project_layer(key)).or_else(|| self.tool_layer()),
             top: st.map(|s| s.top_level.and_then(|g| m.elements.id(g))).map(Some).unwrap_or(self.stair_top),
             height: st.map_or_else(|| self.stair_height.clone(), |s| m.units.length(s.height)),
-            offsets: st.map_or(0., |s| s.base_offset - s.top_offset),
+            base_offset: st.map_or(0., |s| s.base_offset),
+            top_offset: st.map_or(0., |s| s.top_offset),
             width: st.map_or_else(|| m.units.parse(&self.stair_width).unwrap_or(1000.), |s| s.width),
             riser: st.map_or_else(|| m.units.parse(&self.stair_riser).unwrap_or(rules.riser), |s| s.riser),
             going: st.map_or_else(|| m.units.parse(&self.stair_tread).unwrap_or(rules.going), |s| s.tread),
@@ -94,7 +96,9 @@ impl BimApp {
               "finish_profile":k.finish_profile,"numbers":k.numbers,"walk_rounded":k.walk_rounded,"plan":k.plan});
             if k.rules != old.rules {
                 p["rules"] = json!({"riser_min":k.rules.riser_min,"riser_max":k.rules.riser_max,
-                "going_min":k.rules.going_min,"going_max":k.rules.going_max,"step_min":k.rules.step_min,"step_max":k.rules.step_max});
+                "going_min":k.rules.going_min,"going_max":k.rules.going_max,"step_min":k.rules.step_min,"step_max":k.rules.step_max,
+                "ratio_min":k.rules.ratio_min,"ratio_max":k.rules.ratio_max,"sum_min":k.rules.sum_min,"sum_max":k.rules.sum_max,
+                "pitch_min":k.rules.pitch_min,"pitch_max":k.rules.pitch_max});
             }
             batch.push(("type", p));
         }
@@ -104,6 +108,8 @@ impl BimApp {
             self.push_layer_change(id, d.layer, &mut batch);
             let mut p = json!({"id":id});
             for (key, v, was) in [
+                ("base_offset", json!(d.base_offset), json!(st.base_offset)),
+                ("top_offset", json!(d.top_offset), json!(st.top_offset)),
                 ("width", json!(d.width), json!(st.width)),
                 ("tread", json!(d.going), json!(st.tread)),
                 ("riser", json!(d.riser), json!(st.riser)),
@@ -136,7 +142,9 @@ impl BimApp {
             self.stair_width = units.length(d.width);
             self.stair_height = d.height.clone();
             self.stair_top = d.top;
-            self.stair_riser = units.length(d.riser);
+            let printed = units.length(d.riser);
+            self.stair_riser =
+                if units.parse(&printed) == Some(d.riser) { printed } else { format!("{} mm", (d.riser * 1000.).ceil() / 1000.) };
             self.stair_tread = units.length(d.going);
             self.stair_offset = units.length(d.offset);
             self.stair_line = d.line;
@@ -157,23 +165,61 @@ impl BimApp {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(215.);
-                        ui.strong(t("Stairs"));
-                        ui.separator();
-                        for (i, key) in PAGES.iter().enumerate() {
-                            let pad = if i == 5 { "     " } else { "" };
-                            if ui.add_sized([207., 26.], egui::Button::selectable(d.page == i, format!("{pad}{}", t(key)))).clicked() {
-                                d.page = i;
+                        egui::Frame::new().fill(pal().surface).inner_margin(5.).show(ui, |ui| {
+                            ui.set_width(205.);
+                            ui.set_min_height(360.);
+                            for &i in &[0usize, 3, 1, 2, 4, 5] {
+                                let key = PAGES[i];
+                                let (r, response) = ui.allocate_exact_size(vec2(202., 26.), Sense::click());
+                                if response.clicked() {
+                                    d.page = i;
+                                }
+                                let p = ui.painter();
+                                if d.page == i || response.hovered() {
+                                    p.rect_filled(r, 0., pal().accent.gamma_multiply(if d.page == i { 0.24 } else { 0.11 }));
+                                }
+                                let a = r.left_center() + vec2(if matches!(i, 3 | 5) { 24. } else { 7. }, 0.);
+                                let pen = Stroke::new(1.2, pal().text);
+                                if matches!(i, 3 | 5) {
+                                    p.line(vec![a - vec2(12., 14.), a - vec2(12., 0.), a - vec2(4., 0.)], pen);
+                                }
+                                if i == 0 || i == 1 || i == 2 {
+                                    p.line(
+                                        vec![
+                                            a + vec2(0., 6.),
+                                            a + vec2(0., 2.),
+                                            a + vec2(5., 2.),
+                                            a + vec2(5., -2.),
+                                            a + vec2(10., -2.),
+                                            a + vec2(10., -6.),
+                                            a + vec2(15., -6.),
+                                        ],
+                                        pen,
+                                    );
+                                    p.line_segment([a + vec2(0., 8.), a + vec2(15., -4.)], pen);
+                                } else {
+                                    for y in [-5., 0., 5.] {
+                                        p.line_segment([a + vec2(1., y), a + vec2(14., y)], pen);
+                                    }
+                                }
+                                let name = if i == 0 { t("Stairs") } else { t(key) };
+                                p.text(a + vec2(22., 0.), Align2::LEFT_CENTER, name, egui::FontId::proportional(13.), pal().text);
                             }
-                        }
+                            ui.separator();
+                            ui.weak(t(msg!("Home Story")));
+                            if let Some(level) = m.level(d.level) {
+                                ui.strong(&level.name);
+                            }
+                            ui.weak(t("Type"));
+                            ui.label(&d.name);
+                        });
                         ui.separator();
                         ui.weak(t(if d.id.is_some() { "Selection Settings" } else { "Default Settings" }));
-                        if let Some(l) = m.level(d.level) {
-                            ui.label(&l.name);
-                        }
                     });
                     ui.add_space(10.);
                     ui.vertical(|ui| {
                         ui.set_width(510.);
+                        ui.set_min_height(454.);
                         ui.horizontal(|ui| {
                             ui.label(t("Type"));
                             let was = d.name.clone();
@@ -190,12 +236,12 @@ impl BimApp {
                         let top = d.top.unwrap_or_else(|| m.level_above(d.level).and_then(|g| m.elements.id(g)));
                         let h = top.map_or_else(
                             || m.units.parse(&d.height).unwrap_or_default(),
-                            |id| m.elevation(id) - m.elevation(d.level) + d.offsets,
+                            |id| m.elevation(id) - m.elevation(d.level) + d.base_offset - d.top_offset,
                         );
                         let n = if d.sketch > 0 { d.sketch } else { (h / d.riser - 1e-9).ceil().clamp(1., 1000000.) as usize };
-                        valid = h > 0. && d.riser > 0. && d.going > 0. && d.width > 0. && n > 0;
+                        valid = h > 0. && (50.0..=500.).contains(&d.riser) && (50.0..=2000.).contains(&d.going) && d.width > 0. && n > 0;
                         if valid {
-                            diagram(ui, &d, n, h);
+                            diagram(ui, &m, &d, n, h);
                         } else {
                             ui.colored_label(pal().error, t(msg!("Check stair dimensions")));
                         }
@@ -206,8 +252,30 @@ impl BimApp {
                                     ui.horizontal(|ui| {
                                         height_options(ui, &m, d.level, &mut d.top, &mut d.height, "stair-high");
                                     });
+                                    if d.id.is_some() {
+                                        ui.horizontal(|ui| {
+                                            ui.label(t(msg!("Base offset")));
+                                            ui.add(egui::DragValue::new(&mut d.base_offset).speed(1.).suffix(" mm"));
+                                            if top.is_some() {
+                                                ui.label(t(msg!("Top offset")));
+                                                ui.add(egui::DragValue::new(&mut d.top_offset).speed(1.).suffix(" mm"));
+                                            }
+                                        });
+                                    }
                                     row(ui, "Width", &mut d.width);
                                     ui.add_enabled_ui(d.sketch == 0, |ui| {
+                                        let mut count = n;
+                                        let min = (h / 500.).ceil().max(1.) as usize;
+                                        let max = (h / 50.).floor().max(min as f64) as usize;
+                                        ui.horizontal(|ui| {
+                                            ui.add_sized([205., 22.], egui::Label::new(t(msg!("Number of risers"))));
+                                            let changed = ui.add(egui::DragValue::new(&mut count).speed(0.1).range(min..=max)).changed();
+                                            if changed && h > 0. {
+                                                // The engine derives count by ceil(rise / limit). Round upward at its 0.001 mm input precision.
+                                                d.riser = (h * 1000. / count as f64).ceil() / 1000.;
+                                            }
+                                            ui.weak(format!("× {:.2} mm", h / count.max(1) as f64));
+                                        });
                                         row(ui, msg!("Maximum riser"), &mut d.riser);
                                         row(ui, msg!("Going"), &mut d.going);
                                         ui.checkbox(&mut d.lock, t("Lock Tread Depth"));
@@ -236,14 +304,24 @@ impl BimApp {
                                     1 => {
                                         section(ui, msg!("Flight and landing"), true, |ui| {
                                             let mut method = k.built();
-                                            ui.horizontal_wrapped(|ui| {
-                                                for (v, label) in Construction::ALL.into_iter().zip([
-                                                    msg!("Monolithic"),
-                                                    msg!("Stringers"),
-                                                    msg!("Carriage"),
-                                                    msg!("Treads"),
-                                                ]) {
-                                                    ui.selectable_value(&mut method, v, t(label));
+                                            ui.horizontal(|ui| {
+                                                for (v, key, label) in [
+                                                    (Construction::Monolithic, "monolithic", msg!("Monolithic")),
+                                                    (Construction::Carriage, "carriage", msg!("Carriage")),
+                                                    (Construction::Treads, "treads", msg!("Treads")),
+                                                    (Construction::Stringers, "stringers", msg!("Stringers")),
+                                                ] {
+                                                    let inner = ui.vertical(|ui| {
+                                                        ui.set_width(112.);
+                                                        ui.horizontal(|ui| {
+                                                            ui.add_space(38.);
+                                                            crate::stairtype::construction_icon(ui, key);
+                                                        });
+                                                        ui.add_sized([107., 24.], egui::Button::selectable(method == v, t(label))).clicked()
+                                                    });
+                                                    if inner.inner || inner.response.interact(Sense::click()).clicked() {
+                                                        method = v;
+                                                    }
                                                 }
                                             });
                                             if k.built() != method {
@@ -274,7 +352,7 @@ impl BimApp {
                                     2 => {
                                         section(ui, msg!("Tread"), true, |ui| {
                                             row(ui, msg!("Nosing"), &mut k.nosing);
-                                            row(ui, msg!("Tread finish thickness"), &mut k.tread_cover);
+                                            finish_row(ui, msg!("Tread finish thickness"), &mut k.tread_cover);
                                             row(ui, msg!("Finish projection"), &mut k.cover_nosing);
                                             row(ui, msg!("Side projection"), &mut k.cover_side);
                                             ui.horizontal(|ui| {
@@ -289,7 +367,7 @@ impl BimApp {
                                             });
                                         });
                                         section(ui, msg!("Riser"), true, |ui| {
-                                            row(ui, msg!("Riser finish thickness"), &mut k.riser_cover);
+                                            finish_row(ui, msg!("Riser finish thickness"), &mut k.riser_cover);
                                         });
                                         material(ui, &m, msg!("Finish material"), &mut k.cover_material);
                                     }
@@ -299,6 +377,9 @@ impl BimApp {
                                         limits(ui, msg!("Riser"), &mut r.riser_min, &mut r.riser_max);
                                         limits(ui, msg!("Going"), &mut r.going_min, &mut r.going_max);
                                         limits(ui, "2R + T", &mut r.step_min, &mut r.step_max);
+                                        limits(ui, "R / T", &mut r.ratio_min, &mut r.ratio_max);
+                                        limits(ui, "R + T", &mut r.sum_min, &mut r.sum_max);
+                                        limits(ui, msg!("Pitch angle"), &mut r.pitch_min, &mut r.pitch_max);
                                     }),
                                     4 => section(ui, PAGES[4], true, |ui| {
                                         let ways = crate::stairtype::plan_ways();
@@ -358,6 +439,21 @@ fn row(ui: &mut Ui, label: &str, value: &mut f64) {
         ui.add(egui::DragValue::new(value).speed(1.).suffix(" mm"));
     });
 }
+fn finish_row(ui: &mut Ui, label: &str, value: &mut f64) {
+    ui.horizontal(|ui| {
+        let mut active = *value > 0.;
+        let id = ui.make_persistent_id(("finish", label));
+        if ui.add_sized([205., 22.], egui::Checkbox::new(&mut active, t(label))).changed() {
+            if active {
+                *value = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(20.);
+            } else {
+                ui.data_mut(|d| d.insert_temp(id, *value));
+                *value = 0.;
+            }
+        }
+        ui.add_enabled(active, egui::DragValue::new(value).speed(1.).suffix(" mm"));
+    });
+}
 fn limits(ui: &mut Ui, label: &str, a: &mut Option<f64>, b: &mut Option<f64>) {
     ui.horizontal(|ui| {
         ui.add_sized([119., 22.], egui::Label::new(t(label)));
@@ -367,7 +463,14 @@ fn limits(ui: &mut Ui, label: &str, a: &mut Option<f64>, b: &mut Option<f64>) {
                 *v = on.then_some(0.);
             }
             if let Some(x) = v {
-                ui.add(egui::DragValue::new(x).speed(1.).suffix(" mm"));
+                let (speed, suffix) = if label == "R / T" {
+                    (0.01, "")
+                } else if label == msg!("Pitch angle") {
+                    (0.1, "°")
+                } else {
+                    (1., " mm")
+                };
+                ui.add(egui::DragValue::new(x).speed(speed).suffix(suffix));
             }
         }
     });
@@ -383,7 +486,90 @@ fn material(ui: &mut Ui, m: &Model, key: &str, v: &mut String) {
         });
     });
 }
-fn diagram(ui: &mut Ui, d: &Dialog, n: usize, h: f64) {
+
+/// Axonometric detail of a straight flight. Use a short run of real-size
+/// steps so the support and finish are legible even on a tall storey.
+fn flight_detail(ui: &Ui, r: egui::Rect, m: &Model, d: &Dialog, n: usize, rise: f64) {
+    let k = &d.kind;
+    let count = n.min(8);
+    let len = d.going * count as f64;
+    let height = rise * count as f64;
+    let w = d.width;
+    let ink = Stroke::new(0.7, Color32::from_rgb(80, 87, 94));
+    let p = ui.painter_at(r);
+    let scale = (270. / (len * 0.78 + w * 0.64)).min(115. / (height + len * 0.20 + w * 0.28 + k.slab().max(k.tread())));
+    let origin = r.left_center() + vec2(16., ((height + len * 0.20 - w * 0.28) * scale * 0.5) as f32);
+    let project =
+        |x: f64, y: f64, z: f64| origin + vec2(((0.78 * x + 0.64 * y) * scale) as f32, ((-0.20 * x + 0.28 * y - z) * scale) as f32);
+    let color = |name: &str, fallback: [u8; 3]| {
+        let [red, g, b] = m.materials.get(name).map_or(fallback, |mat| mat.color);
+        Color32::from_rgb(red, g, b)
+    };
+    let body = color(&k.material, [181, 188, 195]);
+    let cover = color(&k.cover_material, [200, 159, 108]);
+    let face = |points: [egui::Pos2; 4], c: Color32| p.add(egui::Shape::convex_polygon(points.to_vec(), c, ink));
+    let beam = |a: f64, b: f64, depth: f64, z: f64| {
+        let low = z - depth;
+        face([project(0., a, z), project(len, a, height + z), project(len, b, height + z), project(0., b, z)], body);
+        face([project(0., a, z), project(0., b, z), project(0., b, low), project(0., a, low)], body.gamma_multiply(0.68));
+        face(
+            [project(0., b, z), project(len, b, height + z), project(len, b, height + low), project(0., b, low)],
+            body.gamma_multiply(0.84),
+        );
+    };
+    if let Some((width, depth)) = k.side_stringers() {
+        beam(0., width, depth, 0.);
+    }
+    if let Some((width, depth)) = k.centre_stringer() {
+        beam((w - width) / 2., (w + width) / 2., depth, -k.tread());
+    }
+    if k.monolithic() {
+        beam(0., w, k.slab(), 0.);
+    }
+    for i in (0..count).rev() {
+        let x = i as f64 * d.going;
+        let y = x + d.going;
+        let z = (i + 1) as f64 * rise;
+        let front = x - k.nosing - if k.tread_cover > 0. { k.cover_nosing } else { 0. };
+        let over = if k.tread_cover > 0. { k.cover_side } else { 0. };
+        let top = z + k.tread_cover;
+        let tread = if k.tread_cover > 0. { cover } else { body };
+        if k.monolithic() || k.riser_thickness > 0. || k.riser_cover > 0. {
+            let at = x - k.riser_cover;
+            let riser = if k.riser_cover > 0. { cover } else { body };
+            face([project(at, 0., z), project(at, w, z), project(at, w, z - rise), project(at, 0., z - rise)], riser.gamma_multiply(0.72));
+        }
+        let base = if k.monolithic() { z - rise } else { z - k.tread() };
+        let end = if k.monolithic() { z } else { base };
+        if k.monolithic() {
+            p.add(egui::Shape::convex_polygon(
+                vec![project(x, w, z), project(y, w, z), project(x, w, base)],
+                body.gamma_multiply(0.86),
+                ink,
+            ));
+        } else {
+            face([project(x, w, z), project(y, w, z), project(y, w, end), project(x, w, base)], body.gamma_multiply(0.86));
+        }
+        if !k.monolithic() || k.tread_cover > 0. {
+            let bottom = if k.monolithic() { z } else { base };
+            face(
+                [
+                    project(front, -over, top),
+                    project(front, w + over, top),
+                    project(front, w + over, bottom),
+                    project(front, -over, bottom),
+                ],
+                tread.gamma_multiply(0.74),
+            );
+        }
+        face([project(front, -over, top), project(y, -over, top), project(y, w + over, top), project(front, w + over, top)], tread);
+    }
+    if let Some((width, depth)) = k.side_stringers() {
+        beam(w - width, w, depth, 0.);
+    }
+}
+
+fn diagram(ui: &mut Ui, m: &Model, d: &Dialog, n: usize, h: f64) {
     let (r, _) = ui.allocate_exact_size(vec2(497., 140.), Sense::hover());
     let p = ui.painter();
     p.rect_filled(r, 2., ui.visuals().extreme_bg_color);
@@ -392,19 +578,23 @@ fn diagram(ui: &mut Ui, d: &Dialog, n: usize, h: f64) {
     let dx = (d.going * scale) as f32;
     let dy = (h * scale / shown as f64) as f32;
     let ink = ui.visuals().text_color();
-    let mut at = r.left_bottom() + vec2(13., -16.);
-    for i in 0..shown {
-        let top = at - vec2(0., dy);
-        let end = top + vec2(dx, 0.);
-        p.line_segment([at, top], Stroke::new(1.3, ink));
-        p.line_segment([top, end], Stroke::new(1.5, ink));
-        if d.kind.tread_cover > 0. {
-            p.line_segment([top + vec2(0., 1.5), end + vec2(0., 1.5)], Stroke::new(2., Color32::from_rgb(193, 133, 67)));
+    if matches!(d.page, 1 | 2) {
+        flight_detail(ui, r, m, d, n, h / n as f64);
+    } else {
+        let mut at = r.left_bottom() + vec2(13., -16.);
+        for i in 0..shown {
+            let top = at - vec2(0., dy);
+            let end = top + vec2(dx, 0.);
+            p.line_segment([at, top], Stroke::new(1.3, ink));
+            p.line_segment([top, end], Stroke::new(1.5, ink));
+            if d.kind.tread_cover > 0. {
+                p.line_segment([top + vec2(0., 1.5), end + vec2(0., 1.5)], Stroke::new(2., Color32::from_rgb(193, 133, 67)));
+            }
+            if d.kind.numbers && shown <= 25 {
+                p.text(top - vec2(0., 2.), Align2::CENTER_BOTTOM, i + 1, egui::FontId::proportional(10.), ink);
+            }
+            at = end;
         }
-        if d.kind.numbers && shown <= 25 {
-            p.text(top - vec2(0., 2.), Align2::CENTER_BOTTOM, i + 1, egui::FontId::proportional(10.), ink);
-        }
-        at = end;
     }
     let rise = h / n as f64;
     let pitch = rise.atan2(d.going).to_degrees();

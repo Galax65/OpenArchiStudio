@@ -1294,3 +1294,15 @@ msgstr "Наружное покрытие наличника"
 
 msgid "Inner Casing Finish"
 msgstr "Внутреннее покрытие наличника"
+
+msgid "Outer Equal Sides"
+msgstr "Одинаковые наружные стойки"
+
+msgid "Inner Equal Sides"
+msgstr "Одинаковые внутренние стойки"
+
+msgid "Outer Right Width"
+msgstr "Наружная стойка справа"
+
+msgid "Inner Right Width"
+msgstr "Внутренняя стойка справа"

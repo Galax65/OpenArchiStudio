@@ -1,8 +1,10 @@
 //! Parametric library browser. Edits are staged until OK. Instances use the project's
 //! view overrides, so the plan pen and 3D colour never change the definition or its materials.
 use super::*;
+mod openings;
 use bimcraft_core::family::{Category, Family, Kind, Mark, Piece};
 use bimcraft_core::model::Component;
+pub(crate) use openings::folder_row;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Appearance {
@@ -28,6 +30,7 @@ pub(crate) struct Dialog {
     search: String,
     mode: u8,
     page: &'static str,
+    transoms: BTreeMap<String, f64>,
     angle: f64,
     mirror: bool,
     offset: Option<f64>,
@@ -96,7 +99,7 @@ impl BimApp {
             self.edit_type();
             return;
         }
-        if self.open_stair_settings() {
+        if self.edit_drawing() || self.open_stair_settings() {
             return;
         }
         if self.selection.is_empty()
@@ -196,6 +199,7 @@ impl BimApp {
             view,
             mode: if self.sheet == Sheet::View3D { 2 } else { 0 },
             page: "",
+            transoms: Default::default(),
             search: String::new(),
             error: None,
             edits: BTreeMap::new(),
@@ -374,7 +378,7 @@ impl BimApp {
                             if old != d.ty {
                                 d.reset_type();
                             }
-                            let label = if system.is_some() { t(msg!("System type · schematic preview")) } else { &d.family };
+                            let label = if system.is_some() { t(msg!("System type · schematic preview")) } else { t(&d.family) };
                             ui.add(egui::Label::new(egui::RichText::new(label).strong()).truncate()).on_hover_text(label);
                         });
                         let instance = d.ids.first().and_then(|id| m.elements.get(*id));
@@ -392,7 +396,7 @@ impl BimApp {
                         section(ui, msg!("Preview and Positioning"), true, |ui| {
                             ui.horizontal_top(|ui| {
                                 ui.vertical(|ui| {
-                                    ui.set_width(232.);
+                                    ui.set_width(235.);
                                     if d.category == "component" {
                                         ui.horizontal(|ui| {
                                             ui.add_sized([108., 21.], egui::Label::new(t("Offset")));
@@ -415,14 +419,13 @@ impl BimApp {
                                         ui.small(t(msg!("Click a cross on the plan symbol")));
                                     }
                                 });
-                                ui.add_space(9.);
+                                ui.add_space(6.);
                                 ui.vertical(|ui| {
-                                    ui.set_width(260.);
-                                    ui.horizontal(|ui| {
-                                        ui.selectable_value(&mut d.mode, 0, t(msg!("Plan view")));
-                                        ui.selectable_value(&mut d.mode, 1, t(msg!("Front view")));
-                                        ui.selectable_value(&mut d.mode, 2, t(msg!("Model view")));
-                                    });
+                                    ui.set_width(25.);
+                                    openings::preview_modes(ui, &mut d.mode);
+                                });
+                                ui.vertical(|ui| {
+                                    ui.set_width(225.);
                                     let mut edits = d.edits.clone();
                                     if d.mode == 0 && f.category.hosted() {
                                         for name in ["Model Opening Angle", "Left Sash Angle", "Right Sash Angle"] {
@@ -456,11 +459,11 @@ impl BimApp {
                                             };
                                             let pick =
                                                 (d.mode == 0 && d.ids.is_empty() && d.category == "component").then_some(&mut d.anchor);
-                                            preview(ui, &m, &a, &pieces, &marks, 161., pick);
+                                            preview(ui, &m, &a, &pieces, &marks, 180., pick);
                                         }
                                         Err(e) => {
                                             geometry_error = Some(e);
-                                            ui.allocate_space(vec2(255., 161.));
+                                            ui.allocate_space(vec2(225., 180.));
                                         }
                                     }
                                     if d.category == "component" {
@@ -493,9 +496,11 @@ impl BimApp {
                             if !d.family.is_empty() && m.families.get(&d.family).is_none_or(|active| !std::ptr::eq(f, active)) {
                                 return;
                             }
-                            ScrollArea::vertical().id_salt(("object-params", &d.family)).max_height(171.).auto_shrink([false, true]).show(
-                                ui,
-                                |ui| {
+                            ScrollArea::vertical()
+                                .id_salt(("object-params", &d.family, d.page))
+                                .max_height(171.)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
                                     if (d.page.is_empty() || d.page == SHAPE)
                                         && let Some(z) = &mut d.sill
                                     {
@@ -504,9 +509,23 @@ impl BimApp {
                                             ui.add(egui::DragValue::new(z).speed(1.).suffix(" mm"));
                                         });
                                     }
-                                    parameter_rows(ui, &m, f, &mut d, false);
-                                },
-                            );
+                                    if matches!(d.page, SHAPE | TRIM_IN | TRIM_OUT)
+                                        && f.parameters.iter().any(|p| p.name == m.language.word("Top Transom Height"))
+                                    {
+                                        ui.horizontal_top(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.set_width(315.);
+                                                if d.page == SHAPE {
+                                                    openings::shape(ui, &m, f, &mut d);
+                                                }
+                                                parameter_rows(ui, &m, f, &mut d, false);
+                                            });
+                                            openings::diagram(ui, &m, f, &d);
+                                        });
+                                    } else {
+                                        parameter_rows(ui, &m, f, &mut d, false);
+                                    }
+                                });
                             ui.horizontal(|ui| {
                                 if ui.add_enabled(!d.edits.is_empty(), egui::Button::new(t(msg!("Reset parameters")))).clicked() {
                                     d.reset_type();
@@ -600,6 +619,7 @@ impl Dialog {
 
     fn reset_type(&mut self) {
         self.edits.clear();
+        self.transoms.clear();
         self.page = "";
         self.shared = false;
         self.error = None;
@@ -610,12 +630,16 @@ pub(crate) fn section(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&m
     ui.scope(|ui| {
         let widgets = ui.visuals().widgets.clone();
         ui.visuals_mut().collapsing_header_frame = true;
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = pal().border.gamma_multiply(0.62);
+        ui.visuals_mut().widgets.inactive.weak_bg_fill = pal().border.gamma_multiply(0.72);
+        ui.spacing_mut().interact_size.y = 23.;
         ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::NONE;
-        egui::CollapsingHeader::new(egui::RichText::new(t(label)).strong()).id_salt(label).default_open(open).show(ui, |ui| {
-            ui.visuals_mut().widgets = widgets;
-            body(ui)
-        });
+        egui::CollapsingHeader::new(egui::RichText::new(t(label).to_uppercase()).size(12.).strong())
+            .id_salt(label)
+            .default_open(open)
+            .show(ui, |ui| {
+                ui.visuals_mut().widgets = widgets;
+                body(ui)
+            });
     });
 }
 
@@ -653,26 +677,37 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
     });
     let mut folders = BTreeMap::new();
     for (_, f) in families.clone() {
-        *folders.entry(folder(f.category)).or_insert(0usize) += 1;
+        *folders.entry(openings::group(f)).or_insert(0usize) += 1;
     }
-    ui.selectable_value(&mut d.folder, None, egui::RichText::new(t(msg!("Object Library"))).strong());
-    ui.indent("folders", |ui| {
-        for (name, n) in folders {
-            ui.selectable_value(&mut d.folder, Some(name), format!("{}  ({})", t(name), n));
-        }
+    egui::Frame::new().fill(pal().surface).inner_margin(5.).show(ui, |ui| {
+        ui.set_width(291.);
+        ScrollArea::vertical().id_salt("library-tree").max_height(157.).auto_shrink([false, false]).show(ui, |ui| {
+            if openings::folder_row(ui, t(msg!("Object Library")), d.folder.is_none(), 272.) {
+                d.folder = None;
+            }
+            ui.indent("folder-tree", |ui| {
+                for (name, n) in folders {
+                    if openings::folder_row(ui, &format!("{}  ({})", t(name), n), d.folder == Some(name), 254.) {
+                        d.folder = Some(name);
+                    }
+                }
+            });
+        });
     });
     ui.separator();
     let mut entries: Vec<_> = families
         .filter(|(name, f)| {
-            d.folder.is_none_or(|key| key == folder(f.category))
-                && (name.to_lowercase().contains(&search) || f.types.keys().any(|key| key.to_lowercase().contains(&search)))
+            d.folder.is_none_or(|key| key == openings::group(f))
+                && (name.to_lowercase().contains(&search)
+                    || t(name).to_lowercase().contains(&search)
+                    || f.types.keys().any(|key| key.to_lowercase().contains(&search)))
         })
         .collect();
     entries.sort_by_key(|(_, f)| f.category != Category::Furniture);
     if entries.is_empty() {
         ui.label(t(msg!("No matching objects")));
     }
-    let h = if d.category == "component" { 352. } else { 445. };
+    let h = 371.;
     ScrollArea::vertical().id_salt(("object-pages", d.folder, &search)).max_height(h).auto_shrink([false, false]).show_rows(
         ui,
         103.,
@@ -688,13 +723,29 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
                             .or_insert_with(|| f.values(first, &Default::default()).and_then(|v| f.pieces(&v)).unwrap_or_default());
                         let (rect, r) = ui.allocate_exact_size(vec2(137., 103.), Sense::click());
                         let selected = d.family == *name;
-                        let border = if selected { pal().text } else { pal().border };
+                        let border = if selected { pal().accent } else { pal().border };
                         ui.scope_builder(
                             egui::UiBuilder::new().max_rect(rect.shrink(2.)).layout(egui::Layout::top_down(egui::Align::Center)),
                             |ui| {
-                                preview(ui, m, &Preview { model: true, ..Default::default() }, pieces, &[], 75., None);
-                                let label = egui::RichText::new(name).small();
-                                ui.add(egui::Label::new(if selected { label.strong() } else { label }).truncate().sense(Sense::hover()));
+                                preview(
+                                    ui,
+                                    m,
+                                    &Preview { model: true, front: f.category.hosted(), ..Default::default() },
+                                    pieces,
+                                    &[],
+                                    75.,
+                                    None,
+                                );
+                                let label = egui::RichText::new(t(name)).small();
+                                ui.add(
+                                    egui::Label::new(if selected {
+                                        label.strong().color(Color32::WHITE).background_color(pal().accent)
+                                    } else {
+                                        label
+                                    })
+                                    .truncate()
+                                    .sense(Sense::hover()),
+                                );
                             },
                         );
                         if selected || r.hovered() {
@@ -734,6 +785,8 @@ fn field_page(m: &Model, key: &str, kind: Kind) -> &'static str {
         SILL
     } else if is(&[
         "Outer Casing",
+        "Outer Equal Sides",
+        "Outer Right Width",
         "Outer Side Width",
         "Outer Head Width",
         "Outer Casing Depth",
@@ -743,6 +796,8 @@ fn field_page(m: &Model, key: &str, kind: Kind) -> &'static str {
         TRIM_OUT
     } else if is(&[
         "Inner Casing",
+        "Inner Equal Sides",
+        "Inner Right Width",
         "Inner Side Width",
         "Inner Head Width",
         "Inner Casing Depth",
@@ -827,7 +882,6 @@ fn opening_controls(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
         if d.category == "door" {
             door_count(ui, m, d, f);
         }
-        ui.small(t(msg!("A height of zero removes the transom.")));
     }
 }
 
@@ -867,9 +921,31 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
             .cloned()
             .unwrap_or_default()
     };
-    for p in fields.filter(|p| primary.contains(&p.name.as_str()) == dimensions) {
+    let mut visible = fields.filter(|p| primary.contains(&p.name.as_str()) == dimensions).collect::<Vec<_>>();
+    if !dimensions && matches!(d.page, TRIM_OUT | TRIM_IN) {
+        let order = if d.page == TRIM_OUT {
+            ["Outer Casing", "Outer Equal Sides", "Outer Side Width", "Outer Right Width", "Outer Head Width"]
+        } else {
+            ["Inner Casing", "Inner Equal Sides", "Inner Side Width", "Inner Right Width", "Inner Head Width"]
+        };
+        visible.sort_by_key(|p| order.iter().position(|&n| p.name == n || p.name == m.language.word(n)).unwrap_or(order.len()));
+    }
+    for p in visible {
         let key = &p.name;
         if !dimensions && !d.page.is_empty() && field_page(m, key, p.kind) != d.page {
+            continue;
+        }
+        let is = |s: &str| key == s || key == m.language.word(s);
+        if !dimensions
+            && d.page == SHAPE
+            && f.parameters.iter().any(|p| p.name == m.language.word("Top Transom Height"))
+            && (is("Top Transom Height") || is("Bottom Transom Height") || is("Sash Count"))
+        {
+            continue;
+        }
+        let equal = if d.page == TRIM_OUT { "Outer Equal Sides" } else { "Inner Equal Sides" };
+        let coupled = value(m.language.word(equal), &d.edits).as_bool() == Some(true);
+        if !dimensions && (is("Outer Right Width") || is("Inner Right Width")) && coupled {
             continue;
         }
         let switch = match d.page {
@@ -891,18 +967,41 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
             }
             ui.horizontal(|ui| {
                 ui.add_sized(
-                    [if dimensions { 108. } else { 194. }, 21.],
-                    egui::Label::new(if key == "Sill Height" && d.sill.is_some() { t("Default Sill Height") } else { t(key) }).truncate(),
+                    [
+                        if dimensions {
+                            108.
+                        } else if matches!(d.page, TRIM_OUT | TRIM_IN) {
+                            170.
+                        } else {
+                            194.
+                        },
+                        21.,
+                    ],
+                    egui::Label::new(if key == "Sill Height" && d.sill.is_some() {
+                        t("Default Sill Height")
+                    } else if is("Outer Equal Sides") || is("Inner Equal Sides") {
+                        t(msg!("Equal side widths"))
+                    } else if is("Outer Side Width") || is("Inner Side Width") {
+                        t(if coupled { msg!("Side width") } else { msg!("Left width") })
+                    } else if is("Outer Right Width") || is("Inner Right Width") {
+                        t(msg!("Right width"))
+                    } else {
+                        t(key)
+                    })
+                    .truncate(),
                 )
                 .on_hover_text(key);
                 match p.kind {
                     Kind::Material => {
                         let mut text = v.as_str().unwrap_or_default().to_owned();
-                        ComboBox::from_id_salt("material").width(187.).selected_text(&text).show_ui(ui, |ui| {
-                            for name in m.materials.keys() {
-                                ui.selectable_value(&mut text, name.clone(), name);
-                            }
-                        });
+                        ComboBox::from_id_salt("material")
+                            .width(if matches!(d.page, TRIM_IN | TRIM_OUT) { 101. } else { 187. })
+                            .selected_text(&text)
+                            .show_ui(ui, |ui| {
+                                for name in m.materials.keys() {
+                                    ui.selectable_value(&mut text, name.clone(), name);
+                                }
+                            });
                         if let Some(mat) = m.materials.get(&text) {
                             let [r, g, b] = mat.color;
                             let (rect, _) = ui.allocate_exact_size(vec2(22., 16.), Sense::hover());

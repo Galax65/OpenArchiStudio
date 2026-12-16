@@ -1,0 +1,208 @@
+//! Elevations and controls for the hosted parts provided with a new project.
+//! Use the parameter names in the document (which can differ from the UI language).
+use super::*;
+use bimcraft_core::model::Operation;
+use egui::{FontId, RichText};
+
+pub(super) fn group(f: &Family) -> &'static str {
+    match (f.category, f.operation.as_ref()) {
+        (Category::Door, Some(Operation::Swing)) => msg!("Single-leaf doors"),
+        (Category::Door, Some(Operation::DoubleSwing)) => msg!("Double-leaf doors"),
+        (Category::Door, Some(Operation::Sliding | Operation::DoubleSliding)) => msg!("Sliding doors"),
+        (Category::Window, Some(Operation::Swing | Operation::DoubleSwing)) => msg!("Casement windows"),
+        (Category::Window, Some(Operation::Sliding | Operation::DoubleSliding)) => msg!("Sliding windows"),
+        (Category::Window, _) => msg!("Fixed glazing"),
+        _ => folder(f.category),
+    }
+}
+pub(crate) fn folder_row(ui: &mut Ui, label: &str, active: bool, width: f32) -> bool {
+    let (r, response) = ui.allocate_exact_size(vec2(width, 21.), Sense::click());
+    let p = ui.painter();
+    if active || response.hovered() {
+        p.rect_filled(r, 0., pal().accent.gamma_multiply(if active { 0.20 } else { 0.10 }));
+    }
+    let a = r.left_center() + vec2(6., -5.);
+    let pts = [(0., 0.), (5., 0.), (7., 2.), (15., 2.), (15., 11.), (0., 11.)];
+    p.add(egui::Shape::closed_line(pts.map(|(x, y)| a + vec2(x, y)).to_vec(), Stroke::new(1.1, pal().text)));
+    p.line_segment([a + vec2(0., 3.), a + vec2(15., 3.)], Stroke::new(0.7, pal().text));
+    ui.painter_at(r).text(r.left_center() + vec2(27., 0.), Align2::LEFT_CENTER, label, FontId::proportional(13.), pal().text);
+    response.on_hover_text(label).clicked()
+}
+
+fn key<'a>(m: &Model, f: &'a Family, name: &str) -> Option<&'a str> {
+    f.parameters
+        .iter()
+        .find(|p| !p.instance && !p.reporting && p.formula.is_none() && (p.name == name || p.name == m.language.word(name)))
+        .map(|p| p.name.as_str())
+}
+fn value<'a>(m: &Model, f: &'a Family, d: &'a Dialog, name: &str) -> Option<&'a Value> {
+    let key = key(m, f, name)?;
+    d.edits.get(key).or_else(|| f.types.get(&d.ty)?.get(key)).or_else(|| f.parameters.iter().find(|p| p.name == key).map(|p| &p.value))
+}
+fn number(m: &Model, f: &Family, d: &Dialog, name: &str) -> f64 {
+    value(m, f, d, name).and_then(Value::as_f64).unwrap_or_default()
+}
+fn flag(m: &Model, f: &Family, d: &Dialog, name: &str) -> bool {
+    value(m, f, d, name).and_then(Value::as_bool).unwrap_or(false)
+}
+fn set(m: &Model, f: &Family, d: &mut Dialog, name: &str, v: Value) {
+    if let Some(key) = key(m, f, name) {
+        d.edits.insert(key.to_string(), v);
+        d.error = None;
+    }
+}
+pub(super) fn shape(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
+    if key(m, f, "Sash Count").is_some() {
+        let mut count = number(m, f, d, "Sash Count") as usize;
+        ui.horizontal(|ui| {
+            ui.add_sized([145., 21.], egui::Label::new(t("Sash Count")));
+            for n in 1..=4 {
+                if ui.selectable_value(&mut count, n, n.to_string()).changed() {
+                    set(m, f, d, "Sash Count", json!(count));
+                }
+            }
+        });
+    }
+    for (name, label) in [("Top Transom Height", msg!("Upper transom")), ("Bottom Transom Height", msg!("Lower transom"))] {
+        let Some(k) = key(m, f, name) else { continue };
+        let mut h = number(m, f, d, name);
+        let mut on = h > 0.;
+        ui.horizontal(|ui| {
+            if ui.add_sized([144., 22.], egui::Checkbox::new(&mut on, t(label))).changed() {
+                if on {
+                    let default = (number(m, f, d, "Height") * 0.2).round().clamp(100., 300.);
+                    h = d.transoms.get(k).copied().unwrap_or(default);
+                } else {
+                    d.transoms.insert(k.into(), h);
+                    h = 0.;
+                }
+                set(m, f, d, name, json!(h));
+            }
+            if ui.add_enabled(on, egui::DragValue::new(&mut h).speed(1.).range(0.0..=50000.).suffix(" mm")).changed() {
+                set(m, f, d, name, json!(h));
+            }
+        });
+    }
+}
+
+pub(super) fn diagram(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
+    let n = |s: &str| number(m, f, d, s);
+    let (w, h) = (n("Width"), n("Height"));
+    if !(w > 0. && h > 0.) {
+        return;
+    }
+    let (r, _) = ui.allocate_exact_size(vec2(174., 151.), Sense::hover());
+    let p = ui.painter_at(r);
+    p.rect_filled(r, 1., pal().surface);
+    let mid = r.center() - vec2(5., 4.);
+    let k = (103. / w).min(111. / h) as f32;
+    let a = Rect::from_center_size(mid, vec2(w as f32 * k, h as f32 * k));
+    let line = Stroke::new(1., pal().text);
+    let pen = Stroke::new(1.3, pal().accent);
+    let frame = (n("Frame Width") as f32 * k).clamp(1.5, 6.);
+    let trim = match d.page {
+        TRIM_OUT => Some("Outer"),
+        TRIM_IN => Some("Inner"),
+        _ => None,
+    };
+    let text = |pos: Pos2, s: String| p.text(pos, Align2::CENTER_CENTER, s, FontId::proportional(11.), pal().text);
+    let door = d.category == "door";
+    let mut glass = a.shrink(frame);
+    if door {
+        glass.max.y = a.max.y;
+    }
+    let top = n("Top Transom Height");
+    let bottom = n("Bottom Transom Height");
+    p.rect_filled(glass, 0., pal().accent.gamma_multiply(0.12));
+    p.rect_stroke(a, 0., line, StrokeKind::Inside);
+    p.rect_stroke(glass, 0., line, StrokeKind::Inside);
+    for (z, upper) in [(top, true), (bottom, false)] {
+        if z <= 0. || z >= h {
+            continue;
+        }
+        let y = if upper { a.min.y + z as f32 * k } else { a.max.y - z as f32 * k };
+        let bar = Rect::from_center_size(pos2(mid.x, y), vec2(glass.width(), frame));
+        p.rect_filled(bar, 0., pal().accent);
+        if trim.is_none() {
+            p.line_segment([bar.right_center(), pos2(r.right() - 26., y)], pen);
+            text(pos2(r.right() - 14., y), format!("{z:.0}"));
+        }
+        if upper {
+            glass.min.y = bar.bottom();
+        } else {
+            glass.max.y = bar.top();
+        }
+    }
+    let count = if n("Sash Count") > 0. {
+        n("Sash Count").clamp(1., 4.) as i32
+    } else if matches!(f.operation, Some(Operation::DoubleSwing)) {
+        2
+    } else {
+        1
+    };
+    if glass.is_positive() {
+        for i in 0..count {
+            let x = glass.left() + glass.width() * i as f32 / count as f32;
+            let b = Rect::from_min_size(pos2(x, glass.top()), vec2(glass.width() / count as f32, glass.height()));
+            p.rect_stroke(b, 0., line, StrokeKind::Inside);
+            if matches!(f.operation, Some(Operation::Swing | Operation::DoubleSwing)) {
+                let (l, r) = if i % 2 == 0 { (b.left(), b.right()) } else { (b.right(), b.left()) };
+                p.line(
+                    vec![pos2(l, b.top()), pos2(r, b.center().y), pos2(l, b.bottom())],
+                    Stroke::new(0.85, Color32::from_rgb(204, 126, 60)),
+                );
+            }
+        }
+    }
+    if let Some(face) = trim {
+        let get = |s: &str| n(&format!("{face} {s}"));
+        let left = get("Side Width");
+        let right = if flag(m, f, d, &format!("{face} Equal Sides")) || key(m, f, &format!("{face} Right Width")).is_none() {
+            left
+        } else {
+            get("Right Width")
+        };
+        let head = get("Head Width");
+        if flag(m, f, d, &format!("{face} Casing")) {
+            let dx = |v: f64| (v as f32 * k).clamp(1., 12.);
+            let outside = Rect::from_min_max(
+                a.min - vec2(dx(left), dx(head)),
+                a.max + vec2(dx(right), if flag(m, f, d, &format!("{face} Bottom Casing")) { dx(head) } else { 0. }),
+            );
+            p.rect_stroke(outside, 0., pen, StrokeKind::Inside);
+            text(pos2(r.left() + 14., mid.y), format!("{left:.0}"));
+            text(pos2(r.right() - 14., mid.y), format!("{right:.0}"));
+            text(pos2(mid.x, r.top() + 7.), format!("{head:.0}"));
+        }
+    }
+    text(pos2(mid.x, r.bottom() - 8.), format!("{w:.0} × {h:.0}"));
+}
+
+pub(super) fn preview_modes(ui: &mut Ui, mode: &mut u8) {
+    for (id, tip) in [(0, msg!("Plan view")), (1, msg!("Front view")), (2, msg!("Model view"))] {
+        let (r, response) = ui.allocate_exact_size(vec2(24., 25.), Sense::click());
+        if response.clicked() {
+            *mode = id;
+        }
+        let p = ui.painter();
+        if *mode == id || response.hovered() {
+            p.rect_filled(r, 1., pal().accent.gamma_multiply(0.24));
+        }
+        let c = r.center();
+        let ink = Stroke::new(1.2, pal().text);
+        if id == 2 {
+            let polygon = [(-7., -4.), (0., -8.), (7., -4.), (7., 4.), (0., 8.), (-7., 4.)];
+            p.add(egui::Shape::convex_polygon(polygon.map(|(x, y)| c + vec2(x, y)).to_vec(), pal().accent.gamma_multiply(0.22), ink));
+            p.line(vec![c + vec2(-7., -4.), c, c + vec2(7., -4.)], ink);
+            p.line_segment([c, c + vec2(0., 8.)], ink);
+        } else if id == 1 {
+            p.rect_stroke(Rect::from_center_size(c, vec2(12., 16.)), 0., ink, StrokeKind::Inside);
+            p.line_segment([c - vec2(0., 8.), c + vec2(0., 8.)], ink);
+        } else {
+            p.line(vec![c + vec2(-7., 5.), c + vec2(-7., -7.), c + vec2(6., 5.)], ink);
+            p.line_segment([c + vec2(-10., 5.), c + vec2(10., 5.)], ink);
+        }
+        response.on_hover_text(t(tip));
+    }
+    ui.small(RichText::new(["2D", "↑", "3D"][*mode as usize]).strong());
+}

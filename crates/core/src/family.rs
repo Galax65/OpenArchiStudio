@@ -4468,8 +4468,14 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
         ] {
             let [enabled, side, head, deep, mat, bottom] = names.map(w);
             extra.extend([flag(&enabled), size(&side, 65.), size(&head, 65.), size(&deep, 18.), material(&mat, &timber)]);
+            let (same, other) = if outer {
+                (w(msg!("Outer Equal Sides")), w(msg!("Outer Right Width")))
+            } else {
+                (w(msg!("Inner Equal Sides")), w(msg!("Inner Right Width")))
+            };
+            extra.extend([json!({"name":same,"kind":"yesno","value":true}), size(&other, 65.)]);
             let span_l = format!("{minus_half_w} - {side}");
-            let span_r = format!("{half_w} + {side}");
+            let span_r = format!("{half_w} + if({same}, {side}, {other})");
             let edges = if outer {
                 [half_t.clone(), format!("{half_t} + {deep}")]
             } else {

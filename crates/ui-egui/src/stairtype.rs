@@ -419,7 +419,7 @@ fn choose_construction(tb: &mut Table, key: &mut &'static str) {
 
 /// Three steps seen from the side, built as `key` says: on a slab, between stringers, on a centre stringer, or fixed in a
 /// wall.
-fn construction_icon(ui: &mut Ui, key: &str) {
+pub(crate) fn construction_icon(ui: &mut Ui, key: &str) {
     let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 18.0), egui::Sense::hover());
     let p = ui.painter();
     let ink = egui::Stroke::new(1.2, pal().text);

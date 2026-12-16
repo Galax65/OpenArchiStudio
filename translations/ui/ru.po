@@ -32529,3 +32529,102 @@ msgstr "По центру"
 
 msgid "Run: Right"
 msgstr "Справа"
+
+msgid "Outer Equal Sides"
+msgstr "Одинаковые наружные стойки"
+
+msgid "Inner Equal Sides"
+msgstr "Одинаковые внутренние стойки"
+
+msgid "Outer Right Width"
+msgstr "Наружная стойка справа"
+
+msgid "Inner Right Width"
+msgstr "Внутренняя стойка справа"
+
+msgid "Single-leaf doors"
+msgstr "Однопольные двери"
+
+msgid "Double-leaf doors"
+msgstr "Двупольные двери"
+
+msgid "Sliding doors"
+msgstr "Раздвижные двери"
+
+msgid "Sliding windows"
+msgstr "Раздвижные окна"
+
+msgid "Fixed glazing"
+msgstr "Глухое остекление"
+
+msgid "Casement windows"
+msgstr "Створчатые окна"
+
+msgid "Upper transom"
+msgstr "Фрамуга сверху"
+
+msgid "Lower transom"
+msgstr "Фрамуга снизу"
+
+msgid "Right width"
+msgstr "Ширина справа"
+
+msgid "Left width"
+msgstr "Ширина слева"
+
+msgid "Side width"
+msgstr "Ширина стоек"
+
+msgid "Equal side widths"
+msgstr "Одинаковая ширина"
+
+msgid "Glazed Door"
+msgstr "Остеклённая дверь"
+
+msgid "Panel Door"
+msgstr "Филёнчатая дверь"
+
+msgid "Number of risers"
+msgstr "Число подступенков"
+
+msgid "Base offset"
+msgstr "Смещение низа"
+
+msgid "Pitch angle"
+msgstr "Угол уклона"
+
+msgid "Drawing Settings"
+msgstr "Параметры чертежа"
+
+msgid "Identification"
+msgstr "Идентификация"
+
+msgid "Source view"
+msgstr "Исходный вид"
+
+msgid "Drawing ID"
+msgstr "ID чертежа"
+
+msgid "Update"
+msgstr "Обновление"
+
+msgid "Size and appearance"
+msgstr "Размер и отображение"
+
+msgid "Use source view scale"
+msgstr "Масштаб исходного вида"
+
+msgid "Source scale"
+msgstr "Исходный масштаб"
+
+msgid "Anchor point"
+msgstr "Точка привязки"
+
+msgid "Placement on layout"
+msgstr "Размещение на макете"
+
+msgid "Outside paper"
+msgstr "За пределами листа"
+
+msgid "Back to layout"
+msgstr "К макету"
