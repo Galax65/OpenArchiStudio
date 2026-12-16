@@ -86,14 +86,18 @@ pub(crate) fn browser_organization(s: &mut Session, p: &Value) -> R {
             m.browser.mode = Mode::Folders;
             for (t, folders) in made {
                 let b = m.browser.branch_mut(t);
-                b.folders = folders;
+                if t != Tree::Sheets || b.folders.is_empty() {
+                    b.folders = folders;
+                }
                 b.scheme = None;
             }
         }
         (Mode::Folders, Mode::Parameters) => {
             // The folders go, and each tree is grouped by its default again.
             let m = s.model_mut();
-            m.browser = Organization::default();
+            let masters = std::mem::take(&mut m.browser.masters);
+            let sheets = std::mem::take(&mut m.browser.sheets);
+            m.browser = Organization { book: std::mem::take(&mut m.browser.book), masters, sheets, ..Organization::default() };
             reset = true;
         }
         _ => {}
@@ -245,7 +249,6 @@ pub(crate) fn browser_folder(s: &mut Session, p: &Value) -> R {
     if folder.is_none() && name.is_none() {
         return Ok(state(&s.model));
     }
-    folders_only(c, &s.model)?;
     let named = |n: &str| -> Result<(), String> {
         if n.contains('/') || n.chars().count() > MAX_NAME {
             return Err(bad(c, format!("a folder's name is up to {MAX_NAME} characters with no `/`, not `{n}`")));
@@ -265,6 +268,9 @@ pub(crate) fn browser_folder(s: &mut Session, p: &Value) -> R {
                 (None, None) => return Err(bad(c, "a new folder needs `tree` (views, sheets or schedules) or the folder it goes `in`")),
             };
             let m = s.model_mut();
+            if tree != Tree::Sheets {
+                folders_only(c, m)?;
+            }
             let list = m.browser.list_mut(tree, &at).ok_or_else(|| bad(c, "no such folder"))?;
             if list.iter().any(|f| f.name == name) {
                 return Err(bad(c, format!("there's already a folder `{name}` there")));
@@ -282,6 +288,9 @@ pub(crate) fn browser_folder(s: &mut Session, p: &Value) -> R {
                 return Err(bad(c, "`in` is where a new folder goes; `browser_move` moves one"));
             }
             let (tree, at) = folder_param(c, &s.model, v, tree)?;
+            if tree != Tree::Sheets {
+                folders_only(c, &s.model)?;
+            }
             let Some((last, parent)) = at.split_last() else { return Err(bad(c, "no such folder")) };
             if flag(c, p, "delete")? {
                 let m = s.model_mut();
@@ -301,6 +310,9 @@ pub(crate) fn browser_folder(s: &mut Session, p: &Value) -> R {
                             up.items.push(i);
                         }
                     }
+                }
+                if tree == Tree::Sheets {
+                    super::layouts::renumber(m);
                 }
                 return Ok(json!({"deleted": name, "tree": tree}));
             }
@@ -355,8 +367,10 @@ pub(crate) fn row_param(c: &str, m: &Model, v: &Value) -> Result<(Tree, Item), S
 pub(crate) fn browser_move(s: &mut Session, p: &Value) -> R {
     let c = "browser_move";
     only(c, p, &["tree", "views", "folders", "to"])?;
-    folders_only(c, &s.model)?;
     let tree = tree_param(c, p)?;
+    if tree != Some(Tree::Sheets) {
+        folders_only(c, &s.model)?;
+    }
     let list = |key: &str| -> Result<Vec<Value>, String> {
         match p.get(key) {
             None | Some(Value::Null) => Ok(Vec::new()),
@@ -456,5 +470,8 @@ pub(crate) fn browser_move(s: &mut Session, p: &Value) -> R {
         (Some(at), Some(t)) => json!(path_of(&s.model, t, at)),
         _ => Value::Null,
     };
+    if to_tree == Some(Tree::Sheets) || rows_of.iter().any(|(_, item)| matches!(item,Item::View(g) if s.model.sheet(*g).is_some())) {
+        super::layouts::renumber(s.model_mut());
+    }
     Ok(json!({"moved": {"views": rows_of.len(), "folders": folders.len()}, "to": target}))
 }

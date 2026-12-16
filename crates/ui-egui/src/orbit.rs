@@ -570,6 +570,7 @@ pub struct Orbit {
     /// What the Aligned Dimension tool has picked in the 3D view so far: its references, before a click places its line.
     pub(crate) dim3: Vec<Ref3>,
     placement_drag: Option<PlacementDrag>,
+    move_points: Option<(Id, std::sync::Weak<Scene>, placement::Anchors)>,
     /// The door or window the Door or Window tool would place where the cursor is (`openings.rs`).
     opening: Option<openings::OpeningAim>,
     /// Move's or Copy's base point, as clicked in the 3D view: where a move on a plane facing the camera goes up from.
@@ -671,6 +672,7 @@ impl Default for Orbit {
             glide_fit: false,
             dim3: Vec::new(),
             placement_drag: None,
+            move_points: None,
             opening: None,
             base3: None,
             fitted: None,
@@ -1963,24 +1965,29 @@ impl BimApp {
             && self.tool == Tool::Modify
             && self.selection == [drag.id]
             && Arc::ptr_eq(&drag.base, &model)
-            && ui.input(|i| i.focused)
-            && let (Some(camera), Some(now)) = (self.orbit.camera, latest)
+            && (drag.by_click || ui.input(|i| i.focused))
         {
-            // Native pointer events carry the modifiers at mouse-up, even when keyboard
-            // and mouse changes are grouped into one frame.
-            drag.update(&camera, px(now), click_modifiers(ui).shift);
+            // Between two clicks the pointer can leave the viewport. Keep the last
+            // preview in that case, and place at the actual second click.
+            let now = if drag.by_click { response.interact_pointer_pos().filter(|_| response.clicked()).or(hover) } else { latest };
+            if let (Some(camera), Some(at)) = (self.orbit.camera, now) {
+                drag.update(&camera, px(at), click_modifiers(ui).shift);
+            }
             self.status = match drag.model() {
                 Err(reason) => Status { text: reason.clone(), error: true },
                 Ok(_) => Status::default(),
             };
-            if ui.input(|i| i.pointer.primary_released()) {
-                if rect.contains(now)
+            let finish =
+                if drag.by_click { response.clicked() && drag.model().is_ok() } else { ui.input(|i| i.pointer.primary_released()) };
+            if finish {
+                if now.is_some_and(|at| rect.contains(at))
                     && let Some((cmd, params)) = drag.commit()
                 {
                     self.run(cmd, params);
                     model = self.view_model();
                 }
-            } else if ui.input(|i| i.pointer.primary_down()) {
+            } else if drag.by_click || ui.input(|i| i.pointer.primary_down()) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 if let Ok(preview) = drag.model() {
                     model = Arc::clone(preview);
                 }
@@ -2072,6 +2079,7 @@ impl BimApp {
         let pasting = self.tool == Tool::Paste && sketch_z.is_none() && !picking;
         let paste_plane = pasting.then(|| model.work_plane(active).resolve(&model).ok()).flatten();
         let paste_box = paste_plane.and_then(|_| self.paste_extent(&bimcraft_core::clipboard::Frame::ThreeD));
+        let wall_preview = self.wall_preview();
         let o = &mut self.orbit;
         o.detail_most = self.scan_points;
         (o.rect, o.ppp) = (rect, ppp);
@@ -2136,6 +2144,7 @@ impl BimApp {
         // A prepared view has both; without them there's nothing to draw this frame.
         let (Some((_, scene)), Some(camera)) = (o.scene.as_ref(), o.camera) else { return };
         let scene = Arc::clone(scene);
+        let scene_key = Arc::downgrade(&scene);
         let scene: &Scene = &scene;
         // Through the view's lens while it's in perspective: the eye stays where it stood as the lens or the picture changes.
         let mut cam = camera.sized(w, h, lens);
@@ -2258,11 +2267,26 @@ impl BimApp {
             }
             Some((id, cam.on_plane(px(pos), a[2])?))
         };
+        let anchor_id = single.filter(|_| {
+            !placement_captured
+                && !picking
+                && self.sketch.is_none()
+                && self.roof_edge_edit.is_none()
+                && self.ac.selection_corner.is_none()
+                && !self.ac.marquee
+        });
+        if let Some(id) = anchor_id
+            && !o.move_points.as_ref().is_some_and(|(key, s, _)| *key == id && s.ptr_eq(&scene_key))
+        {
+            o.move_points = Some((id, scene_key, placement::anchors(&model, scene, id)));
+        }
         let own_handles = single.map(|id| handles::of(&model, id)).unwrap_or_default();
         let handle_at = |cam: &Camera, at: Pos2| {
             own_handles.iter().find(|(_, q)| on_screen(cam, rect, ppp, *q).distance(at) <= crate::section_box::GRIP + 2.0).copied()
         };
         if let Some(id) = single
+            && !placement_captured
+            && self.ac.selection_corner.is_none()
             && o.grip.is_none()
             && o.boxing.is_none()
             && !held
@@ -2357,6 +2381,7 @@ impl BimApp {
         if response.drag_started_by(PointerButton::Primary)
             && !grabbed
             && !placement_captured
+            && self.ac.selection_corner.is_none()
             && !picking
             && self.sketch.is_none()
             && self.roof_edge_edit.is_none()
@@ -2390,6 +2415,11 @@ impl BimApp {
             fresh.then_some(scene),
         );
         // A box let go: what it picks, as the picture is now.
+        if o.select.is_some()
+            && let Some((x, y)) = self.ac.selection_corner.take()
+        {
+            o.select = Some(rect.min + vec2(x, y));
+        }
         let boxed_ids = selected_box
             .filter(|_| sketch_z.is_none() && self.roof_edge_edit.is_none())
             .map(|(from, to)| scene.in_box(&cam, px(from), px(to), to.x < from.x, &o.look(&model)));
@@ -2945,6 +2975,32 @@ impl BimApp {
             && at.is_finite()
         {
             // The point before, at the height of the plane it went on.
+            if let Some(wall) = &wall_preview {
+                let to = P2(q[0], q[1]);
+                wall.paint(&p, to, |xy| screen([xy.0, xy.1, plane.z]), pal().accent);
+                let top = match self.wall_top {
+                    Some(Some(id)) => model.elevation(id),
+                    None => model
+                        .level_above(plane.level)
+                        .map(|id| model.elevation(id))
+                        .unwrap_or(plane.z + bimcraft_core::model::DEFAULT_HEIGHT),
+                    Some(None) => plane.z + model.units.parse(&self.wall_height).unwrap_or(bimcraft_core::model::DEFAULT_HEIGHT),
+                };
+                for ring in wall.outlines(to) {
+                    let mut high = Vec::new();
+                    for xy in ring {
+                        let bottom = screen([xy.0, xy.1, plane.z]);
+                        let upper = screen([xy.0, xy.1, top]);
+                        if upper.is_finite() && bottom.is_finite() {
+                            p.line_segment([bottom, upper], Stroke::new(1., pal().accent.gamma_multiply(0.55)));
+                            high.push(upper);
+                        }
+                    }
+                    if high.len() >= 3 {
+                        p.add(egui::Shape::closed_line(high, Stroke::new(1.5, pal().accent)));
+                    }
+                }
+            }
             let before = base_point(&self.tool).map(|b| [b.0, b.1, last3.map_or(plane.z, |(_, p)| p.z)]);
             if let Some(b) = before
                 && let from = screen(b)
@@ -3091,7 +3147,57 @@ impl BimApp {
         let click = response.clicked().then(|| response.interact_pointer_pos()).flatten().or(self.canvas.quick_press());
         let click = click.filter(|_| !placement_captured);
         let click = click.filter(|at| !boxed.is_some_and(|b| modify && crate::section_box::grip_at(b, *at, screen).is_some()));
-        let click = click.filter(|at| handle_at(&cam, *at).is_none());
+        let mut move_hit = None;
+        if let Some(id) = anchor_id
+            && let Some((_, _, anchors)) = &o.move_points
+        {
+            for ring in &anchors.contours {
+                let mut path: Vec<_> = ring.iter().copied().map(&screen).collect();
+                if path.len() > 2 && path.iter().all(|q| q.is_finite()) {
+                    path.push(path[0]);
+                    p.extend(egui::Shape::dashed_line(&path, Stroke::new(1.5, pal().accent), 8., 5.));
+                }
+            }
+            let points = &anchors.points;
+            let at_point = |pos: Pos2| {
+                points
+                    .iter()
+                    .copied()
+                    .filter_map(|q| {
+                        let dist = screen(q).distance(pos);
+                        (dist <= 7.).then_some((dist, q))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, q)| q)
+            };
+            let hot = hover.and_then(at_point);
+            if hot.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            for &q in points {
+                let at = screen(q);
+                if at.is_finite() && rect.contains(at) {
+                    let hovered = hot == Some(q);
+                    p.circle(
+                        at,
+                        if hovered { 5. } else { 3.5 },
+                        if hovered { pal().accent } else { egui::Color32::BLACK },
+                        Stroke::new(1., egui::Color32::WHITE),
+                    );
+                }
+            }
+            if let Some(grab) = click.and_then(at_point) {
+                move_hit = PlacementDrag::from_anchor(&model, id, grab);
+            }
+        }
+        let click = if let Some(drag) = move_hit {
+            o.placement_drag = Some(drag);
+            ui.ctx().request_repaint();
+            None
+        } else {
+            click
+        };
+        let click = click.filter(|at| self.ac.selection_corner.is_some() || handle_at(&cam, *at).is_none());
         let patched = click.is_some_and(|at| on_patch(&o.picker, &cam, at));
         let click = click.filter(|_| !patched);
         // Shape Editing's clicks are the floor's, not the picture's; one on a height label is the label's.
@@ -3143,6 +3249,14 @@ impl BimApp {
         }
         // What an edit tool's click is on: the element and the point of it.
         let edit_hit = click.filter(|_| editing).and_then(|at| surface(&o.picker, &cam, at)).map(|s| (s.id, s.at));
+        let box_end = if modify && self.roof_edge_edit.is_none() && sketch_z.is_none() {
+            click.zip(self.ac.selection_corner).map(|(at, (x, y))| {
+                let from = rect.min + vec2(x, y);
+                scene.in_box(&cam, px(from), px(at), at.x < from.x, &o.look(&model))
+            })
+        } else {
+            None
+        };
         match clicked {
             Some(_) if self.roof_edge_edit.is_some() => self.roof_edge_pick(roof_edge_hit, click_modifiers(ui)),
             Some(_) if self.curtain_face_tool() => {
@@ -3150,6 +3264,18 @@ impl BimApp {
                 self.curtain_face_click(on);
             }
             // A member of a group is picked as its group, as in a plan.
+            Some(_) if let Some(ids) = box_end => {
+                self.ac.selection_corner = None;
+                let found = self.group_picks(&model, &ids, true);
+                self.pick_up(found, click_modifiers(ui));
+                self.canvas.chain_clear();
+            }
+            Some(found) if modify && (self.ac.marquee || (found.is_none() && self.canvas.chain_members().is_empty())) => {
+                if let Some(q) = click {
+                    self.begin_selection_box((q.x - rect.min.x, q.y - rect.min.y), click_modifiers(ui));
+                }
+                ui.ctx().request_repaint();
+            }
             Some(found) if modify => {
                 let chain = self.canvas.chain_members();
                 let picked: Vec<Id> = if chain.is_empty() { found.into_iter().collect() } else { chain };
@@ -3221,7 +3347,8 @@ impl BimApp {
             None => {}
         }
         // The selection box being dragged, and what one let go picks.
-        if let (Some(from), Some(now)) = (self.orbit.select, latest) {
+        let corner = self.ac.selection_corner.map(|(x, y)| rect.min + vec2(x, y));
+        if let (Some(from), Some(now)) = (self.orbit.select.or(corner), latest) {
             let local = |q: Pos2| (q.x - rect.min.x, q.y - rect.min.y);
             p.extend(crate::canvas::box_shapes(rect, local(from), local(now)));
         }

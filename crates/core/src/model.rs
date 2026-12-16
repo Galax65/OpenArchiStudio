@@ -3153,6 +3153,11 @@ fn is_landscape(o: &SheetOrientation) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sheet {
+    /// Named master in the layout book. Independent layouts keep their own format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<Box<crate::browser::layouts::Info>>,
     pub number: String,
     pub name: String,
     pub size: String,
@@ -3190,11 +3195,9 @@ impl Sheet {
     }
 }
 
-/// Minimum custom paper side in mm. `Model::check` also asks a sheet's paper to hold its standard's title block inside its
-/// margins (`SheetMargins::least_paper`): 210 mm wide, 211.75 under ANSI, unless it has none.
-pub const MIN_PAPER: f64 = 100.0;
-/// Maximum custom paper side in mm: the longest named side (ARCH E, 48 in).
-pub const MAX_PAPER: f64 = 1219.2;
+/// Layouts accept the same paper range in millimetres as the print dialog.
+pub const MIN_PAPER: f64 = crate::export::page::MIN_PAPER;
+pub const MAX_PAPER: f64 = crate::export::page::MAX_PAPER;
 
 /// The ISO aliases also name their bare format in margins and folding marks.
 pub(crate) fn paper_name(size: &str) -> String {

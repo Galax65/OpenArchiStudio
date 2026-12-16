@@ -117,6 +117,23 @@ impl BimApp {
         let sheet_rect = Rect::from_two_pos(at.origin, rect.min + vec2(view.px(P2(size.0, 0.0)).0, view.px(P2(size.0, 0.0)).1));
         p.rect(sheet_rect, 0.0, Color32::WHITE, Stroke::new(1.0, pal().border), StrokeKind::Outside);
         paint(&p, at, &d, &self.selection, hovered, self.thin, &pictures);
+        if let Some(s) = bimcraft_core::browser::layouts::settings(&model, id) {
+            let [left, bottom, right, top] = s.area(size);
+            let xy = |x: f64, y: f64| {
+                let (a, b) = view.px(P2(x, y));
+                rect.min + vec2(a, b)
+            };
+            let pen = Stroke::new(1., Color32::from_rgba_unmultiplied(57, 114, 169, 130));
+            let (cols, rows) = if s.grid { (s.columns, s.rows) } else { (1, 1) };
+            for i in 0..=cols {
+                let x = left + (right - left) * f64::from(i) / f64::from(cols);
+                p.extend(Shape::dashed_line(&[xy(x, bottom), xy(x, top)], pen, 5., 4.));
+            }
+            for i in 0..=rows {
+                let y = bottom + (top - bottom) * f64::from(i) / f64::from(rows);
+                p.extend(Shape::dashed_line(&[xy(left, y), xy(right, y)], pen, 5., 4.));
+            }
+        }
         crate::cowork::paint_plan(&p, &self.cowork, &self.cowork_seen, &model, ("sheet", id), rect, &view, (&d, at));
         // A view or a schedule being dragged: the frame it would take at the pointer, a schedule at its own size, snapped
         // by its corners to the sheet border's or the title block's when one is near.
@@ -406,6 +423,13 @@ fn placed_schedule_frames(m: &Model, sheet: Id) -> Vec<[P2; 2]> {
 /// one of its corners meets an end or a corner of the title block's lines or another schedule's corner, which is returned
 /// too to mark the snap.
 fn place_target(m: &Model, sheet: Id, drag: &DragPlace, raw: P2, scale: f64, snap: bool) -> (P2, Option<P2>) {
+    if snap
+        && let Some(s) = bimcraft_core::browser::layouts::settings(m, sheet).filter(|s| s.grid)
+        && let Some(paper) = m.sheet_paper(sheet)
+    {
+        let p = s.snap(paper, raw);
+        return (p, Some(p));
+    }
     let fallback = P2(raw.0.round(), raw.1.round());
     // A view goes where it is let go; a schedule's corners take the title block's.
     if !snap || !drag.is_schedule() {

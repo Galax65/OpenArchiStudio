@@ -164,7 +164,32 @@ const RUN_LINE: Color32 = Color32::from_rgb(0x70, 0x70, 0x70);
 /// How near a grip a press takes it, px.
 const GRIP: f32 = 8.0;
 
+/// Navigation requested while a boundary has uncommitted changes.
+pub(crate) enum AfterBoundary {
+    View(Sheet),
+    Tool(Tool),
+}
+
 impl Sketch {
+    pub(crate) fn simple_outline(&self) -> bool {
+        matches!(
+            self.of,
+            Of::Contour(ContourDraft {
+                target: ContourTarget::Floor { .. }
+                    | ContourTarget::Ceiling { .. }
+                    | ContourTarget::Roof { .. }
+                    | ContourTarget::Shaft { .. }
+            })
+        )
+    }
+
+    fn has_edits(&self) -> bool {
+        if self.simple_outline() {
+            return !self.lines.is_empty();
+        }
+        !self.history.is_empty() || self.lines != self.seen || self.picks != self.seen_picks || self.outlines != self.seen_outlines
+    }
+
     /// What the contextual tab calls it.
     pub fn title(&self) -> &'static str {
         match self.of {
@@ -1012,6 +1037,9 @@ impl BimApp {
 
     /// Cancel Edit Mode: the lines dropped, the model as it was. A contour from nothing made nothing, so nothing is deleted.
     pub(crate) fn cancel_sketch(&mut self) {
+        self.clear_typed();
+        self.sketch_line_chain = None;
+        self.canvas.guides_reset();
         self.leave_walls_outline();
         let revision =
             matches!(self.sketch.as_ref().map(|sk| sk.of), Some(Of::Contour(ContourDraft { target: ContourTarget::RevisionCloud { .. } })));
@@ -1054,8 +1082,10 @@ impl BimApp {
         if let Some(plan) = self.sketch_plan()
             && self.sheet != plan
         {
-            self.open_sheet(plan);
-            self.status = Status { text: t("Finish or cancel the sketch before leaving its plan.").into(), error: true };
+            let target = self.sheet;
+            if self.pause_boundary(AfterBoundary::View(target)) {
+                self.open_sheet(plan);
+            }
         }
     }
 
@@ -1160,8 +1190,22 @@ impl BimApp {
                     return;
                 }
                 _ => {
+                    let closed = matches!(
+                        self.shape(),
+                        draw::Shape::Rectangle
+                            | draw::Shape::RotatedRectangle
+                            | draw::Shape::Circle
+                            | draw::Shape::Inscribed
+                            | draw::Shape::Circumscribed
+                            | draw::Shape::Ellipse
+                    );
+                    let single =
+                        closed && !self.ac.multiple_loops && self.sketch.as_ref().is_some_and(|s| s.simple_outline() && s.lines.is_empty());
                     if let Some(made) = self.shape_click(p) {
                         self.add_sketch_lines(made);
+                        if single {
+                            self.finish_sketch();
+                        }
                     }
                     return;
                 }
@@ -1224,8 +1268,13 @@ impl BimApp {
                         self.sketch_line_chain = Some((self.sketch_line_chain.map_or(i, |(first, _)| first), i));
                     }
                     if closes {
+                        let single =
+                            !self.ac.multiple_loops && sk.simple_outline() && self.sketch_line_chain.is_some_and(|(first, _)| first == 0);
                         chain.clear();
                         self.sketch_line_chain = None;
+                        if single {
+                            self.finish_sketch();
+                        }
                     } else {
                         chain.push(p);
                     }
@@ -1983,6 +2032,60 @@ impl BimApp {
         }
         if let Some(tool) = pick {
             self.set_tool(tool);
+        }
+    }
+}
+
+impl BimApp {
+    /// An untouched creation or edit belongs to no view once its tool is put
+    /// down. Preserve actual edits until the user chooses what to do with them.
+    pub(crate) fn pause_boundary(&mut self, next: AfterBoundary) -> bool {
+        let Some(sk) = self.sketch.as_ref() else {
+            return false;
+        };
+        if !sk.has_edits() {
+            self.cancel_sketch();
+            return false;
+        }
+        self.ac.leave_boundary = Some(next);
+        true
+    }
+
+    pub(crate) fn boundary_window(&mut self, ctx: &egui::Context) {
+        let Some(next) = self.ac.leave_boundary.take() else {
+            return;
+        };
+        let Some(sk) = self.sketch.as_ref() else {
+            return;
+        };
+        let (mut apply, mut discard, mut stay) = (false, false, false);
+        let popup = crate::popup::Modal::new(egui::Id::new("leave-boundary"), t(sk.title())).width(486.).show(ctx, |ui| {
+            crate::popup::body(ui, |ui| {
+                ui.label(t(msg!("The outline is unfinished. What would you like to do with the lines you drew?")));
+            });
+            crate::popup::footer(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    apply = ui.button(t(msg!("Finish contour"))).clicked();
+                    discard = ui.button(t(msg!("Discard changes"))).clicked();
+                    stay = ui.button(t(msg!("Keep drawing"))).clicked();
+                });
+            });
+        });
+        if apply {
+            self.finish_sketch();
+        } else if discard {
+            self.cancel_sketch();
+        } else {
+            if !stay && !popup.should_close() {
+                self.ac.leave_boundary = Some(next);
+            }
+            return;
+        }
+        if self.sketch.is_none() {
+            match next {
+                AfterBoundary::View(view) => self.open_sheet(view),
+                AfterBoundary::Tool(tool) => self.set_tool(tool),
+            }
         }
     }
 }

@@ -371,7 +371,7 @@ impl BimApp {
         // A cell's dialog over it has its own OK and Cancel.
         let over = d.cell.is_some();
         let r = Modal::new(UiId::new("visibility-graphics"), tf("Visibility/Graphics Overrides for {}", &[&d.title]))
-            .width(800.0)
+            .width(925.0)
             .min_height(500.0)
             .closable(!over)
             .show(ctx, |ui| {
@@ -396,7 +396,7 @@ impl BimApp {
                         }
                     }
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         // A family's views: the categories' tabs alone.
                         let shows = |i: usize| match &d.family {
                             Some(_) => i < 2,
@@ -898,10 +898,10 @@ struct Columns {
 
 /// The widths of the table's columns, points: the name, a cell, Halftone, Detail Level; and its rows' height.
 const NAME_W: f32 = 230.0;
-const CELL_W: f32 = 84.0;
-const HALFTONE_W: f32 = 64.0;
-const DETAIL_W: f32 = 80.0;
-const ROW_H: f32 = 22.0;
+const CELL_W: f32 = 90.0;
+const HALFTONE_W: f32 = 82.0;
+const DETAIL_W: f32 = 136.0;
+const ROW_H: f32 = 25.0;
 
 /// A child of `ui` in `r`, laid out by `layout`, taking no room of `ui`'s.
 fn child(ui: &mut Ui, r: Rect, layout: Layout) -> Ui {
@@ -914,6 +914,14 @@ fn child(ui: &mut Ui, r: Rect, layout: Layout) -> Ui {
 /// columns that opens its editor and shows what it overrides, Halftone, and Detail Level. A click on a row picks it,
 /// and its cells read Override…. The rows whose visibility or halftone changed, with their override as it is now.
 fn table(ui: &mut Ui, d: &mut VgDialog, model: &Model, rows: &[Row], cols: &Columns, enabled: bool) -> Vec<(Pick, Override)> {
+    ScrollArea::horizontal()
+        .id_salt(("vg-width", d.tab))
+        .auto_shrink([false, true])
+        .show(ui, |ui| table_contents(ui, d, model, rows, cols, enabled))
+        .inner
+}
+
+fn table_contents(ui: &mut Ui, d: &mut VgDialog, model: &Model, rows: &[Row], cols: &Columns, enabled: bool) -> Vec<(Pick, Override)> {
     // A 3D view's (or a 3D template's): rooms are off there unless shown.
     let three_d = d.view == json!("{3D}")
         || d.template
@@ -930,7 +938,8 @@ fn table(ui: &mut Ui, d: &mut VgDialog, model: &Model, rows: &[Row], cols: &Colu
     let p = ui.painter();
     p.rect_filled(head, 0.0, ui.visuals().faint_bg_color);
     let text = |r: Rect, s: &str, font: &FontId| {
-        p.text(r.center(), Align2::CENTER_CENTER, s, font.clone(), ink);
+        let galley = p.layout(s.to_owned(), font.clone(), ink, (r.width() - 6.).max(1.));
+        p.with_clip_rect(r.intersect(p.clip_rect())).galley(r.center() - galley.size() * 0.5, galley, ink);
     };
     let (top, mid) = (head.top(), head.top() + ROW_H);
     text(Rect::from_min_size(pos2(head.left(), top), vec2(NAME_W, ROW_H * 2.0)), t("Visibility"), &body);
@@ -1227,7 +1236,7 @@ fn categories(ui: &mut Ui, d: &mut VgDialog, model: &Model, shown: &Graphics, na
     }
     ui.add_space(6.0);
     let mut styles = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         visibility_buttons(ui, d, model, &rows, enabled);
         if model_tab {
             ui.add_space(16.0);

@@ -203,6 +203,7 @@ icon_names! {
     LineWeights,
     ObjectStyles,
     Rectangle,
+    RotatedRectangle,
     FilledRegion,
     MaskingRegion,
     FillPatterns,
@@ -2253,6 +2254,12 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             if !compact {
                 g.line(&[(8.5, 13.5), (8.5, 16.0)]);
                 g.line(&[(15.5, 9.5), (15.5, 7.0)]);
+            }
+        }
+        Icon::RotatedRectangle => {
+            g.closed(&[(2., 10.), (16., 3.), (22., 14.), (8., 21.)]);
+            for (x, y) in [(2., 10.), (16., 3.), (22., 14.)] {
+                g.closed(&[(x - 1., y - 1.), (x + 1., y - 1.), (x + 1., y + 1.), (x - 1., y + 1.)]);
             }
         }
         Icon::Rectangle => {

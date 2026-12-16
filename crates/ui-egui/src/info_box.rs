@@ -262,7 +262,7 @@ impl BimApp {
                         let (r, response) = ui.allocate_exact_size(vec2(25., 24.), Sense::click());
                         reference(ui, r, location);
                         if ui.selectable_label(shared && w.location == location, t(location.label())).clicked() || response.clicked() {
-                            self.run("modify", json!({"ids":self.selection,"location":location.name(),"keep":"body"}));
+                            self.run("modify", json!({"ids":self.selection,"location":location.name()}));
                             ui.close();
                         }
                     });

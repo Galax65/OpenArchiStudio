@@ -65,12 +65,16 @@ impl BimApp {
 
     /// New Folder, at the top of `tree` or in folder `within`: a name no folder beside it has, then edited in its row.
     pub(crate) fn new_browser_folder(&mut self, tree: Tree, within: Option<Guid>) {
+        if tree == Tree::Sheets {
+            self.layout_organization(within, true);
+            return;
+        }
         let m = &self.session.model;
         let siblings: Vec<String> = match within.and_then(|g| m.browser.find(g)) {
             Some((t, at)) => m.browser.at(t, &at).map(|f| f.folders.iter().map(|f| f.name.clone()).collect()).unwrap_or_default(),
             None => m.browser.branch(tree).folders.iter().map(|f| f.name.clone()).collect(),
         };
-        let base = t("New Folder").to_string();
+        let base = t(if tree == Tree::Sheets { bimcraft_i18n::msg!("New subset") } else { "New Folder" }).to_string();
         let name = (1..=siblings.len() + 1)
             .map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") })
             .find(|n| !siblings.contains(n))

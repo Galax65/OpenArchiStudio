@@ -1126,7 +1126,7 @@ impl BimApp {
         }
     }
 
-    /// The question: the location line moved to the exterior face or the interior one, the wall staying where it is, and its
+    /// The question: the wall placed on the exterior or interior side of its fixed reference line, and its
     /// type changed with it in one step; or Cancel, and nothing changes.
     pub(crate) fn curtain_location_window(&mut self, ctx: &Context) {
         let Some(p) = self.curtain_location.as_ref() else { return };
@@ -1151,7 +1151,6 @@ impl BimApp {
         let mut p = p.clone();
         if let Some(loc) = picked {
             p["location"] = json!(loc.name());
-            p["keep"] = json!("body");
             self.curtain_location = None;
             self.run("modify", p);
         } else if cancel || r.should_close() {

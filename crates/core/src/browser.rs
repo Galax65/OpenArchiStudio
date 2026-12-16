@@ -12,6 +12,7 @@
 //! ([`Model::prune_browser`]). What a front end draws is [`organize`]: the rows of a tree ([`rows`]) in their groups or
 //! folders.
 
+pub mod layouts;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -205,6 +206,8 @@ pub enum Item {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Folder {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subset: Option<layouts::Subset>,
     /// Its id and GUID, as an element's: given when it's made, kept while it stays where it is.
     #[serde(skip_serializing_if = "crate::ids::unset")]
     pub id: Id,
@@ -267,9 +270,11 @@ impl Branch {
 }
 
 /// The project's browser organization.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Organization {
+    pub book: layouts::Book,
+    pub masters: BTreeMap<String, MasterLayout>,
     #[serde(skip_serializing_if = "Mode::is_parameters")]
     pub mode: Mode,
     #[serde(skip_serializing_if = "Branch::is_default")]
@@ -278,6 +283,43 @@ pub struct Organization {
     pub sheets: Branch,
     #[serde(skip_serializing_if = "Branch::is_default")]
     pub schedules: Branch,
+}
+
+/// Shared paper and title block settings for layouts in this project.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MasterLayout {
+    pub size: String,
+    pub orientation: crate::model::SheetOrientation,
+    pub title_block: Option<String>,
+    #[serde(default)]
+    pub settings: layouts::Settings,
+}
+
+impl Default for Organization {
+    fn default() -> Self {
+        use crate::model::{SheetOrientation::*, paper};
+        let mut masters = BTreeMap::new();
+        for size in ["A4", "A3", "A2", "A1", "A0"] {
+            if let Some(crate::geom::P2(w, h)) = paper(size) {
+                for (orientation, width, height) in [(Landscape, w, h), (Portrait, h, w)] {
+                    let name = format!("{size} · {width:.0} × {height:.0}");
+                    masters.insert(
+                        name,
+                        MasterLayout { size: size.into(), orientation, title_block: Some(String::new()), settings: Default::default() },
+                    );
+                }
+            }
+        }
+        Self {
+            book: Default::default(),
+            mode: Mode::default(),
+            views: Branch::default(),
+            schedules: Branch::default(),
+            sheets: Branch::default(),
+            masters,
+        }
+    }
 }
 
 impl Organization {
@@ -386,6 +428,29 @@ impl Organization {
 
     /// What is wrong with it, if anything, in `m`.
     pub fn check(&self, m: &Model) -> Result<(), String> {
+        for (name, master) in &self.masters {
+            check_name(name, "a master layout")?;
+            let Some(mut page) = crate::model::paper(&master.size) else {
+                return Err(format!("invalid paper size for master layout {name}"));
+            };
+            if master.orientation == crate::model::SheetOrientation::Portrait {
+                page = crate::geom::P2(page.1, page.0);
+            }
+            if !master.settings.valid(page) {
+                return Err(format!("invalid printable area or grid for master layout {name}"));
+            }
+        }
+        if self.masters.values().filter(|v| v.settings.default_master).count() > 1 {
+            return Err("only one default master layout is allowed".into());
+        }
+        for sheet in m.sheets().into_iter().filter_map(|id| m.sheet(id)) {
+            if let Some(name) = &sheet.master {
+                let master = self.masters.get(name).ok_or_else(|| format!("unknown master layout {name}"))?;
+                if master.size != sheet.size || master.orientation != sheet.orientation {
+                    return Err(format!("sheet {} does not match master layout {name}", sheet.number));
+                }
+            }
+        }
         let mut count = 0;
         let mut items = 0;
         for tree in Tree::ALL {
@@ -399,7 +464,7 @@ impl Organization {
                     Some(_) => {}
                 }
             }
-            if self.mode == Mode::Parameters && !b.folders.is_empty() {
+            if tree != Tree::Sheets && self.mode == Mode::Parameters && !b.folders.is_empty() {
                 return Err(format!("the {} have folders while the browser is organized by parameters", tree.key()));
             }
             if b.folders.iter().map(Folder::depth).max().unwrap_or(0) > MAX_DEPTH {
@@ -866,6 +931,7 @@ pub struct Group {
 pub fn organize(m: &Model, tree: Tree) -> Vec<Node> {
     let rows = rows(m, tree);
     match m.browser.mode {
+        _ if tree == Tree::Sheets && !m.browser.sheets.folders.is_empty() => foldered(rows, &m.browser.sheets.folders),
         Mode::Parameters => grouped(m, rows, &grouping(m, tree)),
         Mode::Folders => foldered(rows, &m.browser.branch(tree).folders),
     }

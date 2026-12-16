@@ -253,11 +253,21 @@ fn room(m: &Model, sheet: impl Key) -> Room {
     let guid = m.guid(sheet);
     let sh = m.sheet(guid);
     let paper = m.sheet_paper(guid).unwrap_or(P2(420.0, 297.0));
+    let settings = crate::browser::layouts::settings(m, guid);
     let placed = m.title_block_on(guid).and_then(|(_, a)| Some((m.families.get(&a.family)?, a)));
     if let Some([lo, hi]) = placed.and_then(|(f, a)| f.drawing_area_of(&a.type_name).ok().flatten()) {
-        return Room { inside: [lo.0, lo.1, hi.0, hi.1], title: None, middle: (lo + hi) * 0.5, paper };
+        let mut inside = [lo.0, lo.1, hi.0, hi.1];
+        if let Some(set) = settings {
+            let [l, b, r, t] = set.area(paper);
+            inside = [lo.0.max(l), lo.1.max(b), hi.0.min(r), hi.1.min(t)];
+        }
+        let [l, b, r, t] = inside;
+        return Room { inside, title: None, middle: P2((l + r) * 0.5, (b + t) * 0.5), paper };
     }
-    let margins = m.standard_margins(&paper_size_name(paper));
+    let mut margins = m.standard_margins(&paper_size_name(paper));
+    if let Some(set) = settings {
+        [margins.top, margins.bottom, margins.left, margins.right] = set.margins;
+    }
     let right = paper.0 - margins.right;
     // A title block with no drawing area: keep clear of what it draws in the bottom right corner.
     let title = if sh.is_none() || placed.is_some() {
@@ -285,7 +295,12 @@ fn room(m: &Model, sheet: impl Key) -> Room {
     });
     let above = title.map_or(margins.bottom, |t| t[3]);
     Room {
-        inside: [margins.left + 5.0, margins.bottom + 5.0, right - 5.0, paper.1 - margins.top - 5.0],
+        inside: settings.map(|s| s.area(paper)).unwrap_or([
+            margins.left + 5.0,
+            margins.bottom + 5.0,
+            right - 5.0,
+            paper.1 - margins.top - 5.0,
+        ]),
         title,
         middle: P2((margins.left + right) / 2.0, (above + paper.1 - margins.top) / 2.0),
         paper,
@@ -353,6 +368,22 @@ fn free_spot(m: &Model, sheet: Guid, view: impl Key, scale: f64, angle: f64, det
         let b = moved(taken, *p);
         b[0] + eps >= west && b[1] + eps >= south && b[2] <= east + eps && b[3] <= north + eps && reserved.iter().all(|o| apart(b, o))
     };
+    if let Some(grid) = crate::browser::layouts::settings(m, sheet).filter(|s| s.grid) {
+        let paper = m.sheet_paper(sheet)?;
+        let [l, b, r, t] = grid.area(paper);
+        for row in 0..grid.rows {
+            for col in 0..grid.columns {
+                let center = P2(
+                    l + (f64::from(col) + 0.5) * (r - l) / f64::from(grid.columns),
+                    t - (f64::from(row) + 0.5) * (t - b) / f64::from(grid.rows),
+                );
+                if free(&center) {
+                    return Some(center);
+                }
+            }
+        }
+        return None;
+    }
     if placed.is_empty() && free(&middle) {
         return Some(middle);
     }
@@ -745,12 +776,23 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
     let mut d = Drawing::new(page(paper));
     // The paper's own lines (the title block, the views' titles, schedules' rules) are annotation; its views come sized.
     d.weights = m.line_weights().at(m.units.default_scale());
+    let master = crate::browser::layouts::settings(m, id);
+    let stamp = m.title_block_on(id).map(|(i, _)| i);
+    let under = master.is_some_and(|s| !s.above);
+    if under
+        && let Some(nid) = stamp
+        && let Some((_, Element::Annotation(a))) = on.iter().find(|(i, _)| *i == nid)
+    {
+        d.own(Some(nid));
+        render::annotation_symbol(&mut d, m, a, true);
+    }
     d.own(m.elements.id(id));
     folding_marks(&mut d, m, id, paper);
     let mut scene = None;
     let mut drawn = Vec::new();
     let work = Work::new();
-    for (vid, vp) in views {
+    let offset = if sheet.info.is_some() { crate::browser::layouts::drawing_offset(m, m.elements.id(id)?) } else { 0 };
+    for (index, (vid, vp)) in views.into_iter().enumerate() {
         let Some((view, (ox, oy))) = frame_in(m, &work, vid) else { continue };
         d.own(Some(vid));
         // Paper under it, its own: a click anywhere over a view picks it.
@@ -768,6 +810,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
         d.part(Part::Projection);
         // The title, under the turned frame's bounds: the view's name over a line, its scale under that.
         let name = viewport_title(m, vp.view, vp.detail_number);
+        let name = if let Some(info) = &sheet.info { Cow::Owned(format!("{}  {name}", info.drawings.label(offset + index))) } else { name };
         let (x, y) = if vp.angle == 0.0 {
             let corner = d.view.mm((ox, oy + view.height as f32));
             (corner.0 + ROOM, corner.1)
@@ -806,6 +849,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
         }
         if let Element::Annotation(a) = e
             && a.view == guid
+            && !(under && stamp == Some(nid))
         {
             d.own(Some(nid));
             render::annotation_symbol(&mut d, m, a, true);

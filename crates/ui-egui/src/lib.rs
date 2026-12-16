@@ -80,6 +80,7 @@ pub mod icons;
 mod image_grips;
 mod inquiry;
 pub mod lang;
+mod layouts;
 mod leveltypes;
 mod linestyles;
 mod lineweights;
@@ -3040,6 +3041,7 @@ impl BimApp {
         self.panel_keys.extend(ribbon::take_seen_panels());
         self.keep_settings(&ctx);
         self.track_sketch();
+        self.boundary_window(&ctx);
         if self.own_bar() {
             titlebar::frame(ui);
         }
@@ -3286,6 +3288,9 @@ impl BimApp {
             || self.show_shortcuts
             || self.ac.objects.dialog.is_some()
             || self.ac.layers.dialog.is_some()
+            || self.select_title_block.is_some()
+            || self.ac.book.is_some()
+            || self.ac.leave_boundary.is_some()
             || self.ac.stair.is_some()
             || self.show_snaps
             || self.pending.is_some()
@@ -3518,6 +3523,19 @@ impl BimApp {
             && let Some(sk) = self.sketch.as_mut()
             && sk.chain_enter()
         {
+            enter = false;
+        }
+        if enter
+            && self.sketch.is_some()
+            && self.typed_length.is_empty()
+            && self.drawing.other.is_empty()
+            && matches!(self.tool, Tool::Modify | Tool::SketchPick | Tool::SketchLine(_))
+            && !self.finishable()
+            && !self.picking_pattern_lines()
+            && self.dimension_refs_edit.is_none()
+            && self.ac.leave_boundary.is_none()
+        {
+            self.finish_sketch();
             enter = false;
         }
         // Enter in a family document takes the chain Tab lit there.
@@ -4081,6 +4099,34 @@ impl BimApp {
     }
 
     pub(crate) fn set_tool(&mut self, mut tool: Tool) {
+        if self.sketch.is_some()
+            && matches!(
+                tool,
+                Tool::Wall(_)
+                    | Tool::Column
+                    | Tool::Run(..)
+                    | Tool::Door
+                    | Tool::Window
+                    | Tool::Floor
+                    | Tool::Ceiling
+                    | Tool::Roof
+                    | Tool::Shaft(_)
+                    | Tool::Component
+                    | Tool::Stair(_)
+                    | Tool::Room
+                    | Tool::Mass(_)
+                    | Tool::Ramp(_)
+                    | Tool::Railing(_)
+                    | Tool::Section(_)
+                    | Tool::Elevation
+                    | Tool::Level
+                    | Tool::Grid(_)
+            )
+            && self.pause_boundary(sketch::AfterBoundary::Tool(tool.clone()))
+        {
+            return;
+        }
+        self.ac.selection_corner = None;
         self.ac.marquee = false;
         self.project_tab.clear();
         if tool == Tool::NorthArrow && self.plan_key().is_none() {
@@ -4607,6 +4653,31 @@ impl BimApp {
     /// Escape: dismiss the error, drop the chain being drawn, else leave the tool, else clear the
     /// selection.
     fn escape(&mut self) {
+        if self.ac.leave_boundary.take().is_some() {
+            return;
+        }
+        if let Some(sk) = &self.sketch
+            && (sk.simple_outline() && sk.lines.is_empty() || self.tool == Tool::Modify && sk.picked.is_empty() && !sk.chain_active)
+        {
+            self.cancel_sketch();
+            return;
+        }
+        if self.sketch.as_ref().is_some_and(|sk| sk.simple_outline())
+            && matches!(self.tool, Tool::SketchLine(_) | Tool::SketchPick)
+            && !self.outline_pending
+            && self.typed_length.is_empty()
+            && !self.drawing.armed
+        {
+            self.tool = Tool::Modify;
+            self.clear_typed();
+            self.sketch_line_chain = None;
+            self.canvas.guides_reset();
+            self.status = Status { text: t(msg!("Press Esc again to discard the contour, or Enter to finish.")).into(), error: false };
+            return;
+        }
+        if self.ac.selection_corner.take().is_some() {
+            return;
+        }
         if self.cancel_roof_edge_edit() {
             return;
         }
@@ -4870,6 +4941,13 @@ impl BimApp {
 
     /// Open a view in a tab, or bring its tab forward.
     pub(crate) fn open_sheet(&mut self, sheet: Sheet) {
+        if self.sheet != sheet
+            && self.sketch_plan().is_some_and(|plan| plan != sheet)
+            && self.pause_boundary(sketch::AfterBoundary::View(sheet))
+        {
+            return;
+        }
+        self.ac.selection_corner = None;
         self.ac_remember(self.sheet);
         self.ac_remember(sheet);
         if sheet != self.sheet {
@@ -8609,6 +8687,7 @@ impl BimApp {
         self.object_styles_window(ctx);
         self.line_styles_window(ctx);
         self.select_title_block_window(ctx);
+        self.layout_organization_window(ctx);
         self.layers_window(ctx);
         self.fill_patterns_window(ctx);
         self.text_type_window(ctx);

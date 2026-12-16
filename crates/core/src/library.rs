@@ -1787,6 +1787,19 @@ impl Model {
             f(&Kind::Dictionary, d);
         }
         self.classification.lib_refs_mut(f);
+        for layout in self.browser.masters.values_mut() {
+            if let Some(block) = &mut layout.title_block
+                && !block.is_empty()
+            {
+                let (name, ty) = block.split_once(": ").map_or((block.as_str(), None), |(n, t)| (n, Some(t)));
+                let mut family = name.to_owned();
+                f(&Kind::Family, &mut family);
+                *block = match ty {
+                    Some(t) => format!("{family}: {t}"),
+                    None => family,
+                };
+            }
+        }
         for tree in crate::browser::Tree::ALL {
             if let Some(scheme) = self.browser.branch_mut(tree).scheme.as_mut() {
                 f(&Kind::BrowserScheme, scheme);

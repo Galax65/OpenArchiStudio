@@ -139,12 +139,13 @@ fn popup<'a, K: Copy>(
     items: impl FnOnce() -> Vec<Item<'a, Option<K>>>,
 ) -> Option<Option<K>> {
     let mut picked = None;
-    let width: f32 = if layers { 394. } else { 352. };
+    let width: f32 = if layers { 516. } else { 352. };
     let width = width.min(button.ctx.content_rect().width() - 28.);
     egui::Popup::menu(button).width(width).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing = vec2(2., 0.);
-        ui.spacing_mut().interact_size.y = 21.;
+        let row_height = if layers { 27. } else { 21. };
+        ui.spacing_mut().interact_size.y = row_height;
         let id = button.id.with("attributes");
         let mut filter = ui.data(|d| d.get_temp::<Filter>(id)).unwrap_or_default();
         let mut rows = items();
@@ -168,9 +169,9 @@ fn popup<'a, K: Copy>(
         });
         let query = filter.search.trim().to_lowercase();
         let tree = !filter.flat && !folders.is_empty() && query.is_empty();
-        let height = (ui.ctx().content_rect().height() - button.rect.bottom() - 76.).clamp(194., 398.);
+        let height = (ui.ctx().content_rect().height() - button.rect.bottom() - 76.).clamp(166., if layers { 518. } else { 398. });
         ui.add_space(5.);
-        let folder_height = if tree { (height * 0.34).min(105.) } else { 0. };
+        let folder_height = if tree { (height * 0.34).min(if layers { 142. } else { 105. }) } else { 0. };
         if tree {
             controls::well().show(ui, |ui| {
                 ui.set_width(width - 6.);
@@ -200,7 +201,17 @@ fn popup<'a, K: Copy>(
                 filter.reverse = !filter.reverse;
             }
             caption(ui, Rect::from_min_max(r.min + vec2(42., 0.), r.max), t("Name"), pal().text);
-            let c = r.right_center() - vec2(71., 0.);
+            let folder_col = layers && width > 370.;
+            let folder_width = if folder_col { (width * 0.32).min(160.) } else { 0. };
+            let c = r.right_center() - vec2(55. + folder_width, 0.);
+            if folder_col {
+                caption(
+                    ui,
+                    Rect::from_min_max(r.right_top() - vec2(folder_width + 40., 0.), r.max - vec2(38., 0.)),
+                    t("Folder"),
+                    pal().text,
+                );
+            }
             let d = if filter.reverse { -2.5 } else { 2.5 };
             ui.painter().add(Shape::convex_polygon(vec![c + vec2(-4., d), c + vec2(4., d), c - vec2(0., d)], pal().muted, Stroke::NONE));
             if layers {
@@ -219,14 +230,16 @@ fn popup<'a, K: Copy>(
             if let Some(row) = pinned.filter(|row| row.label.to_lowercase().contains(&query)) {
                 rows.insert(0, row);
             }
-            let list_height = (height - folder_height - 24.).min((rows.len().max(5) as f32) * 21.);
+            let list_height = (height - folder_height - 24.).min((rows.len().max(5) as f32) * row_height);
             ScrollArea::vertical().id_salt("items").max_height(list_height).auto_shrink([false, false]).show(ui, |ui| {
                 if rows.is_empty() {
                     ui.weak(t(msg!("No matches")));
                 }
                 for row in rows {
-                    let (r, hit) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 21.), if row.enabled { Sense::click() } else { Sense::hover() });
+                    let (r, hit) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), row_height),
+                        if row.enabled { Sense::click() } else { Sense::hover() },
+                    );
                     if row.selected && button.clicked() {
                         hit.scroll_to_me(Some(Align::Center));
                     }
@@ -247,7 +260,15 @@ fn popup<'a, K: Copy>(
                     }
                     p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1., pal().border.gamma_multiply(0.35)));
                     paint(ui, model, Rect::from_center_size(r.left_center() + vec2(19., 0.), vec2(36., 17.)), row.preview, ink);
-                    caption(ui, Rect::from_min_max(r.min + vec2(42., 0.), r.max - vec2(48., 0.)), row.label, ink);
+                    caption(ui, Rect::from_min_max(r.min + vec2(42., 0.), r.max - vec2(48. + folder_width, 0.)), row.label, ink);
+                    if folder_col {
+                        caption(
+                            ui,
+                            Rect::from_min_max(r.right_top() - vec2(folder_width + 40., 0.), r.max - vec2(35., 0.)),
+                            row.folder,
+                            if row.selected { ink } else { pal().muted },
+                        );
+                    }
                     match row.preview {
                         Preview::Layer { locked, .. } => controls::picture(
                             ui,
@@ -261,7 +282,18 @@ fn popup<'a, K: Copy>(
                         }
                         _ => {}
                     }
-                    if hit.on_hover_text(row.label).clicked() && row.enabled {
+                    let tip = if let Preview::Layer { hidden, locked } = row.preview {
+                        let path = if row.folder.is_empty() { row.label.to_owned() } else { format!("{} / {}", row.folder, row.label) };
+                        format!(
+                            "{}\n{} · {}",
+                            path,
+                            t(if hidden { "Hidden" } else { "Visible" }),
+                            t(if locked { "Locked" } else { msg!("Unlocked") })
+                        )
+                    } else {
+                        row.label.to_owned()
+                    };
+                    if hit.on_hover_text(tip).clicked() && row.enabled {
                         picked = Some(row.value);
                         ui.close();
                     }
@@ -274,6 +306,9 @@ fn popup<'a, K: Copy>(
 }
 impl BimApp {
     pub(crate) fn layer_field(&self, ui: &mut Ui, current: &mut Option<u32>, empty: bool) {
+        self.layer_field_width(ui, current, empty, 174.);
+    }
+    pub(crate) fn layer_field_width(&self, ui: &mut Ui, current: &mut Option<u32>, empty: bool, width: f32) {
         let model = &self.session.model;
         let cat = &model.project_layers.catalogue;
         let state = self.layer_id().and_then(|v| model.layer_state(v));
@@ -283,7 +318,7 @@ impl BimApp {
         };
         let title =
             current.and_then(|key| cat.layers.get(&key)).map_or_else(|| if empty { t("Automatic") } else { t("Multiple") }, |l| t(&l.name));
-        let button = field(ui, model, 174., title, msg!("Layer assignment"), preview(current.unwrap_or_default()));
+        let button = field(ui, model, width, title, msg!("Layer assignment"), preview(current.unwrap_or_default()));
         if let Some(key) = popup(&button, model, true, || {
             let mut rows = Vec::new();
             if empty {

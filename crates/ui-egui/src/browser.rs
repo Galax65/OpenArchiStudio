@@ -43,8 +43,8 @@ impl Tab {
             Tab::All => msg!("All"),
             Tab::Views => msg!("Views"),
             Tab::Schedules => "Schedules",
-            Tab::Sheets => msg!("Sheets"),
-            Tab::Families => "Families",
+            Tab::Sheets => msg!("Layout Book"),
+            Tab::Families => msg!("Object Library"),
             Tab::Legends => msg!("Legends"),
         }
     }
@@ -233,6 +233,9 @@ enum BrowserDelete {
 /// What a click on an entry does.
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
+    BookSettings(Option<bimcraft_core::ids::Guid>),
+    LayoutSettings(Id),
+    AssignMaster(Id, String),
     /// A group: it folds.
     Group,
     Open(Sheet),
@@ -580,30 +583,85 @@ impl BimApp {
                     .max_height((height - 4.).max(0.))
                     .auto_shrink([false, false])
                     .min_scrolled_height(0.)
-                    .show(ui, |ui| self.browser(ui));
+                    .show(ui, |ui| {
+                        self.browser(ui);
+                        if self.browser_tab == Tab::Sheets {
+                            self.master_list(ui);
+                        }
+                    });
             });
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 1.;
             let action = |ui: &mut Ui, icon, name: &str| icon_button(ui, icon, &format!("{} · {}", t("Navigator"), t(name)));
-            let add = action(ui, Icon::NewFile, "New");
-            egui::Popup::menu(&add).show(|ui| {
-                if ui.button(t("New Sheet")).clicked() {
+            if self.browser_tab == Tab::Sheets {
+                let folder = if let Some(Ren::Folder(g)) = self.browser_ren.as_ref() {
+                    self.session.model.browser.find(*g).filter(|(t, _)| *t == OrgTree::Sheets).map(|_| *g)
+                } else {
+                    None
+                };
+                if action(ui, Icon::NewFile, msg!("New layout")).clicked() {
                     self.open_select_title_block(None);
-                    ui.close();
-                }
-                if self.session.model.browser.mode == org::Mode::Folders {
-                    let tree = match self.browser_tab {
-                        Tab::Schedules => OrgTree::Schedules,
-                        Tab::Sheets => OrgTree::Sheets,
-                        _ => OrgTree::Views,
-                    };
-                    if ui.button(t(msg!("New Folder"))).clicked() {
-                        self.new_browser_folder(tree, None);
-                        ui.close();
+                    if let Some(d) = self.select_title_block.as_mut() {
+                        d.subset = folder;
                     }
                 }
-            });
+                if action(ui, Icon::Sheet, msg!("New master layout")).clicked() {
+                    self.edit_master(None);
+                }
+                if action(ui, Icon::LibraryFolder, msg!("New subset")).clicked() {
+                    self.new_browser_folder(OrgTree::Sheets, folder);
+                }
+                let picked = match self.browser_ren {
+                    Some(Ren::Sheet(id)) => Some(id),
+                    _ => match self.sheet {
+                        Sheet::Paper(id) => Some(id),
+                        _ => None,
+                    },
+                };
+                if action(
+                    ui,
+                    Icon::Parameters,
+                    if folder.is_some() {
+                        msg!("Subset settings")
+                    } else if picked.is_some() {
+                        msg!("Layout Settings")
+                    } else {
+                        msg!("Layout book settings")
+                    },
+                )
+                .clicked()
+                {
+                    if folder.is_some() || picked.is_none() {
+                        self.layout_organization(folder, false);
+                    } else {
+                        self.open_select_title_block(picked);
+                    }
+                }
+                if action(ui, Icon::DetailList, msg!("Layout book settings")).clicked() {
+                    self.layout_organization(None, false);
+                }
+                ui.separator();
+            } else {
+                let add = action(ui, Icon::NewFile, "New");
+                egui::Popup::menu(&add).show(|ui| {
+                    if ui.button(t("New Sheet")).clicked() {
+                        self.open_select_title_block(None);
+                        ui.close();
+                    }
+                    if self.session.model.browser.mode == org::Mode::Folders {
+                        let tree = match self.browser_tab {
+                            Tab::Schedules => OrgTree::Schedules,
+                            Tab::Sheets => OrgTree::Sheets,
+                            _ => OrgTree::Views,
+                        };
+                        if ui.button(t(msg!("New Folder"))).clicked() {
+                            self.new_browser_folder(tree, None);
+                            ui.close();
+                        }
+                    }
+                });
+            }
             if ui.add_enabled_ui(self.browser_ren.is_some(), |ui| action(ui, Icon::Edit, "Rename")).inner.clicked() {
                 self.begin_browser_rename(None);
             }
@@ -613,6 +671,9 @@ impl BimApp {
                 .clicked()
             {
                 self.browser_delete();
+            }
+            if self.browser_tab == Tab::Sheets {
+                return;
             }
             ui.separator();
             if action(ui, Icon::Parameters, "Browser Organization…").clicked() {
@@ -624,6 +685,114 @@ impl BimApp {
         });
     }
 
+    fn layout_menu(&self, ui: &mut Ui, node: &Node, act: &mut Option<Act>) {
+        let Some(Ren::Sheet(id)) = node.rename.as_ref() else { return };
+        let m = &self.session.model;
+        let current = m.sheet(*id).and_then(|s| s.master.as_ref());
+        if ui.button(t(msg!("Layout Settings"))).clicked() {
+            *act = Some(Act::LayoutSettings(*id));
+            ui.close();
+        }
+        ui.menu_button(t(msg!("Master Layout")), |ui| {
+            egui::ScrollArea::vertical().max_height(340.).show(ui, |ui| {
+                if ui.selectable_label(current.is_none(), t("None")).clicked() {
+                    *act = Some(Act::AssignMaster(*id, String::new()));
+                    ui.close();
+                }
+                for name in m.browser.masters.keys() {
+                    if ui.selectable_label(current == Some(name), name).clicked() {
+                        *act = Some(Act::AssignMaster(*id, name.clone()));
+                        ui.close();
+                    }
+                }
+            });
+        });
+        ui.separator();
+    }
+
+    fn master_list(&mut self, ui: &mut Ui) {
+        let model = self.session.model.clone();
+        let query = self.browser_find.trim().to_lowercase();
+        let active = match self.sheet {
+            Sheet::Paper(id) => model.sheet(id).and_then(|s| s.master.as_ref()),
+            _ => None,
+        };
+        let sheets = model.sheets();
+        let selected: Vec<_> = self
+            .browser_sel
+            .iter()
+            .filter_map(|s| match s {
+                BrowserSel::View(Pick::View(Sheet::Paper(id))) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        ui.add_space(4.);
+        egui::CollapsingHeader::new(t(msg!("Master layouts")))
+            .default_open(true)
+            .id_salt("master-layouts")
+            .open((!query.is_empty()).then_some(true).or(self.browser_fold))
+            .show(ui, |ui| {
+                for name in model.browser.masters.keys().filter(|n| n.to_lowercase().contains(&query)) {
+                    let count = sheets.iter().filter(|id| model.sheet(**id).is_some_and(|s| s.master.as_ref() == Some(name))).count();
+                    ui.push_id(name, |ui| {
+                        let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::click());
+                        if response.hovered() || active == Some(name) {
+                            ui.painter().rect_filled(r, 0., if active == Some(name) { pal().select_fill } else { pal().hover_fill });
+                        }
+                        icons::paint(
+                            ui.painter(),
+                            Icon::Sheet,
+                            Rect::from_center_size(r.left_center() + vec2(11., 0.), vec2(17., 17.)),
+                            pal().icon,
+                        );
+                        crate::attributes::caption(ui, Rect::from_min_max(r.min + vec2(24., 0.), r.max - vec2(28., 0.)), name, pal().text);
+                        ui.painter().text(
+                            r.right_center() - vec2(6., 0.),
+                            egui::Align2::RIGHT_CENTER,
+                            count.to_string(),
+                            egui::FontId::proportional(12.),
+                            pal().muted,
+                        );
+                        if model.browser.masters[name].settings.default_master {
+                            ui.painter().circle_filled(r.left_center() + vec2(16., 6.), 3.4, pal().accent);
+                        }
+                        response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active == Some(name), name));
+                        if response.clicked() {
+                            self.edit_master(Some(name));
+                        }
+                        response.on_hover_text(format!("{name} · {}: {count}", t(msg!("Sheets")))).context_menu(|ui| {
+                            if ui.button(t(msg!("New Sheet"))).clicked() {
+                                self.open_select_title_block(None);
+                                if let Some(d) = self.select_title_block.as_mut() {
+                                    d.choose_master(&model, name);
+                                }
+                                ui.close();
+                            }
+                            if ui.add_enabled(!selected.is_empty(), egui::Button::new(t(msg!("Apply to selected layouts")))).clicked() {
+                                self.run("master_layout", serde_json::json!({"sheets":selected,"name":name}));
+                                ui.close();
+                            }
+                            if ui.button(t("Edit")).clicked() {
+                                self.edit_master(Some(name));
+                                ui.close();
+                            }
+                            if ui.button(t("Duplicate")).clicked() {
+                                self.duplicate_master(name);
+                                ui.close();
+                            }
+                            ui.menu_button(t("Delete"), |ui| {
+                                ui.label(t(msg!("Linked layouts will keep their current format.")));
+                                if ui.button(t("Delete")).clicked() {
+                                    self.run("master_layout", serde_json::json!({"name":name,"delete":true}));
+                                    ui.close();
+                                }
+                            });
+                        });
+                    });
+                }
+            });
+    }
+
     /// One tab a kind, its icon, and the one in force named too, so they fit a narrow palette.
     fn browser_tabs(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
@@ -633,7 +802,7 @@ impl BimApp {
                 let name = t(tab.name());
                 // Named apart from the ribbon's Schedules and the tree's Families, for screen readers and tests.
                 let what = tf("List {}", &[name]);
-                let width = (ui.max_rect().width() / 6. - 2.).clamp(22., 31.);
+                let width = ((ui.max_rect().width() - 32.) / 6. - 2.).clamp(20., 31.);
                 let sense = if tab.ready() { Sense::click() } else { Sense::hover() };
                 let (rect, r) = ui.allocate_exact_size(vec2(width, 24.0), sense);
                 r.widget_info(|| WidgetInfo::selected(WidgetType::Button, tab.ready(), on, &what));
@@ -701,7 +870,11 @@ impl BimApp {
                     if !self.browser_find.is_empty() && icon_button(ui, Icon::Close, "Clear the Search").clicked() {
                         self.browser_find.clear();
                     }
-                    let hint = if focused { String::new() } else { t("Search Project Map…").to_string() };
+                    let hint = if focused {
+                        String::new()
+                    } else {
+                        t(if self.browser_tab == Tab::Sheets { msg!("Search Layout Book…") } else { "Search Project Map…" }).to_string()
+                    };
                     let edit = TextEdit::singleline(&mut self.browser_find)
                         .id(id)
                         .hint_text(hint)
@@ -789,6 +962,11 @@ impl BimApp {
         }
         self.browser_fold = None;
         match act {
+            Some(Act::BookSettings(folder)) => self.layout_organization(folder, false),
+            Some(Act::LayoutSettings(id)) => self.open_select_title_block(Some(id)),
+            Some(Act::AssignMaster(id, name)) => {
+                self.run("master_layout", serde_json::json!({"sheets":[id],"name":name}));
+            }
             Some(Act::Rename(ren)) => self.begin_browser_rename(Some(ren)),
             Some(Act::Open(sheet)) => self.open_sheet(sheet),
             Some(Act::Open3D(id)) => self.open_3d(id),
@@ -1043,7 +1221,7 @@ impl BimApp {
             paint_selected(ui, header_response.rect);
         }
         // Organized by hand, a folder and the top of a tree take the rows and folders of their tree dropped on them.
-        let by_hand = self.session.model.browser.mode == org::Mode::Folders;
+        let by_hand = node.tree == Some(OrgTree::Sheets) || self.session.model.browser.mode == org::Mode::Folders;
         if by_hand && let Some(tree) = node.tree {
             self.drop_target(ui, &header_response, tree, node.folder, act);
         }
@@ -1051,7 +1229,14 @@ impl BimApp {
         node.picks(words, &mut picks);
         let folder_menu: Vec<(&'static str, Act)> = match (by_hand, node.tree, node.folder) {
             (true, Some(tree), folder) => {
-                let mut items = vec![(msg!("New Folder"), Act::NewFolder(tree, folder))];
+                let mut items =
+                    vec![(if tree == OrgTree::Sheets { msg!("New subset") } else { msg!("New Folder") }, Act::NewFolder(tree, folder))];
+                if tree == OrgTree::Sheets {
+                    items.push((
+                        if folder.is_some() { msg!("Subset settings") } else { msg!("Layout book settings") },
+                        Act::BookSettings(folder),
+                    ));
+                }
                 if let Some(g) = folder {
                     items.push((msg!("Rename"), Act::Rename(Ren::Folder(g))));
                     items.push((msg!("Delete Folder"), Act::Do("browser_folder", serde_json::json!({"folder": g, "delete": true}))));
@@ -1061,6 +1246,7 @@ impl BimApp {
             _ => Vec::new(),
         };
         header_response.context_menu(|ui| {
+            self.layout_menu(ui, node, act);
             // A group that names something (a family, say) is renamed from here, F2 beside it; a folder's Rename is its own.
             if node.folder.is_none()
                 && let Some(ren) = &node.rename
@@ -1108,7 +1294,7 @@ impl BimApp {
             None => node.on,
         };
         let text = marked(ui, &node.label, words, view_row && node.on && !on);
-        let by_hand = self.session.model.browser.mode == org::Mode::Folders;
+        let by_hand = node.tree == Some(OrgTree::Sheets) || self.session.model.browser.mode == org::Mode::Folders;
         let movable = by_hand && node.moves.is_some();
         let draggable = node.drag.is_some() || movable;
         let sense = if draggable { Sense::click_and_drag() } else { Sense::click() };
@@ -1221,6 +1407,7 @@ impl BimApp {
         let delete = node.delete.as_ref().map(|_| sel.as_ref().map_or(msg!("Delete"), BrowserSel::delete_label));
         let rename = node.rename.clone();
         r.context_menu(|ui| {
+            self.layout_menu(ui, node, act);
             // Rename, Delete (when the row can be deleted), its own items, then what every row of the browser has.
             if let Some(ren) = &rename {
                 let mut response = ui.add(self.browser_rename_button());
@@ -1694,7 +1881,7 @@ impl BimApp {
         }
         let m = &self.session.model;
         if wants(Tab::Sheets) && (tab == Tab::Sheets || !m.sheets().is_empty() || !m.browser.sheets.folders.is_empty()) {
-            out.push(self.org_node(OrgTree::Sheets, t("Sheets (all)")));
+            out.push(self.org_node(OrgTree::Sheets, t(msg!("Layout Book"))));
         }
         if wants(Tab::Families) {
             out.push(self.families_node(tab == Tab::Families));
@@ -1821,7 +2008,7 @@ impl BimApp {
                     node.folder = Some(f);
                     node.tree = Some(tree);
                     node.rename = Some(Ren::Folder(f));
-                    node.open = false;
+                    node.open = tree == OrgTree::Sheets;
                 }
                 node
             }
@@ -1902,7 +2089,7 @@ impl BimApp {
             RowKind::Callout => Some(Icon::DetailView),
             RowKind::Schedule | RowKind::PanelSchedule => Some(Icon::Schedule),
             RowKind::RebarDetail => Some(Icon::Rebar),
-            RowKind::Sheet => None,
+            RowKind::Sheet => Some(Icon::Sheet),
         };
         node.icon = icon.map(|i| (i, org::on_sheet(m, r)));
         node.moves = Some(match &r.item {
@@ -2155,7 +2342,7 @@ impl BimApp {
         annotations.sort_by_cached_key(|n| crate::lang::sort_key(&n.label));
         components.sort_by_cached_key(|n| crate::lang::sort_key(&n.label));
         let annotations = (!annotations.is_empty()).then(|| Node::group(t("Generic Annotation"), true, annotations));
-        Node::group(t("Families"), open, categories.into_iter().chain(annotations).chain(components).collect())
+        Node::group(t(msg!("Object Library")), open, categories.into_iter().chain(annotations).chain(components).collect())
     }
 }
 

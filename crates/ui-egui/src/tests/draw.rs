@@ -337,12 +337,13 @@ fn trim_extend_and_offset_work_on_detail_lines_as_on_walls() {
 fn modify_tools_change_the_sketch_lines_while_sketching() {
     let mut h = app(BOX);
     tool(&mut h, "Floor");
-    press(&mut h, "Line");
+    press(&mut h, "Polygon");
     for (k, p) in [P2(1000.0, 1000.0), P2(3500.0, 1000.0), P2(4000.0, 1500.0), P2(4000.0, 4000.0)].into_iter().enumerate() {
         click(&mut h, p);
-        // Two lines apart: Esc ends the first.
+        // Esc stops the chain. Start the second one separately.
         if k == 1 {
             key(&mut h, Key::Escape);
+            press(&mut h, "Polygon");
         }
     }
     let lines = |h: &Harness<BimApp>| {
@@ -550,11 +551,11 @@ fn trim_extend_to_corner_joins_two_selected_lines_at_once_and_asks_for_picks_oth
     key(&mut h, Key::Escape);
     tool(&mut h, "Floor");
     for (a, b) in [(P2(1000.0, 1000.0), P2(3500.0, 1000.0)), (P2(4000.0, 1500.0), P2(4000.0, 4000.0))] {
+        press(&mut h, "Polygon");
         click(&mut h, a);
         click(&mut h, b);
         key(&mut h, Key::Escape);
     }
-    key(&mut h, Key::Escape);
     if let Some(sk) = &mut h.state_mut().sketch {
         sk.picked = [0, 1].into_iter().collect();
     }

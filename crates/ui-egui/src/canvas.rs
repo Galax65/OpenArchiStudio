@@ -2003,6 +2003,14 @@ fn picked(tool: &Tool) -> Vec<P2> {
 /// to left) dashed, a window box solid.
 pub(crate) fn box_shapes(rect: Rect, from: (f32, f32), q: (f32, f32)) -> Vec<Shape> {
     let r = Rect::from_two_pos(pos(rect.min, from), pos(rect.min, q));
+    if r.width() < 2. && r.height() < 2. {
+        return vec![Shape::rect_stroke(
+            Rect::from_center_size(r.center(), vec2(8., 8.)),
+            0.,
+            Stroke::new(1.5, pal().accent),
+            StrokeKind::Middle,
+        )];
+    }
     let fill = Shape::rect_filled(r, 0.0, pal().accent.gamma_multiply(0.08));
     if q.0 < from.0 {
         let ring = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
@@ -3010,7 +3018,9 @@ impl BimApp {
         {
             let o = (o.x - rect.min.x, o.y - rect.min.y);
             self.canvas.prior = None;
-            self.canvas.drag = Some(if outline_walls || self.ac.marquee {
+            self.canvas.drag = Some(if let Some(from) = self.ac.selection_corner.take() {
+                Drag::Box(from)
+            } else if outline_walls || self.ac.marquee {
                 Drag::Box(o)
             } else {
                 if let Some((id, base)) = guides::near_node(&nodes, &view, o) {
@@ -3133,7 +3143,17 @@ impl BimApp {
             // What lay under the press, which the hand may have left by the time the button came up. Walls' Outline's
             // Ctrl click always looks again: its hover was taken without Ctrl, when a wall was not what it sought.
             let found = if Some(q) == local && !outline_walls { hovered } else { under_at(q) };
-            if self.roof_edge_edit.is_some() {
+            if self.tool == Tool::Modify
+                && !sketching
+                && self.roof_edge_edit.is_none()
+                && self.dimension_refs_edit.is_none()
+                && !self.outline_pending
+                && !self.over_dimension_control
+                && self.dimension_segment_hover.is_none()
+                && (self.ac.selection_corner.is_some() || self.ac.marquee || (found.is_none() && self.canvas.chain_members().is_empty()))
+            {
+                self.box_click(q, click_modifiers(ui), |from, to, crossing| picks(&d.in_box(from, to, crossing), true));
+            } else if self.roof_edge_edit.is_some() {
                 let hit = self.roof_edge_edit.as_ref().and_then(|edit| edit.hit(at, |q| pos(rect.min, view.px(P2(q[0], q[1])))));
                 self.roof_edge_pick(hit, click_modifiers(ui));
             } else if self.outline_pending && (mods.ctrl || mods.command) {
@@ -3425,6 +3445,9 @@ impl BimApp {
         if self.canvas.drag.is_none() {
             guides::paint_nodes(&p, rect, &nodes, &view, local);
         }
+        if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
+            p.extend(box_shapes(rect, from, q));
+        }
         match (self.canvas.drag, local) {
             (Some(Drag::Move { base, .. }), Some(q)) => {
                 let square = ui.input(|i| i.modifiers.shift) || self.constrain;
@@ -3529,6 +3552,24 @@ impl BimApp {
         }
     }
 
+    pub(crate) fn box_click(&mut self, q: (f32, f32), mods: Modifiers, inside: impl FnOnce((f32, f32), (f32, f32), bool) -> Vec<Id>) {
+        self.canvas.chain_clear();
+        if let Some(from) = self.ac.selection_corner.take() {
+            self.pick_up(inside(from, q, q.0 < from.0), mods);
+        } else {
+            self.begin_selection_box(q, mods);
+        }
+    }
+
+    pub(crate) fn begin_selection_box(&mut self, q: (f32, f32), mods: Modifiers) {
+        // A plain click in empty space clears the old selection immediately.
+        // Shift and Ctrl keep it for subtraction and addition at the second corner.
+        if !mods.shift && !mods.command {
+            self.selection.clear();
+        }
+        self.ac.selection_corner = Some(q);
+    }
+
     /// A selection box in a section or an elevation, where nothing moves by dragging (in a plan, a
     /// drag from an element moves it): any drag with Modify but a crop region's grip's; on release,
     /// what `inside` finds between its corners (from the left, what's wholly inside; from the right,
@@ -3550,7 +3591,7 @@ impl BimApp {
             && let Some(o) = ui.input(|i| i.pointer.press_origin()).map(local)
         {
             self.canvas.prior = None;
-            self.canvas.drag = Some(Drag::Box(o));
+            self.canvas.drag = Some(Drag::Box(self.ac.selection_corner.take().unwrap_or(o)));
         }
         let at = ui.input(|i| i.pointer.latest_pos()).map(local);
         if response.drag_stopped()
@@ -3561,6 +3602,7 @@ impl BimApp {
         }
         match (self.canvas.drag, at) {
             (Some(Drag::Box(from)), Some(q)) => box_shapes(rect, from, q),
+            (None, Some(q)) if let Some(from) = self.ac.selection_corner => box_shapes(rect, from, q),
             _ => Vec::new(),
         }
     }
@@ -7445,7 +7487,16 @@ impl BimApp {
         // The pointer's snapped point first, so the direction is the snap's; then the reading's numbers lock it: a typed
         // length keeps the angle the pointer sweeps, a typed angle keeps the ray the pointer slides along.
         let pointer = self.found(sc, q, guide, square);
-        let next = self.typed_end(chain, pointer);
+        let mut next = self.typed_end(chain, pointer);
+        if let Some(wall) = self.wall_preview() {
+            if shape == draw::Shape::Line
+                && let Some(&last) = chain.last()
+            {
+                next = self.fixed_end(self.drawing_fixed_curtain(), last, next);
+            }
+            wall.paint(p, next, |q| sc.screen(q), pal().text);
+        }
+        let stroke = if matches!(self.tool, Tool::Wall(_)) { thin } else { stroke };
         if shaped {
             for c in self.shape_preview(next) {
                 p.add(Shape::line(c.points().into_iter().map(|pt| sc.screen(pt)).collect(), stroke));

@@ -11,6 +11,10 @@ pub(crate) struct Workspace {
     pub entered: bool,
     pub map_visible: bool,
     pub marquee: bool,
+    pub selection_corner: Option<(f32, f32)>,
+    pub leave_boundary: Option<crate::sketch::AfterBoundary>,
+    pub multiple_loops: bool,
+    pub book: Option<crate::layouts::Dialog>,
     pub guides: crate::canvas::Guides,
     pub objects: crate::objects::Library,
     pub layers: crate::project_layers::Palette,
@@ -99,6 +103,35 @@ impl BimApp {
                 });
             });
             ui.separator();
+            if let Some(sk) = &self.sketch {
+                let title = t(sk.title());
+                let simple = sk.simple_outline();
+                let ready = !sk.lines.is_empty();
+                let mut finish = false;
+                let mut cancel = false;
+                egui::Frame::new().fill(pal().select_fill).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.;
+                        ui.strong(title);
+                        ui.separator();
+                        finish = ui.add_enabled(ready, egui::Button::new(t(msg!("Finish contour · Enter")))).clicked();
+                        cancel = ui.button(t(msg!("Cancel · Esc"))).clicked();
+                        if simple {
+                            ui.checkbox(&mut self.ac.multiple_loops, t(msg!("Multiple contours")))
+                                .on_hover_text(t(msg!("Draw openings or separate areas before finishing.")));
+                            if !self.ac.multiple_loops {
+                                ui.label(t(msg!("Close the outline to create the element.")));
+                            }
+                        }
+                    });
+                });
+                if cancel {
+                    self.cancel_sketch();
+                } else if finish {
+                    self.finish_sketch();
+                }
+            }
             ScrollArea::horizontal().id_salt("ac-toolbar").auto_shrink([false, true]).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 1.0;
@@ -246,9 +279,13 @@ impl BimApp {
                                 .selection
                                 .iter()
                                 .all(|id| matches!(model.elements.get(*id), Some(Element::Door(_) | Element::Window(_))));
-                        if !opening {
+                        {
                             ui.separator();
                             ui.add_enabled_ui(!held, |ui| self.layer_selector(ui));
+                        }
+                        if self.target().is_some() || (self.sketch.is_some() && matches!(self.tool, Tool::SketchPick | Tool::Modify)) {
+                            ui.scope(|ui| self.geometry_methods(ui));
+                            ui.separator();
                         }
                         if self.tool == Tool::Modify && self.selection.is_empty() && self.note_edit.is_none() {
                             if mode_button(ui, Icon::Modify, "Pointer", !self.ac.marquee) {
@@ -304,30 +341,6 @@ impl BimApp {
                         self.finish_selector(ui, &model);
                         self.selection_identity(ui, &model);
                         ui.spacing_mut().interact_size.y = button_height;
-                        if let Some(target) = self.target() {
-                            let shape = self.shape();
-                            let geometry = if target == draw::Target::Wall {
-                                ui.spacing_mut().item_spacing.x = 2.;
-                                let quick = [draw::Shape::Line, draw::Shape::Rectangle, draw::Shape::Arc, draw::Shape::CentreArc];
-                                for method in quick {
-                                    if mode_button(ui, draw::icon(method), method.label(), shape == method) {
-                                        self.set_shape(target, method);
-                                    }
-                                }
-                                if !quick.contains(&shape) {
-                                    icon_button(ui, draw::icon(shape), shape.label())
-                                } else {
-                                    dropdown(ui, "Draw")
-                                }
-                            } else {
-                                icon_button(ui, draw::icon(shape), shape.label())
-                            };
-                            egui::Popup::menu(&geometry).show(|ui| {
-                                ui.set_width(220.);
-                                ribbon::rows(ui, |ui| self.draw_panel(ui, target));
-                            });
-                            ui.separator();
-                        }
                         if self.context().is_none() && self.tool == Tool::Modify && self.note_edit.is_none() {
                             if icon_button(ui, Icon::SelectById, "Select by ID").clicked() {
                                 self.open_select_by_id();
@@ -357,6 +370,47 @@ impl BimApp {
                 });
                 crate::info_box::expander(ui, &mut self.ac.info_expanded);
             });
+        });
+    }
+
+    fn geometry_methods(&mut self, ui: &mut Ui) {
+        use draw::Shape as Method;
+        let target = self.target().unwrap_or(draw::Target::Sketch);
+        let shape = self.shape();
+        let drawing = self.target().is_some();
+        let wall = target == draw::Target::Wall;
+        ui.spacing_mut().item_spacing.x = 2.;
+        ui.spacing_mut().interact_size.y = 25.;
+        if wall && mode_button(ui, Icon::Line, "Single wall", shape == Method::Line && !self.chain) {
+            self.chain = false;
+            self.finish_wall();
+            self.set_shape(target, Method::Line);
+        }
+        let profile = target == draw::Target::Sketch && self.editing_roof_profile();
+        let curtain = target == draw::Target::Sketch && self.editing_curtain_profile();
+        let methods: &[Method] = if profile {
+            &[Method::Line, Method::Polyline]
+        } else if curtain {
+            &[Method::Line, Method::Rectangle, Method::RotatedRectangle]
+        } else {
+            &[Method::Line, Method::Rectangle, Method::RotatedRectangle, Method::Arc, Method::Circle]
+        };
+        for &method in methods {
+            let linked = method == Method::Line && (wall || target == draw::Target::Sketch);
+            let name = if linked { if wall { msg!("Chained walls") } else { msg!("Polygon") } } else { method.label() };
+            let icon = if linked { Icon::Polyline } else { draw::icon(method) };
+            if mode_button(ui, icon, name, drawing && shape == method && (!linked || !wall || self.chain)) {
+                if wall && linked {
+                    self.chain = true;
+                }
+                self.set_shape(target, method);
+            }
+        }
+        let more =
+            if drawing && !methods.contains(&shape) { icon_button(ui, draw::icon(shape), shape.label()) } else { dropdown(ui, "Draw") };
+        egui::Popup::menu(&more).show(|ui| {
+            ui.set_width(268.);
+            ribbon::rows(ui, |ui| self.draw_panel(ui, target));
         });
     }
 

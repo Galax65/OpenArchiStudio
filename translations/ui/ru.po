@@ -32883,3 +32883,246 @@ msgstr "Скопировать ID элемента"
 
 msgid "Link to upper story"
 msgstr "Привязка к верхнему этажу"
+
+msgid "Rotated rectangle"
+msgstr "Повёрнутый прямоугольник"
+
+msgid "Rotated rectangle: draw an edge, then set the width"
+msgstr "Укажите начало и конец стороны, затем ширину прямоугольника"
+
+msgid "Click the end of the first edge."
+msgstr "Укажите конец первой стороны."
+
+msgid "Click to set the width."
+msgstr "Укажите ширину прямоугольника."
+
+msgid "Single wall"
+msgstr "Одиночная стена"
+
+msgid "Chained walls"
+msgstr "Цепочка стен"
+
+msgid "Polygon"
+msgstr "Многоугольник"
+
+msgid "Unlocked"
+msgstr "Разблокирован"
+
+msgid "Locked"
+msgstr "Заблокирован"
+
+msgid "Master Layout"
+msgstr "Основной макет"
+
+msgid "Master layouts"
+msgstr "Основные макеты"
+
+msgid "New master layout"
+msgstr "Новый основной макет"
+
+msgid "New subset"
+msgstr "Новый поднабор"
+
+msgid "Subset"
+msgstr "Поднабор"
+
+msgid "Search Layout Book…"
+msgstr "Поиск по книге макетов…"
+
+msgid "Apply to selected layouts"
+msgstr "Применить к выбранным макетам"
+
+msgid "Linked layouts will keep their current format."
+msgstr "Связанные макеты сохранят свой формат."
+
+msgid "Load a title block from the library"
+msgstr "Загрузить штамп из библиотеки"
+
+msgid "Move from anchor"
+msgstr "Перемещение от точки привязки"
+
+msgid "Pick the opposite corner"
+msgstr "Укажите противоположный угол рамки"
+
+msgid "Finish contour · Enter"
+msgstr "Готово · Enter"
+
+msgid "Cancel · Esc"
+msgstr "Отмена · Esc"
+
+msgid "Multiple contours"
+msgstr "Несколько контуров"
+
+msgid "Draw openings or separate areas before finishing."
+msgstr "Включите, чтобы начертить отверстия или отдельные участки перед завершением."
+
+msgid "Close the outline to create the element."
+msgstr "Замкните контур для создания элемента."
+
+msgid "The outline is unfinished. What would you like to do with the lines you drew?"
+msgstr "Контур не завершён. Что сделать с начерченными линиями?"
+
+msgid "Finish contour"
+msgstr "Завершить контур"
+
+msgid "Discard changes"
+msgstr "Отбросить изменения"
+
+msgid "Keep drawing"
+msgstr "Продолжить построение"
+
+msgid "Press Esc again to discard the contour, or Enter to finish."
+msgstr "Нажмите Esc ещё раз для отмены контура или Enter для завершения."
+
+msgid "ID prefix"
+msgstr "Префикс ID"
+
+msgid "Start at"
+msgstr "Начать с"
+
+msgid "Issue date"
+msgstr "Дата выпуска"
+
+msgid "Status code"
+msgstr "Код статуса"
+
+msgid "Comment"
+msgstr "Комментарий"
+
+msgid "Changed by"
+msgstr "Изменил"
+
+msgid "Subset settings"
+msgstr "Параметры поднабора"
+
+msgid "Layout book settings"
+msgstr "Параметры книги"
+
+msgid "Subset identification"
+msgstr "Идентификация поднабора"
+
+msgid "Exclude from the ID sequence"
+msgstr "Не включать в последовательность ID"
+
+msgid "Automatic ID"
+msgstr "Присваивать ID автоматически"
+
+msgid "Custom ID"
+msgstr "Специальный ID"
+
+msgid "IDs of items in this subset"
+msgstr "ID элементов в поднаборе"
+
+msgid "Continue numbering from the parent"
+msgstr "Продолжить нумерацию верхнего уровня"
+
+msgid "Custom numbering"
+msgstr "Специальное назначение ID"
+
+msgid "Include parent ID"
+msgstr "Использовать префикс и ID верхнего уровня"
+
+msgid "Linear numbering is active in the layout book."
+msgstr "В параметрах книги включена сквозная нумерация."
+
+msgid "IDs of items in this book"
+msgstr "ID элементов в книге"
+
+msgid "Hierarchy by subsets"
+msgstr "Использовать иерархию поднаборов"
+
+msgid "Linear layout order"
+msgstr "Сквозная нумерация макетов"
+
+msgid "Issue history"
+msgstr "История выпусков"
+
+msgid "New issue"
+msgstr "Новый выпуск"
+
+msgid "Change numbering"
+msgstr "Нумерация изменений в редакциях"
+
+msgid "Use change ID"
+msgstr "Использовать ID изменения"
+
+msgid "Number by revision"
+msgstr "Нумерация по редакциям"
+
+msgid "Layout information scheme"
+msgstr "Схема информации о макете"
+
+msgid "Page margins"
+msgstr "Поля"
+
+msgid "Enter a width and height from 20 to 10000 mm."
+msgstr "Укажите ширину и высоту от 20 до 10 000 мм."
+
+msgid "Print area"
+msgstr "Область печати"
+
+msgid "Margins exceed the paper size."
+msgstr "Поля не оставляют места для печати."
+
+msgid "Show master"
+msgstr "Показать основной макет"
+
+msgid "Above layout"
+msgstr "Над макетом"
+
+msgid "Below layout"
+msgstr "Под макетом"
+
+msgid "Automatic ID from subset and book"
+msgstr "Использовать автоматический ID поднабора и книги"
+
+msgid "Layout name"
+msgstr "Имя макета"
+
+msgid "Drawing placement"
+msgstr "Размещение чертежей"
+
+msgid "Arrange new drawings automatically"
+msgstr "Автоматически размещать новые чертежи"
+
+msgid "Snap drawings to grid"
+msgstr "Привязать чертежи к сетке"
+
+msgid "New drawings use the available print area and avoid the title block."
+msgstr "Чертежи размещаются в свободной области печати с учётом штампа."
+
+msgid "Use as default master layout"
+msgstr "Использовать как основной макет по умолчанию"
+
+msgid "Drawing IDs on this layout"
+msgstr "ID чертежей этого макета"
+
+msgid "Continue IDs from previous layout"
+msgstr "Продолжить ID чертежей с предыдущего макета"
+
+msgid "Revision history"
+msgstr "История редакций"
+
+msgid "New change"
+msgstr "Новое изменение"
+
+msgid "Add from issue history"
+msgstr "Добавить из истории выпусков"
+
+msgid "Master layout settings"
+msgstr "Параметры основного макета"
+
+msgid "Name and size"
+msgstr "Имя и размер"
+
+msgid "mm"
+msgstr "мм"
+
+msgid "Rows"
+msgstr "Строки"
+
+msgid "New layout"
+msgstr "Новый макет"
+
+msgid "Layout summary"
+msgstr "Сводка по макету"

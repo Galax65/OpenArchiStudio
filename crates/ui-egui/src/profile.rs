@@ -48,7 +48,7 @@ pub(crate) fn traces(m: &Model, id: Id) -> Vec<(P2, P2)> {
 /// Whether a shape draws only straight lines, all a curtain wall's profile takes: its grid is cut along them.
 pub(crate) fn straight(shape: bimcraft_core::draw::Shape) -> bool {
     use bimcraft_core::draw::Shape;
-    matches!(shape, Shape::Line | Shape::Rectangle | Shape::Inscribed | Shape::Circumscribed | Shape::Polyline)
+    matches!(shape, Shape::Line | Shape::Rectangle | Shape::RotatedRectangle | Shape::Inscribed | Shape::Circumscribed | Shape::Polyline)
 }
 
 /// Whether wall `id` can have its profile edited: straight, upright, not in a curtain wall's cell, and unattached unless it's a

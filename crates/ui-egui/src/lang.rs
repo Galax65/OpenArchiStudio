@@ -318,6 +318,7 @@ fn fold_latin(c: char) -> char {
 /// An element category's name, of one (`Wall`) or of several (`Walls`).
 pub fn category(category: &str, several: bool) -> String {
     let (one, many) = match category {
+        "framingsystem" => (msg!("category", "Framing System"), msg!("category-plural", "Framing Systems")),
         "wall" => (msg!("category", "Wall"), msg!("category-plural", "Walls")),
         "door" => (msg!("category", "Door"), msg!("category-plural", "Doors")),
         "window" => (msg!("category", "Window"), msg!("category-plural", "Windows")),

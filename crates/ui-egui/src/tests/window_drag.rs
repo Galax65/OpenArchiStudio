@@ -21,7 +21,7 @@ fn capture(h: &mut Harness<BimApp>, from: Pos2, to: Pos2) {
 #[test]
 fn hosted_window_drag_moves_the_cut_and_commits_once() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "window")[0];
     let wall = ids(&h, "wall")[0];
     let from = h.state().screen3([2000.0, 0.0, 1500.0]);
@@ -66,7 +66,7 @@ fn hosted_window_drag_moves_the_cut_and_commits_once() {
 #[test]
 fn hosted_window_drag_shift_escape_and_invalid_release() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "window")[0];
     let at = |h: &Harness<BimApp>, x, z| h.state().screen3([x, 0.0, z]);
     let from = at(&h, 2000.0, 1500.0);
@@ -109,7 +109,7 @@ fn hosted_window_drag_shift_escape_and_invalid_release() {
 #[test]
 fn a_quick_shift_drag_places_the_window_at_its_original_sill() {
     let mut h = app_at(WALL, 0.016);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "window")[0];
     let from = h.state().screen3([2000.0, 0.0, 1500.0]);
     let to = h.state().screen3([3200.0, 0.0, 1800.0]);
@@ -127,7 +127,7 @@ fn a_quick_shift_drag_places_the_window_at_its_original_sill() {
 #[test]
 fn shift_stamped_on_mouse_up_locks_the_sill_at_commit() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "window")[0];
     let from = h.state().screen3([2000.0, 0.0, 1500.0]);
     let to = h.state().screen3([3400.0, 0.0, 1830.0]);
@@ -142,7 +142,7 @@ fn shift_stamped_on_mouse_up_locks_the_sill_at_commit() {
 #[test]
 fn selected_wall_location_line_moves_the_whole_host_with_its_openings() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "wall")[0];
     let win = ids(&h, "window")[0];
     let door = ids(&h, "door")[0];
@@ -198,7 +198,7 @@ fn selected_wall_location_line_moves_the_whole_host_with_its_openings() {
 #[test]
 fn moving_the_joined_wall_line_keeps_its_return_connected() {
     let mut h = app(&format!("{WALL}\nwall {{\"points\":[[0,0],[0,4000]]}}"));
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = find(&h, |e| matches!(e, Element::Wall(w) if w.end == P2(8000.0,0.0)));
     let neighbor = find(&h, |e| matches!(e, Element::Wall(w) if w.end == P2(0.0,4000.0)));
     let face = h.state().screen3([4800.0, -100.0, 1500.0]);
@@ -218,7 +218,7 @@ fn moving_the_joined_wall_line_keeps_its_return_connected() {
 #[test]
 fn window_selection_is_visible_after_the_pointer_leaves_and_clears_on_wall_selection() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let window = h.state().screen3([2000.0, 0.0, 1500.0]);
     let wall = h.state().screen3([4800.0, -100.0, 1500.0]);
     let labeled = |h: &Harness<BimApp>| {
@@ -246,7 +246,7 @@ fn window_selection_is_visible_after_the_pointer_leaves_and_clears_on_wall_selec
 #[test]
 fn a_model_edit_during_a_drag_cancels_its_stale_preview() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "window")[0];
     let from = h.state().screen3([2000.0, 0.0, 1500.0]);
     let to = h.state().screen3([3400.0, 0.0, 1830.0]);
@@ -265,7 +265,7 @@ fn a_model_edit_during_a_drag_cancels_its_stale_preview() {
 #[test]
 fn releasing_shift_during_a_drag_restores_vertical_movement() {
     let mut h = app(WALL);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let id = ids(&h, "window")[0];
     let from = h.state().screen3([2000.0, 0.0, 1500.0]);
     let to = h.state().screen3([3300.0, 0.0, 1900.0]);
@@ -298,7 +298,7 @@ fn selected_window_pictures() {
             h.ctx.set_theme(theme);
             h.state_mut().light_canvas = light_canvas;
             h.run();
-            press(&mut h, "Default 3D View");
+            press(&mut h, "3D View");
             let window = h.state().screen3([2000.0, 0.0, 1500.0]);
             click_at(&mut h, window);
             let wall = h.state().screen3([4800.0, -100.0, 1500.0]);
@@ -317,7 +317,7 @@ fn the_card_picks_and_drags_the_selected_window_and_wall_location_line() {
     };
     let mut h = bimcraft(WALL);
     h.state_mut().card = crate::gpu::Card::with(gpu);
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     assert!(h.state().orbit.on_card, "{:?}", h.state().card.note);
     let id = ids(&h, "window")[0];
     let from = h.state().screen3([2000.0, 0.0, 1500.0]);
@@ -346,7 +346,7 @@ fn the_card_picks_and_drags_the_selected_window_and_wall_location_line() {
 fn a_disallowed_wall_join_leaves_location_line_drag_free() {
     for detach_selected in [true, false] {
         let mut h = app(&format!("{WALL}\nwall {{\"points\":[[0,0],[0,4000]]}}"));
-        press(&mut h, "Default 3D View");
+        press(&mut h, "3D View");
         let wall = find(&h, |e| matches!(e, Element::Wall(w) if w.end == P2(8000.0, 0.0)));
         let neighbor = find(&h, |e| matches!(e, Element::Wall(w) if w.end == P2(0.0, 4000.0)));
         let detached = if detach_selected { wall } else { neighbor };

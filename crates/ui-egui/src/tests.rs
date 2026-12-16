@@ -4073,8 +4073,8 @@ fn the_wall_tool_draws_arcs_and_walls_on_the_location_line_picked() {
     assert!((field(&h, arc, "arc").as_f64().unwrap() - 180.0).abs() < 1e-6, "{}", field(&h, arc, "arc"));
     assert_eq!(h.state().tool, Tool::Wall(vec![P2(4000.0, 0.0)]), "chained, the next one starts where it ends");
     key(&mut h, Key::Escape);
-    // Straight again, on the exterior finish face: the Options Bar's Location Line.
-    press(&mut h, "Line");
+    // Switch from the arc to a single straight wall on the exterior face.
+    press(&mut h, "Single wall");
     h.get_by_role_and_label(Role::ComboBox, "Location Line:").click();
     h.run();
     press(&mut h, "Finish Face: Exterior");

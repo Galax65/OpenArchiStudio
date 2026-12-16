@@ -26,6 +26,8 @@ pub enum Shape {
     Line,
     /// Four lines between two opposite corners.
     Rectangle,
+    /// A base edge and a third point on the parallel edge.
+    RotatedRectangle,
     /// A regular polygon about its centre, a corner at the second point.
     Inscribed,
     /// A regular polygon about its centre, a side's middle at the second point.
@@ -78,9 +80,10 @@ pub const MAX_SIDES: usize = 360;
 
 impl Shape {
     /// Every shape, in the Draw panel's order.
-    pub const ALL: [Shape; 16] = [
+    pub const ALL: [Shape; 17] = [
         Shape::Line,
         Shape::Rectangle,
+        Shape::RotatedRectangle,
         Shape::Inscribed,
         Shape::Circumscribed,
         Shape::Circle,
@@ -102,6 +105,7 @@ impl Shape {
         match self {
             Shape::Line => "Line",
             Shape::Rectangle => ui_msg!("Rectangle"),
+            Shape::RotatedRectangle => ui_msg!("Rotated rectangle"),
             Shape::Inscribed => ui_msg!("Inscribed Polygon"),
             Shape::Circumscribed => ui_msg!("Circumscribed Polygon"),
             Shape::Circle => "Circle",
@@ -158,7 +162,7 @@ impl Shape {
         match self {
             Shape::Line | Shape::Rectangle | Shape::TangentArc | Shape::Spline | Shape::FitSpline | Shape::Polyline => 2,
             Shape::Inscribed | Shape::Circumscribed | Shape::Circle => 1 + sized,
-            Shape::Arc | Shape::CentreArc | Shape::Ellipse | Shape::PartialEllipse => 3,
+            Shape::RotatedRectangle | Shape::Arc | Shape::CentreArc | Shape::Ellipse | Shape::PartialEllipse => 3,
             Shape::Fillet | Shape::PickLines | Shape::PickFaces => 0,
         }
     }
@@ -181,6 +185,16 @@ pub fn make(shape: Shape, points: &[P2], o: &Options, tangent: Option<P2>) -> Op
         (Shape::Line, &[a, b]) if apart(a, b) => vec![Curve::line(a, b)],
         (Shape::Rectangle, &[a, b]) if (a.0 - b.0).abs() > TOL && (a.1 - b.1).abs() > TOL => {
             let ring = Curve::Poly { points: vec![a, P2(b.0, a.1), b, P2(a.0, b.1)], arcs: Vec::new(), closed: true };
+            curves::explode(&grown(&ring, o.offset)?)
+        }
+        (Shape::RotatedRectangle, &[a, b, c]) if apart(a, b) => {
+            let normal = (b - a).unit().perp();
+            let width = (c - b).dot(normal);
+            if width.abs() <= TOL {
+                return None;
+            }
+            let side = normal * width;
+            let ring = Curve::Poly { points: vec![a, b, b + side, a + side], arcs: Vec::new(), closed: true };
             curves::explode(&grown(&ring, o.offset)?)
         }
         (Shape::Inscribed | Shape::Circumscribed, pts) => {
@@ -275,6 +289,8 @@ fn grown(c: &Curve, by: f64) -> Option<Curve> {
 /// length from the last point toward the cursor, as a line's is.
 pub fn numbers(shape: Shape, n: usize) -> &'static [&'static str] {
     match (shape, n) {
+        (Shape::RotatedRectangle, 1) => &["Length"],
+        (Shape::RotatedRectangle, 2) => &["Width"],
         (Shape::Rectangle, 1) => &["Width", "Height"],
         (Shape::Inscribed | Shape::Circumscribed | Shape::Circle, 1) => &["Radius"],
         (Shape::Arc, 2) => &["Radius"],
@@ -287,6 +303,8 @@ pub fn numbers(shape: Shape, n: usize) -> &'static [&'static str] {
 /// The numbers [`numbers`] names as they are with the cursor at `cursor`: what the dimensions read.
 pub fn reading(shape: Shape, points: &[P2], cursor: P2) -> Vec<f64> {
     match (shape, points) {
+        (Shape::RotatedRectangle, &[a]) => vec![a.dist(cursor)],
+        (Shape::RotatedRectangle, &[a, b]) => vec![(b - a).unit().cross(cursor - b).abs()],
         (Shape::Rectangle, &[a]) => vec![(cursor.0 - a.0).abs(), (cursor.1 - a.1).abs()],
         (Shape::Inscribed | Shape::Circumscribed | Shape::Circle, &[c]) => vec![c.dist(cursor)],
         (Shape::Arc, &[a, b]) => {
@@ -313,6 +331,11 @@ pub fn typed(shape: Shape, points: &[P2], cursor: P2, values: &[Option<f64>]) ->
     let toward = |from: P2| if cursor.dist(from) > TOL { (cursor - from).unit() } else { P2(1.0, 0.0) };
     let sign = |d: f64| if d < 0.0 { -1.0 } else { 1.0 };
     let p = match (shape, points) {
+        (Shape::RotatedRectangle, &[a]) if cursor.dist(a) > TOL => a + (cursor - a).unit() * value(0)?,
+        (Shape::RotatedRectangle, &[a, b]) if a.dist(b) > TOL => {
+            let n = (b - a).unit().perp();
+            b + n * (sign((cursor - b).dot(n)) * value(0)?)
+        }
         (Shape::Rectangle, &[a]) => a + P2(sign(cursor.0 - a.0) * value(0)?, sign(cursor.1 - a.1) * value(1)?),
         (Shape::Inscribed | Shape::Circumscribed | Shape::Circle, &[c]) => c + toward(c) * value(0)?,
         (Shape::Arc, &[a, b]) => {

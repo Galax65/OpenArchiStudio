@@ -149,6 +149,7 @@ pub fn icon(s: Shape) -> Icon {
     match s {
         Shape::Line => Icon::Line,
         Shape::Rectangle => Icon::Rectangle,
+        Shape::RotatedRectangle => Icon::RotatedRectangle,
         Shape::Inscribed => Icon::Inscribed,
         Shape::Circumscribed => Icon::Circumscribed,
         Shape::Circle => Icon::Circle,
@@ -170,6 +171,7 @@ pub fn icon(s: Shape) -> Icon {
 pub fn tip(s: Shape) -> &'static str {
     match s {
         Shape::Line => msg!("Line: a line between each two points clicked"),
+        Shape::RotatedRectangle => msg!("Rotated rectangle: draw an edge, then set the width"),
         Shape::Rectangle => msg!("Rectangle: four lines between two opposite corners"),
         Shape::Inscribed => msg!("Inscribed Polygon: click its centre, then a corner; Sides on the Options Bar"),
         Shape::Circumscribed => msg!("Circumscribed Polygon: click its centre, then the middle of a side; Sides on the Options Bar"),
@@ -637,6 +639,9 @@ impl BimApp {
         let radius = self.draw_options().radius.is_some();
         Some(match (shape, n) {
             (Shape::Line, _) => return None,
+            (Shape::RotatedRectangle, 0) => msg!("Click a corner of the rectangle."),
+            (Shape::RotatedRectangle, 1) => msg!("Click the end of the first edge."),
+            (Shape::RotatedRectangle, _) => msg!("Click to set the width."),
             (Shape::Rectangle, 0) => msg!("Click a corner of the rectangle."),
             (Shape::Rectangle, _) => msg!("Click the opposite corner. Esc cancels."),
             (Shape::Inscribed | Shape::Circumscribed | Shape::Circle, 0) => msg!("Click the centre."),
@@ -1308,5 +1313,70 @@ impl BimApp {
     pub(crate) fn lines_selected(&self) -> bool {
         !self.selection.is_empty()
             && self.selection.iter().all(|id| matches!(self.session.model.elements.get(*id), Some(Element::DetailLine(_))))
+    }
+}
+
+/// Preview the same axis segments and offsets as the wall command. Each
+/// segment carries both finish faces, including arcs and compound cores.
+pub(crate) struct WallPreview {
+    shape: Shape,
+    options: Options,
+    points: Vec<P2>,
+    tangent: Option<P2>,
+    faces: [f64; 2],
+}
+
+impl BimApp {
+    pub(crate) fn wall_preview(&self) -> Option<WallPreview> {
+        let Tool::Wall(chain) = &self.tool else {
+            return None;
+        };
+        let last = chain.last()?;
+        let m = &self.session.model;
+        let name = self.types.get("wall").map(String::as_str).or_else(|| m.default_type("wall"))?;
+        let ty = m.types.wall.get(name)?;
+        use bimcraft_core::model::Location;
+        let loc = if ty.curtain.is_some() && self.wall_location != Location::InteriorFinish {
+            Location::ExteriorFinish
+        } else {
+            self.wall_location
+        };
+        let ext = walls::depth(ty.thickness, &ty.layers, loc);
+        let shape = self.shape();
+        let points = if shape == Shape::Line { vec![*last] } else { chain.clone() };
+        let tangent = if shape == Shape::TangentArc { self.tangent_at(*last) } else { None };
+        Some(WallPreview { shape, points, options: self.draw_options(), tangent, faces: [ext, ext - ty.thickness] })
+    }
+}
+
+impl WallPreview {
+    pub(crate) fn outlines(&self, to: P2) -> Vec<Vec<P2>> {
+        let curves = draw::preview(self.shape, &self.points, to, &self.options, self.tangent);
+        let segments = draw::wall_segments(&curves);
+        let mut outlines = Vec::new();
+        for &(a, b, turn) in &segments {
+            if a.dist(b) <= TOL {
+                continue;
+            }
+            let axis = walls::Axis::new(a, b, turn);
+            let mut ring = axis.points(0., axis.length(), self.faces[0]);
+            ring.extend(axis.points(0., axis.length(), self.faces[1]).into_iter().rev());
+            outlines.push(ring);
+        }
+        outlines
+    }
+
+    pub(crate) fn paint(&self, p: &Painter, to: P2, screen: impl Fn(P2) -> Pos2, ink: egui::Color32) {
+        for ring in self.outlines(to) {
+            let pts: Vec<_> = ring.into_iter().map(&screen).collect();
+            if pts.iter().all(|q| q.is_finite()) {
+                let n = pts.len() / 2;
+                for i in 1..n {
+                    let quad = vec![pts[i - 1], pts[i], pts[2 * n - i - 1], pts[2 * n - i]];
+                    p.add(Paint::convex_polygon(quad, ink.gamma_multiply(0.10), Stroke::NONE));
+                }
+                p.add(Paint::closed_line(pts, Stroke::new(1.45, ink)));
+            }
+        }
     }
 }

@@ -97,11 +97,9 @@ impl BimApp {
             .filter(|&l| self.selection.iter().all(|&id| m.project_layer(id) == l))
             .or_else(|| empty.then(|| self.tool_layer()).flatten());
         let before = current;
-        ui.add_enabled_ui(!inherited, |ui| self.layer_field(ui, &mut current, empty)).response.on_hover_text(t(if inherited {
-            msg!("Layer of host wall")
-        } else {
-            msg!("Layer")
-        }));
+        ui.add_enabled_ui(!inherited, |ui| self.layer_field_width(ui, &mut current, empty, if empty { 221. } else { 270. }))
+            .response
+            .on_hover_text(t(if inherited { msg!("Layer of host wall") } else { msg!("Layer") }));
         if before == current {
             return;
         }

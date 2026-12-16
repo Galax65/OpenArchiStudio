@@ -6,7 +6,7 @@ use bimcraft_core::walls::{self, Axis};
 
 /// Project the opening rectangle in its host plane, including a pending drag displacement.
 fn window_ring(model: &Model, id: Id, by: P2, screen: impl Fn(P3) -> Pos2) -> Option<[Pos2; 4]> {
-    let e @ Element::Window(w) = model.elements.get(id)? else { return None };
+    let e @ (Element::Window(w) | Element::Door(w)) = model.elements.get(id)? else { return None };
     let size = model.opening_type(e)?;
     let (center, axis, z) = model.opening_frame(w)?;
     let center = center + axis * by.0;
@@ -46,12 +46,14 @@ pub(super) fn selected_window(p: &egui::Painter, model: &Model, id: Id, screen: 
 enum Picked {
     Window { offset: f64, sill: f64 },
     Wall { joined_end: bool },
+    Free,
 }
 
 pub(super) struct PlacementDrag {
     pub(super) base: Arc<Model>,
     pub(super) id: Id,
     picked: Picked,
+    pub(super) by_click: bool,
     grab: P3,
     axis: P2,
     shift: bool,
@@ -62,7 +64,17 @@ pub(super) struct PlacementDrag {
 
 impl PlacementDrag {
     fn new(base: &Arc<Model>, id: Id, picked: Picked, grab: P3, axis: P2) -> Self {
-        Self { base: Arc::clone(base), id, picked, grab, axis, shift: false, delta: Some(P2(0.0, 0.0)), preview: Ok(Arc::clone(base)) }
+        Self {
+            base: Arc::clone(base),
+            id,
+            picked,
+            by_click: false,
+            grab,
+            axis,
+            shift: false,
+            delta: Some(P2(0.0, 0.0)),
+            preview: Ok(Arc::clone(base)),
+        }
     }
 
     pub(super) fn window(base: &Arc<Model>, hit: Surface, cam: &Camera, pixel: (f64, f64)) -> Option<Self> {
@@ -92,19 +104,48 @@ impl PlacementDrag {
         Some(Self::new(base, id, Picked::Wall { joined_end }, grab, axis))
     }
 
+    pub(super) fn from_anchor(base: &Arc<Model>, id: Id, grab: P3) -> Option<Self> {
+        let mut drag = match base.elements.get(id)? {
+            Element::Window(w) | Element::Door(w) => {
+                let axis = Axis::of(base.wall(w.host)?).tangent(w.offset);
+                Self::new(base, id, Picked::Window { offset: w.offset, sill: w.sill }, grab, axis)
+            }
+            Element::Wall(_) => Self::wall(base, id, grab)?,
+            _ => Self::new(base, id, Picked::Free, grab, P2(0., 0.)),
+        };
+        drag.by_click = true;
+        Some(drag)
+    }
+
     fn displacement(&self, cam: &Camera, pixel: (f64, f64)) -> Option<P2> {
         match self.picked {
             Picked::Window { .. } => {
                 let p = cam.on(pixel, self.grab, [-self.axis.1, self.axis.0, 0.0])?;
                 let along = P2(p[0] - self.grab[0], p[1] - self.grab[1]).dot(self.axis);
-                let rise = if self.shift { 0.0 } else { (p[2] - self.grab[2]).round() };
+                let on_floor = self.by_click && matches!(self.base.elements.get(self.id), Some(Element::Door(d)) if d.sill == 0.);
+                let rise = if self.shift || on_floor { 0.0 } else { (p[2] - self.grab[2]).round() };
                 Some(P2(along.round(), rise))
+            }
+            Picked::Free => {
+                let p = cam.on_plane(pixel, self.grab[2])?;
+                let (x, y) = ((p[0] - self.grab[0]).round(), (p[1] - self.grab[1]).round());
+                Some(if !self.shift {
+                    P2(x, y)
+                } else if x.abs() > y.abs() {
+                    P2(x, 0.)
+                } else {
+                    P2(0., y)
+                })
             }
             Picked::Wall { joined_end } => {
                 let p = cam.on_plane(pixel, self.grab[2])?;
                 let by = P2(p[0] - self.grab[0], p[1] - self.grab[1]);
                 let normal = self.axis.perp();
-                Some(if self.shift != joined_end { normal * by.dot(normal).round() } else { P2(by.0.round(), by.1.round()) })
+                Some(if self.shift != (joined_end && !self.by_click) {
+                    normal * by.dot(normal).round()
+                } else {
+                    P2(by.0.round(), by.1.round())
+                })
             }
         }
     }
@@ -112,7 +153,7 @@ impl PlacementDrag {
     fn command(&self, by: P2) -> (&'static str, serde_json::Value) {
         match self.picked {
             Picked::Window { offset, sill } => ("modify", json!({"id": self.id, "offset": offset + by.0, "sill": sill + by.1})),
-            Picked::Wall { .. } => ("move", json!({"ids": [self.id], "by": [by.0, by.1]})),
+            Picked::Wall { .. } | Picked::Free => ("move", json!({"ids": [self.id], "by": [by.0, by.1]})),
         }
     }
 
@@ -138,7 +179,19 @@ impl PlacementDrag {
     pub(super) fn outline(&self, painter: &egui::Painter, screen: impl Fn(P3) -> Pos2) {
         let Some(by) = self.delta else { return };
         let ink = if self.preview.is_err() { pal().error } else { pal().accent };
+        let delta = match self.picked {
+            Picked::Window { .. } => [by.0 * self.axis.0, by.0 * self.axis.1, by.1],
+            _ => [by.0, by.1, 0.],
+        };
+        let start = screen(self.grab);
+        let end = screen(std::array::from_fn(|i| self.grab[i] + delta[i]));
+        if self.by_click && start.is_finite() && end.is_finite() {
+            painter.extend(egui::Shape::dashed_line(&[start, end], Stroke::new(1.3, ink), 6., 4.));
+            painter.circle(end, 4., ink, Stroke::new(1., egui::Color32::WHITE));
+            crate::canvas::tag(painter, end + vec2(12., 16.), egui::Align2::LEFT_TOP, self.base.with_unit(by.length()));
+        }
         match self.picked {
+            Picked::Free => {}
             Picked::Window { sill, .. } => {
                 if let Some(ring) = window_ring(&self.base, self.id, by, screen) {
                     let at = ring[2];
@@ -168,4 +221,102 @@ impl PlacementDrag {
         self.preview.as_ref().ok()?;
         self.delta.filter(|d| *d != P2(0.0, 0.0)).map(|by| self.command(by))
     }
+}
+
+/// Model-space move anchors. Keep size handles independent of click-to-move.
+pub(super) struct Anchors {
+    pub points: Vec<P3>,
+    pub contours: Vec<Vec<P3>>,
+}
+
+pub(super) fn anchors(m: &Model, scene: &Scene, id: Id) -> Anchors {
+    let mut contours: Vec<Vec<P3>> = Vec::new();
+    if let Some(Element::Floor(f)) = m.elements.get(id) {
+        let plane = m.floor_top(f);
+        let at = |q: P2| [q.0, q.1, plane.at(q) + m.shape_height(f, q)];
+        for ring in std::iter::once(&f.boundary).chain(f.openings.iter()) {
+            contours.push(ring.iter().copied().map(at).collect());
+        }
+        // Curves are tessellated for display. Only their construction nodes should be clickable.
+        let points = if f.sketch.is_empty() {
+            // Imported outlines may have extra vertices where a wall or a material
+            // changes. Skip subdivisions along a straight run, keeping real turns.
+            let mut corners = Vec::new();
+            for ring in std::iter::once(&f.boundary).chain(f.openings.iter()) {
+                let n = ring.len();
+                for (i, &q) in ring.iter().enumerate() {
+                    if bimcraft_core::geom::dist_to_segment(q, ring[(i + n - 1) % n], ring[(i + 1) % n]) > TOL {
+                        corners.push(at(q));
+                    }
+                }
+            }
+            corners
+        } else {
+            let mut vertices = Vec::new();
+            for line in &f.sketch {
+                if let bimcraft_core::curves::Curve::Poly { points, .. } = &line.curve {
+                    vertices.extend(points.iter().copied());
+                } else if line.start().dist(line.end()) <= TOL {
+                    vertices.push(line.start());
+                } else {
+                    vertices.extend([line.start(), line.end()]);
+                }
+            }
+            vertices.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            vertices.dedup();
+            vertices.into_iter().map(at).collect()
+        };
+        return Anchors { points, contours };
+    }
+    Anchors { points: move_points(m, scene, id), contours }
+}
+
+fn move_points(m: &Model, scene: &Scene, id: Id) -> Vec<P3> {
+    let Some(e) = m.elements.get(id) else { return Vec::new() };
+    match e {
+        Element::Wall(w) => {
+            let axis = Axis::of(w);
+            let mut out = Vec::new();
+            for s in [0., axis.length()] {
+                let q = axis.at(s, 0.);
+                out.push([q.0, q.1, walls::base_at(m, w, s)]);
+            }
+            return out;
+        }
+        Element::Door(o) | Element::Window(o) => {
+            if let (Some(size), Some(frame)) = (m.opening_type(e), m.opening_placement(o)) {
+                let mut out = Vec::new();
+                for z in [0., size.height] {
+                    for x in [-size.width * 0.5, 0., size.width * 0.5] {
+                        out.push(std::array::from_fn(|i| frame.origin[i] + x * frame.axes[0][i] + z * frame.axes[2][i]));
+                    }
+                }
+                return out;
+            }
+        }
+        Element::Column(c) | Element::StructuralColumn(c) => {
+            let (lo, hi) = m.column_span(e);
+            return vec![[c.at.0, c.at.1, lo], [c.at.0, c.at.1, hi]];
+        }
+        _ => {}
+    }
+    if let Some(run) = m.run_geom(e) {
+        return vec![run.a, run.b, std::array::from_fn(|i| (run.a[i] + run.b[i]) * 0.5)];
+    }
+    // Imported meshes and free-form objects have no common profile. Their
+    // scene bounds and insertion point still provide repeatable pick points.
+    let mut out = Vec::new();
+    if let Some(&(lo, hi)) = scene.boxes(&[id].into_iter().collect()).get(&id) {
+        for a in [lo[0], hi[0]] {
+            for b in [lo[1], hi[1]] {
+                for z in [lo[2], hi[2]] {
+                    out.push([a, b, z]);
+                }
+            }
+        }
+        if let Some(q) = m.anchor(id) {
+            out.push([q.0, q.1, lo[2]]);
+        }
+    }
+    out
 }

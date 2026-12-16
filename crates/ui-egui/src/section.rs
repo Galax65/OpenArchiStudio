@@ -721,7 +721,12 @@ impl BimApp {
             .zip(render::section_camera(&model, id, view))
             .map(|(surface, (cam, _))| crate::sketch3d::Plane { cam, rect, ppp: 1.0, surface });
         let gripped = self.sketch3d_grab(ui, &response, profile);
-        let boxed = if gripped { Vec::new() } else { self.drag_box(ui, &response, rect, inside) };
+        let boxed = if gripped { Vec::new() } else { self.drag_box(ui, &response, rect, &inside) };
+        let completed = self.ac.selection_corner.and_then(|from| {
+            let at = self.clicked_at(&response)?;
+            let to = (at.x - rect.min.x, at.y - rect.min.y);
+            Some(inside(from, to, to.0 < from.0))
+        });
         self.cut.image = held;
         p.extend(boxed);
         p.extend(datum);
@@ -818,7 +823,15 @@ impl BimApp {
                 } else {
                     self.group_picks(&self.session.model, &chain, true)
                 };
-                self.pick_up(found, click_modifiers(ui));
+                if let Some(ids) = completed {
+                    self.ac.selection_corner = None;
+                    let group = self.group_picks(&model, &ids, true);
+                    self.pick_up(group, click_modifiers(ui));
+                } else if found.is_empty() || self.ac.marquee {
+                    self.begin_selection_box(q, click_modifiers(ui));
+                } else {
+                    self.pick_up(found, click_modifiers(ui));
+                }
                 self.canvas.chain_clear();
             }
             (Some(q), Tool::Demolish) => {

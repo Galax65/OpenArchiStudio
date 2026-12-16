@@ -1236,6 +1236,11 @@ pub static ALL: &[Command] = &[
         crate::browser::run::browser_scheme,
     ),
     edit(
+        "master_layout", ui_msg!("Master Layout"), &[],
+        "{name, definition?: {size, orientation, title_block, settings?}, previous?, delete?, sheets?: [id]} Shared paper, stamp and drawing placement. Empty name detaches sheets.", master_layout,
+    ),
+    edit("layout_settings",ui_msg!("Layout Settings"),&[],"{book? | folder?, subset? | sheet?, info?} Set layout numbering, issues and metadata.",layout_settings),
+    edit(
         "browser_folder",
         ui_msg!("Browser Folder"),
         &[],
@@ -21869,7 +21874,7 @@ fn view_title(m: &Model, id: impl Key) -> String {
 
 fn new_sheet(s: &mut Session, p: &Value) -> R {
     let c = "sheet";
-    only(c, p, &["number", "name", "size", "orientation", "title_block", "params"])?;
+    only(c, p, &["number", "name", "size", "orientation", "title_block", "params", "master", "subset", "info"])?;
     let m = &s.model;
     let number = match string(c, p, "number")? {
         Some(n) => n,
@@ -21891,11 +21896,23 @@ fn new_sheet(s: &mut Session, p: &Value) -> R {
         Some(v) => return Err(bad(c, format!("`params` is {{parameter: value}}, not {v}"))),
     };
     let which = TitleChoice::of(c, p.get("title_block"))?;
-    let sheet = Sheet { number: number.clone(), name, size, orientation, params, ..Sheet::default() };
+    let info = serde_json::from_value(p["info"].clone()).map_err(|e| bad(c, e.to_string()))?;
+    let default_master = (!sized && p.get("master").is_none() && p.get("title_block").is_none())
+        .then(|| m.browser.masters.iter().find(|(_, d)| d.settings.default_master).map(|(n, _)| n.clone()))
+        .flatten();
+    let sheet = Sheet { number: number.clone(), name, size, orientation, params, info, ..Sheet::default() };
     let paper = sheet.paper().filter(|_| sized);
     let id = s.model_mut().insert(Element::Sheet(sheet));
-    let placed = put_title_block(s.model_mut(), id, which, paper).map_err(|e| bad(c, e))?;
-    Ok(json!({"id": id, "number": number, "title_block": placed}))
+    let placed = if let Some(name) = string(c, p, "master")?.or(default_master) {
+        apply_master(s.model_mut(), id, &name)?
+    } else {
+        put_title_block(s.model_mut(), id, which, paper).map_err(|e| bad(c, e))?
+    };
+    if let Some(folder) = p.get("subset").filter(|v| !v.is_null()) {
+        crate::browser::run::browser_move(s, &json!({"tree":"sheets","to":folder,"views":[s.model.guid(id)]}))?;
+    }
+    crate::browser::layouts::renumber(s.model_mut());
+    Ok(json!({"id": id, "number": s.model.sheet(id).map(|sh|&sh.number), "title_block": placed}))
 }
 
 /// What `sheet`'s `title_block` and `title_block`'s `type` say: the project's first title block family (left out, "" or
@@ -22058,6 +22075,9 @@ fn title_block(s: &mut Session, p: &Value) -> R {
         }
         let which = TitleChoice::of(c, p.get("type"))?;
         let paper = if flag(c, p, "fit")? { m.sheet(sheet).and_then(|sh| sh.paper()) } else { None };
+        if let Some(Element::Sheet(sh)) = s.model_mut().elements.get_mut(sheet) {
+            sh.master = None;
+        }
         let placed = put_title_block(s.model_mut(), sheet, which, paper).map_err(|e| bad(c, e))?;
         let id = s.model.title_block_on(sheet).map(|(id, _)| id);
         return Ok(json!({"sheet": sheet, "title_block": placed, "id": id}));
@@ -25766,6 +25786,11 @@ fn modify(s: &mut Session, p: &Value) -> R {
                 new.follow_scale = false;
             }
         }
+        if let (Element::Sheet(old), Element::Sheet(new)) = (e, &mut e2)
+            && (new.size != old.size || new.orientation != old.orientation)
+        {
+            new.master = None;
+        }
         graphics::check_followed(m, e, &e2).map_err(|err| bad(c, format!("element {id}: {err}")))?;
         // A strip footing glued to the wall keeps its top on the wall's base: raised or lowered along its level
         // (its `base_offset` or the level's), the footing rises or falls with it. A footing changed by hand is
@@ -29077,12 +29102,16 @@ fn delete(s: &mut Session, p: &Value) -> R {
     let p = with.as_ref().unwrap_or(p);
     #[cfg(test)]
     let mut twin = s.clone();
+    let sheets = s.model.sheets().len();
     let result = delete_indexed(s, p);
     #[cfg(test)]
     {
         let expected = delete_from_scratch(&mut twin, p);
         assert_eq!(result, expected, "indexed deletion returned a different reply");
         assert_eq!(s.model, twin.model, "indexed deletion left a different model");
+    }
+    if result.is_ok() && s.model.sheets().len() != sheets {
+        crate::browser::layouts::renumber(s.model_mut());
     }
     result
 }
@@ -31755,4 +31784,109 @@ fn adaptive_place(s: &mut Session, p: &Value) -> R {
         ids.push(id);
     }
     Ok(json!({"ids":ids}))
+}
+
+/// A master is applied inside the same transaction as the layout edit. The
+/// existing placement keeps its id and its compatible title block values.
+fn apply_master(m: &mut Model, id: Id, name: &str) -> Result<Value, String> {
+    let master = m.browser.masters.get(name).cloned().ok_or_else(|| format!("unknown master layout {name}"))?;
+    let Some(Element::Sheet(sh)) = m.elements.get_mut(id) else {
+        return Err(format!("no sheet {id}"));
+    };
+    let old = sh.paper();
+    sh.master = Some(name.to_owned());
+    sh.size = master.size;
+    sh.orientation = master.orientation;
+    let paper = sh.paper();
+    if let (Some(a), Some(b)) = (old, paper)
+        && a != b
+    {
+        let k = master.settings.anchor.min(8);
+        let shift = P2((b.0 - a.0) * f64::from(k % 3) / 2., (b.1 - a.1) * f64::from(2 - k / 3) / 2.);
+        for v in m.on_sheet(id) {
+            if let Some(Element::Viewport(vp)) = m.elements.get_mut(v) {
+                vp.at = vp.at + shift;
+            }
+        }
+    }
+    let choice = match master.title_block {
+        None => TitleChoice::None,
+        Some(block) => match TitleChoice::of("master_layout", Some(&json!(block)))? {
+            TitleChoice::Named(f, Some(ty)) if m.families.get(&f).and_then(|b| b.paper(&ty)) != paper => TitleChoice::Named(f, None),
+            other => other,
+        },
+    };
+    put_title_block(m, id, choice, paper)
+}
+
+fn master_layout(s: &mut Session, p: &Value) -> R {
+    let c = "master_layout";
+    only(c, p, &["name", "definition", "previous", "delete", "sheets"])?;
+    let name = string(c, p, "name")?.unwrap_or_default().trim().to_owned();
+    let previous = string(c, p, "previous")?;
+    let remove = flag(c, p, "delete")?;
+    let m = s.model_mut();
+    let mut ids: BTreeSet<Id> =
+        serde_json::from_value(p.get("sheets").cloned().unwrap_or_else(|| json!([]))).map_err(|e| bad(c, e.to_string()))?;
+    if remove || p.get("definition").is_some() {
+        if name.is_empty() || remove && p.get("definition").is_some() {
+            return Err(bad(c, "invalid master layout"));
+        }
+        let old = if remove { Some(name.clone()) } else { previous };
+        if let Some(before) = old {
+            if m.browser.masters.remove(&before).is_none() {
+                return Err(bad(c, "unknown master layout"));
+            }
+            ids.extend(m.sheets().into_iter().filter(|id| m.sheet(*id).and_then(|sh| sh.master.as_ref()) == Some(&before)));
+        }
+        if !remove {
+            if m.browser.masters.contains_key(&name) {
+                return Err(bad(c, "a master layout already has this name"));
+            }
+            let def: crate::browser::MasterLayout = serde_json::from_value(p["definition"].clone()).map_err(|e| bad(c, e.to_string()))?;
+            if def.settings.default_master {
+                for other in m.browser.masters.values_mut() {
+                    other.settings.default_master = false;
+                }
+            }
+            m.browser.masters.insert(name.clone(), def);
+        }
+    }
+    for &id in &ids {
+        if remove || name.is_empty() {
+            let Some(Element::Sheet(sh)) = m.elements.get_mut(id) else {
+                return Err(bad(c, "invalid layout"));
+            };
+            sh.master = None;
+        } else {
+            apply_master(m, id, &name).map_err(|e| bad(c, e))?;
+        }
+    }
+    Ok(json!({"name":name,"sheets":ids}))
+}
+
+fn layout_settings(s: &mut Session, p: &Value) -> R {
+    let c = "layout_settings";
+    only(c, p, &["book", "folder", "subset", "sheet", "info"])?;
+    let m = s.model_mut();
+    let invalid = |e: serde_json::Error| bad(c, e.to_string());
+    if let Some(book) = p.get("book") {
+        m.browser.book = serde_json::from_value(book.clone()).map_err(invalid)?;
+    } else if let Some(folder) = p.get("folder") {
+        let g: Guid = serde_json::from_value(folder.clone()).map_err(invalid)?;
+        let (tree, path) = m.browser.find(g).ok_or("missing subset")?;
+        if tree != crate::browser::Tree::Sheets {
+            return Err("not a layout subset".into());
+        }
+        let f = m.browser.at_mut(tree, &path).ok_or("missing subset")?;
+        f.subset = serde_json::from_value(p["subset"].clone()).map_err(invalid)?;
+    } else if let Some(id) = p["sheet"].as_u64()
+        && let Some(Element::Sheet(sh)) = m.elements.get_mut(id)
+    {
+        sh.info = serde_json::from_value(p["info"].clone()).map_err(invalid)?;
+    } else {
+        return Err("missing layout, subset or book".into());
+    }
+    crate::browser::layouts::renumber(m);
+    Ok(json!({"updated":true}))
 }
