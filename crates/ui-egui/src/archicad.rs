@@ -212,7 +212,7 @@ impl BimApp {
                         ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject));
                     });
                     if self.type_subject().is_some() {
-                        if icon_button(ui, Icon::TypeProperties, "Type Properties").clicked() {
+                        if icon_button(ui, Icon::TypeProperties, msg!("Edit type properties")).clicked() {
                             self.edit_type();
                         }
                     } else if icon_button(ui, Icon::Properties, "Properties").clicked() {

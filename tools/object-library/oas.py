@@ -127,6 +127,22 @@ class Object:
                 if category in ("door","window"):
                     self.variables["Wall"] = "Wall Thickness"
                     self.data["operation"] = "swing" if category == "door" else "fixed"
+            elif op == "library_id":
+                require("name" in self.data and "library_id" not in self.data and len(call.args) == 1,
+                        "one library_id after object expected")
+                identity = getattr(call.args[0], "value", None)
+                require(isinstance(identity, str) and re.fullmatch(r"[a-zA-Z0-9._:-]{1,128}", identity),
+                        "invalid library ID")
+                self.data["library_id"] = identity
+            elif op == "localized_name":
+                require("name" in self.data and len(call.args) == 2, "localized_name expects locale and text")
+                locale, text = (getattr(n, "value", None) for n in call.args)
+                names = self.data.setdefault("localized_names", {})
+                require(isinstance(locale, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,35}", locale)
+                        and locale not in names, "invalid or repeated locale")
+                require(isinstance(text, str) and text.strip() and text.isprintable()
+                        and len(text.strip().encode("utf-8")) <= 512, "invalid localized name")
+                names[locale] = text.strip()
             elif op == "surface":
                 require(len(call.args) == 1, "surface expects a material")
                 arg = call.args[0]
@@ -149,6 +165,10 @@ def translate(name, xml):
     root = ET.fromstring(xml)
     require(root.tag == "Symbol", "not a library part")
     lines = [f"object({name!r}, 'generic')"]
+    # Preserve the source definition across translated files. A zero GUID is a placeholder.
+    guid = (root.get("MainGUID") or "").strip("{}").lower()
+    if re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", guid) and guid.replace("-", "").strip("0"):
+        lines.append(f"library_id('gsm.{guid}')")
     issues = []
     variables = {}
     for item in root.findall("./ParamSection/Parameters/*"):

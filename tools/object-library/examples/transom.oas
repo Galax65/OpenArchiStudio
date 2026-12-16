@@ -1,4 +1,8 @@
 object("Transom", "window")
+library_id("example.transom-window")
+localized_name("en", "Transom")
+localized_name("ru", "Окно с фрамугой")
+localized_name("de", "Fenster mit Oberlicht")
 Width = length(1500)
 Height = length(1700)
 Sill = length(900)

@@ -1208,3 +1208,27 @@ msgstr ""
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "ÉCHELLE INDIQUÉE"
+
+msgid "Coffee Table"
+msgstr "Table basse"
+
+msgid "Bench"
+msgstr "Banc"
+
+msgid "Stool"
+msgstr "Tabouret"
+
+msgid "Bookcase"
+msgstr "Bibliothèque"
+
+msgid "Bedside Table"
+msgstr "Table de chevet"
+
+msgid "Glazed Door"
+msgstr "Porte vitrée"
+
+msgid "Panel Door"
+msgstr "Porte à panneaux"
+
+msgid "Divided Window"
+msgstr "Fenêtre à petits bois"

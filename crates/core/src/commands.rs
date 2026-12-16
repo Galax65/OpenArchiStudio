@@ -14970,7 +14970,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
     let requested_level = if absent(p.get("level")) { None } else { Some(level_param(c, m, p, "level")?) };
     let types = if is_door { &m.types.door } else { &m.types.window };
     // Of a family's type, or one of the project's own.
-    let family = string(c, p, "family")?;
+    let family = string(c, p, "family")?.map(|name| m.library_key(&name).map(|key| key.map(str::to_owned).unwrap_or(name))).transpose()?;
     let (type_name, family_sill) = match &family {
         Some(name) => {
             let kind = if is_door { crate::family::Category::Door } else { crate::family::Category::Window };
@@ -23292,12 +23292,20 @@ fn family(s: &mut Session, p: &Value) -> R {
     // What a file at `path` holds that isn't a family's: left out, as older files keep opening, and said in `warnings`.
     let mut left_out: Vec<String> = Vec::new();
     if let Some((mut fields, stem, file)) = loaded {
-        let name = p.get("name").filter(|v| !v.is_null()).cloned().or_else(|| fields.remove("name")).unwrap_or(stem);
+        let mut name = p.get("name").filter(|v| !v.is_null()).cloned().or_else(|| fields.remove("name")).unwrap_or(stem);
+        if let Some(id) = fields.get("library_id").and_then(Value::as_str).filter(|x| !x.is_empty())
+            && let Some((key, _)) = s.model.families.iter().find(|(_, f)| f.library_id == id)
+        {
+            // A translated filename or label is not a request for a second definition.
+            name = json!(key);
+        }
         if !name.as_str().is_some_and(|n| !n.trim().is_empty()) {
             return Err(bad(c, "`name` must be a nonempty family name"));
         }
         // Only the family it holds: what a file says to rename or delete isn't for it to say.
         let mut family: Map<String, Value> = [
+            "library_id",
+            "localized_names",
             "category",
             "kind",
             "ifc",
@@ -23402,7 +23410,7 @@ fn family(s: &mut Session, p: &Value) -> R {
             .families
             .iter()
             .map(|(n, f)| {
-                json!({"name": n, "category": f.category, "space": f.space(), "scale_with_view": f.scale_with_view,
+                json!({"name": n, "library_id":f.library_id, "localized_names":f.localized_names,"category": f.category, "space": f.space(), "scale_with_view": f.scale_with_view,
                     "text_upright": f.text_upright, "text_rotates": f.text_rotates, "types": f.types.len(), "forms": f.forms.len(),
                     "symbols": f.symbols.len()})
             })
@@ -23430,6 +23438,8 @@ fn family(s: &mut Session, p: &Value) -> R {
     // Read it, which changes nothing and costs no undo step: what it is, each of its types' values
     // worked out, and what's worth knowing. `dry_run` reads it the same way and says it changed nothing.
     let keys = [
+        "library_id",
+        "localized_names",
         "category",
         "kind",
         "ifc",
@@ -23525,6 +23535,7 @@ fn family(s: &mut Session, p: &Value) -> R {
         return Ok(json!({"name": name, "type": type_name, "planes": planes, "lines": lines, "forms": forms, "dimensions": dims}));
     }
     if !keys.iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null())) {
+        let name = s.model.library_key(&name)?.map(str::to_owned).unwrap_or(name);
         let f = s.model.families.get(&name).ok_or_else(|| bad(c, format!("there's no family `{name}`")))?;
         let (_, warnings) = f.problems(&|m| s.model.materials.contains_key(m));
         let mut reply = family_reply(&name, f, &warnings);
@@ -23544,6 +23555,36 @@ fn family(s: &mut Session, p: &Value) -> R {
     let mut f = if overwrite.is_some() { Default::default() } else { was.clone().unwrap_or_default() };
     let field = |key: &str, e: serde_json::Error| bad(c, format!("`{key}`: {e}"));
     let mut patches = Patches::default();
+    if let Some(id) = string(c, &p, "library_id")? {
+        if id.len() > 128 || id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b)) {
+            return Err(bad(c, "invalid library_id"));
+        }
+        if was.as_ref().is_some_and(|old| !old.library_id.is_empty() && old.library_id != id)
+            || s.model.families.iter().any(|(key, other)| key != &name && (other.library_id == id || key == &id))
+        {
+            return Err(bad(c, "library_id already assigned to another object"));
+        }
+        f.library_id = id;
+    }
+    if let Some(names) = p.get("localized_names").filter(|v| !v.is_null()) {
+        let names: BTreeMap<String, String> = serde_json::from_value(names.clone()).map_err(|e| field("localized_names", e))?;
+        for (locale, label) in names {
+            let label = label.trim();
+            if locale.len() > 35
+                || locale.is_empty()
+                || !locale.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                || label.len() > 512
+                || label.chars().any(char::is_control)
+            {
+                return Err(bad(c, "invalid localized library name"));
+            }
+            if label.is_empty() {
+                f.localized_names.remove(&locale);
+            } else {
+                f.localized_names.insert(locale, label.to_owned());
+            }
+        }
+    }
     if let Some(v) = p.get("category").filter(|v| !v.is_null()) {
         f.category = serde_json::from_value(v.clone()).map_err(|e| field("category", e))?;
     }

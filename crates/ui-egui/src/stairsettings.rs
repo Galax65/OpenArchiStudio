@@ -165,9 +165,10 @@ impl BimApp {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(215.);
-                        egui::Frame::new().fill(pal().surface).inner_margin(5.).show(ui, |ui| {
-                            ui.set_width(205.);
-                            ui.set_min_height(360.);
+                        crate::objects::controls::well().show(ui, |ui| {
+                            ui.set_width(209.);
+                            ui.set_min_height(if d.page == 0 { 587. } else { 430. });
+                            ui.spacing_mut().item_spacing.y = 1.;
                             for &i in &[0usize, 3, 1, 2, 4, 5] {
                                 let key = PAGES[i];
                                 let (r, response) = ui.allocate_exact_size(vec2(202., 26.), Sense::click());
@@ -176,32 +177,30 @@ impl BimApp {
                                 }
                                 let p = ui.painter();
                                 if d.page == i || response.hovered() {
-                                    p.rect_filled(r, 0., pal().accent.gamma_multiply(if d.page == i { 0.24 } else { 0.11 }));
+                                    p.rect_filled(
+                                        r,
+                                        0.,
+                                        if d.page == i {
+                                            crate::objects::controls::selected(ui)
+                                        } else {
+                                            pal().border.gamma_multiply(0.35)
+                                        },
+                                    );
                                 }
                                 let a = r.left_center() + vec2(if matches!(i, 3 | 5) { 24. } else { 7. }, 0.);
                                 let pen = Stroke::new(1.2, pal().text);
                                 if matches!(i, 3 | 5) {
                                     p.line(vec![a - vec2(12., 14.), a - vec2(12., 0.), a - vec2(4., 0.)], pen);
                                 }
-                                if i == 0 || i == 1 || i == 2 {
-                                    p.line(
-                                        vec![
-                                            a + vec2(0., 6.),
-                                            a + vec2(0., 2.),
-                                            a + vec2(5., 2.),
-                                            a + vec2(5., -2.),
-                                            a + vec2(10., -2.),
-                                            a + vec2(10., -6.),
-                                            a + vec2(15., -6.),
-                                        ],
-                                        pen,
-                                    );
-                                    p.line_segment([a + vec2(0., 8.), a + vec2(15., -4.)], pen);
-                                } else {
-                                    for y in [-5., 0., 5.] {
-                                        p.line_segment([a + vec2(1., y), a + vec2(14., y)], pen);
-                                    }
-                                }
+                                let symbol = match i {
+                                    0 => Icon::Stair,
+                                    1 => Icon::LayerStack,
+                                    2 => Icon::Materials,
+                                    3 => Icon::DetailList,
+                                    4 => Icon::Plan,
+                                    _ => Icon::Tag,
+                                };
+                                crate::objects::controls::picture(ui, symbol, a + vec2(8., 0.), 16., pal().text);
                                 let name = if i == 0 { t("Stairs") } else { t(key) };
                                 p.text(a + vec2(22., 0.), Align2::LEFT_CENTER, name, egui::FontId::proportional(13.), pal().text);
                             }
@@ -269,7 +268,16 @@ impl BimApp {
                                         let max = (h / 50.).floor().max(min as f64) as usize;
                                         ui.horizontal(|ui| {
                                             ui.add_sized([205., 22.], egui::Label::new(t(msg!("Number of risers"))));
-                                            let changed = ui.add(egui::DragValue::new(&mut count).speed(0.1).range(min..=max)).changed();
+                                            let mut changed =
+                                                ui.add(egui::DragValue::new(&mut count).speed(0.1).range(min..=max)).changed();
+                                            if ui.add_enabled(count > min, egui::Button::new("−")).clicked() {
+                                                count -= 1;
+                                                changed = true;
+                                            }
+                                            if ui.add_enabled(count < max, egui::Button::new("+")).clicked() {
+                                                count += 1;
+                                                changed = true;
+                                            }
                                             if changed && h > 0. {
                                                 // The engine derives count by ceil(rise / limit). Round upward at its 0.001 mm input precision.
                                                 d.riser = (h * 1000. / count as f64).ceil() / 1000.;
@@ -298,6 +306,7 @@ impl BimApp {
                                     });
                                     row(ui, "Offset", &mut d.offset);
                                 });
+                                ui.add_enabled_ui(!d.name.is_empty(), |ui| rules(ui, &m, k, h / n.max(1) as f64, d.going, true));
                             } else {
                                 ui.weak(t(msg!("Changes affect all instances of this type")));
                                 ui.add_enabled_ui(!d.name.is_empty(), |ui| match d.page {
@@ -371,16 +380,7 @@ impl BimApp {
                                         });
                                         material(ui, &m, msg!("Finish material"), &mut k.cover_material);
                                     }
-                                    3 => section(ui, PAGES[3], true, |ui| {
-                                        ui.weak(t(msg!("Unchecked limits follow project rules")));
-                                        let r = &mut k.rules;
-                                        limits(ui, msg!("Riser"), &mut r.riser_min, &mut r.riser_max);
-                                        limits(ui, msg!("Going"), &mut r.going_min, &mut r.going_max);
-                                        limits(ui, "2R + T", &mut r.step_min, &mut r.step_max);
-                                        limits(ui, "R / T", &mut r.ratio_min, &mut r.ratio_max);
-                                        limits(ui, "R + T", &mut r.sum_min, &mut r.sum_max);
-                                        limits(ui, msg!("Pitch angle"), &mut r.pitch_min, &mut r.pitch_max);
-                                    }),
+                                    3 => rules(ui, &m, k, h / n.max(1) as f64, d.going, true),
                                     4 => section(ui, PAGES[4], true, |ui| {
                                         let ways = crate::stairtype::plan_ways();
                                         for (label, v) in [
@@ -454,25 +454,64 @@ fn finish_row(ui: &mut Ui, label: &str, value: &mut f64) {
         ui.add_enabled(active, egui::DragValue::new(value).speed(1.).suffix(" mm"));
     });
 }
-fn limits(ui: &mut Ui, label: &str, a: &mut Option<f64>, b: &mut Option<f64>) {
-    ui.horizontal(|ui| {
-        ui.add_sized([119., 22.], egui::Label::new(t(label)));
-        for (v, key) in [(a, "Min"), (b, "Max")] {
-            let mut on = v.is_some();
-            if ui.checkbox(&mut on, t(key)).changed() {
-                *v = on.then_some(0.);
-            }
-            if let Some(x) = v {
-                let (speed, suffix) = if label == "R / T" {
-                    (0.01, "")
+fn rules(ui: &mut Ui, m: &Model, k: &mut StairType, rise: f64, going: f64, open: bool) {
+    section(ui, PAGES[3], open, |ui| {
+        let project = m.stair_rules();
+        let r = &mut k.rules;
+        let actual = rise.is_finite() && rise > 0. && going > 0.;
+        crate::objects::controls::well().show(ui, |ui| {
+            ui.set_width(473.);
+            ui.spacing_mut().item_spacing = vec2(4., 1.);
+            for (label, min, max, base, measured) in [
+                (msg!("Riser"), &mut r.riser_min, &mut r.riser_max, Some((project.riser_min, project.riser_max)), rise),
+                (msg!("Going"), &mut r.going_min, &mut r.going_max, Some((project.going_min, project.going_max)), going),
+                ("2R + T", &mut r.step_min, &mut r.step_max, Some((project.step_min, project.step_max)), 2. * rise + going),
+                ("R / T", &mut r.ratio_min, &mut r.ratio_max, None, rise / going),
+                ("R + T", &mut r.sum_min, &mut r.sum_max, None, rise + going),
+                (msg!("Pitch angle"), &mut r.pitch_min, &mut r.pitch_max, None, rise.atan2(going).to_degrees()),
+            ] {
+                let (speed, suffix, precision) = if label == "R / T" {
+                    (0.01, "", 2)
                 } else if label == msg!("Pitch angle") {
-                    (0.1, "°")
+                    (0.1, "°", 1)
                 } else {
-                    (1., " mm")
+                    (1., "", 1)
                 };
-                ui.add(egui::DragValue::new(x).speed(speed).suffix(suffix));
+                ui.horizontal(|ui| {
+                    let lo = min.or(base.map(|b| b.0));
+                    let hi = max.or(base.map(|b| b.1));
+                    let outside = actual && (lo.is_some_and(|x| measured < x) || hi.is_some_and(|x| measured > x));
+                    let ink = if outside { pal().error } else { pal().text };
+                    let (rect, _) = ui.allocate_exact_size(vec2(132., 23.), Sense::hover());
+                    ui.painter_at(rect).text(
+                        rect.left_center() + vec2(4., 0.),
+                        Align2::LEFT_CENTER,
+                        t(label),
+                        egui::FontId::proportional(13.),
+                        pal().text,
+                    );
+                    for (v, key, inherited) in [(min, "Min", lo), (max, "Max", hi)] {
+                        let mut on = v.is_some();
+                        let mut x = inherited.unwrap_or(if actual { measured } else { 0. });
+                        if ui.add_sized([55., 22.], egui::Checkbox::new(&mut on, t(key))).changed() {
+                            *v = on.then_some(x);
+                        }
+                        if on {
+                            if ui.add_sized([66., 21.], egui::DragValue::new(&mut x).speed(speed).suffix(suffix)).changed() {
+                                *v = Some(x);
+                            }
+                        } else {
+                            let text = inherited.map_or_else(|| "—".to_string(), |n| format!("{n}{suffix}"));
+                            ui.add_sized([66., 21.], egui::Label::new(egui::RichText::new(text).color(pal().muted)));
+                        }
+                    }
+                    if actual {
+                        ui.colored_label(ink, format!("{measured:.precision$}{suffix}")).on_hover_text(t(msg!("Current value")));
+                    }
+                });
             }
-        }
+        });
+        ui.weak(t(msg!("Unchecked limits follow project rules")));
     });
 }
 fn material(ui: &mut Ui, m: &Model, key: &str, v: &mut String) {

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<title>DetailList</title>
+<g transform="translate(0.75 0.75) scale(0.9375)" fill="none" stroke="#353535" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3,5 5,5"/>
+<path d="M9,5 21,5"/>
+<path d="M3,12 5,12"/>
+<path d="M9,12 21,12"/>
+<path d="M3,19 5,19"/>
+<path d="M9,19 21,19"/>
+</g>
+</svg>

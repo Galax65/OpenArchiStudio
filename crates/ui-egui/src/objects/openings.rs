@@ -2,7 +2,7 @@
 //! Use the parameter names in the document (which can differ from the UI language).
 use super::*;
 use bimcraft_core::model::Operation;
-use egui::{FontId, RichText};
+use egui::FontId;
 
 pub(super) fn group(f: &Family) -> &'static str {
     match (f.category, f.operation.as_ref()) {
@@ -19,12 +19,17 @@ pub(crate) fn folder_row(ui: &mut Ui, label: &str, active: bool, width: f32) -> 
     let (r, response) = ui.allocate_exact_size(vec2(width, 21.), Sense::click());
     let p = ui.painter();
     if active || response.hovered() {
-        p.rect_filled(r, 0., pal().accent.gamma_multiply(if active { 0.20 } else { 0.10 }));
+        p.rect_filled(
+            r,
+            0.,
+            if active {
+                if ui.visuals().dark_mode { controls::selected(ui) } else { Color32::from_rgb(222, 224, 227) }
+            } else {
+                pal().border.gamma_multiply(0.35)
+            },
+        );
     }
-    let a = r.left_center() + vec2(6., -5.);
-    let pts = [(0., 0.), (5., 0.), (7., 2.), (15., 2.), (15., 11.), (0., 11.)];
-    p.add(egui::Shape::closed_line(pts.map(|(x, y)| a + vec2(x, y)).to_vec(), Stroke::new(1.1, pal().text)));
-    p.line_segment([a + vec2(0., 3.), a + vec2(15., 3.)], Stroke::new(0.7, pal().text));
+    controls::picture(ui, Icon::LibraryFolder, r.left_center() + vec2(13., 0.), 16., pal().text);
     ui.painter_at(r).text(r.left_center() + vec2(27., 0.), Align2::LEFT_CENTER, label, FontId::proportional(13.), pal().text);
     response.on_hover_text(label).clicked()
 }
@@ -179,30 +184,15 @@ pub(super) fn diagram(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
 }
 
 pub(super) fn preview_modes(ui: &mut Ui, mode: &mut u8) {
-    for (id, tip) in [(0, msg!("Plan view")), (1, msg!("Front view")), (2, msg!("Model view"))] {
-        let (r, response) = ui.allocate_exact_size(vec2(24., 25.), Sense::click());
-        if response.clicked() {
+    ui.spacing_mut().item_spacing.y = 1.;
+    for (id, icon, label) in [
+        (0, Icon::Plan, msg!("Plan view")),
+        (1, Icon::Elevation, msg!("Front view")),
+        (2, Icon::View3D, msg!("Model view")),
+        (3, Icon::Section, msg!("Side view")),
+    ] {
+        if controls::tool(ui, icon, label, *mode == id) {
             *mode = id;
         }
-        let p = ui.painter();
-        if *mode == id || response.hovered() {
-            p.rect_filled(r, 1., pal().accent.gamma_multiply(0.24));
-        }
-        let c = r.center();
-        let ink = Stroke::new(1.2, pal().text);
-        if id == 2 {
-            let polygon = [(-7., -4.), (0., -8.), (7., -4.), (7., 4.), (0., 8.), (-7., 4.)];
-            p.add(egui::Shape::convex_polygon(polygon.map(|(x, y)| c + vec2(x, y)).to_vec(), pal().accent.gamma_multiply(0.22), ink));
-            p.line(vec![c + vec2(-7., -4.), c, c + vec2(7., -4.)], ink);
-            p.line_segment([c, c + vec2(0., 8.)], ink);
-        } else if id == 1 {
-            p.rect_stroke(Rect::from_center_size(c, vec2(12., 16.)), 0., ink, StrokeKind::Inside);
-            p.line_segment([c - vec2(0., 8.), c + vec2(0., 8.)], ink);
-        } else {
-            p.line(vec![c + vec2(-7., 5.), c + vec2(-7., -7.), c + vec2(6., 5.)], ink);
-            p.line_segment([c + vec2(-10., 5.), c + vec2(10., 5.)], ink);
-        }
-        response.on_hover_text(t(tip));
     }
-    ui.small(RichText::new(["2D", "↑", "3D"][*mode as usize]).strong());
 }

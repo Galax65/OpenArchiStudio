@@ -2058,7 +2058,9 @@ impl BimApp {
                         .renamed(Ren::Type { category: None, family: Some(name.to_string()), name: ty.clone() })
                 })
                 .collect();
-            Node::group(name, false, types).with_menu(delete(serde_json::json!({"family": name}))).renamed(Ren::Family(name.to_string()))
+            Node::group(crate::objects::alias(f, name), false, types)
+                .with_menu(delete(serde_json::json!({"family": name})))
+                .renamed(Ren::Family(name.to_string()))
         };
         let mut annotations: Vec<Node> =
             m.families.iter().filter(|(_, f)| f.is_annotation()).map(|(name, f)| family_node(name, f)).collect();

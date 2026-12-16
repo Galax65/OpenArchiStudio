@@ -32628,3 +32628,36 @@ msgstr "За пределами листа"
 
 msgid "Back to layout"
 msgstr "К макету"
+
+msgid "No matching layers"
+msgstr "Слои не найдены"
+
+msgid "Thumbnails"
+msgstr "Миниатюры"
+
+msgid "Rotate preview"
+msgstr "Повернуть вид на 90°"
+
+msgid "Reset preview"
+msgstr "Вернуть исходный ракурс"
+
+msgid "Preview angle"
+msgstr "Угол просмотра"
+
+msgid "Library ID"
+msgstr "ID в библиотеке"
+
+msgid "The name applies to every instance in this project."
+msgstr "Название используется для всех экземпляров в проекте."
+
+msgid "Sill level"
+msgstr "Подоконник"
+
+msgid "State"
+msgstr "Статус"
+
+msgid "Current value"
+msgstr "Текущее значение"
+
+msgid "Edit type properties"
+msgstr "Изменить параметры типа"

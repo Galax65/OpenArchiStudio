@@ -1,6 +1,7 @@
 //! Parametric library browser. Edits are staged until OK. Instances use the project's
 //! view overrides, so the plan pen and 3D colour never change the definition or its materials.
 use super::*;
+pub(crate) mod controls;
 mod openings;
 use bimcraft_core::family::{Category, Family, Kind, Mark, Piece};
 use bimcraft_core::model::Component;
@@ -29,6 +30,10 @@ pub(crate) struct Dialog {
     ty: String,
     search: String,
     mode: u8,
+    orbit: f64,
+    list: bool,
+    name_lang: crate::lang::Lang,
+    labels: BTreeMap<String, BTreeMap<String, String>>,
     page: &'static str,
     transoms: BTreeMap<String, f64>,
     angle: f64,
@@ -197,7 +202,11 @@ impl BimApp {
             original: appearance,
             plan,
             view,
-            mode: if self.sheet == Sheet::View3D { 2 } else { 0 },
+            mode: if self.sheet == Sheet::View3D || category == "window" { 2 } else { 0 },
+            orbit: 0.,
+            list: false,
+            name_lang: crate::lang::get(),
+            labels: Default::default(),
             page: "",
             transoms: Default::default(),
             search: String::new(),
@@ -223,6 +232,11 @@ impl BimApp {
         let original = f.types.get(&d.ty).ok_or_else(|| t("Type").to_owned())?;
         let mut ty = d.ty.clone();
         let mut changes = Vec::new();
+        for (key, labels) in &d.labels {
+            if !labels.is_empty() {
+                changes.push(("family", json!({"name":key,"localized_names":labels})));
+            }
+        }
         if !d.edits.is_empty() {
             let mut values = original.clone();
             values.extend(d.edits.clone());
@@ -356,19 +370,30 @@ impl BimApp {
             }),
             t(if d.ids.is_empty() { "Default Settings" } else { "Selection Settings" })
         );
-        let r = popup::Modal::new(UiId::new("ac-object"), title).width(894.).min_height(525.).show(ctx, |ui| {
+        let r = popup::Modal::new(UiId::new("ac-object"), title).width(914.).min_height(550.).show(ctx, |ui| {
             popup::body(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(303.);
+                        ui.set_width(331.);
                         ok |= browser(ui, &m, &mut d);
                     });
-                    ui.add_space(12.);
+                    controls::divider(ui, 606.);
                     ui.vertical(|ui| {
                         ui.set_width(536.);
                         let system = d.system_family();
                         let Some(f) = system.as_deref().or_else(|| m.families.get(&d.family)) else { return };
                         ui.horizontal(|ui| {
+                            let label = if system.is_some() { t(msg!("System type · schematic preview")) } else { alias(f, &d.family) };
+                            let (r, tip) = ui.allocate_exact_size(vec2(324., 23.), Sense::hover());
+                            ui.painter_at(r).text(
+                                r.left_center() + vec2(2., 0.),
+                                Align2::LEFT_CENTER,
+                                label,
+                                egui::FontId::proportional(14.),
+                                pal().text,
+                            );
+                            tip.on_hover_text(label);
+
                             let old = d.ty.clone();
                             ComboBox::from_id_salt("object-type").width(176.).selected_text(&d.ty).show_ui(ui, |ui| {
                                 for ty in f.types.keys() {
@@ -378,8 +403,6 @@ impl BimApp {
                             if old != d.ty {
                                 d.reset_type();
                             }
-                            let label = if system.is_some() { t(msg!("System type · schematic preview")) } else { t(&d.family) };
-                            ui.add(egui::Label::new(egui::RichText::new(label).strong()).truncate()).on_hover_text(label);
                         });
                         let instance = d.ids.first().and_then(|id| m.elements.get(*id));
                         let wall = match instance {
@@ -451,15 +474,34 @@ impl BimApp {
                                         Ok((pieces, marks)) => {
                                             let a = Preview {
                                                 model: d.mode != 0,
-                                                front: d.mode == 1,
-                                                angle: if d.category == "component" { d.angle } else { 0. },
+                                                front: matches!(d.mode, 1 | 3),
+                                                angle: (if d.category == "component" { d.angle } else { 0. })
+                                                    + match d.mode {
+                                                        2 => d.orbit,
+                                                        3 => 90.,
+                                                        _ => 0.,
+                                                    },
                                                 mirror: if d.category == "component" { d.mirror } else { d.facing },
                                                 hand: d.category == "door" && d.hand,
                                                 appearance: d.appearance,
                                             };
                                             let pick =
                                                 (d.mode == 0 && d.ids.is_empty() && d.category == "component").then_some(&mut d.anchor);
-                                            preview(ui, &m, &a, &pieces, &marks, 180., pick);
+                                            preview(ui, &m, &a, &pieces, &marks, 181., pick);
+                                            if d.mode == 2 {
+                                                ui.horizontal(|ui| {
+                                                    ui.spacing_mut().item_spacing.x = 3.;
+                                                    if controls::tool(ui, Icon::Rotate, msg!("Rotate preview"), false) {
+                                                        d.orbit = (d.orbit + 90.).rem_euclid(360.);
+                                                    }
+                                                    ui.add(egui::DragValue::new(&mut d.orbit).speed(1.).suffix("°"))
+                                                        .on_hover_text(t(msg!("Preview angle")));
+                                                    if controls::tool(ui, Icon::ResetShape, msg!("Reset preview"), false) {
+                                                        d.orbit = 0.;
+                                                    }
+                                                    ui.weak(t(msg!("Preview")));
+                                                });
+                                            }
                                         }
                                         Err(e) => {
                                             geometry_error = Some(e);
@@ -547,6 +589,7 @@ impl BimApp {
                         });
                         section(ui, msg!("Classification and properties"), false, |ui| {
                             ui.label(format!("{} · {}", t(folder(f.category)), d.ty));
+                            object_names(ui, &mut d, f);
                             if let Some(id) = d.ids.first() {
                                 ui.monospace(format!("ID {id}"));
                             }
@@ -627,20 +670,7 @@ impl Dialog {
 }
 
 pub(crate) fn section(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&mut Ui)) {
-    ui.scope(|ui| {
-        let widgets = ui.visuals().widgets.clone();
-        ui.visuals_mut().collapsing_header_frame = true;
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = pal().border.gamma_multiply(0.72);
-        ui.spacing_mut().interact_size.y = 23.;
-        ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::NONE;
-        egui::CollapsingHeader::new(egui::RichText::new(t(label).to_uppercase()).size(12.).strong())
-            .id_salt(label)
-            .default_open(open)
-            .show(ui, |ui| {
-                ui.visuals_mut().widgets = widgets;
-                body(ui)
-            });
-    });
+    controls::bar(ui, label, open, body);
 }
 
 fn folder(category: Category) -> &'static str {
@@ -655,9 +685,67 @@ fn folder(category: Category) -> &'static str {
     }
 }
 
+pub(super) fn alias<'a>(f: &'a Family, key: &'a str) -> &'a str {
+    if f.localized_names.is_empty() {
+        return key;
+    }
+    f.display_name(key, crate::lang::get().code())
+}
+fn object_names(ui: &mut Ui, d: &mut Dialog, f: &Family) {
+    if d.family.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.label(t(msg!("Library ID")));
+        ui.monospace(if f.library_id.is_empty() { &d.family } else { &f.library_id });
+    });
+    let lang = &mut d.name_lang;
+    ui.horizontal(|ui| {
+        ComboBox::from_id_salt("name-language").width(139.).selected_text(lang.label()).show_ui(ui, |ui| {
+            for l in crate::lang::Lang::ALL {
+                ui.selectable_value(lang, l, l.label());
+            }
+        });
+        let locale = lang.code();
+        let original = f.localized_names.get(locale).cloned().unwrap_or_default();
+        let mut name = d.labels.get(&d.family).and_then(|names| names.get(locale)).cloned().unwrap_or_else(|| original.clone());
+        if ui.add(TextEdit::singleline(&mut name).desired_width(257.).hint_text(&d.family).id_salt((&d.family, locale))).changed() {
+            let entries = d.labels.entry(d.family.clone()).or_default();
+            if name == original {
+                entries.remove(locale);
+            } else {
+                entries.insert(locale.to_string(), name);
+            }
+        }
+    });
+    ui.weak(t(msg!("The name applies to every instance in this project.")));
+}
+fn pick_entry(d: &mut Dialog, name: &str, ty: &str) {
+    if name == d.family {
+        return;
+    }
+    d.family = name.to_owned();
+    d.ty = ty.to_owned();
+    d.reset_type();
+    d.orbit = 0.;
+    if d.ids.is_empty() {
+        d.offset = None;
+        d.anchor = None;
+    }
+}
+
 fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
     let mut ok = false;
-    ui.add(TextEdit::singleline(&mut d.search).hint_text(t(msg!("Search library"))).desired_width(292.));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.;
+        if controls::tool(ui, Icon::TileView, msg!("Thumbnails"), !d.list) {
+            d.list = false;
+        }
+        if controls::tool(ui, Icon::DetailList, msg!("List"), d.list) {
+            d.list = true;
+        }
+        controls::search(ui, &mut d.search, msg!("Search library"), 278.);
+    });
     let search = d.search.trim().to_lowercase();
     if let Some((name, _)) = &d.system
         && ui.selectable_label(d.family.is_empty(), format!("{} · {}", t(msg!("System type")), name)).clicked()
@@ -679,93 +767,132 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
     for (_, f) in families.clone() {
         *folders.entry(openings::group(f)).or_insert(0usize) += 1;
     }
-    egui::Frame::new().fill(pal().surface).inner_margin(5.).show(ui, |ui| {
-        ui.set_width(291.);
-        ScrollArea::vertical().id_salt("library-tree").max_height(157.).auto_shrink([false, false]).show(ui, |ui| {
-            if openings::folder_row(ui, t(msg!("Object Library")), d.folder.is_none(), 272.) {
+    controls::well().show(ui, |ui| {
+        ui.set_width(325.);
+        ui.spacing_mut().item_spacing.y = 0.;
+        ScrollArea::vertical().id_salt("library-tree").max_height(193.).auto_shrink([false, false]).show(ui, |ui| {
+            if openings::folder_row(ui, t(msg!("Object Library")), d.folder.is_none(), 313.) {
                 d.folder = None;
             }
             ui.indent("folder-tree", |ui| {
                 for (name, n) in folders {
-                    if openings::folder_row(ui, &format!("{}  ({})", t(name), n), d.folder == Some(name), 254.) {
+                    if openings::folder_row(ui, &format!("{}  ({})", t(name), n), d.folder == Some(name), 294.) {
                         d.folder = Some(name);
                     }
                 }
             });
         });
     });
-    ui.separator();
     let mut entries: Vec<_> = families
         .filter(|(name, f)| {
             d.folder.is_none_or(|key| key == openings::group(f))
-                && (name.to_lowercase().contains(&search)
-                    || t(name).to_lowercase().contains(&search)
-                    || f.types.keys().any(|key| key.to_lowercase().contains(&search)))
+                && (f.matches_name(name, &search) || f.types.keys().any(|key| key.to_lowercase().contains(&search)))
         })
         .collect();
-    entries.sort_by_key(|(_, f)| f.category != Category::Furniture);
-    if entries.is_empty() {
-        ui.label(t(msg!("No matching objects")));
-    }
-    let h = 371.;
-    ScrollArea::vertical().id_salt(("object-pages", d.folder, &search)).max_height(h).auto_shrink([false, false]).show_rows(
-        ui,
-        103.,
-        entries.len().div_ceil(2),
-        |ui, range| {
-            for row in range {
-                ui.horizontal(|ui| {
-                    for &(name, f) in &entries[row * 2..entries.len().min(row * 2 + 2)] {
-                        let first = f.types.keys().next().unwrap();
-                        let pieces = d
-                            .thumbnails
-                            .entry(name.clone())
-                            .or_insert_with(|| f.values(first, &Default::default()).and_then(|v| f.pieces(&v)).unwrap_or_default());
-                        let (rect, r) = ui.allocate_exact_size(vec2(137., 103.), Sense::click());
-                        let selected = d.family == *name;
-                        let border = if selected { pal().accent } else { pal().border };
-                        ui.scope_builder(
-                            egui::UiBuilder::new().max_rect(rect.shrink(2.)).layout(egui::Layout::top_down(egui::Align::Center)),
-                            |ui| {
-                                preview(
-                                    ui,
-                                    m,
-                                    &Preview { model: true, front: f.category.hosted(), ..Default::default() },
-                                    pieces,
-                                    &[],
-                                    75.,
-                                    None,
+    entries.sort_by_key(|(_, f)| match f.library_id.as_str() {
+        "oas.casement-window" => 0,
+        "oas.fixed-window" => 1,
+        "oas.sliding-window" => 2,
+        _ if f.category == Category::Furniture => 0,
+        _ => 3,
+    });
+    controls::well().show(ui, |ui| {
+        ui.set_width(325.);
+        ui.spacing_mut().item_spacing = vec2(4., 4.);
+        let columns = if d.list { 1 } else { 2 };
+        let height = if d.list { 27. } else { 119. };
+        if entries.is_empty() {
+            ui.label(t(msg!("No matching objects")));
+        }
+        ScrollArea::vertical().id_salt(("object-pages", d.folder, &search, d.list)).max_height(370.).auto_shrink([false, false]).show_rows(
+            ui,
+            height,
+            entries.len().div_ceil(columns),
+            |ui, range| {
+                for row in range {
+                    ui.horizontal(|ui| {
+                        for &(name, f) in &entries[row * columns..entries.len().min(row * columns + columns)] {
+                            let first = f.types.keys().next().unwrap();
+                            let selected = d.family == *name;
+                            let label = alias(f, name);
+                            let (rect, r) = ui.allocate_exact_size(vec2(if d.list { 311. } else { 152. }, height), Sense::click());
+                            if !d.list {
+                                let pieces = d
+                                    .thumbnails
+                                    .entry(name.clone())
+                                    .or_insert_with(|| f.values(first, &Default::default()).and_then(|v| f.pieces(&v)).unwrap_or_default());
+                                let image = Rect::from_min_max(rect.min + vec2(2., 2.), rect.max - vec2(2., 21.));
+                                ui.scope_builder(
+                                    egui::UiBuilder::new().max_rect(image).layout(egui::Layout::top_down(egui::Align::Center)),
+                                    |ui| {
+                                        preview(
+                                            ui,
+                                            m,
+                                            &Preview { model: true, front: f.category.hosted(), ..Default::default() },
+                                            pieces,
+                                            &[],
+                                            image.height(),
+                                            None,
+                                        );
+                                    },
                                 );
-                                let label = egui::RichText::new(t(name)).small();
-                                ui.add(
-                                    egui::Label::new(if selected {
-                                        label.strong().color(Color32::WHITE).background_color(pal().accent)
-                                    } else {
-                                        label
-                                    })
-                                    .truncate()
-                                    .sense(Sense::hover()),
-                                );
-                            },
-                        );
-                        if selected || r.hovered() {
-                            ui.painter().rect_stroke(rect, 1., Stroke::new(if selected { 2. } else { 1. }, border), StrokeKind::Inside);
-                        }
-                        if r.clicked() && !selected {
-                            d.family = name.clone();
-                            d.ty = first.clone();
-                            d.reset_type();
-                            if d.ids.is_empty() {
-                                d.offset = None;
+                                if selected || r.hovered() {
+                                    ui.painter().rect_stroke(
+                                        image,
+                                        0.,
+                                        Stroke::new(if selected { 2. } else { 1. }, controls::blue(ui)),
+                                        StrokeKind::Inside,
+                                    );
+                                }
                             }
+                            let text = if d.list { rect } else { Rect::from_min_max(pos2(rect.left(), rect.bottom() - 19.), rect.max) };
+                            let p = ui.painter_at(text);
+                            if selected || r.hovered() {
+                                p.rect_filled(text, 0., if selected { controls::blue(ui) } else { controls::selected(ui) });
+                            }
+                            let ink = if selected { Color32::WHITE } else { pal().text };
+                            if d.list {
+                                let symbol = match f.category {
+                                    Category::Door => Icon::Door,
+                                    Category::Window => Icon::Window,
+                                    _ => Icon::Component,
+                                };
+                                controls::picture(ui, symbol, text.left_center() + vec2(12., 0.), 16., ink);
+                                p.text(
+                                    text.left_center() + vec2(26., 0.),
+                                    Align2::LEFT_CENTER,
+                                    label,
+                                    egui::FontId::proportional(13.),
+                                    ink,
+                                );
+                            } else {
+                                let galley = egui::WidgetText::from(egui::RichText::new(label).size(12.).color(ink)).into_galley(
+                                    ui,
+                                    Some(egui::TextWrapMode::Truncate),
+                                    text.width() - 6.,
+                                    egui::TextStyle::Small,
+                                );
+                                p.galley(text.center() - galley.size() * 0.5, galley, ink);
+                            }
+                            if r.clicked() {
+                                pick_entry(d, name, first);
+                            }
+                            ok |= r.double_clicked();
+                            r.on_hover_ui(|ui| {
+                                ui.strong(label);
+                                if name != label {
+                                    ui.label(name);
+                                }
+                                if !f.library_id.is_empty() {
+                                    ui.weak(&f.library_id);
+                                }
+                            });
                         }
-                        ok |= r.double_clicked();
-                        r.on_hover_text(name);
-                    }
-                });
-            }
-        },
-    );
+                    });
+                }
+            },
+        );
+    });
     ok
 }
 
@@ -901,6 +1028,11 @@ fn opening_measurements(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
     ui.strong(format!("{:.0} × {:.0}", w - 2. * b, h));
 }
 
+fn material_caption<'a>(m: &Model, key: &'a str) -> &'a str {
+    const NAMES: &[&str] = &["Timber", "Metal", "Glass", "Fabric", "Porcelain", "Concrete", "PVC", "Plaster", "Steel", "Brick"];
+    m.language.find(key, NAMES).map_or(key, |english| crate::lang::get().project().word(english))
+}
+
 fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions: bool) {
     let Some(set) = f.types.get(&d.ty) else { return };
     let system = d.family.is_empty();
@@ -977,7 +1109,9 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                         },
                         21.,
                     ],
-                    egui::Label::new(if key == "Sill Height" && d.sill.is_some() {
+                    egui::Label::new(if key == "Sill Height" && d.sill.is_none() {
+                        t(msg!("Sill level"))
+                    } else if key == "Sill Height" && d.sill.is_some() {
                         t("Default Sill Height")
                     } else if is("Outer Equal Sides") || is("Inner Equal Sides") {
                         t(msg!("Equal side widths"))
@@ -996,10 +1130,10 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                         let mut text = v.as_str().unwrap_or_default().to_owned();
                         ComboBox::from_id_salt("material")
                             .width(if matches!(d.page, TRIM_IN | TRIM_OUT) { 101. } else { 187. })
-                            .selected_text(&text)
+                            .selected_text(material_caption(m, &text))
                             .show_ui(ui, |ui| {
                                 for name in m.materials.keys() {
-                                    ui.selectable_value(&mut text, name.clone(), name);
+                                    ui.selectable_value(&mut text, name.clone(), material_caption(m, name));
                                 }
                             });
                         if let Some(mat) = m.materials.get(&text) {

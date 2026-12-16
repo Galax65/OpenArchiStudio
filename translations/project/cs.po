@@ -1208,3 +1208,27 @@ msgstr ""
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "MĚŘÍTKO DLE VÝKRESŮ"
+
+msgid "Coffee Table"
+msgstr "Konferenční stolek"
+
+msgid "Bench"
+msgstr "Lavice"
+
+msgid "Stool"
+msgstr "Stolička"
+
+msgid "Bookcase"
+msgstr "Knihovna"
+
+msgid "Bedside Table"
+msgstr "Noční stolek"
+
+msgid "Glazed Door"
+msgstr "Prosklené dveře"
+
+msgid "Panel Door"
+msgstr "Kazetové dveře"
+
+msgid "Divided Window"
+msgstr "Členěné okno"

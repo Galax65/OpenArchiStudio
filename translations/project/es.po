@@ -1208,3 +1208,27 @@ msgstr "espacial"
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "ESCALA SEGÚN SE INDICA"
+
+msgid "Coffee Table"
+msgstr "Mesa de centro"
+
+msgid "Bench"
+msgstr "Banco"
+
+msgid "Stool"
+msgstr "Taburete"
+
+msgid "Bookcase"
+msgstr "Estantería"
+
+msgid "Bedside Table"
+msgstr "Mesita de noche"
+
+msgid "Glazed Door"
+msgstr "Puerta acristalada"
+
+msgid "Panel Door"
+msgstr "Puerta de cuarterones"
+
+msgid "Divided Window"
+msgstr "Ventana dividida"

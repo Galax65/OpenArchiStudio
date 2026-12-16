@@ -1,5 +1,6 @@
 //! Project layers, shared by the Info Box, Quick Options and view settings.
 use super::*;
+use crate::{icons::Icon, objects::controls};
 use bimcraft_core::project_layers::{Catalogue, Layer, assignable};
 
 #[derive(Default)]
@@ -14,6 +15,7 @@ pub(crate) struct Dialog {
     layer: u32,
     search: String,
     tree: bool,
+    sort: i8,
     folder: String,
     error: Option<String>,
 }
@@ -61,6 +63,7 @@ impl BimApp {
             folder: String::new(),
             search: String::new(),
             tree: true,
+            sort: 0,
             error: None,
         });
     }
@@ -191,22 +194,27 @@ impl BimApp {
                     ui.vertical(|ui| {
                         ui.set_width(287.);
                         ui.strong(t(msg!("Layer Combinations")));
-                        ui.weak(format!("{} · {}", t(msg!("Layer")), t(&d.catalogue.layers[&d.layer].name)));
-                        ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(409.).show(ui, |ui| {
-                            for (&key, c) in &mut d.catalogue.combinations {
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add_sized([191., 22.], egui::Button::selectable(key == d.current, t(&c.name)).truncate())
-                                        .clicked()
-                                    {
-                                        d.current = key;
-                                        d.error = None;
-                                    }
-                                    switches(ui, c, d.layer, key != 0);
-                                });
-                            }
+                        ui.label(format!("{} · {}", t(msg!("Layer")), t(&d.catalogue.layers[&d.layer].name)));
+                        controls::well().show(ui, |ui| {
+                            ui.set_width(281.);
+                            ui.spacing_mut().item_spacing = vec2(2., 0.);
+                            ui.horizontal(|ui| {
+                                header(ui, t("Name"), 213.);
+                                header(ui, t(msg!("State")), 58.);
+                            });
+                            ui.separator();
+                            ScrollArea::vertical().id_salt("combinations").auto_shrink([false, false]).max_height(389.).show(ui, |ui| {
+                                for (&key, c) in &mut d.catalogue.combinations {
+                                    layer_row(ui, 277., key == d.current, |ui| {
+                                        if cell(ui, t(&c.name), 213.) {
+                                            d.current = key;
+                                            d.error = None;
+                                        }
+                                        switches(ui, c, d.layer, key != 0);
+                                    });
+                                }
+                            });
                         });
-                        ui.separator();
                         let name = &mut d.catalogue.combinations.get_mut(&d.current).unwrap().name;
                         rename(ui, name, d.current != 0, 257.);
                         ui.horizontal(|ui| {
@@ -224,28 +232,25 @@ impl BimApp {
                             }
                         });
                     });
-                    ui.add_space(11.);
+                    controls::divider(ui, 521.);
                     ui.vertical(|ui| {
                         ui.set_width(515.);
+                        ui.strong(t(msg!("Layers")));
                         ui.horizontal(|ui| {
-                            ui.strong(t(msg!("Layers")));
-                            ui.add_space(12.);
-                            if ui.selectable_label(d.tree, t("Folder")).clicked() {
+                            ui.spacing_mut().item_spacing.x = 3.;
+                            controls::search(ui, &mut d.search, msg!("Search layers"), 451.);
+                            if controls::tool(ui, Icon::LibraryFolder, "Folder", d.tree) {
                                 d.tree = true;
                             }
-                            if ui.selectable_label(!d.tree, t(msg!("List"))).clicked() {
+                            if controls::tool(ui, Icon::DetailList, msg!("List"), !d.tree) {
                                 d.tree = false;
                                 d.folder.clear();
                             }
                         });
-                        ui.horizontal(|ui| {
-                            ui.add(TextEdit::singleline(&mut d.search).hint_text(t(msg!("Search layers"))).desired_width(420.));
-                            if ui.add_enabled(!d.search.is_empty(), egui::Button::new("×")).clicked() {
-                                d.search.clear();
-                            }
-                        });
                         if d.tree {
-                            egui::Frame::new().fill(pal().surface).inner_margin(3.).show(ui, |ui| {
+                            controls::well().show(ui, |ui| {
+                                ui.set_width(509.);
+                                ui.spacing_mut().item_spacing.y = 0.;
                                 ScrollArea::vertical().id_salt("layer-folders").auto_shrink([false, false]).max_height(102.).show(
                                     ui,
                                     |ui| {
@@ -272,45 +277,84 @@ impl BimApp {
                                 );
                             });
                         }
-                        ui.horizontal(|ui| {
-                            ui.add_space(62.);
-                            ui.add_sized([238., 19.], egui::Label::new(egui::RichText::new(t("Name")).strong()));
-                            ui.strong(t("Folder"));
-                        });
-                        ui.separator();
-                        let mut draft = d.catalogue.combinations[&d.current].clone();
-                        let c = &mut draft;
-                        let q = d.search.to_lowercase();
-                        ScrollArea::vertical()
-                            .auto_shrink([false, false])
-                            .max_height(if d.tree { 235. } else { 349. })
-                            .id_salt(("project-layers", &d.folder, &q))
-                            .show(ui, |ui| {
-                                for (&key, l) in &d.catalogue.layers {
-                                    if (d.tree && !d.folder.is_empty() && d.folder != l.folder) || !t(&l.name).to_lowercase().contains(&q) {
-                                        continue;
-                                    }
-                                    ui.horizontal(|ui| {
-                                        switches(ui, c, key, true);
-                                        if ui
-                                            .add_sized([238., 22.], egui::Button::selectable(key == d.layer, t(&l.name)).truncate())
-                                            .clicked()
-                                        {
-                                            d.layer = key;
-                                            d.error = None;
-                                        }
-                                        ui.weak(t(&l.folder));
-                                    });
+                        controls::well().show(ui, |ui| {
+                            ui.set_width(509.);
+                            ui.spacing_mut().item_spacing = vec2(2., 0.);
+                            ui.horizontal(|ui| {
+                                header(ui, "", 24.);
+                                if cell(ui, t("Name"), 242.) {
+                                    d.sort = if d.sort == 1 { -1 } else { 1 };
                                 }
+                                if cell(ui, t("Folder"), 148.) {
+                                    d.sort = if d.sort == 2 { -2 } else { 2 };
+                                }
+                                let a = pos2(ui.min_rect().left() + if d.sort.abs() == 2 { 394. } else { 245. }, ui.min_rect().center().y);
+                                if d.sort != 0 {
+                                    let sign = if d.sort > 0 { 1. } else { -1. };
+                                    ui.painter().line(
+                                        vec![a + vec2(-4., 2. * sign), a - vec2(0., 2. * sign), a + vec2(4., 2. * sign)],
+                                        Stroke::new(1.2, pal().text),
+                                    );
+                                }
+                                header(ui, t(msg!("State")), 62.);
                             });
-                        ui.separator();
-                        if draft != d.catalogue.combinations[&d.current] {
-                            if d.current == 0 {
-                                d.current = next(d.catalogue.combinations.keys());
-                                draft.name = format!("{} {}", t(msg!("Combination")), d.current);
+                            ui.separator();
+                            let mut draft = d.catalogue.combinations[&d.current].clone();
+                            let c = &mut draft;
+                            let q = d.search.to_lowercase();
+                            ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .max_height(if d.tree { 282. } else { 394. })
+                                .id_salt(("project-layers", &d.folder, &q))
+                                .show(ui, |ui| {
+                                    let mut rows = d
+                                        .catalogue
+                                        .layers
+                                        .iter()
+                                        .filter(|(_, l)| {
+                                            (!d.tree || d.folder.is_empty() || d.folder == l.folder)
+                                                && (q.is_empty()
+                                                    || [t(&l.name), t(&l.folder), &l.name].iter().any(|s| s.to_lowercase().contains(&q)))
+                                        })
+                                        .collect::<Vec<_>>();
+                                    if d.sort != 0 {
+                                        rows.sort_by_cached_key(|(_, l)| {
+                                            if d.sort.abs() == 2 {
+                                                (t(&l.folder).to_lowercase(), t(&l.name).to_lowercase())
+                                            } else {
+                                                (String::new(), t(&l.name).to_lowercase())
+                                            }
+                                        });
+                                        if d.sort < 0 {
+                                            rows.reverse();
+                                        }
+                                    }
+                                    if rows.is_empty() {
+                                        ui.weak(t(msg!("No matching layers")));
+                                    }
+                                    for (&key, l) in rows {
+                                        layer_row(ui, 502., key == d.layer, |ui| {
+                                            let (r, icon) = ui.allocate_exact_size(vec2(24., 22.), Sense::click());
+                                            controls::picture(ui, Icon::LayerStack, r.center(), 15., ui.visuals().text_color());
+                                            let name = cell(ui, t(&l.name), 242.);
+                                            let folder = cell(ui, t(&l.folder), 148.);
+                                            if icon.clicked() || name || folder {
+                                                d.layer = key;
+                                                d.error = None;
+                                            }
+                                            switches(ui, c, key, true);
+                                        });
+                                    }
+                                });
+
+                            if draft != d.catalogue.combinations[&d.current] {
+                                if d.current == 0 {
+                                    d.current = next(d.catalogue.combinations.keys());
+                                    draft.name = format!("{} {}", t(msg!("Combination")), d.current);
+                                }
+                                d.catalogue.combinations.insert(d.current, draft);
                             }
-                            d.catalogue.combinations.insert(d.current, draft);
-                        }
+                        });
                         let l = d.catalogue.layers.get_mut(&d.layer).unwrap();
                         ui.horizontal(|ui| {
                             rename(ui, &mut l.name, d.layer != 0, 234.);
@@ -398,28 +442,17 @@ fn switches(ui: &mut Ui, c: &mut bimcraft_core::project_layers::Combination, key
         for (set, lock) in [(&mut c.hidden, false), (&mut c.locked, true)] {
             let on = set.contains(&key);
             let (r, response) = ui.allocate_exact_size(vec2(22., 20.), Sense::click());
-            let p = ui.painter();
-            let a = r.center();
-            let stroke = Stroke::new(1.2, ui.visuals().text_color());
+            let icon = match (lock, on) {
+                (true, true) => Icon::LayerLocked,
+                (true, false) => Icon::LayerUnlocked,
+                (false, true) => Icon::EyeClosed,
+                (false, false) => Icon::EyeOpen,
+            };
+            let ink = ui.visuals().text_color();
             if response.hovered() {
-                p.rect_filled(r, 2., ui.visuals().widgets.hovered.bg_fill);
+                ui.painter().rect_filled(r, 1., ink.gamma_multiply(0.18));
             }
-            if lock {
-                let base = Rect::from_center_size(a + vec2(0., 3.), vec2(10., 8.));
-                p.rect_stroke(base, 1., stroke, egui::StrokeKind::Inside);
-                let b = a + vec2(if on { 0. } else { 6. }, -1.);
-                p.line(vec![b + vec2(-3., 0.), b + vec2(-3., -5.), b + vec2(3., -5.), b + vec2(3., 0.)], stroke);
-                if on {
-                    p.circle_filled(base.center(), 1.4, stroke.color);
-                }
-            } else {
-                p.add(egui::Shape::ellipse_stroke(a, vec2(8., 4.5), stroke));
-                if on {
-                    p.line_segment([a + vec2(-7., 6.), a + vec2(7., -6.)], stroke);
-                } else {
-                    p.circle_filled(a, 2.4, stroke.color);
-                }
-            }
+            controls::picture(ui, icon, r.center(), 17., ink);
             if response
                 .on_hover_text(t(match (lock, on) {
                     (true, true) => "Unlock",
@@ -434,4 +467,38 @@ fn switches(ui: &mut Ui, c: &mut bimcraft_core::project_layers::Combination, key
             }
         }
     });
+}
+
+// Paint a single row background behind the entire selection, including its
+// status columns. The icon buttons keep their own hit targets.
+fn layer_row(ui: &mut Ui, width: f32, active: bool, body: impl FnOnce(&mut Ui)) {
+    let r = Rect::from_min_size(ui.cursor().min, vec2(width, 22.));
+    let selected = active.then(|| crate::objects::controls::blue(ui));
+    if let Some(fill) = selected.or_else(|| ui.rect_contains_pointer(r).then(|| crate::objects::controls::selected(ui))) {
+        ui.painter().rect_filled(r, 0., fill);
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.;
+        if active {
+            ui.visuals_mut().override_text_color = Some(Color32::WHITE);
+        }
+        body(ui);
+    });
+}
+fn cell(ui: &mut Ui, label: &str, w: f32) -> bool {
+    let (r, response) = ui.allocate_exact_size(vec2(w, 22.), Sense::click());
+    ui.painter_at(r).text(
+        r.left_center() + vec2(4., 0.),
+        Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.),
+        ui.visuals().text_color(),
+    );
+    response.on_hover_text(label).clicked()
+}
+fn header(ui: &mut Ui, label: &str, w: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(w, 20.), Sense::hover());
+    let p = ui.painter_at(r);
+    p.text(r.left_center() + vec2(4., 0.), Align2::LEFT_CENTER, label, egui::FontId::proportional(12.), pal().text);
+    p.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1., pal().border.gamma_multiply(0.6)));
 }

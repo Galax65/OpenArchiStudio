@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<title>LibraryFolder</title>
+<g transform="translate(0.75 0.75) scale(0.9375)" fill="none" stroke="#353535" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3,5 9,5 11,7 21,7 21,20 3,20 Z"/>
+<path d="M3,10 21,10"/>
+</g>
+</svg>

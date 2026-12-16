@@ -1,4 +1,8 @@
 object("Flush Door", "door")
+library_id("example.flush-door")
+localized_name("en", "Flush Door")
+localized_name("ru", "Гладкая дверь")
+localized_name("de", "Glatte Tür")
 Width = length(900)
 Height = length(2100)
 Frame = length(50)

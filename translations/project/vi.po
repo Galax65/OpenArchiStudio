@@ -1208,3 +1208,27 @@ msgstr "không gian"
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "TỶ LỆ NHƯ GHI CHÚ"
+
+msgid "Coffee Table"
+msgstr "Bàn trà"
+
+msgid "Bench"
+msgstr "Ghế dài"
+
+msgid "Stool"
+msgstr "Ghế đẩu"
+
+msgid "Bookcase"
+msgstr "Kệ sách"
+
+msgid "Bedside Table"
+msgstr "Tủ đầu giường"
+
+msgid "Glazed Door"
+msgstr "Cửa đi kính"
+
+msgid "Panel Door"
+msgstr "Cửa đi pa nô"
+
+msgid "Divided Window"
+msgstr "Cửa sổ chia ô"

@@ -1208,3 +1208,27 @@ msgstr ""
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "SKALA WEDŁUG OZNACZEŃ"
+
+msgid "Coffee Table"
+msgstr "Stolik kawowy"
+
+msgid "Bench"
+msgstr "Ławka"
+
+msgid "Stool"
+msgstr "Taboret"
+
+msgid "Bookcase"
+msgstr "Regał na książki"
+
+msgid "Bedside Table"
+msgstr "Szafka nocna"
+
+msgid "Glazed Door"
+msgstr "Drzwi przeszklone"
+
+msgid "Panel Door"
+msgstr "Drzwi płycinowe"
+
+msgid "Divided Window"
+msgstr "Okno ze szprosami"

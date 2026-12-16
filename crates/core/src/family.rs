@@ -20,6 +20,7 @@ use crate::view3d::{P3, add, cross, dot, mul};
 
 pub mod annotation;
 mod bounds;
+mod catalog;
 pub mod clipboard;
 pub mod constraints;
 pub mod forms;
@@ -1359,6 +1360,10 @@ impl TryFrom<FormIn> for Form {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Family {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub library_id: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub localized_names: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<crate::adaptive::Definition>,
     #[serde(default)]
@@ -1478,6 +1483,8 @@ pub struct Family {
 impl Default for Family {
     fn default() -> Family {
         Family {
+            library_id: String::new(),
+            localized_names: BTreeMap::new(),
             adaptive: None,
             category: Category::default(),
             scale_with_view: true,
@@ -4031,7 +4038,14 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, Family> 
     ));
     families.extend(hosted_library(language));
     families.extend(crate::fixtures::library(language));
-    families.into_iter().filter_map(|(name, v)| serde_json::from_value(v).ok().map(|f| (name, f))).collect()
+    families
+        .into_iter()
+        .filter_map(|(name, v)| {
+            let mut f: Family = serde_json::from_value(v).ok()?;
+            f.identify(language, &name);
+            Some((name, f))
+        })
+        .collect()
 }
 
 /// The doors and windows a new project starts with, in `language`: a single door, a double door, a sliding door, a

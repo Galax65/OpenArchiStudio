@@ -161,6 +161,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
     )?;
     let m = &s.model;
     let family = string(c, p, "family")?.ok_or_else(|| bad(c, "`family` is required; `inspect` lists the families"))?;
+    let family = m.library_key(&family)?.map(str::to_owned).unwrap_or(family);
     let f = m.families.get(&family).ok_or_else(|| {
         let names: Vec<&str> = m.families.keys().map(String::as_str).collect();
         bad(c, format!("family `{family}` doesn't exist (there are: {})", names.join(", ")))

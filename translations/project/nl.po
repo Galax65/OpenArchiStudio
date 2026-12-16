@@ -1208,3 +1208,27 @@ msgstr "ruimtelijk"
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "SCHAAL ZOALS AANGEGEVEN"
+
+msgid "Coffee Table"
+msgstr "Salontafel"
+
+msgid "Bench"
+msgstr "Zitbank"
+
+msgid "Stool"
+msgstr "Kruk"
+
+msgid "Bookcase"
+msgstr "Boekenkast"
+
+msgid "Bedside Table"
+msgstr "Nachtkastje"
+
+msgid "Glazed Door"
+msgstr "Glasdeur"
+
+msgid "Panel Door"
+msgstr "Paneeldeur"
+
+msgid "Divided Window"
+msgstr "Roederaam"

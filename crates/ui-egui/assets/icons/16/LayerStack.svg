@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<title>LayerStack</title>
+<g transform="translate(0.75 0.75) scale(0.9375)" fill="none" stroke="#353535" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+<path d="M2,8 12,3 22,8 12,13 Z"/>
+<path d="M2,12 12,17 22,12"/>
+<path d="M2,16 12,21 22,16"/>
+</g>
+</svg>

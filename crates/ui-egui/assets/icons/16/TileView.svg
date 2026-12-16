@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<title>TileView</title>
+<g transform="translate(0.75 0.75) scale(0.9375)" fill="none" stroke="#353535" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3,3 10,3 10,10 3,10 Z"/>
+<path d="M3,14 10,14 10,21 3,21 Z"/>
+<path d="M14,3 21,3 21,10 14,10 Z"/>
+<path d="M14,14 21,14 21,21 14,21 Z"/>
+</g>
+</svg>

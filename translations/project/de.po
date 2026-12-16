@@ -1207,3 +1207,27 @@ msgstr ""
 #: crates/core/src/sheet.rs:618
 #~ msgid "SCALE AS INDICATED"
 #~ msgstr "MASSSTAB WIE ANGEGEBEN"
+
+msgid "Coffee Table"
+msgstr "Couchtisch"
+
+msgid "Bench"
+msgstr "Sitzbank"
+
+msgid "Stool"
+msgstr "Hocker"
+
+msgid "Bookcase"
+msgstr "Bücherregal"
+
+msgid "Bedside Table"
+msgstr "Nachttisch"
+
+msgid "Glazed Door"
+msgstr "Glastür"
+
+msgid "Panel Door"
+msgstr "Kassettentür"
+
+msgid "Divided Window"
+msgstr "Sprossenfenster"

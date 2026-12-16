@@ -3217,7 +3217,18 @@ impl BimApp {
             })
             .flat_map(|(f, x)| x.types.keys().map(move |t| (f.clone(), t.clone())))
             .collect();
-        let label = |(f, t): &(String, String)| format!("{f}: {t}");
+        let display =
+            |key: &str| model.families.get(key).map(|f| crate::objects::alias(f, key).to_owned()).unwrap_or_else(|| key.to_owned());
+        // The selector commits the original key. Disambiguate two independent
+        // parts with identical translations before computing the chosen pair.
+        let mut frequency = BTreeMap::<String, usize>::new();
+        for (key, f) in model.families.iter() {
+            *frequency.entry(crate::objects::alias(f, key).to_owned()).or_default() += 1;
+        }
+        let label = |(f, t): &(String, String)| {
+            let title = display(f);
+            if frequency.get(&title).copied().unwrap_or_default() > 1 { format!("{title} [{f}]: {t}") } else { format!("{title}: {t}") }
+        };
         let picked_pair = if category == "component" {
             self.component_type()
         } else if annotation.is_some() {
@@ -3260,7 +3271,7 @@ impl BimApp {
             _ => lang::category(category, false),
         };
         let (family, below) = match &picked_pair {
-            Some((f, t)) => (f.clone(), Some(t.clone())),
+            Some((f, t)) => (display(f), Some(t.clone())),
             None => (family, current.clone()),
         };
         let first = if below.is_some() { rect.top() + 16.0 } else { rect.center().y };
