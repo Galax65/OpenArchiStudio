@@ -31,7 +31,7 @@ fn labelled(key: &'static str, label: &str, shown: &str, th: &Theme, on_press: i
 }
 
 pub(super) fn project_files(title: &str) -> FileDialogOptions {
-    FileDialogOptions { title: title.to_string(), ..Default::default() }.filter("BIMCraft", &["bimc", "bimcraft", "bimt", "ifc"])
+    FileDialogOptions { title: title.to_string(), ..Default::default() }.filter("OpenArchiStudio", &["bimc", "bimcraft", "bimt", "ifc"])
 }
 
 /// Open: the system's dialog asks which project, and the method the answer runs opens it.

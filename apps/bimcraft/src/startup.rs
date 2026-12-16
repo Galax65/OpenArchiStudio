@@ -160,7 +160,7 @@ pub fn tell(language: Lang, what: &str, files: Option<&Files>) {
     if cfg!(windows) {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title(word(ui_msg!("BIMCraft couldn't start")).replace("BIMCraft", "OpenArchiStudio"))
+            .set_title(word(ui_msg!("OpenArchiStudio couldn't start")))
             .set_description(body)
             .show();
     }

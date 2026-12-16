@@ -119,7 +119,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             layer,
             "profile",
             t("Profile"),
-            pairs(&[("BIMCraft", "bimcraft"), ("Rev", "rev")]),
+            pairs(&[("OpenArchiStudio", "bimcraft"), ("Rev", "rev")]),
             profile,
             Choice::Profile,
             d.open == Some(Choice::Profile),

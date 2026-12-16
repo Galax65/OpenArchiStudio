@@ -62,7 +62,7 @@ fn read_within(src: &mut dyn Source, size: u64, f: &mut impl FnMut(Raw) -> Resul
     let u64_at = |i: usize| bytes.get(i..i + 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes).ok_or_else(short);
     let major = u32_at(8)?;
     if major != 1 {
-        return Err(format!("it's E57 version {major}; BIMCraft reads version 1"));
+        return Err(format!("it's E57 version {major}; OpenArchiStudio reads version 1"));
     }
     let page = u64_at(40)?;
     if page != PAGE {
@@ -75,7 +75,7 @@ fn read_within(src: &mut dyn Source, size: u64, f: &mut impl FnMut(Raw) -> Resul
     let xml_len = usize::try_from(xml_len)
         .ok()
         .filter(|&n| n <= MAX_XML)
-        .ok_or_else(|| format!("its XML is {xml_len} bytes; BIMCraft reads up to {MAX_XML}"))?;
+        .ok_or_else(|| format!("its XML is {xml_len} bytes; OpenArchiStudio reads up to {MAX_XML}"))?;
     let file = Paged::new(src, size);
     let mut xml = Vec::new();
     file.take(file.logical(xml_at)?, xml_len, &mut xml)?;
@@ -83,7 +83,7 @@ fn read_within(src: &mut dyn Source, size: u64, f: &mut impl FnMut(Raw) -> Resul
     drop(xml);
     let Some(data3d) = root.child("data3D") else { return Err("it holds no scans (no data3D)".into()) };
     if data3d.children.len() > caps.scans {
-        return Err(format!("it holds {} scans; BIMCraft reads up to {}", data3d.children.len(), caps.scans));
+        return Err(format!("it holds {} scans; OpenArchiStudio reads up to {}", data3d.children.len(), caps.scans));
     }
     let mut taken = Taken { points: caps.points, sections: HashSet::new() };
     for (i, scan) in data3d.children.iter().enumerate() {
@@ -352,7 +352,7 @@ impl Pack {
                 }
                 int(scale, offset)
             }
-            t => Err(format!("its field <{}> is a {}, which BIMCraft doesn't read", node.name, t.unwrap_or("thing of no type"))),
+            t => Err(format!("its field <{}> is a {}, which OpenArchiStudio doesn't read", node.name, t.unwrap_or("thing of no type"))),
         }
     }
 
@@ -439,13 +439,13 @@ fn scan_points(
         return Err("its points aren't a CompressedVector".into());
     }
     if points.child("codecs").is_some_and(|c| !c.children.is_empty()) {
-        return Err("its points are packed by a codec BIMCraft doesn't know; E57 writes bit-packed ones".into());
+        return Err("its points are packed by a codec OpenArchiStudio doesn't know; E57 writes bit-packed ones".into());
     }
     let count = u64::try_from(points.integer("recordCount", -1)?).map_err(|_| "it doesn't say how many points it has")?;
     let at = u64::try_from(points.integer("fileOffset", -1)?).map_err(|_| "it doesn't say where its points are")?;
     let prototype = points.child("prototype").ok_or("its points have no prototype")?;
     if prototype.children.len() > caps.fields {
-        return Err(format!("its points have {} fields; BIMCraft reads up to {}", prototype.children.len(), caps.fields));
+        return Err(format!("its points have {} fields; OpenArchiStudio reads up to {}", prototype.children.len(), caps.fields));
     }
     let mut streams = Vec::new();
     let mut names = Vec::new();

@@ -65,7 +65,7 @@ fn a_check_that_finds_nothing_or_fails_says_so_in_the_status_bar() {
     app.attach_updater(offer("v0.4.0", None), None);
     app.updater_check_now();
     assert_eq!(app.poll_updater(), (true, false));
-    assert_eq!(app.message.as_deref(), Some("BIMCraft 0.4.0 is up to date."));
+    assert_eq!(app.message.as_deref(), Some("OpenArchiStudio 0.4.0 is up to date."));
     assert!(app.updater_banner().is_none());
 
     let mut app = App::sample();

@@ -1,3 +1,5 @@
+<img src="assets/app-icon/openarchistudio.svg" alt="" width="96" height="96">
+
 # OpenArchiStudio
 
 Локальный форк BIMCraft для архитектурного проектирования. В основу вошли русская локализация, рабочее пространство Archicad с навигатором, его горячие клавиши и экспериментальный импорт PLN.

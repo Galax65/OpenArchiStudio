@@ -129,7 +129,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Open"),
         "{path, as_template?, discard_current?} a .bimc project (and the .bimcraft of earlier versions), or an .ifc read into a new one, as \
          large as the memory the machine has free allows (8 times a project's size, 14 times an IFC's; without the apps' meter, under 256 \
-         and 512 MiB) (its `elements` by category, `generic` the components of IFC classes BIMCraft has no element for, `skipped` what was \
+         and 512 MiB) (its `elements` by category, `generic` the components of IFC classes OpenArchiStudio has no element for, `skipped` what was \
          left out and why). The current project is saved to its own file first when it has unsaved changes (one that has never been \
          saved is refused unless `discard_current: true`), and the reply says where in `saved_current`. A .bimt template, or any \
          project with `as_template: true`, is read and let go: its content is a new project with no file, so `save` needs a `path` and \
@@ -905,7 +905,7 @@ pub static ALL: &[Command] = &[
          Update to Face): the walls on its edges, as tall as it is, a floor and a roof on its top face. The ones of `mass`, or the \
          `ids` given, or every one in the project; what was done to them since (their type, a roof's slope) stays. A face that \
          is gone (a footprint with fewer corners) refuses the lot and says which; a deleted mass's are ordinary elements. Revit \
-         has no default shortcut for it: UF is BIMCraft's. The reply has `updated` and `unchanged`",
+         has no default shortcut for it: UF is OpenArchiStudio's. The reply has `updated` and `unchanged`",
         update_by_face,
     ),
     edit(
@@ -914,7 +914,7 @@ pub static ALL: &[Command] = &[
         &["MH"],
         "{view?, show?} hides the masses in a view if it shows them, shows them if it hides them (or as `show`, a yes or no, \
          says): the `mass` category of `graphics {hide|show}`, in one step. The reply has `shown` and `hidden`, the categories \
-         the view hides. Revit's Show Mass has no default shortcut; MH is BIMCraft's",
+         the view hides. Revit's Show Mass has no default shortcut; MH is OpenArchiStudio's",
         show_mass,
     ),
     edit(
@@ -1100,7 +1100,7 @@ pub static ALL: &[Command] = &[
                  and `ids` are members (none: the whole project); `categories` names some of beam, column, structuralcolumn, footing, stripfooting \
                  and floor. `by` is a project parameter's name: each level and category is split by its value (up to 1,000 values), so \
                  cast-in-place, precast and the rest are told apart. Bars that name no host are a line of their own on their level, so the steel \
-                 is the steel list's. The rules are BIMCraft's own and are written in the notes: a beam is counted between its concrete columns' faces \
+                 is the steel list's. The rules are OpenArchiStudio's own and are written in the notes: a beam is counted between its concrete columns' faces \
                  and loses the thickness of a structural floor on each side that floor covers; a column stops at the floor over it; a floor's forms \
                  are its soffit net of what carries it and its free edges. A steel section is weighed under Weight and is not here. `path` writes \
                  the rows as a .csv or an .xlsx workbook. Reads the project; changes nothing. Returns rows (level, category, value with `by`, \
@@ -1322,7 +1322,7 @@ pub static ALL: &[Command] = &[
         "{base?: [x,y,z], survey?: [x,y,z], move?: point|system, acquire?: link or CAD id, reset?: true} the project's \
          coordinates. `reset` puts the active location back on the internal origin (shared coordinates the file's own) and both \
          points on it, and pins every link placed by base points or shared coordinates by hand where it stands, so none moves. `acquire` takes \
-         the shared coordinates of a link (its id; a BIMCraft project or an IFC file) or of a CAD drawing placed in the \
+         the shared coordinates of a link (its id; an OpenArchiStudio project or an IFC file) or of a CAD drawing placed in the \
          project (its coordinates taken for the map's) where it stands now, as Revit's Acquire Coordinates: this project's active \
          location is solved so that the link's origin has the link's map coordinates here and its true north agrees. Without parameters, reports them: the \
          internal origin, the Project Base Point and the Survey Point, each `internal` (the file's own mm, where geometry is) and \
@@ -1769,8 +1769,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Text Types"),
         &[],
         "{name?, font?, size?, bold?, italic?, underline?, width_factor?, color?, border?, border_offset?, border_pen?, \
-         like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one BIMCraft carries \
-         (IBM Plex Sans, IBM Plex Mono, BIMCraft Lettering: single-stroke capitals); Arial, the default, letters on any system \
+         like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
+         (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
          (where it isn't installed, Liberation Sans, Arimo, Helvetica or the like stands in, else IBM Plex Sans), and a font a \
          file names that this system hasn't is stood in for likewise. Its capitals' height on paper (`size`, mm, 2.5 for a new \
          one), bold, italic and underlined or not (a family's own bold and italic faces where it has them), `width_factor` (1: \
@@ -1910,7 +1910,7 @@ pub static ALL: &[Command] = &[
          inches), `symbol` none|triangle|rectangle|annotation_family (rectangle puts the label in a rectangular frame, as \
          Ukrainian drawings mark a level; annotation_family uses `heading.family`), `symbol_size` (5), `heading` \
          {family?, type?, offset?, params?, bindings?, text_offset?, \
-         label?}, and its text's `font` (BIMCraft Lettering), `text_size` (2.0), `bold`, `italic`, `underline`, \
+         label?}, and its text's `font` (OpenArchiStudio Lettering), `text_size` (2.0), `bold`, `italic`, `underline`, \
          `width_factor` (1) and `text_color`. A new one starts as `like` says, else as the default. A \
          project starts with `Spot Elevation`. `rename` renames it, its spot elevations following; `delete` takes it away \
          while none is of it. Without `name`, it lists every type and the system's fonts. Under a built-in technical standard \
@@ -1924,7 +1924,7 @@ pub static ALL: &[Command] = &[
         "{name?, like?, rename?, delete?: true, …values} a level type of the project's: `units` (mm, cm, m, in, ft, ft-in; \
          null for the project's), `decimals` (0 to 6; null for the project's precision; not in inches or feet and inches), \
          `show_name` (true), `symbol` none|triangle|circle|annotation_family, `symbol_size` (5), `heading` {family?, type?, offset?, \
-         params?, bindings?, text_offset?, label?}, and its text's `font` (BIMCraft Lettering), `text_size` (2.0), \
+         params?, bindings?, text_offset?, label?}, and its text's `font` (OpenArchiStudio Lettering), `text_size` (2.0), \
          `bold`, `italic`, `underline`, `width_factor` (1) and `text_color`. A new one starts as `like` says, else as \
          the default. A project starts with `Level Head`. `rename` renames it, its levels following; `delete` takes it away \
          while no level is of it. Without `name`, it lists every type and the system's fonts. Under a built-in technical \
@@ -1940,7 +1940,7 @@ pub static ALL: &[Command] = &[
          `end_family` {family, type?, offset?, params?, bindings?} when that end is annotation_family, `heading` \
          {family?, type?, offset?, params?, bindings?, text_offset?, label?}, `numbering` {mode manual|auto, style \
          arabic|cyrillic_upper, next?, prefix?, suffix?, separator?, exclude?}, and \
-         its text's `font` (BIMCraft Lettering), `text_size`, `bold`, `italic`, `underline`, `width_factor` and \
+         its text's `font` (OpenArchiStudio Lettering), `text_size`, `bold`, `italic`, `underline`, `width_factor` and \
          `text_color`. A new one starts as `like` says, else as the default. A project starts with `Section Head`. \
          `rename` renames it, its sections following; `delete` takes it away while none is of it. Without `name`, it \
          lists every type and the system's fonts. Under a built-in technical standard its section types are read-only: \
@@ -1954,7 +1954,7 @@ pub static ALL: &[Command] = &[
         "{name?, like?, rename?, delete?: true, …values} an elevation type of the project's: `marker` \
          circle_flag|arrow|annotation_family|none, `heading` {family?, type?, offset?, params?, bindings?, text_offset?, \
          label?}, `numbering` {mode manual|auto, \
-         style arabic|cyrillic_upper, next?, prefix?, suffix?, separator?, exclude?}, and its text's `font` (BIMCraft \
+         style arabic|cyrillic_upper, next?, prefix?, suffix?, separator?, exclude?}, and its text's `font` (OpenArchiStudio \
          Lettering), `text_size`, `bold`, `italic`, `underline`, `width_factor` and `text_color`. A new one starts as \
          `like` says, else as the default. A project starts with `Elevation Head`. `rename` renames it, its elevations \
          following; `delete` takes it away while none is of it. Without `name`, it lists every type and the system's fonts. Under a built-in technical standard its elevation types are read-only: \
@@ -2274,7 +2274,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Standard Colors"),
         &[],
         "{action?: list|create|import|remove, collection?, search?, code?, name?, file?, source?, replace?, path?} collections of named \
-         colours, as near as a screen comes: `RAL` (RAL Classic, the default) and `CSS` ship with BIMCraft, and each says its `source`. \
+         colours, as near as a screen comes: `RAL` (RAL Classic, the default) and `CSS` ship with OpenArchiStudio, and each says its `source`. \
          `list` (the default) gives a collection's colours, those whose code or name holds every word of `search`, and the \
          `collections` there are. `create` (the default given a `code`) makes a material of colour `code`, solid on its surfaces and \
          where it is cut, named `RAL 3020 Traffic red` or `name`; one of that name already there is left as it is (`created` false). \
@@ -2311,7 +2311,7 @@ pub static ALL: &[Command] = &[
          Revit's tab-separated layout (versions 2 and 1 read, 2 written), listing groups and in them parameters, each a GUID, a \
          name, a data type, a description, whether it is `visible` and whether the user may change it (`modifiable`). `list` \
          (the default) reads it: its `version`, its groups (`id`, `name`) and each one's `parameters` (`guid`, `name`, `kind` — \
-         null for a data type BIMCraft has no kind for, which is listed and kept but can't be loaded — `datatype` as written, `of` \
+         null for a data type OpenArchiStudio has no kind for, which is listed and kept but can't be loaded — `datatype` as written, `of` \
          for a family type, `description`, `visible`, `modifiable`, the `line` it is on, and the project's `families` holding \
          it). `create` writes an empty file (refused over one there unless `replace`). `add_group` adds a `group`, named. `add` \
          adds parameter `name` of `kind` to an existing `group`, with a new GUID unless `guid` is given, a family type with `of`, \
@@ -2475,7 +2475,7 @@ pub static ALL: &[Command] = &[
     other(
         "classification_systems",
         ui_msg!("Classification Systems"),
-        "{system?: uniclass|omniclass|uniformat|masterformat|nbr15965|coclass|cci|nlsfb|cobie} the classification systems BIMCraft \
+        "{system?: uniclass|omniclass|uniformat|masterformat|nbr15965|coclass|cci|nlsfb|cobie} the classification systems OpenArchiStudio \
          knows: their tables, which parameters each fills, whether those are each element's or each type's and why, how a code is \
          written; COBie's fields. No table is shipped: the user loads the edition they hold with `classification_table`. Also \
          answers the tables loaded and the parameters bound to them",
@@ -2600,7 +2600,7 @@ pub static ALL: &[Command] = &[
          shared_nested?: {name: project|family}, nest?: {path | definition, name?, overwrite?, shared_nested?}, nested?: [{name, family}], \
          delete_nested?: [names], nested_instances?: [...], nested_instance?: {id | guid?, family, type, host?, at?: [x, y], offset?, \
          angle?, visible?, visibility?, params?: {name: number | formula}}, delete_nested_instance?: [ids or GUIDs]} a family of \
-         the project's, BIMCraft's own parametric component: created, changed, read, or loaded from the .bimf file (or the .json of earlier versions) at `path` (a \
+         the project's, OpenArchiStudio's own parametric component: created, changed, read, or loaded from the .bimf file (or the .json of earlier versions) at `path` (a \
          family as `inspect` shows it, with its `name`). Without `name` it lists the project's families, each its category and \
          how many types, forms and symbols it has; with only a `name` it reads one — its definition, each of its types' \
          parameter values worked out, and `warnings` — and changes nothing: no undo step, no file. `dry_run` reads a change the \
@@ -2715,7 +2715,7 @@ pub static ALL: &[Command] = &[
          draws besides its forms, in its own axes, turned and moved (and mirrored) with the component or opening and hidden at \
          coarse detail: each one `line` (points), `arc` (degrees from +x counter-clockwise, up to a full turn), `text`, `dot` or \
          `fill`, one of them, with `visible` a yes/no parameter or formula and `color` the colour it draws in instead of the \
-         element's (a view's override of the element, its category or subcategory that sets a colour still wins). A `text` is lettered in BIMCraft's own strokes, capitals \
+         element's (a view's override of the element, its category or subcategory that sets a colour still wins). A `text` is lettered in OpenArchiStudio's own strokes, capitals \
          `height` mm tall, `at` the middle of the line of text vertically (`align` says whether `at` is where it starts, its \
          middle or its end); its anchor moves with the component but its letters always read upright, left to right, never \
          turned or mirrored; `{Parameter Name}` in its \
@@ -2906,7 +2906,7 @@ pub static ALL: &[Command] = &[
         "copy_to_clipboard",
         msg!("Copy to Clipboard"),
         "{ids: [id,…], view?} Revit's Copy to Clipboard (Ctrl+C): elements of any view (with the doors and windows of copied \
-         walls, a stair's railings) kept as text for `paste`, here or in another BIMCraft. `view` is the one they're copied in \
+         walls, a stair's railings) kept as text for `paste`, here or in another OpenArchiStudio. `view` is the one they're copied in \
          (a level's plan, a plan view, a section, an elevation, a sheet or a 3D view), which a paste by hand measures from. \
          Levels, sheets, viewports, views and schedules can't be copied and are left out. Returns {clipboard, count, left_out}; \
          the session keeps the text for a `paste` without `clipboard`",
@@ -2925,7 +2925,7 @@ pub static ALL: &[Command] = &[
         msg!("Paste"),
         &[],
         "{clipboard?, mode?, view?, at?: [x, y], by?: [dx, dy], levels?: [level,…], level?, views?: [view,…]} Revit's Paste \
-         (Ctrl+V) of what `copy_to_clipboard` kept (or the text `clipboard` gives, from another BIMCraft), into `view` (the open \
+         (Ctrl+V) of what `copy_to_clipboard` kept (or the text `clipboard` gives, from another OpenArchiStudio), into `view` (the open \
          one: a level's plan, a plan view, a section, an elevation, a sheet or a 3D view). `mode`: `manual` (Paste from \
          Clipboard, the default with `at` or `by`): moved `by`, or with its middle `at`, in the view's terms (a plan's x and y; a \
          section's along and up, the height taking model elements to the nearest level; a 3D view's x and y, with `level` the \
@@ -3588,13 +3588,13 @@ pub static ALL: &[Command] = &[
          rules?: {section: {rule: value, …}, …}, stairs?: {…}, reset?: true|section, save?: name, delete?: name, amend?: code, \
          create?: name, over?: code} the project's \
          building code for one discipline (architectural where none is named), apart from its technical standard, which is about \
-         drafting. A code is BIMCraft's (`data/codes/`) or one of the project's own; its rules are grouped in sections (`code_rules` \
+         drafting. A code is OpenArchiStudio's (`data/codes/`) or one of the project's own; its rules are grouped in sections (`code_rules` \
          lists them: stairs, ramps, rooms…; plumbing's fixtures, cold_water, drainage…). `set` chooses the base code and brings its \
          rules, unless `keep_rules` keeps the project's changes; `amendments` lays codes over it in the order given, the last \
          winning (a fire brigade's instruction over a standard, a member's document over its group's), each amending the base or \
          another amendment given. `rules` changes rules for the project (a state's or a city's numbers), each by its name in its \
          section, whole: a table is given whole; `stairs` is `rules.stairs`. With `amend` (one of the amendments held), `rules` \
-         and `reset` change that amendment instead: one of BIMCraft's becomes the project's copy under its name (reset whole, the \
+         and `reset` change that amendment instead: one of OpenArchiStudio's becomes the project's copy under its name (reset whole, the \
          library's again), and a rule set to null leaves it. `create` makes an empty amendment of the project's own over the \
          base (or the code `over` names), which `amendments` then chooses. The architectural stairs' rules, mm: `riser` and `going` a new stair starts with; \
          `riser_min`, `riser_max`, `going_min`, `going_max`; `step_min`, `step_max` (two risers and a going); `width_min`; \
@@ -3618,7 +3618,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Export Building Code"),
         "{path, discipline?, all?: bool, code?, name?} writes building codes as an XML file, to hand to another project or office: \
          the discipline's rules in force (base, amendments and the project's changes, each rule with its source), or the one \
-         `code` names, or with `all` the five disciplines' in one file; `name` is what the file calls it (a code BIMCraft has \
+         `code` names, or with `all` the five disciplines' in one file; `name` is what the file calls it (a code OpenArchiStudio has \
          needs another name to be read back). A <section> for each section, a <rule name value/> for each rule (mm), a table \
          as <rule name json/>",
         building_code_export,
@@ -4287,8 +4287,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Residential Load Points"),
         "{rooms?: [{name, area, perimeter, kind?: bath|kitchen|service|dry|veranda|other, points?}], alternative?, standard?} the lighting \
          and the general-use outlets (TUG) of a dwelling's rooms as NBR 5410:2004 item 9.5.2 asks. The numbers are the \
-         project's electrical code's `load_points` section (Manage > Building Codes, NBR 5410 in BIMCraft's codes; every row naming \
-         its source), as the project or an amendment changed them; `standard` names a set of BIMCraft's instead, and the answer gives `standard`, `standard_source`, `lighting_source` and \
+         project's electrical code's `load_points` section (Manage > Building Codes, NBR 5410 in OpenArchiStudio's codes; every row naming \
+         its source), as the project or an amendment changed them; `standard` names a set of OpenArchiStudio's instead, and the answer gives `standard`, `standard_source`, `lighting_source` and \
          each room's `source`. The rooms are `rooms` (`area` in m², \
          `perimeter` in millimetres, `points` the outlets the room has, the least it needs when absent) or, without it, the rooms of the \
          model, measured inside the walls' finish, with the power outlets and the luminaires that stand in each (the room a \
@@ -4311,8 +4311,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Check Residual-Current Protection"),
         "{circuits: [{name, points: [{place, kind, rating?, height?, outdoor?}], residual?, it_continuity?}], building?: residential|other, standard?} \
          which circuits NBR 5410:2004 asks additional protection by a high-sensitivity residual-current device (DR, 30 mA at most) \
-         for. The rules are the project's electrical code's `rcd` section (NBR 5410 in BIMCraft's codes, every rule naming its \
-         source), as the project or an amendment changed them; `standard` names a set of BIMCraft's instead, and the answer gives `standard`, `standard_source` and, \
+         for. The rules are the project's electrical code's `rcd` section (NBR 5410 in OpenArchiStudio's codes, every rule naming its \
+         source), as the project or an amendment changed them; `standard` names a set of OpenArchiStudio's instead, and the answer gives `standard`, `standard_source` and, \
          for each circuit, the `sources` of its `reasons`. A circuit's `points` are what it serves: `place` is bath (a place with a bathtub or a shower), external, kitchen (or \
          pantry-kitchen), laundry, service (service area), garage, wet (another wet internal area) or dry; `kind` is outlet, lighting or \
          fixed (another point of use); `rating` an outlet's rated current in A (32 A at most is covered; unknown, it is taken as covered), \
@@ -4331,9 +4331,9 @@ pub static ALL: &[Command] = &[
         ui_msg!("Check Bathroom Volumes"),
         "{fixture: {outline?: [[x, y], …], shower?: [x, y], floor?, rim?}, things: [{name?, kind, at: [x, y, z], ip?, class?, supply?, voltage?, rcd?, serving?}], public?, standard?} \
          which of the volumes around a bathtub or a shower each thing stands in, and whether it may stand there, as NBR 5410:2004 \
-         item 9.1 asks. The numbers are the project's electrical code's `bath_volumes` section (NBR 5410 in BIMCraft's codes, every \
+         item 9.1 asks. The numbers are the project's electrical code's `bath_volumes` section (NBR 5410 in OpenArchiStudio's codes, every \
          volume and every thing it allows naming its source), as the project or an amendment changed them; `standard` names a set of \
-         BIMCraft's instead. `fixture` is the \
+         OpenArchiStudio's instead. `fixture` is the \
          tub, tray or recess in plan (`outline`, mm) or the outlet of a shower with no tray (`shower`), `floor` the level one stands on \
          (mm, 0 by default) and `rim` the tub's rim above it (mm, 0 by default). Volume 0 is the inside up to the rim (none for a shower \
          with no tray); 1 over it up to 2.25 m (0.6 m round a shower with no tray); 2 out 0.60 m more, up to 3 m, so over volume 1 \
@@ -6337,9 +6337,10 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let budget = budget.watched(progress.clone());
     let most = budget.left().unwrap_or(MAX_FILE);
     stage(ui_msg!("Unpacking the project"));
-    let text = crate::bimc::unpack(bytes, most).map_err(|e| bad(c, format!("{} is not a BIMCraft project: {e}", path.display())))?;
+    let text =
+        crate::bimc::unpack(bytes, most).map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
     let (mut m, left_out) = Model::read_within(&text, &budget).map_err(|e| match budget.check() {
-        Ok(()) => bad(c, format!("{} is not a BIMCraft project: {e}", path.display())),
+        Ok(()) => bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())),
         Err(_) => bad(c, format!("{}: {e}", path.display())),
     })?;
     drop(text);
@@ -12350,14 +12351,14 @@ fn read_dxf_file(s: &Session, path: &str) -> Result<(Vec<u8>, Vec<String>), Stri
         "dwg" => {
             let Some(read) = &s.dwg else {
                 return Err(format!(
-                    "{}: this BIMCraft has no DWG reader built in; save it as DXF (any version, ASCII) from the program that \
+                    "{}: this OpenArchiStudio has no DWG reader built in; save it as DXF (any version, ASCII) from the program that \
                      made it, or convert it with a DWG to DXF converter, and bring that in",
                     full.display()
                 ));
             };
             return read(&full).map_err(|e| format!("{}: {e}", full.display()));
         }
-        other => return Err(format!("{}: a .{other} file isn't a CAD drawing BIMCraft reads; it reads DXF", full.display())),
+        other => return Err(format!("{}: a .{other} file isn't a CAD drawing OpenArchiStudio reads; it reads DXF", full.display())),
     }
     let len = std::fs::metadata(&full).map_err(|e| format!("{}: {e}", full.display()))?.len();
     if len > crate::dxf::MAX_BYTES as u64 {
@@ -16190,7 +16191,7 @@ fn fetch_osm(s: &mut Session, p: &Value) -> R {
     let Some(geo) = s.geo.clone() else {
         return Err(bad(
             c,
-            "this BIMCraft has no network access built in: fetch the Overpass JSON elsewhere (Overpass Turbo, or the desktop app) and \
+            "this OpenArchiStudio has no network access built in: fetch the Overpass JSON elsewhere (Overpass Turbo, or the desktop app) and \
              give it to `import_osm` as `data`",
         ));
     };
@@ -24254,7 +24255,7 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
             let name = string(c, p, "name")?.ok_or_else(|| bad(c, "`name` is required: the parameter's"))?;
             let kind: crate::family::Kind = match p.get("kind") {
                 v if absent(v) => return Err(bad(c, "`kind` is required: what the parameter holds")),
-                Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad(c, format!("`kind` is none BIMCraft has: {v}")))?,
+                Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad(c, format!("`kind` is none OpenArchiStudio has: {v}")))?,
                 None => return Err(bad(c, "`kind` is required")),
             };
             let of = category()?;
@@ -24335,7 +24336,7 @@ fn shared_parameters(s: &mut Session, p: &Value) -> R {
                     return Err(bad(
                         c,
                         format!(
-                            "{}shared parameter `{}` is a family type of a category the file doesn't say one BIMCraft knows (`{}`): \
+                            "{}shared parameter `{}` is a family type of a category the file doesn't say one OpenArchiStudio knows (`{}`): \
                              give `of`",
                             def.at(),
                             def.name,
@@ -30054,7 +30055,7 @@ fn custom_standard_import(s: &mut Session, p: &Value) -> R {
     let mut definition: crate::standards::StandardDefinition = if value.get("standard").is_some() {
         let format = value.get("format").and_then(Value::as_str).unwrap_or_default();
         if format != "bimcraft-standard" {
-            return Err(bad(c, format!("{path} isn't a BIMCraft standard file: its format is `{format}`")));
+            return Err(bad(c, format!("{path} isn't an OpenArchiStudio standard file: its format is `{format}`")));
         }
         serde_json::from_value(value.get("standard").cloned().unwrap_or_default()).map_err(|e| bad(c, format!("{path}: {e}")))?
     } else {

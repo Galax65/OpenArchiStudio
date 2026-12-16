@@ -74,7 +74,7 @@ impl App {
         let changed = self.updater_banner() != before;
         let said = match note {
             None => return (changed, false),
-            Some(Note::UpToDate) => tf("BIMCraft {} is up to date.", &[&current]),
+            Some(Note::UpToDate) => tf("OpenArchiStudio {} is up to date.", &[&current]),
             Some(Note::CheckFailed(e)) => tf("Couldn't check for updates: {}", &[&e]),
             Some(Note::DownloadFailed(e)) => tf("Couldn't download the update: {}", &[&e]),
             Some(Note::InstallFailed(e)) => tf("Couldn't install the update: {}", &[&e]),

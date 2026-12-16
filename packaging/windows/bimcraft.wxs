@@ -28,7 +28,7 @@
 
     <!-- Windows Installer writes the icon to a file named after its Id, and the shell only reads an icon
          from a file named .ico or .exe: without the extension, the shortcuts showed no icon. -->
-    <Icon Id="BIMCraftIcon.ico" SourceFile="assets\app-icon\bimcraft.ico" />
+    <Icon Id="BIMCraftIcon.ico" SourceFile="assets\app-icon\openarchistudio.ico" />
     <Property Id="ARPPRODUCTICON" Value="BIMCraftIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/IPedrax/BIMCraft" />
     <Property Id="ARPURLUPDATEINFO" Value="https://github.com/IPedrax/BIMCraft/releases" />

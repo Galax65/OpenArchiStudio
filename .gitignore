@@ -1,4 +1,5 @@
 /target
+/packaging/node_modules/
 # The sample plugin's own build, and any other nested crate's.
 target/
 .compliance/

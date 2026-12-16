@@ -41,7 +41,12 @@ const TAB: usize = 4;
 /// The font a new text type has: on Windows and macOS, Arial itself; elsewhere, what stands in for it.
 pub const ARIAL: &str = "Arial";
 /// Our single-stroke lettering.
-pub const LETTERING: &str = "BIMCraft Lettering";
+pub const LETTERING: &str = "OpenArchiStudio Lettering";
+
+/// Older projects store the original family name in their text and annotation styles.
+pub(crate) fn is_lettering(name: &str) -> bool {
+    name.eq_ignore_ascii_case(LETTERING) || name.eq_ignore_ascii_case("BIMCraft Lettering")
+}
 pub const SANS: &str = "IBM Plex Sans";
 pub const MONO: &str = "IBM Plex Mono";
 /// The fonts every BIMCraft has.
@@ -112,7 +117,10 @@ pub fn resolve(font: &str, bold: bool, italic: bool) -> Face {
 /// else the first of its stand-ins the system has, else Plex Sans.
 pub fn resolve_in(index: &system::Index, font: &str, bold: bool, italic: bool) -> Face {
     let name = font.trim();
-    for (n, source) in [(LETTERING, Source::Lettering), (SANS, Source::Sans), (MONO, Source::Mono)] {
+    if is_lettering(name) {
+        return Face::bundled(Source::Lettering, bold, italic);
+    }
+    for (n, source) in [(SANS, Source::Sans), (MONO, Source::Mono)] {
         if name.eq_ignore_ascii_case(n) {
             return Face::bundled(source, bold, italic);
         }
@@ -150,6 +158,9 @@ pub fn known(name: &str) -> Option<String> {
 
 pub fn known_in(index: &system::Index, name: &str) -> Option<String> {
     let name = name.trim();
+    if is_lettering(name) {
+        return Some(LETTERING.to_string());
+    }
     if let Some(b) = BUNDLED.iter().find(|b| b.eq_ignore_ascii_case(name)) {
         return Some(b.to_string());
     }

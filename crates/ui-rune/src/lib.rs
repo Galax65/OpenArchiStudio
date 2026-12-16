@@ -65,7 +65,7 @@ pub mod worker;
 use rune::AppSpec;
 
 /// The window's title and size, points.
-pub const TITLE: &str = "BIMCraft";
+pub const TITLE: &str = "OpenArchiStudio";
 pub const SIZE: (f32, f32) = (1280.0, 800.0);
 
 /// The state the window opens with: the arguments Rune did not take, which `run` has checked (`cli::parse`), and the project they ask for.

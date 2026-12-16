@@ -133,8 +133,8 @@ msgid "1 page"
 msgstr "1 страница"
 
 #: crates/ui-egui/src/classification.rs:375
-msgid "1. Load the tables you hold, from their .csv or .xlsx. BIMCraft ships none."
-msgstr "1. Загрузите свои таблицы из файлов .csv или .xlsx. В комплект BIMCraft они не входят."
+msgid "1. Load the tables you hold, from their .csv or .xlsx. OpenArchiStudio ships none."
+msgstr "1. Загрузите свои таблицы из файлов .csv или .xlsx. В комплект OpenArchiStudio они не входят."
 
 #: crates/ui-egui/src/classification.rs:444
 msgid "2. Make its parameters in the project."
@@ -279,12 +279,12 @@ msgid "A / puts it inside another: Issue/PDF"
 msgstr "Знак / создаёт вложенную папку, например Выпуск/PDF"
 
 #: crates/ui-egui/src/start.rs:391
-msgid "A BIMCraft project or an IFC file."
-msgstr "Проект BIMCraft или файл IFC."
+msgid "A project or an IFC file."
+msgstr "Проект или файл IFC."
 
 #: crates/ui-egui/src/start.rs:389
-msgid "A BIMCraft project, an IFC or a Revit file."
-msgstr "Проект BIMCraft, файл IFC или Revit."
+msgid "A project, an IFC or a Revit file."
+msgstr "Проект, файл IFC или Revit."
 
 #: crates/ui-rune/src/app/types.rs:274
 msgid "A Framing System type needs a Framing Rule."
@@ -431,7 +431,7 @@ msgstr "Перетаскивайте карту левой, средней ил�
 
 #: crates/ui-egui/src/start.rs:421
 msgid "A family file, to edit."
-msgstr "Файл семейства для редактирования."
+msgstr "Редактировать файл семейства."
 
 #: crates/ui-egui/src/editor/clipboard.rs:156
 msgid "A family has one level, Ref. Level, which what is copied is on already: use Aligned to Same Place."
@@ -664,8 +664,8 @@ msgstr "Получив разрешение на обновление, плаг�
 
 #: crates/ui-egui/src/plugins.rs:615
 #: crates/ui-rune/src/discipline/plugins.rs:87
-msgid "A plugin is a folder with plugin.json and its module; BIMCraft runs its functions in a sandbox, through commands."
-msgstr "Плагин представляет собой папку с файлом plugin.json и модулем. BIMCraft выполняет его функции по команде в изолированной среде."
+msgid "A plugin is a folder with plugin.json and its module; OpenArchiStudio runs its functions in a sandbox, through commands."
+msgstr "Плагин представляет собой папку с файлом plugin.json и модулем. OpenArchiStudio выполняет его функции по команде в изолированной среде."
 
 #: crates/ui-egui/src/railingtype.rs:354
 msgid "A post always stands on the floor or the stair. A baluster can also stand on a rail."
@@ -1800,7 +1800,7 @@ msgstr "Пустое сочетание"
 #: crates/ui-egui/src/project_templates.rs:225
 #: crates/ui-egui/src/start.rs:384
 msgid "An empty project to model in."
-msgstr "Пустой проект для моделирования."
+msgstr "Пустой проект."
 
 #: crates/ui-egui/src/editor/shape_handles.rs:115
 #: crates/ui-rune/src/family/handles/shape.rs:77
@@ -2306,8 +2306,8 @@ msgid "Asking the host to let you in. Read out these digits: the host lets you i
 msgstr "Запрос отправлен организатору. Продиктуйте ему цифры. Он разрешит вход только при совпадении: {}"
 
 #: crates/ui-egui/src/updates.rs:128
-msgid "Asks to save first if there are unsaved changes, then closes BIMCraft, installs the update and starts it again."
-msgstr "Если в проекте есть несохранённые изменения, предложит сохранить их, затем закроет BIMCraft, установит обновление и снова запустит приложение."
+msgid "Asks to save first if there are unsaved changes, then closes OpenArchiStudio, installs the update and starts it again."
+msgstr "Если в проекте есть несохранённые изменения, предложит сохранить их, затем закроет OpenArchiStudio, установит обновление и снова запустит приложение."
 
 #: crates/core/src/commands.rs:247
 #: crates/ui-egui/src/asset_manager.rs:152
@@ -2529,21 +2529,21 @@ msgstr "Замечания BCF"
 
 #: crates/ui-egui/src/manage_links.rs:16
 #: crates/ui-rune/src/messages.rs:37
-msgid "BIMCraft"
-msgstr "BIMCraft"
+msgid "OpenArchiStudio"
+msgstr "OpenArchiStudio"
 
 #: crates/ui-egui/src/asset_manager.rs:286
 #: crates/ui-egui/src/asset_manager.rs:294
-msgid "BIMCraft assets"
-msgstr "Ресурсы BIMCraft"
+msgid "OpenArchiStudio assets"
+msgstr "Ресурсы OpenArchiStudio"
 
 #: crates/ui-egui/src/pyaddins.rs:226
-msgid "BIMCraft can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
-msgstr "Имя «{}» недопустимо в папке скриптов BIMCraft. Используйте буквы, цифры, пробелы, _ и -."
+msgid "OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -."
+msgstr "Имя «{}» недопустимо в папке скриптов OpenArchiStudio. Используйте буквы, цифры, пробелы, _ и -."
 
 #: apps/bimcraft/src/startup.rs:163
-msgid "BIMCraft couldn't start"
-msgstr "Не удалось запустить BIMCraft"
+msgid "OpenArchiStudio couldn't start"
+msgstr "Не удалось запустить OpenArchiStudio"
 
 #: crates/ui-egui/src/editor.rs:1957
 #: crates/ui-egui/src/editor.rs:2149
@@ -2554,69 +2554,69 @@ msgstr "Не удалось запустить BIMCraft"
 #: crates/ui-rune/src/ui/family/window.rs:53
 #: crates/ui-rune/src/ui/revit.rs:46
 #: crates/ui-rune/src/ui/start.rs:69
-msgid "BIMCraft family"
-msgstr "Семейство BIMCraft"
+msgid "OpenArchiStudio family"
+msgstr "Семейство OpenArchiStudio"
 
 #: crates/ui-egui/src/lib.rs:5157
-msgid "BIMCraft project"
-msgstr "Проект BIMCraft"
+msgid "OpenArchiStudio project"
+msgstr "Проект OpenArchiStudio"
 
 #: crates/ui-egui/src/links.rs:58
-msgid "BIMCraft project or IFC"
-msgstr "Проект BIMCraft или IFC"
+msgid "OpenArchiStudio project or IFC"
+msgstr "Проект OpenArchiStudio или IFC"
 
 #: crates/ui-egui/src/lib.rs:5410
-msgid "BIMCraft project, IFC or Revit"
-msgstr "Проект BIMCraft, IFC или Revit"
+msgid "OpenArchiStudio project, IFC or Revit"
+msgstr "Проект OpenArchiStudio, IFC или Revit"
 
 #: crates/ui-egui/src/standards.rs:1093
 #: crates/ui-egui/src/standards.rs:1100
-msgid "BIMCraft standard"
-msgstr "Стандарт BIMCraft"
+msgid "OpenArchiStudio standard"
+msgstr "Стандарт OpenArchiStudio"
 
 #: crates/ui-egui/src/project_templates.rs:184
 #: crates/ui-egui/src/project_templates.rs:264
 #: crates/ui-egui/src/project_templates.rs:310
-msgid "BIMCraft template"
-msgstr "Шаблон BIMCraft"
+msgid "OpenArchiStudio template"
+msgstr "Шаблон OpenArchiStudio"
 
 #: crates/ui-egui/src/start.rs:566
-msgid "BIMCraft {} is available"
-msgstr "Доступна версия BIMCraft {}"
+msgid "OpenArchiStudio {} is available"
+msgstr "Доступна версия OpenArchiStudio {}"
 
 #: crates/ui-egui/src/updates.rs:94
 #: crates/ui-rune/src/ui/updater.rs:33
-msgid "BIMCraft {} is available. You have {}."
-msgstr "Доступна версия BIMCraft {}. Установлена версия {}."
+msgid "OpenArchiStudio {} is available. You have {}."
+msgstr "Доступна версия OpenArchiStudio {}. Установлена версия {}."
 
 #: crates/ui-egui/src/start.rs:576
-msgid "BIMCraft {} is ready to install"
-msgstr "BIMCraft {} готов к установке"
+msgid "OpenArchiStudio {} is ready to install"
+msgstr "OpenArchiStudio {} готов к установке"
 
 #: crates/ui-rune/src/ui/updater.rs:63
-msgid "BIMCraft {} is ready, and this project has changes that are not saved."
-msgstr "BIMCraft {} готов к установке. В проекте есть несохранённые изменения."
+msgid "OpenArchiStudio {} is ready, and this project has changes that are not saved."
+msgstr "OpenArchiStudio {} готов к установке. В проекте есть несохранённые изменения."
 
 #: crates/ui-egui/src/updates.rs:122
 #: crates/ui-rune/src/ui/updater.rs:59
-msgid "BIMCraft {} is ready. It will close, update and start again."
-msgstr "BIMCraft {} готов к установке. Приложение закроется, обновится и снова запустится."
+msgid "OpenArchiStudio {} is ready. It will close, update and start again."
+msgstr "OpenArchiStudio {} готов к установке. Приложение закроется, обновится и снова запустится."
 
 #: crates/ui-egui/src/start.rs:586
-msgid "BIMCraft {} is up to date"
-msgstr "Установлена последняя версия BIMCraft {}"
+msgid "OpenArchiStudio {} is up to date"
+msgstr "Установлена последняя версия OpenArchiStudio {}"
 
 #: crates/ui-egui/src/updates.rs:45
 #: crates/ui-rune/src/app/updater.rs:77
-msgid "BIMCraft {} is up to date."
-msgstr "Установлена последняя версия BIMCraft {}."
+msgid "OpenArchiStudio {} is up to date."
+msgstr "Установлена последняя версия OpenArchiStudio {}."
 
 #: crates/ui-egui/src/codes.rs:907
-msgid "BIMCraft's"
-msgstr "BIMCraft"
+msgid "OpenArchiStudio's"
+msgstr "OpenArchiStudio"
 
 #: crates/ui-egui/src/settings.rs:777
-msgid "BIMCraft's own: the tools in a palette, the Inspector and the Navigator on the right"
+msgid "OpenArchiStudio's own: the tools in a palette, the Inspector and the Navigator on the right"
 msgstr "Палитра инструментов слева, инспектор и навигатор справа"
 
 #: crates/ui-egui/src/view_house.rs:53
@@ -4250,8 +4250,8 @@ msgstr "Классифицировать"
 
 #: crates/ui-egui/src/pyaddins.rs:1053
 #: crates/ui-rune/src/discipline/pyaddins.rs:426
-msgid "Claude Code and Codex write PyAddins for you with BIMCraft's skill: install it, then give the agent BIMCraft's tools."
-msgstr "Claude Code и Codex могут создавать скрипты PyAddins с помощью навыка BIMCraft. Установите навык и предоставьте агенту доступ к инструментам BIMCraft."
+msgid "Claude Code and Codex write PyAddins for you with OpenArchiStudio's skill: install it, then give the agent OpenArchiStudio's tools."
+msgstr "Claude Code и Codex могут создавать скрипты PyAddins с помощью навыка OpenArchiStudio. Установите навык и предоставьте агенту доступ к инструментам OpenArchiStudio."
 
 #: crates/ui-egui/src/coordinates.rs:985
 #: crates/ui-egui/src/parameters.rs:913
@@ -5334,12 +5334,12 @@ msgid "Co-Work"
 msgstr "Co-Work"
 
 #: crates/ui-egui/src/lib.rs:6671
-msgid "Co-Work (CW): host this project for others on BIMCraft, or join someone's session, and see each other's edits live"
+msgid "Co-Work (CW): host this project for others on OpenArchiStudio, or join someone's session, and see each other's edits live"
 msgstr "Co-Work (CW). Организуйте сеанс для этого проекта или подключитесь к другому. Изменения участников видны в реальном времени"
 
 #: crates/ui-egui/src/cowork.rs:790
-msgid "Co-Work lets others on BIMCraft work on this project with you, live (Collaborate > Co-Work, CW)."
-msgstr "Co-Work позволяет работать над проектом вместе с другими пользователями BIMCraft в реальном времени («Совместная работа → Co-Work», CW)."
+msgid "Co-Work lets others on OpenArchiStudio work on this project with you, live (Collaborate > Co-Work, CW)."
+msgstr "Co-Work позволяет работать над проектом вместе с другими пользователями OpenArchiStudio в реальном времени («Совместная работа → Co-Work», CW)."
 
 #: crates/ui-egui/src/cowork.rs:496
 #: crates/ui-rune/src/ui/cowork.rs:348
@@ -6012,8 +6012,8 @@ msgid "Copy to Clipboard"
 msgstr "Копировать"
 
 #: crates/ui-egui/src/clipboard.rs:257
-msgid "Copy to Clipboard (Ctrl+C): the selection, to paste in any view, or in another BIMCraft"
-msgstr "Копировать выделенное в буфер обмена (Ctrl+C) для вставки на любом виде или в другом окне BIMCraft"
+msgid "Copy to Clipboard (Ctrl+C): the selection, to paste in any view, or in another OpenArchiStudio"
+msgstr "Копировать выделенное в буфер обмена (Ctrl+C) для вставки на любом виде или в другом окне OpenArchiStudio"
 
 #: crates/ui-egui/src/editor/clipboard.rs:89
 msgid "Copy to Clipboard (Ctrl+C): what is selected, or the lines picked in a sketch, for Paste"
@@ -7858,12 +7858,12 @@ msgstr "Скачать"
 #: crates/ui-egui/src/start.rs:570
 #: crates/ui-egui/src/updates.rs:114
 #: crates/ui-rune/src/ui/updater.rs:56
-msgid "Downloading BIMCraft {}…"
-msgstr "Загрузка BIMCraft {}…"
+msgid "Downloading OpenArchiStudio {}…"
+msgstr "Загрузка OpenArchiStudio {}…"
 
 #: crates/ui-egui/src/updates.rs:97
-msgid "Downloads and checks the update; BIMCraft then closes, updates and starts again."
-msgstr "Загружает и проверяет обновление. Затем BIMCraft закроется, обновится и снова запустится."
+msgid "Downloads and checks the update; OpenArchiStudio then closes, updates and starts again."
+msgstr "Загружает и проверяет обновление. Затем OpenArchiStudio закроется, обновится и снова запустится."
 
 #: crates/ui-egui/src/fillpatterns.rs:547
 msgid "Drafting"
@@ -12037,8 +12037,8 @@ msgstr "Установить обновление?"
 
 #: crates/ui-egui/src/updates.rs:71
 #: crates/ui-rune/src/ui/updater.rs:77
-msgid "Installing BIMCraft {}…"
-msgstr "Установка BIMCraft {}…"
+msgid "Installing OpenArchiStudio {}…"
+msgstr "Установка OpenArchiStudio {}…"
 
 #: crates/ui-egui/src/plugins.rs:368
 msgid "Installing agrees to this:"
@@ -12435,8 +12435,8 @@ msgstr "Ключ хранится в settings.json и зашифрован то�
 
 #: crates/ui-egui/src/assistant.rs:227
 #: crates/ui-rune/src/messages.rs:189
-msgid "Kept in settings.json scrambled with a key built into BIMCraft: it can't be read at a glance, but anyone who has BIMCraft can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
-msgstr "В settings.json ключ скрыт с помощью встроенного в BIMCraft кода. Любой пользователь BIMCraft может его восстановить. Для шифрования задайте пароль. На общем компьютере отключите «Запомнить»."
+msgid "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
+msgstr "В settings.json ключ скрыт с помощью встроенного в OpenArchiStudio кода. Любой пользователь OpenArchiStudio может его восстановить. Для шифрования задайте пароль. На общем компьютере отключите «Запомнить»."
 
 #: crates/ui-egui/src/steel.rs:97
 #: crates/ui-egui/src/steel.rs:440
@@ -13205,8 +13205,8 @@ msgid "Link Model"
 msgstr "Связать модель"
 
 #: crates/ui-egui/src/lib.rs:6597
-msgid "Link Model (LK): another project, a BIMCraft file or an IFC, shown in this one as a reference that can't be edited: halftone in the plans, the sections and the 3D view, and snapped to"
-msgstr "Связать модель (LK). Показать файл BIMCraft или IFC без редактирования, в полутонах на планах, разрезах и 3D-виде. Доступны привязки"
+msgid "Link Model (LK): another project, an OpenArchiStudio file or an IFC, shown in this one as a reference that can't be edited: halftone in the plans, the sections and the 3D view, and snapped to"
+msgstr "Связать модель (LK). Показать файл OpenArchiStudio или IFC без редактирования, в полутонах на планах, разрезах и 3D-виде. Доступны привязки"
 
 #: crates/ui-egui/src/lib.rs:6660
 msgid "Link PDF…"
@@ -13286,8 +13286,8 @@ msgid "Load Family: a family file loaded into this family, to place with Compone
 msgstr "Загрузить файл семейства в текущее семейство для размещения инструментом «Компонент»"
 
 #: crates/ui-egui/src/sketch.rs:1502
-msgid "Load Family: a family saved as a .bimf file (or an earlier .json), BIMCraft's own"
-msgstr "Загрузить семейство: выберите файл семейства BIMCraft в формате .bimf или прежнем формате .json"
+msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
+msgstr "Загрузить семейство: выберите файл семейства OpenArchiStudio в формате .bimf или прежнем формате .json"
 
 #: crates/ui-egui/src/select_title_block.rs:75
 msgid "Load Family: a title block family saved as a .bimf file"
@@ -15397,8 +15397,8 @@ msgid "No map system: shared coordinates in metres, and no latitude or longitude
 msgstr "Общие координаты в метрах без привязки к широте и долготе"
 
 #: crates/ui-egui/src/site/map.rs:419
-msgid "No map: this BIMCraft has no network access"
-msgstr "Карта недоступна. У BIMCraft нет доступа к сети"
+msgid "No map: this OpenArchiStudio has no network access"
+msgstr "Карта недоступна. У OpenArchiStudio нет доступа к сети"
 
 #: crates/ui-rune/src/discipline/framing_members.rs:255
 msgid "No members yet: Insert Member adds one."
@@ -15748,8 +15748,8 @@ msgstr "Не найдено"
 #: crates/ui-egui/src/editor/document.rs:2864
 #: crates/ui-egui/src/editor/document.rs:2866
 #: crates/ui-egui/src/editor/document.rs:2911
-msgid "Not in BIMCraft yet"
-msgstr "Пока недоступно в BIMCraft"
+msgid "Not in OpenArchiStudio yet"
+msgstr "Пока недоступно в OpenArchiStudio"
 
 #: crates/ui-egui/src/parameters.rs:1414
 msgid "Not in the project"
@@ -16526,8 +16526,8 @@ msgid "Opens"
 msgstr "Открывается"
 
 #: crates/ui-egui/src/settings.rs:1145
-msgid "Opens the control port now and whenever BIMCraft starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
-msgstr "Открывает порт управления сейчас и при каждом запуске BIMCraft. Команда подключения — bimcraft-cli mcp --connect. Доступ возможен только с этого компьютера по токену из файла bridge.json рядом с избранным"
+msgid "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this machine can reach it, and only with the token in bridge.json beside your favorites"
+msgstr "Открывает порт управления сейчас и при каждом запуске OpenArchiStudio. Команда подключения — bimcraft-cli mcp --connect. Доступ возможен только с этого компьютера по токену из файла bridge.json рядом с избранным"
 
 #: crates/ui-egui/src/updates.rs:100
 msgid "Opens the release page on GitHub. This copy can't update itself."
@@ -19041,8 +19041,8 @@ msgid "Python"
 msgstr "Python"
 
 #: crates/ui-egui/src/pyaddins.rs:461
-msgid "Python: the Python scripts run in; BIMCraft has none of its own (3.9 or newer)"
-msgstr "Python: интерпретатор для выполнения скриптов. Установите Python версии 3.9 или новее отдельно от BIMCraft"
+msgid "Python: the Python scripts run in; OpenArchiStudio has none of its own (3.9 or newer)"
+msgstr "Python: интерпретатор для выполнения скриптов. Установите Python версии 3.9 или новее отдельно от OpenArchiStudio"
 
 #: crates/core/src/snap.rs:72
 msgid "Quadrant"
@@ -21276,7 +21276,7 @@ msgstr "Папка скриптов"
 
 #: crates/ui-egui/src/pyaddins.rs:1026
 #: crates/ui-rune/src/discipline/pyaddins.rs:410
-msgid "Scripts run in your own Python, 3.9 or newer: BIMCraft has none of its own. Leave the path empty to use the one found."
+msgid "Scripts run in your own Python, 3.9 or newer: OpenArchiStudio has none of its own. Leave the path empty to use the one found."
 msgstr "Для скриптов требуется отдельно установленный Python версии 3.9 или новее. Оставьте путь пустым, чтобы использовать найденный интерпретатор."
 
 #: crates/ui-egui/src/classification.rs:564
@@ -22778,10 +22778,6 @@ msgstr "Сортировка и группирование"
 #: crates/ui-egui/src/shortcuts.rs:3498
 msgid "Source"
 msgstr "Источник"
-
-#: crates/ui-egui/src/start.rs:535
-msgid "Source code on GitHub"
-msgstr "Исходный код на GitHub"
 
 #: crates/ui-egui/src/codes/tree.rs:402
 msgid "Source:"
@@ -25421,8 +25417,8 @@ msgstr "Затем по:"
 
 #: crates/ui-egui/src/pyaddins.rs:1072
 #: crates/ui-rune/src/discipline/pyaddins.rs:435
-msgid "Then, in a terminal, with the window started as bimcraft --control 0:"
-msgstr "Запустите окно командой bimcraft --control 0, затем выполните в терминале:"
+msgid "Then, in a terminal, with the window started as OpenArchiStudio --control 0:"
+msgstr "Запустите окно командой OpenArchiStudio --control 0, затем выполните в терминале:"
 
 #: crates/ui-egui/src/sketch.rs:691
 #: crates/ui-rune/src/family/sketch/finish.rs:47
@@ -25454,8 +25450,8 @@ msgstr "Папки PyAddins нет."
 
 #: crates/ui-egui/src/pyaddins.rs:561
 #: crates/ui-egui/src/pyaddins.rs:843
-msgid "There is no PyAddins folder: BIMCraft found no home folder to keep scripts in."
-msgstr "Папка PyAddins отсутствует. BIMCraft не удалось найти домашнюю папку для хранения скриптов."
+msgid "There is no PyAddins folder: OpenArchiStudio found no home folder to keep scripts in."
+msgstr "Папка PyAddins отсутствует. OpenArchiStudio не удалось найти домашнюю папку для хранения скриптов."
 
 #: crates/ui-rune/src/app/pyaddins.rs:80
 msgid "There is no button {}"
@@ -25605,13 +25601,13 @@ msgid "Thinking"
 msgstr "Обдумываю ответ"
 
 #: crates/ui-egui/src/site/mod.rs:220
-msgid "This BIMCraft has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
-msgstr "У BIMCraft нет доступа к сети. Задана переменная BIMCRAFT_NO_NETWORK или приложение работает в изолированной среде без сети."
+msgid "This OpenArchiStudio has no network access (BIMCRAFT_NO_NETWORK is set, or it runs in a sandbox that has none)."
+msgstr "У OpenArchiStudio нет доступа к сети. Задана переменная BIMCRAFT_NO_NETWORK или приложение работает в изолированной среде без сети."
 
 #: crates/ui-egui/src/site/mod.rs:356
 #: crates/ui-egui/src/site/mod.rs:403
-msgid "This BIMCraft has no network access."
-msgstr "У BIMCraft нет доступа к сети."
+msgid "This OpenArchiStudio has no network access."
+msgstr "У OpenArchiStudio нет доступа к сети."
 
 #: crates/ui-egui/src/lib.rs:7661
 msgid "This building code does not allow winders. The stair is still built, and marked outside the rules."
@@ -25635,8 +25631,8 @@ msgstr "Нормы запрещают забежные ступени. Устр�
 
 #: crates/ui-egui/src/swap.rs:57
 #: crates/ui-rune/src/ui/swap.rs:19
-msgid "This computer is out of memory and is using its disk instead ({} swapped): BIMCraft and other programs will be slow until memory is freed. Close other programs or views you don't need."
-msgstr "Недостаточно оперативной памяти. Компьютер использует подкачку на диск ({}). До освобождения памяти BIMCraft и другие программы будут работать медленнее. Закройте ненужные программы или виды."
+msgid "This computer is out of memory and is using its disk instead ({} swapped): OpenArchiStudio and other programs will be slow until memory is freed. Close other programs or views you don't need."
+msgstr "Недостаточно оперативной памяти. Компьютер использует подкачку на диск ({}). До освобождения памяти OpenArchiStudio и другие программы будут работать медленнее. Закройте ненужные программы или виды."
 
 #: crates/ui-egui/src/settings.rs:892
 #: crates/ui-egui/src/start.rs:552
@@ -26928,8 +26924,8 @@ msgid "Update from Current Layout"
 msgstr "Обновить по текущей раскладке"
 
 #: crates/ui-egui/src/plugins.rs:800
-msgid "Update installed; restart BIMCraft to run it."
-msgstr "Обновление установлено. Перезапустите BIMCraft, чтобы применить его."
+msgid "Update installed; restart OpenArchiStudio to run it."
+msgstr "Обновление установлено. Перезапустите OpenArchiStudio, чтобы применить его."
 
 #: crates/ui-egui/src/plugins.rs:912
 #: crates/ui-egui/src/start.rs:560
@@ -27720,8 +27716,8 @@ msgid "What detail lines draw in: a pen, a colour and a line pattern."
 msgstr "Перо, цвет и образец для линий детализации."
 
 #: crates/ui-egui/src/settings.rs:951
-msgid "What draws the window. Automatic draws on the processor where the machine has no graphics card, which is much faster there than drawing through a software graphics driver. Takes effect when BIMCraft starts again"
-msgstr "Способ отрисовки окна. На компьютере без видеокарты автоматический режим использует процессор напрямую, что значительно быстрее программного видеодрайвера. Изменение вступит в силу после перезапуска BIMCraft"
+msgid "What draws the window. Automatic draws on the processor where the machine has no graphics card, which is much faster there than drawing through a software graphics driver. Takes effect when OpenArchiStudio starts again"
+msgstr "Способ отрисовки окна. На компьютере без видеокарты автоматический режим использует процессор напрямую, что значительно быстрее программного видеодрайвера. Изменение вступит в силу после перезапуска OpenArchiStudio"
 
 #: crates/ui-egui/src/standards.rs:174
 msgid "What each pen draws on paper, mm. The built-in numbers are read-only; a copy of the project's keeps its own."
@@ -29809,8 +29805,8 @@ msgid "{} answers left out"
 msgstr "Пропущено ответов: {}"
 
 #: crates/ui-egui/src/cowork.rs:449
-msgid "{} are in your Co-Work session: closing BIMCraft ends it for them, and they keep a read-only copy."
-msgstr "Участников сеанса Co-Work: {}. Закрытие BIMCraft завершит их сеанс. У них останется копия только для чтения."
+msgid "{} are in your Co-Work session: closing OpenArchiStudio ends it for them, and they keep a read-only copy."
+msgstr "Участников сеанса Co-Work: {}. Закрытие OpenArchiStudio завершит их сеанс. У них останется копия только для чтения."
 
 #: crates/ui-egui/src/cowork.rs:763
 #: crates/ui-rune/src/app/cowork.rs:198
@@ -30216,8 +30212,8 @@ msgid "{} km² (at most {})"
 msgstr "{} км² (не более {})"
 
 #: crates/ui-egui/src/asset_manager.rs:121
-msgid "{} left out: this BIMCraft can't read them."
-msgstr "Пропущено: {}. Эта версия BIMCraft не может их прочитать."
+msgid "{} left out: this OpenArchiStudio can't read them."
+msgstr "Пропущено: {}. Эта версия OpenArchiStudio не может их прочитать."
 
 #: crates/ui-egui/src/cowork.rs:164
 #: crates/ui-rune/src/app/cowork.rs:363
@@ -30377,8 +30373,8 @@ msgid "{} picks from the view, which {3D} can't do yet: use it in a plan or an e
 msgstr "Для команды «{}» нужен выбор на виде. В {3D} он пока недоступен. Откройте план или фасад."
 
 #: crates/ui-egui/src/plugins.rs:210
-msgid "{} plugin update(s) installed; restart BIMCraft to run them."
-msgstr "Установлено обновлений плагинов: {}. Перезапустите BIMCraft, чтобы применить их."
+msgid "{} plugin update(s) installed; restart OpenArchiStudio to run them."
+msgstr "Установлено обновлений плагинов: {}. Перезапустите OpenArchiStudio, чтобы применить их."
 
 #: crates/ui-egui/src/publisher.rs:436
 msgid "{} print sets · {} files"
@@ -30539,8 +30535,8 @@ msgid "{} walls, {} floors and {} roofs framed as {}: {} members."
 msgstr "Стен: {}, перекрытий: {}, крыш: {}. Каркас типа «{}», элементов: {}."
 
 #: crates/ui-egui/src/codes.rs:1063
-msgid "{} was chosen in edition {}, which this version of BIMCraft no longer has. Edition {} is used instead."
-msgstr "Для {} выбрана редакция {}, которой больше нет в этой версии BIMCraft. Используется редакция {}."
+msgid "{} was chosen in edition {}, which this version of OpenArchiStudio no longer has. Edition {} is used instead."
+msgstr "Для {} выбрана редакция {}, которой больше нет в этой версии OpenArchiStudio. Используется редакция {}."
 
 #: crates/ui-egui/src/pyaddins.rs:355
 #: crates/ui-rune/src/discipline/pyaddins.rs:612
@@ -30856,8 +30852,8 @@ msgstr "{}: рабочая плоскость обращена к вам. Точ
 
 #: crates/ui-egui/src/revit.rs:138
 #: crates/ui-rune/src/app/revit.rs:54
-msgid "{}: this build of BIMCraft was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
-msgstr "{}: эта сборка BIMCraft создана без поддержки Revit (--no-default-features). Для чтения файлов Revit соберите приложение со стандартной функцией rvt"
+msgid "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
+msgstr "{}: эта сборка OpenArchiStudio создана без поддержки Revit (--no-default-features). Для чтения файлов Revit соберите приложение со стандартной функцией rvt"
 
 #: crates/ui-rune/src/tooling.rs:408
 msgid "{}: those walls are parallel, so they make no corner."

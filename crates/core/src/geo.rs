@@ -218,7 +218,7 @@ pub trait GeoSource: Send + Sync {
     /// The picture of the map tile at `zoom`, column `x`, row `y`: what the map a place is picked on is drawn with. A fetcher with
     /// none says so.
     fn tile(&self, _zoom: u8, _x: u32, _y: u32) -> Result<Tile, String> {
-        Err("this BIMCraft has no map tiles: give the place as latitude and longitude".into())
+        Err("this OpenArchiStudio has no map tiles: give the place as latitude and longitude".into())
     }
 }
 

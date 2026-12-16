@@ -51,7 +51,7 @@ impl App {
         }
         let Some(reader) = self.revit.reader.clone() else {
             let template = msg!(
-                "{}: this build of BIMCraft was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
+                "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
             );
             self.message = Some(tf(template, &[&file]));
             return false;

@@ -287,7 +287,7 @@ impl BimApp {
 
     /// Save As > Template…: the project as a `.bimt`, listed from then on. The project keeps its own file.
     pub(crate) fn save_as_template(&mut self, ctx: &Context) {
-        self.ask_path(ctx, msg!("BIMCraft template"), &[files::TEMPLATE], |app, p| {
+        self.ask_path(ctx, msg!("OpenArchiStudio template"), &[files::TEMPLATE], |app, p| {
             app.save_to(&p);
         });
     }
@@ -372,7 +372,7 @@ impl BimApp {
             Choice::Template(path) => self.guard(Pending::Template(path), ctx),
             Choice::Empty => self.guard(Pending::New, ctx),
             Choice::Browse => {
-                let dialog = rfd::AsyncFileDialog::new().add_filter(t("BIMCraft template"), &[files::TEMPLATE]);
+                let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio template"), &[files::TEMPLATE]);
                 let later = ctx.clone();
                 self.ask_file(ctx, dialog, false, move |app, path| app.guard(Pending::Template(path), &later));
             }
@@ -418,7 +418,7 @@ impl BimApp {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui.button(t("Add…")).clicked() {
-                let dialog = rfd::AsyncFileDialog::new().add_filter(t("BIMCraft template"), &[files::TEMPLATE]);
+                let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio template"), &[files::TEMPLATE]);
                 self.ask_file(ctx, dialog, false, |app, path| {
                     if app.templates.add(&path) {
                         app.template_picked = Some(app.templates.paths().len().saturating_sub(1));

@@ -1,7 +1,3 @@
-<p align="center">
-  <img alt="BIMCraft" src="assets/app-icon/bimcraft.svg" width="128">
-</p>
-
 <h1 align="center">BIMCraft</h1>
 
 <p align="center">
@@ -482,6 +478,5 @@ the ArtCraft team, as its logo follows CADCraft's style.
 <sub>Autodesk and Revit are trademarks or registered trademarks of Autodesk, Inc. in the United States and/or other countries. BIMCraft is an independent, open-source project and is not affiliated with, sponsored by or endorsed by Autodesk, Inc.; these names are used only to describe the workflow it follows. IFC is an open standard of buildingSMART International, published as ISO 16739.</sub>
 
 <p align="center">
-  <img alt="" src="assets/app-icon/bimcraft-64.png" width="28"><br>
   <sub>Made by IPedrax, in pure Rust.</sub>
 </p>

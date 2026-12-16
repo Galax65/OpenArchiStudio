@@ -55,7 +55,7 @@ pub fn install(home: &Path) -> Result<Vec<(&'static str, PathBuf)>, String> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Ok(_) => {
                 return Err(format!(
-                    "{} is not BIMCraft's skill, so it was left as it is: move it away to install BIMCraft's",
+                    "{} is not OpenArchiStudio's skill, so it was left as it is: move it away to install OpenArchiStudio's",
                     file.display()
                 ));
             }
@@ -126,7 +126,7 @@ mod tests {
             std::fs::write(&written[0].1, &old).unwrap();
             std::fs::write(&written[1].1, theirs).unwrap();
             let e = install(home.path()).unwrap_err();
-            assert!(e.starts_with(&format!("{} is not BIMCraft's skill", written[1].1.display())), "{e}");
+            assert!(e.starts_with(&format!("{} is not OpenArchiStudio's skill", written[1].1.display())), "{e}");
             assert_eq!(std::fs::read_to_string(&written[1].1).unwrap(), theirs, "theirs is as it was");
             assert_eq!(std::fs::read_to_string(&written[0].1).unwrap(), old, "and nothing was written for the other agent");
             assert!(!installed(home.path()));

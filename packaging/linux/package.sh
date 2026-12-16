@@ -71,8 +71,12 @@ install -Dm644 "$HERE/$APP_ID.mime.xml" "$STAGE/usr/share/mime/packages/$APP_ID.
 mkdir -p "$STAGE/usr/share/metainfo"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$BUILD_DATE/g" \
   "$HERE/$APP_ID.metainfo.xml.in" >"$STAGE/usr/share/metainfo/$APP_ID.metainfo.xml"
-mkdir -p "$STAGE/usr/share/icons"
-cp -R "$ROOT/assets/app-icon/hicolor" "$STAGE/usr/share/icons/"
+ICONS="$ROOT/assets/app-icon/openarchistudio"
+HICOLOR="$STAGE/usr/share/icons/hicolor"
+for size in 16 24 32 48 64 128 256 512; do
+  install -Dm644 "$ICONS-$size.png" "$HICOLOR/${size}x${size}/apps/$APP_ID.png"
+done
+install -Dm644 "$ICONS.svg" "$HICOLOR/scalable/apps/$APP_ID.svg"
 mkdir -p "$STAGE/usr/share/doc/bimcraft"
 copy_docs "$STAGE/usr/share/doc/bimcraft"
 
@@ -113,7 +117,7 @@ if has appimage; then
   cp -R "$STAGE" "$APPDIR"
   ln -s usr/bin/bimcraft "$APPDIR/AppRun"
   cp "$HERE/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
-  cp "$ROOT/assets/app-icon/hicolor/256x256/apps/$APP_ID.png" "$APPDIR/$APP_ID.png"
+  cp "$ICONS-256.png" "$APPDIR/$APP_ID.png"
   ln -s "$APP_ID.png" "$APPDIR/.DirIcon"
 
   TOOL="${APPIMAGETOOL:-$(command -v appimagetool || true)}"

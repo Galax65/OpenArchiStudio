@@ -30,7 +30,7 @@ pub fn banner(s: &App, th: &Theme) -> Option<El> {
     let bar = row().key("updater-banner").w_full().padding(8.0).gap(8.0).center_y().fill(th.card);
     Some(match s.updater_banner()? {
         Banner::Available { version, current, installable } => {
-            let offer = bar.child(said(tf("BIMCraft {} is available. You have {}.", &[&version, &current])));
+            let offer = bar.child(said(tf("OpenArchiStudio {} is available. You have {}.", &[&version, &current])));
             let go = if installable {
                 button(&k, "updater-update", t("Update now"), true, Press::Update)
             } else {
@@ -53,14 +53,14 @@ pub fn banner(s: &App, th: &Theme) -> Option<El> {
                 )
         }
         Banner::Downloading { version, percent } => {
-            bar.child(said(tf("Downloading BIMCraft {}…", &[&version]))).child(said(format!("{percent}%")).key("updater-percent"))
+            bar.child(said(tf("Downloading OpenArchiStudio {}…", &[&version]))).child(said(format!("{percent}%")).key("updater-percent"))
         }
         Banner::Ready { version } => bar
-            .child(said(tf("BIMCraft {} is ready. It will close, update and start again.", &[&version])))
+            .child(said(tf("OpenArchiStudio {} is ready. It will close, update and start again.", &[&version])))
             .child(button(&k, "updater-restart", t("Restart and install"), true, Press::Restart))
             .child(button(&k, "updater-later", t("Later"), false, Press::Later)),
         Banner::Asking { version, can_save } => {
-            let ask = bar.child(said(tf("BIMCraft {} is ready, and this project has changes that are not saved.", &[&version])));
+            let ask = bar.child(said(tf("OpenArchiStudio {} is ready, and this project has changes that are not saved.", &[&version])));
             let ask = if can_save {
                 ask.child(button(&k, "updater-save-restart", t("Save and restart"), true, Press::SaveAndRestart))
             } else {
@@ -74,7 +74,7 @@ pub fn banner(s: &App, th: &Theme) -> Option<El> {
                 Press::Stay,
             ))
         }
-        Banner::Installing { version } => bar.child(said(tf("Installing BIMCraft {}…", &[&version]))),
+        Banner::Installing { version } => bar.child(said(tf("Installing OpenArchiStudio {}…", &[&version]))),
     })
 }
 

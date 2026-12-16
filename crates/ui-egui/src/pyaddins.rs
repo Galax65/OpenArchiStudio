@@ -223,7 +223,7 @@ impl PyAddins {
 /// seen where one ends and the next begins.
 fn unusable_warning(names: &[String]) -> String {
     let names = names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
-    tf("BIMCraft can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -.", &[&names])
+    tf("OpenArchiStudio can't use {} in the scripts folder: a name is letters, digits, spaces, _ and -.", &[&names])
 }
 
 /// `wall_type` as a person reads it: Wall Type.
@@ -458,7 +458,7 @@ impl BimApp {
                 if stacked_button(ui, Icon::Reload, "Reload", false, tip).clicked() {
                     self.reload_pyaddins();
                 }
-                let tip = msg!("Python: the Python scripts run in; BIMCraft has none of its own (3.9 or newer)");
+                let tip = msg!("Python: the Python scripts run in; OpenArchiStudio has none of its own (3.9 or newer)");
                 if stacked_button(ui, Icon::Settings, "Python", self.pyaddins.python_dialog.is_some(), tip).clicked() {
                     let setting = |key: &str| self.pyaddins.store.as_ref().and_then(|s| s.setting(key)).unwrap_or_default();
                     self.pyaddins.python_dialog = Some(PythonDialog { python: setting("python"), editor: setting("editor"), skill: None });
@@ -558,7 +558,8 @@ impl BimApp {
         Frame::new().inner_margin(8.0).show(ui, |ui| {
             if self.pyaddins.store.is_none() {
                 ui.label(
-                    RichText::new(t("There is no PyAddins folder: BIMCraft found no home folder to keep scripts in.")).color(pal().muted),
+                    RichText::new(t("There is no PyAddins folder: OpenArchiStudio found no home folder to keep scripts in."))
+                        .color(pal().muted),
                 );
                 return;
             }
@@ -840,7 +841,7 @@ impl BimApp {
         }
         let Some(store) = Store::default_store() else {
             self.status = Status {
-                text: t("There is no PyAddins folder: BIMCraft found no home folder to keep scripts in.").to_string(),
+                text: t("There is no PyAddins folder: OpenArchiStudio found no home folder to keep scripts in.").to_string(),
                 error: true,
             };
             return;
@@ -1023,7 +1024,7 @@ impl BimApp {
             let r = Modal::new(UiId::new("pyaddins-python"), t("Python")).width(560.0).show(ctx, |ui| {
                 crate::popup::body(ui, |ui| {
                     ui.label(
-                        RichText::new(t("Scripts run in your own Python, 3.9 or newer: BIMCraft has none of its own. Leave the path empty to use the one found."))
+                        RichText::new(t("Scripts run in your own Python, 3.9 or newer: OpenArchiStudio has none of its own. Leave the path empty to use the one found."))
                             .color(pal().muted),
                     );
                     ui.add_space(6.0);
@@ -1050,7 +1051,7 @@ impl BimApp {
                     ui.separator();
                     ui.label(RichText::new(t("AI agents")).strong());
                     ui.label(
-                        RichText::new(t("Claude Code and Codex write PyAddins for you with BIMCraft's skill: install it, then give the agent BIMCraft's tools."))
+                        RichText::new(t("Claude Code and Codex write PyAddins for you with OpenArchiStudio's skill: install it, then give the agent OpenArchiStudio's tools."))
                             .color(pal().muted),
                     );
                     ui.add_space(4.0);
@@ -1069,7 +1070,7 @@ impl BimApp {
                         None => {}
                     }
                     ui.add_space(4.0);
-                    ui.label(RichText::new(t("Then, in a terminal, with the window started as bimcraft --control 0:")).small().color(pal().muted));
+                    ui.label(RichText::new(t("Then, in a terminal, with the window started as OpenArchiStudio --control 0:")).small().color(pal().muted));
                     for c in bimcraft_pyaddins::skill::mcp_commands(&bimcraft_pyaddins::skill::cli_beside()) {
                         ui.add(egui::Label::new(RichText::new(c).monospace().small()).selectable(true));
                     }

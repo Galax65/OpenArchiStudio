@@ -3,6 +3,7 @@
 //! are also available to clients of the geometry API and the JSON catalog exporter.
 
 mod svg;
+pub use svg::app_icon;
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use std::f32::consts::TAU;

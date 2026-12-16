@@ -59,7 +59,7 @@ pub fn all() -> Vec<Tool> {
     vec![
         Tool {
             name: "execute",
-            about: "Run a BIMCraft command with JSON params, e.g. wall {points: [[0,0],[5000,0]]}, door {at: [2500, 0]}, room {point: [x, y], name}, \
+            about: "Run an OpenArchiStudio command with JSON params, e.g. wall {points: [[0,0],[5000,0]]}, door {at: [2500, 0]}, room {point: [x, y], name}, \
                     modify {id, ...fields}, delete {ids}. list_commands shows every command with its parameters. A command that fails changes nothing.",
             schema: json!({"type": "object", "properties": {
                 "command": {"type": "string", "description": "a command id such as wall, or its shortcut"},

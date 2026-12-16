@@ -33,19 +33,20 @@ fn project(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn the_start_page_offers_new_and_open_and_says_where_the_source_is() {
+fn the_start_page_offers_new_and_open_and_shows_the_version() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = home(dir.path(), &[]);
-    assert!(h.query_by_label("Architecture").is_none(), "no ribbon behind it");
+    assert!(h.query_by_label("Wall").is_none(), "no toolbox behind it");
     h.get_by_label("Open…");
     h.get_by_label("No recent projects yet");
-    h.get_by_label("BIMCraft · Source code on GitHub");
+    h.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
+    assert!(h.query_by_label_contains("GitHub").is_none());
     h.get_by_label("This copy doesn't look for updates.");
     assert!(h.query_by_label("Back to Project").is_none(), "an empty project is nothing to go back to");
     press(&mut h, "New Project");
     empty_project(&mut h);
     assert!(!h.state().home.shown);
-    h.get_by_label("Architecture");
+    h.get_by_label("Wall");
     // Home brings it back over the project, which Back leaves as it was.
     tool(&mut h, "Wall");
     press(&mut h, "Home");
@@ -59,9 +60,12 @@ fn the_start_page_offers_new_and_open_and_says_where_the_source_is() {
 }
 
 #[test]
-fn ctrl_d_and_the_back_arrow_go_between_the_start_page_and_the_project() {
+fn the_configured_home_shortcut_and_back_arrow_go_between_the_start_page_and_the_project() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = home(dir.path(), &[]);
+    // The Archicad profile uses Ctrl+D for Move until the user reassigns it.
+    let chord = crate::shortcuts::parse_binding("Ctrl+D").unwrap();
+    h.state_mut().shortcuts.add_binding("ui.view.home", chord, true).unwrap();
     // Opened on no project, there is nothing behind it to go back to.
     h.key_press_modifiers(Modifiers::COMMAND, Key::D);
     h.run();
@@ -131,12 +135,12 @@ fn the_footer_says_whether_an_update_is_out() {
     h.run();
     h.get_by_label("Check for updates").click();
     h.run();
-    h.get_by_label("BIMCraft 0.5.0 is available");
+    h.get_by_label("OpenArchiStudio 0.5.0 is available");
     h.get_by_label("Download");
     h.state_mut().updates = Some(offer("v0.4.0"));
     h.state_mut().updates.as_mut().unwrap().check_now();
     h.run();
-    h.get_by_label("BIMCraft 0.4.0 is up to date");
+    h.get_by_label("OpenArchiStudio 0.4.0 is up to date");
 }
 
 /// The ids of every element a model holds, to compare two models by what they are made of.

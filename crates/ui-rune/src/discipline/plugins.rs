@@ -84,7 +84,7 @@ impl Discipline for PluginsDialog {
 
     fn sections(&self) -> Vec<Section> {
         let mut out = vec![Section::new(
-            t("A plugin is a folder with plugin.json and its module; BIMCraft runs its functions in a sandbox, through commands."),
+            t("A plugin is a folder with plugin.json and its module; OpenArchiStudio runs its functions in a sandbox, through commands."),
             vec![vec![Cell::head(t("Folder"), 80.0), Cell::text(self.folder.clone(), 620.0)]],
         )];
         if self.rows.is_empty() && self.broken.is_empty() {

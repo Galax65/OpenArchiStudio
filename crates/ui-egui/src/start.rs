@@ -1,5 +1,5 @@
 //! The start page, which the window opens on when it is given no project: New, Open and the sample house, the recent files as tiles with a picture of
-//! each (its 3D view, drawn on a thread of its own), and along the bottom the source code's page and whether an update is out. The
+//! each (its 3D view, drawn on a thread of its own), and along the bottom the version and update status. The
 //! quick access bar's Home brings it back over a project, which it leaves as it was.
 
 use bimcraft_i18n::msg;
@@ -12,10 +12,10 @@ use std::time::{Duration, Instant, SystemTime};
 use bimcraft_core::model::Model;
 use bimcraft_core::view3d::{AZIMUTH, ELEVATION, Scene};
 use bimcraft_update::State;
-use egui::epaint::{Mesh, PathShape, Shadow};
+use egui::epaint::{Mesh, Shadow};
 use egui::{
-    Align, Align2, Color32, ColorImage, Context, CornerRadius, FontId, Frame, Layout, OpenUrl, Panel, Pos2, Rect, Response, RichText,
-    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
+    Align, Align2, Color32, ColorImage, Context, CornerRadius, FontId, Frame, Layout, OpenUrl, Panel, Rect, Response, RichText, ScrollArea,
+    Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 use crate::icons::{self, Icon};
@@ -23,8 +23,6 @@ use crate::lang::{t, tf};
 use crate::style::{self, pal};
 use crate::{BimApp, Pending};
 
-/// Where the source code is.
-pub const SOURCE: &str = "https://github.com/IPedrax/BIMCraft";
 /// A tile's picture, px (drawn at twice that, for sharp screens).
 const THUMB: [u32; 2] = [232, 136];
 /// A project file bigger than this gets no picture: drawing one would hold the thread too long.
@@ -44,7 +42,7 @@ enum Thumb {
 #[derive(Default)]
 pub struct Home {
     pub shown: bool,
-    /// Whether it was brought up over a project, which Back (and Ctrl+D) goes back to.
+    /// Whether it was brought up over a project, which Back goes back to.
     pub over: bool,
     thumbs: HashMap<PathBuf, Thumb>,
     drawn: Option<Receiver<(PathBuf, Option<ColorImage>)>>,
@@ -180,7 +178,7 @@ impl BimApp {
         self.home.shown = true;
     }
 
-    /// Home and Ctrl+D: the start page over the project, or, from it, back to the project (when there is one behind it).
+    /// Toggle the start page over the project, if there is a project behind it.
     pub(crate) fn toggle_home(&mut self) {
         if !self.home.shown {
             (self.home.shown, self.home.over) = (true, true);
@@ -315,7 +313,7 @@ impl BimApp {
                         if wide {
                             ui.horizontal_top(|ui| {
                                 ui.vertical(|ui| {
-                                    ui.set_width(260.0);
+                                    ui.set_width(340.0);
                                     self.start_actions(ui, &mut click);
                                 });
                                 ui.add_space(36.0);
@@ -380,17 +378,13 @@ impl BimApp {
     /// Models (New, Open, the sample and back to the project open behind the page) and Families (New and Open), as Revit's Home.
     fn start_actions(&self, ui: &mut Ui, click: &mut Option<Click>) {
         heading(ui, msg!("Models"));
-        let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
-        if action(ui, Icon::NewFile, msg!("New Project"), msg!("An empty project to model in."), &format!("{cmd}N")).clicked() {
+        let shortcut = |id| self.shortcuts.bindings(id).first().copied().map(crate::shortcuts::display_binding).unwrap_or_default();
+        if action(ui, Icon::NewFile, msg!("New Project"), msg!("An empty project to model in."), &shortcut("cmd.new")).clicked() {
             *click = Some(Click::New);
         }
         ui.add_space(10.0);
-        let what = if self.revit.is_some() {
-            msg!("A BIMCraft project, an IFC or a Revit file.")
-        } else {
-            msg!("A BIMCraft project or an IFC file.")
-        };
-        if action(ui, Icon::Open, msg!("Open…"), what, &format!("{cmd}O")).clicked() {
+        let what = if self.revit.is_some() { msg!("A project, an IFC or a Revit file.") } else { msg!("A project or an IFC file.") };
+        if action(ui, Icon::Open, msg!("Open…"), what, &shortcut("cmd.open")).clicked() {
             *click = Some(Click::Open);
         }
         ui.add_space(10.0);
@@ -400,7 +394,7 @@ impl BimApp {
         if self.home.over {
             ui.add_space(10.0);
             let back = tf("Back to {}", &[&self.session.model.name]);
-            if action(ui, Icon::Back, &back, msg!("The project stays as you left it."), &format!("{cmd}D")).clicked() {
+            if action(ui, Icon::Back, &back, msg!("The project stays as you left it."), &shortcut("ui.view.home")).clicked() {
                 *click = Some(Click::Back);
             }
         }
@@ -527,15 +521,9 @@ impl BimApp {
         r
     }
 
-    /// The footer: the source code, the version, what the status box would say, and the update.
+    /// Application version, status and updates.
     fn start_footer(&self, ui: &mut Ui, click: &mut Option<Click>) {
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-            icons::paint(ui.painter(), Icon::Code, rect, pal().muted);
-            if ui.link(format!("BIMCraft · {}", t("Source code on GitHub"))).on_hover_text(SOURCE).clicked() {
-                *click = Some(Click::Page(SOURCE.into()));
-            }
-            ui.label(RichText::new("·").color(pal().muted));
             ui.label(RichText::new(tf("Version {}", &[env!("CARGO_PKG_VERSION")])).color(pal().muted));
             if !self.status.text.is_empty() {
                 ui.label(RichText::new("·").color(pal().muted));
@@ -563,17 +551,17 @@ impl BimApp {
                 } else if ui.button(t("Download")).clicked() {
                     *click = Some(Click::Page(release.page.clone()));
                 }
-                pill(ui, &tf("BIMCraft {} is available", &[&version]), pal().accent);
+                pill(ui, &tf("OpenArchiStudio {} is available", &[&version]), pal().accent);
             }
             State::Downloading { release, .. } => {
                 ui.spinner();
-                ui.label(tf("Downloading BIMCraft {}…", &[&release.version.to_string()]));
+                ui.label(tf("Downloading OpenArchiStudio {}…", &[&release.version.to_string()]));
             }
             State::Ready { release, .. } => {
                 if ui.button(RichText::new(t("Restart and install")).strong()).clicked() {
                     *click = Some(Click::Restart);
                 }
-                pill(ui, &tf("BIMCraft {} is ready to install", &[&release.version.to_string()]), pal().accent);
+                pill(ui, &tf("OpenArchiStudio {} is ready to install", &[&release.version.to_string()]), pal().accent);
             }
             State::Installing { .. } => {
                 ui.spinner();
@@ -583,7 +571,7 @@ impl BimApp {
                 ui.label(RichText::new(t("Checking for updates…")).color(pal().muted));
             }
             State::Idle if u.up_to_date() => {
-                ui.label(RichText::new(tf("BIMCraft {} is up to date", &[&current])).color(pal().muted));
+                ui.label(RichText::new(tf("OpenArchiStudio {} is up to date", &[&current])).color(pal().muted));
                 let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 icons::paint(ui.painter(), Icon::Check, rect, pal().context);
             }
@@ -604,9 +592,19 @@ fn heading(ui: &mut Ui, text: &str) {
 
 /// A big button: an icon in a disc, a title, what it does and its shortcut.
 fn action(ui: &mut Ui, icon: Icon, title: &str, hint: &str, keys: &str) -> Response {
-    let title = t(title).to_string();
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &title));
+    let title = t(title);
+    let hint = t(hint);
+    let width = ui.available_width();
+    let text_width = (width - 70.0 - 14.0).max(1.0);
+    let p = ui.painter();
+    let shortcut = p.layout_no_wrap(keys.to_owned(), FontId::monospace(11.0), pal().muted);
+    let reserve = if keys.is_empty() { 0.0 } else { shortcut.size().x + 12.0 };
+    let heading = p.layout(title.to_owned(), FontId::proportional(15.5), pal().text, (text_width - reserve).max(1.0));
+    let detail = p.layout(hint.to_owned(), FontId::proportional(12.0), pal().muted, text_width);
+    let detail_y = heading.size().y + 4.0;
+    let text_height = detail_y + detail.size().y;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, (text_height + 24.0).max(72.0)), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, title));
     let hot = r.hovered() || r.has_focus();
     let p = ui.painter();
     let round = CornerRadius::same(12);
@@ -617,15 +615,13 @@ fn action(ui: &mut Ui, icon: Icon, title: &str, hint: &str, keys: &str) -> Respo
     let disc = pos2(rect.left() + 36.0, rect.center().y);
     p.circle_filled(disc, 21.0, pal().accent.gamma_multiply(if hot { 1.0 } else { 0.14 }));
     icons::paint(p, icon, Rect::from_center_size(disc, vec2(22.0, 22.0)), if hot { Color32::WHITE } else { pal().accent });
-    let at = pos2(rect.left() + 70.0, rect.center().y);
-    let clip = Rect::from_min_max(pos2(at.x, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
-    let p = p.with_clip_rect(clip);
-    p.text(at - vec2(0.0, 10.0), Align2::LEFT_CENTER, &title, FontId::proportional(15.5), pal().text);
-    p.text(at + vec2(0.0, 11.0), Align2::LEFT_CENTER, t(hint), FontId::proportional(12.0), pal().muted);
+    let at = pos2(rect.left() + 70.0, rect.center().y - text_height * 0.5);
+    p.galley(at, heading, pal().text);
+    p.galley(at + vec2(0.0, detail_y), detail, pal().muted);
     if !keys.is_empty() {
-        p.text(pos2(rect.right() - 14.0, rect.top() + 16.0), Align2::RIGHT_CENTER, keys, FontId::monospace(11.0), pal().muted);
+        p.galley(pos2(rect.right() - 14.0 - shortcut.size().x, at.y + 2.0), shortcut, pal().muted);
     }
-    r.on_hover_text(t(hint))
+    r.on_hover_text(hint)
 }
 
 /// A rounded label, tinted.
@@ -686,36 +682,18 @@ fn dashed(ui: &Ui, r: Rect) {
     }
 }
 
-/// BIMCraft's logo (`assets/app-icon/bimcraft.svg`), drawn into `r`.
 fn logo(ui: &Ui, r: Rect) {
-    let k = r.width() / 256.0;
-    let at = |x: f32, y: f32| r.min + vec2(x, y) * k;
-    let p = ui.painter();
-    let tile = Rect::from_min_max(at(8.0, 8.0), at(248.0, 248.0));
-    p.rect_filled(tile, CornerRadius::same((52.0 * k).round() as u8), Color32::from_rgb(0x1F, 0x9D, 0x7F));
-    let lines = p.with_clip_rect(tile.shrink(6.0 * k));
-    let faint = Stroke::new((2.5 * k).max(0.6), Color32::from_white_alpha(80));
-    for i in 0..10 {
-        let v = 20.0 + 24.0 * i as f32;
-        lines.line_segment([at(v, 0.0), at(v, 256.0)], faint);
-        lines.line_segment([at(0.0, v), at(256.0, v)], faint);
+    let pixels = (r.width() * ui.ctx().pixels_per_point()).round() as u32;
+    let key = egui::Id::new(("openarchistudio-logo", pixels));
+    let texture = ui.data(|d| d.get_temp::<TextureHandle>(key)).or_else(|| {
+        let image = ColorImage::from(icons::app_icon(pixels)?);
+        let texture = ui.ctx().load_texture("OpenArchiStudio", image, TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(key, texture.clone()));
+        Some(texture)
+    });
+    if let Some(texture) = texture {
+        egui::Image::new((texture.id(), r.size())).paint_at(ui, r);
     }
-    let ink = Color32::from_rgb(0x17, 0x19, 0x1C);
-    let (orange, cream, teal) =
-        (Color32::from_rgb(0xF0, 0x7A, 0x3A), Color32::from_rgb(0xF4, 0xEC, 0xD8), Color32::from_rgb(0x1F, 0x9D, 0x7F));
-    let poly = |pts: &[(f32, f32)], fill: Color32, w: f32| {
-        let pts: Vec<Pos2> = pts.iter().map(|&(x, y)| at(x, y)).collect();
-        p.add(PathShape::convex_polygon(pts, fill, Stroke::new(w * k, ink)));
-    };
-    p.line_segment([at(138.0, 62.0), at(200.0, 62.0)], Stroke::new(7.0 * k, ink));
-    poly(&[(187.0, 37.0), (213.0, 37.0), (200.0, 59.0)], orange, 6.0);
-    poly(&[(63.0, 71.3), (157.0, 125.6), (190.0, 137.0), (96.0, 82.7)], orange, 7.0);
-    poly(&[(123.3, 228.7), (180.1, 195.9), (180.1, 132.4), (151.7, 122.5), (123.3, 165.2)], cream, 7.0);
-    poly(&[(39.9, 180.5), (123.3, 228.7), (123.3, 165.2), (39.9, 117.1)], cream, 7.0);
-    poly(&[(63.0, 71.3), (157.0, 125.6), (124.0, 175.1), (30.0, 120.8)], orange, 7.0);
-    poly(&[(52.2, 187.7), (69.2, 197.5), (69.2, 159.2), (52.2, 149.3)], teal, 6.0);
-    poly(&[(83.5, 187.1), (108.1, 201.3), (108.1, 181.6), (83.5, 167.4)], teal, 6.0);
-    poly(&[(162.1, 187.7), (141.3, 199.7), (141.3, 180.0), (162.1, 167.9)], teal, 6.0);
 }
 
 #[cfg(test)]

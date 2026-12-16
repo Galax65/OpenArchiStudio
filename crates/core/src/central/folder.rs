@@ -371,7 +371,7 @@ impl<S: Share> Folder<S> {
         if value["folder_format"].as_u64().is_some_and(|v| v > u64::from(FOLDER_FORMAT))
             || value["format"].as_u64().is_some_and(|v| v > u64::from(FORMAT))
         {
-            return Err("this central folder was saved by a newer BIMCraft".into());
+            return Err("this central folder was saved by a newer OpenArchiStudio".into());
         }
         let Ok(head) = serde_json::from_value::<Head>(value) else { return Ok(None) };
         head.check()?;

@@ -952,7 +952,7 @@ fn a_scan_whose_index_is_gone_shows_its_top_until_the_index_is_found() {
     assert!(drawn(&close_plan(&t.model, 3000.0, 3000.0), red) > 3 * top);
     // Another file isn't taken for its index.
     std::fs::write(dir.join("other.bimpc"), b"nothing").unwrap();
-    assert!(fails(&mut t, "point_cloud_index", json!({"cloud": "floor", "path": "other.bimpc"})).contains("isn't a BIMCraft"));
+    assert!(fails(&mut t, "point_cloud_index", json!({"cloud": "floor", "path": "other.bimpc"})).contains("isn't an OpenArchiStudio"));
     // A scan without one has none to find.
     run(&mut t, "point_cloud", json!({"path": scan("gone", "box.xyz", BOX), "index": false}));
     assert!(fails(&mut t, "point_cloud_index", json!({"cloud": "box"})).contains("has no index"));

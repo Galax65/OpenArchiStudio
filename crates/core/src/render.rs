@@ -9065,18 +9065,14 @@ fn spot_mark(d: &mut Drawing, m: &Model, sp: &crate::model::Spot, (x, y): (f32, 
 
 /// The width, px, `text` takes in `layout` at `k` pixels a paper millimetre: our lettering's own strokes, else its advance.
 fn label_width(layout: &crate::text::Layout, text: &str, k: f32) -> f32 {
-    if layout.font.eq_ignore_ascii_case(crate::text::LETTERING) {
-        font::width(text, layout.size as f32 * k)
-    } else {
-        layout.width as f32 * k
-    }
+    if crate::text::is_lettering(&layout.font) { font::width(text, layout.size as f32 * k) } else { layout.width as f32 * k }
 }
 
 /// `layout` centred on pixel `center`, in its own lettering and colour, laid out at k = 1: the mark that calls it grows it
 /// once with the view.
 fn draw_label(d: &mut Drawing, layout: &crate::text::Layout, text: &str, center: (f32, f32), color: [u8; 3], k: f32) {
     let ink = Rgb(color[0], color[1], color[2]);
-    if layout.font.eq_ignore_ascii_case(crate::text::LETTERING) {
+    if crate::text::is_lettering(&layout.font) {
         // Our single-stroke lettering is `Drawing::text`'s own: exact, and what every drawing drew before types.
         d.text(text, center, layout.size as f32 * k, ink);
         return;

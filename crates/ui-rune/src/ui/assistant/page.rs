@@ -112,7 +112,7 @@ fn key_box(s: &App, k: &Kit) -> Vec<El> {
     }
     out.push(check(k, "assistant-protect", t("Also protect it with a passphrase"), a.protect, |s, on| s.assistant_protect(on)));
     if !a.protect {
-        let said = "Kept in settings.json scrambled with a key built into BIMCraft: it can't be read at a glance, but anyone who has BIMCraft can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use.";
+        let said = "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use.";
         out.push(note(t(said).to_string(), k));
         return out;
     }

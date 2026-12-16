@@ -348,12 +348,15 @@ pub fn read(text: &str) -> Result<Clip, String> {
     if text.len() > MAX_CLIPBOARD {
         return Err(format!("the clipboard is too large ({} bytes; a paste takes one under {MAX_CLIPBOARD})", text.len()));
     }
-    let raw: Raw = serde_json::from_str(text).map_err(|e| format!("the clipboard holds no BIMCraft elements ({e})"))?;
+    let raw: Raw = serde_json::from_str(text).map_err(|e| format!("the clipboard holds no OpenArchiStudio elements ({e})"))?;
     if raw.bimcraft != KIND {
-        return Err("the clipboard holds no BIMCraft elements".into());
+        return Err("the clipboard holds no OpenArchiStudio elements".into());
     }
     if raw.version > VERSION {
-        return Err(format!("the clipboard was written by a newer BIMCraft (clipboard version {}); update to paste it", raw.version));
+        return Err(format!(
+            "the clipboard was written by a newer OpenArchiStudio (clipboard version {}); update to paste it",
+            raw.version
+        ));
     }
     // Held to the memory this machine has free, as a file is (`memory.rs`): the text may come from any program's clipboard.
     let budget = crate::memory::Budget::start(text.len() as u64, crate::memory::PROJECT)

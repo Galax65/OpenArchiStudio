@@ -65,7 +65,7 @@ impl Definition {
     pub fn kind(&self) -> Result<(Kind, Option<Category>), String> {
         kind_of(&self.datatype, &self.category).ok_or_else(|| {
             format!(
-                "{}shared parameter `{}`: its data type `{}` is none BIMCraft has (text, integer, number, length, area, volume, \
+                "{}shared parameter `{}`: its data type `{}` is none OpenArchiStudio has (text, integer, number, length, area, volume, \
                  angle, yes/no, URL, material, family type)",
                 self.at(),
                 self.name,
@@ -176,7 +176,7 @@ pub fn datatype(kind: Kind, of: Option<Category>) -> Result<(String, String), St
                     .collect();
                 format!(
                     "a family type parameter of `{}` can't be written: the file names its category by Revit's number, which \
-                     BIMCraft knows for {} only",
+                     OpenArchiStudio knows for {} only",
                     category_name(of),
                     known.join(", ")
                 )
@@ -324,7 +324,7 @@ impl SharedFile {
                     file.min_version = whole("MINVERSION", need(cols, "MINVERSION")?).map_err(said)?;
                     if file.min_version > VERSION {
                         return Err(said(format!(
-                            "a file of version {}, which a reader of version {} at least reads; BIMCraft reads up to {VERSION}",
+                            "a file of version {}, which a reader of version {} at least reads; OpenArchiStudio reads up to {VERSION}",
                             file.version, file.min_version
                         )));
                     }

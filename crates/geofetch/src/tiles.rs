@@ -37,7 +37,7 @@ pub fn decode(bytes: &[u8]) -> Result<Tile, String> {
     let mut decoder = png::Decoder::new(bytes);
     decoder.set_limits(png::Limits { bytes: 2 << 20 });
     decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().map_err(|e| format!("it is not a picture BIMCraft can read: {e}"))?;
+    let mut reader = decoder.read_info().map_err(|e| format!("it is not a picture OpenArchiStudio can read: {e}"))?;
     let info = reader.info();
     if (info.width, info.height) != (SIDE, SIDE) {
         return Err(format!("a tile is {SIDE} x {SIDE} pixels, not {} x {}", info.width, info.height));

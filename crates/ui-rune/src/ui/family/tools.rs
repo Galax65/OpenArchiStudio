@@ -22,7 +22,7 @@ fn wrapped(key: &'static str, th: &Theme) -> El {
 /// Load Family: the system's dialog asks for a family file, which is then nested in the document shown (the Insert tab's button).
 pub(super) fn load_family(tx: &mut Tx) {
     let options = FileDialogOptions { title: t("Load Family").to_string(), ..Default::default() }
-        .filter(t("BIMCraft family"), &bimcraft_core::files::FAMILIES);
+        .filter(t("OpenArchiStudio family"), &bimcraft_core::files::FAMILIES);
     tx.open_file(options, |s: &mut App, answer, _| match answer {
         Ok(Some(path)) => {
             s.family_nest_file(&path);

@@ -1,5 +1,4 @@
-//! Manage Links, driven as a user drives it: Insert > Manage Links lists a linked model with its instances, unloads and
-//! reloads it.
+//! Manage Links lists a linked model with its instances, unloads and reloads it.
 
 use super::*;
 use std::path::PathBuf;
@@ -25,20 +24,20 @@ fn manage_links_lists_a_link_with_its_instances_and_unloads_and_reloads_it() {
     let mut h = app("");
     h.state_mut().link_path(&path);
     h.state_mut().run("link", json!({"path": path, "name": "East", "at": [20_000, 0]}));
+    h.state_mut().open_manage_links();
     h.run();
-    press(&mut h, "Insert");
-    press(&mut h, "Manage Links");
     assert!(h.state().manage_links.is_some());
     let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-    assert!(h.query_by_label("BIMCraft (1)").is_some(), "the tab says how many files it lists");
+    assert!(h.query_by_label("OpenArchiStudio (1)").is_some(), "the tab says how many files it lists");
     let rows = h.state().manage_links.as_ref().unwrap().rows();
     assert_eq!((rows.len(), rows[0]["instances"].clone()), (1, json!(2)), "{rows:?}");
     assert!(h.query_by_label("Loaded").is_some());
     assert!(h.query_by_label(&path.to_string_lossy()).is_some(), "its saved path");
     // Nothing picked, nothing to unload.
     assert!(h.get_by_label("Unload").accesskit_node().is_disabled());
-    // The row in the dialog, not the Project Browser's entry of the link.
-    let row = h.get_all_by_label(&name).max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x)).unwrap();
+    // The navigator can show the same link on either side of the window.
+    let dialog = h.ctx.memory(|m| m.area_rect(egui::Id::new("manage-links"))).unwrap();
+    let row = h.get_all_by_label(&name).find(|node| dialog.contains(node.rect().center())).unwrap();
     row.click();
     h.run();
     press(&mut h, "Unload");

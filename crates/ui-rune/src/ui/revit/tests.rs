@@ -157,7 +157,7 @@ fn the_top_bar_offers_the_import_report_while_its_project_is_open() {
 
 #[test]
 fn open_offers_revit_projects_only_where_this_build_reads_them_and_families_as_a_kind_of_their_own() {
-    let options = for_open(FileDialogOptions::default().filter("BIMCraft", &["bimc", "ifc"]));
+    let options = for_open(FileDialogOptions::default().filter("OpenArchiStudio", &["bimc", "ifc"]));
     let (project, family) = (&options.filters[0], &options.filters[1]);
     assert_eq!(project.1.contains(&"rvt".to_string()), cfg!(feature = "rvt"));
     assert!(project.1.contains(&"bimc".to_string()) && project.1.contains(&"ifc".to_string()));

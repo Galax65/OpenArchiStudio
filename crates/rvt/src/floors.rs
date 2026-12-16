@@ -295,7 +295,7 @@ pub(crate) fn sketched(
             what,
             r.id,
             &format!(
-                "its top is shaped by the {} points of Revit's shape editing; BIMCraft draws its own creases between them",
+                "its top is shaped by the {} points of Revit's shape editing; OpenArchiStudio draws its own creases between them",
                 vertices.len()
             ),
         );

@@ -61,7 +61,7 @@ fn a_project_starts_with_text_types_that_are_library_entries_and_text_type_makes
     let listed = run(&mut s, "text_type", json!({}));
     assert_eq!(listed["types"].as_object().unwrap().keys().collect::<Vec<_>>(), ["2.5mm", "3.5mm", "5mm"]);
     let fonts: Vec<&str> = listed["fonts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    for f in ["Arial", "IBM Plex Sans", "IBM Plex Mono", "BIMCraft Lettering"] {
+    for f in ["Arial", "IBM Plex Sans", "IBM Plex Mono", "OpenArchiStudio Lettering"] {
         assert!(fonts.contains(&f), "{f} in {fonts:?}");
     }
     assert_eq!(listed["types"]["2.5mm"]["font"], "Arial", "the default font");

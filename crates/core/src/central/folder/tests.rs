@@ -180,7 +180,7 @@ fn central_folder_recognizes_newer_head_with_unknown_fields() {
         h["new_field"] = json!(true);
     });
     let why = Folder::open_at(dir.path()).err().unwrap();
-    assert!(why.contains("saved by a newer BIMCraft"), "{why}");
+    assert!(why.contains("saved by a newer OpenArchiStudio"), "{why}");
 }
 
 #[test]

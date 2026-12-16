@@ -5123,7 +5123,7 @@ impl BimApp {
     fn save_as(&mut self, ctx: &Context, then: Option<Pending>) {
         let later = ctx.clone();
         let before = self.session.path.clone();
-        self.ask_path(ctx, msg!("BIMCraft project"), &files::SAVED, move |app, p| {
+        self.ask_path(ctx, msg!("OpenArchiStudio project"), &files::SAVED, move |app, p| {
             let saved = app.save_to(&p);
             // A scan's index the project it was saved from keeps: the box asks whether to move or copy it.
             if saved && then.is_none() {
@@ -5382,7 +5382,7 @@ impl BimApp {
             }
             Pending::Open => {
                 let revit = self.revit.is_some();
-                let name = t(if revit { msg!("BIMCraft project, IFC or Revit") } else { "BIMCraft project or IFC" });
+                let name = t(if revit { msg!("OpenArchiStudio project, IFC or Revit") } else { "OpenArchiStudio project or IFC" });
                 let mut extensions = revit::open_extensions(revit);
                 let dialog = if pln::available() {
                     extensions.push("pln");
@@ -6383,7 +6383,7 @@ impl BimApp {
     fn insert_tab(&mut self, ui: &mut Ui) {
         panel(ui, msg!("Link"), |ui| {
             let tip = msg!(
-                "Link Model (LK): another project, a BIMCraft file or an IFC, shown in this one as a reference that can't be edited: halftone in the plans, the sections and the 3D view, and snapped to"
+                "Link Model (LK): another project, an OpenArchiStudio file or an IFC, shown in this one as a reference that can't be edited: halftone in the plans, the sections and the 3D view, and snapped to"
             );
             if big_button(ui, Icon::Link, "Link Model", false, tip).clicked() {
                 self.link_dialog = true;
@@ -6456,8 +6456,9 @@ impl BimApp {
     /// Collaborate: Co-Work, others working on this project live.
     fn collaborate_tab(&mut self, ui: &mut Ui) {
         panel(ui, msg!("Work Together"), |ui| {
-            let tip =
-                msg!("Co-Work (CW): host this project for others on BIMCraft, or join someone's session, and see each other's edits live");
+            let tip = msg!(
+                "Co-Work (CW): host this project for others on OpenArchiStudio, or join someone's session, and see each other's edits live"
+            );
             if big_button(ui, Icon::Cowork, "Co-Work", self.cowork_dialog.is_some(), tip).clicked() {
                 self.open_cowork();
             }

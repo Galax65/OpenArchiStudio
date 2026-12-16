@@ -2203,7 +2203,7 @@ fn parse_json_file(value: &Value, mut out: ParsedProfile) -> ParsedProfile {
 
 /// The v2 text: `<action> = <binding>`, one line per binding, actions by id.
 pub fn serialize_shortcuts(shortcuts: &Shortcuts, mode: ExportMode) -> String {
-    let mut text = String::from("# BIMCraft keyboard shortcuts\n# version: 2\nversion = 2\n");
+    let mut text = String::from("# OpenArchiStudio keyboard shortcuts\n# version: 2\nversion = 2\n");
     text.push_str(&format!("profile = {}\n\n", shortcuts.profile.code()));
     for (id, keys) in shortcuts.actions() {
         if keys.is_empty() {
@@ -2271,7 +2271,7 @@ fn escape_cell(text: &str) -> String {
 /// the reserved combinations, and any conflicts.
 pub fn markdown(shortcuts: &Shortcuts, options: &MarkdownOptions) -> String {
     let lang = options.lang;
-    let mut text = String::from("# BIMCraft — ");
+    let mut text = String::from("# OpenArchiStudio — ");
     text.push_str(&localized(lang, "Keyboard Shortcuts"));
     text.push_str("\n\n");
     text.push_str(&format!(

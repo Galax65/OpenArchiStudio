@@ -50,7 +50,7 @@ fn save_as(s: &App, tx: &mut Tx, id: DocId) {
         file_name: Some(bimcraft_core::files::file_name(&name, bimcraft_core::files::FAMILY)),
         ..Default::default()
     }
-    .filter(t("BIMCraft family"), &[bimcraft_core::files::FAMILY]);
+    .filter(t("OpenArchiStudio family"), &[bimcraft_core::files::FAMILY]);
     tx.save_file(options, move |s: &mut App, answer, _| match answer {
         Ok(Some(path)) => {
             s.save_family_to(id, path);

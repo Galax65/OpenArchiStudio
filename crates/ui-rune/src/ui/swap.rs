@@ -16,7 +16,7 @@ pub fn banner(s: &App, th: &Theme) -> Option<El> {
     let grown = s.swap_banner()?;
     let k = Kit::neutral(s.dark());
     let said = tf(
-        "This computer is out of memory and is using its disk instead ({} swapped): BIMCraft and other programs will be slow until memory is freed. Close other programs or views you don't need.",
+        "This computer is out of memory and is using its disk instead ({} swapped): OpenArchiStudio and other programs will be slow until memory is freed. Close other programs or views you don't need.",
         &[&memory::bytes(grown)],
     );
     Some(

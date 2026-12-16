@@ -7,7 +7,7 @@ pub const APP_ID: &str = "io.github.ipedrax.bimcraft";
 
 /// The logo as a PNG, which Rune decodes (256 pixels is what it asks of one).
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-const ICON: &[u8] = include_bytes!("../../../assets/app-icon/bimcraft-256.png");
+const ICON: &[u8] = include_bytes!("../../../assets/app-icon/openarchistudio-256.png");
 
 /// Tells Rune the app id and the icon, before the window opens (each window opened after takes them).
 pub fn apply() {

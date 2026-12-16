@@ -615,7 +615,7 @@ fn is_reference(v: &Value) -> bool {
 fn admit_one(id: &str, params: &Value, script: bool, folder: bool) -> Result<(), Rejected> {
     let refused = |why: String| Err(Rejected::Refused { command: id.to_string(), why });
     let Some(c) = find(id) else {
-        return refused("not one of BIMCraft's own commands: a shared batch holds no plugin's or unknown command".into());
+        return refused("not one of OpenArchiStudio's own commands: a shared batch holds no plugin's or unknown command".into());
     };
     let Some(map) = params.as_object() else {
         return refused("its params must be a JSON object".into());

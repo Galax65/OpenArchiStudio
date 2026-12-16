@@ -74,7 +74,7 @@ fn settings_has_the_check_at_startup_and_a_check_now_where_there_is_an_updater()
     rt.update(|s, _| {
         s.poll_updater();
     });
-    assert_eq!(rt.state.message.as_deref(), Some("BIMCraft 0.4.0 is up to date."));
+    assert_eq!(rt.state.message.as_deref(), Some("OpenArchiStudio 0.4.0 is up to date."));
 
     // A window with no updater has no such rows.
     let mut bare = Runtime::new(App::sample(), view, (1280.0, 800.0), Env::new(true, 1.0));

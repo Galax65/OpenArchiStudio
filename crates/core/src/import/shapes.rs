@@ -34,12 +34,12 @@ use crate::walls;
 pub(super) const MAX_FACES: usize = MAX_TRIANGLES;
 /// Why an item past them is left out.
 pub(super) const TOO_MANY: &str = "it would take more than 100000 faces";
-const BSPLINE: &str = "a B-rep with B-spline surfaces, which BIMCraft doesn't tessellate";
-const SURFACE: &str = "a B-rep with a face on a surface BIMCraft doesn't tessellate";
-const EDGE: &str = "a B-rep with an edge along a curve BIMCraft doesn't read";
-const UNTRIANGULATED: &str = "a B-rep with a face BIMCraft couldn't triangulate";
+const BSPLINE: &str = "a B-rep with B-spline surfaces, which OpenArchiStudio doesn't tessellate";
+const SURFACE: &str = "a B-rep with a face on a surface OpenArchiStudio doesn't tessellate";
+const EDGE: &str = "a B-rep with an edge along a curve OpenArchiStudio doesn't read";
+const UNTRIANGULATED: &str = "a B-rep with a face OpenArchiStudio couldn't triangulate";
 const NOT_PLANE: &str = "a profile swept along a curve on a surface other than a plane";
-const PARAMETERS: &str = "a profile swept along part of a curve BIMCraft can't measure by its parameters";
+const PARAMETERS: &str = "a profile swept along part of a curve OpenArchiStudio can't measure by its parameters";
 
 /// Steps of a whole turn, as a family's revolved form takes.
 const TURN: f64 = 32.0;

@@ -8,11 +8,30 @@ use super::Icon;
 
 type Textures = FramePublisher<(Icon, bool, u32), TextureHandle>;
 
-fn raster(icon: Icon, compact: bool, pixels: u32) -> Option<ColorImage> {
-    let tree = usvg::Tree::from_str(icon.svg(compact), &usvg::Options::default()).ok()?;
+fn render(svg: &str, pixels: u32) -> Option<tiny_skia::Pixmap> {
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
     let mut image = tiny_skia::Pixmap::new(pixels, pixels)?;
     let scale = pixels as f32 / tree.size().width();
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut image.as_mut());
+    Some(image)
+}
+
+/// The full-colour logo for the native window and the start page, in straight RGBA.
+pub fn app_icon(pixels: u32) -> Option<egui::IconData> {
+    let image = render(include_str!("../../../../assets/app-icon/openarchistudio.svg"), pixels)?;
+    let rgba = image
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Some(egui::IconData { rgba, width: pixels, height: pixels })
+}
+
+fn raster(icon: Icon, compact: bool, pixels: u32) -> Option<ColorImage> {
+    let image = render(icon.svg(compact), pixels)?;
     // tiny-skia returns premultiplied grey. Paper contributes no ink, and the masters'
     // darkest line (#353535) contributes full ink, including at antialiased edges.
     let colors = image.pixels().iter().map(|p| {

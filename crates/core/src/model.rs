@@ -5592,7 +5592,7 @@ impl ProjectParameter {
             }
             named(&format!("the set for {c}s"), set)?;
             if !crate::ifc::foreign_set(set) {
-                return Err(format!("BIMCraft reads `{set}` into fields of its own; put {c}s' values in another set"));
+                return Err(format!("OpenArchiStudio reads `{set}` into fields of its own; put {c}s' values in another set"));
             }
         }
         if let Some(cl) = &self.classification {
@@ -7469,7 +7469,7 @@ impl Model {
         let format = v.get("format").map_or(Some(0), Value::as_u64).ok_or("`format` must be a whole number")?;
         if format > u64::from(FORMAT) {
             return Err(format!(
-                "it was saved by a newer BIMCraft (file format {format}; this one reads up to {FORMAT}): update BIMCraft to open it"
+                "it was saved by a newer OpenArchiStudio (file format {format}; this one reads up to {FORMAT}): update OpenArchiStudio to open it"
             ));
         }
         if format < 4 {

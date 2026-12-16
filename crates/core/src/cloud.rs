@@ -49,7 +49,7 @@ const NEAREST_NODES: usize = 64;
 
 /// What a build without the `laz` feature says of a LAZ file.
 const NO_LAZ: &str =
-    "this build of BIMCraft reads no LAZ (it was built without the `laz` feature): decompress it to LAS first (laszip or PDAL)";
+    "this build of OpenArchiStudio reads no LAZ (it was built without the `laz` feature): decompress it to LAS first (laszip or PDAL)";
 
 /// What a file of points is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,7 +82,7 @@ impl Format {
             "laz" => Err(NO_LAZ.into()),
             "e57" => Ok(Format::E57),
             "rcp" | "rcs" => Err("ReCap's RCP and RCS are closed formats: export the scan from ReCap as E57, LAS or PTS".into()),
-            _ => Err(format!("a .{ext} file isn't a point cloud BIMCraft reads: PTS, XYZ, PLY, LAS, LAZ or E57")),
+            _ => Err(format!("a .{ext} file isn't a point cloud OpenArchiStudio reads: PTS, XYZ, PLY, LAS, LAZ or E57")),
         }
     }
 }
@@ -1086,7 +1086,7 @@ fn text(r: &mut impl BufRead, pts: bool, f: &mut impl FnMut(Raw) -> Result<(), S
         for (k, w) in words.iter().take(7).enumerate() {
             let x: f64 = w.parse().map_err(|_| format!("line {n}: {w} isn't a number"))?;
             if !x.is_finite() {
-                return Err(format!("line {n}: {w} isn't a number BIMCraft can place"));
+                return Err(format!("line {n}: {w} isn't a number OpenArchiStudio can place"));
             }
             v[k] = x;
         }
@@ -1305,9 +1305,9 @@ fn ply(src: &mut dyn Source, size: u64, every: u64, f: &mut impl FnMut(u64, Raw)
         Some(big) => {
             let mut skip = 0_usize;
             for e in before {
-                let stride = e
-                    .stride()
-                    .ok_or_else(|| format!("its {} elements, before its vertices, hold a list, which BIMCraft can't step over", e.name))?;
+                let stride = e.stride().ok_or_else(|| {
+                    format!("its {} elements, before its vertices, hold a list, which OpenArchiStudio can't step over", e.name)
+                })?;
                 skip = e.count.checked_mul(stride).and_then(|b| b.checked_add(skip)).ok_or("it's cut short")?;
             }
             let stride = vertex.stride().unwrap_or(0);
@@ -1382,7 +1382,7 @@ impl LasHead {
         }
         let (major, minor) = (u8_at(24)?, u8_at(25)?);
         if major != 1 || minor > 4 {
-            return Err(format!("it's LAS {major}.{minor}; BIMCraft reads 1.0 to 1.4"));
+            return Err(format!("it's LAS {major}.{minor}; OpenArchiStudio reads 1.0 to 1.4"));
         }
         let header = u64::from(u16_at(94)?);
         if header < 227 || header > size {

@@ -338,7 +338,7 @@ impl BimApp {
             return;
         }
         if load {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("BIMCraft family"), &bimcraft_core::files::FAMILIES);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &bimcraft_core::files::FAMILIES);
             self.ask_file(ctx, dialog, false, |app, path| app.load_family_file(&path));
         }
         if ok {

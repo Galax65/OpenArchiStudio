@@ -188,11 +188,11 @@ impl Header {
 
     fn read(b: &[u8], size: u64) -> Result<Header, String> {
         if b.get(..8) != Some(&MAGIC[..]) {
-            return Err("it isn't a BIMCraft point cloud index (.bimpc)".into());
+            return Err("it isn't an OpenArchiStudio point cloud index (.bimpc)".into());
         }
         let version = u32_at(b, 8);
         if version != VERSION {
-            return Err(format!("it's an index of version {version}; this BIMCraft reads version {VERSION}: build it again"));
+            return Err(format!("it's an index of version {version}; this OpenArchiStudio reads version {VERSION}: build it again"));
         }
         let flags = u32_at(b, 12);
         let id = b.get(16..32).map_or(0, |s| u128::from_le_bytes(s.try_into().unwrap_or([0; 16])));
@@ -1108,7 +1108,7 @@ mod tests {
         // Not ours.
         let mut b = good.clone();
         b[0] = b'X';
-        assert!(open(b).unwrap_err().contains("isn't a BIMCraft"));
+        assert!(open(b).unwrap_err().contains("isn't an OpenArchiStudio"));
         // A count that lies.
         let mut b = good.clone();
         b[32..40].copy_from_slice(&123u64.to_le_bytes());

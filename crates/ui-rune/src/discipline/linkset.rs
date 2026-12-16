@@ -12,7 +12,7 @@ use crate::lang::{t, tf};
 
 /// The tabs: the kind `links` names each, and what the dialog calls it.
 const TABS: [(&str, &str); 7] = [
-    ("projects", "BIMCraft"),
+    ("projects", "OpenArchiStudio"),
     ("ifc", "IFC"),
     ("cad", "CAD Formats"),
     ("pdf", "PDFs"),

@@ -909,7 +909,7 @@ impl BimApp {
                 .labelled_by(l.id)
                 .on_hover_text(t(
                     "What draws the window. Automatic draws on the processor where the machine has no graphics card, which is much \
-                 faster there than drawing through a software graphics driver. Takes effect when BIMCraft starts again",
+                 faster there than drawing through a software graphics driver. Takes effect when OpenArchiStudio starts again",
                 ));
         });
         if let Some(why) = &self.drawn_on_processor {
@@ -1101,9 +1101,10 @@ impl BimApp {
         let muted = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(pal().muted));
         heading(ui, msg!("Control port"));
         let mut on = self.control.is_some();
-        let tip =
-            t("Opens the control port now and whenever BIMCraft starts: an agent connects with bimcraft-cli mcp --connect. Only this \
-             machine can reach it, and only with the token in bridge.json beside your favorites");
+        let tip = t(
+            "Opens the control port now and whenever OpenArchiStudio starts: an agent connects with bimcraft-cli mcp --connect. Only this \
+             machine can reach it, and only with the token in bridge.json beside your favorites",
+        );
         if ui.checkbox(&mut on, t("Let agents work on this project")).on_hover_text(tip).changed() {
             self.set_agents(on);
         }

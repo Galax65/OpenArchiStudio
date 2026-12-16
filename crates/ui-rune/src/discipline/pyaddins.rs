@@ -407,7 +407,9 @@ impl PyAddins {
         };
         let mut python = vec![
             vec![Cell::text(
-                t("Scripts run in your own Python, 3.9 or newer: BIMCraft has none of its own. Leave the path empty to use the one found."),
+                t(
+                    "Scripts run in your own Python, 3.9 or newer: OpenArchiStudio has none of its own. Leave the path empty to use the one found.",
+                ),
                 700.0,
             )],
             vec![Cell::text(found, 700.0)],
@@ -423,7 +425,9 @@ impl PyAddins {
         let home = bimcraft_pyaddins::skill::home();
         let installed = home.as_deref().is_some_and(bimcraft_pyaddins::skill::installed);
         let mut agents = vec![vec![Cell::text(
-            t("Claude Code and Codex write PyAddins for you with BIMCraft's skill: install it, then give the agent BIMCraft's tools."),
+            t(
+                "Claude Code and Codex write PyAddins for you with OpenArchiStudio's skill: install it, then give the agent OpenArchiStudio's tools.",
+            ),
             700.0,
         )]];
         match &self.skill {
@@ -432,7 +436,7 @@ impl PyAddins {
             None if installed => agents.push(vec![Cell::text(t("The skill is installed."), 700.0)]),
             None => {}
         }
-        agents.push(vec![Cell::text(t("Then, in a terminal, with the window started as bimcraft --control 0:"), 700.0)]);
+        agents.push(vec![Cell::text(t("Then, in a terminal, with the window started as OpenArchiStudio --control 0:"), 700.0)]);
         for c in bimcraft_pyaddins::skill::mcp_commands(&bimcraft_pyaddins::skill::cli_beside()) {
             agents.push(vec![Cell::text(c, 700.0)]);
         }

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="name">
+  <title id="name">OpenArchiStudio</title>
+  <defs>
+    <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="136" y1="77" x2="189" y2="206">
+      <stop stop-color="#152482"/>
+      <stop offset="1" stop-color="#4658FF"/>
+    </linearGradient>
+    <linearGradient id="floor" gradientUnits="userSpaceOnUse" x1="86" y1="186" x2="139" y2="155">
+      <stop stop-color="#007EBD"/>
+      <stop offset="1" stop-color="#12DCC2"/>
+    </linearGradient>
+    <linearGradient id="front" gradientUnits="userSpaceOnUse" x1="68" y1="200" x2="158" y2="50">
+      <stop stop-color="#233EF0"/>
+      <stop offset="1" stop-color="#0CADFB"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="246" height="246" rx="56" fill="#FFF" stroke="#DEE5F1" stroke-width="2"/>
+  <path fill="url(#back)" d="M119 80 137 54 154 62 215 186 Q222 200 207 200 H182 Q174 200 170 191 Z"/>
+  <path fill="url(#floor)" d="M65 165 122 136.5 Q129 133 132.5 140 L142 159 Q145.5 166 138.5 169.5 L82.3 197.6 62 190Z"/>
+  <path fill="url(#front)" d="M41 186 102 62 C108 50 116 44 128 44 S148 50 154 62 L165 84.36
+    C154.5 63 141 69 132 89 L91 178.4 C86 189.4 86 195.75 96 190.75 L82.3 197.6
+    Q77.5 200 72 200 H49 Q34 200 41 186Z"/>
+</svg>

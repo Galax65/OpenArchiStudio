@@ -262,7 +262,7 @@ fn main() -> ExitCode {
         .with_maximized(window.maximized)
         .with_min_inner_size(bimcraft_ui_egui::window::MIN_SIZE);
     // The logo, for the title bar and the taskbar.
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/app-icon/bimcraft-256.png")) {
+    if let Some(icon) = bimcraft_ui_egui::icons::app_icon(256) {
         viewport = viewport.with_icon(icon);
     }
     let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };

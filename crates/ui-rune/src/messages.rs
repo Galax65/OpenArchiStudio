@@ -34,7 +34,7 @@ pub const ALL: &[&str] = &[
     bimcraft_i18n::ui_msg!("Architecture"),
     bimcraft_i18n::ui_msg!("Ask me first"),
     bimcraft_i18n::ui_msg!("Associate Family Parameter"),
-    bimcraft_i18n::ui_msg!("BIMCraft"),
+    bimcraft_i18n::ui_msg!("OpenArchiStudio"),
     bimcraft_i18n::ui_msg!("Background Grids"),
     bimcraft_i18n::ui_msg!("Bars"),
     bimcraft_i18n::ui_msg!("Begin with Riser"),
@@ -186,7 +186,7 @@ pub const ALL: &[&str] = &[
         "Kept in settings.json encrypted with the passphrase alone (AES-256-GCM, PBKDF2 with 600,000 rounds): it is as safe as the passphrase is hard to guess, and it opens in any build. You type it once a session. If you forget it, the key can't be recovered: type the key again."
     ),
     bimcraft_i18n::ui_msg!(
-        "Kept in settings.json scrambled with a key built into BIMCraft: it can't be read at a glance, but anyone who has BIMCraft can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
+        "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
     ),
     bimcraft_i18n::ui_msg!("Kind"),
     bimcraft_i18n::ui_msg!("Landing Length"),

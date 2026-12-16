@@ -421,7 +421,7 @@ impl Updater {
             return Err(format!("the archive holds `{}`, not `{}`", manifest.id, target.id));
         }
         if !SUPPORTED.contains(&manifest.abi) {
-            return Err(format!("the archive's manifest speaks ABI {}; this BIMCraft speaks ABI {}", manifest.abi, spoken()));
+            return Err(format!("the archive's manifest speaks ABI {}; this OpenArchiStudio speaks ABI {}", manifest.abi, spoken()));
         }
         if manifest.abi != feed.plugin.abi {
             return Err(format!("the archive's manifest speaks ABI {}, the feed says {}", manifest.abi, feed.plugin.abi));
@@ -647,13 +647,13 @@ impl Updater {
         let bytes = self.fetch(&target.feed, MAX_FEED)?;
         let feed: Feed = serde_json::from_slice(&bytes).map_err(|e| format!("the feed isn't JSON: {e}"))?;
         if feed.schema != 1 {
-            return Err(format!("the feed is schema {}; this BIMCraft reads schema 1", feed.schema));
+            return Err(format!("the feed is schema {}; this OpenArchiStudio reads schema 1", feed.schema));
         }
         if feed.plugin.id != target.id {
             return Err(format!("the feed announces `{}`, not `{}`", feed.plugin.id, target.id));
         }
         if !SUPPORTED.contains(&feed.plugin.abi) {
-            return Err(format!("the feed is for ABI {}; this BIMCraft speaks ABI {}", feed.plugin.abi, spoken()));
+            return Err(format!("the feed is for ABI {}; this OpenArchiStudio speaks ABI {}", feed.plugin.abi, spoken()));
         }
         if feed.plugin.abi != target.abi {
             return Err(format!("the feed is for ABI {}, the installed plugin is ABI {}", feed.plugin.abi, target.abi));

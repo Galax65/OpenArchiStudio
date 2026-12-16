@@ -4046,7 +4046,7 @@ fn projects_save_and_open_unchanged() {
     assert_eq!(*t.model, *saved);
     assert_eq!(t.path.as_deref(), Some(path.as_path()));
     std::fs::write(&path, "{\"name\": 3}").unwrap();
-    assert!(t.execute("open", &json!({"path": path})).unwrap_err().contains("not a BIMCraft project"));
+    assert!(t.execute("open", &json!({"path": path})).unwrap_err().contains("not an OpenArchiStudio project"));
     assert_eq!(*t.model, *saved, "a failed open keeps the open project");
     let _ = std::fs::remove_file(path);
 }
@@ -6213,7 +6213,7 @@ fn a_materials_texture_is_set_changed_and_taken_away_and_a_picture_comes_into_th
     v["images"][&key]["png"] = json!("iVBORw0KGgo=");
     std::fs::write(&project, v.to_string()).unwrap();
     let e = Session::new().execute("open", &json!({"path": project})).unwrap_err();
-    assert!(e.contains("not a BIMCraft project") && e.contains("cut short"), "{e}");
+    assert!(e.contains("not an OpenArchiStudio project") && e.contains("cut short"), "{e}");
     for f in [wide, tall, project] {
         let _ = std::fs::remove_file(f);
     }
@@ -7311,7 +7311,7 @@ fn a_file_from_before_guids_opens_with_guids_and_six_digit_ids() {
     std::fs::write(&path, newer.to_string()).unwrap();
     let e = t.execute("open", &json!({"path": path.to_str().unwrap()})).unwrap_err();
     let _ = std::fs::remove_file(&path);
-    assert!(e.contains("newer BIMCraft"), "{e}");
+    assert!(e.contains("newer OpenArchiStudio"), "{e}");
 }
 
 #[test]
@@ -7330,7 +7330,7 @@ fn a_file_of_the_family_editors_unreleased_formats_past_this_one_up_to_32_is_ref
         was["format"] = json!(old);
         let e = Model::read(&was.to_string()).unwrap_err();
         assert!(
-            e.contains("saved by a newer BIMCraft")
+            e.contains("saved by a newer OpenArchiStudio")
                 && e.contains(&format!("file format {old}"))
                 && e.contains(&format!("reads up to {FORMAT}")),
             "{old}: {e}"
@@ -7372,10 +7372,10 @@ fn a_project_is_saved_in_the_current_format_and_one_of_format_4_up_opens_as_it_i
     newer["format"] = json!(FORMAT + 1);
     let e = Model::read(&newer.to_string()).unwrap_err();
     assert!(
-        e.contains("newer BIMCraft")
+        e.contains("newer OpenArchiStudio")
             && e.contains(&format!("file format {}", FORMAT + 1))
             && e.contains(&format!("reads up to {FORMAT}"))
-            && e.contains("update BIMCraft"),
+            && e.contains("update OpenArchiStudio"),
         "{e}"
     );
     // A file of this format with a field it doesn't know is read without it, and says which.
