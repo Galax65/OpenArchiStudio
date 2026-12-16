@@ -4,6 +4,9 @@ use super::*;
 
 #[derive(Default)]
 pub(crate) struct Workspace {
+    pub info_expanded: bool,
+    pub opening_anchor: crate::info_box::Anchor,
+    pub slab_bottom: bool,
     pub draft: crate::project_templates::Draft,
     pub entered: bool,
     pub map_visible: bool,
@@ -211,111 +214,148 @@ impl BimApp {
                 });
             });
             ui.separator();
-            ScrollArea::horizontal().id_salt("ac-info-scroll").auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal(|ui| {
                 let button_height = ui.spacing().interact_size.y;
-                ui.spacing_mut().interact_size.y = 50.;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size.y = button_height;
-                    let model = self.session.model.clone();
-                    let scope = self.session.group_scope();
-                    let held = bimcraft_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();
-                    let subject = self.subject();
-                    let selected = !self.selection.is_empty();
-                    if selected {
-                        ui.spacing_mut().item_spacing.x = 4.;
-                        ui.spacing_mut().interact_size.y = crate::info_box::HEIGHT;
-                        self.selection_header(ui, &model, subject, held);
-                    } else if ui
-                        .add_enabled(!held, egui::Button::new(t(msg!("Default Settings"))).frame_when_inactive(false))
-                        .on_hover_text("Ctrl+T")
-                        .clicked()
-                    {
-                        self.open_element_settings();
-                    }
-                    ui.separator();
-                    // Use the same picker as Properties, including hosted families and group restrictions.
-                    ui.add_enabled_ui(!held, |ui| self.layer_selector(ui));
-                    if self.tool == Tool::Modify && self.selection.is_empty() && self.note_edit.is_none() {
-                        if mode_button(ui, Icon::Modify, "Pointer", !self.ac.marquee) {
-                            self.set_tool(Tool::Modify);
-                            self.ac.marquee = false;
+                let width = (ui.available_width() - ui.spacing().item_spacing.x - 21.).max(1.);
+                let expanded = self.ac.info_expanded;
+                ui.allocate_ui_with_layout(vec2(width, 50.), egui::Layout::top_down(Align::Min), |ui| {
+                    ui.set_min_width(width);
+                    ui.spacing_mut().interact_size.y = 50.;
+                    let scroll_key =
+                        self.selection.first().and_then(|id| self.session.model.elements.get(*id)).map(|e| e.category().to_owned());
+                    let mut contents = |ui: &mut Ui| {
+                        ui.spacing_mut().interact_size.y = button_height;
+                        let model = self.session.model.clone();
+                        let scope = self.session.group_scope();
+                        let held = bimcraft_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();
+                        let subject = self.subject();
+                        let selected = !self.selection.is_empty();
+                        if selected {
+                            ui.spacing_mut().item_spacing.x = 4.;
+                            ui.spacing_mut().interact_size.y = crate::info_box::HEIGHT;
+                            self.selection_header(ui, &model, subject, held);
+                        } else if ui
+                            .add_enabled(!held, egui::Button::new(t(msg!("Default Settings"))).frame_when_inactive(false))
+                            .on_hover_text("Ctrl+T")
+                            .clicked()
+                        {
+                            self.open_element_settings();
                         }
-                        if mode_button(ui, Icon::Rectangle, "Marquee", self.ac.marquee) {
-                            self.set_tool(Tool::Modify);
-                            self.ac.marquee = true;
+                        let opening = selected
+                            && self
+                                .selection
+                                .iter()
+                                .all(|id| matches!(model.elements.get(*id), Some(Element::Door(_) | Element::Window(_))));
+                        if !opening {
+                            ui.separator();
+                            ui.add_enabled_ui(!held, |ui| self.layer_selector(ui));
+                        }
+                        if self.tool == Tool::Modify && self.selection.is_empty() && self.note_edit.is_none() {
+                            if mode_button(ui, Icon::Modify, "Pointer", !self.ac.marquee) {
+                                self.set_tool(Tool::Modify);
+                                self.ac.marquee = false;
+                            }
+                            if mode_button(ui, Icon::Rectangle, "Marquee", self.ac.marquee) {
+                                self.set_tool(Tool::Modify);
+                                self.ac.marquee = true;
+                            }
+                            ui.separator();
+                        }
+                        if selected
+                            && (!opening || self.selection.len() > 1)
+                            && (self.selection.first().is_some_and(|id| model.wall(*id).is_some())
+                                || self.flippable().len() == self.selection.len())
+                        {
+                            ui.add_enabled_ui(!held, |ui| self.selection_geometry(ui, &model));
+                        }
+                        let size = if selected {
+                            let wide = self
+                                .selection
+                                .first()
+                                .and_then(|id| model.elements.get(*id))
+                                .is_some_and(|e| matches!(e, Element::Door(_) | Element::Window(_) | Element::Component(_)));
+                            vec2(if wide { 213. } else { 161. }, crate::info_box::HEIGHT)
+                        } else {
+                            vec2(208., 50.)
+                        };
+                        ui.allocate_ui_with_layout(size, egui::Layout::top_down(Align::Min), |ui| {
+                            ui.shrink_clip_rect(ui.max_rect());
+                            ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject, selected));
+                        });
+                        if self.type_subject().is_some() {
+                            if icon_button(ui, Icon::TypeProperties, msg!("Edit type properties")).clicked() {
+                                self.edit_type();
+                            }
+                        } else if icon_button(ui, Icon::Properties, "Properties").clicked() {
+                            self.toggle_properties();
                         }
                         ui.separator();
-                    }
-                    if selected {
-                        ui.add_enabled_ui(!held, |ui| self.selection_geometry(ui, &model));
-                    }
-                    let size = if selected {
-                        let wide = self
-                            .selection
-                            .first()
-                            .and_then(|id| model.elements.get(*id))
-                            .is_some_and(|e| matches!(e, Element::Door(_) | Element::Window(_) | Element::Component(_)));
-                        vec2(if wide { 213. } else { 161. }, crate::info_box::HEIGHT)
-                    } else {
-                        vec2(208., 50.)
-                    };
-                    ui.allocate_ui_with_layout(size, egui::Layout::top_down(Align::Min), |ui| {
-                        ui.shrink_clip_rect(ui.max_rect());
-                        ui.add_enabled_ui(!held, |ui| self.type_selector(ui, &model, subject, selected));
-                    });
-                    if self.type_subject().is_some() {
-                        if icon_button(ui, Icon::TypeProperties, msg!("Edit type properties")).clicked() {
-                            self.edit_type();
+                        if held {
+                            ui.disable();
                         }
-                    } else if icon_button(ui, Icon::Properties, "Properties").clicked() {
-                        self.toggle_properties();
-                    }
-                    ui.separator();
-                    ui.add_enabled_ui(!held, |ui| {
-                        if selected && !self.drawn_selection(&model).is_empty() && self.graphic_view().is_some() {
+                        let graphics = selected && !self.drawn_selection(&model).is_empty() && self.graphic_view().is_some();
+                        if graphics && !opening {
                             self.selection_graphics(ui);
                         }
                         self.selection_dimensions(ui, &model);
-                        self.finish_selector(ui, &model);
-                    });
-                    ui.spacing_mut().interact_size.y = button_height;
-                    if let Some(target) = self.target() {
-                        let shape = self.shape();
-                        let geometry = if target == draw::Target::Wall {
-                            ui.spacing_mut().item_spacing.x = 2.;
-                            let quick = [draw::Shape::Line, draw::Shape::Rectangle, draw::Shape::Arc, draw::Shape::CentreArc];
-                            for method in quick {
-                                if mode_button(ui, draw::icon(method), method.label(), shape == method) {
-                                    self.set_shape(target, method);
-                                }
-                            }
-                            if !quick.contains(&shape) { icon_button(ui, draw::icon(shape), shape.label()) } else { dropdown(ui, "Draw") }
-                        } else {
-                            icon_button(ui, draw::icon(shape), shape.label())
-                        };
-                        egui::Popup::menu(&geometry).show(|ui| {
-                            ui.set_width(220.);
-                            ribbon::rows(ui, |ui| self.draw_panel(ui, target));
-                        });
-                        ui.separator();
-                    }
-                    if self.context().is_none() && self.tool == Tool::Modify && self.note_edit.is_none() {
-                        if icon_button(ui, Icon::SelectById, "Select by ID").clicked() {
-                            self.open_select_by_id();
+                        if graphics && opening {
+                            self.selection_graphics(ui);
                         }
-                        ui.separator();
-                        ui.menu_button(self.view_title(self.sheet), |ui| {
-                            for sheet in self.views.clone() {
-                                if ui.selectable_label(sheet == self.front, self.view_title(sheet)).clicked() {
-                                    self.open_sheet(sheet);
-                                    ui.close();
+                        self.finish_selector(ui, &model);
+                        self.selection_identity(ui, &model);
+                        ui.spacing_mut().interact_size.y = button_height;
+                        if let Some(target) = self.target() {
+                            let shape = self.shape();
+                            let geometry = if target == draw::Target::Wall {
+                                ui.spacing_mut().item_spacing.x = 2.;
+                                let quick = [draw::Shape::Line, draw::Shape::Rectangle, draw::Shape::Arc, draw::Shape::CentreArc];
+                                for method in quick {
+                                    if mode_button(ui, draw::icon(method), method.label(), shape == method) {
+                                        self.set_shape(target, method);
+                                    }
                                 }
+                                if !quick.contains(&shape) {
+                                    icon_button(ui, draw::icon(shape), shape.label())
+                                } else {
+                                    dropdown(ui, "Draw")
+                                }
+                            } else {
+                                icon_button(ui, draw::icon(shape), shape.label())
+                            };
+                            egui::Popup::menu(&geometry).show(|ui| {
+                                ui.set_width(220.);
+                                ribbon::rows(ui, |ui| self.draw_panel(ui, target));
+                            });
+                            ui.separator();
+                        }
+                        if self.context().is_none() && self.tool == Tool::Modify && self.note_edit.is_none() {
+                            if icon_button(ui, Icon::SelectById, "Select by ID").clicked() {
+                                self.open_select_by_id();
                             }
-                        });
+                            ui.separator();
+                            ui.menu_button(self.view_title(self.sheet), |ui| {
+                                for sheet in self.views.clone() {
+                                    if ui.selectable_label(sheet == self.front, self.view_title(sheet)).clicked() {
+                                        self.open_sheet(sheet);
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        } else {
+                            self.options(ui);
+                        }
+                    };
+                    if expanded {
+                        ui.horizontal_wrapped(&mut contents);
                     } else {
-                        self.options(ui);
+                        // Only the Info Box translates a vertical wheel into horizontal movement.
+                        ui.style_mut().always_scroll_the_only_direction = true;
+                        ScrollArea::horizontal().id_salt(("ac-info-scroll", scroll_key)).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.horizontal(&mut contents);
+                        });
                     }
                 });
+                crate::info_box::expander(ui, &mut self.ac.info_expanded);
             });
         });
     }

@@ -73,7 +73,15 @@ fn measurement(ui: &mut Ui, id: Id, field: &str, label: &str, value: f64, editab
     let response =
         ui.add_enabled(editable, TextEdit::singleline(&mut buffer).id(key).desired_width(68.).margin(egui::Margin::symmetric(4, padding)));
     response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, editable, t(label)));
-    let response = response.on_hover_text(format!("{} · {}", t(label), if field == "angle" { "°" } else { "mm" }));
+    let response = response.on_hover_text(format!(
+        "{} · {}",
+        t(label),
+        match field {
+            "angle" | "slope" => "°",
+            "risers" => "×",
+            _ => "mm",
+        }
+    ));
     if response.has_focus() {
         ui.data_mut(|d| d.insert_temp(key, buffer.clone()));
     } else {
@@ -83,6 +91,119 @@ fn measurement(ui: &mut Ui, id: Id, field: &str, label: &str, value: f64, editab
         return crate::properties::number(&buffer).filter(|v| v.is_finite());
     }
     None
+}
+
+#[derive(Copy, Clone, Default, PartialEq)]
+pub(crate) enum Anchor {
+    Left,
+    #[default]
+    Centre,
+    Right,
+}
+
+impl Anchor {
+    fn factor(self) -> f64 {
+        match self {
+            Self::Left => -0.5,
+            Self::Centre => 0.,
+            Self::Right => 0.5,
+        }
+    }
+}
+
+/// Remains in reach even when the last property is several screens away.
+pub(crate) fn expander(ui: &mut Ui, expanded: &mut bool) {
+    let title = if *expanded { msg!("Collapse Info Box · use the wheel to scroll") } else { msg!("Expand Info Box to show all groups") };
+    let (r, hit) = ui.allocate_exact_size(vec2(21., 40.), Sense::click());
+    hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t(title)));
+    let p = ui.painter();
+    p.rect(
+        r,
+        2.,
+        if *expanded || hit.hovered() { controls::selected(ui) } else { pal().surface },
+        Stroke::new(1., pal().border),
+        StrokeKind::Inside,
+    );
+    let direction = if *expanded { -1. } else { 1. };
+    for dy in [-3., 3.] {
+        let c = r.center() + vec2(0., dy);
+        p.add(Shape::line(
+            vec![c + vec2(-5., -direction * 2.), c + vec2(0., direction * 2.), c + vec2(5., -direction * 2.)],
+            Stroke::new(1.5, pal().text),
+        ));
+    }
+    if hit.on_hover_text(format!("{}\n{}", t(title), t(msg!("Scroll with the mouse wheel")))).clicked() {
+        *expanded = !*expanded;
+    }
+}
+
+fn action(ui: &mut Ui, icon: Icon, width: f32, label: &str, selected: bool) -> bool {
+    let response = button(ui, width, label, false);
+    let r = response.rect;
+    if selected {
+        ui.painter().rect_filled(r.shrink(1.), 1., controls::selected(ui));
+    }
+    controls::picture(ui, icon, r.left_center() + vec2(15., 0.), 19., if selected { controls::blue(ui) } else { pal().text });
+    if width > 36. {
+        caption(ui, Rect::from_min_max(r.min + vec2(29., 0.), r.max - vec2(4., 0.)), t(label), pal().text);
+    }
+    response.clicked()
+}
+
+fn group<R>(ui: &mut Ui, width: f32, body: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(width, 42.), egui::Layout::left_to_right(Align::Center), body).inner
+}
+
+// Reserve the whole pair before wrapping. Width/height and top/base stay on one row.
+type Field<'a> = (&'a str, &'a str, f64, bool);
+fn pair(ui: &mut Ui, id: Id, icon: Icon, fields: [Field<'_>; 2]) -> [Option<f64>; 2] {
+    group(ui, 108., |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(23., HEIGHT), Sense::hover());
+        controls::picture(ui, icon, r.center(), 22., pal().text);
+        ui.allocate_ui_with_layout(vec2(78., 40.), egui::Layout::top_down(Align::Min), |ui| {
+            ui.spacing_mut().interact_size.y = 17.;
+            ui.spacing_mut().item_spacing.y = 1.;
+            fields.map(|(key, label, value, on)| measurement(ui, id, key, label, value, on))
+        })
+        .inner
+    })
+}
+fn single(ui: &mut Ui, id: Id, icon: Icon, (key, label, value, on): Field<'_>) -> Option<f64> {
+    group(ui, 108., |ui| {
+        let (r, response) = ui.allocate_exact_size(vec2(22., HEIGHT), Sense::hover());
+        controls::picture(ui, icon, r.center(), 19., pal().text);
+        response.on_hover_text(t(label));
+        measurement(ui, id, key, label, value, on)
+    })
+}
+
+fn anchors(ui: &mut Ui, anchor: &mut Anchor, door: bool) {
+    group(ui, 110., |ui| {
+        for (point, title) in [
+            (Anchor::Left, msg!("Keep left jamb")),
+            (Anchor::Centre, msg!("Keep opening centre")),
+            (Anchor::Right, msg!("Keep right jamb")),
+        ] {
+            let b = button(ui, 34., title, false);
+            let r = b.rect;
+            let p = ui.painter();
+            if point == *anchor {
+                p.rect_filled(r.shrink(1.), 1., controls::selected(ui));
+            }
+            let at = |x, y| r.center() + vec2(x, y + x * 0.2);
+            let pen = Stroke::new(1.2, pal().text);
+            p.add(Shape::line(vec![at(-11., 8.), at(-11., -9.), at(11., -9.), at(11., 8.)], pen));
+            let y = if door { 8. } else { 4. };
+            p.add(Shape::line(vec![at(-5., y), at(-5., -4.), at(5., -4.), at(5., y)], pen));
+            if !door {
+                p.line_segment([at(-5., y), at(5., y)], pen);
+            }
+            p.circle_filled(at(point.factor() as f32 * 10., y), 2.5, controls::blue(ui));
+            if b.clicked() {
+                *anchor = point;
+            }
+        }
+    });
 }
 
 impl BimApp {
@@ -292,89 +413,190 @@ impl BimApp {
             Element::Wall(w) => {
                 let height = model.own_top(w) - model.own_base(w);
                 self.wall_constraints(ui, model, id, w);
-                let (r, _) = ui.allocate_exact_size(vec2(24., HEIGHT), Sense::hover());
-                controls::picture(ui, Icon::StairLevels, r.center(), 23., pal().text);
-                ui.allocate_ui_with_layout(vec2(79., 40.), egui::Layout::top_down(Align::Min), |ui| {
-                    ui.spacing_mut().interact_size.y = 17.;
-                    ui.spacing_mut().item_spacing.y = 1.;
-                    if let Some(n) = measurement(ui, id, "height", "Height", height, w.top_level.is_none() && w.attach_top.is_none()) {
-                        self.run("modify", json!({"ids":[id],"height":n}));
-                    }
-                    if let Some(n) = measurement(
-                        ui,
-                        id,
-                        "base_offset",
-                        if w.base_unlinked { "Project Zero" } else { "Base Offset" },
-                        w.base_offset,
-                        w.attach_base.is_none(),
-                    ) {
-                        self.run("modify", json!({"ids":[id],"base_offset":n}));
-                    }
-                });
+                let [h, z] = pair(
+                    ui,
+                    id,
+                    Icon::StairLevels,
+                    [
+                        ("height", "Height", height, w.top_level.is_none() && w.attach_top.is_none()),
+                        (
+                            "base_offset",
+                            if w.base_unlinked { "Project Zero" } else { "Base Offset" },
+                            w.base_offset,
+                            w.attach_base.is_none(),
+                        ),
+                    ],
+                );
+                if let Some(n) = h {
+                    self.run("modify", json!({"id":id,"height":n}));
+                }
+                if let Some(n) = z {
+                    self.run("modify", json!({"id":id,"base_offset":n}));
+                }
                 if let Some(ty) = model.types.wall.get(&w.type_name) {
                     self.type_size(ui, ty.thickness, "Thickness");
                 }
             }
             Element::Door(o) | Element::Window(o) => {
-                if let Some(opening) = model.opening_type(e) {
-                    let size = button(ui, 126., msg!("Object Settings"), false);
-                    let r = size.rect;
-                    controls::picture(ui, Icon::Dimension, r.left_center() + vec2(14., 0.), 18., pal().text);
-                    caption(
+                let door = matches!(e, Element::Door(_));
+                if let Some(size) = model.opening_type(e) {
+                    anchors(ui, &mut self.ac.opening_anchor, door);
+                    let factor = self.ac.opening_anchor.factor();
+                    let [w, h] = pair(
                         ui,
-                        Rect::from_min_max(r.min + vec2(28., 0.), r.max),
-                        &format!("{} × {}", millimetres(opening.width), millimetres(opening.height)),
-                        pal().text,
+                        id,
+                        Icon::Dimension,
+                        [("width", "Width", size.width, true), ("opening-height", "Height", size.height, true)],
                     );
-                    if size.clicked() {
-                        self.open_element_settings();
+                    if let Some(n) = w {
+                        self.resize_in_box("Width", n, (size.width - n) * factor);
+                    }
+                    if let Some(n) = h {
+                        self.resize_in_box("Height", n, 0.);
+                    }
+                    let label = if door { "Base Offset" } else { "Sill Height" };
+                    let [base, head] = pair(
+                        ui,
+                        id,
+                        Icon::Level,
+                        [("sill", label, o.sill, true), ("head", msg!("Head height"), o.sill + size.height, true)],
+                    );
+                    if let Some(n) = base.or_else(|| head.map(|v| v - size.height)) {
+                        self.run("modify", json!({"id":id,"sill":n}));
+                    }
+                    let along = factor * size.width;
+                    if let Some(n) = single(ui, id, Icon::Move, ("jamb", msg!("Opening position along wall"), o.offset + along, true)) {
+                        self.run("modify", json!({"id":id,"offset":n-along}));
                     }
                 }
-                controls::divider(ui, HEIGHT);
-                let label = if matches!(e, Element::Door(_)) { "Base Offset" } else { "Sill Height" };
-                let (r, _) = ui.allocate_exact_size(vec2(19., HEIGHT), Sense::hover());
-                controls::picture(ui, Icon::Level, r.center(), 18., pal().text);
-                ui.label(t(label));
-                if let Some(n) = measurement(ui, id, "sill", label, o.sill, true) {
-                    self.run("modify", json!({"ids":[id],"sill":n}));
+                if let Some(flips) = model.opening_flips(e) {
+                    if flips.hand && action(ui, Icon::Flip, 113., msg!("Mirror opening"), o.flip_hand) {
+                        self.run("modify", json!({"id":id,"flip_hand":!o.flip_hand}));
+                    }
+                    if flips.facing
+                        && action(
+                            ui,
+                            Icon::Rotate,
+                            if flips.hand { 32. } else { 113. },
+                            if flips.hand { msg!("Flip facing") } else { msg!("Mirror opening") },
+                            o.flip_facing,
+                        )
+                    {
+                        self.run("modify", json!({"id":id,"flip_facing":!o.flip_facing}));
+                    }
                 }
+                self.opening_mark(ui, id, &o.mark);
             }
             Element::Component(c) if c.adaptive.is_none() => {
+                if c.host.is_none() {
+                    self.home_story(ui, model, id);
+                }
                 if let Some(f) = model.families.get(&c.family)
                     && let Ok(v) = f.values(&c.type_name, &c.params)
                 {
-                    let sizes = ["Width", "Depth", "Height"]
-                        .iter()
-                        .filter_map(|name| match v.get(model.language.word(name)).or_else(|| v.get(*name)) {
-                            Some(bimcraft_core::family::Val::Number(n)) => Some(millimetres(*n)),
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>();
-                    if !sizes.is_empty() {
-                        let size = button(ui, 176., msg!("Object Settings"), false);
-                        let r = size.rect;
-                        controls::picture(ui, Icon::Dimension, r.left_center() + vec2(14., 0.), 18., pal().text);
-                        caption(ui, Rect::from_min_max(r.min + vec2(28., 0.), r.max), &sizes.join(" × "), pal().text);
-                        if size.clicked() {
-                            self.open_element_settings();
+                    let size = |name: &'static str| {
+                        let key = model.language.word(name);
+                        let Some(bimcraft_core::family::Val::Number(n)) = v.get(key).or_else(|| v.get(name)) else {
+                            return None;
+                        };
+                        let editable = f
+                            .parameters
+                            .iter()
+                            .any(|p| (p.name == key || p.name == name) && !p.instance && !p.reporting && p.formula.is_none());
+                        Some((name, name, *n, editable))
+                    };
+                    let mut shown = false;
+                    if c.host.is_none() {
+                        if let Some(height) = size("Height") {
+                            let [h, z] = pair(ui, id, Icon::StairLevels, [height, ("offset", "Offset", c.offset, true)]);
+                            if let Some(n) = h {
+                                self.resize_in_box("Height", n, 0.);
+                            }
+                            if let Some(n) = z {
+                                self.run("modify", json!({"id":id,"offset":n}));
+                            }
+                            shown = true;
+                        } else if let Some(n) = single(ui, id, Icon::Level, ("offset", "Offset", c.offset, true)) {
+                            self.run("modify", json!({"id":id,"offset":n}));
                         }
+                    }
+                    if let (Some(width), Some(depth)) = (size("Width"), size("Depth")) {
+                        let [w, d] = pair(ui, id, Icon::Dimension, [width, depth]);
+                        if let Some(n) = w {
+                            self.resize_in_box("Width", n, 0.);
+                        }
+                        if let Some(n) = d {
+                            self.resize_in_box("Depth", n, 0.);
+                        }
+                        shown = true;
+                    }
+                    if !shown && action(ui, Icon::Dimension, 126., msg!("Object Settings"), false) {
+                        self.open_element_settings();
                     }
                 }
                 if c.host.is_none() {
-                    self.level_and_offset(ui, model, id, c.offset);
-                    let (r, response) = ui.allocate_exact_size(vec2(22., HEIGHT), Sense::hover());
-                    controls::picture(ui, Icon::Rotate, r.center(), 18., pal().text);
-                    response.on_hover_text(t("Rotation"));
-                    if let Some(n) = measurement(ui, id, "angle", "Rotation", c.angle, true) {
-                        self.run("modify", json!({"ids":[id],"angle":n}));
+                    if action(ui, Icon::Flip, 32., msg!("Mirror object"), c.mirrored) {
+                        self.run("modify", json!({"id":id,"mirrored":!c.mirrored}));
                     }
-                    ui.label("°");
+                    if let Some(n) = single(ui, id, Icon::Rotate, ("angle", "Rotation", c.angle, true)) {
+                        self.run("modify", json!({"id":id,"angle":n}));
+                    }
                 }
             }
+            Element::Stair(st) => self.stair_dimensions(ui, model, id, st),
             Element::Floor(f) => {
-                self.level_and_offset(ui, model, id, f.offset);
+                self.home_story(ui, model, id);
                 if let Some(ty) = model.types.floor.get(&f.type_name) {
-                    self.type_size(ui, ty.thickness, "Thickness");
+                    let offset = if self.ac.slab_bottom { ty.thickness } else { 0. };
+                    let label = if self.ac.slab_bottom { msg!("Slab bottom elevation") } else { msg!("Slab top elevation") };
+                    let z = group(ui, 108., |ui| {
+                        let icon = button(ui, 27., msg!("Edit type properties"), false);
+                        controls::picture(ui, Icon::Floor, icon.rect.center(), 21., pal().text);
+                        if icon.clicked() {
+                            self.edit_type();
+                        }
+                        ui.allocate_ui_with_layout(vec2(78., 40.), egui::Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().interact_size.y = 17.;
+                            ui.spacing_mut().item_spacing.y = 1.;
+                            if ui
+                                .add_sized(vec2(76., 18.), egui::Button::new(millimetres(ty.thickness)))
+                                .on_hover_text(t("Thickness"))
+                                .clicked()
+                            {
+                                self.edit_type();
+                            }
+                            measurement(ui, id, "slab_z", label, f.offset - offset, true)
+                        })
+                        .inner
+                    });
+                    if let Some(n) = z {
+                        self.run("modify", json!({"id":id,"offset":n+offset}));
+                    }
+                    group(ui, 73., |ui| {
+                        for (bottom, title) in [(false, msg!("Slab top elevation")), (true, msg!("Slab bottom elevation"))] {
+                            let b = button(ui, 34., title, false);
+                            let r = b.rect;
+                            if bottom == self.ac.slab_bottom {
+                                ui.painter().rect_filled(r.shrink(1.), 1., controls::selected(ui));
+                            }
+                            let slab = Rect::from_center_size(r.center(), vec2(20., 10.));
+                            ui.painter().rect(slab, 0., pal().bar, Stroke::new(1., pal().muted), StrokeKind::Inside);
+                            let y = if bottom { slab.bottom() } else { slab.top() };
+                            ui.painter().hline(slab.x_range(), y, Stroke::new(2., controls::blue(ui)));
+                            if b.clicked() {
+                                self.ac.slab_bottom = bottom;
+                            }
+                        }
+                    });
+                } else if let Some(n) = single(ui, id, Icon::Level, ("offset", "Offset", f.offset, true)) {
+                    self.run("modify", json!({"id":id,"offset":n}));
+                }
+                let mut structural = f.structural;
+                if ui.checkbox(&mut structural, t("Structural")).changed() {
+                    self.run("modify", json!({"id":id,"structural":structural}));
+                }
+                if let Some(n) = single(ui, id, Icon::Rotate, ("slope", msg!("Slab slope"), f.slope, true)) {
+                    self.run("modify", json!({"id":id,"slope":n}));
                 }
             }
             Element::Roof(r) => {
@@ -393,15 +615,167 @@ impl BimApp {
         }
     }
 
+    fn opening_mark(&mut self, ui: &mut Ui, id: Id, mark: &str) {
+        group(ui, 122., |ui| {
+            let (r, response) = ui.allocate_exact_size(vec2(21., HEIGHT), Sense::hover());
+            controls::picture(ui, Icon::Tag, r.center(), 18., pal().text);
+            response.on_hover_text(t("Mark"));
+            let key = ui.make_persistent_id(("opening-mark", id));
+            let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| mark.to_owned());
+            let hit = ui
+                .add(TextEdit::singleline(&mut text).id(key).hint_text(t("Mark")).desired_width(83.).margin(egui::Margin::symmetric(4, 9)))
+                .on_hover_text(t("Mark"));
+            if hit.has_focus() {
+                ui.data_mut(|d| d.insert_temp(key, text.clone()));
+            } else {
+                ui.data_mut(|d| d.remove::<String>(key));
+            }
+            if hit.lost_focus() && text != mark && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.run("modify", json!({"id":id,"mark":text}));
+            }
+        });
+    }
+
+    pub(crate) fn selection_identity(&mut self, ui: &mut Ui, model: &Model) {
+        let [id] = self.selection.as_slice() else { return };
+        let Some(e) = model.elements.get(*id) else { return };
+        controls::divider(ui, HEIGHT);
+        let response = button(ui, 99., msg!("Copy element ID"), false);
+        let r = response.rect;
+        controls::picture(ui, crate::properties::icon(e.category()), r.left_center() + vec2(14., 0.), 18., pal().text);
+        caption(ui, Rect::from_min_max(r.min + vec2(28., 0.), r.max), &format!("ID {id}"), pal().text);
+        if response.clicked() {
+            ui.ctx().copy_text(id.to_string());
+        }
+    }
+
+    fn stair_dimensions(&mut self, ui: &mut Ui, m: &Model, id: Id, st: &bimcraft_core::model::Stair) {
+        use bimcraft_core::model::StairLine;
+        let (base, top) = m.stair_span(st);
+        let height = top - base;
+        let (count, rise, _) = m.flight_of(st, height);
+        let sketched = !st.sketch.is_empty();
+        let line = button(ui, 123., "Location Line", true);
+        let name = |l| match l {
+            StairLine::Centre => "Run: Center",
+            StairLine::Left => "Run: Left",
+            StairLine::Right => "Run: Right",
+        };
+        let draw = |ui: &Ui, r: Rect, l| {
+            let loc = match l {
+                StairLine::Left => Location::ExteriorFinish,
+                StairLine::Right => Location::InteriorFinish,
+                StairLine::Centre => Location::Centre,
+            };
+            reference(ui, Rect::from_center_size(r.left_center() + vec2(15., 0.), vec2(23., 23.)), loc);
+            caption(ui, Rect::from_min_max(r.min + vec2(30., 0.), r.max - vec2(13., 0.)), t(name(l)), pal().text);
+        };
+        draw(ui, line.rect, st.line);
+        egui::Popup::menu(&line).width(160.).show(|ui| {
+            for l in [StairLine::Left, StairLine::Centre, StairLine::Right] {
+                let hit = button(ui, 155., name(l), false);
+                if l == st.line {
+                    ui.painter().rect_filled(hit.rect.shrink(1.), 1., controls::selected(ui));
+                }
+                draw(ui, hit.rect, l);
+                if hit.clicked() {
+                    self.run("modify", json!({"id":id,"line":l}));
+                    ui.close();
+                }
+            }
+        });
+
+        if let Some(n) = single(ui, id, Icon::Move, ("offset", msg!("Baseline offset"), st.offset, !sketched)) {
+            self.run("modify", json!({"id":id,"offset":n}));
+        }
+        self.home_story(ui, m, id);
+        let upper = button(ui, 134., msg!("Link to upper story"), true);
+        let label = st.top_level.and_then(|key| m.level(key)).map_or(t("Unconnected"), |l| l.name.as_str());
+        controls::picture(ui, Icon::StairLevels, upper.rect.left_center() + vec2(14., 0.), 18., pal().text);
+        caption(ui, Rect::from_min_max(upper.rect.min + vec2(27., 0.), upper.rect.max - vec2(15., 0.)), label, pal().text);
+        egui::Popup::menu(&upper).width(190.).show(|ui| {
+            ui.spacing_mut().interact_size.y = 22.;
+            if ui.selectable_label(st.top_level.is_none(), t("Unconnected")).clicked() {
+                self.run("modify", json!({"id":id,"top_level":null,"height":height,"top_offset":0}));
+                ui.close();
+            }
+            ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                for (key, level) in m.levels().into_iter().rev() {
+                    if level.elevation - st.top_offset > base
+                        && ui.selectable_label(st.top_level == Some(m.guid(key)), &level.name).clicked()
+                    {
+                        self.run("modify", json!({"id":id,"top_level":key}));
+                        ui.close();
+                    }
+                }
+            });
+        });
+        let [h, z] =
+            pair(ui, id, Icon::StairLevels, [("height", "Height", height, true), ("base_offset", "Base Offset", st.base_offset, true)]);
+        if let Some(n) = h {
+            if st.top_level.is_some() {
+                self.run("modify", json!({"id":id,"top_offset":st.top_offset+height-n}));
+            } else {
+                self.run("modify", json!({"id":id,"height":n}));
+            }
+        }
+        if let Some(n) = z {
+            self.run("modify", json!({"id":id,"base_offset":n}));
+        }
+        if let Some(n) = single(ui, id, Icon::Dimension, ("width", msg!("Stair width"), st.width, !sketched)) {
+            self.run("modify", json!({"id":id,"width":n}));
+        }
+        let [n, r] = pair(
+            ui,
+            id,
+            Icon::Stair,
+            [("risers", msg!("Riser count"), f64::from(count), !sketched), ("riser", msg!("Actual riser height"), rise, !sketched)],
+        );
+        if let Some(n) = n.filter(|n| *n >= 1. && n.fract() == 0.) {
+            self.run("modify", json!({"id":id,"riser":height/n}));
+        }
+        if let Some(n) = r.filter(|n| *n > 0.) {
+            self.run("modify", json!({"id":id,"riser":n}));
+        }
+        if let Some(n) = single(ui, id, Icon::Dimension, ("tread", msg!("Going depth"), st.tread, !sketched)) {
+            self.run("modify", json!({"id":id,"tread":n}));
+        }
+        if !sketched && action(ui, Icon::Link, 32., msg!("Keep going depth"), st.lock_going) {
+            self.run("modify", json!({"id":id,"lock_going":!st.lock_going}));
+        }
+        for (page, icon, title, width) in [
+            (3, Icon::Check, msg!("Rules and Standards"), 148.),
+            (1, Icon::Stair, "Structure", 120.),
+            (2, Icon::Materials, msg!("Stair finishes"), 98.),
+            (4, Icon::Section, "Floor Plan Display", 32.),
+            (5, Icon::Tag, "Numbering", 113.),
+        ] {
+            if action(ui, icon, width, title, false) {
+                self.stair_page(page);
+            }
+        }
+    }
     pub(crate) fn selection_graphics(&mut self, ui: &mut Ui) {
-        let button = button(ui, 29., msg!("Floor Plan and Section"), false);
-        controls::picture(ui, Icon::Section, button.rect.center(), 19., pal().text);
+        let button = button(ui, 180., msg!("Floor Plan and Section"), false);
+        controls::picture(ui, Icon::Section, button.rect.left_center() + vec2(15., 0.), 19., pal().text);
+        caption(
+            ui,
+            Rect::from_min_max(button.rect.min + vec2(29., 0.), button.rect.max - vec2(5., 0.)),
+            t("Floor Plan and Section"),
+            pal().text,
+        );
         if button.clicked() {
             self.override_selection();
         }
     }
 
     fn level_and_offset(&mut self, ui: &mut Ui, model: &Model, id: Id, offset: f64) {
+        self.home_story(ui, model, id);
+        if let Some(n) = single(ui, id, Icon::Level, ("offset", "Offset", offset, true)) {
+            self.run("modify", json!({"id":id,"offset":n}));
+        }
+    }
+    fn home_story(&mut self, ui: &mut Ui, model: &Model, id: Id) {
         if let Some(key) = model.elements.get(id).and_then(|e| model.level_of(e))
             && let Some(l) = model.level(key)
         {
@@ -419,12 +793,6 @@ impl BimApp {
                     }
                 });
             });
-        }
-        let (r, response) = ui.allocate_exact_size(vec2(22., HEIGHT), Sense::hover());
-        controls::picture(ui, Icon::Level, r.center(), 18., pal().text);
-        response.on_hover_text(t("Offset"));
-        if let Some(n) = measurement(ui, id, "offset", "Offset", offset, true) {
-            self.run("modify", json!({"ids":[id],"offset":n}));
         }
     }
 

@@ -323,6 +323,10 @@ impl BimApp {
         {
             return;
         }
+        // A swatch, its face indicator and the palette command start together.
+        if ui.layout().main_wrap() && ui.available_size_before_wrap().x < 26. + 15. + 181. + 2. * ui.spacing().item_spacing.x {
+            ui.end_row();
+        }
         let manager = ui.allocate_exact_size(vec2(26., crate::info_box::HEIGHT), Sense::click()).1;
         if manager.hovered() {
             ui.painter().rect_filled(manager.rect, 1., controls::selected(ui));
@@ -345,25 +349,33 @@ impl BimApp {
             });
             let Some((assigned, shown)) = values.next() else { return };
             let mixed = values.any(|v| v != (assigned, shown));
-            let (r, side) = ui.allocate_exact_size(vec2(15., crate::info_box::HEIGHT), Sense::hover());
-            side.on_hover_text(t(name));
-            let ink = if assigned.is_some() && !mixed { controls::blue(ui) } else { pal().text };
-            if face == "all" {
-                controls::picture(ui, Icon::Paint, r.center(), 15., ink);
-            } else {
-                let p = ui.painter();
-                let b = Rect::from_center_size(r.center(), vec2(12., 18.));
-                p.rect_stroke(b, 0., Stroke::new(1., pal().muted), StrokeKind::Inside);
-                let (a, c) = match face {
-                    "exterior" => (b.left_top(), b.left_bottom()),
-                    "interior" => (b.right_top(), b.right_bottom()),
-                    "top" => (b.left_top(), b.right_top()),
-                    _ => (b.left_bottom(), b.right_bottom()),
-                };
-                p.line_segment([a, c], Stroke::new(3., controls::blue(ui)));
-            }
             let width = if category == "wall" && shown.is_some() { 138. } else { 181. };
-            let picked = material_field(ui, model, width, SurfaceChoice { shown, assigned, mixed, clearable: true, tip: name });
+            let picked = ui
+                .allocate_ui_with_layout(
+                    vec2(width + 15. + ui.spacing().item_spacing.x, crate::info_box::HEIGHT),
+                    egui::Layout::left_to_right(Align::Center),
+                    |ui| {
+                        let (r, side) = ui.allocate_exact_size(vec2(15., crate::info_box::HEIGHT), Sense::hover());
+                        side.on_hover_text(t(name));
+                        let ink = if assigned.is_some() && !mixed { controls::blue(ui) } else { pal().text };
+                        if face == "all" {
+                            controls::picture(ui, Icon::Paint, r.center(), 15., ink);
+                        } else {
+                            let p = ui.painter();
+                            let b = Rect::from_center_size(r.center(), vec2(12., 18.));
+                            p.rect_stroke(b, 0., Stroke::new(1., pal().muted), StrokeKind::Inside);
+                            let (a, c) = match face {
+                                "exterior" => (b.left_top(), b.left_bottom()),
+                                "interior" => (b.right_top(), b.right_bottom()),
+                                "top" => (b.left_top(), b.right_top()),
+                                _ => (b.left_bottom(), b.right_bottom()),
+                            };
+                            p.line_segment([a, c], Stroke::new(3., controls::blue(ui)));
+                        }
+                        material_field(ui, model, width, SurfaceChoice { shown, assigned, mixed, clearable: true, tip: name })
+                    },
+                )
+                .inner;
             if let Some(value) = picked {
                 self.run("paint", json!({"ids":self.selection,"face":face,"material":value}));
             }

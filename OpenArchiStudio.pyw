@@ -1,4 +1,4 @@
-"""Start the Windows development build with this checkout's PLN converter."""
+"""Start a portable or development build with its adjacent PLN converter."""
 
 import os
 import subprocess
@@ -8,7 +8,7 @@ from pathlib import Path
 
 def main():
     root = Path(__file__).resolve().parent
-    binaries = root / "target" / "debug"
+    binaries = root if (root / "OpenArchiStudio.exe").is_file() else root / "target" / "debug"
     app = binaries / "OpenArchiStudio.exe"
     cli = binaries / "bimcraft-cli.exe"
     reader = root / "tools" / "pln-import" / "convert.py"

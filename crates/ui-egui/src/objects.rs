@@ -47,6 +47,8 @@ pub(crate) struct Dialog {
     original: Appearance,
     error: Option<String>,
     edits: BTreeMap<String, Value>,
+    // Move the centre in the same transaction when resizing from a jamb.
+    opening_shift: f64,
     shared: bool,
     folder: Option<&'static str>,
     thumbnails: BTreeMap<String, Vec<Piece>>,
@@ -214,6 +216,7 @@ impl BimApp {
             search: String::new(),
             error: None,
             edits: BTreeMap::new(),
+            opening_shift: 0.,
             shared: false,
             folder: None,
             thumbnails: BTreeMap::new(),
@@ -223,6 +226,44 @@ impl BimApp {
             hand,
             facing,
         });
+    }
+
+    /// Reuse the object editor's type isolation, validation and undo transaction.
+    pub(crate) fn resize_in_box(&mut self, field: &str, size: f64, shift: f64) {
+        if size <= 0. || self.ac.objects.dialog.is_some() {
+            return;
+        }
+        self.open_element_settings();
+        let Some(mut d) = self.ac.objects.dialog.take() else { return };
+        let m = &self.session.model;
+        let key = if d.system.is_some() {
+            Some(field.to_owned())
+        } else {
+            m.families.get(&d.family).and_then(|f| {
+                f.parameters
+                    .iter()
+                    .find(|p| {
+                        (p.name == field || p.name == m.language.word(field))
+                            && p.kind == Kind::Length
+                            && !p.instance
+                            && !p.reporting
+                            && p.formula.is_none()
+                    })
+                    .map(|p| p.name.clone())
+            })
+        };
+        if let Some(key) = key {
+            d.edits.insert(key, json!(size));
+            d.opening_shift = shift;
+            match self.accept_object(&d) {
+                Ok(()) => return,
+                Err(err) => {
+                    d.error = Some(err);
+                    d.opening_shift = 0.;
+                }
+            }
+        }
+        self.ac.objects.dialog = Some(d);
     }
 
     fn accept_object(&mut self, d: &Dialog) -> Result<(), String> {
@@ -311,6 +352,9 @@ impl BimApp {
                     params["offset"] = json!(offset);
                 }
             } else if let Element::Door(o) | Element::Window(o) = e {
+                if d.opening_shift != 0. {
+                    params["offset"] = json!(o.offset + d.opening_shift);
+                }
                 if let Some(z) = d.sill.filter(|s| *s != o.sill) {
                     params["sill"] = json!(z);
                 }

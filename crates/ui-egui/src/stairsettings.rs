@@ -33,6 +33,14 @@ pub(crate) struct Dialog {
     error: Option<String>,
 }
 impl BimApp {
+    pub(crate) fn stair_page(&mut self, page: usize) {
+        if self.open_stair_settings()
+            && let Some(d) = self.ac.stair.as_mut()
+        {
+            d.page = page;
+        }
+    }
+
     pub(crate) fn open_stair_settings(&mut self) -> bool {
         let m = &self.session.model;
         let (id, st) = match self.selection.as_slice() {

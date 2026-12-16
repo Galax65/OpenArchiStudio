@@ -32784,3 +32784,66 @@ msgstr "Название этажа"
 
 msgid "Custom preset"
 msgstr "Свой набор"
+
+msgid "Expand Info Box to show all groups"
+msgstr "Развернуть информационное табло по высоте"
+
+msgid "Collapse Info Box · use the wheel to scroll"
+msgstr "Свернуть табло · прокрутка колёсиком"
+
+msgid "Scroll with the mouse wheel"
+msgstr "Прокрутка колёсиком мыши"
+
+msgid "Keep left jamb"
+msgstr "Фиксировать левый край проёма"
+
+msgid "Keep opening centre"
+msgstr "Фиксировать центр проёма"
+
+msgid "Keep right jamb"
+msgstr "Фиксировать правый край проёма"
+
+msgid "Opening position along wall"
+msgstr "Положение проёма вдоль стены"
+
+msgid "Head height"
+msgstr "Высота верха проёма"
+
+msgid "Mirror opening"
+msgstr "Зеркально"
+
+msgid "Flip facing"
+msgstr "Изменить направление открывания"
+
+msgid "Slab top elevation"
+msgstr "Отметка верха перекрытия"
+
+msgid "Slab bottom elevation"
+msgstr "Отметка низа перекрытия"
+
+msgid "Riser count"
+msgstr "Число подъёмов"
+
+msgid "Actual riser height"
+msgstr "Высота подступенка"
+
+msgid "Going depth"
+msgstr "Глубина проступи"
+
+msgid "Stair width"
+msgstr "Ширина марша"
+
+msgid "Baseline offset"
+msgstr "Смещение базовой линии"
+
+msgid "Keep going depth"
+msgstr "Фиксировать проступь"
+
+msgid "Slab slope"
+msgstr "Уклон перекрытия"
+
+msgid "Copy element ID"
+msgstr "Скопировать ID элемента"
+
+msgid "Link to upper story"
+msgstr "Привязка к верхнему этажу"
