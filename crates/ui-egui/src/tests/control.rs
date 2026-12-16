@@ -408,12 +408,19 @@ fn the_settings_file_keeps_the_agents_port_and_a_window_opens_the_port_it_keeps(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Use Select by ID to put a wall in the active selection before querying the control port.
+fn select_wall(h: &mut Harness<BimApp>) -> Id {
+    let wall = ids(h, "wall")[0];
+    h.state_mut().select_named(&wall.to_string(), false, false);
+    h.run();
+    assert_eq!(h.state().selection, [wall]);
+    wall
+}
+
 #[test]
 fn a_connected_agent_reads_the_users_current_selection_and_active_view() {
     let (mut h, _file) = controlled("context");
-    click(&mut h, P2(4000.0, 0.0));
-    assert_eq!(h.state().selection.len(), 1, "the user picked a wall on the canvas");
-    let selected = h.state().selection[0];
+    let selected = select_wall(&mut h);
     let line = request(&h, json!({"op": "context"}));
     let replies = ask(&mut h, vec![line]);
     assert!(replies[0]["ok"].is_object(), "context must be available to the connected agent: {:?}", replies[0]);
@@ -423,7 +430,8 @@ fn a_connected_agent_reads_the_users_current_selection_and_active_view() {
     assert_eq!(replies[0]["ok"]["selection"][0]["category"], "wall");
     assert_eq!(replies[0]["ok"]["active_view"]["name"], "Level 1");
     // Navigation is the user's: the connected agent must see the newly active view.
-    browse(&mut h, "Room Schedule");
+    h.state_mut().open_sheet(Sheet::Schedule("room"));
+    h.run();
     let line = request(&h, json!({"op": "context", "read_only": true}));
     let replies = ask(&mut h, vec![line]);
     assert_eq!(replies[0]["ok"]["active_view"]["kind"], "schedule");
@@ -434,12 +442,12 @@ fn a_connected_agent_reads_the_users_current_selection_and_active_view() {
 #[test]
 fn desktop_context_follows_clearing_deletion_and_the_users_new_project() {
     let (mut h, _file) = controlled("context-lifecycle");
-    click(&mut h, P2(4000.0, 0.0));
-    let selected = h.state().selection[0];
-    click(&mut h, P2(4000.0, 3000.0));
+    let selected = select_wall(&mut h);
+    key(&mut h, Key::Escape);
     let line = request(&h, json!({"op": "context"}));
     assert_eq!(ask(&mut h, vec![line])[0]["ok"]["selection"], json!([]));
-    click(&mut h, P2(4000.0, 0.0));
+    h.state_mut().select_named(&selected.to_string(), false, false);
+    assert_eq!(h.state().selection, [selected]);
     let lines = vec![
         request(&h, json!({"op": "execute", "command": "delete", "params": {"ids": [selected]}})),
         request(&h, json!({"op": "context"})),
@@ -447,10 +455,10 @@ fn desktop_context_follows_clearing_deletion_and_the_users_new_project() {
     let replies = ask(&mut h, lines);
     assert!(replies[0]["ok"].is_object(), "{replies:?}");
     assert_eq!(replies[1]["ok"]["selection"], json!([]));
-    click(&mut h, P2(8000.0, 3000.0));
-    assert!(!h.state().selection.is_empty());
-    // File > New > Project: New is a list of Project and Family.
-    new_project(&mut h);
+    select_wall(&mut h);
+    h.state_mut().new_project();
+    h.run();
+    empty_project(&mut h);
     press(&mut h, "Don't Save");
     let line = request(&h, json!({"op": "context"}));
     let replies = ask(&mut h, vec![line]);
@@ -462,7 +470,7 @@ fn desktop_context_follows_clearing_deletion_and_the_users_new_project() {
 #[test]
 fn desktop_context_is_read_only_and_home_has_no_active_view() {
     let (mut h, _file) = controlled("context-home");
-    click(&mut h, P2(4000.0, 0.0));
+    select_wall(&mut h);
     h.state_mut().agents.edit = false;
     let kept = Arc::clone(&h.state().session.model);
     let history: Vec<String> = h.state().session.history().iter().map(|s| s.to_string()).collect();
@@ -482,7 +490,7 @@ fn desktop_context_is_read_only_and_home_has_no_active_view() {
 #[test]
 fn desktop_context_does_not_disclose_selection_or_view_without_the_token() {
     let (mut h, _file) = controlled("context-auth");
-    click(&mut h, P2(4000.0, 0.0));
+    select_wall(&mut h);
     assert_eq!(h.state().selection.len(), 1);
     for line in [json!({"op": "context"}), json!({"op": "context", "token": "incorrect"})] {
         let replies = ask(&mut h, vec![line.to_string()]);

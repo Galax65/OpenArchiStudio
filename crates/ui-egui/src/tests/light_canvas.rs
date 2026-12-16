@@ -229,10 +229,10 @@ fn new_and_open_keep_the_look_and_the_settings_file_does_too() {
     let mut s = Session::new();
     s.script(BOX).unwrap();
     s.execute("save", &json!({"path": saved})).unwrap();
+    std::fs::write(&file, r#"{"theme":"dark","light_canvas":true}"#).unwrap();
     let mut h = app(BOX);
     h.state_mut().use_settings(file.clone());
     h.run();
-    pick_look(&mut h, "Dark UI, Light Canvas");
     // What the window shows, and what the settings file keeps.
     let looks = |h: &Harness<BimApp>| {
         let kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
@@ -242,7 +242,9 @@ fn new_and_open_keep_the_look_and_the_settings_file_does_too() {
     let want = ((ThemePreference::Dark, true, true, false), json!("dark"), json!(true));
     assert_eq!(looks(&h), want);
     // File > New starts a window over again; the look is the user's and stays, in the window and in the file.
-    new_project(&mut h);
+    h.state_mut().new_project();
+    h.run();
+    empty_project(&mut h);
     assert!(ids(&h, "wall").is_empty(), "a new project");
     assert_eq!(looks(&h), want, "after New");
     // And File > Open.

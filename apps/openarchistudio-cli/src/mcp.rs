@@ -922,7 +922,7 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
             &mut s,
             "execute",
             json!({"command": "family", "params": {
-                "name": "Stool", "parameters": [{"name": "Height", "value": 450}],
+                "name": "Preview Stool", "parameters": [{"name": "Height", "value": 450}],
                 "types": {"A": {}, "B": {"Height": 460}},
                 "forms": [
                     {"profile": [[0, 0], [320, 0], [320, 320], [0, 320]], "from": 420, "to": 450, "material": "Timber"},
@@ -936,12 +936,12 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
                 &mut s,
                 7,
                 "tools/call",
-                json!({"name": "render", "arguments": {"family": "Stool", "type": "A", "mode": mode, "width": 300, "height": 240}}),
+                json!({"name": "render", "arguments": {"family": "Preview Stool", "type": "A", "mode": mode, "width": 300, "height": 240}}),
             );
             let content = &r["result"]["content"];
             assert_eq!(content[0]["type"], json!("image"), "{mode}: {r}");
             assert_eq!(content[0]["mimeType"], json!("image/png"), "{mode}: {r}");
-            assert_eq!(content[1]["text"], json!("Stool (family 3d preview), 300 x 240 px".replace("3d", mode)), "{mode}: {r}");
+            assert_eq!(content[1]["text"], json!("Preview Stool (family 3d preview), 300 x 240 px".replace("3d", mode)), "{mode}: {r}");
         }
         // The render card says what a family's preview takes, so an agent asks for one.
         let tools = call(&mut s, 2, "tools/list", json!({}));
@@ -958,7 +958,12 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         // A family's preview written to a path, and a family that isn't there, is a tool error naming it.
         let path = std::env::temp_dir().join(format!("openarchistudio-mcp-family-{}.png", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let r = call(&mut s, 8, "tools/call", json!({"name": "render", "arguments": {"family": "Stool", "mode": "plan", "path": path}}));
+        let r = call(
+            &mut s,
+            8,
+            "tools/call",
+            json!({"name": "render", "arguments": {"family": "Preview Stool", "mode": "plan", "path": path}}),
+        );
         assert_eq!(r["result"]["content"].as_array().map(|c| c.len()), Some(1), "{r}");
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("written to"), "{r}");
         assert_eq!(&std::fs::read(&path).unwrap()[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);

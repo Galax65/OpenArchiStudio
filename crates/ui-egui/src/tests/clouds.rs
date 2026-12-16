@@ -565,7 +565,7 @@ fn read_in(h: &mut Harness<BimApp>) {
         if h.state().cloud_reading.is_none() {
             break;
         }
-        h.run();
+        h.step();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(h.state().cloud_reading.is_none(), "it was never read");
@@ -654,24 +654,23 @@ fn saved_as_with_an_index(dir: &std::path::Path, test: &str) -> (Harness<'static
     h.state_mut().point_cloud_paths(vec![face(test, "survey.xyz", 0.0)]);
     h.run();
     pick(&mut h, Role::CheckBox, KEEP);
-    press(&mut h, "OK");
+    press_index_button(&mut h, "OK");
     read_in(&mut h);
     assert!(h.state_mut().save_to(&project));
     std::fs::create_dir_all(dir.join("part2")).unwrap();
     let part2 = dir.join("part2/part2.arch");
     let before = h.state().session.path.clone();
     assert!(h.state_mut().save_to(&part2));
-    // Nothing selected, so the ribbon's Move and Copy aren't there beside the box's.
     h.state_mut().selection.clear();
     h.state_mut().saved_as(before);
     h.run();
     (h, dir.join("house_clouds").join("survey.bimpc"), dir.join("part2").join("part2_clouds").join("survey.bimpc"))
 }
 
-/// Presses the box's button `label`: its words are in the box's text too.
-fn press_button(h: &mut Harness<BimApp>, label: &str) {
-    h.get_by_role_and_label(Role::Button, label).click();
-    h.run();
+/// Move and Copy also appear in the toolbar. Click the dialog's button and let `read_in` drive the progress frames.
+fn press_index_button(h: &mut Harness<BimApp>, label: &str) {
+    h.get_all_by_role_and_label(Role::Button, label).last().expect("index dialog button").click();
+    h.run_steps(4);
 }
 
 #[test]
@@ -680,7 +679,7 @@ fn save_as_offers_to_move_or_copy_the_index_the_first_project_keeps_and_does_it_
     let dir = tempfile::tempdir().unwrap();
     let (mut h, first, own) = saved_as_with_an_index(dir.path(), "offer-move");
     assert!(h.query_by_label_contains("is still in the folder of the project house").is_some(), "Save As asks");
-    press_button(&mut h, "Move");
+    press_index_button(&mut h, "Move");
     read_in(&mut h);
     assert!(!h.state().status.error, "{}", h.state().status.text);
     assert!(own.is_file() && !first.exists());
@@ -691,7 +690,7 @@ fn save_as_offers_to_move_or_copy_the_index_the_first_project_keeps_and_does_it_
     // Copied: each project has its own.
     let dir = tempfile::tempdir().unwrap();
     let (mut h, first, own) = saved_as_with_an_index(dir.path(), "offer-copy");
-    press_button(&mut h, "Copy");
+    press_index_button(&mut h, "Copy");
     read_in(&mut h);
     assert!(own.is_file() && first.is_file(), "{}", h.state().status.text);
     assert!(h.state().session.model.clouds.get("survey").unwrap().indexed().is_some_and(|i| i.path() == own));
@@ -699,7 +698,7 @@ fn save_as_offers_to_move_or_copy_the_index_the_first_project_keeps_and_does_it_
     // Left: nothing moves, and saved again to its own file, it isn't asked again.
     let dir = tempfile::tempdir().unwrap();
     let (mut h, first, own) = saved_as_with_an_index(dir.path(), "offer-leave");
-    press_button(&mut h, "Keep shared");
+    pick(&mut h, Role::Button, "Keep shared");
     assert!(first.is_file() && !own.exists() && h.state().cloud_reading.is_none());
     let before = h.state().session.path.clone();
     let again = h.state().session.path.clone().unwrap();
