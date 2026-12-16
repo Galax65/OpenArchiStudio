@@ -73,7 +73,8 @@ rfd = "0.18"
 sys-locale = "0.3"
 # The updater's: versions, HTTPS (rustls, with ring and the Mozilla roots built in) and SHA-256 (ring's, the one rustls brings).
 semver = "1"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# 3.6 switches the rustls feature to aws-lc, which would ship a second crypto provider alongside ring.
+ureq = { version = "~3.5.2", default-features = false, features = ["rustls"] }
 ring = "0.17"
 # The Revit reader's: Revit's files are Compound Files (OLE), and a byte search that scans the partitions fast.
 cfb = "0.17"
