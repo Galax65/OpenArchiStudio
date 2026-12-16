@@ -1378,9 +1378,9 @@ samples are the ones to fix. Measured with it on the annotated 100-storey tower 
 
 ## Compressed save
 
-File > Settings > Files has **Compressed save** (a tick in the File menu too), off at first and kept in `settings.json`: on, Save
-and Save As write the project as `save {compress: true}` does, its JSON in a zip (`openarchistudio_core::bimc`), several times smaller
-and slower to save and open, as the box says; off, plain JSON. Exports take no such choice, and Open reads either.
+**Compressed save** is on by default in File > Settings > Files and in the File menu. The choice is kept in `settings.json`.
+Save and Save As store the project JSON in a zip (`openarchistudio_core::project_file`). This saves space at the cost of
+some extra work on save and open. Turn it off for plain JSON. Open reads either format. Exports are unaffected.
 
 
 ## Pick New Host

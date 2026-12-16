@@ -150,22 +150,21 @@ fn a_bimf_file_the_system_opens_is_a_family_document_and_leaves_an_unsaved_proje
 }
 
 #[test]
-fn a_project_is_saved_plain_unless_compressed_save_is_on_and_opens_either_way_and_the_choice_is_kept() {
+fn a_project_is_compressed_by_default_and_opens_either_way_and_the_choice_is_kept() {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
     std::fs::write(&settings, "{}").unwrap();
     let mut h = app(BOX);
     h.state_mut().use_settings(settings.clone());
-    assert!(!h.state().compressed_save, "off at first");
-    let plain = dir.path().join("plain.arch");
-    assert!(h.state_mut().save_to(&plain));
-    assert!(!files_zipped(&plain), "plain JSON by default");
-    // Settings > Files (and the File menu) turn it on: Save and Save As zip the project from then on.
-    h.state_mut().compressed_save = true;
-    h.run();
+    assert!(h.state().compressed_save);
     let zipped = dir.path().join("zipped.arch");
     assert!(h.state_mut().save_to(&zipped));
     assert!(files_zipped(&zipped));
+    h.state_mut().compressed_save = false;
+    h.run();
+    let plain = dir.path().join("plain.arch");
+    assert!(h.state_mut().save_to(&plain));
+    assert!(!files_zipped(&plain));
     // An export takes no such choice.
     let ifc = dir.path().join("box.ifc");
     assert!(h.state_mut().save_to(&ifc));
@@ -179,10 +178,10 @@ fn a_project_is_saved_plain_unless_compressed_save_is_on_and_opens_either_way_an
     }
     // Kept in the user's settings, for the next start.
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    assert_eq!(kept["compressed_save"], json!(true));
+    assert_eq!(kept["compressed_save"], json!(false));
     let mut next = app("");
     next.state_mut().use_settings(settings);
-    assert!(next.state().compressed_save);
+    assert!(!next.state().compressed_save);
 }
 
 fn files_zipped(path: &Path) -> bool {
@@ -200,7 +199,7 @@ fn a_file_missing_a_line_pattern_opens_and_its_note_says_what_was_replaced_and_c
     s.execute("grid_type", &json!({"name": "Zig", "like": "Grid - ISO 128", "line_pattern": "Chain"})).unwrap();
     let path = dir.path().join("house.arch");
     s.execute("save", &json!({"path": path})).unwrap();
-    let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut file: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&path).unwrap()).unwrap();
     file["line_patterns"].as_object_mut().unwrap().remove("Chain");
     std::fs::write(&path, file.to_string()).unwrap();
     let mut h = app(BOX);

@@ -84,8 +84,8 @@ pub enum Request {
         name: Option<String>,
         overwrite: bool,
         discard_current: bool,
-        /// `save`: write a project compressed (`compress` in the MCP tool).
-        compress: bool,
+        /// `save`: override the file format's default compression.
+        compress: Option<bool>,
         read_only: bool,
     },
 }
@@ -190,11 +190,13 @@ pub fn parse(line: &str, token: &str) -> Result<Request, Error> {
                 Some(_) => return Err(bad("`name` is text of at most 1024 characters")),
             };
             let flag = |key: &str| match o.get(key) {
-                None | Some(Value::Null) => Ok(false),
-                Some(Value::Bool(b)) => Ok(*b),
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::Bool(b)) => Ok(Some(*b)),
                 Some(_) => Err(bad(&format!("`{key}` is true or false"))),
             };
-            let (overwrite, discard_current, compress) = (flag("overwrite")?, flag("discard_current")?, flag("compress")?);
+            let overwrite = flag("overwrite")?.unwrap_or(false);
+            let discard_current = flag("discard_current")?.unwrap_or(false);
+            let compress = flag("compress")?;
             Ok(Request::Lifecycle { action, file, name, overwrite, discard_current, compress, read_only })
         }
         Some(other) => Err(Error::Request(format!("unknown op `{other}`: hello, execute, script, lifecycle, catalog or context"))),
@@ -561,7 +563,7 @@ mod tests {
             name: None,
             overwrite: false,
             discard_current,
-            compress: false,
+            compress: None,
             read_only: false,
         };
         // The request is read, and a window's path must be absolute.

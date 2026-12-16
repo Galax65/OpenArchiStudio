@@ -76,18 +76,17 @@ fn a_file_the_fast_read_cant_take_goes_the_whole_way_and_says_what_it_always_sai
 }
 
 #[test]
-fn a_project_saves_as_compact_json_or_zipped_when_asked_and_opens_either_way() {
+fn a_project_saves_zipped_by_default_or_as_compact_json_and_opens_either_way() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = house();
     let json = s.model.to_json().unwrap();
     assert!(!json.contains("\n  "), "compact");
-    // Plain by default, as every OpenArchiStudio reads it.
     let plain = dir.path().join("house.arch");
-    assert_eq!(s.execute("save", &json!({"path": plain})).unwrap()["compressed"], json!(false));
+    assert_eq!(s.execute("save", &json!({"path": plain, "compress": false})).unwrap()["compressed"], json!(false));
     assert_eq!(std::fs::read_to_string(&plain).unwrap(), json);
     // Zipped when asked: several times smaller.
     let zipped = dir.path().join("house-zipped.arch");
-    assert_eq!(s.execute("save", &json!({"path": zipped, "compress": true})).unwrap()["compressed"], json!(true));
+    assert_eq!(s.execute("save", &json!({"path": zipped})).unwrap()["compressed"], json!(true));
     let bytes = std::fs::read(&zipped).unwrap();
     assert!(crate::project_file::is_zip(&bytes));
     // The project's text, that is: its pictures are JPEGs and PNGs, compressed already, which zip to about their own bytes.
@@ -195,7 +194,7 @@ fn a_file_naming_a_line_pattern_it_doesnt_hold_opens_with_it_replaced_by_solid_a
     let path = dir.path().join("house.arch");
     s.execute("save", &json!({"path": path})).unwrap();
     // The pattern goes missing, as it does in a file edited by hand or one an older OpenArchiStudio wrote without it.
-    let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut file: Value = serde_json::from_str(&crate::project_file::read_to_string(&path).unwrap()).unwrap();
     file["line_patterns"].as_object_mut().unwrap().remove("Chain");
     std::fs::write(&path, file.to_string()).unwrap();
     // The open doesn't fail for it: the references draw solid, and the reply says what was replaced.

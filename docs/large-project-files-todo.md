@@ -99,8 +99,8 @@ Other costs found on the way:
 3. **[Done] Open off the interface thread.** `BimApp::open_path` runs `open` in the frame, so the window freezes. Read and check the
    model on a worker (as `section_worker.rs` and `view_worker.rs` do for views), show a progress box, and install the
    model when it is done; a failure leaves the open project as it was.
-4. **[Done] Write compact JSON, and raise the cap.** Compact: 455 MB → 316 MB. Compressed save, an option (File > Settings >
-   Files, the File menu; `save {compress: true}`), zips it (`bimc.rs`): 44 MB, slower to save and open. `open` reads either.
+4. **[Done] Write compact JSON, and raise the cap.** Compact JSON reduced the example from 455 MB to 316 MB. With the default
+   `.arch` compression (`project_file.rs`) it takes 44 MB. Use `save {compress: false}` for plain JSON. `open` reads either.
    `MAX_FILE` is 1 GiB of JSON where nothing measures memory. `Model::to_json` writes pretty JSON: compact is about 30% smaller (367 →
    260 MB) and faster to write and read. Then size `MAX_FILE` for the towers the core is measured on (the reference
    tower must save and open again), keeping a cap: files are hostile. An older OpenArchiStudio reads compact JSON as it is, so

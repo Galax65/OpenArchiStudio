@@ -837,7 +837,7 @@ pub struct BimApp {
     grid_snapping: bool,
     /// How guides and the live drawing's aids are drawn (Manage > Snaps): the refined look, or the classic one to compare it with.
     guide_style: style::GuideStyle,
-    /// Whether Save and Save As write the project zipped (File > Settings > Files, the File menu): off, plain JSON.
+    /// Whether Save and Save As write the project zipped (File > Settings > Files, the File menu).
     pub(crate) compressed_save: bool,
     /// Whether the 3D view's section box shows what it cuts filled (Settings > Performance): off, its faces are left hollow,
     /// which spares cutting the model each time the box moves.
@@ -2096,7 +2096,7 @@ impl BimApp {
             underlay_error: None,
             grid_snapping: false,
             guide_style: style::GuideStyle::default(),
-            compressed_save: false,
+            compressed_save: true,
             cut_fills_3d: true,
             house_colours: Default::default(),
             house_colours_open: false,

@@ -166,8 +166,8 @@ pub static ALL: &[Command] = &[
     other_files(
         "autosave",
         ui_msg!("Autosave"),
-        "{path, compress?} atomically write a recovery snapshot, keeping the project path and undo history: plain JSON, or zipped \
-         with `compress: true`, as `save` writes",
+        "{path, compress?} atomically write a recovery snapshot, keeping the project path and undo history. As with `save`, \
+         .arch is zipped by default. Use `compress: true` to zip a .bimb backup",
         autosave,
         Files::Write,
     ),
@@ -308,9 +308,9 @@ pub static ALL: &[Command] = &[
         "save",
         ui_msg!("Save"),
         "{path?, ifc_origin?, compress?} .arch saves the project (Save As with a path); .bimt saves it as a template, which `open` starts \
-         a new project from, and the project keeps its own file (the reply says `template: true`): compact JSON, \
-         or with `compress: true` the same JSON in a zip of one entry, `project.json`, deflated on every core (several times \
-         smaller, slower to save and open; a .json path is always plain; `open` reads either); .ifc exports IFC4, its \
+         a new project from, and the project keeps its own file (the reply says `template: true`). .arch is zipped by \
+         default. Use `compress: false` for plain JSON or `compress: true` to zip a template. A .json path is always \
+         plain. `open` reads either form. .ifc exports IFC4, its \
          coordinates' origin at `ifc_origin`: internal (the default), base (the Project Base Point), survey (the Survey Point) or \
          shared (the map's coordinates themselves), with the active location's IfcMapConversion and IfcProjectedCRS, true north, \
          and the site's latitude and longitude where the project has a CRS; .glb exports the default 3D view's scene as \
@@ -6148,8 +6148,7 @@ pub(crate) fn new_at(
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| language.word("Project").into());
     let model = Model::with_stories(&name, language, stories);
-    let text = model.to_json().map_err(|e| bad(c, e))?;
-    crate::autosave::atomic_write(file, &text).map_err(|e| bad(c, e))?;
+    write_project(&model, c, &Value::Null, file)?;
     s.reset(model, Some(file.to_path_buf()));
     s.mark_saved();
     Ok(json!({"path": file, "name": name, "saved_current": saved_current}))
@@ -6969,7 +6968,7 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         write_plan(&render::plan(&s.seen(), level, 1600, 1000), &path)?;
         return Ok(json!({"path": path, "format": format}));
     }
-    let compressed = write_project(s, c, p, &path)?;
+    let compressed = write_project(&s.model, c, p, &path)?;
     // A template is a copy for new projects to start from: the project still saves to its own file.
     if format == crate::files::TEMPLATE {
         return Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "template": true}));
@@ -6982,16 +6981,14 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
     Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "saved": true}))
 }
 
-/// The project written to `path` as `save` and `autosave` write it: its JSON compact, zipped where `p` says `compress: true` and
-/// the path isn't a `.json`; whether it was.
-fn write_project(s: &Session, c: &str, p: &Value, path: &Path) -> Result<bool, String> {
+/// Write a project atomically and report whether it was compressed. A `.json` file is always plain text.
+fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> Result<bool, String> {
     let compress = match p.get("compress") {
-        v if absent(v) => false,
+        None | Some(Value::Null) => ext(path) == crate::files::PROJECT,
         Some(Value::Bool(b)) => *b && ext(path) != "json",
         Some(v) => return Err(bad(c, format!("`compress` is true or false, not {v}"))),
-        None => false,
     };
-    let text = s.model.to_json().map_err(|e| bad(c, e))?;
+    let text = model.to_json().map_err(|e| bad(c, e))?;
     if compress {
         let bytes = crate::project_file::pack(&text, 6).map_err(|e| bad(c, e))?;
         drop(text);
@@ -7182,7 +7179,7 @@ fn autosave(s: &mut Session, p: &Value) -> R {
         return Err(bad("autosave", "the recovery file must differ from the saved project"));
     }
     // As large as the project is: `recover` opens it held to the memory that's free, as `open` does.
-    let compressed = write_project(s, "autosave", p, &path)?;
+    let compressed = write_project(&s.model, "autosave", p, &path)?;
     Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed}))
 }
 

@@ -100,7 +100,7 @@ impl Backend {
         name: Option<&str>,
         overwrite: bool,
         discard_current: bool,
-        compress: bool,
+        compress: Option<bool>,
     ) -> Result<Value, String> {
         match self {
             Backend::Own(s) => {
@@ -267,9 +267,13 @@ fn text_arg(name: &str, args: &Value, key: &str) -> Result<Option<String>, (i64,
 
 /// A tool's boolean argument, false where it isn't given.
 fn flag_arg(name: &str, args: &Value, key: &str) -> Result<bool, (i64, String)> {
+    Ok(optional_flag_arg(name, args, key)?.unwrap_or(false))
+}
+
+fn optional_flag_arg(name: &str, args: &Value, key: &str) -> Result<Option<bool>, (i64, String)> {
     match args.get(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(b)) => Ok(*b),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
         Some(v) => Err((INVALID_PARAMS, format!("`{name}`: `{key}` is true or false, not {v}"))),
     }
 }
@@ -336,7 +340,7 @@ fn core_tools() -> Value {
         {"name": "open", "description": "Open an .arch project (a .bimt template opens as a new project with no file, so save needs a path), import a Revit .rvt file (read directly, no Revit needed: its levels, walls, floors, ceilings, doors and windows, columns, rooms and flat roofs come in, and the reply lists what was left out and why), or import an .ifc file (IFC2x3 or IFC4, from Revit or any BIM tool): its storeys, straight and curved walls with their doors and windows, floors (level or sloped) and ceilings, with their holes, rooms, columns, grids, stairs and ramps of straight runs with landings, railings, shafts and roofs (flat, sloping all round over any footprint with gable ends, courtyards and openings, or one profile swept across) come in measured from their geometry; the reply lists what was left out and why. When the current project has unsaved changes it is saved to its own file first; if it has never been saved, the call is refused unless discard_current is true. If saving fails, the target is not opened. In a window the path must be absolute.",
          "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "path": {"type": "string", "description": "Deprecated alias of file"}, "discard_current": {"type": "boolean"}}, "additionalProperties": false}},
         {"name": "save", "description": "Save the current project to `file` (or to its own file when `file` is omitted). A project file (.arch, .json) makes the session clean and sets its file; .bimt and exports (.ifc, .glb, .pdf, .png, .svg) are copies and do not. In a window the path must be absolute.",
-         "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "path": {"type": "string", "description": "Deprecated alias of file"}, "compress": {"type": "boolean"}}, "additionalProperties": false}}
+         "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "path": {"type": "string", "description": "Deprecated alias of file"}, "compress": {"type": "boolean", "description": "Defaults to true for .arch. Use false for plain JSON. A .json file is always plain."}}, "additionalProperties": false}}
     ])
 }
 
@@ -551,14 +555,14 @@ impl Server {
                 let project_name = text_arg(name, &args, "name")?;
                 let overwrite = flag_arg(name, &args, "overwrite")?;
                 let discard_current = flag_arg(name, &args, "discard_current")?;
-                b.lifecycle(Lifecycle::New, Some(&file), project_name.as_deref(), overwrite, discard_current, false)
+                b.lifecycle(Lifecycle::New, Some(&file), project_name.as_deref(), overwrite, discard_current, None)
             }
             "open" => {
                 only_keys(name, &args, &["file", "path", "discard_current"])?;
                 let file = file_arg(name, &args)?.ok_or((INVALID_PARAMS, "`open` needs `file`".to_string()))?;
                 absolute_in_window(name, &file, b)?;
                 let discard_current = flag_arg(name, &args, "discard_current")?;
-                b.lifecycle(Lifecycle::Open, Some(&file), None, false, discard_current, false)
+                b.lifecycle(Lifecycle::Open, Some(&file), None, false, discard_current, None)
             }
             "save" => {
                 only_keys(name, &args, &["file", "path", "compress"])?;
@@ -566,7 +570,7 @@ impl Server {
                 if let Some(file) = &file {
                     absolute_in_window(name, file, b)?;
                 }
-                let compress = flag_arg(name, &args, "compress")?;
+                let compress = optional_flag_arg(name, &args, "compress")?;
                 b.lifecycle(Lifecycle::Save, file.as_deref(), None, false, false, compress)
             }
             "render" => {
@@ -1081,13 +1085,15 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         tool(&mut s, "execute", json!({"command": "wall", "params": {"points": [[0, 0], [4000, 0]]}}));
         let reply = tool(&mut s, "save", json!({"file": a}));
         assert_eq!((reply["path"].as_str(), reply["saved"].as_bool()), (a.to_str(), Some(true)), "{reply}");
+        assert_eq!(reply["compressed"], true);
         assert!(!s_dirty(&mut s));
         tool(&mut s, "execute", json!({"command": "wall", "params": {"points": [[0, 3000], [4000, 3000]]}}));
         let reply = tool(&mut s, "new", json!({"file": b}));
         assert_eq!((reply["path"].as_str(), reply["saved_current"].as_str()), (b.to_str(), a.to_str()), "{reply}");
+        assert!(openarchistudio_core::project_file::is_zip(&std::fs::read(&b).unwrap()));
         tool(&mut s, "execute", json!({"command": "wall", "params": {"points": [[0, 6000], [4000, 6000]]}}));
-        let reply = tool(&mut s, "save", json!({"compress": true}));
-        assert_eq!((reply["path"].as_str(), reply["compressed"].as_bool()), (b.to_str(), Some(true)), "{reply}");
+        let reply = tool(&mut s, "save", json!({"compress": false}));
+        assert_eq!((reply["path"].as_str(), reply["compressed"].as_bool()), (b.to_str(), Some(false)), "{reply}");
         tool(&mut s, "execute", json!({"command": "wall", "params": {"points": [[0, 9000], [4000, 9000]]}}));
         let reply = tool(&mut s, "open", json!({"path": a}));
         assert_eq!((reply["path"].as_str(), reply["saved_current"].as_str()), (a.to_str(), b.to_str()), "{reply}");
