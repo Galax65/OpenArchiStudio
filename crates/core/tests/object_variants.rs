@@ -233,7 +233,7 @@ fn check_sizes_and_materials(m: &Model, key: &str, variant: &str, has_symbol: bo
     let mut finishes = Vec::new();
     for p in &f.parameters {
         if p.kind == Kind::Material {
-            let material = ["Concrete", "Metal", "Timber"][finishes.len()];
+            let material = ["Concrete", "Metal", "Timber", "Glass"][finishes.len()];
             assert!(m.materials.contains_key(material));
             finishes.push((p.name.clone(), material));
             continue;
@@ -732,15 +732,18 @@ fn additional_catalog_places_a_sheet_marker_adaptive_panel_and_site_objects() {
     let frame = json!({"frames":{"1":{"origin":[0,0,50]},"2":{"origin":[1500,0,50]},"3":{"origin":[1500,0,900]},"4":{"origin":[0,0,900]}}});
     let placed = s.execute("object_place", &json!({"object":"oas.guard-panel","at":[0,0],"adaptive":frame})).unwrap();
     assert_eq!(s.execute("object_info", &json!({"id":placed["id"]})).unwrap()["adaptive"], true);
+    let mut cases = 0;
     for (i, key) in ["oas.site-tree", "oas.standing-figure", "oas.parking-car", "oas.angle-section", "oas.service-unit"].iter().enumerate()
     {
         let info = s.execute("object_info", &json!({"object":key})).unwrap();
         for (j, size) in info["variants"].as_array().unwrap().iter().enumerate() {
+            cases += check_sizes_and_materials(&s.model, key, size.as_str().unwrap(), true).unwrap();
             let placed = s.execute("object_place", &json!({"object":key,"variant":size,"at":[i*8000,j*8000],"mirrored":j%2==1})).unwrap();
             let info = s.execute("object_info", &json!({"id":placed["id"]})).unwrap();
             assert_eq!(info["grips"].as_array().unwrap().len(), [2, 0, 4, 1, 3][i], "{key} {size}");
         }
     }
+    assert_eq!(cases, 94);
     let text = s.model.to_archive_json().unwrap();
     let (back, skipped) = Model::read(&text).unwrap();
     assert!(skipped.is_empty());
