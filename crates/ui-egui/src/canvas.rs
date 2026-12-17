@@ -336,6 +336,11 @@ impl PlanCache {
         self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy)
     }
 
+    /// Has a plan of this model reached the canvas, including a partial first drawing?
+    pub(crate) fn shows_plan_of(&self, model: &Arc<Model>, level: Id) -> bool {
+        self.shown.as_ref().is_some_and(|(m, id, ..)| *id == level && m.ptr_eq(&Arc::downgrade(model)))
+    }
+
     /// The drawing shown now.
     #[cfg(test)]
     pub(crate) fn shown_drawing(&self) -> Option<Arc<Drawing>> {

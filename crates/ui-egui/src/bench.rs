@@ -200,6 +200,8 @@ struct Frame {
 
 /// A step done, for the report.
 struct Done {
+    /// Time from Open to the first completed window frame showing that project's plan.
+    first_plan_ms: Option<f64>,
     step: String,
     seconds: f64,
     frames: Vec<Frame>,
@@ -220,6 +222,7 @@ pub struct Bench {
     /// The frame before's start.
     last: Option<Instant>,
     done: Vec<Done>,
+    opening_plan: Option<(usize, Instant, std::sync::Weak<openarchistudio_core::model::Model>)>,
     out: Option<PathBuf>,
     /// What the step wants of this frame's input, put in by [`Bench::input`].
     events: Vec<Event>,
@@ -247,6 +250,7 @@ impl Bench {
             settled: 0,
             last: None,
             done: Vec::new(),
+            opening_plan: None,
             out,
             events: Vec::new(),
             pointer: None,
@@ -293,6 +297,17 @@ impl Bench {
             self.frames.push(Frame { interval: (now - last).as_secs_f64(), cpu: f64::from(cpu), memory });
         }
         self.last = Some(now);
+        // The previous frame has finished. Loading can span many frames with the
+        // previous project still visible. Do not count those, or wait for all workers.
+        if let Some((index, start, previous)) = &self.opening_plan
+            && !app.opening_busy()
+            && !previous.ptr_eq(&std::sync::Arc::downgrade(&app.session.model))
+            && let crate::Sheet::Plan(level) = app.sheet
+            && (app.canvas.drawing.shows_plan_of(&app.session.model, level) || app.canvas.drawing.shows_plan_of(&app.session.seen(), level))
+        {
+            self.done[*index].first_plan_ms = Some(now.duration_since(*start).as_secs_f64() * 1000.);
+            self.opening_plan = None;
+        }
         // Every frame is drawn while a scenario runs, as if the user kept moving.
         ctx.request_repaint();
         let centre = ctx.content_rect().center() + vec2(0.0, 40.0);
@@ -311,7 +326,9 @@ impl Bench {
         let elapsed = now - self.began;
         match step {
             Step::Open(path) => {
+                let previous = std::sync::Arc::downgrade(&app.session.model);
                 let opened = app.open_path(&path);
+                self.opening_plan = opened.then_some((self.done.len(), now, previous));
                 self.finish(Some(if opened { format!("{} opened", path.display()) } else { format!("{} not opened", path.display()) }));
             }
             Step::Wait(most) => {
@@ -507,7 +524,7 @@ impl Bench {
         eprintln!("bench: {}", line(&step, seconds, &frames, note.as_deref()));
         let failures = crate::pacing::surface_failures();
         let surface_failures = failures.saturating_sub(std::mem::replace(&mut self.failures, failures));
-        self.done.push(Done { step, seconds, frames, note, surface_failures });
+        self.done.push(Done { step, seconds, frames, note, surface_failures, first_plan_ms: None });
         self.at += 1;
         self.began = Instant::now();
         (self.progress, self.settled, self.shot) = (0, 0, None);
@@ -524,6 +541,7 @@ impl Bench {
                 json!({
                     "step": d.step,
                     "seconds": d.seconds,
+                    "first_plan_ms": d.first_plan_ms,
                     "note": d.note,
                     "frames": ms.len(),
                     "frame_ms": stats(&ms),
