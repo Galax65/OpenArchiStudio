@@ -487,21 +487,26 @@ fn one_shared_parameter_in_two_families_is_one_guid_and_another_name_for_it_is_r
     let renamed = d.join("renamed.txt");
     let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace("\tFire Rating\tTEXT", "\tFire Resistance\tTEXT");
     std::fs::write(&renamed, text).unwrap_or_else(|e| panic!("{e}"));
-    run(&mut s, "family", json!({"name": "Bench", "parameters": [{"name": "Seats", "kind": "integer", "value": 2}], "types": {"A": {}}}));
-    let e = err(&mut s, "shared_parameters", json!({"path": renamed, "action": "load", "family": "Bench", "name": "Fire Resistance"}));
+    run(
+        &mut s,
+        "family",
+        json!({"name": "Rating Bench", "parameters": [{"name": "Seats", "kind": "integer", "value": 2}], "types": {"A": {}}}),
+    );
+    let e =
+        err(&mut s, "shared_parameters", json!({"path": renamed, "action": "load", "family": "Rating Bench", "name": "Fire Resistance"}));
     assert!(e.contains(FIRE) && e.contains("Fire Resistance") && e.contains("`Fire Rating`") && e.contains("Cabinet"), "{e}");
     let retyped = d.join("retyped.txt");
     let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace("\tFire Rating\tTEXT", "\tFire Rating\tINTEGER");
     std::fs::write(&retyped, text).unwrap_or_else(|e| panic!("{e}"));
-    let e = err(&mut s, "shared_parameters", json!({"path": retyped, "action": "load", "family": "Bench", "name": "Fire Rating"}));
+    let e = err(&mut s, "shared_parameters", json!({"path": retyped, "action": "load", "family": "Rating Bench", "name": "Fire Rating"}));
     assert!(e.contains(FIRE) && e.contains("a whole number") && e.contains("text") && e.contains("Cabinet"), "{e}");
     // And one name the project shares as another GUID.
     let regiud = d.join("reguid.txt");
     let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace(FIRE, COST);
     std::fs::write(&regiud, text).unwrap_or_else(|e| panic!("{e}"));
-    let e = err(&mut s, "shared_parameters", json!({"path": regiud, "action": "load", "family": "Bench", "name": "Fire Rating"}));
+    let e = err(&mut s, "shared_parameters", json!({"path": regiud, "action": "load", "family": "Rating Bench", "name": "Fire Rating"}));
     assert!(e.contains(FIRE) && e.contains(COST) && e.contains("Cabinet"), "{e}");
-    assert!(s.model.families["Bench"].parameters.iter().all(|p| p.shared.is_none()));
+    assert!(s.model.families["Rating Bench"].parameters.iter().all(|p| p.shared.is_none()));
     let _ = std::fs::remove_dir_all(d);
 }
 

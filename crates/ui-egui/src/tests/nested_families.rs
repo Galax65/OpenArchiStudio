@@ -6,7 +6,7 @@ use super::*;
 use openarchistudio_core::family::Expr;
 use openarchistudio_core::family::views::Which;
 
-const EXISTS: &str = "Family Already Exists";
+const EXISTS: &str = "Object Already Exists";
 const VERSION: &str = "Overwrite the existing version";
 const VALUES: &str = "Overwrite the existing version and its parameter values";
 
@@ -25,7 +25,7 @@ fn box_file(dir: &std::path::Path) -> std::path::PathBuf {
 
 /// "=" on the selected instance's W, scrolled to in Properties first.
 fn associate_w(h: &mut Harness<BimApp>) {
-    let label = "Associate Family Parameter: W";
+    let label = "Link Object Parameter · W";
     h.get_by_label(label).scroll_to_me();
     h.run();
     press(h, label);
@@ -64,7 +64,7 @@ fn a_family_loaded_into_a_family_is_placed_associated_and_loaded_into_the_projec
     assert_eq!(ed.selected_nested(), Some(0), "and it is selected");
     assert!(ed.placing.is_none(), "the tool is done");
     assert!(h.query_all_by_label("Modify | Nested Instance").count() > 0, "the instance's contextual tab");
-    assert!(h.query_by_label("Associate Family Parameter: W").is_some(), "its Properties show its family's parameters");
+    assert!(h.query_by_label("Link Object Parameter · W").is_some(), "its Properties show its family's parameters");
     // "=" on its W: Associate Family Parameter ties it to the cabinet's Width.
     associate_w(&mut h);
     press(&mut h, "Width");
@@ -92,22 +92,22 @@ fn edit_family_on_a_nested_family_loads_it_back_into_the_host_asking_family_alre
     let dir = tempfile::tempdir().unwrap();
     let mut h = placed(dir.path());
     // Edit Family, on the selected instance's contextual tab: its own document, over the cabinet's.
-    press(&mut h, "Edit Family");
+    press(&mut h, "Edit Object");
     assert_eq!(editor(&h).title(), "Box", "the box's document");
     assert!(editor(&h).into_host);
     // Its D made 250 in Family Types.
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value D", "250");
     press(&mut h, "OK");
     // Load into Family goes into the cabinet, asking: Overwrite the existing version keeps the cabinet's value of D.
-    press(&mut h, "Load into Family");
+    press(&mut h, "Update Parent Object");
     assert!(h.query_by_label(EXISTS).is_some(), "the cabinet has the box defined otherwise");
-    assert!(h.query_all_by_label_contains("already in this family").count() > 0, "said of the family, not the project");
+    assert!(h.query_all_by_label_contains("This object already contains").count() > 0, "said of the family, not the project");
     press(&mut h, VERSION);
     assert_eq!(editor(&h).title(), "Box", "Load into Family leaves it open");
     let project = h.state().session.model.to_json().unwrap();
     // Load into Family and Close, with its values: back to the cabinet, whose box now has D 250.
-    press(&mut h, "Load into Family and Close");
+    press(&mut h, "Update Parent and Close");
     assert!(h.query_by_label(EXISTS).is_some());
     press(&mut h, VALUES);
     assert_eq!(editor(&h).title(), "Cabinet", "back in the cabinet");
@@ -118,14 +118,14 @@ fn edit_family_on_a_nested_family_loads_it_back_into_the_host_asking_family_alre
     // Cancel on a load into the host changes nothing; Close Family asks, and Close Without Loading goes back without loading.
     h.state_mut().active_family_mut().unwrap().select_nested(Some(0));
     h.run();
-    press(&mut h, "Edit Family");
-    press(&mut h, "Family Types");
+    press(&mut h, "Edit Object");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value D", "999");
     press(&mut h, "OK");
-    press(&mut h, "Load into Family and Close");
+    press(&mut h, "Update Parent and Close");
     press(&mut h, "Cancel");
     assert_eq!(editor(&h).title(), "Box", "Cancel: it stays open");
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.query_by_label("Save changes to Box?").is_some(), "the box has changes not loaded");
     press(&mut h, "Close Without Loading");
     assert_eq!(editor(&h).title(), "Cabinet");
@@ -155,8 +155,8 @@ fn nested_families_screenshots() {
     view(&mut h, None);
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join("t6-3d.png")).unwrap();
-    press(&mut h, "Edit Family");
-    press(&mut h, "Family Types");
+    press(&mut h, "Edit Object");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value D", "250");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");

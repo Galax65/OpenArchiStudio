@@ -134,9 +134,7 @@ impl BimApp {
     pub(crate) fn open_revit(&mut self, path: &Path) -> bool {
         let file = file_name(path);
         let Some(reader) = self.revit.clone() else {
-            let template = msg!(
-                "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
-            );
+            let template = msg!("Reading “{}” requires a build of OpenArchiStudio with RVT support (--features rvt).");
             self.status = Status { text: tf(template, &[&file]), error: true };
             return false;
         };

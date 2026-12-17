@@ -9,7 +9,7 @@ use super::{Cell, Discipline, Foot, Host, Outcome, Section};
 use crate::lang::{t, tf};
 
 /// What the window names each kind it can purge (the order of `PURGE_KINDS`).
-const LABELS: [&str; 7] = ["Types", "Families", "Materials", "Pictures", "View Filters", "View Templates", "Title Blocks"];
+const LABELS: [&str; 7] = ["Types", "Objects", "Materials", "Pictures", "View Filters", "View Templates", "Title Blocks"];
 /// The most entries listed: a big project may hold thousands, and the count is the whole.
 const MOST_LISTED: usize = 200;
 

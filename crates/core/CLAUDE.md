@@ -6,7 +6,7 @@ is in the root `CLAUDE.md`; the write-ups by area are in `docs/areas/`, which th
 
 ## Where a change goes
 
-- **A feature is a command** (a new one, or a parameter of one): an id after Revit's tool name, a Revit-style shortcut, a params doc
+- **A feature is a command** (a new one, or a parameter of one) with a stable id, an optional shortcut, a params doc
   written for agents, a JSON `run`, in `commands.rs` (`ALL`). Its test drives it through `Session::execute`, as the CLI, scripts
   and MCP do. A command that makes an element returns what it made; one that changes the project goes through `Session::model_mut`.
 - **A rule on the model** is a check in `Model::check` (`model.rs`), with an error that says what to fix. The engine rolls back
@@ -34,7 +34,7 @@ is in the root `CLAUDE.md`; the write-ups by area are in `docs/areas/`, which th
 
 ## Ids and GUIDs
 
-As Revit's ElementId and UniqueId. The id, six digits from `FIRST_ID` (100000) up, is what people, agents and schedules use, and
+The id, six digits from `FIRST_ID` (100000) up, is what people, agents and schedules use, and
 may be given anew when an element comes in from another file (`insert`, `Elements::insert_as`); the GUID is made once and never
 changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID as the GlobalId and reads it back.
 

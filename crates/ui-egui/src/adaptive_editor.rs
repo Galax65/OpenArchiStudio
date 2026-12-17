@@ -163,8 +163,8 @@ pub(crate) fn show(
     params: &[(String, Holds)],
 ) -> Option<Associating> {
     if definition.is_none() {
-        ui.label(t("An adaptive family's points are placed where each instance is clicked, as Revit's Generic Model Adaptive."));
-        if ui.button(t("Make this family adaptive")).clicked() {
+        ui.label(t("Click to set each placement point of the adaptive object."));
+        if ui.button(t("Make this object adaptive")).clicked() {
             *definition = Some(Definition::default());
         }
         if ui.button(t("Create four-point adaptive panel")).clicked() {
@@ -423,9 +423,9 @@ fn expr_mut(node: &mut adaptive::Node, field: Field) -> Option<&mut Expr> {
 
 /// Revit's "=" at the end of a row: Associate Family Parameter for `label`, lit while the row is tied. Whether it was pressed.
 pub(crate) fn equals(ui: &mut Ui, label: &str, tied: bool) -> bool {
-    let name = tf("Associate Family Parameter: {}", &[t(label)]);
+    let name = tf("Link Object Parameter · {}", &[t(label)]);
     let size = [EQUALS_WIDTH, ui.spacing().interact_size.y];
-    let r = ui.add_sized(size, egui::Button::new("=").small().selected(tied)).on_hover_text(t("Associate Family Parameter"));
+    let r = ui.add_sized(size, egui::Button::new("=").small().selected(tied)).on_hover_text(t("Link Object Parameter"));
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &name));
     r.clicked()
 }
@@ -720,7 +720,7 @@ pub(crate) fn associate(
     values: &BTreeMap<String, Val>,
 ) -> (bool, Option<NewParameter>) {
     let (mut done, mut add, mut ok, mut cancel) = (false, None, false, false);
-    let title = if a.new.is_some() { t("Parameter Properties") } else { t("Associate Family Parameter") };
+    let title = if a.new.is_some() { t("Parameter Properties") } else { t("Link Object Parameter") };
     let r = crate::popup::Modal::new(egui::Id::new("associate-family-parameter"), title).width(380.0).show(ctx, |ui| {
         crate::popup::body(ui, |ui| {
             if let Some((name, instance)) = &mut a.new {
@@ -740,13 +740,13 @@ pub(crate) fn associate(
                 });
                 let name = name.trim();
                 if params.iter().any(|(p, _)| p == name) {
-                    ui.colored_label(ui.visuals().error_fg_color, tf("The family has a parameter named {} already.", &[name]));
+                    ui.colored_label(ui.visuals().error_fg_color, tf("This object already has a parameter named {}.", &[name]));
                 }
             } else {
-                ui.label(tf("Family parameter: {}", &[t(&a.label)]));
+                ui.label(tf("Object parameter · {}", &[t(&a.label)]));
                 ui.label(tf("Parameter type: {}", &[t(holds(a.kind))]));
                 ui.add_space(6.0);
-                ui.label(t("Existing family parameters of compatible type:"));
+                ui.label(t("Compatible object parameters"));
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     if ui.selectable_label(a.chosen.is_none(), t("<None>")).clicked() {

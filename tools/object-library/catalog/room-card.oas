@@ -1,0 +1,22 @@
+{
+  "oas": 1,
+  "id": "oas.room-card",
+  "name": "Room Card",
+  "names": {"en":"Room Card","ru":"Паспорт помещения","de":"Raumstempel"},
+  "category": "annotation",
+  "text_upright": true,
+  "inputs": [
+    {"name":"Number","kind":"text","value":"01","instance":true},
+    {"name":"Name","kind":"text","value":"Studio","instance":true},
+    {"name":"Area label","kind":"text","value":"24.5 m²","instance":true},
+    {"name":"Width","kind":"length","value":42,"input":{"id":"width","role":"width","min":36,"max":100}}
+  ],
+  "variants": {"42 mm":{},"60 mm":{"Width":60}},
+  "plan":[
+    {"line":[[0,-6],["Width",-6],["Width",6],[0,6],[0,-6]]},
+    {"line":[[10,-6],[10,6]]},
+    {"text":{"at":[5,0],"height":3,"align":"center","value":"{Number}"}},
+    {"text":{"at":[12,2.6],"height":2.5,"value":"{Name}"}},
+    {"text":{"at":[12,-2.4],"height":2,"value":"{Area label}"}}
+  ]
+}

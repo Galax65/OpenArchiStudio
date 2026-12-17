@@ -81,6 +81,12 @@ fn press_in_panel(h: &mut Harness<BimApp>, panel: &str, label: &str) {
     press(h, label);
 }
 
+/// In an object document the tools palette also has an Insert heading.
+fn object_insert_tab(h: &mut Harness<BimApp>) {
+    h.get_all_by_label("Insert").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+}
+
 fn press(h: &mut Harness<BimApp>, label: &str) {
     h.get_by_label(label).click();
     h.run();
@@ -94,11 +100,15 @@ fn file_menu(h: &mut Harness<BimApp>, menu: &str, item: &str) {
     press(h, item);
 }
 
-/// File > New > Family…'s category `name`, then OK: the row in the dialog, under its "Category:", not a ribbon button of the name.
+/// File > New > Object… followed by a row in the dialog's category column and OK.
 fn new_family_of(h: &mut Harness<BimApp>, name: &str) {
-    file_menu(h, "New", "Family…");
-    let top = h.get_by_label("Category:").rect().top();
-    let row = h.get_all_by_label(name).map(|n| n.rect()).filter(|r| r.top() > top).min_by(|a, b| a.top().total_cmp(&b.top()));
+    file_menu(h, "New", "Object…");
+    let heading = h.get_by_label("Category:").rect();
+    let row = h
+        .get_all_by_label(name)
+        .map(|n| n.rect())
+        .filter(|r| r.top() > heading.top())
+        .min_by(|a, b| (a.left() - heading.left()).abs().total_cmp(&(b.left() - heading.left()).abs()));
     click_at(h, row.expect("the category is listed").center());
     press_near(h, "OK", "Category:");
 }
@@ -141,6 +151,15 @@ fn tool(h: &mut Harness<BimApp>, label: &str) {
     };
     if matches!(label, "Level" | "Grid" | "Section" | "Elevation" | "Callout") && h.query_by_label(label).is_none() {
         press(h, "Projection");
+    }
+    if label == "Window" {
+        // The application menu has a Window button above the toolbox.
+        let lower = |a: &egui_kittest::Node<'_>, b: &egui_kittest::Node<'_>| a.rect().top().total_cmp(&b.rect().top());
+        h.get_all_by_label(label).max_by(lower).unwrap().scroll_to_me();
+        h.run();
+        h.get_all_by_label(label).max_by(lower).unwrap().click();
+        h.run();
+        return;
     }
     h.get_by_label(label).scroll_to_me();
     h.run();
@@ -4288,7 +4307,7 @@ fn the_component_tool_places_a_familys_type_that_space_turns() {
     );
     // The Project Browser's families: a type of one, picked, is the one the tool places.
     key(&mut h, Key::Escape);
-    for label in ["Families", "Table", "2000 x 1000"] {
+    for label in ["Objects", "Table", "2000 x 1000"] {
         h.get_by_label(label).click_accesskit();
         h.run();
     }
@@ -7285,10 +7304,10 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     // Laid out at the new size: the Mode panel keeps to the ribbon's right end.
     h.run();
     // Modify | Furniture's Mode panel, as Revit's.
-    press(&mut h, "Edit Family");
+    press(&mut h, "Edit Object");
     assert!(h.state().active_family().is_some(), "the window is open on the table's family");
     // The table's parameters, a row each: its top's Thickness, 40 mm, here the first type's, 1200 x 800.
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Thickness", "55");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
@@ -7297,7 +7316,7 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     let thickness = |h: &Harness<BimApp>| h.state().session.model.families["Table"].types["1200 x 800"]["Thickness"].clone();
     assert_eq!(thickness(&h), json!(55.0));
     // A formula naming what isn't there is refused, said in the window; the project's family is as it was.
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Formula Thickness", "Nope + 1");
     press_near(&mut h, "Apply", "Cancel");
     assert!(h.state().status.text.is_empty(), "the window says it itself: a box over the view's corner would lie on its buttons");
@@ -7305,12 +7324,12 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     assert_eq!(h.state().session.model.families["Table"].parameters[3].formula, None);
     press(&mut h, "Cancel");
     assert!(h.state().active_family().is_some(), "Cancel closes Family Types and restores its draft");
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.state().active_family().is_none());
     // A new family of a category (File > New > Family…): its name, then OK; a door's has the opening's Width and Height.
     key(&mut h, Key::Escape);
     new_family_of(&mut h, "Door");
-    type_into(&mut h, "Family name", "Cupboard Door");
+    type_into(&mut h, "Object name", "Cupboard Door");
     press(&mut h, "Load into Project and Close");
     let f = &h.state().session.model.families["Cupboard Door"];
     assert_eq!(f.category, openarchistudio_core::family::Category::Door);
@@ -7326,7 +7345,7 @@ fn the_family_editor_shows_a_familys_connectors_and_keeps_them() {
     h.set_size(vec2(1800.0, 900.0));
     h.run();
     // Modify | Plumbing Fixtures' Mode panel; the family document's Project Browser lists its connectors as it does its forms.
-    press(&mut h, "Edit Family");
+    press(&mut h, "Edit Object");
     assert!(h.query_by_label_contains("pipe · waste · out · Size 100").is_some(), "the waste outlet, its DN");
     let ed = h.state().active_family().expect("the family document");
     let waste = (0..9).map(|i| ed.connector_name(i)).find(|n| n.contains("waste")).expect("listed");
@@ -7367,7 +7386,7 @@ fn the_door_tool_places_the_projects_single_door_of_a_family_and_the_type_select
     assert_eq!((field(&h, door, "family"), field(&h, door, "type")), (json!("Double Door"), json!("1500 x 2100")));
     // Its Edit Type is its family type's, with a family's own parameters.
     press(&mut h, "Edit Type");
-    assert!(h.query_by_label("Family:").is_some());
+    assert!(h.query_by_label("Object").is_some());
 }
 
 // ---------- updates ----------
@@ -8148,13 +8167,13 @@ fn a_family_instance_selected_offers_edit_family_on_the_right_click_as_revit_doe
     let id = serde_json::from_value(result["id"].clone()).unwrap();
     // Nothing selected: no family to edit.
     let at = h.state().screen(P2(4000.0, 3000.0));
-    assert!(offered(&mut h, at, &["Edit Family"]).is_empty());
+    assert!(offered(&mut h, at, &["Edit Object"]).is_empty());
     key(&mut h, Key::Escape);
     // The panel selected: Edit Family opens the Family Editor on it, at its Adaptive tab.
     h.state_mut().selection = vec![id];
     h.run();
-    assert_eq!(offered(&mut h, at, &["Edit Family"]), ["Edit Family"]);
-    choose_item(&mut h, "Edit Family");
+    assert_eq!(offered(&mut h, at, &["Edit Object"]), ["Edit Object"]);
+    choose_item(&mut h, "Edit Object");
     assert!(h.state().active_family().is_some(), "the Family Editor is open");
     h.set_size(vec2(1800., 1000.));
     h.run();
@@ -8524,7 +8543,7 @@ fn adaptive_family_editor_reopens_exact_failed_instance_and_keeps_valid_dependen
     let r = h.state().session.model.component_adaptive_evaluation(c).unwrap();
     assert!(r.failed());
     assert!(r.values.contains_key("p1"));
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.state().active_family().is_none());
 }
 
@@ -8620,10 +8639,10 @@ fn adaptive_editor_visual_preview_in_three_looks() {
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("adaptive-{name}.png"))).unwrap();
         // Its OffsetZ's "=": Associate Family Parameter.
-        h.get_by_label("Associate Family Parameter: OffsetZ (mm)").scroll_to_me();
+        h.get_by_label("Link Object Parameter · OffsetZ (mm)").scroll_to_me();
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("adaptive-relationship-{name}.png"))).unwrap();
-        press(&mut h, "Associate Family Parameter: OffsetZ (mm)");
+        press(&mut h, "Link Object Parameter · OffsetZ (mm)");
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("adaptive-associate-{name}.png"))).unwrap();
     }
@@ -8731,6 +8750,7 @@ mod fly;
 mod highlight3d;
 mod industrial_doors;
 mod nested_families;
+mod object_variants;
 mod preview_visibility;
 mod select_instances;
 mod sheet_fit;

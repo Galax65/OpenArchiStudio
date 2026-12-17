@@ -721,7 +721,7 @@ impl BimApp {
             .zip(render::section_camera(&model, id, view))
             .map(|(surface, (cam, _))| crate::sketch3d::Plane { cam, rect, ppp: 1.0, surface });
         let gripped = self.sketch3d_grab(ui, &response, profile);
-        let boxed = if gripped { Vec::new() } else { self.drag_box(ui, &response, rect, &inside) };
+        let boxed = if gripped { Vec::new() } else { self.drag_box(ui, &response, rect, inside) };
         let completed = self.ac.selection_corner.and_then(|from| {
             let at = self.clicked_at(&response)?;
             let to = (at.x - rect.min.x, at.y - rect.min.y);

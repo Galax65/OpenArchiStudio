@@ -53,9 +53,9 @@ fn sections(text: &str) -> (&str, &str) {
     (normal, dev.split("\n[").next().unwrap_or(""))
 }
 
-/// What the command line and the desktop do to take the reader: an optional dependency that a `rvt` feature, on by default, turns on
+/// What the command line and the desktop do to take the reader: an optional dependency that a `rvt` feature, off by default, turns on
 /// and nothing else turns on.
-fn takes_the_reader_by_a_default_feature(manifest: &str, text: &str) {
+fn takes_the_reader_by_an_optional_feature(manifest: &str, text: &str) {
     let (normal, dev) = sections(text);
     // The tests of the command line and the desktop build synthetic files with the crate's `testing` feature: a dev-dependency.
     let dev_reader = dev.lines().find(|l| l.starts_with("openarchistudio-rvt"));
@@ -63,28 +63,31 @@ fn takes_the_reader_by_a_default_feature(manifest: &str, text: &str) {
     let dep =
         normal.lines().find(|l| l.starts_with("openarchistudio-rvt")).unwrap_or_else(|| panic!("{manifest} has no openarchistudio-rvt"));
     assert!(dep.contains("optional = true"), "{manifest}: the reader is an optional dependency, `{dep}`");
-    assert!(text.lines().any(|l| l.starts_with("default = [") && l.contains("\"rvt\"")), "{manifest}: the `rvt` feature is on by default");
+    assert!(
+        text.lines().any(|l| l.starts_with("default = [") && l.ends_with(']') && !l.contains("\"rvt\"")),
+        "{manifest}: the `rvt` feature must require explicit opt-in"
+    );
     assert!(text.contains("rvt = [\"dep:openarchistudio-rvt\"]"), "{manifest}: the `rvt` feature turns the reader on and nothing else");
 }
 
 #[test]
-fn only_the_command_line_and_the_desktop_take_the_reader_and_only_through_a_default_feature() {
+fn only_the_command_line_and_the_desktop_take_the_reader_and_only_through_an_optional_feature() {
     for manifest in ["crates/core/Cargo.toml", "crates/update/Cargo.toml", "crates/ui-egui/Cargo.toml"] {
         assert!(
             !read(manifest).contains("openarchistudio-rvt"),
             "{manifest} depends on openarchistudio-rvt: the core and the updater never do"
         );
     }
-    takes_the_reader_by_a_default_feature("apps/openarchistudio-cli/Cargo.toml", &read("apps/openarchistudio-cli/Cargo.toml"));
+    takes_the_reader_by_an_optional_feature("apps/openarchistudio-cli/Cargo.toml", &read("apps/openarchistudio-cli/Cargo.toml"));
     // The desktop app is Rune's crate, which hands the reader to its window's `Session` and takes it the same way.
-    takes_the_reader_by_a_default_feature("apps/openarchistudio/Cargo.toml", &read("apps/openarchistudio/Cargo.toml"));
-    takes_the_reader_by_a_default_feature("crates/ui-rune/Cargo.toml", &read("crates/ui-rune/Cargo.toml"));
+    takes_the_reader_by_an_optional_feature("apps/openarchistudio/Cargo.toml", &read("apps/openarchistudio/Cargo.toml"));
+    takes_the_reader_by_an_optional_feature("crates/ui-rune/Cargo.toml", &read("crates/ui-rune/Cargo.toml"));
 }
 
 #[test]
 #[should_panic(expected = "an optional dependency")]
 fn a_desktop_manifest_that_takes_the_reader_for_good_is_refused() {
-    takes_the_reader_by_a_default_feature("m", "[dependencies]\nopenarchistudio-rvt = { path = \"x\" }\n");
+    takes_the_reader_by_an_optional_feature("m", "[dependencies]\nopenarchistudio-rvt = { path = \"x\" }\n");
 }
 
 #[test]

@@ -46,7 +46,7 @@ pub fn kind_name(kind: Holds) -> &'static str {
         Holds::Area => "Area",
         Holds::Volume => "Volume",
         Holds::Url => "URL",
-        Holds::FamilyType => "Family Type",
+        Holds::FamilyType => "Object Variant",
     }
 }
 
@@ -147,7 +147,7 @@ pub fn ok(doc: &FamilyDoc, project: &Model, a: &Associating) -> Result<Value, St
         return Err(tf("`{}` is not a name a parameter can have", &[&name]));
     }
     if family.parameters.iter().any(|p| p.name.trim() == name) {
-        return Err(tf("The family has a parameter named {} already.", &[&name]));
+        return Err(tf("This object already has a parameter named {}.", &[&name]));
     }
     let value = value_now(&ctx, one, &a.field, a.holds);
     let mut patch = tie_patch(&ctx, one, &a.field, a.holds, Some(&name))?;

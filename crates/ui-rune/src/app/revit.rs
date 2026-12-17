@@ -50,9 +50,7 @@ impl App {
             return false;
         }
         let Some(reader) = self.revit.reader.clone() else {
-            let template = msg!(
-                "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
-            );
+            let template = msg!("Reading “{}” requires a build of OpenArchiStudio with RVT support (--features rvt).");
             self.message = Some(tf(template, &[&file]));
             return false;
         };

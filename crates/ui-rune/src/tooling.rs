@@ -487,7 +487,7 @@ pub fn advance(spec: &Spec, ctx: &Ctx, points: &[P2]) -> Step {
         }
         Kind::Family { kinds } => match family_of(ctx.model, kinds) {
             Some((family, ty)) => run(spec, json!({"family": family, "type": ty, "at": xy(last), "level": ctx.level}), Chain::No),
-            None => Step::Refuse(tf("{}: the project has no family to place; load one first.", &[label(spec)])),
+            None => Step::Refuse(tf("Load an object before placing it in {}.", &[label(spec)])),
         },
         Kind::Shift | Kind::Turn | Kind::Reflect if ctx.selection.is_empty() => {
             Step::Refuse(tf("{}: select the elements first, then pick the tool.", &[label(spec)]))

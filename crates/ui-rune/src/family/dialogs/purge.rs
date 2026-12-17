@@ -22,7 +22,7 @@ impl Purge {
     /// Opened on the draft: `project` says which parameters a placed component of the project's family holds a value of, and which
     /// materials there are.
     pub fn open(doc: &FamilyDoc, project: &Model) -> Result<Purge, String> {
-        let family = doc.family().ok_or_else(|| t("The document has no family.").to_string())?;
+        let family = doc.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let name = doc.original.clone().unwrap_or_default();
         // Of a project's elements only a component, a door and a window name a family and hold values of its parameters; a family
         // nesting this one holds a copy of its own, which this purge doesn't change.
@@ -59,7 +59,7 @@ impl Discipline for Purge {
         if self.empty() {
             return String::new();
         }
-        t("Tick what to take out of the family. Only what nothing in it uses is listed.").to_string()
+        t("Choose which unused items to remove from this object.").to_string()
     }
 
     fn width(&self) -> f32 {
@@ -68,7 +68,7 @@ impl Discipline for Purge {
 
     fn sections(&self) -> Vec<Section> {
         if self.empty() {
-            return vec![Section::new("", vec![vec![Cell::text(t("Nothing in the family is unused."), 360.0)]])];
+            return vec![Section::new("", vec![vec![Cell::text(t("All parts of this object are in use."), 360.0)]])];
         }
         let check = |action: &'static str, i: usize, (name, on): &(String, bool)| {
             vec![Cell::Check { action, arg: i, label: name.clone(), on: *on, enabled: true }]
@@ -80,11 +80,11 @@ impl Discipline for Purge {
         }
         if !self.nested.is_empty() {
             let rows = self.nested.iter().enumerate().map(|(i, n)| check("nested", i, n)).collect();
-            out.push(Section::new(t("Nested Families"), rows));
+            out.push(Section::new(t("Nested Objects"), rows));
         }
         out.push(Section::new(
             "",
-            vec![vec![Cell::text(t("It goes from the family's draft; Load into Project takes it out of the project's."), 360.0)]],
+            vec![vec![Cell::text(t("Removes it from the draft. Load into Project also removes it from the project."), 360.0)]],
         ));
         out
     }

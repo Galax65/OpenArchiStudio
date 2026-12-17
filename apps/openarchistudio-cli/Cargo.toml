@@ -12,13 +12,16 @@ workspace = true
 
 [features]
 # Reads Revit's .rvt and .rfa files. That code is ported from rvt-rs and is Apache-2.0 only (docs/rvt-provenance.md),
-# so a build without it, which keeps the repository's MIT OR Apache-2.0, is `--no-default-features`.
-default = ["rvt", "dwg"]
+# so it must be requested explicitly with --features rvt.
+default = ["dwg","archicad-live"]
+archicad = ["openarchistudio-objects/archicad"]
+archicad-live = ["archicad","openarchistudio-objects/live"]
 rvt = ["dep:openarchistudio-rvt"]
 # Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
 dwg = ["dep:openarchistudio-dwg"]
 
 [dependencies]
+openarchistudio-objects.workspace = true
 cap = { workspace = true }
 sysinfo = { workspace = true }
 openarchistudio-core = { workspace = true }

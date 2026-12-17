@@ -6,12 +6,18 @@ const R: &str = "Width / 2";
 const A: &str = "-Width / 2 + Frame";
 const B: &str = "Width / 2 - Frame";
 const TOP: &str = "Height - Frame";
-const BACK: &str = "HostHalf - Depth";
-const FACE: &str = "HostHalf";
+const BACK: &str = "Wall Thickness / 2 - Depth";
+const FACE: &str = "Wall Thickness / 2";
 const FRAME: &str = "FrameFinish";
 const PANEL: &str = "PanelFinish";
 const DEPTH: [&str; 2] = [BACK, FACE];
-const GLASS: [&str; 2] = ["HostHalf - Depth / 2 - Glass / 2", "HostHalf - Depth / 2 + Glass / 2"];
+const GLASS: [&str; 2] = ["Wall Thickness / 2 - Depth / 2 - Glass / 2", "Wall Thickness / 2 - Depth / 2 + Glass / 2"];
+
+pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
+    // The sill can be tied to a different storey than its host.
+    let sill = v.mm(287)?;
+    if sill == 0. { v.mm(255) } else { Ok(round(sill + floor - host_floor)) }
+}
 
 impl Project<'_> {
     pub(super) fn opening(&mut self, v: Data<'_>, kind: &str, floor: usize) -> Result<()> {
@@ -23,11 +29,9 @@ impl Project<'_> {
         let window = kind == "window";
         let level = &self.levels[&host.level];
         let mut item = json!({"wall":host.id,"offset":offset,"level":level.name});
-        let mut dims = json!({"Width":width,"Height":height,"HostHalf":host.half});
+        let mut dims = json!({"Width":width,"Height":height});
         if window {
-            // The sill can be tied to a different storey than its host.
-            let sill = v.mm(287)?;
-            let z = if sill == 0. { v.mm(255)? } else { round(sill + self.levels[&floor].elevation - level.elevation) };
+            let z = sill(v, self.levels[&floor].elevation, level.elevation)?;
             dims["Sill Height"] = json!(z);
             item["sill"] = json!(z);
         } else if v.byte(118)? != 0 {
@@ -39,10 +43,11 @@ impl Project<'_> {
             Err(_) => {
                 self.families.proxies += 1;
                 s = Shape { dims, ..Shape::default() };
-                s.block([L, R], ["0", "Height"], ["-HostHalf", FACE], "");
+                s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", FACE], "");
                 format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
             }
         };
+        s.source = library::main_guid(self.db.one(v, "part")?);
         self.families.register(kind, &name, s, Some(item));
         Ok(())
     }
@@ -103,7 +108,7 @@ impl Project<'_> {
             s.dims["Trim"] = json!(p.get("ifc_casingdepth"));
             let l = "-Width / 2 - Casing + Frame / 3";
             let r = "Width / 2 + Casing - Frame / 3";
-            for y in [[FACE, "HostHalf + Trim"], ["-HostHalf - Trim", "-HostHalf"]] {
+            for y in [[FACE, "Wall Thickness / 2 + Trim"], ["-Wall Thickness / 2 - Trim", "-Wall Thickness / 2"]] {
                 s.block([l, &format!("{l} + Casing")], ["0", TOP], y, FRAME);
                 s.block([&format!("{r} - Casing"), r], ["0", TOP], y, FRAME);
                 s.block([l, r], [TOP, "Height + Casing - Frame / 3"], y, FRAME);
@@ -130,7 +135,7 @@ fn curved(s: &mut Shape, window: bool, circle: bool) -> &'static str {
         surround.extend_from_slice(&rim);
         rim.extend(range.rev().map(|i| point(i, true)));
         s.forms.push(json!({"plane":"xz","profile":rim,"from":BACK,"to":FACE,"material":FRAME}));
-        s.forms.push(json!({"plane":"xz","profile":surround,"from":"-HostHalf","to":FACE,"material":"Surround"}));
+        s.forms.push(json!({"plane":"xz","profile":surround,"from":"-Wall Thickness / 2","to":FACE,"material":"Surround"}));
     }
     let mut glass: Vec<_> = (0..if circle { 32 } else { 17 }).map(|i| point(i, true)).collect();
     if !circle {
@@ -222,7 +227,7 @@ fn grid(s: &mut Shape, p: &Params, depth: f64) -> Result<String> {
             if !split && p.get("gs_sash_width") > 0. && p.panels[col * rows + row][0] > 0. && p.panels[col * rows + row][1] > 0. {
                 s.dims["Sash"] = json!(p.get("gs_sash_width"));
                 let [l, r, lo, hi] = [format!("{a} + Sash"), format!("{b} - Sash"), format!("{c} + Sash"), format!("{d} - Sash")];
-                let sash = ["HostHalf - Sash / 2", "HostHalf + Sash / 2"];
+                let sash = ["Wall Thickness / 2 - Sash / 2", "Wall Thickness / 2 + Sash / 2"];
                 s.block([a, &l], [&lo, &hi], sash, FRAME);
                 s.block([&r, b], [&lo, &hi], sash, FRAME);
                 s.block([a, b], [c, &lo], sash, FRAME);
@@ -250,7 +255,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
     } else {
         ("Frame", TOP)
     };
-    let joint = "HostHalf - Depth + Leaf";
+    let joint = "Wall Thickness / 2 - Depth + Leaf";
     for (y, edge, top) in [([joint, FACE], "Frame", TOP), ([BACK, joint], jamb, head)] {
         s.block([L, &format!("{L} + {edge}")], ["0", top], y, FRAME);
         s.block([&format!("{R} - {edge}"), R], ["0", top], y, FRAME);
@@ -261,7 +266,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
         head = "Height - TransomHeight";
         let base = "Height - TransomHeight + Frame";
         s.block([A, B], [head, base], DEPTH, FRAME);
-        s.block([A, B], [base, TOP], [BACK, "HostHalf - Depth + Glass"], "Glazing");
+        s.block([A, B], [base, TOP], [BACK, "Wall Thickness / 2 - Depth + Glass"], "Glazing");
     }
     let total: f64 = p.panels.iter().map(|r| r[1]).sum();
     let mut cumulative = 0.;
@@ -288,7 +293,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
             s.block(
                 [&a, &b],
                 ["Rail * 1.5", &t],
-                ["HostHalf - Depth + Leaf / 2 - Glass / 2", "HostHalf - Depth + Leaf / 2 + Glass / 2"],
+                ["Wall Thickness / 2 - Depth + Leaf / 2 - Glass / 2", "Wall Thickness / 2 - Depth + Leaf / 2 + Glass / 2"],
                 "Glazing",
             );
         }

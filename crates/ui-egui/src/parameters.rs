@@ -848,7 +848,7 @@ impl BimApp {
                         for (tab, label) in [
                             (Tab::Parameters, msg!("Parameters")),
                             (Tab::Categories, msg!("Categories")),
-                            (Tab::Families, msg!("Families")),
+                            (Tab::Families, msg!("Objects")),
                             (Tab::Transfer, msg!("Transfer")),
                             (Tab::Dictionaries, msg!("Dictionaries")),
                         ] {
@@ -904,7 +904,7 @@ impl BimApp {
                     }
                     if d.tab == Tab::Families {
                         let (made, families) = d.family_counts(&model);
-                        ui.label(tf("Families checked: {}   Parameters to create: {}", &[&families.to_string(), &made.to_string()]));
+                        ui.label(tf("Objects checked · {}   New parameters · {}", &[&families.to_string(), &made.to_string()]));
                         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                             close = ui.button(t("Close")).clicked();
                             if ui.add_enabled(made > 0, Button::new(t("Apply"))).clicked() {
@@ -1520,12 +1520,12 @@ impl BimApp {
     /// The Families tab: new parameters for many families at once. The families on the left, what they get on the right.
     fn families_tab(&mut self, ui: &mut Ui, ctx: &Context, d: &mut ParameterManager, model: &Arc<Model>) {
         if model.families.is_empty() {
-            ui.label(RichText::new(t("The project has no families.")).color(pal().muted));
+            ui.label(RichText::new(t("This project has no objects.")).color(pal().muted));
             return;
         }
         ui.horizontal(|ui| {
             ui.menu_button(t("New Parameter"), |ui| {
-                if ui.button(t("Family Parameter")).clicked() {
+                if ui.button(t("Object Parameter")).clicked() {
                     ui.close();
                     let name = (1..)
                         .map(|n| format!("{} {n}", t("Parameter")))
@@ -1621,10 +1621,10 @@ impl BimApp {
                 ScrollArea::vertical().id_salt("family-list").max_height(SIDES).auto_shrink([false, false]).show(ui, |ui| {
                     Grid::new("family-table").striped(true).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
                         let mut every = model.families.keys().all(|n| d.families_checked.contains(n));
-                        if tick(ui, &mut every, t("Check All Families")) {
+                        if tick(ui, &mut every, t("Select All Objects")) {
                             d.families_checked = if every { model.families.keys().cloned().collect() } else { BTreeSet::new() };
                         }
-                        ui.label(RichText::new(t("Family Name")).strong());
+                        ui.label(RichText::new(t("Object Name")).strong());
                         ui.label(RichText::new(t("Category Name")).strong());
                         ui.end_row();
                         for (name, f) in &model.families {
@@ -1632,7 +1632,7 @@ impl BimApp {
                             if d.hide_unchecked && !on {
                                 continue;
                             }
-                            if tick(ui, &mut on, &tf("Check family {}", &[name])) {
+                            if tick(ui, &mut on, &tf("Check object {}", &[name])) {
                                 if on {
                                     d.families_checked.insert(name.clone());
                                 } else {
@@ -1684,16 +1684,19 @@ impl BimApp {
                             match &r.source {
                                 Some(n) if n == t("Project") => wrapped(ui, n.as_str(), 80.0),
                                 Some(n) => wrapped(ui, tf("Shared: {}", &[n]), 80.0),
-                                None => wrapped(ui, t("Family"), 80.0),
+                                None => wrapped(ui, t("Object"), 80.0),
                             }
                             if tied {
                                 ui.label(t(family_kind_name(r.kind)));
                             } else {
-                                let kinds = ComboBox::from_id_salt(("family-kind", i)).selected_text(t(family_kind_name(r.kind))).width(84.0).show_ui(ui, |ui| {
-                                    for (k, name) in FAMILY_KINDS {
-                                        ui.selectable_value(&mut r.kind, k, t(name));
-                                    }
-                                });
+                                let kinds = ComboBox::from_id_salt(("family-kind", i))
+                                    .selected_text(t(family_kind_name(r.kind)))
+                                    .width(84.0)
+                                    .show_ui(ui, |ui| {
+                                        for (k, name) in FAMILY_KINDS {
+                                            ui.selectable_value(&mut r.kind, k, t(name));
+                                        }
+                                    });
                                 let kind_label = tf("Type of {}", &[&label]);
                                 kinds.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, kind_label.clone()));
                             }
@@ -1720,7 +1723,7 @@ impl BimApp {
                     });
                     if d.family_rows.is_empty() {
                         ui.add_space(8.0);
-                        note(ui, t("Check families on the left, then click New Parameter to add one to them. A type parameter's value goes on all of their types. You can then change it for each type in Type Properties."));
+                        note(ui, t("Select objects on the left and add a parameter. You can then change its value for each variant."));
                     }
                 });
             });
@@ -1730,13 +1733,13 @@ impl BimApp {
     /// The Transfer tab: parameters a family has, copied to other families.
     fn transfer_tab(&mut self, ui: &mut Ui, d: &mut ParameterManager, model: &Arc<Model>) {
         if model.families.is_empty() {
-            ui.label(RichText::new(t("The project has no families.")).color(pal().muted));
+            ui.label(RichText::new(t("This project has no objects.")).color(pal().muted));
             return;
         }
         ui.columns(2, |cols| {
             let [left, right] = cols else { return };
             left.horizontal(|ui| {
-                ui.label(t("Family:"));
+                ui.label(t("Object"));
                 let combo = ComboBox::from_id_salt("family-source").selected_text(d.family.clone()).width(240.0).show_ui(ui, |ui| {
                     for name in model.families.keys() {
                         if ui.selectable_label(d.family == *name, name).clicked() {
@@ -1745,7 +1748,7 @@ impl BimApp {
                         }
                     }
                 });
-                combo.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t("Family")));
+                combo.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t("Object")));
             });
             ScrollArea::vertical().id_salt("family-parameters").max_height(SIDES).show(left, |ui| {
                 Grid::new("family-parameter-table").striped(true).num_columns(5).spacing([8.0, 3.0]).show(ui, |ui| {
@@ -1774,7 +1777,7 @@ impl BimApp {
             ScrollArea::vertical().id_salt("family-targets").max_height(250.0).auto_shrink([false, false]).show(right, |ui| {
                 Grid::new("family-target-table").striped(true).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
                     ui.label("");
-                    ui.label(RichText::new(t("Family Name")).strong());
+                    ui.label(RichText::new(t("Object Name")).strong());
                     ui.label(RichText::new(t("Category Name")).strong());
                     ui.end_row();
                     for (name, f) in model.families.iter().filter(|(n, _)| **n != d.family) {

@@ -276,7 +276,7 @@ fn a_datum_is_picked_in_3d_as_an_axis_and_offset_refuses_it() {
     assert!(about(extent(&h, 0), [-500.0, -100.0, 100.0, 500.0]), "{:?}: {}", extent(&h, 0), status(&h));
     let mut h = offsetting();
     click_off(&mut h, [0.0, -800.0, 0.0]);
-    assert!(status(&h).contains("A datum stays where it is"), "{}", status(&h));
+    assert!(status(&h).contains("datum stays fixed"), "{}", status(&h));
 }
 
 #[test]

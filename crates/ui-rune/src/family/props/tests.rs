@@ -18,7 +18,7 @@ fn project() -> Arc<Model> {
 }
 
 fn doc(category: Category) -> FamilyDoc {
-    FamilyDoc::blank(DocId(1), &project(), category, "Family1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    FamilyDoc::blank(DocId(1), &project(), category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
 }
 
 fn panel(d: &FamilyDoc) -> Panel {
@@ -53,7 +53,7 @@ fn nothing_selected_shows_the_familys_own_rows() {
     let p = panel(&d);
     assert_eq!(p.heading, "Family: Furniture");
     assert_eq!(keys(&p), ["Identity Data", "Other"]);
-    assert_eq!(shown(&p, "name"), Some("Family1"));
+    assert_eq!(shown(&p, "name"), Some("Object 1"));
     assert!(matches!(p.row("name").map(|r| &r.editor), Some(Editor::Text(Field::Name))));
     for key in [
         "workplanebased",
@@ -80,7 +80,7 @@ fn the_name_typed_renames_the_family_and_undo_takes_it_back() {
     assert_eq!(shown(&panel(&d), "name"), Some("Table"));
     assert!(edit(&mut d, Field::Name, Edit::Text("   ")).is_err(), "a family needs a name");
     assert!(d.undo());
-    assert_eq!(d.name(), "Family1");
+    assert_eq!(d.name(), "Object 1");
 }
 
 #[test]

@@ -161,7 +161,7 @@ fn points_clicked_on_the_work_plane_and_a_closed_profile_through_them_make_a_sol
     // Loaded into the project, the project has it, adaptive, with its form.
     let id = app.families.active.expect("the document shown");
     assert!(app.load_family(id, false), "{:?}", app.message);
-    let loaded = app.session.model.families.get("Family1").and_then(|f| f.adaptive.as_ref()).map(|a| a.next_number());
+    let loaded = app.session.model.families.get("Object 1").and_then(|f| f.adaptive.as_ref()).map(|a| a.next_number());
     assert_eq!(loaded, Some(5));
 }
 
@@ -508,8 +508,8 @@ fn place_instance_loads_the_family_and_puts_an_instance_on_its_test_placement() 
     assert!(app.new_family(Category::Generic));
     assert!(app.family_make_adaptive(true));
     assert!(app.family_place_instance(), "{:?}", app.message);
-    assert!(app.session.model.families.get("Family1").is_some_and(|f| f.adaptive.is_some()), "the family went into the project first");
-    let placed = instances(&app, "Family1");
+    assert!(app.session.model.families.get("Object 1").is_some_and(|f| f.adaptive.is_some()), "the family went into the project first");
+    let placed = instances(&app, "Object 1");
     assert_eq!(placed.len(), 1, "{:?}", app.message);
     assert_eq!(placed[0].1.len(), 4, "an instance of four adaptive points");
     let (first, third) = (placed[0].1[0].1, placed[0].1[2].1);
@@ -523,10 +523,10 @@ fn place_instance_loads_the_family_and_puts_an_instance_on_its_test_placement() 
     assert!(
         app.families.asking.is_none(),
         "project {:?}\ndocument {:?}",
-        app.session.model.families.get("Family1").and_then(|f| serde_json::to_value(f).ok()),
+        app.session.model.families.get("Object 1").and_then(|f| serde_json::to_value(f).ok()),
         app.families.active.and_then(|id| app.families.get(id)).and_then(|d| d.definition().ok())
     );
-    assert_eq!(instances(&app, "Family1").len(), 2);
+    assert_eq!(instances(&app, "Object 1").len(), 2);
     assert!(!app.family_apply_to_instance(), "a document opened on no instance has none to apply to");
 }
 

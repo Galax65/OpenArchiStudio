@@ -399,7 +399,7 @@ impl BimApp {
                         && let Some(view) = self.canvas.view(key)
                     {
                         // At 100% a printed millimetre occupies 96 / 25.4 logical pixels.
-                        let denominator = self.graphics_shown().scale_n(self.session.model.units) as f64;
+                        let denominator = self.graphics_shown().scale_n(self.session.model.units);
                         let zoom = view.scale * denominator * 25.4 / 96.;
                         if zoom.is_finite() && zoom > 0. {
                             let r = menu_button(ui, "Zoom", &format!("{:.0}%", zoom * 100.), "Zoom", None);
@@ -444,7 +444,7 @@ impl BimApp {
                             });
                             // F8: a 3D view's Detail Level, which a family's forms with Visibility Settings read.
                             let detail = self.graphics_shown().detail;
-                            let tip = msg!("Detail Level: the family forms the 3D view draws, as their Visibility Settings say");
+                            let tip = msg!("Choose the detail level for the 3D preview");
                             let r = menu_button(ui, "Detail Level", detail.name(), tip, self.controlled_by(Group::Detail).as_deref());
                             Popup::menu(&r).show(|ui| {
                                 for d in Detail::ALL {

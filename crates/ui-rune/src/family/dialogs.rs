@@ -57,8 +57,8 @@ impl Kind {
     /// Its name, in English.
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Types => "Family Types",
-            Kind::Category => "Family Category and Parameters",
+            Kind::Types => "Object Variants",
+            Kind::Category => "Object Category and Parameters",
             Kind::Visibility => "Visibility Settings",
             Kind::WorkPlane => "Work Plane",
             Kind::Purge => "Purge Unused",

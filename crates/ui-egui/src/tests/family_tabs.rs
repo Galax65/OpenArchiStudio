@@ -25,7 +25,7 @@ fn active_title(h: &Harness<BimApp>) -> Option<String> {
 
 /// The family document's name typed in Properties.
 fn rename(h: &mut Harness<BimApp>, name: &str) {
-    type_into(h, "Family name", name);
+    type_into(h, "Object name", name);
     key(h, Key::Enter);
 }
 
@@ -58,9 +58,9 @@ fn a_project_tab_shows_the_projects_ribbon_properties_and_browser_and_the_family
     assert!(h.query_by_label("Load into Project").is_some(), "the family's ribbon");
     press(&mut h, "Level 1");
     assert!(h.state().active_family().is_none(), "the project's tab");
-    assert!(h.query_by_label("Architecture").is_some(), "the project's ribbon");
+    assert!(h.query_by_label("Collaborate").is_some(), "the project's menu");
     assert!(h.query_by_label("Load into Project").is_none());
-    assert!(h.query_by_label("Floor Plans").is_some(), "the project's browser");
+    assert!(h.query_by_label("Stories").is_some(), "the project's browser");
     press(&mut h, "Box 2 - {3D}");
     assert_eq!(active_title(&h).as_deref(), Some("Box 2"), "the draft kept");
     assert!(h.state().active_family().unwrap().unsaved());
@@ -92,19 +92,19 @@ fn closing_a_documents_last_tab_with_changes_asks_and_cancel_keeps_it() {
     h.state_mut().edit_family("Box");
     h.run();
     // No changes: it closes at once, back on the project's tab.
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.state().families.is_empty() && h.state().active_family().is_none());
-    assert!(h.query_by_label("Architecture").is_some());
+    assert!(h.query_by_label("Collaborate").is_some());
     // Changed: asked.
     h.state_mut().edit_family("Box");
     h.run();
     rename(&mut h, "Box B");
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.query_by_label("Save changes to Box B?").is_some());
     press(&mut h, "Cancel");
     assert_eq!(active_title(&h).as_deref(), Some("Box B"), "Cancel keeps it open");
     // Close Without Loading: closed, the project's family as it was.
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     press(&mut h, "Close Without Loading");
     assert!(h.state().families.is_empty());
     assert!(!h.state().session.model.families.contains_key("Box B"));
@@ -112,7 +112,7 @@ fn closing_a_documents_last_tab_with_changes_asks_and_cancel_keeps_it() {
     h.state_mut().edit_family("Box");
     h.run();
     rename(&mut h, "Box C");
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     press_near(&mut h, "Load into Project and Close", "Close Without Loading");
     assert!(h.state().families.is_empty(), "closed once it went in");
     assert!(h.state().session.model.families.contains_key("Box C"), "loaded");
@@ -171,8 +171,8 @@ fn new_families_are_named_family1_family2_and_open_side_by_side() {
     h.run();
     h.state_mut().new_family(openarchistudio_core::family::Category::Furniture);
     h.run();
-    assert!(h.query_by_label("Family1 - {3D}").is_some() && h.query_by_label("Family2 - {3D}").is_some());
-    assert_eq!(active_title(&h).as_deref(), Some("Family2"));
+    assert!(h.query_by_label("Object 1 - {3D}").is_some() && h.query_by_label("Object 2 - {3D}").is_some());
+    assert_eq!(active_title(&h).as_deref(), Some("Object 2"));
 }
 
 /// Find opened from its button, `what` typed and Enter pressed: the first row run.

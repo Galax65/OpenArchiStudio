@@ -1,0 +1,594 @@
+//! Translate known source operations into validated model input, never host code.
+//! Unhandled geometry stops that script. A partial definition must be opted into.
+use super::*;
+use serde_json::{Value, json};
+#[cfg(feature = "archicad")]
+mod gdl;
+mod native;
+const STATIC: &str = "static geometry at source defaults, no editable inputs";
+
+#[derive(Debug, Serialize)]
+pub struct Conversion {
+    pub path: String,
+    pub status: &'static str,
+    pub issues: Vec<String>,
+    /// Output inventory, distinct from the issues and from model validation.
+    pub features: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub definition: Option<Value>,
+}
+
+pub fn convert(catalog: &Catalog, entry: &Entry) -> Conversion {
+    let mut issues = Vec::new();
+    #[cfg(feature = "archicad")]
+    let mut stopped = [false; 2];
+    #[cfg(feature = "archicad")]
+    let mut omitted = 0usize;
+    #[cfg(feature = "archicad")]
+    let mut links = None;
+    let result = (|| {
+        let part = entry.part.as_ref().ok_or_else(|| entry.error.clone().unwrap_or_else(|| "missing part".into()))?;
+        if !part.placeable {
+            return Ok(None);
+        }
+        issues.extend(part.warnings.iter().cloned());
+        if entry.source.as_os_str().is_empty()
+            && let Some(data) = catalog.native.get(&entry.path)
+        {
+            return Ok(Some(data.clone()));
+        }
+        let scripts = source::load(entry)?;
+        if let Some(text) = scripts.native {
+            return native::compile(&text, part.signature == "BIMF").map(Some);
+        }
+        #[cfg(not(feature = "archicad"))]
+        {
+            Err("expected native object".into())
+        }
+        #[cfg(feature = "archicad")]
+        {
+            let name = Path::new(&entry.path).file_stem().unwrap_or_default().to_string_lossy();
+            let mut builder = Builder::new();
+            builder.data["name"] = json!(name);
+            builder.data["category"] = json!("generic");
+            if !part.guid.is_empty()
+                && part.guid.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+                && part.guid.bytes().any(|b| b != b'0' && b != b'-')
+            {
+                builder.data["library_id"] = json!(format!("gsm.{}", part.guid));
+            } else {
+                // A loose script has no vendor ID. Keep the same identity across
+                // machines and changes to preview scale or dimension overrides.
+                // Changed source requires explicit reconciliation on a name clash.
+                let id = openarchistudio_oas::revision(&json!([name, scripts.by_role]));
+                builder.data["library_id"] = json!(format!("source.{id}"));
+            }
+            let dimensions = if part.is_opening() {
+                [("A", "Width"), ("B", "Height"), ("ZZYZX", "ObjectZ")]
+            } else {
+                [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")]
+            };
+            for (var, key) in dimensions {
+                if let Some(mm) = part.sizes_mm.get(var) {
+                    builder.input(key, "length", json!(mm))?;
+                    builder.vars.insert(var.to_lowercase(), format!("({key} / 1000)"));
+                }
+            }
+            builder.vars.values.extend(scripts.constants.clone());
+            for (var, &(kind, x)) in &scripts.fields {
+                if builder.vars.contains_key(var) {
+                    continue;
+                }
+                // Global response fields are context, not editable object dimensions.
+                if var.starts_with("ac_") || var.starts_with("glob_") {
+                    if !var.starts_with("glob_") {
+                        builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
+                    }
+                    continue;
+                }
+                if builder.data["parameters"].as_array().is_some_and(|v| v.len() >= 64) {
+                    builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
+                    continue;
+                }
+                let key = format!("Input_{var}");
+                let value = match kind {
+                    "yesno" => json!(x != 0.),
+                    "integer" => json!(x as i64),
+                    _ => json!(x),
+                };
+                builder.input(&key, kind, value)?;
+                builder.vars.insert(var.clone(), if kind == "length" { format!("({key} / 1000)") } else { key });
+            }
+            let count = builder.data["parameters"].as_array().map_or(0, Vec::len);
+            if part.parameters.is_some_and(|n| n as usize > count) {
+                issues.push("additional source parameters require mapping".into());
+            }
+            if part.is_opening() {
+                issues.push("wall placement and cut require mapping".into());
+            }
+            if part.sections.iter().any(|s| matches!(s.as_str(), "3DBN" | "2DDR")) {
+                issues.push("binary drawing or geometry not translated".into())
+            }
+            let attempt = gdl::translate(catalog, entry, &scripts, &mut builder, &mut issues, false)?;
+            stopped = attempt.stopped;
+            // Unrolling both arms of a conditional may exceed the model's
+            // limits even when the default configuration fits. Retry from
+            // scratch, never mixing frozen geometry and editable parameters.
+            let failed = !builder.has_geometry() && issues.iter().any(|i| i.get(1..5) == Some("DSC:") || i.starts_with("dialog: "));
+            let exceeds_model = |b: &Builder| {
+                b.data["symbols"].as_array().is_some_and(|s| s.len() > 64) || b.data["forms"].as_array().is_some_and(|s| s.len() > 256)
+            };
+            if count != 0 && (failed || exceeds_model(&builder)) {
+                let mut fixed = Builder::new();
+                // Nested library calls can need more work to produce a
+                // single fixed view. Keep the larger allowance confined to
+                // the fallback after an empty translation with macros.
+                if failed && !part.dependencies.is_empty() {
+                    fixed.limit *= 4;
+                }
+                for key in ["name", "category", "library_id"] {
+                    if let Some(value) = builder.data.get(key) {
+                        fixed.data[key] = value.clone();
+                    }
+                }
+                fixed.vars.values.clone_from(&scripts.constants);
+                for (var, &(kind, x)) in &scripts.fields {
+                    if !var.starts_with("glob_") {
+                        fixed.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
+                    }
+                }
+                for (key, n) in &part.sizes_mm {
+                    fixed.vars.insert(key.to_lowercase(), (n / 1000.).to_string());
+                }
+                let mut notes = Vec::new();
+                // If missing view options hid the part, spend the static retry
+                // on the fallback view instead of re-running both hidden views.
+                let retry = gdl::translate(catalog, entry, &scripts, &mut fixed, &mut notes, attempt.dialog)?;
+                // Prefer an intact fixed view to an overflowing editable one.
+                // If neither fits, keep editable inputs where possible.
+                if failed || builder.data["forms"].as_array().is_some_and(|v| v.len() > 256) {
+                    omitted = fixed.keep_plan_prefix();
+                }
+                if fixed.has_geometry() && !exceeds_model(&fixed) {
+                    stopped = retry.stopped;
+                    if !failed {
+                        issues.push("editable geometry exceeds model limits".into());
+                    }
+                    for cause in notes {
+                        if !issues.contains(&cause) {
+                            issues.push(cause);
+                        }
+                    }
+                    issues.push(STATIC.into());
+                    return fixed.finish().map(Some);
+                }
+                if exceeds_model(&fixed) && builder.data["symbols"].as_array().is_none_or(|v| v.len() <= 64) {
+                    return Err("default geometry exceeds the model limit of 64 symbols or 256 forms".into());
+                }
+                for cause in notes {
+                    if (cause.get(1..5) == Some("DSC:") || cause.starts_with("dialog: ")) && !issues.contains(&cause) {
+                        issues.push(format!("static: {cause}"));
+                    }
+                }
+            }
+            omitted = builder.keep_plan_prefix();
+            if exceeds_model(&builder) {
+                return Err("geometry exceeds the model limit of 64 symbols or 256 forms".into());
+            }
+            // A partial script may stop before emitting the shape that
+            // needed an input. Inspect the final branches and plan prefix,
+            // not the source declarations or the geometry of a retry.
+            let mut def = builder.finish()?;
+            if count > 0 {
+                let usage = geometry_inputs(&mut def);
+                let unused = usage["unlinked"].as_u64().unwrap_or(0);
+                if unused > 0 {
+                    issues.push(format!("{unused} inputs absent from the transferred plan and model. Excluded from editing."));
+                    if unused as usize == count {
+                        issues.push(STATIC.into());
+                    }
+                }
+                links = Some(usage);
+            }
+            Ok(Some(def))
+        }
+    })();
+    #[cfg(feature = "archicad")]
+    let truncated = omitted > 0;
+    #[cfg(not(feature = "archicad"))]
+    let truncated = false;
+    let (definition, status) = match result {
+        Ok(None) => (None, "dependency"),
+        Ok(Some(d)) if issues.is_empty() && !truncated => (Some(d), "converted"),
+        Ok(Some(d)) if issues.last().is_some_and(|s| s == STATIC) => (Some(d), "static"),
+        Ok(Some(d)) => (Some(d), "partial"),
+        Err(e) => {
+            issues.push(e);
+            (None, "unsupported")
+        }
+    };
+    let features = inventory(entry, definition.as_ref(), status);
+    // Keep diagnostics from previous attempts, but flag interruptions only
+    // for the attempt that actually produced the returned geometry.
+    #[cfg(feature = "archicad")]
+    let features = {
+        let mut features = features;
+        if let Some(usage) = links {
+            features["parameters"]["usage"] = usage;
+        }
+        if definition.is_some() && omitted > 0 {
+            features["plan"]["omitted"] = json!(omitted);
+            issues.insert(0, format!("Incomplete plan. The 64 symbol limit excluded {omitted} marks."));
+        }
+        if definition.is_some() {
+            for (interrupted, key, label) in [(stopped[0], "model", "3D"), (stopped[1], "plan", "2D")] {
+                if interrupted {
+                    features[key]["interrupted"] = json!(true);
+                    issues.insert(0, format!("{label} script stopped early. Output may be incomplete."));
+                }
+            }
+        }
+        features
+    };
+    Conversion { path: entry.path.clone(), status, issues, features, definition }
+}
+
+/// GDL variables are inlined into the emitted expressions. Track only
+/// complete identifiers in numerical and visibility expressions. A link
+/// describes a reference, not a guarantee of change at every input value.
+/// Never prune typed native objects, which can have schedule-only fields.
+#[cfg(feature = "archicad")]
+fn geometry_inputs(def: &mut Value) -> Value {
+    fn visit(node: &Value, flags: &mut BTreeMap<String, u8>, view: u8) {
+        match node {
+            Value::String(expr) => {
+                for name in expr.split(|ch: char| !ch.is_alphanumeric() && ch != '_') {
+                    if name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && let Some(bits) = flags.get_mut(name)
+                    {
+                        *bits |= view;
+                    }
+                }
+            }
+            Value::Array(values) => {
+                for item in values {
+                    visit(item, flags, view);
+                }
+            }
+            Value::Object(values) => {
+                for (key, v) in values {
+                    if !matches!(key.as_str(), "material" | "plane") {
+                        visit(v, flags, view);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut flags: BTreeMap<String, u8> =
+        def["parameters"].as_array().into_iter().flatten().filter_map(|p| Some((p["name"].as_str()?.to_owned(), 0))).collect();
+    visit(&def["symbols"], &mut flags, 1);
+    visit(&def["forms"], &mut flags, 2);
+    if let Some(inputs) = def["parameters"].as_array_mut() {
+        inputs.retain(|p| p["name"].as_str().is_none_or(|key| flags.get(key) != Some(&0)));
+    }
+    let names = |mask: u8| flags.iter().filter_map(|(name, bits)| (bits & mask != 0).then_some(name)).collect::<Vec<_>>();
+    json!({"plan":names(1u8), "model":names(2u8), "unlinked":flags.values().filter(|v| **v == 0).count()})
+}
+
+/// Count emitted data, never infer visual parity from a successfully parsed script.
+/// Non-geometric BIM behaviour needs a separate mapping on external imports.
+fn inventory(entry: &Entry, def: Option<&Value>, status: &str) -> Value {
+    let Some(part) = entry.part.as_ref().filter(|p| p.placeable) else { return Value::Null };
+    let native = matches!(part.signature.as_str(), "OAS" | "BIMF");
+    let d = def.unwrap_or(&Value::Null);
+    let count = |k: &str| d[k].as_array().map_or(0, Vec::len);
+    let inputs = count("parameters");
+    let body = count("forms");
+    let symbols = count("symbols");
+    let host = part.is_opening();
+    let behaviour = if def.is_none() {
+        "unavailable"
+    } else if native {
+        "native"
+    } else {
+        "requires_review"
+    };
+    json!({
+        "parameters":{"source":part.parameters,"editable":inputs},
+        "variants":d["types"].as_object().map_or(0,serde_json::Map::len),
+        "editing":if status == "static" { "fixed" } else if inputs == 0 { "no_inputs" } else { behaviour },
+        "plan":{"symbols":symbols},
+        "model":{"forms":body},
+        "section":if body > 0 { "from_model" } else { "no_body" },
+        "placement":if host { "wall_mapping_required" } else { behaviour },
+        "cut":if host { "not_translated" } else { behaviour },
+        "materials":behaviour,
+        "properties":behaviour,
+        "schedules":behaviour
+    })
+}
+
+#[derive(Clone, Default)]
+struct Variables {
+    values: BTreeMap<String, String>,
+    #[cfg(feature = "archicad")]
+    branches: Vec<BTreeMap<String, Option<String>>>,
+}
+
+impl std::ops::Deref for Variables {
+    type Target = BTreeMap<String, String>;
+    fn deref(&self) -> &Self::Target {
+        &self.values
+    }
+}
+
+impl Variables {
+    fn insert(&mut self, key: String, value: String) {
+        if self.values.get(&key) == Some(&value) {
+            return;
+        }
+        #[cfg(feature = "archicad")]
+        if let Some(changes) = self.branches.last_mut() {
+            changes.entry(key.clone()).or_insert_with(|| self.values.get(&key).cloned());
+        }
+        self.values.insert(key, value);
+    }
+
+    fn remove(&mut self, key: &str) -> Option<String> {
+        let value = self.values.remove(key)?;
+        #[cfg(feature = "archicad")]
+        if let Some(changes) = self.branches.last_mut() {
+            changes.entry(key.to_owned()).or_insert_with(|| Some(value.clone()));
+        }
+        Some(value)
+    }
+}
+
+struct Builder {
+    #[cfg(feature = "archicad")]
+    cuts: Vec<gdl::Cut>,
+    data: Value,
+    vars: Variables,
+    surface: String,
+    guard: Option<String>,
+    steps: usize,
+    limit: usize,
+    size: usize,
+}
+
+impl Builder {
+    fn new() -> Self {
+        Self {
+            #[cfg(feature = "archicad")]
+            cuts: vec![],
+            data: json!({"parameters":[],"types":{"Standard":{}},"forms":[],"symbols":[]}),
+            vars: Variables::default(),
+            surface: String::new(),
+            guard: None,
+            steps: 0,
+            limit: 8192,
+            size: 0,
+        }
+    }
+
+    /// A mark is atomic. Never truncate its path, synthesize connections,
+    /// or omit any solid or void to make a definition fit the model.
+    #[cfg(feature = "archicad")]
+    fn keep_plan_prefix(&mut self) -> usize {
+        let Some(marks) = self.data["symbols"].as_array_mut().filter(|v| v.len() > 64) else { return 0 };
+        let skipped = marks.len() - 64;
+        marks.truncate(64);
+        skipped
+    }
+
+    fn step(&mut self) -> Result<()> {
+        self.steps += 1;
+        if self.steps > self.limit {
+            return Err("operation limit".into());
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, key: &str, v: Value) -> Result<()> {
+        #[cfg(feature = "archicad")]
+        if key == "forms" && !self.cuts.is_empty() {
+            return gdl::clip(self, v);
+        }
+        self.append(key, v)
+    }
+
+    fn append(&mut self, key: &str, mut v: Value) -> Result<()> {
+        if matches!(key, "forms" | "symbols")
+            && let Some(expr) = &self.guard
+        {
+            v["visible"] = json!(expr);
+        }
+        self.size += v.to_string().len();
+        if self.size > 8 << 20 {
+            return Err("generated definition too large".into());
+        }
+        self.data[key].as_array_mut().ok_or("expected array")?.push(v);
+        Ok(())
+    }
+
+    fn input(&mut self, name: &str, kind: &str, value: Value) -> Result<()> {
+        if self.vars.contains_key(name) || name.len() > 128 || name.is_empty() {
+            return Err("duplicate or invalid input".into());
+        }
+        self.push("parameters", json!({"name":name,"kind":kind,"value":value}))?;
+        self.vars.insert(name.to_owned(), name.to_owned());
+        Ok(())
+    }
+
+    fn emit(&mut self, op: &str, args: &[String]) -> Result<()> {
+        let mut form = match (op, args) {
+            ("box", [x, y, _, w, d, _]) => {
+                let u = add(x, w);
+                let v = add(y, d);
+                json!({"profile":[[x,y],[u,y],[u,v],[x,v]]})
+            }
+            ("cylinder", [x, y, _, radius, _]) => json!({"circle":{"centre":[x,y],"radius":radius}}),
+            ("line", [a, b, c, d]) => return self.push("symbols", json!({"line":[[a,b],[c,d]]})),
+            ("arc", [x, y, r, a, b]) => return self.push("symbols", json!({"arc":{"centre":[x,y],"radius":r,"from":a,"to":b}})),
+            _ => return Err(format!("unsupported operation or arity: {}", short(op))),
+        };
+        form["from"] = json!(args[2]);
+        form["to"] = json!(add(&args[2], args.last().ok_or("missing height")?));
+        form["material"] = json!(self.surface);
+        self.push("forms", form)
+    }
+
+    fn has_geometry(&self) -> bool {
+        ["forms", "symbols"].iter().any(|k| self.data[k].as_array().is_some_and(|v| !v.is_empty()))
+    }
+
+    fn finish(self) -> Result<Value> {
+        if self.data["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
+            return Err("missing object name".into());
+        }
+        if !self.has_geometry() {
+            return Err("no supported geometry".into());
+        }
+        Ok(self.data)
+    }
+
+    /// Parse only scalar arithmetic. No member access, function calls or indexing.
+    fn expr(&self, s: &str) -> Result<String> {
+        if s.len() > 2048 {
+            return Err("expression limit".into());
+        }
+        let mut result = String::new();
+        let mut chars = s.chars().peekable();
+        let mut need = true;
+        let mut nesting = 0;
+        while let Some(c) = chars.next() {
+            if c.is_whitespace() {
+                continue;
+            }
+            match c {
+                '(' if need && nesting < 32 => {
+                    nesting += 1;
+                    result.push(c)
+                }
+                ')' if !need && nesting > 0 => {
+                    nesting -= 1;
+                    result.push(c)
+                }
+                '+' | '-' if need => {
+                    if c == '-' {
+                        result.push(c)
+                    }
+                }
+                '+' | '-' | '*' | '/' if !need => {
+                    need = true;
+                    result.push(c)
+                }
+                c if need && (c.is_ascii_digit() || c == '.') => {
+                    let mut literal = c.to_string();
+                    while let Some(n) = chars.next_if(|v| v.is_ascii_digit() || *v == '.') {
+                        literal.push(n)
+                    }
+                    let value = number(&literal)?;
+                    result.push_str(&value.to_string());
+                    need = false;
+                }
+                c if need && (c.is_alphabetic() || c == '_') => {
+                    let mut key = c.to_string();
+                    while let Some(v) = chars.next_if(|v| v.is_alphanumeric() || *v == '_') {
+                        key.push(v)
+                    }
+                    let value = self.vars.get(&key).ok_or_else(|| format!("unknown variable {}", short(&key)))?;
+                    if value == &key || value == "Wall Thickness" || value == "Sill Height" {
+                        result.push_str(value)
+                    } else {
+                        result.push_str(&format!("({value})"))
+                    }
+                    need = false;
+                }
+                _ => return Err("unsupported arithmetic expression".into()),
+            }
+            if result.len() > 900 {
+                return Err("formula too long".into());
+            }
+        }
+        if need || nesting != 0 {
+            return Err("incomplete expression".into());
+        }
+        Ok(result)
+    }
+}
+
+fn number(s: &str) -> Result<f64> {
+    s.trim().parse::<f64>().ok().filter(|x| x.is_finite() && x.abs() <= 1e12).ok_or_else(|| "invalid number".into())
+}
+fn short(s: &str) -> String {
+    s.chars().take(64).collect()
+}
+fn add(a: &str, b: &str) -> String {
+    match (a, b) {
+        ("0", _) => b.into(),
+        (_, "0") => a.into(),
+        _ => format!("({a})+({b})"),
+    }
+}
+
+fn string(s: &str) -> Result<String> {
+    if s.starts_with('\'') && s.ends_with('\'') && s.len() >= 2 && !s[1..s.len() - 1].contains('\'') {
+        return Ok(s[1..s.len() - 1].to_owned());
+    }
+    serde_json::from_str::<String>(s).map_err(|_| "expected a quoted string".to_string())
+}
+
+fn unit_suffix(s: &str, index: usize, c: char) -> bool {
+    matches!(c, '"' | '\'') && index > 0 && s.as_bytes()[index - 1].is_ascii_digit()
+}
+
+fn arguments(s: &str) -> Result<Vec<&str>> {
+    arguments_up_to(s, 257)
+}
+fn arguments_up_to(s: &str, max: usize) -> Result<Vec<&str>> {
+    if s.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut args = Vec::new();
+    let mut start = 0;
+    let mut quote = None;
+    let mut level = 0;
+    let mut escape = false;
+    for (i, c) in s.char_indices() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if c == '\\' && quote.is_some() {
+            escape = true;
+            continue;
+        }
+        if quote == Some(c) {
+            quote = None;
+            continue;
+        }
+        if quote.is_some() {
+            continue;
+        }
+        match c {
+            '"' | '\'' | '\u{60}' if !unit_suffix(s, i, c) => quote = Some(c),
+            '(' => level += 1,
+            ')' => level -= 1,
+            ',' if level == 0 => {
+                args.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => (),
+        }
+        if !(0..=32).contains(&level) || args.len() >= max {
+            return Err("invalid parameter list".into());
+        }
+    }
+    if quote.is_some() || level != 0 {
+        return Err("unclosed argument".into());
+    }
+    args.push(s[start..].trim());
+    Ok(args)
+}

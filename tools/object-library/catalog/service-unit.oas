@@ -1,0 +1,23 @@
+{
+  "oas":1,
+  "id":"oas.service-unit",
+  "name":"Service Cabinet",
+  "names":{"en":"Service Cabinet","ru":"Шкаф с зоной обслуживания","de":"Wartungsschrank"},
+  "category":"generic",
+  "inputs":[
+    {"name":"Width","kind":"length","value":800,"input":{"id":"width","role":"width","min":400,"max":2000}},
+    {"name":"Depth","kind":"length","value":450,"input":{"id":"depth","role":"depth","min":240,"max":1000}},
+    {"name":"Height","kind":"length","value":1600,"input":{"id":"height","role":"height","min":600,"max":2200}},
+    {"name":"Clearance","kind":"length","value":850,"input":{"id":"clearance","min":0,"max":2500}},
+    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}}
+  ],
+  "variants":{"800 × 450":{},"1200 × 600":{"Width":1200,"Depth":600,"Height":1900,"Clearance":1100}},
+  "body":[
+    {"profile":[["-Width / 2",0],["Width / 2",0],["Width / 2","-Depth + 22"],["-Width / 2","-Depth + 22"]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + 5","-Depth"],["Width / 2 - 5","-Depth"],["Width / 2 - 5","-Depth + 22"],["-Width / 2 + 5","-Depth + 22"]],"from":40,"to":"Height - 5","material":"Finish"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2",0],["Width / 2",0],["Width / 2","-Depth"],["-Width / 2","-Depth"],["-Width / 2",0]]},
+    {"line":[["-Width / 2","-Depth"],["-Width / 2","-Depth - Clearance"],["Width / 2","-Depth - Clearance"],["Width / 2","-Depth"]],"visible":"Clearance > 0","color":[117,146,164]}
+  ]
+}

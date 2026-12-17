@@ -1,0 +1,30 @@
+{
+  "oas": 1,
+  "id": "oas.rebated-door",
+  "name": "Interior Door",
+  "names": {"en":"Interior Door","ru":"Межкомнатная дверь","de":"Innentür"},
+  "category": "door",
+  "operation": "swing",
+  "inputs": [
+    {"name":"Width","kind":"length","value":900,"input":{"id":"width","role":"width","min":600,"max":1300}},
+    {"name":"Height","kind":"length","value":2100,"input":{"id":"height","role":"height","min":1800,"max":3000}},
+    {"name":"Frame","kind":"length","value":40,"input":{"id":"frame","min":24,"max":80}},
+    {"name":"Thickness","kind":"length","value":40,"input":{"id":"thickness","role":"thickness","min":32,"max":55}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Handle","kind":"material","value":"Metal","input":{"id":"handle"}}
+  ],
+  "variants": {"900 × 2100":{},"800 × 2000":{"Width":800,"Height":2000}},
+  "body": [
+    {"profile":[["-Width / 2","-Wall Thickness / 2"],["-Width / 2 + Frame","-Wall Thickness / 2"],["-Width / 2 + Frame","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":0,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["Width / 2 - Frame","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["Width / 2 - Frame","Wall Thickness / 2"]],"from":0,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["-Width / 2","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":"Height - Frame","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Thickness / 2"],["Width / 2 - Frame","-Thickness / 2"],["Width / 2 - Frame","Thickness / 2"],["-Width / 2 + Frame","Thickness / 2"]],"from":5,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["Width / 2 - Frame - 72","-Thickness / 2 - 48"],["Width / 2 - Frame - 52","-Thickness / 2 - 48"],["Width / 2 - Frame - 52","Thickness / 2 + 48"],["Width / 2 - Frame - 72","Thickness / 2 + 48"]],"from":990,"to":1010,"material":"Handle"},
+    {"profile":[["Width / 2 - Frame - 166","-Thickness / 2 - 58"],["Width / 2 - Frame - 52","-Thickness / 2 - 58"],["Width / 2 - Frame - 52","-Thickness / 2 - 58 + 20"],["Width / 2 - Frame - 166","-Thickness / 2 - 58 + 20"]],"from":990,"to":1010,"material":"Handle"},
+    {"profile":[["Width / 2 - Frame - 166","Thickness / 2 + 38"],["Width / 2 - Frame - 52","Thickness / 2 + 38"],["Width / 2 - Frame - 52","Thickness / 2 + 38 + 20"],["Width / 2 - Frame - 166","Thickness / 2 + 38 + 20"]],"from":990,"to":1010,"material":"Handle"}
+  ],
+  "plan": [
+    {"line":[["-Width / 2 + Frame","Wall Thickness / 2"],["-Width / 2 + Frame","Wall Thickness / 2 + Width - 2 * Frame"]],"subcategory":"Opening"},
+    {"arc":{"centre":["-Width / 2 + Frame","Wall Thickness / 2"],"radius":"Width - 2 * Frame","from":0,"to":90},"subcategory":"Opening"}
+  ]
+}

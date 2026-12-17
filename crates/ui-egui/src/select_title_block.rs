@@ -580,10 +580,10 @@ impl SelectTitleBlock {
                     .width(268.)
                     .selected_text(if self.dimensions.is_some() { t("Custom") } else { self.size.as_str() })
                     .show_ui(ui, |ui| {
-                        if ui.selectable_label(self.dimensions.is_some(), t("Custom")).clicked() {
-                            if let Some(P2(w, h)) = self.paper() {
-                                self.dimensions = Some([w.to_string(), h.to_string()]);
-                            }
+                        if ui.selectable_label(self.dimensions.is_some(), t("Custom")).clicked()
+                            && let Some(P2(w, h)) = self.paper()
+                        {
+                            self.dimensions = Some([w.to_string(), h.to_string()]);
                         }
                         for &s in PAPER_SIZES {
                             if ui.selectable_label(self.dimensions.is_none() && self.size == s, s).clicked() {

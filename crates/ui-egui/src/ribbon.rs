@@ -663,8 +663,8 @@ fn open_if_asked(ui: &Ui, r: &Response) {
 /// with it itself, so in a list the choices are a submenu of it. A tool the panel has handed over or folded has no button on the
 /// ribbon to hang them from: a request to open them opens the panel's list, where its row is.
 pub(crate) fn choices(ui: &Ui, r: &Response, open: bool, content: impl FnOnce(&mut Ui)) -> bool {
-    // The Tools palette is in no popup: there a row's choices are a menu of its own, as a ribbon button's are.
-    if listing() && !in_palette() {
+    // A row shared with the toolbox must keep its parent menu open when displaying nested choices.
+    if listing() && (!in_palette() || egui::containers::menu::is_in_menu(ui)) {
         egui::containers::menu::SubMenu::new().show(ui, r, content);
         return false;
     }

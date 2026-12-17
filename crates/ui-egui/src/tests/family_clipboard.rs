@@ -534,7 +534,7 @@ fn a_projects_copy_made_since_isnt_taken_for_the_familys() {
     h.event(Event::Paste(text));
     h.run();
     assert!(!editor(&h).pasting());
-    assert!(status(&h).contains("project's elements") && h.state().status.error, "{}", status(&h));
+    assert!(status(&h).contains("project tab") && h.state().status.error, "{}", status(&h));
 }
 
 #[test]

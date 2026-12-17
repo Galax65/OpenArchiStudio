@@ -148,7 +148,7 @@ fn several_selected_show_their_count_and_go_with_one_delete_that_one_undo_brings
     pick_four(&mut h);
     assert_eq!(selected(&h), set(vec![Picked::Form(0), Picked::Form(1), Picked::Plane(g(EDGE)), Picked::Symbol(0)]));
     assert!(painted_text(&h).contains(&"Multi-Select (4)".to_string()), "Properties say how many");
-    assert!(h.query_by_label("Extrusion End").is_none() && h.query_by_label("Family name").is_none(), "and none of their rows");
+    assert!(h.query_by_label("Extrusion End").is_none() && h.query_by_label("Object name").is_none(), "and none of their rows");
     assert!(h.query_all_by_label("Modify | Multi-Select").count() > 0, "the contextual tab");
     // Each drawn in the selection's colour, as one alone is: both boxes' outlines.
     let lit = |h: &Harness<BimApp>, p: [f64; 3]| {

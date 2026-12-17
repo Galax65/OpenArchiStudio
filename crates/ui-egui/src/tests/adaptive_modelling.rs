@@ -39,7 +39,14 @@ fn click_model(h: &mut Harness<BimApp>, p: [f64; 3], modifiers: Modifiers) {
 /// under the Modify tab, Delete over the Delete of the element's Properties.
 fn tool(h: &mut Harness<BimApp>, label: &str) {
     let lowest = |h: &Harness<BimApp>, label: &str| {
-        h.get_all_by_label(label).map(|n| n.rect().center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_else(|| panic!("no {label}"))
+        // The docked project toolbox also has a Modify group. Pick the
+        // editor's tool below the tab strip and above the modelling view.
+        let top = h.state().active_family().unwrap().modeller.rect.top();
+        h.get_all_by_label(label)
+            .map(|n| n.rect().center())
+            .filter(|p| p.y < top)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap_or_else(|| panic!("no {label}"))
     };
     let label = if label == "Point" { "Point Element" } else { label };
     if matches!(label, "Point Element" | "Line") {
@@ -278,13 +285,13 @@ fn a_point_selected_shows_revits_adaptive_fields_and_make_adaptive_toggles_it() 
 fn an_adaptive_family_is_a_document_with_its_own_ribbon_properties_and_browser_as_in_revit() {
     let mut h = modelling();
     // Its own ribbon, in place of the project's.
-    for label in ["Create", "Point Element", "Family Types", "Load into Project", "Load into Project and Close", "Close Family"] {
+    for label in ["Create", "Point Element", "Object Variants", "Load into Project", "Load into Project and Close", "Close Object"] {
         assert!(h.query_by_label(label).is_some(), "the family document has {label}");
     }
-    assert!(h.query_by_label("Architecture").is_none(), "the project's ribbon is away");
+    assert!(h.query_by_label("Collaborate").is_none(), "the project menu is away");
     // The Project Browser lists the family's views.
     assert!(h.query_all_by_label("Ref. Level").count() >= 2, "a floor plan and a ceiling plan");
-    assert!(h.query_by_label("{3D}").is_some());
+    assert!(h.query_all_by_label("{3D}").next().is_some());
     // A tool in hand, then a point selected: the contextual tab names it, as Revit's.
     tool(&mut h, "Point");
     assert!(h.query_all_by_label("Modify | Place Reference Point").count() >= 1, "the tab, and the Options Bar says it too");
@@ -293,7 +300,7 @@ fn an_adaptive_family_is_a_document_with_its_own_ribbon_properties_and_browser_a
     assert!(h.query_all_by_label("Modify | Reference Points").count() >= 1);
     assert!(h.query_by_label("Make Adaptive").is_some());
     // Family Types opens its dialog of parameters and types; OK closes it.
-    tool(&mut h, "Family Types");
+    tool(&mut h, "Object Variants");
     assert!(matches!(h.state().active_family().and_then(|e| e.dialog), Some(crate::editor::DocDialog::Types)));
     press(&mut h, "OK");
     assert!(h.state().active_family().is_some_and(|e| e.dialog.is_none()));
@@ -301,7 +308,7 @@ fn an_adaptive_family_is_a_document_with_its_own_ribbon_properties_and_browser_a
     press(&mut h, "Load into Project and Close");
     assert!(h.state().active_family().is_none());
     assert!(h.state().session.model.families.values().any(|f| f.adaptive.is_some()));
-    assert!(h.query_by_label("Architecture").is_some(), "the project's ribbon is back");
+    assert!(h.query_by_label("Collaborate").is_some(), "the project menu is back");
 }
 
 #[test]
@@ -554,7 +561,7 @@ fn height(h: &Harness<BimApp>) -> f64 {
 
 /// The "=" of the row of Properties named `row`, scrolled to first, as a user scrolls the palette to it.
 fn equals(h: &mut Harness<BimApp>, row: &str) {
-    let label = format!("Associate Family Parameter: {row}");
+    let label = format!("Link Object Parameter · {row}");
     h.get_by_label(&label).scroll_to_me();
     h.run();
     press(h, &label);
@@ -568,27 +575,29 @@ fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_a_family_parame
     tool(&mut h, "Modify");
     click_model(&mut h, [500., 500., 0.], Modifiers::NONE);
     // One row for each offset and rotation, no Offset or Rotation Angle beside them.
-    assert!(h.query_by_label("Associate Family Parameter: Offset").is_none());
-    assert!(h.query_by_label("Associate Family Parameter: Rotation Angle").is_none());
+    assert!(h.query_by_label("Link Object Parameter · Offset").is_none());
+    assert!(h.query_by_label("Link Object Parameter · Rotation Angle").is_none());
     // OffsetZ, typed: the point rises off its work plane.
+    h.get_by_role_and_label(Role::TextInput, "OffsetZ (mm)").scroll_to_me();
+    h.run();
     type_role(&mut h, Role::TextInput, "OffsetZ (mm)", "250");
     assert!((height(&h) - 250.).abs() < 1e-6, "typed, the offset lifts the point: {}", height(&h));
     // "=" opens Associate Family Parameter; New Parameter makes a length named Height, a type's, of the value the field had.
     equals(&mut h, "OffsetZ (mm)");
-    assert!(h.query_by_label("Associate Family Parameter").is_some());
+    assert!(h.query_by_label("Link Object Parameter").is_some());
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Panel Offset");
     press(&mut h, "OK");
     assert_eq!(parameter(&h, "Panel Offset"), Some(250.), "the new parameter takes the value the field had");
     press(&mut h, "OK");
-    assert!(h.query_by_label("Associate Family Parameter").is_none(), "OK closes it");
+    assert!(h.query_by_label("Link Object Parameter").is_none(), "OK closes it");
     let tied = |h: &Harness<BimApp>| match &definition(h).nodes[0].operation {
         Operation::Point { transform, .. } => transform.offset[2].clone(),
         _ => panic!("a point"),
     };
     assert_eq!(tied(&h), openarchistudio_core::family::Expr::Formula("Panel Offset".into()));
     // The type's value changed in Family Types moves the point.
-    tool(&mut h, "Family Types");
+    tool(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Panel Offset", "800");
     press(&mut h, "OK");
     assert!((height(&h) - 800.).abs() < 1e-6, "the parameter drives the offset: {}", height(&h));
@@ -966,6 +975,9 @@ fn shift_snap_at_the_cycled_point(tool: Draw) {
     } else {
         ed.modeller.selection = vec![anchor];
     }
+    // Selecting the point can widen Properties. Get the pointer position
+    // from the resulting viewport before cycling through overlapping snaps.
+    h.run();
     h.event(Event::ModifiersChanged(Modifiers::SHIFT));
     hover_model(&mut h, pointer);
     // Keep Shift down over all frames, including the repaint that follows the Tab key.
@@ -973,7 +985,8 @@ fn shift_snap_at_the_cycled_point(tool: Draw) {
         h.event(Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers: Modifiers::SHIFT });
     }
     h.run();
-    let lit = point_lit(&h, target);
+    let m = &h.state().active_family().unwrap().modeller;
+    assert!(point_lit(&h, target), "expected an on-axis preview after Tab, candidates {:?}, view {:?}", m.under, m.rect);
     click_model(&mut h, pointer, Modifiers::SHIFT);
     let ed = h.state().active_family().unwrap();
     if let Draw::Line(chain) = &ed.modeller.tool {
@@ -983,7 +996,6 @@ fn shift_snap_at_the_cycled_point(tool: Draw) {
         let moved = d.evaluate(&Default::default(), &d.preview).origin(&ed.modeller.selection[0]);
         assert_eq!(moved, Some(target), "the click takes the on-axis position");
     }
-    assert!(lit, "the on-axis point the click takes must already be drawn in the hover colour");
 }
 
 #[test]
@@ -1084,8 +1096,9 @@ fn what_is_hidden_for_now_is_no_candidate_for_tab() {
 #[test]
 fn tab_in_a_dialog_over_the_modelling_view_moves_focus_to_the_next_field() {
     let (mut h, ..) = super::family_temporary_hide::adaptive();
-    press(&mut h, "Family Category and Parameters");
-    let field = h.get_all_by_label("OmniClass Number").max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x)).unwrap();
+    press(&mut h, "Object Category and Parameters");
+    let view = h.state().active_family().unwrap().modeller.rect;
+    let field = h.get_all_by_label("OmniClass Number").find(|n| view.contains(n.rect().center())).unwrap();
     let at = field.rect().center();
     assert!(h.state().active_family().unwrap().modeller.rect.contains(at), "the dialog lies over the view");
     field.focus();

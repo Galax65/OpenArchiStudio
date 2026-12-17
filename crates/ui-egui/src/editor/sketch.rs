@@ -1742,7 +1742,7 @@ impl FamilyEditor {
             return Some(super::shape_handles::held_said(&held, true));
         }
         let free = text.trim().parse::<f64>().is_ok_and(f64::is_finite);
-        (!free).then(|| t("This end is tied to a parameter or worked out by a formula: change it in Family Types.").to_string())
+        (!free).then(|| t("To change this endpoint, edit its parameter or formula in Object Variants.").to_string())
     }
 
     /// A selected extrusion's Start or End (`end`) dragged `d` mm along its plane's normal. Refused while it is tied to a
@@ -1760,7 +1760,7 @@ impl FamilyEditor {
         let ft = &mut self.forms[i];
         let text = if end { &mut ft.to } else { &mut ft.from };
         let Some(x) = text.trim().parse::<f64>().ok().filter(|x| x.is_finite()) else {
-            return Err(t("This end is tied to a parameter or worked out by a formula: change it in Family Types.").to_string());
+            return Err(t("To change this endpoint, edit its parameter or formula in Object Variants.").to_string());
         };
         *text = number_text(x + d);
         Ok(())

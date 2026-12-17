@@ -331,7 +331,8 @@ fn a_file_is_hashed_as_it_is_checked_before_it_runs() {
 }
 
 /// The manifests (path from the root, text) that break the network rule (root `CLAUDE.md`): `ureq` and the other HTTP clients belong to
-/// the updater, the assistant and the fetcher of OpenStreetMap. The updater, the assistant and Co-Work's transport are dependencies of the
+/// the updater, the assistant and the fetcher of OpenStreetMap. The optional Archicad inventory uses loopback only.
+/// The updater, the assistant and Co-Work's transport are dependencies of the
 /// desktop and of nothing else (`apps/openarchistudio` and `crates/ui-egui`, which ship, and `crates/ui-rune`, built beside them), and the
 /// fetcher of the desktop app alone: the window reaches it through the core's `Session.geo`. The one exception is the plugin sandbox,
 /// which takes the updater for a plugin's own update channel and reaches the network only when the desktop reads the plugin folder
@@ -343,7 +344,14 @@ fn network_offenders(manifests: &[(String, String)]) -> Vec<String> {
     let mut bad = Vec::new();
     for (path, text) in manifests {
         for dep in ["ureq", "rustls", "reqwest", "hyper"] {
-            if depends(text, dep) && !owners.iter().any(|o| path.starts_with(o)) {
+            // The object reader only gains a client with the explicit live feature.
+            // Core model access and native library scans must stay offline.
+            let inventory = path == "crates/object-library/Cargo.toml"
+                && dep == "ureq"
+                && text.lines().any(|line| line == "ureq = {workspace=true,optional=true}")
+                && text.lines().any(|line| line == "live = [\"archicad\",\"dep:ureq\"]")
+                && text.lines().any(|line| line == "default = [\"archicad\"]");
+            if depends(text, dep) && !inventory && !owners.iter().any(|o| path.starts_with(o)) {
                 bad.push(format!("{path} depends on {dep}: only the updater, the assistant and the fetcher reach the network"));
             }
         }

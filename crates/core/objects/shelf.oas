@@ -1,0 +1,19 @@
+{
+  "oas": 1,
+  "id": "oas.shelf",
+  "name": "Wall Shelf",
+  "names": {"en":"Wall Shelf","ru":"Настенная полка","de":"Wandregal"},
+  "category": "casework",
+  "inputs": [
+    {"name":"Width","kind":"length","value":900,"input":{"id":"width","role":"width","min":300,"max":1800}},
+    {"name":"Depth","kind":"length","value":300,"input":{"id":"depth","role":"depth","min":150,"max":600}},
+    {"name":"Thickness","kind":"length","value":18,"input":{"id":"thickness","role":"thickness","min":16,"max":22,"choices":[16,18,22]}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Surface Area","kind":"area","value":0,"formula":"Width * Depth"}
+  ],
+  "variants": {"900 × 300":{},"1200 × 400":{"Width":1200,"Depth":400}},
+  "body": [
+    {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0]],"from":0,"to":"Thickness","material":"Finish"}
+  ],
+  "plan": []
+}

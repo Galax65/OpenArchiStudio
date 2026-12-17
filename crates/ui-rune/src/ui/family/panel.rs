@@ -78,7 +78,7 @@ fn summary(doc: &FamilyDoc, th: &Theme) -> El {
     let count = |n: Option<usize>| n.map_or_else(String::new, |n| n.to_string());
     let lines: [(&str, &str, String); 8] = [
         ("name", "Name", doc.name()),
-        ("category", "Family Category", family.map(|f| t(label(f.category)).to_string()).unwrap_or_default()),
+        ("category", "Object Category", family.map(|f| t(label(f.category)).to_string()).unwrap_or_default()),
         ("forms", "Forms", count(family.map(|f| f.forms.len()))),
         ("symbols", "Symbols", count(family.map(|f| f.symbols.len()))),
         ("parameters", "Parameters", count(family.map(|f| f.parameters.len()))),

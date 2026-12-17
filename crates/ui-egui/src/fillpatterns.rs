@@ -428,7 +428,7 @@ fn edit_type(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) {
     let Some(mut picked) = d.subject.as_ref().map(|(row, _)| *row) else { return };
     let names: Vec<String> = d.types.iter().map(|r| r.name.clone()).collect();
     let current = names.get(picked).cloned().unwrap_or_default();
-    let family = tf("System Family: {}", &[t("Filled region")]);
+    let family = tf("System object · {}", &[t("Filled region")]);
     match typeprops::head(ui, "region-type", &family, &names, &current, &mut d.naming, true, true) {
         Some(Head::Switch(n)) => picked = names.iter().position(|x| *x == n).unwrap_or(picked),
         // A name another type has is refused at once, the name left to change.
@@ -517,8 +517,7 @@ fn preview(ui: &mut Ui, r: &TypeRow, patterns: &[PatternRow]) {
 /// pattern's families are open, the list and they share it.
 fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<FileAsk> {
     ui.add(
-        egui::Label::new(t("Families of parallel lines: drafting ones mm on paper, the same at any scale; model ones mm in the building."))
-            .wrap(),
+        egui::Label::new(t("Parallel lines use paper millimetres for drafting patterns and model millimetres for model patterns.")).wrap(),
     );
     ui.add_space(4.0);
     let ink = ui.visuals().text_color();
@@ -625,7 +624,7 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
             if ui.button(t("Export...")).on_hover_text(t("These patterns to a PAT file, but the solid ones")).clicked() {
                 ask = Some(FileAsk::Export);
             }
-            if ui.button(t("Import...")).on_hover_text(t("Patterns from a PAT file, AutoCAD's and Revit's")).clicked() {
+            if ui.button(t("Import...")).on_hover_text(t("Fill patterns from a PAT file")).clicked() {
                 ask = Some(FileAsk::Import);
             }
             ui.checkbox(&mut d.replace, t("Replace imported by same name"))

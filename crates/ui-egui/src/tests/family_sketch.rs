@@ -567,6 +567,8 @@ fn a_symbols_properties_pick_a_regions_pattern_and_set_a_colour() {
     button(&mut h, "Finish Edit Mode");
     assert_eq!(editor(&h).selected_symbol(), Some(0));
     // The pattern, from the project's.
+    h.get_by_label("Pattern 1").scroll_to_me();
+    h.run();
     h.get_by_label("Pattern 1").click();
     h.run();
     h.get_all_by_label("Diagonal Up").last().expect("the project's pattern").click();
@@ -575,9 +577,13 @@ fn a_symbols_properties_pick_a_regions_pattern_and_set_a_colour() {
     assert_eq!(symbol(&h).fill.unwrap().pattern.as_deref(), Some("Diagonal Up"));
     // Its colour: By Category, until unticked; then the picker's.
     assert_eq!(symbol(&h).color, None);
+    h.get_by_label("By Category 1").scroll_to_me();
+    h.run();
     h.get_by_label("By Category 1").click();
     h.run();
     assert_eq!(symbol(&h).color, Some([0, 0, 0]));
+    h.get_by_label("By Category 1").scroll_to_me();
+    h.run();
     h.get_by_label("By Category 1").click();
     h.run();
     assert_eq!(symbol(&h).color, None, "By Category again");
@@ -587,6 +593,8 @@ fn a_symbols_properties_pick_a_regions_pattern_and_set_a_colour() {
     h.get_all_by_label("Line").last().expect("the drop-down's Line").click();
     h.run();
     assert_eq!(editor(&h).selected_symbol(), Some(1));
+    h.get_by_label("By Category 2").scroll_to_me();
+    h.run();
     h.get_by_label("By Category 2").click();
     h.run();
     assert_eq!(editor(&h).draft_family().unwrap().symbols[1].color, Some([0, 0, 0]));

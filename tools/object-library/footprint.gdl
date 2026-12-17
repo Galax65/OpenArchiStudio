@@ -1,0 +1,7 @@
+! Original plan symbol. Supply A and B in mm at import.
+set line_type 1
+rect2 0, 0, A, B
+if GLOB_SCALE <= 50 then
+    line2 0, 0, A, B
+    line2 0, B, A, 0
+endif

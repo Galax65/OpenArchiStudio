@@ -43,7 +43,7 @@ fn a_new_title_block_opens_on_the_standards_paper_with_its_border_and_its_edges_
 #[test]
 fn its_paper_is_changed_in_family_types_and_another_size_is_another_type() {
     let mut h = opened();
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Sheet Width", "594");
     type_into(&mut h, "Parameter Value Sheet Height", "841");
     press(&mut h, "New Type");
@@ -71,10 +71,10 @@ fn its_paper_is_changed_in_family_types_and_another_size_is_another_type() {
 #[test]
 fn a_paper_a_sheet_cant_take_is_refused_saying_so() {
     let mut h = opened();
-    press(&mut h, "Family Types");
-    type_into(&mut h, "Parameter Value Sheet Width", "50");
+    press(&mut h, "Object Variants");
+    type_into(&mut h, "Parameter Value Sheet Width", &(openarchistudio_core::model::MIN_PAPER - 1.).to_string());
     press(&mut h, "OK");
-    assert!(editor(&h).dialog.is_some(), "50 mm is less than a sheet takes: Family Types stays open");
+    assert!(editor(&h).dialog.is_some(), "a side below the paper limit keeps Object Variants open");
     assert!(h.query_by_label_contains("a sheet's side is").is_some(), "it says why");
 }
 
@@ -97,13 +97,14 @@ fn the_paper_stays_outlined_while_a_tool_draws_and_a_line_snaps_to_its_corner() 
 #[test]
 fn its_folding_marks_and_drawing_area_are_in_family_category_and_parameters() {
     let mut h = opened();
-    press(&mut h, "Family Category and Parameters");
-    let last = |h: &Harness<BimApp>, label: &str| {
-        h.get_all_by_label(label).max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x)).map(|n| n.rect().center()).unwrap()
+    press(&mut h, "Object Category and Parameters");
+    let dialog_field = |h: &Harness<BimApp>, label: &str| {
+        let distance = |r: egui::Rect| (r.center().x - h.ctx.content_rect().center().x).abs();
+        h.get_all_by_label(label).min_by(|a, b| distance(a.rect()).total_cmp(&distance(b.rect()))).map(|n| n.rect().center()).unwrap()
     };
-    let at = last(&h, "Folding Marks");
+    let at = dialog_field(&h, "Folding Marks");
     click_at(&mut h, at);
-    let at = last(&h, "Drawing Area Left");
+    let at = dialog_field(&h, "Drawing Area Left");
     click_at(&mut h, at);
     h.event(egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
     h.event(egui::Event::Text("30".into()));

@@ -273,7 +273,7 @@ impl FamilyEditor {
         let Some(at) = f.dimensions.iter().position(|d| d.guid == g) else { return Ok(()) };
         let d = &f.dimensions[at];
         if d.label.is_some() {
-            return Err(t("A labelled dimension is its parameter's value: change it in Family Types.").to_string());
+            return Err(t("Edit the linked dimension in Object Variants.").to_string());
         }
         if d.segments() != 1 || d.alignment {
             return Err(t("Only a dimension of one segment takes a value.").to_string());

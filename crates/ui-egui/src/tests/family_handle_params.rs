@@ -196,7 +196,7 @@ fn family_handle_params_screenshots() {
         release(&mut h, at);
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("fe25-param-3d-{look}.png"))).unwrap();
-        h.get_by_role_and_label(egui::accesskit::Role::Button, "Family Types").click();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Object Variants").click();
         h.run();
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("fe25-param-types-{look}.png"))).unwrap();

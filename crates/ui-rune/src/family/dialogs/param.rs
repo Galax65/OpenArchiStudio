@@ -54,7 +54,7 @@ pub(super) fn kind_name(k: Kind) -> &'static str {
         Kind::Area => "Area",
         Kind::Volume => "Volume",
         Kind::Url => "URL",
-        Kind::FamilyType => "Family Type",
+        Kind::FamilyType => "Object Variant",
     }
 }
 
@@ -173,7 +173,7 @@ pub(super) fn sections(e: &Editing, edits: &[TextEdit]) -> Vec<Section> {
         enabled,
     };
     let mut rows = vec![vec![
-        check("is_shared", 0, "Family parameter", !e.is_shared, true),
+        check("is_shared", 0, "Object parameter", !e.is_shared, true),
         check("is_shared", 1, "Shared parameter", e.is_shared, true),
     ]];
     if e.is_shared {
@@ -317,10 +317,10 @@ pub(super) fn commit(e: &Editing, name_text: &str, own_text: &str, family: &Fami
         return Err(t("Pick a parameter of the shared parameters file.").to_string());
     }
     if e.kind == Kind::FamilyType && e.of.is_none() {
-        return Err(t("A family type parameter needs the category of the families whose types it picks.").to_string());
+        return Err(t("Choose a category for this variant selector.").to_string());
     }
     if e.was.as_deref() != Some(name.as_str()) && family.parameters.iter().any(|p| p.name.trim() == name) {
-        return Err(tf("The family has a parameter named {} already.", &[&name]));
+        return Err(tf("This object already has a parameter named {}.", &[&name]));
     }
     // A heading of its own, typed, is the group; the kind's own group is none.
     let group = Under::read(own_text).unwrap_or_else(|| e.group.clone());

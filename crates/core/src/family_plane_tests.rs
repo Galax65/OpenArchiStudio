@@ -102,6 +102,11 @@ fn fingerprint(f: &Family, values: &BTreeMap<String, crate::family::Val>) -> (u6
 fn fingerprints() -> Vec<(String, String, u64, f64)> {
     let mut out = Vec::new();
     for (name, f) in crate::family::library(crate::language::Language::English) {
+        // Native objects were introduced after the legacy reference-plane migration.
+        // Their variants are checked in tests/object_variants.rs.
+        if matches!(f.library_id.as_str(), "oas.studio-table" | "oas.shelf" | "oas.rebated-door" | "oas.transom-window") {
+            continue;
+        }
         for t in f.types.keys() {
             let values = f.values(t, &BTreeMap::new()).unwrap_or_default();
             let (h, v) = fingerprint(&f, &values);

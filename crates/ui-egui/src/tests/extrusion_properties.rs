@@ -40,7 +40,7 @@ fn heights(h: &Harness<BimApp>) -> (f64, f64) {
 
 /// Focus taken off the field typed in, so the edit becomes a step of the document's history.
 fn leave(h: &mut Harness<BimApp>) {
-    h.get_by_label("Close Family").focus();
+    h.get_by_label("Close Object").focus();
     h.run();
     h.run();
 }
@@ -63,7 +63,7 @@ fn a_selected_form_shows_revits_extrusion_properties() {
     assert!(h.query_all_by_label("Modify | Extrusion").count() > 0);
     assert_eq!(h.get_by_label("Depth").value().as_deref(), Some("50"));
     // The family's own are not shown under it, as Revit's Properties show only what is selected.
-    assert!(h.query_by_label("Family name").is_none());
+    assert!(h.query_by_label("Object name").is_none());
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn editing_extrusion_end_changes_the_form_and_undo_puts_it_back() {
 #[test]
 fn equals_ties_extrusion_end_to_a_parameter_and_the_row_greys_out() {
     let mut h = selected();
-    press(&mut h, "Associate Family Parameter: Extrusion End");
+    press(&mut h, "Link Object Parameter · Extrusion End");
     assert!(h.query_by_label("Finish").is_none(), "only lengths are offered");
     press(&mut h, "Height");
     press(&mut h, "OK");
@@ -98,9 +98,9 @@ fn equals_ties_extrusion_end_to_a_parameter_and_the_row_greys_out() {
     assert_eq!(depth.value().as_deref(), Some("890"));
     // Material ties to a material parameter the same way.
     // Properties scroll: the row is brought into view before its "=" is pressed.
-    h.get_by_label("Associate Family Parameter: Material").scroll_to_me();
+    h.get_by_label("Link Object Parameter · Material").scroll_to_me();
     h.run();
-    press(&mut h, "Associate Family Parameter: Material");
+    press(&mut h, "Link Object Parameter · Material");
     press(&mut h, "Finish");
     press(&mut h, "OK");
     assert_eq!(draft(&h).forms[0].material, "Finish");
@@ -165,7 +165,7 @@ fn escape_or_a_click_in_the_view_lets_the_form_go() {
     h.key_press(Key::Escape);
     h.run();
     assert!(h.query_by_label("Extrusion End").is_none());
-    assert!(h.query_by_label("Family name").is_some(), "nothing selected, Properties show the family's own");
+    assert!(h.query_by_label("Object name").is_some(), "nothing selected, Properties show the family's own");
     // Selected again, from the browser, and let go by a click in the view on nothing (one on a form selects it, T11).
     press(&mut h, "1. Extrusion");
     assert!(h.query_by_label("Extrusion End").is_some());

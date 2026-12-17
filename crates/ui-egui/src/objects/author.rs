@@ -1,0 +1,298 @@
+//! Author a parametric object using an existing construction as a starting point.
+//! The form and source views edit the same typed draft. Only Create changes the model.
+use super::*;
+use openarchistudio_core::{files, ids::Guid};
+
+pub(super) struct Draft {
+    templates: Vec<(String, Family)>,
+    selected: usize,
+    name: String,
+    variant: String,
+    object: Family,
+    source: Option<String>,
+    model: bool,
+    problem: Option<String>,
+}
+
+impl Draft {
+    pub(super) fn new(m: &Model, d: &Dialog) -> Option<Self> {
+        let mut templates = Vec::new();
+        let keys: &[&str] = match d.category {
+            "door" => &["oas.rebated-door"],
+            "window" => &["oas.transom-window"],
+            _ => &["oas.shelf", "oas.studio-table"],
+        };
+        let library = openarchistudio_core::family::library(m.language);
+        for id in keys {
+            if let Some((key, f)) = library.iter().find(|(_, f)| f.library_id == *id) {
+                templates.push((alias(f, key).into(), f.clone()));
+            }
+        }
+        if let Some(f) = m.families.get(&d.family)
+            && templates.iter().all(|(_, t)| t.library_id != f.library_id)
+        {
+            templates.push((alias(f, &d.family).into(), f.clone()));
+        }
+        let object = templates.first()?.1.clone();
+        let mut draft =
+            Self { templates, selected: 0, name: String::new(), variant: String::new(), object, source: None, model: true, problem: None };
+        draft.reset();
+        Some(draft)
+    }
+
+    fn reset(&mut self) {
+        self.object = self.templates[self.selected].1.clone();
+        self.object.library_id = format!("project.{}", Guid::new());
+        self.object.localized_names.clear();
+        self.variant = self.object.types.keys().next().cloned().unwrap_or_default();
+        self.name = format!("{} 1", self.templates[self.selected].0);
+        self.problem = None;
+    }
+
+    fn apply_text(&mut self, source: &str) -> Result<(), String> {
+        let value = serde_json::from_str(source).map_err(|e| e.to_string())?;
+        let mut def = files::decode_object(std::path::Path::new("source.oas"), value)?;
+        let name = def.as_object_mut().and_then(|o| o.remove("name")).ok_or("missing object name")?;
+        let f: Family = serde_json::from_value(def).map_err(|e| e.to_string())?;
+        if f.library_id != self.object.library_id || f.category != self.object.category {
+            return Err(t(msg!("Keep the object ID and category")).into());
+        }
+        if !f.types.contains_key(&self.variant) {
+            self.variant = f.types.keys().next().cloned().ok_or("missing variant")?;
+        }
+        self.name = name.as_str().ok_or("missing object name")?.to_owned();
+        self.object = f;
+        Ok(())
+    }
+
+    fn fields(&mut self, ui: &mut Ui, m: &Model) {
+        let prev = self.selected;
+        ComboBox::from_id_salt("object-template").width(300.).selected_text(&self.templates[self.selected].0).show_ui(ui, |ui| {
+            for (i, (name, _)) in self.templates.iter().enumerate() {
+                ui.selectable_value(&mut self.selected, i, name);
+            }
+        });
+        if prev != self.selected {
+            self.reset();
+        }
+        ui.label(t("Name"));
+        ui.text_edit_singleline(&mut self.name);
+        ui.label(t(msg!("Variant")));
+        ComboBox::from_id_salt("object-size").width(210.).selected_text(&self.variant).show_ui(ui, |ui| {
+            for key in self.object.types.keys() {
+                ui.selectable_value(&mut self.variant, key.clone(), key);
+            }
+        });
+        ui.separator();
+        let Some(values) = self.object.types.get_mut(&self.variant) else { return };
+        ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+            for (i, detail) in self.object.nested_instances.iter_mut().enumerate() {
+                ui.push_id(i, |ui| {
+                    ui.label(format!("{} · {}", detail.family, detail.type_name));
+                    if let Some(part) = self.object.nested.iter().find(|f| f.name == detail.family) {
+                        ComboBox::from_id_salt("detail-size").width(210.).selected_text(&detail.type_name).show_ui(ui, |ui| {
+                            for name in part.family.types.keys() {
+                                ui.selectable_value(&mut detail.type_name, name.clone(), name);
+                            }
+                        });
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        let [x, y] = &mut detail.at;
+                        for (label, v) in [("X ", x), ("Y ", y), ("Z ", &mut detail.offset), ("° ", &mut detail.angle)] {
+                            if let openarchistudio_core::family::Expr::Number(n) = v {
+                                ui.add(egui::DragValue::new(n).prefix(label).speed(1.));
+                            }
+                        }
+                    });
+                    ui.separator();
+                });
+            }
+            for p in &self.object.parameters {
+                if p.instance || p.reporting || p.formula.is_some() || p.kind == Kind::FamilyType {
+                    continue;
+                }
+                let mut value = values.get(&p.name).unwrap_or(&p.value).clone();
+                let previous = value.clone();
+                ui.push_id(&p.name, |ui| {
+                    ui.label(
+                        p.input.as_ref().and_then(|s| s.labels.get(crate::lang::get().code())).map_or_else(|| t(&p.name), |s| s.as_str()),
+                    );
+                    if let Some(data) = p.input.as_ref().filter(|s| !s.choices.is_empty()) {
+                        let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                        ComboBox::from_id_salt("choices").selected_text(text(&value)).show_ui(ui, |ui| {
+                            for v in &data.choices {
+                                ui.selectable_value(&mut value, v.clone(), text(v));
+                            }
+                        });
+                    } else if p.kind == Kind::Material {
+                        let mut name = value.as_str().unwrap_or_default().to_owned();
+                        crate::attributes::material_parameter(ui, m, 230., &mut name);
+                        value = json!(name);
+                    } else if p.kind.text() {
+                        let mut s = value.as_str().unwrap_or_default().to_owned();
+                        if ui.text_edit_singleline(&mut s).changed() {
+                            value = json!(s);
+                        }
+                    } else if p.kind == Kind::YesNo {
+                        let mut checked = value.as_bool().unwrap_or_else(|| value.as_f64().unwrap_or_default() != 0.);
+                        if ui.checkbox(&mut checked, "").changed() {
+                            value = json!(checked);
+                        }
+                    } else {
+                        let mut x = value.as_f64().unwrap_or_default();
+                        let mut drag = egui::DragValue::new(&mut x);
+                        if let Some(data) = &p.input {
+                            drag = drag.range(data.min.unwrap_or(f64::NEG_INFINITY)..=data.max.unwrap_or(f64::INFINITY));
+                        }
+                        drag = match p.kind {
+                            Kind::Length => drag.suffix(" mm"),
+                            Kind::Angle => drag.suffix("°"),
+                            Kind::Integer => drag.max_decimals(0),
+                            _ => drag,
+                        };
+                        if ui.add(drag).changed() {
+                            value = if p.kind == Kind::Integer { json!(x.round() as i64) } else { json!(x) };
+                        }
+                    }
+                });
+                if value != previous {
+                    values.insert(p.name.clone(), value);
+                }
+            }
+        });
+    }
+}
+
+impl BimApp {
+    pub(crate) fn compose_object(&mut self) {
+        let m = &self.session.model;
+        match m.object_from_selection(&self.selection) {
+            Ok(object) => {
+                let label = t(msg!("Assembly"));
+                let name = (1..).map(|i| format!("{label} {i}")).find(|name| !m.families.contains_key(name)).unwrap_or_default();
+                self.ac.objects.author = Some(Draft {
+                    templates: vec![(label.into(), object.clone())],
+                    selected: 0,
+                    name,
+                    variant: "Standard".into(),
+                    object,
+                    model: true,
+                    source: None,
+                    problem: None,
+                });
+            }
+            Err(text) => self.status = Status { text, error: true },
+        }
+    }
+
+    pub(super) fn author_object(&mut self, ctx: &Context, mut draft: Draft) {
+        let m = Arc::clone(&self.session.model);
+        let mut create = false;
+        let mut cancel = false;
+        let mut valid = false;
+        let r = popup::Modal::new(UiId::new("object-author"), t(msg!("Create object"))).width(760.).show(ctx, |ui| {
+            popup::body(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(draft.source.is_none(), t(msg!("Parameters"))).clicked() && draft.problem.is_none() {
+                        draft.source = None;
+                    }
+                    if ui.selectable_label(draft.source.is_some(), t(msg!("Source"))).clicked() && draft.source.is_none() {
+                        match files::object_source(&draft.name, &draft.object)
+                            .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                        {
+                            Ok(source) => draft.source = Some(source),
+                            Err(e) => draft.problem = Some(e),
+                        }
+                    }
+                });
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(355.);
+                        if let Some(mut source) = draft.source.take() {
+                            ScrollArea::both().max_height(390.).show(ui, |ui| {
+                                if ui
+                                    .add(egui::TextEdit::multiline(&mut source).code_editor().desired_width(330.).char_limit(2 << 20))
+                                    .changed()
+                                {
+                                    draft.problem = draft.apply_text(&source).err();
+                                }
+                            });
+                            draft.source = Some(source);
+                        } else {
+                            draft.fields(ui, &m);
+                        }
+                    });
+                    controls::divider(ui, 409.);
+                    ui.vertical(|ui| {
+                        ui.set_width(352.);
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut draft.model, false, t("Plan"));
+                            ui.selectable_value(&mut draft.model, true, "3D");
+                        });
+                        let f = &draft.object;
+                        let result = (|| -> Result<_, String> {
+                            if let Some(e) = &draft.problem {
+                                return Err(e.clone());
+                            }
+                            if draft.name.trim().is_empty()
+                                || m.families.contains_key(draft.name.trim())
+                                || m.families.values().any(|old| old.library_id == f.library_id)
+                            {
+                                return Err(t(msg!("Choose a unique name and object ID")).into());
+                            }
+                            f.check(&|n| m.materials.contains_key(n))?;
+                            let values = f.values(&draft.variant, &BTreeMap::new())?;
+                            Ok((f.pieces(&values)?, f.marks(&values)?))
+                        })();
+                        match result {
+                            Ok((pieces, marks)) => {
+                                preview(
+                                    ui,
+                                    &m,
+                                    &Preview { model: draft.model, front: f.category.hosted(), ..Default::default() },
+                                    &pieces,
+                                    &marks,
+                                    327.,
+                                    None,
+                                );
+                                valid = true;
+                            }
+                            Err(e) => {
+                                ui.colored_label(pal().error, e);
+                            }
+                        }
+                    });
+                });
+            });
+            popup::footer(ui, |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    create = ui.add_enabled(valid, egui::Button::new(t(msg!("Create")))).clicked();
+                    cancel = ui.button(t("Cancel")).clicked();
+                });
+            });
+        });
+        if cancel || r.should_close() {
+            return;
+        }
+        if create {
+            let mut def = json!(draft.object);
+            def["name"] = json!(draft.name.trim());
+            match self.exec("object_load", &json!({"objects":[def]})) {
+                Ok(_) => {
+                    if let Some(d) = self.ac.objects.dialog.as_mut() {
+                        d.search.clear();
+                        d.folder = None;
+                        d.thumbnails.clear();
+                        d.impact = None;
+                        pick_entry(d, draft.name.trim(), &draft.variant);
+                    } else {
+                        self.status = Status { text: format!("{} · {}", t(msg!("Created object")), draft.name.trim()), error: false };
+                    }
+                    return;
+                }
+                Err(e) => draft.problem = Some(e),
+            }
+        }
+        self.ac.objects.author = Some(draft);
+    }
+}

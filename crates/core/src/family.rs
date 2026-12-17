@@ -528,6 +528,9 @@ pub const MAX_URL: usize = 2048;
 #[serde(deny_unknown_fields)]
 pub struct Parameter {
     pub name: String,
+    /// Optional stable identity, user-facing labels and domain of an editable object input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Box<Input>>,
     #[serde(default)]
     pub kind: Kind,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -551,6 +554,101 @@ pub struct Parameter {
     /// A family type parameter's: the category of the families whose types it picks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<Category>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<InputRole>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Value>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputRole {
+    Width,
+    Depth,
+    Height,
+    Sill,
+    Thickness,
+    Finish,
+    Count,
+    Rotation,
+}
+
+impl Input {
+    fn check(&self, p: &Parameter) -> Result<(), String> {
+        if self.id.is_empty()
+            || self.id.len() > 128
+            || !self.id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
+        {
+            return Err(format!("invalid input ID for {}", p.name));
+        }
+        if self.labels.len() > 64
+            || self
+                .labels
+                .iter()
+                .any(|(k, v)| k.is_empty() || k.len() > 32 || v.trim().is_empty() || v.len() > 1024 || v.chars().any(char::is_control))
+        {
+            return Err(format!("invalid labels for {}", p.name));
+        }
+        if let Some(role) = self.role {
+            let expected = match role {
+                InputRole::Finish => Kind::Material,
+                InputRole::Count => Kind::Integer,
+                InputRole::Rotation => Kind::Angle,
+                _ => Kind::Length,
+            };
+            if expected != p.kind {
+                return Err(format!("incorrect kind of {}", p.name));
+            }
+        }
+        if self.min.zip(self.max).is_some_and(|(lo, hi)| lo > hi)
+            || ((p.kind.text() || p.kind == Kind::YesNo) && (self.min.is_some() || self.max.is_some()))
+        {
+            return Err(format!("invalid range for {}", p.name));
+        }
+        if self.choices.len() > 256 || (!self.choices.is_empty() && matches!(p.kind, Kind::FamilyType | Kind::Material | Kind::YesNo)) {
+            return Err(format!("invalid choices for {}", p.name));
+        }
+        for (i, item) in self.choices.iter().enumerate() {
+            if item.is_null() || self.choices[..i].iter().any(|v| same_choice(v, item)) {
+                return Err(format!("invalid choice for {}", p.name));
+            }
+            read(p, item)?;
+        }
+        Ok(())
+    }
+
+    fn accepts(&self, name: &str, v: &Value) -> Result<(), String> {
+        if let Some(lo) = self.min
+            && v.as_f64().is_none_or(|x| x < lo)
+        {
+            return Err(format!("{name} must be at least {lo}"));
+        }
+        if let Some(hi) = self.max
+            && v.as_f64().is_none_or(|x| x > hi)
+        {
+            return Err(format!("{name} must be at most {hi}"));
+        }
+        if !self.choices.is_empty() && !self.choices.iter().any(|item| same_choice(item, v)) {
+            return Err(format!("invalid choice for {name}"));
+        }
+        Ok(())
+    }
+}
+
+fn same_choice(a: &Value, b: &Value) -> bool {
+    a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| x == y)
 }
 
 impl Parameter {
@@ -2058,6 +2156,9 @@ pub(crate) fn not_a_parameter(name: &str, parameters: &[Parameter]) -> String {
 
 /// A stored value read as parameter `p` holds it.
 pub(crate) fn read(p: &Parameter, v: &Value) -> Result<Val, String> {
+    if let Some(input) = &p.input {
+        input.accepts(&p.name, v)?;
+    }
     let bad = |what: &str| format!("parameter `{}` holds {what}, not {v}", p.name);
     match p.kind {
         Kind::Material => match v {
@@ -2512,7 +2613,15 @@ impl Family {
                 // A whole number's formula rounds half away from zero, as Revit's does.
                 Val::Number(if p.kind == Kind::Integer { x.round() } else { x })
             }
-            None => read(p, if p.instance { instance.get(name) } else { set.get(name) }.unwrap_or(&p.value))?,
+            None => {
+                let local = if p.instance || (!instance.is_empty() && self.allows_overrides() && !p.reporting && p.kind != Kind::FamilyType)
+                {
+                    instance.get(name)
+                } else {
+                    None
+                };
+                read(p, local.or_else(|| set.get(name)).unwrap_or(&p.value))?
+            }
         };
         done.insert(name.to_string(), v.clone());
         Ok(v)
@@ -2547,12 +2656,19 @@ impl Family {
     /// what their kinds hold; its types setting only the type parameters no formula works out; its
     /// materials in the library (`has_material`); and every type building.
     pub fn check(&self, has_material: &dyn Fn(&str) -> bool) -> Result<(), String> {
-        self.check_in(has_material, &mut Vec::new(), &mut 0)
+        self.check_in(has_material, &mut Vec::new(), &mut 0).map(|_| ())
     }
 
     /// [`Family::check`], within a tree of nested families: `chain` the names of the families it is nested in, `total` the
     /// nested definitions counted so far ([`nested`]).
-    pub(crate) fn check_in(&self, has_material: &dyn Fn(&str) -> bool, chain: &mut Vec<String>, total: &mut usize) -> Result<(), String> {
+    /// Returns counts of nonempty pieces and marks in the first variant,
+    /// before any placement-dependent adaptive geometry is added.
+    pub(crate) fn check_in(
+        &self,
+        has_material: &dyn Fn(&str) -> bool,
+        chain: &mut Vec<String>,
+        total: &mut usize,
+    ) -> Result<(usize, usize), String> {
         if let Some(definition) = &self.adaptive {
             definition.check()?;
         }
@@ -2640,7 +2756,24 @@ impl Family {
         };
         let long = |f: &str| f.chars().count() > MAX_FORMULA;
         let mut names = BTreeSet::new();
+        let mut keys = BTreeSet::new();
+        let mut roles = BTreeSet::new();
         for p in &self.parameters {
+            if let Some(input) = &p.input {
+                input.check(p)?;
+                if p.reporting
+                    || p.formula.is_some()
+                    || !keys.insert(&input.id)
+                    || self.parameters.iter().any(|q| q.name == input.id && q.name != p.name)
+                {
+                    return Err(format!("conflicting or read-only input {}", input.id));
+                }
+                if let Some(role) = input.role
+                    && !roles.insert(role)
+                {
+                    return Err(format!("duplicate role {role:?}"));
+                }
+            }
             let who = format!("parameter `{}`", p.name);
             if !nameable(&p.name) {
                 return Err(format!("{who}: a name starts with a letter and holds letters, digits, `_` and spaces, up to {MAX_TEXT}"));
@@ -2807,11 +2940,15 @@ impl Family {
         let (mut read, mut built, mut cuts) = (HashMap::new(), 0, csg::Meter::default());
         let mut solving = constraints::Meter::default();
         let mut meter = nested::Meter::default();
-        for t in self.types.keys() {
+        let mut first = (0, 0);
+        for (index, t) in self.types.keys().enumerate() {
             let pieces = self
                 .values(t, &BTreeMap::new())
                 .and_then(|v| {
-                    self.marks_metered(&v, None, &mut meter)?;
+                    let marks = self.marks_metered(&v, None, &mut meter)?.len();
+                    if index == 0 {
+                        first.1 = marks;
+                    }
                     self.check_dimensions_for(&v)?;
                     self.check_pivot_values(&v)?;
                     // Its dimensions solved for the type: what they hold built where they put it.
@@ -2831,12 +2968,15 @@ impl Family {
                     Ok(pieces)
                 })
                 .map_err(|e| format!("type `{t}`: {e}"))?;
+            if index == 0 {
+                first.0 = pieces.iter().filter(|p| !p.tris.is_empty()).count();
+            }
             built += pieces.iter().map(|p| p.tris.len()).sum::<usize>();
             if built > MAX_BUILT {
                 return Err(format!("its types build more than {MAX_BUILT} triangles together"));
             }
         }
-        Ok(())
+        Ok(first)
     }
 
     /// Whether its connectors are sound: at most one `power`; each kind with its system, its poles and its numbers
@@ -4038,6 +4178,18 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, Family> 
     ));
     families.extend(hosted_library(language));
     families.extend(crate::fixtures::library(language));
+    // The distributed objects have language-independent field keys. Only resource
+    // references need translating to the project's material catalogue.
+    for source in [
+        include_str!("../objects/studio-table.oas"),
+        include_str!("../objects/shelf.oas"),
+        include_str!("../objects/rebated-door.oas"),
+        include_str!("../objects/transom-window.oas"),
+    ] {
+        let Ok(mut def) = crate::files::bundled_object(source, language) else { continue };
+        let Some(Value::String(name)) = def.as_object_mut().and_then(|obj| obj.remove("name")) else { continue };
+        families.push((name, def));
+    }
     families
         .into_iter()
         .filter_map(|(name, v)| {
@@ -4344,9 +4496,9 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
     // same opening. Rotate glazing, hardware and voids together about the jamb.
     let rotate = |forms: &mut [Value], pivot: &str, a: &str| {
         for form in forms {
-            for pt in form["profile"].as_array_mut().expect("rectangular starter part") {
-                let x = pt[0].as_str().expect("x formula");
-                let y = pt[1].as_str().expect("y formula");
+            let Some(profile) = form["profile"].as_array_mut() else { continue };
+            for pt in profile {
+                let (Some(x), Some(y)) = (pt[0].as_str(), pt[1].as_str()) else { continue };
                 *pt = json!([
                     format!("({pivot}) + (({x}) - ({pivot})) * cos({a}) - ({y}) * sin({a})"),
                     format!("(({x}) - ({pivot})) * sin({a}) + ({y}) * cos({a})")
@@ -4368,8 +4520,9 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
     for (_, part) in &mut out {
         match (part["category"].as_str(), part["operation"].as_str()) {
             (Some("door"), Some("swing")) => {
-                part["parameters"].as_array_mut().unwrap().extend([angle(&plan, 90.), angle(&model, 0.), size(&handle_z, 1000.)]);
-                let forms = part["forms"].as_array_mut().unwrap();
+                let Some(inputs) = part["parameters"].as_array_mut() else { continue };
+                inputs.extend([angle(&plan, 90.), angle(&model, 0.), size(&handle_z, 1000.)]);
+                let Some(forms) = part["forms"].as_array_mut() else { continue };
                 for form in forms.iter_mut().rev().take(2) {
                     form["from"] = json!(handle_z);
                     form["to"] = json!(format!("{handle_z} + 30"));
@@ -4381,8 +4534,9 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
                 part["symbols"][1]["visible"] = json!(format!("{plan} > 0"));
             }
             (Some("door"), Some("double-swing")) => {
-                part["parameters"].as_array_mut().unwrap().extend([angle(&plan, 90.), angle(&model, 0.), size(&handle_z, 1000.)]);
-                let forms = part["forms"].as_array_mut().unwrap();
+                let Some(inputs) = part["parameters"].as_array_mut() else { continue };
+                inputs.extend([angle(&plan, 90.), angle(&model, 0.), size(&handle_z, 1000.)]);
+                let Some(forms) = part["forms"].as_array_mut() else { continue };
                 for form in &mut forms[5..] {
                     form["from"] = json!(handle_z);
                     form["to"] = json!(format!("{handle_z} + 30"));
@@ -4403,9 +4557,10 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
             }
             (Some("window"), op) => {
                 if op == Some("double-swing") {
-                    part["parameters"].as_array_mut().unwrap().push(json!({"name":count,"kind":"integer","value":2}));
-                    part["parameters"].as_array_mut().unwrap().extend([angle(&left_angle, 0.), angle(&right_angle, 0.), angle(&plan, 0.)]);
-                    let forms = part["forms"].as_array_mut().unwrap();
+                    let Some(inputs) = part["parameters"].as_array_mut() else { continue };
+                    inputs.push(json!({"name":count,"kind":"integer","value":2}));
+                    inputs.extend([angle(&left_angle, 0.), angle(&right_angle, 0.), angle(&plan, 0.)]);
+                    let Some(forms) = part["forms"].as_array_mut() else { continue };
                     let mut symbols = Vec::new();
                     for i in 0..4 {
                         let j = 4 + 3 * i;
@@ -4419,7 +4574,8 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
                     }
                     part["symbols"] = json!(symbols);
                 }
-                part["parameters"].as_array_mut().unwrap().extend([
+                let Some(inputs) = part["parameters"].as_array_mut() else { continue };
+                inputs.extend([
                     json!({"name":board,"kind":"yesno","value":false}),
                     size(&projection, 30.),
                     size(&thickness, 25.),
@@ -4433,7 +4589,9 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
                     &finish,
                 );
                 sill_board["visible"] = json!(board);
-                part["forms"].as_array_mut().unwrap().push(sill_board);
+                if let Some(forms) = part["forms"].as_array_mut() {
+                    forms.push(sill_board);
+                }
             }
             _ => {}
         }
@@ -4505,8 +4663,12 @@ fn hosted_library(language: crate::language::Language) -> Vec<(String, Value)> {
                 accessories.push(on(block([&span_l, &span_r], y, [&format!("-{head}"), "0"], &mat), format!("if({enabled},{bottom},0)")));
             }
         }
-        part["parameters"].as_array_mut().unwrap().extend(extra);
-        part["forms"].as_array_mut().unwrap().extend(accessories);
+        if let Some(fields) = part["parameters"].as_array_mut() {
+            fields.extend(extra);
+        }
+        if let Some(forms) = part["forms"].as_array_mut() {
+            forms.extend(accessories);
+        }
     }
     out
 }

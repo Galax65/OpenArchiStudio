@@ -18,7 +18,7 @@ pub const ROOM_POINT_START: [f64; 3] = [0.0, 0.0, 300.0];
 pub fn panel(ctx: &Ctx, doc: &FamilyDoc) -> Panel {
     let f = ctx.family;
     let category = t(label(f.category)).to_string();
-    let identity = vec![Row::text(Field::Name, "Family name", doc.name()), Row::read("Category", category.clone())];
+    let identity = vec![Row::text(Field::Name, "Object name", doc.name()), Row::read("Category", category.clone())];
     let mut other = Vec::new();
     // A door's or a window's family can't be work plane-based, though one a file made so can still be turned off.
     if !f.category.hosted() || f.work_plane_based {
@@ -54,7 +54,7 @@ pub fn panel(ctx: &Ctx, doc: &FamilyDoc) -> Panel {
     other.push(Row::text(Field::OmniTitle, "OmniClass Title", title));
     other.push(Row::text(Field::DefaultElevation, "Default Elevation", ctx.units.length(f.default_elevation)));
     Panel {
-        heading: tf("Family: {}", &[&category]),
+        heading: tf("Object · {}", &[&category]),
         groups: vec![Group::new("Identity Data", identity), Group::new("Other", other)],
         notes: Vec::new(),
     }
@@ -71,7 +71,7 @@ pub fn patch(ctx: &Ctx, field: &Field, edit: Edit) -> Result<Value, String> {
     }
     match (field, edit) {
         (Field::Name, Edit::Text(s)) => match s.trim() {
-            "" => Err(t("A family needs a name").to_string()),
+            "" => Err(t("Enter an object name").to_string()),
             name => Ok(json!({"rename": name})),
         },
         (Field::WorkPlaneBased, Edit::Check(on)) => options(json!({"work_plane_based": on})),

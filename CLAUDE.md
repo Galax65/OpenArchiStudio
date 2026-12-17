@@ -1,8 +1,7 @@
 # OpenArchiStudio: instructions for agents
 
-OpenArchiStudio is a clean-room, pure-Rust BIM application following the Revit workflow, modeled on
-[storytold/cadcraft](https://github.com/storytold/cadcraft) (the AutoCAD one). Milestone 1, the headless engine with the CLI
-and MCP server, and milestone 2, the egui desktop app, are done. What works: [docs/status.md](docs/status.md); what's missing: [ROADMAP.md](ROADMAP.md).
+OpenArchiStudio is an independent, clean-room BIM editor. Follow the [Rust and library rules](AGENTS.md). See [object formats](crates/oas/CLAUDE.md) and [library import](crates/object-library/CLAUDE.md).
+The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roadmap](ROADMAP.md).
 
 ## Rules
 
@@ -11,10 +10,10 @@ and MCP server, and milestone 2, the egui desktop app, are done. What works: [do
   and cap sizes (`MAX_POINTS`, `MAX_TEXT`, `MAX_COORD`); a whole file read is held to the memory the machine has free
   (`memory.rs`), since running out of it is a crash nothing catches. `Session::execute` runs every command under
   `catch_unwind` and restores the model on any failure; `hostile_params_never_panic_or_break_the_model` sweeps every command.
-- **Everything is a command** (`ALL` in `crates/core/src/commands.rs`): an id after Revit's tool name, a Revit-style shortcut,
+- **Everything is a command** (`ALL` in `crates/core/src/commands.rs`): a stable id, an optional shortcut,
   a params doc written for agents, and a JSON `run`. The CLI, scripts and MCP all go through `Session::execute`, so new
   behaviour is a new command or parameter, with a test.
-- **Every element has an id and a GUID** (`ids.rs`), as Revit's ElementId and UniqueId: the id (six digits from 100000) is for
+- **Every element has an id and a GUID** (`ids.rs`). The id (six digits from 100000) is for
   people and may change when an element comes in from another file; the GUID never changes, and anything that points at an
   element holds it. Library entries (`library.rs`: types, materials, families, phases, …; ids down from 999999) and parts
   (`HasPart`) have both too. Everything new follows this standard: what to register where is in
@@ -47,7 +46,7 @@ and MCP server, and milestone 2, the egui desktop app, are done. What works: [do
   the AI provider the user chose, once they have given a key and sent a message; what it reads of the open project goes with
   it. [`crates/cowork`](crates/cowork/CLAUDE.md): the host or guests the user chose, by a code or an address, never a server;
   discovery stays on the LAN. [`crates/geofetch`](crates/geofetch/CLAUDE.md): OpenStreetMap's buildings and map tiles when
-  asked for, never by a plugin or a Co-Work guest. Only the updater, the assistant and geofetch use `ureq`. The core, the CLI
+  asked for, never by a plugin or a Co-Work guest. The optional `live` reader only queries local Archicad on loopback. Disable proxies and redirects. The core, the CLI
   and the MCP server depend on none of the four (they link the updater through the sandbox, with no network), and a test reads
   every manifest. What comes from the network is hostile, and no test reaches it.
 - **Test first.** Write the failing test, watch it fail, then write the code. Drawings and IFC are tested through their output:
@@ -118,7 +117,7 @@ One line per module: what it owns. Read its file and the named write-ups in `doc
 - `parameters.rs`, `parameters/table.rs`: project parameters' kinds, scopes and types' values, `.bimparams` dictionaries, and parameter tables read and written (CSV, .xlsx) ([parameters](docs/areas/parameters.md)). `project_info.rs`: the project's information (Revit's Project Information), which title blocks and IFC read. `classification.rs`: classification tables and the AI step's brief ([classification](docs/areas/classification.md)).
 - `adaptive/`: adaptive families ([each module](docs/areas/adaptive-families.md)).
 - `assets.rs`, `bima.rs`: the Asset Manager, `.bima` files ([assets](docs/areas/assets.md)).
-- `files.rs`: the extensions of OpenArchiStudio's files: `.arch` projects, `.bimb` backups, `.bimt` templates, `.bimf` families, and the older `.arch` and `.json` still read ([packaging](docs/areas/packaging.md)).
+- `files.rs`: the extensions of OpenArchiStudio's files: `.arch` projects, `.bimb` backups, `.bimt` templates, `.oas` objects and `.oaslib` packages. Read `.bimf` for migration ([packaging](docs/areas/packaging.md)).
 - `ifc.rs`, `import.rs`, `step.rs`: IFC export, IFC import, the STEP files they use ([grid exchange](docs/areas/ifc-exchange.md)); `import/shapes.rs`: turned and swept solids and advanced B-reps ([IFC import](docs/areas/ifc-import.md)); `ifc/classes.rs`: IFC4's element classes, which a generic family from IFC exports as ([families](docs/areas/families.md)). `lenient.rs`: what a file holds that this version doesn't know, left out. `survey.rs`: `ifc_survey`, an IFC file counted without its names ([IFC import](docs/areas/ifc-import.md#what-a-file-holds-ifc_survey)). `cloud.rs`, `cloud/`: point clouds read (PTS, XYZ, PLY, LAS, LAZ, E57) and indexed for zoom ([point clouds](docs/areas/point-clouds.md)). `insert.rs`, `inquiry.rs`: Insert from File, Select by ID and IDs of Selection. `relevel.rs`: Change Base Level. `clipboard.rs`: Copy, Cut and Paste ([copy and paste](docs/areas/copy-paste.md)). `autosave.rs`: background snapshots. `units.rs`, `language.rs`: units and a project's language. `sample.rs`, `sample/`: the sample house and the benchmark towers. `component_geometry.rs`: family geometry reused in an operation.
 - The spatial core ([plan](docs/spatial-core-plan.md); each module in [crates/core/CLAUDE.md](crates/core/CLAUDE.md)): `derived.rs`, `rooms.rs`, `shared.rs`, `bounds.rs`, `family/bounds.rs`, `ids/revisions.rs`, `view3d/update.rs`, `view3d/fragments.rs`, `oracle_tests.rs`, `crosscheck.rs`.
 - `symbol_set.rs`: symbol sets, plan symbols the `symbol_set` command loads on demand (IEC 60617's, `data/iec-60617-symbols.json`; [families](docs/areas/families.md)).

@@ -3057,6 +3057,7 @@ dependencies = [
  "openarchistudio-dwg",
  "openarchistudio-geofetch",
  "openarchistudio-i18n",
+ "openarchistudio-objects",
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
  "openarchistudio-rvt",
@@ -3085,6 +3086,7 @@ dependencies = [
  "cap",
  "openarchistudio-core",
  "openarchistudio-dwg",
+ "openarchistudio-objects",
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
  "openarchistudio-rvt",
@@ -3108,6 +3110,8 @@ dependencies = [
  "krilla",
  "laz",
  "openarchistudio-i18n",
+ "openarchistudio-oas",
+ "openarchistudio-objects",
  "proj4rs",
  "quick-xml",
  "rayon",
@@ -3163,6 +3167,26 @@ dependencies = [
  "proc-macro2",
  "syn 2.0.119",
  "tempfile",
+]
+
+[[package]]
+name = "openarchistudio-oas"
+version = "1.0.0-pre.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "openarchistudio-objects"
+version = "1.0.0-pre.1"
+dependencies = [
+ "flate2",
+ "openarchistudio-oas",
+ "roxmltree 0.21.3",
+ "serde",
+ "serde_json",
+ "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -3225,6 +3249,7 @@ dependencies = [
  "openarchistudio-core",
  "openarchistudio-cowork",
  "openarchistudio-i18n",
+ "openarchistudio-objects",
  "openarchistudio-plugin",
  "openarchistudio-pyaddins",
  "openarchistudio-update",

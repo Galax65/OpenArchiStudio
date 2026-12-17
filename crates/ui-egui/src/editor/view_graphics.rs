@@ -414,7 +414,7 @@ impl FamilyEditor {
     /// Why not, when nothing of it can be.
     pub(crate) fn hide_in_view(&mut self, category: bool) -> Result<(), &'static str> {
         if self.adaptive.is_some() {
-            return Err(msg!("an adaptive family's views hide for now only: use Temporary Hide/Isolate"));
+            return Err(msg!("Use Temporary Hide/Isolate in adaptive object views"));
         }
         let which = self.views.shown;
         let (forms, planes) = self.picked_elements();
@@ -423,7 +423,7 @@ impl FamilyEditor {
         }
         if category {
             if forms.is_empty() {
-                return Err(msg!("reference planes have no category to hide in a family's view: Hide Element hides each"));
+                return Err(msg!("Hide reference planes one at a time with Hide Element"));
             }
             let cat = self.forms_category();
             self.views.kept.hide_category(which, cat, true);

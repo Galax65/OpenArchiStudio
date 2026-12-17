@@ -209,6 +209,7 @@ fn text_parameter(name: &str) -> Parameter {
     Parameter {
         name: name.to_string(),
         kind: Kind::Text,
+        input: None,
         instance: true,
         value: json!(""),
         formula: None,

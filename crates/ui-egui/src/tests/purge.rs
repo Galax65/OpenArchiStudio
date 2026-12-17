@@ -46,7 +46,7 @@ fn purge_unused_lists_what_the_checked_kinds_would_take_out_and_takes_it_out_in_
     assert!(listed(&h) > 0 && h.state().purge_dialog.as_ref().is_some_and(|d| d.kinds[..2] == [true, true]));
     // Unchecking Types and Families takes everything off the list; a kind of its own puts some back.
     pick(&mut h, Role::CheckBox, "Types");
-    pick(&mut h, Role::CheckBox, "Families");
+    pick(&mut h, Role::CheckBox, "Objects");
     assert_eq!(listed(&h), 0);
     assert!(h.query_by_label("Nothing is unused.").is_some());
     assert!(purge_button(&h).is_some_and(|b| b.accesskit_node().is_disabled()), "nothing to purge: the button is greyed");

@@ -169,7 +169,7 @@ impl App {
             (None, Some(_)) => t("Project Units").to_string(),
             (None, None) => return None,
         };
-        Some(tf("{} changes the project now: not on Load into Project, and the family's Undo leaves it.", &[&title]))
+        Some(tf("{} updates the project immediately. Undo in the object editor does not affect the project.", &[&title]))
     }
 
     /// A dialog is open on the document shown: its keys are the dialog's.

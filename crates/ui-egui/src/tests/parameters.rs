@@ -234,7 +234,7 @@ fn a_table_is_exported_and_a_familys_parameters_are_transferred() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("Fire Rating") && !text.contains("Other"), "what's checked: {text}");
     press(&mut h, "Transfer");
-    h.get_by_role_and_label(Role::ComboBox, "Family").click();
+    h.get_by_role_and_label(Role::ComboBox, "Object").click();
     h.run();
     press(&mut h, "Aaa");
     pick(&mut h, Role::CheckBox, "Check Reach");
@@ -329,11 +329,11 @@ fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
     two_families(&mut h);
     h.state_mut().run("parameter", json!({"name": "Code", "kind": "text", "categories": ["component"]}));
     open(&mut h);
-    press(&mut h, "Families");
+    press(&mut h, "Objects");
     pick(&mut h, Role::CheckBox, "Check family Aaa");
     pick(&mut h, Role::CheckBox, "Check family Bbb");
     press(&mut h, "New Parameter");
-    press(&mut h, "Family Parameter");
+    press(&mut h, "Object Parameter");
     assert!(h.query_by_label("Families checked: 2   Parameters to create: 2").is_some());
     type_role(&mut h, Role::TextInput, "Name of Parameter 1", "Mark");
     type_role(&mut h, Role::TextInput, "Group of Mark", "Identity");
@@ -498,7 +498,7 @@ fn the_window_keeps_its_size_from_tab_to_tab_and_on_the_import_page() {
     open(&mut h);
     let close = |h: &Harness<BimApp>| h.get_by_role_and_label(Role::Button, "Close").rect();
     let first = close(&h);
-    for tab in ["Categories", "Families", "Transfer", "Dictionaries", "Parameters"] {
+    for tab in ["Categories", "Objects", "Transfer", "Dictionaries", "Parameters"] {
         press(&mut h, tab);
         for _ in 0..3 {
             h.run();
@@ -611,7 +611,7 @@ fn project_parameters_pages_in_three_looks() {
             h.render().unwrap().save(std::path::Path::new(&folder).join(format!("{page}-{name}.png"))).unwrap();
         };
         shot(&mut h, "dictionaries");
-        for tab in ["Parameters", "Categories", "Families", "Transfer"] {
+        for tab in ["Parameters", "Categories", "Objects", "Transfer"] {
             press(&mut h, tab);
             shot(&mut h, &tab.to_lowercase());
         }

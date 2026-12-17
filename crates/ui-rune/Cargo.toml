@@ -19,15 +19,18 @@ name = "openarchistudio"
 path = "src/main.rs"
 
 [features]
-# The readers the window is given, as openarchistudio-cli has them (its `default`, `rvt` and `dwg`). Revit's .rvt reader is ported from rvt-rs and
-# is Apache-2.0 only (docs/rvt-provenance.md), so a build without it, which keeps the repository's MIT OR Apache-2.0, is `--no-default-features`.
-default = ["rvt", "dwg"]
+# Use the same optional readers as the command line. The Apache-2.0 RVT
+# adapter (docs/rvt-provenance.md) is enabled explicitly.
+default = ["dwg", "archicad-live"]
+archicad = ["openarchistudio-objects/archicad"]
+archicad-live = ["archicad","openarchistudio-objects/live"]
 rvt = ["dep:openarchistudio-rvt"]
 # Reads DWG drawings in `import_cad`, through openarchistudio-dwg, which uses acadrust (MPL-2.0, unmodified; NOTICE).
 dwg = ["dep:openarchistudio-dwg"]
 
 [dependencies]
 openarchistudio-core = { path = "../core" }
+openarchistudio-objects = { path = "../object-library", default-features = false }
 # The readers: openarchistudio-core never depends on them (the fence in docs/rvt-provenance.md), and neither does anything but the programs that
 # hand them to a `Session` or a window.
 openarchistudio-rvt = { path = "../rvt", optional = true }

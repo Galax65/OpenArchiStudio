@@ -22,6 +22,8 @@ fn defines_origin_moves_the_insertion_point_and_leaves_the_forms_where_the_plane
     // Edge selected in the plan: its Properties' Defines Origin, ticked.
     click_family(&mut h, [-400.0, -1000.0, 0.0]);
     assert_eq!(editor(&h).selected_plane().map(|g| editor(&h).planes.iter().any(|p| p.guid == g && p.name == "Edge")), Some(true));
+    h.get_by_role_and_label(Role::CheckBox, "Defines Origin").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Defines Origin");
     let on: Vec<(String, bool)> = flags(&h).into_iter().filter(|(_, on)| *on).collect();
     assert_eq!(
@@ -36,10 +38,14 @@ fn defines_origin_moves_the_insertion_point_and_leaves_the_forms_where_the_plane
     view(&mut h, Some(Which::Elevation(Side::Front)));
     let front = around(&h, &pictures, [750.0, 0.0, 1000.0], 3);
     click_family(&mut h, [-1500.0, 0.0, 500.0]);
+    h.get_by_role_and_label(Role::CheckBox, "Defines Origin").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Defines Origin");
     assert_eq!(editor(&h).origin_mark(), Some([-400.0, 0.0, 500.0]));
     assert_eq!(around(&h, &pictures, [750.0, 0.0, 1000.0], 3), front);
     // Cleared, Ref. Level takes z back.
+    h.get_by_role_and_label(Role::CheckBox, "Defines Origin").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Defines Origin");
     assert_eq!(editor(&h).origin_mark(), Some([-400.0, 0.0, 0.0]));
     assert!(flags(&h).contains(&("Ref. Level".to_string(), true)));
@@ -94,10 +100,14 @@ fn the_insertion_point_is_marked_in_plans_elevations_and_3d() {
     h.run();
     view(&mut h, Some(Which::Plan));
     click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    h.get_by_role_and_label(Role::CheckBox, "Defines Origin").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Defines Origin");
     dump(&mut h, &folder, "plan-properties");
     view(&mut h, Some(Which::Elevation(Side::Front)));
     click_family(&mut h, [-1500.0, 0.0, 500.0]);
+    h.get_by_role_and_label(Role::CheckBox, "Defines Origin").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Defines Origin");
     dump(&mut h, &folder, "front-elevation");
     view(&mut h, None);

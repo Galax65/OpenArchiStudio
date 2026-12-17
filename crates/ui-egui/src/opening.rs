@@ -164,6 +164,9 @@ impl BimApp {
         match (answer, then) {
             (Ok((model, at, reply)), Then::Open { .. }) => {
                 self.session.reset_shared(model, at);
+                if reply["migration"]["save_copy"] == true {
+                    self.session.migration_source = Some(path.clone());
+                }
                 if crate::pln::is_pln(&path) {
                     self.session.mark_unsaved();
                 }

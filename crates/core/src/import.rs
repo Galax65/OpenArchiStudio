@@ -3442,7 +3442,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                     &mut skipped,
                     &mut seen,
                     id,
-                    "its outline changes from its base to its top, and the mass property set does not say how its corners pair up",
+                    "its outline changes from its base to its top, and OpenArchiStudio_Mass does not say how its corners pair up",
                 );
                 continue;
             }

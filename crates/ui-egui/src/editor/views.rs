@@ -2092,7 +2092,7 @@ impl FamilyEditor {
             }
             if let Some(g) = pick_plane(p) {
                 let Some(plane) = f.planes.iter().find(|q| q.guid == g && !q.datum()) else {
-                    return Some(Err(t("A datum stays where it is: offset a reference plane of the family's own.").to_string()));
+                    return Some(Err(t("Offset an object reference plane. The datum stays fixed.").to_string()));
                 };
                 return plane_trace(&c.staged, which, &plane.frame()).map(|t| Ok((Picked::Plane(g), t)));
             }
@@ -2215,7 +2215,7 @@ impl FamilyEditor {
                 p.anchor = anchor.map(|a| (which, a));
             }
             if let (Some(a), Some(h)) = (anchor, response.hover_pos()) {
-                let d = at_view(h) - a;
+                let d = paste_target(at_view(h), a, view.scale) - a;
                 let stroke = Stroke::new(1.5, crate::style::canvas_pal().accent.gamma_multiply(0.8));
                 for [p, q] in &ghost {
                     painter.line_segment([screen(at_view(*p) + d), screen(at_view(*q) + d)], stroke);
@@ -2469,7 +2469,8 @@ impl FamilyEditor {
             clicked_any = true;
             if self.views.pasting.is_some() {
                 // Paste following the pointer: the copies put where the click is, once the view is drawn.
-                paste_at = Some(q);
+                let anchor = self.views.pasting.as_ref().and_then(|p| p.anchor).filter(|(w, _)| *w == which);
+                paste_at = Some(anchor.map_or(q, |(_, a)| paste_target(q, a, view.scale)));
             } else if self.views.picking.is_some() {
                 // Pick a line: the reference line within the reach a plane's trace has.
                 let line = c.staged.line_at(which, q, 6.0 / view.scale.max(1e-9));
@@ -3080,6 +3081,14 @@ impl FamilyEditor {
         }
         problem.or_else(|| self.views.status.take())
     }
+}
+
+// The anchor is computed from a screen-space bounding box. A round trip
+// through f32 pixels can leave a tiny offset on an unchanged axis. Keep
+// that coordinate exact so a vertical paste preserves an x formula.
+fn paste_target(q: P2, anchor: P2, scale: f64) -> P2 {
+    let aligned = |v: f64, a: f64| if (v - a).abs() * scale < 0.01 { a } else { v };
+    P2(aligned(q.0, anchor.0), aligned(q.1, anchor.1))
 }
 
 /// The planes' traces and the reference lines, symbols' lines and forms' edges a Modify tool's or a drag's points snap to,

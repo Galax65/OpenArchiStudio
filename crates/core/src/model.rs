@@ -282,7 +282,9 @@ pub const MAX_SLOPE: f64 = 75.0;
 /// each wall as it says (`RoomArea::Wall`) with the last uniform setting in `Model::room_area_default`; a build that reads up
 /// to 21 would refuse `By Wall` and leave the wall's field out. A file of 21 needs the step in `Model::migrate`.
 /// 23: Russian ("ru") is a project language. Older readers cannot deserialize it.
-pub const FORMAT: u32 = 23;
+/// 24: identified library objects can override variant defaults at a placement.
+/// Older readers would reject these settings or draw the unmodified variant.
+pub const FORMAT: u32 = 24;
 /// How far past the model a level reaches without an extent of its own, mm.
 pub const LEVEL_PAST: f64 = 1000.0;
 
@@ -5854,6 +5856,9 @@ pub struct Model {
     /// Its families, by name: what components place.
     #[serde(default)]
     pub families: Shared<BTreeMap<String, Family>>,
+    /// Only in compact files. Expanded before the model enters a session.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub catalog_refs: BTreeMap<String, crate::library::CatalogReference>,
     /// Its project parameters, by name: values each element of their categories may have.
     #[serde(default)]
     pub parameters: BTreeMap<String, ProjectParameter>,
@@ -6594,6 +6599,7 @@ impl Model {
             clouds: BTreeMap::new(),
             cads: BTreeMap::new(),
             families: BTreeMap::new().into(),
+            catalog_refs: BTreeMap::new(),
             parameters: BTreeMap::new(),
             dictionaries: BTreeMap::new(),
             classification: Default::default(),
@@ -6751,7 +6757,7 @@ impl Model {
             };
             m.materials.insert(language.word(name).into(), material);
         }
-        m.families = crate::family::library(language).into();
+        m.families = crate::library::starter_catalog(language).objects.clone();
         for (n, t) in [("Generic - 200mm", 200.0), ("Interior - 100mm", 100.0)] {
             m.types.wall.insert(n.into(), WallType { thickness: t, layers: Vec::new(), curtain: None, framing: None });
         }
@@ -7033,12 +7039,12 @@ impl Model {
         Ok(())
     }
 
-    /// Whether the values `params` give an element of family `name` are its instance parameters' own: what the
-    /// element sets of the family are instance parameters, none worked out by a formula, materials in the library.
+    /// Placements can supply independent inputs and override editable variant defaults.
+    /// Both follow the same value, material and geometry checks.
     fn family_values_ok(&self, who: &str, name: &str, f: &Family, params: &BTreeMap<String, serde_json::Value>) -> Result<(), String> {
         for (k, v) in params {
             let Some(p) = f.parameters.iter().find(|p| p.name == *k) else { continue };
-            if !p.instance {
+            if !p.instance && (!f.allows_overrides() || p.kind == crate::family::Kind::FamilyType) {
                 return Err(format!("{who}: `{k}` is a type parameter of `{name}`; change it in its type, with `family`"));
             }
             if let Some(f) = p.driven() {
@@ -7362,16 +7368,21 @@ impl Model {
     /// [`Model::read`], stopped with an error, before it takes more, when the process has allocated past `budget`
     /// (`memory.rs`): the values, then each element, are checked as they are read.
     pub fn read_within(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
-        if let Some(read) = Model::read_on_every_core(text, budget)? {
-            return Ok(read);
-        }
-        Model::read_whole(text, budget)
+        Self::read_versioned(text, budget).map(|(model, omitted, _)| (model, omitted))
+    }
+
+    /// Keep the original version for the first-save decision, without parsing a large project twice.
+    pub(crate) fn read_versioned(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>, u32), String> {
+        let parts = if let Some(parts) = Self::read_parts(text, budget)? { parts } else { Self::whole_parts(text, budget)? };
+        let version = parts.0.format;
+        Self::after_read(parts, budget).map(|(model, omitted)| (model, omitted, version))
     }
 
     /// [`Model::read_within`] with the elements read on every core: each one strictly, and only one that fails that looked into
     /// for what this version doesn't know, as [`Model::read_whole`] looks into all of them. None where the file is one the
     /// whole read must take (from before pens, of a newer format, not an object, or with an element that fails even so), so its
     /// error, and what it leaves out, are what they always were. The other way is the oracle (`a_file_read_on_every_core_..`).
+    #[cfg(test)]
     pub(crate) fn read_on_every_core(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
         Self::read_parts(text, budget)?.map(|parts| Self::after_read(parts, budget)).transpose()
     }
@@ -7462,7 +7473,11 @@ impl Model {
     }
 
     /// [`Model::read_within`] the way it always was: the whole file as JSON values, every element looked into.
+    #[cfg(test)]
     pub(crate) fn read_whole(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
+        Self::after_read(Self::whole_parts(text, budget)?, budget)
+    }
+    fn whole_parts(text: &str, budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
         use crate::lenient;
         use serde_json::Value;
         if let Some(p) = budget.progress() {
@@ -7499,8 +7514,7 @@ impl Model {
         if let Value::Object(o) = &mut v {
             o.insert("elements".into(), elements);
         }
-        let read = Model::read_rest(&mut v, left_out, budget)?;
-        Model::after_read(read, budget)
+        Model::read_rest(&mut v, left_out, budget)
     }
 
     /// A model of what file `v` holds but its elements, kept as they are (the whole read's, or none, the elements being read on
@@ -7577,6 +7591,7 @@ impl Model {
     /// A model just read brought up to this version, with what can't stand in it left out.
     fn after_read((mut m, mut left_out): (Model, Vec<String>), budget: &crate::memory::Budget) -> Result<(Model, Vec<String>), String> {
         let was = m.format;
+        m.restore_catalog(&mut left_out)?;
         m.migrate();
         m.names_from_file();
         // A detail group of a file of 20 had no members of its own, its type's being drawn in its place (FORMAT 21, with model
@@ -7900,6 +7915,7 @@ impl Model {
             }
         }
         // 22 to 23: no conversion. Existing names and the project's language stay as saved.
+        // 23 to 24: all placements already inherit the variant unless a value is explicitly present.
         self.format = FORMAT;
     }
 
@@ -8939,6 +8955,42 @@ impl Model {
             return (o.offset, o.sill);
         }
         (o.offset - x, o.sill - z)
+    }
+
+    /// Horizontal space at the proposed centre and elevation, including both
+    /// wall ends. Stacked openings occupy disjoint height intervals. This is
+    /// a preview aid; the transaction still checks the exact cut and host.
+    pub fn opening_clearance(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Option<Id>)> {
+        let e = self.elements.get(id)?;
+        let (Element::Door(o) | Element::Window(o)) = e else { return None };
+        let wall = self.wall(o.host)?;
+        let (offset, z) = self.opening_middle(o);
+        let middle = offset + shift;
+        let bottom = self.own_base(wall) + z + (sill.unwrap_or(o.sill) - o.sill);
+        let top = bottom
+            + match height {
+                Some(h) => h,
+                None => self.opening_type(e)?.height,
+            };
+        let mut space = middle.min(walls::Axis::of(wall).length() - middle);
+        let mut limit = None;
+        for &other in self.wall_index().openings(o.host) {
+            if other == id {
+                continue;
+            }
+            let e = self.elements.get(other)?;
+            let (Element::Door(opening) | Element::Window(opening)) = e else { continue };
+            let hole = walls::hole(self, wall, e, opening)?;
+            if hole.top <= bottom + TOL || top <= hole.bottom + TOL {
+                continue;
+            }
+            let gap = (middle - hole.s1).max(hole.s0 - middle);
+            if gap < space {
+                space = gap;
+                limit = Some(other);
+            }
+        }
+        Some((2. * space.max(0.), limit))
     }
 
     /// A door's or window's family's solids and the lines its plan draws, in the family's own axes, turned out with
@@ -14978,6 +15030,7 @@ impl Model {
             clouds,
             cads,
             families,
+            catalog_refs,
             parameters,
             dictionaries,
             parameter_map,
@@ -15053,6 +15106,7 @@ impl Model {
             && *clouds == o.clouds
             && *cads == o.cads
             && *families == o.families
+            && *catalog_refs == o.catalog_refs
             && *parameters == o.parameters
             && *dictionaries == o.dictionaries
             && *parameter_map == o.parameter_map

@@ -624,7 +624,7 @@ impl RampDraft {
         tb.check_about(
             t("Solid to Level"),
             &mut self.solid,
-            t("Solid all the way down to its level, as Revit's Shape: Solid. Off, it is a slab of the layers above under its slope."),
+            t("Fill the solid down to its level. Turn this off to use the slab layers beneath the slope."),
         );
         let materials: Vec<String> = std::iter::once(String::new()).chain(m.materials.keys().cloned()).collect();
         tb.pick(t("Solid Material"), &mut self.material, &materials);

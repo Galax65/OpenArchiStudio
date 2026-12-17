@@ -1,0 +1,955 @@
+//! The architect's linked-variant and individual editing workflows.
+use openarchistudio_core::{element_json, engine::Session, model::Model};
+use serde_json::json;
+
+#[test]
+fn twelve_tables_keep_identity_and_only_the_chosen_one_changes() {
+    for (key, variant, width) in [("oas.table", "1200 x 800", 1200.), ("oas.studio-table", "1400 × 700", 1400.)] {
+        let mut s = Session::new();
+        let name = s.model.library_key(key).unwrap().unwrap().to_owned();
+        let ids: Vec<_> = (0..12)
+            .map(|i| {
+                let placed = s.execute("object_place", &json!({"object":key,"variant":variant,"at":[i*2200,0]})).unwrap();
+                placed["id"].as_u64().unwrap()
+            })
+            .collect();
+        let before = s.model.to_json().unwrap();
+        let count = s.model.families[&name].types.len();
+        let id = ids[0];
+        let guid = s.model.guid(id);
+        s.execute("object_edit", &json!({"id":id,"values":{"Width":1500}})).unwrap();
+        assert_eq!(s.model.families[&name].types.len(), count);
+        assert_eq!(s.model.guid(id), guid);
+        let (back, skipped) = Model::read(&s.model.to_json().unwrap()).unwrap();
+        assert!(skipped.is_empty());
+        for (i, &item) in ids.iter().enumerate() {
+            let state = element_json(&back, item);
+            assert_eq!(state["type"], variant);
+            assert_eq!(state["values"]["Width"], if i == 0 { 1500.0 } else { width });
+        }
+        if key == "oas.studio-table" {
+            let schedule = s.execute("schedule", &json!({"category":"component","fields":["Width"]})).unwrap();
+            let rows = schedule["rows"].as_array().unwrap();
+            assert_eq!(rows.len(), 12);
+            assert_eq!(rows.iter().filter(|row| row[0].as_f64() == Some(1500.)).count(), 1);
+            let text = openarchistudio_core::ifc::export(&back);
+            assert_eq!(text.matches("=IFCFURNITURE(").count(), 12);
+            // The studio top is centred on the insertion point and 700 mm deep.
+            let tops = || text.lines().filter(|s| s.contains("=IFCCARTESIANPOINTLIST3D("));
+            assert_eq!(tops().filter(|s| s.contains("(750.,350.,740.)")).count(), 1);
+            assert_eq!(tops().filter(|s| s.contains("(700.,350.,740.)")).count(), 11);
+        }
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(s.model.to_json().unwrap(), before);
+        s.execute("redo", &json!({})).unwrap();
+        let impact = s.execute("object_info", &json!({"id":id})).unwrap();
+        assert_eq!(impact["linked"], 12);
+        assert_eq!(impact["overridden"]["Width"], 1);
+        s.execute("object_edit", &json!({"id":id,"shared":true,"values":{"Width":1350}})).unwrap();
+        assert_eq!(element_json(&s.model, id)["values"]["Width"], 1500.0);
+        assert_eq!(element_json(&s.model, ids[1])["values"]["Width"], 1350.0);
+        s.execute("object_edit", &json!({"id":id,"values":{"Width":null}})).unwrap();
+        assert_eq!(element_json(&s.model, id)["values"]["Width"], 1350.0);
+        assert!(s.model.elements.get(id).unwrap().params().unwrap().get("Width").is_none());
+        s.execute("object_edit", &json!({"id":id,"values":{"Width":1620}})).unwrap();
+        s.execute("object_edit", &json!({"id":id,"save_as":"Conference"})).unwrap();
+        assert_eq!(s.model.families[&name].types.len(), count + 1);
+        assert_eq!(element_json(&s.model, id)["type"], "Conference");
+        assert_eq!(element_json(&s.model, id)["values"]["Width"], 1620.0);
+        assert!(s.model.elements.get(id).unwrap().params().unwrap().get("Width").is_none());
+        let saved = s.model.to_json().unwrap();
+        for invalid in
+            [json!({"id":id,"values":{"Width":"bad"}}), json!({"id":id,"save_as":"Conference"}), json!({"id":id,"values":{"Typo":15}})]
+        {
+            assert!(s.execute("object_edit", &invalid).is_err());
+            assert_eq!(s.model.to_json().unwrap(), saved);
+        }
+    }
+}
+
+#[test]
+fn window_overrides_resize_the_wall_cut_schedule_and_ifc_without_new_types() {
+    for (window, variant, transom, original, door_key, door_variant) in [
+        ("oas.divided-window-2x1", "1200 x 1500", "Top Transom Height", 1200., "oas.single-door", "900 x 2100"),
+        ("oas.transom-window", "1500 × 1700", "Transom", 1500., "oas.rebated-door", "900 × 2100"),
+    ] {
+        let changed = original + 300.;
+        let mut s = Session::new();
+        let wall = s.execute("wall", &json!({"points":[[0,0],[40000,0]]})).unwrap()["ids"][0].clone();
+        let ids: Vec<_> = (0..12)
+            .map(|i| {
+                s.execute(
+                    "object_place",
+                    &json!({"object":window,"variant":variant,"wall":wall,
+            "offset":2000+i*3000,"sill":800,"values":{(transom):300}}),
+                )
+                .unwrap()["id"]
+                    .as_u64()
+                    .unwrap()
+            })
+            .collect();
+        let first = ids[0];
+        let g = s.model.guid(first);
+        s.execute("object_edit", &json!({"id":g,"values":{"Width":changed}})).unwrap();
+        for (i, &id) in ids.iter().enumerate() {
+            let e = s.model.elements.get(id).unwrap();
+            let size = s.model.opening_dims(e).unwrap();
+            assert_eq!(size.width, if i == 0 { changed } else { original });
+            assert_eq!(e.family().unwrap().1, variant);
+            assert_eq!(e.params().unwrap()[transom], 300);
+            assert!(s.model.opening_hole(e, 1200.).is_some());
+        }
+        let schedule = s.execute("schedule", &json!({"category":"window","fields":["Width","Height"]})).unwrap();
+        let rows = schedule["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 12);
+        assert_eq!(rows.iter().filter(|row| row[0].as_f64() == Some(changed)).count(), 1);
+        let text = openarchistudio_core::ifc::export(&s.model);
+        let widths: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("IFCWINDOW("))
+            .filter_map(|line| line.split(',').nth(9)?.parse::<f64>().ok())
+            .collect();
+        assert_eq!(widths.len(), 12);
+        assert_eq!(widths.iter().filter(|value| **value == changed).count(), 1);
+        assert_eq!(widths.iter().filter(|value| **value == original).count(), 11);
+        assert_eq!(text.matches("IFCRELFILLSELEMENT(").count(), 12);
+        assert_eq!(text.matches("IFCRELVOIDSELEMENT(").count(), 12);
+        let before = s.model.to_json().unwrap();
+        assert!(s.execute("object_edit", &json!({"id":first,"values":{"Width":7500}})).is_err());
+        assert_eq!(s.model.to_json().unwrap(), before);
+        let door = s
+            .execute(
+                "object_place",
+                &json!({"object":door_key,"variant":door_variant,
+        "wall":wall,"offset":38000,"flip_hand":true,"values":{"Width":1050}}),
+            )
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let (back, skipped) = Model::read(&s.model.to_json().unwrap()).unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(back.opening_dims(back.elements.get(door).unwrap()).unwrap().width, 1050.);
+        assert_eq!(back.opening_dims(back.elements.get(first).unwrap()).unwrap().width, changed);
+        assert_eq!(back.guid(first), g);
+    }
+}
+
+#[test]
+fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Studio.oaslib");
+    let source = dir.path().join("Shelf.oas");
+    let mut s = Session::new();
+    s.execute("material", &json!({"name":"Studio ash","color":"#bba084"})).unwrap();
+    s.execute(
+        "family",
+        &json!({"name":"Shelf","library_id":"studio.shelf","category":"furniture","types":{"90":{}},
+        "forms":[{"profile":[[0,0],[900,0],[900,300],[0,300]],"to":18,"material":"Studio ash"}]}),
+    )
+    .unwrap();
+    s.execute("object_export", &json!({"objects":["studio.shelf"],"path":source})).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    assert_eq!(v["oas"], 1);
+    assert_eq!(v["id"], "studio.shelf");
+    assert_eq!(v["body"][0]["material"], "Studio ash");
+    s.execute("object_export", &json!({"objects":["Shelf","oas.table"],"path":path,"origin":"Local studio"})).unwrap();
+    let mut other = Session::new();
+    other.object_reader = Some(openarchistudio_objects::read_sources);
+    let params = json!({"paths":[path]});
+    let report = other.execute("library_scan", &params).unwrap();
+    assert_eq!(report["totals"]["converted"], 2);
+    assert!(report.get("materials").is_none());
+    assert_eq!(report["packages"]["Studio.oaslib"]["origin"], "Local studio");
+    let response = other.execute("library_import", &params).unwrap();
+    assert_eq!(response["loaded"], json!(["Shelf"]));
+    assert_eq!(other.model.materials["Studio ash"], s.model.materials["Studio ash"]);
+    assert_eq!(other.model.families["Shelf"], s.model.families["Shelf"]);
+    other.execute("undo", &json!({})).unwrap();
+    assert!(!other.model.materials.contains_key("Studio ash"));
+    assert!(!other.model.families.contains_key("Shelf"));
+    other.execute("material", &json!({"name":"Studio ash","color":"#889977"})).unwrap();
+    assert!(other.execute("library_import", &params).unwrap_err().contains("conflicting material"));
+    assert!(!other.model.families.contains_key("Shelf"));
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[50] ^= 0x40;
+    std::fs::write(&path, bytes).unwrap();
+    assert!(other.execute("library_scan", &params).is_err());
+}
+
+#[test]
+fn starter_objects_have_stable_fields_limits_and_rebuild_from_project_data() {
+    let mut s = Session::new();
+    for key in ["oas.studio-table", "oas.shelf", "oas.rebated-door", "oas.transom-window"] {
+        let name = s.model.library_key(key).unwrap().unwrap();
+        let f = &s.model.families[name];
+        assert_eq!(f.library_id, key);
+        f.check(&|n| s.model.materials.contains_key(n)).unwrap();
+        for variant in f.types.keys() {
+            let vals = f.values(variant, &Default::default()).unwrap();
+            assert!(!f.pieces(&vals).unwrap().is_empty());
+            if f.category.hosted() {
+                assert!(!f.marks(&vals).unwrap().is_empty())
+            }
+        }
+    }
+    let id =
+        s.execute("object_place", &json!({"object":"oas.shelf","at":[0,0],"values":{"width":1450,"thickness":22}})).unwrap()["id"].clone();
+    assert!(s.execute("object_edit", &json!({"id":id,"values":{"thickness":19}})).is_err());
+    assert!(s.execute("object_edit", &json!({"id":id,"values":{"width":1801}})).is_err());
+    assert!(s.execute("object_edit", &json!({"id":id,"values":{"Width":900,"width":1200}})).is_err());
+    assert_eq!(s.execute("object_info", &json!({"id":id})).unwrap()["local"]["Width"], 1450);
+    let (model, warnings) = Model::read(&s.model.to_json().unwrap()).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(model.families["Wall Shelf"], s.model.families["Wall Shelf"]);
+}
+
+#[test]
+fn gdl_translates_parameters_macro_returns_arrays_and_visibility_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    // Original scripts. CR-only lines are common in binary library parts.
+    let part = r#"<Symbol MainGUID="5d066331-1f3a-46ec-8d85-af1a69fd19a4" IsPlaceable="true">
+        <Parameters><Length Name="A"><Value>1.2</Value></Length><Length Name="B"><Value>0.6</Value></Length></Parameters>
+        <Script_1D><![CDATA[
+        dim spans[2]
+        for i = 1 to 2
+            spans[i] = A / 2
+        next i
+        ]]></Script_1D>
+        <Script_3D><![CDATA[
+        dim names[2]
+        names[1] = `Leg` : names[2] = "Spare:1"
+        labels = names
+        partName = labels[1]
+        CALL partName, PARAMETERS ALL side=spans[1], depth=B RETURNED_PARAMETERS dimensions, missingOutput
+        dim rest[]
+        call "Spacing" parameters pitch=A / 2 returned_parameters head, rest
+        if A > 1 & \
+          (labels[2] = "Spare:1" | 1 = 0) then
+          addx dimensions[1]
+          gosub "Slab"
+          del 1
+        endif
+        end
+        "Slab":
+          if bittest(5,2) then
+            if missingOutput = 0 and vardim1(rest) = 2 and rest[1] = "end" then
+                put spans[min(2, max(1,vardim1(spans)))] + rest[2] - head, B, 0.04
+            endif
+            block get(nsp)
+          endif
+        return
+        ]]></Script_3D><Script_2D>rect2 0,0,A,B</Script_2D></Symbol>"#;
+    let leg = r#"<Symbol IsPlaceable="false"><Script_3D>block side, depth, 0.04
+        dim sizes[1]
+        sizes[1]=side
+        end sizes</Script_3D></Symbol>"#;
+    std::fs::write(dir.path().join("Leg.xml"), leg).unwrap();
+    let spacing = r#"<Symbol IsPlaceable="false"><Script_3D>put pitch
+        dim tags[], distances[1]
+        tags[1]="end"
+        distances[1]=get(nsp)
+        exit pitch, tags, distances</Script_3D></Symbol>"#;
+    std::fs::write(dir.path().join("Spacing.xml"), spacing).unwrap();
+    std::fs::write(dir.path().join("Platform.xml"), part).unwrap();
+    // Both representations are delegated by master scripts. The branch
+    // only writes one field, even when the scope already holds 520 cells.
+    let panel = r#"<Symbol IsPlaceable="true">
+        <Parameters><Length Name="A"><Value>1.2</Value></Length></Parameters>
+        <Script_1D>call "PanelViews" parameters all</Script_1D></Symbol>"#;
+    let views = r#"<Symbol IsPlaceable="false"><Script_1D><![CDATA[
+        dim grid[520]
+        for i = 1 to 520
+            grid[i] = i / 1000
+        next i
+        dict layout, snapshot
+        layout.slats[1].size = A
+        layout.note = "pine"
+        snapshot = layout
+        dict old
+        old.stale = 1
+        dict old
+        if haskey(old.stale) then end
+        if A > 1 then
+            if A > 1.4 then
+                layout.slats[1].size = A / 3
+            else
+                layout.slats[1].size = A / 2
+            endif
+        endif
+        if haskey(snapshot.slats) and vardim1(snapshot.slats) = 1 and snapshot.note = "pine" then
+            if glob_script_type = 3 then
+                dest = round_int(99.5)
+                if int(-1.25) = -2 and fra(-1.25) = 0.75 then gosub dest
+            else
+                rect2 0,0,layout.slats[1].size,round_int(grid[520]*1000)/1000
+            endif
+        endif
+        end
+        100:
+        brick snapshot.slats[1].size,grid[520],-layout.slats[1].size
+        return
+        ]]></Script_1D></Symbol>"#;
+    std::fs::write(dir.path().join("Panel.xml"), panel).unwrap();
+    std::fs::write(dir.path().join("PanelViews.xml"), views).unwrap();
+    std::fs::write(dir.path().join("Broken.gdl"), "block 1, missing, 1").unwrap();
+    std::fs::write(dir.path().join("Damaged.lcf"), b"truncated").unwrap();
+    std::fs::write(dir.path().join("Two.gdl"), "! test\rblock 1, 1, 1\raddz 1\rblock 1, 1, 1").unwrap();
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    let params = json!({"paths":[dir.path()]});
+    let report = s.execute("library_scan", &params).unwrap();
+    assert_eq!(report["totals"], json!({"converted":3,"dependency":3,"unsupported":2}), "{}", report["entries"]);
+    assert_eq!(report["summary"]["failed"], 1);
+    assert!(!s.model.families.contains_key("Platform"));
+    s.execute("library_import", &params).unwrap();
+    assert_eq!(s.model.families["Two"].forms.len(), 2);
+    let panel = &s.model.families["Panel"];
+    for (width, edge) in [(700, 700.), (1200, 600.), (1500, 500.)] {
+        let values = panel.values("Standard", &std::collections::BTreeMap::from([("Width".to_owned(), json!(width))])).unwrap();
+        let pieces = panel.pieces(&values).unwrap();
+        assert_eq!(pieces.len(), 1);
+        let bottom = pieces[0].tris.iter().flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        assert!((bottom + edge).abs() < 1e-6);
+        let marks = panel.marks(&values).unwrap();
+        assert!(
+            matches!(marks.as_slice(), [openarchistudio_core::family::Mark::Line(p)] if (p[1].0 - edge).abs() < 1e-6),
+            "requested {width}, resolved {values:?}, got {marks:?}"
+        );
+    }
+    let f = &s.model.families["Platform"];
+    let values = f.values("Standard", &Default::default()).unwrap();
+    let marks = f.marks(&values).unwrap();
+    assert!(matches!(marks.as_slice(), [openarchistudio_core::family::Mark::Line(p)] if p.len() == 5 && p.first() == p.last()));
+    assert_eq!(f.pieces(&values).unwrap().len(), 2);
+    let values = f.values("Standard", &std::collections::BTreeMap::from([("Width".to_owned(), json!(700))])).unwrap();
+    assert_eq!(f.pieces(&values).unwrap().len(), 1);
+    let id = s.execute("object_place", &json!({"object":"Platform","at":[0,0],"values":{"Width":1500}})).unwrap()["id"].clone();
+    assert_eq!(s.execute("object_info", &json!({"id":id})).unwrap()["local"]["Width"], 1500);
+}
+
+#[test]
+fn replace_in_one_step_uses_source_identity_and_retains_dimensions() {
+    let mut s = Session::new();
+    let source = "0ec2c5bd-3637-4c45-87df-826c8bd94f03";
+    for (name, key, field) in [("Recovered", format!("pln.{source}.0000"), "Width"), ("Actual", format!("gsm.{source}"), "Span")] {
+        s.execute(
+            "family",
+            &json!({"name":name,"library_id":key,"types":{"Base":{}},
+            "parameters":[{"name":field,"value":800,"input":{"id":"width","role":"width"}}],
+            "forms":[{"profile":[[0,0],[field,0],[field,300],[0,300]],"to":40}]}),
+        )
+        .unwrap();
+    }
+    let ids: Vec<_> = (0..2)
+        .map(|i| {
+            s.execute("object_place", &json!({"object":"Recovered","at":[i*2000,0],"values":{"width":900+i*100}})).unwrap()["id"].clone()
+        })
+        .collect();
+    let before = s.model.to_json().unwrap();
+    let preview = s.execute("object_replace", &json!({"ids":ids})).unwrap();
+    assert_eq!(preview["changes"][0]["edit"]["values"]["Span"], 900);
+    assert_eq!(s.model.to_json().unwrap(), before);
+    s.execute("object_replace", &json!({"ids":ids,"apply":true})).unwrap();
+    for (i, id) in ids.iter().enumerate() {
+        let current = s.execute("object_info", &json!({"id":id})).unwrap();
+        assert_eq!(current["object"], "Actual");
+        assert_eq!(current["local"]["Span"], 900 + i * 100);
+    }
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.to_json().unwrap(), before);
+}
+
+#[test]
+fn the_first_save_of_an_old_or_incomplete_project_preserves_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Session::new();
+    for version in [23, 24] {
+        let path = dir.path().join(format!("old{version}.arch"));
+        let copy = dir.path().join(format!("copy{version}.arch"));
+        let mut data: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
+        data["format"] = json!(version);
+        if version == 24 {
+            data["unknown_object_settings"] = json!({"retained_in_original":1});
+        }
+        let bytes = serde_json::to_vec(&data).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let reply = s.execute("open", &json!({"path":path})).unwrap();
+        assert_eq!(reply["migration"]["from"], version);
+        assert!(s.execute("save", &json!({})).is_err());
+        assert!(s.execute("save", &json!({"path":path})).is_err());
+        s.execute("save", &json!({"path":copy})).unwrap();
+        s.execute("save", &json!({})).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(s.execute("open", &json!({"path":copy})).unwrap().get("migration").is_none());
+    }
+}
+
+/// An original single-block WW45 part in a single-file GLCF, with no vendor content.
+fn single_block_library() -> Vec<u8> {
+    let source = b"block 1, 0.6, 0.03";
+    let len = (16 + source.len()) as u32;
+    let mut gsm = vec![0u8; 160];
+    gsm[..4].copy_from_slice(b"WW\x2d\0");
+    gsm[36] = 1;
+    gsm[40..44].copy_from_slice(b"BMYS");
+    gsm[48..52].copy_from_slice(b"DAEH");
+    gsm[52] = 128;
+    gsm[56] = 16;
+    gsm[72] = 1;
+    gsm[88] = 2;
+    gsm[104] = 1;
+    for i in [128, 144] {
+        gsm[i..i + 4].copy_from_slice(b"CSD3");
+        gsm[i + 8..i + 12].copy_from_slice(&len.to_le_bytes());
+    }
+    gsm[132] = 144;
+    gsm.extend(source);
+    let name = "Плита.gsm".encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>();
+    let mut lcf = vec![0u8; 44 + 20 + 56 + 12];
+    lcf[..4].copy_from_slice(b"GLCF");
+    lcf[9] = 1;
+    lcf[24..28].copy_from_slice(b"MAIN");
+    lcf[39] = 1;
+    lcf[44..48].copy_from_slice(b"FILE");
+    lcf[71] = 56;
+    lcf[75] = (12 + name.len()) as u8;
+    lcf[108..112].copy_from_slice(&(gsm.len() as u32).to_be_bytes());
+    lcf[131] = (name.len() / 2) as u8;
+    lcf.extend(name);
+    lcf.extend(gsm);
+    let bytes = lcf.len() as u32;
+    lcf[40..44].copy_from_slice(&(bytes - 24).to_be_bytes());
+    lcf[60..64].copy_from_slice(&(bytes - 44).to_be_bytes());
+    lcf
+}
+
+#[test]
+fn packages_resolve_dependencies_and_keep_the_same_gsm_in_a_folder_or_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("base");
+    std::fs::create_dir(&folder).unwrap();
+    let info = r#"<Package packageID="base" version="28" subVersion="3"><LCFPath lcfPath="example.lcf"/></Package>"#;
+    std::fs::write(folder.join("package.info"), info).unwrap();
+    let lcf = single_block_library();
+    std::fs::write(folder.join("example.lcf"), &lcf).unwrap();
+    let archive = dir.path().join("parts.libpack");
+    let bytes = openarchistudio_core::project_file::zip_files(&[
+        ("package.info",br#"<Package packageID="extra"><Dependency packageID="base" minSubVersion="3"/><LCFPath lcfPath="example.lcf"/><LocDataPath>loc.info</LocDataPath></Package>"#,true),
+        ("loc.info",b"<Localization><MappingDefinitions>definitions.json</MappingDefinitions></Localization>",true),
+        ("definitions.json",b"{}",true),
+        ("example.lcf",&lcf,true),
+    ]).unwrap();
+    std::fs::write(&archive, bytes).unwrap();
+    let read = |paths: &[std::path::PathBuf]| openarchistudio_objects::read_sources(paths, &serde_json::Value::Null, &|| false).unwrap();
+    let single = read(std::slice::from_ref(&archive));
+    assert_eq!(single["packages"]["parts.libpack"]["dependencies"][0]["resolved"], false);
+    let subset =
+        |ids: serde_json::Value| openarchistudio_objects::read_sources(std::slice::from_ref(&archive), &json!({"guids":ids}), &|| false);
+    assert_eq!(subset(json!([single["entries"][0]["guid"]])).unwrap(), single);
+    let empty = subset(json!([])).unwrap();
+    assert_eq!(empty["summary"], single["summary"]);
+    assert_eq!(empty["entries"], json!([]));
+    assert!(subset(json!(["bad id"])).is_err());
+    let both = read(&[folder.clone(), archive]);
+    assert_eq!(both["packages"]["parts.libpack"]["dependencies"][0]["resolved"], true);
+    assert_eq!(both["packages"]["parts.libpack"]["tables"][0]["path"], "definitions.json");
+    assert_eq!(both["totals"], json!({"converted":1,"partial":1}), "{both}");
+    assert_eq!(both["entries"][0]["definition"]["forms"], both["entries"][1]["definition"]["forms"]);
+    assert_eq!(both["entries"][0]["definition"]["forms"].as_array().unwrap().len(), 1);
+    std::fs::write(folder.join("package.info"), info.replace("example.lcf", "../untrusted.lcf")).unwrap();
+    assert!(openarchistudio_objects::inspect(&folder, &|| false).is_err());
+    let mut broken = lcf;
+    broken.truncate(140);
+    let path = dir.path().join("broken.lcf");
+    std::fs::write(&path, broken).unwrap();
+    assert!(openarchistudio_objects::inspect(&path, &|| false).is_err());
+}
+
+#[test]
+fn compact_archive_embeds_placed_and_customized_objects_and_restores_every_part_id() {
+    let mut s = Session::new();
+    s.execute("object_place", &json!({"object":"oas.studio-table","at":[0,0]})).unwrap();
+    let size = s.model.families["Wall Shelf"].types.keys().next().unwrap().clone();
+    s.execute("object_edit", &json!({"object":"oas.shelf","variant":size,"values":{"width":1450},"shared":true})).unwrap();
+    let text = s.model.to_archive_json().unwrap();
+    let mut data: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(data["families"]["Studio Table"].is_object());
+    assert!(data["families"]["Wall Shelf"].is_object());
+    assert!(data["families"]["Chair"].is_null());
+    assert_eq!(data["catalog_refs"]["Chair"]["id"], "oas.chair");
+    assert!(text.len() < s.model.to_json().unwrap().len());
+    let (restored, omitted) = Model::read(&text).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    assert_eq!(s.model.to_json().unwrap(), restored.to_json().unwrap());
+    data["catalog_refs"]["Chair"]["revision"] = json!("unknown");
+    let (missing, omitted) = Model::read(&data.to_string()).unwrap();
+    assert!(omitted.iter().any(|e| e.contains("Chair")));
+    assert!(!missing.families.contains_key("Chair"));
+}
+
+#[test]
+fn additional_catalog_places_a_sheet_marker_adaptive_panel_and_site_objects() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/object-library/catalog");
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    let params = json!({"paths":[source]});
+    let imported = s.execute("library_import", &params).unwrap();
+    assert_eq!(imported["totals"], json!({"converted":9}));
+    s.execute("sheet", &json!({"number":"S10","name":"Courtyard"})).unwrap();
+    let frame = s.execute("object_place", &json!({"object":"oas.drawing-frame","variant":"A3","sheet":"S10"})).unwrap();
+    assert!(frame["id"].is_number());
+    let card = s.execute("object_place", &json!({"object":"oas.room-card","sheet":"S10","at":[55,48],"values":{"Name":"Hall"}})).unwrap();
+    s.execute("object_edit", &json!({"id":card["id"],"values":{"Name":"Studio 01"}})).unwrap();
+    assert_eq!(s.execute("object_info", &json!({"id":card["id"]})).unwrap()["local"]["Name"], "Studio 01");
+    s.execute("object_place", &json!({"object":"oas.axis-tag","sheet":"S10","at":[30,48],"values":{"Code":"D4"}})).unwrap();
+    let frame = json!({"frames":{"1":{"origin":[0,0,50]},"2":{"origin":[1500,0,50]},"3":{"origin":[1500,0,900]},"4":{"origin":[0,0,900]}}});
+    let placed = s.execute("object_place", &json!({"object":"oas.guard-panel","at":[0,0],"adaptive":frame})).unwrap();
+    assert_eq!(s.execute("object_info", &json!({"id":placed["id"]})).unwrap()["adaptive"], true);
+    for (i, key) in ["oas.site-tree", "oas.standing-figure", "oas.parking-car", "oas.angle-section", "oas.service-unit"].iter().enumerate()
+    {
+        let info = s.execute("object_info", &json!({"object":key})).unwrap();
+        for (j, size) in info["variants"].as_array().unwrap().iter().enumerate() {
+            s.execute("object_place", &json!({"object":key,"variant":size,"at":[i*8000,j*8000],"mirrored":j%2==1})).unwrap();
+        }
+    }
+    let text = s.model.to_archive_json().unwrap();
+    let (back, skipped) = Model::read(&text).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(back.to_json().unwrap(), s.model.to_json().unwrap());
+}
+
+#[test]
+fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
+    let mut s = Session::new();
+    let first =
+        s.execute("object_place", &json!({"object":"oas.studio-table","at":[2000,1100],"values":{"width":1660}})).unwrap()["id"].clone();
+    let next =
+        s.execute("object_place", &json!({"object":"oas.studio-table","at":[4000,1600],"angle":90,"offset":35})).unwrap()["id"].clone();
+    let before = s.model.elements.len();
+    s.execute("object_compose", &json!({"ids":[first,next],"name":"Workspace"})).unwrap();
+    assert_eq!(s.model.elements.len(), before);
+    let f = &s.model.families["Workspace"];
+    assert_eq!(f.nested.len(), 1);
+    let parts = serde_json::to_value(&f.nested_instances).unwrap();
+    assert_eq!(parts[0]["params"]["Width"], 1660.0);
+    assert_eq!(parts[1]["at"], json!([2000.0, 500.0]));
+    assert_eq!(parts[1]["offset"], 35.0);
+    assert_eq!(parts[1]["angle"], 90.0);
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("Workspace.oaslib");
+    s.execute("object_export", &json!({"objects":["Workspace"],"path":pack})).unwrap();
+    let mut clean = Session::new();
+    clean.object_reader = Some(openarchistudio_objects::read_sources);
+    clean.execute("library_import", &json!({"paths":[pack]})).unwrap();
+    clean.execute("object_place", &json!({"object":"Workspace","at":[0,0]})).unwrap();
+    let text = clean.model.to_archive_json().unwrap();
+    let (back, skipped) = Model::read(&text).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(back.to_json().unwrap(), clean.model.to_json().unwrap());
+}
+
+#[test]
+fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("Axles.gdl");
+    std::fs::write(&src, "roty 90\naddz 0.2\ncylind 0.7,0.07\ndel 2\nrotx 90\nblock 1.2,0.4,0.2\ndel 1\nrotz 45\nmulx -1\nblock 1,0.5,0.1")
+        .unwrap();
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    let report = s.execute("library_import", &json!({"paths":[src]})).unwrap();
+    assert_eq!(report["totals"], json!({"converted":1}), "{report}");
+    let f = &s.model.families["Axles"];
+    let v = f.values("Standard", &Default::default()).unwrap();
+    let pieces = f.pieces(&v).unwrap();
+    assert_eq!(pieces.len(), 3);
+    let bounds = |i: usize, axis: usize| {
+        pieces[i].tris.iter().flatten().map(|p| p[axis]).fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| [a.min(x), b.max(x)])
+    };
+    assert_eq!(bounds(0, 0), [200., 900.]);
+    assert_eq!(bounds(1, 1), [-200., 0.]);
+    assert_eq!(bounds(2, 2), [0., 100.]);
+
+    // A group starts in its own frame. Its local hole must not punch a
+    // previously placed solid. A singular matrix has no usable local basis.
+    let grouped = dir.path().join("Sleeve.gdl");
+    let sleeve = "addx 2\ngroup \"stock\"\nblock 1,1,1\nendgroup\ngroup \"bore\"\nadd 0.5,0.5,-0.1\ncylind 1.2,0.15\nendgroup\n";
+    std::fs::write(&grouped, format!("{sleeve}placegroup subgroup(\"stock\",\"bore\")")).unwrap();
+    s.execute("library_import", &json!({"paths":[grouped]})).unwrap();
+    let f = &s.model.families["Sleeve"];
+    assert_eq!(f.forms.len(), 2);
+    assert!(f.forms[1].void);
+    let solids = f.pieces(&f.values("Standard", &Default::default()).unwrap()).unwrap();
+    assert!(!solids.is_empty());
+    assert!(solids.iter().flat_map(|p| p.tris.iter().flatten()).all(|p| (2000.0..=3000.0).contains(&p[0])));
+    let grouped = dir.path().join("Separate.gdl");
+    std::fs::write(&grouped, format!("{sleeve}block 2,2,2\nplacegroup subgroup(\"stock\",\"bore\")")).unwrap();
+    let report = s.execute("library_scan", &json!({"paths":[grouped],"details":true})).unwrap();
+    assert_eq!(report["totals"], json!({"partial":1}), "{report}");
+    assert_eq!(report["entries"][0]["features"]["model"]["interrupted"], true);
+    assert_eq!(report["entries"][0]["definition"]["forms"].as_array().unwrap().len(), 1);
+    std::fs::write(&grouped, "xform 1,0,0,0,1,0,0,0,0,0,1,0\nblock 1,1,1").unwrap();
+    let report = s.execute("library_scan", &json!({"paths":[grouped]})).unwrap();
+    assert_eq!(report["totals"], json!({"unsupported":1}));
+
+    // Multiple outlines must not be joined by an artificial diagonal.
+    let part = dir.path().join("Panel.xml");
+    std::fs::write(
+        &part,
+        r#"<Symbol IsPlaceable="true">
+        <Script_3D>put 0,0,0,15,2, 0.3,0,0,15,2, 0.3,0.2,0,15,2, 0,0.2,0,15,2
+            cprism_{3} "top","base","edge",7,nsp/5,0.01,get(nsp)</Script_3D>
+        <Script_2D>poly2_ 8,1, 0,0,1, 0.3,0,1, 0.3,0.2,1, 0,0.2,-1,
+            0.1,0.1,1, 0.2,0.1,1, 0.2,0.15,1, 0.1,0.15,-1</Script_2D></Symbol>"#,
+    )
+    .unwrap();
+    let report = s.execute("library_import", &json!({"paths":[part],"allow_partial":true})).unwrap();
+    assert_eq!(report["totals"], json!({"partial":1}), "{report}");
+    let panel = &s.model.families["Panel"];
+    let values = panel.values("Standard", &Default::default()).unwrap();
+    assert_eq!(panel.pieces(&values).unwrap().len(), 1);
+    let outlines = panel.marks(&values).unwrap();
+    assert_eq!(outlines.len(), 2);
+    for line in outlines {
+        assert!(matches!(line, openarchistudio_core::family::Mark::Line(p) if p.len()==5 && p.first()==p.last()));
+    }
+
+    // Only the matching revision receives the recorded host values. This
+    // original fixture hides the model when its view options are missing.
+    let path = dir.path().join("Opening.xml");
+    let id = "00000001-1234-1234-1234-000000000001";
+    let revision = "00000002-1234-1234-1234-000000000002";
+    let xml = format!(
+        r#"<Symbol Signature="{}" IsPlaceable="true" UNID="{{{id}}}-{{{revision}}}">
+    <Parameters><Length Name="A"><Value>1</Value></Length><Length Name="B"><Value>2</Value></Length></Parameters>
+    <Script_3D><![CDATA[
+        ok = libraryglobal("View","Detail",detail)
+        if ok = 0 and glob_preview_mode = 0 then 100
+        if wall_mat_b <> 9 goto 100
+        put 0,0,15,A,0,15,A,B,15,0,B,15
+        wallhole 4,1,get(nsp)
+        addx 0.1
+        xform 0,-1,0,A, 1,0,0,0, 0,0,1,wido_sill_height
+        block B,not(ok)*wall_thickness,wido_frame_thickness
+        del 1 + 1
+        prism_ 3,0.1, 0,0,979, 0.4,360,4079, 0.2,360,4079
+        100:
+        end
+    ]]></Script_3D></Symbol>"#,
+        u32::from_be_bytes(*b"WSYM")
+    );
+    std::fs::write(&path, xml).unwrap();
+    let host = |rev: &str| {
+        json!({"pln_openings":{(format!("{id}/{rev}")):{
+            "kind":"window","width_mm":1300,"height_mm":1700,"wall_thickness_mm":325,"sill_mm":850,
+            "frame_depth_mm":120,"base_surface":9
+        }}})
+    };
+    let read = |rev: &str| openarchistudio_objects::read_sources(std::slice::from_ref(&path), &host(rev), &|| false).unwrap();
+    assert!(s.execute("library_scan", &json!({"paths":[path],"settings":host(revision)})).is_err());
+    let other = read(id);
+    assert_eq!(other["entries"][0]["sizes_mm"]["A"], 1000.);
+    assert_eq!(other["totals"], json!({"unsupported":1}));
+    let report = read(revision);
+    let imported = &report["entries"][0];
+    assert_eq!(imported["status"], "partial", "{imported}");
+    assert_eq!(imported["features"]["cut"], "not_translated");
+    assert_eq!(imported["features"]["model"]["forms"], 2, "{imported}");
+    s.execute("object_load", &json!({"objects":[imported["definition"]]})).unwrap();
+    let f = &s.model.families["Opening"];
+    let v = f.values("Standard", &Default::default()).unwrap();
+    let geometry = f.pieces(&v).unwrap();
+    for (axis, expected) in [[1075., 1400.], [0., 1700.], [850., 970.]].into_iter().enumerate() {
+        let coords = geometry[0].tris.iter().flatten().map(|p| p[axis]);
+        assert_eq!(coords.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| [a.min(x), b.max(x)]), expected);
+    }
+    assert_eq!(f.forms[1].sketch.len(), 2);
+
+    // A draft view exits before the detailed view. Its offset, buffer and
+    // writes must affect only its own geometry when the input changes.
+    let draft = dir.path().join("Detail.xml");
+    std::fs::write(
+        &draft,
+        r#"<Symbol IsPlaceable="true">
+        <Parameters><Length Name="A"><Value>1</Value></Length></Parameters>
+        <Script_3D><![CDATA[
+            h = 0.3
+            if A < 1 then
+                h = 0.1
+                addx 0.2
+                put 1
+                block A,0.2,h
+                end
+            endif
+            block A,0.2,h+nsp
+        ]]></Script_3D>
+    </Symbol>"#,
+    )
+    .unwrap();
+    s.execute("library_import", &json!({"paths":[draft]})).unwrap();
+    let f = &s.model.families["Detail"];
+    for (width, x, height) in [(800, 200., 100.), (1200, 0., 300.)] {
+        let v = f.values("Standard", &std::collections::BTreeMap::from([("Width".to_string(), json!(width))])).unwrap();
+        let geometry = f.pieces(&v).unwrap();
+        assert_eq!(geometry.len(), 1);
+        let points = geometry[0].tris.iter().flatten();
+        assert_eq!(points.clone().map(|p| p[0]).fold(f64::INFINITY, f64::min), x);
+        assert_eq!(points.map(|p| p[2]).fold(0., f64::max), height);
+    }
+
+    // Do not count a name just because it prefixes a different parameter.
+    // Once the only dependent shape is lost the result is a snapshot.
+    let linked = dir.path().join("Linked.xml");
+    for (model, plan, status) in [("block A,gap_extra,0.2", "rect2 0,0,A,B", "partial"), ("block 1,1,1", "", "static")] {
+        std::fs::write(
+            &linked,
+            format!(
+                r#"<Symbol IsPlaceable="true">
+            <Parameters><Length Name="A"><Value>1</Value></Length><Length Name="B"><Value>2</Value></Length>
+                <Length Name="gap"><Value>0.1</Value></Length><Length Name="gap_extra"><Value>0.2</Value></Length>
+            </Parameters>
+            <Script_3D>{model}
+                block gap,missing,1
+            </Script_3D>
+            <Script_2D>{plan}</Script_2D>
+        </Symbol>"#
+            ),
+        )
+        .unwrap();
+        let report = s.execute("library_scan", &json!({"paths":[linked],"details":true})).unwrap();
+        let entry = &report["entries"][0];
+        let params = &entry["features"]["parameters"];
+        assert_eq!(entry["status"], status, "{report}");
+        if status == "partial" {
+            assert_eq!(params["usage"], json!({"plan":["Depth","Width"],"model":["Input_gap_extra","Width"],"unlinked":1}), "{report}");
+            assert_eq!(params["editable"], 3);
+            assert_eq!(entry["definition"]["parameters"].as_array().unwrap().len(), 3);
+        } else {
+            assert_eq!(params["editable"], 0);
+            assert_eq!(params["usage"]["unlinked"], 4);
+            assert!(s.execute("library_import", &json!({"paths":[linked],"allow_partial":true})).is_err());
+        }
+    }
+
+    // A translated form may be visible only in an alternate level of
+    // detail. Report the actual initial pieces separately from the recipe.
+    let detail = dir.path().join("DetailModes.xml");
+    for (width, expected) in [(0.8, 0), (1.2, 1)] {
+        std::fs::write(
+            &detail,
+            format!(
+                r#"<Symbol IsPlaceable="true">
+            <Parameters><Length Name="A"><Value>{width}</Value></Length></Parameters>
+            <Script_3D><![CDATA[
+                if A > 1 then
+                    block A,0.2,0.1
+                endif
+            ]]></Script_3D>
+            <Script_2D>rect2 0,0,A,0.2</Script_2D>
+        </Symbol>"#
+            ),
+        )
+        .unwrap();
+        let report = s.execute("library_scan", &json!({"paths":[detail]})).unwrap();
+        let features = &report["entries"][0]["features"];
+        assert_eq!(features["model"]["forms"], 1, "{report}");
+        assert_eq!(features["initial"], json!({"variant":"Standard","pieces":expected,"marks":1}), "{report}");
+        if expected == 0 {
+            assert_eq!(features["section"], "no_initial_body");
+        }
+    }
+
+    let many = dir.path().join("Outlines.xml");
+    std::fs::write(
+        &many,
+        r#"<Symbol IsPlaceable="true"><Script_2D>
+        for i = 1 to 67
+            rect2 i,0,i+0.5,0.5
+        next i
+    </Script_2D></Symbol>"#,
+    )
+    .unwrap();
+    let report = s.execute("library_scan", &json!({"paths":[many]})).unwrap();
+    assert_eq!(report["totals"], json!({"partial":1}), "{report}");
+    assert_eq!(report["entries"][0]["features"]["plan"], json!({"symbols":64,"omitted":3}));
+
+    let plate = dir.path().join("Plate.xml");
+    std::fs::write(
+        &plate,
+        r#"<Symbol IsPlaceable="true">
+        <Script_3D><![CDATA[
+            thickness = 3/8" ! fractional inches
+            width = 1'-3 1/2"
+            if str{2}("%0.64fi", width) = `15 1/2"` then block width,2.54E-1,thickness
+            addx 0.125
+            roty 90
+            cutplane{2} 0,3
+            del 2
+            addz 0.05
+            cutplane 0
+            del 1
+            block 0.4,0.4,0.4
+            cutend
+            cutend
+            cutform 4,1,18,0,0,-1,0, 0.1,0,31, 0.2,0,31, 0.2,0.2,31, 0.1,0.2,31
+            block 0.3,0.2,0.1
+            cutend
+            prism_ 3,0, 0,0,15, 1,0,15, 1,1,15
+            cylind 0,0.02
+            block 1,0,1
+            group "quarter"
+                prism_ 8,0.05, 0,0,900, 0.003,0,15, 0.005,0,15, 0.005,0,15, 0,90,4015, 0,0.003,15, 0,0,900, 0,-90,4015
+            endgroup
+            mulx -1
+            placegroup "quarter"
+            del 1
+            gosub "finish"
+            block 1,1,1
+            "finish":
+        ]]></Script_3D>
+        <Script_2D>poly2_ 7,1, 0,0,1, 0.1,0,1, 0,1,800, 0,0.1,1001, 0,0,900, 0,90,4001, -0.100001,0,1</Script_2D>
+    </Symbol>"#,
+    )
+    .unwrap();
+    let report = s.execute("library_import", &json!({"paths":[plate],"allow_partial":true})).unwrap();
+    let f = s.model.families.get("Plate").unwrap_or_else(|| panic!("{report}"));
+    let v = f.values("Standard", &Default::default()).unwrap();
+    let shapes = f.pieces(&v).unwrap();
+    assert_eq!(shapes.len(), 5);
+    let edges = serde_json::to_value(&f.forms[4].sketch).unwrap();
+    assert_eq!(edges.as_array().unwrap().len(), 4);
+    assert_eq!(edges[3]["turn"], 90.);
+    assert_eq!(edges[1]["turn"], -90.);
+    for [x, y, _] in shapes[4].tris.iter().flatten() {
+        assert!(*x <= 1e-8 && *y >= -1e-8 && (2.999999..=5.000001).contains(&x.hypot(*y)));
+    }
+    for (piece, [left, right]) in shapes[2..].iter().zip([[0., 100.], [200., 300.]]) {
+        let coords = piece.tris.iter().flatten().map(|p| p[0]);
+        assert_eq!(coords.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], v| [a.min(v), b.max(v)]), [left, right]);
+    }
+    for (piece, extents) in shapes.iter().zip([[393.7, 254., 9.525], [125., 400., 50.]]) {
+        for (axis, expected) in extents.into_iter().enumerate() {
+            let extent = piece.tris.iter().flatten().map(|p| p[axis]).fold(0., f64::max);
+            assert!((extent - expected).abs() < 1e-8);
+        }
+    }
+    let marks = f.marks(&v).unwrap();
+    assert!(matches!(&marks[..], [openarchistudio_core::family::Mark::Line(line)] if line.len()>=39));
+
+    let bevel = dir.path().join("Bevel.xml");
+    std::fs::write(
+        &bevel,
+        r#"<Symbol IsPlaceable="true"><Script_3D>
+        model solid
+        sprism_ 1,1,1, 4, 0,0,1,0,0.2,45, 0,0,15, 0.4,0,15, 0.4,0.1,15, 0,0.1,15
+        sprism_{2} 1,1,1, 4, 0,0,0,1,0.5,45, 0,0,0,1,0.05,-45,
+            0,0,15,1, 0.1,0,15,2, 0.1,0.1,15,3, 0,0.1,15,"side"
+        put 0,0,15,1, 0.1,0,15,1, 0.1,0.1,15,1, 0,0.1,15,1
+        sprism_{2} 1,1,1, 4, 0,0,1,0,0.15,0, 0,0,1,0,0.2,0, get(nsp)
+    </Script_3D></Symbol>"#,
+    )
+    .unwrap();
+    let report = s.execute("library_import", &json!({"paths":[bevel],"allow_partial":true})).unwrap();
+    let f = s.model.families.get("Bevel").unwrap_or_else(|| panic!("{report}"));
+    let shapes = f.pieces(&f.values("Standard", &Default::default()).unwrap()).unwrap();
+    assert_eq!(shapes.len(), 3, "{report}");
+    for (i, axis, heights) in [(0, 1, [[0., 200.], [0., 300.]]), (1, 0, [[50., 500.], [150., 400.]]), (2, 1, [[150., 200.]; 2])] {
+        for (edge, [lo, hi]) in heights.into_iter().enumerate() {
+            let at = edge as f64 * 100.;
+            let ends = shapes[i].tris.iter().flatten().filter(|p| (p[axis] - at).abs() < 1e-8).map(|p| p[2]);
+            let (min, max) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), z| (a.min(z), b.max(z)));
+            assert!((min - lo).abs() < 1e-8 && (max - hi).abs() < 1e-8, "section {i}, edge {edge}, {min} to {max}");
+        }
+    }
+
+    // Both circular contours have sub-millimetre chords. They must be
+    // nested, and must still fail validation when their boundaries cross.
+    let ring = dir.path().join("Ring.xml");
+    for (shift, expected) in [(0., "partial"), (0.004, "unsupported")] {
+        std::fs::write(
+            &ring,
+            format!(
+                r#"<Symbol IsPlaceable="true"><Script_3D>
+            prism_ 4,0.05, 0,0,979, 0.005,360,4079, {shift},0,979, 0.003,360,4079
+        </Script_3D></Symbol>"#
+            ),
+        )
+        .unwrap();
+        let report = s.execute("library_scan", &json!({"paths":[ring]})).unwrap();
+        assert_eq!(report["entries"][0]["status"], expected, "{report}");
+    }
+}
+
+#[test]
+fn a_fixed_import_requires_its_own_opt_in_and_does_not_offer_dead_controls() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Steps.xml");
+    let source = r#"<Symbol IsPlaceable="true">
+        <Parameters><Length Name="A"><Value>2</Value></Length></Parameters>
+        <Script_3D>
+            for i = 1 to A
+                block 0.4, 0.7, 0.25
+                addx 0.4
+            next i
+        </Script_3D></Symbol>"#;
+    std::fs::write(&path, source).unwrap();
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    let report = s.execute("library_scan", &json!({"paths":[path]})).unwrap();
+    assert_eq!(report["totals"], json!({"static":1}), "{report}");
+    assert!(s.execute("library_import", &json!({"paths":[path],"allow_partial":true})).is_err());
+    assert!(!s.model.families.contains_key("Steps"));
+    s.execute("library_import", &json!({"paths":[path],"allow_static":true})).unwrap();
+    let f = &s.model.families["Steps"];
+    assert_eq!(f.forms.len(), 2);
+    assert!(f.parameters.is_empty());
+}
+
+#[test]
+fn residential_library_places_its_variants_and_reports_wall_capacity() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/object-library/residential");
+    let mut s = Session::new();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    let imported = s.execute("library_import", &json!({"paths":[source]})).unwrap();
+    assert_eq!(imported["totals"], json!({"converted":11}), "{imported}");
+    let wall = s.execute("wall", &json!({"points":[[0,0],[65000,0]]})).unwrap()["ids"][0].clone();
+    let mut hosted = vec![];
+    for (i, key) in imported["loaded"].as_array().unwrap().iter().enumerate() {
+        let info = s.execute("object_info", &json!({"object":key})).unwrap();
+        for (j, variant) in info["variants"].as_array().unwrap().iter().enumerate() {
+            if matches!(info["category"].as_str(), Some("door" | "window")) {
+                let id=s.execute("object_place",&json!({"object":key,"variant":variant,"wall":wall,"offset":2000+hosted.len()*3000,"flip_facing":j==1,"flip_hand":j==1})).unwrap()["id"].clone();
+                hosted.push(id);
+            } else {
+                s.execute("object_place", &json!({"object":key,"variant":variant,"at":[i*3500,4000+j*3000],"mirrored":j==1})).unwrap();
+            }
+        }
+    }
+    assert_eq!(hosted.len(), 8);
+    let second = s.model.opening_type(s.model.elements.get(hosted[1].as_u64().unwrap()).unwrap()).unwrap();
+    let room = s.execute("object_info", &json!({"id":hosted[0]})).unwrap()["clearance"].clone();
+    assert_eq!(room["width_mm"], 4000.);
+    let (gap, other) = s.model.opening_clearance(hosted[0].as_u64().unwrap(), 600., None, None).unwrap();
+    assert_eq!(other, hosted[1].as_u64());
+    assert_eq!(gap, 4800. - second.width);
+    let (back, skipped) = Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(back.to_json().unwrap(), s.model.to_json().unwrap());
+}
+
+#[test]
+fn starter_collection_needs_no_external_reader_and_uses_project_materials() {
+    use openarchistudio_core::language::Language;
+    let mut s = Session::new();
+    s.model = std::sync::Arc::new(Model::new_in("Проба", Language::Russian));
+    let p = json!({"collection":"starter"});
+    let n = s.model.families.len();
+    let preview = s.execute("library_scan", &p).unwrap();
+    assert_eq!(preview["totals"]["converted"], 20, "{}", preview["totals"]);
+    assert_eq!(s.model.families.len(), n);
+    let response = s.execute("library_import", &p).unwrap();
+    assert_eq!(response["loaded"].as_array().unwrap().len(), 20);
+    assert_eq!(s.model.families.len(), n + 20);
+    assert!(s.execute("library_import", &json!({"collection":"starter","paths":[]})).is_err());
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.families.len(), n);
+}

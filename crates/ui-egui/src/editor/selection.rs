@@ -288,12 +288,7 @@ impl FamilyEditor {
                 ui.add_space(6.0);
                 ui.label(tf("{} selected.", &[&d.rows.len().to_string()]));
                 if d.rows.iter().any(|(_, id, _)| openarchistudio_core::ids::unset(id)) {
-                    ui.label(
-                        RichText::new(t(
-                            "What was made since the family was opened has no ID yet: it is given one when the family is loaded into a project.",
-                        ))
-                        .weak(),
-                    );
+                    ui.label(RichText::new(t("New parts receive an ID when the object is loaded into a project.")).weak());
                 }
                 if let Some(c) = &d.copied {
                     ui.label(RichText::new(c).weak());
@@ -350,7 +345,7 @@ pub(super) fn inquiry_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
         return;
     }
     ribbon::panel(ui, msg!("Inquiry"), |ui| {
-        let tip = msg!("Select by ID: select what the family holds by its IDs or GUIDs, as many as you paste");
+        let tip = msg!("Select object elements by ID or GUID");
         if crate::big_button(ui, Icon::SelectById, "Select by ID", ed.selecting.by_id.is_some(), tip).clicked() {
             ed.open_select_by_id();
         }
@@ -373,7 +368,7 @@ pub(crate) fn face_toggle(ui: &mut Ui, on: bool) -> egui::Response {
         "Select Elements by Face: on, a click on a face selects what it is of and a crossing box inside one takes it; off, only its edges do"
     );
     status_toggle(ui, on, Icon::PickFaces, "Select Elements by Face", tip)
-        .on_disabled_hover_text(t(msg!("Select Elements by Face is of a family's plans and elevations.")))
+        .on_disabled_hover_text(t(msg!("Select elements by face in plans and elevations.")))
 }
 
 /// The status bar's Drag Elements on Selection, between Select Elements by Face and the funnel, drawn as that one is.
@@ -382,7 +377,7 @@ pub(crate) fn drag_toggle(ui: &mut Ui, on: bool) -> egui::Response {
         "Drag Elements on Selection: on, a drag from the face of a form or a nested instance that isn't selected is that element's and selects it; off, a selection box begins there. With Select Elements by Face off a face picks nothing, so it changes nothing"
     );
     status_toggle(ui, on, Icon::DragOnSelection, "Drag Elements on Selection", tip)
-        .on_disabled_hover_text(t(msg!("Drag Elements on Selection is of a family's plans and elevations.")))
+        .on_disabled_hover_text(t(msg!("Drag selected elements in plans and elevations.")))
 }
 
 /// A toggle of the status bar's, 16 px square: `icon` lit while it is `on`, crossed out while it is off, greyed while the

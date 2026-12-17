@@ -19,6 +19,8 @@ trash = "5"
 tempfile = "3"
 rayon = "1.12"
 openarchistudio-core = { path = "crates/core" }
+openarchistudio-oas = { path = "crates/oas" }
+openarchistudio-objects = { path = "crates/object-library", default-features = false }
 openarchistudio-plugin = { path = "crates/plugin" }
 openarchistudio-i18n = { path = "crates/i18n", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }

@@ -55,7 +55,7 @@ impl<'a> Data<'a> {
     pub fn text(self, i: usize) -> Result<String> {
         let n = self.int(i)?;
         require(n <= 65536, "string length")?;
-        let words: Vec<_> = self.bytes(i + 4, 2 * n)?.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        let words: Vec<_> = self.bytes(i + 4, 2 * n)?.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
         String::from_utf16(&words).map_err(|_| "invalid UTF-16".into())
     }
     fn block(self, i: usize) -> Result<Data<'a>> {
@@ -274,7 +274,7 @@ pub(super) fn decode(b: Data<'_>, progress: &Progress) -> Result<Records> {
     }
     let classes = classes.ok_or("missing class table")?;
     let mut rows = Vec::new();
-    for row in root.ok_or("missing directory")?.chunks_exact(30) {
+    for row in root.ok_or("missing directory")?.as_chunks::<30>().0 {
         let row = Data(row);
         let tag = row.short(0)?;
         let units = row.int(10)?;

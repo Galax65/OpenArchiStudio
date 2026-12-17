@@ -1,0 +1,32 @@
+{
+  "oas":1,
+  "id":"oas.site-tree",
+  "name":"Courtyard Tree",
+  "names":{"en":"Courtyard Tree","ru":"Дерево во дворе","de":"Hofbaum"},
+  "category":"generic",
+  "inputs":[
+    {"name":"Crown","kind":"length","value":2800,"input":{"id":"crown","role":"width","min":1000,"max":8000}},
+    {"name":"Height","kind":"length","value":4600,"input":{"id":"height","role":"height","min":3000,"max":14000}},
+    {"name":"Trunk","kind":"length","value":160,"input":{"id":"trunk","min":80,"max":450}},
+    {"name":"Bark","kind":"material","value":"Timber","input":{"id":"bark","role":"finish"}},
+    {"name":"Leaves","kind":"material","value":"Grass","input":{"id":"leaves","labels":{"ru":"Листва","de":"Laub"}}}
+  ],
+  "variants":{"4.6 m":{},"7.2 m":{"Crown":4800,"Height":7200,"Trunk":280}},
+  "body":[
+    {"plane":"xz","profile":[[0,0],["Trunk / 2",0],["Trunk * 0.35","Height * 0.48"],[0,"Height * 0.48"]],"axis":[[0,0],[0,1]],"to":360,"material":"Bark"},
+    {"plane":"xz","profile":[["Crown * 0","Height * 0.425"],["Crown * 0.1963","Height * 0.448"],["Crown * 0.3142","Height * 0.5285"],["Crown * 0.357","Height * 0.6607"],["Crown * 0.3356","Height * 0.816"],["Crown * 0.257","Height * 0.9195"],["Crown * 0.1285","Height * 0.9828"],["Crown * 0","Height * 1"]],"axis":[["Crown * 0",0],["Crown * 0",1]],"to":360,"material":"Leaves"},
+    {"plane":"xz","profile":[["Crown * -0.208","Height * 0.345"],["Crown * -0.0474","Height * 0.3648"],["Crown * 0.049","Height * 0.4341"],["Crown * 0.084","Height * 0.5479"],["Crown * 0.0665","Height * 0.6816"],["Crown * 0.0022","Height * 0.7707"],["Crown * -0.1029","Height * 0.8251"],["Crown * -0.208","Height * 0.84"]],"axis":[["Crown * -0.208",0],["Crown * -0.208",1]],"to":360,"material":"Leaves"},
+    {"plane":"xz","profile":[["Crown * 0.222","Height * 0.405"],["Crown * 0.3749","Height * 0.4248"],["Crown * 0.4666","Height * 0.4941"],["Crown * 0.5","Height * 0.6079"],["Crown * 0.4833","Height * 0.7416"],["Crown * 0.4222","Height * 0.8307"],["Crown * 0.3221","Height * 0.8851"],["Crown * 0.222","Height * 0.9"]],"axis":[["Crown * 0.222",0],["Crown * 0.222",1]],"to":360,"material":"Leaves"},
+    {"plane":"yz","profile":[["Crown * -0.211","Height * 0.37"],["Crown * -0.0608","Height * 0.3868"],["Crown * 0.0292","Height * 0.4456"],["Crown * 0.062","Height * 0.5422"],["Crown * 0.0456","Height * 0.6556"],["Crown * -0.0144","Height * 0.7312"],["Crown * -0.1127","Height * 0.7774"],["Crown * -0.211","Height * 0.79"]],"axis":[["Crown * -0.211",0],["Crown * -0.211",1]],"to":360,"material":"Leaves"},
+    {"plane":"yz","profile":[["Crown * 0.195","Height * 0.435"],["Crown * 0.3595","Height * 0.4516"],["Crown * 0.4581","Height * 0.5097"],["Crown * 0.494","Height * 0.6051"],["Crown * 0.4761","Height * 0.7172"],["Crown * 0.4103","Height * 0.7919"],["Crown * 0.3026","Height * 0.8376"],["Crown * 0.195","Height * 0.85"]],"axis":[["Crown * 0.195",0],["Crown * 0.195",1]],"to":360,"material":"Leaves"}
+  ],
+  "plan":[
+    {"line":[["Crown * 0.472","Crown * 0"],["Crown * 0.49572","Crown * 0.06526"],["Crown * 0.46751","Crown * 0.12527"],["Crown * 0.4102","Crown * 0.16991"],["Crown * 0.41396","Crown * 0.239"],["Crown * 0.36098","Crown * 0.27699"],["Crown * 0.33375","Crown * 0.33375"],["Crown * 0.30438","Crown * 0.39668"],["Crown * 0.242","Crown * 0.41916"],["Crown * 0.16991","Crown * 0.4102"],["Crown * 0.12372","Crown * 0.46171"],["Crown * 0.05939","Crown * 0.45111"],["Crown * 0","Crown * 0.472"],["Crown * -0.06526","Crown * 0.49572"],["Crown * -0.12527","Crown * 0.46751"],["Crown * -0.16991","Crown * 0.4102"],["Crown * -0.239","Crown * 0.41396"],["Crown * -0.27699","Crown * 0.36098"],["Crown * -0.33375","Crown * 0.33375"],["Crown * -0.39668","Crown * 0.30438"],["Crown * -0.41916","Crown * 0.242"],["Crown * -0.4102","Crown * 0.16991"],["Crown * -0.46171","Crown * 0.12372"],["Crown * -0.45111","Crown * 0.05939"],["Crown * -0.472","Crown * 0"],["Crown * -0.49572","Crown * -0.06526"],["Crown * -0.46751","Crown * -0.12527"],["Crown * -0.4102","Crown * -0.16991"],["Crown * -0.41396","Crown * -0.239"],["Crown * -0.36098","Crown * -0.27699"],["Crown * -0.33375","Crown * -0.33375"],["Crown * -0.30438","Crown * -0.39668"],["Crown * -0.242","Crown * -0.41916"],["Crown * -0.16991","Crown * -0.4102"],["Crown * -0.12372","Crown * -0.46171"],["Crown * -0.05939","Crown * -0.45111"],["Crown * 0","Crown * -0.472"],["Crown * 0.06526","Crown * -0.49572"],["Crown * 0.12527","Crown * -0.46751"],["Crown * 0.16991","Crown * -0.4102"],["Crown * 0.239","Crown * -0.41396"],["Crown * 0.27699","Crown * -0.36098"],["Crown * 0.33375","Crown * -0.33375"],["Crown * 0.39668","Crown * -0.30438"],["Crown * 0.41916","Crown * -0.242"],["Crown * 0.4102","Crown * -0.16991"],["Crown * 0.46171","Crown * -0.12372"],["Crown * 0.45111","Crown * -0.05939"],["Crown * 0.472","Crown * 0"]]},
+    {"arc":{"centre":[0,0],"radius":"Trunk / 2","from":0,"to":360}},
+    {"line":[["Crown * 0.10781","Crown * 0.02185"],["Crown * 0.22376","Crown * 0.08679"],["Crown * 0.35282","Crown * 0.07152"]]},
+    {"line":[["Crown * 0.01249","Crown * 0.10929"],["Crown * -0.01348","Crown * 0.23962"],["Crown * 0.04088","Crown * 0.35767"]]},
+    {"line":[["Crown * -0.1001","Crown * 0.04561"],["Crown * -0.23208","Crown * 0.06114"],["Crown * -0.32759","Crown * 0.14929"]]},
+    {"line":[["Crown * -0.07428","Crown * -0.08113"],["Crown * -0.12979","Crown * -0.20188"],["Crown * -0.24311","Crown * -0.26551"]]},
+    {"line":[["Crown * 0.05424","Crown * -0.0957"],["Crown * 0.15196","Crown * -0.18577"],["Crown * 0.1775","Crown * -0.3132"]]}
+  ]
+}

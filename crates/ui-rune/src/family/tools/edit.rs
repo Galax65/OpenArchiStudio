@@ -137,14 +137,16 @@ fn stays_said(s: &Stays, names: &Names) -> String {
         Stays::Datum(n) => tf("{} is a datum: it stays where it is.", &[&said(n)]),
         Stays::Origin(n) => tf("{} defines the origin: it stays where it is.", &[&said(n)]),
         Stays::Pivot(n) => tf("{} turns about its pivot: turn it by its rotate grip.", &[&said(n)]),
-        Stays::Formula(n) => tf("A number of {} the move would change is worked out by a formula: change it in Family Types.", &[&said(n)]),
+        Stays::Formula(n) => {
+            tf("A formula controls a value of {} that would change with this move. Edit it in Object Variants.", &[&said(n)])
+        }
         Stays::Hosted(n) => tf("{} would leave the plane it is drawn on: move that plane with it.", &[&said(n)]),
         Stays::Mesh(n) => tf("{} is a file's triangles: it has no sketch to move.", &[&said(n)]),
     }
 }
 
 fn formula_said(what: &str) -> String {
-    tf("A number of {} the move would change is worked out by a formula: change it in Family Types.", &[what])
+    tf("A formula controls a value of {} that would change with this move. Edit it in Object Variants.", &[what])
 }
 
 /// What a copy's refusal says, naming what isn't copied in `f`.
@@ -159,10 +161,8 @@ pub fn copy_said(r: &CopyRefused, f: &Family) -> String {
 /// What a refusal of a paste says.
 pub fn paste_said(e: &PasteRefused) -> String {
     match e {
-        PasteRefused::Host(_) => {
-            t("A copy is drawn on a reference plane or a reference line the family no longer has: it can't be pasted.").to_string()
-        }
-        PasteRefused::Gone => t("The dimensions measure what the family no longer has: they can't be pasted.").to_string(),
+        PasteRefused::Host(_) => t("The reference plane or line for this copy is missing. Choose another object to paste.").to_string(),
+        PasteRefused::Gone => t("The object no longer contains the references needed by these dimensions.").to_string(),
         PasteRefused::Kind => {
             t("Dimensions copied alone are pasted into views: use Aligned to Current View or Aligned to Selected Views.").to_string()
         }
@@ -201,7 +201,7 @@ fn refused_said(r: &TransformRefused, how: &Transform, names: &Names) -> String 
             Stays::Datum(n) => tf("{} is a datum: it stays where it is.", &[&said(n)]),
             Stays::Origin(n) => tf("{} defines the origin: it stays where it is.", &[&said(n)]),
             Stays::Pivot(n) => tf("{} turns about its pivot: turn it by its rotate grip.", &[&said(n)]),
-            Stays::Formula(n) => tf("A number of {} it would change is worked out by a formula: change it in Family Types.", &[&said(n)]),
+            Stays::Formula(n) => tf("A formula controls a value of {}. Edit it in Object Variants.", &[&said(n)]),
             Stays::Hosted(n) => match datum_host(names, *n) {
                 // A datum can't be taken along: the view must see it flat.
                 Some(d) => tf(

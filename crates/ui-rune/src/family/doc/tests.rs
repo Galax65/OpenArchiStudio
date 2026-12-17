@@ -12,7 +12,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn blank(category: Category) -> FamilyDoc {
     let base = Session::new();
-    FamilyDoc::blank(DocId(1), &base.model, category, "Family1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    FamilyDoc::blank(DocId(1), &base.model, category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
 }
 
 fn rename(doc: &mut FamilyDoc, to: &str) {
@@ -27,7 +27,7 @@ fn every_category_starts_a_blank_family_that_builds() {
         assert_eq!(family.category, category);
         assert!(!family.forms.is_empty() && !family.types.is_empty());
         assert!(!doc.unsaved(), "a family just made has nothing unsaved");
-        assert_eq!(doc.name(), "Family1");
+        assert_eq!(doc.name(), "Object 1");
         assert!(doc.original.is_none() && doc.path.is_none());
     }
     // A window has its Sill besides the three datum planes every family has: a plane on Ref. Level, and the dimension that locks it there.
@@ -47,7 +47,7 @@ fn an_edit_is_one_step_and_undo_and_redo_walk_it() {
     assert_eq!(doc.name(), "Table");
     assert!(doc.unsaved());
     assert!(doc.undo());
-    assert_eq!(doc.name(), "Family1");
+    assert_eq!(doc.name(), "Object 1");
     assert!(!doc.unsaved(), "back to what it was opened as");
     assert!(doc.redo());
     assert_eq!(doc.name(), "Table");
@@ -83,7 +83,7 @@ fn a_selection_drops_what_an_undo_took_away() {
 #[test]
 fn save_writes_the_file_and_open_reads_it_back() {
     let dir = folder("save");
-    let path = dir.join("Table.bimf");
+    let path = dir.join("Table.oas");
     let mut doc = blank(Category::Furniture);
     rename(&mut doc, "Table");
     assert!(doc.unsaved());
@@ -113,12 +113,12 @@ fn a_family_of_the_project_opens_as_a_draft_and_its_load_params_reach_the_projec
     let doc = blank(Category::Furniture);
     let mut project = Session::new();
     project.execute("family", &doc.load_params(None).expect("params")).expect("a new family loads");
-    assert!(project.model.families.contains_key("Family1"));
-    let opened = FamilyDoc::from_project(DocId(2), &project.model, "Family1").expect("Edit Family");
-    assert!(opened.original.as_deref() == Some("Family1") && !opened.unsaved());
+    assert!(project.model.families.contains_key("Object 1"));
+    let opened = FamilyDoc::from_project(DocId(2), &project.model, "Object 1").expect("Edit Object");
+    assert!(opened.original.as_deref() == Some("Object 1") && !opened.unsaved());
     assert_eq!(opened.family().map(|f| f.forms.len()), doc.family().map(|f| f.forms.len()));
     assert!(FamilyDoc::from_project(DocId(3), &project.model, "Nope").is_err());
-    // Loading it again, with the answer to "Family Already Exists", is the same command with `overwrite`.
+    // Loading it again, with the answer to "Object Already Exists", is the same command with `overwrite`.
     let params = opened.load_params(Some(Overwrite::Version)).expect("params");
     assert_eq!(params["overwrite"], json!("version"));
     assert!(project.execute("family", &params).is_ok());

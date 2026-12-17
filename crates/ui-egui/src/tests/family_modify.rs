@@ -408,7 +408,7 @@ fn a_formula_the_rotation_would_change_refuses_it_leaving_everything_as_it_was()
     command(&mut h, "Rotate");
     click(&mut h, [700.0, 300.0]);
     click(&mut h, [300.0, 700.0]);
-    assert!(status(&h).contains("worked out by a formula"), "{}", status(&h));
+    assert!(status(&h).contains("formula controls"), "{}", status(&h));
     assert!(h.state().status.error);
     assert_eq!(family(&h).forms[0], before);
     assert_eq!(editor(&h).steps(), 0);

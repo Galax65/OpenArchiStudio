@@ -1,0 +1,46 @@
+{
+  "oas":1,
+  "id":"oas.parking-car",
+  "name":"Parking Envelope",
+  "names":{"en":"Parking Envelope","ru":"Габарит автомобиля","de":"Fahrzeugumriss"},
+  "category":"generic",
+  "inputs":[
+    {"name":"Width","kind":"length","value":1820,"input":{"id":"width","role":"width","min":1500,"max":2400}},
+    {"name":"Length","kind":"length","value":4580,"input":{"id":"length","role":"depth","min":3200,"max":6000}},
+    {"name":"Height","kind":"length","value":1490,"input":{"id":"height","role":"height","min":1200,"max":2600}},
+    {"name":"X","kind":"length","value":1,"formula":"Width / 2"},
+    {"name":"Y","kind":"length","value":1,"formula":"Length / 2"},
+    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}},
+    {"name":"Glazing","kind":"material","value":"Glass","input":{"id":"glazing","labels":{"ru":"Остекление","de":"Verglasung"}}},
+    {"name":"Rim","kind":"material","value":"Metal","input":{"id":"rim","labels":{"ru":"Колёсные диски","de":"Felgen"}}},
+    {"name":"Tyre","kind":"material","value":"Gravel","input":{"id":"tyre","labels":{"ru":"Шины","de":"Reifen"}}},
+    {"name":"Radius","kind":"length","value":300,"formula":"Length * 0.073"}
+  ],
+  "variants":{"Compact":{"Width":1740,"Length":3980},"Sedan":{},"Van":{"Width":1980,"Length":5250,"Height":2100}},
+  "body":[
+    {"profile":[["-X + 30","-Y + 200"],["-X + 200","-Y"],["X - 200","-Y"],["X - 30","-Y + 200"],["X - 30","Y - 240"],["X - 240","Y"],["-X + 240","Y"],["-X + 30","Y - 240"]],"from":150,"to":"Height * 0.57","material":"Finish"},
+    {"plane":"yz","profile":[["-0.8 * Y","Height * 0.57"],["-0.55 * Y","Height - 48"],["0.27 * Y","Height - 48"],["0.61 * Y","Height * 0.57"]],"from":"-X + 80","to":"X - 80","material":"Glazing"},
+    {"profile":[["-X + 76","-0.55 * Y"],["X - 76","-0.55 * Y"],["X - 76","0.27 * Y"],["-X + 76","0.27 * Y"]],"from":"Height - 48","to":"Height","material":"Finish"},
+    {"profile":[["-X + 72","-0.21 * Y"],["-X + 115","-0.21 * Y"],["-X + 115","-0.21 * Y + 65"],["-X + 72","-0.21 * Y + 65"]],"from":"Height * 0.57","to":"Height - 48","material":"Finish"},
+    {"plane":"yz","circle":{"centre":["-Y * 0.65","Radius"],"radius":"Radius"},"from":"-X + 7","to":"-X + 198","material":"Tyre"},
+    {"plane":"yz","circle":{"centre":["-Y * 0.65","Radius"],"radius":"Radius * 0.58"},"from":"-X","to":"-X + 7","material":"Rim"},
+    {"plane":"yz","circle":{"centre":["Y * 0.62","Radius"],"radius":"Radius"},"from":"-X + 7","to":"-X + 198","material":"Tyre"},
+    {"plane":"yz","circle":{"centre":["Y * 0.62","Radius"],"radius":"Radius * 0.58"},"from":"-X","to":"-X + 7","material":"Rim"},
+    {"profile":[["X - 115","-0.21 * Y"],["X - 72","-0.21 * Y"],["X - 72","-0.21 * Y + 65"],["X - 115","-0.21 * Y + 65"]],"from":"Height * 0.57","to":"Height - 48","material":"Finish"},
+    {"plane":"yz","circle":{"centre":["-Y * 0.65","Radius"],"radius":"Radius"},"from":"X - 198","to":"X - 7","material":"Tyre"},
+    {"plane":"yz","circle":{"centre":["-Y * 0.65","Radius"],"radius":"Radius * 0.58"},"from":"X - 7","to":"X","material":"Rim"},
+    {"plane":"yz","circle":{"centre":["Y * 0.62","Radius"],"radius":"Radius"},"from":"X - 198","to":"X - 7","material":"Tyre"},
+    {"plane":"yz","circle":{"centre":["Y * 0.62","Radius"],"radius":"Radius * 0.58"},"from":"X - 7","to":"X","material":"Rim"},
+    {"plane":"yz","profile":[["-0.8 * Y","Height * 0.57"],["-0.8 * Y + 70","Height * 0.57"],["-0.55 * Y + 70","Height - 48"],["-0.55 * Y","Height - 48"]],"from":"-X + 68","to":"-X + 118","material":"Finish"},
+    {"plane":"yz","profile":[["0.61 * Y","Height * 0.57"],["0.61 * Y - 70","Height * 0.57"],["0.27 * Y - 70","Height - 48"],["0.27 * Y","Height - 48"]],"from":"-X + 68","to":"-X + 118","material":"Finish"},
+    {"plane":"yz","profile":[["-0.8 * Y","Height * 0.57"],["-0.8 * Y + 70","Height * 0.57"],["-0.55 * Y + 70","Height - 48"],["-0.55 * Y","Height - 48"]],"from":"X - 118","to":"X - 68","material":"Finish"},
+    {"plane":"yz","profile":[["0.61 * Y","Height * 0.57"],["0.61 * Y - 70","Height * 0.57"],["0.27 * Y - 70","Height - 48"],["0.27 * Y","Height - 48"]],"from":"X - 118","to":"X - 68","material":"Finish"}
+  ],
+  "plan":[
+    {"line":[["-X","-Y + 200"],["-X + 200","-Y"],["X - 200","-Y"],["X","-Y + 200"],["X","Y - 240"],["X - 240","Y"],["-X + 240","Y"],["-X","Y - 240"],["-X","-Y + 200"]]},
+    {"line":[["-X + 80","0.61 * Y"],["-X + 170","0.27 * Y"],["X - 170","0.27 * Y"],["X - 80","0.61 * Y"],["-X + 80","0.61 * Y"]]},
+    {"line":[["-X + 80","-Y * 0.8"],["-X + 170","-Y * 0.55"],["X - 170","-Y * 0.55"],["X - 80","-Y * 0.8"],["-X + 80","-Y * 0.8"]]},
+    {"line":[["-X + 170","-Y * 0.55"],["-X + 170","Y * 0.27"]]},
+    {"line":[["X - 170","-Y * 0.55"],["X - 170","Y * 0.27"]]}
+  ]
+}

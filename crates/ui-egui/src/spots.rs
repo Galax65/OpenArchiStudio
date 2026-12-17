@@ -134,7 +134,7 @@ impl BimApp {
                 asked = typeprops::head(
                     ui,
                     "spot-type",
-                    &tf("System Family: {}", &[t("Spot Coordinates")]),
+                    &tf("System object · {}", &[t("Spot Coordinates")]),
                     &names,
                     &d.name,
                     &mut d.naming,

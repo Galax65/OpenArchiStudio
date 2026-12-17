@@ -66,10 +66,10 @@ fn a_document_is_found_by_the_family_or_the_file_it_came_from() {
 fn a_new_family_is_named_after_the_first_free_number() {
     let mut project = Session::new();
     let mut families = Families::default();
-    assert_eq!(families.next_name(&project.model), "Family1");
-    open(&mut families, &project.model, "Family1");
-    assert_eq!(families.next_name(&project.model), "Family2", "an open document's name is taken");
-    let taken = FamilyDoc::blank(DocId(9), &project.model, Category::Furniture, "Family2").expect("a document");
+    assert_eq!(families.next_name(&project.model), "Object 1");
+    open(&mut families, &project.model, "Object 1");
+    assert_eq!(families.next_name(&project.model), "Object 2", "an open document's name is taken");
+    let taken = FamilyDoc::blank(DocId(9), &project.model, Category::Furniture, "Object 2").expect("a document");
     project.execute("family", &taken.load_params(None).expect("params")).expect("loaded");
-    assert_eq!(families.next_name(&project.model), "Family3", "and so is a name the project has");
+    assert_eq!(families.next_name(&project.model), "Object 3", "and so is a name the project has");
 }

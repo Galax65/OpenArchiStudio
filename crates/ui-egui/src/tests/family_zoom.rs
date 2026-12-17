@@ -333,7 +333,9 @@ fn a_family_zoom_never_touches_the_projects_views_nor_the_projects_zoom_the_fami
     press(&mut h, "Level 1");
     assert!(h.state().active_family().is_none(), "the project's tab");
     for label in ["Zoom Out", "Zoom to Fit"] {
-        bar(&mut h, label);
+        // The palette and the view control bar both expose the zoom actions.
+        h.get_all_by_label(label).max_by(|a, b| a.rect().bottom().total_cmp(&b.rect().bottom())).unwrap().click();
+        h.run();
     }
     shortcut(&mut h, "ZF");
     press(&mut h, "Box - Floor Plan: Ref. Level");

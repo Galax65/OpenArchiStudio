@@ -179,8 +179,8 @@ fn the_test_placement_buttons_reach_the_project() {
     );
     assert!(rt.find("family-adaptive-number-p1").is_some(), "its placement points are numbered in the view");
     tap(&mut rt, "family-adaptive-place");
-    assert!(rt.state.session.model.families.get("Family1").is_some_and(|f| f.adaptive.is_some()), "{:?}", rt.state.message);
-    let instances = rt.state.session.model.elements.iter().filter(|(_, e)| e.family().is_some_and(|(f, _)| f == "Family1")).count();
+    assert!(rt.state.session.model.families.get("Object 1").is_some_and(|f| f.adaptive.is_some()), "{:?}", rt.state.message);
+    let instances = rt.state.session.model.elements.iter().filter(|(_, e)| e.family().is_some_and(|(f, _)| f == "Object 1")).count();
     assert_eq!(instances, 1, "{:?}", rt.state.message);
     tap(&mut rt, "family-adaptive-capture");
     assert!(

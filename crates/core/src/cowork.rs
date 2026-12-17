@@ -128,7 +128,7 @@ settings!(
         spot_elevation_types, level_types, section_types, elevation_types,
     ],
     heavy [images, pdfs, clouds, cads, families],
-    not [next_id, building_code, stair_rules, building_codes, elements, loaded, derived, code_cache]
+    not [next_id, building_code, stair_rules, building_codes, elements, loaded, derived, code_cache, catalog_refs]
 );
 
 /// Whether what `s`'s last command changed from `before` is anyone else's for the moment: an element another person is editing

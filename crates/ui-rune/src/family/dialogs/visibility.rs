@@ -31,7 +31,7 @@ impl Settings {
     /// Opened on the form or symbol selected alone, ticked as it is now (none is Revit's default: everything ticked, a symbol's Medium and
     /// Fine).
     pub fn open(doc: &FamilyDoc) -> Result<Settings, String> {
-        let family = doc.family().ok_or_else(|| t("The document has no family.").to_string())?;
+        let family = doc.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let (key, guid, symbol, now) = match doc.selection.only() {
             Some(Picked::Form(i)) => {
                 let f = family.forms.get(i).ok_or_else(|| t("That form is gone.").to_string())?;
@@ -53,7 +53,7 @@ impl Settings {
 
 impl Discipline for Settings {
     fn title(&self) -> String {
-        t("Family Element Visibility Settings").to_string()
+        t("Object Visibility Settings").to_string()
     }
 
     fn about(&self) -> String {

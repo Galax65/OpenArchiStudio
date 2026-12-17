@@ -2222,7 +2222,7 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
     assert_eq!(run(&mut s, "inspect", json!({}))["counts"], counts, "a preview makes no element");
     assert_eq!(s.history().len(), before, "a preview makes no undo step");
     // A family never placed anywhere draws as well: it's drawn from what it is, not from what stands.
-    let never = json!({"name": "Stool", "types": {"A": {}}, "forms": [
+    let never = json!({"name": "Draft Stool", "types": {"A": {}}, "forms": [
         {"profile": [[0, 0], [320, 0], [320, 320], [0, 320]], "from": 420, "to": 450, "material": "Timber"},
         {"profile": [[20, 20], [60, 20], [60, 60], [20, 60]], "to": 420, "material": "Timber"},
         {"profile": [[260, 20], [300, 20], [300, 60], [260, 60]], "to": 420, "material": "Timber"},
@@ -2230,8 +2230,8 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
         {"profile": [[20, 260], [60, 260], [60, 300], [20, 300]], "to": 420, "material": "Timber"}
     ]});
     run(&mut s, "family", never);
-    assert!(s.model.families.contains_key("Stool"));
-    let stool = run(&mut s, "render", json!({"family": "Stool", "width": 300, "height": 300}));
+    assert!(s.model.families.contains_key("Draft Stool"));
+    let stool = run(&mut s, "render", json!({"family": "Draft Stool", "width": 300, "height": 300}));
     assert!(stool["pngBase64"].as_str().is_some_and(|b| !b.is_empty()), "{stool}");
     assert_eq!((&stool["type"], &stool["kind"]), (&json!("A"), &json!("family 3d preview")));
     // The first type when `type` isn't given: a family's types are by name in a `BTreeMap`, so say which.
@@ -2246,7 +2246,7 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
     assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A], "a PNG was written");
     let _ = std::fs::remove_file(&path);
     // What's refused says so and draws nothing: no such family, no such type, no such mode.
-    // (The history grew once above, when `Stool` was made: a real change, as it should be.)
+    // (The history grew once above, when `Draft Stool` was made: a real change, as it should be.)
     let before = s.history().len();
     for (p, says) in [
         (json!({"family": "Nowhere"}), "there's no family `Nowhere`"),
@@ -2329,8 +2329,8 @@ fn a_new_project_comes_with_a_library_of_families() {
         let names: Vec<&str> = m.families.keys().map(String::as_str).collect();
         assert_eq!(
             names.len(),
-            15 + 5 + 10 + crate::fixtures::library(language).len(),
-            "{names:?}: furniture and fittings, five doors, ten windows including seven divided windows, and fixtures"
+            17 + 6 + 11 + crate::fixtures::library(language).len(),
+            "{names:?}: furniture and fittings, six doors, eleven windows including seven divided windows, and fixtures"
         );
         // Every type of every family places and builds: a component's as one, a door's or a window's in a wall's opening.
         let mut s = Session::new();
@@ -2399,9 +2399,9 @@ fn a_family_file_brings_only_a_family_and_nulls_take_values_away() {
     run(
         &mut s,
         "family",
-        json!({"name": "Stool", "parameters": [{"name": "Seat", "instance": true, "value": 450}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], [400, 0], [400, 400], [0, 400]], "to": "Seat"}]}),
+        json!({"name": "Draft Stool", "parameters": [{"name": "Seat", "instance": true, "value": 450}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], [400, 0], [400, 400], [0, 400]], "to": "Seat"}]}),
     );
-    let id = run(&mut s, "component", json!({"family": "Stool", "at": [0, 0], "params": {"Seat": null}}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "component", json!({"family": "Draft Stool", "at": [0, 0], "params": {"Seat": null}}))["id"].as_u64().unwrap();
     run(&mut s, "modify", json!({"id": id, "params": {"Seat": null}}));
     assert_eq!(crate::element_json(&s.model, id)["values"]["Seat"], json!(450.0));
 }
@@ -6333,16 +6333,16 @@ fn favorites_keep_materials_and_families_for_every_project() {
     run(
         &mut a,
         "family",
-        json!({"name": "Bench", "parameters": [{"name": "Seat", "kind": "material", "value": "My Oak"}], "types": {"A": {}},
+        json!({"name": "Garden Bench", "parameters": [{"name": "Seat", "kind": "material", "value": "My Oak"}], "types": {"A": {}},
         "forms": [{"profile": [[0, 0], [1500, 0], [1500, 400], [0, 400]], "to": 450, "material": "Seat"}]}),
     );
-    run(&mut a, "favorite", json!({"action": "save", "kind": "family", "name": "Bench", "path": file}));
+    run(&mut a, "favorite", json!({"action": "save", "kind": "family", "name": "Garden Bench", "path": file}));
     let listed = run(&mut a, "favorite", json!({"path": file}));
     assert_eq!(
         (listed["materials"].clone(), listed["families"].clone()),
         (
             json!([{"name": "My Lawn", "color": [51, 170, 51], "texture": "image"}, {"name": "Oak, aged", "color": [160, 112, 60], "texture": "boards"}]),
-            json!([{"name": "Bench", "category": "furniture", "types": ["A"]}])
+            json!([{"name": "Garden Bench", "category": "furniture", "types": ["A"]}])
         )
     );
     // In another project, from the file alone: the lawn comes with its picture, the family with the oak it's made of.
@@ -6350,9 +6350,9 @@ fn favorites_keep_materials_and_families_for_every_project() {
     let before = b.model.images.len();
     run(&mut b, "favorite", json!({"action": "load", "name": "My Lawn", "as": "Lawn", "path": file}));
     assert_eq!((b.model.images.len(), &b.model.materials["Lawn"].texture), (before + 1, &a.model.materials["My Lawn"].texture));
-    run(&mut b, "favorite", json!({"action": "load", "kind": "family", "name": "Bench", "path": file}));
+    run(&mut b, "favorite", json!({"action": "load", "kind": "family", "name": "Garden Bench", "path": file}));
     assert_eq!(b.model.materials["My Oak"].color, [160, 112, 60]);
-    let bench = run(&mut b, "component", json!({"family": "Bench", "at": [0, 0]}))["id"].as_u64().unwrap();
+    let bench = run(&mut b, "component", json!({"family": "Garden Bench", "at": [0, 0]}))["id"].as_u64().unwrap();
     assert!(b.model.elements.contains_key(bench));
     // A name the project has is its own, unless the favorite is to replace it; the project's material of a family's keeps its own.
     let e = b.execute("favorite", &json!({"action": "load", "name": "My Lawn", "as": "Lawn", "path": file})).unwrap_err();
@@ -6361,7 +6361,7 @@ fn favorites_keep_materials_and_families_for_every_project() {
     run(&mut b, "favorite", json!({"action": "load", "name": "My Lawn", "as": "Lawn", "replace": true, "path": file}));
     assert_eq!(b.model.materials["Lawn"].color, [51, 170, 51]);
     run(&mut b, "material", json!({"name": "My Oak", "color": "#ffffff"}));
-    run(&mut b, "favorite", json!({"action": "load", "kind": "family", "name": "Bench", "as": "Bench 2", "path": file}));
+    run(&mut b, "favorite", json!({"action": "load", "kind": "family", "name": "Garden Bench", "as": "Bench 2", "path": file}));
     assert_eq!(b.model.materials["My Oak"].color, [255, 255, 255]);
     // Loading is an undo step; saving and listing aren't, and nothing is left half done when it's refused.
     let steps = b.history().len();
@@ -6390,11 +6390,11 @@ fn favorites_keep_materials_and_families_for_every_project() {
     assert_eq!(crate::project_file::read_to_string(&file).unwrap(), "not favorites");
     // A family goes to a file of its own, and comes back from it.
     let bench_file = temp("bench.json");
-    run(&mut a, "family", json!({"name": "Bench", "save": bench_file}));
+    run(&mut a, "family", json!({"name": "Garden Bench", "save": bench_file}));
     let mut c = Session::new();
     run(&mut c, "material", json!({"name": "My Oak"}));
     run(&mut c, "family", json!({"path": bench_file}));
-    assert_eq!(c.model.families["Bench"], a.model.families["Bench"]);
+    assert_eq!(c.model.families["Garden Bench"], a.model.families["Garden Bench"]);
     for f in [file, picture, bench_file] {
         let _ = std::fs::remove_file(f);
     }
@@ -7317,11 +7317,11 @@ fn a_file_from_before_guids_opens_with_guids_and_six_digit_ids() {
 #[test]
 fn a_file_of_the_family_editors_unreleased_formats_past_this_one_up_to_32_is_refused_as_newer() {
     // The Family Editor took the format from 17 to 32 a step at a time before it was released, and none of that was. 0.12's
-    // format is 20, which every change since 0.11 shares, so a file of those builds stamped 20 opens as one of 0.12's; 23 is
+    // format is 20, which every change since 0.11 shares, so a file of those builds stamped 20 opens as one of 0.12's; 24 is
     // this release's, and what is past it, up to 32, is refused as any newer file is.
     use crate::model::{FORMAT, Model};
-    // 23 adds Russian as a project language.
-    assert_eq!(FORMAT, 23);
+    // 24 adds per-placement overrides of object variant defaults.
+    assert_eq!(FORMAT, 24);
     let mut s = Session::new();
     house(&mut s);
     let v = serde_json::to_value(&*s.model).unwrap();

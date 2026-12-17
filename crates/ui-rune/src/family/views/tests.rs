@@ -12,7 +12,7 @@ use crate::family::{DocId, FamilyDoc};
 
 fn doc() -> FamilyDoc {
     let base = Session::new();
-    FamilyDoc::blank(DocId(1), &base.model, Category::Furniture, "Family1").expect("a document")
+    FamilyDoc::blank(DocId(1), &base.model, Category::Furniture, "Object 1").expect("a document")
 }
 
 /// Asks for the view shown of `doc` and waits for the thread's answer.

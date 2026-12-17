@@ -1,0 +1,26 @@
+{
+  "oas": 1,
+  "id": "oas.studio-table",
+  "name": "Studio Table",
+  "names": {"en":"Studio Table","ru":"Рабочий стол","de":"Arbeitstisch"},
+  "category": "furniture",
+  "inputs": [
+    {"name":"Width","kind":"length","value":1400,"input":{"id":"width","role":"width","min":600,"max":2600}},
+    {"name":"Depth","kind":"length","value":700,"input":{"id":"depth","role":"depth","min":400,"max":1200}},
+    {"name":"Height","kind":"length","value":740,"input":{"id":"height","role":"height","min":600,"max":1200}},
+    {"name":"Thickness","kind":"length","value":28,"input":{"id":"thickness","role":"thickness","min":18,"max":40,"choices":[18,22,28,40]}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Base","kind":"material","value":"Metal","input":{"id":"base"}},
+    {"name":"Top Area","kind":"area","value":0,"formula":"Width * Depth"}
+  ],
+  "variants": {"1400 × 700":{},"1800 × 800":{"Width":1800,"Depth":800}},
+  "body": [
+    {"profile":[["-Width / 2","-Depth / 2"],["Width / 2","-Depth / 2"],["Width / 2","Depth / 2"],["-Width / 2","Depth / 2"]],"from":"Height - Thickness","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + 60","-Depth / 2 + 50"],["-Width / 2 + 100","-Depth / 2 + 50"],["-Width / 2 + 100","-Depth / 2 + 90"],["-Width / 2 + 60","-Depth / 2 + 90"]],"from":0,"to":"Height - Thickness","material":"Base"},
+    {"profile":[["-Width / 2 + 60","Depth / 2 - 90"],["-Width / 2 + 100","Depth / 2 - 90"],["-Width / 2 + 100","Depth / 2 - 50"],["-Width / 2 + 60","Depth / 2 - 50"]],"from":0,"to":"Height - Thickness","material":"Base"},
+    {"profile":[["Width / 2 - 100","-Depth / 2 + 50"],["Width / 2 - 60","-Depth / 2 + 50"],["Width / 2 - 60","-Depth / 2 + 90"],["Width / 2 - 100","-Depth / 2 + 90"]],"from":0,"to":"Height - Thickness","material":"Base"},
+    {"profile":[["Width / 2 - 100","Depth / 2 - 90"],["Width / 2 - 60","Depth / 2 - 90"],["Width / 2 - 60","Depth / 2 - 50"],["Width / 2 - 100","Depth / 2 - 50"]],"from":0,"to":"Height - Thickness","material":"Base"},
+    {"profile":[["-Width / 2 + 100","Depth / 2 - 80"],["Width / 2 - 100","Depth / 2 - 80"],["Width / 2 - 100","Depth / 2 - 60"],["-Width / 2 + 100","Depth / 2 - 60"]],"from":"Height - Thickness - 80","to":"Height - Thickness","material":"Base"}
+  ],
+  "plan": []
+}

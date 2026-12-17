@@ -1,4 +1,4 @@
-//! The questions a family document asks: "Family Already Exists" (a load into a project that has the family, defined otherwise) and "Save
+//! The questions a family document asks: "Object Already Exists" (a load into a project that has the family, defined otherwise) and "Save
 //! changes to {family}?" (closing a document whose changes were not saved or loaded). Modal dialogs over the family window, mounted as
 //! absolute children of its root, as the project's are.
 
@@ -35,14 +35,11 @@ fn exists(k: &Kit, asked: &Asking, layer: &mut Vec<El>) {
         .padding(16.0)
         .gap(10.0)
         .child(
-            text(tf(
-                "The family {} you are loading is already in this project, defined differently. What would you like to do?",
-                &[asked.name.as_str()],
-            ))
-            .font(k.ty.ui)
-            .color(k.c.text_base)
-            .wrap()
-            .w_full(),
+            text(tf("This project already contains a different definition of {}. Which version should it use?", &[asked.name.as_str()]))
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .wrap()
+                .w_full(),
         )
         .child(choice("family-overwrite", "Overwrite the existing version", Overwrite::Version))
         .child(choice("family-overwrite-values", "Overwrite the existing version and its parameter values", Overwrite::VersionAndValues));
@@ -54,7 +51,7 @@ fn exists(k: &Kit, asked: &Asking, layer: &mut Vec<El>) {
             .build(k)
             .key("family-exists-cancel"),
     );
-    Dialog::new("family-exists", t("Family Already Exists").to_string())
+    Dialog::new("family-exists", t("Object Already Exists").to_string())
         .width(520.0)
         .fit()
         .open(true)
@@ -77,7 +74,7 @@ fn closing(k: &Kit, doc: &FamilyDoc, layer: &mut Vec<El>) {
             .key(key)
     };
     let body = rune::col().key("family-unsaved-body").w_full().padding(16.0).child(
-        text(t("The family has changes that are not loaded. If you close it without loading, they are lost.").to_string())
+        text(t("Closing this object will discard changes that have not been loaded.").to_string())
             .font(k.ty.ui)
             .color(k.c.text_base)
             .wrap()

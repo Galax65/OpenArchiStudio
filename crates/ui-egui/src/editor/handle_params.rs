@@ -167,10 +167,10 @@ impl FamilyEditor {
     /// Why parameter `name` of `f` can't be set by a drag, if it can't.
     fn unsettable(&self, f: &Family, name: &str) -> Option<String> {
         let Some(p) = f.parameters.iter().find(|p| p.name == name) else {
-            return Some(tf("{} isn't a parameter of the family: no drag sets it.", &[name]));
+            return Some(tf("No object parameter named {} can be set by dragging.", &[name]));
         };
         if p.formula.is_some() {
-            return Some(tf("{} is worked out by a formula: change the formula in Family Types.", &[name]));
+            return Some(tf("Edit the formula for {} in Object Variants.", &[name]));
         }
         if p.reporting {
             return Some(tf("{} is a reporting parameter: it reads a dimension and never drives one.", &[name]));
@@ -179,7 +179,7 @@ impl FamilyEditor {
             return Some(tf("{} is set by the instance previewed: change it there.", &[name]));
         }
         if !p.instance && self.types.is_empty() {
-            return Some(tf("{} is set by the family's types, and it has none: make one in Family Types.", &[name]));
+            return Some(tf("Create a variant in Object Variants to set {}.", &[name]));
         }
         None
     }
@@ -259,7 +259,7 @@ impl FamilyEditor {
         }
         // Each settable one moved: those that move it, a label's first, then sizes, then positions, as the family lists them.
         let Some(ty) = self.type_previewed() else {
-            return Drive::Refused(t("The family has no type for a drag to set a parameter of: make one in Family Types.").to_string());
+            return Drive::Refused(t("Create a variant before changing a dimension by dragging.").to_string());
         };
         let form_id = (form.guid, i);
         let Some(start) = self.probe(drawn, &ty, form_id, target) else { return Drive::Hidden };
@@ -279,7 +279,7 @@ impl FamilyEditor {
         }
         if moving.is_empty() {
             let named = if names.is_empty() { t("its formulas").to_string() } else { names.join(", ") };
-            return Drive::Refused(tf("Moving {} leaves this where it is: nothing the family sets places it.", &[&named]));
+            return Drive::Refused(tf("Moving {} cannot change this position. No object parameter controls it.", &[&named]));
         }
         moving.sort();
         Drive::Param(moving.into_iter().map(|(_, _, n)| n).collect())
@@ -338,7 +338,7 @@ impl FamilyEditor {
     pub(crate) fn start_param_drag(&mut self, i: usize, target: Target, names: &[String], live: bool) -> Result<(), String> {
         let f = self.family()?;
         let Some(ty) = self.type_previewed() else {
-            return Err(t("The family has no type for a drag to set a parameter of: make one in Family Types.").to_string());
+            return Err(t("Create a variant before changing a dimension by dragging.").to_string());
         };
         let form = (f.forms.get(i).map(|x| x.guid).unwrap_or_default(), i);
         let start = self.probe(&f, &ty, form, target).ok_or_else(|| said_unreachable(names))?;

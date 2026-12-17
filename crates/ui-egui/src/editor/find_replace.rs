@@ -86,7 +86,7 @@ impl FamilyEditor {
                 });
                 ui.checkbox(&mut d.case, t("Match case"));
                 ui.checkbox(&mut d.whole, t("Match whole word only"));
-                ui.label(egui::RichText::new(t("In the family's text; what is in braces, a parameter, is left as it is.")).small());
+                ui.label(egui::RichText::new(t("Replace text while keeping parameters in braces intact.")).small());
             });
             crate::popup::footer(ui, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -138,7 +138,7 @@ impl FamilyEditor {
                 found.len()
             };
             said = Some(if found.is_empty() {
-                Said { text: tf("Find/Replace: \"{}\" is in none of the family's text", &[&d.find]), error: true }
+                Said { text: tf("The object's text does not contain “{}”.", &[&d.find]), error: true }
             } else if replace_all {
                 Said { text: tf("Find/Replace: {} replaced", &[&n.to_string()]), error: false }
             } else {

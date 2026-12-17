@@ -451,135 +451,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "openarchistudio-assistant"
-version = "1.0.0-pre.1"
-dependencies = [
- "openarchistudio-core",
- "ring",
- "serde_json",
- "tempfile",
- "ureq",
-]
-
-[[package]]
-name = "openarchistudio-core"
-version = "1.0.0-pre.1"
-dependencies = [
- "openarchistudio-i18n",
- "crs-definitions",
- "encoding_rs",
- "flate2",
- "getrandom 0.4.4",
- "hayro",
- "jpeg-encoder",
- "krilla",
- "laz",
- "proj4rs",
- "quick-xml",
- "rayon",
- "ring",
- "roxmltree",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "tiny-skia 0.11.4",
- "ttf-parser",
- "zip",
- "zune-core",
- "zune-jpeg",
- "zune-jpegxl",
-]
-
-[[package]]
-name = "openarchistudio-cowork"
-version = "1.0.0-pre.1"
-dependencies = [
- "openarchistudio-core",
- "flate2",
- "ring",
- "serde_json",
-]
-
-[[package]]
-name = "openarchistudio-dwg"
-version = "1.0.0-pre.1"
-dependencies = [
- "acadrust",
- "openarchistudio-core",
-]
-
-[[package]]
-name = "openarchistudio-i18n"
-version = "1.0.0-pre.1"
-
-[[package]]
-name = "openarchistudio-plugin"
-version = "1.0.0-pre.1"
-dependencies = [
- "base64 0.22.1",
- "openarchistudio-core",
- "openarchistudio-update",
- "ring",
- "serde",
- "serde_json",
- "wasmi",
- "zip",
-]
-
-[[package]]
-name = "openarchistudio-pyaddins"
-version = "1.0.0-pre.1"
-dependencies = [
- "openarchistudio-core",
- "serde_json",
- "trash",
-]
-
-[[package]]
-name = "openarchistudio-rvt"
-version = "1.0.0-pre.1"
-dependencies = [
- "openarchistudio-core",
- "cfb",
- "flate2",
- "memchr",
- "serde_json",
-]
-
-[[package]]
-name = "openarchistudio-ui-rune"
-version = "1.0.0-pre.1"
-dependencies = [
- "openarchistudio-assistant",
- "openarchistudio-core",
- "openarchistudio-cowork",
- "openarchistudio-dwg",
- "openarchistudio-i18n",
- "openarchistudio-plugin",
- "openarchistudio-pyaddins",
- "openarchistudio-rvt",
- "openarchistudio-update",
- "cap",
- "rune",
- "rune-kit",
- "serde_json",
- "sys-locale",
- "sysinfo",
- "wgpu",
-]
-
-[[package]]
-name = "openarchistudio-update"
-version = "1.0.0-pre.1"
-dependencies = [
- "ring",
- "semver",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2751,6 +2622,157 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "openarchistudio-assistant"
+version = "1.0.0-pre.1"
+dependencies = [
+ "openarchistudio-core",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "openarchistudio-core"
+version = "1.0.0-pre.1"
+dependencies = [
+ "crs-definitions",
+ "encoding_rs",
+ "flate2",
+ "getrandom 0.4.4",
+ "hayro",
+ "jpeg-encoder",
+ "krilla",
+ "laz",
+ "openarchistudio-i18n",
+ "openarchistudio-oas",
+ "proj4rs",
+ "quick-xml",
+ "rayon",
+ "ring",
+ "roxmltree",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny-skia 0.11.4",
+ "ttf-parser",
+ "zip",
+ "zune-core",
+ "zune-jpeg",
+ "zune-jpegxl",
+]
+
+[[package]]
+name = "openarchistudio-cowork"
+version = "1.0.0-pre.1"
+dependencies = [
+ "flate2",
+ "openarchistudio-core",
+ "ring",
+ "serde_json",
+]
+
+[[package]]
+name = "openarchistudio-dwg"
+version = "1.0.0-pre.1"
+dependencies = [
+ "acadrust",
+ "openarchistudio-core",
+]
+
+[[package]]
+name = "openarchistudio-i18n"
+version = "1.0.0-pre.1"
+
+[[package]]
+name = "openarchistudio-oas"
+version = "1.0.0-pre.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "openarchistudio-objects"
+version = "1.0.0-pre.1"
+dependencies = [
+ "flate2",
+ "openarchistudio-oas",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "ureq",
+ "zip",
+]
+
+[[package]]
+name = "openarchistudio-plugin"
+version = "1.0.0-pre.1"
+dependencies = [
+ "base64 0.22.1",
+ "openarchistudio-core",
+ "openarchistudio-update",
+ "ring",
+ "serde",
+ "serde_json",
+ "wasmi",
+ "zip",
+]
+
+[[package]]
+name = "openarchistudio-pyaddins"
+version = "1.0.0-pre.1"
+dependencies = [
+ "openarchistudio-core",
+ "serde_json",
+ "trash",
+]
+
+[[package]]
+name = "openarchistudio-rvt"
+version = "1.0.0-pre.1"
+dependencies = [
+ "cfb",
+ "flate2",
+ "memchr",
+ "openarchistudio-core",
+ "serde_json",
+]
+
+[[package]]
+name = "openarchistudio-ui-rune"
+version = "1.0.0-pre.1"
+dependencies = [
+ "cap",
+ "openarchistudio-assistant",
+ "openarchistudio-core",
+ "openarchistudio-cowork",
+ "openarchistudio-dwg",
+ "openarchistudio-i18n",
+ "openarchistudio-objects",
+ "openarchistudio-plugin",
+ "openarchistudio-pyaddins",
+ "openarchistudio-rvt",
+ "openarchistudio-update",
+ "rune",
+ "rune-kit",
+ "serde_json",
+ "sys-locale",
+ "sysinfo",
+ "wgpu",
+]
+
+[[package]]
+name = "openarchistudio-update"
+version = "1.0.0-pre.1"
+dependencies = [
+ "ring",
+ "semver",
+ "serde_json",
+ "ureq",
+]
 
 [[package]]
 name = "orbclient"

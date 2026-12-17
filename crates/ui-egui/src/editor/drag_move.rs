@@ -182,7 +182,9 @@ fn stays_said(s: &Stays, names: &Names) -> String {
         Stays::Datum(n) => tf("{} is a datum: it stays where it is.", &[&said(n)]),
         Stays::Origin(n) => tf("{} defines the origin: it stays where it is.", &[&said(n)]),
         Stays::Pivot(n) => tf("{} turns about its pivot: turn it by its rotate grip.", &[&said(n)]),
-        Stays::Formula(n) => tf("A number of {} the move would change is worked out by a formula: change it in Family Types.", &[&said(n)]),
+        Stays::Formula(n) => {
+            tf("A formula controls a value of {} that would change with this move. Edit it in Object Variants.", &[&said(n)])
+        }
         Stays::Hosted(n) => tf("{} would leave the plane it is drawn on: move that plane with it.", &[&said(n)]),
         Stays::Mesh(n) => tf("{} is a file's triangles: it has no sketch to move.", &[&said(n)]),
     }
@@ -502,7 +504,7 @@ impl FamilyEditor {
             }
         }
         let refused =
-            |what: String| tf("A number of {} the move would change is worked out by a formula: change it in Family Types.", &[&what]);
+            |what: String| tf("A formula controls a value of {} that would change with this move. Edit it in Object Variants.", &[&what]);
         for p in items {
             match *p {
                 Picked::Nested(i) => {

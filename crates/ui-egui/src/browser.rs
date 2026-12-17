@@ -2275,7 +2275,7 @@ impl BimApp {
     /// A right click on a type has Delete Type, and on a family Delete Family; the project refuses while something uses them.
     fn families_node(&self, open: bool) -> Node {
         let m = &self.session.model;
-        let delete = |params: serde_json::Value| vec![(msg!("Delete Family"), Act::Do("delete_type", params))];
+        let delete = |params: serde_json::Value| vec![(msg!("Delete Object"), Act::Do("delete_type", params))];
         let type_menu = |params: serde_json::Value| vec![(msg!("Select All Instances"), Act::Instances(params))];
         let system = SYSTEM_FAMILIES.iter().chain(&openarchistudio_core::model::RUN_CATEGORIES).filter_map(|category| {
             let names = m.type_names(category);

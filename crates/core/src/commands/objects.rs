@@ -1,0 +1,708 @@
+//! Library object commands. All changes use the same placement, type and
+//! modification paths as the editor, under the calling Session transaction.
+use super::*;
+use crate::family::{Category, Family};
+
+struct Target<'a> {
+    id: Option<Id>,
+    key: &'a str,
+    object: &'a Family,
+    variant: &'a str,
+    placement: Option<&'a Element>,
+}
+
+impl<'a> Target<'a> {
+    fn resolve(c: &str, m: &'a Model, p: &Value) -> Result<Self, String> {
+        let id = p.get("id").map(|v| element_id(c, m, v)).transpose()?;
+        let placement = id.and_then(|id| m.elements.get(id));
+        if id.is_some()
+            && !matches!(placement, Some(Element::Component(_) | Element::Door(_) | Element::Window(_) | Element::Annotation(_)))
+        {
+            return Err(bad(c, "select a placed object"));
+        }
+        let current = placement.and_then(Element::family);
+        let key = if let Some(name) = string(c, p, "object")? {
+            m.library_key(&name)?.ok_or_else(|| bad(c, format!("unknown object `{name}`")))?
+        } else {
+            current.map(|x| x.0).ok_or_else(|| bad(c, "specify an object or a placement id"))?
+        };
+        let object = m.families.get(key).ok_or_else(|| bad(c, "missing definition"))?;
+        if let Some(e) = placement {
+            let compatible = match e {
+                Element::Window(_) => object.category == Category::Window,
+                Element::Door(_) => object.category == Category::Door,
+                Element::Annotation(x) => m.families.get(&x.family).is_some_and(|old| old.category == object.category),
+                Element::Component(x) => {
+                    x.family == *key
+                        || (x.adaptive.is_none() && !object.category.hosted() && !object.is_paper() && object.adaptive.is_none())
+                }
+                _ => false,
+            };
+            if !compatible {
+                return Err(bad(c, "the replacement needs a different placement"));
+            }
+        }
+        let requested = string(c, p, "variant")?;
+        let variant = match requested.as_deref().or_else(|| current.filter(|(k, _)| *k == key).map(|x| x.1)) {
+            Some(name) => object.types.get_key_value(name).ok_or_else(|| bad(c, format!("unknown variant `{name}`")))?.0,
+            None => object.types.keys().next().ok_or_else(|| bad(c, "no variants"))?,
+        };
+        Ok(Self { id, key, object, variant, placement })
+    }
+
+    fn same(&self) -> bool {
+        self.placement.and_then(Element::family) == Some((self.key, self.variant))
+    }
+
+    fn local(&self) -> BTreeMap<String, Value> {
+        let Some(params) = self.placement.filter(|_| self.same()).and_then(Element::params) else { return BTreeMap::new() };
+        self.fields().filter_map(|a| Some((a.name.clone(), params.get(&a.name)?.clone()))).collect()
+    }
+
+    fn fields(&self) -> impl Iterator<Item = &crate::family::Parameter> {
+        self.object.variant_inputs().chain(self.object.parameters.iter().filter(|a| a.instance && !a.reporting && a.formula.is_none()))
+    }
+
+    fn inputs(&self, c: &str, p: &Value) -> Result<BTreeMap<String, Value>, String> {
+        let Some(values) = p.get("values") else { return Ok(BTreeMap::new()) };
+        let values = values.as_object().ok_or_else(|| bad(c, "values must be an object"))?;
+        let mut edits = BTreeMap::new();
+        for (key, value) in values {
+            let input = self
+                .fields()
+                .find(|a| a.name == *key || a.input.as_ref().is_some_and(|i| i.id == *key))
+                .ok_or_else(|| bad(c, format!("unknown or read-only input `{key}`")))?;
+            let variant_edit = p.get("save_as").is_some_and(Value::is_string) || p["shared"] == true;
+            if input.instance && variant_edit {
+                return Err(bad(c, format!("{} is specific to one placement", input.name)));
+            }
+            if !input.instance && !variant_edit && (self.object.is_paper() || self.object.adaptive.is_some()) {
+                return Err(bad(c, format!("edit {} in the linked variant or save a new variant", input.name)));
+            }
+            if edits.insert(input.name.clone(), value.clone()).is_some() {
+                return Err(bad(c, format!("duplicate input {key}")));
+            }
+        }
+        Ok(edits)
+    }
+}
+
+pub(super) fn compose(s: &mut Session, p: &Value) -> R {
+    let c = "object_compose";
+    only(c, p, &["ids", "name"])?;
+    let name = string(c, p, "name")?.ok_or("missing object name")?;
+    let ids = p["ids"]
+        .as_array()
+        .filter(|v| v.len() <= crate::family::nested::MAX_NESTED_INSTANCES)
+        .ok_or("select up to 256 components")?
+        .iter()
+        .map(|id| element_id(c, &s.model, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut definition = json!(s.model.object_from_selection(&ids)?);
+    definition["name"] = json!(name);
+    load(s, &json!({"objects":[definition]}))
+}
+
+pub(super) fn info(s: &mut Session, p: &Value) -> R {
+    let c = "object_info";
+    only(c, p, &["object", "variant", "id"])?;
+    let t = Target::resolve(c, &s.model, p)?;
+    let (linked, overridden) = s.model.variant_impact(t.key, t.variant);
+    let set = &t.object.types[t.variant];
+    let inputs: Vec<_> = t
+        .fields()
+        .map(
+            |a| json!({"name":a.name,"kind":a.kind,"individual":a.instance,"input":a.input,"default":set.get(&a.name).unwrap_or(&a.value)}),
+        )
+        .collect();
+    let clearance =
+        t.id.and_then(|id| s.model.opening_clearance(id, 0., None, None)).map(|(width, other)| json!({"width_mm":width,"neighbour":other}));
+    Ok(
+        json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
+        "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":t.local(),"linked":linked,"overridden":overridden}),
+    )
+}
+
+fn identify(s: &mut Session, key: &str) -> Result<(), String> {
+    if s.model.families.get(key).is_some_and(|f| f.library_id.is_empty()) {
+        let g = s.model.library.guid(&LibKind::Family, key).ok_or_else(|| "missing project object GUID".to_owned())?;
+        family(s, &json!({"name":key,"library_id":format!("project.{g}")}))?;
+    }
+    Ok(())
+}
+
+pub(super) fn place(s: &mut Session, p: &Value) -> R {
+    let c = "object_place";
+    let mut args = p.as_object().cloned().ok_or_else(|| bad(c, "expected placement settings"))?;
+    if ["id", "family", "type", "params"].iter().any(|k| args.contains_key(*k)) {
+        return Err(bad(c, "use object, variant and values for a new placement"));
+    }
+    let t = Target::resolve(c, &s.model, p)?;
+    let category = t.object.category;
+    if category == Category::TitleBlock {
+        only(c, p, &["object", "variant", "sheet", "fit"])?;
+        let sheet = p.get("sheet").filter(|s| !s.is_null()).ok_or("choose a sheet for the title block")?;
+        let choice = format!("{}: {}", t.key, t.variant);
+        return title_block(s, &json!({"sheet":sheet,"type":choice,"fit":flag(c,p,"fit")?}));
+    }
+    let adaptive = t.object.adaptive.is_some();
+    if category.hosted() {
+        only(
+            c,
+            p,
+            &[
+                "object",
+                "variant",
+                "values",
+                "at",
+                "wall",
+                "offset",
+                "level",
+                "sill",
+                "mark",
+                "flip_facing",
+                "flip_hand",
+                "slanted",
+                "plan_pen",
+                "model_fill",
+                "plan_view",
+                "model_view",
+            ],
+        )?;
+    }
+    let values = t.inputs(c, p)?;
+    let key = t.key.to_owned();
+    for k in ["object", "variant", "values"] {
+        args.remove(k);
+    }
+    args.insert("family".to_owned(), json!(key));
+    args.insert("type".to_owned(), json!(t.variant));
+    args.insert("params".to_owned(), json!(values));
+    if !values.is_empty() {
+        identify(s, &key)?;
+    }
+    let args = Value::Object(args);
+    if adaptive && args.get("adaptive").is_some() {
+        let placed = adaptive_place(s, &json!({"family":key,"type":args["type"],"placements":[args]}))?;
+        return Ok(json!({"id":placed["ids"][0]}));
+    }
+    match category {
+        Category::Annotation => annotation(s, &args),
+        Category::Door => door(s, &args),
+        Category::Window => window(s, &args),
+        _ => work_plane::component(s, &args),
+    }
+}
+
+pub(super) fn edit_object(s: &mut Session, p: &Value) -> R {
+    edit(s, p, None)
+}
+
+// Keep one modify operation for identical placement patches. Two placements
+// with different overrides must still be independently matched and validated.
+type Batches = BTreeMap<String, (Value, Vec<Id>)>;
+
+fn edit(s: &mut Session, p: &Value, batches: Option<&mut Batches>) -> R {
+    let c = "object_edit";
+    only(c, p, &["object", "variant", "id", "values", "shared", "save_as", "reset"])?;
+    let t = Target::resolve(c, &s.model, p)?;
+    let edits = t.inputs(c, p)?;
+    let shared = flag(c, p, "shared")?;
+    let reset = flag(c, p, "reset")?;
+    let save = string(c, p, "save_as")?.map(|n| n.trim().to_owned());
+    if let Some(name) = &save
+        && (shared || name.is_empty() || t.object.types.contains_key(name))
+    {
+        return Err(bad(c, "give a new, non-empty variant name without shared"));
+    }
+    if shared && reset {
+        return Err(bad(c, "reset applies only to local inputs"));
+    }
+    if t.id.is_none() && (!shared && save.is_none() || p.get("variant").is_none()) {
+        return Err(bad(c, "without a placement specify a variant and use shared or save_as"));
+    }
+    let key = t.key.to_owned();
+    let source = t.variant.to_owned();
+    let variant = save.as_ref().unwrap_or(&source).clone();
+    let same = t.same();
+    let id = t.id;
+    let mut patch = BTreeMap::new();
+    if let Some(e) = t.placement
+        && let Some((old, _)) = e.family()
+        && let Some(old_object) = s.model.families.get(old)
+        && let Some(params) = e.params()
+    {
+        for a in &old_object.parameters {
+            if !params.contains_key(&a.name) {
+                continue;
+            }
+            if a.instance {
+                if old != key
+                    && !t
+                        .object
+                        .parameters
+                        .iter()
+                        .any(|b| b.name == a.name && b.kind == a.kind && b.instance && b.formula.is_none() && !b.reporting)
+                {
+                    patch.insert(a.name.clone(), Value::Null);
+                }
+            } else if !same || reset || save.is_some() {
+                patch.insert(a.name.clone(), Value::Null);
+            }
+        }
+    }
+    if shared || save.is_some() {
+        let mut set = t.object.types[&source].clone();
+        if save.is_some() && !reset {
+            set.extend(t.local().into_iter().filter(|(k, _)| t.object.variant_inputs().any(|a| a.name == *k)));
+        }
+        for (name, value) in edits {
+            if value.is_null() {
+                if shared {
+                    set.insert(name, Value::Null);
+                } else if let Some(base) = t.object.types[&source].get(&name) {
+                    set.insert(name, base.clone());
+                } else {
+                    set.remove(&name);
+                }
+            } else {
+                set.insert(name, value);
+            }
+        }
+        family(s, &json!({"name":key,"types":{variant.clone():set}}))?;
+        if save.is_some() {
+            crate::parameters::type_parameter(s, &json!({"family":key,"type":source,"copy_to":variant}))?;
+        }
+    } else {
+        for a in t.fields() {
+            if let Some(value) = edits.get(&a.name) {
+                let base = t.object.types[&source].get(&a.name).unwrap_or(&a.value);
+                let inherits = value == base || (value.is_number() && value.as_f64() == base.as_f64());
+                patch.insert(a.name.clone(), if inherits { Value::Null } else { value.clone() });
+            }
+        }
+        if patch.values().any(|v| !v.is_null()) {
+            identify(s, &key)?;
+        }
+    }
+    if let Some(id) = id {
+        let mut change = json!({});
+        if !same || save.is_some() {
+            change["family"] = json!(key);
+            change["type"] = json!(variant);
+        }
+        if !patch.is_empty() {
+            change["params"] = json!(patch);
+        }
+        if !same || save.is_some() || !patch.is_empty() {
+            if let Some(batches) = batches {
+                batches.entry(change.to_string()).or_insert_with(|| (change, Vec::new())).1.push(id);
+            } else {
+                change["id"] = json!(id);
+                modify(s, &change)?;
+            }
+        }
+    }
+    Ok(json!({"id":id,"object":key,"variant":variant,"shared":shared}))
+}
+
+/// Reading and committing are separate so a desktop preview never modifies the project.
+fn read(s: &Session, p: &Value) -> R {
+    let mut report = if let Some(collection) = p.get("collection") {
+        if collection != "starter" || p.get("paths").is_some() || p.get("settings").is_some() {
+            return Err("choose either the starter collection or paths".into());
+        }
+        crate::files::starter_collection(&s.model)?
+    } else {
+        let paths: Vec<PathBuf> = serde_json::from_value(p["paths"].clone()).map_err(|_| "paths must be an array of files or folders")?;
+        let reader = s.object_reader.ok_or("no library reader installed")?;
+        crate::pln::source_report(reader, &paths, &p["settings"], &|| false)?
+    };
+    let mut totals = BTreeMap::new();
+    let materials = report.get_mut("materials").map(Value::take).unwrap_or_default();
+    for row in report["entries"].as_array_mut().ok_or("missing entries")? {
+        if row.get("definition").is_some() {
+            match crate::files::check_library_entry(&s.model, row, &materials) {
+                Ok(object) => {
+                    if let Some((name, old)) =
+                        s.model.families.iter().find(|(k, f)| {
+                            (!object.library_id.is_empty() && object.library_id == f.library_id) || row["name"] == k.as_str()
+                        })
+                    {
+                        row["existing"] = json!(name);
+                        row["changed"] = json!(!old.same_object_content(&object));
+                        row["added_variants"] = json!(object.types.keys().filter(|v| !old.types.contains_key(*v)).collect::<Vec<_>>());
+                        row["project_only_variants"] =
+                            json!(old.types.keys().filter(|v| !object.types.contains_key(*v)).collect::<Vec<_>>());
+                        row["placements"] =
+                            json!(s.model.elements.values().filter(|e| e.family().is_some_and(|(key, _)| key == name)).count());
+                    }
+                }
+                Err(problem) => {
+                    row["status"] = json!("unsupported");
+                    row.as_object_mut().ok_or("invalid preview")?.remove("definition");
+                    row["issues"].as_array_mut().ok_or("missing issues")?.push(json!(problem));
+                }
+            }
+        }
+        *totals.entry(row["status"].as_str().unwrap_or_default().to_owned()).or_insert(0usize) += 1;
+    }
+    report["totals"] = json!(totals);
+    if report.get("project").is_some() {
+        // Coverage is measured after native validation. The number already
+        // placed in the destination can differ from the source PLN count.
+        let mut counts = BTreeMap::<String, u64>::new();
+        let mut initial = BTreeMap::<&str, u64>::new();
+        for row in report["entries"].as_array().ok_or("missing entries")? {
+            let n = row.get("source_placements").unwrap_or(&row["placements"]).as_u64().unwrap_or(0);
+            *counts.entry(row["status"].as_str().unwrap_or("unsupported").to_owned()).or_default() += n;
+            if n > 0
+                && let Some(view) = row["features"].get("initial")
+            {
+                let key = match (view["pieces"] != 0, view["marks"] != 0) {
+                    (true, true) => "both",
+                    (true, false) => "model_only",
+                    (false, true) => "plan_only",
+                    (false, false) => "empty",
+                };
+                *initial.entry(key).or_default() += n;
+            }
+        }
+        if !initial.is_empty() {
+            report["project"]["initial"] = json!(initial);
+        }
+        for status in ["converted", "partial", "static", "unsupported"] {
+            report["project"][status] = json!(counts.get(status).copied().unwrap_or(0));
+        }
+    }
+    if !materials.is_null() {
+        report["materials"] = materials;
+    }
+    Ok(report)
+}
+
+pub(super) fn scan(s: &mut Session, p: &Value) -> R {
+    only("library_scan", p, &["paths", "collection", "settings", "details"])?;
+    let details = flag("library_scan", p, "details")?;
+    let mut report = read(s, p)?;
+    if !details && let Some(map) = report.as_object_mut() {
+        map.remove("materials");
+    }
+    if !details && let Some(entries) = report["entries"].as_array_mut() {
+        for fields in entries.iter_mut().filter_map(Value::as_object_mut) {
+            fields.remove("definition");
+        }
+    }
+    Ok(report)
+}
+
+pub(super) fn import(s: &mut Session, p: &Value) -> R {
+    let c = "library_import";
+    only(c, p, &["paths", "collection", "settings", "allow_partial", "allow_static", "update", "select"])?;
+    let partial = flag(c, p, "allow_partial")?;
+    let snapshots = flag(c, p, "allow_static")?;
+    let update = flag(c, p, "update")?;
+    let requested: Option<BTreeSet<String>> = p
+        .get("select")
+        .map(|v| serde_json::from_value(v.clone()))
+        .transpose()
+        .map_err(|_| bad(c, "select must list relative input paths"))?;
+    let mut report = read(s, p)?;
+    let entries = report["entries"].as_array_mut().ok_or("missing entries")?;
+    let mut selected = Vec::new();
+    let mut found = BTreeSet::new();
+    for row in entries {
+        let path = row["path"].as_str().ok_or("missing source path")?.to_owned();
+        if requested.as_ref().is_some_and(|paths| !paths.contains(&path)) {
+            continue;
+        }
+        if requested.is_some() && !found.insert(path.clone()) {
+            return Err(bad(c, format!("ambiguous path {path}")));
+        }
+        let status = row["status"].as_str().unwrap_or_default();
+        if status == "converted" || (partial && status == "partial") || (snapshots && status == "static") {
+            selected.push(row["definition"].take());
+        } else if requested.is_some() {
+            return Err(bad(c, format!("cannot import {path}: {status}, {}", row["issues"])));
+        }
+    }
+    if requested.as_ref().is_some_and(|paths| paths != &found) {
+        return Err(bad(c, "one or more selected paths are missing"));
+    }
+    if selected.is_empty() {
+        let reason = report["entries"].as_array().and_then(|v| v.iter().find_map(|r| r["issues"][0].as_str())).unwrap_or("");
+        return Err(bad(c, format!("no importable selection: {} {reason}", report["totals"])));
+    }
+    let mut params = json!({"update":update});
+    params["objects"] = Value::Array(selected);
+    if let Some(materials) = report.get_mut("materials") {
+        params["materials"] = materials.take();
+    }
+    let mut response = load(s, &params)?;
+    let mut skipped = Vec::new();
+    if let Some(rows) = report["entries"].as_array() {
+        for row in rows {
+            let path = row["path"].as_str().unwrap_or_default();
+            if requested.as_ref().is_some_and(|paths| !paths.contains(path)) {
+                continue;
+            }
+            if row["status"] == "unsupported" || (!partial && row["status"] == "partial") || (!snapshots && row["status"] == "static") {
+                skipped.push(json!({"path":path,"issues":row["issues"]}));
+            }
+        }
+    }
+    if !skipped.is_empty() && response["loaded"].as_array().is_none_or(Vec::is_empty) {
+        return Err(bad(c, format!("no changes, {} skipped: {}", skipped.len(), skipped[0])));
+    }
+    response["skipped"] = Value::Array(skipped);
+    response["totals"] = report["totals"].take();
+    Ok(response)
+}
+
+pub(super) fn load(s: &mut Session, p: &Value) -> R {
+    let c = "object_load";
+    only(c, p, &["objects", "update", "materials"])?;
+    if let Some(materials) = p.get("materials")
+        && !materials.is_null()
+        && !materials.is_object()
+    {
+        return Err(bad(c, "materials must be an object"));
+    }
+    let update = flag(c, p, "update")?;
+    let objects = p["objects"].as_array().filter(|v| !v.is_empty() && v.len() <= 10_000).ok_or("select 1 to 10000 objects")?;
+    let mut loaded = Vec::new();
+    let mut kept = Vec::new();
+    let mut seen = BTreeSet::new();
+    for definition in objects {
+        let name = definition["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("missing object name")?;
+        let source_id = definition.get("library_id").and_then(Value::as_str).filter(|id| !id.is_empty());
+        let target =
+            source_id.and_then(|id| s.model.families.iter().find(|(_, f)| f.library_id == id).map(|(key, _)| key.as_str())).unwrap_or(name);
+        if !seen.insert(target.to_owned()) {
+            return Err(bad(c, format!("multiple definitions for {target}, select one revision")));
+        }
+        if let Some(old) = s.model.families.get(target) {
+            if source_id.is_some_and(|id| id != old.library_id) || (source_id.is_none() && !old.library_id.is_empty()) {
+                return Err(bad(c, format!("another object already uses the name {target}")));
+            }
+            if !update {
+                kept.push(target.to_owned());
+                continue;
+            }
+        }
+        if let Some(materials) = p.get("materials").and_then(Value::as_object) {
+            let mut fields = definition.as_object().cloned().ok_or("invalid definition")?;
+            fields.remove("name");
+            let f: Family = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, e))?;
+            for key in f.materials().into_iter().collect::<BTreeSet<_>>() {
+                let Some(data) = materials.get(key) else { continue };
+                use crate::favorites::{Favorites, MaterialEntry};
+                let entry: MaterialEntry = serde_json::from_value(data.clone()).map_err(|e| bad(c, e))?;
+                if let Some(existing) = MaterialEntry::of(&s.model, key) {
+                    if existing != entry {
+                        return Err(bad(c, format!("conflicting material {key}")));
+                    }
+                    continue;
+                }
+                let bundle = Favorites { materials: BTreeMap::from([(key.to_owned(), entry)]), ..Default::default() };
+                bundle.check()?;
+                let entry = &bundle.materials[key];
+                let needed: BTreeSet<_> = entry.material.pictures().map(|t| t.image.as_str()).collect();
+                for (id, picture) in &entry.images {
+                    if !needed.contains(id.as_str()) || s.model.images.get(id).is_some_and(|v| v != picture) {
+                        return Err(bad(c, format!("unexpected or conflicting image {id}")));
+                    }
+                }
+                entry.bring_into(s.model_mut(), key)?;
+                if s.model.materials.get(key) != Some(&entry.material) {
+                    return Err(bad(c, format!("material {key} needs a missing project parameter")));
+                }
+            }
+        }
+        let input = json!({"definition":definition,"overwrite":if update {"version_and_values"}else{"no"}});
+        // Strict definition loading strips action fields. There is no file access from here.
+        let result = family(s, &input).map_err(|e| bad(c, format!("{name}: {e}")))?;
+        loaded.push(result["name"].clone());
+    }
+    Ok(json!({"loaded":loaded,"kept":kept}))
+}
+
+pub(super) fn export(s: &mut Session, p: &Value) -> R {
+    use crate::{favorites::MaterialEntry, project_file};
+    use openarchistudio_oas as oas;
+    let c = "object_export";
+    only(c, p, &["path", "objects", "license", "origin"])?;
+    let path = PathBuf::from(string(c, p, "path")?.ok_or("provide an .oas or .oaslib path")?);
+    let list = p["objects"].as_array().filter(|v| !v.is_empty() && v.len() <= oas::MAX_OBJECTS).ok_or("choose 1 to 10000 objects")?;
+    let package = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(crate::files::PACKAGE));
+    if !package && (!crate::files::is_object(&path) || list.len() != 1) {
+        return Err(bad(c, "use .oas for one definition or .oaslib for a collection"));
+    }
+    let mut defs = Vec::new();
+    let mut catalogue = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut materials = BTreeMap::new();
+    let mut left = oas::MAX_PACKAGE;
+    for item in list {
+        let query = item.as_str().ok_or("a name or permanent ID is required")?;
+        let key = s.model.library_key(query)?.ok_or_else(|| bad(c, format!("unknown object {query}")))?;
+        if !seen.insert(key) {
+            return Err(bad(c, format!("duplicate object {key}")));
+        }
+        let f = &s.model.families[key];
+        // Carry the actual part identities for lossless transfer and use a
+        // separate content hash to compare independent installations.
+        let mut data = serde_json::to_value(f).map_err(|e| bad(c, e))?;
+        data["name"] = json!(key);
+        if f.library_id.is_empty() {
+            let guid = s.model.library.guid(&LibKind::Family, key).ok_or("missing object GUID")?;
+            data["library_id"] = json!(format!("project.{guid}"));
+        }
+        let source = oas::encode(data)?;
+        if !source["id"].as_str().is_some_and(|s| s.len() <= 256 && !s.contains(['/', '\\'])) {
+            return Err(bad(c, "invalid object ID"));
+        }
+        let mut used = BTreeSet::new();
+        if package {
+            for name in f.materials() {
+                if !name.is_empty()
+                    && let Some(mat) = MaterialEntry::of(&s.model, name)
+                {
+                    used.insert(name);
+                    materials.entry(name).or_insert(mat);
+                }
+            }
+        }
+        let content = crate::files::object_source(key, &f.portable_object())?;
+        catalogue.push(json!({"name":key,"id":source["id"],"revision":oas::revision(&source),"content_revision":oas::revision(&content),"materials":used}));
+        left = left.checked_sub(source.to_string().len()).ok_or("library too large")?;
+        defs.push(source);
+    }
+    let bytes = if package {
+        let manifest = json!({"oaslib":oas::VERSION,"objects":catalogue,"origin":string(c,p,"origin")?,"license":string(c,p,"license")?});
+        let manifest = serde_json::to_vec(&manifest).map_err(|e| bad(c, e))?;
+        let objects = serde_json::to_vec(&defs).map_err(|e| bad(c, e))?;
+        let assets = serde_json::to_vec(&materials).map_err(|e| bad(c, e))?;
+        if manifest.len() + objects.len() + assets.len() > oas::MAX_PACKAGE {
+            return Err(bad(c, "library too large"));
+        }
+        project_file::zip_files(&[("manifest.json", &manifest, true), ("objects.json", &objects, true), ("materials.json", &assets, true)])?
+    } else {
+        serde_json::to_vec_pretty(&defs[0]).map_err(|e| bad(c, e))?
+    };
+    project_file::write(&path, &bytes)?;
+    Ok(json!({"path":path,"saved":catalogue[0]["name"],"objects":catalogue,"materials":materials.len(),"bytes":bytes.len()}))
+}
+
+/// Preview and apply use the same validated edit. A dry run works on a private
+/// session, including host and opening checks, and never modifies the caller.
+pub(super) fn replace(s: &mut Session, p: &Value) -> R {
+    let c = "object_replace";
+    only(c, p, &["ids", "object", "variant", "apply", "allow_loss"])?;
+    let commit = flag(c, p, "apply")?;
+    let allow = flag(c, p, "allow_loss")?;
+    let requested = string(c, p, "object")?;
+    let variant = string(c, p, "variant")?;
+    let ids = p["ids"].as_array().filter(|v| !v.is_empty() && v.len() <= 10_000).ok_or("choose 1 to 10000 placements")?;
+    let mut plan = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut lost = 0usize;
+    for id in ids {
+        let old = Target::resolve(c, &s.model, &json!({"id":id}))?;
+        if old.object.is_paper() || old.object.adaptive.is_some() {
+            return Err(bad(c, "the sheet or adaptive points must be preserved. Change the variant using object_edit"));
+        }
+        let source_id = old.id.ok_or("placement not found")?;
+        if !seen.insert(source_id) {
+            return Err(bad(c, "duplicate placement"));
+        }
+        let object = if let Some(key) = &requested {
+            key.clone()
+        } else {
+            let guid = old
+                .object
+                .library_id
+                .strip_prefix("pln.")
+                .and_then(|v| v.split_once('.'))
+                .map(|(guid, _)| guid)
+                .filter(|s| Guid::parse(s).is_some())
+                .ok_or_else(|| bad(c, format!("no PLN source for {id}, specify object")))?;
+            format!("gsm.{guid}")
+        };
+        let mut change = json!({"id":source_id,"object":object});
+        if let Some(name) = &variant {
+            change["variant"] = json!(name)
+        }
+        let target = Target::resolve(c, &s.model, &change)?;
+        if requested.is_none() && target.object.library_id != object {
+            return Err(bad(c, "the matching source is not installed"));
+        }
+        let mut values = Map::new();
+        let mut missing = Vec::new();
+        let current = old.local();
+        for field in old.object.variant_inputs() {
+            let matched = target
+                .object
+                .variant_inputs()
+                .find(|q| field.input.as_ref().zip(q.input.as_ref()).is_some_and(|(a, b)| a.id == b.id))
+                .or_else(|| {
+                    target
+                        .object
+                        .variant_inputs()
+                        .find(|q| field.input.as_ref().zip(q.input.as_ref()).is_some_and(|(a, b)| a.role.is_some() && a.role == b.role))
+                })
+                .or_else(|| target.object.variant_inputs().find(|q| q.name == field.name));
+            if let Some(q) = matched.filter(|q| q.kind == field.kind && !values.contains_key(&q.name)) {
+                let v = current.get(&field.name).or_else(|| old.object.types[old.variant].get(&field.name)).unwrap_or(&field.value);
+                values.insert(q.name.clone(), v.clone());
+            } else {
+                missing.push(field.name.clone());
+            }
+        }
+        if let Some(local) = old.placement.and_then(Element::params) {
+            for field in old.object.parameters.iter().filter(|a| a.instance && local.contains_key(&a.name)) {
+                if !target
+                    .object
+                    .parameters
+                    .iter()
+                    .any(|q| q.name == field.name && q.kind == field.kind && q.instance && !q.reporting && q.formula.is_none())
+                {
+                    missing.push(field.name.clone());
+                }
+            }
+        }
+        lost += missing.len();
+        change["values"] = Value::Object(values);
+        change["variant"] = json!(target.variant);
+        plan.push(json!({"from":old.key,"unmapped":missing,"edit":change}));
+    }
+    if commit && lost > 0 && !allow {
+        return Err(bad(c, format!("{lost} unmatched inputs, preview before using allow_loss")));
+    }
+    let mut draft;
+    let session = if commit {
+        s
+    } else {
+        draft = Session::new();
+        draft.model = Arc::clone(&s.model);
+        &mut draft
+    };
+    let mut batches = Batches::new();
+    for row in &plan {
+        edit(session, &row["edit"], Some(&mut batches))?;
+    }
+    for (mut change, ids) in batches.into_values() {
+        for chunk in ids.chunks(MAX_POINTS) {
+            change["ids"] = json!(chunk);
+            modify(session, &change)?;
+        }
+    }
+    Ok(json!({"applied":commit,"changes":plan,"unmapped":lost}))
+}
+
+pub(super) fn sources(s: &mut Session, p: &Value) -> R {
+    only("library_sources", p, &["port"])?;
+    let port = p.get("port").map(|v| serde_json::from_value::<u16>(v.clone()).map_err(|_| "invalid local automation port")).transpose()?;
+    let discover = s.object_sources.ok_or("source discovery unavailable")?;
+    discover(port)
+}

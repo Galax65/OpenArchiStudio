@@ -13,7 +13,7 @@ fn opened() -> Harness<'static, BimApp> {
     h.set_size(vec2(1800.0, 1000.0));
     h.state_mut().edit_family("Cabinet");
     h.run();
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     h
 }
 
@@ -64,7 +64,7 @@ fn new_rename_and_delete_type_and_the_last_type_stays() {
     press(&mut h, "Rename Type");
     type_into(&mut h, "Name:", "A");
     ok_over(&mut h);
-    assert!(h.query_by_label_contains("named A already").is_some());
+    assert!(h.query_by_label_contains("already has a variant named A.").is_some());
     type_into(&mut h, "Name:", "D");
     ok_over(&mut h);
     assert!(draft(&h).types.contains_key("D") && !draft(&h).types.contains_key("C"));
@@ -75,7 +75,7 @@ fn new_rename_and_delete_type_and_the_last_type_stays() {
     assert_eq!(draft(&h).types.len(), 1);
     press(&mut h, "Delete Type");
     assert_eq!(draft(&h).types.len(), 1, "the last type stays");
-    assert!(h.query_by_label_contains("The last type can't be deleted").is_some());
+    assert!(h.query_by_label_contains("Keep at least one variant for placement.").is_some());
     // Cancel puts every type back.
     press(&mut h, "Cancel");
     assert!(!open(&h));
@@ -187,7 +187,7 @@ fn new_edit_and_delete_parameter_and_a_parameter_in_use_is_not_deleted() {
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Depth");
     ok_over(&mut h);
-    assert!(h.query_by_label_contains("parameter named Depth already").is_some());
+    assert!(h.query_by_label_contains("already has a parameter named Depth.").is_some());
     press_near(&mut h, "Cancel", "Name:");
     // Edit Parameter on Width: renamed, and every formula and form saying it follows.
     press(&mut h, "Width");
@@ -221,7 +221,7 @@ fn a_parameter_renamed_in_edit_parameter_loads_into_the_project_renamed() {
     ok_over(&mut h);
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
-    if h.query_by_label("Family Already Exists").is_some() {
+    if h.query_by_label("Object Already Exists").is_some() {
         press(&mut h, "Overwrite the existing version and its parameter values");
     }
     let f = &h.state().session.model.families["Cabinet"];
@@ -251,7 +251,7 @@ fn move_up_and_sort_order_a_groups_rows_and_the_family_keeps_the_order() {
     press(&mut h, "Ascending");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
-    if h.query_by_label("Family Already Exists").is_some() {
+    if h.query_by_label("Object Already Exists").is_some() {
         press(&mut h, "Overwrite the existing version");
     }
     let f = &h.state().session.model.families["Cabinet"];
@@ -302,7 +302,7 @@ fn a_shared_parameter_is_picked_from_a_loaded_dictionary_and_edited_from_it() {
     h.set_size(vec2(1800.0, 1000.0));
     h.state_mut().edit_family("Cabinet");
     h.run();
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     // New Parameter, shared: the project's dictionary picked by name, then its parameter, which brings its kind and scope.
     press(&mut h, "New Parameter");
     pick(&mut h, Role::RadioButton, "Shared parameter");

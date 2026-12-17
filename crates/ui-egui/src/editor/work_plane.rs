@@ -217,7 +217,7 @@ impl FamilyEditor {
                     let on = self.views.show_work_plane;
                     let tip = msg!("Show: the work plane tinted in the view, on or off");
                     show = ui.add(egui::Button::new(t("Show")).selected(on)).on_hover_text(t(tip)).clicked();
-                    let tip = msg!("Dissociate: a family's work plane is always one of its planes or lines, which forms are drawn on");
+                    let tip = msg!("Forms require a reference plane or line in the object");
                     ui.add_enabled(false, egui::Button::new(t("Dissociate"))).on_disabled_hover_text(t(tip));
                 });
                 ui.add_space(8.0);
@@ -331,5 +331,5 @@ impl FamilyEditor {
 
 /// Why Pick can't be done in {3D}.
 fn off_view() -> &'static str {
-    msg!("Pick works in a plan or an elevation, where the family's planes and lines are drawn")
+    msg!("Select a reference plane or line in plan or elevation")
 }

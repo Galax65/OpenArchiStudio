@@ -3,6 +3,7 @@
 // A release build on Windows is a window, not a console program: no console opens behind it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(feature = "rvt")]
 use openarchistudio_i18n::ui_msg;
 
 use std::path::{Path, PathBuf};
@@ -118,6 +119,11 @@ fn main() -> ExitCode {
     };
     let mut session = Session::new();
     session.dwg = dwg_reader();
+    session.object_reader = Some(openarchistudio_objects::read_sources);
+    #[cfg(feature = "archicad")]
+    {
+        session.object_sources = Some(openarchistudio_objects::discover);
+    }
     // OpenStreetMap, when the user asks for them: none where the network is not wanted
     // (`OPENARCHISTUDIO_NO_NETWORK`, a Flatpak), and then the window says so. The cache sits beside the favorites.
     session.geo = openarchistudio_geofetch::Geofetch::desktop(

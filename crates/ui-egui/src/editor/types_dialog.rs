@@ -253,7 +253,7 @@ fn type_row(ed: &mut FamilyEditor, ui: &mut Ui) {
         }
         if ui.add_enabled(!ed.types.is_empty(), egui::Button::new(t("Delete Type"))).clicked() {
             if ed.types.len() <= 1 {
-                d.said = Some(t("The last type can't be deleted: a family needs a type to place.").to_string());
+                d.said = Some(t("Keep at least one variant for placement.").to_string());
             } else {
                 d.said = None;
                 ed.types.remove(ed.picked);
@@ -536,7 +536,7 @@ fn naming(ctx: &Context, ed: &mut FamilyEditor) {
         if name.is_empty() {
             n.error = Some(t("A type needs a name.").to_string());
         } else if taken {
-            n.error = Some(tf("The family has a type named {} already.", &[&name]));
+            n.error = Some(tf("This object already has a variant named {}.", &[&name]));
         } else {
             if n.rename {
                 if let Some((was, _)) = ed.types.get_mut(ed.picked) {
@@ -580,7 +580,7 @@ fn editing(ctx: &Context, ed: &mut FamilyEditor, base: &Model) {
     let r = Modal::new(UiId::new("family-parameter-properties"), title).width(520.0).show(ctx, |ui| {
         crate::popup::body(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut e.is_shared, false, t("Family parameter"));
+                ui.radio_value(&mut e.is_shared, false, t("Object parameter"));
                 ui.radio_value(&mut e.is_shared, true, t("Shared parameter"));
             });
             if e.is_shared {
@@ -743,10 +743,10 @@ fn commit(ed: &mut FamilyEditor, e: &Editing) -> Result<(), String> {
         return Err(t("Pick a parameter of the shared parameters file.").to_string());
     }
     if e.kind == Holds::FamilyType && e.of.is_none() {
-        return Err(t("A family type parameter needs the category of the families whose types it picks.").to_string());
+        return Err(t("Choose the object category for the variant selector.").to_string());
     }
     if e.was.as_deref() != Some(name.as_str()) && ed.param_at(&name).is_some() {
-        return Err(tf("The family has a parameter named {} already.", &[&name]));
+        return Err(tf("This object already has a parameter named {}.", &[&name]));
     }
     let group = Some(e.group.clone()).filter(|g| *g != kind_group(e.kind));
     let shared = e.shared.filter(|_| e.is_shared);
@@ -767,7 +767,7 @@ fn commit(ed: &mut FamilyEditor, e: &Editing) -> Result<(), String> {
             if *was != name {
                 ed.rename_everywhere(was, &name);
             }
-            ed.param_at(&name).ok_or_else(|| tf("the family has no parameter `{}`", &[&name]))?
+            ed.param_at(&name).ok_or_else(|| tf("the object has no parameter `{}`", &[&name]))?
         }
     };
     let p = &mut ed.params[at];

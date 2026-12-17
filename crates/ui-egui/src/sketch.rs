@@ -1558,17 +1558,17 @@ impl BimApp {
                     }
                 }
                 if placing {
-                    let tip = msg!("Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own");
-                    if big_button(ui, Icon::LoadFamily, "Load Family", false, tip).clicked() {
+                    let tip = msg!("Load an OAS object or import a legacy definition");
+                    if big_button(ui, Icon::LoadFamily, "Load Object", false, tip).clicked() {
                         let dialog =
-                            rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
+                            rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio object"), &openarchistudio_core::files::FAMILIES);
                         // A family the project has otherwise asks first: Family Already Exists.
                         self.ask_file(ui.ctx(), dialog, false, |app, path| app.load_family_file(&path));
                     }
                 }
                 if placing || family.is_some() {
-                    let tip = msg!("Edit Family: the family of what is selected, or of the component being placed");
-                    let r = ui.add_enabled_ui(family.is_some(), |ui| big_button(ui, Icon::FamilyEditor, "Edit Family", false, tip));
+                    let tip = msg!("Edit the selected object or the one being placed");
+                    let r = ui.add_enabled_ui(family.is_some(), |ui| big_button(ui, Icon::FamilyEditor, "Edit Object", false, tip));
                     if r.inner.clicked()
                         && let Some(f) = family.as_deref()
                     {

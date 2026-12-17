@@ -417,6 +417,33 @@ fn spent(n: usize) {
 /// The lines solved into loops, nested into regions; or every problem found (up to [`MAX_PROBLEMS`]), what to fix first
 /// first ([`Problem::rank`]).
 pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
+    solve_with_tolerance(lines, TOL)
+}
+
+/// An ordered, already closed profile needs no interactive snap. In particular
+/// short chords of a circular fillet are distinct even below a millimetre.
+/// Keep all range, crossing, nesting, area and work limits of the sketch solver.
+pub(crate) fn solve_contours(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
+    const PRECISION: f64 = 1e-6;
+    let mut first = None;
+    let mut last: Option<P2> = None;
+    for line in lines {
+        if last.is_some_and(|p| p.dist(line.start()) > PRECISION) {
+            return solve(lines);
+        }
+        let start = *first.get_or_insert_with(|| line.start());
+        let end = line.end();
+        if start.dist(end) <= PRECISION {
+            first = None;
+            last = None;
+        } else {
+            last = Some(end);
+        }
+    }
+    solve_with_tolerance(lines, if last.is_none() { PRECISION } else { TOL })
+}
+
+fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64) -> Result<Profile, Vec<Problem>> {
     if lines.is_empty() {
         return Err(vec![Problem::Empty]);
     }
@@ -430,7 +457,7 @@ pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
             problems.push(Problem::OutOfRange { line: i });
         } else if let Err(why) = l.curve.sound("it") {
             problems.push(Problem::Malformed { line: i, why: why.trim_start_matches("it: ").to_string() });
-        } else if l.curve.length() <= TOL {
+        } else if l.curve.length() <= tolerance {
             problems.push(Problem::TooShort { line: i });
         }
     }
@@ -442,7 +469,7 @@ pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
     if count > MAX_PIECES {
         return Err(vec![Problem::TooMany { count, what: "pieces" }]);
     }
-    // Lines as straight pieces (an arc as its chords), each knowing its line and the points at its ends; ends within TOL of
+    // Lines as straight pieces (an arc as its chords), each knowing its line and the points at its ends; ends within tolerance of
     // each other are one point.
     let mut welder = Welder::default();
     let mut pieces: Vec<(Line, usize)> = Vec::with_capacity(count);
@@ -453,14 +480,14 @@ pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
         if let Curve::Poly { points: corners, closed, .. } = &l.curve
             && let Some((a, _)) = geom::ring_edges(corners)
                 .take(if *closed { corners.len() } else { corners.len().saturating_sub(1) })
-                .find(|(a, b)| a.dist(*b) <= TOL)
+                .find(|(a, b)| a.dist(*b) <= tolerance)
         {
-            let why = format!("it has two points less than {TOL} mm apart, at [{}, {}]: draw them as one", a.0.round(), a.1.round());
+            let why = format!("it has two points less than {tolerance} mm apart, at [{}, {}]: draw them as one", a.0.round(), a.1.round());
             problems.push(Problem::Malformed { line: i, why });
             continue;
         }
         let pts = l.points();
-        let nodes: Vec<usize> = pts.iter().map(|p| welder.weld(*p)).collect();
+        let nodes: Vec<usize> = pts.iter().map(|p| welder.weld(*p, tolerance)).collect();
         for (w, n) in pts.windows(2).zip(nodes.windows(2)) {
             // A chord of a small curve that welds to a point is no piece.
             if n[0] != n[1] {
@@ -473,13 +500,20 @@ pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
         return Err(cap(problems));
     }
     let points = welder.points;
-    // Each pair of pieces that could touch (their boxes, grown by TOL, overlap), and how they do: of one line too, which
+    // Each pair of pieces that could touch (their boxes, grown by tolerance, overlap), and how they do: of one line too, which
     // can cross itself, the next piece of it meeting this one at a point being right. Of the problems a pair of lines has
     // of a kind, the one at the pieces first in the sketch is named.
     let tree = Boxes::new(
         pieces
             .iter()
-            .map(|(l, _)| [l[0].0.min(l[1].0) - TOL, l[0].1.min(l[1].1) - TOL, l[0].0.max(l[1].0) + TOL, l[0].1.max(l[1].1) + TOL])
+            .map(|(l, _)| {
+                [
+                    l[0].0.min(l[1].0) - tolerance,
+                    l[0].1.min(l[1].1) - tolerance,
+                    l[0].0.max(l[1].0) + tolerance,
+                    l[0].1.max(l[1].1) + tolerance,
+                ]
+            })
             .collect(),
     );
     let mut found: std::collections::BTreeMap<([usize; 2], u8), (usize, usize, Problem)> = std::collections::BTreeMap::new();
@@ -487,7 +521,7 @@ pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
     let walked = tree.pairs(&mut work, |i, j| {
         let (p, q) = if (pieces[i].1, i) <= (pieces[j].1, j) { (i, j) } else { (j, i) };
         let pair = [pieces[p].1, pieces[q].1];
-        if let Some(problem) = meet(pieces[p].0, pieces[q].0, ends[p], ends[q], pair) {
+        if let Some(problem) = meet(pieces[p].0, pieces[q].0, ends[p], ends[q], pair, tolerance) {
             let key = (pair, problem.rank());
             match found.get_mut(&key) {
                 Some(was) if (p, q) < (was.0, was.1) => *was = (p, q, problem),
@@ -865,7 +899,7 @@ fn congruent(a: &[P2], b: &[P2], work: &mut usize) -> bool {
     false
 }
 
-/// Points made one where they lie within [`TOL`] of each other: a grid of cells [`TOL`] across holds them, so a point is
+/// A grid of cells one tolerance across holds the points so each point is
 /// looked for among those in its own cell and the eight round it, not among all.
 #[derive(Default)]
 struct Welder {
@@ -874,9 +908,9 @@ struct Welder {
 }
 
 impl Welder {
-    /// The first point within [`TOL`] of `p` (by when it was made), or `p` as a new one.
-    fn weld(&mut self, p: P2) -> usize {
-        let cell = |v: f64| (v / TOL).floor() as i64;
+    /// The first point within the tolerance of `p` (by when it was made), or `p` as a new one.
+    fn weld(&mut self, p: P2, tolerance: f64) -> usize {
+        let cell = |v: f64| (v / tolerance).floor() as i64;
         let (cx, cy) = (cell(p.0), cell(p.1));
         let mut found: Option<usize> = None;
         for x in cx - 1..=cx + 1 {
@@ -884,7 +918,7 @@ impl Welder {
                 for &n in self.cells.get(&(x, y)).into_iter().flatten() {
                     #[cfg(test)]
                     spent(1);
-                    if found.is_none_or(|f| n < f) && self.points[n].dist(p) <= TOL {
+                    if found.is_none_or(|f| n < f) && self.points[n].dist(p) <= tolerance {
                         found = Some(n);
                     }
                 }
@@ -1021,25 +1055,25 @@ impl Boxes {
 
 /// How two straight pieces (of lines `pair`, given in order) go wrong where they meet, if they do: along each other,
 /// crossing, or one ending part way along the other. Meeting end to end is right.
-fn meet([a, b]: Line, [c, d]: Line, e: [usize; 2], f: [usize; 2], pair: [usize; 2]) -> Option<Problem> {
+fn meet([a, b]: Line, [c, d]: Line, e: [usize; 2], f: [usize; 2], pair: [usize; 2], tolerance: f64) -> Option<Problem> {
     if (e[0] == f[0] && e[1] == f[1]) || (e[0] == f[1] && e[1] == f[0]) {
         return Some(Problem::Overlap { lines: pair });
     }
-    // Along the same line: overlapping when what they share of it is longer than TOL.
+    // Along the same line: overlapping when what they share of it is longer than tolerance.
     let off = |p: P2, s: P2, t: P2| (t - s).unit().cross(p - s).abs();
-    if off(c, a, b) <= TOL && off(d, a, b) <= TOL {
+    if off(c, a, b) <= tolerance && off(d, a, b) <= tolerance {
         let u = (b - a).unit();
         let (s, t) = ((c - a).dot(u), (d - a).dot(u));
         let shared = s.max(t).min(a.dist(b)) - s.min(t).max(0.0);
-        return (shared > TOL).then_some(Problem::Overlap { lines: pair });
+        return (shared > tolerance).then_some(Problem::Overlap { lines: pair });
     }
     // An end on the other piece, away from its ends.
-    let on = |p: P2, s: P2, t: P2| geom::dist_to_segment(p, s, t) <= TOL && p.dist(s) > TOL && p.dist(t) > TOL;
+    let on = |p: P2, s: P2, t: P2| geom::dist_to_segment(p, s, t) <= tolerance && p.dist(s) > tolerance && p.dist(t) > tolerance;
     if let Some(p) = [c, d].into_iter().find(|&p| on(p, a, b)).or_else(|| [a, b].into_iter().find(|&p| on(p, c, d))) {
         return Some(Problem::Cross { lines: pair, at: p });
     }
     let x = a + (b - a) * geom::crossing(a, b, c, d)?;
-    [a, b, c, d].iter().all(|p| p.dist(x) > TOL).then_some(Problem::Cross { lines: pair, at: x })
+    [a, b, c, d].iter().all(|p| p.dist(x) > tolerance).then_some(Problem::Cross { lines: pair, at: x })
 }
 
 /// `ring` counter-clockwise (`ccw`) or clockwise, from the same first point.
@@ -1322,7 +1356,7 @@ mod tests {
                 scanned.push(p);
                 scanned.len() - 1
             });
-            assert_eq!(welder.weld(p), by_scan, "{p:?}");
+            assert_eq!(welder.weld(p, TOL), by_scan, "{p:?}");
         }
         assert_eq!(welder.points, scanned);
         // And by looking at the points in the cells round it, not at all of them: a scan of the points kept so far is about a million.

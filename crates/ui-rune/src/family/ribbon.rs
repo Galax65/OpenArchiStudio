@@ -439,8 +439,8 @@ fn select_panels(doc: &FamilyDoc) -> Vec<Panel> {
             "Properties",
             vec![
                 b("properties", "Properties", Act::Properties),
-                b("category", "Family Category and Parameters", Act::Dialog(Kind::Category)),
-                b("types", "Family Types", Act::Dialog(Kind::Types)),
+                b("category", "Object Category and Parameters", Act::Dialog(Kind::Category)),
+                b("types", "Object Variants", Act::Dialog(Kind::Types)),
             ],
         ),
     ]
@@ -449,7 +449,7 @@ fn select_panels(doc: &FamilyDoc) -> Vec<Panel> {
 /// Where the family goes back into the project, which every tab ends with.
 fn family_editor() -> Panel {
     p(
-        "Family Editor",
+        "Object Editor",
         vec![
             b("load", "Load into Project", Act::Load { close: false }),
             b("load-close", "Load into Project and Close", Act::Load { close: true }),
@@ -524,10 +524,10 @@ fn create() -> Vec<Panel> {
 fn insert() -> Vec<Panel> {
     vec![
         p(
-            "Family",
+            "Object",
             vec![
-                tool("family-tool-load", "load-family", "Load Family"),
-                b("save-family", "Save Family", Act::Save),
+                tool("family-tool-load", "load-family", "Load Object"),
+                b("save-family", "Save Object", Act::Save),
                 b("favorites", "Add to Favorites", Act::Favorites),
             ],
         ),
@@ -602,7 +602,7 @@ fn manage(doc: &FamilyDoc) -> Vec<Panel> {
         out.push(p(
             "Adaptive Component",
             vec![
-                tool("family-adaptive-make", "make-adaptive", "Make Family Adaptive"),
+                tool("family-adaptive-make", "make-adaptive", "Make Object Adaptive"),
                 tool("family-adaptive-panel", "four-point", "Four-Point Panel"),
             ],
         ));
@@ -660,7 +660,7 @@ fn context_panels(doc: &FamilyDoc) -> Vec<Panel> {
             out.push(p("Visibility", vec![b("visibility", "Visibility Settings", Act::Dialog(Kind::Visibility))]));
         }
         Some(super::select::Picked::Nested(_)) => {
-            out.push(p("Mode", vec![b("edit-nested", "Edit Family", Act::Tool("edit-nested"))]));
+            out.push(p("Mode", vec![b("edit-nested", "Edit Object", Act::Tool("edit-nested"))]));
             out.push(p("Visibility", vec![b("visibility", "Visibility Settings", Act::Dialog(Kind::Visibility))]));
         }
         Some(super::select::Picked::Symbol(_)) => {

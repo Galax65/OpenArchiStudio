@@ -109,7 +109,7 @@ impl Settings {
         P2(snap(point.0, x, a, self.columns), snap(point.1, y, b, self.rows))
     }
 }
-pub fn settings<'a>(m: &'a Model, id: impl crate::model::Key) -> Option<&'a Settings> {
+pub fn settings(m: &Model, id: impl crate::model::Key) -> Option<&Settings> {
     Some(&m.browser.masters.get(m.sheet(id)?.master.as_ref()?)?.settings)
 }
 

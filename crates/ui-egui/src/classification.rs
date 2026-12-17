@@ -688,7 +688,7 @@ impl BimApp {
                 // Said before the first request of the session to this provider, as the AI chat says it before its first message.
                 ui.label(
                     RichText::new(tf(
-                        "Asking the agent sends what it classifies to {}, on your API key: each type's category, family, type name, materials, levels, hosts and sizes, and the tables' candidate codes. Nothing is sent until you ask, and nothing is written until you apply what you tick.",
+                        "The agent sends categories, objects, variant names, materials, levels, hosts, sizes and candidate codes to {} using your API key. Data is sent only on request. Only the changes you select are applied.",
                         &[self.assistant.provider.name()],
                     ))
                     .color(pal().muted),

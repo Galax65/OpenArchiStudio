@@ -1,0 +1,36 @@
+{
+  "oas":1,
+  "id":"oas.entry-wardrobe",
+  "name":"Entry Wardrobe",
+  "names":{"en":"Entry Wardrobe","ru":"Двухдверный шкаф для прихожей","de":"Garderobenschrank"},
+  "category":"casework",
+  "inputs":[
+    {"name":"Width","kind":"length","value":1000,"input":{"id":"width","role":"width","min":700,"max":1400}},
+    {"name":"Depth","kind":"length","value":610,"input":{"id":"depth","role":"depth","min":420,"max":800}},
+    {"name":"Height","kind":"length","value":2250,"input":{"id":"height","role":"height","min":1700,"max":2900}},
+    {"name":"Shelf","kind":"length","value":350,"input":{"id":"shelf","min":250,"max":650,"labels":{"ru":"Верхний отсек"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}}
+  ],
+  "variants":{"1000 × 610":{},"1200 × 650":{"Width":1200,"Depth":650,"Height":2400}},
+  "body":[
+    {"profile":[["-Width / 2","-Depth + 20"],["-Width / 2 + 18","-Depth + 20"],["-Width / 2 + 18",0],["-Width / 2",0]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["Width / 2 - 18","-Depth + 20"],["Width / 2","-Depth + 20"],["Width / 2",0],["Width / 2 - 18",0]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + 18",-8],["Width / 2 - 18",-8],["Width / 2 - 18",0],["-Width / 2 + 18",0]],"from":60,"to":"Height - 20","material":"Finish"},
+    {"profile":[["-Width / 2 + 18","-Depth + 20"],["Width / 2 - 18","-Depth + 20"],["Width / 2 - 18",-8],["-Width / 2 + 18",-8]],"from":60,"to":78,"material":"Finish"},
+    {"profile":[["-Width / 2 + 18","-Depth + 20"],["Width / 2 - 18","-Depth + 20"],["Width / 2 - 18",0],["-Width / 2 + 18",0]],"from":"Height - 20","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + 18","-Depth + 20"],["Width / 2 - 18","-Depth + 20"],["Width / 2 - 18",-8],["-Width / 2 + 18",-8]],"from":"Height - Shelf - 18","to":"Height - Shelf","material":"Finish"},
+    {"profile":[["-Width / 2 + 18","-Depth / 2 - 12"],["Width / 2 - 18","-Depth / 2 - 12"],["Width / 2 - 18","-Depth / 2 + 12"],["-Width / 2 + 18","-Depth / 2 + 12"]],"from":"Height - Shelf - 120","to":"Height - Shelf - 96","material":"Pull"},
+    {"profile":[["-Width / 2","-Depth"],[-1.5,"-Depth"],[-1.5,"-Depth + 18"],["-Width / 2","-Depth + 18"]],"from":60,"to":"Height - 2","material":"Finish"},
+    {"profile":[[1.5,"-Depth"],["Width / 2","-Depth"],["Width / 2","-Depth + 18"],[1.5,"-Depth + 18"]],"from":60,"to":"Height - 2","material":"Finish"},
+    {"profile":[[-39,"-Depth - 28"],[-23,"-Depth - 28"],[-23,"-Depth"],[-39,"-Depth"]],"from":840,"to":1150,"material":"Pull"},
+    {"profile":[[23,"-Depth - 28"],[39,"-Depth - 28"],[39,"-Depth"],[23,"-Depth"]],"from":840,"to":1150,"material":"Pull"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0],["-Width / 2","-Depth"]]},
+    {"line":[["-Width / 2","-Depth + 20"],["Width / 2","-Depth + 20"]]},
+    {"line":[[0,"-Depth + 20"],[0,"-Depth"]]},
+    {"line":[["-Width / 2","-Depth + 20"],["Width / 2",0]]},
+    {"line":[["-Width / 2",0],["Width / 2","-Depth + 20"]]}
+  ]
+}

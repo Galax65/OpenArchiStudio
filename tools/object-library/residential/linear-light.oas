@@ -1,0 +1,28 @@
+{
+  "oas":1,
+  "id":"oas.linear-light",
+  "name":"Linear Surface Light",
+  "names":{"en":"Linear Surface Light","ru":"Линейный накладной светильник","de":"Lineare Aufbauleuchte"},
+  "category":"lighting",
+  "connectors":[
+    {"name":"L","kind":"power","system":"power-balanced","at":[0,0,0],"voltage":230,"load_va":"Load","power_factor":0.93,"classification":"lighting"}
+  ],
+  "inputs":[
+    {"name":"Width","kind":"length","value":1200,"input":{"id":"width","role":"width","min":300,"max":2400}},
+    {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","min":55,"max":225}},
+    {"name":"Height","kind":"length","value":65,"input":{"id":"height","role":"height","min":40,"max":130}},
+    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}},
+    {"name":"Diffuser","kind":"material","value":"Glass","input":{"id":"diffuser","labels":{"ru":"Рассеиватель"}}},
+    {"name":"Load","kind":"number","value":36,"input":{"id":"load","min":5,"max":120,"labels":{"ru":"Нагрузка, ВА"}}}
+  ],
+  "variants":{"600 mm":{"Width":600,"Load":18},"1200 mm":{},"1800 mm":{"Width":1800,"Load":54}},
+  "body":[
+    {"profile":[["-Width / 2","-Depth / 2"],["Width / 2","-Depth / 2"],["Width / 2","Depth / 2"],["-Width / 2","Depth / 2"]],"from":"-Height + 19","to":0,"material":"Finish"},
+    {"profile":[["-Width / 2 + 8","-Depth / 2 + 5"],["Width / 2 - 8","-Depth / 2 + 5"],["Width / 2 - 8","Depth / 2 - 5"],["-Width / 2 + 8","Depth / 2 - 5"]],"from":"-Height","to":"-Height + 19","material":"Diffuser"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2","-Depth / 2"],["Width / 2","-Depth / 2"],["Width / 2","Depth / 2"],["-Width / 2","Depth / 2"],["-Width / 2","-Depth / 2"]]},
+    {"line":[["-Width / 2","-Depth / 2"],["Width / 2","Depth / 2"]]},
+    {"line":[["-Width / 2","Depth / 2"],["Width / 2","-Depth / 2"]]}
+  ]
+}

@@ -33,11 +33,11 @@ fn a_tab_keeps_the_browser_to_one_kind_and_shows_its_rows_without_the_groups_nam
     assert!(rt.find(&sheet).is_some(), "the sheets' rows");
     assert!(rt.find("group-Sheets (all)").is_none() && rt.find("group-Floor Plans").is_none(), "no group's name: it is all there is");
     tap(&mut rt, "tab-families");
-    let families = rt.state.views.groups.iter().find(|g| g.label == "Families").map(|g| g.entries[0].key.clone()).expect("a type");
+    let families = rt.state.views.groups.iter().find(|g| g.label == "Objects").map(|g| g.entries[0].key.clone()).expect("a type");
     // The Families group starts folded, and the tab now lists the framing groups beside it: open it.
     rt.update(|s, _| {
-        if s.views.folded.contains("Families") {
-            s.views.toggle("Families");
+        if s.views.folded.contains("Objects") {
+            s.views.toggle("Objects");
         }
     });
     for _ in 0..3 {
@@ -47,13 +47,13 @@ fn a_tab_keeps_the_browser_to_one_kind_and_shows_its_rows_without_the_groups_nam
     tap(&mut rt, "tab-all");
     assert!(rt.find("group-Families").is_some() && rt.find(&families).is_some(), "opened under All too");
     rt.update(|s, _| {
-        if !s.views.folded.contains("Families") {
-            s.views.toggle("Families");
+        if !s.views.folded.contains("Objects") {
+            s.views.toggle("Objects");
         }
     });
     rt.frame(0.3);
     assert!(rt.find(&families).is_none(), "folded");
-    rt.update(|s, _| s.views.toggle("Families"));
+    rt.update(|s, _| s.views.toggle("Objects"));
     rt.frame(0.3);
     assert!(rt.find(&families).is_some(), "opened");
 }

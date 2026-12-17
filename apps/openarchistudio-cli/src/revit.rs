@@ -11,7 +11,8 @@ pub fn is_revit(path: &str) -> bool {
 }
 
 #[cfg(not(feature = "rvt"))]
-const WITHOUT: &str = "this build of openarchistudio-cli was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files";
+const WITHOUT: &str =
+    "this build of OpenArchiStudio was made without Revit support. Enable the `rvt` feature with --features rvt to read RVT files";
 
 #[cfg(not(feature = "rvt"))]
 pub fn info(path: &str) -> Result<Value, String> {

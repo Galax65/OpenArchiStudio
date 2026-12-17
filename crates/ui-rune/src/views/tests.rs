@@ -34,7 +34,7 @@ fn the_browser_lists_every_view_of_the_sample_house_in_egui_groups() {
             "Sheets (all)",
             "Framing Rules",
             "Framing System Types",
-            "Families"
+            "Objects"
         ],
         "the groups a project has, in egui's order: no empty callouts, panel schedules or reinforcement details, and the families"
     );
@@ -200,7 +200,7 @@ fn a_tab_keeps_to_one_kind_of_group_and_all_has_every_one() {
     assert_eq!(all.len(), v.groups.len(), "All lists every group");
     for (tab, only) in [
         (Tab::Sheets, &["Sheets (all)"][..]),
-        (Tab::Families, &["Framing Rules", "Framing System Types", "Families"][..]),
+        (Tab::Families, &["Framing Rules", "Framing System Types", "Objects"][..]),
         (Tab::Schedules, &["Schedules/Quantities (all)"][..]),
         (Tab::Views, &["Floor Plans", "Ceiling Plans", "3D Views", "Elevations (Building Elevation)", "Sections (Building Section)"][..]),
     ] {
@@ -219,7 +219,7 @@ fn a_tab_keeps_to_one_kind_of_group_and_all_has_every_one() {
 fn the_families_are_every_type_of_the_project_and_a_press_on_one_is_its_type_properties() {
     let app = App::sample();
     let v = built(&app);
-    let families = group(&v.groups, "Families");
+    let families = group(&v.groups, "Objects");
     assert!(families.entries.len() > 5, "the system's types: {}", families.entries.len());
     assert!(families.entries.iter().all(|e| e.kind == ViewKind::Nothing && matches!(e.pick, Pick::Type(..))));
     let wall = families.entries.iter().find(|e| e.label.starts_with("Wall: ")).expect("a wall type");

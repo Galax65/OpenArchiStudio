@@ -25,7 +25,7 @@ fn family_types_greys_a_value_a_formula_works_out_showing_what_the_type_comes_to
     h.set_size(vec2(1800.0, 900.0));
     h.state_mut().edit_family("Cabinet");
     h.run();
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     // Height is worked out, so its value is shown, greyed, as type A comes to; Width is typed, and so is the type's own tick.
     assert!(disabled(&h, "Parameter Value Height"), "a formula's value takes no typing");
     assert_eq!(value(&h, "Parameter Value Height").as_deref(), Some("500 mm"));
@@ -57,7 +57,7 @@ fn a_forms_visible_tied_to_a_yes_no_parameter_through_equals_greys_its_tick() {
     // Tied to Show Top: greyed, ticked as type A has it.
     assert!(disabled(&h, "Visible"), "tied, the tick takes no clicks");
     assert!(ticked(&h, "Visible"));
-    let equals = "Associate Family Parameter: Visible";
+    let equals = "Link Object Parameter · Visible";
     // Properties scrolls: the row is brought into view before its "=" is pressed.
     let press_equals = |h: &mut Harness<BimApp>| {
         h.get_by_label(equals).scroll_to_me();

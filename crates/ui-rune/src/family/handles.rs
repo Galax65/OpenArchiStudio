@@ -357,7 +357,7 @@ impl FamilyDoc {
                 let form = f.forms.get_mut(h.form).ok_or_else(|| t("It is no longer there.").to_string())?;
                 let slot = if *end { &mut form.to } else { &mut form.from };
                 let Expr::Number(x) = *slot else {
-                    return Err(t("This end is tied to a parameter or worked out by a formula: change it in Family Types.").to_string());
+                    return Err(t("Edit this parameter or formula in Object Variants.").to_string());
                 };
                 *slot = Expr::Number(x + if *end { h.d } else { -h.d });
                 f

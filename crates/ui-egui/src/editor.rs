@@ -329,7 +329,7 @@ pub(crate) fn kind_name(k: Holds) -> &'static str {
         Holds::Area => msg!("Area"),
         Holds::Volume => msg!("Volume"),
         Holds::Url => msg!("URL"),
-        Holds::FamilyType => msg!("Family Type"),
+        Holds::FamilyType => msg!("Variant"),
     }
 }
 
@@ -610,6 +610,8 @@ impl FamilyEditor {
 pub(crate) struct FamilyEditor {
     /// The name the project has it under, when it has it.
     original: Option<String>,
+    library_id: String,
+    localized_names: BTreeMap<String, String>,
     name: String,
     category: Category,
     params: Vec<ParamText>,
@@ -843,6 +845,8 @@ impl FamilyEditor {
         }
         let mut ed = FamilyEditor {
             original: Some(name.to_string()),
+            library_id: f.library_id.clone(),
+            localized_names: f.localized_names.clone(),
             name: name.to_string(),
             category: f.category,
             params,
@@ -927,7 +931,7 @@ impl FamilyEditor {
             crate::popup::body(ui, |ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new(t("Object Snaps")).strong());
-                ui.label(RichText::new(t("These apply to the lines, arcs, labels and regions drawn in this family's plan.")).small());
+                ui.label(RichText::new(t("These settings affect plan lines, arcs, labels and fills.")).small());
                 ui.checkbox(&mut self.snap_to_coordinates, t("Snap to coordinates"))
                     .on_hover_text(t("Off: a point with nothing to snap to follows the cursor exactly. On: it rounds to the step below."));
                 ui.horizontal(|ui| {
@@ -945,7 +949,7 @@ impl FamilyEditor {
                                 self.snap_step = step;
                             }
                         }
-                        r.on_hover_text(t("How far apart the coordinate grid's points are, in the family's millimetres (1 mm by default)"));
+                        r.on_hover_text(t("Coordinate grid spacing in millimetres, initially 1 mm"));
                     });
                 });
                 ui.add_space(4.0);
@@ -960,7 +964,7 @@ impl FamilyEditor {
                     (&mut s.tangent, Snap::Tangent, msg!("Where a line from the last point touches an arc")),
                     (&mut s.nearest, Snap::Nearest, msg!("The nearest point of a symbolic line")),
                     (&mut s.annotation, Snap::Anchor, msg!("Where a label is placed")),
-                    (&mut s.cloud, Snap::Point, msg!("A scan's points, which a family has none of")),
+                    (&mut s.cloud, Snap::Point, msg!("Scan points are unavailable in object views")),
                 ];
                 for (on, kind, tip) in kinds {
                     ui.checkbox(on, t(kind.name())).on_hover_text(t(tip));
@@ -1113,7 +1117,7 @@ impl FamilyEditor {
         if category == Category::Window {
             sill_plane(&mut family);
         }
-        let mut editor = FamilyEditor::of(t("New Family"), &family);
+        let mut editor = FamilyEditor::of(t("New Object"), &family);
         editor.original = None;
         if category.is_paper() {
             // The plan is its canvas: a paper millimetre is a unit of the family there.
@@ -1146,6 +1150,8 @@ impl FamilyEditor {
         let symbols = self.symbols.iter().map(SymbolText::symbol).collect::<Result<_, _>>()?;
         let operation = self.operation.filter(|_| self.category.hosted());
         let mut family = Family {
+            library_id: self.library_id.clone(),
+            localized_names: self.localized_names.clone(),
             category: self.category,
             // A kind the category it now is has no row for goes with the change of category.
             kind: self.kind.clone().filter(|k| self.category.kinds().iter().any(|(n, _)| n == k)),
@@ -1176,7 +1182,7 @@ impl FamilyEditor {
     /// The `family` command's parameters making the project's family what's typed: its name, its own and the type it drops.
     fn command(&self, project: &Model) -> Result<Value, String> {
         if self.name.trim().is_empty() {
-            return Err(t("a family needs a name").to_string());
+            return Err(t("Enter an object name").to_string());
         }
         let mut family = self.family()?;
         // A copy of each of the project's styles it is drawn in, so it carries them (`family/styles.rs`).
@@ -1227,7 +1233,7 @@ impl FamilyEditor {
     /// What the family looks like standing in a project of its own: its type, in a wall if it's a door's or a window's.
     fn scratch(&self, base: &Model, family: &Family) -> Result<Model, String> {
         let name = self.name.trim();
-        let type_name = self.types.get(self.picked).map(|(n, _)| n.clone()).ok_or_else(|| t("a family needs a type").to_string())?;
+        let type_name = self.types.get(self.picked).map(|(n, _)| n.clone()).ok_or_else(|| t("Add at least one variant").to_string())?;
         let mut s = Session::new();
         {
             let m = s.model_mut();
@@ -1699,7 +1705,7 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
                     Some(e) => e,
                     None => {
                         let there: Vec<&str> = params.iter().map(|(p, _)| p.as_str()).collect();
-                        tf("No parameter `{}`. Create it in Family Types, or use one of: {}", &[&missing.join(", "), &there.join(", ")])
+                        tf("Create parameter `{}` in Object Variants or choose from {}.", &[&missing.join(", "), &there.join(", ")])
                     }
                 };
                 ui.end_row();
@@ -1890,7 +1896,8 @@ impl FamilyEditor {
 /// The family in the file at `path`: its name (its own, else the file's), and what it holds.
 fn read_family_file(path: &std::path::Path) -> Result<(String, Family), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut v: Value = serde_json::from_str(&text).map_err(|e| format!("{} isn't a family: {e}", path.display()))?;
+    let data: Value = serde_json::from_str(&text).map_err(|e| format!("{} isn't an object: {e}", path.display()))?;
+    let mut v = openarchistudio_core::files::decode_object(path, data)?;
     let name = v.as_object_mut().and_then(|o| o.remove("name")).and_then(|n| n.as_str().map(String::from));
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let family = serde_json::from_value(v).map_err(|e| format!("{} isn't a family: {e}", path.display()))?;
@@ -1928,9 +1935,10 @@ impl BimApp {
         if category == Category::TitleBlock
             && let Ok(f) = openarchistudio_core::family::title_block::starter(&self.session.model)
         {
-            editor = FamilyEditor::of(t("New Family"), &f);
+            editor = FamilyEditor::of(t("New Object"), &f);
             editor.original = None;
         }
+        editor.library_id = format!("project.{}", openarchistudio_core::ids::Guid::new());
         editor.name = self.next_family_name();
         self.open_family_document(editor, None);
     }
@@ -1958,7 +1966,7 @@ impl BimApp {
     /// File > Open > Family… and the start page's Open Family: a family file (OpenArchiStudio's own JSON, as Load Family reads it)
     /// asked for, then opened as its document.
     pub(crate) fn open_family(&mut self, ctx: &Context) {
-        let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
+        let dialog = rfd::AsyncFileDialog::new().add_filter(t(msg!("OpenArchiStudio object")), &openarchistudio_core::files::FAMILIES);
         let home = self.home.shown;
         self.ask_file(ctx, dialog, false, move |app, path| {
             app.open_family_file(&path);
@@ -1991,7 +1999,7 @@ impl BimApp {
     pub(crate) fn new_family_window(&mut self, ctx: &Context) {
         let Some(mut picked) = self.new_family_dialog else { return };
         let (mut ok, mut close) = (false, false);
-        let r = Modal::new(UiId::new("new-family"), t("New Family")).width(360.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("new-family"), t("New Object")).width(360.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.add_space(6.0);
                 ui.label(t("Category:"));
@@ -2136,7 +2144,11 @@ impl BimApp {
             ..
         } = ask;
         // Save writes to the document's file once it has one (opened from it, or saved to it), else asks as Save As does.
-        let in_place = if save { None } else { self.doc(doc).and_then(|d| d.path.clone()).filter(|_| save_in_place) };
+        let in_place = if save {
+            None
+        } else {
+            self.doc(doc).and_then(|d| d.path.clone()).filter(|p| save_in_place && openarchistudio_core::files::is_object(p))
+        };
         let save = save || save_in_place;
         let capture_sources = self.capture_sources();
         if capture_context && let Some(value) = self.run("adaptive_capture", json!({"sources":capture_sources})) {
@@ -2151,7 +2163,7 @@ impl BimApp {
             }
         }
         if load {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t(msg!("OpenArchiStudio object")), &openarchistudio_core::files::FAMILIES);
             // Loaded into this family (T6a), as Revit's Insert > Load Family in a family, though another tab came forward
             // meanwhile; closed meanwhile, nothing to load into.
             self.ask_file(ctx, dialog, false, move |app, path| app.nest_family_file(doc, &path));
@@ -2175,10 +2187,10 @@ impl BimApp {
                         }
                     } else if save {
                         let dialog = rfd::AsyncFileDialog::new()
-                            .add_filter(t("OpenArchiStudio family"), &[openarchistudio_core::files::FAMILY])
+                            .add_filter(t(msg!("OpenArchiStudio object")), &[openarchistudio_core::files::FAMILY])
                             .set_file_name(openarchistudio_core::files::file_name(&name, openarchistudio_core::files::FAMILY));
                         self.ask_file(ctx, dialog, true, move |app, path| {
-                            // Named after the file it's saved as, as Revit's: the file holds that name, which loading it gives.
+                            // Use the filename as the display name while keeping the permanent ID.
                             let stem = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty());
                             let name = match stem {
                                 Some(stem) if stem != name => match draft.execute("family", &json!({"name": name, "rename": stem})) {
@@ -2388,7 +2400,7 @@ mod tests {
         ed.types[0].1.insert("Width".into(), String::new());
         assert!(!ed.family().unwrap().types[&ed.types[0].0].contains_key("Width"));
         ed.name = " ".into();
-        assert!(ed.command(&m).unwrap_err().contains("needs a name"));
+        assert_eq!(ed.command(&m).unwrap_err(), "Enter an object name");
     }
 
     /// F10: a window stands on Ref. Level in its document's scratch model, its sill at 0, as its forms are drawn in axes whose z

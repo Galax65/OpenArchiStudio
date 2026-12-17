@@ -8,7 +8,7 @@ fn category_dialog(element: &str, family: &str) -> Harness<'static, BimApp> {
     h.set_size(vec2(1800.0, 1200.0));
     h.state_mut().edit_family(family);
     h.run();
-    press(&mut h, "Family Category and Parameters");
+    press(&mut h, "Object Category and Parameters");
     h
 }
 
@@ -32,7 +32,7 @@ fn family_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
         }
         assert_eq!(h.state().session.model.families["Single Door"].operation.unwrap().name(), operation);
         // The dialog shows it again, and a change it doesn't keep is put back by Cancel.
-        press(&mut h, "Family Category and Parameters");
+        press(&mut h, "Object Category and Parameters");
         assert_eq!(combo_value(&h, "Operation"), label, "the family displays its operation");
         choose(&mut h, "Operation", "Swing");
         press(&mut h, "Cancel");

@@ -571,7 +571,7 @@ fn refused_said(r: &TransformRefused, t: &Transform, names: &Names) -> String {
             Stays::Datum(n) => tf("{} is a datum: it stays where it is.", &[&said(n)]),
             Stays::Origin(n) => tf("{} defines the origin: it stays where it is.", &[&said(n)]),
             Stays::Pivot(n) => tf("{} turns about its pivot: turn it by its rotate grip.", &[&said(n)]),
-            Stays::Formula(n) => tf("A number of {} it would change is worked out by a formula: change it in Family Types.", &[&said(n)]),
+            Stays::Formula(n) => tf("A formula controls a value of {}. Edit it in Object Variants.", &[&said(n)]),
             Stays::Hosted(n) => match datum_host(names, *n) {
                 // A datum can't be taken along: the view must see it flat.
                 Some(d) => tf(
@@ -604,7 +604,7 @@ impl FamilyEditor {
     /// Why `tool` can't be picked now, if it can't: what its greyed button's tooltip and its key say.
     pub(crate) fn modify_blocked(&self, tool: &Tool) -> Option<String> {
         if self.adaptive.is_some() {
-            return Some(t("An adaptive family is modified in {3D}.").to_string());
+            return Some(t("Edit adaptive objects in {3D}.").to_string());
         }
         if let Some(s) = self.sketch.as_ref() {
             if tool.on_selection() && s.sketch.picked.is_empty() {
@@ -756,7 +756,7 @@ impl FamilyEditor {
                 });
             };
             if !q.iter().all(|v| v.is_finite() && v.abs() <= openarchistudio_core::model::MAX_COORD) {
-                return Err(msg!("That point of the work plane is too far off: click nearer the family, or turn the view."));
+                return Err(msg!("Click closer to the object or rotate the view."));
             }
             Ok(space.coords(q).0)
         };
@@ -839,7 +839,7 @@ impl FamilyEditor {
                 let along: [f64; 3] = std::array::from_fn(|i| k.ends.1[i] - k.ends.0[i]);
                 let (picked, moves) = match k.reference {
                     Reference3d::Plane(g) if openarchistudio_core::family::datums().iter().any(|d| d.guid == g) => {
-                        return Err(t("A datum stays where it is: offset a reference plane of the family's own.").to_string());
+                        return Err(t("Offset an object reference plane. The datum stays fixed.").to_string());
                     }
                     Reference3d::Plane(g) => (Picked::Plane(g), flexed.planes.iter().find(|q| q.guid == g).map(|q| q.frame().z)),
                     Reference3d::Line(g) => (Picked::Line(g), Some(cross(along, frame.z))),

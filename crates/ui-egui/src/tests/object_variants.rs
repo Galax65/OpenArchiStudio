@@ -1,0 +1,93 @@
+use super::*;
+
+#[test]
+fn object_settings_keep_a_local_size_and_let_the_architect_reset_it() {
+    let mut h = wide(
+        r#"object_place {"object":"oas.table","variant":"1200 x 800","at":[0,0]}
+object_place {"object":"oas.table","variant":"1200 x 800","at":[3000,0]}"#,
+    );
+    let id = ids(&h, "component")[0];
+    h.state_mut().selection = vec![id];
+    h.state_mut().resize_in_box("Width", 1500., 0.);
+    let width = |h: &Harness<BimApp>| openarchistudio_core::element_json(&h.state().session.model, id)["values"]["Width"].as_f64().unwrap();
+    assert_eq!(width(&h), 1500.);
+    assert_eq!(h.state().session.model.families["Table"].types.len(), 3);
+    h.state_mut().open_element_settings();
+    h.run();
+    assert!(h.query_by_label("This object").is_some());
+    press(&mut h, "Linked variant");
+    assert!(h.query_by_label_contains("Linked objects").is_some());
+    press(&mut h, "This object");
+    press(&mut h, "Reset parameters");
+    press(&mut h, "OK");
+    assert_eq!(width(&h), 1200.);
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(width(&h), 1500.);
+}
+
+#[test]
+fn import_a_library_folder_from_object_settings_and_undo_the_batch() {
+    let mut h = wide(r#"object_place {"object":"oas.table","at":[0,0]}"#);
+    let id = ids(&h, "component")[0];
+    h.state_mut().session.object_reader = Some(openarchistudio_objects::read_sources);
+    h.state_mut().selection = vec![id];
+    h.state_mut().open_element_settings();
+    h.run();
+    press(&mut h, "Folder");
+    let tx = crate::dialog::BEGUN.with(|b| b.borrow_mut().pop()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let rail = dir.path().join("Short Rail.xml");
+    std::fs::write(
+        &rail,
+        r#"<Symbol IsPlaceable="true">
+        <Parameters><Length Name="A"><Value>1</Value></Length><Length Name="B"><Value>0.3</Value></Length>
+            <Length Name="unused"><Value>0.1</Value></Length></Parameters>
+        <Script_3D>block A,0.2,0.1</Script_3D>
+        <Script_2D>rect2 0,0,A,B</Script_2D>
+    </Symbol>"#,
+    )
+    .unwrap();
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/object-library/examples");
+    for name in ["door.oas", "transom.oas"] {
+        std::fs::copy(examples.join(name), dir.path().join(name)).unwrap();
+    }
+    tx.send(Some(vec![dir.path().to_owned()])).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while h.query_by_label("Select All").is_none() && std::time::Instant::now() < deadline {
+        h.step();
+    }
+    h.run();
+    press(&mut h, "Short Rail");
+    assert!(h.query_by_label("Plan · Editable · Depth, Width").is_some());
+    assert!(h.query_by_label("3D · Editable · Width").is_some());
+    assert!(h.query_by_label("Parameters · Excluded 1").is_some());
+    press(&mut h, "Select All");
+    assert!(!h.state().session.model.families.contains_key("Transom"));
+    press(&mut h, "Import · 2");
+    assert!(h.state().session.model.families.contains_key("Transom"));
+    assert!(h.state().session.model.families.contains_key("Flush Door"));
+    assert!(!h.state().session.model.families.contains_key("Short Rail"));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert!(!h.state().session.model.families.contains_key("Transom"));
+    assert!(!h.state().session.model.families.contains_key("Flush Door"));
+}
+
+#[test]
+fn create_a_shelf_from_the_visual_template_and_round_trip_its_source() {
+    let mut h = wide(r#"object_place {"object":"oas.table","at":[0,0]}"#);
+    let id = ids(&h, "component")[0];
+    h.state_mut().selection = vec![id];
+    h.state_mut().open_element_settings();
+    h.run();
+    press(&mut h, "Create object…");
+    press(&mut h, "Source");
+    press(&mut h, "Parameters");
+    press(&mut h, "Create");
+    let f = &h.state().session.model.families["Wall Shelf 1"];
+    assert!(f.library_id.starts_with("project."));
+    assert_eq!(f.forms.len(), 1);
+    assert_eq!(f.types.len(), 2);
+    assert_eq!(h.state().session.model.elements.get(id).unwrap().family().unwrap().0, "Table");
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert!(!h.state().session.model.families.contains_key("Wall Shelf 1"));
+}

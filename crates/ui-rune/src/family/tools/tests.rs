@@ -244,7 +244,7 @@ fn symbols_connectors_and_nested_families_are_made_selected_one_step_each() {
     // A family file loaded into this one is nested, to place with Component.
     let dir = std::env::temp_dir().join(format!("rune-family-tools-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let path = dir.join("Chair.bimf");
+    let path = dir.join("Chair.oas");
     blank(Category::Furniture, "Chair").save_to(&path).expect("saved");
     let said = d.tool_nest_file(&path).expect("nested");
     assert!(said.contains("Chair"), "{said}");
@@ -277,7 +277,7 @@ fn a_shared_family_is_refused_because_the_draft_would_hold_two_families() {
     std::fs::create_dir_all(&dir).expect("a folder");
     let mut chair = blank(Category::Furniture, "Chair");
     chair.edit(json!({"options": {"shared": true}})).expect("flagged Shared");
-    let path = dir.join("Chair.bimf");
+    let path = dir.join("Chair.oas");
     chair.save_to(&path).expect("saved");
     let why = d.tool_nest_file(&path).expect_err("refused");
     assert!(why.contains("Shared"), "{why}");
@@ -286,7 +286,7 @@ fn a_shared_family_is_refused_because_the_draft_would_hold_two_families() {
     leg["name"] = json!("Leg");
     leg["nested"] =
         serde_json::to_value(vec![NestedFamily { name: "Chair".into(), family: family(&chair), ..Default::default() }]).expect("json");
-    let holder = dir.join("Leg.bimf");
+    let holder = dir.join("Leg.oas");
     std::fs::write(&holder, leg.to_string()).expect("written");
     assert!(d.tool_nest_file(&holder).is_err());
     assert!(d.model().families.len() == 1 && create::nested_types(&family(&d)).is_empty(), "the draft is as it was");
@@ -297,7 +297,7 @@ fn what_a_nested_instance_is_moved_with_and_a_formula_refuses() {
     let mut d = blank(Category::Furniture, "Table");
     let dir = std::env::temp_dir().join(format!("rune-family-tools-nested-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let path = dir.join("Leg.bimf");
+    let path = dir.join("Leg.oas");
     blank(Category::Furniture, "Leg").save_to(&path).expect("saved");
     d.tool_nest_file(&path).expect("nested");
     let (name, ty) = create::nested_types(&family(&d)).remove(0);

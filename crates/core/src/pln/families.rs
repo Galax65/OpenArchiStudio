@@ -96,6 +96,7 @@ pub(super) struct Families {
 
 #[derive(Default)]
 pub(super) struct Shape {
+    pub source: Option<String>,
     pub dims: Value,
     pub forms: Vec<Value>,
     pub symbols: Vec<Value>,
@@ -114,7 +115,7 @@ impl Families {
     // One formula graph can serve many sizes. Do not mix geometries just
     // because their measured dimensions happen to be equal.
     pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<Value>) {
-        let Shape { dims, forms, symbols } = shape;
+        let Shape { source, dims, forms, symbols } = shape;
         let mut parameters = Vec::new();
         let mut schema = Vec::new();
         if let Some(fields) = dims.as_object() {
@@ -130,7 +131,8 @@ impl Families {
                 schema.push((key, kind));
             }
         }
-        let key = json!([category, label, schema, forms, symbols]).to_string();
+        let structure = json!([source, category, label, schema, forms, symbols]);
+        let key = structure.to_string();
         let index = *self.shapes.entry(key).or_insert_with(|| {
             let mut name = format!("PLN · {label}");
             let mut n = 1;
@@ -138,8 +140,13 @@ impl Families {
                 n += 1;
                 name = format!("PLN · {label} · {n}");
             }
-            self.definitions
-                .push(json!({"name":name,"category":category,"parameters":parameters,"types":{},"forms":forms,"symbols":symbols}));
+            let mut def = json!({"name":name,"category":category,"parameters":parameters,"types":{},"forms":forms,"symbols":symbols});
+            if let Some(guid) = source {
+                // Keep the reconstructed object separate from an editable source.
+                // Two unrelated parts with the same shape must never be merged.
+                def["library_id"] = json!(format!("pln.{guid}.{}", openarchistudio_oas::revision(&structure)));
+            }
+            self.definitions.push(def);
             self.definitions.len() - 1
         });
         let def = &mut self.definitions[index];

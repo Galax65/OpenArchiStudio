@@ -1,0 +1,17 @@
+{
+  "oas":1,
+  "id":"oas.guard-panel",
+  "name":"Guard Infill",
+  "names":{"en":"Guard Infill","ru":"Заполнение ограждения по четырём точкам","de":"Geländerfüllung"},
+  "category":"generic",
+  "inputs":[{"name":"Thickness","kind":"length","value":12,"input":{"id":"thickness","role":"thickness","min":6,"max":40}}],
+  "variants":{"12 mm":{},"18 mm":{"Thickness":18}},
+  "adaptive":{"nodes":[
+    {"id":"left","operation":{"kind":"point","host":{"type":"adaptive","number":1,"frame":{"origin":[0,0,0]}}}},
+    {"id":"right","operation":{"kind":"point","host":{"type":"adaptive","number":2,"frame":{"origin":[960,0,0]}}}},
+    {"id":"top_right","operation":{"kind":"point","host":{"type":"adaptive","number":3,"frame":{"origin":[960,0,850]}}}},
+    {"id":"top_left","operation":{"kind":"point","host":{"type":"adaptive","number":4,"frame":{"origin":[0,0,850]}}}},
+    {"id":"edge","operation":{"kind":"polyline","closed":true,"points":["left","right","top_right","top_left"]}},
+    {"id":"plate","operation":{"kind":"extrude","chain":"edge","distance":"Thickness","direction":[0,1,0]}}
+  ]}
+}

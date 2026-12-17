@@ -68,7 +68,7 @@ pub(crate) fn head(
     let focus = UiId::new((salt, "naming-focus"));
     let field = (WIDTH - SIDE - 90.0).max(160.0);
     Grid::new((salt, "head")).num_columns(3).spacing(vec2(10.0, 6.0)).min_col_width(60.0).show(ui, |ui| {
-        ui.label(t("Family:"));
+        ui.label(t("Object"));
         // A field that can't be changed: the family's name, read as the type's is.
         Frame::new()
             .fill(pal().surface)

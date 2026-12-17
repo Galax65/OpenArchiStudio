@@ -108,8 +108,8 @@ fn said(r: Refused) -> String {
 /// What a constraint holding an edge or an end says, `what` naming it.
 pub(crate) fn held_said(h: &Held, end: bool) -> String {
     match (h, end) {
-        (Held::Label(p), false) => tf("Dimension label {} sets this edge: change it in Family Types.", &[p]),
-        (Held::Label(p), true) => tf("Dimension label {} sets this end: change it in Family Types.", &[p]),
+        (Held::Label(p), false) => tf("Edit dimension {} in Object Variants to move this edge.", &[p]),
+        (Held::Label(p), true) => tf("Edit dimension {} in Object Variants to move this end.", &[p]),
         (Held::Locked, false) => t("This edge is locked: unlock it to drag it.").to_string(),
         (Held::Locked, true) => t("This end is locked: unlock it to drag it.").to_string(),
         (Held::Equal, false) => t("An equality (EQ) holds this edge: take it off to drag it.").to_string(),

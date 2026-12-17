@@ -46,12 +46,12 @@ impl FamilyEditor {
         let r = Modal::new(UiId::new("family-purge"), t("Purge Unused")).width(380.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 if d.parameters.is_empty() && d.nested.is_empty() {
-                    ui.label(t("Nothing in the family is unused."));
+                    ui.label(t("This object uses all its parameters and details."));
                     return;
                 }
-                ui.label(t("Tick what to take out of the family. Only what nothing in it uses is listed."));
+                ui.label(t("Select unused parameters and details to remove."));
                 ui.add_space(6.0);
-                for (title, list) in [(t("Parameters"), &mut d.parameters), (t("Nested Families"), &mut d.nested)] {
+                for (title, list) in [(t("Parameters"), &mut d.parameters), (t("Details"), &mut d.nested)] {
                     if list.is_empty() {
                         continue;
                     }
@@ -64,11 +64,7 @@ impl FamilyEditor {
                     }
                     ui.add_space(4.0);
                 }
-                ui.label(
-                    RichText::new(t("It goes from the family's draft; Load into Project takes it out of the project's."))
-                        .small()
-                        .color(pal().muted),
-                );
+                ui.label(RichText::new(t("Removed from the draft. Update the project to apply the change.")).small().color(pal().muted));
             });
             crate::popup::footer(ui, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

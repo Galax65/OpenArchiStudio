@@ -142,7 +142,7 @@ fn section_marker(marker: SectionMarker) -> String {
     match marker {
         SectionMarker::Flag => t("Flag").to_string(),
         SectionMarker::Tick => t("Tick").to_string(),
-        SectionMarker::AnnotationFamily => t("Annotation Family").to_string(),
+        SectionMarker::AnnotationFamily => t("Annotation").to_string(),
         SectionMarker::None => t("None").to_string(),
     }
 }
@@ -152,7 +152,7 @@ fn section_marker_from(name: &str) -> SectionMarker {
         SectionMarker::Flag
     } else if name == t("Tick") {
         SectionMarker::Tick
-    } else if name == t("Annotation Family") {
+    } else if name == t("Annotation") {
         SectionMarker::AnnotationFamily
     } else {
         SectionMarker::None
@@ -163,7 +163,7 @@ fn elevation_marker(marker: ElevationMarker) -> String {
     match marker {
         ElevationMarker::CircleFlag => t("Circle Flag").to_string(),
         ElevationMarker::Arrow => t("Arrow").to_string(),
-        ElevationMarker::AnnotationFamily => t("Annotation Family").to_string(),
+        ElevationMarker::AnnotationFamily => t("Annotation").to_string(),
         ElevationMarker::None => t("None").to_string(),
     }
 }
@@ -173,7 +173,7 @@ fn elevation_marker_from(name: &str) -> ElevationMarker {
         ElevationMarker::CircleFlag
     } else if name == t("Arrow") {
         ElevationMarker::Arrow
-    } else if name == t("Annotation Family") {
+    } else if name == t("Annotation") {
         ElevationMarker::AnnotationFamily
     } else {
         ElevationMarker::None
@@ -202,7 +202,7 @@ impl BimApp {
                     typeprops::head(
                         ui,
                         "section-type",
-                        &tf("System Family: {}", &[t("Sections")]),
+                        &tf("System object · {}", &[t("Sections")]),
                         &names,
                         &d.name,
                         &mut d.naming,
@@ -214,18 +214,18 @@ impl BimApp {
                 typeprops::table(ui, "section-type", below, |tb| {
                     tb.group("Marker");
                     let mut start = section_marker(d.t.start_marker);
-                    let markers = [t("Flag").to_string(), t("Tick").to_string(), t("Annotation Family").to_string(), t("None").to_string()];
+                    let markers = [t("Flag").to_string(), t("Tick").to_string(), t("Annotation").to_string(), t("None").to_string()];
                     tb.pick(t("Start Marker"), &mut start, &markers);
-                    let start_is_family = start == t("Annotation Family");
+                    let start_is_family = start == t("Annotation");
                     d.t.start_marker = section_marker_from(&start);
                     let mut end = section_marker(d.t.end_marker);
                     tb.pick(t("End Marker"), &mut end, &markers);
-                    let end_is_family = end == t("Annotation Family");
+                    let end_is_family = end == t("Annotation");
                     d.t.end_marker = section_marker_from(&end);
                     crate::headingui::family_rows(
                         tb,
                         &model,
-                        openarchistudio_i18n::msg!("Heading Family (Start Marker)"),
+                        openarchistudio_i18n::msg!("Start Marker"),
                         openarchistudio_i18n::msg!("Parameter Links (Start Marker)"),
                         &mut d.t.start_family,
                         crate::headingui::HeadingKind::Section,
@@ -234,7 +234,7 @@ impl BimApp {
                     crate::headingui::family_rows(
                         tb,
                         &model,
-                        openarchistudio_i18n::msg!("Heading Family (End Marker)"),
+                        openarchistudio_i18n::msg!("End Marker"),
                         openarchistudio_i18n::msg!("Parameter Links (End Marker)"),
                         &mut d.t.end_family,
                         crate::headingui::HeadingKind::Section,
@@ -335,7 +335,7 @@ impl BimApp {
                 asked = typeprops::head(
                     ui,
                     "elevation-type",
-                    &tf("System Family: {}", &[t("Elevations")]),
+                    &tf("System object · {}", &[t("Elevations")]),
                     &names,
                     &d.name,
                     &mut d.naming,
@@ -350,9 +350,9 @@ impl BimApp {
                     tb.pick(
                         t("Marker"),
                         &mut marker,
-                        &[t("Circle Flag").to_string(), t("Arrow").to_string(), t("Annotation Family").to_string(), t("None").to_string()],
+                        &[t("Circle Flag").to_string(), t("Arrow").to_string(), t("Annotation").to_string(), t("None").to_string()],
                     );
-                    let marker_is_family = marker == t("Annotation Family");
+                    let marker_is_family = marker == t("Annotation");
                     d.t.marker = elevation_marker_from(&marker);
                     crate::headingui::heading_rows(
                         tb,

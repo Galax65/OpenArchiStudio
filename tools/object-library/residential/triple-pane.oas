@@ -1,0 +1,44 @@
+{
+  "oas":1,
+  "id":"oas.triple-pane",
+  "name":"Three Bay Window",
+  "names":{"en":"Three Bay Window","ru":"Окно с тремя секциями","de":"Dreiteiliges Fenster"},
+  "category":"window",
+  "operation":"fixed",
+  "inputs":[
+    {"name":"Width","kind":"length","value":1800,"input":{"id":"width","role":"width","min":1050,"max":3750}},
+    {"name":"Height","kind":"length","value":1500,"input":{"id":"height","role":"height","min":600,"max":2700}},
+    {"name":"Sill Height","kind":"length","value":900,"input":{"id":"sill","role":"sill","min":0,"max":3200}},
+    {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","min":58,"max":150}},
+    {"name":"Frame","kind":"length","value":54,"input":{"id":"frame","min":40,"max":82,"labels":{"ru":"Ширина профиля"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Glazing","kind":"material","value":"Glass","input":{"id":"glazing","labels":{"ru":"Стекло"}}}
+  ],
+  "variants":{"1800 × 1500":{},"2250 × 1600":{"Width":2250,"Height":1600}},
+  "body":[
+    {"profile":[["-Width / 2","-Depth / 2"],["-Width / 2 + Frame","-Depth / 2"],["-Width / 2 + Frame","Depth / 2"],["-Width / 2","Depth / 2"]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["Width / 2 - Frame","-Depth / 2"],["Width / 2","-Depth / 2"],["Width / 2","Depth / 2"],["Width / 2 - Frame","Depth / 2"]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Depth / 2"],["Width / 2 - Frame","-Depth / 2"],["Width / 2 - Frame","Depth / 2"],["-Width / 2 + Frame","Depth / 2"]],"from":0,"to":"Frame","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Depth / 2"],["Width / 2 - Frame","-Depth / 2"],["Width / 2 - Frame","Depth / 2"],["-Width / 2 + Frame","Depth / 2"]],"from":"Height - Frame","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame",-9],["-Width / 6 - Frame / 2",-9],["-Width / 6 - Frame / 2",-5],["-Width / 2 + Frame",-5]],"from":"Frame","to":"Height - Frame","material":"Glazing"},
+    {"profile":[["-Width / 2 + Frame",5],["-Width / 6 - Frame / 2",5],["-Width / 6 - Frame / 2",9],["-Width / 2 + Frame",9]],"from":"Frame","to":"Height - Frame","material":"Glazing"},
+    {"profile":[["-Width / 6 - Frame / 2","-Depth / 2"],["-Width / 6 - Frame / 2 + Frame","-Depth / 2"],["-Width / 6 - Frame / 2 + Frame","Depth / 2"],["-Width / 6 - Frame / 2","Depth / 2"]],"from":"Frame","to":"Height - Frame","material":"Finish"},
+    {"profile":[["-Width / 6 - Frame / 2 + Frame",-9],["Width / 6 - Frame / 2",-9],["Width / 6 - Frame / 2",-5],["-Width / 6 - Frame / 2 + Frame",-5]],"from":"Frame","to":"Height - Frame","material":"Glazing"},
+    {"profile":[["-Width / 6 - Frame / 2 + Frame",5],["Width / 6 - Frame / 2",5],["Width / 6 - Frame / 2",9],["-Width / 6 - Frame / 2 + Frame",9]],"from":"Frame","to":"Height - Frame","material":"Glazing"},
+    {"profile":[["Width / 6 - Frame / 2","-Depth / 2"],["Width / 6 - Frame / 2 + Frame","-Depth / 2"],["Width / 6 - Frame / 2 + Frame","Depth / 2"],["Width / 6 - Frame / 2","Depth / 2"]],"from":"Frame","to":"Height - Frame","material":"Finish"},
+    {"profile":[["Width / 6 - Frame / 2 + Frame",-9],["Width / 2 - Frame",-9],["Width / 2 - Frame",-5],["Width / 6 - Frame / 2 + Frame",-5]],"from":"Frame","to":"Height - Frame","material":"Glazing"},
+    {"profile":[["Width / 6 - Frame / 2 + Frame",5],["Width / 2 - Frame",5],["Width / 2 - Frame",9],["Width / 6 - Frame / 2 + Frame",9]],"from":"Frame","to":"Height - Frame","material":"Glazing"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2","-Depth / 2"],["-Width / 2 + Frame","-Depth / 2"],["-Width / 2 + Frame","Depth / 2"],["-Width / 2","Depth / 2"],["-Width / 2","-Depth / 2"]],"subcategory":"Opening"},
+    {"line":[["Width / 2 - Frame","-Depth / 2"],["Width / 2","-Depth / 2"],["Width / 2","Depth / 2"],["Width / 2 - Frame","Depth / 2"],["Width / 2 - Frame","-Depth / 2"]],"subcategory":"Opening"},
+    {"line":[["-Width / 2 + Frame",-9],["-Width / 6 - Frame / 2",-9]],"subcategory":"Opening"},
+    {"line":[["-Width / 2 + Frame",9],["-Width / 6 - Frame / 2",9]],"subcategory":"Opening"},
+    {"line":[["-Width / 6 - Frame / 2","-Depth / 2"],["-Width / 6 - Frame / 2 + Frame","-Depth / 2"],["-Width / 6 - Frame / 2 + Frame","Depth / 2"],["-Width / 6 - Frame / 2","Depth / 2"],["-Width / 6 - Frame / 2","-Depth / 2"]],"subcategory":"Opening"},
+    {"line":[["-Width / 6 - Frame / 2 + Frame",-9],["Width / 6 - Frame / 2",-9]],"subcategory":"Opening"},
+    {"line":[["-Width / 6 - Frame / 2 + Frame",9],["Width / 6 - Frame / 2",9]],"subcategory":"Opening"},
+    {"line":[["Width / 6 - Frame / 2","-Depth / 2"],["Width / 6 - Frame / 2 + Frame","-Depth / 2"],["Width / 6 - Frame / 2 + Frame","Depth / 2"],["Width / 6 - Frame / 2","Depth / 2"],["Width / 6 - Frame / 2","-Depth / 2"]],"subcategory":"Opening"},
+    {"line":[["Width / 6 - Frame / 2 + Frame",-9],["Width / 2 - Frame",-9]],"subcategory":"Opening"},
+    {"line":[["Width / 6 - Frame / 2 + Frame",9],["Width / 2 - Frame",9]],"subcategory":"Opening"}
+  ]
+}

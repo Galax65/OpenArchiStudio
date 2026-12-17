@@ -63,10 +63,10 @@ fn add_template(k: &Kit) -> El {
 /// and Open Family asks the system's dialog for a family file.
 fn family_actions(k: &Kit, listing: bool) -> El {
     let new =
-        Button::new(t("New Family").to_string()).on_press(move |s: &mut App| s.start_categories(!listing)).build(k).key("start-new-family");
-    let open = Button::new(t("Open Family").to_string()).build(k).key("start-open-family").on_press_tx(|_: &mut App, tx: &mut Tx| {
-        let options = FileDialogOptions { title: t("Open Family").to_string(), ..Default::default() }
-            .filter(t("OpenArchiStudio family"), &openarchistudio_core::files::FAMILIES);
+        Button::new(t("New Object").to_string()).on_press(move |s: &mut App| s.start_categories(!listing)).build(k).key("start-new-family");
+    let open = Button::new(t("Open Object").to_string()).build(k).key("start-open-family").on_press_tx(|_: &mut App, tx: &mut Tx| {
+        let options = FileDialogOptions { title: t("Open Object").to_string(), ..Default::default() }
+            .filter(t("OpenArchiStudio object"), &openarchistudio_core::files::FAMILIES);
         tx.open_file(options, |s: &mut App, answer, _| match answer {
             Ok(Some(path)) => {
                 s.start_open_family(&path);

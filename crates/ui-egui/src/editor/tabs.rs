@@ -4,7 +4,7 @@
 //! the Project Browser, the title, the status bar and Undo are for (`BimApp::active_family`).
 //!
 //! A frame works on the active document by taking it out of its place and putting it back (`take_family`, `put_family`). What
-//! finishes later than it started (a file dialog answered, "Family Already Exists" answered) holds the `DocId` of the document
+//! finishes later than it started (a file dialog answered, "Object Already Exists" answered) holds the `DocId` of the document
 //! that started it and finishes there (`family_of`, `take_family_of`), whichever tab is active by then; nothing is done to
 //! another document when that one was closed meanwhile. A
 //! document is closed with its last tab, or by Close Family: one with unsaved changes asks first ("Save changes to {family}?":
@@ -208,13 +208,13 @@ impl BimApp {
         self.families.iter().find(|d| d.path.as_deref() == Some(path)).map(|d| d.id)
     }
 
-    /// The name a new blank family takes: "Family1", "Family2" and so on, the first that neither an open document nor the
+    /// The name a new blank object takes, the first that neither an open document nor the
     /// project has.
     pub(crate) fn next_family_name(&self) -> String {
         let taken = |n: &str| {
             self.session.model.families.contains_key(n) || self.families.iter().any(|d| d.ed.as_ref().is_some_and(|ed| ed.title() == n))
         };
-        (1..).map(|k| format!("Family{k}")).find(|n| !taken(n)).unwrap_or_else(|| "Family".into())
+        (1..).map(|k| format!("{} {k}", crate::lang::t("Object"))).find(|n| !taken(n)).unwrap_or_else(|| crate::lang::t("Object").into())
     }
 
     /// The view the active family tab shows, made the document's own, and the other way round: a view the document went to
@@ -335,10 +335,10 @@ impl BimApp {
             Cancel,
         }
         let mut choice = None;
-        let load = if nested { msg!("Load into Family and Close") } else { msg!("Load into Project and Close") };
+        let load = if nested { msg!("Update Parent and Close") } else { msg!("Load into Project and Close") };
         let r = Modal::new(UiId::new("family-unsaved"), tf("Save changes to {}?", &[&name])).width(620.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                ui.label(t("The family has changes that are not loaded. If you close it without loading, they are lost."));
+                ui.label(t("This object has changes. Closing without updating the project will discard them."));
             });
             crate::popup::footer(ui, |ui| {
                 ui.horizontal(|ui| {

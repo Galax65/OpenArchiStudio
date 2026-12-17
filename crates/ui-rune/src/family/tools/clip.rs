@@ -51,31 +51,21 @@ pub fn take(f: &Family, items: &[Picked]) -> Result<Clip, String> {
 /// planes, parameters and nested families of the family it came from, so pasting into another is refused).
 pub fn blocked(held: Option<&Held>, name: &str) -> Option<String> {
     let Some(held) = held else { return Some(t("Nothing has been copied to the clipboard.").to_string()) };
-    (held.family != name).then(|| {
-        crate::lang::tf(
-            "The clipboard holds what was copied in {}: paste it there. Pasting from one family into another isn't done yet.",
-            &[&held.family],
-        )
-    })
+    (held.family != name).then(|| crate::lang::tf("Paste in {}. Copying between objects is unavailable.", &[&held.family]))
 }
 
 /// Whether `text` from the system clipboard is a family's copy made in another window (not `held`'s): what a paste refuses, naming the
 /// family. None when it is this window's own copy, or no family's at all (this window's copy is pasted then).
 pub fn foreign(text: &str, held: Option<&Held>) -> Option<String> {
     if openarchistudio_core::clipboard::is_clipboard(text) {
-        return Some(
-            t("The clipboard holds a project's elements: paste them on the project's tab, or copy in the family again.").to_string(),
-        );
+        return Some(t("Paste these elements in the project tab or copy from the object again.").to_string());
     }
     if !core_clip::is_family_clipboard(text) {
         return None;
     }
     match core_clip::source(text) {
         Ok(s) if Some(s.copy) == held.map(|h| h.copy) => None,
-        Ok(s) => Some(crate::lang::tf(
-            "The clipboard holds what was copied in {} in another window: paste it there. Pasting from one family into another isn't done yet.",
-            &[&s.family],
-        )),
+        Ok(s) => Some(crate::lang::tf("Paste in the original window for {}. Copying between objects is unavailable.", &[&s.family])),
         Err(why) => Some(why),
     }
 }

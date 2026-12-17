@@ -1,0 +1,32 @@
+{
+  "oas":1,
+  "id":"oas.bypass-door",
+  "name":"Bypass Door",
+  "names":{"en":"Bypass Door","ru":"Раздвижная дверь на двух направляющих","de":"Schiebetür"},
+  "category":"door",
+  "operation":"sliding",
+  "inputs":[
+    {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","min":1200,"max":2400}},
+    {"name":"Height","kind":"length","value":2100,"input":{"id":"height","role":"height","min":1900,"max":2900}},
+    {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки"}}},
+    {"name":"Thickness","kind":"length","value":44,"input":{"id":"thickness","role":"thickness","min":32,"max":55}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}}
+  ],
+  "variants":{"1500 × 2100":{},"1800 × 2400":{"Width":1800,"Height":2400}},
+  "body":[
+    {"profile":[["-Width / 2","-Wall Thickness / 2"],["-Width / 2 + Frame","-Wall Thickness / 2"],["-Width / 2 + Frame","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":0,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["Width / 2 - Frame","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["Width / 2 - Frame","Wall Thickness / 2"]],"from":0,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["-Width / 2","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":"Height - Frame","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Thickness - 3"],[28,"-Thickness - 3"],[28,-3],["-Width / 2 + Frame",-3]],"from":9,"to":"Height - Frame","material":"Finish"},
+    {"profile":[[-28,3],["Width / 2 - Frame",3],["Width / 2 - Frame","Thickness + 3"],[-28,"Thickness + 3"]],"from":9,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame + 48","-Thickness - 24"],["-Width / 2 + Frame + 68","-Thickness - 24"],["-Width / 2 + Frame + 68","-Thickness - 3"],["-Width / 2 + Frame + 48","-Thickness - 3"]],"from":900,"to":1120,"material":"Pull"},
+    {"profile":[["Width / 2 - Frame - 68","Thickness + 3"],["Width / 2 - Frame - 48","Thickness + 3"],["Width / 2 - Frame - 48","Thickness + 24"],["Width / 2 - Frame - 68","Thickness + 24"]],"from":900,"to":1120,"material":"Pull"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2 + Frame","-Thickness - 3"],[28,"-Thickness - 3"],[28,-3],["-Width / 2 + Frame",-3],["-Width / 2 + Frame","-Thickness - 3"]],"subcategory":"Opening"},
+    {"line":[[-28,3],["Width / 2 - Frame",3],["Width / 2 - Frame","Thickness + 3"],[-28,"Thickness + 3"],[-28,3]],"subcategory":"Opening"},
+    {"line":[[-240,-145],[180,-145],[118,-180]],"subcategory":"Opening"},
+    {"line":[[240,145],[-180,145],[-118,180]],"subcategory":"Opening"}
+  ]
+}

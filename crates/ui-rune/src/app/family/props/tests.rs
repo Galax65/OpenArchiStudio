@@ -171,7 +171,7 @@ fn a_button_of_the_ribbon_does_what_its_act_says() {
     assert!(!doc(&a).ribbon.properties);
     assert!(a.family_act(Act::Properties, "Properties"));
     assert!(doc(&a).ribbon.properties);
-    assert!(a.family_act(Act::Dialog(Kind::Types), "Family Types"));
+    assert!(a.family_act(Act::Dialog(Kind::Types), "Object Variants"));
     assert!(a.family_dialog_open());
     a.family_dialog_close();
     assert!(!a.family_dialog_open());
@@ -221,6 +221,6 @@ fn every_wired_tool_has_an_arm_in_family_tool_and_an_id_with_none_says_so() {
         a.family_tool(id, "Tool");
         assert_ne!(a.message.as_deref(), Some("Tool is not in this window yet"), "{id} is wired and has no arm");
     }
-    assert!(!a.family_tool("edit-nested", "Edit Family"));
+    assert!(!a.family_tool("edit-nested", "Edit Object"));
     assert_eq!(a.message.as_deref(), Some("Edit Family is not in this window yet"));
 }

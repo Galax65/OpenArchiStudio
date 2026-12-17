@@ -345,7 +345,7 @@ fn level_type_fields(ui: &mut Ui, name: &str, t: &mut LevelType, fonts: &[String
             LevelSymbol::Circle => 2,
             LevelSymbol::AnnotationFamily => 3,
         };
-        let names = [t0("None"), t0("Triangle"), t0("Circle"), t0("Annotation Family")];
+        let names = [t0("None"), t0("Triangle"), t0("Circle"), t0("Annotation")];
         ComboBox::from_id_salt((name, "level-symbol")).selected_text(&names[symbol]).show_ui(ui, |ui| {
             for (i, label) in names.iter().enumerate() {
                 ui.selectable_value(&mut symbol, i, label);
@@ -389,7 +389,7 @@ fn spot_type_fields(ui: &mut Ui, name: &str, t: &mut SpotElevationType, fonts: &
             SpotElevationSymbol::Rectangle => 2,
             SpotElevationSymbol::AnnotationFamily => 3,
         };
-        let names = [t0("None"), t0("Triangle"), t0("Rectangle"), t0("Annotation Family")];
+        let names = [t0("None"), t0("Triangle"), t0("Rectangle"), t0("Annotation")];
         ComboBox::from_id_salt((name, "spot-symbol")).selected_text(&names[symbol]).show_ui(ui, |ui| {
             for (i, label) in names.iter().enumerate() {
                 ui.selectable_value(&mut symbol, i, label);
@@ -739,7 +739,7 @@ fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: 
         ui.label(format!("{name}  —  {:.1} mm", text.size));
     }
     ui.add_space(6.0);
-    ui.label(RichText::new(t("Annotation Families")).strong());
+    ui.label(RichText::new(t("Annotations")).strong());
     if def.annotation_families.is_empty() {
         ui.label(t("Built-in heads"));
     }

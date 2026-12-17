@@ -259,7 +259,7 @@ impl FamilyEditor {
     /// Re-arm the document's last tool from its initial state. Commands that directly edit the draft are never recorded.
     pub(crate) fn repeat_last_tool(&mut self) -> Result<(), String> {
         let Some(action) = self.last_tool else {
-            return Err(t("Repeat Last Command: no tool has been picked in this family yet.").to_string());
+            return Err(t("Choose a tool before repeating a command.").to_string());
         };
         if let Some(tool) = super::modify::found(action) {
             return self.modify_tool_on(tool);
@@ -757,7 +757,7 @@ impl BimApp {
                     ui.label(if ed.category == openarchistudio_core::family::Category::TitleBlock {
                         t("A title block is two-dimensional: draw it with Symbolic Line, Text, Label and Filled Region.")
                     } else {
-                        t("An annotation family is two-dimensional: draw it with Symbolic Line, Text and Filled Region.")
+                        t("Draw annotations using symbolic lines, text and filled regions.")
                     });
                     return;
                 }
@@ -809,8 +809,7 @@ impl BimApp {
                 // Model and Datum make room first in a narrow window: their last tools are greyed, not in OpenArchiStudio yet.
                 ribbon::yielding(ui, msg!("Model"), |ui| {
                     // A family loaded into this one placed (T6a): in a plan or an elevation, on the view's work plane.
-                    let tip =
-                        msg!("Component (CM): an instance of a family loaded into this one, placed by a click in a plan or an elevation");
+                    let tip = msg!("Click in plan or elevation to place a detail");
                     let can = !adaptive && !ed.nested.is_empty();
                     if ui.add_enabled_ui(can, |ui| big_button(ui, Icon::Component, "Component", ed.placing.is_some(), tip)).inner.clicked()
                     {
@@ -905,7 +904,7 @@ impl BimApp {
                     // their numbers. They are plan marks, not annotation paper.
                     use super::Part;
                     ribbon::panel(ui, msg!("Detail"), |ui| {
-                        let tip = msg!("Symbolic Line: a line or an arc the family's plans draw, not part of its forms (a door's swing)");
+                        let tip = msg!("Draw a symbolic line or arc, such as a door swing");
                         let r = big_button(ui, Icon::Line, msg!("Symbolic Line"), false, tip);
                         ribbon::choices(ui, &r, false, |ui| {
                             for (part, label) in [(Part::Line, msg!("Line")), (Part::Arc, msg!("Arc"))] {
@@ -915,24 +914,24 @@ impl BimApp {
                                 }
                             }
                         });
-                        let tip = msg!("Text: a label the family's plans draw");
+                        let tip = msg!("Add a label to the plan");
                         if big_button(ui, Icon::Text, "Text", false, tip).clicked() {
                             ed.add_symbol(Part::Text);
                         }
                         // Find/Replace in the family's text, beside Text; greyed while a form is sketched, as Find leaves it
                         // out then.
-                        let tip = msg!("Find/Replace: find words in the family's text, and replace them");
+                        let tip = msg!("Find and replace text in the object");
                         let free = ed.sketch.is_none();
                         let find = ui.add_enabled_ui(free, |ui| big_button(ui, Icon::Text, msg!("Find/Replace"), false, tip)).inner;
                         if find.on_disabled_hover_text(t("Finish or cancel the sketch first.")).clicked() {
                             ed.open_find_replace();
                         }
-                        let tip = msg!("Dot: a filled circle the family's plans draw");
+                        let tip = msg!("Draw a solid dot on the plan");
                         if big_button(ui, Icon::PointElement, msg!("Dot"), false, tip).clicked() {
                             ed.add_symbol(Part::Dot);
                         }
                         // Sketched as closed loops on Ref. Level in a plan; its pattern and colour are its Properties'.
-                        let tip = msg!("Filled Region: an area the family's plans fill, under their lines, sketched as closed loops");
+                        let tip = msg!("Draw closed loops to fill an area beneath the plan lines");
                         let on = ed.sketch.as_ref().is_some_and(|s| s.region.is_some());
                         if big_button(ui, Icon::FilledRegion, msg!("Filled Region"), on, tip).clicked()
                             && let Err(e) = ed.region_sketch(None)
@@ -943,15 +942,15 @@ impl BimApp {
                 }
             }
             DocTab::Insert => {
-                ribbon::panel(ui, msg!("Family"), |ui| {
-                    let tip = msg!("Load Family: a family file loaded into this family, to place with Component");
-                    if big_button(ui, Icon::LoadFamily, msg!("Load Family"), false, tip).clicked() {
+                ribbon::panel(ui, msg!("Object"), |ui| {
+                    let tip = msg!("Load an object to use as a detail");
+                    if big_button(ui, Icon::LoadFamily, msg!("Load Object"), false, tip).clicked() {
                         ed.ask.load = true;
                     }
-                    if big_button(ui, Icon::Save, msg!("Save Family"), false, msg!("Save Family: the family to a file")).clicked() {
+                    if big_button(ui, Icon::Save, msg!("Save Object"), false, msg!("Save the object to a file")).clicked() {
                         ed.ask.save = true;
                     }
-                    let tip = msg!("Add to Favorites: the family to your Favorites");
+                    let tip = msg!("Add this object to Favorites");
                     if big_button(ui, Icon::Favorite, msg!("Add to Favorites"), false, tip).clicked() {
                         ed.ask.favorite = true;
                     }
@@ -977,17 +976,13 @@ impl BimApp {
                     }
                 });
                 ribbon::panel(ui, msg!("Windows"), |ui| {
-                    if ui
-                        .button(t(msg!("Tile Windows")))
-                        .on_hover_text(t(msg!("Tile Windows: show this family's open views together")))
-                        .clicked()
-                    {
+                    if ui.button(t(msg!("Tile Windows"))).on_hover_text(t(msg!("Tile all open views of this object"))).clicked() {
                         ed.views.tiled = true;
                     }
-                    if ui.button(t(msg!("Tab Windows"))).on_hover_text(t(msg!("Tab Windows: show one family view at a time"))).clicked() {
+                    if ui.button(t(msg!("Tab Windows"))).on_hover_text(t(msg!("Show one object view at a time"))).clicked() {
                         ed.views.tiled = false;
                     }
-                    let tip = msg!("Close Inactive Views: keep this view and one view of every other open family");
+                    let tip = msg!("Keep this view and one view per open object");
                     if big_button(ui, Icon::CloseInactive, msg!("Close Inactive Views"), false, tip).clicked() {
                         self.close_inactive_family_views();
                     }
@@ -997,13 +992,11 @@ impl BimApp {
                 // FE-19: the project's dialogs, saying they change the project now; Purge Unused on the draft.
                 ribbon::panel(ui, msg!("Settings"), |ui| {
                     use super::Manage;
-                    let tip = msg!("Object Styles: the project's pens for each category, the family's first; it changes the project now");
+                    let tip = msg!("Edit project pens by category. Changes apply immediately.");
                     if big_button(ui, Icon::ObjectStyles, msg!("Object Styles"), self.object_styles_dialog.is_some(), tip).clicked() {
                         ed.ask.manage = Some(Manage::ObjectStyles);
                     }
-                    let tip = msg!(
-                        "Materials: the project's materials, which the family's forms and parameters name; it changes the project now"
-                    );
+                    let tip = msg!("Edit project materials used by object shapes and parameters. Changes apply immediately.");
                     if big_button(ui, Icon::Materials, "Materials", self.materials_dialog.is_some(), tip).clicked() {
                         ed.ask.manage = Some(Manage::Materials);
                     }
@@ -1011,11 +1004,11 @@ impl BimApp {
                     if big_button(ui, Icon::Units, msg!("Project Units"), self.project_units.is_some(), tip).clicked() {
                         self.open_project_units();
                     }
-                    let tip = msg!("Snaps: what this family's plans stick to while its symbols are drawn");
+                    let tip = msg!("Choose snaps for drawing plan symbols");
                     if big_button(ui, Icon::Snaps, msg!("Snaps"), ed.snaps_open, tip).clicked() {
                         ed.snaps_open = !ed.snaps_open;
                     }
-                    let tip = msg!("Purge Unused: take out of the family the parameters and nested families nothing in it uses");
+                    let tip = msg!("Remove unused parameters and details from the object");
                     if big_button(ui, Icon::Delete, "Purge Unused", ed.purging(), tip).clicked() {
                         ed.ask.manage = Some(Manage::Purge);
                     }
@@ -1026,13 +1019,11 @@ impl BimApp {
                 // drawn through its points in the modelling view.
                 if !adaptive {
                     ribbon::panel(ui, msg!("Adaptive Component"), |ui| {
-                        let tip = msg!(
-                            "Make Family Adaptive: its points are placed where each instance is clicked, as Revit's Generic Model Adaptive"
-                        );
-                        if big_button(ui, Icon::MakeAdaptive, msg!("Make Family Adaptive"), false, tip).clicked() {
+                        let tip = msg!("Choose the placement points for each adaptive object.");
+                        if big_button(ui, Icon::MakeAdaptive, msg!("Make Object Adaptive"), false, tip).clicked() {
                             ed.adaptive = Some(openarchistudio_core::adaptive::Definition::default());
                         }
-                        let tip = msg!("Four-Point Panel: the family made adaptive, as a panel on four placement points");
+                        let tip = msg!("Create an adaptive panel with four placement points");
                         if big_button(ui, Icon::MakeAdaptive, msg!("Four-Point Panel"), false, tip).clicked() {
                             ed.adaptive = Some(openarchistudio_core::adaptive::four_point_panel());
                         }
@@ -1234,26 +1225,20 @@ impl BimApp {
         }
         let into_host = ed.into_host;
         // Kept whole while the tab makes room, as Revit's: the family's way back into the project stays in sight.
-        ribbon::kept(ui, msg!("Family Editor"), |ui| {
+        ribbon::kept(ui, msg!("Object Editor"), |ui| {
             // Opened from a family it is nested in, it loads back into that one (T6a), as Revit's does into the open family.
             let (load, tip) = if into_host {
-                (msg!("Load into Family"), msg!("Load into Family: the family it is nested in takes it as it is here, and it stays open"))
+                (msg!("Update Parent Object"), msg!("Update the detail in its parent and keep editing"))
             } else {
-                (
-                    msg!("Load into Project"),
-                    msg!("Load into Project: the project takes the family as it is here, and the family stays open"),
-                )
+                (msg!("Load into Project"), msg!("Update the project and keep editing the object"))
             };
             if big_button(ui, Icon::LoadIntoProject, load, false, tip).clicked() {
                 ed.ask.apply = true;
             }
             let (load, tip) = if into_host {
-                (msg!("Load into Family and Close"), msg!("Load into Family and Close: the family it is nested in takes it, and it closes"))
+                (msg!("Update Parent and Close"), msg!("Update the detail in the parent object and close it"))
             } else {
-                (
-                    msg!("Load into Project and Close"),
-                    msg!("Load into Project and Close: the project takes the family, and the family closes"),
-                )
+                (msg!("Load into Project and Close"), msg!("Update the project and close the object"))
             };
             if big_button(ui, Icon::LoadIntoProjectClose, load, false, tip).clicked() {
                 ed.ask.ok = true;
@@ -1276,14 +1261,14 @@ impl BimApp {
             if big_button(ui, Icon::Properties, "Properties", shown, msg!("Properties (PP): show or hide the palette")).clicked() {
                 self.show_palette(Palette::Properties, !shown);
             }
-            let tip = msg!("Family Category and Parameters: the family's name and category");
-            if big_button(ui, Icon::Parameters, msg!("Family Category and Parameters"), ed.dialog == Some(DocDialog::Category), tip)
+            let tip = msg!("Change the object name and category");
+            if big_button(ui, Icon::Parameters, msg!("Object Category and Parameters"), ed.dialog == Some(DocDialog::Category), tip)
                 .clicked()
             {
                 ed.dialog = Some(DocDialog::Category);
             }
-            let tip = msg!("Family Types: the family's parameters, their formulas, and its types");
-            if big_button(ui, Icon::FamilyTypes, msg!("Family Types"), ed.dialog == Some(DocDialog::Types), tip).clicked() {
+            let tip = msg!("Edit variants, parameters and formulas");
+            if big_button(ui, Icon::FamilyTypes, msg!("Object Variants"), ed.dialog == Some(DocDialog::Types), tip).clicked() {
                 ed.dialog = Some(DocDialog::Types);
             }
         });
@@ -1297,9 +1282,7 @@ impl BimApp {
         let mut replay = false;
         ribbon::panel(ui, msg!("Test Placement"), |ui| {
             if source.is_some() {
-                let tip = msg!(
-                    "Replay Instance: the family takes the placement, type and parameters of the instance it was opened from, to see it as it is or to model from it"
-                );
+                let tip = msg!("Preview the placement, variant and values of the original object.");
                 replay = big_button(ui, Icon::Component, msg!("Replay Instance"), ed.replaying().is_some(), tip).clicked();
             }
             let tip = msg!("Capture Placement: the adaptive instances selected in the project give their points as the test placement");
@@ -1307,12 +1290,12 @@ impl BimApp {
                 ed.ask.capture = true;
             }
             if ed.replaying().is_some() {
-                let tip = msg!("Apply to Instance: the instance the family was opened on takes the test placement");
+                let tip = msg!("Apply the test placement to the selected object");
                 if big_button(ui, Icon::Check, msg!("Apply to Instance"), false, tip).clicked() {
                     ed.ask.apply_placement = true;
                 }
             }
-            let tip = msg!("Place Instance: a new instance of the family on the test placement, in the project");
+            let tip = msg!("Place a new object at the test position in the project");
             if big_button(ui, Icon::Component, msg!("Place Instance"), false, tip).clicked() {
                 ed.ask.place = true;
             }
@@ -1464,7 +1447,7 @@ impl BimApp {
         // Nothing selected: the family's own, as Revit's Properties show them (Identity Data, then Family Category and
         // Parameters' Other). Its forms, symbols and connectors are in the Project Browser, made on the Create tab.
         if ed.adaptive.is_none() {
-            selector(ui, Icon::FamilyEditor, &tf("Family: {}", &[&category]));
+            selector(ui, Icon::FamilyEditor, &tf("Object · {}", &[&category]));
             ui.add_space(6.0);
             identity(ui, &mut ed.name, &category);
             ui.add_space(6.0);
@@ -1475,7 +1458,7 @@ impl BimApp {
         if let Some(d) = ed.adaptive.as_ref() {
             // The type selector's place: what is selected, as Revit names it, or the family.
             let (what, icon) = match selected.as_slice() {
-                [] => (tf("Family: {}", &[&category]), Icon::FamilyEditor),
+                [] => (tf("Object · {}", &[&category]), Icon::FamilyEditor),
                 [id] => match d.point_type(id) {
                     Some(PointType::Placement) => (t("Adaptive Point").to_string(), Icon::MakeAdaptive),
                     Some(PointType::ShapeHandle) => (t("Shape Handle Point").to_string(), Icon::MakeAdaptive),
@@ -1859,7 +1842,7 @@ impl BimApp {
                 // F8: the document's Detail Level, which each of its views draws its forms and symbols at.
                 if ed.adaptive.is_none() {
                     let now = ed.views.detail;
-                    let tip = msg!("Detail Level: the forms and symbols each view of the family draws, as their Visibility Settings say");
+                    let tip = msg!("Choose the detail level for object forms and symbols");
                     let r = crate::footer::menu_button(ui, "Detail Level", now.name(), tip, None);
                     egui::Popup::menu(&r).show(|ui| {
                         for d in openarchistudio_core::graphics::Detail::ALL {
@@ -2093,7 +2076,7 @@ impl BimApp {
             return Some(super::modify::prompt(&m.tool, &ed.views.modify_options, false));
         }
         Some(match (ed.views.shown, ed.adaptive.is_some()) {
-            (Some(_), true) => msg!("An adaptive family's plans and elevations show its test placement; model it in {3D}."),
+            (Some(_), true) => msg!("Edit adaptive objects in {3D}. Plans and elevations show the test placement."),
             (Some(_), false) if ed.views.picking.is_some_and(|p| p.line) => {
                 msg!("Click a reference line: the work plane it was sketched in. Esc goes back to the dialog.")
             }
@@ -2645,8 +2628,8 @@ impl BimApp {
             ed.document.dialog_saved = Some(Draft::of(ed));
         }
         let title = match dialog {
-            DocDialog::Types => t("Family Types"),
-            DocDialog::Category => t("Family Category and Parameters"),
+            DocDialog::Types => t("Object Variants"),
+            DocDialog::Category => t("Object Category and Parameters"),
         };
         let base = Arc::clone(&self.session.model);
         let units = base.units;
@@ -2718,12 +2701,12 @@ impl BimApp {
 fn category_body(ed: &mut FamilyEditor, ui: &mut Ui, units: Units) {
     let h = ui.spacing().interact_size.y;
     Grid::new("family-category").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        let l = ui.label(t("Family name"));
+        let l = ui.label(t("Object name"));
         ui.add_sized([260.0, h], TextEdit::singleline(&mut ed.name)).labelled_by(l.id);
         ui.end_row();
     });
     ui.add_space(8.0);
-    ui.label(RichText::new(t("Family Category")).strong());
+    ui.label(RichText::new(t("Object Category")).strong());
     ui.horizontal(|ui| {
         let l = ui.label(t("Filter"));
         let field = TextEdit::singleline(&mut ed.document.category_filter).hint_text(t("Search…"));
@@ -2738,7 +2721,7 @@ fn category_body(ed: &mut FamilyEditor, ui: &mut Ui, units: Units) {
         });
     });
     ui.add_space(8.0);
-    ui.label(RichText::new(t("Family Parameters")).strong());
+    ui.label(RichText::new(t("Object Parameters")).strong());
     // The table as wide as the dialog: the names' column, the values' the rest.
     const NAME_W: f32 = 230.0;
     let value_w = (ui.available_width() - NAME_W - 12.0).max(160.0);
@@ -2840,7 +2823,7 @@ fn on_pane(cam: openarchistudio_core::view3d::Camera, size: [u32; 2], pane: Rect
 /// Create > Connectors: one Connector button whose list places a pipe, power, switch, data or earthing connector.
 fn connectors_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
     ribbon::panel(ui, msg!("Connectors"), |ui| {
-        let tip = msg!("Connector: a pipe, power, switch, data or earthing connector, where the family joins a system");
+        let tip = msg!("Connect this object to a pipe, power, switching, data or earthing system");
         let r = big_button(ui, Icon::Connector, msg!("Connector"), false, tip);
         ribbon::choices(ui, &r, false, |ui| {
             for (kind, label, tip) in super::connectors::KINDS {
@@ -2939,7 +2922,7 @@ fn views_work_plane_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
 /// The family's Identity Data in Properties: its name, typed, and its category.
 fn identity(ui: &mut Ui, name: &mut String, category: &str) {
     group(ui, msg!("Identity Data"), |ui| {
-        let l = ui.label(t("Family name"));
+        let l = ui.label(t("Object name"));
         ui.add(TextEdit::singleline(name).desired_width(f32::INFINITY)).labelled_by(l.id);
         ui.end_row();
         ui.label(t("Category"));

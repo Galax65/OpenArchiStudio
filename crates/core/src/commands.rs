@@ -45,6 +45,7 @@ use crate::{pdf, render, schedule, sheet, snap, stairs, view3d};
 mod bars;
 mod carrier;
 mod catalogue;
+mod objects;
 mod quantities;
 mod rebar_detail;
 mod work_plane;
@@ -79,6 +80,76 @@ const fn other_files(id: &'static str, label: &'static str, params: &'static str
 }
 
 pub static ALL: &[Command] = &[
+    other_files(
+        "object_export",
+        ui_msg!("Export Objects"),
+        "{objects:[name or permanent ID,...], path, origin?, license?} save one .oas source or a portable .oaslib with materials and revisions",
+        objects::export,
+        Files::Write,
+    ),
+    other_files(
+        "library_sources",
+        ui_msg!("Find Libraries"),
+        "{port?} list installed Archicad library locations. A local automation port requests loaded libraries from the running instance via Tapir. No files are imported",
+        objects::sources,
+        Files::Read,
+    ),
+    other_files(
+        "library_scan",
+        ui_msg!("Inspect Object Library"),
+        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, details?} include one PLN to filter by placed objects. Inventory of library sources including linked dependencies and translation status for each input. No project changes. details includes translated definitions",
+        objects::scan,
+        Files::Read,
+    ),
+    edit_files(
+        "library_import",
+        ui_msg!("Import Object Library"),
+        &[],
+        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, select?:[relative paths], allow_partial?, allow_static?, update?} allow_static accepts fixed geometry at default input values. Load the selected library objects in one undo step. Missing geometry is skipped. Existing definitions and partial results are skipped by default",
+        objects::import,
+        Files::Read,
+    ),
+    edit(
+        "object_load",
+        ui_msg!("Load Objects"),
+        &[],
+        "{objects:[definition,...], update?, materials?} install validated object definitions in one transaction. Reuses the permanent ID. Existing definitions are kept unless update is requested",
+        objects::load,
+    ),
+    edit(
+        "object_replace",
+        ui_msg!("Replace Objects"),
+        &[],
+        "{ids:[placement,...], object?, variant?, apply?, allow_loss?} preview a batch replacement, matching inputs by ID, role and kind. If object is omitted, use the exact PLN library part ID. Set apply to commit in one undo step. Unmatched inputs require allow_loss",
+        objects::replace,
+    ),
+    edit(
+        "object_place",
+        ui_msg!("Place Object"),
+        &[],
+        "{object, variant?, values?: {input: value}, at?: [x,y], level?, angle?, offset?, mirrored?, wall?, sill?, flip_hand?, flip_facing?, sheet?, view?, fit?, adaptive?} place by permanent ID or name. A hosted object takes a wall and offset or a point on a wall. An annotation takes a sheet or view. A title block takes a sheet and optional fit. Adaptive frames use project coordinates. Values apply to this placement only",
+        objects::place,
+    ),
+    edit(
+        "object_compose",
+        ui_msg!("Create Object from Selection"),
+        &[],
+        "{name, ids:[placement,...]} create a reusable object from free-standing components. Anchor at the first one, preserving variants, individual values, rotation and height. Leave original placements untouched",
+        objects::compose,
+    ),
+    other(
+        "object_info",
+        ui_msg!("Object Details"),
+        "{id} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and number of overrides per input",
+        objects::info,
+    ),
+    edit(
+        "object_edit",
+        ui_msg!("Edit Object"),
+        &[],
+        "{id?, object?, variant?, values?: {input: value | null}, reset?, shared?, save_as?} change one placement by id. Null restores an inherited value, reset clears local overrides before editing. A new variant or object resets variant overrides. shared changes the linked variant, preserving individual values. save_as creates a named variant from the current settings. Without an id specify object and variant with shared or save_as",
+        objects::edit_object,
+    ),
     edit(
         "pick_new_host",
         ui_msg!("Pick New Host"),
@@ -588,7 +659,7 @@ pub static ALL: &[Command] = &[
         "door",
         ui_msg!("Door"),
         &["DR"],
-        "{at: [x,y] | wall: id, offset?, type?, family?, level?, mark?, flip_facing?, flip_hand?, slanted?} in the wall under `at`, \
+        "{at: [x,y] | wall: id, offset?, type?, family?, params?, level?, mark?, flip_facing?, flip_hand?, slanted?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `family`, a door family's `type` (its first by default), \
          which sizes the opening and draws the door; an explicit `level` different from the wall's places it at that \
@@ -601,7 +672,7 @@ pub static ALL: &[Command] = &[
         "window",
         ui_msg!("Window"),
         &["WN"],
-        "{at: [x,y] | wall: id, offset?, sill?, type?, family?, level?, mark?, flip_facing?, slanted?} like door; `sill` defaults to the \
+        "{at: [x,y] | wall: id, offset?, sill?, type?, family?, params?, level?, mark?, flip_facing?, slanted?} like door; `sill` defaults to the \
          type's (a family's `Sill Height`) and must be under the wall's top, while its head may rise past the top, as Revit \
          lets it (the wall is notched up to its top)",
         window,
@@ -2025,7 +2096,7 @@ pub static ALL: &[Command] = &[
          none at all. Its paper is the title block type's Sheet Width and Sheet Height: `size` and `orientation` pick the \
          family's type of that paper (the standard's by default), and make one (Revit's New Size) when it has none. A sheet \
          with no title block is on paper of its own `size` and `orientation` (A3 landscape by default): named sizes \
-         landscape, custom ones as given, 100 to 1219.2 mm a side; `portrait` swaps the paper's width and height and keeps \
+         landscape, custom ones as given, 20 to 10000 mm a side; `portrait` swaps the paper's width and height and keeps \
          the views where they are. `params` are its values of the project parameters for sheets, which its title block's \
          labels of them letter (`modify` changes them later). Numbers run A101, A102…. Returns {id, number, title_block: \
          \"Family: Type\" or null}",
@@ -2452,7 +2523,7 @@ pub static ALL: &[Command] = &[
     ),
     edit(
         "family_parameter_transfer",
-        ui_msg!("Transfer Family Parameters"),
+        ui_msg!("Transfer Object Parameters"),
         &[],
         "{from, to: [families], names: [..], prefix?, suffix?, find?, replace?} a family's parameters copied to other families, with the \
          parameters their formulas read, optionally renamed. A name a family has already is skipped and listed",
@@ -2460,7 +2531,7 @@ pub static ALL: &[Command] = &[
     ),
     edit(
         "family_parameter_add",
-        ui_msg!("Add Family Parameters"),
+        ui_msg!("Add Object Parameters"),
         &[],
         "{families: [..], parameters: [{name, kind?: length|number|angle|yesno|material|text, instance?: true, value?, formula?, group?, \
          definition?: GUID}]} new parameters added to each family, all or none. A type parameter's `value` is every type's until a type \
@@ -2557,7 +2628,7 @@ pub static ALL: &[Command] = &[
     .menu("Manage > Project Information"),
     edit_files(
         "family",
-        ui_msg!("Load Family"),
+        ui_msg!("Load Object"),
         &[],
         "{name?, category?: furniture|casework|plumbing|lighting|generic|door|window, parameters?: [{name, kind?: length|number|\
          integer|angle|area|volume|yesno|material|text|url|familytype, instance?, value?, formula?, group?: constraints|\
@@ -2605,7 +2676,7 @@ pub static ALL: &[Command] = &[
          shared_nested?: {name: project|family}, nest?: {path | definition, name?, overwrite?, shared_nested?}, nested?: [{name, family}], \
          delete_nested?: [names], nested_instances?: [...], nested_instance?: {id | guid?, family, type, host?, at?: [x, y], offset?, \
          angle?, visible?, visibility?, params?: {name: number | formula}}, delete_nested_instance?: [ids or GUIDs]} a family of \
-         the project's, OpenArchiStudio's own parametric component: created, changed, read, or loaded from the .bimf file (or the .json of earlier versions) at `path` (a \
+         the project's own parametric object, loaded from an .oas file or a legacy .bimf or .json file at `path` (a \
          family as `inspect` shows it, with its `name`). Without `name` it lists the project's families, each its category and \
          how many types, forms and symbols it has; with only a `name` it reads one — its definition, each of its types' \
          parameter values worked out, and `warnings` — and changes nothing: no undo step, no file. `dry_run` reads a change the \
@@ -6358,7 +6429,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     stage(ui_msg!("Unpacking the project"));
     let text = crate::project_file::unpack(bytes, most)
         .map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
-    let (mut m, left_out) = Model::read_within(&text, &budget).map_err(|e| match budget.check() {
+    let (mut m, left_out, version) = Model::read_versioned(&text, &budget).map_err(|e| match budget.check() {
         Ok(()) => bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())),
         Err(_) => bad(c, format!("{}: {e}", path.display())),
     })?;
@@ -6394,6 +6465,11 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let name = m.name.clone();
     s.reset(m, (!template).then(|| path.clone()));
     let mut reply = json!({"path": path, "name": name});
+    if version < crate::model::FORMAT || !left_out.is_empty() {
+        s.migration_source = Some(path.clone());
+        reply["migration"] = json!({"from":version,"to":crate::model::FORMAT,"save_copy":true,"objects":s.model.families.len(),
+            "omitted_fields":left_out.len(),"individual_values":version<24});
+    }
     if template {
         reply["template"] = json!(true);
     }
@@ -6917,6 +6993,9 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         Some(file) => file.to_path_buf(),
         None => s.path.clone().ok_or_else(|| bad(c, "`path` is required: this project hasn't been saved yet"))?,
     };
+    if s.migration_source.as_deref().is_some_and(|source| same_file(source, &path)) {
+        return Err(bad(c, "Save the migrated project as a new .arch file to keep the original."));
+    }
     // A copy written as another file leaves the session with its own file; read-only agents may write that copy, never this one.
     if let Some(how) = s.read_only {
         let own = match s.path.as_deref() {
@@ -6976,6 +7055,7 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
     // A read-only session writes a copy: the file it writes is not the project's own, and its own stays unsaved.
     if s.read_only.is_none() {
         s.path = Some(path.clone());
+        s.migration_source = None;
         s.mark_saved();
     }
     Ok(json!({"path": path, "format": crate::files::PROJECT, "compressed": compressed, "saved": true}))
@@ -6988,7 +7068,7 @@ fn write_project(model: &Model, c: &str, p: &Value, path: &Path) -> Result<bool,
         Some(Value::Bool(b)) => *b && ext(path) != "json",
         Some(v) => return Err(bad(c, format!("`compress` is true or false, not {v}"))),
     };
-    let text = model.to_json().map_err(|e| bad(c, e))?;
+    let text = if compress { model.to_archive_json() } else { model.to_json() }.map_err(|e| bad(c, e))?;
     if compress {
         let bytes = crate::project_file::pack(&text, 6).map_err(|e| bad(c, e))?;
         drop(text);
@@ -15012,6 +15092,11 @@ pub fn opening_of(m: &Model, p: &Value, is_door: bool) -> Result<Element, String
 
 fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String> {
     let c = if is_door { "door" } else { "window" };
+    let params = match p.get("params") {
+        Some(Value::Object(o)) => o.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        v if absent(v) => BTreeMap::new(),
+        _ => return Err(bad(c, "`params` must hold input values")),
+    };
     let requested_level = if absent(p.get("level")) { None } else { Some(level_param(c, m, p, "level")?) };
     let types = if is_door { &m.types.door } else { &m.types.window };
     // Of a family's type, or one of the project's own.
@@ -15027,7 +15112,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
                 Some(t) => t,
                 None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("family `{name}` has no type")))?,
             };
-            let values = f.values(&type_name, &BTreeMap::new()).map_err(|e| bad(c, e))?;
+            let values = f.values(&type_name, &params).map_err(|e| bad(c, e))?;
             let sill = match values.get(crate::family::SILL) {
                 Some(crate::family::Val::Number(x)) => Some(*x),
                 _ => None,
@@ -15078,7 +15163,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
         })),
     };
     let o = Opening {
-        params: Default::default(),
+        params,
         family,
         type_name,
         host,
@@ -23075,6 +23160,7 @@ fn family_source(c: &str, v: &Value) -> Result<(crate::family::Family, Option<St
             }
             let text = std::fs::read_to_string(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
             let loaded: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{} is not a family: {e}", path.display())))?;
+            let loaded = crate::files::decode_object(&path, loaded)?;
             let Value::Object(fields) = loaded else {
                 return Err(bad(c, format!("{} is not a family: it isn't an object", path.display())));
             };
@@ -23327,6 +23413,7 @@ fn family(s: &mut Session, p: &Value) -> R {
             }
             let text = std::fs::read_to_string(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
             let loaded: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{} is not a family: {e}", path.display())))?;
+            let loaded = crate::files::decode_object(&path, loaded)?;
             let Value::Object(fields) = loaded else {
                 return Err(bad(c, format!("{} is not a family: it isn't an object", path.display())));
             };
@@ -23450,13 +23537,22 @@ fn family(s: &mut Session, p: &Value) -> R {
     if let Some(file) = string(c, &p, "save")? {
         let name = name.ok_or_else(|| bad(c, "`name` is required: the family to save"))?;
         let f = s.model.families.get(&name).ok_or_else(|| bad(c, format!("there's no family `{name}` to save")))?;
+        let destination = std::path::Path::new(&file);
+        if destination.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(crate::files::LEGACY_FAMILY)) {
+            return Err(bad(c, ".bimf is an import format. Save the object to a new .oas file"));
+        }
         if flag(c, &p, "dry_run")? {
             return Ok(json!({"name": name, "dry_run": true, "ok": true, "path": file, "saved": false}));
+        }
+        if crate::files::is_object(destination)
+            || destination.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(crate::files::PACKAGE))
+        {
+            return objects::export(s, &json!({"objects":[name],"path":file}));
         }
         let mut v = serde_json::to_value(f).map_err(|e| bad(c, e))?;
         v["name"] = json!(name);
         let text = serde_json::to_string_pretty(&v).map_err(|e| bad(c, e))?;
-        std::fs::write(&file, text).map_err(|e| bad(c, format!("{file}: {e}")))?;
+        crate::project_file::write(std::path::Path::new(&file), text.as_bytes()).map_err(|e| bad(c, format!("{file}: {e}")))?;
         return Ok(json!({"saved": name, "path": file}));
     }
     let users = |m: &Model, name: &str| -> Vec<Id> {

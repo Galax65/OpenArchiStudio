@@ -179,7 +179,7 @@ impl BimApp {
                 asked = typeprops::head(
                     ui,
                     "spot-elevation-type",
-                    &tf("System Family: {}", &[t("Spot Elevations")]),
+                    &tf("System object · {}", &[t("Spot Elevations")]),
                     &names,
                     &d.name,
                     &mut d.naming,
@@ -198,16 +198,16 @@ impl BimApp {
                             SpotElevationSymbol::None => t("None").to_string(),
                             SpotElevationSymbol::Triangle => t("Triangle").to_string(),
                             SpotElevationSymbol::Rectangle => t("Rectangle").to_string(),
-                            SpotElevationSymbol::AnnotationFamily => t("Annotation Family").to_string(),
+                            SpotElevationSymbol::AnnotationFamily => t("Annotation").to_string(),
                         };
                         let symbols = [
                             t("None").to_string(),
                             t("Triangle").to_string(),
                             t("Rectangle").to_string(),
-                            t("Annotation Family").to_string(),
+                            t("Annotation").to_string(),
                         ];
                         tb.pick(t("Symbol"), &mut symbol, &symbols);
-                        let family_symbol = symbol == t("Annotation Family");
+                        let family_symbol = symbol == t("Annotation");
                         d.t.symbol = if symbol == t("None") {
                             SpotElevationSymbol::None
                         } else if symbol == t("Triangle") {
@@ -325,7 +325,7 @@ impl BimApp {
                 asked = typeprops::head(
                     ui,
                     "level-type",
-                    &tf("System Family: {}", &[t("Levels")]),
+                    &tf("System object · {}", &[t("Levels")]),
                     &names,
                     &d.name,
                     &mut d.naming,
@@ -345,16 +345,16 @@ impl BimApp {
                             LevelSymbol::None => t("None").to_string(),
                             LevelSymbol::Triangle => t("Triangle").to_string(),
                             LevelSymbol::Circle => t("Circle").to_string(),
-                            LevelSymbol::AnnotationFamily => t("Annotation Family").to_string(),
+                            LevelSymbol::AnnotationFamily => t("Annotation").to_string(),
                         };
                         let symbols = [
                             t("None").to_string(),
                             t("Triangle").to_string(),
                             t("Circle").to_string(),
-                            t("Annotation Family").to_string(),
+                            t("Annotation").to_string(),
                         ];
                         tb.pick(t("Symbol"), &mut symbol, &symbols);
-                        let family_symbol = symbol == t("Annotation Family");
+                        let family_symbol = symbol == t("Annotation");
                         d.t.symbol = if symbol == t("None") {
                             LevelSymbol::None
                         } else if symbol == t("Triangle") {

@@ -445,9 +445,9 @@ impl Form {
         }
         let mut drawn = Vec::with_capacity(lines.len());
         for l in &lines {
-            drawn.push(chorded(&l.curve(num)?));
+            drawn.push(l.curve(num)?);
         }
-        let solved = crate::sketch::solve(&drawn).map_err(|problems| {
+        let solved = solve_profile(&drawn).map_err(|problems| {
             let named: Vec<SketchLine> =
                 lines.iter().map(|l| SketchLine { id: l.id, ..SketchLine::new(P2(0.0, 0.0), P2(1.0, 0.0)) }).collect();
             crate::sketch::say(&problems, &crate::sketch::namer(&named))
@@ -465,12 +465,25 @@ impl Form {
     }
 }
 
+fn solve_profile(lines: &[SketchLine]) -> Result<crate::sketch::Profile, Vec<Problem>> {
+    use crate::curves::Curve;
+    let curved = lines.iter().any(|l| match &l.curve {
+        Curve::Poly { arcs, .. } => arcs.iter().any(|a| *a != 0.),
+        Curve::Circle { .. } => true,
+        _ => false,
+    });
+    if !curved {
+        return crate::sketch::solve(lines);
+    }
+    let drawn: Vec<_> = lines.iter().map(chorded).collect();
+    crate::sketch::solve_contours(&drawn)
+}
+
 /// Sketch lines read off screen checked as Finish Edit Mode checks them, before any form is made of them: what
 /// [`crate::sketch::solve`] finds wrong (lines that don't close into loops, cross or overlap, no lines at all), with each
 /// line's place in `lines`; then, for a revolve, its `axis` (none, more than one) and loops that cross it.
 pub fn finish_check(lines: &[SketchLine], axis: Option<[P2; 2]>, revolve: bool) -> Result<(), Finish> {
-    let drawn: Vec<SketchLine> = lines.iter().map(chorded).collect();
-    let solved = crate::sketch::solve(&drawn).map_err(Finish::Problems)?;
+    let solved = solve_profile(lines).map_err(Finish::Problems)?;
     if revolve {
         let [a, b] = axis.ok_or(Finish::NoAxis)?;
         if a.dist(b) <= TOL {

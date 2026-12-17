@@ -164,7 +164,7 @@ impl FamilyEditor {
             return Ok(p.name.trim().to_string());
         }
         if self.params.iter().any(|p| p.name.trim() == row.name) {
-            return Err(tf("The family has a parameter named {} already, which isn't this shared one.", &[&row.name]));
+            return Err(tf("This object already uses the name {} for a different parameter.", &[&row.name]));
         }
         let original = openarchistudio_core::family::Parameter { shared: Some(g), of: row.of, ..Default::default() };
         self.params.push(ParamText {
@@ -264,7 +264,7 @@ impl FamilyEditor {
             } else if name.contains(['{', '}', '[', ']']) || name.chars().any(char::is_control) {
                 d.error = Some(t("A parameter's name is words on one line, without braces or brackets.").to_string());
             } else if self.params.iter().any(|p| p.name.trim() == name) {
-                d.error = Some(tf("The family has a parameter named {} already.", &[&name]));
+                d.error = Some(tf("This object already has a parameter named {}.", &[&name]));
             } else {
                 self.params.push(ParamText {
                     original: openarchistudio_core::family::Parameter::default(),
@@ -324,7 +324,7 @@ fn category_parameters(ui: &mut Ui, d: &mut EditLabel, rows: &Result<Vec<Row>, S
             };
             if rows.is_empty() {
                 let none = match d.source {
-                    Source::Family => t("The family has no parameters yet: make one with New Parameter."),
+                    Source::Family => t("Add a parameter to get started."),
                     Source::Project => t("The project has no parameters: make them in Manage > Project Parameters."),
                     Source::File(_) => t("No shared parameters here: pick a dictionary's file."),
                 };
@@ -365,13 +365,13 @@ fn source_picker(ui: &mut Ui, d: &mut EditLabel, dictionaries: &[(String, String
     };
     let named = |path: &str| dictionaries.iter().find(|(_, p)| p == path).map(|(n, _)| n.clone());
     let now = match &d.source {
-        Source::Family => t("Family Parameters").to_string(),
+        Source::Family => t("Object Parameters").to_string(),
         Source::Project => t("Project Parameters").to_string(),
         Source::File(p) => named(p).unwrap_or_else(|| t("Dictionary File").to_string()),
     };
     let before = d.source.clone();
     let c = ComboBox::from_id_salt("edit-label-source").selected_text(now).width(wide - 8.0).show_ui(ui, |ui| {
-        ui.selectable_value(&mut d.source, Source::Family, t("Family Parameters"));
+        ui.selectable_value(&mut d.source, Source::Family, t("Object Parameters"));
         ui.selectable_value(&mut d.source, Source::Project, t("Project Parameters"));
         for (name, path) in dictionaries {
             ui.selectable_value(&mut d.source, Source::File(path.clone()), name.as_str());

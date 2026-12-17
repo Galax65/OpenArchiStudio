@@ -64,7 +64,9 @@ fn pivot_pins_a_selected_line_where_two_planes_cross_and_its_grip_swings_it_with
     assert!(matches!(p.to, PivotPoint::Crossing(a, b) if [a, b] == [g(HINGE), g(CFB)] || [b, a] == [g(HINGE), g(CFB)]), "{:?}", p.to);
     assert_eq!(p.at, PivotAt::Start);
     // Its Swing Angle tied to the parameter with "=".
-    press(&mut h, "Associate Family Parameter: Swing Angle");
+    h.get_by_label("Link Object Parameter · Swing Angle").scroll_to_me();
+    h.run();
+    press(&mut h, "Link Object Parameter · Swing Angle");
     press_near(&mut h, "Swing Angle", "<None>");
     press(&mut h, "OK");
     assert_eq!(editor(&h).draft_pivot(g(LEAF)).unwrap().parameter.as_deref(), Some("Swing Angle"));

@@ -36,7 +36,7 @@ fn visibility_settings_from_the_contextual_tab_and_from_properties_set_the_forms
     select_form(&mut h, 4);
     assert!(h.query_all_by_label("Modify | Extrusion").count() > 0);
     press(&mut h, "Visibility Settings");
-    assert!(h.query_by_label("Family Element Visibility Settings").is_some(), "the dialog");
+    assert!(h.query_by_label("Element Visibility").is_some(), "the dialog");
     for b in ["Plan/RCP", "Front/Back", "Left/Right", "Coarse", "Medium", "Fine"] {
         assert_eq!(
             h.get_by_role_and_label(Role::CheckBox, b).accesskit_node().toggled(),
@@ -47,15 +47,19 @@ fn visibility_settings_from_the_contextual_tab_and_from_properties_set_the_forms
     pick(&mut h, Role::CheckBox, "Plan/RCP");
     pick(&mut h, Role::CheckBox, "Coarse");
     press(&mut h, "OK");
-    assert!(h.query_by_label("Family Element Visibility Settings").is_none(), "OK closes it");
+    assert!(h.query_by_label("Element Visibility").is_none(), "OK closes it");
     assert_eq!(leaf(&h), Some(Visibility { plan: false, coarse: false, ..Default::default() }));
     // From Properties: Visibility/Graphics Overrides' Edit…, ticked as set; Cancel changes nothing.
+    h.get_by_label("Edit…").scroll_to_me();
+    h.run();
     press(&mut h, "Edit…");
     assert_eq!(h.get_by_role_and_label(Role::CheckBox, "Plan/RCP").accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
     pick(&mut h, Role::CheckBox, "Only shown when cut");
     press(&mut h, "Cancel");
     assert_eq!(leaf(&h), Some(Visibility { plan: false, coarse: false, ..Default::default() }), "Cancel");
     // Default ticks everything back; OK keeps it.
+    h.get_by_label("Edit…").scroll_to_me();
+    h.run();
     press(&mut h, "Edit…");
     press(&mut h, "Default");
     press(&mut h, "OK");
@@ -111,9 +115,10 @@ fn the_documents_detail_level_greys_a_form_not_ticked_for_it() {
     assert!((200..700).contains(&shown), "Coarse: halftone, {shown}");
 }
 
-/// The view control bar's Detail Level menu (the rightmost of the nodes so named: Properties names its row so too) and `level` in it.
+/// The view control bar's Detail Level button below the Properties row.
 fn choose_detail(h: &mut Harness<BimApp>, level: &str) {
-    let at = h.get_all_by_label("Detail Level").map(|n| n.rect().center()).max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    let at =
+        h.get_all_by_role_and_label(Role::Button, "Detail Level").map(|n| n.rect().center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
     click_at(h, at);
     h.run();
     let item = h.get_all_by_label(level).map(|n| n.rect().center()).min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))).unwrap();
@@ -142,6 +147,8 @@ fn door_prims(h: &Harness<BimApp>) -> usize {
 #[test]
 fn the_view_control_bars_detail_level_changes_what_a_placed_door_draws_in_plan_and_in_3d() {
     let mut h = project();
+    h.set_size(vec2(1800., 1100.));
+    h.run();
     let fine = door_prims(&h);
     choose_detail(&mut h, "Coarse");
     assert_eq!(plan_graphics(&h, 100000).detail, openarchistudio_core::graphics::Detail::Coarse);

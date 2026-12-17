@@ -27,7 +27,7 @@ fn opened(family: &str) -> Harness<'static, BimApp> {
 
 /// Family Category and Parameters opened.
 fn dialog(h: &mut Harness<BimApp>) {
-    press(h, "Family Category and Parameters");
+    press(h, "Object Category and Parameters");
     assert!(open(h));
 }
 
@@ -40,38 +40,40 @@ fn draft(h: &Harness<BimApp>) -> Family {
     h.state().active_family().unwrap().draft_family().unwrap()
 }
 
-/// The widget named `label` furthest right: the dialog's, over Properties' on the left.
-fn right<'t>(h: &'t Harness<'_, BimApp>, label: &'t str) -> egui_kittest::Node<'t> {
-    h.get_all_by_label(label).max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x)).unwrap()
+/// Pick the control in the centred dialog, even if a side palette also has one.
+fn dialog_field<'t>(h: &'t Harness<'_, BimApp>, label: &'t str) -> egui_kittest::Node<'t> {
+    let distance = |r: egui::Rect| (r.center().x - h.ctx.content_rect().center().x).abs();
+    h.get_all_by_label(label).min_by(|a, b| distance(a.rect()).total_cmp(&distance(b.rect()))).unwrap()
 }
 
-/// The widget named `label` furthest left: Properties', under the dialog.
-fn left<'t>(h: &'t Harness<'_, BimApp>, label: &'t str) -> egui_kittest::Node<'t> {
-    h.get_all_by_label(label).min_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x)).unwrap()
+/// The same control in the docked Properties palette.
+fn palette_field<'t>(h: &'t Harness<'_, BimApp>, label: &'t str) -> egui_kittest::Node<'t> {
+    let distance = |r: egui::Rect| (r.center().x - h.ctx.content_rect().center().x).abs();
+    h.get_all_by_label(label).max_by(|a, b| distance(a.rect()).total_cmp(&distance(b.rect()))).unwrap()
 }
 
 fn tick(h: &mut Harness<BimApp>, label: &str) {
-    right(h, label).click();
+    dialog_field(h, label).click();
     h.run();
 }
 
 fn ticked(h: &Harness<'_, BimApp>, label: &str) -> bool {
-    right(h, label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    dialog_field(h, label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
 }
 
 /// Types `text` into the field named `label`, the dialog's when Properties has one too, and lets it go.
 fn typed(h: &mut Harness<BimApp>, label: &str, text: &str) {
-    right(h, label).focus();
+    dialog_field(h, label).focus();
     h.run();
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.key_press(Key::Backspace);
-    right(h, label).type_text(text);
+    dialog_field(h, label).type_text(text);
     h.run();
     key(h, Key::Tab);
 }
 
 fn value(h: &Harness<'_, BimApp>, label: &str) -> String {
-    right(h, label).accesskit_node().value().map(|v| v.to_string()).unwrap_or_default()
+    dialog_field(h, label).accesskit_node().value().map(|v| v.to_string()).unwrap_or_default()
 }
 
 /// Whether a section across the middle of the box (0..1000 square, 500 tall) fills its cut, poché, in `model`.
@@ -94,7 +96,7 @@ fn box_cut(h: &Harness<BimApp>) -> bool {
 fn every_option_round_trips_through_the_dialog() {
     let mut h = opened("Box");
     dialog(&mut h);
-    assert!(h.query_by_label("Family Parameters").is_some());
+    assert!(h.query_by_label("Object Parameters").is_some());
     assert!(ticked(&h, "Always Vertical") && !ticked(&h, "Work Plane-Based"), "Revit's defaults");
     for label in ["Work Plane-Based", "Always Vertical", "Cut with Voids When Loaded", "Shared"] {
         tick(&mut h, label);
@@ -206,7 +208,7 @@ fn enable_cutting_in_views_is_by_category_unless_said_and_sections_show_it_once_
     assert!(!box_cut(&h), "furniture: sections don't cut it, by its category");
     dialog(&mut h);
     assert!(ticked(&h, "By Category") && !ticked(&h, "Enable Cutting in Views"), "the category's rule, shown");
-    assert!(right(&h, "Enable Cutting in Views").accesskit_node().is_disabled(), "greyed while the category decides");
+    assert!(dialog_field(&h, "Enable Cutting in Views").accesskit_node().is_disabled(), "greyed while the category decides");
     // Its own: off at first (what the category said), then on.
     tick(&mut h, "By Category");
     assert_eq!(draft(&h).cut_in_views, Some(false));
@@ -238,7 +240,7 @@ fn enable_cutting_in_views_is_by_category_unless_said_and_sections_show_it_once_
 fn pick_category(h: &mut Harness<BimApp>, name: &str) {
     dialog(h);
     typed(h, "Filter", name);
-    right(h, name).click();
+    dialog_field(h, name).click();
     h.run();
 }
 
@@ -255,12 +257,12 @@ fn the_category_list_filters_and_a_door_shows_operation_and_refuses_work_plane_b
     let furniture = count(&h, "Furniture");
     typed(&mut h, "Filter", "do");
     assert_eq!(count(&h, "Furniture"), furniture - 1, "filtered out of the list");
-    right(&h, "Door").click();
+    dialog_field(&h, "Door").click();
     h.run();
     assert!(h.query_by_label("Operation").is_some());
-    assert!(right(&h, "Work Plane-Based").accesskit_node().is_disabled(), "a door stands in its wall");
+    assert!(dialog_field(&h, "Work Plane-Based").accesskit_node().is_disabled(), "a door stands in its wall");
     typed(&mut h, "Filter", "");
-    assert!(right(&h, "Furniture").rect().center().x > 600.0, "back in the list");
+    assert!(dialog_field(&h, "Furniture").rect().center().x > 600.0, "back in the list");
     press(&mut h, "Cancel");
     assert_eq!(draft(&h).category, Category::Furniture);
 }
@@ -270,9 +272,9 @@ fn properties_other_rows_edit_the_same_options_and_undo() {
     let mut h = opened("Box");
     assert!(count(&h, "Other") > 0, "Properties' Other group, nothing being selected");
     // The palette scrolls to the row, as a user scrolls it.
-    left(&h, "Shared").scroll_to_me();
+    palette_field(&h, "Shared").scroll_to_me();
     h.run();
-    left(&h, "Shared").click();
+    palette_field(&h, "Shared").click();
     h.run();
     assert!(draft(&h).shared);
     in_properties(&mut h, "OmniClass Number", "23.30");
@@ -296,14 +298,14 @@ fn properties_other_rows_edit_the_same_options_and_undo() {
 
 /// Types `text` into Properties' field `label`, then lets it go, as a click elsewhere does.
 fn in_properties(h: &mut Harness<BimApp>, label: &str, text: &str) {
-    left(h, label).scroll_to_me();
+    palette_field(h, label).scroll_to_me();
     h.run();
-    left(h, label).focus();
+    palette_field(h, label).focus();
     h.run();
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    left(h, label).type_text(text);
+    palette_field(h, label).type_text(text);
     h.run();
-    h.get_by_label("Close Family").focus();
+    h.get_by_label("Close Object").focus();
     h.run();
 }
 

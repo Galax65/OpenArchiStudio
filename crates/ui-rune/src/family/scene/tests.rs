@@ -204,7 +204,7 @@ fn the_same_ask_is_not_made_twice_and_a_cancelled_job_and_a_missing_family_say_w
 fn every_kind_of_family_is_staged() {
     let base = Session::new();
     for category in crate::family::category::CATEGORIES {
-        let doc = FamilyDoc::blank(DocId(1), &base.model, category, "Family1").expect("a document");
+        let doc = FamilyDoc::blank(DocId(1), &base.model, category, "Object 1").expect("a document");
         let s = staged(&doc, &doc.preview_type(), Display::default(), None);
         assert!(!s.part.is_empty(), "{category:?} stages a part for each of its forms");
     }

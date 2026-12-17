@@ -44,9 +44,9 @@ fn list_page(k: &Kit, a: &Associating, params: &[String]) -> El {
         .w_full()
         .padding(16.0)
         .gap(8.0)
-        .child(said(k, tf("Family parameter: {}", &[a.label.as_str()])))
+        .child(said(k, tf("Object parameter · {}", &[a.label.as_str()])))
         .child(said(k, tf("Parameter type: {}", &[t(kind_name(a.holds))])))
-        .child(said(k, t("Existing family parameters of compatible type:").to_string()))
+        .child(said(k, t("Compatible object parameters").to_string()))
         .child(list)
         .child(
             Button::new(t("New Parameter").to_string()).on_press(|s: &mut App| s.family_assoc_new()).build(k).key("family-associate-new"),
@@ -94,7 +94,7 @@ pub fn layers(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let params = doc.family().map(|f| choices(f, a.holds)).unwrap_or_default();
     let (title, body) = match a.new {
         Some(instance) => ("Parameter Properties", new_page(k, a, instance)),
-        None => ("Associate Family Parameter", list_page(k, a, &params)),
+        None => ("Link Object Parameter", list_page(k, a, &params)),
     };
     let mut footer = col().key("family-associate-footer").w_full().padding(16.0).gap(8.0);
     if let Some(why) = &a.error {

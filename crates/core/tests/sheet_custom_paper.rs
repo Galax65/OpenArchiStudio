@@ -57,11 +57,11 @@ fn invalid_custom_paper_refuses_creation_and_edits_without_changing_the_model() 
     session.execute("modify", &json!({"id": id, "size": "B1"})).unwrap();
     assert_eq!(session.model.sheet(id).unwrap().size, "B1");
     for size in [
-        "99.9x200",
-        "200x99.9",
-        "200x1219.2001",
-        "1219.2001x200",
-        "5000x100",
+        "19.9x200",
+        "200x19.9",
+        "200x10000.0001",
+        "10000.0001x200",
+        "50000x100",
         "0x300",
         "-100x300",
         "NaNx300",
@@ -80,10 +80,7 @@ fn invalid_custom_paper_refuses_creation_and_edits_without_changing_the_model() 
     ] {
         let before = session.model.to_json().unwrap();
         let error = session.execute("sheet", &json!({"size": size})).unwrap_err();
-        assert!(
-            error.contains("isn't a paper size") && error.contains("100") && error.contains("1219.2") && error.contains("mm"),
-            "{error}"
-        );
+        assert!(error.contains("isn't a paper size") && error.contains("20") && error.contains("10000") && error.contains("mm"), "{error}");
         assert_eq!(session.model.to_json().unwrap(), before, "create {size}");
         session.execute("modify", &json!({"id": id, "size": size})).unwrap_err();
         assert_eq!(session.model.to_json().unwrap(), before, "edit {size}");

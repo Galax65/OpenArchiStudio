@@ -185,7 +185,7 @@ mod gpu {
         let mut h =
             Harness::builder().with_size([1600.0, 900.0]).with_max_steps(64).build_ui_state(|ui, app: &mut BimApp| app.show(ui), app);
         h.run();
-        press(&mut h, "Default 3D View");
+        shortcut(&mut h, "3D");
         h.run();
         assert!(h.state().orbit.on_card, "the project's 3D view on the card");
         h.state_mut().edit_family("Cabinet");

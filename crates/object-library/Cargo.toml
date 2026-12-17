@@ -1,0 +1,30 @@
+[package]
+name = "openarchistudio-objects"
+description = "Native library part readers and object conversion for OpenArchiStudio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["archicad"]
+archicad = ["dep:roxmltree"]
+live = ["archicad","dep:ureq"]
+
+[dependencies]
+# Optional loopback-only read access to a running Archicad. The native reader has no client.
+ureq = {workspace=true,optional=true}
+openarchistudio-oas.workspace = true
+zip.workspace = true
+# Activate the workspace Rust deflate backend for the standalone reader as well.
+flate2.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+roxmltree = {workspace=true,optional=true}
+
+[[bin]]
+name = "oas"
+path = "src/main.rs"

@@ -15,7 +15,7 @@ use crate::lang::{t, tf};
 use crate::style::pal;
 
 /// What the window names each kind it can purge.
-const LABELS: [&str; 6] = ["Types", "Families", "Materials", "Pictures", msg!("View Filters"), "View Templates"];
+const LABELS: [&str; 6] = ["Types", "Objects", "Materials", "Pictures", msg!("View Filters"), "View Templates"];
 
 /// The Purge Unused window: which kinds are checked, what that would take out (kind and name), and which of those are
 /// unchecked, to keep.

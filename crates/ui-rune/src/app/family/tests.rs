@@ -27,21 +27,21 @@ fn app(name: &str) -> App {
     app
 }
 
-/// The project with a family `Family1` loaded, and a component of it placed and selected.
+/// The project with a family `Object 1` loaded, and a component of it placed and selected.
 fn with_family(name: &str) -> (App, Id) {
     let mut app = app(name);
     assert!(app.new_family(Category::Furniture));
     let id = app.families.active.expect("the document shown");
     assert!(app.load_family(id, true), "{:?}", app.message);
-    assert!(app.families.is_empty() && app.session.model.families.contains_key("Family1"));
-    let placed = app.session.execute("component", &json!({"family": "Family1", "type": "1000 x 600", "at": [0, 0]}));
+    assert!(app.families.is_empty() && app.session.model.families.contains_key("Object 1"));
+    let placed = app.session.execute("component", &json!({"family": "Object 1", "type": "1000 x 600", "at": [0, 0]}));
     assert!(placed.is_ok(), "{placed:?}");
     let component = app
         .session
         .model
         .elements
         .iter()
-        .find(|(_, e)| e.family().is_some_and(|(f, _)| f == "Family1"))
+        .find(|(_, e)| e.family().is_some_and(|(f, _)| f == "Object 1"))
         .map(|(id, _)| *id)
         .expect("the component");
     app.select(vec![component]);
@@ -53,7 +53,7 @@ fn key(key: Key, cmd: bool, shift: bool) -> KeyEvent {
 }
 
 fn types(app: &App) -> Option<usize> {
-    app.session.model.families.get("Family1").map(|f| f.types.len())
+    app.session.model.families.get("Object 1").map(|f| f.types.len())
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn edit_family_opens_the_family_of_what_is_selected_and_an_open_one_comes_forwar
     assert!(offered.contains(&Action::EditFamily), "a component of a family offers it: {offered:?}");
     app.act(Action::EditFamily);
     let doc = app.families.active_doc().expect("the document is shown");
-    assert_eq!((doc.name().as_str(), doc.original.as_deref(), doc.unsaved()), ("Family1", Some("Family1"), false));
+    assert_eq!((doc.name().as_str(), doc.original.as_deref(), doc.unsaved()), ("Object 1", Some("Object 1"), false));
     app.show_project();
     assert!(app.families.active.is_none());
     app.select(vec![component]);
@@ -84,8 +84,8 @@ fn new_family_opens_a_blank_one_and_the_next_takes_the_next_name() {
     let mut app = app("new");
     assert!(app.new_family(Category::Door) && app.new_family(Category::Furniture));
     let names: Vec<String> = app.families.docs().iter().map(|d| d.name()).collect();
-    assert_eq!(names, ["Family1", "Family2"]);
-    assert!(app.message.is_none() && app.families.active_doc().is_some_and(|d| d.name() == "Family2"));
+    assert_eq!(names, ["Object 1", "Object 2"]);
+    assert!(app.message.is_none() && app.families.active_doc().is_some_and(|d| d.name() == "Object 2"));
     // The Start dialog closes when a document opens from it.
     app.open_start();
     assert!(app.dialogs.start.is_some());
@@ -101,14 +101,14 @@ fn open_family_brings_an_open_file_forward_and_says_why_a_file_is_not_a_family()
     let mut app = app("open");
     assert!(app.new_family(Category::Furniture));
     let id = app.families.active.expect("a document");
-    let path = dir.join("Table.bimf");
+    let path = dir.join("Table.oas");
     assert!(app.save_family_to(id, path.clone()), "{:?}", app.message);
     app.show_project();
     assert!(app.open_family_file(&path));
     assert_eq!((app.families.docs().len(), app.families.active), (1, Some(id)), "the file is open already");
     // Another file: opened as a document of its own, the project untouched.
     let before = app.session.model.families.len();
-    let other = dir.join("Other.bimf");
+    let other = dir.join("Other.oas");
     std::fs::copy(&path, &other).expect("a copy");
     assert!(app.open_family_file(&other) && app.families.docs().len() == 2);
     assert_eq!(app.session.model.families.len(), before);
@@ -127,10 +127,10 @@ fn a_family_the_project_has_not_goes_straight_in_and_load_and_close_closes() {
     assert!(app.new_family(Category::Furniture));
     let id = app.families.active.expect("a document");
     assert!(app.load_family(id, false), "{:?}", app.message);
-    assert!(app.families.asking.is_none() && app.session.model.families.contains_key("Family1"));
+    assert!(app.families.asking.is_none() && app.session.model.families.contains_key("Object 1"));
     assert!(!app.families.get(id).expect("still open").unsaved(), "loaded counts as saved");
     // The project's own family, opened again and loaded unchanged: nothing is asked and nothing changes.
-    assert!(app.edit_family("Family1"));
+    assert!(app.edit_family("Object 1"));
     let again = app.families.active.expect("a document");
     assert!(app.load_family(again, true));
     assert!(app.families.asking.is_none() && app.families.docs().len() == 1, "only the document that was not closed is left");
@@ -140,12 +140,12 @@ fn a_family_the_project_has_not_goes_straight_in_and_load_and_close_closes() {
 #[test]
 fn a_load_over_a_family_defined_otherwise_asks_and_the_answer_decides() {
     let (mut app, _) = with_family("exists");
-    assert!(app.edit_family("Family1"));
+    assert!(app.edit_family("Object 1"));
     let id = app.families.active.expect("a document");
     app.families.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     assert!(app.families.get(id).expect("open").unsaved());
     assert!(app.load_family(id, false));
-    assert_eq!(app.families.asking.as_ref().map(|a| a.name.as_str()), Some("Family1"));
+    assert_eq!(app.families.asking.as_ref().map(|a| a.name.as_str()), Some("Object 1"));
     assert_eq!(types(&app), Some(1), "nothing went in before the answer");
     // Cancel keeps the project's family as it is, and the document open and changed.
     assert!(!app.answer_exists(None));
@@ -160,7 +160,7 @@ fn a_load_over_a_family_defined_otherwise_asks_and_the_answer_decides() {
 #[test]
 fn an_answer_that_comes_after_the_document_closed_loads_nothing() {
     let (mut app, _) = with_family("gone");
-    assert!(app.edit_family("Family1"));
+    assert!(app.edit_family("Object 1"));
     let id = app.families.active.expect("a document");
     app.families.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     assert!(app.load_family(id, false));
@@ -199,7 +199,7 @@ fn save_goes_to_the_documents_file_and_favorites_to_the_favorites_file() {
     assert!(app.new_family(Category::Furniture));
     let id = app.families.active.expect("a document");
     assert!(!app.family_has_file(id) && !app.save_family(id), "no file yet: Save asks where");
-    let path = dir.join("Table.bimf");
+    let path = dir.join("Table.oas");
     assert!(app.save_family_to(id, path.clone()) && app.family_has_file(id), "{:?}", app.message);
     app.families.get_mut(id).expect("open").edit(json!({"rename": "Table"})).expect("a rename");
     assert!(app.families.get(id).expect("open").unsaved());
@@ -218,7 +218,7 @@ fn the_documents_keys_are_its_own_and_the_projects_history_is_not_touched() {
     let project_before = std::sync::Arc::clone(&app.session.model);
     app.families.get_mut(id).expect("open").edit(json!({"rename": "Gate"})).expect("a rename");
     assert!(app.family_key(&key(Key::Command('z'), true, false)));
-    assert_eq!(app.families.get(id).map(|d| d.name()).as_deref(), Some("Family1"));
+    assert_eq!(app.families.get(id).map(|d| d.name()).as_deref(), Some("Object 1"));
     assert!(app.family_key(&key(Key::Command('z'), true, true)));
     assert_eq!(app.families.get(id).map(|d| d.name()).as_deref(), Some("Gate"));
     app.family_undo();
@@ -241,7 +241,7 @@ fn the_documents_keys_are_its_own_and_the_projects_history_is_not_touched() {
 #[test]
 fn with_a_question_open_the_keys_are_its_and_escape_says_no() {
     let (mut app, _) = with_family("question");
-    assert!(app.edit_family("Family1"));
+    assert!(app.edit_family("Object 1"));
     let id = app.families.active.expect("a document");
     app.families.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     assert!(app.load_family(id, false) && app.families.asking.is_some());

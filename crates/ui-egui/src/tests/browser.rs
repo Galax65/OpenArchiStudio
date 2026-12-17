@@ -75,7 +75,7 @@ fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     assert!(h.query_by_label("Wall Schedule").is_none(), "the schedules are on their own tab");
     assert!(h.query_by_label("Nothing here yet.").is_some(), "the box holds no tables");
     press(&mut h, "List All");
-    assert!(h.query_by_label("Stories").is_some() && h.query_by_label("Families").is_some());
+    assert!(h.query_by_label("Stories").is_some() && h.query_by_label("Objects").is_some());
 }
 
 #[test]
@@ -277,7 +277,7 @@ fn the_families_categories_are_listed_alphabetically_by_their_names() {
         .filter(|n| n.accesskit_node().bounding_box().is_some())
         .filter(|n| n.rect().top() > find.bottom() && n.rect().left() < find.right())
         .filter_map(|n| Some((n.rect().top(), n.accesskit_node().label()?)))
-        .filter(|(_, l)| l.as_str() != "Families")
+        .filter(|(_, l)| l.as_str() != "Objects")
         .collect();
     headers.sort_by(|a, b| a.0.total_cmp(&b.0));
     let names: Vec<String> = headers.into_iter().map(|(_, l)| l).collect();

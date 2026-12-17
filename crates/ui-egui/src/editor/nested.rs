@@ -83,7 +83,7 @@ impl FamilyEditor {
         answers: &BTreeMap<String, Keep>,
     ) -> Result<Nesting, String> {
         if name.trim() == self.name.trim() || incoming.nests(self.name.trim()) {
-            return Err(tf("{} can't be loaded into itself, nor into a family it nests", &[name]));
+            return Err(tf("Adding {} would create a circular reference.", &[name]));
         }
         nested::nest_with_instances(&mut self.nested, &mut self.nested_instances, name, incoming, overwrite, answers)
     }
@@ -91,7 +91,7 @@ impl FamilyEditor {
     /// Nested family `name` taken away, refused while an instance places it.
     pub(crate) fn delete_nested_family(&mut self, name: &str) -> Result<(), String> {
         if self.nested_instances.iter().any(|n| n.family == name) {
-            return Err(tf("Instances of {} are placed in the family: delete them first.", &[name]));
+            return Err(tf("Remove the placements of {} in this object first.", &[name]));
         }
         self.nested.retain(|n| n.name != name);
         Ok(())
@@ -368,8 +368,8 @@ impl BimApp {
     /// The panels of a selected nested instance's contextual tab: Edit Family, which opens its family's document over this one.
     pub(super) fn nested_mode_panel(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
         ribbon::panel(ui, msg!("Mode"), |ui| {
-            let tip = msg!("Edit Family: the nested family opens over this one; its Load into Project loads it back here");
-            if crate::big_button(ui, Icon::FamilyEditor, msg!("Edit Family"), false, tip).clicked() {
+            let tip = msg!("Edit this detail and load it back into the parent object");
+            if crate::big_button(ui, Icon::FamilyEditor, msg!("Edit Object"), false, tip).clicked() {
                 ed.open_nested = ed.nested_instances.get(i).map(|n| n.family.clone());
             }
         });
@@ -385,7 +385,7 @@ impl BimApp {
         let listed: Vec<(String, Vec<String>)> =
             ed.nested.iter().map(|n| (n.name.clone(), n.family.types.keys().cloned().collect())).collect();
         let mut asked: Option<(String, bool)> = None;
-        egui::CollapsingHeader::new(t("Families")).id_salt("family-nested").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(t("Objects")).id_salt("family-nested").default_open(true).show(ui, |ui| {
             for (name, types) in &listed {
                 let r = egui::CollapsingHeader::new(name.as_str()).id_salt(("family-nested", name)).default_open(true).show(ui, |ui| {
                     for ty in types {
@@ -393,7 +393,7 @@ impl BimApp {
                     }
                 });
                 r.header_response.context_menu(|ui| {
-                    if ui.button(t("Edit Family")).clicked() {
+                    if ui.button(t("Edit Object")).clicked() {
                         asked = Some((name.clone(), true));
                         ui.close();
                     }

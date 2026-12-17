@@ -86,7 +86,7 @@ fn the_box_goes_with_the_family() {
     press(&mut h, "1. Extrusion");
     command(&mut h, "Selection Box");
     assert!(boxed(&h).is_some());
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     h.state_mut().edit_family("Cabinet");
     h.run();
     assert!(boxed(&h).is_none(), "the view's for the session: opened again, no box");

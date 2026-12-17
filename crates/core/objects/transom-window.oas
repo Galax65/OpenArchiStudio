@@ -1,0 +1,36 @@
+{
+  "oas": 1,
+  "id": "oas.transom-window",
+  "name": "Window with Transom",
+  "names": {"en":"Window with Transom","ru":"Окно с фрамугой","de":"Fenster mit Oberlicht"},
+  "category": "window",
+  "operation": "fixed",
+  "inputs": [
+    {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","min":500,"max":3000}},
+    {"name":"Height","kind":"length","value":1700,"input":{"id":"height","role":"height","min":900,"max":3000}},
+    {"name":"Sill Height","kind":"length","value":900,"input":{"id":"sill","role":"sill","min":0,"max":4000}},
+    {"name":"Frame","kind":"length","value":55,"input":{"id":"frame","min":35,"max":80}},
+    {"name":"Depth","kind":"length","value":80,"input":{"id":"depth","role":"depth","min":54,"max":180}},
+    {"name":"Transom","kind":"length","value":350,"input":{"id":"transom","min":225,"max":620,"labels":{"ru":"Высота фрамуги","de":"Oberlichthöhe"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Glazing","kind":"material","value":"Glass","input":{"id":"glass"}}
+  ],
+  "variants": {"1500 × 1700":{},"1800 × 2000":{"Width":1800,"Height":2000,"Transom":450}},
+  "body": [
+    {"profile":[["-Width / 2","-Depth / 2"],["-Width / 2 + Frame","-Depth / 2"],["-Width / 2 + Frame","Depth / 2"],["-Width / 2","Depth / 2"]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["Width / 2 - Frame","-Depth / 2"],["Width / 2","-Depth / 2"],["Width / 2","Depth / 2"],["Width / 2 - Frame","Depth / 2"]],"from":0,"to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Depth / 2"],["Width / 2 - Frame","-Depth / 2"],["Width / 2 - Frame","Depth / 2"],["-Width / 2 + Frame","Depth / 2"]],"from":0,"to":"Frame","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Depth / 2"],["Width / 2 - Frame","-Depth / 2"],["Width / 2 - Frame","Depth / 2"],["-Width / 2 + Frame","Depth / 2"]],"from":"Height - Frame","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Depth / 2"],["Width / 2 - Frame","-Depth / 2"],["Width / 2 - Frame","Depth / 2"],["-Width / 2 + Frame","Depth / 2"]],"from":"Height - Transom - Frame","to":"Height - Transom","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame",-12],["Width / 2 - Frame",-12],["Width / 2 - Frame",-8],["-Width / 2 + Frame",-8]],"from":"Frame","to":"Height - Transom - Frame","material":"Glazing"},
+    {"profile":[["-Width / 2 + Frame",-12],["Width / 2 - Frame",-12],["Width / 2 - Frame",-8],["-Width / 2 + Frame",-8]],"from":"Height - Transom","to":"Height - Frame","material":"Glazing"},
+    {"profile":[["-Width / 2 + Frame",8],["Width / 2 - Frame",8],["Width / 2 - Frame",12],["-Width / 2 + Frame",12]],"from":"Frame","to":"Height - Transom - Frame","material":"Glazing"},
+    {"profile":[["-Width / 2 + Frame",8],["Width / 2 - Frame",8],["Width / 2 - Frame",12],["-Width / 2 + Frame",12]],"from":"Height - Transom","to":"Height - Frame","material":"Glazing"}
+  ],
+  "plan": [
+    {"subcategory":"Opening","line":[["-Width / 2 + Frame",-12],["Width / 2 - Frame",-12]]},
+    {"subcategory":"Opening","line":[["-Width / 2 + Frame",12],["Width / 2 - Frame",12]]},
+    {"subcategory":"Opening","line":[["-Width / 2 + Frame","-Depth / 2"],["-Width / 2 + Frame","Depth / 2"]]},
+    {"subcategory":"Opening","line":[["Width / 2 - Frame","-Depth / 2"],["Width / 2 - Frame","Depth / 2"]]}
+  ]
+}

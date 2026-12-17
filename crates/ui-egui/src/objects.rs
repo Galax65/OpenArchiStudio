@@ -1,7 +1,9 @@
 //! Parametric library browser. Edits are staged until OK. Instances use the project's
 //! view overrides, so the plan pen and 3D colour never change the definition or its materials.
 use super::*;
+mod author;
 pub(crate) mod controls;
+mod import;
 mod openings;
 use openarchistudio_core::family::{Category, Family, Kind, Mark, Piece};
 use openarchistudio_core::model::Component;
@@ -16,10 +18,27 @@ struct Appearance {
 #[derive(Default)]
 pub(crate) struct Library {
     pub dialog: Option<Dialog>,
+    import: Option<import::Panel>,
+    sources: Option<import::Sources>,
+    author: Option<author::Draft>,
     pub offset: Option<f64>,
     mirror: bool,
     anchor: Option<usize>,
     defaults: BTreeMap<&'static str, Appearance>,
+    inputs: BTreeMap<&'static str, PlacementInputs>,
+    recent: Vec<String>,
+}
+
+struct PlacementInputs {
+    object: String,
+    variant: String,
+    values: BTreeMap<String, Value>,
+}
+
+impl Library {
+    fn inputs(&self, category: &str, key: &str, variant: &str) -> Option<&BTreeMap<String, Value>> {
+        self.inputs.get(category).filter(|v| v.object == key && v.variant == variant).map(|v| &v.values)
+    }
 }
 
 pub(crate) struct Dialog {
@@ -50,8 +69,13 @@ pub(crate) struct Dialog {
     // Move the centre in the same transaction when resizing from a jamb.
     opening_shift: f64,
     shared: bool,
+    save_as: Option<String>,
+    other_scope: BTreeMap<String, Value>,
+    impact: Option<(usize, BTreeMap<String, usize>)>,
     folder: Option<&'static str>,
     thumbnails: BTreeMap<String, Vec<Piece>>,
+    favorites: Option<BTreeSet<String>>,
+    reading_favorites: Option<std::sync::mpsc::Receiver<Result<BTreeSet<String>, String>>>,
     link: bool,
     system: Option<(String, Arc<Family>)>,
     sill: Option<f64>,
@@ -63,6 +87,7 @@ impl BimApp {
     pub(crate) fn object_at(&self, m: &Model, family: String, type_name: String, level: Id, at: P2) -> Component {
         let options = &self.ac.objects;
         let regular = self.tool == Tool::Component;
+        let params = if regular { options.inputs("component", &family, &type_name).cloned().unwrap_or_default() } else { BTreeMap::new() };
         let mut c = Component {
             at,
             level: m.guid(level),
@@ -75,7 +100,7 @@ impl BimApp {
             panel: None,
             tilt: None,
             adaptive: None,
-            params: Default::default(),
+            params,
         };
         if regular
             && let Some(i) = options.anchor
@@ -87,6 +112,12 @@ impl BimApp {
     }
 
     pub(crate) fn object_defaults(&self, category: &str, p: &mut Value) {
+        if let (Some(key), Some(variant)) = (p["family"].as_str(), p["type"].as_str())
+            && let Some(values) = self.ac.objects.inputs(category, key, variant)
+            && !values.is_empty()
+        {
+            p["params"] = json!(values);
+        }
         let Some(a) = self.ac.objects.defaults.get(category) else { return };
         if let Some(rgb) = a.pen {
             p["plan_pen"] = json!(rgb);
@@ -191,6 +222,10 @@ impl BimApp {
             appearance.pen = plan.and_then(|v| over(v).projection.color);
             appearance.surface = view.and_then(|v| over(v).projection.fill);
         }
+        let edits = match self.selection.first().and_then(|id| m.elements.get(*id)) {
+            Some(e) => m.families.get(&family).zip(e.params()).map(|(f, p)| f.local_values(p)).unwrap_or_default(),
+            None => state.inputs(category, &family, &ty).cloned().unwrap_or_default(),
+        };
         self.ac.objects.dialog = Some(Dialog {
             ids: self.selection.clone(),
             layer: self.selection.first().map(|id| m.project_layer(*id)).or_else(|| self.tool_layer()),
@@ -215,11 +250,16 @@ impl BimApp {
             opening_lines: true,
             search: String::new(),
             error: None,
-            edits: BTreeMap::new(),
+            edits,
             opening_shift: 0.,
             shared: false,
+            save_as: None,
+            other_scope: BTreeMap::new(),
+            impact: None,
             folder: None,
             thumbnails: BTreeMap::new(),
+            favorites: None,
+            reading_favorites: None,
             link: false,
             system,
             sill,
@@ -228,7 +268,7 @@ impl BimApp {
         });
     }
 
-    /// Reuse the object editor's type isolation, validation and undo transaction.
+    /// Use the same placement overrides, validation and undo transaction as Ctrl+T.
     pub(crate) fn resize_in_box(&mut self, field: &str, size: f64, shift: f64) {
         if size <= 0. || self.ac.objects.dialog.is_some() {
             return;
@@ -280,7 +320,24 @@ impl BimApp {
                 changes.push(("family", json!({"name":key,"localized_names":labels})));
             }
         }
-        if !d.edits.is_empty() {
+        if system.is_none() {
+            let current = d.ids.first().and_then(|id| self.session.model.elements.get(*id));
+            let changed = current.is_some_and(|e| {
+                e.family() != Some((d.family.as_str(), d.ty.as_str()))
+                    || (!d.shared && e.params().map(|p| f.local_values(p)).unwrap_or_default() != d.edits)
+            });
+            if changed || d.save_as.is_some() || (d.shared && !d.edits.is_empty()) {
+                let mut edit = json!({"object":d.family, "variant":d.ty, "values":d.edits, "shared":d.shared,"reset":!d.shared});
+                if let Some(id) = d.ids.first() {
+                    edit["id"] = json!(id);
+                }
+                if let Some(name) = &d.save_as {
+                    ty = name.trim().to_owned();
+                    edit["save_as"] = json!(ty);
+                }
+                changes.push(("object_edit", edit));
+            }
+        } else if !d.edits.is_empty() {
             let mut values = original.clone();
             values.extend(d.edits.clone());
             if values != *original {
@@ -295,7 +352,7 @@ impl BimApp {
                         n += 1;
                     }
                 }
-                if system.is_some() {
+                {
                     let m = &self.session.model;
                     let types = if d.category == "door" { &m.types.door } else { &m.types.window };
                     let mut definition = *types.get(&d.ty).ok_or_else(|| t("Type").to_owned())?;
@@ -319,11 +376,6 @@ impl BimApp {
                     if !d.shared {
                         changes.push(("type_parameter", json!({"category":d.category,"type":d.ty,"copy_to":ty})));
                     }
-                } else {
-                    changes.push(("family", json!({"name":d.family, "types":{ty.clone():values}})));
-                    if !d.shared {
-                        changes.push(("type_parameter", json!({"family":d.family,"type":d.ty,"copy_to":ty})));
-                    }
                 }
             }
         }
@@ -333,12 +385,7 @@ impl BimApp {
             if d.category == "component" {
                 self.push_layer_change(id, d.layer, &mut changes);
             }
-            if system.is_some() {
-                if matches!(e,Element::Door(o)|Element::Window(o) if o.type_name!=ty) {
-                    params["type"] = json!(ty);
-                }
-            } else if e.family() != Some((d.family.as_str(), ty.as_str())) {
-                params["family"] = json!(d.family);
+            if system.is_some() && matches!(e,Element::Door(o)|Element::Window(o) if o.type_name!=ty) {
                 params["type"] = json!(ty);
             }
             if let Element::Component(c) = e {
@@ -386,6 +433,14 @@ impl BimApp {
             if !changes.is_empty() {
                 self.exec_batch(t("Object Settings"), &changes)?;
             }
+            if system.is_none() && !d.shared && d.save_as.is_none() && !d.edits.is_empty() {
+                self.ac
+                    .objects
+                    .inputs
+                    .insert(d.category, PlacementInputs { object: d.family.clone(), variant: ty.clone(), values: d.edits.clone() });
+            } else {
+                self.ac.objects.inputs.remove(d.category);
+            }
             if d.category == "component" {
                 self.set_tool_layer(d.layer);
                 self.component = Some((d.family.clone(), ty));
@@ -404,6 +459,18 @@ impl BimApp {
     }
 
     pub(crate) fn object_settings_window(&mut self, ctx: &Context) {
+        if let Some(sources) = self.ac.objects.sources.take() {
+            self.source_list(ctx, sources);
+            return;
+        }
+        if let Some(draft) = self.ac.objects.author.take() {
+            self.author_object(ctx, draft);
+            return;
+        }
+        if let Some(panel) = self.ac.objects.import.take() {
+            self.library_import(ctx, panel);
+            return;
+        }
         let Some(mut d) = self.ac.objects.dialog.take() else { return };
         let m = Arc::clone(&self.session.model);
         let (mut ok, mut cancel, mut valid) = (false, false, false);
@@ -421,7 +488,38 @@ impl BimApp {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(331.);
-                        ok |= browser(ui, &m, &mut d);
+                        if ui.add_sized([331., 24.], egui::Button::new(t(msg!("Starter Library")))).clicked() {
+                            self.starter_library();
+                        }
+                        if self.session.object_reader.is_some() {
+                            ui.horizontal(|ui| {
+                                ui.strong(t(msg!("Import")));
+                                if ui.button(t(msg!("Files"))).clicked() {
+                                    self.choose_library(ctx, false);
+                                }
+                                if ui.button(t(msg!("Folder"))).clicked() {
+                                    self.choose_library(ctx, true);
+                                }
+                                if ui
+                                    .add_enabled(m.families.contains_key(&d.family), egui::Button::new(t(msg!("Export"))))
+                                    .on_hover_text(t(msg!("Save object with materials")))
+                                    .clicked()
+                                {
+                                    self.export_library(ctx, &d.family);
+                                }
+                            });
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.button(t(msg!("Create object…"))).clicked() {
+                                self.ac.objects.author = author::Draft::new(&m, &d);
+                            }
+                            if let Some(discover) = self.session.object_sources
+                                && ui.button("Archicad…").on_hover_text(t(msg!("Find Libraries"))).clicked()
+                            {
+                                self.ac.objects.sources = Some(import::Sources::new(discover));
+                            }
+                        });
+                        ok |= browser(ui, &m, &mut d, &self.ac.objects.recent, self.favorites_path.as_ref());
                     });
                     controls::divider(ui, 606.);
                     ui.vertical(|ui| {
@@ -456,11 +554,16 @@ impl BimApp {
                             _ => None,
                         }
                         .unwrap_or(openarchistudio_core::family::DEFAULT_WALL);
-                        let empty = BTreeMap::new();
-                        let params = instance
+                        let mut params = instance
                             .filter(|e| e.family().is_some_and(|(name, _)| name == d.family))
                             .and_then(|e| e.params())
-                            .unwrap_or(&empty);
+                            .cloned()
+                            .unwrap_or_default();
+                        // The staged draft includes local inputs. An old override must
+                        // never hide a reset, another variant or a new shared value.
+                        for p in f.variant_inputs() {
+                            params.remove(&p.name);
+                        }
                         let mut geometry_error = None;
                         section(ui, msg!("Preview and Positioning"), true, |ui| {
                             ui.horizontal_top(|ui| {
@@ -510,6 +613,9 @@ impl BimApp {
                                     let mut changed;
                                     let draft = if edits.is_empty() {
                                         f
+                                    } else if f.allows_overrides() {
+                                        params.extend(edits);
+                                        f
                                     } else {
                                         changed = f.clone();
                                         if let Some(set) = changed.types.get_mut(&d.ty) {
@@ -518,7 +624,7 @@ impl BimApp {
                                         &changed
                                     };
                                     let geometry =
-                                        draft.values_in(&d.ty, params, wall).and_then(|v| Ok((draft.pieces(&v)?, draft.marks(&v)?)));
+                                        draft.values_in(&d.ty, &params, wall).and_then(|v| Ok((draft.pieces(&v)?, draft.marks(&v)?)));
                                     match geometry {
                                         Ok((pieces, marks)) => {
                                             let a = Preview {
@@ -618,16 +724,7 @@ impl BimApp {
                                         parameter_rows(ui, &m, f, &mut d, false);
                                     }
                                 });
-                            ui.horizontal(|ui| {
-                                if ui.add_enabled(!d.edits.is_empty(), egui::Button::new(t(msg!("Reset parameters")))).clicked() {
-                                    d.reset_type();
-                                }
-                                ui.checkbox(&mut d.shared, t(msg!("Edit shared type")))
-                                    .on_hover_text(t(msg!("Changes affect all instances of this type")));
-                            });
-                            if d.shared {
-                                ui.colored_label(pal().error, t(msg!("Changes affect all instances of this type")));
-                            }
+                            d.edit_scope(ui, &m);
                         });
                         section(ui, msg!("Floor plan and section"), false, |ui| {
                             ui.add_enabled_ui(d.plan.is_some() || d.ids.is_empty(), |ui| {
@@ -652,6 +749,18 @@ impl BimApp {
                                 let field = f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name))?;
                                 d.edits.get(&field.name).or_else(|| set.get(&field.name)).unwrap_or(&field.value).as_f64()
                             };
+                            if !d.shared
+                                && let Some(&id) = d.ids.first()
+                                && let Some(w) = value("Width")
+                                && let Some((available, other)) = m.opening_clearance(id, d.opening_shift, d.sill, value("Height"))
+                                && w > available + 0.001
+                            {
+                                let why = match other {
+                                    Some(n) => format!("{} {n}", t(msg!("Conflicts with opening"))),
+                                    None => t(msg!("Opening extends beyond the wall")).to_string(),
+                                };
+                                geometry_error = Some(format!("{why} · {} {available:.1} {}", t(msg!("Available width")), t("mm")));
+                            }
                             if let (Some(h), Some(w), Some(b), Some(top)) =
                                 (value("Height"), value("Width"), value("Frame Width"), value("Top Transom Height"))
                             {
@@ -697,7 +806,16 @@ impl BimApp {
         }
         if ok && valid {
             match self.accept_object(&d) {
-                Ok(()) => return,
+                Ok(()) => {
+                    if let Some(f) = m.families.get(&d.family) {
+                        let key = browser_key(&d.family, f);
+                        let recent = &mut self.ac.objects.recent;
+                        recent.retain(|entry| entry != key);
+                        recent.insert(0, key.to_owned());
+                        recent.truncate(20);
+                    }
+                    return;
+                }
                 Err(e) => d.error = Some(e),
             }
         }
@@ -715,7 +833,62 @@ impl Dialog {
         self.transoms.clear();
         self.page = "";
         self.shared = false;
+        self.other_scope.clear();
+        self.impact = None;
+        self.save_as = None;
         self.error = None;
+    }
+
+    fn edit_scope(&mut self, ui: &mut Ui, model: &Model) {
+        ui.horizontal_wrapped(|ui| {
+            let was_shared = self.shared;
+            if self.family.is_empty() {
+                ui.checkbox(&mut self.shared, t(msg!("Edit shared type")));
+            } else {
+                let one = if self.ids.is_empty() { msg!("Next objects") } else { msg!("This object") };
+                if ui.selectable_label(!self.shared && self.save_as.is_none(), t(one)).clicked() {
+                    self.shared = false;
+                    self.save_as = None;
+                }
+                if ui.selectable_label(self.shared, t(msg!("Linked variant"))).clicked() {
+                    self.shared = true;
+                    self.save_as = None;
+                }
+                if ui.selectable_label(self.save_as.is_some(), t(msg!("Save as variant"))).clicked() {
+                    self.shared = false;
+                    self.save_as.get_or_insert_default();
+                }
+                if self.shared != was_shared {
+                    std::mem::swap(&mut self.edits, &mut self.other_scope);
+                    self.transoms.clear();
+                    self.error = None;
+                }
+            }
+            if ui.add_enabled(!self.edits.is_empty(), egui::Button::new(t(msg!("Reset parameters")))).clicked() {
+                self.edits.clear();
+                self.transoms.clear();
+                self.error = None;
+            }
+        });
+        if let Some(name) = &mut self.save_as {
+            ui.horizontal(|ui| {
+                ui.label(t(msg!("Variant name")));
+                if ui.text_edit_singleline(name).changed() {
+                    self.error = None;
+                }
+            });
+        }
+        if self.shared && !self.family.is_empty() {
+            let (count, differences) = self.impact.get_or_insert_with(|| model.variant_impact(&self.family, &self.ty));
+            ui.label(format!("{} · {count}", t(msg!("Linked objects"))));
+            if !differences.is_empty() {
+                let summary = differences.iter().map(|(key, n)| format!("{} ({n})", t(key))).collect::<Vec<_>>().join(", ");
+                ui.add(egui::Label::new(format!("{} · {summary}", t(msg!("Individual values retained")))).truncate())
+                    .on_hover_text(summary);
+            }
+        } else if self.shared {
+            ui.colored_label(pal().error, t(msg!("Changes affect all instances of this type")));
+        }
     }
 }
 
@@ -784,7 +957,11 @@ fn pick_entry(d: &mut Dialog, name: &str, ty: &str) {
     }
 }
 
-fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
+fn browser_key<'a>(name: &'a str, f: &'a Family) -> &'a str {
+    if f.library_id.is_empty() { name } else { &f.library_id }
+}
+
+fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_path: Option<&std::path::PathBuf>) -> bool {
     let mut ok = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.;
@@ -820,11 +997,16 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
     controls::well().show(ui, |ui| {
         ui.set_width(325.);
         ui.spacing_mut().item_spacing.y = 0.;
-        ScrollArea::vertical().id_salt("library-tree").max_height(193.).auto_shrink([false, false]).show(ui, |ui| {
+        ScrollArea::vertical().id_salt("library-tree").max_height(162.).auto_shrink([false, false]).show(ui, |ui| {
             if openings::folder_row(ui, t(msg!("Object Library")), d.folder.is_none(), 313.) {
                 d.folder = None;
             }
             ui.indent("folder-tree", |ui| {
+                for name in [msg!("Recent"), msg!("Favorites")] {
+                    if openings::folder_row(ui, t(name), d.folder == Some(name), 294.) {
+                        d.folder = Some(name);
+                    }
+                }
                 for (name, n) in folders {
                     if openings::folder_row(ui, &format!("{}  ({})", t(name), n), d.folder == Some(name), 294.) {
                         d.folder = Some(name);
@@ -833,19 +1015,70 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
             });
         });
     });
+    // Opening the browser or dragging a handle must not read the user's
+    // favorites. Resolve the saved IDs only when this folder is requested.
+    if d.folder == Some("Favorites") && d.favorites.is_none() {
+        if let Some(reader) = &d.reading_favorites {
+            match reader.try_recv() {
+                Ok(Ok(ids)) => d.favorites = Some(ids),
+                Ok(Err(e)) => {
+                    d.error = Some(e);
+                    d.folder = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => d.folder = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ui.spinner();
+                    return ok;
+                }
+            }
+            d.reading_favorites = None;
+        } else {
+            let (send, receive) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            let path = favorites_path.cloned();
+            match std::thread::Builder::new().name("object-favorites".into()).spawn(move || {
+                let found = crate::favorites::read(path.as_ref())
+                    .map(|saved| saved.families.iter().map(|(name, entry)| browser_key(name, &entry.family).to_owned()).collect());
+                let _ = send.send(found);
+                ctx.request_repaint();
+            }) {
+                Ok(_) => d.reading_favorites = Some(receive),
+                Err(e) => {
+                    d.error = Some(e.to_string());
+                    d.folder = None;
+                }
+            }
+            ui.spinner();
+            return ok;
+        }
+    }
     let mut entries: Vec<_> = families
         .filter(|(name, f)| {
-            d.folder.is_none_or(|key| key == openings::group(f))
-                && (f.matches_name(name, &search) || f.types.keys().any(|key| key.to_lowercase().contains(&search)))
+            let group = openings::group(f);
+            let visible = match d.folder {
+                Some("Recent") => recent.iter().any(|key| key == browser_key(name, f)),
+                Some("Favorites") => d.favorites.as_ref().is_some_and(|ids| ids.contains(browser_key(name, f))),
+                Some(key) => key == group,
+                None => true,
+            };
+            visible
+                && (f.matches_name(name, &search)
+                    || t(group).to_lowercase().contains(&search)
+                    || t(folder(f.category)).to_lowercase().contains(&search)
+                    || f.types.keys().any(|key| key.to_lowercase().contains(&search)))
         })
         .collect();
-    entries.sort_by_key(|(_, f)| match f.library_id.as_str() {
-        "oas.casement-window" => 0,
-        "oas.fixed-window" => 1,
-        "oas.sliding-window" => 2,
-        _ if f.category == Category::Furniture => 0,
-        _ => 3,
-    });
+    if d.folder == Some("Recent") {
+        entries.sort_by_key(|(name, f)| recent.iter().position(|k| k == browser_key(name, f)));
+    } else {
+        entries.sort_by_key(|(_, f)| match f.library_id.as_str() {
+            "oas.casement-window" => 0,
+            "oas.fixed-window" => 1,
+            "oas.sliding-window" => 2,
+            _ if f.category == Category::Furniture => 0,
+            _ => 3,
+        });
+    }
     controls::well().show(ui, |ui| {
         ui.set_width(325.);
         ui.spacing_mut().item_spacing = vec2(4., 4.);
@@ -862,7 +1095,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog) -> bool {
                 for row in range {
                     ui.horizontal(|ui| {
                         for &(name, f) in &entries[row * columns..entries.len().min(row * columns + columns)] {
-                            let first = f.types.keys().next().unwrap();
+                            let Some(first) = f.types.keys().next() else { continue };
                             let selected = d.family == *name;
                             let label = alias(f, name);
                             let (rect, r) = ui.allocate_exact_size(vec2(if d.list { 311. } else { 152. }, height), Sense::click());
@@ -1013,9 +1246,8 @@ fn door_count(ui: &mut Ui, m: &Model, d: &mut Dialog, f: &Family) {
     set.retain(|key, _| target.parameters.iter().any(|p| &p.name == key && !p.instance && !p.reporting && p.formula.is_none()));
     d.family = name.to_owned();
     d.ty = ty.clone();
+    d.reset_type();
     d.edits = set;
-    d.shared = false;
-    d.error = None;
 }
 
 fn opening_controls(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
@@ -1055,10 +1287,8 @@ fn opening_controls(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
         });
         ui.weak(format!("{} / {}", pages.iter().position(|v| *v == d.page).unwrap_or_default() + 1, pages.len()));
     });
-    if d.page == SHAPE {
-        if d.category == "door" {
-            door_count(ui, m, d, f);
-        }
+    if d.page == SHAPE && d.category == "door" {
+        door_count(ui, m, d, f);
     }
 }
 
@@ -1181,21 +1411,24 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                 ui.disable();
             }
             ui.horizontal(|ui| {
+                let overridden = !d.shared && d.edits.contains_key(key);
                 if dimensions && f.category.hosted() {
                     controls::dimension(ui, !is("Width"), is("Sill Height"), key);
                 }
                 ui.add_sized(
                     [
-                        if dimensions {
+                        (if dimensions {
                             if f.category.hosted() { 79. } else { 108. }
                         } else if matches!(d.page, TRIM_OUT | TRIM_IN) {
                             170.
                         } else {
                             194.
-                        },
+                        }) - if overridden { 25. } else { 0. },
                         21.,
                     ],
-                    egui::Label::new(if key == "Sill Height" && d.sill.is_none() {
+                    egui::Label::new(if let Some(label) = p.input.as_ref().and_then(|i| i.labels.get(crate::lang::get().code())) {
+                        label.as_str()
+                    } else if key == "Sill Height" && d.sill.is_none() {
                         t(msg!("Sill level"))
                     } else if key == "Sill Height" && d.sill.is_some() {
                         t("Default Sill Height")
@@ -1211,6 +1444,24 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                     .truncate(),
                 )
                 .on_hover_text(key);
+                if overridden {
+                    let base = set.get(key).unwrap_or(&p.value);
+                    let value = base.as_str().map_or_else(|| base.to_string(), str::to_owned);
+                    if ui.small_button("↶").on_hover_text(format!("{} · {value}", t(msg!("Restore inherited value")))).clicked() {
+                        d.edits.remove(key);
+                        d.error = None;
+                        return;
+                    }
+                }
+                if let Some(input) = p.input.as_ref().filter(|input| !input.choices.is_empty()) {
+                    let label = |choice: &Value| choice.as_str().map_or_else(|| choice.to_string(), str::to_owned);
+                    ComboBox::from_id_salt("choice").width(98.).selected_text(label(&v)).show_ui(ui, |ui| {
+                        for option in &input.choices {
+                            ui.selectable_value(&mut v, option.clone(), label(option));
+                        }
+                    });
+                    return;
+                }
                 match p.kind {
                     Kind::Material => {
                         let mut text = v.as_str().unwrap_or_default().to_owned();
@@ -1248,6 +1499,9 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions
                             Kind::Number => drag.speed(0.1),
                             _ => drag,
                         };
+                        if let Some(input) = &p.input {
+                            drag = drag.range(input.min.unwrap_or(f64::NEG_INFINITY)..=input.max.unwrap_or(f64::INFINITY));
+                        }
                         if ui.add_sized([100., 21.], drag).changed() {
                             v = if p.kind == Kind::Integer { json!(x.round() as i64) } else { json!(x) };
                         }
@@ -1325,13 +1579,36 @@ fn preview(ui: &mut Ui, m: &Model, d: &Preview, pieces: &[Piece], marks: &[Mark]
             include(*v);
         }
     }
+    // A symbol can consist of lettering or a single dot without a body.
+    // Use the same strokes for measuring and drawing its plan.
+    let mut lettering = Vec::new();
     if !d.model {
         for mark in marks {
-            if let Mark::Line(path) = mark {
-                for a in path {
-                    include([a.0, a.1, 0.]);
+            match mark {
+                Mark::Line(path) => {
+                    for a in path {
+                        include([a.0, a.1, 0.]);
+                    }
+                }
+                Mark::Dot { centre, radius } => {
+                    for x in [-radius, *radius] {
+                        for y in [-radius, *radius] {
+                            include([centre.0 + x, centre.1 + y, 0.]);
+                        }
+                    }
+                }
+                Mark::Label { at, height, text, align } => {
+                    lettering.extend(openarchistudio_core::family::lettering(text, *at, *height, *align));
+                }
+                Mark::Fill { rings, .. } => {
+                    for a in rings.iter().flatten() {
+                        include([a.0, a.1, 0.]);
+                    }
                 }
             }
+        }
+        for a in lettering.iter().flatten() {
+            include([a.0, a.1, 0.]);
         }
     }
     if !bounds.is_finite() || bounds.is_negative() {
@@ -1384,9 +1661,25 @@ fn preview(ui: &mut Ui, m: &Model, d: &Preview, pieces: &[Piece], marks: &[Mark]
             p.add(egui::Shape::closed_line(path(&piece.outline), pen));
         }
         for mark in marks {
-            if let Mark::Line(pts) = mark {
-                p.add(egui::Shape::line(path(pts), pen));
+            match mark {
+                Mark::Line(pts) => {
+                    p.add(egui::Shape::line(path(pts), pen));
+                }
+                Mark::Dot { centre, radius } => {
+                    p.circle_filled(screen([centre.0, centre.1, 0.]), (*radius as f32 * scale).max(0.5), pen.color);
+                }
+                Mark::Fill { rings, .. } => {
+                    // Show every boundary, including the holes. Pattern
+                    // rendering belongs to the project drawing.
+                    for ring in rings {
+                        p.add(egui::Shape::closed_line(path(ring), pen));
+                    }
+                }
+                Mark::Label { .. } => {}
             }
+        }
+        for stroke in &lettering {
+            p.add(egui::Shape::line(path(stroke), pen));
         }
         if let Some(anchor) = pick {
             let mut extent = Rect::NOTHING;

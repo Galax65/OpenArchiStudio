@@ -262,6 +262,7 @@ fn a_3d_model_is_listed_with_its_families_and_reloaded() {
     let dir = dir("models");
     let path = model(&dir, "Bench.obj", "Bench", 1.0);
     let mut s = Session::new();
+    let built_in = s.model.families["Bench"].clone();
     let v = run(&mut s, "import_mesh", json!({"path": path}));
     let component = v["components"][0].as_u64().unwrap();
     let rows = run(&mut s, "links", json!({"kind": "models"}))["models"].clone();
@@ -269,15 +270,15 @@ fn a_3d_model_is_listed_with_its_families_and_reloaded() {
     let row = &rows[0];
     assert_eq!(
         (row["name"].clone(), row["families"].clone(), row["status"].clone()),
-        (json!("Bench.obj"), json!(["Bench"]), json!("loaded"))
+        (json!("Bench.obj"), json!(["Bench (2)"]), json!("loaded"))
     );
     assert_eq!((row["instances"].clone(), ids(row)), (json!(1), vec![component]));
-    let before = s.model.families["Bench"].forms[0].mesh.clone();
+    let before = s.model.families["Bench (2)"].forms[0].mesh.clone();
     // The file changes: the triangle is twice as wide. Reload rebuilds the family about where it stood.
     model(&dir, "Bench.obj", "Bench", 2.0);
     let v = run(&mut s, "reload_mesh", json!({"path": path}));
-    assert_eq!((v["reloaded"].clone(), v["missing"].clone()), (json!(["Bench"]), json!([])), "{v}");
-    let after = s.model.families["Bench"].forms[0].mesh.clone();
+    assert_eq!((v["reloaded"].clone(), v["missing"].clone()), (json!(["Bench (2)"]), json!([])), "{v}");
+    let after = s.model.families["Bench (2)"].forms[0].mesh.clone();
     assert_ne!(before, after);
     assert_eq!(before[0][0], after[0][0], "the corner the file didn't move stays where it was");
     // Reload From another file, whose object of that name it reads.
@@ -288,7 +289,8 @@ fn a_3d_model_is_listed_with_its_families_and_reloaded() {
     // A file without the object leaves the family as it was.
     let empty = model(&dir, "Chair.obj", "Chair", 1.0);
     let v = run(&mut s, "reload_mesh", json!({"path": other, "from": empty}));
-    assert_eq!(v["missing"], json!(["Bench"]), "{v}");
+    assert_eq!(v["missing"], json!(["Bench (2)"]), "{v}");
+    assert_eq!(s.model.families["Bench"], built_in);
     std::fs::remove_file(&empty).unwrap();
     let e = s.execute("reload_mesh", &json!({"path": "nowhere.obj"})).unwrap_err();
     assert!(e.contains("no family"), "{e}");

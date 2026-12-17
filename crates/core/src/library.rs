@@ -20,6 +20,61 @@ use crate::ids::{Guid, Id};
 
 /// Where the library's ids start, counting down.
 pub const LAST_ID: Id = 999_999;
+
+/// Only pristine, unused definitions can be represented by an installed revision.
+/// The project owns the IDs of all sub-parts even before the first placement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogReference {
+    id: String,
+    revision: String,
+    parts: Vec<(Id, Guid)>,
+}
+
+pub(crate) struct StarterCatalog {
+    pub objects: crate::shared::Shared<BTreeMap<String, crate::family::Family>>,
+    revisions: std::sync::OnceLock<BTreeMap<String, String>>,
+}
+
+pub(crate) fn starter_catalog(language: crate::language::Language) -> &'static StarterCatalog {
+    use crate::language::Language;
+    use std::sync::OnceLock;
+    static CATALOGS: [OnceLock<StarterCatalog>; Language::ALL.len()] = [const { OnceLock::new() }; Language::ALL.len()];
+    CATALOGS[language as usize]
+        .get_or_init(|| StarterCatalog { objects: crate::family::library(language).into(), revisions: OnceLock::new() })
+}
+
+impl StarterCatalog {
+    fn revision(&self, name: &str) -> Option<&String> {
+        self.revisions
+            .get_or_init(|| {
+                self.objects
+                    .iter()
+                    .filter_map(|(name, object)| {
+                        let source = serde_json::to_value(object).ok()?;
+                        Some((name.clone(), openarchistudio_oas::revision(&source)))
+                    })
+                    .collect()
+            })
+            .get(name)
+    }
+
+    fn instantiate(&self, name: &str, link: &CatalogReference) -> Option<crate::family::Family> {
+        let template = self.objects.get(name)?;
+        if template.library_id != link.id || self.revision(name)? != &link.revision {
+            return None;
+        }
+        let mut object = template.clone();
+        let mut count = 0;
+        assign_family_parts(&mut object, &mut |id, guid| {
+            if let Some(pair) = link.parts.get(count) {
+                (*id, *guid) = *pair
+            }
+            count += 1;
+        });
+        (count == link.parts.len()).then_some(object)
+    }
+}
 use crate::model::{Element, Model, Wall};
 use serde_json::Value;
 
@@ -2028,22 +2083,79 @@ impl Model {
     /// The project as a file holds it: every name of a library entry its GUID, and the values of project parameters
     /// keyed by theirs.
     pub fn to_json(&self) -> Result<String, String> {
+        self.project_json(false)
+    }
+
+    /// Keep editable definitions and only reference unused, exactly reproducible built-ins.
+    pub fn to_archive_json(&self) -> Result<String, String> {
+        self.project_json(true)
+    }
+
+    fn project_json(&self, compact: bool) -> Result<String, String> {
         let mut m = self.clone();
         m.sync_library();
         let lib = m.library.clone();
+        let originals = m.families.clone();
+        let mut used = std::collections::BTreeSet::new();
         // While the families have their names: their instance parameters' values, by the parameters' GUIDs.
         m.rekey_family_params(&|family, n| lib.guid(&Kind::FamilyParameter, &format!("{family}: {n}")).map(|g| g.to_string()), &|name| {
             lib.guid(&Kind::Material, name).map(|g| g.to_string())
         });
         m.lib_refs_mut(&mut |kind, name| {
+            if compact {
+                match kind {
+                    Kind::Family => {
+                        used.insert(name.clone());
+                    }
+                    Kind::FamilyType | Kind::FamilyParameter => {
+                        if let Some((key, _)) = name.split_once(": ") {
+                            used.insert(key.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
             if let Some(g) = lib.guid(kind, name) {
                 *name = g.to_string();
             }
         });
+        if compact {
+            let catalog = starter_catalog(m.language);
+            for (name, original) in originals.iter() {
+                if used.contains(name) || original.library_id.is_empty() || !original.library_id.starts_with("oas.") {
+                    continue;
+                }
+                let Some(revision) = catalog.revision(name) else { continue };
+                let mut link = CatalogReference { id: original.library_id.clone(), revision: revision.clone(), parts: Vec::new() };
+                assign_family_parts(&mut original.clone(), &mut |id, guid| link.parts.push((*id, *guid)));
+                if catalog.instantiate(name, &link).as_ref() == Some(original) {
+                    m.families.remove(name);
+                    m.catalog_refs.insert(name.clone(), link);
+                }
+            }
+        }
         m.rekey_params(&|n| lib.guid(&Kind::Parameter, n).map(|g| g.to_string()));
         // Compact, its elements written on every core (`project_file::json`): pretty JSON made a file a third bigger, and slower to read.
         let elements = std::mem::take(&mut m.elements);
         crate::project_file::json(&m, &elements)
+    }
+
+    pub(crate) fn restore_catalog(&mut self, left_out: &mut Vec<String>) -> Result<(), String> {
+        if self.catalog_refs.is_empty() {
+            return Ok(());
+        }
+        let catalog = starter_catalog(self.language);
+        for (name, link) in std::mem::take(&mut self.catalog_refs) {
+            if self.families.contains_key(&name) {
+                return Err(format!("duplicate catalog definition: {name}"));
+            }
+            if let Some(object) = catalog.instantiate(&name, &link) {
+                self.families.insert(name, object);
+            } else {
+                left_out.push(format!("unavailable catalog revision: {name} ({})", link.revision));
+            }
+        }
+        Ok(())
     }
 
     /// What a file's GUIDs name, named again, and what has no id and GUID given them: what [`Model::to_json`] did, undone.
@@ -2111,6 +2223,32 @@ impl PartOwner {
         }
         debug_assert_eq!(index, assigned.len());
         Some(())
+    }
+}
+
+impl crate::family::Family {
+    /// Omit project-assigned part identities where no construction references
+    /// them. Keep custom datums, constraints and their reference targets intact.
+    /// Always work on a copy so export cannot invalidate selections or undo.
+    pub fn portable_object(&self) -> Self {
+        fn clean(f: &mut crate::family::Family) {
+            if f.dimensions.is_empty() && f.lines.is_empty() && f.planes.iter().all(|p| p.datum()) && f.adaptive.is_none() {
+                assign_family_parts(f, &mut |id, guid| {
+                    *id = 0;
+                    *guid = Guid::default()
+                });
+            }
+            for detail in &mut f.nested {
+                clean(&mut detail.family);
+            }
+        }
+        let mut f = self.clone();
+        clean(&mut f);
+        f
+    }
+
+    pub fn same_object_content(&self, other: &Self) -> bool {
+        self == other || self.portable_object() == other.portable_object()
     }
 }
 

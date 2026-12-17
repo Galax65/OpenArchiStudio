@@ -1,0 +1,33 @@
+{
+  "oas":1,
+  "id":"oas.three-drawers",
+  "name":"Kitchen Drawers",
+  "names":{"en":"Kitchen Drawers","ru":"Кухонная секция с ящиками","de":"Küchenunterschrank"},
+  "category":"casework",
+  "inputs":[
+    {"name":"Width","kind":"length","value":600,"input":{"id":"width","role":"width","min":400,"max":1200}},
+    {"name":"Depth","kind":"length","value":610,"input":{"id":"depth","role":"depth","min":460,"max":820}},
+    {"name":"Height","kind":"length","value":900,"input":{"id":"height","role":"height","min":790,"max":1100}},
+    {"name":"Thickness","kind":"length","value":30,"input":{"id":"thickness","role":"thickness","min":18,"max":62}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}},
+    {"name":"Worktop","kind":"material","value":"Concrete","input":{"id":"worktop","labels":{"ru":"Столешница"}}}
+  ],
+  "variants":{"600 × 610":{},"900 × 650":{"Width":900,"Depth":650}},
+  "body":[
+    {"profile":[["-Width / 2 + 40","-Depth + 95"],["Width / 2 - 40","-Depth + 95"],["Width / 2 - 40",-30],["-Width / 2 + 40",-30]],"from":0,"to":95,"material":"Finish"},
+    {"profile":[["-Width / 2","-Depth + 47"],["Width / 2","-Depth + 47"],["Width / 2",0],["-Width / 2",0]],"from":95,"to":"Height - Thickness","material":"Finish"},
+    {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0]],"from":"Height - Thickness","to":"Height","material":"Worktop"},
+    {"profile":[["-Width / 2 + 1","-Depth + 27"],["Width / 2 - 1","-Depth + 27"],["Width / 2 - 1","-Depth + 45"],["-Width / 2 + 1","-Depth + 45"]],"from":"96 + (Height - Thickness - 96) * 0 / 3","to":"96 + (Height - Thickness - 96) * 1 / 3 - 3","material":"Finish"},
+    {"profile":[["-Width / 4","-Depth - 5"],["Width / 4","-Depth - 5"],["Width / 4","-Depth + 27"],["-Width / 4","-Depth + 27"]],"from":"96 + (Height - Thickness - 96) * 1 / 3 - 55","to":"96 + (Height - Thickness - 96) * 1 / 3 - 39","material":"Pull"},
+    {"profile":[["-Width / 2 + 1","-Depth + 27"],["Width / 2 - 1","-Depth + 27"],["Width / 2 - 1","-Depth + 45"],["-Width / 2 + 1","-Depth + 45"]],"from":"96 + (Height - Thickness - 96) * 1 / 3","to":"96 + (Height - Thickness - 96) * 2 / 3 - 3","material":"Finish"},
+    {"profile":[["-Width / 4","-Depth - 5"],["Width / 4","-Depth - 5"],["Width / 4","-Depth + 27"],["-Width / 4","-Depth + 27"]],"from":"96 + (Height - Thickness - 96) * 2 / 3 - 55","to":"96 + (Height - Thickness - 96) * 2 / 3 - 39","material":"Pull"},
+    {"profile":[["-Width / 2 + 1","-Depth + 27"],["Width / 2 - 1","-Depth + 27"],["Width / 2 - 1","-Depth + 45"],["-Width / 2 + 1","-Depth + 45"]],"from":"96 + (Height - Thickness - 96) * 2 / 3","to":"96 + (Height - Thickness - 96) * 3 / 3 - 3","material":"Finish"},
+    {"profile":[["-Width / 4","-Depth - 5"],["Width / 4","-Depth - 5"],["Width / 4","-Depth + 27"],["-Width / 4","-Depth + 27"]],"from":"96 + (Height - Thickness - 96) * 3 / 3 - 55","to":"96 + (Height - Thickness - 96) * 3 / 3 - 39","material":"Pull"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0],["-Width / 2","-Depth"]]},
+    {"line":[["-Width / 2","-Depth + 28"],["Width / 2","-Depth + 28"]]},
+    {"line":[["-Width / 4","-Depth + 10"],["Width / 4","-Depth + 10"]]}
+  ]
+}

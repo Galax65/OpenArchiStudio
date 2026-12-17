@@ -29,7 +29,7 @@ pub struct WorkPlane {
 impl WorkPlane {
     /// Opened on the form selected alone (Edit Work Plane), else on the document's own work plane.
     pub fn open(doc: &FamilyDoc) -> Result<WorkPlane, String> {
-        let family = doc.family().ok_or_else(|| t("The document has no family.").to_string())?;
+        let family = doc.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let form = match doc.selection.only() {
             Some(Picked::Form(i)) => family.forms.get(i).map(|f| (f.guid, f.host)),
             _ => None,

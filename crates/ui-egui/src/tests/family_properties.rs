@@ -37,7 +37,7 @@ fn browser_menu(h: &mut Harness<BimApp>, label: &str, item: &str) {
 fn nothing_selected_shows_the_familys_own_properties_and_no_forms_list() {
     let h = document(Category::Furniture);
     assert_eq!(editor(&h).selected_form(), None);
-    for row in ["Family name", "Identity Data", "Other", "Work Plane-Based", "Always Vertical"] {
+    for row in ["Object name", "Identity Data", "Other", "Work Plane-Based", "Always Vertical"] {
         assert!(h.query_by_label(row).is_some(), "{row}");
     }
     // The forms are the browser's, made on the Create tab: Properties has no list of them, nor buttons adding them.
@@ -55,12 +55,12 @@ fn a_form_selected_in_the_browser_shows_its_own_properties_and_escape_shows_the_
     for row in ["Constraints", "Extrusion End", "Extrusion Start", "Work Plane", "Graphics", "Visible", "Material", "Solid/Void"] {
         assert!(h.query_by_label(row).is_some(), "{row}");
     }
-    assert!(h.query_by_label("Family name").is_none(), "only what is selected");
+    assert!(h.query_by_label("Object name").is_none(), "only what is selected");
     // Its contextual tab and the Options Bar named for its kind, as Revit's.
     assert!(h.query_all_by_label("Modify | Extrusion").count() >= 2, "the tab and the Options Bar");
     assert_eq!(h.get_by_label("Extrusion End").value().as_deref(), Some("750"));
     key(&mut h, Key::Escape);
-    assert!(h.query_by_label("Family name").is_some() && h.query_by_label("Extrusion End").is_none());
+    assert!(h.query_by_label("Object name").is_some() && h.query_by_label("Extrusion End").is_none());
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn annotates_detail_panel_makes_symbols_the_browser_lists_and_selects_and_delete
 fn manages_adaptive_component_makes_the_family_adaptive() {
     let mut h = document(Category::Generic);
     press(&mut h, "Manage");
-    press(&mut h, "Make Family Adaptive");
+    press(&mut h, "Make Object Adaptive");
     assert!(editor(&h).adaptive.is_some());
 }
 
@@ -191,7 +191,9 @@ fn rv2_screenshots() {
     key(&mut h, Key::Escape);
     click(&mut h, P2(3800.0, 3000.0));
     save(&mut h, "modify-furniture", [820, 50, 770, 125]);
-    press(&mut h, "Edit Family");
+    let at = h.state().screen(P2(3000., 3000.));
+    assert_eq!(offered(&mut h, at, &["Edit Object"]), ["Edit Object"]);
+    choose_item(&mut h, "Edit Object");
     key(&mut h, Key::Escape);
     save(&mut h, "properties-nothing", [16, 190, 280, 310]);
     browse(&mut h, "1. Extrusion");

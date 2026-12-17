@@ -1,0 +1,1130 @@
+//! Translate a bounded subset of GDL. Unresolved expressions never become zero.
+use super::*;
+mod contour;
+mod cut;
+pub(super) use cut::{Cut, clip};
+mod expr;
+mod flow;
+mod frame;
+mod prism;
+use frame::Frame;
+
+/// Pass values by copy, including all indexed entries of a named array.
+/// A formula is never parsed as a name in the caller's scope.
+enum Binding {
+    Number(String),
+    Text(String),
+    Array(String, Vec<(bool, String, String)>),
+    Dictionary(Vec<(String, String, String)>),
+}
+
+// A field path cannot collide with an ordinary GDL variable name.
+// Store leaves in the same journal as scalar and indexed variables.
+const FIELDS: [&str; 4] = ["", "string:", "dict:", "array:"];
+
+fn descendants(vars: &BTreeMap<String, String>, prefix: String) -> impl Iterator<Item = (&String, &String)> {
+    vars.range(prefix.clone()..).take_while(move |(key, _)| key.starts_with(&prefix))
+}
+
+fn has_field(vars: &BTreeMap<String, String>, path: &str) -> bool {
+    FIELDS.iter().any(|prefix| {
+        let name = format!("{prefix}{path}");
+        vars.contains_key(&name)
+            || descendants(vars, format!("{name}.")).next().is_some()
+            || descendants(vars, format!("{name}[")).next().is_some()
+    })
+}
+
+impl Binding {
+    fn read(b: &mut Builder, source: &str) -> Result<Self> {
+        let name = source.trim().to_lowercase();
+        if (name.contains('.') || b.vars.contains_key(&format!("dict:{name}")))
+            && let Ok(key) = expr::key(b, source)
+            && (b.vars.contains_key(&format!("dict:{key}"))
+                || key.contains('.') && FIELDS.iter().any(|p| descendants(&b.vars, format!("{p}{key}.")).next().is_some()))
+        {
+            let mut fields = Vec::new();
+            for prefix in FIELDS {
+                for (path, value) in descendants(&b.vars, format!("{prefix}{key}.")) {
+                    fields.push((prefix.to_owned(), path[prefix.len() + key.len()..].to_owned(), value.clone()));
+                }
+            }
+            b.steps += fields.len();
+            b.step()?;
+            return Ok(Self::Dictionary(fields));
+        }
+        if let Some(size) = b.vars.get(&format!("array:{name}")).cloned() {
+            let prefix = format!("{name}[");
+            let mut cells = Vec::new();
+            for (key, value) in b.vars.iter() {
+                let raw = key.strip_prefix("string:").unwrap_or(key);
+                if raw.starts_with(&prefix) {
+                    cells.push((key != raw, raw[name.len()..].to_string(), value.clone()));
+                }
+            }
+            b.steps += cells.len();
+            b.step()?;
+            return Ok(Self::Array(size, cells));
+        }
+        let value = expr::rhs(b, source)?;
+        if value.starts_with('"') { Ok(Self::Text(string(&value)?)) } else { Ok(Self::Number(value)) }
+    }
+
+    fn set(self, vars: &mut Variables, name: String) -> Result<()> {
+        let text = format!("string:{name}");
+        let array = format!("array:{name}");
+        let dict = format!("dict:{name}");
+        if vars.contains_key(&dict) && !name.contains('.') && !matches!(&self, Self::Dictionary(_)) {
+            return Err("cannot change dictionary type".into());
+        }
+        if vars.remove(&dict).is_some() || name.contains('.') {
+            for prefix in FIELDS {
+                for suffix in [".", "["] {
+                    let keys = descendants(vars, format!("{prefix}{name}{suffix}")).map(|(k, _)| k.clone()).collect::<Vec<_>>();
+                    for key in keys {
+                        vars.remove(&key);
+                    }
+                }
+            }
+        }
+        vars.remove(&text);
+        vars.remove(&name);
+        if vars.remove(&array).is_some() {
+            for prefix in [format!("{name}["), format!("string:{name}[")] {
+                let keys =
+                    vars.range(prefix.clone()..).take_while(|(k, _)| k.starts_with(&prefix)).map(|(k, _)| k.clone()).collect::<Vec<_>>();
+                for key in keys {
+                    vars.remove(&key);
+                }
+            }
+        }
+        match self {
+            Self::Number(value) => {
+                vars.insert(name, value);
+            }
+            Self::Text(value) => {
+                vars.insert(text, value);
+            }
+            Self::Dictionary(fields) => {
+                vars.insert(dict, String::new());
+                for (prefix, path, value) in fields {
+                    if name.len() + path.len() > 255 {
+                        return Err("dictionary path limit".into());
+                    }
+                    vars.insert(format!("{prefix}{name}{path}"), value);
+                }
+            }
+            Self::Array(size, cells) => {
+                if name.contains('[') {
+                    return Err("nested array binding".into());
+                }
+                vars.insert(array, size);
+                for (is_text, index, value) in cells {
+                    vars.insert(format!("{}{index}", if is_text { &text } else { &name }), value);
+                }
+            }
+        }
+        if vars.len() > 8192 {
+            return Err("variable limit".into());
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Attempt {
+    pub(super) dialog: bool,
+    pub(super) stopped: [bool; 2],
+}
+
+pub(super) fn translate(
+    catalog: &Catalog,
+    entry: &Entry,
+    scripts: &source::Scripts,
+    b: &mut Builder,
+    issues: &mut Vec<String>,
+    dialog_only: bool,
+) -> Result<Attempt> {
+    let straight_wall = entry.part.as_ref().is_some_and(Part::is_opening);
+    let opening = entry.part.as_ref().and_then(|part| part.opening.as_ref());
+    let frame_depth =
+        opening.and_then(|o| o.frame_depth_mm).map(|mm| (mm / 1000.).to_string()).or_else(|| b.vars.get("gs_frame_thk").cloned());
+    let mut ctx = Context {
+        catalog,
+        issues,
+        stack: Vec::new(),
+        remaining: 32 << 20,
+        macros: BTreeMap::new(),
+        cache_space: 2 << 20,
+        straight_wall,
+        frame_depth,
+        opening,
+        dialog: false,
+        view_options_missing: false,
+        uses_preview: false,
+    };
+    let inputs = b.vars.clone();
+    let mut stopped = [false; 2];
+    for dialog in [false, true] {
+        // Some parts intentionally produce no geometry without a model view
+        // option. Try the part's own settings preview only when both views
+        // were empty. Keep the same source and operation budgets.
+        if dialog_only && !dialog {
+            continue;
+        }
+        if dialog && !dialog_only {
+            if b.has_geometry() || !ctx.view_options_missing || !ctx.uses_preview {
+                break;
+            }
+            ctx.warn("no shape with missing view options, retrying in settings dialog preview");
+        }
+        ctx.dialog = dialog;
+        stopped.fill(false);
+        for (index, role) in ["3DSC", "2DSC"].into_iter().enumerate() {
+            b.vars.clone_from(&inputs);
+            b.guard = None;
+            b.surface.clear();
+            let base = Frame::default();
+            if let Err(e) = ctx.run(b, entry, scripts, role, base) {
+                stopped[index] = true;
+                if dialog {
+                    ctx.warn(&format!("dialog: {e}"));
+                } else {
+                    ctx.warn(&e);
+                }
+            }
+        }
+    }
+    if let Some(lines) = b.data["symbols"].as_array_mut().filter(|v| v.len() > 64) {
+        chain_lines(lines);
+    }
+    Ok(Attempt { dialog: ctx.dialog, stopped })
+}
+
+// Preserve drawing order, every vertex and each visibility predicate.
+// Closed paths stay separate, even when two outlines share a corner.
+fn chain_lines(lines: &mut Vec<Value>) {
+    for mut item in std::mem::take(lines) {
+        if let Some(last) = lines.last_mut()
+            && last.get("visible") == item.get("visible")
+            && let Some(previous) = last.get_mut("line").and_then(Value::as_array_mut)
+            && let Some(next) = item.get_mut("line").and_then(Value::as_array_mut)
+            && next.len() == 2
+            && previous.len() < 64
+            && previous.first() != previous.last()
+        {
+            if previous.len() == 2 && (previous.first() == next.first() || previous.first() == next.last()) {
+                previous.reverse();
+            }
+            if previous.last() == next.first() {
+                previous.push(next[1].take());
+                continue;
+            }
+            if previous.last() == next.last() {
+                previous.push(next[0].take());
+                continue;
+            }
+        }
+        lines.push(item);
+    }
+}
+
+const PREVIEW_PLACEMENT: &[&str] = &["symb_rotangle", "symb_mirrored", "symb_pos_x", "symb_pos_y", "symb_pos_z"];
+// Straight opening with no built-in reveal or additional jambs.
+const PREVIEW_REVEAL: &[&str] =
+    &["wido_reveal_side", "wido_reveal_on", "wido_sill", "wido_right_jamb", "wido_left_jamb", "wido_thres_depth", "wido_head_depth"];
+
+type MacroKey = (String, String, String);
+type LoadedMacro = (usize, std::rc::Rc<source::Scripts>);
+
+struct Context<'a> {
+    catalog: &'a Catalog,
+    issues: &'a mut Vec<String>,
+    stack: Vec<String>,
+    remaining: usize,
+    macros: BTreeMap<MacroKey, LoadedMacro>,
+    cache_space: usize,
+    dialog: bool,
+    view_options_missing: bool,
+    uses_preview: bool,
+    straight_wall: bool,
+    opening: Option<&'a Opening>,
+    frame_depth: Option<String>,
+}
+
+impl Context<'_> {
+    fn warn(&mut self, warning: &str) {
+        if !self.issues.iter().any(|issue| issue == warning) {
+            self.issues.push(warning.into());
+        }
+    }
+
+    fn run(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, role: &str, origin: Frame) -> Result<Vec<Binding>> {
+        if self.stack.len() > 12 || self.stack.contains(&entry.path) {
+            return Err("macro cycle or nesting limit".into());
+        }
+        // A part may delegate both views to a macro from the master script.
+        // In that case the section directory need not contain either view.
+        let master = scripts.by_role.get("1DSC").filter(|s| !s.trim().is_empty());
+        let body = scripts.by_role.get(role).filter(|s| !s.trim().is_empty());
+        if master.is_none() && body.is_none() {
+            return Ok(vec![]);
+        }
+        self.stack.push(entry.path.clone());
+        if !scripts.constants.is_empty() && !self.issues.iter().any(|s| s == "text, array or attribute parameters kept at defaults") {
+            self.issues.push("text, array or attribute parameters kept at defaults".into());
+        }
+        let mut scope = flow::Scope::new(entry, role, origin);
+        scope.inherited_cuts = b.cuts.len();
+        scope.parameters.extend(b.vars.keys().cloned());
+        // This is the library preview of an opening. Nested calls inherit
+        // the same host, irrespective of the signature of the helper part.
+        if self.straight_wall {
+            b.vars.insert("wido_orig_dist".into(), "0".into());
+            b.vars.insert("wall_incl".into(), "0".into());
+            b.vars.insert("wall_flipped".into(), "0".into());
+            b.vars.insert("wall_skins_number".into(), "0".into());
+            if let Some(depth) = &self.frame_depth {
+                b.vars.insert("wido_frame_thickness".into(), depth.clone());
+            }
+            let thickness = self.opening.and_then(|o| o.wall_thickness_mm).unwrap_or(200.) / 1000.;
+            for key in ["wall_thickness", "wall_start_thickness", "wall_end_thickness"] {
+                b.vars.insert(key.into(), thickness.to_string());
+            }
+            for &name in PREVIEW_REVEAL {
+                b.vars.insert(name.into(), "0".into());
+            }
+        }
+        for &name in PREVIEW_PLACEMENT {
+            b.vars.insert(name.into(), "0".into());
+        }
+        if let Some(host) = self.opening {
+            for (key, value) in [("wall_height", host.wall_height_mm), ("wido_sill_height", host.sill_mm)] {
+                if let Some(mm) = value {
+                    b.vars.insert(key.into(), (mm / 1000.).to_string());
+                }
+            }
+            if let Some(hand) = host.flip_hand {
+                b.vars.insert("symb_mirrored".into(), u8::from(hand).to_string());
+            }
+            if let Some(index) = host.building_material {
+                b.vars.insert("wall_bmat".into(), index.to_string());
+            }
+            // The project reader resolves the building material's surface.
+            // Independent finish overrides for each side are not decoded.
+            if let Some(index) = host.base_surface {
+                for key in ["wall_mat_a", "wall_mat_b", "wall_mat_edge"] {
+                    b.vars.insert(key.into(), index.to_string());
+                }
+            }
+        }
+        b.vars.insert("glob_script_type".into(), if role == "2DSC" { "2".into() } else { "3".into() });
+        b.vars.insert("glob_structure_display".into(), "0".into());
+        b.vars.insert("glob_seo_tool_mode".into(), "0".into());
+        b.vars.insert("glob_preview_mode".into(), u8::from(self.dialog).to_string());
+        b.vars.insert("glob_context".into(), if role == "2DSC" { "2".into() } else { "3".into() });
+        b.vars.insert("glob_feedback_mode".into(), "0".into());
+        b.vars.insert("glob_view_type".into(), if role == "2DSC" { "2".into() } else { "3".into() });
+        b.vars.insert("string:glob_modpar_name".into(), String::new());
+        b.vars.insert("glob_ui_button_id".into(), "0".into());
+        let scale = self.catalog.drawing_scale.map_or(100, |s| s.get());
+        b.vars.insert("glob_scale".into(), scale.to_string());
+        for (k, v) in &scripts.by_role {
+            if !matches!(k.as_str(), "1DSC" | "3DSC" | "2DSC") && !v.trim().is_empty() {
+                let warning = format!("{k} requires review");
+                if !self.issues.contains(&warning) {
+                    self.issues.push(warning);
+                }
+            }
+        }
+        let result = (|| {
+            for (section, source) in [("1DSC", master), (role, body)] {
+                let Some(source) = source else { continue };
+                self.remaining = self.remaining.checked_sub(source.len()).ok_or("macro source limit")?;
+                let lower = source.to_ascii_lowercase();
+                self.uses_preview |= lower.contains("glob_preview_mode");
+                if lower.contains("str{2}") || lower.contains("str(") {
+                    self.warn("formatted dimensions require locale review");
+                }
+                if lower.contains("glob_structure_display") {
+                    self.warn("preview shows the entire structure including finishes");
+                }
+                if lower.contains("glob_scale") {
+                    let warning = format!("glob_scale evaluated at 1:{scale}");
+                    if !self.issues.contains(&warning) {
+                        self.issues.push(warning);
+                    }
+                }
+                for key in [
+                    "glob_context",
+                    "glob_seo_tool_mode",
+                    "glob_feedback_mode",
+                    "glob_preview_mode",
+                    "glob_view_type",
+                    "glob_modpar_name",
+                    "glob_ui_button_id",
+                ] {
+                    if lower.contains(key) {
+                        let warning = format!("{key} evaluated for the placed object");
+                        if !self.issues.contains(&warning) {
+                            self.issues.push(warning)
+                        }
+                    }
+                }
+                if self.straight_wall && PREVIEW_REVEAL.iter().any(|name| lower.contains(name)) {
+                    self.warn("opening preview without reveal or flip");
+                }
+                if PREVIEW_PLACEMENT.iter().any(|name| lower.contains(name)) {
+                    if self.opening.is_some_and(|o| o.flip_hand.is_some()) {
+                        self.warn("preview at origin without rotation, reflection estimated from PLN door handing");
+                    } else {
+                        self.warn("library preview at origin without rotation or reflection");
+                    }
+                }
+                if self.straight_wall
+                    && ["wall_thickness", "wall_start_thickness", "wall_end_thickness"].iter().any(|key| lower.contains(key))
+                {
+                    if let Some(mm) = self.opening.and_then(|o| o.wall_thickness_mm) {
+                        self.warn(&format!("opening preview uses PLN wall thickness {mm} mm"));
+                    } else {
+                        self.warn("opening preview uses a 200 mm wall");
+                    }
+                }
+                if lower.contains("wall_mat_")
+                    && let Some(index) = self.opening.and_then(|o| o.base_surface)
+                {
+                    self.warn(&format!("PLN base surface {index} used on all wall faces. Check finish overrides."));
+                }
+                if self.straight_wall && self.frame_depth.is_some() && lower.contains("wido_frame_thickness") {
+                    if self.opening.is_some_and(|o| o.frame_depth_mm.is_some()) {
+                        self.warn("nominal frame depth estimated from PLN lining or frame");
+                    } else {
+                        self.warn("nominal frame depth estimated from gs_frame_thk");
+                    }
+                }
+                if self.straight_wall
+                    && ["wido_orig_dist", "wall_incl", "wall_skins_number", "wall_flipped"].iter().any(|name| lower.contains(name))
+                {
+                    self.warn("opening evaluated on a straight unflipped single-layer wall");
+                }
+                scope.in_master = section == "1DSC";
+                self.program(b, &mut scope, section, source)?;
+            }
+            Ok(std::mem::take(&mut scope.returned))
+        })();
+        self.stack.pop();
+        if b.cuts.len() > scope.inherited_cuts {
+            b.cuts.truncate(scope.inherited_cuts);
+            self.warn("cutting planes still active at section exit");
+        }
+        result
+    }
+
+    fn call(&mut self, b: &mut Builder, scope: &flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
+        let (entry, role) = (scope.entry, scope.role);
+        let args = args.trim_start();
+        let (name, rest) = if let Some(quote @ ('"' | '\'' | '\u{60}')) = args.chars().next() {
+            args[1..].split_once(quote).ok_or("macro name")?
+        } else {
+            let (raw, rest) = args.split_once(|c: char| c.is_whitespace() || c == ',').unwrap_or((args, ""));
+            let k = expr::key(b, raw)?;
+            (b.vars.get(&format!("string:{k}")).map_or(raw, String::as_str), rest)
+        };
+        let rest = rest.trim().trim_start_matches(',').trim_start();
+        let (extra, outputs) = match rest.to_ascii_lowercase().find("returned_parameters") {
+            Some(i) => (&rest[..i], &rest[i + "returned_parameters".len()..]),
+            None => (rest, ""),
+        };
+        let outputs = arguments(outputs.trim())?.into_iter().map(|x| expr::key(b, x)).collect::<Result<Vec<_>>>()?;
+        let extra = extra.trim().trim_end_matches(',');
+        let refs = entry.part.as_ref().ok_or("missing source")?;
+        let link = refs.dependencies.iter().find(|r| r.name.eq_ignore_ascii_case(name));
+        // Repeated macro calls share only immutable source data. The cache
+        // belongs to this translation, not to the catalog or another project.
+        let target = link.filter(|d| !d.guid.is_empty());
+        let cache_key = target.map_or_else(
+            || (name.to_ascii_lowercase(), String::new(), String::new()),
+            |d| (String::new(), d.guid.clone(), d.revision.clone()),
+        );
+        let (index, scripts) = if let Some(hit) = self.macros.get(&cache_key) {
+            hit.clone()
+        } else {
+            let mut found = self.catalog.entries.iter().enumerate().filter(|(_, item)| {
+                let Some(p) = &item.part else { return false };
+                if let Some(target) = target {
+                    return p.guid == target.guid && (target.revision.is_empty() || p.revision == target.revision);
+                }
+                Path::new(&item.path).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(name))
+            });
+            let (index, item) = found.next().ok_or_else(|| format!("missing macro {}", short(name)))?;
+            if found.next().is_some() {
+                return Err(format!("ambiguous macro {}", short(name)));
+            }
+            let scripts = std::rc::Rc::new(source::load(item)?);
+            if self.macros.len() < 32 {
+                let bytes = scripts.by_role.values().map(String::len).sum::<usize>()
+                    + scripts.fields.keys().map(|k| k.len() + 96).sum::<usize>()
+                    + scripts.constants.iter().map(|(k, v)| k.len() + v.len() + 96).sum::<usize>()
+                    + scripts.native.as_ref().map_or(0, String::len);
+                if let Some(left) = self.cache_space.checked_sub(bytes) {
+                    self.cache_space = left;
+                    self.macros.insert(cache_key, (index, scripts.clone()));
+                }
+            }
+            (index, scripts)
+        };
+        let item = &self.catalog.entries[index];
+        if let (Some(d), Some(p)) = (link, &item.part)
+            && !d.revision.is_empty()
+            && d.revision != p.revision
+        {
+            return Err(format!("macro revision mismatch: {}", short(name)));
+        }
+        let mut params = Variables { values: scripts.constants.clone(), ..Default::default() };
+        for (k, &(kind, x)) in &scripts.fields {
+            params.insert(k.clone(), if kind == "length" { (x / 1000.).to_string() } else { x.to_string() });
+        }
+        if let Some(p) = &item.part {
+            for (key, n) in &p.sizes_mm {
+                params.insert(key.to_lowercase(), (n / 1000.).to_string());
+            }
+        }
+        if !extra.is_empty() {
+            let rest =
+                extra.get(10..).filter(|_| extra[..10].eq_ignore_ascii_case("parameters")).ok_or("unsupported macro invocation")?.trim();
+            let mut rest = rest;
+            if rest.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("all"))
+                && rest[3..].chars().next().is_none_or(|c| c.is_whitespace() || c == ',')
+            {
+                // ALL passes the caller's parameters, never temporary variables.
+                // Explicit named arguments following ALL take precedence.
+                for key in &scope.parameters {
+                    if let Some(value) = b.vars.get(key) {
+                        params.insert(key.clone(), value.clone());
+                    }
+                }
+                rest = rest[3..].trim_start().trim_start_matches(',').trim_start();
+            }
+            // Some window macros forward hundreds of named fields. Charge
+            // the extended part of the list to the existing evaluation limit.
+            let pairs = arguments_up_to(rest, 1024)?;
+            b.steps += pairs.len().saturating_sub(257);
+            for pair in pairs {
+                let (k, v) = pair.split_once('=').ok_or("expected named macro arguments")?;
+                let key = expr::key(b, k)?;
+                Binding::read(b, v)?.set(&mut params, key)?;
+            }
+        }
+        if !scripts.by_role.contains_key(role) && !scripts.by_role.contains_key("1DSC") {
+            return Err(format!("macro lacks {role}"));
+        }
+        let vars = std::mem::replace(&mut b.vars, params);
+        let surface = b.surface.clone();
+        let result = self.run(b, item, &scripts, role, origin);
+        b.vars = vars;
+        b.surface = surface;
+        let mut returned = result?.into_iter();
+        for k in outputs {
+            // GDL's RETURNED_PARAMETERS assigns integer zero to trailing
+            // output variables. A dynamic array collects the remaining values.
+            if b.vars.get(&format!("array:{k}")).is_some_and(|size| size == "0") {
+                if returned.len() == 1 && matches!(returned.as_slice()[0], Binding::Array(..)) {
+                    returned.next().ok_or("missing array")?.set(&mut b.vars, k)?;
+                } else {
+                    // Profile macros return coordinates followed by a parallel
+                    // array of edge flags. Concatenate in numeric index order,
+                    // retaining holes even for sparse one-dimensional arrays.
+                    let mut cells = Vec::new();
+                    let mut offset = 0usize;
+                    for result in returned {
+                        match result {
+                            Binding::Array(dimensions, rows) => {
+                                let mut width = dimensions.parse::<usize>().map_err(|_| "multidimensional return list")?;
+                                for (text, index, value) in rows {
+                                    let i = index
+                                        .strip_prefix('[')
+                                        .and_then(|v| v.strip_suffix(']'))
+                                        .and_then(|s| s.parse::<usize>().ok())
+                                        .filter(|i| (1..=32767).contains(i))
+                                        .ok_or("invalid flat return index")?;
+                                    width = width.max(i);
+                                    cells.push((text, format!("[{}]", offset + i), value));
+                                }
+                                offset = offset.checked_add(width).ok_or("macro return limit")?;
+                            }
+                            Binding::Text(v) => {
+                                offset += 1;
+                                cells.push((true, format!("[{offset}]"), v));
+                            }
+                            Binding::Number(v) => {
+                                offset += 1;
+                                cells.push((false, format!("[{offset}]"), v));
+                            }
+                            Binding::Dictionary(_) => return Err("nested dynamic return value".into()),
+                        }
+                        if offset > 32767 || cells.len() > 8192 {
+                            return Err("macro return limit".into());
+                        }
+                    }
+                    Binding::Array("0".into(), cells).set(&mut b.vars, k)?;
+                }
+                break;
+            }
+            returned.next().unwrap_or_else(|| Binding::Number("0".into())).set(&mut b.vars, k)?;
+        }
+        Ok(())
+    }
+
+    fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {
+        let offsets = &mut scope.offsets;
+        let (op, rest) = code.split_once(char::is_whitespace).unwrap_or((code, ""));
+        let rest = rest.trim();
+        let op = if op.eq_ignore_ascii_case("brick") { "block".into() } else { op.to_ascii_lowercase() };
+        // The master is evaluated in both contexts. A shape intended for
+        // one representation must not be emitted again in the other.
+        if scope.in_master
+            && (matches!(scope.role, "2DSC")
+                && matches!(
+                    op.as_str(),
+                    "block" | "cylind" | "sphere" | "prism" | "prism_" | "cprism_" | "cprism_{2}" | "cprism_{3}" | "sprism_" | "sprism_{2}"
+                )
+                || matches!(scope.role, "3DSC")
+                    && matches!(
+                        op.as_str(),
+                        "wallline2" | "wallarc2" | "line2" | "circle2" | "arc2" | "rect2" | "poly2" | "poly2_" | "poly2_a" | "poly2_b"
+                    ))
+        {
+            return Ok(());
+        }
+        let mut frame = offsets.last().cloned().ok_or("coordinate stack")?;
+        let [x, y, z] = frame.at.clone();
+        // SET is optional for these attribute directives. Preserve geometry
+        // while recording the same style loss with either spelling.
+        if op == "set"
+            && let Some(kind) = rest.split_whitespace().next()
+            && matches!(kind.to_ascii_lowercase().as_str(), "fill" | "line_type" | "material" | "building_material" | "style")
+        {
+            return self.statement(b, scope, rest);
+        }
+        if op == "put" {
+            let values = operands(b, rest, &mut scope.buffer)?;
+            if scope.buffer.len() + values.len() > 4096 {
+                return Err("parameter buffer limit".into());
+            }
+            scope.buffer.extend(values);
+            return Ok(());
+        }
+        if op == "call" {
+            return self.call(b, scope, frame, rest);
+        }
+        if matches!(op.as_str(), "cutplane" | "cutplane{2}" | "cutform" | "cutend") {
+            if !b.vars.branches.is_empty() {
+                return Err("conditional cutting plane".into());
+            }
+            if op == "cutend" {
+                if !rest.is_empty() || b.cuts.len() <= scope.inherited_cuts {
+                    return Err("unmatched CUTEND".into());
+                }
+                b.cuts.pop();
+                return Ok(());
+            }
+            if b.cuts.len() >= 16 {
+                return Err("cutting plane limit".into());
+            }
+            let values = operands(b, rest, &mut scope.buffer)?;
+            if op == "cutform" {
+                let recess = Cut::recess(b, &frame, &values)?;
+                b.cuts.push(recess);
+                self.warn("rectangular subtraction split into solids. Review cut edges and materials.");
+                return Ok(());
+            }
+            let angle = match (op.as_str(), values.as_slice()) {
+                ("cutplane", []) => 0.,
+                (_, [degrees]) | ("cutplane{2}", [degrees, _]) => number(degrees)?,
+                _ => return Err("unsupported cutting plane".into()),
+            };
+            let cut = Cut::new(b, frame, angle)?;
+            b.cuts.push(cut);
+            self.warn("cut face attributes require mapping");
+            return Ok(());
+        }
+        if op == "lin_" {
+            let line = operands(b, rest, &mut scope.buffer)?;
+            if line.len() != 6 {
+                return Err("invalid 3D line".into());
+            }
+            if line[..3] != line[3..] {
+                self.warn("3D wire edges not translated");
+            }
+            return Ok(());
+        }
+        if self.straight_wall {
+            match op.as_str() {
+                "wallline2" | "wallarc2" => {
+                    self.warn("wall outline drawn without the host's line attributes");
+                    return self.statement(b, scope, &format!("{} {rest}", &op[4..]));
+                }
+                "wallhole" | "wallniche" | "wallhole2" | "wallhole2{2}" | "wallniche2" | "wallblock2" => {
+                    // Host cuts and masks are not positive object solids. Do not
+                    // draw them on the detached preview. GET still consumes the
+                    // parameter buffer before any subsequent object geometry.
+                    let fields = arguments(rest)?;
+                    if fields.is_empty() {
+                        return Err("missing wall cut arguments".into());
+                    }
+                    for field in fields {
+                        let lower = field.to_ascii_lowercase();
+                        let compact = lower.split_whitespace().collect::<String>();
+                        if compact.starts_with("get(") {
+                            operands(b, field, &mut scope.buffer)?;
+                        } else if compact.contains("get(") {
+                            return Err("unsupported wall cut buffer expression".into());
+                        }
+                    }
+                    self.warn(&format!("{op} affects the host only. Custom cuts and masks require review."));
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        if op == "model" {
+            return match rest.to_ascii_lowercase().as_str() {
+                "solid" => Ok(()),
+                "surface" => {
+                    self.warn("surface model shown as a solid. Section faces require review");
+                    Ok(())
+                }
+                "wire" => Err("wire model has no solid geometry".into()),
+                _ => Err("unknown model representation".into()),
+            };
+        }
+        if op == "file_dependence" {
+            if !self.issues.iter().any(|w| w == "external resource dependency") {
+                self.issues.push("external resource dependency".into());
+            }
+            return Ok(());
+        }
+        if matches!(op.as_str(), "del" | "del2") {
+            let n = if rest == "top" || rest.eq_ignore_ascii_case("all") {
+                offsets.len() - 1
+            } else {
+                expr::expr(b, rest)?.parse::<usize>().map_err(|_| "invalid stack depth")?
+            };
+            if n == 0 || n >= offsets.len() {
+                return Err("invalid transform stack".into());
+            }
+            offsets.truncate(offsets.len() - n);
+            return Ok(());
+        }
+        if op == "define"
+            && rest
+                .split_whitespace()
+                .next()
+                .is_some_and(|kind| matches!(kind.to_ascii_lowercase().as_str(), "material" | "style" | "fill" | "line_type"))
+        {
+            let warning = "local attribute definition requires mapping";
+            if !self.issues.iter().any(|s| s == warning) {
+                self.issues.push(warning.into());
+            }
+            return Ok(());
+        }
+        if matches!(
+            op.as_str(),
+            "parameters"
+                | "values"
+                | "values{2}"
+                | "lock"
+                | "unlock"
+                | "hideparameter"
+                | "style"
+                | "drawindex"
+                | "body"
+                | "base"
+                | "sect_fill"
+                | "sect_cont"
+                | "sect_attrs"
+                | "sect_attrs{2}"
+                | "sect_attrs{3}"
+                | "shadow"
+                | "pen"
+                | "fill"
+                | "line_type"
+                | "line_property"
+                | "hotspot"
+                | "hotspot2"
+                | "material"
+                | "building_material"
+                | "resol"
+                | "project2"
+                | "project2{2}"
+                | "project2{3}"
+                | "hotline"
+                | "hotline2"
+                | "hotarc"
+                | "hotarc2"
+        ) {
+            let warning = format!("{op} requires mapping");
+            if !self.issues.contains(&warning) {
+                self.issues.push(warning)
+            }
+            return Ok(());
+        }
+        if let Some((key, value)) = code.split_once('=')
+            && let Ok(key) = expr::key(b, key)
+        {
+            if !key.contains('.')
+                && let Some((name, _)) = key.split_once('[')
+                && !b.vars.contains_key(&format!("array:{name}"))
+            {
+                return Err("undeclared array".into());
+            }
+            let trimmed = value.trim();
+            if let Some((verb, inner)) = trimmed.strip_suffix(')').and_then(|s| s.split_once('('))
+                && matches!(verb.trim().to_ascii_lowercase().as_str(), "application_query" | "request")
+                && let [request, argument, target] = arguments(inner)?.as_slice()
+            {
+                let request = string(&expr::rhs(b, request)?)?;
+                let argument = string(&expr::rhs(b, argument)?)?;
+                let warning = if verb.trim().eq_ignore_ascii_case("application_query")
+                    && request.eq_ignore_ascii_case("MEPMODELER")
+                    && argument.eq_ignore_ascii_case("IsAvailable()")
+                {
+                    Some("MEP Modeler unavailable during local import")
+                } else if verb.trim().eq_ignore_ascii_case("request")
+                    && request.eq_ignore_ascii_case("view_rotangle")
+                    && argument.is_empty()
+                {
+                    Some("plan geometry evaluated in unrotated object coordinates")
+                } else {
+                    None
+                };
+                if let Some(warning) = warning {
+                    let output = expr::key(b, target)?;
+                    if !self.issues.iter().any(|s| s == warning) {
+                        self.issues.push(warning.into());
+                    }
+                    Binding::Number("0".into()).set(&mut b.vars, output)?;
+                    return Binding::Number("1".into()).set(&mut b.vars, key);
+                }
+            }
+            if trimmed.split_once('(').is_some_and(|(op, _)| op.trim().eq_ignore_ascii_case("libraryglobal"))
+                && let Some(inner) = trimmed.strip_suffix(')').and_then(|v| v.split_once('(').map(|p| p.1))
+                && arguments(inner)?.len() == 3
+            {
+                // No view-option object is loaded. Honor the source's own
+                // failure branch, leaving its output parameter untouched.
+                self.view_options_missing = true;
+                let warning = "LIBRARYGLOBAL unavailable, using script fallback";
+                if !self.issues.iter().any(|s| s == warning) {
+                    self.issues.push(warning.into())
+                }
+                return Binding::Number("0".into()).set(&mut b.vars, key);
+            }
+            let value = if let Some(inner) = trimmed.strip_prefix("_(").and_then(|s| s.strip_suffix(')')) {
+                if !self.issues.iter().any(|v| v == "localized text uses source language") {
+                    self.issues.push("localized text uses source language".into());
+                }
+                inner
+            } else {
+                value
+            };
+            if let Some((verb, _)) = value.trim().split_once('(')
+                && (verb.trim().eq_ignore_ascii_case("get") || verb.trim().eq_ignore_ascii_case("use"))
+            {
+                let values = operands(b, value, &mut scope.buffer)?;
+                let [v] = values.as_slice() else { return Err("expected a single buffer value".into()) };
+                return Binding::Number(v.clone()).set(&mut b.vars, key);
+            }
+            return Binding::read(b, value)?.set(&mut b.vars, key);
+        }
+        if matches!(
+            op.as_str(),
+            "poly2"
+                | "poly2_"
+                | "poly2_a"
+                | "poly2_b"
+                | "prism"
+                | "prism_"
+                | "cprism_"
+                | "cprism_{2}"
+                | "cprism_{3}"
+                | "sprism_"
+                | "sprism_{2}"
+        ) {
+            let start = match op.as_str() {
+                "poly2_a" => 3,
+                "poly2_b" => 4,
+                _ => 2,
+            };
+            // Fill flags and pens belong to the display style. Resolve only
+            // geometry when emitting an outline, and report the missing style.
+            let fields = if op.starts_with("poly2") {
+                let raw = arguments(rest)?;
+                if raw.len() <= start {
+                    return Err("missing polygon arguments".into());
+                }
+                let mut fields = vec![expr::expr(b, raw[0])?];
+                fields.resize(start, String::new());
+                fields.extend(operands(b, &raw[start..].join(","), &mut scope.buffer)?);
+                fields
+            } else if matches!(op.as_str(), "sprism_" | "sprism_{2}") {
+                let raw = arguments_up_to(rest, 528)?;
+                if raw.len() <= 3 || raw[..3].iter().any(|a| a.is_empty() || a.contains('(')) {
+                    return Err("invalid sloped prism materials".into());
+                }
+                self.warn("sloped prism materials and edge display require mapping");
+                let pair = op == "sprism_{2}";
+                let mut args = raw[3..].to_vec();
+                // Literal side materials describe appearance only. GET and
+                // USE can expand to several fields, so resolve them in order.
+                if pair && args.len() > 13 && args[0].parse::<usize>().is_ok_and(|n| n <= 128 && 13 + n * 4 == args.len()) {
+                    for row in args[13..].as_chunks_mut::<4>().0 {
+                        if string(row[3]).is_ok() {
+                            row[3] = "0";
+                        }
+                    }
+                }
+                let values = operands(b, &args.join(","), &mut scope.buffer)?;
+                let Some(flat) = prism::translate(b, &mut frame, &values, pair)? else { return Ok(()) };
+                flat
+            } else if op.starts_with("cprism_") {
+                let raw = arguments(rest)?;
+                let first = if op == "cprism_{3}" { 4 } else { 3 };
+                if raw.len() <= first || raw[..first].iter().any(|a| a.is_empty() || a.contains('(')) {
+                    return Err("invalid coloured prism header".into());
+                }
+                self.warn("prism materials and edge display require mapping");
+                operands(b, &raw[first..].join(","), &mut scope.buffer)?
+            } else {
+                operands(b, rest, &mut scope.buffer)?
+            };
+            let n = fields.first().ok_or("missing vertex count")?.parse::<usize>().map_err(|_| "dynamic vertex count")?;
+            let stride = match op.as_str() {
+                "poly2" | "prism" => 2,
+                "cprism_{2}" | "cprism_{3}" => 5,
+                _ => 3,
+            };
+            if !(2..=128).contains(&n) || fields.len() != start + n * stride {
+                return Err("invalid polygon arguments".into());
+            }
+            let plan = op.starts_with("poly2");
+            let direction = if plan { None } else { frame.arc_direction().ok() };
+            let mut profile = Vec::new();
+            let mut outlines = Vec::new();
+            let mut centre = None;
+            let mut circles = Vec::new();
+            let mut path = contour::Path::default();
+            for (index, point) in fields[start..].chunks_exact(stride).enumerate() {
+                if stride == 5 && number(&point[2])? != 0. {
+                    return Err("inclined prism face".into());
+                }
+                let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
+                let flag = status.parse::<i32>().map_err(|_| "dynamic polygon edge")?;
+                // The low visibility bits and bit 6 are independent of the
+                // additional geometry code. Preserve complete circles as
+                // native sketch rings, including concentric holes.
+                let (code, mask) = (flag / 100 * 100, flag % 100);
+                if flag < -1 || flag >= 0 && mask & !79 != 0 {
+                    return Err("unsupported polygon mask".into());
+                }
+                match code {
+                    900 if profile.is_empty() => {
+                        centre = Some(frame.profile(&mm(&point[0]), &mm(&point[1]))?);
+                        path.centre = number(&point[0]).ok().zip(number(&point[1]).ok()).map(|(x, y)| [x, y]);
+                        continue;
+                    }
+                    4000 if profile.is_empty() && number(&point[1])?.abs() == 360. => {
+                        let origin = centre.as_ref().ok_or("missing circle centre")?;
+                        circles.push((origin.clone(), frame.radius(&mm(&point[0]), false)?));
+                        continue;
+                    }
+                    0 => {
+                        centre = None;
+                        let next = frame.profile(&mm(&point[0]), &mm(&point[1]))?;
+                        // A repeated endpoint can carry the closing flag.
+                        // Keep the flag, without a zero-length edge that
+                        // would also overwrite the previous tangent.
+                        if profile.last() != Some(&next) {
+                            if path.line(point, &frame, profile.is_empty()) {
+                                profile.pop();
+                                self.warn("rounded endpoints joined to adjacent arcs within 0.002 mm");
+                            }
+                            profile.push(next);
+                        }
+                    }
+                    _ => {
+                        path.curve(code, point, b, &frame, &mut profile, direction)?;
+                        if direction.is_none() && !matches!(code, 800 | 900) {
+                            self.warn("polygon arcs approximated with chords up to 5 degrees");
+                        }
+                    }
+                }
+                if flag != -1 && index + 1 != n {
+                    continue;
+                }
+                if profile.first() == profile.last() || path.closed(&frame) {
+                    profile.pop();
+                }
+                if profile.len() < 3 && (profile.len() < 2 || path.turns.is_empty()) {
+                    return Err("empty polygon".into());
+                }
+                profile.push(profile[0].clone());
+                outlines.push((std::mem::take(&mut profile), path.turns));
+                path = contour::Path::default();
+            }
+            if centre.is_some() && circles.is_empty() {
+                return Err("missing circular contour".into());
+            }
+            if !plan {
+                if number(&fields[1]) == Ok(0.) {
+                    self.warn("zero-height prism surface omitted");
+                    return Ok(());
+                }
+                if op == "prism_" {
+                    self.warn("prism edge display requires review");
+                }
+                let form = if outlines.len() == 1 && circles.is_empty() && outlines[0].1.is_empty() {
+                    let (mut contour, _) = outlines.pop().ok_or("missing contour")?;
+                    contour.pop();
+                    json!({"profile":contour})
+                } else {
+                    let mut sketch = Vec::new();
+                    for (contour, turns) in outlines {
+                        for (i, segment) in contour.windows(2).enumerate() {
+                            let mut edge = json!({"start":segment[0],"end":segment[1]});
+                            if let Some(angle) = turns.get(&i) {
+                                edge["turn"] = json!(angle);
+                            }
+                            sketch.push(edge);
+                        }
+                    }
+                    for (origin, radius) in circles {
+                        sketch.push(json!({"centre":origin,"radius":radius}));
+                    }
+                    json!({"sketch":sketch})
+                };
+                return frame.extrude(b, form, &mm(&fields[1]));
+            }
+            self.warn("polygon outline only");
+            for ([u, v], r) in circles {
+                b.emit("arc", &[u, v, r, "0".into(), "360".into()])?;
+            }
+            for (outline, _) in outlines {
+                for start in (0..outline.len() - 1).step_by(63) {
+                    b.push("symbols", json!({"line":&outline[start..(start+64).min(outline.len())]}))?;
+                }
+            }
+            return Ok(());
+        }
+        if matches!(op.as_str(), "xform" | "rot2" | "rotx" | "roty" | "rotz" | "mul2" | "mul" | "mulx" | "muly" | "mulz") {
+            if offsets.len() >= 128 {
+                return Err("transformation limit".into());
+            }
+            frame.transform(&op, &operands(b, rest, &mut scope.buffer)?)?;
+            if frame.at.iter().any(|s| s.len() > 900) {
+                return Err("transformation limit".into());
+            }
+            offsets.push(frame);
+            return Ok(());
+        }
+        if !matches!(
+            op.as_str(),
+            "sphere" | "add" | "addx" | "addy" | "addz" | "add2" | "block" | "cylind" | "line2" | "rect2" | "arc2" | "circle2"
+        ) {
+            return Err(format!("unsupported {}", short(&op)));
+        }
+        let operands = operands(b, rest, &mut scope.buffer)?;
+        let args = operands.iter().map(|arg| mm(arg)).collect::<Vec<_>>();
+        if matches!((op.as_str(), args.len()), ("block", 3) | ("cylind", 2) | ("sphere", 1)) && args.iter().any(|dim| number(dim) == Ok(0.))
+        {
+            self.warn("zero-volume primitive omitted");
+            return Ok(());
+        }
+        let point = match (op.as_str(), args.as_slice()) {
+            ("add", [a, b, c]) => frame.point(a, b, c),
+            ("add2", [a, b]) => frame.point(a, b, "0"),
+            ("addx", [a]) => frame.point(a, "0", "0"),
+            ("addy", [a]) => frame.point("0", a, "0"),
+            ("addz", [a]) => frame.point("0", "0", a),
+            ("block", [w, d, h]) => {
+                let profile = [frame.profile("0", "0")?, frame.profile(w, "0")?, frame.profile(w, d)?, frame.profile("0", d)?];
+                return frame.extrude(b, json!({"profile":profile}), h);
+            }
+            ("sphere", [r]) if y == "0" => {
+                let r = frame.radius(r, true)?;
+                let mut profile = Vec::new();
+                for i in -8..=8 {
+                    let a = f64::from(i) * std::f64::consts::PI / 16.;
+                    let u = if i == -8 || i == 8 { x.clone() } else { add(&x, &format!("({r})*{:.12}", a.cos())) };
+                    profile.push([u, add(&z, &format!("({r})*{:.12}", a.sin()))]);
+                }
+                return b.push("forms", json!({"plane":"xz","profile":profile,"axis":[[x,0],[x,1]],"to":360,"material":b.surface}));
+            }
+            ("cylind", [h, r]) => {
+                let centre = frame.profile("0", "0")?;
+                let radius = frame.radius(r, false)?;
+                return frame.extrude(b, json!({"circle":{"centre":centre,"radius":radius}}), h);
+            }
+            ("line2" | "rect2", [a, c, d, e]) => {
+                let (p, q) = (frame.profile(a, c)?, frame.profile(d, e)?);
+                if op == "line2" {
+                    return b.push("symbols", json!({"line":[p,q]}));
+                }
+                let (r, s) = (frame.profile(d, c)?, frame.profile(a, e)?);
+                return b.push("symbols", json!({"line":[p,r,q,s,p]}));
+            }
+            ("arc2", [a, c, r, _, _]) => {
+                let [u, v] = frame.profile(a, c)?;
+                let [from, to] = frame.angles(&operands[3], &operands[4]);
+                return b.emit("arc", &[u, v, frame.radius(r, false)?, from, to]);
+            }
+            ("circle2", [a, c, r]) => {
+                let [u, v] = frame.profile(a, c)?;
+                return b.emit("arc", &[u, v, frame.radius(r, false)?, "0".into(), "360".into()]);
+            }
+            _ => return Err(format!("invalid arguments for {op}")),
+        };
+        if offsets.len() >= 128 || point.iter().any(|s| s.len() > 900) {
+            return Err("transformation limit".into());
+        }
+        frame.at = point;
+        offsets.push(frame);
+        Ok(())
+    }
+}
+
+fn mm(s: &str) -> String {
+    number(s).map_or_else(|_| format!("({s})*1000"), |n| (n * 1000.).to_string())
+}
+
+fn operands(b: &mut Builder, rest: &str, buffer: &mut std::collections::VecDeque<String>) -> Result<Vec<String>> {
+    let mut values = Vec::new();
+    let args = arguments_up_to(rest, 528)?;
+    if args.len() > 257 {
+        b.steps += args.len() - 257;
+        b.step()?;
+    }
+    for arg in args {
+        if let Some((op, inner)) = arg.strip_suffix(')').and_then(|v| v.split_once('('))
+            && (op.trim().eq_ignore_ascii_case("get") || op.trim().eq_ignore_ascii_case("use"))
+        {
+            let n = expr::expr(b, inner)?.parse::<usize>().map_err(|_| "dynamic buffer count")?;
+            if n > buffer.len() || n > 4096 - values.len() {
+                return Err("invalid parameter buffer count".into());
+            }
+            b.steps += n;
+            b.step()?;
+            if op.trim().eq_ignore_ascii_case("get") {
+                values.extend(buffer.drain(..n));
+                b.vars.insert("nsp".into(), buffer.len().to_string());
+            } else {
+                values.extend(buffer.iter().take(n).cloned());
+            }
+        } else {
+            if values.len() == 4096 {
+                return Err("operand limit".into());
+            }
+            values.push(expr::expr(b, arg)?);
+        }
+    }
+    Ok(values)
+}

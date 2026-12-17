@@ -313,9 +313,7 @@ impl FamilyEditor {
                         }
                         Ok(())
                     }
-                    (None, Some(_)) => {
-                        Err(t("This end is tied to a parameter or worked out by a formula: change it in Family Types.").to_string())
-                    }
+                    (None, Some(_)) => Err(t("To change this endpoint, edit its parameter or formula in Object Variants.").to_string()),
                 }
             }
         };

@@ -83,7 +83,7 @@ impl Tab {
             Tab::Views => msg!("Views"),
             Tab::Schedules => "Schedules",
             Tab::Sheets => msg!("Sheets"),
-            Tab::Families => "Families",
+            Tab::Families => "Objects",
         }
     }
 
@@ -142,7 +142,7 @@ pub enum Target {
 }
 
 /// The Families group's label: it starts folded, being the longest.
-pub const FAMILIES: &str = msg!("Families");
+pub const FAMILIES: &str = msg!("Objects");
 /// The browser's groups of the framing library and the systems in the model.
 pub const FRAMING_RULES: &str = "Framing Rules";
 pub const FRAMING_SYSTEM_TYPES: &str = "Framing System Types";

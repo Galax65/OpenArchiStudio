@@ -27,14 +27,14 @@ impl App {
         }
     }
 
-    /// Whether Save writes to a file without asking: the document was opened from one or saved to one.
+    /// Imported documents require a separate native destination.
     pub fn family_has_file(&self, id: DocId) -> bool {
-        self.families.get(id).is_some_and(|d| d.path.is_some())
+        self.families.get(id).and_then(|d| d.path.as_deref()).is_some_and(openarchistudio_core::files::is_object)
     }
 
     /// Save: the document written to its file. False when it has none (Save As asks where).
     pub fn save_family(&mut self, id: DocId) -> bool {
-        match self.families.get(id).and_then(|d| d.path.clone()) {
+        match self.families.get(id).and_then(|d| d.path.clone()).filter(|p| openarchistudio_core::files::is_object(p)) {
             Some(path) => self.save_family_to(id, path),
             None => false,
         }
@@ -104,7 +104,7 @@ impl App {
         true
     }
 
-    /// The answer to "Family Already Exists": overwrite how, or none (Cancel keeps the project's family as it is).
+    /// The answer to "Object Already Exists": overwrite how, or none (Cancel keeps the project's family as it is).
     pub fn answer_exists(&mut self, how: Option<Overwrite>) -> bool {
         let Some(asked) = self.families.asking.take() else { return false };
         let Some(how) = how else { return false };
@@ -112,7 +112,7 @@ impl App {
             Some(Ok(params)) => params,
             Some(Err(why)) => return self.family_result(Err(why)),
             None => {
-                let gone = crate::lang::t("The family document was closed before the load finished: nothing was loaded.");
+                let gone = crate::lang::t("The object document closed before loading finished.");
                 return self.family_result(Err(gone.to_string()));
             }
         };

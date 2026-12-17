@@ -85,7 +85,7 @@ impl FamilyDoc {
 
     /// Edit Family: the project's family `name` as it is defined, in a draft of its own.
     pub fn from_project(id: DocId, base: &Model, name: &str) -> Result<FamilyDoc, String> {
-        let family = base.families.get(name).ok_or_else(|| crate::lang::tf("There is no family {} in the project", &[name]))?;
+        let family = base.families.get(name).ok_or_else(|| crate::lang::tf("The project has no object named {}", &[name]))?;
         let definition = serde_json::to_value(family).map_err(|e| e.to_string())?;
         let session = draft(base, &json!({"name": name, "definition": definition}))?;
         Ok(FamilyDoc::new(id, session, None, Some(name.to_string())))

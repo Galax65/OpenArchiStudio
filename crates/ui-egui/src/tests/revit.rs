@@ -86,7 +86,7 @@ fn a_build_without_the_reader_offers_no_revit_files_and_says_why_when_given_one(
     assert!(!h.state_mut().open_path(Path::new("/nowhere/house.rvt")));
     let status = h.state().status.clone();
     assert!(
-        status.error && status.text.starts_with("house.rvt: this build of OpenArchiStudio was made without Revit support"),
+        status.error && status.text == "Reading “house.rvt” requires a build of OpenArchiStudio with RVT support (--features rvt).",
         "{status:?}"
     );
     assert!(Arc::ptr_eq(&model, &h.state().session.model), "the project is as it was");

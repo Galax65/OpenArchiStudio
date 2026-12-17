@@ -29,7 +29,7 @@ fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_family_type_duplicate
         let of = ids(&h, category)[0];
         h.state_mut().select_and_edit_type(of);
         h.run();
-        for label in ["Type Properties", "Family:", "Type Parameters", "OK", "Cancel"] {
+        for label in ["Type Properties", "Object", "Type Parameters", "OK", "Cancel"] {
             assert!(h.query_by_label(label).is_some(), "{id}: no `{label}`");
         }
         for label in ["Duplicate…", "Rename…"] {

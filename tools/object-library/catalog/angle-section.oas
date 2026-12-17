@@ -1,0 +1,20 @@
+{
+  "oas":1,
+  "id":"oas.angle-section",
+  "name":"Equal Angle",
+  "names":{"en":"Equal Angle","ru":"Равнополочный уголок","de":"Winkelprofil"},
+  "category":"generic",
+  "inputs":[
+    {"name":"Side","kind":"length","value":50,"input":{"id":"side","min":20,"max":160}},
+    {"name":"Gauge","kind":"length","value":4,"input":{"id":"gauge","role":"thickness","min":2,"max":12}},
+    {"name":"Length","kind":"length","value":1200,"input":{"id":"length","role":"height","min":50,"max":6000}},
+    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}}
+  ],
+  "variants":{"50 × 4":{},"75 × 6":{"Side":75,"Gauge":6}},
+  "body":[
+    {"profile":[[0,0],["Side",0],["Side","Gauge"],["Gauge","Gauge"],["Gauge","Side"],[0,"Side"]],"from":0,"to":"Length","material":"Finish"}
+  ],
+  "plan":[
+    {"line":[[0,0],["Side",0],["Side","Gauge"],["Gauge","Gauge"],["Gauge","Side"],[0,"Side"],[0,0]]}
+  ]
+}

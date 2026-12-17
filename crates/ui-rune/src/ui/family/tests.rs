@@ -97,7 +97,7 @@ fn a_document_replaces_the_projects_window_and_the_strip_brings_the_project_back
     new_family(&mut rt);
     assert!(rt.find("family-root").is_some() && rt.find("topbar").is_none(), "the document takes the whole window");
     assert!(rt.find("family-tab-1").is_some() && rt.find("family-project").is_some() && rt.find("family-canvas").is_some());
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Family1"));
+    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
     assert_eq!(text_of(&rt, "family-forms-value").as_deref(), Some("1"));
     tap(&mut rt, "family-project");
     assert!(rt.find("topbar").is_some() && rt.find("family-root").is_none());
@@ -118,16 +118,16 @@ fn edit_family_from_the_menu_opens_the_window_on_the_selected_instance() {
         s.new_family(Category::Furniture);
         let id = s.families.active.expect("a document");
         assert!(s.load_family(id, true));
-        let placed = s.session.execute("component", &json!({"family": "Family1", "type": "1000 x 600", "at": [0, 0]}));
+        let placed = s.session.execute("component", &json!({"family": "Object 1", "type": "1000 x 600", "at": [0, 0]}));
         assert!(placed.is_ok(), "{placed:?}");
         let component =
-            s.session.model.elements.iter().find(|(_, e)| e.family().is_some_and(|(f, _)| f == "Family1")).map(|(id, _)| *id).expect("it");
+            s.session.model.elements.iter().find(|(_, e)| e.family().is_some_and(|(f, _)| f == "Object 1")).map(|(id, _)| *id).expect("it");
         s.select(vec![component]);
         s.act(Action::EditFamily);
     });
     frames(&mut rt);
     assert!(rt.find("family-root").is_some());
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Family1"));
+    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
 }
 
 #[test]
@@ -143,11 +143,11 @@ fn ctrl_z_reaches_the_documents_own_history_and_not_the_projects() {
     assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Table"));
     assert_eq!(text_of(&rt, "family-tab-1-label").as_deref(), Some("Table *"), "the tab says it has changes");
     press(&mut rt, Key::Command('z'), Mods { cmd: true, ..Mods::default() });
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Family1"));
+    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
     press(&mut rt, Key::Command('y'), Mods { cmd: true, ..Mods::default() });
     assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Table"));
     tap(&mut rt, "family-undo");
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Family1"));
+    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
     assert!(std::sync::Arc::ptr_eq(&project, &rt.state.session.model), "the project was never touched");
 }
 
@@ -178,7 +178,7 @@ fn load_into_project_asks_family_already_exists_and_a_button_picks_the_answer() 
     let mut rt = window();
     new_family(&mut rt);
     tap(&mut rt, "family-load");
-    assert!(rt.state.session.model.families.contains_key("Family1"), "{:?}", rt.state.message);
+    assert!(rt.state.session.model.families.contains_key("Object 1"), "{:?}", rt.state.message);
     rt.update(|s, _| {
         let id = s.families.active.expect("a document");
         s.families.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
@@ -187,11 +187,11 @@ fn load_into_project_asks_family_already_exists_and_a_button_picks_the_answer() 
     tap(&mut rt, "family-load");
     assert!(rt.find("family-overwrite").is_some() && rt.find("family-exists-cancel").is_some());
     tap(&mut rt, "family-exists-cancel");
-    assert_eq!(rt.state.session.model.families.get("Family1").map(|f| f.types.len()), Some(1));
+    assert_eq!(rt.state.session.model.families.get("Object 1").map(|f| f.types.len()), Some(1));
     tap(&mut rt, "family-load");
     tap(&mut rt, "family-overwrite");
     assert!(rt.find("family-overwrite").is_none());
-    assert_eq!(rt.state.session.model.families.get("Family1").map(|f| f.types.len()), Some(2), "{:?}", rt.state.message);
+    assert_eq!(rt.state.session.model.families.get("Object 1").map(|f| f.types.len()), Some(2), "{:?}", rt.state.message);
 }
 
 #[test]

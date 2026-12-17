@@ -39,7 +39,7 @@ fn category_name(c: openarchistudio_core::family::Category) -> String {
 }
 
 /// The favorites in the file at `path`, or at the usual place.
-fn read(path: Option<&PathBuf>) -> Result<Favorites, String> {
+pub(crate) fn read(path: Option<&PathBuf>) -> Result<Favorites, String> {
     let path =
         path.cloned().or_else(favorites::default_path).ok_or_else(|| t("there's no folder to keep favorites in here").to_string())?;
     Favorites::read(&path)
@@ -114,7 +114,7 @@ impl BimApp {
                 ui.label(RichText::new(t("Kept for every project: add one to this project with a click.")).color(pal().muted));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    for (tab, label) in [(Tab::Materials, "Materials"), (Tab::Families, "Families")] {
+                    for (tab, label) in [(Tab::Materials, "Materials"), (Tab::Families, "Objects")] {
                         if ui.selectable_label(d.tab == tab, t(label)).clicked() {
                             d.tab = tab;
                         }
@@ -152,7 +152,7 @@ impl BimApp {
                     }
                     (Ok(f), Tab::Families) => {
                         if f.families.is_empty() && f.title_blocks.is_empty() {
-                            ui.label(RichText::new(t("No favorite families yet: save one from the Family Editor.")).color(pal().muted));
+                            ui.label(RichText::new(t("Add your first favorite in the Object Editor.")).color(pal().muted));
                         }
                         // A title block an older version kept is a title block family as it comes in, its papers its types.
                         let old = f

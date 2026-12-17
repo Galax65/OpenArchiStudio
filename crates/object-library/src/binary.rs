@@ -1,0 +1,260 @@
+//! Little endian WW library parts. Read only the section directory and
+//! metadata required for the index. Script and texture bodies stay on disk.
+use super::*;
+
+fn short(data: &[u8], pos: usize) -> Result<u16> {
+    Ok(u16::from_le_bytes(array(data, pos)?))
+}
+fn int(data: &[u8], pos: usize) -> Result<u32> {
+    Ok(u32::from_le_bytes(array(data, pos)?))
+}
+
+fn guid(data: &[u8], at: usize) -> Result<String> {
+    let a = int(data, at)?;
+    let b = short(data, at + 4)?;
+    let c = short(data, at + 6)?;
+    let d = u16::from_be_bytes(array(data, at + 8)?);
+    let e = u64::from_be_bytes(array(data, at + 8)?) & 0x0000_ffff_ffff_ffff;
+    Ok(format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}"))
+}
+
+fn macros(data: &[u8], budget: &mut Budget) -> Result<Vec<Dependency>> {
+    if short(data, 6)? != 2 || short(data, 16)? != 1 {
+        return Err("unknown macro table version".into());
+    }
+    let count = int(data, 18)? as usize;
+    if count > 16384 || count > data.len() / 38 {
+        return Err("bad macro count".into());
+    }
+    budget.refs += count;
+    budget.take(0)?;
+    let mut at = 22;
+    let mut refs = Vec::with_capacity(count);
+    for _ in 0..count {
+        if short(data, at)? != 1 {
+            return Err("unknown macro reference".into());
+        }
+        let len = int(data, at + 2)? as usize;
+        if len > 1024 || len * 2 + 38 > data.len().saturating_sub(at) {
+            return Err("bad macro label".into());
+        }
+        at += 6;
+        let words = data[at..at + len * 2].as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]])).collect::<Vec<_>>();
+        let name = String::from_utf16(&words).map_err(|_| "invalid macro name")?;
+        at += len * 2;
+        refs.push(Dependency { name, guid: guid(data, at)?, revision: guid(data, at + 16)? });
+        at += 32;
+    }
+    Ok(refs)
+}
+
+fn parameters(data: &[u8], part: &mut Part) -> Result<()> {
+    if short(data, 6)? != 27 {
+        return Err("unknown parameter table version".into());
+    }
+    let count = int(data, 65)?;
+    if count > 65536 {
+        return Err("bad parameter table length".into());
+    }
+    let end = 81 + count as usize * 72;
+    if end > data.len() {
+        return Err("bad parameter table length".into());
+    }
+    part.parameters = Some(count);
+    for record in data[81..end].as_chunks::<72>().0 {
+        if short(record, 0)? != 2 || record[2] != 0 {
+            continue;
+        }
+        let name = &record[24..56];
+        let name = &name[..name.iter().position(|u| *u == 0).unwrap_or(name.len())];
+        if matches!(name, b"A" | b"B" | b"ZZYZX") {
+            let mm = f64::from_le_bytes(array(record, 16)?) * 1000.;
+            if !mm.is_finite() {
+                return Err("non-finite dimension".into());
+            }
+            part.sizes_mm.insert(String::from_utf8_lossy(name).into_owned(), mm);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn part(r: &mut (impl Read + Seek), offset: u64, length: u64, budget: &mut Budget) -> Result<Part> {
+    if !(128..=u64::from(u32::MAX)).contains(&length) {
+        return Err("bad GSM size".into());
+    }
+    let head = read_at(r, offset, 128)?;
+    if !matches!(&head[..2], b"WW" | b"mm") || &head[48..52] != b"DAEH" {
+        return Err("unsupported GSM header".into());
+    }
+    let n = int(&head, 36)? as usize;
+    let table = u64::from(int(&head, 52)?);
+    let bytes = int(&head, 56)? as usize;
+    if n > 4096 || table < 128 || bytes != n * 16 || table + bytes as u64 > length {
+        return Err("bad GSM section table".into());
+    }
+    budget.take(bytes + 128)?;
+    let directory = read_at(r, offset + table, bytes)?;
+    let mut part = Part {
+        version: short(&head, 2)?,
+        signature: head[40..44].iter().rev().map(|&b| char::from(b)).collect(),
+        guid: guid(&head, 72)?,
+        revision: guid(&head, 88)?,
+        placeable: head[104] & 1 != 0,
+        ..Default::default()
+    };
+    let mut intervals = Vec::new();
+    for row in directory.as_chunks::<16>().0 {
+        let start = u64::from(int(row, 4)?);
+        let len = int(row, 8)? as usize;
+        if start < table + bytes as u64 || len < 16 || start + len as u64 > length {
+            return Err("GSM section out of range".into());
+        }
+        intervals.push((start, start + len as u64));
+        let tag = String::from_utf8_lossy(&row[..4].iter().rev().copied().collect::<Vec<_>>()).into_owned();
+        if tag.ends_with("SC") && part.scripts.insert(tag.clone(), (offset + start, len)).is_some() {
+            part.warnings.push("duplicate script section".into());
+        }
+        part.sections.push(tag);
+        if !matches!(&row[..4], b"SRCM" | b"DRAP") {
+            continue;
+        }
+        if len > 16 << 20 {
+            part.warnings.push("large metadata section".into());
+            continue;
+        }
+        budget.take(len)?;
+        let data = read_at(r, offset + start, len)?;
+        if data[..4] != row[..4] || int(&data, 8)? as usize != len {
+            return Err("inconsistent GSM section".into());
+        }
+        let status = if &row[..4] == b"SRCM" {
+            macros(&data, budget).map(|deps| part.dependencies.extend(deps))
+        } else {
+            part.params = Some((offset + start, len));
+            parameters(&data, &mut part)
+        };
+        if let Err(e) = status {
+            if budget.exhausted {
+                return Err(e);
+            }
+            part.warnings.push(e);
+        }
+    }
+    intervals.sort_unstable();
+    if intervals.windows(2).any(|p| p[0].1 > p[1].0) {
+        return Err("overlapping GSM sections".into());
+    }
+    Ok(part)
+}
+
+pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> {
+    if bytes.get(..4) != Some(b"DRAP") || short(bytes, 6)? != 27 || int(bytes, 8)? as usize != bytes.len() {
+        return Err("unavailable parameter table".into());
+    }
+    let n = int(bytes, 65)? as usize;
+    if n > 65536 || 81 + n * 72 > bytes.len() {
+        return Err("invalid parameter count".into());
+    }
+    for record in bytes[81..81 + n * 72].as_chunks::<72>().0 {
+        let raw = record[24..56].split(|x| *x == 0).next().unwrap_or_default();
+        let Ok(name) = std::str::from_utf8(raw) else { continue };
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let tag = short(record, 0)?;
+        if tag == 12 || record[2] != 0 {
+            // PARD v27 data offsets are relative to the parameter block, including its 16-byte header.
+            let offset = 65_u64 + u64::from(int(record, 56)?);
+            let size = u64::from(int(record, 60)?);
+            if size == 0 {
+                continue;
+            }
+            if offset < (81 + n * 72) as u64 || offset + size > bytes.len() as u64 {
+                return Err("invalid parameter data range".into());
+            }
+            let data = &bytes[offset as usize..(offset + size) as usize];
+            let name = name.to_lowercase();
+            if tag == 12 && record[2] == 0 && size <= 8192 {
+                let units = data.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes(*p)).take_while(|&v| v != 0).collect::<Vec<_>>();
+                if let Ok(value) = String::from_utf16(&units) {
+                    scripts.constant(format!("string:{name}"), value)?;
+                }
+            } else if record[2] == 1 && matches!(tag, 0 | 2..=4 | 8..=13) {
+                let rows = int(record, 4)? as usize;
+                let columns = int(record, 8)? as usize;
+                let Some(count) = rows.checked_mul(columns.max(1)).filter(|n| *n > 0 && *n <= 1024) else { continue };
+                if scripts.constants.len() + count + 1 > 4096 {
+                    continue;
+                }
+                // PARD 27 aligns the entire value block, then appends the
+                // parameter descriptions. Never interpret that tail as cells.
+                let Some(len) = data.len().checked_sub(int(record, 64)? as usize) else {
+                    return Err("invalid parameter array size".into());
+                };
+                let mut values = Vec::with_capacity(count);
+                match tag {
+                    2..=4 if count * 8 == len => {
+                        for cell in data[..len].as_chunks::<8>().0 {
+                            let number = f64::from_le_bytes(*cell);
+                            if !number.is_finite() {
+                                return Err("invalid array parameter".into());
+                            }
+                            values.push(number.to_string());
+                        }
+                    }
+                    12 if len <= count * 8194 + 8 => {
+                        let mut cells = data[..len].as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes(*p));
+                        for _ in 0..count {
+                            let mut units = Vec::new();
+                            loop {
+                                match cells.next() {
+                                    Some(0) => break,
+                                    Some(v) if units.len() < 4096 => units.push(v),
+                                    _ => return Err("invalid text array parameter".into()),
+                                }
+                            }
+                            values.push(String::from_utf16(&units).map_err(|_| "invalid text array encoding")?);
+                        }
+                        if cells.len() > 3 || !len.is_multiple_of(8) {
+                            continue;
+                        }
+                    }
+                    0 | 8..=11 | 13 if (count * 4).next_multiple_of(8) == len => {
+                        for cell in data[..count * 4].as_chunks::<4>().0 {
+                            let number = i32::from_le_bytes(*cell);
+                            values.push(if tag == 13 { i32::from(number != 0) } else { number }.to_string());
+                        }
+                    }
+                    _ => continue,
+                }
+                scripts.constant(format!("array:{name}"), if columns == 0 { rows.to_string() } else { format!("{rows},{columns}") })?;
+                let name = if tag == 12 { format!("string:{name}") } else { name };
+                for (i, value) in values.into_iter().enumerate() {
+                    let key = match i.checked_div(columns) {
+                        None => format!("{name}[{}]", i + 1),
+                        Some(row) => format!("{name}[{}][{}]", row + 1, i % columns + 1),
+                    };
+                    scripts.constant(key, value)?;
+                }
+            }
+            continue;
+        }
+        let (kind, value) = match short(record, 0)? {
+            0 => ("integer", i32::from_le_bytes(array(record, 16)?) as f64),
+            2 => ("length", f64::from_le_bytes(array(record, 16)?) * 1000.),
+            3 => ("angle", f64::from_le_bytes(array(record, 16)?)),
+            4 => ("number", f64::from_le_bytes(array(record, 16)?)),
+            // PARD 27 surface, pen and fill indices belong to the source
+            // project. Preserve their numeric values in expressions without
+            // claiming to have found the corresponding target attributes.
+            8..=11 => {
+                scripts.constant(name.to_lowercase(), i32::from_le_bytes(array(record, 16)?).to_string())?;
+                continue;
+            }
+            13 => ("yesno", f64::from(int(record, 16)? != 0)),
+            _ => continue,
+        };
+        scripts.scalar(name, kind, value)?;
+    }
+    Ok(())
+}

@@ -328,7 +328,7 @@ impl FormSketch {
                 self.to = number_text(a + d);
                 Ok(())
             }
-            _ if tied => Err(t("This end is tied to a parameter or worked out by a formula: change it in Family Types.").to_string()),
+            _ if tied => Err(t("Edit this parameter or formula in Object Variants.").to_string()),
             _ => Err(t("A depth is a length in mm.").to_string()),
         }
     }

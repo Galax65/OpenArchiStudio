@@ -71,7 +71,7 @@ impl FamilyEditor {
         s.execute("family", &p)?;
         let name = self.name.trim().to_string();
         let form = |s: &Session| s.model.families.get(&name).and_then(|f| f.forms.get(i)).cloned();
-        let gone = || tf("the family has no form {}", &[&(i + 1).to_string()]);
+        let gone = || tf("the object has no form {}", &[&(i + 1).to_string()]);
         let guid = form(&s).ok_or_else(gone)?.guid;
         s.execute(command, &params(&name, json!(guid)))?;
         let mut back = form(&s).ok_or_else(gone)?;
@@ -226,7 +226,7 @@ impl BimApp {
             visible = visible_row(ui, &mut f.visible, t("Visible").to_string(), &values);
             // F8: Family Element Visibility Settings.
             let l = ui.label(t("Visibility/Graphics Overrides"));
-            let tip = msg!("Family Element Visibility Settings: the views and detail levels it is drawn in");
+            let tip = msg!("Choose the views and detail levels that show this element");
             edit_visibility = ui.button(t("Edit…")).labelled_by(l.id).on_hover_text(t(tip)).clicked();
             ui.end_row();
         });
@@ -319,7 +319,7 @@ impl BimApp {
         let Some(f) = ed.forms.get(i) else { return };
         let mesh = f.mesh();
         ribbon::panel(ui, msg!("Work Plane"), |ui| {
-            let tip = msg!("Edit Work Plane: the form onto another of the family's planes, moving with it (the Work Plane dialog)");
+            let tip = msg!("Move the form to a different work plane");
             let r = ui.add_enabled_ui(!mesh, |ui| crate::big_button(ui, Icon::WorkPlane, msg!("Edit Work Plane"), false, tip)).inner;
             if r.clicked() {
                 ed.open_work_plane_dialog(super::work_plane::Target::Form(i));

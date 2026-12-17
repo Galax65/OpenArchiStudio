@@ -112,7 +112,7 @@ impl BimApp {
                     ui.label(t("How the Project Browser organizes views, sheets and schedules."));
                     ui.add_space(6.0);
                     ui.radio_value(&mut d.mode, Mode::Parameters, t("By parameters"));
-                    ui.label(RichText::new(t("Each tree grouped by a scheme of its own, as Revit does.")).small().color(pal().muted));
+                    ui.label(RichText::new(t("Choose how to group each tree independently.")).small().color(pal().muted));
                     ui.radio_value(&mut d.mode, Mode::Folders, t("Manual folders"));
                     ui.label(
                         RichText::new(t("Folders you make, nest and drag views, sheets and schedules into, as Archicad does."))

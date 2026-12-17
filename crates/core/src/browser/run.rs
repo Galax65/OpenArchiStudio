@@ -96,7 +96,14 @@ pub(crate) fn browser_organization(s: &mut Session, p: &Value) -> R {
             // The folders go, and each tree is grouped by its default again.
             let m = s.model_mut();
             let masters = std::mem::take(&mut m.browser.masters);
-            let sheets = std::mem::take(&mut m.browser.sheets);
+            // Layout subsets own numbering. Keep their tree, but reset ordinary
+            // temporary browser folders together with the other branches.
+            let mut folders = Vec::new();
+            for f in &m.browser.sheets.folders {
+                f.walk(&mut folders);
+            }
+            let sheets =
+                if folders.iter().any(|f| f.subset.is_some()) { std::mem::take(&mut m.browser.sheets) } else { Default::default() };
             m.browser = Organization { book: std::mem::take(&mut m.browser.book), masters, sheets, ..Organization::default() };
             reset = true;
         }

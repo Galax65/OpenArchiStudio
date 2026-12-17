@@ -2,7 +2,7 @@
 //! placement of its own, `Definition::preview`. Replay Instance takes the placement, type and parameters of the instance the document was
 //! opened from (Edit Family on a selected instance), Capture Placement the points of the adaptive instances selected in the project,
 //! Apply to Instance gives the placement back to that instance, and Place Instance puts a new instance of the family on it. The last two
-//! load the family into the project first, as Load into Project does, so they ask "Family Already Exists" when the project has another
+//! load the family into the project first, as Load into Project does, so they ask "Object Already Exists" when the project has another
 //! version: answer it, then press again (the family is then in, and nothing is asked).
 
 use openarchistudio_core::adaptive::{Host, Operation, Placement};
@@ -93,7 +93,7 @@ impl App {
                 made
             }
             (Err(why), _) => Err(why),
-            (Ok(_), None) => Err(t("The family is not adaptive").to_string()),
+            (Ok(_), None) => Err(t("This object is not adaptive").to_string()),
         };
         doc.refresh_adaptive();
         self.said(result)

@@ -117,7 +117,7 @@ fn sorted(params: &[Parameter], ascending: bool) -> Vec<Parameter> {
 impl Types {
     /// Family Types opened on the document: on the type its views preview.
     pub fn open(doc: &FamilyDoc) -> Result<Types, String> {
-        let family = doc.family().cloned().ok_or_else(|| t("The document has no family.").to_string())?;
+        let family = doc.family().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let materials = doc.model().materials.keys().cloned().collect();
         let ty = family.types.keys().position(|n| *n == doc.preview_type()).unwrap_or(0);
         let mut s = Types {
@@ -412,7 +412,7 @@ impl Types {
             return Err(t("A type needs a name.").to_string());
         }
         if self.type_names.iter().any(|n| *n == name && !(rename && *n == now)) {
-            return Err(tf("The family has a type named {} already.", &[&name]));
+            return Err(tf("This object already has a variant named {}.", &[&name]));
         }
         // What was typed for the type shown belongs to it: it goes first.
         if !self.apply(host) {
@@ -486,7 +486,7 @@ impl Types {
             }
             "delete_type" => {
                 if self.type_names.len() <= 1 {
-                    self.error = Some(t("The last type can't be deleted: a family needs a type to place.").to_string());
+                    self.error = Some(t("Keep at least one variant to place this object.").to_string());
                 } else if self.apply(host) {
                     let mut types = Map::new();
                     types.insert(self.type_names.get(self.ty).cloned().unwrap_or_default(), Value::Null);
@@ -571,7 +571,7 @@ impl Types {
 
 impl Discipline for Types {
     fn title(&self) -> String {
-        t("Family Types").to_string()
+        t("Object Variants").to_string()
     }
 
     fn width(&self) -> f32 {

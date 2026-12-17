@@ -37,7 +37,7 @@ impl FamilyDoc {
         }
         let values = self.tool_values()?;
         let moved = {
-            let f = self.family().ok_or_else(|| t("The document has no family.").to_string())?;
+            let f = self.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
             edit::shift(f, &values, &taken, d, copy)?
         };
         edit::put(self, &moved.family)?;
@@ -60,7 +60,7 @@ impl FamilyDoc {
         }
         let values = self.tool_values()?;
         let moved = {
-            let f = self.family().ok_or_else(|| t("The document has no family.").to_string())?;
+            let f = self.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
             edit::transform(f, &values, &taken, how, copy).map_err(Refusal::message)?
         };
         edit::put(self, &moved.family)?;
@@ -162,7 +162,7 @@ impl FamilyDoc {
             return Ok(None);
         };
         self.tools.hand = Some(Hand::Datum { line, first: None });
-        let mut f = self.family().cloned().ok_or_else(|| t("The document has no family.").to_string())?;
+        let mut f = self.family().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let picked = {
             let r = Reading::of(self).ok_or_else(no_view)?;
             let q = r.mm(at);
@@ -210,14 +210,14 @@ impl FamilyDoc {
     /// Component's click: an instance of the nested family and type in hand on the view's work plane, where the click is on it, selected;
     /// the tool is done (Component again places another).
     fn tool_component_click(&mut self, family: &str, type_name: &str, at: Pt) -> Result<Option<String>, String> {
-        let mut f = self.family().cloned().ok_or_else(|| t("The document has no family.").to_string())?;
+        let mut f = self.family().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let made = {
             let r = Reading::of(self).ok_or_else(no_view)?;
             let host = create::work_plane(self.dialogs.work_plane, r.which);
             create::nested_instance(&f, family, type_name, host, r.made.staged.from_view(r.which, r.mm(at)))
         };
         let Some(instance) = made else {
-            return Err(t("The view's work plane isn't one of this family's: set another (Work Plane > Set).").to_string());
+            return Err(t("Choose an object plane under Work Plane > Set.").to_string());
         };
         f.nested_instances.push(instance);
         edit::put(self, &f)?;
@@ -238,7 +238,7 @@ impl FamilyDoc {
             r.space.vector(r.mm(at) - mid)
         };
         let moved = {
-            let f = self.family().ok_or_else(|| t("The document has no family.").to_string())?;
+            let f = self.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
             edit::paste(f, &values, &p.clip, Some(d))?
         };
         edit::put(self, &moved.family)?;

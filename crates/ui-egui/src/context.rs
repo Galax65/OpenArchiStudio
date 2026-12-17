@@ -1,5 +1,5 @@
 //! The right-click menu every view has (plans, ceiling plans, sections, elevations, the 3D view,
-//! sheets and schedules), as Revit's: what the open view and the selection can do. A menu is groups
+//! sheets and schedules). The open view and selection determine the available actions. A menu is groups
 //! of [`Item`]s, drawn with separators between them; [`BimApp::context_items`] says which items the
 //! moment offers, and [`BimApp::act`] does what one says. A new item is an [`Action`] variant, its
 //! label (a row in `lang::WORDS`), the group it joins in `context_items`, and its arm in `act`.
@@ -63,6 +63,7 @@ pub(crate) enum Action {
     HideCategory,
     OverrideGraphics,
     CreateGroup,
+    ComposeObject,
     Ungroup,
     /// The group selected in Edit Group.
     EditGroup,
@@ -106,7 +107,7 @@ impl Action {
             Action::ZoomIn => "Zoom In",
             Action::ZoomOut => "Zoom Out",
             Action::HomeView => "Home View",
-            Action::EditFamily => "Edit Family",
+            Action::EditFamily => "Edit Object",
             Action::EditType => "Edit Type",
             Action::PickNewHost => msg!("Pick New Host"),
             Action::SelectAllInstances => msg!("Select All Instances"),
@@ -116,6 +117,7 @@ impl Action {
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
             Action::CreateGroup => msg!("Create Group"),
+            Action::ComposeObject => msg!("Create Object from Selection"),
             Action::Ungroup => msg!("Ungroup"),
             Action::EditGroup => msg!("Edit Group"),
             Action::ExcludeMember => msg!("Exclude"),
@@ -278,8 +280,17 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
-                if groupable || !grouped.is_empty() || !members.is_empty() {
+                let compose = !self.selection.is_empty()
+                    && !self.family_doc()
+                    && self
+                        .selection
+                        .iter()
+                        .all(|id| matches!(m.elements.get(*id), Some(openarchistudio_core::model::Element::Component(_))));
+                if compose || groupable || !grouped.is_empty() || !members.is_empty() {
                     let mut items = vec![Item::new(Action::CreateGroup, groupable), Item::new(Action::Ungroup, !grouped.is_empty())];
+                    if compose {
+                        items.push(Item::new(Action::ComposeObject, true));
+                    }
                     if !grouped.is_empty() {
                         items.push(Item::new(Action::EditGroup, grouped.len() == 1 && self.editing_group().is_none()));
                         items.push(Item::new(Action::RestoreExcluded, !self.groups_excluding().is_empty()));
@@ -375,6 +386,7 @@ impl BimApp {
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
             Action::CreateGroup => self.create_group(),
+            Action::ComposeObject => self.compose_object(),
             Action::Ungroup => self.ungroup(),
             Action::EditGroup => self.edit_group(),
             Action::ExcludeMember => self.exclude_selected(),

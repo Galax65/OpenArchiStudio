@@ -83,7 +83,7 @@ fn new_parameter_makes_one_of_the_familys_and_the_label_shows_it() {
     press(&mut h, "New Parameter…");
     type_into(&mut h, "New Parameter Name", "Width");
     press(&mut h, "Create Parameter");
-    assert!(h.query_by_label_contains("named Width already").is_some());
+    assert!(h.query_by_label_contains("already has a parameter named Width.").is_some());
 }
 
 /// Category Parameters listing from `from`, picked in its drop-down.
@@ -136,7 +136,7 @@ fn a_project_parameter_named_as_one_of_the_familys_own_is_refused_saying_so() {
     h.get_by_label("Width").click();
     h.run();
     press(&mut h, "Add Parameter to Label");
-    assert!(h.query_by_label_contains("isn't this shared one").is_some());
+    assert!(h.query_by_label_contains("already uses the name Width for a different parameter.").is_some());
     assert!(family_parameter(&h, "Width").shared.is_none(), "the family's own stays as it was");
 }
 

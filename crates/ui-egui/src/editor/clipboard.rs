@@ -106,10 +106,8 @@ pub(crate) struct PasteViews {
 /// What a refusal of a paste says.
 fn paste_said(e: &PasteRefused) -> String {
     match e {
-        PasteRefused::Host(_) => {
-            t("A copy is drawn on a reference plane or a reference line the family no longer has: it can't be pasted.").to_string()
-        }
-        PasteRefused::Gone => t("The dimensions measure what the family no longer has: they can't be pasted.").to_string(),
+        PasteRefused::Host(_) => t("The reference plane or line for this copy is missing.").to_string(),
+        PasteRefused::Gone => t("The references measured by these dimensions are missing.").to_string(),
         PasteRefused::Kind => {
             t("Dimensions copied alone are pasted into views: use Aligned to Current View or Aligned to Selected Views.").to_string()
         }
@@ -132,7 +130,7 @@ impl FamilyEditor {
     pub(crate) fn clipboard_blocked(&self, c: Command, held: Option<&Held>, doc: DocId) -> Option<String> {
         let said = |s: &str| Some(t(s).to_string());
         if self.adaptive.is_some() {
-            return said(msg!("An adaptive family's clipboard isn't there yet."));
+            return said(msg!("Copying adaptive objects is unavailable."));
         }
         let paste = match c {
             Command::Copy | Command::Cut => {
@@ -153,14 +151,11 @@ impl FamilyEditor {
             Command::Paste(p) => p,
         };
         if matches!(paste, PasteMode::SelectedLevels | PasteMode::PickedLevel) {
-            return said(msg!("A family has one level, Ref. Level, which what is copied is on already: use Aligned to Same Place."));
+            return said(msg!("The copy is already on the reference level. Use Aligned to Same Place."));
         }
         let Some(held) = held else { return said(msg!("Nothing has been copied to the clipboard.")) };
         if held.doc() != doc {
-            return Some(tf(
-                "The clipboard holds what was copied in {}: paste it there. Pasting from one family into another isn't done yet.",
-                &[held.family()],
-            ));
+            return Some(tf("Paste in {}. Copying between objects is unavailable.", &[held.family()]));
         }
         match (held, self.sketch.as_ref()) {
             (Held::Lines { .. }, None) => said(msg!("The clipboard holds a sketch's lines: paste them into that sketch.")),
@@ -515,7 +510,7 @@ impl BimApp {
     pub(crate) fn family_pasted(&mut self, text: Option<String>, mode: PasteMode) {
         // A project's copy, made since: the clipboard's last copy isn't the family's, so the family's older one isn't pasted.
         if text.as_deref().is_some_and(openarchistudio_core::clipboard::is_clipboard) {
-            let why = t("The clipboard holds a project's elements: paste them on the project's tab, or copy in the family again.");
+            let why = t("Paste these elements in the project tab or copy again inside the object.");
             self.status = Status { text: why.to_string(), error: true };
             return;
         }
@@ -524,10 +519,7 @@ impl BimApp {
             match core_clip::source(&text) {
                 Ok(s) if Some(s.copy) == mine => {}
                 Ok(s) => {
-                    let why = tf(
-                        "The clipboard holds what was copied in {} in another window: paste it there. Pasting from one family into another isn't done yet.",
-                        &[&s.family],
-                    );
+                    let why = tf("Paste in the original window for {}. Copying between objects is unavailable.", &[&s.family]);
                     self.status = Status { text: why, error: true };
                     return;
                 }

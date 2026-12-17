@@ -215,9 +215,9 @@ impl FamilyDoc {
 
     /// Create > Extrusion, Blend, Revolve, Sweep or Swept Blend, solid or `void`: sketch mode on `host`. The selection is let go.
     pub fn start_sketch(&mut self, kind: FormKind, void: bool, host: PlaneRef) -> Result<(), String> {
-        let family = self.family().ok_or_else(|| t("There is no family.").to_string())?;
+        let family = self.family().ok_or_else(|| t("No object is available.").to_string())?;
         if family.adaptive.is_some() {
-            return Err(t("An adaptive family is made of points: it has no forms to sketch.").to_string());
+            return Err(t("An adaptive object uses points and has no forms to sketch.").to_string());
         }
         family.frame(&host)?;
         let mut s = FormSketch::new(None, kind, void, host, Vec::new(), Guid::new(), self.sketch.chain);
@@ -234,7 +234,7 @@ impl FamilyDoc {
     /// Edit Extrusion, Edit Revolve, Edit Blend, Edit Sweep or Edit Swept Blend on form `i`: its lines worked out for the type
     /// previewed, each keeping its id and GUID, sketched again where they are.
     pub fn edit_sketch(&mut self, i: usize) -> Result<(), String> {
-        let family = self.family().ok_or_else(|| t("There is no family.").to_string())?;
+        let family = self.family().ok_or_else(|| t("No object is available.").to_string())?;
         let f = family.forms.get(i).ok_or_else(|| t("the form is gone").to_string())?.clone();
         if !f.mesh.is_empty() {
             return Err(t("A mesh from a file has no sketch to edit.").to_string());
@@ -281,7 +281,7 @@ impl FamilyDoc {
     /// dimension waiting to be tried); and the form's place in it.
     pub fn sketch_family(&self, extra: Option<&FamilyDimension>) -> Result<(Family, usize), String> {
         let s = self.sketch.form.as_ref().ok_or_else(|| t("Nothing is being sketched.").to_string())?;
-        let mut family = self.family().ok_or_else(|| t("There is no family.").to_string())?.clone();
+        let mut family = self.family().ok_or_else(|| t("No object is available.").to_string())?.clone();
         let values = self.sketch_values();
         let before = s.index.and_then(|i| family.forms.get(i)).cloned().unwrap_or_default();
         let form = s.sketched_form(&before, &values);

@@ -74,7 +74,7 @@ pub(crate) fn use_label(u: &Value) -> String {
                 tf("{} type {}, {}", &[&s("category"), &s("name"), &what])
             }
         }
-        "family" => tf("family {}", &[&s("name")]),
+        "family" => tf("object {}", &[&s("name")]),
         "material" => tf("material {}", &[&s("name")]),
         "fill_type" => tf("fill type {}", &[&s("name")]),
         "line_style" => tf("line style {}", &[&s("name")]),

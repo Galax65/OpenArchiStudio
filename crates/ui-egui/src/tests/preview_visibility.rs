@@ -55,7 +55,7 @@ pub(super) fn preview(h: &Harness<BimApp>, pictures: &Pictures) -> egui::ColorIm
 
 /// Type `name` previewed, picked in Family Types.
 fn preview_type(h: &mut Harness<BimApp>, name: &str) {
-    press(h, "Family Types");
+    press(h, "Object Variants");
     press(h, "Type Name");
     press_near(h, name, "Type Name");
     press(h, "OK");
@@ -164,7 +164,7 @@ fn preview_visibility_is_no_change_to_the_family_and_no_step() {
     press(&mut h, "Undo");
     assert!(previewing(&h), "the toggle is no step of the history");
     // A family opened afresh starts with it off.
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     h.state_mut().edit_family("Cabinet");
     h.run();
     assert!(!previewing(&h));

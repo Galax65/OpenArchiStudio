@@ -23,7 +23,7 @@ fn select_parts(host: &mut dyn Host, parts: &[Picked], how: &str) -> Result<(), 
 }
 
 fn family_of(doc: &FamilyDoc) -> Result<Family, String> {
-    doc.family().cloned().ok_or_else(|| t("The document has no family.").to_string())
+    doc.family().cloned().ok_or_else(|| t("There is no object in this document.").to_string())
 }
 
 /// Filter on the selection.
@@ -319,10 +319,7 @@ impl Discipline for Ids {
     fn notes(&self) -> Vec<String> {
         let mut notes = vec![tf("{} selected.", &[&self.rows.len().to_string()])];
         if self.rows.iter().any(|(_, id, _)| unset(id)) {
-            notes.push(
-                t("What was made since the family was opened has no ID yet: it is given one when the family is loaded into a project.")
-                    .to_string(),
-            );
+            notes.push(t("New parts receive an ID when the object is loaded into a project.").to_string());
         }
         notes.extend(self.said.clone());
         notes

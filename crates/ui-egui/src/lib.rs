@@ -1262,7 +1262,7 @@ pub struct BimApp {
     pub(crate) new_family_dialog: Option<openarchistudio_core::family::Category>,
     /// The family document was opened from the start page with no project behind it: closed, the start page comes back.
     pub(crate) family_from_home: bool,
-    /// A family being loaded into the project, waiting on "Family Already Exists" (`editor::exists`).
+    /// A family being loaded into the project, waiting on "Object Already Exists" (`editor::exists`).
     family_loading: Option<editor::exists::Loading>,
     /// What the last family load decided: how the project's family was overwritten, and its shared nested families.
     pub(crate) family_decided: Option<editor::exists::Decided>,
@@ -5190,7 +5190,7 @@ impl BimApp {
     /// Saves to the project's file, or asks where first. `then` is done once it is saved.
     fn save(&mut self, ctx: &Context, then: Option<Pending>) {
         match self.session.path.clone() {
-            Some(p) if !files::is_legacy_project(&p) => {
+            Some(p) if !files::is_legacy_project(&p) && self.session.migration_source.is_none() => {
                 if self.save_to(&p)
                     && let Some(then) = then
                 {
@@ -5307,6 +5307,13 @@ impl BimApp {
             let text =
                 tf("{} opened without {} fields this version doesn't know; saving it leaves them out.", &[&name, &count.to_string()]);
             self.status = Status { text, error: false };
+        }
+        if let Some(migration) = reply.get("migration") {
+            let note = tf(
+                msg!("Project format {} → {}. Save a copy to keep the original."),
+                &[&migration["from"].to_string(), &migration["to"].to_string()],
+            );
+            if self.status.text.is_empty() { self.status.text = note } else { self.status.text.push_str(&format!("\n{note}")) }
         }
     }
 
@@ -5737,7 +5744,7 @@ impl BimApp {
             if item(ui, msg!("Project"), cmd(Key::N)) {
                 self.new_project();
             }
-            if item(ui, msg!("Family…"), None) {
+            if item(ui, msg!("Object…"), None) {
                 self.new_family_dialog = Some(openarchistudio_core::family::Category::Generic);
             }
         });
@@ -5748,7 +5755,7 @@ impl BimApp {
             if item(ui, "Archicad PLN…", None) {
                 self.pln_dialog(ctx, false);
             }
-            if item(ui, msg!("Family…"), None) {
+            if item(ui, msg!("Object…"), None) {
                 self.open_family(ctx);
             }
         });
@@ -5759,10 +5766,10 @@ impl BimApp {
         // On a family tab, Save and Save As are the family document's, and say so: the project is never saved from there.
         let save_as = Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S));
         if self.active_family().is_some() {
-            if item(ui, msg!("Save Family"), cmd(Key::S)) {
+            if item(ui, msg!("Save Object"), cmd(Key::S)) {
                 self.family_save(false);
             }
-            if item(ui, msg!("Save Family As…"), save_as) {
+            if item(ui, msg!("Save Object As…"), save_as) {
                 self.family_save(true);
             }
         } else {
@@ -5962,7 +5969,7 @@ impl BimApp {
                 (Icon::Door, "Door", msg!("Door (DR): click a wall"), Tool::Door),
                 (Icon::Window, "Window", msg!("Window (WN): click a wall"), Tool::Window),
                 (Icon::Column, "Column", msg!("Column (CL): click where it stands"), Tool::Column),
-                (Icon::Component, "Component", msg!("Component (CM): a family's type, where you click; Space turns it"), Tool::Component),
+                (Icon::Component, "Component", msg!("Click to place a variant. Press Space to rotate."), Tool::Component),
                 (Icon::Roof, "Roof", msg!("Roof by Footprint: click inside the walls to roof them, on the level above"), Tool::Roof),
                 (
                     Icon::ExtrusionRoof,
@@ -6387,7 +6394,7 @@ impl BimApp {
                 Sheet::Paper(id) => Some(id),
                 _ => None,
             };
-            let tip = msg!("Title Block (TB): put a title block family on this sheet, in place of the one it has, or none");
+            let tip = msg!("Choose or remove the title block for this sheet");
             let r = ui.add_enabled_ui(sheet.is_some(), |ui| big_button(ui, Icon::Sheet, "Title Block", open == Some(true), tip)).inner;
             if r.clicked() {
                 self.title_block_tool();
@@ -6491,9 +6498,7 @@ impl BimApp {
             if big_button(ui, Icon::ImportCad, "Import CAD", self.cad_box.as_ref().is_some_and(|b| !b.linked()), tip).clicked() {
                 self.cad_dialog = Some(false);
             }
-            let tip = msg!(
-                "Import 3D Model: an OBJ or glTF file's objects brought into the project as Generic Model families, each placed where the file has it on this plan's level, with its materials' colours"
-            );
+            let tip = msg!("Import OBJ or glTF objects on this level with their positions and material colours");
             if big_button(ui, Icon::Component, "Import 3D Model", false, tip).clicked() {
                 self.import_mesh_dialog(ui.ctx());
             }
@@ -6552,7 +6557,7 @@ impl BimApp {
             if big_button(ui, Icon::Materials, "Materials", self.materials_dialog.is_some(), tip).clicked() {
                 self.materials_dialog = Some(materials::MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref()));
             }
-            let tip = msg!("Favorites: the materials and families you keep for every project; add one to this project with a click");
+            let tip = msg!("Add a saved material or object to this project");
             if big_button(ui, Icon::Favorite, "Favorites", self.favorites_dialog.is_some(), tip).clicked() {
                 self.open_favorites();
             }
@@ -6574,9 +6579,7 @@ impl BimApp {
                 if stacked_button(ui, Icon::Parameters, "Project Parameters", self.parameter_manager.is_some(), tip).clicked() {
                     self.parameter_manager = Some(parameters::ParameterManager::new(&self.session.model));
                 }
-                let tip = msg!(
-                    "Purge Unused (PU): take out the types, families and the rest nothing in the project uses; each category keeps a type"
-                );
+                let tip = msg!("Remove unused objects, variants and resources. Keep at least one variant per category.");
                 if stacked_button(ui, Icon::Delete, "Purge Unused", self.purge_dialog.is_some(), tip).clicked() {
                     self.open_purge();
                 }
@@ -7785,7 +7788,10 @@ impl BimApp {
     }
 
     /// `component` run with `params`; with Rotate after placement, what it made is selected and Rotate starts about it.
-    fn place_made(&mut self, params: Value) {
+    fn place_made(&mut self, mut params: Value) {
+        if self.tool == Tool::Component {
+            self.object_defaults("component", &mut params);
+        }
         let at = params["at"].as_array().and_then(|a| Some(P2(a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
         let Some(made) = self.run("component", params) else { return };
         if self.rotate_after
@@ -8436,7 +8442,7 @@ impl BimApp {
                             icon,
                             if sheet == self.front { pal().accent_ink } else { pal().icon },
                         );
-                        r.on_hover_text(tf("Family document: {}", &[doc]))
+                        r.on_hover_text(tf("Object document · {}", &[doc]))
                     }
                     None => r,
                 };
@@ -8446,7 +8452,7 @@ impl BimApp {
                     let x = Rect::from_center_size(pos2(r.rect.right() - 16.0, r.rect.center().y), vec2(16.0, 16.0));
                     // A family document's last tab closes the document: Close Family, as its × said before it had tabs.
                     let last = matches!(sheet, Sheet::Family(id, _) if self.doc_tabs(id).len() == 1);
-                    let label = if last { t(msg!("Close Family")).to_string() } else { tf("Close {}", &[&name]) };
+                    let label = if last { t(msg!("Close Object")).to_string() } else { tf("Close {}", &[&name]) };
                     let c = ui.interact(x, ui.id().with(("close view", sheet)), Sense::click());
                     c.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &label));
                     if c.hovered() {

@@ -523,7 +523,7 @@ fn the_family_can_be_renamed_in_its_category_dialog_and_the_project_is_untouched
     let mut app = with(BOX, "Box");
     let project = app.session.model.families.get("Box").cloned();
     open(&mut app, Kind::Category);
-    type_into(&mut app, "Family name", "Crate");
+    type_into(&mut app, "Object name", "Crate");
     assert!(!press(&mut app, "ok", 0), "{}", error(&app));
     assert_eq!(app.families.active_doc().map(|d| d.name()).as_deref(), Some("Crate"));
     assert_eq!(app.session.model.families.get("Box").cloned(), project, "the project's family is the project's until it is loaded");
@@ -668,7 +668,7 @@ fn purge_unused_offers_what_nothing_uses_unticked_and_takes_it_out_as_one_step()
 fn purge_unused_in_a_family_with_nothing_unused_says_so() {
     let mut app = with(&SHELF.replace(r#", {"name": "Spare", "value": 7}"#, ""), "Shelf");
     open(&mut app, Kind::Purge);
-    assert!(has_text(&app, "Nothing in the family is unused."));
+    assert!(has_text(&app, "All parts of this object are in use."));
 }
 
 #[test]

@@ -1,11 +1,11 @@
-//! Revit's "Family Already Exists": a family loaded into the project (Load into Project, Load into Project and Close, or Load
+//! Revit's "Object Already Exists": a family loaded into the project (Load into Project, Load into Project and Close, or Load
 //! Family from a file) under a name the project already has, defined otherwise, asks what to do instead of merging silently.
 //! The answer is only the `family` command's `overwrite` (`version`, `version_and_values`; Cancel keeps the project's, as `no`
 //! does), so what an agent or a script passes and what the dialog picks are the same command. A family the project hasn't,
 //! or one that would load unchanged, asks nothing.
 //!
 //! A load asks its questions in turn (`Question`): the family's own first, then each shared family nested in it that the
-//! project already has ("Shared Family Already Loaded"), as the core's dry run finds them (`shared_conflicts`); the answers
+//! project already has ("Shared Object Already Loaded"), as the core's dry run finds them (`shared_conflicts`); the answers
 //! go into the command (`shared_nested`). Loading into a family (T6a: Insert > Load Family in a family document, or Load into
 //! Project from a nested family's document opened by Edit Family) asks the same, against that family's nested families.
 use super::tabs::DocId;
@@ -203,7 +203,7 @@ impl BimApp {
         let done = if into_host {
             match self.doc(doc).and_then(|d| d.host).and_then(|h| self.family_of_mut(h)) {
                 Some(host) => host.nest(&name, family, overwrite, &answers),
-                None => Err(t("The family it was nested in is closed.").to_string()),
+                None => Err(t("The parent object is closed.").to_string()),
             }
         } else {
             ed.nest(&name, family, overwrite, &answers)
@@ -396,38 +396,26 @@ impl BimApp {
         let (title, text, choices): (&str, String, Vec<&str>) = match &question {
             Question::Exists(name) if into_family => (
                 t(EXISTS),
-                tf(
-                    "The family {} you are loading is already in this family, defined differently. What would you like to do?",
-                    &[name.as_str()],
-                ),
+                tf("This object already contains a different definition of {}. Which version should it use?", &[name.as_str()]),
                 vec![OVERWRITE, OVERWRITE_VALUES],
             ),
             Question::Exists(name) => (
                 t(EXISTS),
-                tf(
-                    "The family {} you are loading is already in this project, defined differently. What would you like to do?",
-                    &[name.as_str()],
-                ),
+                tf("This project already contains a different definition of {}. Which version should it use?", &[name.as_str()]),
                 vec![OVERWRITE, OVERWRITE_VALUES],
             ),
             Question::SharedNested(name) if into_family => (
                 t(SHARED),
-                tf(
-                    "The shared family {} nested in the family you are loading is already in this family. Which version should it use?",
-                    &[name.as_str()],
-                ),
+                tf("This object already contains the shared part {}. Which version should it use?", &[name.as_str()]),
                 vec![KEEP_HOST, TAKE_FAMILY],
             ),
             Question::SharedNested(name) => (
                 t(SHARED),
-                tf(
-                    "The shared family {} nested in this family is already loaded in the project. Which version should the project use?",
-                    &[name.as_str()],
-                ),
+                tf("This project already contains the shared part {}. Which version should it use?", &[name.as_str()]),
                 vec![KEEP_PROJECT, TAKE_FAMILY],
             ),
             Question::InvalidDimensions(said) => {
-                (t(INVALID), tf("Dimensions of the family you are loading can't be kept: {}", &[said.as_str()]), vec![DELETE_DIMENSIONS])
+                (t(INVALID), tf("Could not preserve the dimensions of this object. {}", &[said.as_str()]), vec![DELETE_DIMENSIONS])
             }
         };
         let (mut chosen, mut cancel) = (None, false);
@@ -518,18 +506,17 @@ impl BimApp {
 
     /// A load whose family document was closed before it finished: said in the status bar, nothing loaded anywhere.
     pub(super) fn document_closed(&mut self) {
-        self.status =
-            Status { text: t("The family document was closed before the load finished: nothing was loaded.").to_string(), error: true };
+        self.status = Status { text: t("The object closed before loading finished. Nothing was added.").to_string(), error: true };
     }
 }
 
 /// The dialogs' titles and choices, close to Revit's.
-const EXISTS: &str = msg!("Family Already Exists");
+const EXISTS: &str = msg!("Object Already Exists");
 const OVERWRITE: &str = msg!("Overwrite the existing version");
 const OVERWRITE_VALUES: &str = msg!("Overwrite the existing version and its parameter values");
-const SHARED: &str = msg!("Shared Family Already Loaded");
+const SHARED: &str = msg!("Shared Object Already Loaded");
 const KEEP_PROJECT: &str = msg!("Use the project's version");
-const KEEP_HOST: &str = msg!("Use this family's version");
-const TAKE_FAMILY: &str = msg!("Overwrite it with the version in this family");
+const KEEP_HOST: &str = msg!("Use the version in this object");
+const TAKE_FAMILY: &str = msg!("Replace with the version in this object");
 const INVALID: &str = msg!("Invalid Dimensions");
 const DELETE_DIMENSIONS: &str = msg!("Delete Dimension(s)");

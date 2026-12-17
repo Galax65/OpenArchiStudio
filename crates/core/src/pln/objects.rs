@@ -67,13 +67,18 @@ impl Project<'_> {
                 // Retain a size type without inventing a position.
                 let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
                 if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
-                    let mut shape = Shape { dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
+                    let mut shape = Shape {
+                        source: library::main_guid(db.get(*part)),
+                        dims: json!({"Width":w,"Depth":d,"Height":h}),
+                        ..Shape::default()
+                    };
                     shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
                     self.families.register("generic", "Габарит", shape, None);
                 }
                 continue;
             };
-            let shape = Shape { dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
+            let shape =
+                Shape { source: library::main_guid(db.get(*part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
             let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
             let (category, name) = obj.assemble(span);
             if name == "Габарит" {

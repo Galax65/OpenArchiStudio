@@ -179,7 +179,7 @@ fn dragging_a_labelled_plane_changes_its_parameter_and_a_locked_one_says_the_con
     assert!((width - 1800.0).abs() < 1.0, "Width follows the drag, EQ about the centre: {width}");
     assert!((offset(&h, LEFT) + 900.0).abs() < 1.0, "Left goes out as far, EQ");
     // Family Types' Lock locks it (T21): the drag is refused, "Constraints are not satisfied".
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     assert!(!h.get_by_label("Lock Width").accesskit_node().is_disabled());
     h.get_by_label("Lock Width").click();
     h.run();
@@ -198,7 +198,7 @@ fn dragging_a_labelled_plane_changes_its_parameter_and_a_locked_one_says_the_con
 #[test]
 fn a_type_its_dimensions_cant_hold_asks_and_remove_constraints_takes_the_label_off() {
     let mut h = in_plan(WIDTH);
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Width", "0");
     press(&mut h, "Apply");
     assert!(h.query_by_label("Constraints are not satisfied").is_some());

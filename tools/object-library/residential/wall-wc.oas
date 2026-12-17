@@ -1,0 +1,30 @@
+{
+  "oas":1,
+  "id":"oas.wall-wc",
+  "name":"Wall Hung Toilet",
+  "names":{"en":"Wall Hung Toilet","ru":"Унитаз подвесной","de":"Wand-WC"},
+  "category":"plumbing",
+  "connectors":[
+    {"name":"Flush","domain":"cold","size":32,"at":[0,0,"Height - 75"],"direction":[0,1,0],"kind":"pipe","flow":"in"},
+    {"name":"Waste","domain":"waste","size":100,"at":[0,0,220],"direction":[0,1,0],"kind":"pipe","flow":"out"}
+  ],
+  "inputs":[
+    {"name":"Width","kind":"length","value":370,"input":{"id":"width","role":"width","min":320,"max":480}},
+    {"name":"Depth","kind":"length","value":545,"input":{"id":"depth","role":"depth","min":460,"max":760}},
+    {"name":"Height","kind":"length","value":430,"input":{"id":"height","role":"height","min":385,"max":525}},
+    {"name":"Finish","kind":"material","value":"Porcelain","input":{"id":"finish","role":"finish"}},
+    {"name":"Seat","kind":"material","value":"Porcelain","input":{"id":"seat","labels":{"ru":"Сиденье"}}}
+  ],
+  "variants":{"370 × 545":{},"380 × 625":{"Width":380,"Depth":625}},
+  "body":[
+    {"profile":[["-Width / 2",-80],["Width / 2",-80],["Width / 2",0],["-Width / 2",0]],"from":130,"to":"Height - 38","material":"Finish"},
+    {"profile":[["-Width / 2 + 52","-Depth * 0.65"],["Width / 2 - 52","-Depth * 0.65"],["Width / 2 - 52",-80],["-Width / 2 + 52",-80]],"from":145,"to":"Height - 170","material":"Finish"},
+    {"profile":[["-Width / 2",-80],["-Width / 2","-Depth * 0.72"],["-Width * 0.39","-Depth + 38"],["-Width * 0.15","-Depth"],["Width * 0.15","-Depth"],["Width * 0.39","-Depth + 38"],["Width / 2","-Depth * 0.72"],["Width / 2",-80]],"from":"Height - 170","to":"Height - 38","material":"Finish"},
+    {"profile":[["-Width / 2",-80],["-Width / 2","-Depth * 0.72"],["-Width * 0.39","-Depth + 38"],["-Width * 0.15","-Depth"],["Width * 0.15","-Depth"],["Width * 0.39","-Depth + 38"],["Width / 2","-Depth * 0.72"],["Width / 2",-80]],"from":"Height - 38","to":"Height","material":"Seat"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2",-80],["Width / 2",-80],["Width / 2",0],["-Width / 2",0],["-Width / 2",-80]]},
+    {"line":[["-Width / 2",-80],["-Width / 2","-Depth * 0.72"],["-Width * 0.39","-Depth + 38"],["-Width * 0.15","-Depth"],["Width * 0.15","-Depth"],["Width * 0.39","-Depth + 38"],["Width / 2","-Depth * 0.72"],["Width / 2",-80],["-Width / 2",-80]]},
+    {"arc":{"centre":[0,"-Depth / 2 - 45"],"radius":"Width * 0.31","from":0,"to":360}}
+  ]
+}

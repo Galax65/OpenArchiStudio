@@ -68,7 +68,7 @@ fn a_window_with_no_reader_says_why_a_revit_file_is_not_opened_and_nothing_chang
     let before = Arc::clone(&app.session.model);
     assert!(!app.open_path(PathBuf::from("/a/House.rvt")));
     let why = said(&app);
-    assert!(why.contains("House.rvt") && why.contains("without Revit support"), "{why}");
+    assert!(why.contains("House.rvt") && why.contains("with RVT support (--features rvt)"), "{why}");
     assert!(!app.importing() && Arc::ptr_eq(&app.session.model, &before));
 }
 
@@ -225,7 +225,7 @@ fn a_revit_file_named_at_the_start_is_read_once_the_window_is_up() {
 fn a_revit_file_named_at_the_start_of_a_build_with_no_reader_says_why() {
     let mut app = App::start(&Start { source: Source::File(PathBuf::from("/a/House.rvt")), profile: Profile::OpenArchiStudio });
     assert!(app.poll_revit());
-    assert!(said(&app).contains("without Revit support"));
+    assert!(said(&app).contains("with RVT support (--features rvt)"));
     assert!(!app.importing());
 }
 
@@ -235,7 +235,7 @@ fn family_file(name: &str) -> PathBuf {
     let mut maker = App::sample();
     assert!(maker.new_family(Category::Furniture));
     let id = maker.families.active.expect("a document");
-    let path = dir.join("Table.bimf");
+    let path = dir.join("Table.oas");
     assert!(maker.save_family_to(id, path.clone()), "{:?}", maker.message);
     path
 }
@@ -290,7 +290,7 @@ fn the_start_dialogs_open_takes_a_revit_file_and_a_family_as_the_window_does() {
     let mut bare = App::sample();
     bare.open_start();
     assert!(!bare.start_open(Path::new("/a/House.rvt")));
-    assert!(bare.dialogs.start.as_ref().and_then(|d| d.error.as_deref()).is_some_and(|e| e.contains("without Revit support")));
+    assert!(bare.dialogs.start.as_ref().and_then(|d| d.error.as_deref()).is_some_and(|e| e.contains("with RVT support (--features rvt)")));
     assert!(bare.message.is_none(), "said in the dialog, not the status bar");
     // A family opens in its document and the dialog closes.
     let path = family_file("start-dialog");

@@ -137,8 +137,8 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
             .on_hover_text(t("On: 1 × 1 at 1:100 becomes 100 × 100 in the model. Off: it stays 1 × 1 in the model."));
         ui.label(t("Text Rotation"));
         let upright = t("Upright").to_string();
-        let rotates = t("Rotate with Family").to_string();
-        let follow = t("Follow Family").to_string();
+        let rotates = t("Rotate with Object").to_string();
+        let follow = t("Follow Object").to_string();
         let mut picked = if o.text_upright {
             upright.clone()
         } else if o.text_rotates {
@@ -163,7 +163,7 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
     // Allowed off without Work Plane-Based too, as agreed: a wall-hosted family has it. An annotation family has no
     // sloped host to stay upright on, so it is shown greyed.
     tick(ui, ALWAYS_VERTICAL, &mut o.always_vertical, !category.is_paper())
-        .on_disabled_hover_text(t("An annotation family is 2D: it has no sloped host to stay upright on."));
+        .on_disabled_hover_text(t("An annotation is flat and has no sloped host."));
     tick(ui, CUT_WITH_VOIDS, &mut o.cut_with_voids_when_loaded, true);
     tick(ui, SHARED, &mut o.shared, true);
     let mut on = o.room_calculation_point.is_some();

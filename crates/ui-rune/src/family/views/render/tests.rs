@@ -14,7 +14,7 @@ use crate::family::{DocId, FamilyDoc};
 
 fn request(category: Category, which: Which) -> Request {
     let base = Session::new();
-    let doc = FamilyDoc::blank(DocId(1), &base.model, category, "Family1").expect("a document");
+    let doc = FamilyDoc::blank(DocId(1), &base.model, category, "Object 1").expect("a document");
     Request {
         model: Arc::clone(doc.model()),
         name: doc.name(),

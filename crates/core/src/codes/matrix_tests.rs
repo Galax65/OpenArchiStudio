@@ -3298,7 +3298,7 @@ mod unreadable_method_contract_review {
         let marker = "review-bad-method-json-marker";
         replace(&mut s, "Broken review CEMIG", "building_demand", "factor", json!(marker));
         let path = legacy_file(&mut s, "open-review-json-limits");
-        let original = std::fs::read_to_string(&path).unwrap();
+        let original = crate::project_file::unpack(std::fs::read(&path).unwrap(), 64 << 20).unwrap();
         let depth = format!("{}0{}", "[".repeat(150), "]".repeat(150));
         for (value, diagnostic) in [("1e9999", "number out of range"), (&depth, "recursion limit exceeded")] {
             let text = original.replace(&format!("\"{marker}\""), value);

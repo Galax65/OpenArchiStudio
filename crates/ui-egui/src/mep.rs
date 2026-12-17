@@ -204,7 +204,7 @@ impl BimApp {
         });
         panel(ui, msg!("Symbols"), |ui| {
             let tip = msg!(
-                "Load IEC 60617 Symbols: IEC 60617's plan symbols, as the Belgian AREI/RGIE prints them (Table 2.23), as families named in the project's language; loading them again changes nothing"
+                "Load IEC 60617 plan symbols from AREI/RGIE table 2.23. Objects use the project language and only missing entries are added."
             );
             if big_button(ui, Icon::LoadFamily, "Load IEC 60617 Symbols", false, tip).clicked() {
                 self.run("symbol_set", serde_json::json!({"set": "iec60617"}));

@@ -77,7 +77,7 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
         )
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Office.bimf");
+    let path = dir.path().join("Office.oas");
     maker.execute("family", &json!({"name": "Office", "save": path.to_string_lossy()})).unwrap();
     // Loaded into the project, and put on a new sheet.
     h.state_mut().load_family_file(&path);

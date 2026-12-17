@@ -45,8 +45,11 @@ fn each_type_of_a_title_block_is_a_paper_its_sheet_width_by_its_sheet_height() {
 fn a_title_blocks_paper_is_checked() {
     let mut s = Session::new();
     let refused = |s: &mut Session, p: Value| s.execute("family", &p).unwrap_err();
-    let e = refused(&mut s, title_block(json!({"Tiny": {SHEET_WIDTH: 50}}), json!({})));
-    assert!(e.contains("Tiny") && e.contains(SHEET_WIDTH) && e.contains("100"), "a side less than a sheet takes: {e}");
+    let e = refused(&mut s, title_block(json!({"Tiny": {SHEET_WIDTH: crate::model::MIN_PAPER - 1.0}}), json!({})));
+    assert!(
+        e.contains("Tiny") && e.contains(SHEET_WIDTH) && e.contains(&crate::model::MIN_PAPER.to_string()),
+        "a side less than a sheet takes: {e}"
+    );
     let e = refused(&mut s, title_block(json!({"Big": {SHEET_HEIGHT: 20000}}), json!({})));
     assert!(e.contains(SHEET_HEIGHT), "a side past the longest a sheet takes: {e}");
     // Without its Sheet Width it has no paper.

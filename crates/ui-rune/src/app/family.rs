@@ -1,6 +1,6 @@
 //! The Family Editor's slice of `App` (the documents are `App::families`, the pure part `family/`, the window `ui/family/`): opening a
 //! family (`open.rs`: Edit Family, New Family, Open Family), saving and loading it (`load.rs`: Save, Save As, Add to Favorites, Load into
-//! Project with "Family Already Exists", closing and its question) and the document's own keys (`keys.rs`). A child of `app`, so it
+//! Project with "Object Already Exists", closing and its question) and the document's own keys (`keys.rs`). A child of `app`, so it
 //! reaches the private handlers (`run`, `exec`).
 
 use rune::Tx;

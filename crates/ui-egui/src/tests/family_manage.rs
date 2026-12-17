@@ -93,7 +93,7 @@ fn purge_unused_in_a_family_with_nothing_unused_says_so() {
     let (mut h, _) = open(&script, "Shelf");
     manage(&mut h);
     press(&mut h, "Purge Unused");
-    assert!(h.query_by_label_contains("Nothing in the family is unused").is_some());
+    assert!(h.query_by_label_contains("This object uses all its parameters and details.").is_some());
 }
 
 #[test]

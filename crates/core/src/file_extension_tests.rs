@@ -1,4 +1,4 @@
-//! A project is an `.arch` and its backup a `.bimb`, a template a `.bimt` and a family a `.bimf`; the `.bimc` and
+//! A project is an `.arch` and its backup a `.bimb`, a template a `.bimt` and an object an `.oas`; the `.bimc` and
 //! `.autosave.bimcraft` of earlier versions are still read and still found, and opening one never rewrites it (discussion 310).
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -31,9 +31,9 @@ fn found(worker: &mut Worker, project: Option<PathBuf>) -> Vec<Backup> {
 
 #[test]
 fn a_project_saves_as_arch_and_the_names_say_what_each_extension_is() {
-    assert_eq!((files::PROJECT, files::BACKUP, files::TEMPLATE, files::FAMILY), ("arch", "bimb", "bimt", "bimf"));
+    assert_eq!((files::PROJECT, files::BACKUP, files::TEMPLATE, files::FAMILY), ("arch", "bimb", "bimt", "oas"));
     assert_eq!(files::file_name("House", files::PROJECT), "House.arch");
-    assert_eq!(files::file_name("A/B\\C", files::FAMILY), "A-B-C.bimf", "a name has no path in it");
+    assert_eq!(files::file_name("A/B\\C", files::FAMILY), "A-B-C.oas", "a name has no path in it");
     for e in ["arch", "bimt", "bimb", "bimc", "bimcraft", "revcraft", "ARCH", "BimC"] {
         assert!(files::is_project(Path::new(&format!("/x/a.{e}"))), "{e}");
     }
@@ -48,8 +48,9 @@ fn a_project_saves_as_arch_and_the_names_say_what_each_extension_is() {
     assert_eq!(named("/x/plan.bimt", &files::SAVED), PathBuf::from("/x/plan.bimt"));
     assert_eq!(named("/x/plan.png", &["ifc"]), PathBuf::from("/x/plan.ifc"));
     assert_eq!(named("/x/plan", &[]), PathBuf::from("/x/plan"), "nothing offered, nothing added");
-    // Only a `.bimf` is known for a family at sight: a `.json` may be anything, and one that was a project opens as one.
-    assert_eq!(files::FAMILIES, ["bimf", "json"]);
+    // An `.oas` or `.bimf` is known for a family at sight: a `.json` may be anything, and one that was a project opens as one.
+    assert_eq!(files::FAMILIES, ["oas", "bimf", "json"]);
+    assert!(files::is_family(Path::new("/x/a.OAS")));
     assert!(files::is_family(Path::new("/x/a.bimf")) && files::is_family(Path::new("/x/a.BIMF")));
     assert!(!files::is_family(Path::new("/x/a.json")) && !files::is_family(Path::new("/x/a.arch")));
 }
@@ -75,10 +76,13 @@ fn every_project_extension_saves_and_opens_and_an_old_file_is_left_as_it_was() {
     let mut s = Session::new();
     s.execute("wall", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
     let text = s.model.to_json().unwrap();
+    let compact = s.model.to_archive_json().unwrap();
+    assert!(compact.contains("\"catalog_refs\""));
     for ext in ["arch", "bimt"] {
         let path = dir.join(format!("house.{ext}"));
         s.execute("save", &json!({"path": path})).unwrap();
-        assert_eq!(crate::project_file::read_to_string(&path).unwrap(), text, "{ext}");
+        let disk = crate::project_file::read_to_string(&path).unwrap();
+        assert_eq!(&disk, if ext == "arch" { &compact } else { &text }, "{ext}");
         let mut opened = Session::new();
         opened.execute("open", &json!({"path": path})).unwrap();
         assert_eq!(opened.model.to_json().unwrap(), text, "{ext}");

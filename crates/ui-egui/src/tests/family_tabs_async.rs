@@ -4,7 +4,7 @@
 use super::*;
 use crate::editor::tabs::{DocId, Then};
 
-const EXISTS: &str = "Family Already Exists";
+const EXISTS: &str = "Object Already Exists";
 const VERSION: &str = "Overwrite the existing version";
 const VALUES: &str = "Overwrite the existing version and its parameter values";
 
@@ -54,7 +54,7 @@ fn unsaved(h: &Harness<BimApp>, id: DocId) -> bool {
 
 /// The family document's name typed in Properties.
 fn rename(h: &mut Harness<BimApp>, name: &str) {
-    type_into(h, "Family name", name);
+    type_into(h, "Object name", name);
     key(h, Key::Enter);
 }
 
@@ -63,8 +63,8 @@ fn load_family_answered_after_a_tab_switch_nests_into_the_document_that_asked() 
     let dir = tempfile::tempdir().unwrap();
     let file = stool(dir.path(), "Stool.json", 400);
     let (mut h, box_id, crate_id) = two_documents();
-    press(&mut h, "Insert");
-    press(&mut h, "Load Family");
+    object_insert_tab(&mut h);
+    press(&mut h, "Load Object");
     press(&mut h, "Crate - {3D}");
     assert_eq!(h.state().active_doc(), Some(crate_id));
     answer(&mut h, &file);
@@ -80,10 +80,10 @@ fn save_family_answered_after_a_tab_switch_marks_the_document_that_saved_clean()
     let (mut h, box_id, crate_id) = two_documents();
     rename(&mut h, "Box S");
     assert!(unsaved(&h, box_id));
-    press(&mut h, "Insert");
-    press(&mut h, "Save Family");
+    object_insert_tab(&mut h);
+    press(&mut h, "Save Object");
     press(&mut h, "Crate - {3D}");
-    let file = dir.path().join("Box S.json");
+    let file = dir.path().join("Box S.oas");
     answer(&mut h, &file);
     assert!(file.exists(), "Box's file written");
     assert!(!unsaved(&h, box_id), "Box is saved");
@@ -99,9 +99,9 @@ fn save_family_with_no_tab_switch_marks_the_document_clean() {
     let dir = tempfile::tempdir().unwrap();
     let (mut h, box_id, crate_id) = two_documents();
     rename(&mut h, "Box T");
-    press(&mut h, "Insert");
-    press(&mut h, "Save Family");
-    let file = dir.path().join("Box T.json");
+    object_insert_tab(&mut h);
+    press(&mut h, "Save Object");
+    let file = dir.path().join("Box T.oas");
     answer(&mut h, &file);
     assert!(file.exists());
     assert!(!unsaved(&h, box_id));
@@ -118,8 +118,8 @@ fn family_already_exists_answered_after_a_tab_switch_nests_into_the_document_tha
     h.run();
     assert_eq!(nested_names(&h, box_id), ["Stool"]);
     // Loaded again, defined otherwise: Box asks; Crate's tab comes forward before the answer.
-    press(&mut h, "Insert");
-    press(&mut h, "Load Family");
+    object_insert_tab(&mut h);
+    press(&mut h, "Load Object");
     answer(&mut h, &second);
     assert!(h.query_by_label(EXISTS).is_some(), "Box asks");
     h.state_mut().activate_doc(crate_id);
@@ -139,7 +139,7 @@ fn family_already_exists_answered_after_a_tab_switch_nests_into_the_document_tha
 fn family_already_exists_answered_after_a_tab_switch_loads_the_document_that_asked() {
     let (mut h, box_id, crate_id) = two_documents();
     // A parameter added: the project's Box is defined otherwise.
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Depth");
     press_near(&mut h, "OK", "Name:");
@@ -165,8 +165,8 @@ fn a_document_closed_before_the_answer_leaves_the_other_as_it_was() {
     let (first, second) = (stool(dir.path(), "Stool.json", 400), stool(dir.path(), "Stool 2.json", 900));
     // Load Family's dialog answered once Box is closed.
     let (mut h, box_id, crate_id) = two_documents();
-    press(&mut h, "Insert");
-    press(&mut h, "Load Family");
+    object_insert_tab(&mut h);
+    press(&mut h, "Load Object");
     h.state_mut().ask_close_family(box_id, Then::Nothing);
     h.run();
     assert!(h.state().doc(box_id).is_none(), "Box closed");
@@ -179,12 +179,12 @@ fn a_document_closed_before_the_answer_leaves_the_other_as_it_was() {
     // Save Family's dialog answered once Box is closed: the file is written, Crate untouched.
     let (mut h, box_id, crate_id) = two_documents();
     rename(&mut h, "Box U");
-    press(&mut h, "Insert");
-    press(&mut h, "Save Family");
+    object_insert_tab(&mut h);
+    press(&mut h, "Save Object");
     h.state_mut().close_family_document(box_id);
     h.run();
     press(&mut h, "Crate - {3D}");
-    let file = dir.path().join("Box U.json");
+    let file = dir.path().join("Box U.oas");
     answer(&mut h, &file);
     assert!(file.exists());
     assert!(!unsaved(&h, crate_id));
@@ -192,8 +192,8 @@ fn a_document_closed_before_the_answer_leaves_the_other_as_it_was() {
     let (mut h, box_id, crate_id) = two_documents();
     h.state_mut().nest_family_file(box_id, &first);
     h.run();
-    press(&mut h, "Insert");
-    press(&mut h, "Load Family");
+    object_insert_tab(&mut h);
+    press(&mut h, "Load Object");
     answer(&mut h, &second);
     assert!(h.query_by_label(EXISTS).is_some());
     h.state_mut().close_family_document(box_id);
@@ -240,7 +240,7 @@ fn save_on_a_family_tab_saves_the_family_and_never_the_project() {
     let (mut h, project, held) = saved_project_and_a_changed_family(dir.path(), "Box Q");
     let doc = h.state().active_doc().unwrap();
     press(&mut h, "Save");
-    let file = dir.path().join("Box Q.json");
+    let file = dir.path().join("Box Q.oas");
     answer(&mut h, &file);
     assert_eq!(name_in(&file), "Box Q", "the family's file written");
     assert!(!unsaved(&h, doc), "the document is clean");
@@ -257,7 +257,7 @@ fn save_on_a_family_tab_saves_the_family_and_never_the_project() {
     rename(&mut h, "Box S");
     let keys = |h: &Harness<BimApp>, m| h.ctx.format_shortcut(&egui::KeyboardShortcut::new(m, Key::S));
     press(&mut h, "File");
-    let item = format!("Save Family {}", keys(&h, Modifiers::COMMAND));
+    let item = format!("Save Object {}", keys(&h, Modifiers::COMMAND));
     press(&mut h, &item);
     assert!(no_dialog_begun());
     assert_eq!(name_in(&file), "Box S");
@@ -265,9 +265,9 @@ fn save_on_a_family_tab_saves_the_family_and_never_the_project() {
     // File > Save Family As…: asked, always.
     rename(&mut h, "Box T");
     press(&mut h, "File");
-    let item = format!("Save Family As… {}", keys(&h, Modifiers::COMMAND | Modifiers::SHIFT));
+    let item = format!("Save Object As… {}", keys(&h, Modifiers::COMMAND | Modifiers::SHIFT));
     press(&mut h, &item);
-    let other = dir.path().join("Box T.json");
+    let other = dir.path().join("Box T.oas");
     answer(&mut h, &other);
     assert_eq!(name_in(&other), "Box T");
     assert_eq!(name_in(&file), "Box S", "the first file left as it was");
@@ -283,7 +283,7 @@ fn ctrl_s_on_a_family_tab_saves_the_family_and_never_the_project() {
     let doc = h.state().active_doc().unwrap();
     h.key_press_modifiers(Modifiers::COMMAND, Key::S);
     h.run();
-    let file = dir.path().join("Box K.json");
+    let file = dir.path().join("Box K.oas");
     answer(&mut h, &file);
     assert_eq!(name_in(&file), "Box K");
     assert!(!unsaved(&h, doc));
@@ -299,7 +299,7 @@ fn ctrl_s_on_a_family_tab_saves_the_family_and_never_the_project() {
     // Ctrl+Shift+S asks.
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
     h.run();
-    let other = dir.path().join("Box M.json");
+    let other = dir.path().join("Box M.oas");
     answer(&mut h, &other);
     // Saved as another file, the family takes its name, as Revit's.
     assert_eq!(name_in(&other), "Box M");
@@ -310,7 +310,7 @@ fn ctrl_s_on_a_family_tab_saves_the_family_and_never_the_project() {
 }
 
 #[test]
-fn a_family_opened_from_a_file_saves_there_without_asking() {
+fn an_imported_object_is_saved_as_oas_and_the_original_is_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let file = stool(dir.path(), "Stool.json", 400);
     let mut h = app(BOX);
@@ -323,8 +323,10 @@ fn a_family_opened_from_a_file_saves_there_without_asking() {
     assert!(unsaved(&h, doc));
     h.key_press_modifiers(Modifiers::COMMAND, Key::S);
     h.run();
-    assert!(no_dialog_begun(), "nothing asked");
-    assert_eq!(name_in(&file), "Stool B");
+    let copy = dir.path().join("Stool B.oas");
+    answer(&mut h, &copy);
+    assert_eq!(name_in(&file), "Stool");
+    assert_eq!(name_in(&copy), "Stool B");
     assert!(!unsaved(&h, doc));
     assert!(h.state().session.path.is_none(), "the project never saved");
 }
@@ -354,11 +356,11 @@ fn save_on_a_project_tab_still_saves_the_project() {
 #[test]
 fn a_family_saved_as_a_file_of_another_name_takes_the_files_name() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut h, _project, _held) = saved_project_and_a_changed_family(dir.path(), "Family1");
+    let (mut h, _project, _held) = saved_project_and_a_changed_family(dir.path(), "Object 1");
     let doc = h.state().active_doc().unwrap();
     press(&mut h, "Save");
     // Saved as Office: the document and the file it wrote are Office, as Revit names a family after its file.
-    let file = dir.path().join("Office.bimf");
+    let file = dir.path().join("Office.oas");
     answer(&mut h, &file);
     assert_eq!(name_in(&file), "Office", "the family's file written");
     assert_eq!(h.state().active_family().map(|ed| ed.title().to_string()).as_deref(), Some("Office"));

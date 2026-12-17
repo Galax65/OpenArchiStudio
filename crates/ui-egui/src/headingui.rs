@@ -82,7 +82,7 @@ pub(crate) fn family_rows(
         .chain(m.families.iter().filter(|(_, f)| f.is_annotation()).map(|(n, _)| n.clone()))
         .collect();
     let mut picked = family.as_ref().map_or_else(|| t("None").to_string(), |f| f.family.clone());
-    tb.pick(t("Heading Family"), &mut picked, &families);
+    tb.pick(t("Heading Object"), &mut picked, &families);
     if picked == t("None") {
         *family = None;
     } else if family.as_ref().is_none_or(|f| f.family != picked) {
@@ -107,11 +107,11 @@ pub(crate) fn family_rows(
             ty = found.types.keys().next().cloned().unwrap_or_default();
         }
         let types: Vec<String> = found.types.keys().cloned().collect();
-        tb.pick(t("Family Type"), &mut ty, &types);
+        tb.pick(t("Variant"), &mut ty, &types);
         if let Some(f) = family {
             f.type_name = Some(ty);
-            tb.drag(t("Family Offset X"), DragValue::new(&mut f.offset[0]).range(-1000.0..=1000.0).speed(0.1).suffix(" mm"));
-            tb.drag(t("Family Offset Y"), DragValue::new(&mut f.offset[1]).range(-1000.0..=1000.0).speed(0.1).suffix(" mm"));
+            tb.drag(t("Object Offset X"), DragValue::new(&mut f.offset[0]).range(-1000.0..=1000.0).speed(0.1).suffix(" mm"));
+            tb.drag(t("Object Offset Y"), DragValue::new(&mut f.offset[1]).range(-1000.0..=1000.0).speed(0.1).suffix(" mm"));
         }
         let text_parameters: Vec<String> =
             found.parameters.iter().filter(|p| p.instance && p.kind.text()).map(|p| p.name.clone()).collect();
@@ -156,6 +156,6 @@ pub(crate) fn text_rows(tb: &mut Table, h: &mut Heading, kind: HeadingKind) {
 
 /// A level's, spot's or elevation's one heading: its family (enabled or greyed) and its text.
 pub(crate) fn heading_rows(tb: &mut Table, m: &Model, h: &mut Heading, kind: HeadingKind, family_enabled: bool) {
-    family_rows(tb, m, msg!("Heading Family"), msg!("Parameter Links"), &mut h.family, kind, family_enabled);
+    family_rows(tb, m, msg!("Heading Object"), msg!("Parameter Links"), &mut h.family, kind, family_enabled);
     text_rows(tb, h, kind);
 }

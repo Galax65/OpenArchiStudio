@@ -1,0 +1,273 @@
+//! A PLN used as a selection filter for a separate, local object library.
+//! A record link is only a candidate, never approval to replace model geometry.
+use super::*;
+use crate::engine::ObjectReader;
+use std::path::PathBuf;
+
+// AC27 part records contain the main ID at byte 51. The GUID fields
+// have the same mixed-endian layout as the external GSM header.
+fn guid(data: Data<'_>, at: usize) -> Option<String> {
+    let mut b: [u8; 16] = data.bytes(at, 16).ok()?.try_into().ok()?;
+    if b == [0; 16] {
+        return None;
+    }
+    b[..4].reverse();
+    b[4..6].reverse();
+    b[6..8].reverse();
+    let raw = format!("{:032x}", u128::from_be_bytes(b));
+    Some(format!("{}-{}-{}-{}-{}", &raw[..8], &raw[8..12], &raw[12..16], &raw[16..20], &raw[20..]))
+}
+
+pub(super) fn main_guid(data: Data<'_>) -> Option<String> {
+    guid(data, 51)
+}
+
+// One library definition can have many physical hosts. Only values shared
+// by every placement of this exact revision can be defaults for the object.
+// Keep the distinct sets for review without duplicating whole wall records.
+#[derive(Default)]
+struct OpeningGroup {
+    common: Option<Value>,
+    profiles: BTreeMap<String, usize>,
+}
+
+impl OpeningGroup {
+    fn record(&mut self, data: Value) {
+        *self.profiles.entry(data.to_string()).or_default() += 1;
+        if let Some(previous) = &mut self.common {
+            if let Some(map) = previous.as_object_mut() {
+                map.retain(|name, value| data.get(name) == Some(value));
+            }
+        } else {
+            self.common = Some(data);
+        }
+    }
+
+    fn details(&self) -> Result<Value> {
+        let mut profiles = Vec::new();
+        for (profile, count) in &self.profiles {
+            let mut item: Value = serde_json::from_str(profile).map_err(|e| e.to_string())?;
+            item["placements"] = json!(count);
+            profiles.push(item);
+        }
+        Ok(json!({"shared":self.common,"profiles":profiles}))
+    }
+}
+
+struct HostIndex {
+    storeys: Option<Storeys>,
+    materials: HashMap<usize, Option<usize>>,
+}
+
+impl HostIndex {
+    fn read(db: &Records, cancelled: &dyn Fn() -> bool) -> Result<Self> {
+        let mut materials = HashMap::new();
+        for &id in db.ids("building") {
+            if cancelled() {
+                return Err("cancelled".into());
+            }
+            let v = db.get(id);
+            if let Ok(start) = v.int(55).map(|n| 59 + 2 * n)
+                && let Ok(index) = v.int(start + 2)
+            {
+                let surface = building_surface(v, start).ok().filter(|s| *s > 0);
+                materials.entry(index).and_modify(|slot| *slot = None).or_insert(surface);
+            }
+        }
+        Ok(Self { storeys: Storeys::read(db).ok(), materials })
+    }
+
+    fn opening(&self, db: &Records, owner: Data<'_>, part: Id, kind: &str) -> Value {
+        let mut data = json!({"kind":kind});
+        if let Ok([width, height]) = owner.point(123)
+            && width > 0.
+            && height > 0.
+        {
+            data["width_mm"] = json!(width);
+            data["height_mm"] = json!(height);
+        }
+        if kind == "door"
+            && let Ok(hand @ 0..=1) = owner.byte(118)
+        {
+            data["flip_hand"] = json!(hand != 0);
+        }
+        if let Ok(params) = Params::load(db, part, kind) {
+            let frame = params.first(&["ifc_liningdepth", "gs_frame_thk"], 0.);
+            if frame > 0. {
+                data["frame_depth_mm"] = json!(frame);
+            }
+        }
+        let Ok(wall) = db.one(owner, "wall") else { return data };
+        if let Ok((thickness, height)) = wall_section(db, wall)
+            && thickness > 0.
+        {
+            data["wall_thickness_mm"] = json!(thickness);
+            data["wall_height_mm"] = json!(height);
+            if let Ok(material) = wall.int(355)
+                && let Some(surface) = self.materials.get(&material)
+            {
+                data["building_material"] = json!(material);
+                if let Some(surface) = surface {
+                    data["base_surface"] = json!(surface);
+                }
+            }
+        }
+        if kind == "window"
+            && let Some(storeys) = &self.storeys
+            && let (Ok(floor), Ok(base)) = (storeys.elevation(db, owner), storeys.elevation(db, wall))
+            && let Ok(sill) = openings::sill(owner, floor, base)
+        {
+            data["sill_mm"] = json!(sill);
+        }
+        data
+    }
+}
+
+/// Inspect selected files. With a project, only referenced object definitions
+/// are returned. The full macro set remains available during conversion.
+pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, cancelled: &dyn Fn() -> bool) -> Result<Value> {
+    if settings.get("pln_openings").is_some() {
+        return Err("opening context comes from the selected project".into());
+    }
+    let mut projects = paths.iter().filter(|p| is_pln(p));
+    let Some(project) = projects.next() else { return reader(paths, settings, cancelled) };
+    if projects.next().is_some() {
+        return Err("select one PLN at a time".into());
+    }
+    let sources = paths.iter().filter(|p| !is_pln(p)).cloned().collect::<Vec<_>>();
+    if cancelled() {
+        return Err("cancelled".into());
+    }
+    let db = records(project, &Progress::new())?;
+    // Release project records before indexing the much larger libraries.
+    let hosts = HostIndex::read(&db, cancelled)?;
+    let mut openings = BTreeMap::<String, OpeningGroup>::new();
+    let mut opening_count = 0usize;
+    let mut with_wall = 0usize;
+    let mut references = BTreeMap::new();
+    let mut missing = BTreeMap::new();
+    let mut total = 0usize;
+    for kind in ["object", "door", "window"] {
+        for &id in db.ids(kind) {
+            if cancelled() {
+                return Err("cancelled".into());
+            }
+            let owner = db.get(id);
+            if kind == "object" && ["master", "marker", "stair"].iter().any(|k| !db.many(owner, k).is_empty()) {
+                continue;
+            }
+            let parts = db.many(owner, "part");
+            total += 1;
+            let [part] = parts.as_slice() else {
+                *missing.entry(format!("{kind}.no_unique_part")).or_insert(0usize) += 1;
+                continue;
+            };
+            let source = db.get(*part);
+            let Some(main) = main_guid(source) else {
+                *missing.entry(format!("{kind}.no_guid")).or_insert(0usize) += 1;
+                continue;
+            };
+            let revision = guid(source, 67).unwrap_or_default();
+            if kind != "object" {
+                opening_count += 1;
+                let data = hosts.opening(&db, owner, *part, kind);
+                with_wall += usize::from(data.get("wall_thickness_mm").is_some());
+                openings.entry(format!("{main}/{revision}")).or_default().record(data);
+            }
+            *references.entry((main, revision, kind)).or_insert(0usize) += 1;
+        }
+    }
+    drop(hosts);
+    drop(db);
+    let mut filter = settings.clone();
+    if !(filter.is_null() || filter.is_object()) || filter.get("guids").is_some() {
+        return Err("use settings.guids only without a PLN selection".into());
+    }
+    filter["guids"] = json!(references.keys().map(|(id, _, _)| id).collect::<std::collections::BTreeSet<_>>());
+    if !openings.is_empty() {
+        let contexts = openings.iter().filter(|(k, _)| !k.ends_with('/')).map(|(k, v)| (k, &v.common)).collect::<BTreeMap<_, _>>();
+        filter["pln_openings"] = json!(contexts);
+    }
+    let mut report = if sources.is_empty() { json!({"entries":[]}) } else { reader(&sources, &filter, cancelled)? };
+    let rows = report["entries"].as_array_mut().ok_or("missing entries")?;
+    let mut known = HashMap::<String, Vec<usize>>::new();
+    for (i, row) in rows.iter().enumerate() {
+        if row["status"] != "dependency"
+            && let Some(s) = row["guid"].as_str().filter(|s| s.len() == 36)
+        {
+            known.entry(s.to_ascii_lowercase()).or_default().push(i);
+        }
+    }
+    let mut used = BTreeMap::<usize, (usize, usize)>::new();
+    let mut matched = 0usize;
+    let mut exact = 0usize;
+    for ((main, revision, kind), count) in references {
+        if cancelled() {
+            return Err("cancelled".into());
+        }
+        let candidates = known.get(&main).map_or(&[][..], Vec::as_slice);
+        let revisions = candidates
+            .iter()
+            .copied()
+            .filter(|&i| !revision.is_empty() && rows[i]["revision"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(&revision)))
+            .take(2)
+            .collect::<Vec<_>>();
+        if let [i] = revisions.as_slice() {
+            used.entry(*i).or_default().0 += count;
+            matched += count;
+            exact += count;
+        } else if let [i] = candidates {
+            used.entry(*i).or_default().1 += count;
+            matched += count;
+        } else {
+            let reason = if candidates.is_empty() { "missing" } else { "ambiguous" };
+            *missing.entry(format!("{kind}.{reason}.{main}")).or_insert(0usize) += count;
+        }
+    }
+    let mut selected = Vec::new();
+    let mut converted = 0usize;
+    for (i, (verified, other)) in used {
+        let mut row = rows[i].take();
+        let count = verified + other;
+        if other > 0 {
+            row["unverified_revisions"] = json!(other);
+            row["issues"]
+                .as_array_mut()
+                .ok_or("missing issues")?
+                .push(json!(format!("PLN revision not confirmed for {other} of {count} placements. Compare the library versions.")));
+            if row["status"] == "converted" {
+                row["status"] = json!("partial");
+            }
+        }
+        if verified > 0
+            && let (Some(id), Some(rev)) = (row["guid"].as_str(), row["revision"].as_str())
+            && let Some(group) = openings.get(&format!("{id}/{rev}").to_ascii_lowercase())
+        {
+            row["opening"] = group.details()?;
+            if group.profiles.len() > 1 {
+                row["issues"]
+                    .as_array_mut()
+                    .ok_or("missing issues")?
+                    .push(json!("Different PLN opening placements. Only shared values are used for preview."));
+                if row["status"] == "converted" {
+                    row["status"] = json!("partial");
+                }
+            }
+        }
+        row["placements"] = json!(count);
+        row["source_placements"] = json!(count);
+        if row["status"] == "converted" {
+            converted += count
+        }
+        selected.push(row);
+    }
+    for (reason, count) in &missing {
+        selected.push(json!({"path":format!("PLN/{reason}"),"status":"unsupported","placements":count,"issues":["No unique external definition. Keep the existing project geometry."]}));
+    }
+    *rows = selected;
+    report["project"] = json!({"placements":total,"linked":matched,"exact_revisions":exact,"converted":converted,"unresolved":missing});
+    if opening_count > 0 {
+        report["project"]["openings"] = json!({"identified":opening_count,"with_wall":with_wall});
+    }
+    Ok(report)
+}

@@ -22,7 +22,7 @@ use crate::family::{DocId, FamilyDoc};
 /// A new piece of furniture: one box of 1000 x 600 x 750, its corners formulas of `Width` and `Depth`.
 fn blank() -> FamilyDoc {
     let base = Session::new();
-    FamilyDoc::blank(DocId(1), &base.model, Category::Furniture, "Family1").expect("a blank family")
+    FamilyDoc::blank(DocId(1), &base.model, Category::Furniture, "Object 1").expect("a blank family")
 }
 
 /// A sketch of `kind` begun on Ref. Level.

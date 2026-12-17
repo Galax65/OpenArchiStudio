@@ -348,6 +348,11 @@ impl Server {
     pub fn new() -> Self {
         let mut session = Session::new();
         session.dwg = crate::dwg_reader();
+        session.object_reader = Some(openarchistudio_objects::read_sources);
+        #[cfg(feature = "archicad")]
+        {
+            session.object_sources = Some(openarchistudio_objects::discover);
+        }
         crate::dwg_writer(&mut session);
         let plugins = crate::load_plugins(&mut session);
         let seen = plugins.log().len();

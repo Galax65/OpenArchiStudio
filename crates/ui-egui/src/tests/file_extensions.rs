@@ -1,4 +1,4 @@
-//! Discussion 310: a project is saved as `.arch` (a typed `.bimt` kept), a family is a `.bimf`, and what was
+//! Discussion 310: a project is saved as `.arch` (a typed `.bimt` kept), an object is an `.oas`, and what was
 //! written under the old names (`.bimc`, a family's `.json`) still opens, in every way a file opens, and is never rewritten.
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -105,7 +105,7 @@ fn the_open_and_link_dialogs_list_every_project_extension_and_the_family_dialogs
     for e in ["arch", "bimt", "bimc", "ifc"] {
         assert!(link.contains(&e), "Link Model lists .{e}: {link:?}");
     }
-    assert_eq!(files::FAMILIES, ["bimf", "json"], "Save Family offers the first; Load Family and Open Family read both");
+    assert_eq!(files::FAMILIES, ["oas", "bimf", "json"], "Save Object offers the first and all three open");
 }
 
 /// A family file as Save Family writes one, under `name`.
@@ -118,7 +118,13 @@ fn stool(dir: &Path, name: &str) -> PathBuf {
                 "forms": [{"profile": [[0, 0], [400, 0], [400, 400], [0, 400]], "to": 450}]}),
     )
     .unwrap();
-    s.execute("family", &json!({"name": "Stool", "save": path.to_string_lossy()})).unwrap();
+    // An original legacy fixture, independent of the current writer.
+    let mut definition = json!(&s.model.families["Stool"]);
+    definition["name"] = json!("Stool");
+    std::fs::write(&path, serde_json::to_vec(&definition).unwrap()).unwrap();
+    if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("bimf")) {
+        assert!(s.execute("family", &json!({"name":"Stool","save":path})).is_err());
+    }
     path
 }
 

@@ -25,7 +25,7 @@ pub enum Paste {
 impl FamilyDoc {
     /// The family's values for the type previewed: what the core's move, copy and transform are worked out for.
     pub(super) fn tool_values(&self) -> Result<BTreeMap<String, Val>, String> {
-        let f = self.family().ok_or_else(|| t("The document has no family.").to_string())?;
+        let f = self.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
         f.values(&self.preview_type(), &BTreeMap::new())
     }
 
@@ -87,7 +87,7 @@ impl FamilyDoc {
     pub fn tool_component_on(&mut self) -> Result<(), String> {
         let first = self.family().and_then(|f| create::nested_types(f).into_iter().next());
         let Some((family, type_name)) = first else {
-            return Err(t("Component places a family nested in this one: load one first (Load Family).").to_string());
+            return Err(t("Load an object before placing it as a part.").to_string());
         };
         self.tool_in(Hand::Component { family, type_name })
     }

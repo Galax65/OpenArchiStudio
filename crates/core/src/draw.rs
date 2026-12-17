@@ -810,7 +810,10 @@ mod tests {
         let spline = preview(Shape::Spline, &[P2(0.0, 0.0), P2(1000.0, 1000.0)], P2(2000.0, 0.0), &o, None);
         assert_eq!(spline[0].kind(), "spline");
         assert!(Shape::ALL.iter().all(|s| !s.label().is_empty()));
-        assert_eq!(Shape::ALL.iter().filter(|s| s.for_walls()).count(), 11);
+        assert_eq!(
+            Shape::ALL.iter().filter(|s| !s.for_walls()).copied().collect::<Vec<_>>(),
+            [Shape::Spline, Shape::FitSpline, Shape::Ellipse, Shape::PartialEllipse, Shape::Polyline]
+        );
         assert_eq!(Shape::ALL.iter().filter(|s| !s.for_lines()).collect::<Vec<_>>(), [&Shape::PickFaces]);
     }
 

@@ -12,6 +12,9 @@ use crate::model::{Element, Id, Model};
 pub use crate::commands::read_project;
 
 pub type Run = fn(&mut Session, &Value) -> Result<Value, String>;
+/// Optional source reader installed by the host. It cannot change a session.
+pub type ObjectSources = fn(Option<u16>) -> Result<Value, String>;
+pub type ObjectReader = fn(&[std::path::PathBuf], &Value, &dyn Fn() -> bool) -> Result<Value, String>;
 
 /// How a command from outside the binary runs: a plugin's function, which needs the instance it lives in.
 /// The core knows nothing of WASM; it only keeps the closure a plugin crate hands it.
@@ -182,6 +185,8 @@ pub struct Session {
     pub model: Arc<Model>,
     /// Where the model was opened from or last saved to.
     pub path: Option<PathBuf>,
+    /// Original project retained across edits until the upgraded copy has been saved.
+    pub migration_source: Option<PathBuf>,
     /// The model as it was last opened, created or saved to a project file; a new project starts with its empty model here.
     /// `None` when the model is not what any file holds (a recovered snapshot, [`Session::mark_unsaved`]), so [`Session::dirty`]
     /// stays true.
@@ -204,6 +209,8 @@ pub struct Session {
     dropped: usize,
     /// What reads a DWG drawing, when the app has one (`cad::DwgReader`); none says to save it as DXF.
     pub dwg: Option<crate::cad::DwgReader>,
+    pub object_reader: Option<ObjectReader>,
+    pub object_sources: Option<ObjectSources>,
     /// The formats it exports to (`export`): the core's, and any the app registers (the DWG writer, from the DWG bridge).
     pub exports: crate::export::Registry,
     /// What fetches OpenStreetMap and elevation data, when the app has one (`geo::GeoSource`); none says to fetch it elsewhere and
@@ -449,6 +456,7 @@ impl Session {
             saved: Some(Arc::clone(&model)),
             model,
             path: None,
+            migration_source: None,
             layer_context: Default::default(),
             phase: None,
             option: None,
@@ -460,6 +468,8 @@ impl Session {
             resets: 0,
             dropped: 0,
             dwg: None,
+            object_reader: None,
+            object_sources: None,
             exports: crate::export::Registry::default(),
             geo: None,
             external: Vec::new(),
@@ -521,6 +531,7 @@ impl Session {
         self.saved = Some(Arc::clone(&model));
         self.model = model;
         self.path = path;
+        self.migration_source = None;
         (self.phase, self.option, self.demolish) = (None, None, None);
         self.resets += 1;
         self.undo.clear();
@@ -571,6 +582,7 @@ impl Session {
         self.verified = Some(Arc::clone(&model));
         self.model = model;
         self.path = path;
+        self.migration_source = None;
         (self.phase, self.option, self.demolish) = (None, None, None);
         self.resets += 1;
         self.undo.clear();

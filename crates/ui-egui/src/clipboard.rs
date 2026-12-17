@@ -398,7 +398,7 @@ impl BimApp {
         }
         // A family's copy, made since: the clipboard's last copy isn't the project's, so its older one isn't pasted.
         if text.as_deref().is_some_and(openarchistudio_core::family::clipboard::is_family_clipboard) {
-            self.status = Status { text: t("The clipboard holds a family's copy: paste it in a family tab.").into(), error: true };
+            self.status = Status { text: t("Paste this copy in an object tab.").into(), error: true };
             return;
         }
         let text: Option<Arc<str>> = match text {

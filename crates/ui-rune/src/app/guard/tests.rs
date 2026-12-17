@@ -104,13 +104,13 @@ fn a_save_that_fails_does_not_close() {
     assert!(app.dirty());
 }
 
-/// A project with a family `Family1` whose document, open on a type nobody saved or loaded, is behind the project's window.
+/// A project with a family `Object 1` whose document, open on a type nobody saved or loaded, is behind the project's window.
 fn with_changed_family() -> (App, DocId) {
     let mut app = App::sample();
     assert!(app.new_family(Category::Furniture));
     let made = app.families.active.expect("the document shown");
     assert!(app.load_family(made, true), "{:?}", app.message);
-    assert!(app.edit_family("Family1"));
+    assert!(app.edit_family("Object 1"));
     let id = app.families.active.expect("a document");
     app.families.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     app.show_project();

@@ -32,7 +32,7 @@ impl BimApp {
         self.selection = v["components"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
         let left: Vec<String> =
             v["left_out"].as_object().into_iter().flatten().map(|(what, n)| format!("{} {what}", n.as_u64().unwrap_or(0))).collect();
-        let mut text = tf("Brought in {} objects as Generic Model families.", &[&self.selection.len().to_string()]);
+        let mut text = tf("Imported {} generic objects.", &[&self.selection.len().to_string()]);
         if !left.is_empty() {
             text.push(' ');
             text.push_str(&tf("Left out: {}.", &[&left.join(", ")]));

@@ -113,7 +113,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     // New family: a Window, from File > New > Family…, as Revit's.
     new_family_of(&mut h, "Window");
     assert!(h.state().active_family().is_some(), "the family document is open");
-    type_into(&mut h, "Family name", NAME);
+    type_into(&mut h, "Object name", NAME);
     key(&mut h, Key::Enter);
     // The blank window's starter frame (three boxes) goes: this one is drawn.
     assert_eq!(draft(&h).forms.len(), 3);
@@ -245,6 +245,8 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     let values = draft(&h).values(&draft(&h).types.keys().next().unwrap().clone(), &BTreeMap::new()).unwrap();
     assert_eq!(draft(&h).host_voids(&values).unwrap().len(), 1, "after the frame, it cuts the wall");
     assert_eq!(editor(&h).selected_form(), Some(void), "the void made is selected");
+    h.get_by_label("Cuts").scroll_to_me();
+    h.run();
     press(&mut h, "Cuts");
     press_near(&mut h, "Host", "Cuts");
     assert_eq!(draft(&h).forms[void].cuts, Some(openarchistudio_core::family::Cuts::Host));
@@ -253,7 +255,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert_eq!(draft(&h).pieces(&values).unwrap().len(), 1, "and leaves the frame");
     key(&mut h, Key::Escape);
     // Types, in Family Types: the blank's one renamed, two more made, each its Width and Height.
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     press(&mut h, "Rename Type");
     type_into(&mut h, "Name:", TYPES[0].0);
     press_near(&mut h, "OK", "Name:");
@@ -314,7 +316,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     let at = tab(&h, &|s| matches!(s, Sheet::Plan(_)));
     click_at(&mut h, at);
     assert!(h.state().active_family().is_none() && matches!(h.state().sheet, Sheet::Plan(_)), "the project's floor plan");
-    assert!(h.query_by_label("Architecture").is_some() && h.query_by_label("Load into Project").is_none(), "the project's ribbon");
+    assert!(h.query_by_label("Collaborate").is_some() && h.query_by_label("Load into Project").is_none(), "the project's menu");
     let at = tab(&h, &|s| *s == back);
     click_at(&mut h, at);
     assert_eq!(h.state().sheet, back, "back on {}", h.state().view_name(back));
@@ -331,11 +333,10 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert!(matches!(h.state().sheet, Sheet::Plan(_)), "back on the project's floor plan tab it was opened from");
     let loaded = h.state().session.model.families.get(NAME).cloned().expect("loaded");
     assert_eq!((loaded.dimensions.len(), loaded.forms.len(), loaded.types.len()), (drawn.dimensions.len(), 2, 3));
-    // Placed in the south wall, from the Architecture tab's Window, its first type picked in the Type Selector.
+    // Place on the south wall with the first variant selected in the toolbox.
     let wall = find(&h, |e| matches!(e, Element::Wall(w) if w.start == P2(0.0, 0.0)));
     tool(&mut h, "Window");
-    press(&mut h, "Type Selector");
-    press(&mut h, &format!("{NAME}: {}", TYPES[0].0));
+    pick_window_variant(&mut h, TYPES[0].0);
     click(&mut h, P2(4000.0, 0.0));
     let windows = ids(&h, "window");
     assert_eq!(windows.len(), 1, "{}", status(&h));
@@ -348,8 +349,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert_eq!(h.state().selection, [window], "the window selected");
     for (k, (name, w, ht)) in TYPES.iter().enumerate() {
         if k > 0 {
-            press(&mut h, "Type Selector");
-            press(&mut h, &format!("{NAME}: {name}"));
+            pick_window_variant(&mut h, name);
         }
         assert_eq!(field(&h, window, "type"), json!(name));
         built(&h, wall, window, *w, *ht);
@@ -360,12 +360,10 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
         }
     }
     // Back to 1200 x 1500, and a second window of 600 x 600 in the east wall, for the schedule to list.
-    press(&mut h, "Type Selector");
-    press(&mut h, &format!("{NAME}: {}", TYPES[1].0));
+    pick_window_variant(&mut h, TYPES[1].0);
     key(&mut h, Key::Escape);
     tool(&mut h, "Window");
-    press(&mut h, "Type Selector");
-    press(&mut h, &format!("{NAME}: {}", TYPES[2].0));
+    pick_window_variant(&mut h, TYPES[2].0);
     click(&mut h, P2(8000.0, 3000.0));
     key(&mut h, Key::Escape);
     key(&mut h, Key::Escape);
@@ -374,7 +372,11 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     let east = windows.iter().copied().find(|w| *w != window).unwrap();
     // The schedule: View > Schedules > Schedule/Quantities…, Windows; its rows the two windows with their Width and Height.
     press(&mut h, "View");
-    press(&mut h, "Schedules");
+    h.get_by_label("Schedules").scroll_to_me();
+    h.run();
+    let schedules = h.get_by_label("Schedules").rect().center();
+    h.hover_at(schedules);
+    h.run();
     press(&mut h, "Schedule/Quantities…");
     // The Project Browser stays on Families after the load and shows its Windows group too; the dialog's is drawn last.
     // The categories are listed by name, so Windows is down the dialog's list.
@@ -497,6 +499,15 @@ fn check_ifc(ifc: &str, sizes: &[(f64, f64)]) {
             .collect();
         assert!(quantities.contains(&("Width".into(), *w)) && quantities.contains(&("Height".into(), *ht)), "{quantities:?}");
     }
+}
+
+/// The object library can contain more window variants than fit in the selector.
+fn pick_window_variant(h: &mut Harness<BimApp>, variant: &str) {
+    press(h, "Type Selector");
+    let row = format!("{NAME}: {variant}");
+    h.get_by_label(&row).scroll_to_me();
+    h.run();
+    press(h, &row);
 }
 
 /// The project's plan, the wall's elevation and the 3D view with the window at the type `name`, saved by [`dump`].

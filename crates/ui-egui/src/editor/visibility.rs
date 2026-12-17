@@ -69,7 +69,7 @@ impl FamilyEditor {
         let Some(mut d) = self.views.visibility else { return };
         let symbol = matches!(d.target, Target::Symbol(_));
         let (mut ok, mut cancel, mut default) = (false, false, false);
-        let title = t("Family Element Visibility Settings");
+        let title = t("Element Visibility");
         let r = Modal::new(UiId::new("family-visibility"), title).width(380.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 let v = &mut d.ticked;

@@ -4982,7 +4982,7 @@ impl BimApp {
                 self.open_select_title_block(Some(id));
             }
             if let Some((tb, _)) = model.title_block_on(id)
-                && ui.button(t("Select")).on_hover_text(t("Select the title block: its own parameters and Edit Family")).clicked()
+                && ui.button(t("Select")).on_hover_text(t("Edit the title block or its parameters")).clicked()
             {
                 self.selection = vec![tb];
             }
@@ -5081,7 +5081,7 @@ impl BimApp {
         let mut edit_railing = false;
         let r = Modal::new(UiId::new("type-properties"), title).width(crate::typeprops::WIDTH + side).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                let family = tf("System Family: {}", &[&lang::category(d.category, true)]);
+                let family = tf("System object · {}", &[&lang::category(d.category, true)]);
                 asked = typeprops::head(ui, "type", &family, &names, &d.name, &mut d.naming, true, true);
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 let materials: Vec<String> = model.materials.keys().cloned().collect();

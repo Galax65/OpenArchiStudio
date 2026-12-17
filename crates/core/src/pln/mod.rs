@@ -2,6 +2,8 @@
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
 mod families;
+mod library;
+pub use library::source_report;
 mod objects;
 mod openings;
 mod paper;
@@ -33,7 +35,7 @@ pub(crate) struct Imported {
     pub skipped_drawings: usize,
 }
 
-pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
+fn records(source: &Path, progress: &Progress) -> Result<Records> {
     use std::io::Read;
     progress.check()?;
     progress.stage("Archicad PLN", 0);
@@ -42,8 +44,11 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
     let mut bytes = Vec::new();
     input.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     require(bytes.len() as u64 <= LIMIT, "file exceeds 128 MiB")?;
-    let db = rof::decode(Data(&bytes), &progress)?;
-    drop(bytes);
+    rof::decode(Data(&bytes), progress)
+}
+
+pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
+    let db = records(source, &progress)?;
     let mut project = Project::new(&db, &progress)?;
     if let Some(name) = source.file_stem().and_then(|s| s.to_str()) {
         project.session.model_mut().name = name.to_owned();
@@ -57,7 +62,6 @@ struct Wall {
     id: Value,
     level: usize,
     length: f64,
-    half: f64,
     surface: usize,
 }
 struct Level {
@@ -78,8 +82,32 @@ struct Project<'a> {
     skipped_drawings: usize,
 }
 
-impl<'a> Project<'a> {
-    fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
+/// Read the same straight-wall section for reconstruction and library previews.
+fn wall_section(db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
+    let [x, y, u, w] = v.point(140)?;
+    let [t, other] = v.point(217)?;
+    let [a, b, c, d] = db.one(v, "foot")?.point(55)?;
+    require(t == other && (x == u || y == w) && (t - (c - a).min(d - b)).abs() < 0.0001, "wall extent")?;
+    let h = v.mm(293)?;
+    let height = match db.many(v, "vertical").as_slice() {
+        [] => h,
+        [key] => {
+            let [cut, top] = db.get(*key).point(110)?;
+            h - (top - cut)
+        }
+        _ => return Err("wall constraints".into()),
+    };
+    require(height > 0. && height <= h, "wall height")?;
+    Ok((t, height))
+}
+
+struct Storeys {
+    databases: HashMap<Id, usize>,
+    levels: BTreeMap<usize, Level>,
+}
+
+impl Storeys {
+    fn read(db: &Records) -> Result<Self> {
         let mut databases = HashMap::new();
         let mut levels = BTreeMap::new();
         for &id in db.ids("story") {
@@ -119,6 +147,27 @@ impl<'a> Project<'a> {
                 }
             }
         }
+        Ok(Self { databases, levels })
+    }
+
+    fn elevation(&self, db: &Records, item: Data<'_>) -> Result<f64> {
+        let database = db.link(item, "database")?;
+        self.databases
+            .get(&database)
+            .and_then(|i| self.levels.get(i))
+            .map(|level| level.elevation)
+            .filter(|z| z.is_finite())
+            .ok_or_else(|| "unknown storey elevation".into())
+    }
+}
+
+fn building_surface(v: Data<'_>, start: usize) -> Result<usize> {
+    v.int(start + 57 + 2 * v.int(start + 37)?)
+}
+
+impl<'a> Project<'a> {
+    fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
+        let Storeys { databases, levels } = Storeys::read(db)?;
         let mut session = Session::new();
         for (&i, level) in &levels {
             require(level.elevation.is_finite(), "missing storey elevation")?;
@@ -182,7 +231,7 @@ impl<'a> Project<'a> {
                     self.session.execute("material", &json!({"name":name,"color":color,"transparency":alpha}))?;
                     self.progress.step(1);
                 } else {
-                    let surface = v.int(start + 57 + 2 * v.int(start + 37)?)?;
+                    let surface = building_surface(v, start)?;
                     require(self.materials.insert(index, surface).is_none(), "ambiguous material")?;
                 }
             }
@@ -202,19 +251,7 @@ impl<'a> Project<'a> {
         let (base, dims) = match kind {
             "wall" => {
                 let [x, y, u, w] = v.point(140)?;
-                let [t, other] = v.point(217)?;
-                let [a, b, c, d] = db.one(v, "foot")?.point(55)?;
-                require(t == other && (x == u || y == w) && (t - (c - a).min(d - b)).abs() < 0.0001, "wall extent")?;
-                let h = v.mm(293)?;
-                let height = match db.many(v, "vertical").as_slice() {
-                    [] => h,
-                    [key] => {
-                        let [cut, top] = db.get(*key).point(110)?;
-                        h - (top - cut)
-                    }
-                    _ => return Err("wall constraints".into()),
-                };
-                require(height > 0. && height <= h, "wall height")?;
+                let (t, height) = wall_section(db, v)?;
                 p["location"] = json!("exterior-finish");
                 p["points"] = json!([[u, w], [x, y]]);
                 p["height"] = json!(height);
@@ -286,10 +323,7 @@ impl<'a> Project<'a> {
         let reply = self.session.execute(kind, &p)?;
         if kind == "wall" {
             let [x, y, u, w] = v.point(140)?;
-            self.walls.insert(
-                id,
-                Wall { id: reply["ids"][0].clone(), level: floor, length: (x - u).hypot(y - w), half: dims[0] / 2., surface: base },
-            );
+            self.walls.insert(id, Wall { id: reply["ids"][0].clone(), level: floor, length: (x - u).hypot(y - w), surface: base });
         }
         let surface = if kind == "floor" && v.byte(155)? != 0 { v.int(158)? } else { base };
         if kind == "column" || surface != base {
@@ -300,7 +334,7 @@ impl<'a> Project<'a> {
     }
     fn stair(&mut self, v: Data<'_>, floor: usize) -> Result<()> {
         let count = self.db.many(v, "riser").len();
-        require((4..=256).contains(&count) && count % 2 == 0 && count == self.db.many(v, "tread").len(), "stair runs")?;
+        require((4..=256).contains(&count) && count.is_multiple_of(2) && count == self.db.many(v, "tread").len(), "stair runs")?;
         let n = count / 2;
         let [dx, dy] = v.point(9903)?;
         let (width, step) = (v.mm(10031)?, v.mm(2620)?);

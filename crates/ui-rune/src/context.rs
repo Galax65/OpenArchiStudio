@@ -126,7 +126,7 @@ impl Action {
             Action::CancelGroup => "Cancel Edit Group",
             Action::ExcludeMember => "Exclude",
             Action::RestoreExcluded => "Restore All Excluded",
-            Action::EditFamily => "Edit Family",
+            Action::EditFamily => "Edit Object",
             Action::Duplicate => "Duplicate",
             Action::DuplicateDetailing => "Duplicate with Detailing",
             Action::DuplicateDependent => "Duplicate as Dependent",

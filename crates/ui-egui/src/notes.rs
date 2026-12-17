@@ -598,7 +598,7 @@ impl BimApp {
                 asked = typeprops::head(
                     ui,
                     "text-type",
-                    &tf("System Family: {}", &[t("Text")]),
+                    &tf("System object · {}", &[t("Text")]),
                     &names,
                     &d.name,
                     &mut d.naming,

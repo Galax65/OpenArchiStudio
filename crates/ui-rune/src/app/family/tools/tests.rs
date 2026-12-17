@@ -259,7 +259,7 @@ fn a_family_file_loaded_into_the_document_is_placed_with_component() {
     let mut app = shown();
     let dir = std::env::temp_dir().join(format!("rune-family-app-tools-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
-    let path = dir.join("Chair.bimf");
+    let path = dir.join("Chair.oas");
     let chair = crate::family::FamilyDoc::blank(crate::family::DocId(99), &app.session.model, Category::Furniture, "Chair");
     chair.expect("a chair").save_to(&path).expect("saved");
     assert!(app.family_nest_file(&path), "{:?}", app.message);

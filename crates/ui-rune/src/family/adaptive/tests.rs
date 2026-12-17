@@ -70,7 +70,7 @@ fn close(p: P3, q: P3) -> bool {
 
 fn blank() -> FamilyDoc {
     let base = Session::new();
-    FamilyDoc::blank(DocId(1), &base.model, Category::Generic, "Family1").expect("a blank family")
+    FamilyDoc::blank(DocId(1), &base.model, Category::Generic, "Object 1").expect("a blank family")
 }
 
 #[test]

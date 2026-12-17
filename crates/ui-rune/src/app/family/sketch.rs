@@ -40,7 +40,7 @@ fn missed() -> String {
 /// What Pick Lines finds in a plan or an elevation that sees the plane flat: the nearest edge of another form, reference line or
 /// reference plane, as seen square on to the plane, within `reach` mm of `raw`.
 fn pick_in_view(doc: &FamilyDoc, frame: &Frame, raw: P2, reach: f64) -> Result<Curve, String> {
-    let family = doc.family().ok_or_else(|| t("There is no family.").to_string())?;
+    let family = doc.family().ok_or_else(|| t("No object is available.").to_string())?;
     let skip = doc.sketch.form.as_ref().and_then(|s| s.index);
     let mut best: Option<(f64, P2, P2)> = None;
     let mut squared = false;
@@ -64,7 +64,7 @@ fn pick_in_view(doc: &FamilyDoc, frame: &Frame, raw: P2, reach: f64) -> Result<C
 
 /// What Pick Lines finds in {3D}: the edge that shows nearest canvas point `px`, laid square on to the plane.
 fn pick_in_3d(doc: &FamilyDoc, cam: &Camera, frame: &Frame, px: Pt) -> Result<Curve, String> {
-    let family = doc.family().ok_or_else(|| t("There is no family.").to_string())?;
+    let family = doc.family().ok_or_else(|| t("No object is available.").to_string())?;
     let skip = doc.sketch.form.as_ref().and_then(|s| s.index);
     let at = P2(f64::from(px.0), f64::from(px.1));
     let shown = |p: [f64; 3]| {

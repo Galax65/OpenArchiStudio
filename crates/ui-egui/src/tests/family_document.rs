@@ -25,9 +25,9 @@ fn conventional_family_opens_as_a_document_in_both_profiles() {
         h.run();
         assert!(h.query_by_label("Load into Project").is_some(), "the family document owns the ribbon");
         assert!(h.query_by_label("Load into Project and Close").is_some());
-        assert!(h.query_by_label("Family Category and Parameters").is_some());
-        assert!(h.query_by_label("Family Types").is_some());
-        assert!(h.query_by_label("Close Family").is_some());
+        assert!(h.query_by_label("Object Category and Parameters").is_some());
+        assert!(h.query_by_label("Object Variants").is_some());
+        assert!(h.query_by_label("Close Object").is_some());
     }
 }
 
@@ -37,7 +37,7 @@ fn closing_a_new_family_document_does_not_change_the_project() {
     let before = h.state().session.model.to_json().unwrap();
     h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.state().active_family().is_none());
     assert!(h.state().session.model.to_json().unwrap() == before);
 }
@@ -48,12 +48,12 @@ fn family_draft_history_never_undoes_the_project() {
     let before = h.state().session.model.to_json().unwrap();
     h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
-    type_into(&mut h, "Family name", "Draft");
+    type_into(&mut h, "Object name", "Draft");
     // Commit the text edit's transaction before asking for document Undo.
-    h.get_by_label("Close Family").focus();
+    h.get_by_label("Close Object").focus();
     h.run();
     press(&mut h, "Undo");
-    assert!(h.query_all_by_label("Family1 - {3D}").count() > 0);
+    assert!(h.query_all_by_label("Object 1 - {3D}").count() > 0);
     press(&mut h, "Redo");
     assert!(h.query_all_by_label("Draft - {3D}").count() > 0);
     assert_eq!(h.state().session.model.to_json().unwrap(), before);
@@ -70,26 +70,26 @@ fn equals_associates_a_form_property_and_can_create_and_remove_a_parameter() {
     // The form selected in the Project Browser: its Properties' Extrusion End.
     super::family_views::select_form(&mut h, 1);
     assert_eq!(h.state().active_family().unwrap().selected_form(), Some(0));
-    associate(&mut h, "Associate Family Parameter: Extrusion End");
+    associate(&mut h, "Link Object Parameter · Extrusion End");
     assert!(h.query_by_label("Width").is_some());
     press(&mut h, "Height");
     press(&mut h, "OK");
-    associate(&mut h, "Associate Family Parameter: Extrusion End");
+    associate(&mut h, "Link Object Parameter · Extrusion End");
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Overall height");
     press(&mut h, "OK");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
-    let f = &h.state().session.model.families["Family1"];
+    let f = &h.state().session.model.families["Object 1"];
     assert_eq!(f.forms[0].to, openarchistudio_core::family::Expr::Formula("Overall height".into()));
     assert!(f.parameters.iter().any(|p| p.name == "Overall height" && p.kind == openarchistudio_core::family::Kind::Length));
-    associate(&mut h, "Associate Family Parameter: Extrusion End");
+    associate(&mut h, "Link Object Parameter · Extrusion End");
     press(&mut h, "<None>");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
     // Loaded once already, the project has it otherwise now.
     press(&mut h, "Overwrite the existing version");
-    assert_eq!(h.state().session.model.families["Family1"].forms[0].to, openarchistudio_core::family::Expr::Number(750.));
+    assert_eq!(h.state().session.model.families["Object 1"].forms[0].to, openarchistudio_core::family::Expr::Number(750.));
 }
 
 #[test]
@@ -101,13 +101,13 @@ fn associations_filter_yesno_and_material_and_preserve_the_project_until_load() 
     h.state_mut().edit_family("Associations");
     h.run();
     super::family_views::select_form(&mut h, 1);
-    associate(&mut h, "Associate Family Parameter: Visible");
+    associate(&mut h, "Link Object Parameter · Visible");
     assert!(h.query_by_label("Lit").is_some());
     // Depth is the Options Bar's own, the form being selected; the dialog lists neither parameter.
     assert!(h.query_by_label("Finish").is_none() && h.query_all_by_label("Depth").count() == 1);
     press(&mut h, "Lit");
     press(&mut h, "OK");
-    associate(&mut h, "Associate Family Parameter: Material");
+    associate(&mut h, "Link Object Parameter · Material");
     assert!(h.query_by_label("Finish").is_some());
     assert_eq!(h.query_all_by_label("Lit").count(), 1, "only the Visible row's own, tied to it");
     press(&mut h, "Finish");
@@ -127,6 +127,9 @@ fn loading_an_edited_document_keeps_connectors_reference_geometry_and_symbols() 
     use openarchistudio_core::ids::Guid;
     let mut h = wide("");
     let mut f = h.state().session.model.families.values().find(|f| !f.connectors.is_empty()).unwrap().clone();
+    // This independent copy must not claim the catalog entry's identity.
+    f.library_id = "test.preserved".into();
+    f.localized_names.clear();
     let plane_guid = Guid::from_u128(0xdddddddd_dddd_4ddd_8ddd_dddddddddd11);
     let line_guid = Guid::from_u128(0xdddddddd_dddd_4ddd_8ddd_dddddddddd12);
     let mut plane = f.planes[0].clone();
@@ -158,11 +161,11 @@ fn loading_an_edited_document_keeps_connectors_reference_geometry_and_symbols() 
         map.insert(to.into(), value);
     }
     p["name"] = json!("Preserved");
-    assert!(h.state_mut().run("family", p).is_some());
+    assert!(h.state_mut().run("family", p).is_some(), "{}", h.state().status.text);
     let before = h.state().session.model.families["Preserved"].clone();
     h.state_mut().edit_family("Preserved");
     h.run();
-    type_into(&mut h, "Family name", "Preserved renamed");
+    type_into(&mut h, "Object name", "Preserved renamed");
     press(&mut h, "Load into Project and Close");
     let after = &h.state().session.model.families["Preserved renamed"];
     assert_eq!(after.options_json(), before.options_json());
@@ -180,12 +183,12 @@ fn canceling_family_types_does_not_leave_changes_in_document_history() {
     let mut h = app("");
     h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
-    type_into(&mut h, "Family name", "Draft");
-    press(&mut h, "Family Types");
+    type_into(&mut h, "Object name", "Draft");
+    press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Width", "1200");
     press(&mut h, "Cancel");
     press(&mut h, "Undo");
-    assert!(h.query_all_by_label("Family1 - {3D}").count() > 0, "Cancel does not create a step that reintroduces canceled text");
+    assert!(h.query_all_by_label("Object 1 - {3D}").count() > 0, "Cancel does not create a step that reintroduces canceled text");
 }
 
 #[derive(Clone, Default)]
@@ -268,18 +271,18 @@ fn a_symbols_rows_are_tied_through_the_dialog_adaptive_rows_and_form_visibility_
     press(&mut h, "Arc");
     assert_eq!(h.state().active_family().unwrap().selected_symbol(), Some(0));
     // Its radius tied to Width: greyed, showing what Width comes to.
-    associate(&mut h, "Associate Family Parameter: Symbol Radius 1");
+    associate(&mut h, "Link Object Parameter · Symbol Radius 1");
     press(&mut h, "Width");
     press(&mut h, "OK");
     assert_eq!(h.get_by_label("Symbol Radius 1").value().as_deref(), Some("1000"));
     // Its Visible tied to a new Yes/No parameter, which starts from what the row came to: shown.
-    associate(&mut h, "Associate Family Parameter: Visible");
+    associate(&mut h, "Link Object Parameter · Visible");
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Swing");
     press(&mut h, "OK");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
-    let f = &h.state().session.model.families["Family1"];
+    let f = &h.state().session.model.families["Object 1"];
     let arc = f.symbols[0].arc.as_ref().unwrap();
     assert_eq!(arc.radius, openarchistudio_core::family::Expr::Formula("Width".into()));
     assert_eq!(f.symbols[0].visible, Some(openarchistudio_core::family::Expr::Formula("Swing".into())));
@@ -295,8 +298,8 @@ fn a_load_into_project_refused_stays_said_in_the_document_until_the_draft_change
     h.state_mut().edit_family("Table");
     h.run();
     // Renamed onto another family's name: the project refuses it, and the document says so.
-    type_into(&mut h, "Family name", &other);
-    h.get_by_label("Close Family").focus();
+    type_into(&mut h, "Object name", &other);
+    h.get_by_label("Close Object").focus();
     h.run();
     press(&mut h, "Load into Project");
     let said = |h: &Harness<BimApp>| h.query_all_by_label_contains("already").count();
@@ -309,8 +312,8 @@ fn a_load_into_project_refused_stays_said_in_the_document_until_the_draft_change
     assert_eq!(said(&h), 1, "still said after the view is drawn again");
     assert!(h.state().session.model.families.contains_key("Table"), "the project's family is as it was");
     // Once the draft changes, what was refused is no longer what is there.
-    type_into(&mut h, "Family name", "Dining Table");
-    h.get_by_label("Close Family").focus();
+    type_into(&mut h, "Object name", "Dining Table");
+    h.get_by_label("Close Object").focus();
     h.run();
     assert_eq!(said(&h), 0);
     press(&mut h, "Load into Project");
@@ -411,8 +414,8 @@ fn the_unsaved_mark_is_the_active_documents() {
     h.set_size(vec2(1600., 1000.));
     let marked = |h: &Harness<BimApp>| h.query_by_label("Unsaved changes").is_some();
     let rename = |h: &mut Harness<BimApp>, name: &str| {
-        type_into(h, "Family name", name);
-        h.get_by_label("Close Family").focus();
+        type_into(h, "Object name", name);
+        h.get_by_label("Close Object").focus();
         h.run();
     };
     assert!(!marked(&h), "a clean project");
@@ -423,9 +426,9 @@ fn the_unsaved_mark_is_the_active_documents() {
     assert!(marked(&h), "the family edited");
     assert!(!h.state().dirty(), "the project is untouched");
     // Saved to a file: nothing left unsaved, though the project hasn't taken it.
-    press(&mut h, "Insert");
-    press(&mut h, "Save Family");
-    let file = dir.path().join("Dining Table.json");
+    object_insert_tab(&mut h);
+    press(&mut h, "Save Object");
+    let file = dir.path().join("Dining Table.oas");
     let tx = crate::dialog::BEGUN.with(|b| b.borrow_mut().pop()).expect("a dialog was begun");
     tx.send(Some(vec![file.clone()])).unwrap();
     h.run();
@@ -439,14 +442,14 @@ fn the_unsaved_mark_is_the_active_documents() {
     assert!(h.state().dirty());
     assert!(!marked(&h), "the family loaded");
     // Closed: the project's mark.
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(h.state().active_family().is_none());
     assert!(marked(&h), "the project's changes");
     // Opened again on a changed project: the family's, which has none; closed, the project's again.
     h.state_mut().edit_family("Kitchen Table");
     h.run();
     assert!(!marked(&h), "a family just opened on a changed project");
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     assert!(marked(&h), "the project's changes, after the family");
 }
 
@@ -563,5 +566,5 @@ fn the_forms_tab_shows_a_locked_forms_corners_as_the_type_previewed_flexes_it() 
     assert_eq!(editor(&h).draft_family().unwrap().forms[0].to, openarchistudio_core::family::Expr::Number(150.0));
     // The note wraps inside the palette.
     let note = h.get_by_label_contains("Set by its dimensions and locks").rect();
-    assert!(note.right() <= 300.0, "{note:?}");
+    assert!(note.width() <= 300.0 && note.right() <= 1600., "{note:?}");
 }

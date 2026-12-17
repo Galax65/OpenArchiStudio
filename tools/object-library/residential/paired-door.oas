@@ -1,0 +1,32 @@
+{
+  "oas":1,
+  "id":"oas.paired-door",
+  "name":"Paired Interior Door",
+  "names":{"en":"Paired Interior Door","ru":"Двустворчатая дверь","de":"Zweiflügelige Tür"},
+  "category":"door",
+  "operation":"double-swing",
+  "inputs":[
+    {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","min":1200,"max":2400}},
+    {"name":"Height","kind":"length","value":2100,"input":{"id":"height","role":"height","min":1900,"max":2900}},
+    {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки"}}},
+    {"name":"Thickness","kind":"length","value":44,"input":{"id":"thickness","role":"thickness","min":32,"max":55}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}}
+  ],
+  "variants":{"1500 × 2100":{},"1800 × 2400":{"Width":1800,"Height":2400}},
+  "body":[
+    {"profile":[["-Width / 2","-Wall Thickness / 2"],["-Width / 2 + Frame","-Wall Thickness / 2"],["-Width / 2 + Frame","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":0,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["Width / 2 - Frame","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["Width / 2 - Frame","Wall Thickness / 2"]],"from":0,"to":"Height - Frame","material":"Finish"},
+    {"profile":[["-Width / 2","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":"Height - Frame","to":"Height","material":"Finish"},
+    {"profile":[["-Width / 2 + Frame","-Thickness / 2"],[-1,"-Thickness / 2"],[-1,"Thickness / 2"],["-Width / 2 + Frame","Thickness / 2"]],"from":6,"to":"Height - Frame","material":"Finish"},
+    {"profile":[[1,"-Thickness / 2"],["Width / 2 - Frame","-Thickness / 2"],["Width / 2 - Frame","Thickness / 2"],[1,"Thickness / 2"]],"from":6,"to":"Height - Frame","material":"Finish"},
+    {"profile":[[-78,"-Thickness / 2 - 35"],[-58,"-Thickness / 2 - 35"],[-58,"Thickness / 2 + 35"],[-78,"Thickness / 2 + 35"]],"from":945,"to":1050,"material":"Pull"},
+    {"profile":[[58,"-Thickness / 2 - 35"],[78,"-Thickness / 2 - 35"],[78,"Thickness / 2 + 35"],[58,"Thickness / 2 + 35"]],"from":945,"to":1050,"material":"Pull"}
+  ],
+  "plan":[
+    {"line":[["-Width / 2 + Frame","Wall Thickness / 2"],["-Width / 2 + Frame","Wall Thickness / 2 + Width / 2 - Frame"]],"subcategory":"Opening"},
+    {"arc":{"centre":["-Width / 2 + Frame","Wall Thickness / 2"],"radius":"Width / 2 - Frame","from":0,"to":90},"subcategory":"Opening"},
+    {"line":[["Width / 2 - Frame","Wall Thickness / 2"],["Width / 2 - Frame","Wall Thickness / 2 + Width / 2 - Frame"]],"subcategory":"Opening"},
+    {"arc":{"centre":["Width / 2 - Frame","Wall Thickness / 2"],"radius":"Width / 2 - Frame","from":90,"to":180},"subcategory":"Opening"}
+  ]
+}

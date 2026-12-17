@@ -63,7 +63,7 @@ fn the_window_has_a_ribbon_and_the_properties_of_the_family_itself() {
         assert!(rt.find(key).is_some(), "{key}");
     }
     // What the column showed before the palette is still at its foot.
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Family1"));
+    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
     assert_eq!(text_of(&rt, "family-forms-value").as_deref(), Some("3"));
 }
 

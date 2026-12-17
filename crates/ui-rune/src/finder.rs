@@ -84,13 +84,13 @@ fn rank(label: &str, first: &str) -> u8 {
 /// What Find lists of the Family Editor: New Family, and each open family document by its name. Not in [`MOST`]: they come after the rest.
 pub fn family_hits(query: &str, docs: &[(DocId, String)]) -> Vec<Hit> {
     let mut hits = Vec::new();
-    let new = t("New Family");
+    let new = t("New Object");
     if matches(new, query) {
         hits.push(Hit { label: new.to_string(), note: t("Dialog").to_string(), found: Found::NewFamily });
     }
     for (id, name) in docs {
         if matches(name, query) {
-            hits.push(Hit { label: name.clone(), note: t("Family").to_string(), found: Found::Family(*id) });
+            hits.push(Hit { label: name.clone(), note: t("Object").to_string(), found: Found::Family(*id) });
         }
     }
     hits
@@ -203,7 +203,7 @@ mod tests {
         let hits = family_hits("new fam", &docs);
         assert_eq!(hits.iter().map(|h| &h.found).collect::<Vec<_>>(), [&Found::NewFamily]);
         let hits = family_hits("chair", &docs);
-        assert_eq!(hits, [Hit { label: "Chair".into(), note: "Family".into(), found: Found::Family(DocId(2)) }]);
+        assert_eq!(hits, [Hit { label: "Chair".into(), note: "Object".into(), found: Found::Family(DocId(2)) }]);
         assert!(family_hits("", &docs).is_empty() && family_hits("sofa", &docs).is_empty());
     }
 

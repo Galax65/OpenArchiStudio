@@ -42,7 +42,7 @@ fn the_search_and_the_tab_decide_the_views_a_shift_run_goes_over() {
 #[test]
 fn a_press_on_a_type_opens_its_type_properties_and_one_on_a_link_selects_it() {
     let mut app = App::sample();
-    let (pick, label) = group(&app, "Families")
+    let (pick, label) = group(&app, "Objects")
         .entries
         .iter()
         .find(|e| e.label.starts_with("Wall: "))
@@ -117,7 +117,7 @@ fn a_print_set_holds_the_views_picked_together_or_the_one_clicked_and_names_itse
 #[test]
 fn the_menu_over_a_type_a_link_or_a_group_offers_what_each_is_for() {
     let mut app = App::sample();
-    let (category, name) = match group(&app, "Families").entries.iter().find_map(|e| match &e.pick {
+    let (category, name) = match group(&app, "Objects").entries.iter().find_map(|e| match &e.pick {
         Pick::Type(c, n) => Some((c.clone(), n.clone())),
         _ => None,
     }) {

@@ -50,7 +50,7 @@ fn save_as(s: &App, tx: &mut Tx, id: DocId) {
         file_name: Some(openarchistudio_core::files::file_name(&name, openarchistudio_core::files::FAMILY)),
         ..Default::default()
     }
-    .filter(t("OpenArchiStudio family"), &[openarchistudio_core::files::FAMILY]);
+    .filter(t("OpenArchiStudio object"), &[openarchistudio_core::files::FAMILY]);
     tx.save_file(options, move |s: &mut App, answer, _| match answer {
         Ok(Some(path)) => {
             s.save_family_to(id, path);
@@ -118,7 +118,7 @@ fn bar(doc: &FamilyDoc, th: &Theme) -> El {
                 s.load_family(id, true);
             },
         ))
-        .child(button("family-close".into(), t("Close Family").to_string(), false, th, move |s: &mut App, _: &mut Tx| {
+        .child(button("family-close".into(), t("Close Object").to_string(), false, th, move |s: &mut App, _: &mut Tx| {
             s.close_family(id);
         }))
 }

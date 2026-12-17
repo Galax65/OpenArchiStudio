@@ -120,7 +120,7 @@ fn type_selector(ui: &mut Ui, what: &str, current: &str, names: &[String]) -> Op
     crate::icons::paint(p, crate::icons::Icon::Text, swatch.shrink(8.0), pal().icon);
     let x = swatch.right() + 10.0;
     p.text(egui::pos2(x, rect.top() + 16.0), Align2::LEFT_CENTER, what, FontId::proportional(13.0), pal().text);
-    let below = if current.is_empty() { t("Family lettering") } else { current };
+    let below = if current.is_empty() { t("Object lettering") } else { current };
     p.text(egui::pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, below, FontId::proportional(12.5), pal().muted);
     let c = egui::pos2(rect.right() - 14.0, rect.center().y);
     p.add(Shape::convex_polygon(vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)], pal().icon, Stroke::NONE));

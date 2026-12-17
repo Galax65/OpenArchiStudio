@@ -101,7 +101,7 @@ pub struct Options {
 impl Options {
     /// Family Category and Parameters opened on the document, lengths shown in the project's `units`.
     pub fn open(doc: &FamilyDoc, units: Units) -> Result<Options, String> {
-        let family = doc.family().ok_or_else(|| t("The document has no family.").to_string())?;
+        let family = doc.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let mut s = Options {
             name: String::new(),
             units,
@@ -245,7 +245,7 @@ impl Options {
 
 impl Discipline for Options {
     fn title(&self) -> String {
-        t("Family Category and Parameters").to_string()
+        t("Object Category and Parameters").to_string()
     }
 
     fn width(&self) -> f32 {
@@ -255,10 +255,10 @@ impl Discipline for Options {
     fn sections(&self) -> Vec<Section> {
         let hosted = self.category.hosted();
         let o = &self.opts;
-        let name = Section::new("", vec![vec![Cell::text(t("Family name"), LABEL_W), Cell::field(NAME, t("Family name"), "", VALUE_W)]]);
+        let name = Section::new("", vec![vec![Cell::text(t("Object name"), LABEL_W), Cell::field(NAME, t("Object name"), "", VALUE_W)]]);
         let mut category = vec![
             vec![Cell::text(t("Filter"), LABEL_W), Cell::field(FILTER, t("Filter"), t("Search…"), VALUE_W)],
-            vec![Cell::text(t("Family Category"), LABEL_W), Cell::Pick { pick: CATEGORY_PICK, width: VALUE_W }],
+            vec![Cell::text(t("Object Category"), LABEL_W), Cell::Pick { pick: CATEGORY_PICK, width: VALUE_W }],
         ];
         if self.listed().is_empty() {
             category.push(vec![Cell::text(t("Nothing matches the search."), LABEL_W + VALUE_W)]);
@@ -300,7 +300,7 @@ impl Discipline for Options {
         if hosted {
             rows.push(vec![Cell::text(t("Operation"), LABEL_W), Cell::Pick { pick: OPERATION_PICK, width: VALUE_W }]);
         }
-        vec![name, Section::new(t("Family Category"), category), Section::new(t("Family Parameters"), rows)]
+        vec![name, Section::new(t("Object Category"), category), Section::new(t("Object Parameters"), rows)]
     }
 
     fn edit(&self, i: usize) -> Option<&TextEdit> {
@@ -316,7 +316,7 @@ impl Discipline for Options {
             CATEGORY_PICK => {
                 let listed = self.listed();
                 Some(Choice {
-                    name: t("Family Category").to_string(),
+                    name: t("Object Category").to_string(),
                     options: listed.iter().map(|c| t(label(*c)).to_string()).collect(),
                     current: listed.iter().position(|c| *c == self.category),
                 })

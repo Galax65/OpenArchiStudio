@@ -109,7 +109,7 @@ impl<'a> Reading<'a> {
         }
         if let Some(g) = scene.planes_under(p).first() {
             if !self.made.family.planes.iter().any(|x| x.guid == *g && !x.datum()) {
-                return Some(Err(t("A datum stays where it is: offset a reference plane of the family's own.").to_string()));
+                return Some(Err(t("Offset one of the object's reference planes. The datum stays fixed.").to_string()));
             }
             return self.first_line(Picked::Plane(*g)).map(|trace| Ok((Picked::Plane(*g), trace)));
         }

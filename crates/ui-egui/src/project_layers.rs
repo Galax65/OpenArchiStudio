@@ -382,7 +382,7 @@ impl BimApp {
                             ui.separator();
                             for (action_label, hide) in [(msg!("Show all"), false), (msg!("Hide all"), true)] {
                                 if action(ui, if hide { Icon::EyeClosed } else { Icon::EyeOpen }, action_label, d.current != 0, false) {
-                                    let c = d.catalogue.combinations.get_mut(&d.current).unwrap();
+                                    let Some(c) = d.catalogue.combinations.get_mut(&d.current) else { continue };
                                     c.hidden.clear();
                                     if hide {
                                         c.hidden.extend(d.catalogue.layers.keys().copied().filter(|k| *k != 0));
@@ -468,9 +468,13 @@ fn edit_name(ui: &mut Ui, d: &mut Dialog, field: Field) {
     let mut done = false;
     ui.horizontal(|ui| {
         let name = match field {
-            Field::Combination => &mut d.catalogue.combinations.get_mut(&d.current).unwrap().name,
-            Field::Layer => &mut d.catalogue.layers.get_mut(&d.layer).unwrap().name,
-            Field::Folder => &mut d.catalogue.layers.get_mut(&d.layer).unwrap().folder,
+            Field::Combination => d.catalogue.combinations.get_mut(&d.current).map(|c| &mut c.name),
+            Field::Layer => d.catalogue.layers.get_mut(&d.layer).map(|l| &mut l.name),
+            Field::Folder => d.catalogue.layers.get_mut(&d.layer).map(|l| &mut l.folder),
+        };
+        let Some(name) = name else {
+            done = true;
+            return;
         };
         ui.label(t(if field == Field::Folder { "Folder" } else { "Name" }));
         let mut text = t(name).to_owned();
@@ -498,7 +502,9 @@ fn edit_name(ui: &mut Ui, d: &mut Dialog, field: Field) {
             ui.menu_button(t(msg!("Folders")), |ui| {
                 for value in std::iter::once(String::new()).chain(folders) {
                     if ui.button(if value.is_empty() { t(msg!("No folder")) } else { t(&value) }).clicked() {
-                        d.catalogue.layers.get_mut(&d.layer).unwrap().folder = value;
+                        if let Some(layer) = d.catalogue.layers.get_mut(&d.layer) {
+                            layer.folder = value;
+                        }
                         done = true;
                         ui.close();
                     }

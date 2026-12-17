@@ -100,7 +100,7 @@ impl BimApp {
                 asked = typeprops::head(
                     ui,
                     "dimension-type",
-                    &tf("System Family: {}", &[t("Dimension")]),
+                    &tf("System object · {}", &[t("Dimension")]),
                     &names,
                     &d.name,
                     &mut d.naming,

@@ -388,7 +388,7 @@ pub fn stale() -> String {
 /// The `family` patch an edit of `field` comes to, for what the document has selected alone (or for the family, with nothing
 /// selected); why not, when it comes to none.
 pub fn patch(doc: &FamilyDoc, project: &Model, field: &Field, edit: Edit) -> Result<Value, String> {
-    let family = doc.family().ok_or_else(|| t("The document has no family.").to_string())?;
+    let family = doc.family().ok_or_else(|| t("There is no object in this document.").to_string())?;
     let ctx = Ctx::new(doc, family, project);
     let one = doc.selection.only();
     match (field.owner(), one) {

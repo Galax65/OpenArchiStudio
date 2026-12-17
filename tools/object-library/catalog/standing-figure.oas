@@ -1,0 +1,20 @@
+{
+  "oas":1,
+  "id":"oas.standing-figure",
+  "name":"Standing Figure",
+  "names":{"en":"Standing Figure","ru":"Человек для масштаба","de":"Stehende Figur"},
+  "category":"generic",
+  "inputs":[
+    {"name":"Height","kind":"length","value":1750,"input":{"id":"height","role":"height","min":1450,"max":2100}},
+    {"name":"U","kind":"length","value":1,"formula":"Height / 100"}
+  ],
+  "variants":{"1650 mm":{"Height":1650},"1750 mm":{},"1850 mm":{"Height":1850}},
+  "body":[
+    {"plane":"xz","profile":[["-10 * U",0],["-7 * U","48 * U"],["-10 * U","70 * U"],["-15 * U","45 * U"],["-18 * U","46 * U"],["-13 * U","80 * U"],[0,"84 * U"],["13 * U","80 * U"],["18 * U","46 * U"],["15 * U","45 * U"],["10 * U","70 * U"],["7 * U","48 * U"],["10 * U",0],["4 * U",0],[0,"43 * U"],["-4 * U",0]],"from":"-6 * U","to":"6 * U"},
+    {"plane":"xz","profile":[[0,"82 * U"],["3 * U","82 * U"],["3 * U","86 * U"],["5 * U","89 * U"],["5 * U","96 * U"],["3 * U","99 * U"],[0,"Height"]],"axis":[[0,0],[0,1]],"to":360}
+  ],
+  "plan":[
+    {"line":[["-13 * U",0],["-9 * U","6 * U"],["9 * U","6 * U"],["13 * U",0],["9 * U","-6 * U"],["-9 * U","-6 * U"],["-13 * U",0]]},
+    {"arc":{"centre":[0,0],"radius":"5 * U","from":0,"to":360}}
+  ]
+}

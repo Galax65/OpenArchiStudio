@@ -13,7 +13,7 @@ use crate::family::DocId;
 use crate::family::select::{How, Picked};
 
 fn doc(category: Category) -> FamilyDoc {
-    FamilyDoc::blank(DocId(1), &Session::new().model, category, "Family1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    FamilyDoc::blank(DocId(1), &Session::new().model, category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
 }
 
 fn pick(d: &mut FamilyDoc, items: &[Picked]) {
@@ -123,17 +123,17 @@ fn every_tab_has_its_panels_and_ends_with_the_familys_way_back_into_the_project(
     for tab in Tab::PLAIN {
         let panels = panels(tab, &d);
         assert!(!panels.is_empty(), "{tab:?}");
-        assert_eq!(panels.last().map(|p| p.name), Some("Family Editor"), "{tab:?}");
+        assert_eq!(panels.last().map(|p| p.name), Some("Object Editor"), "{tab:?}");
     }
     assert_eq!(
         names(&panels(Tab::Create, &d)),
-        ["Select", "Properties", "Forms", "Void Forms", "Model", "Datum", "Dimension", "Work Plane", "Connectors", "Family Editor"]
+        ["Select", "Properties", "Forms", "Void Forms", "Model", "Datum", "Dimension", "Work Plane", "Connectors", "Object Editor"]
     );
-    assert_eq!(names(&panels(Tab::Manage, &d)), ["Settings", "Inquiry", "Adaptive Component", "Family Editor"]);
-    assert_eq!(names(&panels(Tab::Insert, &d)), ["Family", "Import", "Family Editor"]);
-    assert_eq!(names(&panels(Tab::Annotate, &d)), ["Detail", "Family Editor"]);
-    assert_eq!(names(&panels(Tab::View, &d)), ["Graphics", "Detail Level", "Temporary Hide/Isolate", "Windows", "Family Editor"]);
-    assert_eq!(names(&panels(Tab::Modify, &d)), ["Select", "Properties", "Clipboard", "Modify", "Measure", "Family Editor"]);
+    assert_eq!(names(&panels(Tab::Manage, &d)), ["Settings", "Inquiry", "Adaptive Component", "Object Editor"]);
+    assert_eq!(names(&panels(Tab::Insert, &d)), ["Object", "Import", "Object Editor"]);
+    assert_eq!(names(&panels(Tab::Annotate, &d)), ["Detail", "Object Editor"]);
+    assert_eq!(names(&panels(Tab::View, &d)), ["Graphics", "Detail Level", "Temporary Hide/Isolate", "Windows", "Object Editor"]);
+    assert_eq!(names(&panels(Tab::Modify, &d)), ["Select", "Properties", "Clipboard", "Modify", "Measure", "Object Editor"]);
     // Filter joins Select only while several are selected.
     let filter = |d: &FamilyDoc| panels(Tab::Modify, d).iter().flat_map(|p| p.buttons.iter()).any(|b| b.act == Act::Dialog(Kind::Filter));
     assert!(!filter(&d));
@@ -148,7 +148,7 @@ fn a_form_selected_adds_its_work_plane_mode_and_visibility_panels_to_the_context
     let tab = panels(Tab::Context, &d);
     let all: Vec<&Panel> = tab.iter().collect();
     let names: Vec<&str> = all.iter().map(|p| p.name).collect();
-    assert_eq!(names, ["Select", "Properties", "Clipboard", "Modify", "Measure", "Work Plane", "Mode", "Visibility", "Family Editor"]);
+    assert_eq!(names, ["Select", "Properties", "Clipboard", "Modify", "Measure", "Work Plane", "Mode", "Visibility", "Object Editor"]);
     let button = |panel: &str, id: &str| all.iter().find(|p| p.name == panel).and_then(|p| p.buttons.iter().find(|b| b.id == id)).cloned();
     assert_eq!(button("Work Plane", "edit-work-plane").map(|b| b.act), Some(Act::Dialog(Kind::WorkPlane)));
     assert_eq!(button("Visibility", "visibility").map(|b| b.act), Some(Act::Dialog(Kind::Visibility)));
@@ -333,7 +333,7 @@ fn a_button_keeps_the_key_the_row_it_replaces_gave_it_and_no_key_repeats_in_a_ta
 fn an_adaptive_family_has_the_modelling_views_tools_in_its_ribbon_where_they_apply() {
     let (mut d, point, line) = adaptive();
     let keys = |tab: Tab, d: &FamilyDoc| -> Vec<String> { panels(tab, d).into_iter().flat_map(|p| p.buttons).map(|b| b.key).collect() };
-    assert_eq!(names(&panels(Tab::Create, &d)), ["Select", "Properties", "Draw", "Work Plane", "Test Placement", "Family Editor"]);
+    assert_eq!(names(&panels(Tab::Create, &d)), ["Select", "Properties", "Draw", "Work Plane", "Test Placement", "Object Editor"]);
     let create = keys(Tab::Create, &d);
     for key in ["family-adaptive-modify", "family-adaptive-line", "family-adaptive-point", "family-adaptive-set", "family-adaptive-show"] {
         assert!(create.iter().any(|k| k == key), "{key}");
@@ -358,7 +358,7 @@ fn an_adaptive_family_has_the_modelling_views_tools_in_its_ribbon_where_they_app
     d.adaptive.replay = Some(100_000);
     assert!(keys(Tab::Create, &d).iter().any(|k| k == "family-adaptive-apply"));
     assert!(lit(&Act::Tool("adaptive-replay"), &d));
-    assert_eq!(names(&panels(Tab::Modify, &d)), ["Select", "Properties", "Modify", "Family Editor"]);
+    assert_eq!(names(&panels(Tab::Modify, &d)), ["Select", "Properties", "Modify", "Object Editor"]);
     assert!(enabled(&Act::Tool("adaptive-move"), &d), "something is selected");
     d.adaptive.modeller.selection.clear();
     assert!(!enabled(&Act::Tool("adaptive-delete"), &d));

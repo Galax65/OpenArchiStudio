@@ -19,7 +19,7 @@ use crate::family::select::{How, Picked};
 use crate::lang::{t, tf};
 
 fn no_family() -> String {
-    t("The document has no family.").to_string()
+    t("There is no object in this document.").to_string()
 }
 
 /// The size from which the core refuses a family file (its own cap): no more than this is read here.
@@ -34,7 +34,8 @@ fn brings_shared(path: &Path) -> bool {
     if file.take(MAX_FILE).read_to_string(&mut text).is_err() {
         return false;
     }
-    let Ok(Value::Object(mut fields)) = serde_json::from_str::<Value>(&text) else { return false };
+    let Ok(data) = serde_json::from_str::<Value>(&text) else { return false };
+    let Ok(Value::Object(mut fields)) = openarchistudio_core::files::decode_object(path, data) else { return false };
     fields.remove("name");
     serde_json::from_value::<Family>(Value::Object(fields)).is_ok_and(|f| f.shared || !f.shared_within().is_empty())
 }
@@ -63,14 +64,11 @@ impl FamilyDoc {
     /// that nests a Shared family, is refused here until the document keeps its own name (see `brings_shared`).
     pub fn tool_nest_file(&mut self, path: &Path) -> Result<String, String> {
         if brings_shared(path) {
-            return Err(t(
-                "A Shared family, or one that nests a Shared family, cannot be loaded here yet: the draft would hold two families.",
-            )
-            .to_string());
+            return Err(t("This draft cannot contain a shared object or a part that uses one.").to_string());
         }
         self.edit(json!({"nest": {"path": path.to_string_lossy()}}))?;
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(tf("Loaded {} into the family: place it with Component.", &[&name]))
+        Ok(tf("Loaded {} as a part. Place it with Component.", &[&name]))
     }
 
     /// Copy to Clipboard, or Cut (`cut`: what is taken is taken away as Delete takes it, one step): what is selected held for Paste, its text

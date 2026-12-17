@@ -18,14 +18,15 @@ use serde_json::{Value, json};
 
 const USAGE: &str = "USAGE:
   openarchistudio-cli run [FILE] [--sample | --highrise] [--cmd 'ID {json}']… [--script FILE]… [--save PATH]…
-      Open FILE (an .arch project, or an .ifc, Archicad .pln or Revit .rvt file to import) or start empty, then in order: build the sample house, run
+      Open an .arch project, import .ifc or .pln, or start empty. In order, build the sample house, run
       commands and scripts (one `ID {json}` per line), save. --save writes by extension:
       .arch (the project; .bimt a template, which open starts a new project from), .ifc (IFC4), .glb (the 3D view's scene as glTF), .svg or .png (the lowest level's plan).
       Scripts may name a line `@name = ID {json}`; later values use `@name`, `$last`, `$-2` or a field such as `@walls.ids.0`.
       --highrise builds an original 20-storey performance sample (about 10,000 elements).
-  openarchistudio-cli info FILE         levels, element counts, types and warnings of a project or an IFC file; of a Revit .rvt
-                                 file, its release, last save, levels and element counts by category
-  openarchistudio-cli convert IN OUT    a project, an IFC file or a Revit .rvt file to .ifc, .glb, .svg, .png or .arch
+      Use library_scan and library_import for object libraries, object_place and object_edit for placements.
+      The optional rvt feature adds .rvt input for run, info and convert.
+  openarchistudio-cli info FILE         levels, element counts, types and warnings of a project or IFC file
+  openarchistudio-cli convert IN OUT    a project or IFC file to .ifc, .glb, .svg, .png or .arch
   openarchistudio-cli commands          every command and its parameters
   openarchistudio-cli central probe FOLDER
                                  test exclusive publication and read visibility in an existing central folder
@@ -87,6 +88,11 @@ fn cli(args: &[String], out: &mut impl Write) -> Result<(), String> {
     }
     let mut s = Session::new();
     s.dwg = dwg_reader();
+    s.object_reader = Some(openarchistudio_objects::read_sources);
+    #[cfg(feature = "archicad")]
+    {
+        s.object_sources = Some(openarchistudio_objects::discover);
+    }
     dwg_writer(&mut s);
     let plugins = load_plugins(&mut s);
     let mut seen = plugins.log().len();

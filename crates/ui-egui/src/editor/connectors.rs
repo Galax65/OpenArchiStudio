@@ -27,11 +27,11 @@ pub(crate) struct ConnectorText {
 
 /// The kinds Create > Connectors places, each with its button's name and tip.
 pub(crate) const KINDS: [(ConnectorKind, &str, &str); 5] = [
-    (ConnectorKind::Pipe, msg!("Pipe Connector"), msg!("Pipe Connector: where a pipe meets the family, its domain, flow and size")),
+    (ConnectorKind::Pipe, msg!("Pipe Connector"), msg!("Set the pipe connection, flow and diameter")),
     (ConnectorKind::Power, msg!("Power Connector"), msg!("Power Connector: what an electrical device draws, its voltage and load")),
     (ConnectorKind::Switch, msg!("Switch Connector"), msg!("Switch Connector: what a switch controls")),
-    (ConnectorKind::Data, msg!("Data Connector"), msg!("Data Connector: where a data cable meets the family")),
-    (ConnectorKind::Earthing, msg!("Earthing Connector"), msg!("Earthing Connector: where an earthing conductor meets the family")),
+    (ConnectorKind::Data, msg!("Data Connector"), msg!("Add a data connection point")),
+    (ConnectorKind::Earthing, msg!("Earthing Connector"), msg!("Add an earthing connection point")),
 ];
 
 impl ConnectorText {

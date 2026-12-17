@@ -1,12 +1,12 @@
-//! Revit's "Family Already Exists": loading a family the project has otherwise asks whether to overwrite it, and how; the
+//! Revit's "Object Already Exists": loading a family the project has otherwise asks whether to overwrite it, and how; the
 //! answer is only the `family` command's `overwrite`.
 use super::*;
 use crate::editor::exists::{Overwrite, Shared};
 
-const EXISTS: &str = "Family Already Exists";
+const EXISTS: &str = "Object Already Exists";
 const VERSION: &str = "Overwrite the existing version";
 const VALUES: &str = "Overwrite the existing version and its parameter values";
-const SHARED: &str = "Shared Family Already Loaded";
+const SHARED: &str = "Shared Object Already Loaded";
 
 /// A project with the family Reload: Width 100 by default, its type A 150.
 fn project() -> Harness<'static, BimApp> {
@@ -26,7 +26,7 @@ fn changed() -> Harness<'static, BimApp> {
     let mut h = project();
     h.state_mut().edit_family("Reload");
     h.run();
-    press(&mut h, "Family Types");
+    press(&mut h, "Object Variants");
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Parameter 1");
     press_near(&mut h, "OK", "Name:");
@@ -65,7 +65,7 @@ fn a_changed_family_asks_and_overwrite_the_existing_version_keeps_the_projects_v
     assert_eq!(h.state().family_decided.as_ref().and_then(|d| d.overwrite), Some(Overwrite::Version));
     assert!(h.state().active_family().is_some(), "Load into Project leaves the document open");
     // Undone, the project's family is as it was.
-    press(&mut h, "Close Family");
+    press(&mut h, "Close Object");
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert_eq!(h.state().session.model.to_json().unwrap(), was);
 }
@@ -123,8 +123,8 @@ fn a_new_family_loads_without_asking() {
     let mut h = project();
     h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
-    type_into(&mut h, "Family name", "Brand New");
-    h.get_by_label("Close Family").focus();
+    type_into(&mut h, "Object name", "Brand New");
+    h.get_by_label("Close Object").focus();
     h.run();
     press(&mut h, "Load into Project");
     assert!(!asked(&h, EXISTS));
@@ -132,9 +132,9 @@ fn a_new_family_loads_without_asking() {
     // A new document named as a family the project has asks, as a file of that name would.
     h.state_mut().new_family(openarchistudio_core::family::Category::Generic);
     h.run();
-    type_into(&mut h, "Family name", "Reload");
+    type_into(&mut h, "Object name", "Reload");
     // Two documents open now, each its tab: the new one's, last.
-    h.get_all_by_label("Close Family").last().unwrap().focus();
+    h.get_all_by_label("Close Object").last().unwrap().focus();
     h.run();
     press(&mut h, "Load into Project");
     assert!(asked(&h, EXISTS));
@@ -153,7 +153,7 @@ fn load_into_project_and_close_closes_on_overwrite_and_stays_open_on_cancel() {
     press(&mut h, VERSION);
     assert!(h.state().active_family().is_none(), "it went in: the document closes");
     assert!(reload(&h).parameters.iter().any(|p| p.name == "Parameter 1"));
-    assert!(h.query_by_label("Architecture").is_some(), "the project's ribbon is back");
+    assert!(h.query_by_label("Collaborate").is_some(), "the project's menu is back");
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn a_shared_nested_family_asks_after_the_family_and_either_choice_loads() {
                              "nested_instances":[{"family":"Hinge","type":"H"}]});
     std::fs::write(&door, door_family.to_string()).unwrap();
     for (choice, want, width) in
-        [("Use the project's version", Shared::Project, 70.0), ("Overwrite it with the version in this family", Shared::Family, 50.0)]
+        [("Use the project's version", Shared::Project, 70.0), ("Replace with the version in this object", Shared::Family, 50.0)]
     {
         let mut h = changed();
         let mut own = hinge(70);

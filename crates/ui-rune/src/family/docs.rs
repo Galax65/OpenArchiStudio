@@ -1,6 +1,6 @@
 //! The family documents open at once, as egui's tabs have them: any number, each with its own draft and history, one of them (or none:
 //! the project) the window's. A document is never open twice (`of_family`, `of_file` find the one to bring forward). What finishes later
-//! than it started (a file dialog answered, "Family Already Exists" answered) holds the `DocId` of the document that started it, and
+//! than it started (a file dialog answered, "Object Already Exists" answered) holds the `DocId` of the document that started it, and
 //! does nothing if that one is closed meanwhile.
 
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ pub struct Families {
     /// The document the window shows; none: the project.
     pub active: Option<DocId>,
     next: u32,
-    /// "Family Already Exists", waiting for its answer.
+    /// "Object Already Exists", waiting for its answer.
     pub asking: Option<Asking>,
     /// "Save changes to {family}?", waiting for its answer: the document being closed.
     pub closing: Option<DocId>,
@@ -108,10 +108,10 @@ impl Families {
         }
     }
 
-    /// "Family1", "Family2" and so on: the first the project and the open documents do not use.
+    /// Pick the first object name that the project and its open documents do not use.
     pub fn next_name(&self, project: &Model) -> String {
         let used = |n: &str| project.families.contains_key(n) || self.docs.iter().any(|d| d.name() == n);
-        (1u32..).map(|n| format!("Family{n}")).find(|n| !used(n)).unwrap_or_default()
+        (1u32..).map(|n| format!("{} {n}", crate::lang::t("Object"))).find(|n| !used(n)).unwrap_or_default()
     }
 }
 

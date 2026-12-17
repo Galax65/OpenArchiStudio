@@ -57,7 +57,7 @@ fn equals(r: &Row, tie: &Tie, th: &Theme) -> El {
     let (asked, label) = (tie.clone(), r.label.clone());
     el().key(format!("fprop-eq-{}", r.key))
         .role("button")
-        .label(tf("Associate Family Parameter: {}", &[&label]))
+        .label(tf("Link Object Parameter · {}", &[&label]))
         .focusable(true)
         .w(24.0)
         .h(26.0)
