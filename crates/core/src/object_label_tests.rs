@@ -1,7 +1,7 @@
-//! A label's parts (`Label::parts`), as Revit's Edit Label lists them: each a parameter of the family with words before and
+//! A label's parts (`Label::parts`), as Revit's Edit Label lists them: each a parameter of the object with words before and
 //! after its value, a sample the Object Editor shows when it has none, and a break that starts the next part on a line of its
 //! own. Drawn from its parts, its `value` kept as the `{Parameter}` text an older build letters, checked, kept in a file,
-//! followed by a parameter's rename, and made from an older family's `{Parameter}` text.
+//! followed by a parameter's rename, and made from an older object's `{Parameter}` text.
 
 use serde_json::{Value, json};
 
@@ -12,9 +12,9 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-/// A Generic Annotation family `Tag`, its parameters a text `Drawn By` (`drawn`) and a length `Width` of 100, its one symbol
+/// A Generic Annotation object `Tag`, its parameters a text `Drawn By` (`drawn`) and a length `Width` of 100, its one symbol
 /// a label of `parts`.
-fn family(drawn: &str, parts: Value) -> Value {
+fn object(drawn: &str, parts: Value) -> Value {
     json!({"name": "Tag", "category": "annotation", "types": {"Standard": {}},
            "parameters": [{"name": "Drawn By", "kind": "text", "value": drawn}, {"name": "Width", "value": 100}],
            "symbols": [{"text": {"at": [0, 0], "height": 2.5, "value": "", "parts": parts}}]})
@@ -39,7 +39,7 @@ fn a_label_letters_its_parts_each_with_its_prefix_and_suffix_a_break_starting_a_
     let mut s = Session::new();
     let parts = json!([{"parameter": "Drawn By", "prefix": "by "}, {"parameter": "Width", "prefix": "W=", "suffix": " mm", "break": true},
                        {"parameter": "Width", "suffix": "!"}]);
-    run(&mut s, "object", family("AB", parts));
+    run(&mut s, "object", object("AB", parts));
     assert_eq!(lettered(tag(&s)), "by AB W=100 mm\n100!", "a space between parts on a line, the break after its part");
     // Its value is the `{Parameter}` text an older build letters the same.
     let l = tag(&s).symbols[0].text.as_ref().unwrap();
@@ -47,22 +47,22 @@ fn a_label_letters_its_parts_each_with_its_prefix_and_suffix_a_break_starting_a_
 }
 
 #[test]
-fn a_part_with_no_value_is_left_out_and_the_family_editor_shows_its_sample_else_its_parameters_name() {
+fn a_part_with_no_value_is_left_out_and_the_object_editor_shows_its_sample_else_its_parameters_name() {
     let mut s = Session::new();
     let parts = json!([{"parameter": "Drawn By", "prefix": "by ", "sample": "XY"}, {"parameter": "Width", "suffix": " mm"}]);
-    run(&mut s, "object", family("", parts));
+    run(&mut s, "object", object("", parts));
     assert_eq!(lettered(tag(&s)), "100 mm", "nothing drawn of a part whose parameter says nothing, its prefix too");
     let mut sampled = tag(&s).clone();
     sampled.samples = true;
-    assert_eq!(lettered(&sampled), "by XY Width mm", "in the Family Editor, as Revit's: its sample, else its parameter's name");
+    assert_eq!(lettered(&sampled), "by XY Width mm", "in the Object Editor, as Revit's: its sample, else its parameter's name");
     // Samples are the editor's alone: never in a file.
     assert!(!serde_json::to_string(&sampled).unwrap().contains("samples"));
 }
 
 #[test]
-fn a_label_of_no_parameter_says_label_in_the_family_editor_so_it_can_be_seen_and_picked() {
+fn a_label_of_no_parameter_says_label_in_the_object_editor_so_it_can_be_seen_and_picked() {
     let mut s = Session::new();
-    run(&mut s, "object", family("AB", json!([])));
+    run(&mut s, "object", object("AB", json!([])));
     assert_eq!(lettered(tag(&s)), "", "in a project, nothing");
     let mut sampled = tag(&s).clone();
     sampled.samples = true;
@@ -72,16 +72,16 @@ fn a_label_of_no_parameter_says_label_in_the_family_editor_so_it_can_be_seen_and
 #[test]
 fn a_labels_parts_are_checked() {
     let mut s = Session::new();
-    let e = s.execute("object", &family("AB", json!([{"parameter": "Drawn"}]))).unwrap_err();
-    assert!(e.contains("Drawn") && e.contains("Drawn By"), "a parameter the family hasn't, with those it has: {e}");
-    let e = s.execute("object", &family("AB", json!([{"parameter": "Width", "prefix": "{x"}]))).unwrap_err();
+    let e = s.execute("object", &object("AB", json!([{"parameter": "Drawn"}]))).unwrap_err();
+    assert!(e.contains("Drawn") && e.contains("Drawn By"), "a parameter the object hasn't, with those it has: {e}");
+    let e = s.execute("object", &object("AB", json!([{"parameter": "Width", "prefix": "{x"}]))).unwrap_err();
     assert!(e.contains("brace"), "{e}");
-    let e = s.execute("object", &family("AB", json!([{"parameter": "Width", "suffix": "a\u{7}"}]))).unwrap_err();
+    let e = s.execute("object", &object("AB", json!([{"parameter": "Width", "suffix": "a\u{7}"}]))).unwrap_err();
     assert!(e.contains("suffix"), "{e}");
     let many: Vec<Value> = (0..33).map(|_| json!({"parameter": "Width"})).collect();
-    let e = s.execute("object", &family("AB", json!(many))).unwrap_err();
+    let e = s.execute("object", &object("AB", json!(many))).unwrap_err();
     assert!(e.contains("32"), "{e}");
-    let e = s.execute("object", &family("AB", json!([{"parameter": "Width", "prefx": "x"}]))).unwrap_err();
+    let e = s.execute("object", &object("AB", json!([{"parameter": "Width", "prefx": "x"}]))).unwrap_err();
     assert!(e.contains("prefx"), "a misspelled field: {e}");
     assert!(!s.model.objects.contains_key("Tag"));
 }
@@ -92,7 +92,7 @@ fn a_labels_parts_are_kept_in_a_file_and_follow_a_parameters_rename() {
     run(
         &mut s,
         "object",
-        family("AB", json!([{"parameter": "Drawn By", "prefix": "by ", "sample": "XY", "break": true}, {"parameter": "Width"}])),
+        object("AB", json!([{"parameter": "Drawn By", "prefix": "by ", "sample": "XY", "break": true}, {"parameter": "Width"}])),
     );
     let back = crate::model::Model::read(&s.model.to_json().unwrap()).unwrap().0;
     assert_eq!(back.objects["Tag"].symbols[0].text, tag(&s).symbols[0].text);
@@ -104,7 +104,7 @@ fn a_labels_parts_are_kept_in_a_file_and_follow_a_parameters_rename() {
 }
 
 #[test]
-fn an_older_familys_parameter_text_is_read_as_parts_where_it_says_the_same() {
+fn an_older_objects_parameter_text_is_read_as_parts_where_it_says_the_same() {
     let parts = Label::parts_of("by {Drawn By} W={Width} mm\n{Width}!").unwrap();
     assert_eq!(
         parts,

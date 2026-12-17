@@ -1,14 +1,14 @@
-//! Family documents as tabs beside the project's (#311): any number open at once, each with its own draft, history and
-//! selection; the project's ribbon, Properties and Browser on a project tab, the family's on its tabs; and the close rules.
+//! Object documents as tabs beside the project's (#311): any number open at once, each with its own draft, history and
+//! selection; the project's ribbon, Properties and Browser on a project tab, the object's on its tabs; and the close rules.
 
 use super::*;
 
-/// A box family the project has, and a second one.
-const FAMILIES: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [500, 0], [500, 300], [0, 300]], "to": 400}]}
+/// A box object the project has, and a second one.
+const OBJECTS: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [500, 0], [500, 300], [0, 300]], "to": 400}]}
 object {"name": "Crate", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [800, 0], [800, 600], [0, 600]], "to": 600}]}"#;
 
 fn project() -> Harness<'static, BimApp> {
-    let mut h = app(&format!("{BOX}\n{FAMILIES}"));
+    let mut h = app(&format!("{BOX}\n{OBJECTS}"));
     h.set_size(vec2(1600.0, 1000.0));
     h.run();
     h
@@ -20,50 +20,50 @@ fn chord(h: &mut Harness<BimApp>, modifiers: Modifiers, k: Key) {
 }
 
 fn active_title(h: &Harness<BimApp>) -> Option<String> {
-    h.state().active_family().map(|ed| ed.title().to_string())
+    h.state().active_object().map(|ed| ed.title().to_string())
 }
 
-/// The family document's name typed in Properties.
+/// The object document's name typed in Properties.
 fn rename(h: &mut Harness<BimApp>, name: &str) {
     type_into(h, "Object name", name);
     key(h, Key::Enter);
 }
 
 #[test]
-fn edit_family_opens_its_3d_as_a_tab_next_to_the_projects_and_a_second_edit_brings_it_forward() {
+fn edit_object_opens_its_3d_as_a_tab_next_to_the_projects_and_a_second_edit_brings_it_forward() {
     let mut h = project();
     let project_tabs = h.state().views.clone();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
-    assert!(h.query_by_label("Box - {3D}").is_some(), "the family's tab");
+    assert!(h.query_by_label("Box - {3D}").is_some(), "the object's tab");
     assert!(h.query_by_label("Level 1").is_some(), "beside the project's");
     assert_eq!(h.state().views[..project_tabs.len()], project_tabs[..], "after the project's tabs");
-    // A second family, and the first again: brought forward, not opened twice.
-    h.state_mut().edit_family("Crate");
+    // A second object, and the first again: brought forward, not opened twice.
+    h.state_mut().edit_object("Crate");
     h.run();
     assert_eq!(active_title(&h).as_deref(), Some("Crate"));
     assert!(h.query_by_label("Box - {3D}").is_some() && h.query_by_label("Crate - {3D}").is_some());
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     assert_eq!(active_title(&h).as_deref(), Some("Box"));
-    assert_eq!(h.state().objects.len(), 2, "a family is never open twice");
+    assert_eq!(h.state().objects.len(), 2, "an object is never open twice");
 }
 
 #[test]
-fn a_project_tab_shows_the_projects_ribbon_properties_and_browser_and_the_family_tab_comes_back_as_it_was() {
+fn a_project_tab_shows_the_projects_ribbon_properties_and_browser_and_the_object_tab_comes_back_as_it_was() {
     let mut h = project();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     rename(&mut h, "Box 2");
-    assert!(h.query_by_label("Load into Project").is_some(), "the family's ribbon");
+    assert!(h.query_by_label("Load into Project").is_some(), "the object's ribbon");
     press(&mut h, "Level 1");
-    assert!(h.state().active_family().is_none(), "the project's tab");
+    assert!(h.state().active_object().is_none(), "the project's tab");
     assert!(h.query_by_label("Collaborate").is_some(), "the project's menu");
     assert!(h.query_by_label("Load into Project").is_none());
     assert!(h.query_by_label("Stories").is_some(), "the project's browser");
     press(&mut h, "Box 2 - {3D}");
     assert_eq!(active_title(&h).as_deref(), Some("Box 2"), "the draft kept");
-    assert!(h.state().active_family().unwrap().unsaved());
+    assert!(h.state().active_object().unwrap().unsaved());
     assert!(h.query_by_label("Load into Project").is_some());
 }
 
@@ -71,10 +71,10 @@ fn a_project_tab_shows_the_projects_ribbon_properties_and_browser_and_the_family
 fn two_documents_undo_their_own_drafts_and_never_the_project() {
     let mut h = project();
     let project = h.state().session.model.to_json().unwrap();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     rename(&mut h, "Box A");
-    h.state_mut().edit_family("Crate");
+    h.state_mut().edit_object("Crate");
     h.run();
     rename(&mut h, "Crate A");
     press(&mut h, "Undo");
@@ -89,27 +89,27 @@ fn two_documents_undo_their_own_drafts_and_never_the_project() {
 #[test]
 fn closing_a_documents_last_tab_with_changes_asks_and_cancel_keeps_it() {
     let mut h = project();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     // No changes: it closes at once, back on the project's tab.
     press(&mut h, "Close Object");
-    assert!(h.state().objects.is_empty() && h.state().active_family().is_none());
+    assert!(h.state().objects.is_empty() && h.state().active_object().is_none());
     assert!(h.query_by_label("Collaborate").is_some());
     // Changed: asked.
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     rename(&mut h, "Box B");
     press(&mut h, "Close Object");
     assert!(h.query_by_label("Save changes to Box B?").is_some());
     press(&mut h, "Cancel");
     assert_eq!(active_title(&h).as_deref(), Some("Box B"), "Cancel keeps it open");
-    // Close Without Loading: closed, the project's family as it was.
+    // Close Without Loading: closed, the project's object as it was.
     press(&mut h, "Close Object");
     press(&mut h, "Close Without Loading");
     assert!(h.state().objects.is_empty());
     assert!(!h.state().session.model.objects.contains_key("Box B"));
     // Load into Project and Close: loaded (renamed), then closed.
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     rename(&mut h, "Box C");
     press(&mut h, "Close Object");
@@ -121,19 +121,19 @@ fn closing_a_documents_last_tab_with_changes_asks_and_cancel_keeps_it() {
 #[test]
 fn load_into_project_keeps_the_tab_open_and_the_document_clean() {
     let mut h = project();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     rename(&mut h, "Box D");
     press(&mut h, "Load into Project");
     assert_eq!(active_title(&h).as_deref(), Some("Box D"), "still open");
-    assert!(!h.state().active_family().unwrap().unsaved(), "nothing left to load");
+    assert!(!h.state().active_object().unwrap().unsaved(), "nothing left to load");
     assert!(h.state().session.model.objects.contains_key("Box D"));
 }
 
 #[test]
-fn a_family_view_opened_from_the_browser_is_a_tab_of_its_own() {
+fn an_object_view_opened_from_the_browser_is_a_tab_of_its_own() {
     let mut h = project();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     super::object_views::view(&mut h, Some(openarchistudio_core::object::views::Which::Plan));
     assert!(h.query_by_label("Box - Floor Plan: Ref. Level").is_some());
@@ -141,7 +141,7 @@ fn a_family_view_opened_from_the_browser_is_a_tab_of_its_own() {
     // Closing a tab that is not the document's last only closes it.
     press(&mut h, "Close Box - Floor Plan: Ref. Level");
     assert_eq!(h.state().objects.len(), 1);
-    assert_eq!(h.state().active_family().unwrap().views.shown, None, "back on {{3D}}");
+    assert_eq!(h.state().active_object().unwrap().views.shown, None, "back on {{3D}}");
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn a_new_project_asks_about_the_open_documents_first() {
     // The project changed too.
     h.state_mut().run("wall", json!({"points": [[0, 8000], [4000, 8000]]}));
     assert!(h.state().dirty());
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     rename(&mut h, "Box E");
     // From the project's tab, where its keys work.
@@ -165,11 +165,11 @@ fn a_new_project_asks_about_the_open_documents_first() {
 }
 
 #[test]
-fn new_families_are_named_family1_family2_and_open_side_by_side() {
+fn new_objects_are_named_object1_object2_and_open_side_by_side() {
     let mut h = project();
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
-    h.state_mut().new_family(openarchistudio_core::object::Category::Furniture);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Furniture);
     h.run();
     assert!(h.query_by_label("Object 1 - {3D}").is_some() && h.query_by_label("Object 2 - {3D}").is_some());
     assert_eq!(active_title(&h).as_deref(), Some("Object 2"));
@@ -186,48 +186,48 @@ fn find_and_run(h: &mut Harness<BimApp>, what: &str) {
 }
 
 #[test]
-fn delete_in_find_on_a_family_tab_never_touches_the_project() {
+fn delete_in_find_on_an_object_tab_never_touches_the_project() {
     let mut h = project();
     let wall = h.state().session.model.elements.iter().find(|(_, e)| matches!(e, Element::Wall(_))).map(|(id, _)| *id).expect("a wall");
     h.state_mut().selection = vec![wall];
     let project = h.state().session.model.to_json().unwrap();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     find_and_run(&mut h, "delete");
     assert_eq!(h.state().session.model.to_json().unwrap(), project, "the project is as it was");
     assert_eq!(h.state().selection, vec![wall], "and its selection");
     assert_eq!(
-        h.state().active_family().unwrap().draft_family().unwrap().forms.len(),
+        h.state().active_object().unwrap().draft_object().unwrap().forms.len(),
         1,
-        "nothing selected in the family: nothing deleted"
+        "nothing selected in the object: nothing deleted"
     );
 }
 
 #[test]
-fn find_on_a_family_tab_lists_and_runs_the_familys_own_commands() {
+fn find_on_an_object_tab_lists_and_runs_the_objects_own_commands() {
     let mut h = project();
     let project = h.state().session.model.to_json().unwrap();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
-    // Only what the family document does: no project tool, no project view.
+    // Only what the object document does: no project tool, no project view.
     let listed = |h: &Harness<BimApp>, q: &str| h.state().find_matches(q).into_iter().map(|(l, ..)| l).collect::<Vec<_>>();
     assert!(listed(&h, "wall").is_empty(), "{:?}", listed(&h, "wall"));
     assert!(listed(&h, "level 1").is_empty(), "{:?}", listed(&h, "level 1"));
     assert!(listed(&h, "delete").contains(&"Delete".to_string()));
     assert!(listed(&h, "properties").contains(&"Properties".to_string()), "a palette stays");
-    assert!(listed(&h, "ref. level").iter().any(|l| l.contains("Floor Plan")), "the family's views");
-    // Delete on the family's form selected: the form goes from the family, not the project.
+    assert!(listed(&h, "ref. level").iter().any(|l| l.contains("Floor Plan")), "the object's views");
+    // Delete on the object's form selected: the form goes from the object, not the project.
     super::object_views::select_form(&mut h, 1);
-    assert_eq!(h.state().active_family().unwrap().selected_form(), Some(0));
+    assert_eq!(h.state().active_object().unwrap().selected_form(), Some(0));
     find_and_run(&mut h, "delete");
-    assert!(h.state().active_family().unwrap().draft_family().unwrap().forms.is_empty(), "the family's form deleted");
+    assert!(h.state().active_object().unwrap().draft_object().unwrap().forms.is_empty(), "the object's form deleted");
     assert_eq!(h.state().session.model.to_json().unwrap(), project, "the project is as it was");
-    // A family view opened from Find opens its tab; Ctrl+K opens it on a family tab too.
+    // An object view opened from Find opens its tab; Ctrl+K opens it on an object tab too.
     chord(&mut h, Modifiers::COMMAND, Key::K);
     assert!(h.state().find.is_some(), "Ctrl+K opens Find");
     key(&mut h, Key::Escape);
     assert!(h.state().find.is_none());
     find_and_run(&mut h, "floor plan ref");
-    assert_eq!(h.state().active_family().unwrap().views.shown, Some(openarchistudio_core::object::views::Which::Plan));
+    assert_eq!(h.state().active_object().unwrap().views.shown, Some(openarchistudio_core::object::views::Which::Plan));
     assert!(h.query_by_label("Box - Floor Plan: Ref. Level").is_some());
 }

@@ -8,7 +8,7 @@ fn answer(h: &mut Harness<BimApp>, path: &std::path::Path) {
     h.run();
 }
 
-/// A family file, as Save Family writes one: Stool, a furniture family of one box, made in a session of its own.
+/// An object file, as Save Object writes one: Stool, a furniture object of one box, made in a session of its own.
 fn stool(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("Reading Stool.oas");
     let mut s = Session::new();
@@ -22,9 +22,9 @@ fn stool(dir: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-/// The family document's name, as its title has it.
-fn open_family(h: &Harness<BimApp>) -> Option<String> {
-    h.state().active_family().map(|ed| ed.title().to_string())
+/// The object document's name, as its title has it.
+fn open_object(h: &Harness<BimApp>) -> Option<String> {
+    h.state().active_object().map(|ed| ed.title().to_string())
 }
 
 /// The app on its start page, as the window opens with no project.
@@ -36,7 +36,7 @@ fn home() -> Harness<'static, BimApp> {
 }
 
 #[test]
-fn the_start_pages_new_family_picks_a_category_and_closing_it_goes_back_to_the_page() {
+fn the_start_pages_new_object_picks_a_category_and_closing_it_goes_back_to_the_page() {
     let mut h = home();
     // Headings, in capitals as the page sets them.
     h.get_by_label("MODELS");
@@ -45,16 +45,16 @@ fn the_start_pages_new_family_picks_a_category_and_closing_it_goes_back_to_the_p
     press(&mut h, "New Object");
     press(&mut h, "Casework");
     press_near(&mut h, "OK", "Category:");
-    assert!(!h.state().home.shown, "the family document has the window");
-    assert_eq!(h.state().active_family().unwrap().draft_family().unwrap().category, openarchistudio_core::object::Category::Casework);
+    assert!(!h.state().home.shown, "the object document has the window");
+    assert_eq!(h.state().active_object().unwrap().draft_object().unwrap().category, openarchistudio_core::object::Category::Casework);
     press(&mut h, "Close Object");
-    assert!(h.state().active_family().is_none());
+    assert!(h.state().active_object().is_none());
     assert!(h.state().home.shown, "with no project behind it, the start page comes back");
     assert_eq!(h.state().session.model.to_json().unwrap(), before);
 }
 
 #[test]
-fn the_start_pages_open_family_opens_a_family_file_and_a_project_behind_the_page_stays() {
+fn the_start_pages_open_object_opens_an_object_file_and_a_project_behind_the_page_stays() {
     let dir = tempfile::tempdir().unwrap();
     let file = stool(dir.path());
     let mut h = app(BOX);
@@ -64,57 +64,57 @@ fn the_start_pages_open_family_opens_a_family_file_and_a_project_behind_the_page
     assert!(h.state().home.shown && h.state().home.over);
     press(&mut h, "Open Object…");
     answer(&mut h, &file);
-    assert_eq!(open_family(&h).as_deref(), Some("Reading Stool"));
+    assert_eq!(open_object(&h).as_deref(), Some("Reading Stool"));
     assert!(!h.state().home.shown);
-    assert_eq!(h.state().active_family().unwrap().draft_family().unwrap().forms.len(), 1);
+    assert_eq!(h.state().active_object().unwrap().draft_object().unwrap().forms.len(), 1);
     press(&mut h, "Close Object");
     assert!(!h.state().home.shown, "the project behind the page is on screen again");
     assert_eq!(h.state().session.model.to_json().unwrap(), before);
 }
 
 #[test]
-fn file_new_family_asks_for_a_category_over_the_project() {
+fn file_new_object_asks_for_a_category_over_the_project() {
     let mut h = app(BOX);
     file_menu(&mut h, "New", "Object…");
-    assert!(h.state().new_family_dialog.is_some(), "New Family asks for its category");
+    assert!(h.state().new_object_dialog.is_some(), "New Object asks for its category");
     // Cancel opens nothing.
     press_near(&mut h, "Cancel", "Category:");
-    assert!(h.state().new_family_dialog.is_none() && h.state().active_family().is_none());
-    new_family_of(&mut h, "Lighting");
-    let ed = h.state().active_family().expect("the family document is open");
-    assert_eq!(ed.draft_family().unwrap().category, openarchistudio_core::object::Category::Lighting);
+    assert!(h.state().new_object_dialog.is_none() && h.state().active_object().is_none());
+    new_object_of(&mut h, "Lighting");
+    let ed = h.state().active_object().expect("the object document is open");
+    assert_eq!(ed.draft_object().unwrap().category, openarchistudio_core::object::Category::Lighting);
     press(&mut h, "Close Object");
     assert!(!h.state().home.shown, "the project is still open");
     assert_eq!(walls(&h).len(), 4);
 }
 
 #[test]
-fn file_open_family_opens_a_family_file_that_load_into_project_loads() {
+fn file_open_object_opens_an_object_file_that_load_into_project_loads() {
     let dir = tempfile::tempdir().unwrap();
     let file = stool(dir.path());
     let mut h = app(BOX);
-    // Wide enough for the family document's Object Editor panel to show its tools rather than fold them.
+    // Wide enough for the object document's Object Editor panel to show its tools rather than fold them.
     h.set_size(vec2(1600.0, 800.0));
     assert!(!h.state().session.model.objects.contains_key("Reading Stool"));
     file_menu(&mut h, "Open", "Object…");
     answer(&mut h, &file);
-    assert_eq!(open_family(&h).as_deref(), Some("Reading Stool"));
+    assert_eq!(open_object(&h).as_deref(), Some("Reading Stool"));
     assert!(!h.state().session.model.objects.contains_key("Reading Stool"), "opened, not loaded");
     press(&mut h, "Load into Project and Close");
-    assert!(h.state().active_family().is_none(), "{}", h.state().status.text);
+    assert!(h.state().active_object().is_none(), "{}", h.state().status.text);
     assert_eq!(h.state().session.model.objects["Reading Stool"].types.keys().collect::<Vec<_>>(), ["Low"]);
 }
 
 #[test]
-fn a_file_that_isnt_a_family_opens_nothing_and_says_why() {
+fn a_file_that_isnt_an_object_opens_nothing_and_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("notes.json");
     std::fs::write(&file, "[1, 2, 3]").unwrap();
     let mut h = app(BOX);
     file_menu(&mut h, "Open", "Object…");
     answer(&mut h, &file);
-    assert!(h.state().active_family().is_none());
-    assert!(h.state().status.error && h.state().status.text.contains("isn't a family"), "{}", h.state().status.text);
+    assert!(h.state().active_object().is_none());
+    assert!(h.state().status.error && h.state().status.text.contains("isn't an object"), "{}", h.state().status.text);
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn edit_object_is_available_for_an_object_selection_and_placement_has_the_catalo
     let at = h.state().screen(P2(3000., 3000.));
     assert_eq!(offered(&mut h, at, &["Edit Object"]), ["Edit Object"]);
     choose_item(&mut h, "Edit Object");
-    assert_eq!(open_family(&h).as_deref(), Some("Table"));
+    assert_eq!(open_object(&h).as_deref(), Some("Table"));
     press(&mut h, "Close Object");
     key(&mut h, Key::Escape);
     h.state_mut().set_tool(Tool::Component);

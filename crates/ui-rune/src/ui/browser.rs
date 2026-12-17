@@ -1,5 +1,5 @@
-//! The Project Browser: its tabs (All, Views, Schedules, Sheets, Families), the search with wildcards, and the tree in the groups egui's
-//! browser has (`views::Views::rows`), a row to a view, a type of a family or a linked model, the view on screen lit (or the views
+//! The Project Browser: its tabs (All, Views, Schedules, Sheets, Objects), the search with wildcards, and the tree in the groups egui's
+//! browser has (`views::Views::rows`), a row to a view, a type of an object or a linked model, the view on screen lit (or the views
 //! picked together with Ctrl or Shift). A press on a row opens the view, a press on a group's name folds it, a right click opens the menu
 //! of `context::browser_items`. The list is one element kept by `memo` while the tree, the folds, the view shown, the tab, what is
 //! picked and what is typed are the same.

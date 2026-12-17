@@ -16,7 +16,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
 - File types are registered by every package, and a new extension goes in all of them (`openarchistudio_core::files` names them): a
   project is `application/x-openarchistudio` (the globs `*.arch`, `*.bimt`, `*.bimb` and the old `*.arch` in the MIME XML, the
   `OpenArchiStudio.Project` ProgId's extensions in `openarchistudio.wxs`, the `local.openarchistudio.desktop.project` type's in `Info.plist.in`) and a
-  family is `application/x-openarchistudio-family` (`*.bimf`, `OpenArchiStudio.Family`, `local.openarchistudio.desktop.family`). An old extension stays
+  object is `application/x-openarchistudio-object` (`*.bimf`, `OpenArchiStudio.Object`, `local.openarchistudio.desktop.object`). An old extension stays
   registered while files of it are about; the desktop file, the AppStream `<provides>` and the Flatpak install the same MIME XML.
 - Set `BASE_URL` to the public APT repository URL when building the repository. `release.yml`'s last two jobs build it for
   a stable tag once the release exists: `apt` takes the `.deb` files of the newest three stable releases with `gh release download`, signs with

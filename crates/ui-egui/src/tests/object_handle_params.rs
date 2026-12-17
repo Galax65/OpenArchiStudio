@@ -8,7 +8,7 @@ use super::object_views::{editor, open, view};
 use super::*;
 use openarchistudio_core::object::views::{Side, Which};
 
-/// The starter box of a new generic family, with a second type, Wide, and a parameter Twice (Width's double, a formula) that
+/// The starter box of a new generic object, with a second type, Wide, and a parameter Twice (Width's double, a formula) that
 /// a second box's east side and End read.
 pub(super) const STARTER: &str = r#"object {"name": "Starter", "category": "generic", "parameters": [{"name": "Width", "value": 1000}, {"name": "Depth", "value": 600}, {"name": "Height", "value": 750}, {"name": "Twice", "formula": "Width * 2"}], "types": {"1000 x 600": {}, "Wide": {"Width": 1400}}, "forms": [{"profile": [["-Width / 2", "-Depth / 2"], ["Width / 2", "-Depth / 2"], ["Width / 2", "Depth / 2"], ["-Width / 2", "Depth / 2"]], "from": 0, "to": "Height"}, {"profile": [[3000, 0], ["3000 + Twice / 4", 0], ["3000 + Twice / 4", 400], [3000, 400]], "from": 0, "to": "Twice / 8"}]}"#;
 
@@ -16,16 +16,16 @@ fn opened(which: Option<Which>) -> Harness<'static, BimApp> {
     opened_on(STARTER, "Starter", which)
 }
 
-/// Family `name` of `script` open in view `which` ({3D} fitted to it), its first form selected.
+/// Object `name` of `script` open in view `which` ({3D} fitted to it), its first form selected.
 pub(super) fn opened_on(script: &str, name: &str, which: Option<Which>) -> Harness<'static, BimApp> {
     let (mut h, _) = open(script, name);
     view(&mut h, which);
     if which.is_none() {
-        // The default camera, fitted to the family.
-        h.state_mut().active_family_mut().unwrap().orbit.camera = None;
+        // The default camera, fitted to the object.
+        h.state_mut().active_object_mut().unwrap().orbit.camera = None;
         h.run();
     }
-    h.state_mut().active_family_mut().unwrap().select_form(0);
+    h.state_mut().active_object_mut().unwrap().select_form(0);
     h.run();
     h.run();
     h
@@ -33,7 +33,7 @@ pub(super) fn opened_on(script: &str, name: &str, which: Option<Which>) -> Harne
 
 /// Parameter `name`'s value in type `ty`, as the draft holds it (none where the type leaves it to the parameter).
 pub(super) fn value(h: &Harness<BimApp>, ty: &str, name: &str) -> Option<f64> {
-    editor(h).draft_family().unwrap().types.get(ty)?.get(name)?.as_f64()
+    editor(h).draft_object().unwrap().types.get(ty)?.get(name)?.as_f64()
 }
 
 pub(super) fn status(h: &Harness<BimApp>) -> (String, bool) {
@@ -57,7 +57,7 @@ pub(super) fn release(h: &mut Harness<BimApp>, b: egui::Pos2) {
     h.run();
 }
 
-/// Where family point `p` shows in the view shown.
+/// Where object point `p` shows in the view shown.
 pub(super) fn screen(h: &Harness<BimApp>, p: [f64; 3]) -> egui::Pos2 {
     match editor(h).views.shown {
         Some(_) => editor(h).views.screen_of(p).unwrap(),
@@ -65,7 +65,7 @@ pub(super) fn screen(h: &Harness<BimApp>, p: [f64; 3]) -> egui::Pos2 {
     }
 }
 
-/// The handle shown nearest family point `p` (within a few points): where it shows and whether it can be dragged.
+/// The handle shown nearest object point `p` (within a few points): where it shows and whether it can be dragged.
 pub(super) fn handle(h: &Harness<BimApp>, p: [f64; 3]) -> (egui::Pos2, bool) {
     let ed = editor(h);
     let want = screen(h, p);
@@ -80,7 +80,7 @@ pub(super) fn handle(h: &Harness<BimApp>, p: [f64; 3]) -> (egui::Pos2, bool) {
     best
 }
 
-/// A drag of the handle at family point `p` by `by` mm, as a mouse makes it; the button held at the end when `hold`.
+/// A drag of the handle at object point `p` by `by` mm, as a mouse makes it; the button held at the end when `hold`.
 pub(super) fn drag(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3], hold: bool) -> egui::Pos2 {
     let (a, free) = handle(h, p);
     assert!(free, "the handle at {p:?} drags");
@@ -119,17 +119,17 @@ fn an_end_tied_to_height_drags_it_in_an_elevation() {
     drag(&mut h, [0.0, -300.0, 750.0], [0.0, 0.0, 250.0], false);
     let ht = value(&h, "1000 x 600", "Height").expect("the type's Height set");
     assert!((ht - 1000.0).abs() < 10.0, "{ht} {:?}", status(&h));
-    assert!(editor(&h).draft_family().unwrap().forms[0].to == openarchistudio_core::object::Expr::Formula("Height".into()), "still Height");
+    assert!(editor(&h).draft_object().unwrap().forms[0].to == openarchistudio_core::object::Expr::Formula("Height".into()), "still Height");
 }
 
 #[test]
 fn an_end_a_formula_drives_is_greyed_never_lit_and_refuses_saying_why() {
     for which in [Some(Which::Elevation(Side::Front)), None] {
         let mut h = opened(which);
-        h.state_mut().active_family_mut().unwrap().select_form(1);
+        h.state_mut().active_object_mut().unwrap().select_form(1);
         h.run();
         h.run();
-        let before = editor(&h).draft_family().unwrap();
+        let before = editor(&h).draft_object().unwrap();
         let steps = editor(&h).steps();
         // The End, at Twice / 8 = 250: Twice is worked out by a formula.
         let (at, free) = handle(&h, [3250.0, 200.0, 250.0]);
@@ -150,7 +150,7 @@ fn an_end_a_formula_drives_is_greyed_never_lit_and_refuses_saying_why() {
         assert_eq!(editor(&h).steps(), steps, "no step");
         let (text, error) = status(&h);
         assert!(error && text.contains("Twice") && text.contains("formula"), "{text}");
-        assert_eq!(editor(&h).draft_family().unwrap(), before);
+        assert_eq!(editor(&h).draft_object().unwrap(), before);
     }
 }
 
@@ -171,7 +171,7 @@ fn escape_mid_drag_puts_the_parameter_back() {
     }
 }
 
-/// The starter box after its top was dragged in {3D}, Family Types open on the new Height, in the three looks, saved where
+/// The starter box after its top was dragged in {3D}, Object Types open on the new Height, in the three looks, saved where
 /// `OPENARCHISTUDIO_HANDLE_PARAMS_DUMP` says (only then).
 #[test]
 fn object_handle_params_screenshots() {
@@ -182,12 +182,12 @@ fn object_handle_params_screenshots() {
         h.set_size(vec2(1400.0, 900.0));
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
-        h.state_mut().edit_family("Starter");
+        h.state_mut().edit_object("Starter");
         h.run();
         view(&mut h, None);
-        h.state_mut().active_family_mut().unwrap().orbit.camera = None;
+        h.state_mut().active_object_mut().unwrap().orbit.camera = None;
         h.run();
-        h.state_mut().active_family_mut().unwrap().select_form(0);
+        h.state_mut().active_object_mut().unwrap().select_form(0);
         h.run();
         h.run();
         // Mid-drag: the arrow where the hand has it, the value the status bar says; then let go.

@@ -13,7 +13,7 @@ use crate::popup::Modal;
 use crate::{BimApp, Sheet};
 use openarchistudio_i18n::msg;
 
-/// The dialog: for a new sheet (`sheet` none) or the sheet given, and the choice picked: `Family: Type`, or none for None.
+/// The dialog: for a new sheet (`sheet` none) or the sheet given, and the choice picked: `Object: Type`, or none for None.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SelectTitleBlock {
     pub(crate) sheet: Option<Id>,
@@ -38,7 +38,7 @@ pub(crate) struct SelectTitleBlock {
     source_combos: std::collections::BTreeMap<Id, u32>,
 }
 
-/// Each type of each of the project's title block families, as `Family: Type`, in the order they are listed.
+/// Each type of each of the project's title block objects, as `Object: Type`, in the order they are listed.
 fn caption(ui: &mut egui::Ui, width: f32, text: &str) -> egui::Rect {
     let (r, response) = ui.allocate_exact_size(egui::vec2(width, 22.), egui::Sense::hover());
     ui.painter_at(r).text(
@@ -143,7 +143,7 @@ impl BimApp {
     pub(crate) fn open_select_title_block(&mut self, sheet: Option<Id>) {
         let m = &self.session.model;
         let picked = match sheet {
-            Some(id) => m.title_block_on(id).map(|(_, a)| format!("{}: {}", a.family, a.type_name)),
+            Some(id) => m.title_block_on(id).map(|(_, a)| format!("{}: {}", a.object, a.type_name)),
             None => Some(choices(m).into_iter().next().unwrap_or_default()),
         };
         let item = sheet.and_then(|id| m.sheet(id));
@@ -452,8 +452,8 @@ impl BimApp {
             return;
         }
         if load {
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Title Block"), &openarchistudio_core::files::FAMILIES);
-            self.ask_file(ctx, dialog, false, |app, path| app.load_family_file(&path));
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Title Block"), &openarchistudio_core::files::OBJECT_SOURCES);
+            self.ask_file(ctx, dialog, false, |app, path| app.load_object_file(&path));
         }
         if ok {
             let which = match &d.picked {
@@ -510,7 +510,7 @@ impl BimApp {
                 for (&key, item) in &d.placements {
                     item.commands(key, self, &mut cmds);
                 }
-                let old = m.title_block_on(id).map(|(_, a)| format!("{}: {}", a.family, a.type_name));
+                let old = m.title_block_on(id).map(|(_, a)| format!("{}: {}", a.object, a.type_name));
                 let master = m.sheet(id).and_then(|s| s.master.as_ref());
                 if !d.only_drawing && master != d.master.as_ref() {
                     cmds.push(("master_layout", json!({"name":d.master.as_deref().unwrap_or_default(),"sheets":[id]})));

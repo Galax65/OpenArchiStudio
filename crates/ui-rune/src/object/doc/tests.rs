@@ -1,18 +1,18 @@
-//! A family document with no window: opened three ways, edited through the `object` command, undone, saved, loaded into a project.
+//! An object document with no window: opened three ways, edited through the `object` command, undone, saved, loaded into a project.
 
 use super::*;
 use crate::object::category::CATEGORIES;
 use crate::object::select::{How, Picked};
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rune-family-doc-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rune-object-doc-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     dir
 }
 
 fn blank(category: Category) -> ObjectDoc {
     let base = Session::new();
-    ObjectDoc::blank(DocId(1), &base.model, category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    ObjectDoc::blank(DocId(1), &base.model, category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} object: {e}"))
 }
 
 fn rename(doc: &mut ObjectDoc, to: &str) {
@@ -20,29 +20,29 @@ fn rename(doc: &mut ObjectDoc, to: &str) {
 }
 
 #[test]
-fn every_category_starts_a_blank_family_that_builds() {
+fn every_category_starts_a_blank_object_that_builds() {
     for category in CATEGORIES {
         let doc = blank(category);
-        let family = doc.object_definition().expect("the family");
-        assert_eq!(family.category, category);
-        assert!(!family.forms.is_empty() && !family.types.is_empty());
-        assert!(!doc.unsaved(), "a family just made has nothing unsaved");
+        let object = doc.object_definition().expect("the object");
+        assert_eq!(object.category, category);
+        assert!(!object.forms.is_empty() && !object.types.is_empty());
+        assert!(!doc.unsaved(), "an object just made has nothing unsaved");
         assert_eq!(doc.name(), "Object 1");
         assert!(doc.original.is_none() && doc.path.is_none());
     }
-    // A window has its Sill besides the three datum planes every family has: a plane on Ref. Level, and the dimension that locks it there.
+    // A window has its Sill besides the three datum planes every object has: a plane on Ref. Level, and the dimension that locks it there.
     let window = blank(Category::Window);
-    let family = window.object_definition().expect("the family");
+    let object = window.object_definition().expect("the object");
     let furniture = blank(Category::Furniture);
     let datums = furniture.object_definition().map_or(0, |f| f.planes.len());
-    assert_eq!((family.planes.len(), family.dimensions.len()), (datums + 1, 1));
-    assert_eq!(window.model().objects.len(), 1, "the draft holds the one family, not the starter library");
+    assert_eq!((object.planes.len(), object.dimensions.len()), (datums + 1, 1));
+    assert_eq!(window.model().objects.len(), 1, "the draft holds the one object, not the starter library");
 }
 
 #[test]
 fn an_edit_is_one_step_and_undo_and_redo_walk_it() {
     let mut doc = blank(Category::Furniture);
-    assert!(!doc.undo(), "nothing to undo in a document just opened: the family itself is not a step");
+    assert!(!doc.undo(), "nothing to undo in a document just opened: the object itself is not a step");
     rename(&mut doc, "Table");
     assert_eq!(doc.name(), "Table");
     assert!(doc.unsaved());
@@ -98,10 +98,10 @@ fn save_writes_the_file_and_open_reads_it_back() {
 }
 
 #[test]
-fn a_file_that_is_not_a_family_says_so_and_opens_nothing() {
-    let dir = folder("notfamily");
+fn a_file_that_is_not_an_object_says_so_and_opens_nothing() {
+    let dir = folder("notobject");
     let path = dir.join("nothing.bimf");
-    std::fs::write(&path, "this is not a family").expect("a file");
+    std::fs::write(&path, "this is not an object").expect("a file");
     let base = Session::new();
     assert!(ObjectDoc::from_file(DocId(1), &base.model, &path).is_err());
     assert!(ObjectDoc::from_file(DocId(1), &base.model, &dir.join("missing.bimf")).is_err());
@@ -109,10 +109,10 @@ fn a_file_that_is_not_a_family_says_so_and_opens_nothing() {
 }
 
 #[test]
-fn a_family_of_the_project_opens_as_a_draft_and_its_load_params_reach_the_project() {
+fn an_object_of_the_project_opens_as_a_draft_and_its_load_params_reach_the_project() {
     let doc = blank(Category::Furniture);
     let mut project = Session::new();
-    project.execute("object", &doc.load_params(None).expect("params")).expect("a new family loads");
+    project.execute("object", &doc.load_params(None).expect("params")).expect("a new object loads");
     assert!(project.model.objects.contains_key("Object 1"));
     let opened = ObjectDoc::from_project(DocId(2), &project.model, "Object 1").expect("Edit Object");
     assert!(opened.original.as_deref() == Some("Object 1") && !opened.unsaved());

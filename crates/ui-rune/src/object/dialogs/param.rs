@@ -1,6 +1,6 @@
-//! Parameter Properties, Revit's dialog over Family Types for New Parameter and Edit Parameter (egui's `types_dialog.rs`, `Editing`): family
+//! Parameter Properties, Revit's dialog over Object Types for New Parameter and Edit Parameter (egui's `types_dialog.rs`, `Editing`): object
 //! parameter or shared parameter (picked from a shared parameters file, its name and kind the file's), its name, Type or Instance, reporting,
-//! what it holds, and the heading it is listed under. It is a page of Family Types here, its boxes among Family Types' own (`NAME`, `OWN`,
+//! what it holds, and the heading it is listed under. It is a page of Object Types here, its boxes among Object Types' own (`NAME`, `OWN`,
 //! `FILE`), and OK is one `object` command: the `parameter` patch, which renames wherever the parameter is named.
 
 use std::path::Path;
@@ -15,12 +15,12 @@ use crate::discipline::{Cell, Choice, Section};
 use crate::lang::{t, tf};
 use crate::object::category::{CATEGORIES, label};
 
-/// The places of the boxes Family Types shares with its Parameter Properties page: the name, the heading of its own, the shared file.
+/// The places of the boxes Object Types shares with its Parameter Properties page: the name, the heading of its own, the shared file.
 pub(super) const NAME: usize = 1;
 pub(super) const OWN: usize = 2;
 pub(super) const FILE: usize = 3;
 
-/// The lists' places: what Family Types' choice numbers mean on this page.
+/// The lists' places: what Object Types' choice numbers mean on this page.
 pub(super) const KIND_PICK: usize = 1;
 pub(super) const OF_PICK: usize = 2;
 pub(super) const GROUP_PICK: usize = 3;
@@ -68,7 +68,7 @@ pub(super) fn value_text(kind: Kind, v: &Value) -> String {
     }
 }
 
-/// What was typed for a parameter of `kind`, as the value it stores; none for blank, where a type goes by the family's.
+/// What was typed for a parameter of `kind`, as the value it stores; none for blank, where a type goes by the object's.
 pub(super) fn text_value(kind: Kind, s: &str, who: &str) -> Result<Option<Value>, String> {
     let s = s.trim();
     if s.is_empty() {
@@ -103,7 +103,7 @@ fn can_report(kind: Kind) -> bool {
     matches!(kind, Kind::Length | Kind::Angle)
 }
 
-/// A shared parameters file's parameter: its GUID, name, kind and, for a family type, its category.
+/// A shared parameters file's parameter: its GUID, name, kind and, for an object type, its category.
 type Listed = (Guid, String, Kind, Option<Category>);
 
 /// Parameter Properties, for New Parameter (`was` none) or Edit Parameter.
@@ -116,7 +116,7 @@ pub(super) struct Editing {
     pub of: Option<Category>,
     /// A shared parameter's GUID: one picked from the shared parameters file, or the one it had.
     pub shared: Option<Guid>,
-    /// Family parameter or shared parameter.
+    /// Object parameter or shared parameter.
     pub is_shared: bool,
     /// The shared parameters file read, and what was read of it: each parameter's GUID, name and kind, or why not.
     pub read: Option<(String, Result<Vec<Listed>, String>)>,
@@ -154,9 +154,9 @@ impl Editing {
     }
 }
 
-/// The headings of Revit's, then the family's own: what Group parameter under lists.
-fn group_options(family: &ObjectDefinition) -> Vec<Under> {
-    let own = Under::listed(family.parameters.iter().map(Parameter::group)).into_iter().filter(|g| matches!(g, Under::Own(_)));
+/// The headings of Revit's, then the object's own: what Group parameter under lists.
+fn group_options(object: &ObjectDefinition) -> Vec<Under> {
+    let own = Under::listed(object.parameters.iter().map(Parameter::group)).into_iter().filter(|g| matches!(g, Under::Own(_)));
     let mut all: Vec<Under> = Group::ALL.into_iter().map(Under::Group).chain(own).collect();
     all.dedup();
     all
@@ -212,7 +212,7 @@ pub(super) fn sections(e: &Editing, edits: &[TextEdit]) -> Vec<Section> {
 }
 
 /// The list `pick` of the page.
-pub(super) fn choice(e: &Editing, pick: usize, family: &ObjectDefinition) -> Option<Choice> {
+pub(super) fn choice(e: &Editing, pick: usize, object: &ObjectDefinition) -> Option<Choice> {
     match pick {
         KIND_PICK => Some(Choice {
             name: t("Type of Parameter").to_string(),
@@ -225,7 +225,7 @@ pub(super) fn choice(e: &Editing, pick: usize, family: &ObjectDefinition) -> Opt
             current: e.of.and_then(|of| CATEGORIES.iter().position(|c| *c == of)),
         }),
         GROUP_PICK => {
-            let all = group_options(family);
+            let all = group_options(object);
             Some(Choice {
                 name: t("Group parameter under").to_string(),
                 options: all.iter().map(|g| t(g.label()).to_string()).collect(),
@@ -245,7 +245,7 @@ pub(super) fn choice(e: &Editing, pick: usize, family: &ObjectDefinition) -> Opt
 }
 
 /// Choice `option` of list `pick` taken: the page's own state, and the boxes it sets.
-pub(super) fn choose(e: &mut Editing, pick: usize, option: usize, family: &ObjectDefinition, edits: &mut [TextEdit]) {
+pub(super) fn choose(e: &mut Editing, pick: usize, option: usize, object: &ObjectDefinition, edits: &mut [TextEdit]) {
     match pick {
         KIND_PICK => {
             let was = e.kind;
@@ -260,7 +260,7 @@ pub(super) fn choose(e: &mut Editing, pick: usize, option: usize, family: &Objec
         }
         OF_PICK => e.of = CATEGORIES.get(option).copied(),
         GROUP_PICK => {
-            if let Some(group) = group_options(family).into_iter().nth(option) {
+            if let Some(group) = group_options(object).into_iter().nth(option) {
                 e.group = group;
                 if let Some(own) = edits.get_mut(OWN) {
                     own.replace_text(String::new());
@@ -308,7 +308,7 @@ pub(super) fn read_file(e: &mut Editing, path: &str) {
 }
 
 /// OK: the `object` command's patch that adds the parameter or changes the one edited (renamed wherever it is named), or why it can't be.
-pub(super) fn commit(e: &Editing, name_text: &str, own_text: &str, family: &ObjectDefinition) -> Result<Value, String> {
+pub(super) fn commit(e: &Editing, name_text: &str, own_text: &str, object: &ObjectDefinition) -> Result<Value, String> {
     let name = name_text.trim().to_string();
     if name.is_empty() {
         return Err(t("A parameter needs a name.").to_string());
@@ -319,13 +319,13 @@ pub(super) fn commit(e: &Editing, name_text: &str, own_text: &str, family: &Obje
     if e.kind == Kind::ObjectVariant && e.of.is_none() {
         return Err(t("Choose a category for this variant selector.").to_string());
     }
-    if e.was.as_deref() != Some(name.as_str()) && family.parameters.iter().any(|p| p.name.trim() == name) {
+    if e.was.as_deref() != Some(name.as_str()) && object.parameters.iter().any(|p| p.name.trim() == name) {
         return Err(tf("This object already has a parameter named {}.", &[&name]));
     }
     // A heading of its own, typed, is the group; the kind's own group is none.
     let group = Under::read(own_text).unwrap_or_else(|| e.group.clone());
     let group = Some(group).filter(|g| *g != kind_group(e.kind));
-    let before = e.was.as_ref().and_then(|was| family.parameters.iter().find(|p| p.name.trim() == was.as_str()));
+    let before = e.was.as_ref().and_then(|was| object.parameters.iter().find(|p| p.name.trim() == was.as_str()));
     let kind_changed = before.is_some_and(|p| p.kind != e.kind);
     let mut fields = Map::new();
     fields.insert("name".into(), json!(e.was.clone().unwrap_or_else(|| name.clone())));
@@ -348,7 +348,7 @@ pub(super) fn commit(e: &Editing, name_text: &str, own_text: &str, family: &Obje
     let mut patch = Map::new();
     patch.insert("parameter".into(), Value::Object(fields));
     if kind_changed {
-        let types: Map<String, Value> = family
+        let types: Map<String, Value> = object
             .types
             .keys()
             .map(|ty| {

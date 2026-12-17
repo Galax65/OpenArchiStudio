@@ -1,4 +1,4 @@
-//! The family window's sketch mode in the app (slice 8): starting a sketch (Create > Extrusion and the others, Edit Extrusion and the
+//! The object window's sketch mode in the app (slice 8): starting a sketch (Create > Extrusion and the others, Edit Extrusion and the
 //! others), what the pointer does over the sketch's canvas (hover and snap, a click, a grip dragged, a box), Finish Edit Mode and Cancel
 //! Edit Mode, the Draw panel's tools and the Options Bar's boxes, and the keys (Ctrl+Z, Delete and Escape are the sketch's while it is open).
 //! The sketch itself, its plane and its checks are `object::sketch`'s: this reaches the document shown and the view it is drawn in.
@@ -40,11 +40,11 @@ fn missed() -> String {
 /// What Pick Lines finds in a plan or an elevation that sees the plane flat: the nearest edge of another form, reference line or
 /// reference plane, as seen square on to the plane, within `reach` mm of `raw`.
 fn pick_in_view(doc: &ObjectDoc, frame: &Frame, raw: P2, reach: f64) -> Result<Curve, String> {
-    let family = doc.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
+    let object = doc.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
     let skip = doc.sketch.form.as_ref().and_then(|s| s.index);
     let mut best: Option<(f64, P2, P2)> = None;
     let mut squared = false;
-    for (a, b) in family.edges_3d(&doc.sketch_values(), skip) {
+    for (a, b) in object.edges_3d(&doc.sketch_values(), skip) {
         let (p, q) = (frame.local(a).0, frame.local(b).0);
         if p.dist(q) <= TOL {
             squared |= p.dist(raw) <= reach;
@@ -64,14 +64,14 @@ fn pick_in_view(doc: &ObjectDoc, frame: &Frame, raw: P2, reach: f64) -> Result<C
 
 /// What Pick Lines finds in {3D}: the edge that shows nearest canvas point `px`, laid square on to the plane.
 fn pick_in_3d(doc: &ObjectDoc, cam: &Camera, frame: &Frame, px: Pt) -> Result<Curve, String> {
-    let family = doc.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
+    let object = doc.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
     let skip = doc.sketch.form.as_ref().and_then(|s| s.index);
     let at = P2(f64::from(px.0), f64::from(px.1));
     let shown = |p: [f64; 3]| {
         let (x, y, _) = cam.project(p);
         (x.is_finite() && y.is_finite()).then_some(P2(x, y))
     };
-    let near = family
+    let near = object
         .edges_3d(&doc.sketch_values(), skip)
         .into_iter()
         .filter_map(|e| Some((geom::dist_to_segment(at, shown(e.0)?, shown(e.1)?), e)))
@@ -225,7 +225,7 @@ impl App {
         }
     }
 
-    /// A click at `x`, `y`: the next point of the shape being drawn (snapped), a line picked with Modify, a line picked from the family
+    /// A click at `x`, `y`: the next point of the shape being drawn (snapped), a line picked with Modify, a line picked from the object
     /// with Pick Lines, or with the Dimension tool a line to measure. What goes wrong is said in the strip.
     pub fn object_sketch_click(&mut self, x: f32, y: f32, shift: bool) {
         self.object_sketch_targets();
@@ -238,7 +238,7 @@ impl App {
         };
         let Some(doc) = self.objects.active_doc_mut() else { return };
         let (three_d, shown) = (doc.scene.on, doc.views.shown);
-        // Pick Lines looks in the family, which the sketch is borrowed mutably for below: so it looks first.
+        // Pick Lines looks in the object, which the sketch is borrowed mutably for below: so it looks first.
         let picking = doc.sketch.form.as_ref().is_some_and(|s| s.tool == Some(Shape::PickLines) && s.dimensioning.is_none());
         let pick: Result<Curve, String> = match (picking, doc.scene.camera()) {
             (false, _) => Err(String::new()),

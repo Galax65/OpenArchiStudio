@@ -1,4 +1,4 @@
-//! A family's options (Revit's Family Category and Parameters): the flags kept for later, the room calculation point that
+//! An object's options (Revit's Object Category and Parameters): the flags kept for later, the room calculation point that
 //! decides which room a component is in, the override of its category's rule for sections, and its OmniClass number, through
 //! the `object` command, files, sections, `elements` and IFC.
 
@@ -37,7 +37,7 @@ fn cabinet(s: &mut Session) {
 }
 
 #[test]
-fn a_family_without_options_writes_none_and_always_vertical_is_on() {
+fn an_object_without_options_writes_none_and_always_vertical_is_on() {
     let f = ObjectDefinition::default();
     assert!(f.always_vertical && !f.work_plane_based && !f.shared);
     let v = serde_json::to_value(&f).unwrap();
@@ -60,7 +60,7 @@ fn options_merge_round_trip_and_null_takes_one_back_to_its_default() {
     });
     let r = run(&mut s, "object", json!({"name": "Cabinet", "options": all}));
     assert_eq!(r["options"], all);
-    // Always vertical off without work plane based is allowed (a wall-hosted family has it either way).
+    // Always vertical off without work plane based is allowed (a wall-hosted object has it either way).
     run(&mut s, "object", json!({"name": "Cabinet", "options": {"work_plane_based": false}}));
     let f = &s.model.objects["Cabinet"];
     assert!(!f.work_plane_based && !f.always_vertical && f.shared, "the others kept");
@@ -73,8 +73,8 @@ fn options_merge_round_trip_and_null_takes_one_back_to_its_default() {
     let (back, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(back.objects["Cabinet"], s.model.objects["Cabinet"]);
-    // So does a family file another project loads.
-    let path = std::env::temp_dir().join(format!("openarchistudio-family-options-{}.oas", std::process::id()));
+    // So does an object file another project loads.
+    let path = std::env::temp_dir().join(format!("openarchistudio-object-options-{}.oas", std::process::id()));
     run(&mut s, "object", json!({"name": "Cabinet", "save": path}));
     let mut other = Session::new();
     run(&mut other, "object", json!({"path": path}));
@@ -94,12 +94,12 @@ fn options_merge_round_trip_and_null_takes_one_back_to_its_default() {
 
 #[test]
 fn an_older_build_reads_a_file_with_options_by_leaving_them_out() {
-    // A key a family doesn't know is left out of a file and named, as an older build does with each option.
+    // A key an object doesn't know is left out of a file and named, as an older build does with each option.
     let mut s = Session::new();
     cabinet(&mut s);
     let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    let families = v["objects"].as_object_mut().unwrap();
-    let (_, cabinet) = families.iter_mut().next().unwrap();
+    let objects = v["objects"].as_object_mut().unwrap();
+    let (_, cabinet) = objects.iter_mut().next().unwrap();
     cabinet["a_newer_option"] = json!({"number": "1"});
     let (back, left_out) = Model::read(&v.to_string()).unwrap();
     assert_eq!(left_out.len(), 1, "{left_out:?}");
@@ -203,7 +203,7 @@ fn cut_in_views_overrides_the_categorys_rule_in_sections() {
     assert!(cut(&s));
 }
 
-/// Two rooms, west (0..4000) and east (4000..8000), split by a wall along x = 4000, and a cabinet family placed at
+/// Two rooms, west (0..4000) and east (4000..8000), split by a wall along x = 4000, and a cabinet object placed at
 /// (3500, 3000) in the west one, turned `angle` and mirrored or not.
 fn two_rooms(point: Option<Value>, angle: f64, mirrored: bool) -> (Session, Id, [Id; 2]) {
     let mut s = Session::new();
@@ -280,7 +280,7 @@ fn walled_rooms(at: &str, room: Value) -> (Session, [Id; 2]) {
     (s, ids)
 }
 
-/// The starter families that hang on a wall, their back on its face.
+/// The starter objects that hang on a wall, their back on its face.
 const WALL_DEVICES: [&str; 7] =
     ["Outlet", "Three-Phase Outlet", "Switch", "Distribution Board", "Data Outlet", "Voice Outlet", "Patch Panel"];
 
@@ -428,13 +428,13 @@ fn data(f: &str) -> &str {
 fn rooms_without_room_points_export_as_before_but_for_the_references() {
     let mut s = Session::new();
     s.script(crate::sample::SAMPLE).unwrap();
-    // The sample's components are of families with no room calculation point (the starter wall devices have one).
+    // The sample's components are of objects with no room calculation point (the starter wall devices have one).
     let placed: Vec<&str> = s
         .model
         .elements
         .values()
         .filter_map(|e| match e {
-            crate::model::Element::Component(c) => Some(c.family.as_str()),
+            crate::model::Element::Component(c) => Some(c.object.as_str()),
             _ => None,
         })
         .collect();
@@ -462,7 +462,7 @@ fn omniclass_shows_in_elements_and_classifies_the_type_in_ifc() {
     let kind = entity(&f, &["=IFCFURNITURETYPE("]);
     let rel = f.lines().find(|l| l.contains("=IFCRELASSOCIATESCLASSIFICATION(")).unwrap();
     assert!(rel.contains(&format!("({kind})")) && rel.trim_end_matches(';').ends_with(&format!(",{reference})")), "{rel}");
-    // A family with none writes no classification.
+    // An object with none writes no classification.
     let mut plain = Session::new();
     cabinet(&mut plain);
     run(&mut plain, "component", json!({"object": "Cabinet", "at": [0, 0]}));
@@ -475,7 +475,7 @@ fn each_classification_system_goes_out_as_one_ifc_classification_whoever_writes_
     cabinet(&mut s);
     run(&mut s, "object", json!({"name": "Cabinet", "options": {"omniclass": {"number": "23.40.20.14", "title": "Casework"}}}));
     let c = id_of(&run(&mut s, "component", json!({"object": "Cabinet", "at": [0, 0]})));
-    // Two parameters of one system, and one of OmniClass, which the family's number is in too.
+    // Two parameters of one system, and one of OmniClass, which the object's number is in too.
     for (name, system) in [("Uniclass Ss", "Uniclass 2015"), ("Uniclass Pr", "Uniclass 2015"), ("Table 23", "OmniClass")] {
         run(&mut s, "parameter", json!({"name": name, "categories": ["component"], "classification": {"system": system}}));
     }

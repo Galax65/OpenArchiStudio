@@ -1,4 +1,4 @@
-//! What the views' thread makes: the family placed in a scratch project of its own (a component, or a door or a window in a wall: egui's
+//! What the views' thread makes: the object placed in a scratch project of its own (a component, or a door or a window in a wall: egui's
 //! `ObjectEditor::scratch`), staged for its views (`object::views::stage`), and one view of it drawn. The scratch model, the staging and
 //! the drawing (what a click is picked in) go back together, since they belong to one draft.
 
@@ -18,11 +18,11 @@ use crate::object::scene::{self, Display, ghosts, without};
 use crate::object::select::Scene;
 use crate::worker::Cancelled;
 
-/// What the ghost family is called beside the family in a view's scratch model.
-const GHOST_FAMILY: &str = "(hidden in type)";
+/// What the ghost object is called beside the object in a view's scratch model.
+const GHOST_OBJECT: &str = "(hidden in type)";
 
-/// What to make: view `which` of the family `name` of `model` (the draft's), the type `type_name` previewed, `size` pixels, `zoom` times as
-/// close as fitted and moved `pan` mm; `kept`, the frame it was fitted to before (none: fitted to the room the family takes up now);
+/// What to make: view `which` of the object `name` of `model` (the draft's), the type `type_name` previewed, `size` pixels, `zoom` times as
+/// close as fitted and moved `pan` mm; `kept`, the frame it was fitted to before (none: fitted to the room the object takes up now);
 /// `display`, how the document looks at its views (the Detail Level, Preview Visibility, what is hidden for now).
 #[derive(Clone)]
 pub struct Request {
@@ -37,17 +37,17 @@ pub struct Request {
     pub kept: Option<View>,
 }
 
-/// One view made: the family as the type previewed flexes it, its values, the staged scratch model, the drawing and the frames.
+/// One view made: the object as the type previewed flexes it, its values, the staged scratch model, the drawing and the frames.
 pub struct Made {
     pub which: Which,
     pub size: [u32; 2],
-    pub family: ObjectDefinition,
+    pub object: ObjectDefinition,
     pub values: BTreeMap<String, Val>,
     pub staged: Staged,
     pub lines: Lines,
     /// The frame it was fitted to: the one zoom and pan start from.
     pub fitted: View,
-    /// The forms the view leaves out, by place: those hidden for now, and while Preview Visibility shows the family as placed, those its
+    /// The forms the view leaves out, by place: those hidden for now, and while Preview Visibility shows the object as placed, those its
     /// Visibility Settings hide here (which it otherwise draws halftone).
     pub hidden: Vec<bool>,
     /// The Detail Level it was drawn at.
@@ -58,7 +58,7 @@ impl Made {
     /// What a click, a hover or a box is picked in.
     pub fn scene(&self) -> Scene<'_> {
         Scene {
-            family: &self.family,
+            object: &self.object,
             values: &self.values,
             staged: &self.staged,
             drawing: &self.lines.drawing,
@@ -71,8 +71,8 @@ impl Made {
     }
 }
 
-/// `place`, the `component` command's parameters putting family `f`'s axes' zero at its `at` and `offset` (none: its Default Elevation)
-/// in the scratch project, moved so the family's insertion point, its origin, is where its origin is drawn (O1): so its forms stand
+/// `place`, the `component` command's parameters putting object `f`'s axes' zero at its `at` and `offset` (none: its Default Elevation)
+/// in the scratch project, moved so the object's insertion point, its origin, is where its origin is drawn (O1): so its forms stand
 /// where its planes are.
 pub(in crate::object) fn at_origin(f: &ObjectDefinition, place: &mut Value) {
     let [x, y, z] = f.origin();
@@ -84,9 +84,9 @@ pub(in crate::object) fn at_origin(f: &ObjectDefinition, place: &mut Value) {
     (place["at"], place["offset"]) = (json!([at(0) + x, at(1) + y]), json!(offset + z));
 }
 
-/// What the family looks like standing in a project of its own: its type, in a wall if it is a door's or a window's. The materials and
+/// What the object looks like standing in a project of its own: its type, in a wall if it is a door's or a window's. The materials and
 /// pictures are the draft's, which has the project's.
-pub(in crate::object) fn scratch(base: &Model, name: &str, type_name: &str, family: &ObjectDefinition) -> Result<Model, String> {
+pub(in crate::object) fn scratch(base: &Model, name: &str, type_name: &str, object: &ObjectDefinition) -> Result<Model, String> {
     let mut s = Session::new();
     {
         let m = s.model_mut();
@@ -94,15 +94,15 @@ pub(in crate::object) fn scratch(base: &Model, name: &str, type_name: &str, fami
         m.images = base.images.clone();
         // What a ghosted form is made of.
         m.materials.insert(scene::GHOST.into(), scene::ghost_material());
-        m.objects.insert(name.to_string(), family.clone());
+        m.objects.insert(name.to_string(), object.clone());
     }
     // Its forms stand where its planes are drawn: its insertion point at its origin (O1).
-    let [x, y, z] = family.origin();
-    if family.category.hosted() {
+    let [x, y, z] = object.origin();
+    if object.category.hosted() {
         // Its origin in the middle of the wall, which fixes it across, and on the wall's base, a sill of 0 up it.
         s.execute("wall", &json!({"points": [[-2500, y], [2500, y]], "base_offset": z}))?;
         // A window's sill on Ref. Level: its forms are drawn in axes whose z is up from the sill, as its planes are.
-        let kind = if family.category == Category::Door { "door" } else { "window" };
+        let kind = if object.category == Category::Door { "door" } else { "window" };
         let mut p = json!({"at": [x, y], "object": name, "variant": type_name});
         if kind == "window" {
             p["sill"] = json!(0);
@@ -110,14 +110,14 @@ pub(in crate::object) fn scratch(base: &Model, name: &str, type_name: &str, fami
         s.execute(kind, &p)?;
     } else {
         let mut p = json!({"object": name, "variant": type_name, "at": [0, 0], "values": {}});
-        at_origin(family, &mut p);
+        at_origin(object, &mut p);
         s.execute("component", &p)?;
     }
     Ok(Arc::unwrap_or_clone(s.model))
 }
 
 /// Whether frame `kept` takes in the room `room` frames (the middle three quarters of its picture, as `Staged::fitted` leaves a margin
-/// round it): what lets a view keep its frame while the family changes.
+/// round it): what lets a view keep its frame while the object changes.
 pub fn holds(kept: &View, room: &View) -> bool {
     let half = |v: &View, k: f64| (k * f64::from(v.width) / (2.0 * v.scale), k * f64::from(v.height) / (2.0 * v.scale));
     let (rw, rh) = half(room, 0.75);
@@ -136,10 +136,10 @@ pub fn make(request: Request, cancelled: Cancelled<'_>) -> Option<Result<Made, S
         return None;
     }
     let made: Result<Made, String> = (|| {
-        let family = request.model.objects.get(request.name.as_str()).ok_or_else(|| format!("there is no family {}", request.name))?;
-        let values = family.values(&request.type_name, &BTreeMap::new())?;
+        let object = request.model.objects.get(request.name.as_str()).ok_or_else(|| format!("there is no object {}", request.name))?;
+        let values = object.values(&request.type_name, &BTreeMap::new())?;
         // Its planes where the type's dimensions put them.
-        let flexed = family.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| family.clone());
+        let flexed = object.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| object.clone());
         let d = &request.display;
         let hidden_now = |i: usize| d.temp.form(&flexed, i);
         // The forms hidden for now are left out of the scratch project.
@@ -155,8 +155,8 @@ pub fn make(request: Request, cancelled: Cancelled<'_>) -> Option<Result<Made, S
         {
             let mut s = Session::new();
             s.model = Arc::new(model);
-            let name = format!("{} {GHOST_FAMILY}", request.name);
-            // A door's or a window's ghost stands where its family's axes are in the wall: its opening's frame.
+            let name = format!("{} {GHOST_OBJECT}", request.name);
+            // A door's or a window's ghost stands where its object's axes are in the wall: its opening's frame.
             let mut place = json!({"object": name, "variant": request.type_name, "at": [0, 0], "values": {}});
             let frame = s.model.elements.values().find_map(|e| match e {
                 Element::Door(o) | Element::Window(o) => s.model.opening_frame(o),
@@ -189,8 +189,8 @@ pub fn make(request: Request, cancelled: Cancelled<'_>) -> Option<Result<Made, S
             }
         }
         let [w, h] = request.size;
-        // A view is fitted to the room the family takes up when it is first shown at a size and when Zoom to Fit asks, and keeps that
-        // frame while the family changes, until the family grows past it.
+        // A view is fitted to the room the object takes up when it is first shown at a size and when Zoom to Fit asks, and keeps that
+        // frame while the object changes, until the object grows past it.
         let room = staged.fitted(request.which, w, h);
         let fitted = match request.kept {
             Some(kept) if holds(&kept, &room) => kept,
@@ -199,7 +199,7 @@ pub fn make(request: Request, cancelled: Cancelled<'_>) -> Option<Result<Made, S
         let lines = staged.draw_lines_at(request.which, fitted, request.zoom, request.pan)?;
         let by_view = if d.preview { by_view } else { Vec::new() };
         let hidden = (0..flexed.forms.len()).map(|i| hidden_now(i) || by_view.get(i).copied().unwrap_or(false)).collect();
-        Ok(Made { which: request.which, size: request.size, family: flexed, values, staged, lines, fitted, hidden, detail: d.detail })
+        Ok(Made { which: request.which, size: request.size, object: flexed, values, staged, lines, fitted, hidden, detail: d.detail })
     })();
     if cancelled() { None } else { Some(made) }
 }

@@ -1,6 +1,6 @@
 //! The ribbon's panels: each panel's tools over its name, and the name a button that lists them all. A tab too wide for the window makes room from the right: a panel hands its last tools over to its list,
 //! and when one tool isn't room enough it folds to one button that lists them; what still doesn't fit scrolls sideways.
-//! On a family document's tabs a panel with every tool in sight has no list: its name is its name and no more.
+//! On an object document's tabs a panel with every tool in sight has no list: its name is its name and no more.
 
 use std::cell::{Cell, RefCell};
 
@@ -67,7 +67,7 @@ thread_local! {
     /// The tools whose box was ticked or cleared in Edit Tools this frame, by name.
     static TOGGLED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The tab being drawn, for the keys of its panels: `tab:<tab>/<panel>` (`ТЗ-019`). A plugin's tab is `plugin:<name>`
-    /// and a family document's `family:<DocTab>`.
+    /// and an object document's `object:<DocTab>`.
     static CURRENT_TAB: RefCell<String> = const { RefCell::new(String::new()) };
     /// The keys of the panels the user took out of the window, drawn in Edit Tools alone.
     static PANELS_HIDDEN: RefCell<std::collections::BTreeSet<String>> = const { RefCell::new(std::collections::BTreeSet::new()) };
@@ -110,9 +110,9 @@ pub(crate) fn listing() -> bool {
     LISTING.with(Cell::get)
 }
 
-/// Whether the panels drawn now are a family document's ([`set_tab`]'s `family:<DocTab>`).
+/// Whether the panels drawn now are an object document's ([`set_tab`]'s `object:<DocTab>`).
 fn object_tab() -> bool {
-    CURRENT_TAB.with(|t| t.borrow().starts_with("family:"))
+    CURRENT_TAB.with(|t| t.borrow().starts_with("object:"))
 }
 
 /// Whether the rows drawn now are the Tools palette's (not a panel's list, which is narrower and in a popup).
@@ -170,7 +170,7 @@ pub(crate) fn take_toggled() -> Vec<String> {
     TOGGLED.with(|t| std::mem::take(&mut *t.borrow_mut()))
 }
 
-/// The tab the panels drawn next belong to: its English name, `plugin:<name>` for a plugin's tab, `family:<DocTab>` for a family
+/// The tab the panels drawn next belong to: its English name, `plugin:<name>` for a plugin's tab, `object:<DocTab>` for an object
 /// document's. A panel's key is built from it ([`panel_key`]).
 pub(crate) fn set_tab(name: &str) {
     CURRENT_TAB.with(|t| *t.borrow_mut() = name.to_string());
@@ -268,21 +268,21 @@ fn panel_menu_id(key: &str) -> Id {
     Id::new(("ribbon-panel-menu", key))
 }
 
-/// The tab a panel's key is in: `tab:<tab>/<panel>` read back, a plugin's `plugin:<name>` and a family document's `family:<DocTab>`
+/// The tab a panel's key is in: `tab:<tab>/<panel>` read back, a plugin's `plugin:<name>` and an object document's `object:<DocTab>`
 /// kept as they are.
 fn tab_of(key: &str) -> String {
     key.strip_prefix("tab:").and_then(|k| k.split_once('/')).map_or_else(String::new, |(tab, _)| tab.to_string())
 }
 
-/// A tab's name as the window reads it: a plugin's as its manifest names it, a family document's or a built-in tab's translated.
+/// A tab's name as the window reads it: a plugin's as its manifest names it, an object document's or a built-in tab's translated.
 pub(crate) fn tab_label(tab: &str) -> String {
     match tab.strip_prefix("plugin:") {
         Some(name) => name.to_string(),
-        None => t(tab.strip_prefix("family:").unwrap_or(tab)).to_string(),
+        None => t(tab.strip_prefix("object:").unwrap_or(tab)).to_string(),
     }
 }
 
-/// A panel's name as the window reads it: a plugin's as its manifest names it, a built-in panel's or a family document's translated.
+/// A panel's name as the window reads it: a plugin's as its manifest names it, a built-in panel's or an object document's translated.
 fn panel_label(tab: &str, panel: &str) -> String {
     if tab.starts_with("plugin:") { panel.to_string() } else { t(panel).to_string() }
 }
@@ -460,7 +460,7 @@ pub(crate) fn fits(seen: &[Seen], whole: f32, room: f32) -> Vec<(String, Fit)> {
 }
 
 /// A ribbon panel kept whole while the tab makes room: every other panel hands its tools over or folds first, whatever its
-/// place, as the Object Editor panel (Load into Project) stays in sight in a family's narrow window. It gives way only when
+/// place, as the Object Editor panel (Load into Project) stays in sight in an object's narrow window. It gives way only when
 /// the others, all folded, still leave it no room.
 pub(crate) fn kept(ui: &mut Ui, title: &str, add: impl FnMut(&mut Ui)) {
     KEEP.with(|k| k.set(true));
@@ -469,14 +469,14 @@ pub(crate) fn kept(ui: &mut Ui, title: &str, add: impl FnMut(&mut Ui)) {
 }
 
 /// A ribbon panel that makes room before the others when the tab is too wide, whatever its place: one whose last tools are
-/// greyed, not in OpenArchiStudio yet (the family's Model Text and Level), which cost nothing to hand over to its list.
+/// greyed, not in OpenArchiStudio yet (the object's Model Text and Level), which cost nothing to hand over to its list.
 pub(crate) fn yielding(ui: &mut Ui, title: &str, add: impl FnMut(&mut Ui)) {
     YIELD.with(|k| k.set(true));
     panel(ui, title, add);
     YIELD.with(|k| k.set(false));
 }
 
-/// A ribbon panel: its tools over its name, which lists them (on a family's tab, only while some are handed over); or, folded,
+/// A ribbon panel: its tools over its name, which lists them (on an object's tab, only while some are handed over); or, folded,
 /// one button that does. Taken out of the window, it is drawn in Edit Tools alone, dimmed, under an empty box that brings it
 /// back.
 pub(crate) fn panel(ui: &mut Ui, title: &str, mut add: impl FnMut(&mut Ui)) {
@@ -586,7 +586,7 @@ pub(crate) fn panel(ui: &mut Ui, title: &str, mut add: impl FnMut(&mut Ui)) {
             row_at.1 = text + 24.0;
             // As wide either way, so that the tab's fit doesn't shift when a panel's name gains or loses its caret.
             let size = vec2(row.response.rect.width().max(text + 24.0), 16.0);
-            // On a family's tab, with every tool in sight a list would only say again what stands over it, so the name is
+            // On an object's tab, with every tool in sight a list would only say again what stands over it, so the name is
             // painted, and is no button; with tools handed over it is the button that lists them all, as on a project's tab.
             // It still takes the right click that opens the panels menu.
             if object_tab() && TOOLS.with(Cell::get).0 <= shows {

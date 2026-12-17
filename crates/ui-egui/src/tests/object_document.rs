@@ -1,7 +1,7 @@
-//! The family editor occupies the window for conventional families too.
+//! The object editor occupies the window for conventional objects too.
 use super::*;
 
-/// The app on `script` in a window wide enough for the family document's Create tab to show every tool: {3D}'s has a Work
+/// The app on `script` in a window wide enough for the object document's Create tab to show every tool: {3D}'s has a Work
 /// Plane panel too, which at the harness's 1280 hands Object Editor's last tools over to its list.
 fn wide(script: &str) -> Harness<'static, BimApp> {
     let mut h = app(script);
@@ -17,13 +17,13 @@ fn associate(h: &mut Harness<BimApp>, label: &str) {
 }
 
 #[test]
-fn conventional_family_opens_as_a_document_in_both_profiles() {
+fn conventional_object_opens_as_a_document_in_both_profiles() {
     for profile in [true, false] {
         let mut h = harness("", 0.25, profile);
         h.set_size(vec2(1600.0, 800.0));
-        h.state_mut().edit_family("Table");
+        h.state_mut().edit_object("Table");
         h.run();
-        assert!(h.query_by_label("Load into Project").is_some(), "the family document owns the ribbon");
+        assert!(h.query_by_label("Load into Project").is_some(), "the object document owns the ribbon");
         assert!(h.query_by_label("Load into Project and Close").is_some());
         assert!(h.query_by_label("Object Category and Parameters").is_some());
         assert!(h.query_by_label("Object Variants").is_some());
@@ -32,13 +32,13 @@ fn conventional_family_opens_as_a_document_in_both_profiles() {
 }
 
 #[test]
-fn closing_a_new_family_document_does_not_change_the_project() {
+fn closing_a_new_object_document_does_not_change_the_project() {
     let mut h = app("");
     let before = h.state().session.model.to_json().unwrap();
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     press(&mut h, "Close Object");
-    assert!(h.state().active_family().is_none());
+    assert!(h.state().active_object().is_none());
     assert!(h.state().session.model.to_json().unwrap() == before);
 }
 
@@ -46,7 +46,7 @@ fn closing_a_new_family_document_does_not_change_the_project() {
 fn object_draft_history_never_undoes_the_project() {
     let mut h = wide(BOX);
     let before = h.state().session.model.to_json().unwrap();
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     type_into(&mut h, "Object name", "Draft");
     // Commit the text edit's transaction before asking for document Undo.
@@ -59,17 +59,17 @@ fn object_draft_history_never_undoes_the_project() {
     assert_eq!(h.state().session.model.to_json().unwrap(), before);
     press(&mut h, "Load into Project and Close");
     assert!(h.state().session.model.objects.contains_key("Draft"));
-    assert!(h.state().active_family().is_none());
+    assert!(h.state().active_object().is_none());
 }
 
 #[test]
 fn equals_associates_a_form_property_and_can_create_and_remove_a_parameter() {
     let mut h = wide("");
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     // The form selected in the Project Browser: its Properties' Extrusion End.
     super::object_views::select_form(&mut h, 1);
-    assert_eq!(h.state().active_family().unwrap().selected_form(), Some(0));
+    assert_eq!(h.state().active_object().unwrap().selected_form(), Some(0));
     associate(&mut h, "Link Object Parameter · Extrusion End");
     assert!(h.query_by_label("Width").is_some());
     press(&mut h, "Height");
@@ -98,7 +98,7 @@ fn associations_filter_yesno_and_material_and_preserve_the_project_until_load() 
     let material = h.state().session.model.materials.keys().next().unwrap().clone();
     assert!(h.state_mut().run("object",json!({"name":"Associations","parameters":[{"name":"Lit","kind":"yesno","value":true},{"name":"Finish","kind":"material","value":material},{"name":"Depth","value":100}],"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]})).is_some());
     let before = h.state().session.model.to_json().unwrap();
-    h.state_mut().edit_family("Associations");
+    h.state_mut().edit_object("Associations");
     h.run();
     super::object_views::select_form(&mut h, 1);
     associate(&mut h, "Link Object Parameter · Visible");
@@ -163,7 +163,7 @@ fn loading_an_edited_document_keeps_connectors_reference_geometry_and_symbols() 
     p["name"] = json!("Preserved");
     assert!(h.state_mut().run("object", p).is_some(), "{}", h.state().status.text);
     let before = h.state().session.model.objects["Preserved"].clone();
-    h.state_mut().edit_family("Preserved");
+    h.state_mut().edit_object("Preserved");
     h.run();
     type_into(&mut h, "Object name", "Preserved renamed");
     press(&mut h, "Load into Project and Close");
@@ -179,9 +179,9 @@ fn loading_an_edited_document_keeps_connectors_reference_geometry_and_symbols() 
 }
 
 #[test]
-fn canceling_family_types_does_not_leave_changes_in_document_history() {
+fn canceling_object_types_does_not_leave_changes_in_document_history() {
     let mut h = app("");
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     type_into(&mut h, "Object name", "Draft");
     press(&mut h, "Object Variants");
@@ -217,14 +217,14 @@ impl PreviewUploads {
         std::mem::take(&mut *self.0.lock().unwrap())
             .into_iter()
             .rev()
-            .find_map(|(id, c, blue)| h.ctx.tex_manager().read().meta(id).is_some_and(|m| m.name == "family-preview").then_some((c, blue)))
+            .find_map(|(id, c, blue)| h.ctx.tex_manager().read().meta(id).is_some_and(|m| m.name == "object-preview").then_some((c, blue)))
     }
 }
-fn family_preview(dark: bool, light_canvas: bool) -> (Harness<'static, BimApp>, PreviewUploads) {
+fn object_preview(dark: bool, light_canvas: bool) -> (Harness<'static, BimApp>, PreviewUploads) {
     let mut state = BimApp::new(Session::new());
     state.light_canvas = light_canvas;
     state.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
-    state.new_family(openarchistudio_core::object::Category::Generic);
+    state.new_object(openarchistudio_core::object::Category::Generic);
     let uploads = PreviewUploads::default();
     let mut h = Harness::builder()
         .with_size([1280., 800.])
@@ -235,7 +235,7 @@ fn family_preview(dark: bool, light_canvas: bool) -> (Harness<'static, BimApp>, 
 }
 #[test]
 fn object_document_preview_uses_the_canvas_palette_and_redraws_when_it_changes() {
-    let (mut h, uploads) = family_preview(true, true);
+    let (mut h, uploads) = object_preview(true, true);
     assert_eq!(uploads.take(&h).map(|(c, _)| c), Some(crate::canvas::color(openarchistudio_core::render::PAPER)));
     h.state_mut().light_canvas = false;
     h.run();
@@ -243,7 +243,7 @@ fn object_document_preview_uses_the_canvas_palette_and_redraws_when_it_changes()
 }
 #[test]
 fn object_document_preview_does_not_draw_the_scratch_projects_levels() {
-    let (h, uploads) = family_preview(false, false);
+    let (h, uploads) = object_preview(false, false);
     assert_eq!(uploads.take(&h).map(|(_, blue)| blue), Some(false), "a generic box has no blue project-level marks");
 }
 
@@ -251,7 +251,7 @@ fn object_document_preview_does_not_draw_the_scratch_projects_levels() {
 fn object_browser_scrolls_to_forms_in_a_short_window() {
     let mut h = app("");
     h.set_size(vec2(900., 640.));
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     h.get_by_label("1. Extrusion").scroll_to_me();
     h.run();
@@ -263,13 +263,13 @@ fn object_browser_scrolls_to_forms_in_a_short_window() {
 fn a_symbols_rows_are_tied_through_the_dialog_adaptive_rows_and_form_visibility_share() {
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     // Annotate > Detail > Symbolic Line's Arc: made selected, its rows in Properties.
     press(&mut h, "Annotate");
     press(&mut h, "Symbolic Line");
     press(&mut h, "Arc");
-    assert_eq!(h.state().active_family().unwrap().selected_symbol(), Some(0));
+    assert_eq!(h.state().active_object().unwrap().selected_symbol(), Some(0));
     // Its radius tied to Width: greyed, showing what Width comes to.
     associate(&mut h, "Link Object Parameter · Symbol Radius 1");
     press(&mut h, "Width");
@@ -295,9 +295,9 @@ fn a_load_into_project_refused_stays_said_in_the_document_until_the_draft_change
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
     let other = h.state().session.model.objects.keys().find(|n| *n != "Table").unwrap().clone();
-    h.state_mut().edit_family("Table");
+    h.state_mut().edit_object("Table");
     h.run();
-    // Renamed onto another family's name: the project refuses it, and the document says so.
+    // Renamed onto another object's name: the project refuses it, and the document says so.
     type_into(&mut h, "Object name", &other);
     h.get_by_label("Close Object").focus();
     h.run();
@@ -310,7 +310,7 @@ fn a_load_into_project_refused_stays_said_in_the_document_until_the_draft_change
         h.run();
     }
     assert_eq!(said(&h), 1, "still said after the view is drawn again");
-    assert!(h.state().session.model.objects.contains_key("Table"), "the project's family is as it was");
+    assert!(h.state().session.model.objects.contains_key("Table"), "the project's object is as it was");
     // Once the draft changes, what was refused is no longer what is there.
     type_into(&mut h, "Object name", "Dining Table");
     h.get_by_label("Close Object").focus();
@@ -320,11 +320,11 @@ fn a_load_into_project_refused_stays_said_in_the_document_until_the_draft_change
     assert!(h.state().session.model.objects.contains_key("Dining Table"));
 }
 
-/// Every family, adaptive or not, opened as a document and loaded back is the family it was: T2's parameter metadata (group,
+/// Every object, adaptive or not, opened as a document and loaded back is the object it was: T2's parameter metadata (group,
 /// shared, reporting, `of`), F2's planes, lines and hosts, T5a's options with Default Elevation, T27's symbol subcategories,
 /// connectors and an adaptive definition.
 #[test]
-fn every_family_comes_back_from_the_document_as_it_went_in() {
+fn every_object_comes_back_from_the_document_as_it_went_in() {
     use openarchistudio_core::object::{Category, Group, Kind, ObjectDefinition, Parameter};
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
@@ -368,10 +368,10 @@ fn every_family_comes_back_from_the_document_as_it_went_in() {
         seen.0 |= was.symbols.iter().any(|y| y.subcategory.is_some());
         seen.1 |= !was.connectors.is_empty();
         seen.2 |= !was.planes.is_empty();
-        h.state_mut().edit_family(&name);
+        h.state_mut().edit_object(&name);
         h.run();
         press(&mut h, "Load into Project and Close");
-        assert!(h.state().active_family().is_none(), "{name}: loaded and closed");
+        assert!(h.state().active_object().is_none(), "{name}: loaded and closed");
         // The same numbers, whether a file wrote them whole (1200) or the editor as numbers (1200.0), and a formula that is a
         // number ("-40") as that number, as the editor's own round trip has them.
         fn alike(v: Value) -> Value {
@@ -405,8 +405,8 @@ fn every_family_comes_back_from_the_document_as_it_went_in() {
     assert!(h.state().session.model.objects["Adaptive panel"].adaptive.is_some());
 }
 
-/// The status bar's "Unsaved changes" is the active document's: with a family open, whether its draft has changes not yet
-/// saved to a file or loaded into the project; with the project active, the project's, whatever the family was.
+/// The status bar's "Unsaved changes" is the active document's: with an object open, whether its draft has changes not yet
+/// saved to a file or loaded into the project; with the project active, the project's, whatever the object was.
 #[test]
 fn the_unsaved_mark_is_the_active_documents() {
     let dir = tempfile::tempdir().unwrap();
@@ -419,11 +419,11 @@ fn the_unsaved_mark_is_the_active_documents() {
         h.run();
     };
     assert!(!marked(&h), "a clean project");
-    h.state_mut().edit_family("Table");
+    h.state_mut().edit_object("Table");
     h.run();
-    assert!(!marked(&h), "a family just opened");
+    assert!(!marked(&h), "an object just opened");
     rename(&mut h, "Dining Table");
-    assert!(marked(&h), "the family edited");
+    assert!(marked(&h), "the object edited");
     assert!(!h.state().dirty(), "the project is untouched");
     // Saved to a file: nothing left unsaved, though the project hasn't taken it.
     object_insert_tab(&mut h);
@@ -433,52 +433,52 @@ fn the_unsaved_mark_is_the_active_documents() {
     tx.send(Some(vec![file.clone()])).unwrap();
     h.run();
     assert!(file.exists());
-    assert!(!marked(&h), "the family saved");
+    assert!(!marked(&h), "the object saved");
     rename(&mut h, "Kitchen Table");
     assert!(marked(&h), "edited again");
-    // Loaded into the project: the family has nothing unsaved, the project has.
+    // Loaded into the project: the object has nothing unsaved, the project has.
     press(&mut h, "Load into Project");
     assert!(h.state().session.model.objects.contains_key("Kitchen Table"));
     assert!(h.state().dirty());
-    assert!(!marked(&h), "the family loaded");
+    assert!(!marked(&h), "the object loaded");
     // Closed: the project's mark.
     press(&mut h, "Close Object");
-    assert!(h.state().active_family().is_none());
+    assert!(h.state().active_object().is_none());
     assert!(marked(&h), "the project's changes");
-    // Opened again on a changed project: the family's, which has none; closed, the project's again.
-    h.state_mut().edit_family("Kitchen Table");
+    // Opened again on a changed project: the object's, which has none; closed, the project's again.
+    h.state_mut().edit_object("Kitchen Table");
     h.run();
-    assert!(!marked(&h), "a family just opened on a changed project");
+    assert!(!marked(&h), "an object just opened on a changed project");
     press(&mut h, "Close Object");
-    assert!(marked(&h), "the project's changes, after the family");
+    assert!(marked(&h), "the project's changes, after the object");
 }
 
-/// F10: the Delete key takes away what is selected in the family document, as the ribbon's Delete does: a form (and the
-/// dimensions measuring to it), a plane of the family's own; a datum stays.
+/// F10: the Delete key takes away what is selected in the object document, as the ribbon's Delete does: a form (and the
+/// dimensions measuring to it), a plane of the object's own; a datum stays.
 #[test]
 fn the_delete_key_takes_a_selected_form_or_plane_away() {
-    use super::object_views::{click_family, editor, select_form, view};
+    use super::object_views::{click_object, editor, select_form, view};
     use openarchistudio_core::object::views::Which;
     let script = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "ref_planes": [{"guid": "11111111-1111-4111-8111-000000000001", "name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}], "forms": [{"guid": "22222222-2222-4222-8222-000000000001", "host": {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}, "profile": [[0, 0], [300, 0], [300, 500], [0, 500]], "to": 400}, {"profile": [[600, 0], [800, 0], [800, 300], [600, 300]], "to": 500}], "dimensions": [{"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}, {"form": "22222222-2222-4222-8222-000000000001", "end": "end"}], "view": "front", "at": [0, 0, 700]}]}"#;
     let mut h = wide(script);
     h.set_size(vec2(1600.0, 1200.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     // The first form, from the Project Browser: gone, and the dimension to it with it.
     select_form(&mut h, 1);
     assert_eq!(editor(&h).selected_form(), Some(0));
     key(&mut h, Key::Delete);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms.len(), 1, "the form deleted");
     assert!(f.dimensions.is_empty(), "the dimension measuring to it goes too");
     // A plane of its own, picked in plan.
     view(&mut h, Some(Which::Plan));
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     assert!(editor(&h).selected_plane().is_some());
     key(&mut h, Key::Delete);
     assert!(!editor(&h).planes.iter().any(|p| p.name == "Edge"), "the plane deleted");
     // A datum stays.
-    click_family(&mut h, [0.0, -1000.0, 0.0]);
+    click_object(&mut h, [0.0, -1000.0, 0.0]);
     assert_eq!(editor(&h).selected_plane(), Some(openarchistudio_core::object::CENTER_LEFT_RIGHT));
     key(&mut h, Key::Delete);
     assert_eq!(editor(&h).planes.len(), 3, "the datums stay");
@@ -492,14 +492,14 @@ fn the_browsers_delete_forgets_the_dimensions_to_the_form() {
     let script = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "ref_planes": [{"guid": "11111111-1111-4111-8111-000000000001", "name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}], "forms": [{"guid": "22222222-2222-4222-8222-000000000001", "host": {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}, "profile": [[0, 0], [300, 0], [300, 500], [0, 500]], "to": 400}], "dimensions": [{"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}, {"form": "22222222-2222-4222-8222-000000000001", "end": "end"}], "view": "front", "at": [0, 0, 700]}]}"#;
     let mut h = wide(script);
     h.set_size(vec2(1600.0, 1200.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     h.get_by_label("1. Extrusion").click_secondary();
     h.run();
     // The menu's Delete: the one drawn last, over the palette.
     h.get_all_by_label("Delete").last().unwrap().click();
     h.run();
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert!(f.forms.is_empty(), "the form deleted");
     assert!(f.dimensions.is_empty(), "and the dimension measuring to it");
     press(&mut h, "Load into Project");
@@ -534,13 +534,13 @@ fn the_forms_tab_shows_a_locked_forms_corners_as_the_type_previewed_flexes_it() 
     );
     let mut h = wide(&script);
     h.set_size(vec2(1600.0, 1200.0));
-    h.state_mut().edit_family("Slab");
+    h.state_mut().edit_object("Slab");
     h.run();
     // Selected in the Project Browser: its Properties.
     press(&mut h, "1. Extrusion");
     // The draft's form as type `t` flexes it: its corners' x.
     let xs = |h: &Harness<BimApp>, t: &str| {
-        let f = editor(h).draft_family().unwrap();
+        let f = editor(h).draft_object().unwrap();
         let v = f.values(t, &Default::default()).unwrap();
         let flexed = f.flexed(&v).unwrap();
         let x = |e: &openarchistudio_core::object::Expr| match e {
@@ -553,17 +553,17 @@ fn the_forms_tab_shows_a_locked_forms_corners_as_the_type_previewed_flexes_it() 
     assert_eq!(xs(&h, "Large"), [-500.0, 500.0, 500.0, -500.0]);
     assert!(h.query_by_label_contains("Set by its dimensions and locks").is_none());
     // Small: as its locks put it, and Properties say so; the draft keeps what was drawn.
-    h.state_mut().active_family_mut().unwrap().preview_type("Small");
+    h.state_mut().active_object_mut().unwrap().preview_type("Small");
     h.run();
     assert_eq!(xs(&h, "Small"), [-300.0, 300.0, 300.0, -300.0]);
     assert!(h.query_by_label_contains("Set by its dimensions and locks for the type Small: Edit Extrusion").is_some());
-    let drawn = editor(&h).draft_family().unwrap();
+    let drawn = editor(&h).draft_object().unwrap();
     assert_eq!(drawn.forms[0].corners().unwrap()[0][0], openarchistudio_core::object::Expr::Number(-500.0), "the drawn numbers stay");
     // Its End, which no constraint sets, stays typed: a value typed there goes to the form.
     assert!(!h.get_by_label("Extrusion End").accesskit_node().is_disabled());
     type_into(&mut h, "Extrusion End", "150");
     key(&mut h, Key::Enter);
-    assert_eq!(editor(&h).draft_family().unwrap().forms[0].to, openarchistudio_core::object::Expr::Number(150.0));
+    assert_eq!(editor(&h).draft_object().unwrap().forms[0].to, openarchistudio_core::object::Expr::Number(150.0));
     // The note wraps inside the palette.
     let note = h.get_by_label_contains("Set by its dimensions and locks").rect();
     assert!(note.width() <= 300.0 && note.right() <= 1600., "{note:?}");

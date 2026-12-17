@@ -200,7 +200,7 @@ fn a_click_on_a_stair_makes_a_railing_for_it_and_one_on_a_wall_does_not() {
 }
 
 #[test]
-fn a_fixture_tool_places_the_first_family_of_its_kind_and_says_so_when_there_is_none() {
+fn a_fixture_tool_places_the_first_object_of_its_kind_and_says_so_when_there_is_none() {
     let mut w = world();
     let c = w.ctx();
     let (cmds, _) = run_of(advance(of("component"), &c, &pts(&[(3000.0, 3000.0)])));
@@ -229,7 +229,7 @@ fn a_fixture_tool_places_the_first_family_of_its_kind_and_says_so_when_there_is_
     ];
     for id in fixtures {
         match advance(of(id), &c, &pts(&[A])) {
-            Step::Refuse(why) => assert!(why.contains("family"), "{id}: {why}"),
+            Step::Refuse(why) => assert!(why.contains("object"), "{id}: {why}"),
             other => panic!("{id}: {other:?}"),
         }
     }

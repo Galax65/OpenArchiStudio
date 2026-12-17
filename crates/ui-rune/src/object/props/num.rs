@@ -90,7 +90,7 @@ pub fn typed(holds: Holds, s: &str, units: Units) -> Result<f64, String> {
 }
 
 /// What was typed into a box that takes a number or a formula (a symbol's, a connector's): a number as `typed` reads it, else the text
-/// as a formula, which the core checks against the family's parameters.
+/// as a formula, which the core checks against the object's parameters.
 pub fn free(s: &str) -> Result<Expr, String> {
     if s.chars().count() > MAX_TYPED {
         return Err(tf("`{}` is too long", &["…"]));

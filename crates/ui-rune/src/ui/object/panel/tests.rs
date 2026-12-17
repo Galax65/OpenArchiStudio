@@ -1,4 +1,4 @@
-//! The family window's ribbon, Properties column and browser driven as a person drives them, headless: Rune's `Runtime` on the app's real
+//! The object window's ribbon, Properties column and browser driven as a person drives them, headless: Rune's `Runtime` on the app's real
 //! state and view, with the window's poll (which keeps the palette up to date), a tap on a button by its key, and what the document says
 //! afterwards. A dialog and a row take presses once they have come to rest.
 
@@ -17,7 +17,7 @@ fn window() -> Runtime<App> {
         rt.frame(0.0);
     }
     rt.update(|s, _| {
-        s.new_family(Category::Door);
+        s.new_object(Category::Door);
     });
     settle(&mut rt);
     rt
@@ -50,72 +50,72 @@ fn form_guids(rt: &Runtime<App>) -> Vec<openarchistudio_core::ids::Guid> {
 }
 
 #[test]
-fn the_window_has_a_ribbon_and_the_properties_of_the_family_itself() {
+fn the_window_has_a_ribbon_and_the_properties_of_the_object_itself() {
     let rt = window();
     for key in
-        ["family-ribbon-tab-create", "family-ribbon-tab-manage", "family-create-extrusion", "family-dialog-types", "family-ribbon-load"]
+        ["object-ribbon-tab-create", "object-ribbon-tab-manage", "object-create-extrusion", "object-dialog-types", "object-ribbon-load"]
     {
         assert!(rt.find(key).is_some(), "{key}");
     }
-    assert!(rt.find("family-ribbon-tab-context").is_none(), "nothing is selected: no contextual tab");
-    assert_eq!(text_of(&rt, "family-heading").as_deref(), Some("Family: Door"));
+    assert!(rt.find("object-ribbon-tab-context").is_none(), "nothing is selected: no contextual tab");
+    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Object: Door"));
     for key in ["fprop-name", "fprop-workplanebased", "fprop-alwaysvertical", "fprop-omninumber"] {
         assert!(rt.find(key).is_some(), "{key}");
     }
     // What the column showed before the palette is still at its foot.
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
-    assert_eq!(text_of(&rt, "family-forms-value").as_deref(), Some("3"));
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Object 1"));
+    assert_eq!(text_of(&rt, "object-forms-value").as_deref(), Some("3"));
 }
 
 #[test]
 fn a_tab_shows_its_panels_and_a_button_opens_its_dialog_and_a_greyed_one_does_nothing() {
     let mut rt = window();
     // Model Text is Revit's own, which OpenArchiStudio has not: greyed, it does nothing.
-    tap(&mut rt, "family-ribbon-model-text");
+    tap(&mut rt, "object-ribbon-model-text");
     assert!(
         rt.state.message.is_none() && !rt.state.objects.active_doc().is_some_and(|d| d.unsaved()),
         "a button with no feature behind it is greyed"
     );
-    tap(&mut rt, "family-ribbon-tab-manage");
-    assert!(rt.find("family-create-extrusion").is_none() && rt.find("family-dialog-purge").is_some());
-    tap(&mut rt, "family-dialog-purge");
+    tap(&mut rt, "object-ribbon-tab-manage");
+    assert!(rt.find("object-create-extrusion").is_none() && rt.find("object-dialog-purge").is_some());
+    tap(&mut rt, "object-dialog-purge");
     assert!(rt.state.object_dialog_open(), "Purge Unused opens over the window");
     rt.update(|s, _| {
         s.object_dialog_close();
     });
     settle(&mut rt);
     assert!(!rt.state.object_dialog_open());
-    // Create has Properties and Family Types, which open the family's own dialog.
-    tap(&mut rt, "family-ribbon-tab-create");
-    tap(&mut rt, "family-dialog-types");
+    // Create has Properties and Object Types, which open the object's own dialog.
+    tap(&mut rt, "object-ribbon-tab-create");
+    tap(&mut rt, "object-dialog-types");
     assert!(rt.state.object_dialog_open());
 }
 
 #[test]
 fn a_list_button_drops_its_menu_down_and_a_row_does_the_work_its_button_did() {
     let mut rt = window();
-    assert!(rt.find("family-create-void-extrusion").is_none(), "a list is up: its rows are not on the ribbon");
-    assert!(rt.find("family-ribbon-list-void-forms").is_some() && rt.find("family-ribbon-list-connectors").is_some());
-    tap(&mut rt, "family-ribbon-list-void-forms");
+    assert!(rt.find("object-create-void-extrusion").is_none(), "a list is up: its rows are not on the ribbon");
+    assert!(rt.find("object-ribbon-list-void-forms").is_some() && rt.find("object-ribbon-list-connectors").is_some());
+    tap(&mut rt, "object-ribbon-list-void-forms");
     assert_eq!(rt.state.objects.active_doc().and_then(|d| d.ribbon.list), Some("void-forms"));
-    for key in ["family-create-void-extrusion", "family-create-void-blend", "family-create-void-swept-blend"] {
+    for key in ["object-create-void-extrusion", "object-create-void-blend", "object-create-void-swept-blend"] {
         assert!(rt.find(key).is_some(), "{key} is a row of the list that is down");
     }
-    assert!(rt.find("family-tool-connector-pipe").is_none(), "only the list that is down shows its rows");
+    assert!(rt.find("object-tool-connector-pipe").is_none(), "only the list that is down shows its rows");
     // A list that is down goes up when asked (a press outside it, a row chosen), and another tab takes it up too.
     rt.update(|s, _| s.object_ribbon_list_close());
     settle(&mut rt);
-    assert!(rt.find("family-create-void-blend").is_none());
+    assert!(rt.find("object-create-void-blend").is_none());
     rt.update(|s, _| s.object_ribbon_list("connectors"));
     settle(&mut rt);
-    assert!(rt.find("family-tool-connector-pipe").is_some());
+    assert!(rt.find("object-tool-connector-pipe").is_some());
     rt.update(|s, _| s.object_ribbon_tab(crate::object::ribbon::Tab::Annotate));
     settle(&mut rt);
     assert!(rt.state.objects.active_doc().is_some_and(|d| d.ribbon.list.is_none()));
     // A row does what the button did, and the list goes up.
-    tap(&mut rt, "family-ribbon-tab-create");
-    tap(&mut rt, "family-ribbon-list-void-forms");
-    tap(&mut rt, "family-create-void-extrusion");
+    tap(&mut rt, "object-ribbon-tab-create");
+    tap(&mut rt, "object-ribbon-list-void-forms");
+    tap(&mut rt, "object-create-void-extrusion");
     assert!(rt.state.objects.active_doc().is_some_and(|d| d.sketching() && d.ribbon.list.is_none()), "a void is sketched");
 }
 
@@ -123,30 +123,30 @@ fn a_list_button_drops_its_menu_down_and_a_row_does_the_work_its_button_did() {
 fn a_button_says_its_name_and_shortcut_for_a_tooltip_and_a_greyed_one_says_why() {
     let rt = window();
     let help = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.help);
-    assert!(help("family-tool-plane").is_some_and(|h| h.contains("Reference Plane")), "{:?}", help("family-tool-plane"));
-    assert!(help("family-ribbon-modify").is_some_and(|h| h.contains("Modify")));
-    assert!(help("family-create-extrusion").is_none(), "no shortcut: a tooltip that only repeats the name says nothing");
+    assert!(help("object-tool-plane").is_some_and(|h| h.contains("Reference Plane")), "{:?}", help("object-tool-plane"));
+    assert!(help("object-ribbon-modify").is_some_and(|h| h.contains("Modify")));
+    assert!(help("object-create-extrusion").is_none(), "no shortcut: a tooltip that only repeats the name says nothing");
     assert!(
-        help("family-ribbon-model-text").is_some_and(|h| h.ends_with("is not in this window yet")),
+        help("object-ribbon-model-text").is_some_and(|h| h.ends_with("is not in this window yet")),
         "{:?}",
-        help("family-ribbon-model-text")
+        help("object-ribbon-model-text")
     );
 }
 
 #[test]
 fn a_form_picked_in_the_browser_shows_its_rows_and_brings_up_the_contextual_tab() {
     let mut rt = window();
-    tap(&mut rt, "family-browse-forms-0");
+    tap(&mut rt, "object-browse-forms-0");
     assert_eq!(rt.state.objects.active_doc().and_then(|d| d.selection.only()), Some(Picked::Form(0)));
-    assert_eq!(text_of(&rt, "family-heading").as_deref(), Some("Extrusion"));
-    assert_eq!(text_of(&rt, "family-selected-value").as_deref(), Some("1"));
-    assert_eq!(text_of(&rt, "family-ribbon-tab-context-label").as_deref(), Some("Modify | Extrusion"));
-    for key in ["fprop-formto", "fprop-formfrom", "fprop-formvisible", "fprop-formsolid", "family-dialog-workplane"] {
+    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Extrusion"));
+    assert_eq!(text_of(&rt, "object-selected-value").as_deref(), Some("1"));
+    assert_eq!(text_of(&rt, "object-ribbon-tab-context-label").as_deref(), Some("Modify | Extrusion"));
+    for key in ["fprop-formto", "fprop-formfrom", "fprop-formvisible", "fprop-formsolid", "object-dialog-workplane"] {
         assert!(rt.find(key).is_some(), "{key}");
     }
     assert!(rt.find("fprop-name").is_none(), "only what is selected");
     // Edit Work Plane on the contextual tab opens the Work Plane dialog for the form.
-    tap(&mut rt, "family-dialog-workplane");
+    tap(&mut rt, "object-dialog-workplane");
     assert!(rt.state.object_dialog_open());
 }
 
@@ -155,25 +155,25 @@ fn the_browsers_buttons_move_a_form_down_and_delete_it_and_every_guid_stays_with
     let mut rt = window();
     let before = form_guids(&rt);
     assert_eq!(before.len(), 3);
-    tap(&mut rt, "family-browse-forms-0");
-    assert!(rt.find("family-browse-up").is_none(), "the first has no place above");
-    tap(&mut rt, "family-browse-down");
+    tap(&mut rt, "object-browse-forms-0");
+    assert!(rt.find("object-browse-up").is_none(), "the first has no place above");
+    tap(&mut rt, "object-browse-down");
     assert_eq!(form_guids(&rt), [before[1], before[0], before[2]]);
-    tap(&mut rt, "family-browse-up");
+    tap(&mut rt, "object-browse-up");
     assert_eq!(form_guids(&rt), before);
-    tap(&mut rt, "family-browse-delete");
+    tap(&mut rt, "object-browse-delete");
     assert_eq!(form_guids(&rt), before[1..]);
 }
 
 #[test]
-fn an_equals_opens_associate_family_parameter_and_none_unties_the_row() {
+fn an_equals_opens_associate_object_parameter_and_none_unties_the_row() {
     let mut rt = window();
-    tap(&mut rt, "family-browse-forms-0");
+    tap(&mut rt, "object-browse-forms-0");
     tap(&mut rt, "fprop-eq-formto");
     assert!(rt.state.object_assoc_active());
-    assert!(rt.find("family-associate-none").is_some() && rt.find("family-associate-2").is_some(), "<None> and the lengths of a door");
-    tap(&mut rt, "family-associate-none");
-    tap(&mut rt, "family-associate-ok");
+    assert!(rt.find("object-associate-none").is_some() && rt.find("object-associate-2").is_some(), "<None> and the lengths of a door");
+    tap(&mut rt, "object-associate-none");
+    tap(&mut rt, "object-associate-ok");
     assert!(!rt.state.object_assoc_active());
     let to = rt.state.objects.active_doc().and_then(|d| d.object_definition()).map(|f| f.forms[0].to.clone());
     assert_eq!(to, Some(Expr::Number(2100.0)), "untied, End keeps what it came to");
@@ -190,17 +190,17 @@ fn a_box_typed_in_commits_and_the_name_follows_through_the_window() {
         s.object_prop_commit(i);
     });
     settle(&mut rt);
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Gate"));
-    assert_eq!(text_of(&rt, "family-heading").as_deref(), Some("Family: Door"));
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Gate"));
+    assert_eq!(text_of(&rt, "object-heading").as_deref(), Some("Object: Door"));
     assert!(rt.state.message.is_none());
 }
 
 #[test]
 fn the_properties_button_hides_the_column_and_shows_it_again() {
     let mut rt = window();
-    assert!(rt.find("family-panel").is_some());
-    tap(&mut rt, "family-ribbon-properties");
-    assert!(rt.find("family-panel").is_none() && rt.find("family-panel-hidden").is_some());
-    tap(&mut rt, "family-ribbon-properties");
-    assert!(rt.find("family-panel").is_some());
+    assert!(rt.find("object-panel").is_some());
+    tap(&mut rt, "object-ribbon-properties");
+    assert!(rt.find("object-panel").is_none() && rt.find("object-panel-hidden").is_some());
+    tap(&mut rt, "object-ribbon-properties");
+    assert!(rt.find("object-panel").is_some());
 }

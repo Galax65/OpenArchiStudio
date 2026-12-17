@@ -1,6 +1,6 @@
 //! Starting a sketch, and ending it (egui's `create_form`, `edit_form_sketch`, `finish_form_sketch`, `finish_f6`, `sketched_form`,
 //! `commit_form`): Create > Extrusion, Blend, Revolve, Sweep or Swept Blend (solid or void), Edit Extrusion and the others on a form
-//! drawn again, Finish Edit Mode, which checks the lines as the core checks a sketch and puts the form in the draft as one `family`
+//! drawn again, Finish Edit Mode, which checks the lines as the core checks a sketch and puts the form in the draft as one `object`
 //! command (a step of its history; refused, the draft stays as it was and sketch mode stays open), and Cancel Edit Mode, which leaves
 //! the draft as it was.
 
@@ -208,18 +208,18 @@ impl ObjectDoc {
         self.sketch.form.is_some()
     }
 
-    /// The values of the type previewed, which the numbers and formulas of the sketch are read with; none where the family has none.
+    /// The values of the type previewed, which the numbers and formulas of the sketch are read with; none where the object has none.
     pub fn sketch_values(&self) -> BTreeMap<String, Val> {
         self.object_definition().and_then(|f| f.values(&self.preview_type(), &BTreeMap::new()).ok()).unwrap_or_default()
     }
 
     /// Create > Extrusion, Blend, Revolve, Sweep or Swept Blend, solid or `void`: sketch mode on `host`. The selection is let go.
     pub fn start_sketch(&mut self, kind: FormKind, void: bool, host: PlaneRef) -> Result<(), String> {
-        let family = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
-        if family.adaptive.is_some() {
+        let object = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
+        if object.adaptive.is_some() {
             return Err(t("An adaptive object uses points and has no forms to sketch.").to_string());
         }
-        family.frame(&host)?;
+        object.frame(&host)?;
         let mut s = FormSketch::new(None, kind, void, host, Vec::new(), Guid::new(), self.sketch.chain);
         s.sync_depth();
         s.track();
@@ -234,15 +234,15 @@ impl ObjectDoc {
     /// Edit Extrusion, Edit Revolve, Edit Blend, Edit Sweep or Edit Swept Blend on form `i`: its lines worked out for the type
     /// previewed, each keeping its id and GUID, sketched again where they are.
     pub fn edit_sketch(&mut self, i: usize) -> Result<(), String> {
-        let family = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
-        let f = family.forms.get(i).ok_or_else(|| t("the form is gone").to_string())?.clone();
+        let object = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?;
+        let f = object.forms.get(i).ok_or_else(|| t("the form is gone").to_string())?.clone();
         if !f.mesh.is_empty() {
             return Err(t("A mesh from a file has no sketch to edit.").to_string());
         }
-        family.frame(&f.host)?;
+        object.frame(&f.host)?;
         let values = self.sketch_values();
         // As the type previewed flexes it: where its locks and labels put its lines.
-        let flexed = family.flexed(&values).ok().and_then(|x| x.forms.get(i).cloned()).unwrap_or_else(|| f.clone());
+        let flexed = object.flexed(&values).ok().and_then(|x| x.forms.get(i).cloned()).unwrap_or_else(|| f.clone());
         let none = Swept::default();
         let sweep = flexed.sweep.as_ref().unwrap_or(&none);
         let shown = [flexed.sketch.clone(), flexed.top.clone(), sweep.profile.clone(), sweep.end.clone()];
@@ -279,26 +279,26 @@ impl ObjectDoc {
 
     /// The draft with the form being sketched made of its lines as they are, unchecked, and its dimensions in effect (`extra` one more, a
     /// dimension waiting to be tried); and the form's place in it.
-    pub fn sketch_family(&self, extra: Option<&ObjectDimension>) -> Result<(ObjectDefinition, usize), String> {
+    pub fn sketch_object(&self, extra: Option<&ObjectDimension>) -> Result<(ObjectDefinition, usize), String> {
         let s = self.sketch.form.as_ref().ok_or_else(|| t("Nothing is being sketched.").to_string())?;
-        let mut family = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?.clone();
+        let mut object = self.object_definition().ok_or_else(|| t("No object is available.").to_string())?.clone();
         let values = self.sketch_values();
-        let before = s.index.and_then(|i| family.forms.get(i)).cloned().unwrap_or_default();
+        let before = s.index.and_then(|i| object.forms.get(i)).cloned().unwrap_or_default();
         let form = s.sketched_form(&before, &values);
-        let at = match s.index.filter(|i| *i < family.forms.len()) {
+        let at = match s.index.filter(|i| *i < object.forms.len()) {
             Some(i) => {
-                family.forms[i] = form;
+                object.forms[i] = form;
                 i
             }
             None => {
-                family.forms.push(form);
-                family.forms.len() - 1
+                object.forms.push(form);
+                object.forms.len() - 1
             }
         };
-        let mut dimensions = s.dimensions(&family.dimensions);
+        let mut dimensions = s.dimensions(&object.dimensions);
         dimensions.extend(extra.cloned());
-        family.dimensions = dimensions;
-        Ok((family, at))
+        object.dimensions = dimensions;
+        Ok((object, at))
     }
 
     /// Finish Edit Mode: the lines checked as the core checks a sketch, and the form they make put in the draft (a new one last, an
@@ -310,10 +310,10 @@ impl ObjectDoc {
             Some(s) => s.check(units)?,
             None => return Ok(()),
         }
-        let (family, at) = self.sketch_family(None)?;
-        let mut patch = json!({"forms": family.forms});
+        let (object, at) = self.sketch_object(None)?;
+        let mut patch = json!({"forms": object.forms});
         if self.sketch.form.as_ref().is_some_and(|s| !s.dims.is_empty()) {
-            patch["dimensions"] = json!(family.dimensions);
+            patch["dimensions"] = json!(object.dimensions);
         }
         self.edit(patch)?;
         self.sketch.form = None;

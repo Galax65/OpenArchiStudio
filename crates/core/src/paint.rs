@@ -9,7 +9,7 @@ use crate::model::{Element, Model};
 /// The key an element holds its paint under.
 pub const KEY: &str = "Paint";
 
-/// Whether `name` is the one an element holds its paint under: no project or family parameter may take it.
+/// Whether `name` is the one an element holds its paint under: no project or object parameter may take it.
 pub fn reserved(name: &str) -> bool {
     name == KEY
 }

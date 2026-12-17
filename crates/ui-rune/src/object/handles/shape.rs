@@ -6,8 +6,8 @@
 //! saying why, and the form is left as it was.
 //!
 //! A side dragged to within [`SNAP`] points of a reference plane, or of another form's side or end that faces its way, lines up with it
-//! (`Family::handle_targets`); let go there, Align's padlock is offered open beside it, and a click on it locks the two (a drag through a
-//! parameter offers none: its label holds it). Nothing is written while the hand moves: `edge_to` makes the family the drag comes to, and
+//! (`ObjectDefinition::handle_targets`); let go there, Align's padlock is offered open beside it, and a click on it locks the two (a drag through a
+//! parameter offers none: its label holds it). Nothing is written while the hand moves: `edge_to` makes the object the drag comes to, and
 //! the document commits it once the button is up.
 
 use std::collections::BTreeMap;
@@ -33,7 +33,7 @@ pub const REACH: f32 = 10.0;
 pub struct ShapeHandle {
     /// Where it shows, in the view's millimetres.
     pub at: P2,
-    /// The way out of the solid, in the family's axes: what a drag moves it along.
+    /// The way out of the solid, in the object's axes: what a drag moves it along.
     pub way: [f64; 3],
     /// The line's place in the form's sketch, and the way out in the plane's own axes.
     pub line: usize,
@@ -79,7 +79,7 @@ pub fn held_said(h: &Held, end: bool) -> String {
     }
 }
 
-/// The handles of form `i` (an extrusion or a Blend, not a mesh) in view `which`: `drawn` is the family as drawn, `shown` as the type `ty`
+/// The handles of form `i` (an extrusion or a Blend, not a mesh) in view `which`: `drawn` is the object as drawn, `shown` as the type `ty`
 /// flexes it (`values` its values), which they sit on. In a view that sees its plane flat, one on each edge; in one that sees it edge-on
 /// (an extrusion's), one at mid-depth on each straight side seen edge-on and in sight.
 pub fn shape_handles(
@@ -189,7 +189,7 @@ impl HandleSnap {
     }
 
     /// What a padlock would lock, the reference first: what the side or end is lined up with, where no parameter is dragged and the form,
-    /// as the type previewed builds it, stands there now (`drawn` the family after the drag).
+    /// as the type previewed builds it, stands there now (`drawn` the object after the drag).
     pub fn lock(&self, drawn: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Option<(DimRef, DimRef)> {
         if !self.free {
             return None;
@@ -201,8 +201,8 @@ impl HandleSnap {
     }
 }
 
-/// Form `i` with edge `line` of its profile offset `d` mm along `out` (the plane's axes): the family `drawn` made again with it there,
-/// where the profile and every type take it; else why not (the draft is not touched). `shown` is the family as the type previewed flexes it
+/// Form `i` with edge `line` of its profile offset `d` mm along `out` (the plane's axes): the object `drawn` made again with it there,
+/// where the profile and every type take it; else why not (the draft is not touched). `shown` is the object as the type previewed flexes it
 /// before the drag, which the constraints are held to.
 pub fn edge_to(
     drawn: &ObjectDefinition,

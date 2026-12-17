@@ -1,16 +1,16 @@
-//! Hide in View, Reveal Hidden Elements, Unhide and Override Graphics by Element in the family document, run as Find runs
+//! Hide in View, Reveal Hidden Elements, Unhide and Override Graphics by Element in the object document, run as Find runs
 //! them, each view's own for the session, as Visibility/Graphics is. A form hidden by element, or with its category, is left
 //! out of that view alone; Reveal Hidden Elements draws what the view hides in magenta inside the project's
 //! frame, where it can be picked and unhidden; an override draws a form otherwise in that view alone. None of it is saved, a
 //! step of the history, or an unsaved change.
 use super::object_selection::command;
-use super::object_views::{around, click_family, darkest, editor, open, select_form, view};
+use super::object_views::{around, click_object, darkest, editor, open, select_form, view};
 use super::*;
 use egui::Color32;
 use egui_kittest::kittest::NodeT;
 use openarchistudio_core::object::views::{Side, Which};
 
-/// Two boxes from Ref. Level to 2 m, A west of B, and a plane of the family's own, Edge, west of both.
+/// Two boxes from Ref. Level to 2 m, A west of B, and a plane of the object's own, Edge, west of both.
 const BOXES: &str = r#"object {"name": "Boxes", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}, {"profile": [[1500, 300], [2000, 300], [2000, 600], [1500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}]}"#;
 
 /// Box A's and box B's front edges in plan, and box A's face in the Front elevation; Edge's trace in plan.
@@ -19,14 +19,14 @@ const B: [f64; 3] = [1750.0, 300.0, 0.0];
 const A_FRONT: [f64; 3] = [1000.0, 0.0, 1000.0];
 const EDGE: [f64; 3] = [-400.0, 800.0, 0.0];
 
-/// The family drafted and the project, written out, the family document's steps of history and whether it has an unsaved change.
+/// The object drafted and the project, written out, the object document's steps of history and whether it has an unsaved change.
 fn snapshot(h: &Harness<BimApp>) -> (String, String, usize, bool) {
     let ed = editor(h);
-    let family = serde_json::to_string(&ed.draft_family().ok()).unwrap_or_default();
-    (family, serde_json::to_string(&*h.state().session.model).unwrap_or_default(), ed.steps(), ed.unsaved())
+    let object = serde_json::to_string(&ed.draft_object().ok()).unwrap_or_default();
+    (object, serde_json::to_string(&*h.state().session.model).unwrap_or_default(), ed.steps(), ed.unsaved())
 }
 
-/// Whether the family document and the project are as `before` has them: the family and the project unchanged, no step of
+/// Whether the object document and the project are as `before` has them: the object and the project unchanged, no step of
 /// history and no unsaved change more.
 fn untouched(h: &Harness<BimApp>, before: &(String, String, usize, bool)) -> bool {
     let now = snapshot(h);
@@ -63,7 +63,7 @@ fn hide_element_hides_a_form_in_the_view_alone_and_reveal_hidden_unhides_it() {
     assert!(darkest(&around(&h, &pictures, B, 2)) < 200, "box B stays");
     assert_eq!(editor(&h).selected_form(), None, "the selection goes, as the project's Hide in View lets it go");
     // A click where it was picks nothing: hidden, it can't be selected.
-    click_family(&mut h, A);
+    click_object(&mut h, A);
     assert_eq!(editor(&h).selected_form(), None);
     // The plan's alone.
     view(&mut h, Some(Which::Elevation(Side::Front)));
@@ -75,7 +75,7 @@ fn hide_element_hides_a_form_in_the_view_alone_and_reveal_hidden_unhides_it() {
     assert!(editor(&h).views.kept.revealing(Some(Which::Plan)));
     assert!(around(&h, &pictures, A, 2).iter().any(magenta), "box A revealed in magenta");
     assert!(!around(&h, &pictures, B, 2).iter().any(magenta), "box B as it is");
-    click_family(&mut h, A);
+    click_object(&mut h, A);
     assert_eq!(editor(&h).selected_form(), Some(0), "revealed, it can be picked");
     command(&mut h, "Unhide Elements");
     assert!(!editor(&h).views.kept.graphics_of(Some(Which::Plan)).elements.contains_key(&guid), "unhidden");
@@ -103,7 +103,7 @@ fn hide_category_hides_every_form_and_unhide_category_brings_them_back() {
     // Revealed, both in magenta; one picked and Unhide Category unhides it.
     command(&mut h, "Reveal Hidden Elements");
     assert!(around(&h, &pictures, A, 2).iter().any(magenta) && around(&h, &pictures, B, 2).iter().any(magenta));
-    click_family(&mut h, B);
+    click_object(&mut h, B);
     command(&mut h, "Unhide Category");
     command(&mut h, "Reveal Hidden Elements");
     assert!(darkest(&around(&h, &pictures, A, 2)) < 200 && darkest(&around(&h, &pictures, B, 2)) < 200, "both back");
@@ -116,22 +116,22 @@ fn hide_element_hides_a_reference_plane_in_the_view() {
     let before = snapshot(&h);
     view(&mut h, Some(Which::Plan));
     assert!(edge_shown(&h, &pictures));
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     assert!(editor(&h).selected_plane().is_some(), "Edge");
     command(&mut h, "Hide Element");
     assert!(!edge_shown(&h, &pictures), "Edge hidden in the plan");
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     assert!(editor(&h).selected_plane().is_none(), "hidden, it can't be picked");
     // Revealed, it is picked and unhidden.
     command(&mut h, "Reveal Hidden Elements");
     let revealed = (0..12).any(|k| around(&h, &pictures, [EDGE[0], EDGE[1] + f64::from(k) * 25.0, 0.0], 2).iter().any(magenta));
     assert!(revealed, "revealed in magenta, as a form is");
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     command(&mut h, "Unhide Elements");
     command(&mut h, "Reveal Hidden Elements");
     assert!(edge_shown(&h, &pictures), "back");
     // Hide Category on a plane alone says why it hides nothing.
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     command(&mut h, "Hide Category");
     assert!(h.state().status.error, "{}", h.state().status.text);
     assert!(edge_shown(&h, &pictures));
@@ -230,15 +230,15 @@ fn hide_and_override_work_in_3d_too() {
 }
 
 /// Box A hidden and revealed in the plan, and View-Specific Element Graphics, in the three looks, when
-/// `OPENARCHISTUDIO_FAMILY_HIDE_IN_VIEW_DUMP` names a folder.
+/// `OPENARCHISTUDIO_OBJECT_HIDE_IN_VIEW_DUMP` names a folder.
 #[test]
 fn object_hide_and_override_in_three_looks() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_HIDE_IN_VIEW_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_HIDE_IN_VIEW_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOXES);
         h.set_size(egui::vec2(1600.0, 1000.0));
-        h.state_mut().edit_family("Boxes");
+        h.state_mut().edit_object("Boxes");
         h.run();
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
@@ -273,7 +273,7 @@ fn keys_are_the_override_dialogs_while_it_is_open() {
     shortcut(&mut h, "HH");
     h.key_combination_modifiers(Modifiers::COMMAND, &[Key::Z]);
     h.run();
-    assert_eq!(editor(&h).draft_family().map(|f| f.forms.len()).unwrap_or(0), 2, "Delete under the dialog deletes nothing");
+    assert_eq!(editor(&h).draft_object().map(|f| f.forms.len()).unwrap_or(0), 2, "Delete under the dialog deletes nothing");
     assert!(!editor(&h).temporary().hides(), "nor does HH hide");
     assert!(editor(&h).views.kept.graphics_of(Some(Which::Plan)).elements.is_empty());
     press(&mut h, "Cancel");
@@ -292,7 +292,7 @@ fn red() -> openarchistudio_core::graphics::Override {
 
 /// View `which`'s override of form `i` set to `o`, as Override Graphics' OK sets it.
 fn set_override(h: &mut Harness<BimApp>, which: Option<Which>, i: usize, o: openarchistudio_core::graphics::Override) {
-    let ed = h.state_mut().active_family_mut().unwrap();
+    let ed = h.state_mut().active_object_mut().unwrap();
     let g = ed.form_guid(i).unwrap();
     let mut graphics = ed.views.kept.graphics_of(which);
     graphics.elements.insert(g, o);
@@ -302,7 +302,7 @@ fn set_override(h: &mut Harness<BimApp>, which: Option<Which>, i: usize, o: open
 }
 
 /// A click at `p` with Ctrl held: what is there added to the selection.
-fn ctrl_click_family(h: &mut Harness<BimApp>, p: [f64; 3]) {
+fn ctrl_click_object(h: &mut Harness<BimApp>, p: [f64; 3]) {
     h.event(Event::ModifiersChanged(Modifiers::COMMAND));
     super::object_box_select::click_with_mods(h, p, Modifiers::COMMAND);
     h.event(Event::ModifiersChanged(Modifiers::NONE));
@@ -320,7 +320,7 @@ fn a_void_still_cuts_a_form_drawn_apart_in_plan_and_elevation() {
     assert!(darkest(&around(&h, &pictures, west, 2)) < 600, "the void still cuts A drawn apart, west");
     assert!(darkest(&around(&h, &pictures, south, 2)) < 600, "the void still cuts A drawn apart, south");
     // Revealed, A hidden: drawn apart in magenta, the hole still in it.
-    let ed = h.state_mut().active_family_mut().unwrap();
+    let ed = h.state_mut().active_object_mut().unwrap();
     let g = ed.form_guid(0).unwrap();
     ed.views.kept.set_graphics(Some(Which::Plan), Default::default());
     ed.views.kept.hide(Some(Which::Plan), &[g]);
@@ -346,23 +346,23 @@ fn override_graphics_on_several_forms_changes_only_what_was_edited() {
     press(&mut h, "OK");
     let elements = |h: &Harness<BimApp>| editor(h).views.kept.graphics_of(Some(Which::Plan)).elements;
     // B, then A: the dialog opens on B's (none), and an OK unedited leaves A halftone.
-    click_family(&mut h, B);
-    ctrl_click_family(&mut h, A);
+    click_object(&mut h, B);
+    ctrl_click_object(&mut h, A);
     command(&mut h, "Override Graphics by Element");
     assert!(h.query_by_label("View-Specific Element Graphics").is_some());
     press(&mut h, "OK");
     assert!(elements(&h).get(&ga).is_some_and(|o| o.halftone), "A keeps its halftone");
     assert!(!elements(&h).contains_key(&gb), "B has nothing");
     // A, then B: opens on A's halftone, and an OK unedited gives B nothing.
-    click_family(&mut h, A);
-    ctrl_click_family(&mut h, B);
+    click_object(&mut h, A);
+    ctrl_click_object(&mut h, B);
     command(&mut h, "Override Graphics by Element");
     press(&mut h, "OK");
     assert!(!elements(&h).contains_key(&gb), "B got A's halftone");
     // B red; A and B, Halftone ticked off: both lose it, B stays red.
     set_override(&mut h, Some(Which::Plan), 1, red());
-    click_family(&mut h, A);
-    ctrl_click_family(&mut h, B);
+    click_object(&mut h, A);
+    ctrl_click_object(&mut h, B);
     command(&mut h, "Override Graphics by Element");
     pick(&mut h, Role::CheckBox, "Halftone");
     press(&mut h, "OK");
@@ -397,38 +397,38 @@ fn dimension_and_align_pick_no_hidden_form() {
     command(&mut h, "Hide Element");
     // Box A's west edge.
     let edge = [500.0, 450.0, 0.0];
-    h.state_mut().active_family_mut().unwrap().views.dimensioning = Some(Vec::new());
+    h.state_mut().active_object_mut().unwrap().views.dimensioning = Some(Vec::new());
     h.run();
-    click_family(&mut h, edge);
+    click_object(&mut h, edge);
     assert_eq!(editor(&h).views.dimensioning, Some(Vec::new()), "a dimension picked the hidden form's edge");
-    let ed = h.state_mut().active_family_mut().unwrap();
+    let ed = h.state_mut().active_object_mut().unwrap();
     ed.views.dimensioning = None;
     ed.views.aligning = Some(None);
     h.run();
-    click_family(&mut h, edge);
+    click_object(&mut h, edge);
     assert!(matches!(editor(&h).views.aligning, Some(None)), "Align picked the hidden form's edge");
     // Hidden for now (HH), the same.
-    let ed = h.state_mut().active_family_mut().unwrap();
+    let ed = h.state_mut().active_object_mut().unwrap();
     ed.views.aligning = None;
     ed.views.kept.set_graphics(Some(Which::Plan), Default::default());
     h.run();
     select_form(&mut h, 1);
     shortcut(&mut h, "HH");
-    h.state_mut().active_family_mut().unwrap().views.dimensioning = Some(Vec::new());
+    h.state_mut().active_object_mut().unwrap().views.dimensioning = Some(Vec::new());
     h.run();
-    click_family(&mut h, edge);
+    click_object(&mut h, edge);
     assert_eq!(editor(&h).views.dimensioning, Some(Vec::new()), "a dimension picked the form hidden for now");
 }
 
 #[test]
-fn apply_hide_isolate_to_view_is_off_in_an_adaptive_family() {
+fn apply_hide_isolate_to_view_is_off_in_an_adaptive_object() {
     let (mut h, _points, form) = super::object_temporary_hide::adaptive();
-    if let Some(ed) = h.state_mut().active_family_mut() {
+    if let Some(ed) = h.state_mut().active_object_mut() {
         ed.modeller.selection = vec![form];
     }
     h.run();
     shortcut(&mut h, "HC");
     press(&mut h, "Temporary Hide/Isolate");
     let apply = h.query_by_label("Apply Hide/Isolate to View").map(|n| n.accesskit_node().is_disabled());
-    assert_eq!(apply, Some(true), "an adaptive family's views hide for now only");
+    assert_eq!(apply, Some(true), "an adaptive object's views hide for now only");
 }

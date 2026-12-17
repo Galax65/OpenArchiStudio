@@ -5,7 +5,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
 Levels have elevations, and each is a plane over its `extent` (`Model::level_extent`; without one, `Model::model_extent`):
 sections and elevations draw a level over as much of its extent as they see, and the 3D view outlines it, depth-tested and
 picked as the level; unselected, its two edges nearer the camera are left out. Its name goes on a `view3d::LevelHead`, an
-unseen vertical plane past the right end of its far edges, where an elevation marker family will stand. Selected alone, a
+unseen vertical plane past the right end of its far edges, where an elevation marker object will stand. Selected alone, a
 level's ends in a section are grips (`Model::level_extent_along`) and so are its plane's edge middles in 3D
 (`geom::edge_grips`, `Camera::on_plane`); both run `modify {extent}`.
 A section or an elevation cropped shows its line's length and its crop's heights; uncropped, everything along its line
@@ -67,11 +67,11 @@ lofted too (`slant::lofted`), so its end follows the slanted wall's face up the 
 `wall_shape_tests` sweeps corners from 30° to 165° and T-junctions at many leans.
 
 Doors and windows in a slanted wall cut it with upright jambs and a level sill and head, through its lean, whichever way they stand:
-an opening whose family cuts with voids of its own leaves its rectangle to them, as in an upright wall, and the voids always lean
+an opening whose object cuts with voids of its own leaves its rectangle to them, as in an upright wall, and the voids always lean
 with the wall (`Model::host_lean`), so they cut the same hole either way (`slant::pieces`, `pieces_rect` where cutting fails); a plan
-cuts the gap where the wall has leant to; IFC deepens the opening's void by the lean and leans a family's voids with the wall. How the
+cuts the gap where the wall has leant to; IFC deepens the opening's void by the lean and leans an object's voids with the wall. How the
 door or window itself stands is Revit's Orientation, an instance check box (`slanted`, Slanted with Wall in Properties): by default
-Vertical, upright where the wall has leant to halfway up it, so its leaf or glass and a family's forms stand plumb across the leaning
+Vertical, upright where the wall has leant to halfway up it, so its leaf or glass and an object's forms stand plumb across the leaning
 wall; slanted, it stands where the wall has leant to at its sill and leans on with it (`Model::opening_frame`, `opening_lean`), staying
 in the wall all the way up. In an upright wall the two are the same.
 
@@ -218,7 +218,7 @@ from above (`walls::notches`). IFC writes the opening's void at its full height 
 and the door or window at its own size, and the wall's net quantities take off only the part of each opening in the wall; the
 IFC import brings such an opening in, and leaves out with a note naming the file's wall one whose sill is at or over its top.
 When `door` or `window` explicitly names a `level` different from its host wall's level, placement starts at that level's
-elevation (a window adds its supplied or type/family default sill). The command converts that absolute elevation to the
+elevation (a window adds its supplied or type/object default sill). The command converts that absolute elevation to the
 native `Opening::sill`, which remains relative to `Model::own_base` of the host; previews use the same builder. For example,
 a level at 3400 mm and a window sill of 900 mm give a window at 4300 mm even in a wall starting at ground level.
 With no requested level, or with the host's own level requested, placement keeps its host-base-relative meaning, including

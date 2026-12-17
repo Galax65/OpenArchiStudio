@@ -4,7 +4,7 @@
 //! they do outside sketch mode (`dimensions.rs`). What is made, changed or taken off while sketching is held with the sketch
 //! (`FormSketch::dims`, `changed`, `unlocked`, as Align's `locks`) and drawn with it, with the draft's own dimensions that
 //! measure the form's lines; a label, a lock, EQ or a value typed in drives the sketch's lines at once through the solve
-//! Finish checks (`Family::flexed`, for the type previewed), or is refused saying why. Finish writes them with the form, one
+//! Finish checks (`ObjectDefinition::flexed`, for the type previewed), or is refused saying why. Finish writes them with the form, one
 //! step of the history, and refuses (sketch mode staying open) what a type can't hold; Cancel drops them all.
 use super::dimensions::{self as dims, Clicked, DimMark};
 use super::sketch::{Part, flat, reader};
@@ -19,9 +19,9 @@ use openarchistudio_core::object::views::{Staged, Which};
 use openarchistudio_core::object::{DimKind, DimRef, ObjectDimension, Val};
 use std::collections::BTreeSet;
 
-/// The sketch's dimensions as a view shows them: the family as Finish would make it now (`ObjectEditor::sketch_family`), as
+/// The sketch's dimensions as a view shows them: the object as Finish would make it now (`ObjectEditor::sketch_object`), as
 /// the type previewed flexes it and its values, and the marks of the dimensions the sketch shows (and of the one being
-/// placed, past the family's last).
+/// placed, past the object's last).
 pub(super) struct SketchDims {
     pub(super) flexed: ObjectDefinition,
     pub(super) values: BTreeMap<String, Val>,
@@ -53,7 +53,7 @@ pub(super) fn same(a: &Curve, b: &Curve) -> bool {
 impl ObjectEditor {
     /// The dimensions as Finish would write them now: the draft's, less those taken off while sketching and as they were
     /// changed then, with the locks and the dimensions made while sketching; a line of the form gone from the sketch (deleted,
-    /// or taken back by Ctrl+Z) taken from those that measure to it, as `Family::forget_lines_gone` takes a line gone at
+    /// or taken back by Ctrl+Z) taken from those that measure to it, as `ObjectDefinition::forget_lines_gone` takes a line gone at
     /// Finish (one left with too few references goes).
     pub(crate) fn sketch_dimensions(&self) -> Vec<ObjectDimension> {
         let Some(s) = self.sketch.as_ref() else { return self.dimensions.clone() };
@@ -104,9 +104,9 @@ impl ObjectEditor {
         self.sketch_dimensions()
     }
 
-    /// The family as Finish would make it now, unchecked: the draft with the form being sketched made of its lines as they
+    /// The object as Finish would make it now, unchecked: the draft with the form being sketched made of its lines as they
     /// are, the dimensions in effect and the parameters made while sketching.
-    pub(crate) fn sketch_family(&self) -> Result<ObjectDefinition, String> {
+    pub(crate) fn sketch_object(&self) -> Result<ObjectDefinition, String> {
         let (index, form, _) = self.sketched_form()?;
         self.object_with_form(index, form)
     }
@@ -126,7 +126,7 @@ impl ObjectEditor {
         Ok(f)
     }
 
-    /// The values of the type previewed for `f` (the sketch's family, with the parameters made while sketching).
+    /// The values of the type previewed for `f` (the sketch's object, with the parameters made while sketching).
     pub(crate) fn sketch_values(&self, f: &ObjectDefinition) -> BTreeMap<String, Val> {
         self.types.get(self.picked).and_then(|(name, _)| f.values(name, &self.preview_params).ok()).unwrap_or_default()
     }
@@ -148,7 +148,7 @@ impl ObjectEditor {
     /// lines moved to where they put them (a label of another length, EQ, a lock), what changed held with the sketch. Else
     /// why not, nothing changed.
     pub(super) fn sketch_try(&mut self, change: impl FnOnce(&mut Vec<ObjectDimension>)) -> Result<(), Unsat> {
-        let mut f = self.sketch_family().map_err(Unsat::from)?;
+        let mut f = self.sketch_object().map_err(Unsat::from)?;
         let before = f.dimensions.clone();
         change(&mut f.dimensions);
         // One that has lost a line gone from the sketch keeps the references it holds until Finish: it isn't changed then.
@@ -185,7 +185,7 @@ impl ObjectEditor {
         }
     }
 
-    /// The sketch's lines put where `flexed` (the sketch's family solved for `values`) has them: what a label, a lock or EQ
+    /// The sketch's lines put where `flexed` (the sketch's object solved for `values`) has them: what a label, a lock or EQ
     /// moved, a step the sketch's Ctrl+Z takes back.
     fn drive_sketch(&mut self, flexed: &ObjectDefinition, values: &BTreeMap<String, Val>) {
         let Some(s) = self.sketch.as_ref() else { return };
@@ -269,7 +269,7 @@ impl ObjectEditor {
     /// moved to it by the solve, as a lock at `v` would hold them (a locked one stays locked, at `v`). Refused for a labelled
     /// one (its parameter's value says) and where the constraints can't hold it.
     pub(crate) fn set_dimension_value(&mut self, g: Guid, v: f64) -> Result<(), String> {
-        let mut f = self.sketch_family()?;
+        let mut f = self.sketch_object()?;
         let Some(at) = f.dimensions.iter().position(|d| d.guid == g) else { return Ok(()) };
         let d = &f.dimensions[at];
         if d.label.is_some() {
@@ -333,9 +333,9 @@ impl ObjectEditor {
     }
 
     /// What the sketch's dimensions are in view `which` (`st` its scratch model, `screen` its millimetres on screen): the
-    /// sketch's family flexed for the type previewed, and the marks of the dimensions made while sketching and of the draft's
+    /// sketch's object flexed for the type previewed, and the marks of the dimensions made while sketching and of the draft's
     /// that measure the form (Align's locks are the sketch's padlocks), with the one being placed toward `hover`. None while
-    /// the family doesn't build.
+    /// the object doesn't build.
     pub(super) fn sketch_dims(
         &self,
         st: &Staged,
@@ -346,9 +346,9 @@ impl ObjectEditor {
         plane_at: &dyn Fn(Pos2) -> Option<Guid>,
     ) -> Option<SketchDims> {
         let s = self.sketch.as_ref()?;
-        let family = self.sketch_family().ok()?;
-        let values = self.sketch_values(&family);
-        let flexed = family.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| family.clone());
+        let object = self.sketch_object().ok()?;
+        let values = self.sketch_values(&object);
+        let flexed = object.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| object.clone());
         let kind = self.views.dim_kind;
         let placing = match (&self.views.dimensioning, hover) {
             (Some(refs), Some(h)) => {
@@ -358,7 +358,7 @@ impl ObjectEditor {
             _ => None,
         };
         let n = flexed.dimensions.len();
-        let mut marks = dims::marks_of(&family, &flexed, &values, st, which, placing);
+        let mut marks = dims::marks_of(&object, &flexed, &values, st, which, placing);
         marks.retain(|m| {
             m.index >= n
                 || flexed
@@ -470,7 +470,7 @@ pub(crate) fn dimension_bar(ui: &mut Ui, ed: &mut ObjectEditor, g: Guid, units: 
     ui.separator();
     let l = ui.label(t("Value"));
     let shown = now.map(|v| if angular { format!("{}", (v * 100.0).round() / 100.0) } else { units.length(v) }).unwrap_or_default();
-    let key = UiId::new(("family-sketch-dimension-value", g));
+    let key = UiId::new(("object-sketch-dimension-value", g));
     let mut text = ui.data(|m| m.get_temp::<String>(key)).unwrap_or(shown);
     let r = ui.add(TextEdit::singleline(&mut text).desired_width(90.0)).labelled_by(l.id);
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {

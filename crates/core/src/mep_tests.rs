@@ -563,10 +563,10 @@ fn a_system_an_ifc_file_names_comes_back_on_its_runs_and_a_class_alone_says_the_
 use crate::language::Language;
 use crate::object::Category;
 
-/// A starter family of a tab (in English), its category, its IFC class and predefined type, and where its forms are over its base
+/// A starter object of a tab (in English), its category, its IFC class and predefined type, and where its forms are over its base
 /// (mm: the range its lowest point may be in, and its highest), so a fixture's drawing is checked against what it is.
 struct Fixture {
-    family: &'static str,
+    object: &'static str,
     category: Category,
     class: &'static str,
     predefined: &'static str,
@@ -580,7 +580,7 @@ struct Fixture {
 
 const FIXTURES: &[Fixture] = &[
     Fixture {
-        family: "WC",
+        object: "WC",
         category: Category::Plumbing,
         class: "IFCSANITARYTERMINAL",
         predefined: ".TOILETPAN.",
@@ -590,7 +590,7 @@ const FIXTURES: &[Fixture] = &[
         top: (700.0, 900.0),
     },
     Fixture {
-        family: "Washbasin",
+        object: "Washbasin",
         category: Category::Plumbing,
         class: "IFCSANITARYTERMINAL",
         predefined: ".WASHHANDBASIN.",
@@ -600,7 +600,7 @@ const FIXTURES: &[Fixture] = &[
         top: (800.0, 900.0),
     },
     Fixture {
-        family: "Kitchen Sink",
+        object: "Kitchen Sink",
         category: Category::Plumbing,
         class: "IFCSANITARYTERMINAL",
         predefined: ".SINK.",
@@ -610,7 +610,7 @@ const FIXTURES: &[Fixture] = &[
         top: (850.0, 1300.0),
     },
     Fixture {
-        family: "Shower",
+        object: "Shower",
         category: Category::Plumbing,
         class: "IFCSANITARYTERMINAL",
         predefined: ".SHOWER.",
@@ -620,7 +620,7 @@ const FIXTURES: &[Fixture] = &[
         top: (2000.0, 2200.0),
     },
     Fixture {
-        family: "Floor Drain",
+        object: "Floor Drain",
         category: Category::Drain,
         class: "IFCWASTETERMINAL",
         predefined: ".FLOORTRAP.",
@@ -630,7 +630,7 @@ const FIXTURES: &[Fixture] = &[
         top: (0.0, 0.0),
     },
     Fixture {
-        family: "Elbow 90",
+        object: "Elbow 90",
         category: Category::PipeFitting,
         class: "IFCPIPEFITTING",
         predefined: ".BEND.",
@@ -640,7 +640,7 @@ const FIXTURES: &[Fixture] = &[
         top: (10.0, 100.0),
     },
     Fixture {
-        family: "Tee",
+        object: "Tee",
         category: Category::PipeFitting,
         class: "IFCPIPEFITTING",
         predefined: ".JUNCTION.",
@@ -650,7 +650,7 @@ const FIXTURES: &[Fixture] = &[
         top: (10.0, 100.0),
     },
     Fixture {
-        family: "Gate Valve",
+        object: "Gate Valve",
         category: Category::PipeAccessory,
         class: "IFCVALVE",
         predefined: ".NOTDEFINED.",
@@ -660,7 +660,7 @@ const FIXTURES: &[Fixture] = &[
         top: (40.0, 300.0),
     },
     Fixture {
-        family: "Distribution Board",
+        object: "Distribution Board",
         category: Category::Equipment,
         class: "IFCELECTRICDISTRIBUTIONBOARD",
         predefined: ".DISTRIBUTIONBOARD.",
@@ -670,7 +670,7 @@ const FIXTURES: &[Fixture] = &[
         top: (1700.0, 2300.0),
     },
     Fixture {
-        family: "Ceiling Luminaire",
+        object: "Ceiling Luminaire",
         category: Category::Lighting,
         class: "IFCLIGHTFIXTURE",
         predefined: ".NOTDEFINED.",
@@ -680,7 +680,7 @@ const FIXTURES: &[Fixture] = &[
         top: (2950.0, 3050.0),
     },
     Fixture {
-        family: "Recessed Luminaire",
+        object: "Recessed Luminaire",
         category: Category::Lighting,
         class: "IFCLIGHTFIXTURE",
         predefined: ".NOTDEFINED.",
@@ -690,7 +690,7 @@ const FIXTURES: &[Fixture] = &[
         top: (2950.0, 3050.0),
     },
     Fixture {
-        family: "Outlet",
+        object: "Outlet",
         category: Category::Outlet,
         class: "IFCOUTLET",
         predefined: ".POWEROUTLET.",
@@ -700,7 +700,7 @@ const FIXTURES: &[Fixture] = &[
         top: (300.0, 2200.0),
     },
     Fixture {
-        family: "Three-Phase Outlet",
+        object: "Three-Phase Outlet",
         category: Category::Outlet,
         class: "IFCOUTLET",
         predefined: ".POWEROUTLET.",
@@ -710,7 +710,7 @@ const FIXTURES: &[Fixture] = &[
         top: (300.0, 2200.0),
     },
     Fixture {
-        family: "Switch",
+        object: "Switch",
         category: Category::Switch,
         class: "IFCSWITCHINGDEVICE",
         predefined: ".TOGGLESWITCH.",
@@ -720,7 +720,7 @@ const FIXTURES: &[Fixture] = &[
         top: (300.0, 1300.0),
     },
     Fixture {
-        family: "Air Terminal",
+        object: "Air Terminal",
         category: Category::AirTerminal,
         class: "IFCBUILDINGELEMENTPROXY",
         predefined: ".USERDEFINED.",
@@ -730,7 +730,7 @@ const FIXTURES: &[Fixture] = &[
         top: (400.0, 2100.0),
     },
     Fixture {
-        family: "Earthing Electrode",
+        object: "Earthing Electrode",
         category: Category::Earthing,
         class: "IFCBUILDINGELEMENTPROXY",
         predefined: ".USERDEFINED.",
@@ -740,7 +740,7 @@ const FIXTURES: &[Fixture] = &[
         top: (0.0, 0.0),
     },
     Fixture {
-        family: "Inspection Box",
+        object: "Inspection Box",
         category: Category::InspectionBox,
         class: "IFCBUILDINGELEMENTPROXY",
         predefined: ".USERDEFINED.",
@@ -750,7 +750,7 @@ const FIXTURES: &[Fixture] = &[
         top: (0.0, 0.0),
     },
     Fixture {
-        family: "Data Outlet",
+        object: "Data Outlet",
         category: Category::DataOutlet,
         class: "IFCOUTLET",
         predefined: ".DATAOUTLET.",
@@ -760,7 +760,7 @@ const FIXTURES: &[Fixture] = &[
         top: (300.0, 1300.0),
     },
     Fixture {
-        family: "Voice Outlet",
+        object: "Voice Outlet",
         category: Category::VoiceOutlet,
         class: "IFCOUTLET",
         predefined: ".TELEPHONEOUTLET.",
@@ -770,7 +770,7 @@ const FIXTURES: &[Fixture] = &[
         top: (300.0, 1300.0),
     },
     Fixture {
-        family: "Patch Panel",
+        object: "Patch Panel",
         category: Category::PatchPanel,
         class: "IFCCOMMUNICATIONSAPPLIANCE",
         predefined: ".NETWORKAPPLIANCE.",
@@ -780,7 +780,7 @@ const FIXTURES: &[Fixture] = &[
         top: (1500.0, 1700.0),
     },
     Fixture {
-        family: "Rack",
+        object: "Rack",
         category: Category::Rack,
         class: "IFCBUILDINGELEMENTPROXY",
         predefined: ".USERDEFINED.",
@@ -795,13 +795,13 @@ const FIXTURES: &[Fixture] = &[
 fn a_new_project_has_the_starter_fixtures_of_its_tabs_in_every_language_and_each_one_builds() {
     for l in Language::ALL {
         let m = crate::model::Model::new_in("x", l);
-        assert_eq!(m.check(), Ok(()), "{l:?}: every family builds, every type of it");
+        assert_eq!(m.check(), Ok(()), "{l:?}: every object builds, every type of it");
         for f in FIXTURES {
-            let name = l.word(f.family);
-            let family = m.objects.get(name).unwrap_or_else(|| panic!("{l:?}: no family `{name}`"));
-            assert_eq!(family.category, f.category, "{l:?} {name}");
-            assert_eq!(family.kind.as_deref(), f.kind, "{l:?} {name}");
-            assert!(!family.types.is_empty(), "{l:?} {name}");
+            let name = l.word(f.object);
+            let object = m.objects.get(name).unwrap_or_else(|| panic!("{l:?}: no object `{name}`"));
+            assert_eq!(object.category, f.category, "{l:?} {name}");
+            assert_eq!(object.kind.as_deref(), f.kind, "{l:?} {name}");
+            assert!(!object.types.is_empty(), "{l:?} {name}");
         }
     }
 }
@@ -810,32 +810,32 @@ fn a_new_project_has_the_starter_fixtures_of_its_tabs_in_every_language_and_each
 fn a_starter_fixture_stands_as_it_is_and_every_type_of_it_has_a_body() {
     let mut s = Session::new();
     for f in FIXTURES {
-        let types: Vec<String> = s.model.objects[f.family].types.keys().cloned().collect();
+        let types: Vec<String> = s.model.objects[f.object].types.keys().cloned().collect();
         for ty in types {
-            let id = made(&mut s, "component", json!({"object": f.family, "variant": ty, "at": [1000, 1000]}));
-            let Some(crate::model::Element::Component(c)) = s.model.elements.get(id) else { panic!("{} is a component", f.family) };
+            let id = made(&mut s, "component", json!({"object": f.object, "variant": ty, "at": [1000, 1000]}));
+            let Some(crate::model::Element::Component(c)) = s.model.elements.get(id) else { panic!("{} is a component", f.object) };
             let pieces = s.model.component_pieces(c);
-            assert!(!pieces.is_empty(), "{} {ty}", f.family);
+            assert!(!pieces.is_empty(), "{} {ty}", f.object);
             let top = pieces.iter().map(|p| p.top).fold(f64::MIN, f64::max);
             let bottom = pieces.iter().map(|p| p.bottom).fold(f64::MAX, f64::min);
-            assert!(top >= f.top.0 - 1e-6 && top <= f.top.1 + 1e-6, "{} {ty}: reaches {top}", f.family);
-            assert!(bottom >= f.base.0 - 1e-6 && bottom <= f.base.1 + 1e-6, "{} {ty}: starts at {bottom}", f.family);
+            assert!(top >= f.top.0 - 1e-6 && top <= f.top.1 + 1e-6, "{} {ty}: reaches {top}", f.object);
+            assert!(bottom >= f.base.0 - 1e-6 && bottom <= f.base.1 + 1e-6, "{} {ty}: starts at {bottom}", f.object);
         }
     }
 }
 
 #[test]
-fn a_category_of_family_is_written_as_its_ifc_class_and_read_back_as_the_same_category() {
+fn a_category_of_object_is_written_as_its_ifc_class_and_read_back_as_the_same_category() {
     for f in FIXTURES {
         let (class, predefined, object) = f.category.ifc();
-        assert_eq!((class, object), (f.class, f.object_type), "{}", f.family);
+        assert_eq!((class, object), (f.class, f.object_type), "{}", f.object);
         // A kind writes its own predefined type; without one, the category's.
         let own = f.kind.and_then(|k| f.category.kinds().iter().find(|(n, _)| *n == k)).map_or(predefined, |(_, t)| *t);
-        assert_eq!(own, f.predefined, "{}", f.family);
-        assert_eq!(Category::from_ifc(f.class, Some(f.predefined.trim_matches('.')), f.object_type), Some(f.category), "{}", f.family);
-        assert_eq!(f.category.kind_of(Some(f.predefined.trim_matches('.'))), f.kind, "{}", f.family);
+        assert_eq!(own, f.predefined, "{}", f.object);
+        assert_eq!(Category::from_ifc(f.class, Some(f.predefined.trim_matches('.')), f.object_type), Some(f.category), "{}", f.object);
+        assert_eq!(f.category.kind_of(Some(f.predefined.trim_matches('.'))), f.kind, "{}", f.object);
     }
-    // A class OpenArchiStudio makes no family of, or a proxy that says nothing, is the generic one's, or none.
+    // A class OpenArchiStudio makes no object of, or a proxy that says nothing, is the generic one's, or none.
     assert_eq!(Category::from_ifc("IFCBEAM", None, None), None);
     assert_eq!(Category::from_ifc("IFCBUILDINGELEMENTPROXY", None, None), Some(Category::Generic));
     assert_eq!(Category::from_ifc("IFCFURNISHINGELEMENT", None, None), Some(Category::Furniture));
@@ -848,19 +848,19 @@ fn a_category_of_family_is_written_as_its_ifc_class_and_read_back_as_the_same_ca
 }
 
 #[test]
-fn fixtures_are_ifc_products_of_their_class_and_come_back_in_a_family_of_their_category() {
+fn fixtures_are_ifc_products_of_their_class_and_come_back_in_an_object_of_their_category() {
     let mut s = Session::new();
     for f in FIXTURES {
-        let ty = s.model.objects[f.family].types.keys().next().cloned().unwrap();
-        made(&mut s, "component", json!({"object": f.family, "variant": ty, "at": [1000, 1000]}));
+        let ty = s.model.objects[f.object].types.keys().next().cloned().unwrap();
+        made(&mut s, "component", json!({"object": f.object, "variant": ty, "at": [1000, 1000]}));
     }
     let file = ifc(&mut s);
     for f in FIXTURES {
-        let written: Vec<&str> = entities(&file, f.class).into_iter().filter(|l| l.contains(&format!("'{}:", f.family))).collect();
-        assert_eq!(written.len(), 1, "{}: {file}", f.family);
-        assert!(written[0].ends_with(&format!("{});", f.predefined)), "{}: {}", f.family, written[0]);
+        let written: Vec<&str> = entities(&file, f.class).into_iter().filter(|l| l.contains(&format!("'{}:", f.object))).collect();
+        assert_eq!(written.len(), 1, "{}: {file}", f.object);
+        assert!(written[0].ends_with(&format!("{});", f.predefined)), "{}: {}", f.object, written[0]);
         if let Some(object) = f.object_type {
-            assert!(written[0].contains(&format!(",'{object}',")), "{}: its object type says what it is: {}", f.family, written[0]);
+            assert!(written[0].contains(&format!(",'{object}',")), "{}: its object type says what it is: {}", f.object, written[0]);
         }
     }
     let path = std::env::temp_dir().join(format!("openarchistudio-test-{}-fixtures.ifc", std::process::id()));
@@ -870,12 +870,12 @@ fn fixtures_are_ifc_products_of_their_class_and_come_back_in_a_family_of_their_c
     let _ = std::fs::remove_file(&path);
     assert_eq!(r["skipped"], json!([]), "{r}");
     for f in FIXTURES {
-        let family = t.model.objects.get(f.family).unwrap_or_else(|| panic!("{} came back", f.family));
-        assert_eq!(family.category, f.category, "{}", f.family);
-        assert_eq!(family.kind.as_deref(), f.kind, "{}: its kind comes back from its predefined type", f.family);
+        let object = t.model.objects.get(f.object).unwrap_or_else(|| panic!("{} came back", f.object));
+        assert_eq!(object.category, f.category, "{}", f.object);
+        assert_eq!(object.kind.as_deref(), f.kind, "{}: its kind comes back from its predefined type", f.object);
     }
     assert_eq!(t.model.elements.values().filter(|e| e.category() == "component").count(), FIXTURES.len());
-    // Each in the family it was of: the library's of the same name would stand in for one the import named wrongly.
+    // Each in the object it was of: the library's of the same name would stand in for one the import named wrongly.
     let named: std::collections::BTreeSet<String> = t
         .model
         .elements
@@ -883,12 +883,12 @@ fn fixtures_are_ifc_products_of_their_class_and_come_back_in_a_family_of_their_c
         .filter(|(_, e)| e.category() == "component")
         .filter_map(|(id, _)| element_json(&t.model, *id)["object"].as_str().map(String::from))
         .collect();
-    let wanted: std::collections::BTreeSet<String> = FIXTURES.iter().map(|f| f.family.to_string()).collect();
+    let wanted: std::collections::BTreeSet<String> = FIXTURES.iter().map(|f| f.object.to_string()).collect();
     assert_eq!(named, wanted);
 }
 
 #[test]
-fn a_family_says_which_fixture_it_is_and_ifc_writes_that_predefined_type() {
+fn an_object_says_which_fixture_it_is_and_ifc_writes_that_predefined_type() {
     let mut s = Session::new();
     // A laundry tub (a tanque) made of the kitchen sink's shape: a sink to IFC, a laundry to the sizing tables.
     run(
@@ -921,7 +921,7 @@ fn a_family_says_which_fixture_it_is_and_ifc_writes_that_predefined_type() {
     run(&mut s, "object", json!({"name": "Basin", "category": "plumbing", "kind": ""}));
     assert_eq!(s.model.objects["Basin"].kind, None);
     assert_eq!(s.model.objects["Basin"].ifc().1, ".NOTDEFINED.");
-    // A file without `kind` reads as it did, and a family without one writes none.
+    // A file without `kind` reads as it did, and an object without one writes none.
     let saved = serde_json::to_value(&s.model.objects["Basin"]).unwrap();
     assert!(saved.get("kind").is_none(), "{saved}");
 }
@@ -961,19 +961,19 @@ fn the_starter_devices_carry_connectors_in_every_language_and_a_switch_carries_n
     for l in Language::ALL {
         let m = Model::new_in("x", l);
         assert_eq!(m.check(), Ok(()), "{l:?}");
-        for (family, system, poles, voltage) in [
+        for (object, system, poles, voltage) in [
             ("Ceiling Luminaire", "power-balanced", 1, 127.0),
             ("Recessed Luminaire", "power-balanced", 1, 127.0),
             ("Outlet", "power-balanced", 1, 127.0),
             ("Three-Phase Outlet", "power-unbalanced", 3, 220.0),
         ] {
-            let f = &m.objects[l.word(family)];
-            assert_eq!(f.connectors.len(), 1, "{l:?} {family}");
+            let f = &m.objects[l.word(object)];
+            assert_eq!(f.connectors.len(), 1, "{l:?} {object}");
             let c = &f.connectors[0];
-            assert_eq!((serde_json::to_value(c.system).unwrap(), c.poles), (json!(system), poles), "{l:?} {family}");
+            assert_eq!((serde_json::to_value(c.system).unwrap(), c.poles), (json!(system), poles), "{l:?} {object}");
             for t in f.types.keys() {
                 let v = &f.connector_values(t, &Default::default()).unwrap()[0];
-                assert_eq!((v.voltage, v.power_factor > 0.0, v.load_va > 0.0), (voltage, true, true), "{l:?} {family} {t}");
+                assert_eq!((v.voltage, v.power_factor > 0.0, v.load_va > 0.0), (voltage, true, true), "{l:?} {object} {t}");
             }
         }
         let switch = &m.objects[l.word("Switch")];
@@ -1003,7 +1003,7 @@ fn a_placed_device_reports_its_load_and_classification_and_the_type_sets_the_loa
     let switch = made(&mut s, "component", json!({"object": "Switch", "at": [3000, 1000]}));
     let c = &connectors(&s, switch)[0];
     assert_eq!((c["kind"].as_str(), c["load_va"].as_f64(), c["load_va_by_phase"].clone()), (Some("switch"), Some(0.0), json!([])));
-    // A device of a family without any has no `connectors` to report.
+    // A device of an object without any has no `connectors` to report.
     let board = made(&mut s, "component", json!({"object": "Distribution Board", "at": [4000, 1000]}));
     assert!(element_json(&s.model, board).get("connectors").is_none());
 }
@@ -1017,7 +1017,7 @@ fn an_unbalanced_device_may_load_each_phase_differently() {
     assert_eq!(a["load_va_by_phase"], json!([2000.0, 2000.0, 2000.0]));
     assert_eq!(b["load_va_by_phase"], json!([3000.0, 2000.0, 1000.0]));
     assert_eq!((a["load_va"].as_f64(), b["load_va"].as_f64()), (Some(6000.0), Some(6000.0)));
-    // A component sets the load of a phase of its own too, when the family makes that parameter its instance's.
+    // A component sets the load of a phase of its own too, when the object makes that parameter its instance's.
     run(
         &mut s,
         "object",
@@ -1030,7 +1030,7 @@ fn an_unbalanced_device_may_load_each_phase_differently() {
 }
 
 #[test]
-fn a_family_with_two_power_connectors_is_refused_and_nothing_changes() {
+fn an_object_with_two_power_connectors_is_refused_and_nothing_changes() {
     let mut s = Session::new();
     let power = json!({"kind": "power", "system": "power-balanced", "voltage": 127, "load_va": 10});
     let e = fails(&mut s, "object", json!({"name": "Twin", "category": "lighting", "types": {"A": {}}, "connectors": [power, power]}));
@@ -1046,10 +1046,10 @@ fn a_family_with_two_power_connectors_is_refused_and_nothing_changes() {
 }
 
 #[test]
-fn a_device_without_a_connector_is_warned_of_not_refused_and_old_families_still_place() {
+fn a_device_without_a_connector_is_warned_of_not_refused_and_old_objects_still_place() {
     let mut s = Session::new();
     run(&mut s, "object", json!({"name": "Bare", "category": "lighting", "types": {"A": {}}}));
-    assert_eq!(warnings(&mut s), Vec::<String>::new(), "a family nothing is placed of says nothing");
+    assert_eq!(warnings(&mut s), Vec::<String>::new(), "an object nothing is placed of says nothing");
     made(&mut s, "component", json!({"object": "Bare", "at": [0, 0]}));
     made(&mut s, "component", json!({"object": "Bare", "at": [500, 0]}));
     made(&mut s, "component", json!({"object": "Outlet", "at": [1000, 0]}));
@@ -1058,7 +1058,7 @@ fn a_device_without_a_connector_is_warned_of_not_refused_and_old_families_still_
     assert!(w[0].contains("`Bare`") && w[0].contains("2 placed devices") && w[0].contains("zero"), "{w:?}");
     assert_eq!(s.model.check(), Ok(()), "a warning is no error");
     assert_eq!(s.model.warnings(), w);
-    // A furniture family is no electrical device.
+    // A furniture object is no electrical device.
     run(&mut s, "object", json!({"name": "Stool", "category": "furniture", "types": {"A": {}}}));
     made(&mut s, "component", json!({"object": "Stool", "at": [0, 500]}));
     assert_eq!(warnings(&mut s), w);
@@ -1088,7 +1088,7 @@ fn a_file_from_before_connectors_opens_and_its_devices_place() {
     let mut t = Session::new();
     *t.model_mut() = m;
     made(&mut t, "component", json!({"object": "Outlet", "at": [500, 0]}));
-    // It is a family of lights and outlets without a load now, which is said, not refused.
+    // It is an object of lights and outlets without a load now, which is said, not refused.
     assert!(warnings(&mut t).iter().any(|w| w.contains("`Outlet`") && w.contains("2 placed devices")));
     // And a build of the next format is refused, as ever.
     v["format"] = json!(crate::model::FORMAT + 1);
@@ -1096,7 +1096,7 @@ fn a_file_from_before_connectors_opens_and_its_devices_place() {
 }
 
 #[test]
-fn a_connector_keeps_its_id_and_guid_while_the_family_is_edited_and_a_family_file_keeps_connectors() {
+fn a_connector_keeps_its_id_and_guid_while_the_object_is_edited_and_an_object_file_keeps_connectors() {
     let mut s = Session::new();
     let power = json!({"kind": "power", "system": "power-balanced", "voltage": 127, "load_va": 9, "classification": "lighting"});
     run(&mut s, "object", json!({"name": "Lamp", "category": "lighting", "types": {"A": {}}, "connectors": [power]}));
@@ -1107,7 +1107,7 @@ fn a_connector_keeps_its_id_and_guid_while_the_family_is_edited_and_a_family_fil
     run(&mut s, "object", json!({"name": "Lamp", "connectors": [again]}));
     let second = &s.model.objects["Lamp"].connectors[0];
     assert_eq!((second.id, second.guid), (first.id, first.guid), "the one at its place stays itself");
-    // The file a family is saved to holds them, and loading it brings them back.
+    // The file an object is saved to holds them, and loading it brings them back.
     let path = std::env::temp_dir().join(format!("openarchistudio-test-{}-lamp.oas", std::process::id()));
     run(&mut s, "object", json!({"name": "Lamp", "save": path}));
     let mut t = Session::new();

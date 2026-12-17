@@ -232,7 +232,7 @@ impl App {
     }
 
     /// The view on screen as an agent is told of it: its kind, name and element (none for a view that is none yet). Null where the model
-    /// has not the view, and `family` while a family document has the window.
+    /// has not the view, and `object` while an object document has the window.
     fn active_view(&self) -> Value {
         if let Some(doc) = self.objects.active_doc() {
             return json!({"kind": "object", "name": doc.name(), "id": null, "guid": null});

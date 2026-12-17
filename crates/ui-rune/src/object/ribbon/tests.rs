@@ -13,7 +13,7 @@ use crate::object::DocId;
 use crate::object::select::{How, Picked};
 
 fn doc(category: Category) -> ObjectDoc {
-    ObjectDoc::blank(DocId(1), &Session::new().model, category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    ObjectDoc::blank(DocId(1), &Session::new().model, category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} object: {e}"))
 }
 
 fn pick(d: &mut ObjectDoc, items: &[Picked]) {
@@ -42,7 +42,7 @@ fn tools(d: &ObjectDoc) -> Vec<&'static str> {
         .collect()
 }
 
-/// A family with a form, a reference plane that turns (West) and a dot symbol, from the project's `object` command.
+/// An object with a form, a reference plane that turns (West) and a dot symbol, from the project's `object` command.
 fn ell() -> ObjectDoc {
     let mut base = Session::new();
     let made = base.execute(
@@ -57,7 +57,7 @@ fn ell() -> ObjectDoc {
     d
 }
 
-/// An adaptive family with two points and a line between them, its modelling view ({3D}) shown.
+/// An adaptive object with two points and a line between them, its modelling view ({3D}) shown.
 fn adaptive() -> (ObjectDoc, String, String) {
     let mut d = doc(Category::Generic);
     let mut definition = Definition::default();
@@ -118,7 +118,7 @@ fn the_contextual_tab_comes_up_with_the_selection_and_goes_back_to_the_tab_it_ca
 }
 
 #[test]
-fn every_tab_has_its_panels_and_ends_with_the_familys_way_back_into_the_project() {
+fn every_tab_has_its_panels_and_ends_with_the_objects_way_back_into_the_project() {
     let mut d = doc(Category::Furniture);
     for tab in Tab::PLAIN {
         let panels = panels(tab, &d);
@@ -153,7 +153,7 @@ fn a_form_selected_adds_its_work_plane_mode_and_visibility_panels_to_the_context
     assert_eq!(button("Work Plane", "edit-work-plane").map(|b| b.act), Some(Act::Dialog(Kind::WorkPlane)));
     assert_eq!(button("Visibility", "visibility").map(|b| b.act), Some(Act::Dialog(Kind::Visibility)));
     assert_eq!(button("Mode", "edit-form").map(|b| b.label), Some("Edit Extrusion"));
-    assert_eq!(button("Mode", "edit-form").map(|b| b.key), Some("family-edit-form".to_string()));
+    assert_eq!(button("Mode", "edit-form").map(|b| b.key), Some("object-edit-form".to_string()));
     // Several selected: Filter, and none of the form's own.
     pick(&mut d, &[Picked::Form(0)]);
     d.edit(json!({"symbols": [{"dot": {"centre": [0, 0], "radius": 20}}]})).expect("a symbol");
@@ -175,7 +175,7 @@ fn a_symbol_has_its_visibility_settings_and_a_plane_that_turns_its_pivot() {
     let rotation = panels(Tab::Context, &d).into_iter().find(|p| p.name == "Rotation").expect("a Rotation panel");
     assert_eq!(
         rotation.buttons.iter().map(|b| b.key.as_str()).collect::<Vec<_>>(),
-        ["family-tool-pivot"],
+        ["object-tool-pivot"],
         "no Remove Pivot until it has one"
     );
 }
@@ -239,7 +239,7 @@ fn every_wired_tool_is_a_button_somewhere_and_only_the_two_without_a_feature_are
     let mut greyed: Vec<&str> = all.iter().copied().filter(|id| !WIRED.contains(id)).collect();
     greyed.sort_unstable();
     greyed.dedup();
-    assert_eq!(greyed, ["work-plane-show"], "Edit Family on a nested instance needs a nested instance to show");
+    assert_eq!(greyed, ["work-plane-show"], "Edit Object on a nested instance needs a nested instance to show");
 }
 
 #[test]
@@ -249,67 +249,67 @@ fn a_button_keeps_the_key_the_row_it_replaces_gave_it_and_no_key_repeats_in_a_ta
     let has = |tab: Tab, key: &str| keys.iter().any(|(t, k)| *t == tab && k == key);
     // slice 3's rows: Detail Level, Preview Visibility, Temporary Hide/Isolate.
     for key in [
-        "family-detail-coarse",
-        "family-detail-medium",
-        "family-detail-fine",
-        "family-preview",
-        "family-hide-element",
-        "family-hide-category",
-        "family-isolate-element",
-        "family-isolate-category",
-        "family-temp-reset",
+        "object-detail-coarse",
+        "object-detail-medium",
+        "object-detail-fine",
+        "object-preview",
+        "object-hide-element",
+        "object-hide-category",
+        "object-isolate-element",
+        "object-isolate-category",
+        "object-temp-reset",
     ] {
         assert!(has(Tab::View, key), "{key}");
     }
     // slice 5's rows: the dialogs and Manage.
-    for key in ["family-dialog-types", "family-dialog-category", "family-dialog-workplane"] {
+    for key in ["object-dialog-types", "object-dialog-category", "object-dialog-workplane"] {
         assert!(has(Tab::Create, key), "{key}");
     }
-    for key in ["family-dialog-purge", "family-dialog-byid", "family-dialog-ids", "family-manage-materials", "family-manage-objectstyles"] {
+    for key in ["object-dialog-purge", "object-dialog-byid", "object-dialog-ids", "object-manage-materials", "object-manage-objectstyles"] {
         assert!(has(Tab::Manage, key), "{key}");
     }
     assert!(
-        has(Tab::Manage, "family-manage-projectunits")
-            && has(Tab::Manage, "family-adaptive-make")
-            && has(Tab::Manage, "family-adaptive-panel")
+        has(Tab::Manage, "object-manage-projectunits")
+            && has(Tab::Manage, "object-adaptive-make")
+            && has(Tab::Manage, "object-adaptive-panel")
     );
     // slice 6 to 8's rows.
     for key in [
-        "family-create-extrusion",
-        "family-create-swept-blend",
-        "family-create-void-extrusion",
-        "family-create-void-swept-blend",
-        "family-tool-plane",
-        "family-tool-ref-line",
-        "family-tool-component",
-        "family-tool-dimension",
-        "family-tool-angular",
-        "family-tool-radial",
-        "family-tool-diameter",
-        "family-tool-connector-pipe",
-        "family-tool-connector-earthing",
+        "object-create-extrusion",
+        "object-create-swept-blend",
+        "object-create-void-extrusion",
+        "object-create-void-swept-blend",
+        "object-tool-plane",
+        "object-tool-ref-line",
+        "object-tool-component",
+        "object-tool-dimension",
+        "object-tool-angular",
+        "object-tool-radial",
+        "object-tool-diameter",
+        "object-tool-connector-pipe",
+        "object-tool-connector-earthing",
     ] {
         assert!(has(Tab::Create, key), "{key}");
     }
-    assert!(has(Tab::Insert, "family-tool-load"));
-    for key in ["family-tool-symbol-line", "family-tool-symbol-arc", "family-tool-symbol-text", "family-tool-symbol-dot"] {
+    assert!(has(Tab::Insert, "object-tool-load"));
+    for key in ["object-tool-symbol-line", "object-tool-symbol-arc", "object-tool-symbol-text", "object-tool-symbol-dot"] {
         assert!(has(Tab::Annotate, key), "{key}");
     }
     for key in [
-        "family-clip-copy",
-        "family-clip-cut",
-        "family-clip-paste",
-        "family-clip-same",
-        "family-clip-view",
-        "family-tool-align",
-        "family-tool-move",
-        "family-tool-copy",
-        "family-tool-rotate",
-        "family-tool-mirror-pick",
-        "family-tool-mirror-draw",
-        "family-tool-scale",
-        "family-tool-offset",
-        "family-tool-measure",
+        "object-clip-copy",
+        "object-clip-cut",
+        "object-clip-paste",
+        "object-clip-same",
+        "object-clip-view",
+        "object-tool-align",
+        "object-tool-move",
+        "object-tool-copy",
+        "object-tool-rotate",
+        "object-tool-mirror-pick",
+        "object-tool-mirror-draw",
+        "object-tool-scale",
+        "object-tool-offset",
+        "object-tool-measure",
     ] {
         assert!(has(Tab::Modify, key), "{key}");
     }
@@ -330,33 +330,33 @@ fn a_button_keeps_the_key_the_row_it_replaces_gave_it_and_no_key_repeats_in_a_ta
 }
 
 #[test]
-fn an_adaptive_family_has_the_modelling_views_tools_in_its_ribbon_where_they_apply() {
+fn an_adaptive_object_has_the_modelling_views_tools_in_its_ribbon_where_they_apply() {
     let (mut d, point, line) = adaptive();
     let keys = |tab: Tab, d: &ObjectDoc| -> Vec<String> { panels(tab, d).into_iter().flat_map(|p| p.buttons).map(|b| b.key).collect() };
     assert_eq!(names(&panels(Tab::Create, &d)), ["Select", "Properties", "Draw", "Work Plane", "Test Placement", "Object Editor"]);
     let create = keys(Tab::Create, &d);
-    for key in ["family-adaptive-modify", "family-adaptive-line", "family-adaptive-point", "family-adaptive-set", "family-adaptive-show"] {
+    for key in ["object-adaptive-modify", "object-adaptive-line", "object-adaptive-point", "object-adaptive-set", "object-adaptive-show"] {
         assert!(create.iter().any(|k| k == key), "{key}");
     }
-    assert!(!create.iter().any(|k| k == "family-ribbon-modify"), "Modify is the modelling view's tool here");
-    assert!(!create.iter().any(|k| k == "family-adaptive-adaptive" || k == "family-adaptive-solid"), "nothing is selected");
-    assert!(!create.iter().any(|k| k == "family-adaptive-replay" || k == "family-adaptive-apply"), "no instance to replay");
-    assert!(!keys(Tab::Manage, &d).iter().any(|k| k == "family-adaptive-make"), "it is adaptive already");
+    assert!(!create.iter().any(|k| k == "object-ribbon-modify"), "Modify is the modelling view's tool here");
+    assert!(!create.iter().any(|k| k == "object-adaptive-adaptive" || k == "object-adaptive-solid"), "nothing is selected");
+    assert!(!create.iter().any(|k| k == "object-adaptive-replay" || k == "object-adaptive-apply"), "no instance to replay");
+    assert!(!keys(Tab::Manage, &d).iter().any(|k| k == "object-adaptive-make"), "it is adaptive already");
     // A point selected: Make Adaptive; a line too: Create Form.
     d.adaptive.modeller.selection = vec![point.clone()];
     d.refresh_adaptive();
-    assert!(keys(Tab::Create, &d).iter().any(|k| k == "family-adaptive-adaptive"));
-    assert!(!keys(Tab::Create, &d).iter().any(|k| k == "family-adaptive-solid"));
+    assert!(keys(Tab::Create, &d).iter().any(|k| k == "object-adaptive-adaptive"));
+    assert!(!keys(Tab::Create, &d).iter().any(|k| k == "object-adaptive-solid"));
     d.adaptive.modeller.selection = vec![point, line];
     d.refresh_adaptive();
-    for key in ["family-adaptive-adaptive", "family-adaptive-solid", "family-adaptive-void"] {
+    for key in ["object-adaptive-adaptive", "object-adaptive-solid", "object-adaptive-void"] {
         assert!(keys(Tab::Create, &d).iter().any(|k| k == key), "{key}");
     }
     // The instance the document was opened on: Replay Instance, then Apply to Instance once it is replayed.
     d.adaptive.source = Some(100_000);
-    assert!(keys(Tab::Create, &d).iter().any(|k| k == "family-adaptive-replay"));
+    assert!(keys(Tab::Create, &d).iter().any(|k| k == "object-adaptive-replay"));
     d.adaptive.replay = Some(100_000);
-    assert!(keys(Tab::Create, &d).iter().any(|k| k == "family-adaptive-apply"));
+    assert!(keys(Tab::Create, &d).iter().any(|k| k == "object-adaptive-apply"));
     assert!(lit(&Act::Tool("adaptive-replay"), &d));
     assert_eq!(names(&panels(Tab::Modify, &d)), ["Select", "Properties", "Modify", "Object Editor"]);
     assert!(enabled(&Act::Tool("adaptive-move"), &d), "something is selected");
@@ -365,21 +365,21 @@ fn an_adaptive_family_has_the_modelling_views_tools_in_its_ribbon_where_they_app
 }
 
 #[test]
-fn an_adaptive_familys_plan_has_the_ordinary_create_and_modify_tabs_and_only_its_3d_has_the_modelling_ones() {
+fn an_adaptive_objects_plan_has_the_ordinary_create_and_modify_tabs_and_only_its_3d_has_the_modelling_ones() {
     let (mut d, ..) = adaptive();
     let has = |tab: Tab, key: &str, d: &ObjectDoc| panels(tab, d).iter().any(|p| p.buttons.iter().any(|b| b.key == key));
     // {3D} shown: the modelling view's Create and Modify, and none of the plan's tools.
     assert!(d.modelling());
-    assert!(has(Tab::Create, "family-adaptive-point", &d) && !has(Tab::Create, "family-tool-plane", &d));
-    assert!(has(Tab::Modify, "family-adaptive-move", &d) && !has(Tab::Modify, "family-tool-move", &d));
-    // A plan shown: the family is adaptive still, and Create and Modify are the ordinary ones, whose tools work there.
+    assert!(has(Tab::Create, "object-adaptive-point", &d) && !has(Tab::Create, "object-tool-plane", &d));
+    assert!(has(Tab::Modify, "object-adaptive-move", &d) && !has(Tab::Modify, "object-tool-move", &d));
+    // A plan shown: the object is adaptive still, and Create and Modify are the ordinary ones, whose tools work there.
     d.scene.on = false;
     assert!(d.is_adaptive() && !d.modelling());
-    assert!(has(Tab::Create, "family-tool-plane", &d) && has(Tab::Create, "family-tool-dimension", &d));
-    assert!(!has(Tab::Create, "family-adaptive-point", &d) && !has(Tab::Create, "family-adaptive-modify", &d));
-    assert!(has(Tab::Modify, "family-ribbon-modify", &d) && has(Tab::Modify, "family-tool-move", &d));
-    assert!(!has(Tab::Modify, "family-adaptive-move", &d));
-    assert!(!has(Tab::Manage, "family-adaptive-make", &d), "Manage holds Make Family Adaptive only while the family is not adaptive");
+    assert!(has(Tab::Create, "object-tool-plane", &d) && has(Tab::Create, "object-tool-dimension", &d));
+    assert!(!has(Tab::Create, "object-adaptive-point", &d) && !has(Tab::Create, "object-adaptive-modify", &d));
+    assert!(has(Tab::Modify, "object-ribbon-modify", &d) && has(Tab::Modify, "object-tool-move", &d));
+    assert!(!has(Tab::Modify, "object-adaptive-move", &d));
+    assert!(!has(Tab::Manage, "object-adaptive-make", &d), "Manage holds Make Object Adaptive only while the object is not adaptive");
 }
 
 #[test]
@@ -404,7 +404,7 @@ fn while_a_form_is_sketched_the_ribbon_keeps_select_and_properties_alone() {
     for tab in ALL_TABS {
         assert_eq!(names(&panels(tab, &d)), ["Select", "Properties"], "{tab:?}");
     }
-    assert!(buttons(&d).iter().all(|(_, b)| !b.key.starts_with("family-create-")), "the Create forms give way to the sketch's bars");
+    assert!(buttons(&d).iter().all(|(_, b)| !b.key.starts_with("object-create-")), "the Create forms give way to the sketch's bars");
 }
 
 #[test]
@@ -442,10 +442,10 @@ fn the_runs_of_a_list_are_one_slot_each_and_every_button_is_in_a_slot_once() {
     let create = panels(Tab::Create, &d);
     let members: Vec<&Button> = create.iter().flat_map(|p| &p.buttons).filter(|b| b.list.is_some()).collect();
     assert_eq!(members.len(), 10);
-    assert!(members.iter().any(|b| b.drawn_key() == "family-ribbon-list-void-forms" && b.key == "family-create-void-extrusion"));
+    assert!(members.iter().any(|b| b.drawn_key() == "object-ribbon-list-void-forms" && b.key == "object-create-void-extrusion"));
     assert!(create.iter().flat_map(|p| &p.buttons).filter(|b| b.list.is_none()).all(|b| b.drawn_key() == b.key));
-    assert_eq!(list_of("family-tool-connector-pipe", &d), Some("connectors"));
-    assert_eq!(list_of("family-create-extrusion", &d), None);
+    assert_eq!(list_of("object-tool-connector-pipe", &d), Some("connectors"));
+    assert_eq!(list_of("object-create-extrusion", &d), None);
     assert_eq!(list_of("no such key", &d), None);
 }
 

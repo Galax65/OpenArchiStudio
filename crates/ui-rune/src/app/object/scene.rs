@@ -1,4 +1,4 @@
-//! The family window's {3D} and its view control bar in the app (slice 3): showing {3D}, asking its threads, and what the pointer, the wheel
+//! The object window's {3D} and its view control bar in the app (slice 3): showing {3D}, asking its threads, and what the pointer, the wheel
 //! and the camera's buttons do to the picture and to the selection; the Detail Level, Preview Visibility and Temporary Hide/Isolate (HH, HC,
 //! HI, IC, HR) that every view of the document takes. The staging and the picking are `object::scene`'s: this reaches the document shown.
 
@@ -27,17 +27,17 @@ impl App {
             doc.tool_down();
             doc.dims.drop_tools();
         }
-        self.ask_family_scene();
+        self.ask_object_scene();
     }
 
-    /// Asks the threads for {3D} of the document shown: the family staged (again, when what it shows changed), then its picture, the parts
+    /// Asks the threads for {3D} of the document shown: the object staged (again, when what it shows changed), then its picture, the parts
     /// selected tinted. Nothing is asked while another view is shown.
-    pub(super) fn ask_family_scene(&mut self) {
+    pub(super) fn ask_object_scene(&mut self) {
         let Some(doc) = self.objects.active_doc_mut() else { return };
         if !doc.scene.on {
             return;
         }
-        // An adaptive family's {3D} is its modelling view (slice 9): nothing is staged, its evaluation is brought up to date.
+        // An adaptive object's {3D} is its modelling view (slice 9): nothing is staged, its evaluation is brought up to date.
         if doc.is_adaptive() {
             doc.refresh_adaptive();
             return;
@@ -51,7 +51,7 @@ impl App {
     /// The {3D} canvas has laid out at `w` x `h` points.
     pub fn object_scene_resize(&mut self, w: f32, h: f32) {
         if self.objects.active_doc_mut().is_some_and(|d| d.scene.orbit.resize(w, h)) {
-            self.ask_family_scene();
+            self.ask_object_scene();
         }
     }
 
@@ -60,21 +60,21 @@ impl App {
         if let Some(doc) = self.objects.active_doc_mut() {
             doc.scene.orbit.zoom((x, y), factor);
         }
-        self.ask_family_scene();
+        self.ask_object_scene();
     }
 
     /// The pointer is at `x`, `y` over the picture: the part it shows there is tinted.
     pub fn object_scene_hover(&mut self, x: f32, y: f32) {
         let at = finite((x, y)).then_some((x, y));
         if self.objects.active_doc_mut().is_some_and(|d| d.scene.hover_at(at)) {
-            self.ask_family_scene();
+            self.ask_object_scene();
         }
     }
 
     /// The pointer left the picture.
     pub fn object_scene_leave(&mut self) {
         if self.objects.active_doc_mut().is_some_and(|d| d.scene.hover_at(None)) {
-            self.ask_family_scene();
+            self.ask_object_scene();
         }
     }
 
@@ -97,7 +97,7 @@ impl App {
             doc.scene.orbit.drag(dx, dy);
             doc.scene.dragged = true;
         }
-        self.ask_family_scene();
+        self.ask_object_scene();
     }
 
     /// The press that moved the camera is let go.
@@ -120,7 +120,7 @@ impl App {
         }
         let found: Vec<_> = doc.scene.pick(to.0, to.1).map(picked_of).into_iter().collect();
         doc.selection.apply(&found, how);
-        self.ask_family_scene();
+        self.ask_object_scene();
     }
 
     /// The document's Detail Level: what each of its views draws its forms and symbols at.
@@ -128,25 +128,25 @@ impl App {
         if let Some(doc) = self.objects.active_doc_mut() {
             doc.scene.display.detail = detail;
         }
-        self.ask_family_view();
-        self.ask_family_scene();
+        self.ask_object_view();
+        self.ask_object_scene();
     }
 
-    /// Preview Visibility, on or off: the family as placed, the forms its type hides left out rather than ghosted.
+    /// Preview Visibility, on or off: the object as placed, the forms its type hides left out rather than ghosted.
     pub fn object_preview_visibility(&mut self) {
         if let Some(doc) = self.objects.active_doc_mut() {
             doc.scene.display.preview = !doc.scene.display.preview;
         }
-        self.ask_family_view();
-        self.ask_family_scene();
+        self.ask_object_view();
+        self.ask_object_scene();
     }
 
     /// Temporary Hide/Isolate on what is selected, or Reset: the selection goes, as the project's does. Why not, when nothing is selected,
     /// is said in the strip, where the window's messages are.
     pub fn object_temp(&mut self, asked: Asked) -> bool {
         let Some(doc) = self.objects.active_doc_mut() else { return false };
-        let Some(family) = doc.object_definition().cloned() else { return false };
-        let done = doc.scene.display.temp.apply(asked, &family, &doc.selection);
+        let Some(object) = doc.object_definition().cloned() else { return false };
+        let done = doc.scene.display.temp.apply(asked, &object, &doc.selection);
         match done {
             Ok(()) => {
                 if asked != Asked::Reset {
@@ -156,16 +156,16 @@ impl App {
             }
             Err(why) => self.message = Some(t(why).to_string()),
         }
-        self.ask_family_view();
-        self.ask_family_scene();
+        self.ask_object_view();
+        self.ask_object_scene();
         done.is_ok()
     }
 
-    /// A plain letter or digit typed over the family window: true when it belongs to a shortcut (it waits for the next letter, or it ran
+    /// A plain letter or digit typed over the object window: true when it belongs to a shortcut (it waits for the next letter, or it ran
     /// one), so the window's own keys leave it. HH, HC, HI, IC and HR are the document's Temporary Hide/Isolate, and ZF Zoom to Fit; RP, CM,
     /// ME, MV, CO, RO, RE, OF, MM and DM start slice 6's tools, AL and DI slice 7's (DI is the sketch's Aligned Dimension while a form is
     /// sketched); MD and PP are the ribbon's Modify and Properties; the project's other shortcuts do nothing here.
-    pub fn family_type(&mut self, c: char) -> bool {
+    pub fn object_type(&mut self, c: char) -> bool {
         // What was waiting and this letter: the code that ran, which tells MM from DM (the core's table gives both to `mirror`).
         let code = format!("{}{}", self.letters.text(), c.to_ascii_uppercase());
         match self.letters.push(c, self.now) {

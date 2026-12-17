@@ -1,8 +1,8 @@
-//! A family's text written where it is, as a project's note is (`notes.rs`): the Text tool's click, or a double click on a
+//! An object's text written where it is, as a project's note is (`notes.rs`): the Text tool's click, or a double click on a
 //! text, opens it on the canvas with a caret, its whole text selected. Typing writes, Shift+Enter breaks the line, Enter, Esc
 //! or a click outside it finishes; the draft follows each key, so the view letters it in its text type as it is typed, and
 //! the whole of the writing is one step of the document's Undo. A text finished empty goes: a new one is taken away, one
-//! written over gets back what it said. Only a text in one of the family's text types is written so (its caret stands on its
+//! written over gets back what it said. Only a text in one of the object's text types is written so (its caret stands on its
 //! letters); a label is a parameter's, and keeps Properties.
 
 use egui::{Context, Event, Key, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, vec2};
@@ -16,10 +16,10 @@ use crate::notes::NoteEdit;
 use crate::style::canvas_pal;
 use openarchistudio_i18n::msg;
 
-/// A text of the family's being written on the canvas.
+/// A text of the object's being written on the canvas.
 #[derive(Clone, Debug)]
 pub(crate) struct Writing {
-    /// Its place among the family's symbols.
+    /// Its place among the object's symbols.
     pub(crate) symbol: usize,
     pub(crate) edit: NoteEdit,
     /// What it said before, which a text written over and left empty gets back.
@@ -71,7 +71,7 @@ impl ObjectEditor {
     }
 
     /// How the text being written is laid out in its type, and where (`render::annotation_label_layout`), `m` the view's
-    /// model; none while what is typed isn't a text the family can draw.
+    /// model; none while what is typed isn't a text the object can draw.
     fn writing_layout(&self, m: &Model) -> Option<(Layout, NoteFrame)> {
         let i = self.writing.as_ref()?.symbol;
         let f = self.object_definition().ok()?;

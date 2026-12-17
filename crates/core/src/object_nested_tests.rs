@@ -1,6 +1,6 @@
-//! Nested families (T6a): a family loaded into a family, its instances placed in it and flexed through the host's
-//! parameters, built into the host's pieces and IFC, saved inside it, reloaded over itself as Family Already Exists asks, and
-//! its shared families reconciled with a project's as Shared Family Already Loaded asks.
+//! Nested objects (T6a): an object loaded into an object, its instances placed in it and flexed through the host's
+//! parameters, built into the host's pieces and IFC, saved inside it, reloaded over itself as Object Already Exists asks, and
+//! its shared objects reconciled with a project's as Shared Object Already Loaded asks.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +21,7 @@ fn err(s: &mut Session, id: &str, p: Value) -> String {
     }
 }
 
-/// A box `W` by `D` by `H`, from its origin, as a family file holds it.
+/// A box `W` by `D` by `H`, from its origin, as an object file holds it.
 fn box_definition(w: f64) -> Value {
     json!({"category": "generic", "parameters": [{"name": "W", "value": w}, {"name": "D", "value": 100}, {"name": "H", "value": 100}],
            "types": {"B": {}}, "forms": [{"profile": [[0, 0], ["W", 0], ["W", "D"], [0, "D"]], "to": "H"}]})
@@ -42,13 +42,13 @@ fn cabinet() -> Session {
     run(
         &mut s,
         "object",
-        json!({"name": "Cabinet", "nested_instance": {"family": "Box", "type": "B", "at": [100, 50],
-               "params": {"W": "Width", "H": "Width / 2"}}}),
+        json!({"name": "Cabinet", "nested_instance": {"object": "Box", "variant": "B", "at": [100, 50],
+               "values": {"W": "Width", "H": "Width / 2"}}}),
     );
     s
 }
 
-/// The box round family `name`'s pieces for type `t`.
+/// The box round object `name`'s pieces for type `t`.
 fn extent(m: &Model, name: &str, t: &str) -> ([f64; 3], [f64; 3]) {
     let f = &m.objects[name];
     let v = f.values(t, &BTreeMap::new()).unwrap();
@@ -125,36 +125,36 @@ fn a_nested_instance_turns_on_its_plane_and_swings_a_leaf_by_an_instance_paramet
 }
 
 #[test]
-fn a_family_cant_be_loaded_into_itself_nor_nest_too_deep() {
+fn an_object_cant_be_loaded_into_itself_nor_nest_too_deep() {
     let mut s = cabinet();
     let e = err(&mut s, "object", json!({"name": "Cabinet", "nest": {"definition": box_definition(10.0), "name": "Cabinet"}}));
     assert!(e.contains("into itself"), "{e}");
     // A definition that nests the host's name further down.
     let mut inner = box_definition(10.0);
-    inner["nested"] = json!([{"name": "Cabinet", "family": box_definition(5.0)}]);
+    inner["nested"] = json!([{"name": "Cabinet", "object": box_definition(5.0)}]);
     let e = err(&mut s, "object", json!({"name": "Cabinet", "nest": {"definition": inner, "name": "Deep"}}));
     assert!(e.contains("into itself"), "{e}");
     // Six levels down is one too many.
     let mut def = box_definition(1.0);
     for k in 0..6 {
         let mut up = box_definition(1.0);
-        up["nested"] = json!([{"name": format!("L{k}"), "family": def}]);
+        up["nested"] = json!([{"name": format!("L{k}"), "object": def}]);
         def = up;
     }
     let e = err(&mut s, "object", json!({"name": "Cabinet", "nest": {"definition": def, "name": "Tower"}}));
     assert!(e.contains("nested more than 5 deep"), "{e}");
     // An instance of what it doesn't nest, or of a type that isn't there.
-    let e = err(&mut s, "object", json!({"name": "Cabinet", "nested_instance": {"family": "Nope", "type": "B"}}));
+    let e = err(&mut s, "object", json!({"name": "Cabinet", "nested_instance": {"object": "Nope", "variant": "B"}}));
     assert!(e.contains("doesn't nest"), "{e}");
-    let e = err(&mut s, "object", json!({"name": "Cabinet", "nested_instance": {"family": "Box", "type": "Z"}}));
+    let e = err(&mut s, "object", json!({"name": "Cabinet", "nested_instance": {"object": "Box", "variant": "Z"}}));
     assert!(e.contains("has no type"), "{e}");
-    // A nested family an instance places can't go.
+    // A nested object an instance places can't go.
     let e = err(&mut s, "object", json!({"name": "Cabinet", "delete_nested": ["Box"]}));
     assert!(e.contains("delete them first"), "{e}");
 }
 
 #[test]
-fn a_nested_family_saves_inside_its_host_and_reloads_the_same() {
+fn a_nested_object_saves_inside_its_host_and_reloads_the_same() {
     let s = cabinet();
     let text = s.model.to_json().unwrap();
     let (back, left_out) = Model::read(&text).unwrap();
@@ -162,7 +162,7 @@ fn a_nested_family_saves_inside_its_host_and_reloads_the_same() {
     assert_eq!(back.objects["Cabinet"].nested, s.model.objects["Cabinet"].nested);
     assert_eq!(back.objects["Cabinet"].nested_instances, s.model.objects["Cabinet"].nested_instances);
     assert_eq!(extent(&back, "Cabinet", "Large"), extent(&s.model, "Cabinet", "Large"));
-    // Saved to a family file and loaded into a new project, it brings the box with it.
+    // Saved to an object file and loaded into a new project, it brings the box with it.
     let dir = std::env::temp_dir().join(format!("openarchistudio-nested-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Cabinet.oas");
@@ -196,7 +196,7 @@ fn ifc_writes_the_nested_geometry_in_the_hosts_body() {
 }
 
 #[test]
-fn loading_a_nested_family_over_one_defined_otherwise_asks_and_overwrites_with_or_without_its_values() {
+fn loading_a_nested_object_over_one_defined_otherwise_asks_and_overwrites_with_or_without_its_values() {
     let mut s = cabinet();
     let mut changed = box_definition(80.0);
     changed["types"] = json!({"B": {}, "C": {}});
@@ -206,17 +206,17 @@ fn loading_a_nested_family_over_one_defined_otherwise_asks_and_overwrites_with_o
     // The host's value of `W` was 50; `version` keeps it, `version_and_values` takes the incoming 80.
     let mut keep = copy(&s);
     run(&mut keep, "object", json!({"name": "Cabinet", "nest": {"definition": changed.clone(), "name": "Box", "overwrite": "version"}}));
-    let nested = &keep.model.objects["Cabinet"].nested[0].family;
+    let nested = &keep.model.objects["Cabinet"].nested[0].object;
     assert!(nested.types.contains_key("C"), "the new definition");
     assert_eq!(nested.parameters[0].value, json!(50.0));
     run(&mut s, "object", json!({"name": "Cabinet", "nest": {"definition": changed, "name": "Box", "overwrite": "version_and_values"}}));
-    assert_eq!(s.model.objects["Cabinet"].nested[0].family.parameters[0].value, json!(80.0));
+    assert_eq!(s.model.objects["Cabinet"].nested[0].object.parameters[0].value, json!(80.0));
     // The part keeps its id and GUID through the reload.
     assert_eq!(keep.model.objects["Cabinet"].nested[0].guid, s.model.objects["Cabinet"].nested[0].guid);
 }
 
 #[test]
-fn a_shared_nested_family_the_project_has_otherwise_is_kept_or_overwritten_as_answered() {
+fn a_shared_nested_object_the_project_has_otherwise_is_kept_or_overwritten_as_answered() {
     let mut s = cabinet();
     let mut shared = box_definition(50.0);
     shared["shared"] = json!(true);
@@ -236,13 +236,13 @@ fn a_shared_nested_family_the_project_has_otherwise_is_kept_or_overwritten_as_an
     // Unanswered, the project keeps its own, and the cabinet takes it.
     run(&mut kept, "object", json!({"definition": definition.clone(), "name": "Cabinet"}));
     assert_eq!(kept.model.objects["Box"].parameters[0].value, json!(70.0));
-    assert_eq!(kept.model.objects["Cabinet"].nested[0].family, kept.model.objects["Box"]);
+    assert_eq!(kept.model.objects["Cabinet"].nested[0].object, kept.model.objects["Box"]);
     // Answered "object", the project's is overwritten by the cabinet's.
     let mut taken = Session::new();
     project(&mut taken);
     run(&mut taken, "object", json!({"definition": definition.clone(), "name": "Cabinet", "shared_nested": {"Box": "object"}}));
     assert_eq!(taken.model.objects["Box"].types.len(), 1);
-    assert_eq!(taken.model.objects["Box"], taken.model.objects["Cabinet"].nested[0].family);
+    assert_eq!(taken.model.objects["Box"], taken.model.objects["Cabinet"].nested[0].object);
     // A project without it gains it.
     let mut fresh = Session::new();
     let r = run(&mut fresh, "object", json!({"definition": definition, "name": "Cabinet"}));
@@ -250,7 +250,7 @@ fn a_shared_nested_family_the_project_has_otherwise_is_kept_or_overwritten_as_an
     assert!(fresh.model.objects.contains_key("Box"));
     // One definition across the project: the project's Box changed, the cabinet's nested one follows.
     run(&mut fresh, "object", json!({"name": "Box", "types": {"Wide": {"W": 900}}}));
-    assert!(fresh.model.objects["Cabinet"].nested[0].family.types.contains_key("Wide"));
+    assert!(fresh.model.objects["Cabinet"].nested[0].object.types.contains_key("Wide"));
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn reload_of_a_shared_child_keeps_the_hosts_parameter_association() {
     };
     let host = cabinet();
     let mut definition = serde_json::to_value(&host.model.objects["Cabinet"]).unwrap();
-    definition["nested"][0]["family"] = child("W");
+    definition["nested"][0]["object"] = child("W");
     let mut s = Session::new();
     run(&mut s, "object", json!({"name": "Cabinet", "definition": definition}));
     let before = extent(&s.model, "Cabinet", "Large");
@@ -321,7 +321,7 @@ fn a_nested_material_follows_a_rename_and_counts_as_used() {
     let f: &ObjectDefinition = &s.model.objects["Cabinet"];
     assert!(f.materials().contains(&"Oak"));
     run(&mut s, "material", json!({"name": "Oak", "rename": "Walnut"}));
-    assert_eq!(s.model.objects["Cabinet"].nested[0].family.forms[0].material, "Walnut");
+    assert_eq!(s.model.objects["Cabinet"].nested[0].object.forms[0].material, "Walnut");
 }
 
 #[test]
@@ -341,31 +341,31 @@ fn deleting_a_plane_that_hosts_a_nested_instance_is_refused() {
     assert!(e.contains("nested instance 1"), "{e}");
 }
 
-/// A shared family `Leaf` whose extrusion runs to `to`.
+/// A shared object `Leaf` whose extrusion runs to `to`.
 fn leaf(to: f64) -> Value {
     json!({"category": "generic", "shared": true, "types": {"B": {}},
            "forms": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "to": to}]})
 }
 
-/// A shared family nesting `child` as `Leaf`.
+/// A shared object nesting `child` as `Leaf`.
 fn branch(child: Value) -> Value {
     json!({"category": "generic", "shared": true, "types": {"A": {}},
-           "forms": [{"profile": [[0, 0], [50, 0], [50, 50], [0, 50]], "to": 5}], "nested": [{"name": "Leaf", "family": child}]})
+           "forms": [{"profile": [[0, 0], [50, 0], [50, 50], [0, 50]], "to": 5}], "nested": [{"name": "Leaf", "object": child}]})
 }
 
-/// A family whose two shared branches, P and Q, each hold a copy of the shared Leaf, defined otherwise (P's to 10, Q's to
+/// An object whose two shared branches, P and Q, each hold a copy of the shared Leaf, defined otherwise (P's to 10, Q's to
 /// 20), is loaded with one definition of Leaf: the first met, P's, everywhere, in the project and in every copy, whatever
-/// order the shared families are taken in.
+/// order the shared objects are taken in.
 #[test]
-fn a_shared_family_nested_twice_otherwise_loads_as_one_definition_the_first_met() {
+fn a_shared_object_nested_twice_otherwise_loads_as_one_definition_the_first_met() {
     let root = json!({"category": "furniture", "types": {"A": {}},
         "forms": [{"profile": [[0, 0], [10, 0], [10, 10], [0, 10]], "to": 10}],
-        "nested": [{"name": "P", "family": branch(leaf(10.0))}, {"name": "Q", "family": branch(leaf(20.0))}]});
+        "nested": [{"name": "P", "object": branch(leaf(10.0))}, {"name": "Q", "object": branch(leaf(20.0))}]});
     let mut s = Session::new();
     run(&mut s, "object", json!({"name": "Root", "definition": root, "overwrite": "version_and_values"}));
     let m = &s.model;
     let to = |f: &ObjectDefinition| serde_json::to_value(f).unwrap()["forms"][0]["to"].as_f64();
-    let nested = |f: &ObjectDefinition, name: &str| f.nested.iter().find(|n| n.name == name).map(|n| n.family.clone()).unwrap();
+    let nested = |f: &ObjectDefinition, name: &str| f.nested.iter().find(|n| n.name == name).map(|n| n.object.clone()).unwrap();
     // Every copy as the project's Leaf: P's, to 10 (ids and GUIDs aside, which the project's own entries are given).
     assert_eq!(to(&m.objects["Leaf"]), Some(10.0), "the project's Leaf, the first copy met");
     let root = &m.objects["Root"];
@@ -385,7 +385,7 @@ fn cabinet_file(file: &str, edit: impl FnOnce(&mut serde_json::Map<String, Value
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let s = cabinet();
-    let dir = std::env::temp_dir().join(format!("openarchistudio-family-keys-{}-{call}-{file}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("openarchistudio-object-keys-{}-{call}-{file}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(file);
     // Construct an old archive directly. The editor only writes OAS.
@@ -420,7 +420,7 @@ fn an_unknown_object_field_is_skipped_with_a_warning() {
 }
 
 #[test]
-fn a_clean_family_file_loads_with_no_warning_of_a_key() {
+fn a_clean_object_file_loads_with_no_warning_of_a_key() {
     let (mut s, path) = cabinet_file("Cabinet.json", |_| {});
     let read = run(&mut s, "object", json!({"name": "Cabinet"}));
     let mut fresh = Session::new();
@@ -430,8 +430,8 @@ fn a_clean_family_file_loads_with_no_warning_of_a_key() {
 }
 
 #[test]
-fn every_key_a_family_file_may_hold_loads_with_no_warning() {
-    // Each field of a family, each of its options, its name and the origin its instances were placed against (the project's
+fn every_key_an_object_file_may_hold_loads_with_no_warning() {
+    // Each field of an object, each of its options, its name and the origin its instances were placed against (the project's
     // record, which a file brings but a load keeps as the project has it).
     let (mut s, path) = cabinet_file("Cabinet.json", |f| {
         let every = json!({
@@ -456,7 +456,7 @@ fn every_key_a_family_file_may_hold_loads_with_no_warning() {
 
 #[test]
 fn a_definition_whose_parts_only_have_other_id_numbers_loads_unchanged() {
-    /// The same family as a family document may hold it: its parts numbered afresh, their GUIDs the same.
+    /// The same object as an object document may hold it: its parts numbered afresh, their GUIDs the same.
     fn renumber(v: &mut Value) {
         match v {
             Value::Object(map) => {

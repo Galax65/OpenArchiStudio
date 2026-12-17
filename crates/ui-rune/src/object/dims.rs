@@ -1,10 +1,10 @@
 //! Slice 7, dimensions (egui's `editor/dimensions.rs`): Aligned Dimension (DI), Radial, Diameter and Angular Dimension, Align (AL), a
-//! dimension's label (a family parameter), its locks and EQ, "Constraints are not satisfied" with Remove Constraints, and Create Parameter.
+//! dimension's label (an object parameter), its locks and EQ, "Constraints are not satisfied" with Remove Constraints, and Create Parameter.
 //!
 //! What a dimension is, the solving and the marks are the core's (`object::constraints`); this is what the window needs on top of them and
 //! needs no window: `geom` (where the padlocks, the EQ toggle and an angular arc stand on the canvas, and what a click on them is),
 //! `pick` (the reference under the pointer, which may follow which, the dimension a click makes), `edit` (what a dimension, a drag or Align
-//! changes in the draft: every change is worked out on a copy of the family, solved for the type previewed, and sent as one `object` command,
+//! changes in the draft: every change is worked out on a copy of the object, solved for the type previewed, and sent as one `object` command,
 //! so it is one step of the document's history and the core says again what it refuses) and `shown` (the marks of the view shown).
 
 use openarchistudio_core::ids::Guid;
@@ -28,7 +28,7 @@ pub enum Tool {
     Pivot(Guid),
 }
 
-/// What Align did, waiting for its padlock: the reference, what moved onto it, where the padlock stands (the family's axes) and the view.
+/// What Align did, waiting for its padlock: the reference, what moved onto it, where the padlock stands (the object's axes) and the view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AlignLock {
     pub reference: DimRef,
@@ -44,7 +44,7 @@ pub enum Retry {
     Drag(Guid, f64),
     /// Align, of the second reference onto the first.
     Align(AlignLock),
-    /// Any other change, as a `object` command's patch: what a Modify tool or Family Types asked.
+    /// Any other change, as a `object` command's patch: what a Modify tool or Object Types asked.
     Patch(serde_json::Value),
 }
 

@@ -1,4 +1,4 @@
-//! A family's connectors in the Object Editor, as Revit's: placed from Create > Connectors, listed in the Project Browser as
+//! An object's connectors in the Object Editor, as Revit's: placed from Create > Connectors, listed in the Project Browser as
 //! its forms are, and, selected, shown in Properties, where their numbers are typed.
 
 use egui::{ComboBox, TextEdit, Ui, WidgetInfo, WidgetType};
@@ -9,14 +9,14 @@ use serde_json::{Value, json};
 use super::{ObjectEditor, document, expr_text, field, split_top, text_expr};
 use crate::lang::t;
 
-/// A connector as Properties types it: the family's own, its numbers and formulas as text.
+/// A connector as Properties types it: the object's own, its numbers and formulas as text.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ConnectorText {
-    /// The connector as the family has it: its id, GUID, kind and the rest typed here written over it.
+    /// The connector as the object has it: its id, GUID, kind and the rest typed here written over it.
     base: Connector,
-    /// Where it is, in the family's axes; all three blank, nowhere (an electrical device's may have no place).
+    /// Where it is, in the object's axes; all three blank, nowhere (an electrical device's may have no place).
     at: [String; 3],
-    /// The way it faces, out of the family; all three blank, none.
+    /// The way it faces, out of the object; all three blank, none.
     direction: [String; 3],
     size: String,
     voltage: String,
@@ -35,7 +35,7 @@ pub(crate) const KINDS: [(ConnectorKind, &str, &str); 5] = [
 ];
 
 impl ConnectorText {
-    /// Its GUID, which it keeps wherever it goes in the list: nil for one made since the family was last loaded.
+    /// Its GUID, which it keeps wherever it goes in the list: nil for one made since the object was last loaded.
     pub(super) fn guid(&self) -> openarchistudio_core::ids::Guid {
         self.base.guid
     }
@@ -57,7 +57,7 @@ impl ConnectorText {
         }
     }
 
-    /// A new connector of `kind` for a family of `category`, placed at the family's origin with what its kind needs to be
+    /// A new connector of `kind` for an object of `category`, placed at the object's origin with what its kind needs to be
     /// whole: a pipe's facing down, 15 mm, cold water (a fitting's or accessory's takes its pipe's); a device's balanced.
     pub(crate) fn blank(kind: ConnectorKind, category: Category) -> ConnectorText {
         let fitting = matches!(category, Category::PipeFitting | Category::PipeAccessory);
@@ -133,7 +133,7 @@ fn word(v: Value) -> String {
 }
 
 /// A connector in a line, as the Project Browser lists it: what it is, what it carries, and where it is and faces in the
-/// family's axes.
+/// object's axes.
 pub(crate) fn connector_text(c: &Connector) -> String {
     let xyz = |p: &[Expr; 3]| format!("({}, {}, {})", expr_text(&p[0]), expr_text(&p[1]), expr_text(&p[2]));
     let mut parts = vec![word(json!(c.kind))];
@@ -286,7 +286,7 @@ pub(crate) fn connector_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize)
             ui.end_row();
         }
     });
-    // Its place and the way it faces, in the family's axes: x along it, y to its left, z up from its base.
+    // Its place and the way it faces, in the object's axes: x along it, y to its left, z up from its base.
     document::group(ui, msg!("Constraints"), |ui| {
         for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
             ui.label(format!("{} {axis}", t("Location")));

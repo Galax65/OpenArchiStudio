@@ -26,7 +26,7 @@ mod category_tests;
 mod fill_tests;
 
 /// The categories a plan, a section or a 3D view draws, and so may hide and override: those of the
-/// model, then those of the annotation. A family component is of its family's category (see [`COMPONENTS`]); `component`, which
+/// model, then those of the annotation. An object component is of its object's category (see [`COMPONENTS`]); `component`, which
 /// names them all, is no row of its own (see [`COMPONENT`]).
 pub const MODEL: [&str; 50] = [
     "wall",
@@ -80,12 +80,12 @@ pub const MODEL: [&str; 50] = [
     "roof",
     "site",
 ];
-/// What every family component is, named as a whole: an override, a view filter, a view template or a schedule that names
+/// What every object component is, named as a whole: an override, a view filter, a view template or a schedule that names
 /// `component` means every one of [`COMPONENTS`], as it did when they were one row. It is no row of Visibility/Graphics or
 /// Object Styles any more, but a file or a command may still say it; a category's own override is laid over it.
 pub const COMPONENT: &str = "component";
-/// The categories of family components, the names a family's category goes by in a file: one row each in Visibility/Graphics
-/// and Object Styles, in [`MODEL`]. A door's or a window's family is placed in a wall as a door or a window, so it has none.
+/// The categories of object components, the names an object's category goes by in a file: one row each in Visibility/Graphics
+/// and Object Styles, in [`MODEL`]. A door's or a window's object is placed in a wall as a door or a window, so it has none.
 pub const COMPONENTS: [&str; 18] = [
     "furniture",
     "casework",
@@ -153,7 +153,7 @@ pub struct Sub {
 pub const SUBCATEGORIES: &[Sub] = &[
     Sub { key: "roomreference", parent: "room", name: ui_msg!("Reference"), off: true },
     Sub { key: "roomseparator", parent: "room", name: ui_msg!("Room Separation Lines"), off: false },
-    // A door's swing and a window's opening lines: the family symbols that name it (`subcategory: "Opening"`), and a door
+    // A door's swing and a window's opening lines: the object symbols that name it (`subcategory: "Opening"`), and a door
     // of the project's own type's swing.
     Sub { key: "dooropening", parent: "door", name: ui_msg!("Opening"), off: false },
     Sub { key: "windowopening", parent: "window", name: ui_msg!("Opening"), off: false },
@@ -269,7 +269,7 @@ pub fn off_unless_shown(key: &str) -> bool {
     sub(key).is_some_and(|s| s.off)
 }
 
-/// The category of family components a family of `category` has, as a row of [`MODEL`]; none for a door's or a window's, which
+/// The category of object components an object of `category` has, as a row of [`MODEL`]; none for a door's or a window's, which
 /// are placed in walls as doors and windows. Every other category is named here, so a new one is a compile error until it is.
 pub fn component_category(category: crate::object::Category) -> Option<&'static str> {
     use crate::object::Category as C;
@@ -297,11 +297,11 @@ pub fn component_category(category: crate::object::Category) -> Option<&'static 
     })
 }
 
-/// The category views and Object Styles know element `e` by: its own, but for a component, which is of its family's category
-/// (`component` when its family is gone, or is a door's or a window's).
+/// The category views and Object Styles know element `e` by: its own, but for a component, which is of its object's category
+/// (`component` when its object is gone, or is a door's or a window's).
 pub fn category_of(m: &Model, e: &Element) -> &'static str {
     match e {
-        Element::Component(c) => m.objects.get(&c.family).and_then(|f| component_category(f.category)).unwrap_or(COMPONENT),
+        Element::Component(c) => m.objects.get(&c.object).and_then(|f| component_category(f.category)).unwrap_or(COMPONENT),
         // A 3D view's dimensions are Dimensions to its Visibility/Graphics.
         Element::Dimension3D(_) => "dimension",
         // A camera view is drawn as its mark on a plan, one of the Cameras; a 3D view with no camera is drawn nowhere.
@@ -315,7 +315,7 @@ pub fn draws(m: &Model, e: &Element) -> bool {
     drawn(category_of(m, e))
 }
 
-/// Whether `category` is one of the model's: a row of [`MODEL`], or `component`, which names the family categories.
+/// Whether `category` is one of the model's: a row of [`MODEL`], or `component`, which names the object categories.
 pub fn is_model(category: &str) -> bool {
     MODEL.contains(&category) || category == COMPONENT
 }
@@ -862,7 +862,7 @@ impl Graphics {
         own || sub(c).is_some_and(|s| self.hides(s.parent)) || (COMPONENTS.contains(&c) && self.hides(COMPONENT))
     }
 
-    /// These with `component` split into the family categories it names: each takes its own override laid over it, and
+    /// These with `component` split into the object categories it names: each takes its own override laid over it, and
     /// `component` is gone. What a view draws is the same, and every category has the row an editor shows it by.
     pub fn split_component(&mut self) {
         let Some(all) = self.categories.remove(COMPONENT) else { return };
@@ -873,7 +873,7 @@ impl Graphics {
     }
 
     /// The category that hides `c` from this view, the one to show to bring it back: `c` itself, else what it is under
-    /// (`component`, for a category of a family component). None when it isn't hidden.
+    /// (`component`, for a category of an object component). None when it isn't hidden.
     pub fn hidden_by(&self, c: &'static str) -> Option<&'static str> {
         let own = match self.categories.get(c) {
             Some(o) => o.hidden || (off_unless_shown(c) && !o.shown),
@@ -1297,7 +1297,7 @@ pub struct Look {
     section: Option<([f64; 3], [f64; 3])>,
     /// A 3D view's Graphic Display Options: its edges, silhouettes and ambient shadows.
     display: crate::view3d::DisplayOptions,
-    /// How it looks at a family's forms and at what detail, which their Visibility Settings read (F8).
+    /// How it looks at an object's forms and at what detail, which their Visibility Settings read (F8).
     forms: crate::object::visibility::FormView,
     /// The parts of stairs it hides, a bit for each tag ([`StairPart::tag`]); none, those hidden unless a view shows them.
     parts_hidden: Option<u16>,
@@ -1465,7 +1465,7 @@ impl Look {
         Look { section: m.section_box(view), display, forms, fade: Fade::of(m), ..look }
     }
 
-    /// How it looks at a family's forms, and at what detail (F8).
+    /// How it looks at an object's forms, and at what detail (F8).
     pub fn forms(&self) -> crate::object::visibility::FormView {
         self.forms
     }

@@ -908,8 +908,8 @@ impl BimApp {
             .rows
             .iter()
             .map(|r| {
-                let label = match (r.family.is_empty(), r.type_name.is_empty()) {
-                    (_, false) if !r.family.is_empty() => format!("{}: {}", r.family, r.type_name),
+                let label = match (r.object.is_empty(), r.type_name.is_empty()) {
+                    (_, false) if !r.object.is_empty() => format!("{}: {}", r.object, r.type_name),
                     (_, false) => r.type_name.clone(),
                     _ => r.name.clone(),
                 };

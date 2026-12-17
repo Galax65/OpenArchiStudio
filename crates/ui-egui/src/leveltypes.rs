@@ -198,7 +198,7 @@ impl BimApp {
                             SpotElevationSymbol::None => t("None").to_string(),
                             SpotElevationSymbol::Triangle => t("Triangle").to_string(),
                             SpotElevationSymbol::Rectangle => t("Rectangle").to_string(),
-                            SpotElevationSymbol::AnnotationFamily => t("Annotation").to_string(),
+                            SpotElevationSymbol::AnnotationObject => t("Annotation").to_string(),
                         };
                         let symbols = [
                             t("None").to_string(),
@@ -215,7 +215,7 @@ impl BimApp {
                         } else if symbol == t("Rectangle") {
                             SpotElevationSymbol::Rectangle
                         } else {
-                            SpotElevationSymbol::AnnotationFamily
+                            SpotElevationSymbol::AnnotationObject
                         };
                         tb.drag(t("Symbol Size"), DragValue::new(&mut d.t.symbol_size).range(0.0..=50.0).speed(0.1).max_decimals(2));
                         let mut form = TextForm {
@@ -345,7 +345,7 @@ impl BimApp {
                             LevelSymbol::None => t("None").to_string(),
                             LevelSymbol::Triangle => t("Triangle").to_string(),
                             LevelSymbol::Circle => t("Circle").to_string(),
-                            LevelSymbol::AnnotationFamily => t("Annotation").to_string(),
+                            LevelSymbol::AnnotationObject => t("Annotation").to_string(),
                         };
                         let symbols = [
                             t("None").to_string(),
@@ -362,7 +362,7 @@ impl BimApp {
                         } else if symbol == t("Circle") {
                             LevelSymbol::Circle
                         } else {
-                            LevelSymbol::AnnotationFamily
+                            LevelSymbol::AnnotationObject
                         };
                         tb.drag(t("Symbol Size"), DragValue::new(&mut d.t.symbol_size).range(0.0..=50.0).speed(0.1).max_decimals(2));
                         let mut form = TextForm {

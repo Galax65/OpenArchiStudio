@@ -62,7 +62,7 @@ fn a_door_and_a_window_come_in_set_in_their_wall_with_the_size_and_height_of_the
         let (_, _, w) = ops.iter().find(|(_, door, _)| !*door).copied().unwrap();
         assert_eq!((w.offset, w.sill, w.type_name.as_str()), (3962.4, 914.4, "Fixed"));
         assert_eq!((i.model.types.window["Fixed"].width, i.model.types.window["Fixed"].height), (1219.2, 1219.2));
-        assert!(w.host == d.host && !d.flip_facing && !d.flip_hand && d.family.is_none());
+        assert!(w.host == d.host && !d.flip_facing && !d.flip_hand && d.object.is_none());
         assert_eq!(i.skipped, Vec::<String>::new(), "Revit {release}");
     }
 }
@@ -84,9 +84,9 @@ fn a_window_whose_graphics_draw_its_symbol_comes_in_with_that_shape_in_a_family_
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let ops = openings(&i);
     let (_, _, d) = ops.iter().find(|(_, door, _)| *door).copied().unwrap_or_else(|| panic!("{:?}", i.skipped));
-    assert!(d.family.is_none());
+    assert!(d.object.is_none());
     let (id, _, w) = ops.iter().find(|(_, door, _)| !*door).copied().unwrap_or_else(|| panic!("{:?}", i.skipped));
-    let family = w.family.as_deref().and_then(|f| i.model.objects.get(f)).unwrap_or_else(|| panic!("{w:?}"));
+    let family = w.object.as_deref().and_then(|f| i.model.objects.get(f)).unwrap_or_else(|| panic!("{w:?}"));
     assert_eq!(family.category, openarchistudio_core::object::Category::Window);
     let ty = &family.types[&w.type_name];
     assert_eq!((ty["Width"].as_f64(), ty["Height"].as_f64()), (Some(1219.2), Some(1219.2)), "{ty:?}");
@@ -166,7 +166,7 @@ fn the_host_is_the_nearest_wall_below_an_openings_id_then_the_nearest_above_and_
         .elements
         .values()
         .filter_map(|e| if let openarchistudio_core::model::Element::Component(c) = e { Some(c) } else { None })
-        .filter(|c| c.family == "Doors")
+        .filter(|c| c.object == "Doors")
         .collect();
     assert_eq!(doors.len(), 2, "{:?}", i.skipped);
     let said = |what: &str| i.skipped.iter().any(|s| s.contains(what) && s.contains("95") && s.contains("410"));
@@ -541,7 +541,7 @@ fn a_flipped_doors_shape_is_its_familys_and_the_flip_is_the_doors() {
     let flips: Vec<(bool, bool)> = ops.iter().map(|(_, _, o)| (o.flip_facing, o.flip_hand)).collect();
     assert_eq!(flips, [(false, false), (true, false), (false, true)]);
     let kinds: std::collections::BTreeSet<(Option<&str>, &str)> =
-        ops.iter().map(|(_, _, o)| (o.family.as_deref(), o.type_name.as_str())).collect();
+        ops.iter().map(|(_, _, o)| (o.object.as_deref(), o.type_name.as_str())).collect();
     assert_eq!(kinds.len(), 1, "one family type for the three: {kinds:?}");
     // Each stands where Revit draws it: its box the record's to a millimetre.
     for ((id, _, _), (_, _, _, whole)) in ops.iter().zip(doors) {

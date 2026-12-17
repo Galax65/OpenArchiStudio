@@ -1,4 +1,4 @@
-//! Insert > Import 3D Model: an OBJ or glTF file's objects brought into the project as Generic Model families, each placed
+//! Insert > Import 3D Model: an OBJ or glTF file's objects brought into the project as Generic Model objects, each placed
 //! where the file has it on the level of the plan on screen (`import_mesh`), and selected. An OBJ is taken in metres with y up,
 //! as most programs write one; agents and scripts give `units` and `up` for others.
 

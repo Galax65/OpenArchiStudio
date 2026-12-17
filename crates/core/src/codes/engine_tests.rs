@@ -1174,7 +1174,7 @@ fn a_setting_taken_away_in_an_amendment_leaves_the_project_whoever_had_it() {
 fn a_setting_an_element_names_is_not_taken_away_by_a_code() {
     for system in crate::electrical::distribution_systems().into_keys() {
         let mut s = Session::new();
-        let b = run(&mut s, "component", json!({"family": "Distribution Board", "type": "12 circuits", "at": [0, 0]}))["id"].clone();
+        let b = run(&mut s, "component", json!({"object": "Distribution Board", "variant": "12 circuits", "at": [0, 0]}))["id"].clone();
         run(&mut s, "panel", json!({"id": b, "distribution": system}));
         run(&mut s, "building_code", json!({"discipline": "electrical", "create": "Site", "amendments": ["Site"]}));
         for p in [
@@ -1586,7 +1586,7 @@ fn a_setting_only_an_amendment_gives_and_an_element_names_is_not_taken_away_by_i
         let some = s.model.resolve_code(e, "distribution_systems").value.values().find(|v| !v.is_null()).cloned().unwrap();
         let rules = json!({"distribution_systems": {"Exclusive": some}});
         run(&mut s, "building_code", json!({"discipline": "electrical", "amend": "Site", "rules": rules}));
-        let b = run(&mut s, "component", json!({"family": "Distribution Board", "type": "12 circuits", "at": [0, 0]}))["id"].clone();
+        let b = run(&mut s, "component", json!({"object": "Distribution Board", "variant": "12 circuits", "at": [0, 0]}))["id"].clone();
         run(&mut s, "panel", json!({"id": b, "distribution": "Exclusive"}));
         let codes = s.model.codes.clone();
         let p = json!({"discipline": "electrical", "amend": "Site", "rules": {"distribution_systems": {"Exclusive": null}}});
@@ -1617,7 +1617,7 @@ fn taking_away_a_setting_an_element_names_never_hands_it_another_layer_s_rules()
         if project {
             run(&mut s, "building_code", json!({"discipline": "electrical", "rules": {key: {"Shared": low.clone()}}}));
         }
-        let b = run(&mut s, "component", json!({"family": "Distribution Board", "type": "12 circuits", "at": [0, 0]}))["id"].clone();
+        let b = run(&mut s, "component", json!({"object": "Distribution Board", "variant": "12 circuits", "at": [0, 0]}))["id"].clone();
         run(&mut s, "panel", json!({"id": b, "distribution": "Shared"}));
         let (codes, system) = (s.model.codes.clone(), s.model.distribution_systems.get("Shared").cloned());
         let p = json!({"discipline": "electrical", "amend": target, "rules": {key: {"Shared": null}}});
@@ -1714,7 +1714,7 @@ fn a_voltage_only_a_kept_system_named_leaves_when_nothing_holds_it() {
     // stays for its board with 231 V; switched again to REBT, whose 230/400 V names 230 V, nothing names 231 V any more.
     let mut s = Session::new();
     run(&mut s, "voltage", json!({"name": "230 V", "rename": "231 V"}));
-    let b = run(&mut s, "component", json!({"family": "Distribution Board", "type": "12 circuits", "at": [0, 0]}))["id"].clone();
+    let b = run(&mut s, "component", json!({"object": "Distribution Board", "variant": "12 circuits", "at": [0, 0]}))["id"].clone();
     run(&mut s, "panel", json!({"id": b, "distribution": "230/400 V"}));
     run(&mut s, "building_code", json!({"discipline": "electrical", "set": "nec"}));
     let supplies = |s: &Session, v: &str| s.model.distribution_systems["230/400 V"].voltage_names().any(|n| n == v);
@@ -2092,7 +2092,7 @@ fn the_other_sections_say_of_every_field_of_their_tables_the_kind_its_values_hav
                     Value::Null => continue,
                     _ => None,
                 };
-                // A list of pairs (a conduit family's sizes) is shown by place: it has no kind.
+                // A list of pairs (a conduit object's sizes) is shown by place: it has no kind.
                 if v.as_array().is_some_and(|a| a.iter().any(Value::is_array)) {
                     assert_eq!((def.columns)(&at), None, "{} {key} {}", code.code, at.join("."));
                     continue;

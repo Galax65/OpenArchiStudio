@@ -151,7 +151,7 @@ fn a_framing_types_properties_say_what_they_cannot_take_and_change_nothing() {
 fn the_project_browser_lists_framing_types_opens_one_and_deletes_one_unused() {
     let mut h = app(&format!("{}\ntype {{\"category\": \"framing\", \"name\": \"Partition\"}}", with_type()));
     type_into(&mut h, "Search the Project Browser", "Partition");
-    assert!(h.query_by_label("Framing Types").is_some(), "under Families, a group of their own");
+    assert!(h.query_by_label("Framing Types").is_some(), "under Objects, a group of their own");
     h.get_by_label("Partition").click_accesskit();
     h.run();
     assert!(h.state().type_dialog.is_some(), "a framing type opens its Type Properties");

@@ -1,5 +1,5 @@
-//! The family window's Properties, browser and ribbon on `App`, with no window: an edit of a row is one step of the draft's own history and
-//! the palette follows it, a refusal is said and changes nothing, Associate Family Parameter ties and unties through its own handlers, the
+//! The object window's Properties, browser and ribbon on `App`, with no window: an edit of a row is one step of the draft's own history and
+//! the palette follows it, a refusal is said and changes nothing, Associate Object Parameter ties and unties through its own handlers, the
 //! browser moves, selects and deletes, and a button of the ribbon does what its `Act` says.
 
 use openarchistudio_core::object::{Category, Expr};
@@ -12,8 +12,8 @@ use crate::object::ribbon::{Act, Tab};
 
 fn app(category: Category) -> App {
     let mut app = App::sample();
-    assert!(app.new_family(category), "{:?}", app.message);
-    app.sync_family_props();
+    assert!(app.new_object(category), "{:?}", app.message);
+    app.sync_object_props();
     app
 }
 
@@ -32,14 +32,14 @@ fn escape() -> KeyEvent {
 #[test]
 fn an_edit_goes_to_the_draft_in_one_step_and_the_palette_follows_it() {
     let mut a = app(Category::Furniture);
-    assert_eq!(doc(&a).props.panel.heading, "Family: Furniture");
+    assert_eq!(doc(&a).props.panel.heading, "Object: Furniture");
     a.object_browse(Picked::Form(0));
     assert_eq!(doc(&a).props.panel.heading, "Extrusion", "a click on a browser row selects it and the palette shows it");
     assert!(a.object_prop_check(&Field::FormVisible, false));
     assert_eq!(form_of(&a, 0).visible, Some(Expr::Number(0.0)));
     assert!(matches!(doc(&a).props.panel.row("formvisible").map(|r| &r.editor), Some(Editor::Check(_, false))));
     assert!(a.object_undo(), "one step takes it back");
-    assert!(a.sync_family_props(), "and the palette is made again");
+    assert!(a.sync_object_props(), "and the palette is made again");
     assert!(matches!(doc(&a).props.panel.row("formvisible").map(|r| &r.editor), Some(Editor::Check(_, true))));
 }
 
@@ -49,7 +49,7 @@ fn a_typed_box_commits_with_enter_a_box_left_as_it_was_makes_no_step_and_a_refus
     a.object_browse(Picked::Form(0));
     let g = form_of(&a, 0).guid;
     a.objects.active_doc_mut().expect("a document").edit(json!({"form": {"guid": g, "from": 100, "to": 500}})).expect("numbers");
-    a.sync_family_props();
+    a.sync_object_props();
     let i = doc(&a).props.field("formto").expect("a box for the number");
     assert_eq!(a.object_prop_edit(i).text, "500");
     assert!(!a.object_prop_commit(i), "Enter on what it showed asks nothing of the draft");
@@ -72,7 +72,7 @@ fn an_edit_for_what_is_no_longer_selected_is_refused() {
     let mut a = app(Category::Furniture);
     a.object_browse(Picked::Form(0));
     a.objects.active_doc_mut().expect("a document").selection.clear();
-    assert!(!a.object_prop_check(&Field::FormVisible, false), "nothing is selected: it is the family's rows that apply");
+    assert!(!a.object_prop_check(&Field::FormVisible, false), "nothing is selected: it is the object's rows that apply");
     assert!(a.message.is_some());
     assert_eq!(form_of(&a, 0).visible, None);
 }
@@ -96,7 +96,7 @@ fn a_group_folds_and_a_list_opens_in_place_and_picking_closes_it() {
 }
 
 #[test]
-fn associate_family_parameter_unties_ties_and_says_what_it_refuses_inside_itself() {
+fn associate_object_parameter_unties_ties_and_says_what_it_refuses_inside_itself() {
     let mut a = app(Category::Furniture);
     a.object_browse(Picked::Form(0));
     let tie = doc(&a).props.panel.row("formto").and_then(|r| r.tie.clone()).expect("a row with its =");
@@ -112,7 +112,7 @@ fn associate_family_parameter_unties_ties_and_says_what_it_refuses_inside_itself
     assert!(
         doc(&a).props.panel.row("formto").is_some_and(|r| matches!(r.editor, Editor::Text(_)) && r.tie.as_ref().is_some_and(|t| !t.bound))
     );
-    // New Parameter: a name the family has is refused, said inside the dialog, which stays.
+    // New Parameter: a name the object has is refused, said inside the dialog, which stays.
     a.object_assoc_open(&tie, "Extrusion End");
     a.object_assoc_new();
     *a.object_assoc_name() = TextEdit::new("Width");
@@ -157,7 +157,7 @@ fn the_browser_selects_moves_and_deletes_and_each_is_a_step_of_the_documents_his
         .expect("a document")
         .edit(json!({"symbols": [{"dot": {"centre": [0, 0], "radius": 20}}]}))
         .expect("a symbol");
-    a.sync_family_props();
+    a.sync_object_props();
     a.object_browse(Picked::Symbol(0));
     assert_eq!(doc(&a).props.panel.heading, "1. Dot");
     assert!(a.object_browse_delete());
@@ -204,17 +204,17 @@ fn the_contextual_tab_comes_up_with_the_selection_and_goes_back_unless_another_t
     a.object_browse(Picked::Form(0));
     assert_eq!((doc(&a).ribbon.tab, doc(&a).ribbon.seen), (Tab::Context, Some("Modify | Extrusion")));
     a.object_escape();
-    assert!(a.sync_family_props());
+    assert!(a.sync_object_props());
     assert_eq!(doc(&a).ribbon.tab, Tab::Create, "back to the tab it came from");
     a.object_browse(Picked::Form(0));
     a.object_ribbon_tab(Tab::Manage);
     a.object_escape();
-    a.sync_family_props();
+    a.sync_object_props();
     assert_eq!(doc(&a).ribbon.tab, Tab::Manage, "a tab clicked meanwhile stays");
 }
 
 #[test]
-fn every_wired_tool_has_an_arm_in_family_tool_and_an_id_with_none_says_so() {
+fn every_wired_tool_has_an_arm_in_object_tool_and_an_id_with_none_says_so() {
     let mut a = app(Category::Furniture);
     for &id in crate::object::ribbon::WIRED {
         a.message = None;
@@ -222,5 +222,5 @@ fn every_wired_tool_has_an_arm_in_family_tool_and_an_id_with_none_says_so() {
         assert_ne!(a.message.as_deref(), Some("Tool is not in this window yet"), "{id} is wired and has no arm");
     }
     assert!(!a.object_tool("edit-nested", "Edit Object"));
-    assert_eq!(a.message.as_deref(), Some("Edit Family is not in this window yet"));
+    assert_eq!(a.message.as_deref(), Some("Edit Object is not in this window yet"));
 }

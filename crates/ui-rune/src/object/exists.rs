@@ -1,12 +1,12 @@
-//! Revit's "Object Already Exists": a family loaded into the project under a name the project already has, defined otherwise, asks what
+//! Revit's "Object Already Exists": an object loaded into the project under a name the project already has, defined otherwise, asks what
 //! to do instead of merging silently. The answer is only the `object` command's `overwrite` (`version` or `version_and_values`; Cancel
 //! keeps the project's), so what an agent passes and what the dialog picks are the same command. Not here yet, from egui's
-//! `editor/exists.rs`: the questions about a shared family nested in the one loaded, and about dimensions that measure to nothing
+//! `editor/exists.rs`: the questions about a shared object nested in the one loaded, and about dimensions that measure to nothing
 //! (the core refuses such a load and its words are shown instead).
 
 use super::docs::DocId;
 
-/// How a family already in the project is overwritten, as the `object` command's `overwrite` names it.
+/// How an object already in the project is overwritten, as the `object` command's `overwrite` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overwrite {
     /// The definition replaced, the project's parameter values kept where they still fit.
@@ -24,7 +24,7 @@ impl Overwrite {
     }
 }
 
-/// A load waiting for the answer: document `doc`'s family `name`, and whether the document closes once it went in.
+/// A load waiting for the answer: document `doc`'s object `name`, and whether the document closes once it went in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asking {
     pub doc: DocId,

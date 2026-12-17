@@ -19,8 +19,8 @@ use crate::lang::{category, t};
 /// The Object Styles dialog: every model category's pens as edited and not yet applied.
 pub(crate) struct ObjectStylesDialog {
     draft: BTreeMap<&'static str, ObjectStyle>,
-    /// Opened from a family document (FE-19): its category, whose rows come first, and the note that the project changes.
-    family: Option<&'static str>,
+    /// Opened from an object document (FE-19): its category, whose rows come first, and the note that the project changes.
+    object: Option<&'static str>,
     /// The project follows a built-in standard, whose object styles are read-only here.
     locked: bool,
 }
@@ -30,12 +30,12 @@ impl ObjectStylesDialog {
     pub(crate) fn new(m: &Model) -> ObjectStylesDialog {
         // Every model category, the subcategories that have rows of their own (Doors > Opening), and a curtain wall's parts.
         let keys = MODEL.iter().copied().chain(openarchistudio_core::styles::model_subs()).chain(CURTAIN_PARTS);
-        ObjectStylesDialog { draft: keys.map(|c| (c, m.object_style(c))).collect(), family: None, locked: m.standard_locked() }
+        ObjectStylesDialog { draft: keys.map(|c| (c, m.object_style(c))).collect(), object: None, locked: m.standard_locked() }
     }
 
-    /// Open from a family document of category `category` (its graphics category's key): its rows first.
-    pub(crate) fn for_family(m: &Model, category: &'static str) -> ObjectStylesDialog {
-        ObjectStylesDialog { family: Some(category), ..ObjectStylesDialog::new(m) }
+    /// Open from an object document of category `category` (its graphics category's key): its rows first.
+    pub(crate) fn for_object(m: &Model, category: &'static str) -> ObjectStylesDialog {
+        ObjectStylesDialog { object: Some(category), ..ObjectStylesDialog::new(m) }
     }
 }
 
@@ -73,7 +73,7 @@ impl BimApp {
                     ui.label(RichText::new(t("Built-in — read-only")).strong());
                     ui.label(t("The project follows a built-in standard: make your own copy to change its object styles."));
                 }
-                if d.family.is_some() {
+                if d.object.is_some() {
                     ui.add_space(4.0);
                     ui.label(RichText::new(t(super::editor::PROJECT_NOTE_STYLES)).strong());
                 }
@@ -85,10 +85,10 @@ impl BimApp {
                             ui.label(RichText::new(t("Projection")).strong());
                             ui.label(RichText::new(t("Cut")).strong());
                             ui.end_row();
-                            // A family's category, and its subcategories, first (FE-19); the rest by name.
-                            let family = d.family;
+                            // An object's category, and its subcategories, first (FE-19); the rest by name.
+                            let object = d.object;
                             let theirs =
-                                |c: &str| family.is_some_and(|f| c == f || openarchistudio_core::graphics::sub(c).is_some_and(|s| s.parent == f));
+                                |c: &str| object.is_some_and(|f| c == f || openarchistudio_core::graphics::sub(c).is_some_and(|s| s.parent == f));
                             let mut rows: Vec<(bool, String, &mut ObjectStyle)> =
                                 d.draft.iter_mut().map(|(c, s)| (!theirs(c), row_name(c), s)).collect();
                             rows.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));

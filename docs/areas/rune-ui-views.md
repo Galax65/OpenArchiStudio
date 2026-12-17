@@ -33,9 +33,9 @@ The status bar says the view's title: a plan by its name (as before), every othe
 canvas exactly as it was (`ui/plan.rs` is untouched); the others are the sections below. The piece first shipped a card that only named
 the kinds with no canvas yet, and each later piece replaced one: none is left.
 
-**Not done in this piece, from egui's browser:** the tabs (All, Views, Schedules, Sheets, Families), the search with its wildcards,
-the Families and Linked Models groups, the right-click menus (Duplicate, Delete, Show as Underlay, Create Print Set), a Ctrl or Shift
-pick of several views, and the minimap. The right-click menu is the shared `context.rs` item and the Families tree belongs with the
+**Not done in this piece, from egui's browser:** the tabs (All, Views, Schedules, Sheets, Objects), the search with its wildcards,
+the Objects and Linked Models groups, the right-click menus (Duplicate, Delete, Show as Underlay, Create Print Set), a Ctrl or Shift
+pick of several views, and the minimap. The right-click menu is the shared `context.rs` item and the Objects tree belongs with the
 Type Selector, so neither is in this session's area.
 
 ## 2. Sections and elevations (`section.rs`, `section/render.rs`, `worker.rs`, `app/section.rs`, `ui/section.rs`)
@@ -207,7 +207,7 @@ the matcher (`keys/tests.rs`: waiting, the second that makes nothing, the wait t
 what it names or says it cannot, and that every command's shortcut puts its tool in hand or opens its form); and the window
 (`ui/keys_tests.rs`: typed through Rune's `Runtime`, the status bar, the timeout, the chords, `Ctrl+S` and `Ctrl+O` through the file dialogs).
 
-**Not done:** the desktop's own that need what this window lacks (the snaps' one-shot overrides, the Hide and Isolate family, Thin Lines and the
+**Not done:** the desktop's own that need what this window lacks (the snaps' one-shot overrides, the Hide and Isolate object, Thin Lines and the
 visual styles, Properties and Project Browser toggles, Keyboard Shortcuts, Settings pages): each says so. Letters are read as typed, not as
 the physical key (egui reads the key's place, so `WA` works on a Russian layout): on a layout whose letters are not Latin, a shortcut is
 typed with the Latin ones, until Rune's key events say which key it was. A tool that takes a typed length (digits and a unit) has no
@@ -215,13 +215,13 @@ such typing here, so digits are only ever `3D`'s.
 
 ## 7. The Project Browser's leftovers (`views.rs`, `views/find.rs`, `app/browser.rs`, `ui/browser.rs`, `context.rs`)
 
-**Tabs.** All, Views, Schedules, Sheets and Families, as egui's (its Legends tab has nothing to list and is left out). Each group knows its
+**Tabs.** All, Views, Schedules, Sheets and Objects, as egui's (its Legends tab has nothing to list and is left out). Each group knows its
 tab (`Group::tab`); a tab keeps to its groups, All lists every one, and a tab that keeps to a single group shows its rows without the group's
 name, as egui's does. Linked Models is listed under All only.
 
-**Families and Linked Models.** The Families group lists every type of the project as a row `Wall: Exterior - 300mm`, by category and name,
+**Objects and Linked Models.** The Objects group lists every type of the project as a row `Wall: Exterior - 300mm`, by category and name,
 from the same table Type Properties reads (`typeprops::all`); it starts folded, being the longest list. A press on a type opens its Type
-Properties (the window has no Type Selector, which is what a press does in egui). Component families as such are not listed apart from
+Properties (the window has no Type Selector, which is what a press does in egui). Component objects as such are not listed apart from
 their types. Linked Models lists each link (`name`, or `name (not loaded)`); a press selects it. These rows are `Pick::Type` and
 `Pick::Select`; a view's row is `Pick::Open`.
 
@@ -242,7 +242,7 @@ detail (`delete`); Create Print Set over a view (`print_set`, named `Print Set n
 clicked; a ceiling plan, which is no element, cannot be in one yet, and the item says so); over a type: Edit Type and Delete (`delete_type`, which the
 project refuses while an element uses the type); over a linked model: Reload and Remove (`reload`, `delete`); and Expand All and Collapse All over anything.
 Show as Underlay is in it since section 8. Not here, from egui's menu: Publisher (a dialog), Select All Instances over a type, the Delete over a
-family's whole group, and the Create Print Set dialog that names the set (the name is made).
+object's whole group, and the Create Print Set dialog that names the set (the name is made).
 
 **Not done in this slice:** the minimap and the 3D card path, which the brief left out.
 
@@ -260,7 +260,7 @@ copy at that point, `paste` mode `manual`; Esc, or opening another kind of view,
 (`current_view`), elsewhere where they were (`same_place`). The menu also has Paste Aligned to Same Place, to Current View, and to Selected Levels or Selected Views, which open a list
 of the levels, or of the views like the ones the elements were copied from (`clip::views_like`), to tick (`ui/choose.rs`, `clip::Choose`). What was pasted is selected and what the
 core left out is said. Not here: the copy following the pointer as a preview (egui draws it), by hand in a section, a sheet or a 3D view (a 3D view asks "same place or by hand on
-the work plane" in egui), Aligned to Picked Level, the Clipboard panel in the ribbon and the palette, and a family tab's clipboard.
+the work plane" in egui), Aligned to Picked Level, the Clipboard panel in the ribbon and the palette, and an object tab's clipboard.
 
 **Underlay.** Show as Underlay and Remove Underlay in the browser's menu over a plan, put under the plan shown (`underlay` `{view, source}` or `source: null`; the engine
 keeps it with the view). The plan is drawn with it: `App::redraw` also draws the underlay through the camera (`openarchistudio_core::underlay::draw`, one more drawing of the source while
@@ -331,7 +331,7 @@ which is egui's `footer.rs` logic over `ViewKind`: a dependent plan hides what i
 once for each model and each setting (`Views::model`) and used by the plan's `redraw`, the section's `ask_section` and the 3D view's `ask_orbit` (`App::tempview_model`); the 3D thread's
 scene is brought up to date from the copy, not built again. A setting the project's view template refuses ends it and the status bar says why. A view that hides, isolates or reveals has
 Revit's cyan frame (`ui/canvas.rs`, the element `tempview-frame`). Not here: the control bar's menu and its Reveal button (the codes and the frame are the way in), Apply Hide/Isolate to View,
-and the family editor's own temporary hide. The generic command form (Find, VV and VG, `graphics` is the command named Visibility/Graphics) is the dialog this window has for the view's graphics:
+and the object editor's own temporary hide. The generic command form (Find, VV and VG, `graphics` is the command named Visibility/Graphics) is the dialog this window has for the view's graphics:
 there is no tabbed Visibility/Graphics dialog yet, only that form, which VV and VG already opened.
 
 **The cut while a face is dragged.** The request to the 3D thread carries the box the held grip has (`orbit::Request::section`, applied with the core's `Look::with_section_box`), so the

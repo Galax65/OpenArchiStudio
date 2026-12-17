@@ -1,5 +1,5 @@
 //! T12, the Work Plane dialog's engine: a 3D view's work plane set by name (a level, a named reference plane), on a
-//! reference plane it then follows, Dissociate, and a family's planes by the names the dialog lists them by.
+//! reference plane it then follows, Dissociate, and an object's planes by the names the dialog lists them by.
 
 use serde_json::{Value, json};
 
@@ -146,7 +146,7 @@ fn pick_a_line_takes_the_level_a_wall_or_a_beam_was_drawn_on_and_nothing_else() 
 }
 
 #[test]
-fn a_familys_planes_are_found_by_the_names_the_dialog_lists_and_edit_work_plane_takes_one() {
+fn an_objects_planes_are_found_by_the_names_the_dialog_lists_and_edit_work_plane_takes_one() {
     let mut s = Session::new();
     run(
         &mut s,

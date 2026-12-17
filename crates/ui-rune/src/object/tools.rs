@@ -1,12 +1,12 @@
-//! Slice 6: the Create and Modify tools of the family document (egui's `editor/modify.rs`, `drag_move.rs`, `clipboard.rs`, `measure.rs`,
+//! Slice 6: the Create and Modify tools of the object document (egui's `editor/modify.rs`, `drag_move.rs`, `clipboard.rs`, `measure.rs`,
 //! `nested.rs` and the reference plane and line tools of `views.rs`): Reference Plane and Reference Line, symbolic lines, connectors,
-//! Component (a nested family placed by a click), Move, Copy, Rotate, Mirror, Scale, Offset, the drag that moves the selection (Ctrl:
+//! Component (a nested object placed by a click), Move, Copy, Rotate, Mirror, Scale, Offset, the drag that moves the selection (Ctrl:
 //! copies it), the Clipboard and Measure. This is the part that needs no window.
 //!
 //! What a document keeps for them is `Tools`: the tool in hand (`Hand`) with the points clicked so far, the Options Bar's switches and
-//! boxes, what the clipboard holds, and the press or drag now held. Egui changes its draft's text fields; here every edit makes a `Family`
-//! with the core's help (`edit.rs`: `Family::move_by`, `copies`, `transformed`, `paste`) and `edit::put` makes the draft that family, one
-//! `object` command, so each edit is one step of the document's history and the core's own checks refuse a family that would not build.
+//! boxes, what the clipboard holds, and the press or drag now held. Egui changes its draft's text fields; here every edit makes an `ObjectDefinition`
+//! with the core's help (`edit.rs`: `ObjectDefinition::move_by`, `copies`, `transformed`, `paste`) and `edit::put` makes the draft that object, one
+//! `object` command, so each edit is one step of the document's history and the core's own checks refuse an object that would not build.
 //! `modify.rs` is the Modify tools as pure state machines, `create.rs` what the Create tools make, `clip.rs` the clipboard, `measure.rs`
 //! Measure, `reading.rs` what a tool reads of the view shown and the marks it lays over it, `click.rs` and `hand.rs` the document's side:
 //! a click, a drag, a copy and a paste, as methods of `ObjectDoc` (all named `tool_...`, so no other slice's name meets them).
@@ -44,12 +44,12 @@ pub enum Hand {
         first: Option<P2>,
     },
     Measure(Measuring),
-    /// Component: the nested family and type it places.
+    /// Component: the nested object and type it places.
     Component {
-        family: String,
+        object: String,
         type_name: String,
     },
-    /// Paste from Clipboard, the copies following the pointer (boxed: a clip holds a whole family, far larger than the other hands).
+    /// Paste from Clipboard, the copies following the pointer (boxed: a clip holds a whole object, far larger than the other hands).
     Paste(Box<Pasting>),
 }
 

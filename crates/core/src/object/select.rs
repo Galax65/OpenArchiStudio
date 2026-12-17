@@ -1,9 +1,9 @@
-//! What a family document selects, and the selection commands a family document has on it (FE-1, FE-20), for any front
+//! What an object document selects, and the selection commands an object document has on it (FE-1, FE-20), for any front
 //! end: what one thing selected is ([`Picked`]); Filter's kinds, each with what of the selection is of it ([`groups`],
 //! [`kept`]); and Select by ID, the parts a list of ids and GUIDs names ([`find`]) and what names a part ([`names`], IDs of
 //! Selection).
 //!
-//! A part is named as an element is: by its id (six digits, given when the family is loaded into a project: one made since
+//! A part is named as an element is: by its id (six digits, given when the object is loaded into a project: one made since
 //! has none yet) or its GUID, however written (`inquiry`'s words).
 
 use openarchistudio_i18n::ui_msg;
@@ -12,26 +12,26 @@ use super::ObjectDefinition;
 use super::forms::FormKind;
 use crate::ids::{Guid, Id};
 
-/// One thing selected in a family document that isn't adaptive.
+/// One thing selected in an object document that isn't adaptive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Picked {
-    /// A form, by its place in the family's forms.
+    /// A form, by its place in the object's forms.
     Form(usize),
-    /// A reference plane, a datum or the family's own.
+    /// A reference plane, a datum or the object's own.
     Plane(Guid),
     /// A reference line.
     Line(Guid),
     Dimension(Guid),
-    /// A plan symbol, by its place in the family's symbols.
+    /// A plan symbol, by its place in the object's symbols.
     Symbol(usize),
-    /// A connector, by its place in the family's connectors.
+    /// A connector, by its place in the object's connectors.
     Connector(usize),
-    /// A nested instance, by its place in the family's nested instances.
+    /// A nested instance, by its place in the object's nested instances.
     Nested(usize),
 }
 
 /// What Filter counts a selection by, as the project's Filter counts by category: a form by what it is, solid or void, and
-/// the other things a family document selects.
+/// the other things an object document selects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// A solid form.
@@ -51,7 +51,7 @@ pub enum Kind {
 impl Kind {
     /// Where Filter lists it, the same in every language: the forms first, each kind solid then void as the Create tab
     /// has them (Extrusion, Blend, Revolve, Sweep, Swept Blend), and a file's meshes; then the datums (reference planes,
-    /// then lines), dimensions, symbols, connectors and nested instances, in the order a family's lists hold them.
+    /// then lines), dimensions, symbols, connectors and nested instances, in the order an object's lists hold them.
     pub fn rank(self) -> u8 {
         let form = |k: FormKind| match k {
             FormKind::Extrusion => 0,
@@ -97,32 +97,32 @@ impl Kind {
     }
 }
 
-/// The id and the GUID `p` holds in `family`: none where the family hasn't it. An id of 0 and a nil GUID are ones not given
+/// The id and the GUID `p` holds in `object`: none where the object hasn't it. An id of 0 and a nil GUID are ones not given
 /// yet.
-fn ident(family: &ObjectDefinition, p: Picked) -> Option<(Id, Guid)> {
+fn ident(object: &ObjectDefinition, p: Picked) -> Option<(Id, Guid)> {
     match p {
-        Picked::Form(i) => family.forms.get(i).map(|f| (f.id, f.guid)),
-        Picked::Plane(g) => family.planes.iter().find(|q| q.guid == g).map(|q| (q.id, q.guid)),
-        Picked::Line(g) => family.lines.iter().find(|l| l.guid == g).map(|l| (l.id, l.guid)),
-        Picked::Dimension(g) => family.dimensions.iter().find(|d| d.guid == g).map(|d| (d.id, d.guid)),
-        Picked::Symbol(i) => family.symbols.get(i).map(|y| (y.id, y.guid)),
-        Picked::Connector(i) => family.connectors.get(i).map(|c| (c.id, c.guid)),
-        Picked::Nested(i) => family.nested_instances.get(i).map(|n| (n.id, n.guid)),
+        Picked::Form(i) => object.forms.get(i).map(|f| (f.id, f.guid)),
+        Picked::Plane(g) => object.planes.iter().find(|q| q.guid == g).map(|q| (q.id, q.guid)),
+        Picked::Line(g) => object.lines.iter().find(|l| l.guid == g).map(|l| (l.id, l.guid)),
+        Picked::Dimension(g) => object.dimensions.iter().find(|d| d.guid == g).map(|d| (d.id, d.guid)),
+        Picked::Symbol(i) => object.symbols.get(i).map(|y| (y.id, y.guid)),
+        Picked::Connector(i) => object.connectors.get(i).map(|c| (c.id, c.guid)),
+        Picked::Nested(i) => object.nested_instances.get(i).map(|n| (n.id, n.guid)),
     }
 }
 
-/// Whether `family` has `p`.
-pub fn holds(family: &ObjectDefinition, p: Picked) -> bool {
-    ident(family, p).is_some()
+/// Whether `object` has `p`.
+pub fn holds(object: &ObjectDefinition, p: Picked) -> bool {
+    ident(object, p).is_some()
 }
 
-/// What `p` is, for Filter: none where `family` hasn't it.
-pub fn kind(family: &ObjectDefinition, p: Picked) -> Option<Kind> {
-    if !holds(family, p) {
+/// What `p` is, for Filter: none where `object` hasn't it.
+pub fn kind(object: &ObjectDefinition, p: Picked) -> Option<Kind> {
+    if !holds(object, p) {
         return None;
     }
     Some(match p {
-        Picked::Form(i) => match family.forms.get(i)? {
+        Picked::Form(i) => match object.forms.get(i)? {
             f if !f.mesh.is_empty() => Kind::Mesh,
             f if f.void => Kind::Void(f.kind()),
             f => Kind::Form(f.kind()),
@@ -143,13 +143,13 @@ pub struct Group {
     pub items: Vec<Picked>,
 }
 
-/// Filter's list for `picked`, a selection of `family`'s: each kind it holds with what is of it (each thing once), the kinds
-/// in an order of their own ([`Kind::rank`]), never by their names, which a translation would reorder. What the family
+/// Filter's list for `picked`, a selection of `object`'s: each kind it holds with what is of it (each thing once), the kinds
+/// in an order of their own ([`Kind::rank`]), never by their names, which a translation would reorder. What the object
 /// hasn't is left out.
-pub fn groups(family: &ObjectDefinition, picked: &[Picked]) -> Vec<Group> {
+pub fn groups(object: &ObjectDefinition, picked: &[Picked]) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
     for p in picked {
-        let Some(kind) = kind(family, *p) else { continue };
+        let Some(kind) = kind(object, *p) else { continue };
         match out.iter_mut().find(|g| g.kind == kind) {
             Some(g) if g.items.contains(p) => {}
             Some(g) => g.items.push(*p),
@@ -161,41 +161,41 @@ pub fn groups(family: &ObjectDefinition, picked: &[Picked]) -> Vec<Group> {
 }
 
 /// What of `picked` is of one of the kinds `keep`: the selection Filter leaves, in the order selected, each thing once.
-pub fn kept(family: &ObjectDefinition, picked: &[Picked], keep: &[Kind]) -> Vec<Picked> {
+pub fn kept(object: &ObjectDefinition, picked: &[Picked], keep: &[Kind]) -> Vec<Picked> {
     let mut out: Vec<Picked> = Vec::new();
     for p in picked {
-        if kind(family, *p).is_some_and(|k| keep.contains(&k)) && !out.contains(p) {
+        if kind(object, *p).is_some_and(|k| keep.contains(&k)) && !out.contains(p) {
             out.push(*p);
         }
     }
     out
 }
 
-/// What a list found in a family: its parts, each once, in the order named, and what named none.
+/// What a list found in an object: its parts, each once, in the order named, and what named none.
 #[derive(Debug, Default, PartialEq)]
 pub struct Found {
     pub picked: Vec<Picked>,
     pub missing: Vec<String>,
 }
 
-/// Everything `family` holds that a front end selects, in the order its lists hold it.
-pub fn all(family: &ObjectDefinition) -> Vec<Picked> {
-    let mut out: Vec<Picked> = (0..family.forms.len()).map(Picked::Form).collect();
-    out.extend(family.planes.iter().map(|p| Picked::Plane(p.guid)));
-    out.extend(family.lines.iter().map(|l| Picked::Line(l.guid)));
-    out.extend(family.dimensions.iter().map(|d| Picked::Dimension(d.guid)));
-    out.extend((0..family.symbols.len()).map(Picked::Symbol));
-    out.extend((0..family.connectors.len()).map(Picked::Connector));
-    out.extend((0..family.nested_instances.len()).map(Picked::Nested));
+/// Everything `object` holds that a front end selects, in the order its lists hold it.
+pub fn all(object: &ObjectDefinition) -> Vec<Picked> {
+    let mut out: Vec<Picked> = (0..object.forms.len()).map(Picked::Form).collect();
+    out.extend(object.planes.iter().map(|p| Picked::Plane(p.guid)));
+    out.extend(object.lines.iter().map(|l| Picked::Line(l.guid)));
+    out.extend(object.dimensions.iter().map(|d| Picked::Dimension(d.guid)));
+    out.extend((0..object.symbols.len()).map(Picked::Symbol));
+    out.extend((0..object.connectors.len()).map(Picked::Connector));
+    out.extend((0..object.nested_instances.len()).map(Picked::Nested));
     out
 }
 
-/// The parts of `family` `text` names, as Select by ID finds a project's elements (`inquiry::find`): by id or by GUID
+/// The parts of `object` `text` names, as Select by ID finds a project's elements (`inquiry::find`): by id or by GUID
 /// (dashed or not, braced or not, in either case, or as an IFC GlobalId's 22 characters), any number of them, separated by
 /// spaces, commas, semicolons or lines; too long a list is cut as a project's is. A part with no id yet is found by its
 /// GUID alone, one with neither by nothing.
-pub fn find(family: &ObjectDefinition, text: &str) -> Found {
-    let parts: Vec<(Picked, Id, Guid)> = all(family).into_iter().filter_map(|p| ident(family, p).map(|(id, g)| (p, id, g))).collect();
+pub fn find(object: &ObjectDefinition, text: &str) -> Found {
+    let parts: Vec<(Picked, Id, Guid)> = all(object).into_iter().filter_map(|p| ident(object, p).map(|(id, g)| (p, id, g))).collect();
     let mut out = Found::default();
     for word in crate::inquiry::words(text) {
         let named = crate::inquiry::guid_of(word).and_then(|g| {
@@ -213,7 +213,7 @@ pub fn find(family: &ObjectDefinition, text: &str) -> Found {
     out
 }
 
-/// What names a part of a family: its id (0: none yet) and its GUID (nil: none yet), and what it is.
+/// What names a part of an object: its id (0: none yet) and its GUID (nil: none yet), and what it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Names {
     pub picked: Picked,
@@ -222,10 +222,10 @@ pub struct Names {
     pub guid: Guid,
 }
 
-/// What names `p` in `family`; none where the family hasn't it.
-pub fn names(family: &ObjectDefinition, p: Picked) -> Option<Names> {
-    let (id, guid) = ident(family, p)?;
-    Some(Names { picked: p, kind: kind(family, p)?, id, guid })
+/// What names `p` in `object`; none where the object hasn't it.
+pub fn names(object: &ObjectDefinition, p: Picked) -> Option<Names> {
+    let (id, guid) = ident(object, p)?;
+    Some(Names { picked: p, kind: kind(object, p)?, id, guid })
 }
 
 #[cfg(test)]
@@ -246,7 +246,7 @@ mod tests {
     /// Two extrusions (the first with an id and a GUID, as a project gives them), a void extrusion and a revolve; a plane of
     /// its own, a reference line, a dimension, two symbols and a connector; a small box nested, placed three times, one of
     /// another type and one switched off.
-    fn family() -> ObjectDefinition {
+    fn object() -> ObjectDefinition {
         let square = |x: f64| json!([[x, 0], [x + 100.0, 0], [x + 100.0, 100], [x, 100]]);
         let small = json!({"category": "generic", "parameters": [{"name": "W", "value": 100}], "types": {"S": {}, "L": {"W": 300}},
             "forms": [{"profile": [[0, 0], ["W", 0], ["W", 100], [0, 100]], "to": 100}]});
@@ -265,7 +265,7 @@ mod tests {
             "dimensions": [{"guid": DIM, "refs": [{"plane": EDGE}, {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}], "view": "plan", "at": [-200, -1200, 0]}],
             "symbols": [{"line": [[-100, -700], [100, -700]]}, {"dot": {"centre": [0, -800], "radius": 20}}],
             "connectors": [{"kind": "power"}],
-            "nested": [{"name": "Small", "family": small}],
+            "nested": [{"name": "Small", "object": small}],
             "nested_instances": [
                 {"object": "Small", "variant": "S", "at": [1000, 0]},
                 {"object": "Small", "variant": "L", "at": [1000, 500]},
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn filter_counts_a_selection_by_kind_and_keeps_the_kinds_checked_in_the_order_selected() {
-        let f = family();
+        let f = object();
         let picked = [
             Picked::Symbol(1),
             Picked::Form(1),
@@ -310,7 +310,7 @@ mod tests {
                 ("Nested Instances", 1),
             ],
             "each kind once, in an order of their own that no language changes: forms, solid then void, then datums, dimensions, \
-             symbols, connectors and nested instances; what the family hasn't and what is there twice left out"
+             symbols, connectors and nested instances; what the object hasn't and what is there twice left out"
         );
         let extrusions = groups(&f, &picked).into_iter().find(|g| g.kind == Kind::Form(FormKind::Extrusion)).unwrap();
         assert_eq!(extrusions.items, [Picked::Form(1), Picked::Form(0)], "in the order selected");
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_part_is_found_by_its_id_or_its_guid_however_written_and_what_names_none_is_said() {
-        let f = family();
+        let f = object();
         let ifc = crate::ifc::compress(g(LINE).as_u128());
         let text = format!("123456, {EDGE};{}\n{{{DIM}}} {ifc} nowhere 100099 123456 0", SOLID.replace('-', "").to_uppercase());
         assert_eq!(
@@ -353,11 +353,11 @@ mod tests {
 
     #[test]
     fn a_part_is_named_by_its_id_and_its_guid_or_by_neither_until_it_is_given_them() {
-        let f = family();
+        let f = object();
         let n = names(&f, Picked::Form(0)).unwrap();
         assert_eq!((n.id, n.guid, n.kind), (123_456, g(SOLID), Kind::Form(FormKind::Extrusion)));
         let n = names(&f, Picked::Symbol(0)).unwrap();
-        assert!(crate::ids::unset(&n.id) && n.guid.is_nil(), "made since the family was loaded: none yet");
+        assert!(crate::ids::unset(&n.id) && n.guid.is_nil(), "made since the object was loaded: none yet");
         let n = names(&f, Picked::Line(g(LINE))).unwrap();
         assert_eq!((n.id, n.guid, n.kind), (0, g(LINE), Kind::ReferenceLine));
         assert_eq!(names(&f, Picked::Nested(7)), None);

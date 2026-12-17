@@ -59,7 +59,7 @@ pub use planes::{
     Reference, datums,
 };
 
-/// What a family is: how IFC names its components; a door or a window is hosted in a wall, which
+/// What an object is: how IFC names its components; a door or a window is hosted in a wall, which
 /// its `Width` and `Height` open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,26 +99,26 @@ pub enum Category {
     Rack,
     Door,
     Window,
-    /// A two-dimensional annotation family: lines, fills, text and labels in millimetres, placed on a sheet or a flat
+    /// A two-dimensional annotation object: lines, fills, text and labels in millimetres, placed on a sheet or a flat
     /// view and never built into the model.
     Annotation,
-    /// A title block: a sheet's paper, two-dimensional as an annotation family is, each type a paper (`title_block.rs`).
+    /// A title block: a sheet's paper, two-dimensional as an annotation object is, each type a paper (`title_block.rs`).
     #[serde(rename = "title_block")]
     TitleBlock,
 }
 
-/// Whether a family's millimetres are its paper's or the model's: what `scale_with_view` chooses.
+/// Whether an object's millimetres are its paper's or the model's: what `scale_with_view` chooses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Space {
     /// A component's: millimetres in the model.
     Model,
-    /// An annotation family's: the `scale_with_view` option says which.
+    /// An annotation object's: the `scale_with_view` option says which.
     Annotation,
 }
 
 impl Category {
-    /// The categories a component may be of (a door's or a window's family is placed in a wall), in the order an import reads
+    /// The categories a component may be of (a door's or a window's object is placed in a wall), in the order an import reads
     /// them.
     pub const PLACED: [Category; 17] = [
         Category::Furniture,
@@ -140,7 +140,7 @@ impl Category {
         Category::Rack,
     ];
 
-    /// Whether a section cuts a family of it, poché where its plane passes through a form: what is built into the
+    /// Whether a section cuts an object of it, poché where its plane passes through a form: what is built into the
     /// building (a door, a window, casework, equipment, a generic model) is; what stands in a room or on a wall (furniture,
     /// fixtures, devices, light fittings) is shown beyond the line and never cut.
     pub fn cut(self) -> bool {
@@ -185,7 +185,7 @@ impl Category {
         }
     }
 
-    /// The kinds a family of it may say it is, each with the predefined type IFC writes a component of that kind with, the
+    /// The kinds an object of it may say it is, each with the predefined type IFC writes a component of that kind with, the
     /// category's own where it has none. A kind says which fixture or fitting it is, by the names the sizing commands count
     /// fixtures by (`drain_size`'s and `water_size`'s `wc`, `lav`…), so a WC reaches IFC as a toilet pan, not as a sanitary
     /// terminal of no type. Where two kinds share a predefined type, reading it back gives the first.
@@ -219,7 +219,7 @@ impl Category {
         self.kinds().iter().find(|(_, t)| t.trim_matches('.') == p).map(|(k, _)| *k)
     }
 
-    /// Whether a device of it draws or switches a load, so its family should hold a connector that says how much.
+    /// Whether a device of it draws or switches a load, so its object should hold a connector that says how much.
     pub fn electrical_device(self) -> bool {
         matches!(self, Category::Lighting | Category::Outlet | Category::Switch)
     }
@@ -257,13 +257,13 @@ impl Category {
             .map(|(c, _)| c)
     }
 
-    /// Whether a family of it stands in a wall: a door's or a window's, drawn in the opening's own axes (x along
+    /// Whether an object of it stands in a wall: a door's or a window's, drawn in the opening's own axes (x along
     /// the wall from the opening's middle, y across it toward the wall's left, z up from its sill).
     pub fn hosted(self) -> bool {
         matches!(self, Category::Door | Category::Window)
     }
 
-    /// The category views and Object Styles know a family of it by: `door` and `window` for the hosted ones, else its
+    /// The category views and Object Styles know an object of it by: `door` and `window` for the hosted ones, else its
     /// components' ([`crate::graphics::component_category`]).
     pub fn graphics_category(self) -> &'static str {
         match self {
@@ -274,21 +274,21 @@ impl Category {
         }
     }
 
-    /// Whether it is a two-dimensional annotation family rather than a component.
+    /// Whether it is a two-dimensional annotation object rather than a component.
     pub fn is_annotation(self) -> bool {
         self == Category::Annotation
     }
 
-    /// Whether a family of it is two-dimensional on paper, its millimetres the paper's: an annotation family or a title
-    /// block. Only an annotation family is placed as a symbol, a heading or a tag.
+    /// Whether an object of it is two-dimensional on paper, its millimetres the paper's: an annotation object or a title
+    /// block. Only an annotation object is placed as a symbol, a heading or a tag.
     pub fn is_paper(self) -> bool {
         matches!(self, Category::Annotation | Category::TitleBlock)
     }
 }
 
-/// What a hosted family reads of its wall: the thickness, mm, in formulas.
+/// What a hosted object reads of its wall: the thickness, mm, in formulas.
 pub const WALL: &str = "Wall Thickness";
-/// A wall as thick as this is assumed where a hosted family is built without one: 200 mm.
+/// A wall as thick as this is assumed where a hosted object is built without one: 200 mm.
 pub const DEFAULT_WALL: f64 = 200.0;
 
 /// The wall a door's or a window's `values` stand in: its `Wall Thickness`, else [`DEFAULT_WALL`].
@@ -298,21 +298,21 @@ fn wall_of(values: &BTreeMap<String, Val>) -> f64 {
         _ => DEFAULT_WALL,
     }
 }
-/// The parameters that open a hosted family's wall: its width and its height, and the height of its sill.
+/// The parameters that open a hosted object's wall: its width and its height, and the height of its sill.
 pub const WIDTH: &str = msg!("Width");
 pub const HEIGHT: &str = msg!("Height");
 pub const SILL: &str = ui_msg!("Sill Height");
-/// The area a family's host-cutting voids take from its host, as its values hold it, mm²: a straight extrusion's
+/// The area an object's host-cutting voids take from its host, as its values hold it, mm²: a straight extrusion's
 /// volume over its sweep, as its profile measures. Schedules show it in m², as an area.
 pub const OPENING_AREA: &str = msg!("Opening Area");
 
-/// The instance lengths, mm, that move a family's plan symbols off its component's point, in the component's own axes (x along
-/// it, y to its left), so they turn with it and y flips when it is mirrored: its forms, connectors and point stay. Only a family
-/// that has a parameter by the name is moved by it; the symbol sets give every family both ([`crate::symbol_set`]).
+/// The instance lengths, mm, that move an object's plan symbols off its component's point, in the component's own axes (x along
+/// it, y to its left), so they turn with it and y flips when it is mirrored: its forms, connectors and point stay. Only an object
+/// that has a parameter by the name is moved by it; the symbol sets give every object both ([`crate::symbol_set`]).
 pub const SYMBOL_OFFSET_X: &str = "Symbol Offset X";
 pub const SYMBOL_OFFSET_Y: &str = "Symbol Offset Y";
 
-/// How far `values` move a family's plan symbols ([`SYMBOL_OFFSET_X`], [`SYMBOL_OFFSET_Y`]): nothing where it has no such
+/// How far `values` move an object's plan symbols ([`SYMBOL_OFFSET_X`], [`SYMBOL_OFFSET_Y`]): nothing where it has no such
 /// parameter, or one that holds words; an error for a distance past [`MAX_COORD`], as for any of its symbols' points.
 pub fn symbol_offset(values: &BTreeMap<String, Val>) -> Result<P2, String> {
     let along = |name: &str| match values.get(name) {
@@ -345,12 +345,12 @@ pub enum Kind {
     Url,
     /// A part variant from the category named by `of`. Keep the dictionary
     /// spelling stable for exchanged parameter files and previous commands.
-    #[serde(rename = "familytype", alias = "variant")]
+    #[serde(rename = "variant", alias = "familytype")]
     ObjectVariant,
 }
 
 impl Kind {
-    /// Whether its values are words (a material's name, text, a URL, a family type), which no formula reads or works out.
+    /// Whether its values are words (a material's name, text, a URL, an object type), which no formula reads or works out.
     pub fn text(self) -> bool {
         matches!(self, Kind::Material | Kind::Text | Kind::Url | Kind::ObjectVariant)
     }
@@ -368,7 +368,7 @@ impl Kind {
             Kind::Area => "an area",
             Kind::Volume => "a volume",
             Kind::Url => "a URL",
-            Kind::ObjectVariant => "a family type",
+            Kind::ObjectVariant => "an object type",
         }
     }
 }
@@ -524,8 +524,8 @@ impl<'de> Deserialize<'de> for Under {
 /// The longest URL a parameter holds, in characters.
 pub const MAX_URL: usize = 2048;
 
-/// A parameter: a type's (each type its own value) or, `instance`, each component's. A family parameter is the family's
-/// own; with `shared`, it is a shared parameter, the same one in every family and project that holds that GUID.
+/// A parameter: a type's (each type its own value) or, `instance`, each component's. An object parameter is the object's
+/// own; with `shared`, it is a shared parameter, the same one in every object and project that holds that GUID.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Parameter {
@@ -546,14 +546,14 @@ pub struct Parameter {
     /// The heading it is listed under; none, its kind's ([`Parameter::group`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Under>,
-    /// A shared parameter's GUID, which is the same wherever it is used: none, a family parameter.
+    /// A shared parameter's GUID, which is the same wherever it is used: none, an object parameter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<crate::ids::Guid>,
     /// Reads a dimension and never drives one: a length or an angle that no type or component sets. Until labelled
     /// dimensions exist it holds its `value`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reporting: bool,
-    /// A family type parameter's: the category of the families whose types it picks.
+    /// A variant parameter's: the category of the objects whose types it picks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<Category>,
 }
@@ -664,24 +664,24 @@ impl Parameter {
         }))
     }
 
-    /// The formula that works it out, when one does: then no type or component sets it, and Family Types and Properties
+    /// The formula that works it out, when one does: then no type or component sets it, and Object Types and Properties
     /// show what it comes to, greyed, as Revit's do.
     pub fn driven(&self) -> Option<&str> {
         self.formula.as_deref()
     }
 
-    /// What it may be on its own, `who` saying which it is: a family type parameter names its category and holds no value,
+    /// What it may be on its own, `who` saying which it is: a variant parameter names its category and holds no value,
     /// nothing else names one; a reporting parameter is a length or an angle worked out by no formula; a shared one's GUID
     /// is a GUID.
     pub fn check_own(&self, who: &str) -> Result<(), String> {
         match (self.kind, self.of) {
             (Kind::ObjectVariant, None) => {
-                return Err(format!("{who}: a family type parameter needs `of`, the category of the families whose types it picks"));
+                return Err(format!("{who}: a variant parameter needs `of`, the category of the objects whose types it picks"));
             }
             (Kind::ObjectVariant, Some(_)) if !self.value.is_null() => {
-                return Err(format!("{who}: a family type parameter holds no value until nested families exist; leave `value` out"));
+                return Err(format!("{who}: a variant parameter holds no value until nested objects exist; leave `value` out"));
             }
-            (k, Some(_)) if k != Kind::ObjectVariant => return Err(format!("{who}: `of` is for a family type parameter; leave it out")),
+            (k, Some(_)) if k != Kind::ObjectVariant => return Err(format!("{who}: `of` is for a variant parameter; leave it out")),
             _ => {}
         }
         if self.reporting {
@@ -704,7 +704,7 @@ impl Parameter {
     }
 }
 
-/// A number, or a formula over the family's parameters.
+/// A number, or a formula over the object's parameters.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Expr {
@@ -719,7 +719,7 @@ impl Default for Expr {
 }
 
 /// The shorthand a form (and a file of 17 or before) names its sketch plane by, from before reference planes: across the
-/// family's x and y, swept up (Ref. Level); upright, across x and z, swept along +y (Center (Front/Back), whose normal is
+/// object's x and y, swept up (Ref. Level); upright, across x and z, swept along +y (Center (Front/Back), whose normal is
 /// -y, so its `from` and `to` are negated and swap places, a formula wrapped as `-(…)`; a revolve's angles stay as they
 /// are); or across y and z, swept along x (Center (Left/Right)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -799,8 +799,8 @@ pub enum VAlign {
 }
 
 /// A filled area of a symbol (a mask, a solid block, a hatch, a luminaire's lit quadrants): closed `rings` of points (numbers
-/// or formulas, as a `line`'s; the last joins the first). An annotation family's is filled as the project's filled region
-/// type `type` says (none, `Solid Black`; a mask with `Masking`), the rings after the first its holes. Any other family's is
+/// or formulas, as a `line`'s; the last joins the first). An annotation object's is filled as the project's filled region
+/// type `type` says (none, `Solid Black`; a mask with `Masking`), the rings after the first its holes. Any other object's is
 /// drawn by its plans, under its lines, in the symbol's colour: its rings nested as a drafting filled region's sketch is (a
 /// ring inside another a hole in it, a ring inside a hole an island), filled with the project's fill pattern `pattern` names,
 /// drafting or model (none, or one the project lacks, solid).
@@ -808,10 +808,10 @@ pub enum VAlign {
 #[serde(deny_unknown_fields)]
 pub struct Fill {
     pub rings: Vec<Vec<[Expr; 2]>>,
-    /// An annotation family's alone.
+    /// An annotation object's alone.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
     pub type_name: Option<String>,
-    /// Any other family's alone.
+    /// Any other object's alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
 }
@@ -828,7 +828,7 @@ impl Fill {
 }
 
 /// A label a symbol letters: capitals `height` mm tall, `at` the middle of the line of text vertically, where `{Parameter Name}` in `value` reads
-/// that parameter of the family, started, centred or ended (`align`) at `at`; it is drawn upright and unmirrored whatever the component does.
+/// that parameter of the object, started, centred or ended (`align`) at `at`; it is drawn upright and unmirrored whatever the component does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Label {
@@ -837,18 +837,18 @@ pub struct Label {
     pub value: String,
     #[serde(default, skip_serializing_if = "Align::is_left")]
     pub align: Align,
-    /// The text type its lettering is drawn in: the family's own (`Family::text_types`), else the project's of that name;
-    /// none, the family's stroke lettering at `height`, as before. With a type, the type's size is its height.
+    /// The text type its lettering is drawn in: the object's own (`ObjectDefinition::text_types`), else the project's of that name;
+    /// none, the object's stroke lettering at `height`, as before. With a type, the type's size is its height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_type: Option<String>,
     /// Where `at` sits in its lettering; the middle of the line unless it says.
     #[serde(default, skip_serializing_if = "VAlign::is_middle")]
     pub valign: VAlign,
-    /// A width, in the family's units, past which its text wraps; none, it never does.
+    /// A width, in the object's units, past which its text wraps; none, it never does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<Expr>,
     /// Its Rotation, degrees counter-clockwise about `at`, a number or a formula, as a note's; none, level. An annotation
-    /// family's only: a component's labels are always drawn upright.
+    /// object's only: a component's labels are always drawn upright.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle: Option<Expr>,
     /// The parameters it shows, as Revit's Edit Label lists them; none, it letters `value` as it is. With parts its `value`
@@ -857,7 +857,7 @@ pub struct Label {
     pub parts: Vec<LabelPart>,
 }
 
-/// One parameter a label shows: the family's parameter, words before and after its value, what the Object Editor shows when
+/// One parameter a label shows: the object's parameter, words before and after its value, what the Object Editor shows when
 /// it says nothing, and whether the next part starts a line of its own. A part whose parameter says nothing is left out,
 /// its words too.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -891,7 +891,7 @@ impl Label {
         out
     }
 
-    /// The parts a `{Parameter}` text of an older family says, where parts say it the same ([`Label::parts_value`]): the
+    /// The parts a `{Parameter}` text of an older object says, where parts say it the same ([`Label::parts_value`]): the
     /// words before the first its prefix, after the last its suffix, and between two the first's suffix up to the space or
     /// the line's end between them, the rest the next one's prefix. None for one that names no parameter or can't be said so.
     pub fn parts_of(value: &str) -> Option<Vec<LabelPart>> {
@@ -956,7 +956,7 @@ impl ObjectDefinition {
 pub const EMPTY_LABEL: &str = "<Label>";
 
 /// What label `l` letters for `values`: its parts, each its prefix, value and suffix (one that says nothing left out), a
-/// space between two on a line; or, with none, its `value` with each `{Parameter}` read (`placeholder`: a name the family
+/// space between two on a line; or, with none, its `value` with each `{Parameter}` read (`placeholder`: a name the object
 /// hasn't left in braces). With `samples` (the Object Editor's drawing) a part shows its sample, else its parameter's name,
 /// and a label of nothing [`EMPTY_LABEL`].
 pub(crate) fn label_text(
@@ -1004,10 +1004,10 @@ impl VAlign {
     }
 }
 
-/// A mark a family's plan draws in its own axes, sized by its parameters: the polyline of a `line` or an `arc`, a solid
+/// A mark an object's plan draws in its own axes, sized by its parameters: the polyline of a `line` or an `arc`, a solid
 /// disc, a label: its anchor, which is placed with the component, and its lettering, which never is (it is drawn upright,
 /// by [`lettering`], wherever it ends up); or a component's fill: its rings, nested as a drafting filled region's are, the fill
-/// pattern it names (none, solid) and where the pattern starts and which way its x runs (the family's origin and x axis,
+/// pattern it names (none, solid) and where the pattern starts and which way its x runs (the object's origin and x axis,
 /// placed with the component, so the pattern turns with it).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
@@ -1017,7 +1017,7 @@ pub enum Mark {
     Fill { rings: Vec<Vec<P2>>, pattern: Option<String>, origin: P2, x: P2 },
 }
 
-/// A mark, the subcategory key it is drawn in (`dooropening`; none, its family's category) and the colour its symbol gives
+/// A mark, the subcategory key it is drawn in (`dooropening`; none, its object's category) and the colour its symbol gives
 /// it (none, the element's).
 pub type Tagged = (Mark, Option<&'static str>, Option<[u8; 3]>);
 
@@ -1049,7 +1049,7 @@ impl Mark {
 }
 
 /// The most rings a component's `fill` symbol has, and points a ring of it has: a circle sketched round is chords of 5
-/// degrees at most. (An annotation family's fill has its own limits, `annotation::check`.)
+/// degrees at most. (An annotation object's fill has its own limits, `annotation::check`.)
 pub const MAX_LOOPS: usize = 16;
 pub const MAX_LOOP_POINTS: usize = 256;
 
@@ -1062,7 +1062,7 @@ pub fn fill_profile(rings: &[Vec<P2>]) -> Result<crate::sketch::Profile, Vec<cra
     crate::sketch::solve(&lines)
 }
 
-/// A mark a family's plan draws in its own axes, and no view shows otherwise (a door's swing, a socket's circle): a `line`
+/// A mark an object's plan draws in its own axes, and no view shows otherwise (a door's swing, a socket's circle): a `line`
 /// through points, an `arc`, a `text` label, a `dot`, a solid disc, or a `fill`, a filled area; `visible` (a yes/no parameter, or a
 /// formula) whether it's there; `color` the colour it is drawn in (none, the element's: its category's, or what the view
 /// gives it), which a view's override of the element, its category or its subcategory that sets a colour overrides in turn.
@@ -1092,7 +1092,7 @@ pub struct Symbol {
     pub visible: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
-    /// The subcategory of its family's category it is drawn in, by its English name (`Opening`: a door's swing, a window's
+    /// The subcategory of its object's category it is drawn in, by its English name (`Opening`: a door's swing, a window's
     /// opening lines), which a view hides and restyles apart from the rest ([`crate::graphics::SUBCATEGORIES`]); none, the
     /// category itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1135,7 +1135,7 @@ pub enum Domain {
     Gas,
 }
 
-/// Which way what it carries goes through it: into the family (`in`, as water into a basin), out of it (`out`, as waste
+/// Which way what it carries goes through it: into the object (`in`, as water into a basin), out of it (`out`, as waste
 /// from a WC) or either way (`both`, the default).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1181,10 +1181,10 @@ impl Default for Load {
     }
 }
 
-/// Where a family joins a system, as Revit's connector does: what an electrical device draws, what a switch controls, where
-/// a pipe or a cable meets it. `voltage`, `load_va` and `power_factor` are numbers or formulas over the family's parameters,
-/// so a type or a component can set them, and so are its place (`at`, in the family's axes: x along it, y to its left, z up
-/// from its base), the way it faces (`direction`, out of the family: the way a pipe leaves it) and its `size`.
+/// Where an object joins a system, as Revit's connector does: what an electrical device draws, what a switch controls, where
+/// a pipe or a cable meets it. `voltage`, `load_va` and `power_factor` are numbers or formulas over the object's parameters,
+/// so a type or a component can set them, and so are its place (`at`, in the object's axes: x along it, y to its left, z up
+/// from its base), the way it faces (`direction`, out of the object: the way a pipe leaves it) and its `size`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Connector {
@@ -1193,7 +1193,7 @@ pub struct Connector {
     pub id: crate::ids::Id,
     #[serde(default, skip_serializing_if = "crate::ids::Guid::is_nil")]
     pub guid: crate::ids::Guid,
-    /// What it's called in its family (`Waste`, `Cold water`), for people; none is fine.
+    /// What it's called in its object (`Waste`, `Cold water`), for people; none is fine.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     pub kind: ConnectorKind,
@@ -1205,10 +1205,10 @@ pub struct Connector {
     pub domain: Option<Domain>,
     #[serde(default, skip_serializing_if = "Flow::is_both")]
     pub flow: Flow,
-    /// Where it is, mm, in the family's axes. A `pipe`, `data` or `earthing` connector has one; an electrical device's may.
+    /// Where it is, mm, in the object's axes. A `pipe`, `data` or `earthing` connector has one; an electrical device's may.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<[Expr; 3]>,
-    /// The way it faces, out of the family, in its axes: any length but none. A `pipe` connector has one.
+    /// The way it faces, out of the object, in its axes: any length but none. A `pipe` connector has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direction: Option<[Expr; 3]>,
     /// Its size, mm: a pipe connector's nominal diameter, which it has.
@@ -1249,9 +1249,9 @@ pub struct ConnectorValues {
     pub system: Option<ConnectorSystem>,
     pub domain: Option<Domain>,
     pub flow: Flow,
-    /// In the family's axes, mm.
+    /// In the object's axes, mm.
     pub at: Option<[f64; 3]>,
-    /// A unit vector, in the family's axes.
+    /// A unit vector, in the object's axes.
     pub direction: Option<[f64; 3]>,
     /// mm.
     pub size: Option<f64>,
@@ -1265,7 +1265,7 @@ pub struct ConnectorValues {
     pub classification: String,
 }
 
-/// A solid of a family, in its own axes (x along the component's angle, y to its left, z up from
+/// A solid of an object, in its own axes (x along the component's angle, y to its left, z up from
 /// its base): a profile drawn on `host` and swept along its normal from `from` to `to`; or, with an
 /// `axis`, turned about it from `from` to `to` degrees; or triangles, as a file brings them. A
 /// material's name, or a material parameter's, says what it's made of; `visible` (a yes/no
@@ -1320,7 +1320,7 @@ pub struct Form {
     pub cuts: Option<Cuts>,
 }
 
-/// What a void cuts (F10d): the solid forms listed before it that it reaches, and in a door's or a window's family the wall
+/// What a void cuts (F10d): the solid forms listed before it that it reaches, and in a door's or a window's object the wall
 /// it stands in where it reaches into it, whatever its place in the list (`both`, a void's unless said); the wall alone
 /// (`host`: an opening's void round the frame, which it would otherwise cut away); or the forms alone (`forms`: a sash's
 /// light, which cuts the sash and leaves the wall its rectangle).
@@ -1470,21 +1470,21 @@ pub struct ObjectDefinition {
     pub adaptive: Option<crate::adaptive::Definition>,
     #[serde(default)]
     pub category: Category,
-    /// An annotation family's Scale with View: its millimetres are its paper's and grow with the view (on, the default), or
+    /// An annotation object's Scale with View: its millimetres are its paper's and grow with the view (on, the default), or
     /// the model's and stay as they are. Components never read it.
     #[serde(default = "options::yes", skip_serializing_if = "options::is_yes")]
     pub scale_with_view: bool,
-    /// An annotation family's Text Upright: its labels stay horizontal when its instance is turned. Off, they turn with it.
+    /// An annotation object's Text Upright: its labels stay horizontal when its instance is turned. Off, they turn with it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_upright: bool,
-    /// An annotation family's Text Rotates: its labels turn with the instance, but a half-turn is flipped back to read.
+    /// An annotation object's Text Rotates: its labels turn with the instance, but a half-turn is flipped back to read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_rotates: bool,
     /// Which fixture or fitting of its category it is (`wc`, `bend`…), one of [`Category::kinds`]: IFC writes its
     /// components' predefined type from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// The IFC class its components came in from a file as, which a generic family's go back out as.
+    /// The IFC class its components came in from a file as, which a generic object's go back out as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ifc: Option<IfcClass>,
     #[serde(default)]
@@ -1493,7 +1493,7 @@ pub struct ObjectDefinition {
     #[serde(default)]
     #[serde(alias = "variants")]
     pub types: BTreeMap<String, BTreeMap<String, Value>>,
-    /// Its reference planes: its three datums first ([`datums`], pinned), then its own. A family read without the datums
+    /// Its reference planes: its three datums first ([`datums`], pinned), then its own. An object read without the datums
     /// gets them.
     #[serde(default = "datums", deserialize_with = "planes::with_datums")]
     pub planes: Vec<RefPlane>,
@@ -1524,7 +1524,7 @@ pub struct ObjectDefinition {
     /// off, it tilts with the plane (`Model::component_placement`).
     #[serde(default = "options::yes", skip_serializing_if = "options::is_yes")]
     pub always_vertical: bool,
-    /// Revit's Default Elevation, mm: the height over its level a component of a family that isn't work plane-based is
+    /// Revit's Default Elevation, mm: the height over its level a component of an object that isn't work plane-based is
     /// placed at when it is given none.
     #[serde(default, skip_serializing_if = "options::is_zero")]
     pub default_elevation: f64,
@@ -1545,35 +1545,35 @@ pub struct ObjectDefinition {
     /// A title block's sheet prints its standard's folding marks (on, the default); off, none.
     #[serde(default = "options::yes", skip_serializing_if = "options::is_yes")]
     pub folding_marks: bool,
-    /// Whether sections cut its forms, over its category's rule ([`Family::cuts_in_views`]); none, the category's.
+    /// Whether sections cut its forms, over its category's rule ([`ObjectDefinition::cuts_in_views`]); none, the category's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_in_views: Option<bool>,
     /// Its OmniClass number and title, which IFC writes as a classification reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omniclass: Option<OmniClass>,
-    /// The families loaded into it (T6a), each its whole definition, carried inside it ([`nested`]).
+    /// The objects loaded into it (T6a), each its whole definition, carried inside it ([`nested`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(alias = "parts")]
     pub nested: Vec<ObjectPart>,
-    /// The instances of its nested families placed in it, built into its own pieces.
+    /// The instances of its nested objects placed in it, built into its own pieces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(alias = "placements")]
     pub nested_instances: Vec<PartPlacement>,
-    /// The origin the instances placed of it were placed against, in its axes (O1, [`origin`]): its [`Family::origin`] but
-    /// in a file of a build that placed every family by its datums, which leaves it out.
+    /// The origin the instances placed of it were placed against, in its axes (O1, [`origin`]): its [`ObjectDefinition::origin`] but
+    /// in a file of a build that placed every object by its datums, which leaves it out.
     #[serde(default, skip_serializing_if = "PlacedOrigin::datums")]
     pub placed_origin: PlacedOrigin,
     /// The 3D model it was made from (`import_mesh`), which Manage Links lists and `reload_mesh` reads again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<crate::mesh_in::Source>,
-    /// Its own text types, by name, as Revit's annotation families hold theirs: what its texts and labels are lettered in
-    /// (`Label::text_type`). A name it hasn't is the project's ([`Family::text_type`]), as a family made before it had any
-    /// names one. They stay the family's when it's loaded: the project's text types are never changed by them.
+    /// Its own text types, by name, as Revit's annotation objects hold theirs: what its texts and labels are lettered in
+    /// (`Label::text_type`). A name it hasn't is the project's ([`ObjectDefinition::text_type`]), as an object made before it had any
+    /// names one. They stay the object's when it's loaded: the project's text types are never changed by them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub text_types: BTreeMap<String, crate::text::TextType>,
-    /// Its own line styles, line patterns, fill patterns and filled region types, by name, as Revit's family carries them
-    /// (`family/styles.rs`): what its symbols are drawn in. Loaded, those its symbols use come into the project where it has
-    /// none of their name; where it has, the project's is used, and a warning says so where the family's differs.
+    /// Its own line styles, line patterns, fill patterns and filled region types, by name, as Revit's object carries them
+    /// (`object/styles.rs`): what its symbols are drawn in. Loaded, those its symbols use come into the project where it has
+    /// none of their name; where it has, the project's is used, and a warning says so where the object's differs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub line_styles: BTreeMap<String, crate::lines::LineStyle>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1633,7 +1633,7 @@ impl Default for ObjectDefinition {
     }
 }
 
-/// The IFC class a product came in as, which a generic family remembers (OpenArchiStudio has no element for it): the class as STEP
+/// The IFC class a product came in as, which a generic object remembers (OpenArchiStudio has no element for it): the class as STEP
 /// writes it (`IFCPLATE`), its predefined type (`CURTAIN_PANEL`), and the object type that says what it is where its predefined
 /// type is `USERDEFINED` or its type object is named otherwise.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1646,7 +1646,7 @@ pub struct IfcClass {
     pub object_type: Option<String>,
 }
 
-/// The longest IFC class or predefined type a family remembers: IFC's longest are half of it.
+/// The longest IFC class or predefined type an object remembers: IFC's longest are half of it.
 pub const MAX_IFC_NAME: usize = 64;
 
 impl IfcClass {
@@ -1692,7 +1692,7 @@ pub enum Val {
     Text(String),
 }
 
-/// A form's solid in the family's own axes: its triangles, its caps' first; its outline seen from
+/// A form's solid in the object's own axes: its triangles, its caps' first; its outline seen from
 /// above, from its bottom to its top, what it's made of; a round one's sides read as one surface.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
@@ -1709,12 +1709,12 @@ pub struct Piece {
     pub vis: Option<Visibility>,
 }
 
-/// Where one form lies before any void cuts it: its box in the family's own axes (x along a
+/// Where one form lies before any void cuts it: its box in the object's own axes (x along a
 /// component's angle, y to its left, z up from its base), which is all a warning about where a form
-/// stands needs. [`Family::shapes`] works them out, one per form that builds.
+/// stands needs. [`ObjectDefinition::shapes`] works them out, one per form that builds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
-    /// Its place in [`Family::forms`], counting from zero.
+    /// Its place in [`ObjectDefinition::forms`], counting from zero.
     pub index: usize,
     pub void: bool,
     pub min: P3,
@@ -1758,12 +1758,12 @@ const ARC_STEP: f64 = 3.75;
 pub const MAX_PROFILE: usize = 64;
 /// Formulas one may take from in a row: `A` from `B` from `C`…
 pub const MAX_CHAIN: usize = 16;
-/// Triangles a family's types may build together.
+/// Triangles an object's variants may build together.
 pub const MAX_BUILT: usize = 400_000;
 /// Triangles one form, as a file brings it, may have.
 pub const MAX_TRIANGLES: usize = 100_000;
 
-/// Parameters, forms, symbols and types one family may have.
+/// Parameters, forms, symbols and types one object may have.
 pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_FORMS: usize = 256;
 pub const MAX_SYMBOLS: usize = 64;
@@ -1775,7 +1775,7 @@ pub const MAX_TYPES: usize = 1000;
 /// The longest formula, in characters.
 pub const MAX_FORMULA: usize = 1024;
 
-/// The units a number in a formula may be given in, each with what one of it is in the family's own: lengths in mm, areas in
+/// The units a number in a formula may be given in, each with what one of it is in the object's own: lengths in mm, areas in
 /// mm², volumes in mm³. An angle's `°` (or `º`) is a degree, as angles already are.
 const UNITS: [(&str, f64); 10] = [
     ("mm", 1.0),
@@ -1836,7 +1836,7 @@ impl Reader {
         if self.depth > MAX_DEPTH { Err(format!("it's nested too deep (more than {MAX_DEPTH} levels)")) } else { Ok(()) }
     }
 
-    /// The unit a number just read is given in, as what one of it is in the family's own (mm, mm², mm³, degrees); none, 1.
+    /// The unit a number just read is given in, as what one of it is in the object's own (mm, mm², mm³, degrees); none, 1.
     /// A word after a number is a unit or nothing a formula may say, since a number is never followed by a name.
     fn unit(&mut self) -> Result<f64, String> {
         let start = self.at;
@@ -2160,7 +2160,7 @@ pub fn nameable(name: &str) -> bool {
 /// differs from a parameter's in case only is offered.
 pub(crate) fn not_a_parameter(name: &str, parameters: &[Parameter]) -> String {
     let near = parameters.iter().find(|p| p.name.to_lowercase() == name.to_lowercase());
-    let near = near.map(|p| format!(" (the family has `{}`)", p.name)).unwrap_or_default();
+    let near = near.map(|p| format!(" (the object has `{}`)", p.name)).unwrap_or_default();
     format!("the following is not a valid parameter: {name}. Note that parameter names are case sensitive{near}.")
 }
 
@@ -2201,12 +2201,10 @@ pub(crate) fn read(p: &Parameter, v: &Value) -> Result<Val, String> {
                 _ => Err(format!("parameter `{}` holds {what} on one line, up to {most} characters, not {v}", p.name)),
             }
         }
-        // None is chosen until nested families exist.
+        // None is chosen until nested objects exist.
         Kind::ObjectVariant => match v {
             Value::Null => Ok(Val::Text(String::new())),
-            _ => {
-                Err(format!("parameter `{}` is a family type parameter, which holds no value until nested families exist, not {v}", p.name))
-            }
+            _ => Err(format!("parameter `{}` is a variant parameter, which holds no value until nested objects exist, not {v}", p.name)),
         },
     }
 }
@@ -2284,12 +2282,12 @@ fn renamed_in_label(value: &str, from: &str, to: &str) -> String {
 }
 
 impl ObjectDefinition {
-    /// Whether it is a two-dimensional annotation family, drawn on sheets and flat views.
+    /// Whether it is a two-dimensional annotation object, drawn on sheets and flat views.
     pub fn is_annotation(&self) -> bool {
         self.category.is_annotation()
     }
 
-    /// Whether it is two-dimensional on paper: an annotation family or a title block ([`Category::is_paper`]).
+    /// Whether it is two-dimensional on paper: an annotation object or a title block ([`Category::is_paper`]).
     pub fn is_paper(&self) -> bool {
         self.category.is_paper()
     }
@@ -2300,7 +2298,7 @@ impl ObjectDefinition {
         (self.category.hosted() && name == WALL) || (self.is_title_block() && title_block::is_built_in(name))
     }
 
-    /// Whether its formulas and labels may say `name`: one of its parameters, or one it works out ([`Family::built_in`]).
+    /// Whether its formulas and labels may say `name`: one of its parameters, or one it works out ([`ObjectDefinition::built_in`]).
     pub fn reads(&self, name: &str) -> bool {
         self.parameters.iter().any(|p| p.name == name) || self.built_in(name)
     }
@@ -2337,7 +2335,7 @@ impl ObjectDefinition {
         for form in self.forms.iter_mut().filter(|x| !x.material.is_empty() && !params.contains(&x.material)) {
             f(&mut form.material);
         }
-        // Its nested families' own, at every depth, and the materials its instances name that are no parameter of its.
+        // Its nested objects' own, at every depth, and the materials its instances name that are no parameter of its.
         for i in 0..self.nested_instances.len() {
             let materials = self.instance_materials(i);
             for (k, e) in self.nested_instances[i].params.iter_mut() {
@@ -2350,21 +2348,21 @@ impl ObjectDefinition {
             }
         }
         for n in &mut self.nested {
-            n.family.material_refs_mut(f);
+            n.object.material_refs_mut(f);
         }
     }
 
-    /// The parameters nested instance `i` sets that are its family's materials.
+    /// The parameters nested instance `i` sets that are its object's materials.
     fn instance_materials(&self, i: usize) -> Vec<String> {
         let Some(inst) = self.nested_instances.get(i) else { return Vec::new() };
-        let Some(n) = self.nested_family(&inst.family) else { return Vec::new() };
-        inst.params.keys().filter(|k| n.family.material_parameter(k)).cloned().collect()
+        let Some(n) = self.nested_object(&inst.object) else { return Vec::new() };
+        inst.params.keys().filter(|k| n.object.material_parameter(k)).cloned().collect()
     }
 
-    /// Parameter `old` named `new` everywhere the family names it: the parameter itself, its types' values, and every
+    /// Parameter `old` named `new` everywhere the object names it: the parameter itself, its types' values, and every
     /// formula and reference to it (the parameters' formulas, the forms' sizes, materials and `visible`, the symbols' sizes,
     /// `visible` and `{label}` text, the connectors' values, and the adaptive definition's formulas and forms' materials:
-    /// [`crate::adaptive::Definition::rename_parameter`]). Every part of a family that holds a formula or names a
+    /// [`crate::adaptive::Definition::rename_parameter`]). Every part of an object that holds a formula or names a
     /// parameter must be walked here, so a rename never leaves one behind: a new such part adds its arm. The library
     /// entry (its GUID) and the components' values are the model's to follow (`Library::renamed`).
     pub fn rename_parameter(&mut self, old: &str, new: &str) {
@@ -2491,7 +2489,7 @@ impl ObjectDefinition {
             }
         }
         for n in &self.nested {
-            out.extend(n.family.materials());
+            out.extend(n.object.materials());
         }
         out.retain(|m| !m.is_empty());
         out
@@ -2526,23 +2524,23 @@ impl ObjectDefinition {
             }
         }
         for n in &mut self.nested {
-            n.family.rename_material(from, to);
+            n.object.rename_material(from, to);
         }
     }
 
     /// Its parameters' values for type `type_name`, a component's `instance` values over them, and
-    /// its formulas worked out; a hosted family's in a wall of the usual thickness.
+    /// its formulas worked out; a hosted object's in a wall of the usual thickness.
     pub fn values(&self, type_name: &str, instance: &BTreeMap<String, Value>) -> Result<BTreeMap<String, Val>, String> {
         self.values_in(type_name, instance, DEFAULT_WALL)
     }
 
-    /// [`Family::values`], with a hosted family's wall `wall` mm thick: what its formulas read as `Wall Thickness`.
+    /// [`ObjectDefinition::values`], with a hosted object's wall `wall` mm thick: what its formulas read as `Wall Thickness`.
     pub fn values_in(&self, type_name: &str, instance: &BTreeMap<String, Value>, wall: f64) -> Result<BTreeMap<String, Val>, String> {
         self.values_seeded(type_name, instance, wall, &BTreeMap::new())
     }
 
-    /// [`Family::values_in`], with `seeds` taken as some of its parameters' values over its type's and its own: what a host's
-    /// nested instance sets them to (Revit's "=" on a nested family's parameters).
+    /// [`ObjectDefinition::values_in`], with `seeds` taken as some of its parameters' values over its type's and its own: what a host's
+    /// nested instance sets them to (Revit's "=" on a nested object's parameters).
     pub fn values_seeded(
         &self,
         type_name: &str,
@@ -2637,7 +2635,7 @@ impl ObjectDefinition {
         Ok(v)
     }
 
-    /// How IFC writes a component of it: [`Category::ifc`], with its kind's predefined type where it says one. A generic family
+    /// How IFC writes a component of it: [`Category::ifc`], with its kind's predefined type where it says one. A generic object
     /// that remembers the class it came in as writes that class, and its predefined type where IFC4 has it for the class (else
     /// none defined; nothing for a class with none); a proxy that names it, for a class IFC4 doesn't have.
     pub fn ifc(&self) -> (Cow<'static, str>, Cow<'static, str>, Option<Cow<'static, str>>) {
@@ -2657,7 +2655,7 @@ impl ObjectDefinition {
         (class.into(), kind.unwrap_or(predefined).into(), object.map(Cow::Borrowed))
     }
 
-    /// The IFC class it remembers, where it is a generic family: what its components go out as.
+    /// The IFC class it remembers, where it is a generic object: what its components go out as.
     pub fn remembered(&self) -> Option<&IfcClass> {
         self.ifc.as_ref().filter(|_| self.category == Category::Generic)
     }
@@ -2669,7 +2667,7 @@ impl ObjectDefinition {
         self.check_in(has_material, &mut Vec::new(), &mut 0).map(|_| ())
     }
 
-    /// [`ObjectDefinition::check`], within a tree of nested families: `chain` the names of the families it is nested in, `total` the
+    /// [`ObjectDefinition::check`], within a tree of nested objects: `chain` the names of the objects it is nested in, `total` the
     /// nested definitions counted so far ([`nested`]).
     /// Returns counts of nonempty pieces and marks in the first variant,
     /// before any placement-dependent adaptive geometry is added.
@@ -2702,7 +2700,7 @@ impl ObjectDefinition {
         }
         if self.is_paper() {
             if !self.forms.is_empty() {
-                let what = if self.is_title_block() { "a title block" } else { "an annotation family" };
+                let what = if self.is_title_block() { "a title block" } else { "an annotation object" };
                 return Err(format!("{what} is two-dimensional: it has no forms or connectors"));
             }
             for (what, present) in [
@@ -2713,14 +2711,14 @@ impl ObjectDefinition {
                 ("default_elevation", self.default_elevation != 0.0),
             ] {
                 if present {
-                    return Err(format!("an annotation family is two-dimensional: it has no `{what}`"));
+                    return Err(format!("an annotation object is two-dimensional: it has no `{what}`"));
                 }
             }
             if self.symbols.iter().any(|s| s.fill.as_ref().is_some_and(|f| f.pattern.is_some())) {
-                return Err("an annotation family's fill is drawn as its filled region `type` says: leave `pattern` out".into());
+                return Err("an annotation object's fill is drawn as its filled region `type` says: leave `pattern` out".into());
             }
         } else if self.symbols.iter().any(|s| s.fill.as_ref().is_some_and(|f| f.type_name.is_some())) {
-            return Err("a fill's `type` is an annotation family's: a component's fill takes a `pattern`".into());
+            return Err("a fill's `type` is an annotation object's: a component's fill takes a `pattern`".into());
         }
         if let Some(kind) = &self.kind {
             let kinds = self.category.kinds();
@@ -2728,7 +2726,7 @@ impl ObjectDefinition {
                 let shown: String = kind.chars().take(40).collect();
                 let names: Vec<&str> = kinds.iter().map(|(k, _)| *k).collect();
                 return Err(if names.is_empty() {
-                    format!("`kind` `{shown}`: a family of this category has no kinds; leave `kind` out")
+                    format!("`kind` `{shown}`: an object of this category has no kinds; leave `kind` out")
                 } else {
                     format!("`kind` is one of {}, not `{shown}`", names.join(", "))
                 });
@@ -2744,12 +2742,12 @@ impl ObjectDefinition {
         if self.category == Category::Window
             && let Some(op) = self.operation.filter(|op| op.industrial())
         {
-            return Err(format!("`operation` `{}` is a door's, a gate's; a window family takes another", op.name()));
+            return Err(format!("`operation` `{}` is a door's, a gate's; a window object takes another", op.name()));
         }
         if self.category.hosted() {
             for name in [WIDTH, HEIGHT] {
                 if !self.parameters.iter().any(|p| p.name == name && p.kind == Kind::Length && !p.reporting) {
-                    return Err(format!("a door or window family needs a length parameter `{name}`: the size of the opening it makes"));
+                    return Err(format!("a door or window object needs a length parameter `{name}`: the size of the opening it makes"));
                 }
             }
             if self.parameters.iter().any(|p| p.name == WALL) {
@@ -2801,7 +2799,7 @@ impl ObjectDefinition {
                 material_ok(&who, &m)?;
             }
         }
-        // A shared parameter's GUID is one parameter: two of one family never hold it.
+        // A shared parameter's GUID is one parameter: two of one object never hold it.
         for (i, p) in self.parameters.iter().enumerate() {
             if let Some(q) = p.shared.and_then(|g| self.parameters[..i].iter().find(|q| q.shared == Some(g))) {
                 return Err(format!(
@@ -2872,7 +2870,7 @@ impl ObjectDefinition {
         }
         for (i, y) in self.symbols.iter().enumerate() {
             let Some(label) = &y.text else { continue };
-            // A label's parts: each a parameter of the family's, its words on one line without braces.
+            // A label's parts: each a parameter of the object's, its words on one line without braces.
             if label.parts.len() > MAX_LABEL_PARTS {
                 return Err(format!("symbol {}: its label has {} parts; a label shows up to {MAX_LABEL_PARTS}", i + 1, label.parts.len()));
             }
@@ -2881,7 +2879,7 @@ impl ObjectDefinition {
                 if !self.reads(&p.parameter) {
                     let there: Vec<&str> = self.parameters.iter().map(|q| q.name.as_str()).collect();
                     return Err(said(format!(
-                        "`{}` isn't one of the family's parameters; it has {}",
+                        "`{}` isn't one of the object's parameters; it has {}",
                         p.parameter,
                         if there.is_empty() { "none".to_string() } else { there.join(", ") }
                     )));
@@ -2945,7 +2943,7 @@ impl ObjectDefinition {
         self.check_options()?;
         self.check_connectors()?;
         self.check_nested(has_material, chain, total)?;
-        // Each formula read once across the types; past what a family may build, refused.
+        // Each formula read once across the types; past what an object may build, refused.
         let (mut read, mut built, mut cuts) = (HashMap::new(), 0, csg::Meter::default());
         let mut solving = constraints::Meter::default();
         let mut meter = nested::Meter::default();
@@ -3019,7 +3017,7 @@ impl ObjectDefinition {
                     return Err(format!("{who}: a `system` is a power or a switch connector's, not a {:?} one's", c.kind).to_lowercase());
                 }
                 if c.at.is_none() {
-                    return Err(format!("{who}: a pipe, data or earthing connector needs `at`, where it is in the family's axes"));
+                    return Err(format!("{who}: a pipe, data or earthing connector needs `at`, where it is in the object's axes"));
                 }
                 if !matches!(&c.load_va, Load::One(Expr::Number(x)) if *x == 0.0) {
                     return Err(format!("{who}: only a power connector carries a load; leave `load_va` out"));
@@ -3199,18 +3197,18 @@ impl ObjectDefinition {
         crate::graphics::subcategories(parent).find(|s| s.name.eq_ignore_ascii_case(name.trim())).map(|s| s.key)
     }
 
-    /// [`Family::marks`], each with the subcategory key it is drawn in (none, its category).
+    /// [`ObjectDefinition::marks`], each with the subcategory key it is drawn in (none, its category).
     pub fn marks_tagged(&self, values: &BTreeMap<String, Val>) -> Result<Vec<Tagged>, String> {
         self.marks_metered(values, None, &mut nested::Meter::default())
     }
 
-    /// [`Family::marks_tagged`] that a view at detail level `detail` draws: each symbol's Visibility Settings, a nested
-    /// instance's over its family's symbols, and with none Medium and Fine ([`visibility::SYMBOL_DEFAULT`]).
+    /// [`ObjectDefinition::marks_tagged`] that a view at detail level `detail` draws: each symbol's Visibility Settings, a nested
+    /// instance's over its object's symbols, and with none Medium and Fine ([`visibility::SYMBOL_DEFAULT`]).
     pub fn marks_in(&self, values: &BTreeMap<String, Val>, detail: crate::graphics::Detail) -> Result<Vec<Tagged>, String> {
         self.marks_metered(values, Some(detail), &mut nested::Meter::default())
     }
 
-    /// [`Family::marks_tagged`], at `detail` if it says (else every symbol), its nested instances' counted by `meter`.
+    /// [`ObjectDefinition::marks_tagged`], at `detail` if it says (else every symbol), its nested instances' counted by `meter`.
     pub(crate) fn marks_metered(
         &self,
         values: &BTreeMap<String, Val>,
@@ -3226,7 +3224,7 @@ impl ObjectDefinition {
         Ok(out)
     }
 
-    /// Symbol `i` as a plan at `detail` (else at any) draws it, sized by `values`, in the family's axes: what a front end
+    /// Symbol `i` as a plan at `detail` (else at any) draws it, sized by `values`, in the object's axes: what a front end
     /// outlines it by where it is selected or boxed. None where its Visible or its Visibility Settings leave it out, or where
     /// it has no place in the list.
     pub fn symbol_mark(
@@ -3238,7 +3236,7 @@ impl ObjectDefinition {
         Ok(self.symbol_read(i, values, detail, &mut HashMap::new())?.map(|(mark, ..)| mark))
     }
 
-    /// [`Family::symbol_mark`] with its subcategory, `read` holding the formulas read already.
+    /// [`ObjectDefinition::symbol_mark`] with its subcategory, `read` holding the formulas read already.
     fn symbol_read<'a>(
         &'a self,
         i: usize,
@@ -3258,7 +3256,7 @@ impl ObjectDefinition {
                 "it takes a `line` of up to {MAX_PROFILE} points, an `arc`, a `text`, a `dot` or a `fill`, one of them"
             )));
         }
-        // An annotation family's fill is `annotation::marks`' to draw, as its filled region type says.
+        // An annotation object's fill is `annotation::marks`' to draw, as its filled region type says.
         if sym.fill.is_some() && self.is_paper() {
             return Ok(None);
         }
@@ -3442,7 +3440,7 @@ impl ObjectDefinition {
     }
 
     /// Where each of its forms lies, sized by `values`, before any void cuts it: its place in
-    /// `forms`, whether it is a void, and the box its solid fills in the family's own axes. A form
+    /// `forms`, whether it is a void, and the box its solid fills in the object's own axes. A form
     /// that builds to nothing on its own — a formula it can't read, a profile with no area — is left
     /// out: what a warning tells is best worked out around it, not stopped by it.
     pub fn shapes(&self, values: &BTreeMap<String, Val>) -> Vec<Shape> {
@@ -3458,11 +3456,11 @@ impl ObjectDefinition {
         out
     }
 
-    /// The voids a door's or a window's family cuts its wall with, sized by `values`, in its own axes: each void that reaches
+    /// The voids a door's or a window's object cuts its wall with, sized by `values`, in its own axes: each void that reaches
     /// across into the wall (its `Wall Thickness` about y = 0) and cuts the host ([`Cuts::host`]: unless it says `forms`),
     /// whatever its place in the list, as Revit's do (F10d; before, only a void that cut none of the forms listed before it
     /// did). They are the opening's shape in the wall, in place of the rectangle of its `Width` and `Height`; none, of another
-    /// category, or of a family with none, and the rectangle stands. A void that cuts the forms alone (a sash's light) cuts
+    /// category, or of an object with none, and the rectangle stands. A void that cuts the forms alone (a sash's light) cuts
     /// them and leaves the wall to the rest.
     pub fn host_voids(&self, values: &BTreeMap<String, Val>) -> Result<Vec<Vec<[P3; 3]>>, String> {
         if !self.category.hosted() || !self.forms.iter().any(|f| f.void && f.cuts().host()) {
@@ -3485,7 +3483,7 @@ impl ObjectDefinition {
     }
 
     /// The area, mm², its host-cutting voids take from its host: each straight extrusion's volume over its sweep, as its
-    /// profile measures. None for a family with no such void, or one whose void isn't a straight extrusion.
+    /// profile measures. None for an object with no such void, or one whose void isn't a straight extrusion.
     pub fn host_void_area(&self, values: &BTreeMap<String, Val>) -> Option<f64> {
         let f = self.flexed(values).ok()?;
         let mut read = HashMap::new();
@@ -3513,9 +3511,9 @@ impl ObjectDefinition {
         any.then_some(area)
     }
 
-    /// The voids a door's or a window's family cut its wall with before a void had `cuts` (F10d), by `values`: each that
+    /// The voids a door's or a window's object cut its wall with before a void had `cuts` (F10d), by `values`: each that
     /// reaches into the wall and cuts none of the solid forms listed before it, by their boxes. The forms' places in its
-    /// list, for [`Family::pin_cuts`].
+    /// list, for [`ObjectDefinition::pin_cuts`].
     fn voids_before_cuts(&self, values: &BTreeMap<String, Val>) -> Result<Vec<usize>, String> {
         let wall = wall_of(values);
         let f = self.flexed(values).map_err(|e| e.to_string())?;
@@ -3535,15 +3533,15 @@ impl ObjectDefinition {
         Ok(out)
     }
 
-    /// FORMAT 17 to 18 (F10d), a door's or a window's family: each void that the old rule didn't cut the wall with, though
-    /// it reaches into it (it cut a solid form listed before it, by their boxes, in any of the family's types), now says
+    /// FORMAT 17 to 18 (F10d), a door's or a window's object: each void that the old rule didn't cut the wall with, though
+    /// it reaches into it (it cut a solid form listed before it, by their boxes, in any of the object's types), now says
     /// `forms`, so it cuts what it did and nothing more; one that did cut the wall cut none of the forms, and reads as it did.
     /// The union over the types is a limit: the old rule decided type by type, and one `cuts` is the void's for all of them,
     /// so a type whose void was clear of the solids (another type's, or another default of an instance parameter, overlapping)
     /// no longer cuts the wall. It keeps the opening's rectangle there, as 17, which had no such rule, drew it.
     pub(crate) fn pin_cuts(&mut self) {
         for n in &mut self.nested {
-            n.family.pin_cuts();
+            n.object.pin_cuts();
         }
         if !self.category.hosted() || !self.forms.iter().any(|f| f.void && f.cuts.is_none()) {
             return;
@@ -3636,7 +3634,7 @@ fn said_text(value: &str, values: &BTreeMap<String, Val>, parameters: &[Paramete
     said_text_in(value, values, parameters, true, false)
 }
 
-/// [`said_text`], a name the family hasn't left in braces: an editor draws a label while it is being typed, and the family's
+/// [`said_text`], a name the object hasn't left in braces: an editor draws a label while it is being typed, and the object's
 /// check is what refuses it on load.
 pub(super) fn said_text_or_placeholder(value: &str, values: &BTreeMap<String, Val>, parameters: &[Parameter]) -> Result<String, String> {
     said_text_in(value, values, parameters, false, true)
@@ -3669,7 +3667,7 @@ fn said_text_in(
             }
             Some(Val::Text(t)) => out.push_str(t),
             None if placeholder => out.push_str(&format!("{{{name}}}")),
-            None => return Err(format!("its text reads `{{{name}}}`, which isn't one of the family's parameters")),
+            None => return Err(format!("its text reads `{{{name}}}`, which isn't one of the object's parameters")),
         }
         if out.chars().count() > MAX_TEXT {
             break;
@@ -3776,7 +3774,7 @@ fn rings(regions: &[crate::geom::Region]) -> impl Iterator<Item = &Vec<P2>> {
 /// `regions`, each outline counter-clockwise and its holes clockwise in `frame`'s plane, swept along its normal from `from`
 /// to `to`: their caps, then their sides, every triangle turned out; and how many the caps take.
 pub(crate) fn sweep(regions: &[crate::geom::Region], from: f64, to: f64, frame: &Frame) -> Result<(Vec<[P3; 3]>, usize), String> {
-    // A normal that points down the family's axis it lies most along (Center (Front/Back)'s, -y) is swept the axis' own way,
+    // A normal that points down the object's axis it lies most along (Center (Front/Back)'s, -y) is swept the axis' own way,
     // in the frame mirrored: the same solid, its triangles as they were when such a form named `xz`.
     let k = (1..3).fold(0, |k, i| if frame.z[i].abs() > frame.z[k].abs() { i } else { k });
     let (frame, from, to) = if frame.z[k] < 0.0 { (Frame { z: frame.z.map(|x| -x), ..*frame }, -to, -from) } else { (*frame, from, to) };
@@ -3912,7 +3910,7 @@ fn mesh(tris: &[[P3; 3]], material: String) -> Result<Piece, String> {
     Ok(Piece { tris: tris.to_vec(), caps: tris.len(), outline, holes: Vec::new(), bottom, top, material, round: false, vis: None })
 }
 
-/// The families a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,
+/// The objects a new project starts with, OpenArchiStudio's own: tables, chairs, beds, sofas, desks,
 /// wardrobes, base cabinets, WCs, washbasins and bathtubs, named in `language`, their formulas in
 /// its words. A table or a chair stands on its centre, its back (a chair's) to its +y; the rest
 /// stand with their backs on their x axis, their fronts toward -y, so they go against a wall.
@@ -3930,7 +3928,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
     let material = |name: &str, value: &str| json!({"name": name, "kind": "material", "value": value});
     let (half_w, half_l) = (format!("{width} / 2"), format!("{length} / 2"));
     let neg = |e: &str| f(format!("-({e})"));
-    let mut families = Vec::new();
+    let mut objects = Vec::new();
     // Four legs at the corners of a top `w` by `d`, 50 in from its edges, up to `z`.
     let legs = |w: &str, d: &str, z: &str| -> Vec<Value> {
         [(true, true), (true, false), (false, true), (false, false)]
@@ -3960,7 +3958,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         &mat,
     )];
     forms.extend(legs(&width, &depth, &top));
-    families.push((
+    objects.push((
         w(msg!("Table")),
         json!({
             "parameters": [size(&width, 1600.0), size(&depth, 900.0), size(&height, 750.0), size(&thick, 40.0), size(&leg, 60.0), material(&mat, &timber)],
@@ -3984,7 +3982,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         ));
         let types: serde_json::Map<String, Value> =
             sizes.into_iter().map(|(x, y, z)| (format!("{x} x {y} x {z}"), json!({&width:x, &depth:y, &height:z}))).collect();
-        families.push((name, json!({
+        objects.push((name, json!({
             "parameters": [size(&width, 1000.0),size(&depth, 550.0),size(&height, 420.0),size(&thick, 35.0),size(&leg, 45.0),material(&mat, &timber)],
             "types":types,"forms":forms
         })));
@@ -4010,7 +4008,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         }
         let types: serde_json::Map<String, Value> =
             sizes.into_iter().map(|(x, y, z)| (format!("{x} x {y} x {z}"), json!({&width:x,&depth:y,&height:z}))).collect();
-        families.push((
+        objects.push((
             name,
             json!({
                 "parameters":[size(&width,800.0),size(&depth,300.0),size(&height,1800.0),size(&thick,20.0),material(&mat,&timber)],
@@ -4031,7 +4029,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
                "from": format!("{depth} / 2 - {thick}"), "to": format!("{depth} / 2"), "material": mat}),
     ];
     forms.extend(legs(&format!("{width} + 100"), &format!("{depth} + 100"), &under));
-    families.push((
+    objects.push((
         w(msg!("Chair")),
         json!({
             "parameters": [size(&width, 450.0), size(&depth, 450.0), size(&seat, 450.0), size(&height, 850.0), size(&thick, 40.0), size(&leg, 40.0), material(&mat, &timber)],
@@ -4046,7 +4044,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         b["visible"] = json!(shown);
         b
     };
-    families.push((
+    objects.push((
         w(msg!("Bed")),
         json!({
             "parameters": [size(&width, 1600.0), size(&length, 2000.0), size(&height, 450.0), size(&head, 900.0), material(&mat, &timber)],
@@ -4063,7 +4061,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
     ));
     // A sofa: its seat between its arms, its back.
     let arm = w(msg!("Arm Width"));
-    families.push((
+    objects.push((
         w(msg!("Sofa")),
         json!({
             "parameters": [size(&width, 2000.0), size(&depth, 900.0), size(&seat, 420.0), size(&height, 800.0), size(&arm, 180.0), material(&mat, &fabric)],
@@ -4077,7 +4075,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         }),
     ));
     // A desk: its top on two side panels, a modesty panel between them.
-    families.push((
+    objects.push((
         w(msg!("Desk")),
         json!({
             "parameters": [size(&width, 1400.0), size(&depth, 700.0), size(&height, 740.0), size(&thick, 30.0), material(&mat, &timber)],
@@ -4091,7 +4089,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         }),
     ));
     // A wardrobe on its plinth.
-    families.push((
+    objects.push((
         w(msg!("Wardrobe")),
         json!({
             "category": "casework",
@@ -4105,7 +4103,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
     ));
     // A base cabinet: its plinth, set back for toes; its carcass; its worktop over the front.
     let worktop = w(msg!("Worktop"));
-    families.push((
+    objects.push((
         w(msg!("Base Cabinet")),
         json!({
             "category": "casework",
@@ -4119,7 +4117,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         }),
     ));
     // A WC: its cistern against the wall, its bowl.
-    families.push((
+    objects.push((
         w(msg!("WC")),
         json!({
             "category": "plumbing",
@@ -4138,7 +4136,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
         }),
     ));
     // A washbasin on its pedestal.
-    families.push((
+    objects.push((
         w(msg!("Washbasin")),
         json!({
             "category": "plumbing",
@@ -4159,7 +4157,7 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
     // A bathtub along a wall: its bottom, and its four sides round the tub.
     let rim = height.clone();
     let inner = format!("-({width}) + 60");
-    families.push((
+    objects.push((
         w(msg!("Bathtub")),
         json!({
             "category": "plumbing",
@@ -4181,8 +4179,8 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
             ]
         }),
     ));
-    families.extend(hosted_library(language));
-    families.extend(crate::fixtures::library(language));
+    objects.extend(hosted_library(language));
+    objects.extend(crate::fixtures::library(language));
     // The distributed objects have language-independent field keys. Only resource
     // references need translating to the project's material catalogue.
     for source in [
@@ -4193,9 +4191,9 @@ pub fn library(language: crate::language::Language) -> BTreeMap<String, ObjectDe
     ] {
         let Ok(mut def) = crate::files::bundled_object(source, language) else { continue };
         let Some(Value::String(name)) = def.as_object_mut().and_then(|obj| obj.remove("name")) else { continue };
-        families.push((name, def));
+        objects.push((name, def));
     }
-    families
+    objects
         .into_iter()
         .filter_map(|(name, v)| {
             let mut f: ObjectDefinition = serde_json::from_value(v).ok()?;
@@ -4793,7 +4791,7 @@ mod tests {
 
     #[test]
     fn long_formulas_and_long_chains_of_them_never_exhaust_the_stack() {
-        // A flat sum of many terms reads; parameters each taking the next, deeper than any family
+        // A flat sum of many terms reads; parameters each taking the next, deeper than any object
         // needs, are refused, and neither runs a small stack dry.
         let worked = std::thread::Builder::new()
             .stack_size(256 * 1024)
@@ -4821,14 +4819,14 @@ mod tests {
     }
 
     #[test]
-    fn a_family_too_big_to_build_is_refused() {
+    fn an_object_too_big_to_build_is_refused() {
         let ring = |n: usize| -> Vec<Value> {
             (0..n).map(|k| (k as f64 * std::f64::consts::TAU / n as f64).sin_cos()).map(|(s, c)| json!([100.0 * c, 100.0 * s])).collect()
         };
         let f: ObjectDefinition =
             serde_json::from_value(json!({"types": {"A": {}}, "forms": [{"profile": ring(sketch::MAX_SKETCH + 1), "to": 10}]})).unwrap();
         assert!(f.check(&|_| true).unwrap_err().contains("more than"));
-        // Many types, each building a little: past what one family may build, refused.
+        // Many types, each building a little: past what one object may build, refused.
         let types: serde_json::Map<String, Value> = (0..MAX_TYPES).map(|k| (format!("T{k}"), json!({}))).collect();
         let form = json!({"profile": ring(MAX_PROFILE), "to": 10});
         let f: ObjectDefinition = serde_json::from_value(json!({"types": types, "forms": [form, form]})).unwrap();
@@ -4885,7 +4883,7 @@ mod tests {
         assert!(flat.pieces(&flat.values("Small", &BTreeMap::new()).unwrap()).unwrap_err().contains("form 1"));
     }
 
-    /// The pieces of a family of `forms`, its one type built.
+    /// The pieces of an object of `forms`, its one type built.
     fn built(forms: Value) -> Result<Vec<Piece>, String> {
         let f: ObjectDefinition =
             serde_json::from_value(json!({"types": {"A": {}}, "parameters": [{"name": "R", "value": 300}], "forms": forms}))
@@ -5043,7 +5041,7 @@ mod tests {
         let pieces = pieces.unwrap();
         assert!(volume(&pieces[0].tris) > 0.0 && took.as_secs_f64() < 10.0, "{took:?}: a hang, not a slow machine");
     }
-    /// A one-type lighting family holding `connectors`.
+    /// A one-type lighting object holding `connectors`.
     fn lamp(connectors: Value) -> ObjectDefinition {
         serde_json::from_value(json!({
             "category": "lighting",
@@ -5060,7 +5058,7 @@ mod tests {
     }
 
     #[test]
-    fn a_family_holds_connectors_and_a_connector_reads_its_load_from_the_type() {
+    fn an_object_holds_connectors_and_a_connector_reads_its_load_from_the_type() {
         let f = lamp(json!([power()]));
         assert_eq!(f.check(&|_| true), Ok(()));
         for (t, load) in [("9 W", 9.0), ("18 W", 18.0)] {
@@ -5070,13 +5068,13 @@ mod tests {
             assert_eq!((c[0].voltage, c[0].load_va, c[0].power_factor), (127.0, load, 0.9));
             assert_eq!((c[0].load_va_by_phase.clone(), c[0].classification.as_str()), (vec![load], "lighting"));
         }
-        // Written back as it was read, so a loaded family file keeps them.
+        // Written back as it was read, so a loaded object file keeps them.
         let back: ObjectDefinition = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
         assert_eq!(back, f);
     }
 
     #[test]
-    fn a_family_without_connectors_is_as_it_was() {
+    fn an_object_without_connectors_is_as_it_was() {
         let f: ObjectDefinition = serde_json::from_value(json!({"types": {"A": {}}})).unwrap();
         assert!(f.connectors.is_empty());
         assert_eq!(f.check(&|_| true), Ok(()));

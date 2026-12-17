@@ -36,14 +36,14 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
 }
 
 /// `options` as Open offers them: `.rvt` among the extensions when this build reads Revit files (a window with no reader says why when it
-/// is given one), and a filter of families, which open in a document of their own.
+/// is given one), and a filter of objects, which open in a document of their own.
 pub fn for_open(mut options: FileDialogOptions) -> FileDialogOptions {
     if cfg!(feature = "rvt") {
         for (_, extensions) in &mut options.filters {
             extensions.push("rvt".to_string());
         }
     }
-    options.filter(t("OpenArchiStudio object"), &[openarchistudio_core::files::FAMILY])
+    options.filter(t("OpenArchiStudio object"), &[openarchistudio_core::files::OBJECT])
 }
 
 #[cfg(test)]

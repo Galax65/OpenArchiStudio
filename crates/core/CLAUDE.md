@@ -42,13 +42,13 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
   `visit_refs!` (`Element::refs_mut`), and new code finds elements by either (`Key`, `Model::same`, `Model::guid`). A command
   takes an element by id or GUID: `Guid` reads a number as the id it names, `Model::resolve` swaps it for the GUID after the
   command, and `Model::check` refuses one left over.
-- **The library** (`library.rs`): each type, material, picture, family, parameter, view filter and template, phase, phase
+- **The library** (`library.rs`): each type, material, picture, object, parameter, view filter and template, phase, phase
   filter, option set and option is an `Entry` of `Model::library`, its id counting down from `LAST_ID` (999999) in the same id
   space. Code names entries as it always has; a file holds their GUIDs (`Model::to_json`, `names_from_file`). A new name
   reference goes in `Element::lib_refs_mut` or `Model::lib_refs_mut`; a new kind of entry in `Kind` and `library_names` (and
   `copy_definition` for Insert from File); a new rename calls `Library::renamed`. `Model::sync_library` (after every command)
-  gives new entries theirs. A family's types and parameters are entries (`family: name`), so a component's type and instance
-  values are GUIDs in a file; inside a family, its parts name its parameters as its formulas do.
+  gives new entries theirs. An object's types and parameters are entries (`object: name`), so a component's type and instance
+  values are GUIDs in a file; inside an object, its parts name its parameters as its formulas do.
 - **Parts** hold their own `id` and `guid` (`Layer`, `Form`, `Symbol`; the `HasPart` trait, listed in `Library::parts` by
   `parts_now`). An edit that gives a list again keeps them by place (`keep_parts`); the sync gives new ones (and a copy, which
   holds another's, its own; the one that held it before keeps it). A new kind of part implements `HasPart` and goes in
@@ -64,7 +64,7 @@ changes. A copy is a new element: a new id and a new GUID. IFC writes the GUID a
 | Schedules and project parameters | [schedules](../../docs/areas/schedules.md), [parameters](../../docs/areas/parameters.md) |
 | Phases and design options | [phasing](../../docs/areas/phasing.md) |
 | Masses and what they make | [masses](../../docs/areas/massing.md) |
-| Families, forms, materials, textures, paint, favorites | [families](../../docs/areas/objects.md) |
+| Objects, forms, materials, textures, paint, favorites | [objects](../../docs/areas/objects.md) |
 | Beams, columns, footings, pipes, conduits, fixtures | [structure and MEP](../../docs/areas/structure-and-mep.md), [disciplines](../../docs/disciplines.md) |
 | Concrete, formwork and steel of a member, bar marks, the steel list, the cut plan, material takeoffs | [quantities](../../docs/areas/quantities.md) |
 | A reinforced member's detail drawing (beam, column, footing, floor): sets of bars, tags, sections | [rebar detail](../../docs/areas/rebar-detail.md) |
@@ -135,7 +135,7 @@ tower: compare two sizes, as below.
 
 ## Shared geometry definitions
 
-`Model::types`, `materials` and `families` use `shared::Shared`: ordinary reads and mutable map/type access work through
+`Model::types`, `materials` and `objects` use `shared::Shared`: ordinary reads and mutable map/type access work through
 `Deref`/`DerefMut`; assigning a newly constructed plain value uses `.into()`. Cloning a model shares these definitions.
 A retained allocation identity detaches on mutable access, so a derived geometry key can detect library-only edits,
 including edits made directly to a mutable model. `Shared` serializes transparently; it introduces no file-format field.
@@ -145,7 +145,7 @@ an `Arc<Model>` or whole old library maps. Cached level/model extents also check
 using names and numeric metadata, retaining none of their entities/points. Authoritative model snapshots still
 share definition ownership.
 
-The cache regression target is `crates/core/tests/spatial_cache.rs`. It covers direct type/family edits, shared snapshot
+The cache regression target is `crates/core/tests/spatial_cache.rs`. It covers direct type/object edits, shared snapshot
 isolation, undo/redo branches and serialization compatibility. Persistent geometry fragments and their byte-budgeted
 eviction remain separate work; a correct reusable-work key alone does not complete spatial-plan piece 6.
 
@@ -160,13 +160,13 @@ compared with its retained full-scan implementation in unit tests; avoid mutable
 `bounds::BoundsCache` offers lazy column/footing, straight-run and supported component bounds under a configurable
 byte budget (16 MiB by default), including conservative tree-root/node charges. It checks the requested element,
 its levels and used type dimensions without holding a model snapshot or old library data. Components also check
-a weak family-map identity and their own adaptive frames; narrowing this to individual family definitions is pending.
-An adaptive family has no envelope (`Family::conservative_bounds` is unknown): a component of one is boxed by what
-its points make it build. `Family::conservative_bounds`
+a weak object-map identity and their own adaptive frames; narrowing this to individual object definitions is pending.
+An adaptive object has no envelope (`ObjectDefinition::conservative_bounds` is unknown): a component of one is boxed by what
+its points make it build. `ObjectDefinition::conservative_bounds`
 handles swept profiles and imported meshes without triangulation. Voids and revolved forms currently return unknown.
 `Unknown` means a query must retain the object; only `Empty` means the id is absent. These conservative boxes must
 not replace exact framing extrema. Hosted geometry, spatial discovery and renderer integration remain further work.
-Tests compare bounds with fresh solid/family vertices, including mirrored and rotated instance placement.
+Tests compare bounds with fresh solid/object vertices, including mirrored and rotated instance placement.
 
 `render::SectionCache` is an optional, bounded first fragment cache (128 MiB by default, which the tower's 1.56 GB of
 fragments overflows until it thrashes; nothing uses it yet, for the reasons in `docs/spatial-core-review.md`). It retains isolated
@@ -178,7 +178,7 @@ use the full path. Desktop adoption and the complete spatial dependency contract
 is `tests/primitive_fragments.rs`, with fresh pixels, picking, faces, coverage and overlays as the oracle.
 
 `SectionWork::new_deferred[_cancellable]` is a separate opt-in core path: supported components begin with form
-envelopes, and fitting/datum queries resolve only extrema that can affect an exact endpoint. Unsupported families
+envelopes, and fitting/datum queries resolve only extrema that can affect an exact endpoint. Unsupported objects
 keep full preparation. `new` remains the full oracle. `preparation_stats()` counts deferred/resolved extrema,
 independently of visible mesh generation. `tests/component_preparation.rs` compares exact framing, datum ends,
 pixels, picking, face names and coverage, including tower views. Lazy fitting, datum and extent queries are cancellable

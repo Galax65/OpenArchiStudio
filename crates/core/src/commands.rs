@@ -154,7 +154,7 @@ pub static ALL: &[Command] = &[
         "pick_new_host",
         ui_msg!("Pick New Host"),
         &[],
-        "{id, wall, offset} move one existing door/window to another ordinary straight wall, by id or GUID; offset is its insertion point in mm from the target wall's start (the opening centre for a default family origin). Keeps identity, mark, family/type, instance parameters, sill and hand/facing relative to the target wall's interior/exterior faces. Walls must share a level and base elevation. Pinned openings, curved/slanted/profiled/curtain hosts and group contexts are refused. One undo step; invalid fit changes nothing",
+        "{id, wall, offset} move one existing door/window to another ordinary straight wall, by id or GUID; offset is its insertion point in mm from the target wall's start (the opening centre for a default object origin). Keeps identity, mark, object/type, instance parameters, sill and hand/facing relative to the target wall's interior/exterior faces. Walls must share a level and base elevation. Pinned openings, curved/slanted/profiled/curtain hosts and group contexts are refused. One undo step; invalid fit changes nothing",
         pick_new_host,
     ),
     other(
@@ -260,7 +260,7 @@ pub static ALL: &[Command] = &[
          Each keeps its id unless this project has that id, and its GUID \
          unless this project has that GUID: then it's a copy, with a GUID of its own (the same file inserted into itself is \
          copied whole). What they point at among themselves follows them. A name or a number taken here gets ` 2`, ` 3`…; \
-         types, families, materials and parameters this project hasn't come by name, and so do the line styles (with their line \
+         types, objects, materials and parameters this project hasn't come by name, and so do the line styles (with their line \
          patterns), fill patterns, filled region types and detail groups a detail line, a filled region or a group uses. Returns `ids` {there: here}, \
          `copies`, `library`, `left_out`",
         insert_from,
@@ -320,7 +320,7 @@ pub static ALL: &[Command] = &[
          Asset Manager lists it: a list for each kind (`kind` answers its own alone), a row each with its `name`, library `id` \
          and `guid`, `uses` and `used_by`, where it is used: `{kind: element, id, category}` (a detail line its style, a face \
          painted its material, a filled region its type), `{kind: type, category, name, what}` (a wall type's layer, a pipe \
-         type's material), or `{kind, name}` of a family, a material (its picture and fill patterns), a fill_type (its \
+         type's material), or `{kind, name}` of an object, a material (its picture and fill patterns), a fill_type (its \
          patterns), a line_style (its pattern), a grid_type, a view_template, a group (a member of its type) or a \
          phase_override. A picture has its `size`, px, and `label`, the name it came in with. It changes nothing",
         assets,
@@ -528,14 +528,14 @@ pub static ALL: &[Command] = &[
         "import_mesh",
         ui_msg!("Import Mesh"),
         &[],
-        "{path, name?, level?, at?: [x, y], units?, up?} uses `name` for otherwise unnamed families and brings in the 3D objects of an OBJ (with the MTL library it names) or a glTF \
+        "{path, name?, level?, at?: [x, y], units?, up?} uses `name` for otherwise unnamed objects and brings in the 3D objects of an OBJ (with the MTL library it names) or a glTF \
          2.0 (`.gltf` with its buffers, or `.glb`): each object of the file (an OBJ's `o` or `g`, a glTF's node with a mesh) a \
-         Generic Model family of its name, made of its triangles grouped by material, and placed where the file has it, on \
+         Generic Model object of its name, made of its triangles grouped by material, and placed where the file has it, on \
          `level` (the lowest by default) with the file's origin on `at` (the project's origin unless given). `units` of an \
          OBJ: mm, cm, m (the default), in or ft; `up`, the axis its file stands on: y (the default, as most programs write \
          OBJ) or z. A glTF is in metres with y up, as its specification says. The file's materials come in with their \
-         colours and opacity, where the project has none of their name. Returns `components` and `families` made and what was \
-         `left_out` (lines and points, textures, a compressed mesh, an object past what a family may hold)",
+         colours and opacity, where the project has none of their name. Returns `components` and `objects` made and what was \
+         `left_out` (lines and points, textures, a compressed mesh, an object past what an object may hold)",
         import_mesh,
         Files::Read,
     ),
@@ -544,9 +544,9 @@ pub static ALL: &[Command] = &[
         ui_msg!("Reload 3D Model"),
         &[],
         "{path, from?} reads the 3D model `path` again (an OBJ or glTF brought in by `import_mesh`, its path as `links` lists it \
-         under `models`), or with `from` another file in its place (Reload From): each family made from it has its forms \
+         under `models`), or with `from` another file in its place (Reload From): each object made from it has its forms \
          rebuilt from the object of its name, about the point it stood on, so its components stay where they are and show what \
-         the file holds now. Returns `path`, `reloaded` (the families) and `missing` (those whose object the file no longer has, \
+         the file holds now. Returns `path`, `reloaded` (the objects) and `missing` (those whose object the file no longer has, \
          left as they were)",
         reload_mesh,
         Files::Read,
@@ -1745,7 +1745,7 @@ pub static ALL: &[Command] = &[
          south), or its start or end cap (west or east); a round column has only its two centre lines (radial: its edge); \
          a grid's line; a straight detail line, or its start or end (radial: a circle or an arc of one); a component's \
          reference planes that stand upright and are a reference, where it stands: its centre line along it (the default, \
-         its family's Center (Front/Back)), `across` (Center (Left/Right)), or any other plane of its family by its GUID, \
+         its object's Center (Front/Back)), `across` (Center (Left/Right)), or any other plane of its object by its GUID, \
          `face: {plane: GUID}`. A linked model's element too: `{id, face?, link}`, `id` its GUID in the linked file and \
          `link` the link, or the id the views give it (from 100000000 up), which the dimension keeps as those; it is measured \
          where the link stands and follows it, is never locked or kept equal, and stays, undrawn, while the link isn't \
@@ -1849,7 +1849,7 @@ pub static ALL: &[Command] = &[
          (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
          (where it isn't installed, Liberation Sans, Arimo, Helvetica or the like stands in, else IBM Plex Sans), and a font a \
          file names that this system hasn't is stood in for likewise. Its capitals' height on paper (`size`, mm, 2.5 for a new \
-         one), bold, italic and underlined or not (a family's own bold and italic faces where it has them), `width_factor` (1: \
+         one), bold, italic and underlined or not (an object's own bold and italic faces where it has them), `width_factor` (1: \
          as the font draws it), its colour (\"#rrggbb\" or [r, g, b], black unless told), and whether a border is drawn round \
          its notes, `border_offset` mm on paper out from their text (where a leader starts too; 1), in pen `border_pen` (0 to \
          16; 1). A new one starts as `like` says, or as 2.5mm Arial. A project starts with 2.5mm, 3.5mm and 5mm. `rename` \
@@ -1914,7 +1914,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Grid Types"),
         &[],
         "{name?, like?, rename?, delete?: true, …values} a grid type of the project's, as Revit's type parameters: `symbol` \
-         bubble|annotation_family|none and `heading` {family?, type?, offset?, params?, bindings?}; Graphics: `line_pattern` (a \
+         bubble|annotation_object|none and `heading` {object?: {name, variant?, offset?, values?, bindings?}}; Graphics: `line_pattern` (a \
          line pattern of the project's, mm on paper; null, a solid line), `line_pen` (0 to 16; 4), `color` \
          (\"#rrggbb\" or [r, g, b]; #3c6496). Text: `font` (as text types take; Arial), `text_size` (2.5 mm), `bold`, \
          `italic`, `underline`, `width_factor` (1). A new one starts as `like` says, else as the default. A project starts with \
@@ -1983,9 +1983,9 @@ pub static ALL: &[Command] = &[
         &[],
         "{name?, like?, rename?, delete?: true, …values} a spot elevation type of the project's: `units` (mm, cm, m, in, ft, \
          ft-in; null for the project's), `decimals` (0 to 6; null for the project's precision; not in inches or feet and \
-         inches), `symbol` none|triangle|rectangle|annotation_family (rectangle puts the label in a rectangular frame, as \
-         Ukrainian drawings mark a level; annotation_family uses `heading.family`), `symbol_size` (5), `heading` \
-         {family?, type?, offset?, params?, bindings?, text_offset?, \
+         inches), `symbol` none|triangle|rectangle|annotation_object (rectangle puts the label in a rectangular frame, as \
+         Ukrainian drawings mark a level; annotation_object uses `heading.object`), `symbol_size` (5), `heading` \
+         {object?: {name, variant?, offset?, values?, bindings?}, text_offset?, \
          label?}, and its text's `font` (OpenArchiStudio Lettering), `text_size` (2.0), `bold`, `italic`, `underline`, \
          `width_factor` (1) and `text_color`. A new one starts as `like` says, else as the default. A \
          project starts with `Spot Elevation`. `rename` renames it, its spot elevations following; `delete` takes it away \
@@ -1999,7 +1999,7 @@ pub static ALL: &[Command] = &[
         &[],
         "{name?, like?, rename?, delete?: true, …values} a level type of the project's: `units` (mm, cm, m, in, ft, ft-in; \
          null for the project's), `decimals` (0 to 6; null for the project's precision; not in inches or feet and inches), \
-         `show_name` (true), `symbol` none|triangle|circle|annotation_family, `symbol_size` (5), `heading` {family?, type?, offset?, \
+         `show_name` (true), `symbol` none|triangle|circle|annotation_object, `symbol_size` (5), `heading` {object?, type?, offset?, \
          params?, bindings?, text_offset?, label?}, and its text's `font` (OpenArchiStudio Lettering), `text_size` (2.0), \
          `bold`, `italic`, `underline`, `width_factor` (1) and `text_color`. A new one starts as `like` says, else as \
          the default. A project starts with `Level Head`. `rename` renames it, its levels following; `delete` takes it away \
@@ -2012,9 +2012,9 @@ pub static ALL: &[Command] = &[
         ui_msg!("Section Types"),
         &[],
         "{name?, like?, rename?, delete?: true, …values} a section type of the project's: `start_marker` \
-         flag|tick|annotation_family|none, `end_marker` flag|tick|annotation_family|none, `start_family` and \
-         `end_family` {family, type?, offset?, params?, bindings?} when that end is annotation_family, `heading` \
-         {family?, type?, offset?, params?, bindings?, text_offset?, label?}, `numbering` {mode manual|auto, style \
+         flag|tick|annotation_object|none, `end_marker` flag|tick|annotation_object|none, `start_object` and \
+         `end_object` {name, variant?, offset?, values?, bindings?} when that end is annotation_object, `heading` \
+         {object?: {name, variant?, offset?, values?, bindings?}, text_offset?, label?}, `numbering` {mode manual|auto, style \
          arabic|cyrillic_upper, next?, prefix?, suffix?, separator?, exclude?}, and \
          its text's `font` (OpenArchiStudio Lettering), `text_size`, `bold`, `italic`, `underline`, `width_factor` and \
          `text_color`. A new one starts as `like` says, else as the default. A project starts with `Section Head`. \
@@ -2028,7 +2028,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Elevation Types"),
         &[],
         "{name?, like?, rename?, delete?: true, …values} an elevation type of the project's: `marker` \
-         circle_flag|arrow|annotation_family|none, `heading` {family?, type?, offset?, params?, bindings?, text_offset?, \
+         circle_flag|arrow|annotation_object|none, `heading` {object?: {name, variant?, offset?, values?, bindings?}, text_offset?, \
          label?}, `numbering` {mode manual|auto, \
          style arabic|cyrillic_upper, next?, prefix?, suffix?, separator?, exclude?}, and its text's `font` (OpenArchiStudio \
          Lettering), `text_size`, `bold`, `italic`, `underline`, `width_factor` and `text_color`. A new one starts as \
@@ -2090,34 +2090,34 @@ pub static ALL: &[Command] = &[
         ui_msg!("Sheet"),
         &[],
         "{number?, name?, size?: ISO A0–A4|ISO B1–B4|ARCH A–E|ARCH E1–E3|ANSI A–E|SUPER B|width x height in mm, \
-         orientation?: landscape|portrait, title_block?, params?} a sheet, with a title block family placed on it at its \
-         paper's origin, as Revit's: `title_block` \"Family: Type\" (or the family's name), the project's first title block \
-         family without one (the Default Title Block, made from the standard, when it has none), or \"none\" (or false) for \
+         orientation?: landscape|portrait, title_block?, params?} a sheet, with a title block object placed on it at its \
+         paper's origin, as Revit's: `title_block` \"Object: Type\" (or the object's name), the project's first title block \
+         object without one (the Default Title Block, made from the standard, when it has none), or \"none\" (or false) for \
          none at all. Its paper is the title block type's Sheet Width and Sheet Height: `size` and `orientation` pick the \
-         family's type of that paper (the standard's by default), and make one (Revit's New Size) when it has none. A sheet \
+         object's type of that paper (the standard's by default), and make one (Revit's New Size) when it has none. A sheet \
          with no title block is on paper of its own `size` and `orientation` (A3 landscape by default): named sizes \
          landscape, custom ones as given, 20 to 10000 mm a side; `portrait` swaps the paper's width and height and keeps \
          the views where they are. `params` are its values of the project parameters for sheets, which its title block's \
          labels of them letter (`modify` changes them later). Numbers run A101, A102…. Returns {id, number, title_block: \
-         \"Family: Type\" or null}",
+         \"Object: Type\" or null}",
         new_sheet,
     ),
     edit_files(
         "title_block",
         ui_msg!("Title Block"),
         &["TB"],
-        "{sheet?, type?, name?, starter?, path?, units?: auto|mm|cm|m|in|ft, sizes?} title blocks, as Revit's: families of the \
+        "{sheet?, type?, name?, starter?, path?, units?: auto|mm|cm|m|in|ft, sizes?} title blocks, as Revit's: objects of the \
          `title_block` category (`object` makes and edits one in full). With `sheet` (an id or a number), puts the title block \
-         `type` (\"Family: Type\", or a family's name for its type of the standard's paper, else its first) on that sheet at \
+         `type` (\"Object: Type\", or an object's name for its type of the standard's paper, else its first) on that sheet at \
          its paper's origin, in place of the one it has, or with `type` \"none\" takes it off; the sheet's paper is the \
-         type's. With `name`, makes a title block family of that name from a `starter` (a ready-made one: ISO 7200, ASME \
+         type's. With `name`, makes a title block object of that name from a `starter` (a ready-made one: ISO 7200, ASME \
          Y14.1 and NBR 16752 each for small papers and large ones, its labels in the project's language), from a DXF `path` \
          (or a DWG, which the desktop and the command line read as DXF) drawn at full size on paper, in `units` (auto: the \
          file's own, else mm): its lines, arcs, circles and polylines as lines, its solid hatches as fills and its texts as \
          labels, or the built-in box; what it draws stands in the bottom right corner inside the standard's border, and a \
          `{KEY}` its texts name becomes a label of a parameter of that name, or of the built-in one it is (SHEET_NUMBER is \
          Sheet Number). `sizes` [\"A3\", \"A1\", …] are its types' papers (A3 without). Without either, the project's title \
-         block families and their types' papers, the built-in parameters every title block's labels read (Sheet Number, Sheet \
+         block objects and their types' papers, the built-in parameters every title block's labels read (Sheet Number, Sheet \
          Name, Scale, Project Name, Client Name, …), which a sheet and the project's information fill in, and the starters",
         title_block,
         // The DXF or DWG `path` names, when it names one.
@@ -2217,7 +2217,7 @@ pub static ALL: &[Command] = &[
         &[],
         "{view, detail?: coarse | medium | fine} how much a plan, a section or an elevation draws of what it cuts: coarse, one \
          poché and openings as their gaps; medium, compound layers with the lines between them and an opening's leaf, swing and \
-         glass; fine (the default), the layers' patterns and a floor's surface pattern too. A family's forms and symbols with \
+         glass; fine (the default), the layers' patterns and a floor's surface pattern too. An object's forms and symbols with \
          Visibility Settings (`object` `visibility`) are drawn only at the levels they tick, in every view. A 3D view (`{3D}` \
          for the default one, made when its level first changes) has a detail level too, which only those settings read. \
          Without `detail` it only says what the view has",
@@ -2574,7 +2574,7 @@ pub static ALL: &[Command] = &[
         "classification_brief",
         ui_msg!("Classification Brief"),
         "{tables?: [names], rows?: unclassified|all, elements?: [ids], candidates?: 60, files?: true} what an AI agent is handed to \
-         classify the project: one row per type (per element for a table of each element's) with its category, family, type, \
+         classify the project: one row per type (per element for a table of each element's) with its category, object, type, \
          materials, levels, hosts, sizes and count, and for each table and category the codes most like them; its instructions and \
          the JSON Schema of the answer. Read the answer back with `classification_answer`, then write it with `classify`",
         crate::classification::brief_command,
@@ -2629,19 +2629,19 @@ pub static ALL: &[Command] = &[
         "symbol_set",
         ui_msg!("Load Symbol Set"),
         &[],
-        "{set: iec60617, names?: en|nl|fr} loads a set of families drawn as plan symbols: `iec60617` (`arei`, its old name, \
+        "{set: iec60617, names?: en|nl|fr} loads a set of objects drawn as plan symbols: `iec60617` (`arei`, its old name, \
          still works) is IEC 60617's graphical symbols as the Belgian AREI/RGIE prints them (Table 2.23: switches, sockets, \
-         light points, appliances, sources, domotics, protection), 54 families, switches in the switch category, sockets in \
+         light points, appliances, sources, domotics, protection), 54 objects, switches in the switch category, sockets in \
          outlet, luminaires in lighting and the rest generic. Switch, Push button, Socket, Heater and Water heater are \
          parametric, their variants types; the others have one type `Standard`. The socket and the large appliances \
          (washing machine, tumble dryer, dishwasher, refrigerator, freezer) have 3D forms and a power connector; the rest are \
-         symbols only. Every family has instance parameters `Circuit` (text) and `Show Circuit` (yes/no), a label beside the \
+         symbols only. Every object has instance parameters `Circuit` (text) and `Show Circuit` (yes/no), a label beside the \
          symbol, and `Label Position` (0 right, 1 above, 2 left, 3 below), and `Symbol Offset X` and `Symbol Offset Y` (mm, \
          0), which move the plan symbol and its labels off the component's point in its own axes (x along it, y to its left, \
          flipped when mirrored) while its 3D forms, connectors and point stay; switches also `Circuit 2` and `Show Circuit 2`; \
          appliances drawn with a lead have `Lead` (0 none, 1 left, 2 right, 3 up, 4 down). `names` is the language of their \
          names, English, Dutch or French as the source prints them; as given none, French in a French project, Dutch in a \
-         Dutch one and English otherwise. A family the project has by that name stays as it is, so loading twice changes \
+         Dutch one and English otherwise. An object the project has by that name stays as it is, so loading twice changes \
          nothing; the reply lists `loaded` and `kept`. Place them as components",
         symbol_set,
     ),
@@ -2712,7 +2712,7 @@ pub static ALL: &[Command] = &[
         "match_properties",
         ui_msg!("Match Properties"),
         &["MA"],
-        "{from: id, ids: [id,…]} gives the elements in `ids` the type of `from` (and, for components, its family), as Revit's Match \
+        "{from: id, ids: [id,…]} gives the elements in `ids` the type of `from` (and, for components, its object), as Revit's Match \
          Properties does; only elements of `from`'s category take it, the rest come back in `skipped`. Returns {modified, skipped}",
         match_properties,
     ),
@@ -2869,13 +2869,13 @@ pub static ALL: &[Command] = &[
         "{ids: [id,…], about: [x, y], factor} makes annotation, CAD drawings, images and PDFs `factor` times their size \
          about `about`, which stays, in the terms they're drawn in (a plan's x and y; a section's or an elevation's along \
          and up). Detail lines and filled regions (their arcs' and circles' radii too), a repeating detail's path, a \
-         dimension's line, a CAD import's units and an image's or a PDF's width; patterns and what a type or a family draws \
+         dimension's line, a CAD import's units and an image's or a PDF's width; patterns and what a type or an object draws \
          keep their size. Model elements are scaled in plan, about `about` in plan, so a floor plan grows or shrinks \
          whole; their heights and levels stay. Walls (joined ones stay joined), grids, reference planes, room \
          separators, property lines, beams, pipes and the other runs, and floors, ceilings, roofs, shafts, toposolids and \
-         masses by their outlines and sketches, `factor` times as big; rooms where their points go. Families, columns \
+         masses by their outlines and sketches, `factor` times as big; rooms where their points go. Objects, columns \
          and footings go where their points go and keep their size; doors and windows go along their walls, selected \
-         with them, as far along as the walls grow, and families on a wall's side too; stairs and ramps move whole, \
+         with them, as far along as the walls grow, and objects on a wall's side too; stairs and ramps move whole, \
          their railings with them; sections' and elevations' lines are scaled as grids are. Text, tags, spot \
          dimensions, groups, levels, rebar, links and viewports are left out, each with why; with nothing left to scale it is refused. `factor` is from 0.001 to 1000. Returns {scaled, \
          left_out: [{id, why}]}",
@@ -3423,9 +3423,9 @@ pub static ALL: &[Command] = &[
          {left, top, right, bottom, title_width, title_height, folding_marks}), `line_weights`, `object_styles`, `dimension_style`, \
          `dimension_type_name`, `dimension_type` (every setting of a project dimension type), `level_heads`, \
          `level_type_name`, `spot_elevations`, `spot_type_name`, `section_types`, `section_type_name`, `elevation_types`, \
-         `elevation_type_name`, `text_types`, `text_type_name`, `annotation_families`, `title_block_name` and `title_block` \
+         `elevation_type_name`, `text_types`, `text_type_name`, `annotation_objects`, `title_block_name` and `title_block` \
          (a title block's width, height, font, lines, texts and fields). A new one names its dimension, level head, spot \
-         elevation, section, elevation, text types, annotation families and title block after itself (… – Standard, \
+         elevation, section, elevation, text types, annotation objects and title block after itself (… – Standard, \
          … – Level Head, … – Spot Elevation, … – Section, … – Elevation, … – Text 2.5, … – Section Head, … – Title Block). `from_project: true` starts it with the project's current pens, \
          object styles and types, \
          so switching to it changes no drawing. `set: true` makes it the project's standard and applies it. `rename` renames it, \
@@ -3738,7 +3738,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Inspect"),
         "{brief?} levels, element counts, types, warnings and undo history, and how the project measures room areas \
          (`room_area`, `room_area_code`, `room_area_agrees`); with `brief` the library is its size only (`library`), not its \
-         types, materials, families, parameters and images, which is most of the answer",
+         types, materials, objects, parameters and images, which is most of the answer",
         inspect,
     ),
     other_files(
@@ -3773,13 +3773,13 @@ pub static ALL: &[Command] = &[
          Schedule: a row for each element of \
          `categories` ([\"walls\", \"doors\"…]; none, every built one but rooms, levels, masses and sheets), with the fields they share \
          (Category, Object, Type, Level, Count, Width, Height, Length, Thickness, Area: a wall's length by its height, a door's \
-         width by its height; Material: its type's structure layer's, a run's type's, a family's), each empty where its \
+         width by its height; Material: its type's structure layer's, a run's type's, an object's), each empty where its \
          category has none; `category` \
          alone reads its own (Room Schedule, Door Schedule, Window Schedule, Wall Schedule, Floor Schedule, Level Schedule, \
          Sheet List, each the project's once changed). `fields`: its columns, in order, each a field's name (`available` lists them: its \
-         category's own, Count, project parameters, a component's family's parameters) or {name, formula?, kind?: \
+         category's own, Count, project parameters, a component's object's parameters) or {name, formula?, kind?: \
          number|length|area|yesno, heading?, total?}; with a formula, a calculated field worked out from the row's other \
-         fields as a family's formulas are (lengths in mm, areas in m²; `Area * 120`); `total` sums it in a totals row. \
+         fields as an object's formulas are (lengths in mm, areas in m²; `Area * 120`); `total` sums it in a totals row. \
          `filters`: [{field, op: equals|not-equals|greater|greater-or-equal|less|less-or-equal|contains|not-contains|\
          begins-with|not-begins-with|ends-with|not-ends-with|has-value|has-no-value, value}, …], the elements all of them \
          keep (text in any case, numbers as the schedule shows them, an unset yes or no as no). `sort`: [field or {field, descending?}, …], in turn (its first column unless it says; Phase Created \
@@ -3816,7 +3816,7 @@ pub static ALL: &[Command] = &[
          see-through solid. Subcategories are hidden and shown as categories are, and go with their category: under rooms, `roomreference` (the \
          cross at each room's point, hidden unless shown, as Revit's Rooms > Reference) and `roomseparator` (room separation \
          lines); under doors and windows, `dooropening` and `windowopening` (a door's swing, a window's opening lines: the \
-         family symbols that name the subcategory `Opening`); under walls, `framing` (a framed wall's studs, plates and \
+         object symbols that name the subcategory `Opening`); under walls, `framing` (a framed wall's studs, plates and \
          headers: hidden, its structure layer is drawn whole, as an unframed wall's) and `wallstructure`, `wallsubstrate`, \
          `wallthermal`, `wallmembrane`, `wallfinish` (a compound wall's layers of that function: hidden, plans, sections, \
          elevations and 3D draw the wall as its other layers); under floors, `floorframing` (a framed \
@@ -4071,7 +4071,7 @@ pub static ALL: &[Command] = &[
         &[],
         concat!(
             "Two commands in one id. (1) A circuit of the model: {devices: [ids], panel: id, name?, number?, rating?, poles?, voltage?, \
-             classification?, demand_factor?, wires?} makes one: the devices (components of a family with a power connector, each in one \
+             classification?, demand_factor?, wires?} makes one: the devices (components of an object with a power connector, each in one \
              circuit) on a distribution board, behind a breaker of `rating` amperes (a standard one for the load unless given) and `poles` \
              (the devices'), at the `voltage` its board's system supplies (a voltage of the project; unset, the system's line-to-neutral \
              for one pole, line-to-line for more), `number` on the board (the next free unless given), `classification` (its devices'), \
@@ -4107,7 +4107,7 @@ pub static ALL: &[Command] = &[
          conductors of a circuit (its phases, neutral and protective conductor, of `section` mm²) times `circuits` in the same conduit \
          (1): their cross-sections by outside diameter over the conduit's inside, at most 53 % for one cable, 31 % for two, 40 % for \
          three or more. `family` (pvc-thread, pvc-solder, steel-heavy, steel-rir; pvc-thread) and `size` (its mark, e.g. 3/4\"; none: \
-         the smallest that fits). The dimensions are the makers' own from their catalogues, each family naming maker, document, page \
+         the smallest that fits). The dimensions are the makers' own from their catalogues, each object naming maker, document, page \
          and address; the inside diameter is the outside less twice the wall. The data covers the flexible 750 V PVC cable of 0.5 to \
          240 mm² only: there is no `insulation` key, and a section above 240 mm² is `pending`, never guessed. `sections_mm2` lists the \
          conductors of one circuit (`circuits` of them are in the conduit). Cable trays are not sized. It has no shortcut: Revit has no \
@@ -4354,7 +4354,7 @@ pub static ALL: &[Command] = &[
          `people` times `per_person_l`: the standard gives no litres per person, so it is the project's own assumption and the reply \
          says so. The potable volume is `days` of it (1 by default, 24 h being the least; 3 at most unless the project shows how the \
          quality is kept) and `fire_l` is kept apart and added (the project's and the fire brigade's, not the standard's). The reply \
-         has the refill flow (the day's consumption in 6 h, or 3 h with `house`, a single-family house) and checks each of one kind \
+         has the refill flow (the day's consumption in 6 h, or 3 h with `house`, a single-object house) and checks each of one kind \
          (current requirement, historical reference, engineering practice, configurable assumption): `fill_flow` (L/s) against that \
          flow, `compartments` of an elevated reservoir (2 at least, a house excepted), `smallest_l` against `peak_l` (the greatest peak \
          over a normal maintenance), `pumps` (2 independent at least) and, with `towers` of 2 or more, the spare pump. A check whose \
@@ -4431,7 +4431,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Elements"),
         "{category?, level?, field?, value?, host?, room?, bounds?: [[min x,y,z],[max x,y,z]], limit?, offset?} elements with their `id` (six digits, what commands take) and `guid` (made once, \
          never changed), fields and derived values (length, height, area_m2…; a component's `room`, the GUID of the room \
-         its family's room calculation point, else its insertion point, is in); what an element points at (its level, host, \
+         its object's room calculation point, else its insertion point, is in); what an element points at (its level, host, \
          view…) it holds by GUID. Wherever a command takes an element, its id or its GUID will do. `field` is one its category's \
          schedule has (`Type`, `Mark`, a project parameter), and `value` what it holds: text in any case, a number (mm, m² for \
          an area), yes or no, or `\"\"` for text holding none; without `value`, those holding one (a yes or no reads no when unset). \
@@ -5266,7 +5266,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
     if let Element::Wall(w) = e {
         extra.insert("room_area".into(), w.room_area.map_or(Value::Null, |a| json!(a.name())));
     }
-    // Its family's OmniClass number and title, where it has one.
+    // Its object's OmniClass number and title, where it has one.
     if let Some(o) = e.object_ref().and_then(|(f, _)| m.objects.get(f)).and_then(|f| f.omniclass.as_ref()) {
         extra.insert("omniclass".into(), json!(o));
     }
@@ -5286,19 +5286,19 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             extra.insert("code_findings".into(), json!(outside));
         }
     }
-    // Its type's and its family's GUIDs, beside their names; a framed wall's framing type's too.
+    // Its type's and its object's GUIDs, beside their names; a framed wall's framing type's too.
     e.clone().lib_refs_mut(&mut |kind, name| {
         let key = match kind {
             LibKind::Type(c) if c == "framing" => "framing_guid",
             LibKind::Type(_) => "type_guid",
-            LibKind::Object => "family_guid",
+            LibKind::Object => "object_guid",
             _ => return,
         };
         if let Some(g) = m.library.guid(kind, name) {
             extra.insert(key.into(), json!(g));
         }
     });
-    // The room a component is in, as Revit's Room parameter (`Rooms::component`: its family's room calculation point, else its
+    // The room a component is in, as Revit's Room parameter (`Rooms::component`: its object's room calculation point, else its
     // insertion point, in a room's volume): by GUID, with its number and name for schedules and tags; left out outside every room.
     if let Element::Component(c) = e
         && let Some(id) = rooms.component(c)
@@ -5357,7 +5357,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             } else if let Some(name) = m.view_name(a.view) {
                 extra.insert("view_name".into(), json!(name));
             }
-            if let Some(f) = m.objects.get(&a.family) {
+            if let Some(f) = m.objects.get(&a.object) {
                 extra.insert("scale_with_view".into(), json!(f.scale_with_view));
                 extra.insert("text_upright".into(), json!(f.text_upright));
                 extra.insert("text_rotates".into(), json!(f.text_rotates));
@@ -5458,10 +5458,10 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
                 }
                 extra.insert("level".into(), json!(w.level));
                 extra.insert("at".into(), json!(m.anchor(id)));
-                // Of a family: every parameter's value, worked out. A door or a window of a project type has none: its
+                // Of an object: every parameter's value, worked out. A door or a window of a project type has none: its
                 // Opening Area is the rectangle of its Width and Height.
                 let mut values = o
-                    .family
+                    .object
                     .as_ref()
                     .and_then(|n| m.objects.get(n))
                     .and_then(|f| f.values_in(&o.type_name, &o.params, m.thickness(w)).ok());
@@ -5483,11 +5483,11 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
         }
         // Every parameter's value, worked out, and how high it reaches over its base.
         Element::Component(cp) => {
-            if let Some(v) = m.objects.get(&cp.family).and_then(|f| f.values(&cp.type_name, &cp.params).ok()) {
+            if let Some(v) = m.objects.get(&cp.object).and_then(|f| f.values(&cp.type_name, &cp.params).ok()) {
                 extra.insert("values".into(), values_json(v));
             }
-            // What it draws and where it joins a system, as its family's connectors say for its type, placed where it
-            // stands: none for a family with none.
+            // What it draws and where it joins a system, as its object's connectors say for its type, placed where it
+            // stands: none for an object with none.
             let cs = m.component_connectors(cp);
             if !cs.is_empty() {
                 extra.insert("connectors".into(), Value::Array(cs.iter().map(connector_json).collect()));
@@ -5612,10 +5612,10 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             extra.insert("outline".into(), json!(outline.into_iter().map(micron).collect::<Vec<_>>()));
         }
         Element::Sheet(sh) => {
-            // The title block family placed on it, `Family: Type`, and its id; none, null. Its paper is the type's.
+            // The title block object placed on it, `Object: Type`, and its id; none, null. Its paper is the type's.
             match m.title_block_on(id) {
                 Some((tb, a)) => {
-                    extra.insert("title_block".into(), json!(format!("{}: {}", a.family, a.type_name)));
+                    extra.insert("title_block".into(), json!(format!("{}: {}", a.object, a.type_name)));
                     extra.insert("title_block_id".into(), json!(tb));
                     if let Ok(said) = crate::object::title_block::lettered(m, id) {
                         extra.insert("lettered".into(), json!(said));
@@ -5936,7 +5936,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
 
 // ---------- files and history ----------
 
-/// Project and family files this large or larger (a project's JSON, inflated) are refused when nothing measures memory
+/// Project and object files this large or larger (a project's JSON, inflated) are refused when nothing measures memory
 /// (`memory.rs`): about 8 GB to read. The annotated 100-storey reference tower is about 340 MB of JSON.
 const MAX_FILE: u64 = 1 << 30;
 
@@ -5956,7 +5956,7 @@ mod max_file_tests {
 
     #[test]
     fn an_ifc_file_may_be_twice_as_large_as_a_project_so_issue_264s_opens() {
-        // Issue #264: an IFC file of 282,607,463 bytes was refused as too large; a project or a family keeps its 256 MiB.
+        // Issue #264: an IFC file of 282,607,463 bytes was refused as too large; a project or an object keeps its 256 MiB.
         assert!(max_file("ifc") > 282_607_463);
         assert_eq!(max_file("ifc"), 512 << 20);
         for other in ["arch", "json", "", "ifczip", "IFC"] {
@@ -6230,7 +6230,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
             .model
             .elements
             .values()
-            .filter(|e| matches!(e, Element::Component(c) if i.model.objects.get(&c.family).is_some_and(|f| f.remembered().is_some())))
+            .filter(|e| matches!(e, Element::Component(c) if i.model.objects.get(&c.object).is_some_and(|f| f.remembered().is_some())))
             .count();
         let reply = json!({"path": path, "name": i.model.name, "format": i.schema, "elements": counts, "generic": generic,
             "skipped": i.skipped, "moved": i.moved});
@@ -6301,9 +6301,9 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     if template {
         reply["template"] = json!(true);
     }
-    // A formula saying a name its family lacks, which this OpenArchiStudio refuses a command making: the file opens, saying so.
+    // A formula saying a name its object lacks, which this OpenArchiStudio refuses a command making: the file opens, saying so.
     let mut warnings: Vec<String> = repairs;
-    warnings.extend(s.model.objects.iter().flat_map(|(n, f)| f.unknown_names().into_iter().map(move |w| format!("family `{n}`: {w}"))));
+    warnings.extend(s.model.objects.iter().flat_map(|(n, f)| f.unknown_names().into_iter().map(move |w| format!("object `{n}`: {w}"))));
     if !warnings.is_empty() {
         reply["warnings"] = json!(warnings);
     }
@@ -6413,7 +6413,7 @@ fn library(s: &mut Session, p: &Value) -> R {
         .filter(|(_, e)| name.as_ref().is_none_or(|n| e.name == *n))
         .map(|(id, e)| json!({"id": id, "guid": e.guid, "kind": e.kind, "name": e.name}))
         .collect();
-    // The parts: layers, a family's forms and symbols, each with its id and GUID.
+    // The parts: layers, an object's forms and symbols, each with its id and GUID.
     let parts: Vec<Value> = s
         .model
         .library
@@ -7136,7 +7136,7 @@ fn png_reply(c: &str, p: &Value, png: Vec<u8>, mut info: Value) -> R {
     Ok(info)
 }
 
-/// A family drawn on its own: its `type` standing in a model of its own — in a wall `wall_thickness`
+/// An object drawn on its own: its `type` standing in a model of its own — in a wall `wall_thickness`
 /// mm thick if it's a door's or a window's, on a floor of its own footprint if it isn't — and that
 /// model drawn by [`render_view`]. Nothing of this project's is touched and nothing is left in it:
 /// what a preview costs the project is nothing, no element and no undo step.
@@ -7144,21 +7144,21 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
     let c = "render";
     let query = string(c, p, "object")?.ok_or_else(|| bad(c, "`object` is required to preview a variant"))?;
     let name = s.model.library_key(&query)?.ok_or_else(|| bad(c, format!("there's no object `{query}`")))?.to_owned();
-    let family = s.model.objects[&name].clone();
-    let ty = string(c, p, "variant")?.unwrap_or_else(|| family.types.keys().next().cloned().unwrap_or_default());
+    let object = s.model.objects[&name].clone();
+    let ty = string(c, p, "variant")?.unwrap_or_else(|| object.types.keys().next().cloned().unwrap_or_default());
     if ty.is_empty() {
         return Err(bad(c, format!("object `{name}` has no variant to draw")));
     }
-    if !family.types.contains_key(&ty) {
-        let types: Vec<&str> = family.types.keys().map(String::as_str).collect();
+    if !object.types.contains_key(&ty) {
+        let types: Vec<&str> = object.types.keys().map(String::as_str).collect();
         return Err(bad(c, format!("object `{name}` has no variant `{ty}` (available options include {})", types.join(", "))));
     }
     let mut mode = string(c, p, "mode")?.unwrap_or_else(|| "3d".into());
     if !matches!(mode.as_str(), "3d" | "plan" | "elevation") {
         return Err(bad(c, format!("`mode` is 3d, plan or elevation, not `{mode}`")));
     }
-    // An annotation family (and a title block) is a drawing: its preview is the plan, at its own millimetres.
-    if family.is_paper() {
+    // An annotation object (and a title block) is a drawing: its preview is the plan, at its own millimetres.
+    if object.is_paper() {
         mode = "plan".into();
     }
     let wall = num(c, p, "wall_thickness")?.unwrap_or(crate::object::DEFAULT_WALL);
@@ -7166,7 +7166,7 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
         return Err(bad(c, format!("`wall_thickness` must be mm above zero and up to {MAX_COORD}, got {wall}")));
     }
     // What its type comes to, so the host is sized to the opening it makes.
-    let values = family
+    let values = object
         .values_in(&ty, &BTreeMap::new(), crate::object::DEFAULT_WALL)
         .map_err(|e| bad(c, format!("object `{name}` variant `{ty}`: {e}")))?;
     let number = |what: &str| match values.get(what) {
@@ -7178,13 +7178,13 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
     {
         let m = scratch.model_mut();
         m.preview_library(&s.model);
-        // The preview stands the family at its own size: an annotation's paper scaling is a view's, not a preview's.
-        let mut shown = family.clone();
+        // The preview stands the object at its own size: an annotation's paper scaling is a view's, not a preview's.
+        let mut shown = object.clone();
         if shown.is_paper() {
             shown.scale_with_view = false;
         }
         // A title block is shown on its paper as an annotation symbol is, until sheets take it (stage 2 of the title block
-        // families plan).
+        // objects plan).
         if shown.paper(&ty).is_some() {
             shown.category = crate::object::Category::Annotation;
             (shown.drawing_area, shown.folding_marks) = (None, true);
@@ -7193,26 +7193,26 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
         m.adopt_materials();
     }
     let made = |r: R, what: &str| r.map_err(|e| bad(c, format!("{what}: {e}")));
-    if family.category.hosted() {
+    if object.category.hosted() {
         // A wall as thick as asked, long and tall enough for the opening to stand whole in it.
         let width = number(crate::object::WIDTH).unwrap_or(1000.0);
         let height = number(crate::object::HEIGHT).unwrap_or(2100.0);
         let span = (width * 2.0 + 1000.0).max(4000.0);
         let tall = (height + 900.0).max(3000.0);
         made(
-            scratch.execute("type", &json!({"category": "wall", "name": "Family Preview Wall", "thickness": wall})),
+            scratch.execute("type", &json!({"category": "wall", "name": "Object Preview Wall", "thickness": wall})),
             "a wall of that thickness",
         )?;
         made(
             scratch.execute(
                 "wall",
-                &json!({"points": [[-span / 2.0, 0.0], [span / 2.0, 0.0]], "type": "Family Preview Wall", "height": tall}),
+                &json!({"points": [[-span / 2.0, 0.0], [span / 2.0, 0.0]], "type": "Object Preview Wall", "height": tall}),
             ),
             "a wall for it to stand in",
         )?;
-        let kind = if family.category == crate::object::Category::Door { "door" } else { "window" };
+        let kind = if object.category == crate::object::Category::Door { "door" } else { "window" };
         made(scratch.execute(kind, &json!({"at": [0.0, 0.0], "object": name, "variant": ty})), "the opening")?;
-    } else if let Some(P2(w, h)) = family.paper(&ty) {
+    } else if let Some(P2(w, h)) = object.paper(&ty) {
         // A title block on a sheet of its own paper, its 0,0 the paper's corner.
         made(
             scratch.execute(
@@ -7225,14 +7225,14 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
             scratch.execute("annotation", &json!({"object": name, "variant": ty, "sheet": "PREVIEW", "at": [0.0, 0.0]})),
             "the title block",
         )?;
-    } else if family.is_paper() {
-        // Its symbols on a sheet of paper, where a millimetre of the family is a millimetre of the sheet.
+    } else if object.is_paper() {
+        // Its symbols on a sheet of paper, where a millimetre of the object is a millimetre of the sheet.
         made(
             scratch
                 .execute("sheet", &json!({"number": "PREVIEW", "name": "Annotation Preview", "size": "100 x 100", "title_block": "none"})),
             "a sheet",
         )?;
-        let [lo, _hi] = crate::object::annotation::bounds(&family, &values).ok().flatten().unwrap_or([P2(0.0, 0.0), P2(100.0, 50.0)]);
+        let [lo, _hi] = crate::object::annotation::bounds(&object, &values).ok().flatten().unwrap_or([P2(0.0, 0.0), P2(100.0, 50.0)]);
         made(
             scratch.execute("annotation", &json!({"object": name, "variant": ty, "sheet": "PREVIEW", "at": [30.0 - lo.0, 40.0 - lo.1]})),
             "the annotation",
@@ -7240,7 +7240,7 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
     } else {
         // A floor over its own footprint, so it stands on something and the picture has a ground.
         let mut box_ = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-        for shape in family.shapes(&values) {
+        for shape in object.shapes(&values) {
             box_[0] = box_[0].min(shape.min[0]);
             box_[1] = box_[1].min(shape.min[1]);
             box_[2] = box_[2].max(shape.max[0]);
@@ -7249,8 +7249,8 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
         if !box_[0].is_finite() || box_[2] < box_[0] || box_[3] < box_[1] {
             box_ = [-1000.0, -1000.0, 1000.0, 1000.0];
         }
-        // The component stands by its insertion point, its family's origin, at the project's (O1).
-        let [ox, oy, _] = family.origin();
+        // The component stands by its insertion point, its object's origin, at the project's (O1).
+        let [ox, oy, _] = object.origin();
         box_ = [box_[0] - ox, box_[1] - oy, box_[2] - ox, box_[3] - oy];
         let pad = 500.0;
         let (x0, y0, x1, y1) = (box_[0] - pad, box_[1] - pad, box_[2] + pad, box_[3] + pad);
@@ -7269,7 +7269,7 @@ fn object_preview(s: &mut Session, p: &Value) -> R {
                 for key in ["view", "azimuth", "elevation"] {
                     o.remove(key);
                 }
-                if family.is_paper() {
+                if object.is_paper() {
                     o.insert("view".into(), json!("PREVIEW"));
                 }
             }
@@ -10983,7 +10983,7 @@ fn drawn_points(m: &Model, rooms: &crate::rooms::Rooms) -> (Option<PerRoom>, Opt
     let (mut outlets, mut lights): (Option<PerRoom>, Option<PerRoom>) = (None, None);
     for e in m.elements.values() {
         let Element::Component(c) = e else { continue };
-        let by = match m.objects.get(&c.family).map(|f| f.category) {
+        let by = match m.objects.get(&c.object).map(|f| f.category) {
             Some(crate::object::Category::Outlet) => &mut outlets,
             Some(crate::object::Category::Lighting) => &mut lights,
             _ => continue,
@@ -12466,16 +12466,16 @@ fn import_mesh(s: &mut Session, p: &Value) -> R {
     let m = Arc::make_mut(&mut s.model);
     let known: std::collections::HashSet<String> = m.materials.keys().cloned().collect();
     let mut colours: BTreeMap<String, [u8; 4]> = BTreeMap::new();
-    let (mut families, mut components) = (Vec::new(), Vec::new());
+    let (mut objects, mut components) = (Vec::new(), Vec::new());
     for o in read.objects {
-        // The family stands on its base, its middle on its origin; the component puts it back where the file has it.
+        // The object stands on its base, its middle on its origin; the component puts it back where the file has it.
         let origin = mesh_origin(&o);
         if o.parts.len() > MAX_FORMS {
             *left_out.entry(format!("objects of more than {MAX_FORMS} materials")).or_default() += 1;
             continue;
         }
         let forms = mesh_forms(&o, origin, &mut colours);
-        // Preserve the object's original key for reload, even when its generated family takes the file's name.
+        // Preserve the object's original key for reload, even when its generated object takes the file's name.
         let stem = if (o.name.trim().is_empty() || read.unnamed.contains(&o.name))
             && let Some(name) = &fallback
         {
@@ -12488,19 +12488,19 @@ fn import_mesh(s: &mut Session, p: &Value) -> R {
         let name = (1..=1000)
             .map(|n| if n == 1 { stem.clone() } else { format!("{} ({n})", stem.chars().take(MAX_TEXT - 8).collect::<String>()) })
             .find(|n| !m.objects.contains_key(n))
-            .ok_or_else(|| bad(c, format!("the project has too many families named `{stem}`")))?;
+            .ok_or_else(|| bad(c, format!("the project has too many objects named `{stem}`")))?;
         let source = crate::mesh_in::Source { path: kept.clone(), object: o.name.clone(), origin, units: units.clone(), up: up.clone() };
-        let mut family = ObjectDefinition { category: Category::Generic, forms, source: Some(source), ..ObjectDefinition::default() };
-        family.types.insert("Imported".into(), BTreeMap::new());
-        if let Err(why) = family.check(&|_| true) {
-            *left_out.entry(format!("objects whose family can't be made ({why})")).or_default() += 1;
+        let mut object = ObjectDefinition { category: Category::Generic, forms, source: Some(source), ..ObjectDefinition::default() };
+        object.types.insert("Imported".into(), BTreeMap::new());
+        if let Err(why) = object.check(&|_| true) {
+            *left_out.entry(format!("objects whose object can't be made ({why})")).or_default() += 1;
             continue;
         }
-        m.objects.insert(name.clone(), family);
+        m.objects.insert(name.clone(), object);
         let id = m.insert(Element::Component(Component {
             tilt: None,
             adaptive: None,
-            family: name.clone(),
+            object: name.clone(),
             type_name: "Imported".into(),
             level,
             at: P2(at.0 + origin[0], at.1 + origin[1]),
@@ -12511,18 +12511,18 @@ fn import_mesh(s: &mut Session, p: &Value) -> R {
             host: None,
             panel: None,
         }));
-        families.push(name);
+        objects.push(name);
         components.push(id);
     }
     if components.is_empty() {
         return Err(bad(c, format!("nothing of {} could come in: {left_out:?}", path.display())));
     }
     mesh_colours(m, &known, colours);
-    Ok(json!({"components": components, "objects": families, "left_out": left_out}))
+    Ok(json!({"components": components, "objects": objects, "left_out": left_out}))
 }
 
-/// Reload a 3D model, as Manage Links does: the file the families made from it name read again (or, with `from`, another
-/// file in its place), each family's forms rebuilt from its object about the point it stood on, so its components stay.
+/// Reload a 3D model, as Manage Links does: the file the objects made from it name read again (or, with `from`, another
+/// file in its place), each object's forms rebuilt from its object about the point it stood on, so its components stay.
 fn reload_mesh(s: &mut Session, p: &Value) -> R {
     let c = "reload_mesh";
     let path = string(c, p, "path")?.ok_or_else(|| bad(c, "`path`, the 3D model's file as Manage Links lists it, is required"))?;
@@ -12534,7 +12534,7 @@ fn reload_mesh(s: &mut Session, p: &Value) -> R {
         .filter_map(|(n, f)| f.source.as_ref().filter(|src| src.path == path).map(|src| (n.clone(), src.clone())))
         .collect();
     let Some((_, first)) = of_it.first() else {
-        return Err(bad(c, format!("no family of the project was made from `{path}`")));
+        return Err(bad(c, format!("no object of the project was made from `{path}`")));
     };
     let read_from = from.clone().unwrap_or_else(|| path.clone());
     let mut sources = crate::central::folder::files::ImportSources::default();
@@ -12555,9 +12555,9 @@ fn reload_mesh(s: &mut Session, p: &Value) -> R {
             continue;
         };
         let forms = mesh_forms(object, source.origin, &mut colours);
-        let Some(family) = m.objects.get_mut(&name) else { continue };
-        family.forms = forms;
-        family.source = Some(crate::mesh_in::Source { path: kept.clone(), ..source });
+        let Some(object) = m.objects.get_mut(&name) else { continue };
+        object.forms = forms;
+        object.source = Some(crate::mesh_in::Source { path: kept.clone(), ..source });
         reloaded.push(name);
     }
     mesh_colours(m, &known, colours);
@@ -14148,7 +14148,7 @@ fn panel(s: &mut Session, p: &Value) -> R {
         .ok_or_else(|| bad(c, format!("no element {given}")))?;
     let Some((_, board)) = electrical::board(m, id) else {
         let what = match m.elements.get(id) {
-            Some(Element::Component(comp)) => comp.family.clone(),
+            Some(Element::Component(comp)) => comp.object.clone(),
             Some(e) => e.category().to_string(),
             None => String::new(),
         };
@@ -14175,7 +14175,7 @@ fn board_json(m: &Model, id: Id) -> Value {
     let data = comp.panel.clone().unwrap_or_default();
     let totals = crate::electrical::board_totals(m, id);
     json!({
-        "id": id, "object": comp.family, "variant": comp.type_name,
+        "id": id, "object": comp.object, "variant": comp.type_name,
         "distribution": data.distribution, "mains": data.mains, "slots": data.slots,
         "supply_from": data.supply_from.and_then(|g| m.elements.id(g)), "feeds": m.panel_feeds(id),
         "circuits": crate::electrical::circuits_of(m, id),
@@ -14946,8 +14946,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
     let requested_level = if absent(p.get("level")) { None } else { Some(level_param(c, m, p, "level")?) };
     let types = if is_door { &m.types.door } else { &m.types.window };
     // A library variant or a system type.
-    let family = object;
-    let (type_name, object_sill) = match &family {
+    let (type_name, object_sill) = match &object {
         Some(name) => {
             let kind = if is_door { crate::object::Category::Door } else { crate::object::Category::Window };
             let f = m.objects.get(name).filter(|f| f.category == kind).ok_or_else(|| {
@@ -14984,7 +14983,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
         }
     };
     let offset = num(c, p, "offset")?.unwrap_or(along_at);
-    let default_sill = object_sill.unwrap_or_else(|| match &family {
+    let default_sill = object_sill.unwrap_or_else(|| match &object {
         Some(_) if is_door => 0.0,
         Some(_) => 900.0,
         None => types.get(&type_name).map_or(0.0, |t| t.sill),
@@ -15010,7 +15009,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
     };
     let o = Opening {
         params,
-        family,
+        object,
         type_name,
         host,
         offset,
@@ -15388,13 +15387,13 @@ fn curtain_part(s: &mut Session, p: &Value) -> R {
     let has = laid.finder();
     for at in &places {
         if let Some(n) = &given {
-            let (known, family) = match at {
+            let (known, object) = match at {
                 Address::Cell { .. } => (m.types.curtain_panel.contains_key(n), "curtain panel"),
                 Address::Corner { .. } => (m.types.corner_mullion.contains_key(n), "corner mullion"),
                 _ => (m.types.mullion.contains_key(n), "mullion"),
             };
             if !known {
-                return Err(bad(c, format!("`{n}` isn't a {family} type")));
+                return Err(bad(c, format!("`{n}` isn't a {object} type")));
             }
         }
         if !reset && !has(*at) {
@@ -16690,7 +16689,7 @@ fn near_point(m: &Model, level: Guid, p: P2, reach: f64) -> BTreeSet<Id> {
         }
         _ => false,
     }));
-    // A component's reference planes stay within [`COMPONENT_REACH`] of where it stands, the most a family's planes are
+    // A component's reference planes stay within [`COMPONENT_REACH`] of where it stands, the most an object's planes are
     // drawn out: those on the level.
     // (Those the lookup keeps on the level in the plan tiles near, not every component of the project.)
     out.extend(look.components_near(level, p, reach + COMPONENT_REACH).into_iter().filter(
@@ -17233,20 +17232,20 @@ fn annotation(s: &mut Session, p: &Value) -> R {
     let c = "annotation";
     only(c, p, &["object", "variant", "sheet", "view", "at", "angle", "mirrored", "values"])?;
     let m = &s.model;
-    let family = placement_key(c, m, p)?.ok_or_else(|| bad(c, "`object` is required"))?;
-    let f = m.objects.get(&family).ok_or_else(|| {
+    let object = placement_key(c, m, p)?.ok_or_else(|| bad(c, "`object` is required"))?;
+    let f = m.objects.get(&object).ok_or_else(|| {
         let names: Vec<&str> = m.objects.keys().map(String::as_str).collect();
-        bad(c, format!("object `{family}` doesn't exist (there are: {})", names.join(", ")))
+        bad(c, format!("object `{object}` doesn't exist (there are: {})", names.join(", ")))
     })?;
     if f.is_title_block() {
-        return Err(bad(c, format!("object `{family}` is a title block: put it on a sheet with `title_block {{sheet, type}}`")));
+        return Err(bad(c, format!("object `{object}` is a title block: put it on a sheet with `title_block {{sheet, type}}`")));
     }
     if !f.is_annotation() {
-        return Err(bad(c, format!("object `{family}` is a component: place it with `component`, or make its category `annotation`")));
+        return Err(bad(c, format!("object `{object}` is a component: place it with `component`, or make its category `annotation`")));
     }
     let type_name = match string(c, p, "variant")? {
         Some(t) => t,
-        None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("object `{family}` has no variant")))?,
+        None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("object `{object}` has no variant")))?,
     };
     let sheet = match p.get("sheet").filter(|v| !v.is_null()) {
         None => None,
@@ -17278,7 +17277,7 @@ fn annotation(s: &mut Session, p: &Value) -> R {
     };
     if let Some(k) = params.keys().find(|k| !f.parameters.iter().any(|p| p.name == **k)) {
         let names: Vec<&str> = f.parameters.iter().map(|p| p.name.as_str()).collect();
-        return Err(bad(c, format!("`values`: `{k}` isn't a parameter of `{family}` (there are: {})", names.join(", "))));
+        return Err(bad(c, format!("`values`: `{k}` isn't a parameter of `{object}` (there are: {})", names.join(", "))));
     }
     let values = f.values(&type_name, &params).map_err(|e| bad(c, e))?;
     crate::object::annotation::marks(f, &values).map_err(|e| bad(c, e))?;
@@ -17290,14 +17289,14 @@ fn annotation(s: &mut Session, p: &Value) -> R {
     let rotates = f.text_rotates;
     let id = s.model_mut().insert(Element::Annotation(Annotation {
         view: view_guid,
-        family: family.clone(),
+        object: object.clone(),
         type_name: type_name.clone(),
         at,
         angle: num(c, p, "angle")?.unwrap_or(0.0),
         mirrored: flag(c, p, "mirrored")?,
         params,
     }));
-    let mut out = json!({"id": id, "object": family, "variant": type_name, "view": view_guid, "at": at, "size": size,
+    let mut out = json!({"id": id, "object": object, "variant": type_name, "view": view_guid, "at": at, "size": size,
         "scale_with_view": scale, "text_upright": upright, "text_rotates": rotates});
     if let Some(n) = sheet_number {
         out["sheet"] = json!(n);
@@ -17949,8 +17948,8 @@ fn grid_type(s: &mut Session, p: &Value) -> R {
     Ok(json!({"name": name, "type": t}))
 }
 
-/// The annotation families a heading may name, with their types and parameters.
-fn heading_families(m: &Model) -> Value {
+/// The annotation objects a heading may name, with their types and parameters.
+fn heading_objects(m: &Model) -> Value {
     json!(
         m.objects
             .iter()
@@ -17976,7 +17975,7 @@ fn section_type(s: &mut Session, p: &Value) -> R {
         let owned: Vec<&String> = definition.section_types.keys().filter(|n| s.model.section_types.contains_key(*n)).collect();
         return Ok(json!({
             "types": s.model.section_types, "fonts": crate::text::families(),
-            "objects": heading_families(&s.model), "owned": owned
+            "objects": heading_objects(&s.model), "owned": owned
         }));
     };
     let exists = s.model.section_types.contains_key(&name);
@@ -18063,7 +18062,7 @@ fn elevation_type(s: &mut Session, p: &Value) -> R {
         let owned: Vec<&String> = definition.elevation_types.keys().filter(|n| s.model.elevation_types.contains_key(*n)).collect();
         return Ok(json!({
             "types": s.model.elevation_types, "fonts": crate::text::families(),
-            "objects": heading_families(&s.model), "owned": owned
+            "objects": heading_objects(&s.model), "owned": owned
         }));
     };
     let exists = s.model.elevation_types.contains_key(&name);
@@ -18387,7 +18386,7 @@ fn spot_elevation_type(s: &mut Session, p: &Value) -> R {
         let owned: Vec<&String> = definition.spot_elevations.keys().filter(|n| m.spot_elevation_types.contains_key(*n)).collect();
         return Ok(json!({
             "types": m.spot_elevation_types, "fonts": crate::text::families(),
-            "objects": heading_families(m), "owned": owned
+            "objects": heading_objects(m), "owned": owned
         }));
     };
     let exists = s.model.spot_elevation_types.contains_key(&name);
@@ -18475,7 +18474,7 @@ fn level_type(s: &mut Session, p: &Value) -> R {
         let owned: Vec<&String> = definition.level_heads.keys().filter(|n| m.level_types.contains_key(*n)).collect();
         return Ok(json!({
             "types": m.level_types, "fonts": crate::text::families(),
-            "objects": heading_families(m), "owned": owned
+            "objects": heading_objects(m), "owned": owned
         }));
     };
     let exists = s.model.level_types.contains_key(&name);
@@ -21689,7 +21688,7 @@ fn visual_style(s: &mut Session, p: &Value) -> R {
 
 fn view_detail(s: &mut Session, p: &Value) -> R {
     let c = "detail";
-    // A 3D view's (F8: which of a family's forms it draws): `{3D}` is the default 3D view, made when its level first changes.
+    // A 3D view's (F8: which of an object's forms it draws): `{3D}` is the default 3D view, made when its level first changes.
     let three_d = match p.get("view") {
         Some(Value::String(n)) if n.eq_ignore_ascii_case("{3D}") || n.eq_ignore_ascii_case("3D") => Some(s.model.default_3d()),
         Some(_) => view_param(c, &s.model, p, false).ok().filter(|v| matches!(s.model.elements.get(v), Some(Element::View3D(_)))).map(Some),
@@ -21841,8 +21840,8 @@ fn new_sheet(s: &mut Session, p: &Value) -> R {
     Ok(json!({"id": id, "number": s.model.sheet(id).map(|sh|&sh.number), "title_block": placed}))
 }
 
-/// What `sheet`'s `title_block` and `title_block`'s `type` say: the project's first title block family (left out, "" or
-/// true), none (`none`, or false), or a family by name, and a type of it (`Family: Type`).
+/// What `sheet`'s `title_block` and `title_block`'s `type` say: the project's first title block object (left out, "" or
+/// true), none (`none`, or false), or an object by name, and a type of it (`Object: Type`).
 enum TitleChoice {
     First,
     None,
@@ -21860,40 +21859,40 @@ impl TitleChoice {
                 Some((f, t)) if !t.trim().is_empty() => TitleChoice::Named(f.trim().to_string(), Some(t.trim().to_string())),
                 _ => TitleChoice::Named(n.trim().trim_end_matches(':').trim().to_string(), None),
             }),
-            Some(v) => Err(bad(c, format!("a title block is \"Family: Type\", a family's name, or \"none\" (or false), not {v}"))),
+            Some(v) => Err(bad(c, format!("a title block is \"Object: Type\", an object's name, or \"none\" (or false), not {v}"))),
         }
     }
 }
 
 /// Sheet `sheet` given the title block `which` says at its paper's origin, in place of the one it has (keeping its values
-/// the new one has a parameter for), or none: of `paper` where that's given, the family's type of that paper, made where it
-/// has none. A project with no title block family gets the Default Title Block for [`TitleChoice::First`]. What it has now,
-/// `Family: Type`, or null.
+/// the new one has a parameter for), or none: of `paper` where that's given, the object's type of that paper, made where it
+/// has none. A project with no title block object gets the Default Title Block for [`TitleChoice::First`]. What it has now,
+/// `Object: Type`, or null.
 fn put_title_block(m: &mut Model, sheet: Id, which: TitleChoice, paper: Option<P2>) -> Result<Value, String> {
     use crate::object::title_block as tb;
     let had = m.title_block_on(sheet).map(|(id, a)| (id, a.params.clone()));
-    let (family, ty) = match which {
+    let (object, ty) = match which {
         TitleChoice::None => {
             if let Some((id, _)) = had {
                 m.elements.remove(id);
             }
             return Ok(Value::Null);
         }
-        TitleChoice::Named(family, ty) => {
-            let f = m.objects.get(&family).ok_or_else(|| {
+        TitleChoice::Named(object, ty) => {
+            let f = m.objects.get(&object).ok_or_else(|| {
                 let there: Vec<&str> = m.objects.iter().filter(|(_, f)| f.is_title_block()).map(|(n, _)| n.as_str()).collect();
-                format!("there's no title block family `{family}` (there are: {})", there.join(", "))
+                format!("there's no title block object `{object}` (there are: {})", there.join(", "))
             })?;
             if !f.is_title_block() {
-                return Err(format!("family `{family}` isn't a title block's"));
+                return Err(format!("object `{object}` isn't a title block's"));
             }
             if let Some(t) = &ty
                 && !f.types.contains_key(t)
             {
                 let names: Vec<&str> = f.types.keys().map(String::as_str).collect();
-                return Err(format!("title block `{family}` has no type `{t}` (there are: {})", names.join(", ")));
+                return Err(format!("title block `{object}` has no type `{t}` (there are: {})", names.join(", ")));
             }
-            (family, ty)
+            (object, ty)
         }
         TitleChoice::First => {
             let default = m.language.word(tb::DEFAULT).to_string();
@@ -21922,7 +21921,7 @@ fn put_title_block(m: &mut Model, sheet: Id, which: TitleChoice, paper: Option<P
     let ty = match (ty, paper) {
         (Some(t), _) => t,
         (None, Some(paper)) => {
-            let f = m.objects.get(&family).ok_or("the title block family went")?;
+            let f = m.objects.get(&object).ok_or("the title block object went")?;
             match tb::type_of_paper(f, paper) {
                 Some(t) => t,
                 None => {
@@ -21930,29 +21929,29 @@ fn put_title_block(m: &mut Model, sheet: Id, which: TitleChoice, paper: Option<P
                     let mut f = f.clone();
                     let t = tb::add_paper_type(&mut f, paper, &tb::type_name(&size, paper));
                     f.check(&|_| true)?;
-                    m.objects.insert(family.clone(), f);
+                    m.objects.insert(object.clone(), f);
                     t
                 }
             }
         }
         (None, None) => {
-            let f = m.objects.get(&family).ok_or("the title block family went")?;
+            let f = m.objects.get(&object).ok_or("the title block object went")?;
             // The type of the standard's paper, else the first.
             let size = m.standard().default_sheet_size();
             crate::model::paper(size)
                 .and_then(|p| tb::type_of_paper(f, p))
                 .or_else(|| f.types.keys().next().cloned())
-                .ok_or_else(|| format!("title block `{family}` has no type"))?
+                .ok_or_else(|| format!("title block `{object}` has no type"))?
         }
     };
-    let f = m.objects.get(&family).ok_or("the title block family went")?;
+    let f = m.objects.get(&object).ok_or("the title block object went")?;
     let params: BTreeMap<String, Value> = had
         .as_ref()
         .map(|(_, p)| p.iter().filter(|(k, _)| f.parameters.iter().any(|q| q.name == **k)).map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
     let a = crate::model::Annotation {
         view: m.guid(sheet),
-        family: family.clone(),
+        object: object.clone(),
         type_name: ty.clone(),
         at: P2(0.0, 0.0),
         angle: 0.0,
@@ -21969,7 +21968,7 @@ fn put_title_block(m: &mut Model, sheet: Id, which: TitleChoice, paper: Option<P
             m.insert(Element::Annotation(a));
         }
     }
-    Ok(json!(format!("{family}: {ty}")))
+    Ok(json!(format!("{object}: {ty}")))
 }
 
 /// A sheet's `orientation` as `sheet` and `modify` take it: `landscape` (the default) or `portrait`.
@@ -21997,7 +21996,7 @@ fn title_block(s: &mut Session, p: &Value) -> R {
             v => v.as_u64().filter(|id| m.sheet(*id).is_some()).ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
         };
         if p.get("type").is_none_or(Value::is_null) {
-            return Err(bad(c, "`type` is the title block to put on the sheet, \"Family: Type\", or \"none\" to take it off"));
+            return Err(bad(c, "`type` is the title block to put on the sheet, \"Object: Type\", or \"none\" to take it off"));
         }
         let which = TitleChoice::of(c, p.get("type"))?;
         let paper = if flag(c, p, "fit")? { m.sheet(sheet).and_then(|sh| sh.paper()) } else { None };
@@ -22008,12 +22007,12 @@ fn title_block(s: &mut Session, p: &Value) -> R {
         let id = s.model.title_block_on(sheet).map(|(id, _)| id);
         return Ok(json!({"sheet": sheet, "title_block": placed, "id": id}));
     }
-    // A starter's family is named for it unless told otherwise.
+    // A starter's object is named for it unless told otherwise.
     let starter = string(c, p, "starter")?
         .map(|n| crate::title_starters::names().into_iter().find(|s| s.eq_ignore_ascii_case(n.trim())).map_or(n.clone(), str::to_string));
     let Some(name) = name_param(c, p, "name")?.or_else(|| starter.clone()) else {
         let m = &s.model;
-        let families: Map<String, Value> = m
+        let objects: Map<String, Value> = m
             .objects
             .iter()
             .filter(|(_, f)| f.is_title_block())
@@ -22023,13 +22022,13 @@ fn title_block(s: &mut Session, p: &Value) -> R {
             })
             .collect();
         return Ok(json!({
-            "title_blocks": families,
+            "title_blocks": objects,
             "built_in": tb::BUILT_IN.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
             "starters": crate::title_starters::names(),
         }));
     };
     if s.model.objects.contains_key(&name) {
-        return Err(bad(c, format!("there's a family `{name}` already; give another `name`, or change it with `family`")));
+        return Err(bad(c, format!("there's an object `{name}` already; give another `name`, or change it with `object`")));
     }
     // Its papers: each a type; a starter's, those it is for.
     let listed = starter.as_deref().and_then(|n| crate::title_starters::make(n, s.model.language)).map(|t| t.sizes);
@@ -22085,7 +22084,7 @@ fn title_block(s: &mut Session, p: &Value) -> R {
     s.model_mut().objects.insert(name.clone(), f);
     let mut out = json!({"name": name, "types": types});
     if !old.logos.is_empty() {
-        notes.push("its pictures are left out: a title block family holds none yet".into());
+        notes.push("its pictures are left out: a title block object holds none yet".into());
     }
     if !left_out.is_empty() {
         out["left_out"] = json!(left_out);
@@ -22339,7 +22338,7 @@ fn material(s: &mut Session, p: &Value) -> R {
             m.materials.remove(&name);
             m.library.renamed(&LibKind::Material, &name, &to);
             m.layers_mut().filter(|l| l.material == name).for_each(|l| l.material.clone_from(&to));
-            m.rename_material_in_families(&name, &to);
+            m.rename_material_in_objects(&name, &to);
             to
         }
         None => name,
@@ -22500,10 +22499,10 @@ pub(crate) fn parameter(s: &mut Session, p: &Value) -> R {
     let name = string(c, p, "name")?.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).ok_or_else(|| bad(c, "`name` is required"))?;
     let m = s.model_mut();
     // Off the categories `gone`, the ones it was for: their elements' values of `name`, and their
-    // schedules' column of it, and filtering and sorting by it. A component's value of its family's
-    // parameter of that name is its family's, and stays.
+    // schedules' column of it, and filtering and sorting by it. A component's value of its object's
+    // parameter of that name is its object's, and stays.
     let clear = |m: &mut Model, name: &str, gone: &[String]| {
-        let Model { objects: families, elements, model_groups, detail_groups, .. } = m;
+        let Model { objects, elements, model_groups, detail_groups, .. } = m;
         // Group types' members too, so a group stays as its type has it.
         let held = model_groups.values_mut().chain(detail_groups.values_mut()).flat_map(|t| t.members.iter_mut().map(|x| &mut x.element));
         for e in elements.values_mut().chain(held) {
@@ -22515,8 +22514,8 @@ pub(crate) fn parameter(s: &mut Session, p: &Value) -> R {
                 }
                 continue;
             }
-            let (cat, family) = (e.category(), e.object_ref().and_then(|(f, _)| families.get(f)));
-            if !gone.iter().any(|g| g == cat) || family.is_some_and(|f| f.parameters.iter().any(|q| q.name == name)) {
+            let (cat, object) = (e.category(), e.object_ref().and_then(|(f, _)| objects.get(f)));
+            if !gone.iter().any(|g| g == cat) || object.is_some_and(|f| f.parameters.iter().any(|q| q.name == name)) {
                 continue;
             }
             if let Some(params) = e.params_mut() {
@@ -22573,11 +22572,11 @@ pub(crate) fn parameter(s: &mut Session, p: &Value) -> R {
     if let Some(v) = p.get("kind").filter(|v| !v.is_null()) {
         let kind: ParameterKind = serde_json::from_value(v.clone())
             .map_err(|_| bad(c, format!("`kind`: {v} isn't one of text, number, integer, length, area, volume, angle, yesno")))?;
-        // Values of it: its categories' elements' own (a component's of its family's parameter of
+        // Values of it: its categories' elements' own (a component's of its object's parameter of
         // that name aren't).
-        let Model { objects: families, elements, .. } = &*m;
+        let Model { objects, elements, .. } = &*m;
         let valued = elements.values().any(|e| {
-            let theirs = e.object_ref().and_then(|(f, _)| families.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == name));
+            let theirs = e.object_ref().and_then(|(f, _)| objects.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == name));
             param.categories.iter().any(|k| k == e.category()) && !theirs && e.params().is_some_and(|ps| ps.contains_key(&name))
         }) || !param.type_values.is_empty()
             || m.materials.values().any(|x| x.parameters.contains_key(&name));
@@ -22655,7 +22654,7 @@ pub(crate) fn parameter(s: &mut Session, p: &Value) -> R {
             if to != name
                 && let Some(f) = crate::parameters::object_tied(m, &name)
             {
-                return Err(bad(c, format!("family `{f}` has `{name}` tied to its definition, under this name; it has to keep it")));
+                return Err(bad(c, format!("object `{f}` has `{name}` tied to its definition, under this name; it has to keep it")));
             }
             m.parameters.remove(&name);
             m.library.renamed(&LibKind::Parameter, &name, &to);
@@ -22747,20 +22746,20 @@ struct Patches {
     dimensions_dropped: usize,
     /// Parameters `parameter` renamed, from and to.
     params_renamed: Vec<(String, String)>,
-    /// What changes the components of the family: values moved onto them or off them, renamed, taken away.
+    /// What changes the components of the object: values moved onto them or off them, renamed, taken away.
     component_ops: Vec<ComponentOp>,
-    /// Nested families loaded (by name), taken away; nested instances replaced (how many), patched, added, deleted.
+    /// Nested objects loaded (by name), taken away; nested instances replaced (how many), patched, added, deleted.
     nested_loaded: Vec<String>,
     nested_deleted: Vec<String>,
     instances_replaced: usize,
     instances_patched: Vec<Id>,
     instances_added: usize,
     instances_deleted: Vec<Id>,
-    /// The shared nested families a load asked about (the target had them otherwise).
+    /// The shared nested objects a load asked about (the target had them otherwise).
     shared_asked: Vec<String>,
 }
 
-/// A change to one component's (or family door's or window's) own values, which an edit of its family's parameters makes.
+/// A change to one component's (or object door's or window's) own values, which an edit of its object's parameters makes.
 enum ComponentOp {
     Set(Id, String, Value),
     Remove(Id, String),
@@ -22789,22 +22788,22 @@ impl ComponentOp {
     }
 }
 
-/// An element of a family: its id, its type and its own values.
+/// An element of an object: its id, its type and its own values.
 type ObjectUser<'a> = (Id, &'a str, Option<&'a BTreeMap<String, Value>>);
 
-/// Each element of family `family`, with its type and its own values.
-fn object_users<'a>(m: &'a Model, family: &str) -> Vec<ObjectUser<'a>> {
-    m.elements.iter().filter_map(|(id, e)| e.object_ref().filter(|(f, _)| *f == family).map(|(_, t)| (*id, t, e.params()))).collect()
+/// Each element of object `object`, with its type and its own values.
+fn object_users<'a>(m: &'a Model, object: &str) -> Vec<ObjectUser<'a>> {
+    m.elements.iter().filter_map(|(id, e)| e.object_ref().filter(|(f, _)| *f == object).map(|(_, t)| (*id, t, e.params()))).collect()
 }
 
-/// One parameter of family `f` (`family` in `m`) edited as Revit's Edit Parameter does, or added: `patch` merged over what
+/// One parameter of object `f` (`object` in `m`) edited as Revit's Edit Parameter does, or added: `patch` merged over what
 /// it holds (`null` taking a field away), then renamed (`rename`, keeping its GUID, every formula and reference following
 /// it) and switched between type and instance with what its types and components hold moved, not lost: type to instance,
 /// each component takes its type's value (a type with none placed loses it); instance to type, each type takes the value
 /// its components agree on, refused where they don't. A shared parameter's name and kind are its definition's.
 fn patch_parameter(
     c: &str,
-    family: &str,
+    object: &str,
     f: &mut crate::object::ObjectDefinition,
     m: &Model,
     patch: &Value,
@@ -22822,7 +22821,7 @@ fn patch_parameter(
         Some(Value::String(to)) if !to.trim().is_empty() => Some(to.trim().to_string()),
         Some(v) => return Err(bad(c, format!("`parameter`: `rename` is the parameter's new name, not {v}"))),
     };
-    // One of Revit's groups, or a heading of the family's own: one line of text.
+    // One of Revit's groups, or a heading of the object's own: one line of text.
     if let Some(g) = fields.get("group").filter(|g| !g.is_null())
         && !g.as_str().and_then(crate::object::Under::read).is_some_and(|u| u.check("").is_ok())
     {
@@ -22844,7 +22843,7 @@ fn patch_parameter(
     merge(&mut whole, &Value::Object(fields));
     whole["name"] = json!(name);
     let now: crate::object::Parameter =
-        serde_json::from_value(whole).map_err(|e| bad(c, format!("parameter `{name}` of family \"{family}\": {e}")))?;
+        serde_json::from_value(whole).map_err(|e| bad(c, format!("parameter `{name}` of object \"{object}\": {e}")))?;
     if let Some(q) = &was
         && q.shared.is_some()
         && q.shared == now.shared
@@ -22867,7 +22866,7 @@ fn patch_parameter(
         Some(i) => f.parameters[i] = now.clone(),
         None => f.parameters.push(now.clone()),
     }
-    let users = object_users(m, family);
+    let users = object_users(m, object);
     if switched && now.instance {
         // Type to instance: each component takes its type's value as its own, unless it holds one.
         for (id, ty, own) in &users {
@@ -22882,7 +22881,7 @@ fn patch_parameter(
             t.remove(&name);
         });
     } else if switched {
-        // Instance to type: each type takes what its components hold, the family's value where they hold none of their own.
+        // Instance to type: each type takes what its components hold, the object's value where they hold none of their own.
         let default = was.as_ref().map(|q| q.value.clone()).unwrap_or_default();
         let read = |v: &Value| crate::object::read(&now, v).map_err(|e| bad(c, e));
         let mut by_type: BTreeMap<&str, Vec<(Id, Value)>> = BTreeMap::new();
@@ -22947,7 +22946,7 @@ fn patch_parameter(
         && to != name
     {
         if f.parameters.iter().any(|q| q.name == to) {
-            return Err(bad(c, format!("family \"{family}\" has a parameter `{to}` already")));
+            return Err(bad(c, format!("object \"{object}\" has a parameter `{to}` already")));
         }
         f.rename_parameter(&name, &to);
         for (id, _, _) in &users {
@@ -22958,11 +22957,11 @@ fn patch_parameter(
     Ok(())
 }
 
-/// Parameter `name` of family `f` taken away, with its types' and its components' values of it; what still names it is
+/// Parameter `name` of object `f` taken away, with its types' and its components' values of it; what still names it is
 /// [`crate::object::ObjectDefinition::problems`]'s to refuse.
 fn delete_parameter(
     c: &str,
-    family: &str,
+    object: &str,
     f: &mut crate::object::ObjectDefinition,
     m: &Model,
     name: &Value,
@@ -22972,13 +22971,13 @@ fn delete_parameter(
         return Err(bad(c, format!("`delete_parameter` lists parameters' names, not {name}")));
     };
     let Some(at) = f.parameters.iter().position(|q| q.name == name) else {
-        return Err(bad(c, format!("family \"{family}\" has no parameter `{name}` to delete")));
+        return Err(bad(c, format!("object \"{object}\" has no parameter `{name}` to delete")));
     };
     f.parameters.remove(at);
     f.types.values_mut().for_each(|t| {
         t.remove(name);
     });
-    for (id, _, own) in object_users(m, family) {
+    for (id, _, own) in object_users(m, object) {
         if own.is_some_and(|o| o.contains_key(name)) {
             patches.component_ops.push(ComponentOp::Remove(id, name.to_string()));
         }
@@ -22986,9 +22985,9 @@ fn delete_parameter(
     Ok(())
 }
 
-/// A family to load from `v`: `{path}` (a family file) or `{definition}` (a family as a file holds it), read strictly; and
+/// An object to load from `v`: `{path}` (an object file) or `{definition}` (an object as a file holds it), read strictly; and
 /// the name it gives itself (`name`, else the file's, else the file's stem).
-fn family_source(c: &str, v: &Value) -> Result<(crate::object::ObjectDefinition, Option<String>), String> {
+fn object_source(c: &str, v: &Value) -> Result<(crate::object::ObjectDefinition, Option<String>), String> {
     let path = v.get("path").filter(|x| !x.is_null());
     let definition = v.get("definition").filter(|x| !x.is_null());
     let (mut fields, stem) = match (path, definition) {
@@ -23000,21 +22999,22 @@ fn family_source(c: &str, v: &Value) -> Result<(crate::object::ObjectDefinition,
                 return Err(bad(c, format!("{} is too large ({size} bytes)", path.display())));
             }
             let text = std::fs::read_to_string(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
-            let loaded: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{} is not a family: {e}", path.display())))?;
+            let loaded: Value =
+                serde_json::from_str(&text).map_err(|e| bad(c, format!("{} has an invalid object definition: {e}", path.display())))?;
             let loaded = crate::files::decode_object(&path, loaded)?;
             let Value::Object(fields) = loaded else {
-                return Err(bad(c, format!("{} is not a family: it isn't an object", path.display())));
+                return Err(bad(c, format!("{} must contain an object definition", path.display())));
             };
             (fields, path.file_stem().map(|s| s.to_string_lossy().into_owned()))
         }
         (None, Some(Value::Object(fields))) => (fields.clone(), None),
-        (None, Some(_)) => return Err(bad(c, "`definition` is a family as a family file holds it, an object")),
-        (None, None) => return Err(bad(c, "the family to load: its `path` or its `definition`")),
+        (None, Some(_)) => return Err(bad(c, "`definition` is an object as an object file holds it, an object")),
+        (None, None) => return Err(bad(c, "the object to load: its `path` or its `definition`")),
     };
     let own = fields.remove("name").and_then(|n| n.as_str().map(str::to_string));
-    let family = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, format!("the family loaded: {e}")))?;
+    let object = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, format!("the object loaded: {e}")))?;
     let name = v.get("name").and_then(Value::as_str).map(str::to_string).or(own).or(stem);
-    Ok((family, name))
+    Ok((object, name))
 }
 
 /// Choose the project or incoming definition for each shared part.
@@ -23027,9 +23027,9 @@ fn shared_answers(c: &str, v: Option<&Value>) -> Result<BTreeMap<String, crate::
     }
 }
 
-/// Family `f`'s nested families and instances, as `p` asks: a family loaded into it (`nest`), the whole lists replaced
+/// Object `f`'s nested objects and instances, as `p` asks: an object loaded into it (`nest`), the whole lists replaced
 /// (`nested`, `nested_instances`), an instance patched or added (`nested_instance`), some taken away (`delete_nested`,
-/// `delete_nested_instance`). `name` is the family's own, which it can't nest.
+/// `delete_nested_instance`). `name` is the object's own, which it can't nest.
 fn nested_edits(c: &str, name: &str, f: &mut crate::object::ObjectDefinition, p: &Value, patches: &mut Patches) -> Result<(), String> {
     let field = |key: &str, e: serde_json::Error| bad(c, format!("`{key}`: {e}"));
     if let Some(v) = p.get("nested").filter(|v| !v.is_null()) {
@@ -23039,20 +23039,20 @@ fn nested_edits(c: &str, name: &str, f: &mut crate::object::ObjectDefinition, p:
     }
     if let Some(v) = p.get("nest").filter(|v| !v.is_null()) {
         if !v.is_object() {
-            return Err(bad(c, "`nest` is {path | definition, name?, overwrite?, shared_nested?}: a family loaded into this one"));
+            return Err(bad(c, "`nest` is {path | definition, name?, overwrite?, shared_nested?}: an object loaded into this one"));
         }
-        let (incoming, given) = family_source(c, v)?;
+        let (incoming, given) = object_source(c, v)?;
         let nested_name = given.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
-        let nested_name = nested_name.ok_or_else(|| bad(c, "`nest` needs the nested family's `name`"))?;
+        let nested_name = nested_name.ok_or_else(|| bad(c, "`nest` needs the nested object's `name`"))?;
         if nested_name == name || incoming.nests(name) {
-            return Err(bad(c, format!("`{nested_name}`: a family can't be loaded into itself, nor into a family it nests")));
+            return Err(bad(c, format!("`{nested_name}`: an object can't be loaded into itself, nor into an object it nests")));
         }
         let overwrite = match v.get("overwrite").and_then(Value::as_str) {
             None => None,
             Some("version") => Some(true),
             Some("version_and_values") => Some(false),
             Some("no") => {
-                if f.nested_family(&nested_name).is_some() {
+                if f.nested_object(&nested_name).is_some() {
                     return Ok(());
                 }
                 None
@@ -23114,10 +23114,10 @@ fn nested_edits(c: &str, name: &str, f: &mut crate::object::ObjectDefinition, p:
         None | Some(Value::Null) => {}
         Some(Value::Array(list)) => {
             for v in list {
-                let gone = v.as_str().ok_or_else(|| bad(c, format!("`delete_nested` is a list of nested families' names, not {v}")))?;
-                let at = f.nested.iter().position(|n| n.name == gone).ok_or_else(|| bad(c, format!("it nests no family `{gone}`")))?;
+                let gone = v.as_str().ok_or_else(|| bad(c, format!("`delete_nested` is a list of nested objects' names, not {v}")))?;
+                let at = f.nested.iter().position(|n| n.name == gone).ok_or_else(|| bad(c, format!("it nests no object `{gone}`")))?;
                 let users: Vec<String> =
-                    f.nested_instances.iter().enumerate().filter(|(_, n)| n.family == gone).map(|(i, _)| (i + 1).to_string()).collect();
+                    f.nested_instances.iter().enumerate().filter(|(_, n)| n.object == gone).map(|(i, _)| (i + 1).to_string()).collect();
                 if !users.is_empty() {
                     return Err(bad(c, format!("nested instances {} place `{gone}`; delete them first", users.join(", "))));
                 }
@@ -23125,7 +23125,7 @@ fn nested_edits(c: &str, name: &str, f: &mut crate::object::ObjectDefinition, p:
                 patches.nested_deleted.push(gone.to_string());
             }
         }
-        Some(v) => return Err(bad(c, format!("`delete_nested` is a list of nested families' names, not {v}"))),
+        Some(v) => return Err(bad(c, format!("`delete_nested` is a list of nested objects' names, not {v}"))),
     }
     Ok(())
 }
@@ -23136,9 +23136,9 @@ pub(crate) fn object_reload(
     old: &crate::object::ObjectDefinition,
     keep_values: bool,
 ) -> crate::object::ObjectDefinition {
-    // What stands of the family was placed against its origin as it was: kept, so it stays put where the origin moves (O1).
+    // What stands of the object was placed against its origin as it was: kept, so it stays put where the origin moves (O1).
     incoming.placed_origin = old.placed_origin;
-    // Keep incoming defaults on new types before replacing the family's defaults.
+    // Keep incoming defaults on new types before replacing the object's defaults.
     if keep_values {
         for (name, values) in &mut incoming.types {
             if !old.types.contains_key(name) {
@@ -23188,7 +23188,7 @@ fn reload_parameter_names(m: &mut Model, name: &str, incoming: &crate::object::O
         return Ok(());
     }
     let held = |e: &Element| e.object_ref().is_some_and(|(f, _)| f == name) && e.params().is_some_and(|p| !p.is_empty());
-    // Look up the users before mutating, so elements of other families keep their revision stamps.
+    // Look up the users before mutating, so elements of other objects keep their revision stamps.
     let ids: Vec<_> = m.elements.iter().filter(|(_, e)| held(e)).map(|(id, _)| *id).collect();
     for id in ids {
         if let Some(values) = m.elements.get_mut(id).and_then(Element::params_mut) {
@@ -23197,17 +23197,17 @@ fn reload_parameter_names(m: &mut Model, name: &str, incoming: &crate::object::O
     }
     for e in crate::groups::member_elements_mut(m).filter(|e| held(e)) {
         if let Some(values) = e.params_mut() {
-            names.move_values(values).map_err(|e| format!("group member of family `{name}`: {e}"))?;
+            names.move_values(values).map_err(|e| format!("group member of object `{name}`: {e}"))?;
         }
     }
     Ok(())
 }
 
-/// A project's families: read one (`object {name}` alone costs no undo step), change one, make one
+/// A project's objects: read one (`object {name}` alone costs no undo step), change one, make one
 /// or take one away. The whole change is worked out and checked before the model is touched, so
-/// reading and `dry_run` leave the project as they found it, and a family [`Model::check`] would
+/// reading and `dry_run` leave the project as they found it, and an object [`Model::check`] would
 /// refuse is never put in it: every error it has comes back at once, its warnings with them.
-/// Whether two families differ at most in their parts' id numbers, which may change when an element comes in from another
+/// Whether two objects differ at most in their parts' id numbers, which may change when an element comes in from another
 /// file. Their GUIDs, which never change, are compared.
 fn same_but_ids(a: &crate::object::ObjectDefinition, b: &crate::object::ObjectDefinition) -> bool {
     fn strip(v: &mut Value) {
@@ -23245,7 +23245,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     if overwrite.is_some() && path.is_none() && definition.is_none() {
         return Err(bad(c, "`overwrite` is only for loading an object with `path` or `definition`"));
     }
-    // The answers to "Shared Family Already Loaded" (`shared_nested`), the caller's as `overwrite` is; `shared` is the family's
+    // The answers to "Shared Object Already Loaded" (`shared_nested`), the caller's as `overwrite` is; `shared` is the object's
     // own option.
     let answers = shared_answers(c, p.get("shared_nested"))?;
     // From a file, or a definition as a file holds it: its fields under the name given, else its own, else the file's.
@@ -23270,10 +23270,11 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
                 return Err(bad(c, format!("{} is too large ({size} bytes)", path.display())));
             }
             let text = std::fs::read_to_string(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
-            let loaded: Value = serde_json::from_str(&text).map_err(|e| bad(c, format!("{} is not a family: {e}", path.display())))?;
+            let loaded: Value =
+                serde_json::from_str(&text).map_err(|e| bad(c, format!("{} has an invalid object definition: {e}", path.display())))?;
             let loaded = crate::files::decode_object(&path, loaded)?;
             let Value::Object(fields) = loaded else {
-                return Err(bad(c, format!("{} is not a family: it isn't an object", path.display())));
+                return Err(bad(c, format!("{} must contain an object definition", path.display())));
             };
             let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let file = path.file_name().map(|s| s.to_string_lossy().into_owned());
@@ -23296,7 +23297,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
         (None, None) => None,
     };
     let loading = loaded.is_some();
-    // What a file at `path` holds that isn't a family's: left out, as older files keep opening, and said in `warnings`.
+    // What a file at `path` holds that isn't an object's: left out, as older files keep opening, and said in `warnings`.
     let mut left_out: Vec<String> = Vec::new();
     if let Some((mut fields, stem, file)) = loaded {
         let mut name = p.get("name").filter(|v| !v.is_null()).cloned().or_else(|| fields.remove("name")).unwrap_or(stem);
@@ -23309,8 +23310,8 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
         if !name.as_str().is_some_and(|n| !n.trim().is_empty()) {
             return Err(bad(c, "`name` must be a nonempty object name"));
         }
-        // Only the family it holds: what a file says to rename or delete isn't for it to say.
-        let mut family: Map<String, Value> = [
+        // Only the object it holds: what a file says to rename or delete isn't for it to say.
+        let mut object: Map<String, Value> = [
             "library_id",
             "localized_names",
             "category",
@@ -23340,7 +23341,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
         // Keep file fields canonical until its replacement policy has built the incoming definition.
         for key in crate::object::OPTION_KEYS {
             if let Some(value) = fields.remove(key) {
-                family.insert(key.into(), value);
+                object.insert(key.into(), value);
             }
         }
         // The origin its instances were placed against is the project's record, kept as the project has it (O1).
@@ -23353,7 +23354,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
                 name.as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| bad(c, "`name` must be a nonempty object name"))?;
             if let Some(old) = s.model.objects.get(name) {
                 let mut incoming =
-                    if policy == "no" { old.clone() } else { serde_json::from_value(Value::Object(family)).map_err(|e| bad(c, e))? };
+                    if policy == "no" { old.clone() } else { serde_json::from_value(Value::Object(object)).map_err(|e| bad(c, e))? };
                 // Export supplies a persistent ID for a local definition. Reading
                 // its own unmodified source must not count as a new revision.
                 if old.library_id.is_empty()
@@ -23374,32 +23375,32 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
                     return Ok(reply);
                 }
                 let reloaded = object_reload(incoming, old, policy == "version");
-                family = serde_json::from_value(serde_json::to_value(reloaded).map_err(|e| bad(c, e))?).map_err(|e| bad(c, e))?;
+                object = serde_json::from_value(serde_json::to_value(reloaded).map_err(|e| bad(c, e))?).map_err(|e| bad(c, e))?;
             }
         }
         // A file holds the definition's names; translate only after applying its reload policy.
-        if let Some(options) = crate::object::ObjectDefinition::options_from_fields(&mut family) {
-            family.insert("options".into(), options);
+        if let Some(options) = crate::object::ObjectDefinition::options_from_fields(&mut object) {
+            object.insert("options".into(), options);
         }
         for (field, command) in [("planes", "ref_planes"), ("lines", "ref_lines")] {
-            if let Some(value) = family.remove(field) {
-                family.insert(command.into(), value);
+            if let Some(value) = object.remove(field) {
+                object.insert(command.into(), value);
             }
         }
-        family.insert("name".into(), name);
+        object.insert("name".into(), name);
         // How a dimension that measures to nothing is dealt with is the caller's, not the file's.
         if let Some(v) = p.get("invalid_dimensions") {
-            family.insert("invalid_dimensions".into(), v.clone());
+            object.insert("invalid_dimensions".into(), v.clone());
         }
         // `dry_run` is the caller's, not the file's: a dry run of a file loads nothing.
         if let Some(dry) = p.get("dry_run") {
-            family.insert("dry_run".into(), dry.clone());
+            object.insert("dry_run".into(), dry.clone());
         }
-        p = Value::Object(family);
+        p = Value::Object(object);
     }
-    // The family to read, change or delete; without a name, the project's families are listed.
+    // The object to read, change or delete; without a name, the project's objects are listed.
     let name = string(c, &p, "name")?.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
-    // Saved to a file a family of the project's is: the file `path` loads it back from.
+    // Saved to a file an object of the project's is: the file `path` loads it back from.
     if let Some(file) = string(c, &p, "save")? {
         let name = name.ok_or_else(|| bad(c, "`name` is required to save an object"))?;
         let destination = std::path::Path::new(&file);
@@ -23419,7 +23420,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     };
     let Some(name) = name else {
         if flag(c, &p, "delete")? || p.get("rename").is_some_and(|v| !v.is_null()) {
-            return Err(bad(c, "`name` is required: the family's"));
+            return Err(bad(c, "`name` is required: the object's"));
         }
         let objects: Vec<Value> = s
             .model
@@ -23436,7 +23437,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     let dry = flag(c, &p, "dry_run")?;
     if flag(c, &p, "delete")? {
         if !s.model.objects.contains_key(&name) {
-            return Err(bad(c, format!("there's no family `{name}`")));
+            return Err(bad(c, format!("there's no object `{name}`")));
         }
         let used = users(&s.model, &name);
         if !used.is_empty() {
@@ -23497,7 +23498,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     ];
     // Its dimensions solved for a type, which changes nothing: where its planes go, and each dimension's lengths.
     if let Some(type_name) = string(c, &p, "solve")? {
-        let f = s.model.objects.get(&name).ok_or_else(|| bad(c, format!("there's no family `{name}`")))?;
+        let f = s.model.objects.get(&name).ok_or_else(|| bad(c, format!("there's no object `{name}`")))?;
         let values = f.values(&type_name, &BTreeMap::new()).map_err(|e| bad(c, e))?;
         let flexed = f.flexed(&values).map_err(|e| bad(c, e))?;
         let planes: Vec<Value> = flexed
@@ -23552,7 +23553,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     }
     if !keys.iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null())) {
         let name = s.model.library_key(&name)?.map(str::to_owned).unwrap_or(name);
-        let f = s.model.objects.get(&name).ok_or_else(|| bad(c, format!("there's no family `{name}`")))?;
+        let f = s.model.objects.get(&name).ok_or_else(|| bad(c, format!("there's no object `{name}`")))?;
         let (_, warnings) = f.problems(&|m| s.model.materials.contains_key(m));
         let mut reply = object_reply(&name, f, &warnings)?;
         // What a file from before may hold and a change to it refuses until it is mended.
@@ -23702,7 +23703,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
         // A label with parts says them as its `value`, for a build from before parts.
         f.settle_labels();
     }
-    // One form or one symbol of the family, patched by its `id` or its `guid`: its fields merged over
+    // One form or one symbol of the object, patched by its `id` or its `guid`: its fields merged over
     // what that one holds, a `null` taking one away, its place and its id and GUID kept. Whole lists,
     // `forms` and `symbols`, replace as they always have; these only touch the one they name.
     if let Some(v) = p.get("form").filter(|v| !v.is_null()) {
@@ -23774,7 +23775,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
             patches.symbols_deleted.push(take_part(c, &name, &mut f.symbols, v, "symbol")?);
         }
     }
-    // Its nested families and instances, before the planes go, so one command can move an instance off a plane first.
+    // Its nested objects and instances, before the planes go, so one command can move an instance off a plane first.
     nested_edits(c, &name, &mut f, &p, &mut patches)?;
     // A plane or a line taken away, refused while a form or a line is drawn on it; after the forms, so one command can move
     // them off it first.
@@ -23814,7 +23815,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     // Hosts named by id are given by GUID; which plane defines the origin in each direction settled.
     f.resolve_hosts();
     f.settle_planes();
-    // A dimension that measures to what the family hasn't: refused, unless the caller says to delete it (T14's Delete
+    // A dimension that measures to what the object hasn't: refused, unless the caller says to delete it (T14's Delete
     // Dimension(s)); a reload can't leave one behind unasked.
     let dangling = f.dangling_dimensions();
     if !dangling.is_empty() {
@@ -23830,7 +23831,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
                 return Err(bad(
                     c,
                     format!(
-                        "dimension {} {}: delete them (`invalid_dimensions`: \"delete\") or give the family back what they measure",
+                        "dimension {} {}: delete them (`invalid_dimensions`: \"delete\") or give the object back what they measure",
                         named.join(", "),
                         crate::object::constraints::INVALID_DIMENSIONS
                     ),
@@ -23870,7 +23871,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
         merge(&mut types, v);
         f.types = serde_json::from_value(types).map_err(|e| field("types", e))?;
     }
-    // Renaming, checked before the model is touched: onto a name another family has, refused.
+    // Renaming, checked before the model is touched: onto a name another object has, refused.
     let rename = match string(c, &p, "rename")? {
         Some(to) => {
             let to = to.trim().to_string();
@@ -23878,7 +23879,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
                 return Err(bad(c, "`rename` needs a name"));
             }
             if to != name && s.model.objects.contains_key(&to) {
-                return Err(bad(c, format!("there's a family `{to}` already")));
+                return Err(bad(c, format!("there's an object `{to}` already")));
             }
             Some(to)
         }
@@ -23891,13 +23892,13 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     if !errors.is_empty() {
         // What it's worth knowing comes with what stops it: an author fixes both at once, and a
         // warning never hides behind the error that came first.
-        let mut said: Vec<String> = errors.iter().map(|e| format!("family `{to}`: {e}")).collect();
-        said.extend(warnings.iter().map(|w| format!("family `{to}`: warning: {w}")));
+        let mut said: Vec<String> = errors.iter().map(|e| format!("object `{to}`: {e}")).collect();
+        said.extend(warnings.iter().map(|w| format!("object `{to}`: warning: {w}")));
         return Err(said.join("\n"));
     }
-    // A family loaded into the project (or given its nested families) brings its shared nested families: one the project hasn't is added, one it has
-    // otherwise is kept or overwritten as `shared` answers (kept unasked). Every family of the project that nests a shared
-    // family changed then takes the same definition of it.
+    // An object loaded into the project (or given its nested objects) brings its shared nested objects: one the project hasn't is added, one it has
+    // otherwise is kept or overwritten as `shared` answers (kept unasked). Every object of the project that nests a shared
+    // object changed then takes the same definition of it.
     let mut shared_takes: Vec<(String, crate::object::ObjectDefinition)> = Vec::new();
     let bringing = ["nested", "nest"].iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null()));
     if loading || bringing {
@@ -23910,8 +23911,8 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     if f.shared {
         shared_takes.push((to.clone(), f.clone()));
     }
-    // What it carries that its symbols use comes into the project (`family/styles.rs`), the shared families it brings with it;
-    // the project's of the same name is kept, a warning where the family's differs.
+    // What it carries that its symbols use comes into the project (`object/styles.rs`), the shared objects it brings with it;
+    // the project's of the same name is kept, a warning where the object's differs.
     let mut style_warnings = Vec::new();
     let install = |m: &mut Model, said: &mut Vec<String>| -> Result<(), String> {
         if overwrite.is_some() {
@@ -23926,8 +23927,8 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
                 reload_parameter_names(m, shared, definition)?;
                 m.objects.insert(shared.clone(), definition.clone());
             }
-            for family in m.objects.values_mut() {
-                family.try_replace_shared(shared, definition)?;
+            for object in m.objects.values_mut() {
+                object.try_replace_shared(shared, definition)?;
             }
         }
         Ok(())
@@ -24002,14 +24003,14 @@ fn val(v: &crate::object::Val) -> Value {
     }
 }
 
-/// A family's parameters by name, for what `dry_run` says changed.
+/// An object's parameters by name, for what `dry_run` says changed.
 fn by_name(f: &crate::object::ObjectDefinition) -> BTreeMap<&str, &crate::object::Parameter> {
     f.parameters.iter().map(|q| (q.name.as_str(), q)).collect()
 }
 
 /// What a change comes to, worked out but not made: the parameters and types added, taken away and
 /// changed; the forms and symbols the lists were replaced with, and those patched or deleted by
-/// their id; and the new name, if the change renames the family.
+/// their id; and the new name, if the change renames the object.
 fn object_changes(
     was: Option<&crate::object::ObjectDefinition>,
     now: &crate::object::ObjectDefinition,
@@ -24048,10 +24049,10 @@ fn object_changes(
     })
 }
 
-/// One form or one symbol of the family, patched by its `id` or `guid`: the fields it's given are
+/// One form or one symbol of the object, patched by its `id` or `guid`: the fields it's given are
 /// merged over what that one holds, a `null` takes one away, and its place, its id and its GUID stay
 /// as they are. `what` says which it is, for the messages: `form`, or `symbol`.
-fn patch_part<T>(c: &str, family: &str, parts: &mut [T], patch: &Value, what: &str) -> Result<Id, String>
+fn patch_part<T>(c: &str, object: &str, parts: &mut [T], patch: &Value, what: &str) -> Result<Id, String>
 where
     T: crate::library::HasPart + serde::Serialize + serde::de::DeserializeOwned,
 {
@@ -24063,7 +24064,7 @@ where
         .or_else(|| map.get("guid"))
         .filter(|v| !v.is_null())
         .ok_or_else(|| bad(c, format!("`{what}` needs the {what}'s `id` or `guid`")))?;
-    let at = part_at(c, parts, key, what, family)?;
+    let at = part_at(c, parts, key, what, object)?;
     let mut whole = serde_json::to_value(&parts[at]).map_err(|e| bad(c, e))?;
     let mut patch = patch.clone();
     if let Some(map) = patch.as_object_mut() {
@@ -24086,25 +24087,25 @@ where
         });
     }
     merge(&mut whole, &patch);
-    parts[at] = serde_json::from_value(whole).map_err(|e| bad(c, format!("{what} {} of family \"{family}\": {e}", shown(key))))?;
+    parts[at] = serde_json::from_value(whole).map_err(|e| bad(c, format!("{what} {} of object \"{object}\": {e}", shown(key))))?;
     let (id, _) = parts[at].ident();
     Ok(*id)
 }
 
-/// One form or one symbol of the family taken away, by its `id` or `guid`; the others keep their
+/// One form or one symbol of the object taken away, by its `id` or `guid`; the others keep their
 /// places, their ids and their GUIDs.
-fn take_part<T>(c: &str, family: &str, parts: &mut Vec<T>, key: &Value, what: &str) -> Result<Id, String>
+fn take_part<T>(c: &str, object: &str, parts: &mut Vec<T>, key: &Value, what: &str) -> Result<Id, String>
 where
     T: crate::library::HasPart,
 {
-    let at = part_at(c, parts, key, what, family)?;
+    let at = part_at(c, parts, key, what, object)?;
     let mut gone = parts.remove(at);
     let (id, _) = gone.ident();
     Ok(*id)
 }
 
 /// The place in `parts` of the one `key` names, by its id or its GUID.
-fn part_at<T: crate::library::HasPart>(c: &str, parts: &mut [T], key: &Value, what: &str, family: &str) -> Result<usize, String> {
+fn part_at<T: crate::library::HasPart>(c: &str, parts: &mut [T], key: &Value, what: &str, object: &str) -> Result<usize, String> {
     let wanted = serde_json::from_value::<Guid>(key.clone()).ok().filter(|g| !g.is_nil());
     let Some(wanted) = wanted else {
         return Err(bad(c, format!("`{what}` needs the {what}'s `id` or `guid`, not {key}")));
@@ -24115,10 +24116,10 @@ fn part_at<T: crate::library::HasPart>(c: &str, parts: &mut [T], key: &Value, wh
             let (id, guid) = part.ident();
             *guid == wanted || wanted.pending() == Some(*id)
         })
-        .ok_or_else(|| bad(c, format!("{what} {} is not of family \"{family}\"", shown(key))))
+        .ok_or_else(|| bad(c, format!("{what} {} is not of object \"{object}\"", shown(key))))
 }
 
-/// Refused where `key` names one of the datums every family holds, which are pinned.
+/// Refused where `key` names one of the datums every object holds, which are pinned.
 fn not_datum(c: &str, key: Option<&Value>) -> Result<(), String> {
     let g = key.and_then(|k| serde_json::from_value::<Guid>(k.clone()).ok());
     match crate::object::datums().into_iter().find(|d| Some(d.guid) == g) {
@@ -24148,11 +24149,11 @@ fn symbol_set(s: &mut Session, p: &Value) -> R {
     };
     let m = s.model_mut();
     let (mut loaded, mut kept) = (Vec::new(), Vec::new());
-    for (name, family) in crate::symbol_set::families(canonical, names) {
+    for (name, object) in crate::symbol_set::objects(canonical, names) {
         if m.objects.contains_key(&name) {
             kept.push(name);
         } else {
-            m.objects.insert(name.clone(), family);
+            m.objects.insert(name.clone(), object);
             loaded.push(name);
         }
     }
@@ -24165,7 +24166,7 @@ fn images(m: &Model) -> Value {
 }
 
 /// A shared parameters file at `path` (`shared_parameters.rs`): read and listed, made, given a group or a parameter, a parameter
-/// of it added to a family, or a family's shared parameters written to it. Only adding one to a family changes the project.
+/// of it added to an object, or an object's shared parameters written to it. Only adding one to an object changes the project.
 fn shared_parameters(s: &mut Session, p: &Value) -> R {
     use crate::shared_parameters::{Definition, SharedFile};
     let c = "shared_parameters";
@@ -24518,7 +24519,7 @@ fn favorite(s: &mut Session, p: &Value) -> R {
             let objects: Vec<Value> = kept
                 .objects
                 .iter()
-                .map(|(n, e)| json!({"name": n, "category": e.family.category, "variants": e.family.types.keys().collect::<Vec<_>>()}))
+                .map(|(n, e)| json!({"name": n, "category": e.object.category, "variants": e.object.types.keys().collect::<Vec<_>>()}))
                 .chain(
                     kept.title_blocks
                         .iter()
@@ -24537,7 +24538,7 @@ fn favorite(s: &mut Session, p: &Value) -> R {
                     kept.materials.insert(kept_as.clone(), entry);
                 }
                 _ => {
-                    let entry = ObjectEntry::of(&s.model, &name).ok_or_else(|| bad(c, format!("the project has no family `{name}`")))?;
+                    let entry = ObjectEntry::of(&s.model, &name).ok_or_else(|| bad(c, format!("the project has no object `{name}`")))?;
                     kept.title_blocks.remove(&kept_as);
                     kept.objects.insert(kept_as.clone(), entry);
                 }
@@ -24574,9 +24575,9 @@ fn favorite(s: &mut Session, p: &Value) -> R {
             } else if !kept.objects.contains_key(&name)
                 && let Some(entry) = kept.title_blocks.get(&name)
             {
-                // A title block an older version kept, made a title block family as it comes in, a type for each of its papers.
+                // A title block an older version kept, made a title block object as it comes in, a type for each of its papers.
                 if m.objects.contains_key(&as_name) && !replace {
-                    return Err(bad(c, format!("the project has family `{as_name}` already: load it `as` another name, or `replace` it")));
+                    return Err(bad(c, format!("the project has object `{as_name}` already: load it `as` another name, or `replace` it")));
                 }
                 let sizes = &entry.title_block.sizes;
                 let sizes: Vec<&str> = if sizes.is_empty() { vec!["A3"] } else { sizes.iter().map(String::as_str).collect() };
@@ -24593,7 +24594,7 @@ fn favorite(s: &mut Session, p: &Value) -> R {
             } else {
                 let entry = kept.objects.get(&name).ok_or_else(|| bad(c, format!("there's no favorite object `{name}`")))?;
                 if m.objects.contains_key(&as_name) && !replace {
-                    return Err(bad(c, format!("the project has family `{as_name}` already: load it `as` another name, or `replace` it")));
+                    return Err(bad(c, format!("the project has object `{as_name}` already: load it `as` another name, or `replace` it")));
                 }
                 // The materials it's made of that the project hasn't come with it; the project's own of the same name stay.
                 for (n, material) in &entry.materials {
@@ -24601,7 +24602,7 @@ fn favorite(s: &mut Session, p: &Value) -> R {
                         material.bring_into(m, n).map_err(|e| bad(c, e))?;
                     }
                 }
-                m.objects.insert(as_name.clone(), entry.family.clone());
+                m.objects.insert(as_name.clone(), entry.object.clone());
                 m.adopt_materials();
             }
             Ok(json!({"loaded": as_name, "kind": kind}))
@@ -24610,7 +24611,7 @@ fn favorite(s: &mut Session, p: &Value) -> R {
     }
 }
 
-/// The families, each its category, its types and its parameters' names.
+/// The objects, each its category, its types and its parameters' names.
 /// A connector, worked out, as JSON: an electrical one's load in VA in all and in each phase; a pipe one's domain, flow and
 /// size; and, placed, where it is and the way it faces in the model.
 fn connector_json((c, at, direction): &crate::object::PlacedConnector) -> Value {
@@ -24673,7 +24674,7 @@ fn object_index(m: &Model) -> Value {
     Value::Object(all)
 }
 
-/// A family's parameters' values, worked out, as JSON.
+/// An object's parameters' values, worked out, as JSON.
 fn values_json(v: BTreeMap<String, crate::object::Val>) -> Value {
     Value::Object(
         v.into_iter()
@@ -24797,7 +24798,7 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
                 return Err(bad(
                     c,
                     "a Framing System type needs a Framing Rule (`framing_type`); make one with \
-                     `type {category: \"framing\", name: ...}` or in Project Browser > Families > Framing Rules",
+                     `type {category: \"framing\", name: ...}` or in Project Browser > Objects > Framing Rules",
                 ));
             }
             m.types.framing_system.insert(name.clone(), t.clone());
@@ -25168,8 +25169,8 @@ fn edit_type(s: &mut Session, p: &Value) -> R {
                     flag(c, p, "auto_rotation")?
                 },
             };
-            let family = if corner { &mut m.types.corner_mullion } else { &mut m.types.mullion };
-            family.insert(name.clone(), t.clone());
+            let object = if corner { &mut m.types.corner_mullion } else { &mut m.types.mullion };
+            object.insert(name.clone(), t.clone());
             json!(t)
         }
         "ceiling" => {
@@ -25636,9 +25637,9 @@ fn modify(s: &mut Session, p: &Value) -> R {
                 "category" if obj.get("category") == Some(val) => continue,
                 "category" => return Err(bad(c, "`category` can't change; delete the element and create another")),
                 "level" | "top_level" if val.is_string() => json!(level_param(c, m, p, k)?),
-                // A sheet's title block is a family placed on it, and its values of parameters its `params`.
+                // A sheet's title block is an object placed on it, and its values of parameters its `params`.
                 "title_block" if matches!(e, Element::Sheet(_)) => {
-                    return Err(bad(c, "a sheet's title block is a family placed on it: change it with `title_block {sheet, type}`"));
+                    return Err(bad(c, "a sheet's title block is an object placed on it: change it with `title_block {sheet, type}`"));
                 }
                 "fields" if matches!(e, Element::Sheet(_)) => {
                     return Err(bad(c, "a sheet's values are its `params`, of the project parameters for sheets"));
@@ -25870,8 +25871,8 @@ fn match_properties(s: &mut Session, p: &Value) -> R {
         .filter(|t| !t.is_empty())
         .ok_or_else(|| bad(c, format!("element {from} has no type")))?;
     let mut fields = json!({"type": typ});
-    if let Some(family) = v.get("object").and_then(Value::as_str) {
-        fields["object"] = json!(family);
+    if let Some(object) = v.get("object").and_then(Value::as_str) {
+        fields["object"] = json!(object);
     }
     let (matched, skipped): (Vec<Id>, Vec<Id>) = ids_param(c, m, p)?
         .into_iter()
@@ -26083,8 +26084,8 @@ pub(crate) fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion,
         Element::Column(col) | Element::StructuralColumn(col) | Element::Footing(col) => (col.at, col.angle) = turned(f, col.at, col.angle),
         // A run keeps its heights at its ends; its section is the same either way round.
         crate::model::run_arm!(r) => (r.start, r.end) = (f(r.start), f(r.end)),
-        // A mirror image is the family's, flipped. A tilt is taken before `angle`, which the mirror reflects across its own
-        // line, so what is left of it is a reflection across the family's x and z: its directions' y the other way.
+        // A mirror image is the object's, flipped. A tilt is taken before `angle`, which the mirror reflects across its own
+        // line, so what is left of it is a reflection across the object's x and z: its directions' y the other way.
         Element::Component(cp) => {
             (cp.at, cp.angle) = turned(f, cp.at, cp.angle);
             cp.mirrored ^= mo.mirror;
@@ -28156,7 +28157,7 @@ fn scale_elements(s: &mut Session, p: &Value) -> R {
     }
     refuse_pinned(c, m, &taken, "scale")?;
     // What a scaled move by points keeps as long as it was, as it was: sketches' circles and ellipses, a wall's profile and an
-    // extrusion roof's along its line; and the families on a scaled wall's side, as far along it.
+    // extrusion roof's along its line; and the objects on a scaled wall's side, as far along it.
     let was: Vec<(Id, Element)> = plan.iter().filter_map(|id| Some((*id, m.elements.get(*id)?.clone()))).collect();
     let (_, on_sides) = face_hosted(m, &plan);
     let sides: Vec<(Id, f64)> = on_sides
@@ -28800,7 +28801,7 @@ fn rename_target(c: &str, m: &Model, p: &Value) -> Result<(RenameTarget, &'stati
         }
         return Err(bad(c, format!("there's no sheet `{name}`")));
     }
-    // A object or a type.
+    // An object or a type.
     match (object, ty, cat) {
         (Some(f), Some(t), None) => {
             let fam = m.objects.get(&f).ok_or_else(|| bad(c, format!("there is no object `{f}`")))?;
@@ -28994,7 +28995,7 @@ fn rename_type(s: &mut Session, p: &Value) -> R {
         return Err(bad(c, "give a variant or use rename for the whole object"));
     }
     let label = kind.label();
-    // A object's type is `object: variant` in the library.
+    // An object's type is `object: variant` in the library.
     let (to_entry, to) = match (&kind, from.split_once(": ")) {
         (LibKind::ObjectVariant, Some((f, _))) => (format!("{f}: {to}"), to),
         _ => (to.clone(), to),
@@ -29691,7 +29692,7 @@ fn standard(s: &mut Session, p: &Value) -> R {
         "section_type": definition.adopted_section_type().map(|(name, _)| name.clone()),
         "elevation_type": definition.adopted_elevation_type().map(|(name, _)| name.clone()),
         "text_type": definition.adopted_text_type().map(|(name, _)| name.clone()),
-        "objects": definition.annotation_families.keys().cloned().collect::<Vec<_>>(),
+        "objects": definition.annotation_objects.keys().cloned().collect::<Vec<_>>(),
         "title_block": definition.adopted_title_block().map(|(name, block)| json!({
             "name": name, "width": block.width, "height": block.height
         })),
@@ -29709,7 +29710,7 @@ fn standard(s: &mut Session, p: &Value) -> R {
             "section_types": differs.section_types,
             "elevation_types": differs.elevation_types,
             "text_types": differs.text_types,
-            "annotation_families": differs.annotation_families,
+            "annotation_objects": differs.annotation_objects,
         },
         "short_name": m.standard().short_name(),
         "region": definition.region,
@@ -29767,7 +29768,7 @@ fn custom_standard(s: &mut Session, p: &Value) -> R {
         "elevation_type_name",
         "text_types",
         "text_type_name",
-        "annotation_families",
+        "annotation_objects",
         "title_block_name",
         "title_block",
     ];
@@ -29827,7 +29828,7 @@ fn custom_standard(s: &mut Session, p: &Value) -> R {
         definition.name = to.clone();
         definition.name_owned_types(&to);
         m.standards.insert(to.clone(), definition.clone());
-        // Every type and family the standard owns moves with it, in the project and in everything that names one.
+        // Every type and object the standard owns moves with it, in the project and in everything that names one.
         let moved = |old: Option<&String>, new: Option<&String>| old.cloned().zip(new.cloned()).filter(|(o, n)| o != n);
         if let Some((old, new)) = moved(before.level_type_name.as_ref(), definition.level_type_name.as_ref()) {
             if let Some(value) = m.level_types.remove(&old) {
@@ -29862,7 +29863,7 @@ fn custom_standard(s: &mut Session, p: &Value) -> R {
                 rename_entry(m, &LibKind::TextType, &old, &new);
             }
         }
-        for old in before.annotation_families.keys() {
+        for old in before.annotation_objects.keys() {
             let suffix = old.split_once(" – ").map_or(old.as_str(), |(_, suffix)| suffix);
             let new = format!("{to} – {suffix}");
             if old != &new {
@@ -29969,7 +29970,7 @@ fn custom_standard(s: &mut Session, p: &Value) -> R {
                 elevation.and_then(|name| m.elevation_types.get(&name).cloned().map(|t| (name, t))).into_iter().collect();
             let text = m.adopted_text_type_name().or_else(|| crate::text::default_types().keys().next().cloned());
             definition.text_types = text.and_then(|name| m.text_types.get(&name).cloned().map(|t| (name, t))).into_iter().collect();
-            // The annotation families those types draw with are the copy's too.
+            // The annotation objects those types draw with are the copy's too.
             let mut headings: Vec<&crate::headings::Heading> = Vec::new();
             if let Some((_, t)) = definition.adopted_level_head() {
                 headings.push(&t.heading);
@@ -29983,16 +29984,16 @@ fn custom_standard(s: &mut Session, p: &Value) -> R {
             if let Some((_, t)) = definition.adopted_elevation_type() {
                 headings.push(&t.heading);
             }
-            let families: Vec<String> = headings.iter().filter_map(|h| h.family.as_ref().map(|f| f.family.clone())).collect();
-            definition.annotation_families.clear();
-            for family in families {
-                if let Some(owned) = m.objects.get(&family) {
-                    definition.annotation_families.insert(family, owned.clone());
+            let objects: Vec<String> = headings.iter().filter_map(|h| h.object.as_ref().map(|f| f.name.clone())).collect();
+            definition.annotation_objects.clear();
+            for object in objects {
+                if let Some(owned) = m.objects.get(&object) {
+                    definition.annotation_objects.insert(object, owned.clone());
                 }
             }
         }
         // Each preset owns types of its own, named after it, as its dimension type is: a copy never writes over another
-        // standard's level head, spot elevation, section, elevation, text type or family.
+        // standard's level head, spot elevation, section, elevation, text type or object.
         definition.name_owned_types(&name);
         // One of each belongs to the standard; other types of the project stay the project's.
         if let Some((name, t)) = definition.adopted_level_head().map(|(name, t)| (name.clone(), t.clone())) {
@@ -31428,7 +31429,7 @@ fn object_styles(s: &mut Session, p: &Value) -> R {
     } else if let Some(given) = given {
         let touched: Vec<String> = given.keys().cloned().collect();
         let mut styles = s.model.object_styles.clone();
-        // `component` first: the family categories given with it are given on top of it, in whatever order they came.
+        // `component` first: the object categories given with it are given on top of it, in whatever order they came.
         let mut given: Vec<(String, Given)> = given.into_iter().collect();
         given.sort_by_key(|(cat, _)| cat != graphics::COMPONENT);
         for (cat, g) in given {
@@ -31683,7 +31684,7 @@ fn adaptive_evaluate(s: &mut Session, p: &Value) -> R {
     let Some(Element::Component(c)) = s.model.elements.get(id) else { return Err("adaptive_evaluate: id must name a component".into()) };
     let report = s.model.component_adaptive_evaluation(c)?;
     Ok(
-        json!({"object":s.model.objects[&c.family],"definition":s.model.objects[&c.family].adaptive,"placement":report.placement,"values":c.params,"variant":c.type_name,"evaluation":report}),
+        json!({"object":s.model.objects[&c.object],"definition":s.model.objects[&c.object].adaptive,"placement":report.placement,"values":c.params,"variant":c.type_name,"evaluation":report}),
     )
 }
 
@@ -31721,7 +31722,7 @@ fn adaptive_move(s: &mut Session, p: &Value) -> R {
         .ok_or("adaptive_move: number, an adaptive point's (1, 2, …), required")?;
     let to: [f64; 3] = serde_json::from_value(p.get("to").cloned().unwrap_or(Value::Null)).map_err(|_| bad(c, "`to` is [x, y, z]"))?;
     let Some(Element::Component(comp)) = s.model.elements.get(id) else { return Err(bad(c, format!("{id} is not a component"))) };
-    let placement = s.model.adaptive_placement(comp).ok_or_else(|| bad(c, format!("{id} is not of an adaptive family")))?;
+    let placement = s.model.adaptive_placement(comp).ok_or_else(|| bad(c, format!("{id} is not of an adaptive object")))?;
     let (axes, mirrored) = (s.model.component_axes(comp)?, comp.mirrored);
     let local = placement.frames.get(&number).ok_or_else(|| bad(c, format!("{id} has no adaptive point {number}")))?;
     let world = crate::adaptive::Frame { origin: to, ..local.from_local(axes, mirrored)? };
@@ -31739,8 +31740,8 @@ fn adaptive_place(s: &mut Session, p: &Value) -> R {
     if placements.is_empty() || placements.len() > 1000 {
         return Err("adaptive_place: expected 1 to 1000 placements".into());
     }
-    let family = placement_key("adaptive_place", &s.model, p)?.ok_or("adaptive_place: object required")?;
-    if s.model.objects.get(&family).and_then(|f| f.adaptive.as_ref()).is_none() {
+    let object = placement_key("adaptive_place", &s.model, p)?.ok_or("adaptive_place: object required")?;
+    if s.model.objects.get(&object).and_then(|f| f.adaptive.as_ref()).is_none() {
         return Err("adaptive_place: object must be adaptive".into());
     }
     let mut ids = Vec::new();
@@ -31749,7 +31750,7 @@ fn adaptive_place(s: &mut Session, p: &Value) -> R {
         if !args.is_object() {
             return Err("adaptive_place: each placement is an object".into());
         }
-        args["object"] = json!(family);
+        args["object"] = json!(object);
         if let Some(t) = p.get("variant") {
             args["variant"] = t.clone();
         }

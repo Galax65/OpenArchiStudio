@@ -88,10 +88,10 @@ impl Draft {
         ScrollArea::vertical().max_height(240.).show(ui, |ui| {
             for (i, detail) in self.object.nested_instances.iter_mut().enumerate() {
                 ui.push_id(i, |ui| {
-                    ui.label(format!("{} · {}", detail.family, detail.type_name));
-                    if let Some(part) = self.object.nested.iter().find(|f| f.name == detail.family) {
+                    ui.label(format!("{} · {}", detail.object, detail.type_name));
+                    if let Some(part) = self.object.nested.iter().find(|f| f.name == detail.object) {
                         ComboBox::from_id_salt("detail-size").width(210.).selected_text(&detail.type_name).show_ui(ui, |ui| {
-                            for name in part.family.types.keys() {
+                            for name in part.object.types.keys() {
                                 ui.selectable_value(&mut detail.type_name, name.clone(), name);
                             }
                         });

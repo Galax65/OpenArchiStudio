@@ -28,7 +28,7 @@ ceiling plan, a section, an elevation, a 3D view; in this project, or in another
   target at that place, else refused. A tag or a dimension comes with what it names or measures, else it is left out.
 - A group is pasted as a group, its members placed anew from its type (copied with their group, they are not pasted on their own); a
   curtain wall comes with the walls in its cells and their doors, as the Copy tool takes them.
-- Names and numbers that are taken get the next (`Wall 2`, room `102`, door mark `D3`); types, materials and families the target
+- Names and numbers that are taken get the next (`Wall 2`, room `102`, door mark `D3`); types, materials and objects the target
   hasn't come with the elements (the target's own, by name, where it has them).
 
 ## Between views of other orientations
@@ -46,7 +46,7 @@ elevation, paper millimetres on a sheet. Pasted into another view it is taken by
 ## Between OpenArchiStudio windows
 
 The clipboard is text: a small project of its own (`openarchistudio clipboard` JSON) holding what was copied, what it needs that
-isn't a view or a host (its levels, types, families, materials, line styles…), and where it was copied from (the project's
+isn't a view or a host (its levels, types, objects, materials, line styles…), and where it was copied from (the project's
 uid, the view and its frame, the level). The window puts it on the system clipboard, so another OpenArchiStudio window (another
 process, another project) pastes it as this one does; Paste reads it through `insert`, Insert from File's engine, so a
 project's library comes over as Insert from File brings it.
@@ -85,10 +85,10 @@ Done:
   on a level line in a section or an elevation, the level under the cursor lit (a level line, though a wall lies nearer); the
   Selected Levels and Selected Views lists; Ctrl+V in a 3D view asking Same Place or Position on Work Plane, and the paste by
   hand there, its box over the work plane. Tests: `crates/ui-egui/src/tests/clipboard.rs`.
-- A family's tab: the same panel (`clipboard::panel`, which both draw) and the same Copy, Cut and Paste events and ribbon
-  paste, handed to the family's clipboard, whose text is marked as a family's (`object::clipboard::KIND`), so a project's
-  paste doesn't take it for its own: it refuses it, saying to paste it in a family tab, rather than paste the project's older
-  copy ([families](objects.md)). A
+- An object's tab: the same panel (`clipboard::panel`, which both draw) and the same Copy, Cut and Paste events and ribbon
+  paste, handed to the object's clipboard, whose text is marked as an object's (`object::clipboard::KIND`), so a project's
+  paste doesn't take it for its own: it refuses it, saying to paste it in an object tab, rather than paste the project's older
+  copy ([objects](objects.md)). A
   paste the ribbon asked for on one tab and answered on another is given up (`paste_asked` keeps the tab). Tests: `crates/ui-egui/src/tests/object_clipboard.rs`.
 
 Still to do:

@@ -1,8 +1,8 @@
-//! The Modify panel's tools in a family that isn't adaptive. Move, Copy, Rotate, Mirror (Pick and Draw Axis), Scale and
+//! The Modify panel's tools in an object that isn't adaptive. Move, Copy, Rotate, Mirror (Pick and Draw Axis), Scale and
 //! Offset on what is selected in a plan, by clicks and the Options Bar, each one step of the history; what can't be done says
 //! why (a form for Scale, a sketch's tool outside a sketch, a constraint asked about as "Constraints are not satisfied"). In
 //! sketch mode the same on the lines picked, with Trim/Extend Single Element and Split Element.
-use super::object_drag_move::{A, A_LINE, CENTER_LR, EDGE, ed, family, g, near, object_with, pick, plan, plan_of, points, status};
+use super::object_drag_move::{A, A_LINE, CENTER_LR, EDGE, ed, g, near, object, object_with, pick, plan, plan_of, points, status};
 use super::object_selection::command;
 use super::object_views::editor;
 use super::*;
@@ -10,7 +10,7 @@ use crate::editor::modify::Tool as M;
 use crate::editor::select_box::Picked;
 use openarchistudio_core::object::views::Which;
 
-/// A click at family point `p` (on Ref. Level) in the view shown.
+/// A click at object point `p` (on Ref. Level) in the view shown.
 fn click(h: &mut Harness<BimApp>, p: [f64; 2]) {
     let at = editor(h).views.screen_of([p[0], p[1], 0.0]).expect("a view shown");
     click_at(h, at);
@@ -21,7 +21,7 @@ fn tool(h: &Harness<BimApp>) -> Option<M> {
 }
 
 fn plane_x(h: &Harness<BimApp>, guid: &str) -> f64 {
-    family(h).planes.iter().find(|p| p.guid == g(guid)).map(|p| p.start[0]).expect("the plane")
+    object(h).planes.iter().find(|p| p.guid == g(guid)).map(|p| p.start[0]).expect("the plane")
 }
 
 fn same(a: [f64; 2], b: [f64; 2]) -> bool {
@@ -74,14 +74,14 @@ fn what_temporary_hide_hides_isnt_moved_or_rotated() {
 fn copy_with_multiple_makes_a_copy_at_each_click_and_escape_steps_back() {
     let mut h = plan();
     pick(&mut h, &[Picked::Form(0)]);
-    let n = family(&h).forms.len();
+    let n = object(&h).forms.len();
     command(&mut h, "Copy");
     ed(&mut h).views.modify_options.multiple = true;
     // Steps the plan shows whole, the second copy's click still on the canvas.
     click(&mut h, [300.0, 300.0]);
     click(&mut h, [300.0, 800.0]);
     click(&mut h, [300.0, 1300.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), n + 2, "{}", status(&h));
     // Each copy a step further, the original where it was.
     assert_eq!(points(&h, 0)[0], [100.0, 100.0]);
@@ -128,7 +128,7 @@ fn rotate_turns_the_selection_about_its_centre_by_two_clicks_or_a_typed_angle() 
 
 /// The turn (degrees) of line `k` of form `i`'s sketch, if it is an arc.
 fn turn_of(h: &Harness<BimApp>, i: usize, k: usize) -> Option<f64> {
-    match &family(h).forms[i].sketch[k].curve {
+    match &object(h).forms[i].sketch[k].curve {
         openarchistudio_core::object::sketch::FormCurve::Line { turn: Some(openarchistudio_core::object::Expr::Number(x)), .. } => Some(*x),
         _ => None,
     }
@@ -143,12 +143,12 @@ fn mirror_pick_axis_copies_across_a_plane_and_draw_axis_mirrors_in_place() {
     assert_eq!(turn_of(&h, 0, 1), Some(90.0));
     pick(&mut h, &[Picked::Form(0)]);
     let before = points(&h, 0);
-    let n = family(&h).forms.len();
+    let n = object(&h).forms.len();
     command(&mut h, "Mirror - Pick Axis");
     assert!(h.state().prompt().contains("Pick Axis"), "{}", h.state().prompt());
     // Edge, at x 1000: a mirrored copy (Copy is on at first), selected; each point in its order, the arc the other way.
     click(&mut h, [1000.0, 600.0]);
-    assert_eq!(family(&h).forms.len(), n + 1, "{}", status(&h));
+    assert_eq!(object(&h).forms.len(), n + 1, "{}", status(&h));
     let copy = points(&h, 1);
     assert_eq!(copy.len(), before.len());
     for (a, b) in before.iter().zip(&copy) {
@@ -162,7 +162,7 @@ fn mirror_pick_axis_copies_across_a_plane_and_draw_axis_mirrors_in_place() {
     ed(&mut h).views.modify_options.mirror_copy = false;
     click(&mut h, [1000.0, -100.0]);
     click(&mut h, [1000.0, 100.0]);
-    assert_eq!(family(&h).forms.len(), n + 1);
+    assert_eq!(object(&h).forms.len(), n + 1);
     for (a, b) in before.iter().zip(points(&h, 1)) {
         assert!(same(b, *a), "{a:?} → {b:?} {}", status(&h));
     }
@@ -170,13 +170,13 @@ fn mirror_pick_axis_copies_across_a_plane_and_draw_axis_mirrors_in_place() {
     assert_eq!(editor(&h).steps(), 2);
 }
 
-/// A click at family point `p` in the view shown, whatever it is.
+/// A click at object point `p` in the view shown, whatever it is.
 fn click3(h: &mut Harness<BimApp>, p: [f64; 3]) {
     let at = editor(h).views.screen_of(p).expect("a view shown");
     click_at(h, at);
 }
 
-/// The family's plan, then its Front elevation shown.
+/// The object's plan, then its Front elevation shown.
 fn front() -> Harness<'static, BimApp> {
     let mut h = plan();
     super::object_views::view(&mut h, Some(Which::Elevation(openarchistudio_core::object::views::Side::Front)));
@@ -184,7 +184,7 @@ fn front() -> Harness<'static, BimApp> {
 }
 
 fn extents(h: &Harness<BimApp>, i: usize) -> (openarchistudio_core::object::Expr, openarchistudio_core::object::Expr) {
-    let f = family(h);
+    let f = object(h);
     (f.forms[i].from.clone(), f.forms[i].to.clone())
 }
 
@@ -228,7 +228,7 @@ fn in_an_elevation_scale_holds_the_depth_it_looks_along() {
         o.factor = "2".into();
     }
     click3(&mut h, [0.0, 0.0, 0.0]);
-    let e = family(&h).planes.iter().find(|p| p.guid == g(EDGE)).cloned().unwrap();
+    let e = object(&h).planes.iter().find(|p| p.guid == g(EDGE)).cloned().unwrap();
     assert!(near(e.start[0], 2000.0) && near(e.end[0], 2000.0), "{e:?} {}", status(&h));
     assert_eq!((e.start[1], e.end[1], e.up), (-1500.0, 1500.0, [0.0, 0.0, 1.0]), "its depth and up kept");
 }
@@ -308,7 +308,7 @@ fn offset_copies_a_plane_toward_the_side_clicked_and_refuses_a_form() {
     let up = editor(&h).views.screen_of([1000.0, 600.0, 0.0]).unwrap() - a;
     let west = a + up - (b - a).normalized() * 2.0;
     click_at(&mut h, west);
-    let xs: Vec<f64> = family(&h).planes.iter().map(|p| p.start[0]).collect();
+    let xs: Vec<f64> = object(&h).planes.iter().map(|p| p.start[0]).collect();
     assert!(xs.iter().any(|x| near(*x, 1000.0)) && xs.iter().any(|x| near(*x, 750.0)), "{xs:?} {}", status(&h));
     assert_eq!(editor(&h).steps(), 1);
     // A form says what Offset takes.
@@ -365,8 +365,8 @@ fn rotating_a_form_a_label_ties_to_a_datum_asks_and_remove_constraints_does_it()
         assert!(same(b, [600.0 - a[1], a[0]]), "{a:?} → {b:?} {}", status(&h));
     }
     // The label taken off; its dimension, which turned to face across Center (Left/Right), deleted.
-    assert!(family(&h).dimensions.iter().all(|d| d.label.is_none()), "the label taken off");
-    assert_eq!(family(&h).dimensions.len(), 1);
+    assert!(object(&h).dimensions.iter().all(|d| d.label.is_none()), "the label taken off");
+    assert_eq!(object(&h).dimensions.len(), 1);
     assert_eq!(editor(&h).steps(), 1, "the constraints and the turn one step");
 }
 
@@ -389,10 +389,10 @@ fn remove_constraints_refused_again_leaves_neither_the_constraints_off_nor_a_ste
     .unwrap();
     ed(&mut h).dimensions.push(lock);
     h.run();
-    let before = family(&h);
+    let before = object(&h);
     press(&mut h, "Remove Constraints");
     h.run();
-    let after = family(&h);
+    let after = object(&h);
     assert_eq!(after.forms, before.forms, "{}", status(&h));
     assert_eq!(after.dimensions, before.dimensions, "the label still on");
     assert!(status(&h).contains("not satisfied"), "{}", status(&h));
@@ -404,13 +404,13 @@ fn a_formula_the_rotation_would_change_refuses_it_leaving_everything_as_it_was()
     let script = object_with("").replacen(r#""start": [100, 100]"#, r#""start": ["Len", 100]"#, 1);
     let mut h = plan_of(&script);
     pick(&mut h, &[Picked::Form(0)]);
-    let before = family(&h).forms[0].clone();
+    let before = object(&h).forms[0].clone();
     command(&mut h, "Rotate");
     click(&mut h, [700.0, 300.0]);
     click(&mut h, [300.0, 700.0]);
     assert!(status(&h).contains("formula controls"), "{}", status(&h));
     assert!(h.state().status.error);
-    assert_eq!(family(&h).forms[0], before);
+    assert_eq!(object(&h).forms[0], before);
     assert_eq!(editor(&h).steps(), 0);
 }
 
@@ -583,7 +583,7 @@ fn object_modify_screenshots() {
         );
         let mut h = app(&object_with(&dim));
         h.set_size(vec2(1600.0, 1000.0));
-        h.state_mut().edit_family("Movers");
+        h.state_mut().edit_object("Movers");
         h.run();
         super::object_views::view(&mut h, Some(openarchistudio_core::object::views::Which::Plan));
         h
@@ -727,7 +727,7 @@ fn a_split_line_keeps_what_measured_to_its_end_on_its_end() {
     let far = far.expect("the new half, from the split to the line's end").guid;
     press(&mut h, "Finish Edit Mode");
     assert!(ed(&mut h).sketch.is_none(), "{}", status(&h));
-    let f = family(&h);
+    let f = object(&h);
     let d = f.dimensions.iter().find(|d| matches!(d.refs[0], DimRef::Point(..))).expect("the dimension");
     assert_eq!(d.refs[0], DimRef::Point(g(A), far, Spot::End), "it measures to the same point, now the new half's end");
     assert_eq!(d.refs[1], DimRef::Plane(g(EDGE)));

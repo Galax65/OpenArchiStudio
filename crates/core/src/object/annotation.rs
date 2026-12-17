@@ -1,6 +1,6 @@
-//! The drawings of a two-dimensional annotation family: its symbols laid out in its own millimetres, with line styles,
+//! The drawings of a two-dimensional annotation object: its symbols laid out in its own millimetres, with line styles,
 //! fills, text types and the labels that read its parameters. A sheet or a flat view draws them (`crate::render`), and the
-//! family editor shows them as it edits them. A component's symbols never come here: they stay plan marks.
+//! object editor shows them as it edits them. A component's symbols never come here: they stay plan marks.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -9,18 +9,18 @@ use crate::model::MAX_TEXT;
 
 /// The most rings one fill may have, and the most points one of them.
 pub const MAX_RINGS: usize = 256;
-/// The most text types one family may hold of its own.
+/// The most text types one object may hold of its own.
 pub const MAX_TEXT_TYPES: usize = 64;
 
 impl ObjectDefinition {
-    /// The text type `name` its lettering is in: its own of that name, else the project's (a family made before families had
+    /// The text type `name` its lettering is in: its own of that name, else the project's (an object made before objects had
     /// text types names the project's); none, where neither has it.
     pub fn text_type<'a>(&'a self, project: &'a crate::model::Model, name: &str) -> Option<&'a crate::text::TextType> {
         self.text_types.get(name).or_else(|| project.text_types.get(name))
     }
 }
 
-/// A mark an annotation family draws, in its own millimetres and turned by its instance: a polyline or an arc, a solid
+/// A mark an annotation object draws, in its own millimetres and turned by its instance: a polyline or an arc, a solid
 /// dot, a label or a fill.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaperMark {
@@ -49,17 +49,17 @@ pub enum PaperMark {
     },
 }
 
-/// The family's symbols worked out for `values`: its fills, lines and arcs, dots and labels, each in the order it is
-/// listed. `visible` leaves one out; a detail level is the sheet's or a view's, not the family's.
-pub fn marks(family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Vec<PaperMark>, String> {
-    Ok(marks_indexed(family, values)?.into_iter().map(|(_, mark)| mark).collect())
+/// The object's symbols worked out for `values`: its fills, lines and arcs, dots and labels, each in the order it is
+/// listed. `visible` leaves one out; a detail level is the sheet's or a view's, not the object's.
+pub fn marks(object: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Vec<PaperMark>, String> {
+    Ok(marks_indexed(object, values)?.into_iter().map(|(_, mark)| mark).collect())
 }
 
-/// [`marks`], each with the place its symbol has in the family's list: what an editor picks and drags.
-pub fn marks_indexed<'a>(family: &'a ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Vec<(usize, PaperMark)>, String> {
+/// [`marks`], each with the place its symbol has in the object's list: what an editor picks and drags.
+pub fn marks_indexed<'a>(object: &'a ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Vec<(usize, PaperMark)>, String> {
     let mut read: HashMap<&'a str, Result<super::Node, String>> = HashMap::new();
     let mut out = Vec::new();
-    for (i, sym) in family.symbols.iter().enumerate() {
+    for (i, sym) in object.symbols.iter().enumerate() {
         let said = |e: String| format!("symbol {}: {e}", i + 1);
         let ways = usize::from(!sym.line.is_empty())
             + usize::from(sym.arc.is_some())
@@ -108,7 +108,7 @@ pub fn marks_indexed<'a>(family: &'a ObjectDefinition, values: &BTreeMap<String,
             if height <= 0.0 {
                 return Err(said(format!("its text has height {height}; it needs a height above zero")));
             }
-            let text = super::label_text(l, values, &family.parameters, family.samples, true).map_err(said)?;
+            let text = super::label_text(l, values, &object.parameters, object.samples, true).map_err(said)?;
             let wrap = l.wrap.as_ref().map(&mut n).transpose()?;
             if wrap.is_some_and(|w| w <= 0.0) {
                 return Err(said("its text wrap needs a width above zero".into()));
@@ -142,8 +142,8 @@ pub fn marks_indexed<'a>(family: &'a ObjectDefinition, values: &BTreeMap<String,
     Ok(out)
 }
 
-/// The box round what the family draws for `values`, in its own millimetres: `[lo, hi]`, none when it draws nothing.
-pub fn bounds(family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Option<[P2; 2]>, String> {
+/// The box round what the object draws for `values`, in its own millimetres: `[lo, hi]`, none when it draws nothing.
+pub fn bounds(object: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Option<[P2; 2]>, String> {
     let mut lo = P2(f64::INFINITY, f64::INFINITY);
     let mut hi = P2(f64::NEG_INFINITY, f64::NEG_INFINITY);
     let mut any = false;
@@ -152,7 +152,7 @@ pub fn bounds(family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Resu
         lo = P2(lo.0.min(p.0), lo.1.min(p.1));
         hi = P2(hi.0.max(p.0), hi.1.max(p.1));
     };
-    for mark in marks(family, values)? {
+    for mark in marks(object, values)? {
         match mark {
             PaperMark::Line { pts, .. } => pts.into_iter().for_each(&mut at),
             PaperMark::Dot { centre, radius } => {
@@ -172,12 +172,12 @@ pub fn bounds(family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Resu
 }
 
 /// Why its own text types aren't sound, if they aren't: at most [`MAX_TEXT_TYPES`], each named on one line without spaces round
-/// it, and each one a note could be lettered in. Any family's, whatever its category.
-pub fn check_text_types(family: &ObjectDefinition) -> Result<(), String> {
-    if family.text_types.len() > MAX_TEXT_TYPES {
-        return Err(format!("it has {} text types; a family holds at most {MAX_TEXT_TYPES}", family.text_types.len()));
+/// it, and each one a note could be lettered in. Any object's, whatever its category.
+pub fn check_text_types(object: &ObjectDefinition) -> Result<(), String> {
+    if object.text_types.len() > MAX_TEXT_TYPES {
+        return Err(format!("it has {} text types; an object holds at most {MAX_TEXT_TYPES}", object.text_types.len()));
     }
-    for (name, t) in &family.text_types {
+    for (name, t) in &object.text_types {
         if name.trim().is_empty() || name.chars().count() > MAX_TEXT || name.chars().any(char::is_control) {
             return Err("a text type of it is named by 1 to 1024 characters on one line".into());
         }
@@ -191,10 +191,10 @@ pub fn check_text_types(family: &ObjectDefinition) -> Result<(), String> {
 
 /// Why its annotation content isn't sound, if it isn't: a fill has rings of three points or more, its formulas are within
 /// reach, and its line styles and text types are named shortly. A style's name is the project's, and a text type's the
-/// family's or the project's, so only its shape is checked here; a view that lacks it draws the default and says so.
-pub fn check(family: &ObjectDefinition) -> Result<(), String> {
+/// object's or the project's, so only its shape is checked here; a view that lacks it draws the default and says so.
+pub fn check(object: &ObjectDefinition) -> Result<(), String> {
     let long = |f: &str| f.chars().count() > MAX_FORMULA;
-    for (i, sym) in family.symbols.iter().enumerate() {
+    for (i, sym) in object.symbols.iter().enumerate() {
         let said = |e: String| format!("symbol {}: {e}", i + 1);
         let ways = usize::from(!sym.line.is_empty())
             + usize::from(sym.arc.is_some())
@@ -234,8 +234,8 @@ pub fn check(family: &ObjectDefinition) -> Result<(), String> {
                 return Err(said("its text type is a name of up to 1024 characters on one line".into()));
             }
             for name in super::fields(&l.value).map_err(said)? {
-                if !family.reads(name) {
-                    return Err(said(format!("its text `{{{name}}}`: {}", not_a_parameter(name, &family.parameters))));
+                if !object.reads(name) {
+                    return Err(said(format!("its text `{{{name}}}`: {}", not_a_parameter(name, &object.parameters))));
                 }
             }
             if l.wrap.as_ref().is_some_and(|w| matches!(w, Expr::Formula(f) if long(f))) {

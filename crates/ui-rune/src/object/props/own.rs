@@ -1,6 +1,6 @@
-//! The family's own rows, as Revit's Properties show them with nothing selected: Identity Data (the name, the category) and Other, the
-//! options Family Category and Parameters lists (egui's `options.rs`). An edit is one `family` patch: a `rename`, or `options` merged
-//! over what the family has, so the document's history takes it as it takes every other change.
+//! The object's own rows, as Revit's Properties show them with nothing selected: Identity Data (the name, the category) and Other, the
+//! options Object Category and Parameters lists (egui's `options.rs`). An edit is one `object` patch: a `rename`, or `options` merged
+//! over what the object has, so the document's history takes it as it takes every other change.
 
 use openarchistudio_core::object::{Expr, Kind as Holds};
 use serde_json::{Value, json};
@@ -12,15 +12,15 @@ use crate::object::ObjectDoc;
 use crate::object::category::label;
 
 /// Where Room Calculation Point starts when it is turned on: the insertion point, raised 300 mm so it is seen apart from it in the
-/// family's views.
+/// object's views.
 pub const ROOM_POINT_START: [f64; 3] = [0.0, 0.0, 300.0];
 
 pub fn panel(ctx: &Ctx, doc: &ObjectDoc) -> Panel {
-    let f = ctx.family;
+    let f = ctx.object;
     let category = t(label(f.category)).to_string();
     let identity = vec![Row::text(Field::Name, "Object name", doc.name()), Row::read("Category", category.clone())];
     let mut other = Vec::new();
-    // A door's or a window's family can't be work plane-based, though one a file made so can still be turned off.
+    // A door's or a window's object can't be work plane-based, though one a file made so can still be turned off.
     if !f.category.hosted() || f.work_plane_based {
         other.push(Row::check(Field::WorkPlaneBased, "Work Plane-Based", f.work_plane_based));
     } else {
@@ -39,7 +39,7 @@ pub fn panel(ctx: &Ctx, doc: &ObjectDoc) -> Panel {
             }
         }
     }
-    // Enable Cutting in Views: the tick is the family's own once By Category is off; while the category's rule decides, it shows that rule.
+    // Enable Cutting in Views: the tick is the object's own once By Category is off; while the category's rule decides, it shows that rule.
     let own = f.cut_in_views.is_some();
     let cut = f.cut_in_views.unwrap_or_else(|| f.category.cut());
     other.push(if own {
@@ -59,9 +59,9 @@ pub fn panel(ctx: &Ctx, doc: &ObjectDoc) -> Panel {
     }
 }
 
-/// The patch an edit of a family's own row makes.
+/// The patch an edit of an object's own row makes.
 pub fn patch(ctx: &Ctx, field: &Field, edit: Edit) -> Result<Value, String> {
-    let f = ctx.family;
+    let f = ctx.object;
     let options = |fields: Value| -> Result<Value, String> { Ok(json!({"options": fields})) };
     if let Edit::Text(s) = edit
         && s.chars().count() > MAX_TYPED
@@ -83,7 +83,7 @@ pub fn patch(ctx: &Ctx, field: &Field, edit: Edit) -> Result<Value, String> {
             options(json!({"room_calculation_point": point}))
         }
         (Field::CutInViews, Edit::Check(on)) => options(json!({"cut_in_views": on})),
-        // By Category on: the category's rule decides again. Off: the family's own, as the rule has it now.
+        // By Category on: the category's rule decides again. Off: the object's own, as the rule has it now.
         (Field::ByCategory, Edit::Check(by)) => {
             let rule = if by { Value::Null } else { json!(f.category.cut()) };
             options(json!({"cut_in_views": rule}))
@@ -95,7 +95,7 @@ pub fn patch(ctx: &Ctx, field: &Field, edit: Edit) -> Result<Value, String> {
             } else {
                 title = s.trim().to_string();
             }
-            // Both blank is none; either typed, they are one, which the family's check then reads.
+            // Both blank is none; either typed, they are one, which the object's check then reads.
             let classified = !number.is_empty() || !title.is_empty();
             options(json!({"omniclass": classified.then(|| json!({"number": number, "title": title}))}))
         }

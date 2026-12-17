@@ -1,4 +1,4 @@
-//! F8: where a family's part is drawn, as Revit's Family Element Visibility Settings say: in which views by the way they look
+//! F8: where an object's part is drawn, as Revit's Object Element Visibility Settings say: in which views by the way they look
 //! at it (Plan/RCP, Front/Back, Left/Right; only where cut) and at which detail levels (Coarse, Medium, Fine). It is
 //! drawing only: a part hidden in a view is still in the model, its IFC and its schedules, which read [`super::ObjectDefinition::pieces`]
 //! as before. A part with no settings draws as a file of 17 did (`None`, below).
@@ -20,7 +20,7 @@ fn is_yes(b: &bool) -> bool {
     *b
 }
 
-/// Revit's Family Element Visibility Settings of a form, a void, a nested instance or (its detail levels only) a symbol.
+/// Revit's Object Element Visibility Settings of a form, a void, a nested instance or (its detail levels only) a symbol.
 /// Every key may be left out, and is then Revit's default: shown everywhere, not only when cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +28,7 @@ pub struct Visibility {
     /// Plan/RCP: in floor plans and ceiling plans, cut or not.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub plan: bool,
-    /// Front/Back: in sections and elevations that look along the family's y axis, as its Front and Back elevations do.
+    /// Front/Back: in sections and elevations that look along the object's y axis, as its Front and Back elevations do.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub front_back: bool,
     /// Left/Right: in sections and elevations that look along its x axis.
@@ -66,7 +66,7 @@ impl Visibility {
         }
     }
 
-    /// Both: shown only where each is (a nested instance's settings over its family's form's).
+    /// Both: shown only where each is (a nested instance's settings over its object's form's).
     pub fn and(self, o: Visibility) -> Visibility {
         Visibility {
             plan: self.plan && o.plan,
@@ -119,7 +119,7 @@ impl Visibility {
     }
 }
 
-/// Which of a family's settings a view looking along a direction in plan reads.
+/// Which of an object's settings a view looking along a direction in plan reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     FrontBack,

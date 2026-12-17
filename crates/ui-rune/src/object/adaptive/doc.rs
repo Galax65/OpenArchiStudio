@@ -1,5 +1,5 @@
-//! What a family document reads of its adaptive side, and the one command that changes it. The definition lives in the draft's family
-//! (`Family::adaptive`), so Undo, Redo, Save and Load into Project carry it; an edit is `object {adaptive}` with the whole definition, one
+//! What an object document reads of its adaptive side, and the one command that changes it. The definition lives in the draft's object
+//! (`ObjectDefinition::adaptive`), so Undo, Redo, Save and Load into Project carry it; an edit is `object {adaptive}` with the whole definition, one
 //! step of the document's history. What the view draws is an evaluation kept in `Adaptive::seen` while nothing it was made from changed.
 
 use std::sync::Arc;
@@ -12,26 +12,26 @@ use super::{Basis, Seen};
 use crate::object::ObjectDoc;
 
 impl ObjectDoc {
-    /// Whether the family is adaptive: placed by its points, modelled in the modelling view.
+    /// Whether the object is adaptive: placed by its points, modelled in the modelling view.
     pub fn is_adaptive(&self) -> bool {
         self.object_definition().is_some_and(|f| f.adaptive.is_some())
     }
 
-    /// Whether the window shows the modelling view: the family is adaptive and {3D}, its seventh view, is the one chosen.
+    /// Whether the window shows the modelling view: the object is adaptive and {3D}, its seventh view, is the one chosen.
     pub fn modelling(&self) -> bool {
         self.scene.on && self.is_adaptive()
     }
 
     /// The definition as it stands now (a drag's working copy, else the draft's), with the values of the type previewed (and the instance
-    /// parameters replayed) and the family's planes and lines: none while the family is not adaptive.
+    /// parameters replayed) and the object's planes and lines: none while the object is not adaptive.
     pub fn adaptive_basis(&self) -> Option<Basis> {
-        let family = self.object_definition()?;
-        let d = self.adaptive.work.clone().or_else(|| family.adaptive.clone())?;
-        let values = family.values(&self.preview_type(), &self.adaptive.params).unwrap_or_default();
-        Some(Basis { d, values, planes: family.planes.clone(), lines: family.lines.clone() })
+        let object = self.object_definition()?;
+        let d = self.adaptive.work.clone().or_else(|| object.adaptive.clone())?;
+        let values = object.values(&self.preview_type(), &self.adaptive.params).unwrap_or_default();
+        Some(Basis { d, values, planes: object.planes.clone(), lines: object.lines.clone() })
     }
 
-    /// `d` made the family's definition, as one step of the document's history. A refusal is the core's words and changes nothing.
+    /// `d` made the object's definition, as one step of the document's history. A refusal is the core's words and changes nothing.
     pub fn set_adaptive(&mut self, d: &Definition) -> Result<(), String> {
         let value = serde_json::to_value(d).map_err(|e| e.to_string())?;
         self.edit(json!({"adaptive": value}))?;
@@ -40,7 +40,7 @@ impl ObjectDoc {
     }
 
     /// Brings what the view is made from up to date: the evaluation of the definition (made again only when the draft's model, the type
-    /// previewed or the working copy changed), what is selected still there, and a camera that frames the family once it has none.
+    /// previewed or the working copy changed), what is selected still there, and a camera that frames the object once it has none.
     pub fn refresh_adaptive(&mut self) {
         if !self.is_adaptive() {
             self.adaptive.seen = None;

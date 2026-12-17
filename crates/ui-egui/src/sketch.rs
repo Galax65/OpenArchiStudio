@@ -47,7 +47,7 @@ pub enum Of {
     Ramp(Id),
     /// A sketched ramp's sketch, redrawn.
     RampEdit(Id),
-    /// A family's form (F5, the family document's own sketch: `editor/sketch.rs`): an extrusion, or a revolve, solid or void;
+    /// An object's form (F5, the object document's own sketch: `editor/sketch.rs`): an extrusion, or a revolve, solid or void;
     /// `edit`, one it has already, redrawn.
     Form { revolve: bool, void: bool, edit: bool },
 }
@@ -212,7 +212,7 @@ impl Sketch {
         }
     }
 
-    /// A sketch of a family's form, `of` saying which: `lines` to begin with, drawn in the family document's view (`plan`, the
+    /// A sketch of an object's form, `of` saying which: `lines` to begin with, drawn in the object document's view (`plan`, the
     /// project's, is no part of it).
     pub(crate) fn of_form(of: Of, lines: Vec<SketchLine>) -> Sketch {
         Sketch {
@@ -1027,7 +1027,7 @@ impl BimApp {
                 });
                 ("modify", json!({"id": id, "profile": if plain { json!([]) } else { json!(loops) }}))
             }
-            // A contour is finished by `finish_contour` above; a family's form is the family document's (`editor/sketch.rs`).
+            // A contour is finished by `finish_contour` above; an object's form is the object document's (`editor/sketch.rs`).
             Of::Contour(_) | Of::Form { .. } | Of::RoofProfile(_) | Of::RailingPath(_) | Of::Ramp(_) | Of::RampEdit(_) => return,
         };
         // Edit Profile's wall stays selected.
@@ -1513,16 +1513,16 @@ impl BimApp {
     }
 
     /// The Mode panel at the ribbon's right end, as Revit's: Finish and Cancel while sketching, Edit Boundary when one floor,
-    /// ceiling, roof or shaft is selected, Edit Family when a family's instance is (Load Family too while placing one).
+    /// ceiling, roof or shaft is selected, Edit Object when an object's instance is (Load Object too while placing one).
     pub(crate) fn mode_panel(&mut self, ui: &mut Ui) {
         let sketching = self.sketch.is_some();
         let boundary = self.boundary_selected() && self.tool == Tool::Modify;
         let profile = self.roof_profile_selected().is_some() && self.tool == Tool::Modify;
-        // Placing a component: Load Family and Edit Family (Modify | Place Component); a family's instance selected, Edit
-        // Family (Modify | <Category>).
+        // Placing a component: Load Object and Edit Object (Modify | Place Component); an object's instance selected, Edit
+        // Object (Modify | <Category>).
         let placing = !sketching && matches!(self.tool, Tool::Component | Tool::Fixture(_));
-        let family = if !sketching && (placing || self.tool == Tool::Modify) { self.object_in_hand() } else { None };
-        if !sketching && !boundary && !profile && !placing && family.is_none() {
+        let object = if !sketching && (placing || self.tool == Tool::Modify) { self.object_in_hand() } else { None };
+        if !sketching && !boundary && !profile && !placing && object.is_none() {
             return;
         }
         // Pushed to the right end by the room the rest leaves: its width as it was last drawn.
@@ -1560,19 +1560,19 @@ impl BimApp {
                 if placing {
                     let tip = msg!("Load an OAS object or import a legacy definition");
                     if big_button(ui, Icon::LoadObject, "Load Object", false, tip).clicked() {
-                        let dialog =
-                            rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio object"), &openarchistudio_core::files::FAMILIES);
-                        // A family the project has otherwise asks first: Family Already Exists.
-                        self.ask_file(ui.ctx(), dialog, false, |app, path| app.load_family_file(&path));
+                        let dialog = rfd::AsyncFileDialog::new()
+                            .add_filter(t("OpenArchiStudio object"), &openarchistudio_core::files::OBJECT_SOURCES);
+                        // An object the project has otherwise asks first: Object Already Exists.
+                        self.ask_file(ui.ctx(), dialog, false, |app, path| app.load_object_file(&path));
                     }
                 }
-                if placing || family.is_some() {
+                if placing || object.is_some() {
                     let tip = msg!("Edit the selected object or the one being placed");
-                    let r = ui.add_enabled_ui(family.is_some(), |ui| big_button(ui, Icon::ObjectEditor, "Edit Object", false, tip));
+                    let r = ui.add_enabled_ui(object.is_some(), |ui| big_button(ui, Icon::ObjectEditor, "Edit Object", false, tip));
                     if r.inner.clicked()
-                        && let Some(f) = family.as_deref()
+                        && let Some(f) = object.as_deref()
                     {
-                        self.edit_family(f);
+                        self.edit_object(f);
                     }
                 }
             });

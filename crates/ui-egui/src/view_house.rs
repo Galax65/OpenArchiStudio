@@ -12,10 +12,10 @@
 //! - **Drag.** A drag on the house orbits the camera round the model's middle, as the hand does in the view.
 //! - **Home.** The house over its corner is Home, Revit's default 3D view.
 //! - **Menu.** Its right-click menu, as the ViewCube's: Go Home, Zoom to Fit, Perspective or Parallel, Orient to View (the
-//!   project's plans, ceiling plans, elevations, sections and 3D views, by the core's `orient`; a family's own views), and
+//!   project's plans, ceiling plans, elevations, sections and 3D views, by the core's `orient`; an object's own views), and
 //!   House Colors, where the user colours its roof, walls, door and window (Settings keeps them).
 //!
-//! It needs only a camera and the view's rect, so the project's 3D view and the family's both show it, and it picks from
+//! It needs only a camera and the view's rect, so the project's 3D view and the object's both show it, and it picks from
 //! the camera alone, the same on the processor and on the card. Its few faces are drawn back to front on the painter.
 
 use std::sync::LazyLock;
@@ -782,7 +782,7 @@ pub(crate) fn rect(view: Rect, corner: Pos2) -> Option<Rect> {
     view.shrink(2.0).contains_rect(rect).then_some(rect)
 }
 
-/// Where the house stands in a view with no navigation bar (the family's): in its top right corner.
+/// Where the house stands in a view with no navigation bar (the object's): in its top right corner.
 pub(crate) fn corner(view: Rect) -> Pos2 {
     view.right_top() + vec2(-6.0, 12.0)
 }
@@ -800,7 +800,7 @@ pub(crate) fn on(view: Rect, corner: Pos2, at: Pos2) -> bool {
     rect(view, corner).is_some_and(|r| r.contains(at) || home_rect(r).contains(at))
 }
 
-/// The views of a family the house can orient its {3D} to: its plans from above and below, its elevations from their sides.
+/// The views of an object the house can orient its {3D} to: its plans from above and below, its elevations from their sides.
 pub(crate) fn object_views() -> Vec<(Kind, String, Target)> {
     use openarchistudio_core::object::views::{Side, Which};
     Which::ALL
@@ -827,7 +827,7 @@ pub(crate) fn home_rect(house: Rect) -> Rect {
 }
 
 /// Which way a 3D view is turned from its corner: the view house or the navigation triad, never both. The project's 3D view
-/// shows the house unless the user picks the triad; the family's {3D} the triad unless the user picks the house (both menus
+/// shows the house unless the user picks the triad; the object's {3D} the triad unless the user picks the house (both menus
 /// offer the choice, and Settings keeps it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Gizmo {
@@ -853,31 +853,31 @@ impl Gizmo {
     }
 }
 
-/// The gizmo each kind of 3D view shows: the project's, and the families'.
+/// The gizmo each kind of 3D view shows: the project's, and the objects'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gizmos {
     pub project: Gizmo,
-    pub family: Gizmo,
+    pub object: Gizmo,
 }
 
 impl Default for Gizmos {
     fn default() -> Self {
-        Gizmos { project: Gizmo::House, family: Gizmo::Triad }
+        Gizmos { project: Gizmo::House, object: Gizmo::Triad }
     }
 }
 
 impl Gizmos {
     pub(crate) fn to_json(self) -> Value {
-        json!({"project": self.project.word(), "family": self.family.word()})
+        json!({"project": self.project.word(), "object": self.object.word()})
     }
 
     /// What `v` says, each of its two read alone; what it doesn't say (or says wrong) as `base` has it.
     pub(crate) fn from_json(v: &Value, base: Gizmos) -> Gizmos {
-        Gizmos { project: Gizmo::read(&v["project"], base.project), family: Gizmo::read(&v["family"], base.family) }
+        Gizmos { project: Gizmo::read(&v["project"], base.project), object: Gizmo::read(&v["object"], base.object) }
     }
 }
 
-/// Where a 3D view's gizmo stands: `canvas`, the part of the window the view's picture takes (in the family editor, above
+/// Where a 3D view's gizmo stands: `canvas`, the part of the window the view's picture takes (in the object editor, above
 /// the view's own pane too, under the ribbon as the project's), and `corner`, which it stands left of, level with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Nav {
@@ -885,12 +885,12 @@ pub(crate) struct Nav {
     pub corner: Pos2,
 }
 
-/// What a view of the project or of a family can be oriented to, as the house's menu lists it.
+/// What a view of the project or of an object can be oriented to, as the house's menu lists it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
     /// A view of the project (with `true`, a level's reflected ceiling plan): the core's `orient_to_view` says how.
     View(Id, bool),
-    /// A family's view, which looks from a side: the camera's azimuth and elevation.
+    /// An object's view, which looks from a side: the camera's azimuth and elevation.
     Look(f64, f64),
 }
 

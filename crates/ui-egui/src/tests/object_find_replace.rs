@@ -1,7 +1,7 @@
-//! Find/Replace on a family's text, Annotate > Find/Replace: what to find and what to put in its
+//! Find/Replace on an object's text, Annotate > Find/Replace: what to find and what to put in its
 //! place, Match case and Match whole word only; Find All selects the text it is found in, Replace All replaces it in every
-//! text of the family, the dialog's visit one step of the history. A parameter a text names (`{Width}`) is never changed.
-//! It has no key in a family yet (the project's FR is Filled Region); Find lists it.
+//! text of the object, the dialog's visit one step of the history. A parameter a text names (`{Width}`) is never changed.
+//! It has no key in an object yet (the project's FR is Filled Region); Find lists it.
 use super::*;
 use egui_kittest::kittest::NodeT;
 
@@ -11,14 +11,14 @@ fn open() -> Harness<'static, BimApp> {
     let mut h = app(&format!("{BOX}\n{SIGNS}"));
     h.set_size(vec2(1600.0, 1000.0));
     h.run();
-    h.state_mut().edit_family("Signs");
+    h.state_mut().edit_object("Signs");
     h.run();
     h
 }
 
-/// The family's texts, in its symbols' order.
+/// The object's texts, in its symbols' order.
 fn texts(h: &Harness<BimApp>) -> Vec<String> {
-    let f = h.state().active_family().unwrap().draft_family().unwrap();
+    let f = h.state().active_object().unwrap().draft_object().unwrap();
     f.symbols.iter().filter_map(|s| s.text.as_ref().map(|l| l.value.clone())).collect()
 }
 
@@ -40,13 +40,13 @@ fn ask(h: &mut Harness<BimApp>, find: &str, with: &str, case: bool, whole: bool)
 fn replace_all_replaces_whole_words_in_every_text_as_one_step_and_leaves_parameters_alone() {
     let mut h = open();
     let before = texts(&h);
-    let steps = h.state().active_family().unwrap().steps();
+    let steps = h.state().active_object().unwrap().steps();
     ask(&mut h, "Door", "Gate", false, true);
     press(&mut h, "Replace All");
     assert_eq!(texts(&h), ["Gate A", "Gate b", "Doorway", "Gate {Door Width}"]);
     assert!(h.state().status.text.contains('3'), "{:?}", h.state().status);
     press(&mut h, "Close");
-    assert_eq!(h.state().active_family().unwrap().steps(), steps + 1, "the visit is one step");
+    assert_eq!(h.state().active_object().unwrap().steps(), steps + 1, "the visit is one step");
     press(&mut h, "Undo");
     assert_eq!(texts(&h), before);
 }
@@ -66,13 +66,13 @@ fn find_all_selects_the_texts_it_is_found_in_and_changes_nothing() {
     let before = texts(&h);
     ask(&mut h, "door", "", false, true);
     press(&mut h, "Find All");
-    let ed = h.state().active_family().unwrap();
+    let ed = h.state().active_object().unwrap();
     use crate::editor::select_box::Picked;
     assert_eq!(ed.selection.items(), [Picked::Symbol(0), Picked::Symbol(1), Picked::Symbol(4)]);
     assert!(h.state().status.text.contains('3'), "{:?}", h.state().status);
     press(&mut h, "Close");
     assert_eq!(texts(&h), before);
-    assert!(!h.state().active_family().unwrap().unsaved());
+    assert!(!h.state().active_object().unwrap().unsaved());
 }
 
 #[test]
@@ -82,16 +82,16 @@ fn nothing_to_find_finds_nothing() {
     press(&mut h, "Replace All");
     assert!(h.state().status.text.contains("Window"), "{:?}", h.state().status);
     press(&mut h, "Close");
-    assert!(!h.state().active_family().unwrap().unsaved());
+    assert!(!h.state().active_object().unwrap().unsaved());
 }
 
 #[test]
-fn find_lists_find_replace_on_a_family_tab_and_runs_it() {
+fn find_lists_find_replace_on_an_object_tab_and_runs_it() {
     let mut h = open();
     assert!(h.state().object_find_actions().contains(&"Find/Replace"));
     assert!(h.state_mut().object_find_action("Find/Replace"));
     h.run();
-    assert!(h.state().active_family().unwrap().finding());
+    assert!(h.state().active_object().unwrap().finding());
     press(&mut h, "Close");
 }
 
@@ -107,7 +107,7 @@ fn a_brace_in_what_replaces_it_is_refused() {
     assert_eq!(texts(&h), before);
 }
 
-/// Find/Replace open on the family's text, in the light and the dark look, saved where `OPENARCHISTUDIO_FIND_REPLACE_DUMP` says
+/// Find/Replace open on the object's text, in the light and the dark look, saved where `OPENARCHISTUDIO_FIND_REPLACE_DUMP` says
 /// (only then).
 #[test]
 fn find_replace_screenshots() {

@@ -200,7 +200,7 @@ impl BimApp {
             Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) | Sheet::Paper(id) => Some(id),
             Sheet::View3D => self.active_3d(),
             Sheet::Table(id) => Some(id),
-            // A family document's own views are the family's, not the project's: nothing to export from them.
+            // An object document owns its views. They do not appear in the project export list.
             Sheet::Schedule(_) | Sheet::Object(..) => None,
         };
         id.filter(|id| export::kind_of(m, Some(*id)).is_some())

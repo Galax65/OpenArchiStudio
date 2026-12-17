@@ -1,4 +1,4 @@
-//! FE-1: what is selected in the document of a family that isn't adaptive, kept as one set, and the selection box its plans
+//! FE-1: what is selected in the document of an object that isn't adaptive, kept as one set, and the selection box its plans
 //! and elevations draw.
 //!
 //! The set (`Selection`) is the only place the selection is kept: forms, reference planes (a datum too, as a click takes
@@ -9,7 +9,7 @@
 //! the Start and End handles and the grips act on one element as they always have, never on one element out of several.
 //! With several selected, Properties say how many (Multi-Select (N)), the contextual tab is Modify | Multi-Select, Delete
 //! takes them all away in one step of the document's history (none of them, saying why, when one can't go), and Escape and
-//! Modify let them all go; the Delete key, the ribbon's buttons and Find's commands (`BimApp::family_find_action`) all come
+//! Modify let them all go; the Delete key, the ribbon's buttons and Find's commands (`BimApp::object_find_action`) all come
 //! to `delete_selected` and `modify_tool`. Each is drawn in the selection's
 //! colour, in the views and in {3D}, as one selected alone is.
 //!
@@ -21,13 +21,13 @@
 //!
 //! In a plan or an elevation, a drag of the primary button that starts on no element (nor a handle, a grip or a padlock),
 //! with no tool in hand, draws a box: left to right a window, solid, taking what lies wholly inside
-//! it; right to left a crossing, dashed, taking what it touches too, by the one rule the adaptive family's modelling view
+//! it; right to left a crossing, dashed, taking what it touches too, by the one rule the adaptive object's modelling view
 //! boxes by (`geom::SelectBox`), drawn as the project's plans draw theirs (`canvas::box_shapes`). Ctrl adds what it takes,
 //! Shift takes that away, else it is the selection; a click on an element with Ctrl or Shift does the same with it. Each
 //! element is boxed by what it is drawn with on screen: a form's or a nested instance's edges as the view draws them (an L's
 //! inner corner, never the hull's chord across it, `views::outline_edges`), a plane's trace, a
 //! reference line, a dimension's line, a symbol's strokes (in the plans, where symbols are drawn), a connector's place.
-//! An annotation family's symbols are paper marks (`object::annotation::marks_indexed`), its fills included, so the scene
+//! An annotation object's symbols are paper marks (`object::annotation::marks_indexed`), its fills included, so the scene
 //! boxes and hits those by the same paper geometry the plan draws.
 //! Select Elements by Face (FE-20, `selection.rs`) says what a face does: on, a click on a form's or a nested instance's
 //! face selects it and a crossing box takes one by its faces too, so one drawn wholly inside a face takes what the face
@@ -46,7 +46,7 @@ use openarchistudio_core::object::views::{self as fv, Staged, Which};
 use openarchistudio_core::object::{ObjectDimension, Val};
 use openarchistudio_core::render::{Drawing, View};
 
-/// One thing selected in a family document that isn't adaptive: the core's, with what any front end needs of a selection
+/// One thing selected in an object document that isn't adaptive: the core's, with what any front end needs of a selection
 /// (`object::select`: Filter's kinds, Select by ID).
 pub(crate) use openarchistudio_core::object::select::Picked;
 
@@ -71,7 +71,7 @@ impl How {
     }
 }
 
-/// What is selected in a family document that isn't adaptive, and the box being dragged to select more.
+/// What is selected in an object document that isn't adaptive, and the box being dragged to select more.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Selection {
     items: Vec<Picked>,
@@ -345,11 +345,11 @@ impl ObjectEditor {
     }
 }
 
-/// What a plan or an elevation shows of the family, for the box and the selection's outlines: the family as the type previewed
+/// What a plan or an elevation shows of the object, for the box and the selection's outlines: the object as the type previewed
 /// flexes it and its values, the scratch model and drawing it is drawn from, where the drawing is on screen, and the
 /// dimensions' and connectors' marks the view draws over it.
 pub(super) struct Scene<'a> {
-    pub(super) family: &'a ObjectDefinition,
+    pub(super) object: &'a ObjectDefinition,
     pub(super) values: &'a BTreeMap<String, Val>,
     pub(super) staged: &'a Staged,
     pub(super) drawing: &'a Drawing,
@@ -378,7 +378,7 @@ impl Scene<'_> {
         self.min + vec2(x, y)
     }
 
-    /// Point `p` of the family's axes on screen.
+    /// Point `p` of the object's axes on screen.
     fn at(&self, p: [f64; 3]) -> Pos2 {
         self.screen(self.staged.to_view(self.which, p))
     }
@@ -387,8 +387,8 @@ impl Scene<'_> {
     /// inner corner, never the hull's chord across it); none for anything else.
     fn edges(&self, p: Picked) -> Vec<[Pos2; 2]> {
         let edges = match p {
-            Picked::Form(i) => fv::outline_edges(self.family, self.values, self.staged, self.which, i),
-            Picked::Nested(i) => fv::nested_outline_edges(self.family, self.values, self.staged, self.which, i),
+            Picked::Form(i) => fv::outline_edges(self.object, self.values, self.staged, self.which, i),
+            Picked::Nested(i) => fv::nested_outline_edges(self.object, self.values, self.staged, self.which, i),
             _ => Vec::new(),
         };
         edges.into_iter().map(|(a, b)| [self.screen(a), self.screen(b)]).collect()
@@ -411,7 +411,7 @@ impl Scene<'_> {
                     return strokes;
                 }
                 let trace = self
-                    .family
+                    .object
                     .planes
                     .iter()
                     .find(|q| q.guid == g)
@@ -419,7 +419,7 @@ impl Scene<'_> {
                 trace.map(|(a, b)| vec![[self.screen(a), self.screen(b)]]).unwrap_or_default()
             }
             Picked::Line(g) => {
-                let Some(l) = self.family.lines.iter().find(|l| l.guid == g) else { return Vec::new() };
+                let Some(l) = self.object.lines.iter().find(|l| l.guid == g) else { return Vec::new() };
                 vec![[self.at(l.start), self.at(l.end)]]
             }
             Picked::Dimension(g) => {
@@ -438,9 +438,9 @@ impl Scene<'_> {
                 if !matches!(self.which, Which::Plan | Which::Ceiling) {
                     return Vec::new();
                 }
-                // An annotation family draws paper marks, its fills included; the plan marks serve the other families.
-                if self.family.is_paper()
-                    && let Ok(marks) = openarchistudio_core::object::annotation::marks_indexed(self.family, self.values)
+                // An annotation object draws paper marks, its fills included; the plan marks serve the other objects.
+                if self.object.is_paper()
+                    && let Ok(marks) = openarchistudio_core::object::annotation::marks_indexed(self.object, self.values)
                     && let Some((_, mark)) = marks.into_iter().find(|(j, _)| *j == i)
                 {
                     use openarchistudio_core::object::annotation::PaperMark;
@@ -467,7 +467,7 @@ impl Scene<'_> {
                         }
                         PaperMark::Label { .. } => {
                             // What its lettering takes, in its text type: its frame's four sides.
-                            match openarchistudio_core::render::annotation_label_corners(&self.staged.model, self.family, &mark) {
+                            match openarchistudio_core::render::annotation_label_corners(&self.staged.model, self.object, &mark) {
                                 Some(c) => open(&[c[0], c[1], c[2], c[3], c[0]]),
                                 None => Vec::new(),
                             }
@@ -475,7 +475,7 @@ impl Scene<'_> {
                     };
                 }
                 use openarchistudio_core::object::Mark;
-                match self.family.symbol_mark(i, self.values, Some(self.detail)) {
+                match self.object.symbol_mark(i, self.values, Some(self.detail)) {
                     Ok(Some(Mark::Line(pts))) => open(&pts),
                     Ok(Some(Mark::Dot { centre, radius })) => {
                         let ring: Vec<P2> = (0..=12)
@@ -511,11 +511,11 @@ impl Scene<'_> {
 
     /// Everything the view shows that a box may take: what a click there could select, and the symbols the plans draw.
     fn candidates(&self) -> Vec<Picked> {
-        let mut out: Vec<Picked> = (0..self.family.forms.len())
-            .filter(|i| !self.family.forms[*i].void && !self.hidden.get(*i).copied().unwrap_or(false))
+        let mut out: Vec<Picked> = (0..self.object.forms.len())
+            .filter(|i| !self.object.forms[*i].void && !self.hidden.get(*i).copied().unwrap_or(false))
             .map(Picked::Form)
             .collect();
-        out.extend((0..self.family.nested_instances.len()).map(Picked::Nested));
+        out.extend((0..self.object.nested_instances.len()).map(Picked::Nested));
         let mut planes: Vec<Guid> = Vec::new();
         for g in self.drawing.owners.iter().filter_map(|o| o.and_then(|o| self.staged.plane_of(o))) {
             if !planes.contains(&g) {
@@ -523,11 +523,11 @@ impl Scene<'_> {
             }
         }
         out.extend(planes.into_iter().map(Picked::Plane));
-        out.extend(self.family.lines.iter().map(|l| Picked::Line(l.guid)));
+        out.extend(self.object.lines.iter().map(|l| Picked::Line(l.guid)));
         out.extend(
             self.dims.iter().filter(|m| !m.alignment).filter_map(|m| self.dimensions.get(m.index)).map(|d| Picked::Dimension(d.guid)),
         );
-        out.extend((0..self.family.symbols.len()).map(Picked::Symbol));
+        out.extend((0..self.object.symbols.len()).map(Picked::Symbol));
         out.extend(self.connectors.iter().map(|m| Picked::Connector(m.index)));
         out
     }
@@ -547,7 +547,7 @@ impl Scene<'_> {
                 Picked::Nested(i) => fv::Part::Nested(i),
                 _ => return false,
             };
-            self.by_face && across.crossing && fv::face_in_box(self.family, self.values, self.staged, self.which, part, &across)
+            self.by_face && across.crossing && fv::face_in_box(self.object, self.values, self.staged, self.which, part, &across)
         };
         self.candidates()
             .into_iter()
@@ -570,12 +570,12 @@ impl Scene<'_> {
 
     /// The form whose face the view draws at `q` (the view's millimetres), nearest the eye: past one it leaves out.
     fn form_face(&self, q: P2) -> Option<usize> {
-        fv::form_at_among(self.family, self.values, self.staged, self.which, q, &|i| self.shows(i))
+        fv::form_at_among(self.object, self.values, self.staged, self.which, q, &|i| self.shows(i))
     }
 
     /// The form an edge of which, as the view draws it, passes within `reach` of `q`: none it leaves out.
     fn form_edge(&self, q: P2, reach: f64) -> Option<usize> {
-        fv::form_edge_at_among(self.family, self.values, self.staged, self.which, q, reach, &|i| self.shows(i))
+        fv::form_edge_at_among(self.object, self.values, self.staged, self.which, q, reach, &|i| self.shows(i))
     }
 
     /// The form a click at `q` (the view's millimetres) takes: with Select Elements by Face on, the one whose face is
@@ -588,7 +588,7 @@ impl Scene<'_> {
     /// The nested instance whose face a click at `q` is on, while Select Elements by Face is on: what a click takes before
     /// a reference line or a plane there, as it always did.
     pub(super) fn nested_face(&self, q: P2) -> Option<usize> {
-        if self.by_face { fv::nested_at(self.family, self.values, self.staged, self.which, q) } else { None }
+        if self.by_face { fv::nested_at(self.object, self.values, self.staged, self.which, q) } else { None }
     }
 
     /// What a click at `q` takes where no reference line and no plane is: the form whose face is there (while a face
@@ -598,14 +598,14 @@ impl Scene<'_> {
         let reach = self.reach();
         let face = if self.by_face { self.form_face(q) } else { None };
         face.map(Picked::Form)
-            .or_else(|| fv::nested_edge_at(self.family, self.values, self.staged, self.which, q, reach).map(Picked::Nested))
+            .or_else(|| fv::nested_edge_at(self.object, self.values, self.staged, self.which, q, reach).map(Picked::Nested))
             .or_else(|| self.form_edge(q, reach).map(Picked::Form))
     }
 
     /// The nested instance or the form of `selected` whose face the view draws at `q`, nearest the eye, with Select
     /// Elements by Face on or off: what is selected is held by its face, so a drag from there draws no box. Whether a face selects is a click's question, never one about what is selected already.
     fn held_face(&self, q: P2, selected: &[Picked]) -> Option<Picked> {
-        let nested = fv::nested_at(self.family, self.values, self.staged, self.which, q).map(Picked::Nested);
+        let nested = fv::nested_at(self.object, self.values, self.staged, self.which, q).map(Picked::Nested);
         nested.filter(|p| selected.contains(p)).or_else(|| self.form_face(q).map(Picked::Form).filter(|p| selected.contains(p)))
     }
 
@@ -619,7 +619,7 @@ impl Scene<'_> {
         let reach = self.reach();
         let project = |x: [f64; 3]| Some(self.at(x));
         super::connector_marks::pick(self.connectors, &project, p).is_some()
-            || fv::nested_edge_at(self.family, self.values, self.staged, self.which, q, reach).is_some()
+            || fv::nested_edge_at(self.object, self.values, self.staged, self.which, q, reach).is_some()
             || self.staged.line_at(self.which, q, reach).is_some()
             || self.drawing.pick_all((p.x - self.min.x, p.y - self.min.y), 6.0).into_iter().any(|id| self.staged.plane_of(id).is_some())
             || self.form_edge(q, reach).is_some()
@@ -641,7 +641,7 @@ impl Scene<'_> {
         if let Some(i) = self.nested_face(q) {
             return Some(Picked::Nested(i));
         }
-        let line = self.staged.line_at(self.which, q, self.reach()).and_then(|i| self.family.lines.get(i)).map(|l| Picked::Line(l.guid));
+        let line = self.staged.line_at(self.which, q, self.reach()).and_then(|i| self.object.lines.get(i)).map(|l| Picked::Line(l.guid));
         let body = || self.body_hit(q);
         let symbol = || {
             selected.iter().copied().filter(|s| matches!(s, Picked::Symbol(_))).find(|s| {
@@ -673,13 +673,13 @@ impl Scene<'_> {
                         painter.line_segment(s, Stroke::new(2.5, picked));
                     }
                 }
-                // An annotation family's symbols drawn again over the view, owned by one the canvas lights, as a project's
+                // An annotation object's symbols drawn again over the view, owned by one the canvas lights, as a project's
                 // canvas lights a selected element: a text in its own lettering in the selection's colour, a line at its weight.
-                Picked::Symbol(i) if self.family.is_paper() && matches!(self.which, Which::Plan | Which::Ceiling) => {
+                Picked::Symbol(i) if self.object.is_paper() && matches!(self.which, Which::Plan | Which::Ceiling) => {
                     let alone = openarchistudio_core::render::annotation_symbols(
                         self.drawing,
                         &self.staged.model,
-                        self.family,
+                        self.object,
                         self.values,
                         &[*i],
                         SELECTED_SYMBOL,
@@ -697,7 +697,7 @@ impl Scene<'_> {
     }
 }
 
-/// The owner a selected symbol of an annotation family is drawn again as, which the canvas lights: no element's id
+/// The owner a selected symbol of an annotation object is drawn again as, which the canvas lights: no element's id
 /// (those count up from 100000, the library's down from 999999).
 const SELECTED_SYMBOL: openarchistudio_core::model::Id = 1;
 

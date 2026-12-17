@@ -1,4 +1,4 @@
-//! F7d in the family document: a reference line selected in a plan or an elevation ("Modify | Reference Lines"), Pivot on
+//! F7d in the object document: a reference line selected in a plan or an elevation ("Modify | Reference Lines"), Pivot on
 //! it or on a selected plane and the click that pins it (a crossing of planes, a line's end, a sketch's point, else where
 //! the click is), the pivot's marker, its swing range and its rotate grip, a line's end grips (T18), and the pivot's rows in
 //! Properties: what it is pinned to, its Swing Angle with "=", its limits and Remove Pivot.
@@ -12,7 +12,7 @@ use openarchistudio_core::object::constraints::Edit;
 use openarchistudio_core::object::views::{Staged, Which};
 use openarchistudio_core::object::{Pivot, PivotMark, PivotPoint, Spot, Val};
 
-/// What a grip of the family's views drags: a pivot's rotate grip (its element's GUID), or a reference line's end.
+/// What a grip of the object's views drags: a pivot's rotate grip (its element's GUID), or a reference line's end.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Grip {
     Rotate(Guid),
@@ -101,7 +101,7 @@ pub(super) fn target(
     }
 }
 
-/// What a grip dragged asks: a pivot turned toward a point, or a line's end moved by so much (the family's axes).
+/// What a grip dragged asks: a pivot turned toward a point, or a line's end moved by so much (the object's axes).
 #[derive(Clone, Copy, Debug)]
 pub(super) enum GripMove {
     Rotate(Guid, [f64; 3]),
@@ -130,7 +130,7 @@ pub(super) fn picked(
 }
 
 impl ObjectEditor {
-    /// The reference line selected, while it alone is and the family has it.
+    /// The reference line selected, while it alone is and the object has it.
     pub(crate) fn selected_line(&self) -> Option<Guid> {
         match self.only_selected() {
             Some(super::select_box::Picked::Line(g)) => Some(g),
@@ -138,7 +138,7 @@ impl ObjectEditor {
         }
     }
 
-    /// What Pivot takes: the reference line selected, or a plane of the family's own.
+    /// What Pivot takes: the reference line selected, or a plane of the object's own.
     pub(crate) fn pivot_candidate(&self) -> Option<Guid> {
         self.selected_line().or_else(|| self.selected_plane().filter(|g| self.planes.iter().any(|p| p.guid == *g && !p.datum())))
     }
@@ -169,7 +169,7 @@ impl ObjectEditor {
         }
     }
 
-    /// The pivot of line or plane `g` changed by `change`, if the family takes it: else why not, nothing changed.
+    /// The pivot of line or plane `g` changed by `change`, if the object takes it: else why not, nothing changed.
     pub(crate) fn change_pivot(&mut self, g: Guid, change: impl FnOnce(&mut Option<Pivot>)) -> Result<(), String> {
         let Some(slot) = self.draft_pivot_slot(g) else { return Err(t("It is no longer there.").to_string()) };
         let was = slot.clone();
@@ -219,7 +219,7 @@ impl ObjectEditor {
         Ok(())
     }
 
-    /// A grip dragged: a pivot turned toward a point (the family's axes) through its parameter or its own angle, or a line's
+    /// A grip dragged: a pivot turned toward a point (the object's axes) through its parameter or its own angle, or a line's
     /// end moved by so much.
     pub(super) fn drag_grip(&mut self, moved: GripMove) -> Option<String> {
         let f = self.object_definition().ok()?;
@@ -280,7 +280,7 @@ impl ObjectEditor {
     }
 
     /// Properties' rows of line or plane `g`'s pivot (Constraints): what it is pinned to, its Swing Angle with "=", its
-    /// minimum and maximum (blank: none) and Remove Pivot. Associate Family Parameter asked for, when "=" was pressed.
+    /// minimum and maximum (blank: none) and Remove Pivot. Associate Object Parameter asked for, when "=" was pressed.
     pub(crate) fn pivot_properties(&mut self, ui: &mut Ui, g: Guid, units: openarchistudio_core::units::Units) -> Option<String> {
         let _ = units;
         let mut problem = None;
@@ -369,7 +369,7 @@ impl ObjectEditor {
     }
 }
 
-/// Associate Family Parameter's row of a pivot: its Swing Angle, the `id` its element's GUID.
+/// Associate Object Parameter's row of a pivot: its Swing Angle, the `id` its element's GUID.
 pub(super) struct PivotRows<'a> {
     pub(super) lines: &'a mut [RefLine],
     pub(super) planes: &'a mut [RefPlane],

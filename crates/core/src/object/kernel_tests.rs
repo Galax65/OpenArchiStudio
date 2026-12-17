@@ -5,14 +5,14 @@ use super::*;
 use crate::language::Language;
 use serde_json::json;
 
-/// The direct builder used before family forms went through the kernel. Build all forms first so
+/// The direct builder used before object forms went through the kernel. Build all forms first so
 /// boolean errors and geometry errors keep their ordering, and spend one meter on all the cuts.
-fn direct(family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Vec<Piece>, String> {
+fn direct(object: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<Vec<Piece>, String> {
     let mut read = HashMap::new();
     let mut pieces = Vec::new();
     let mut voids = Vec::new();
-    for (i, form) in family.forms.iter().enumerate() {
-        let Some(piece) = family.mesh_form(form, values, &mut read).map_err(|e| format!("form {}: {e}", i + 1))? else { continue };
+    for (i, form) in object.forms.iter().enumerate() {
+        let Some(piece) = object.mesh_form(form, values, &mut read).map_err(|e| format!("form {}: {e}", i + 1))? else { continue };
         if !form.void {
             pieces.push(piece);
         } else if form.cuts().forms() {
@@ -35,8 +35,8 @@ fn direct(family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Result<V
     Ok(pieces)
 }
 
-fn families() -> BTreeMap<String, ObjectDefinition> {
-    let mut families = library(Language::English);
+fn objects() -> BTreeMap<String, ObjectDefinition> {
+    let mut objects = library(Language::English);
     let ring = json!([{"start":[0,0],"end":[40,0]}, {"start":[40,0],"end":[40,30]},
                       {"start":[40,30],"end":[0,30]}, {"start":[0,30],"end":[0,0]}]);
     let circle = json!([{"centre":[10,10],"radius":8}]);
@@ -53,8 +53,8 @@ fn families() -> BTreeMap<String, ObjectDefinition> {
         {"mesh":[[[0,0,0],[10,0,0],[0,10,0]]]}
     ]);
     let f = serde_json::from_value(json!({"parameters":[{"name":"H","value":20}],"types":{"A":{},"B":{"H":32}},"forms":forms})).unwrap();
-    families.insert("All form operations".into(), f);
-    families
+    objects.insert("All form operations".into(), f);
+    objects
 }
 
 fn bits(piece: &Piece) -> impl Iterator<Item = u64> + '_ {
@@ -72,11 +72,11 @@ fn bits(piece: &Piece) -> impl Iterator<Item = u64> + '_ {
 #[test]
 fn object_kernel_matches_the_direct_mesh_bit_for_bit() {
     let mut built = 0;
-    for (name, family) in families() {
-        for kind in family.types.keys() {
-            let values = family.values(kind, &BTreeMap::new()).unwrap();
-            let expected = direct(&family, &values).unwrap_or_else(|e| panic!("{name} {kind}: {e}"));
-            let actual = family.pieces(&values).unwrap_or_else(|e| panic!("{name} {kind}: {e}"));
+    for (name, object) in objects() {
+        for kind in object.types.keys() {
+            let values = object.values(kind, &BTreeMap::new()).unwrap();
+            let expected = direct(&object, &values).unwrap_or_else(|e| panic!("{name} {kind}: {e}"));
+            let actual = object.pieces(&values).unwrap_or_else(|e| panic!("{name} {kind}: {e}"));
             built += actual.len();
             if name == "All form operations" {
                 assert_eq!(actual.len(), 6);
@@ -95,23 +95,23 @@ fn object_kernel_matches_the_direct_mesh_bit_for_bit() {
 /// limit warm-cache bias; each pass builds every type in the corpus once on the calling thread.
 #[test]
 #[ignore = "timing comparison; run on an idle machine with --nocapture"]
-fn time_family_form_kernel_against_direct_mesh() {
+fn time_object_form_kernel_against_direct_mesh() {
     use std::{hint::black_box, time::Instant};
 
-    let families = families();
+    let objects = objects();
     let mut cases = Vec::new();
-    for family in families.values() {
-        for kind in family.types.keys() {
-            cases.push((family, family.values(kind, &BTreeMap::new()).unwrap()));
+    for object in objects.values() {
+        for kind in object.types.keys() {
+            cases.push((object, object.values(kind, &BTreeMap::new()).unwrap()));
         }
     }
     let run = |direct_mesh: bool| {
         let start = Instant::now();
-        for (family, values) in &cases {
+        for (object, values) in &cases {
             let pieces = if direct_mesh {
-                direct(family, values)
+                direct(object, values)
             } else {
-                family.build(&MeshKernel, values, &mut HashMap::new(), &mut csg::Meter::default())
+                object.build(&MeshKernel, values, &mut HashMap::new(), &mut csg::Meter::default())
             };
             black_box(pieces.unwrap());
         }
@@ -124,6 +124,6 @@ fn time_family_form_kernel_against_direct_mesh() {
         let first = run(direct_first);
         let second = run(!direct_first);
         let (mesh, kernel) = if direct_first { (first, second) } else { (second, first) };
-        println!("{} family types: direct mesh {mesh:?}, kernel {kernel:?}", cases.len());
+        println!("{} object types: direct mesh {mesh:?}, kernel {kernel:?}", cases.len());
     }
 }

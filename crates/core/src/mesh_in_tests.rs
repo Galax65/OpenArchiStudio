@@ -213,7 +213,7 @@ fn dir(test: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn import_mesh_makes_a_generic_family_of_each_object_placed_where_the_file_has_it_with_its_colours() {
+fn import_mesh_makes_a_generic_object_of_each_object_placed_where_the_file_has_it_with_its_colours() {
     use crate::engine::Session;
     use crate::model::Element;
     let d = dir("obj");
@@ -241,13 +241,13 @@ fn import_mesh_makes_a_generic_family_of_each_object_placed_where_the_file_has_i
     assert_eq!(f.category, crate::object::Category::Generic);
     assert_eq!(f.forms.len(), 2);
     let zs: Vec<f64> = f.forms.iter().flat_map(|form| form.mesh.iter().flatten().map(|p| p[2])).collect();
-    assert_eq!(zs.iter().copied().fold(f64::MAX, f64::min), 0.0, "the family stands on its base");
+    assert_eq!(zs.iter().copied().fold(f64::MAX, f64::min), 0.0, "the object stands on its base");
     assert_eq!(s.model.materials["Red"].color, [255, 0, 0]);
     assert_eq!(s.model.materials["Tint"].transparency, 75);
     // One undo takes it all back.
     s.execute("undo", &json!({})).unwrap();
     assert!(!s.model.objects.contains_key("Box"));
-    // Again: a second family of the name is numbered.
+    // Again: a second object of the name is numbered.
     s.execute("redo", &json!({})).unwrap();
     let r = s.execute("import_mesh", &json!({"path": d.join("box.obj")})).unwrap();
     assert_eq!(r["objects"], json!(["Box (2)"]));
@@ -276,7 +276,7 @@ fn import_mesh_refuses_what_it_cant_read_and_a_material_file_outside_its_folder(
 }
 
 #[test]
-fn an_object_past_what_a_family_holds_comes_in_as_pieces_that_do() {
+fn an_object_past_what_an_object_holds_comes_in_as_pieces_that_do() {
     let n = crate::object::MAX_TRIANGLES + 10;
     let mut text = String::from("o Big\nusemtl A\n");
     for i in 0..n {

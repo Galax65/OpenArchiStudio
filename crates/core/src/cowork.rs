@@ -34,7 +34,7 @@ pub enum Delta {
         settings: Map<String, Value>,
         #[serde(default)]
         links: BTreeMap<String, Option<String>>,
-        /// The heavy settings ([`HEAVY`]: pictures, PDFs, scans, CAD drawings, families) by entry: each entry that changed, as
+        /// The heavy settings ([`HEAVY`]: pictures, PDFs, scans, CAD drawings, objects) by entry: each entry that changed, as
         /// its setting holds it, by the setting's name and the entry's; and the names of those gone. The rest stays where it is.
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         entries: Map<String, Value>,

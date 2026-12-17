@@ -46,10 +46,15 @@ impl BimApp {
             ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(1);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
+                // Keep the focus border's space even when a menu is idle. A change in the row's
+                // height would resize the 3D viewport and discard the owner preselected with Tab.
+                let idle = &mut ui.visuals_mut().widgets.inactive;
+                idle.weak_bg_fill = egui::Color32::TRANSPARENT;
+                idle.bg_stroke.color = egui::Color32::TRANSPARENT;
                 let menu = |label: &'static str| {
                     let heading = lang::tc("menu", label);
                     let text = if heading == label { t(label) } else { heading };
-                    MenuButton::from_button(egui::Button::new(text).frame_when_inactive(false))
+                    MenuButton::from_button(egui::Button::new(text))
                 };
                 let ctx = ui.ctx().clone();
                 menu("File").ui(ui, |ui| self.file_menu(ui, &ctx));

@@ -1,5 +1,5 @@
-//! Visibility/Graphics and Object Styles by the category of a family: a luminaire is Lighting, an outlet Outlets, and so on,
-//! where every family component was one `component` row. `component` stays, naming all of them.
+//! Visibility/Graphics and Object Styles by the category of an object: a luminaire is Lighting, an outlet Outlets, and so on,
+//! where every object component was one `component` row. `component` stays, naming all of them.
 
 use super::testing::*;
 use super::{COMPONENT, COMPONENTS, Look, MODEL, ViewKind};
@@ -11,21 +11,21 @@ use crate::render::Rgb;
 use crate::styles::ObjectStyle;
 use serde_json::json;
 
-fn place(s: &mut Session, family: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"object": family, "at": at}))["id"].as_u64().unwrap()
+fn place(s: &mut Session, object: &str, at: [f64; 2]) -> u64 {
+    run(s, "component", json!({"object": object, "at": at}))["id"].as_u64().unwrap()
 }
 
 /// A luminaire hung low enough for a floor plan to see: below the cut plane, where a plan draws a component whole.
-fn hang_low(s: &mut Session, family: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"object": family, "at": at, "offset": -2000}))["id"].as_u64().unwrap()
+fn hang_low(s: &mut Session, object: &str, at: [f64; 2]) -> u64 {
+    run(s, "component", json!({"object": object, "at": at, "offset": -2000}))["id"].as_u64().unwrap()
 }
 
-/// A device of `family` as its type says, at `at`: an outlet's `Low 300` is the one a floor plan sees.
-fn of_type(s: &mut Session, family: &str, ty: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"object": family, "variant": ty, "at": at}))["id"].as_u64().unwrap()
+/// A device of `object` as its type says, at `at`: an outlet's `Low 300` is the one a floor plan sees.
+fn of_type(s: &mut Session, object: &str, ty: &str, at: [f64; 2]) -> u64 {
+    run(s, "component", json!({"object": object, "variant": ty, "at": at}))["id"].as_u64().unwrap()
 }
 
-/// A project with one component of every category a family may be placed in: a family of each, named after its category.
+/// A project with one component of every category an object may be placed in: an object of each, named after its category.
 fn every_category() -> (Session, Vec<(&'static str, u64)>, u64) {
     let mut s = Session::new();
     let wall = house(&mut s)[0];
@@ -43,18 +43,18 @@ fn shown(s: &Session, view: u64, id: u64) -> bool {
 }
 
 #[test]
-fn model_categories_hold_each_family_category_and_no_component_row() {
-    assert!(COMPONENTS.iter().all(|c| MODEL.contains(c)), "every family category is a row");
+fn model_categories_hold_each_object_category_and_no_component_row() {
+    assert!(COMPONENTS.iter().all(|c| MODEL.contains(c)), "every object category is a row");
     assert!(!MODEL.contains(&COMPONENT), "`component` is the name of them all, not a row of its own");
     assert!(super::drawn(COMPONENT) && COMPONENTS.iter().all(|c| super::drawn(c)));
-    // The keys are the names a family's category goes by in a file, and every category a component may be of has one.
+    // The keys are the names an object's category goes by in a file, and every category a component may be of has one.
     for c in crate::object::Category::PLACED.into_iter().chain([crate::object::Category::Casework]) {
         let named = serde_json::to_value(c).unwrap();
         let key = super::component_category(c).unwrap_or_else(|| panic!("{named} has no row"));
         assert_eq!(named, json!(key));
         assert!(COMPONENTS.contains(&key), "{key}");
     }
-    // A door's or a window's family is placed in a wall, as a door or a window: it is no component.
+    // A door's or a window's object is placed in a wall, as a door or a window: it is no component.
     assert!(super::component_category(crate::object::Category::Door).is_none());
     assert!(super::component_category(crate::object::Category::Window).is_none());
     assert_eq!(COMPONENTS.len(), 18);
@@ -90,7 +90,7 @@ fn lighting_off_hides_every_luminaire_and_nothing_else() {
 }
 
 #[test]
-fn each_category_hides_its_own_family_components_alone_and_component_hides_them_all() {
+fn each_category_hides_its_own_object_components_alone_and_component_hides_them_all() {
     let (mut s, placed, wall) = every_category();
     assert!(matches!(s.model.elements.get(wall), Some(Element::Wall(_))));
     assert!(placed.iter().all(|(_, id)| shown(&s, 100000, *id)));
@@ -119,7 +119,7 @@ fn each_category_hides_its_own_family_components_alone_and_component_hides_them_
 }
 
 #[test]
-fn a_family_category_is_painted_by_its_own_override_over_the_component_one() {
+fn an_object_category_is_painted_by_its_own_override_over_the_component_one() {
     let mut s = Session::new();
     house(&mut s);
     let (lamp, outlet) = (place(&mut s, "Ceiling Luminaire", [2000.0, 2000.0]), place(&mut s, "Outlet", [1000.0, 300.0]));
@@ -138,7 +138,7 @@ fn a_family_category_is_painted_by_its_own_override_over_the_component_one() {
 }
 
 #[test]
-fn object_styles_has_a_row_for_each_family_category_and_component_sets_them_all() {
+fn object_styles_has_a_row_for_each_object_category_and_component_sets_them_all() {
     let mut s = Session::new();
     let r = s.execute("object_styles", &json!({})).unwrap();
     let rows: Vec<&str> = r["categories"].as_array().unwrap().iter().map(|c| c["category"].as_str().unwrap()).collect();
@@ -174,7 +174,7 @@ fn object_styles_has_a_row_for_each_family_category_and_component_sets_them_all(
 }
 
 #[test]
-fn an_object_style_draws_a_luminaire_in_its_family_categorys_pens() {
+fn an_object_style_draws_a_luminaire_in_its_object_categorys_pens() {
     let mut s = Session::new();
     house(&mut s);
     let (lamp, outlet) = (hang_low(&mut s, "Ceiling Luminaire", [2000.0, 2000.0]), of_type(&mut s, "Outlet", "Low 300", [1000.0, 300.0]));

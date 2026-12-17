@@ -1,4 +1,4 @@
-//! The dimensions' part of the family window driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view. The
+//! The dimensions' part of the object window driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view. The
 //! ribbon's dimension buttons put a tool in hand, Create Parameter's dialog opens for a dimension selected, and the question "Constraints are not
 //! satisfied" is answered by its buttons.
 
@@ -22,7 +22,7 @@ fn window() -> Runtime<App> {
         rt.frame(0.0);
     }
     rt.update(|s, _| {
-        s.new_family(Category::Furniture);
+        s.new_object(Category::Furniture);
         s.object_show(Which::Plan);
     });
     for _ in 0..3 {
@@ -55,22 +55,22 @@ fn tool(rt: &Runtime<App>) -> Option<Tool> {
 #[test]
 fn the_tool_bars_buttons_put_a_tool_in_hand() {
     let mut rt = window();
-    for key in ["family-tool-dimension", "family-tool-radial", "family-tool-diameter", "family-tool-angular", "family-tool-align"] {
+    for key in ["object-tool-dimension", "object-tool-radial", "object-tool-diameter", "object-tool-angular", "object-tool-align"] {
         assert!(find_on_ribbon(&mut rt, key).is_some(), "{key}");
     }
-    assert!(rt.find("family-label-none").is_none(), "no dimension selected: no label");
-    tap(&mut rt, "family-tool-dimension");
+    assert!(rt.find("object-label-none").is_none(), "no dimension selected: no label");
+    tap(&mut rt, "object-tool-dimension");
     assert_eq!(tool(&rt), Some(Tool::Dimension(DimKind::Aligned)));
-    tap(&mut rt, "family-tool-align");
+    tap(&mut rt, "object-tool-align");
     assert_eq!(tool(&rt), Some(Tool::Align));
-    tap(&mut rt, "family-tool-angular");
+    tap(&mut rt, "object-tool-angular");
     assert_eq!(tool(&rt), Some(Tool::Dimension(DimKind::Angular)));
 }
 
 #[test]
 fn a_dimension_selected_has_its_label_buttons_and_the_question_is_answered_by_its_buttons() {
     let mut rt = window();
-    // A dimension between two planes of the new piece's own, selected: Width (a length parameter of the family) is a label to pick.
+    // A dimension between two planes of the new piece's own, selected: Width (a length parameter of the object) is a label to pick.
     let mut dim = ObjectDimension {
         id: 0,
         guid: Guid::new(),
@@ -111,15 +111,15 @@ fn a_dimension_selected_has_its_label_buttons_and_the_question_is_answered_by_it
     for _ in 0..3 {
         rt.frame(0.0);
     }
-    assert!(rt.find("family-label-none").is_some() && rt.find("family-label-create").is_some(), "the label buttons");
-    tap(&mut rt, "family-label-0");
+    assert!(rt.find("object-label-none").is_some() && rt.find("object-label-create").is_some(), "the label buttons");
+    tap(&mut rt, "object-label-0");
     let label =
         rt.state.objects.active_doc().and_then(|d| d.object_definition()).and_then(|f| f.dimensions.first().and_then(|d| d.label.clone()));
     assert!(label.is_some(), "the first length parameter is the label");
-    tap(&mut rt, "family-label-create");
-    assert!(rt.find("family-parameter-ok").is_some(), "Create Parameter's dialog");
-    tap(&mut rt, "family-parameter-cancel");
-    assert!(rt.find("family-parameter-ok").is_none());
+    tap(&mut rt, "object-label-create");
+    assert!(rt.find("object-parameter-ok").is_some(), "Create Parameter's dialog");
+    tap(&mut rt, "object-parameter-cancel");
+    assert!(rt.find("object-parameter-ok").is_none());
     // The question: asked with no dimension in it, it has no Remove Constraints; Cancel lets it go.
     rt.update(|s, _| {
         if let Some(doc) = s.objects.active_doc_mut() {
@@ -132,8 +132,8 @@ fn a_dimension_selected_has_its_label_buttons_and_the_question_is_answered_by_it
     for _ in 0..3 {
         rt.frame(0.0);
     }
-    assert!(rt.find("family-constraints-cancel").is_some(), "the question is asked");
-    assert!(rt.find("family-constraints-remove").is_none(), "with no dimension in it there is nothing to remove");
-    tap(&mut rt, "family-constraints-cancel");
+    assert!(rt.find("object-constraints-cancel").is_some(), "the question is asked");
+    assert!(rt.find("object-constraints-remove").is_none(), "with no dimension in it there is nothing to remove");
+    tap(&mut rt, "object-constraints-cancel");
     assert!(rt.state.objects.active_doc().is_some_and(|d| d.dims.unsatisfied.is_none()));
 }

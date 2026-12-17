@@ -61,7 +61,7 @@ ceiling {"point": [3000, 2000]}
 ceiling {"point": [3000, 5500], "type": "Tile 600 x 600"}
 ceiling {"point": [8000, 5250]}
 ceiling {"point": [8000, 1750]}
-# Furniture from the project's families: a sofa; a dining table, its chairs and a base cabinet; a bed and a wardrobe; a desk and its chair.
+# Furniture from the project's objects: a sofa; a dining table, its chairs and a base cabinet; a bed and a wardrobe; a desk and its chair.
 object_place {"object": "Sofa", "variant": "2000 x 900", "at": [3000, 3950]}
 object_place {"object": "Table", "variant": "1200 x 800", "at": [4300, 5900]}
 object_place {"object": "Chair", "at": [4000, 5225], "angle": 180}

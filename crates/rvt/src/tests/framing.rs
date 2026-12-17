@@ -169,7 +169,7 @@ fn the_other_known_categories_come_in_as_boxes_of_a_family_of_their_category() {
         p.recs.push(Rec::new(306, -2_001_100).at([3.0, 6.0, 0.0, 6.0, 9.0, 2.5], &[]));
         let i = import(&p);
         let mut got: Vec<(&str, Category)> =
-            components(&i).iter().map(|c| (c.family.as_str(), i.model.objects[&c.family].category)).collect();
+            components(&i).iter().map(|c| (c.object.as_str(), i.model.objects[&c.object].category)).collect();
         got.sort_by_key(|(f, _)| *f);
         assert_eq!(
             got,
@@ -187,7 +187,7 @@ fn the_other_known_categories_come_in_as_boxes_of_a_family_of_their_category() {
         // The landing: its box's middle in plan, on level 1 at 4.5 ft, its box's size.
         let landing = components(&i)
             .into_iter()
-            .find(|c| c.family == "Stair Landings")
+            .find(|c| c.object == "Stair Landings")
             .map(|c| (c.at, c.offset, ["Width", "Depth", "Height"].map(|n| c.params[n].as_f64().unwrap_or(f64::NAN))));
         assert_eq!(landing, Some((openarchistudio_core::geom::P2(3657.6, 457.2), 1371.6, [1219.2, 914.4, 152.4])));
         assert!(i.model.check().is_ok());
@@ -214,7 +214,7 @@ fn a_box_that_would_invent_a_body_is_left_out_saying_why() {
         p.recs.push(Rec::new(305, TRUSSES).at([0.0, 20.0, 10.0, 30.0, 20.5, 15.0], &[]));
         p.recs.push(Rec::new(306, FRAMING).at([0.0, 20.0, 10.0, 30.0, 20.5, 11.0], &[]));
         let i = import(&p);
-        let mut got: Vec<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
+        let mut got: Vec<&str> = components(&i).iter().map(|c| c.object.as_str()).collect();
         got.sort();
         assert_eq!(got, ["Stair Runs", "Stairs"], "Revit {release}");
         assert_eq!(beams(&i).len(), 1, "Revit {release}");

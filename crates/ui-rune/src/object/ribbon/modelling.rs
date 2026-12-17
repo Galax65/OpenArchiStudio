@@ -1,8 +1,8 @@
-//! The ribbon of the modelling view, an adaptive family's {3D} (egui's `draw_panel`, `work_plane_panel`, `form_panel` and
-//! `test_placement_panel`): slice 9's tools in Revit's places, keyed as the three rows of buttons they replace were (`family-adaptive-*`).
+//! The ribbon of the modelling view, an adaptive object's {3D} (egui's `draw_panel`, `work_plane_panel`, `form_panel` and
+//! `test_placement_panel`): slice 9's tools in Revit's places, keyed as the three rows of buttons they replace were (`object-adaptive-*`).
 //! Create has Draw, Work Plane, Form (with lines selected in the modelling view), Adaptive Component (with points selected) and Test
 //! Placement; Modify has the tools that take the selection. They replace Create and Modify only while that view is shown
-//! (`ObjectDoc::modelling`): the plan and the elevations of an adaptive family have the ordinary tabs, whose tools work there.
+//! (`ObjectDoc::modelling`): the plan and the elevations of an adaptive object have the ordinary tabs, whose tools work there.
 
 use super::{ObjectDoc, Panel, keyed, p, tool};
 use crate::object::adaptive::selected;
@@ -22,7 +22,7 @@ pub(super) fn create(doc: &ObjectDoc) -> Vec<Panel> {
         out.push(p("Form", vec![keyed("object", "adaptive-solid", "Solid Form"), keyed("object", "adaptive-void", "Void Form")]));
     }
     if !points.is_empty() {
-        out.push(p("Adaptive Component", vec![tool("family-adaptive-adaptive", "adaptive-points", "Make Adaptive")]));
+        out.push(p("Adaptive Component", vec![tool("object-adaptive-adaptive", "adaptive-points", "Make Adaptive")]));
     }
     let mut test = Vec::new();
     if doc.adaptive.source.is_some() {

@@ -142,7 +142,7 @@ fn section_marker(marker: SectionMarker) -> String {
     match marker {
         SectionMarker::Flag => t("Flag").to_string(),
         SectionMarker::Tick => t("Tick").to_string(),
-        SectionMarker::AnnotationFamily => t("Annotation").to_string(),
+        SectionMarker::AnnotationObject => t("Annotation").to_string(),
         SectionMarker::None => t("None").to_string(),
     }
 }
@@ -153,7 +153,7 @@ fn section_marker_from(name: &str) -> SectionMarker {
     } else if name == t("Tick") {
         SectionMarker::Tick
     } else if name == t("Annotation") {
-        SectionMarker::AnnotationFamily
+        SectionMarker::AnnotationObject
     } else {
         SectionMarker::None
     }
@@ -163,7 +163,7 @@ fn elevation_marker(marker: ElevationMarker) -> String {
     match marker {
         ElevationMarker::CircleFlag => t("Circle Flag").to_string(),
         ElevationMarker::Arrow => t("Arrow").to_string(),
-        ElevationMarker::AnnotationFamily => t("Annotation").to_string(),
+        ElevationMarker::AnnotationObject => t("Annotation").to_string(),
         ElevationMarker::None => t("None").to_string(),
     }
 }
@@ -174,7 +174,7 @@ fn elevation_marker_from(name: &str) -> ElevationMarker {
     } else if name == t("Arrow") {
         ElevationMarker::Arrow
     } else if name == t("Annotation") {
-        ElevationMarker::AnnotationFamily
+        ElevationMarker::AnnotationObject
     } else {
         ElevationMarker::None
     }
@@ -216,29 +216,29 @@ impl BimApp {
                     let mut start = section_marker(d.t.start_marker);
                     let markers = [t("Flag").to_string(), t("Tick").to_string(), t("Annotation").to_string(), t("None").to_string()];
                     tb.pick(t("Start Marker"), &mut start, &markers);
-                    let start_is_family = start == t("Annotation");
+                    let start_is_object = start == t("Annotation");
                     d.t.start_marker = section_marker_from(&start);
                     let mut end = section_marker(d.t.end_marker);
                     tb.pick(t("End Marker"), &mut end, &markers);
-                    let end_is_family = end == t("Annotation");
+                    let end_is_object = end == t("Annotation");
                     d.t.end_marker = section_marker_from(&end);
                     crate::headingui::object_rows(
                         tb,
                         &model,
                         openarchistudio_i18n::msg!("Start Marker"),
                         openarchistudio_i18n::msg!("Parameter Links (Start Marker)"),
-                        &mut d.t.start_family,
+                        &mut d.t.start_object,
                         crate::headingui::HeadingKind::Section,
-                        start_is_family,
+                        start_is_object,
                     );
                     crate::headingui::object_rows(
                         tb,
                         &model,
                         openarchistudio_i18n::msg!("End Marker"),
                         openarchistudio_i18n::msg!("Parameter Links (End Marker)"),
-                        &mut d.t.end_family,
+                        &mut d.t.end_object,
                         crate::headingui::HeadingKind::Section,
-                        end_is_family,
+                        end_is_object,
                     );
                     crate::headingui::text_rows(tb, &mut d.t.heading, crate::headingui::HeadingKind::Section);
                     numbering_rows(tb, &mut d.t.numbering);
@@ -352,14 +352,14 @@ impl BimApp {
                         &mut marker,
                         &[t("Circle Flag").to_string(), t("Arrow").to_string(), t("Annotation").to_string(), t("None").to_string()],
                     );
-                    let marker_is_family = marker == t("Annotation");
+                    let marker_is_object = marker == t("Annotation");
                     d.t.marker = elevation_marker_from(&marker);
                     crate::headingui::heading_rows(
                         tb,
                         &model,
                         &mut d.t.heading,
                         crate::headingui::HeadingKind::Elevation,
-                        marker_is_family,
+                        marker_is_object,
                     );
                     numbering_rows(tb, &mut d.t.numbering);
                     let mut form = TextForm {

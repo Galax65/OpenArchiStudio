@@ -1,5 +1,5 @@
-//! A row of the family's Properties and the editor it takes: read-only text, a box committed with Enter, a tick, a list (opened in place,
-//! under its row, so no popup is over the window), a button that opens a dialog, and at the row's end Revit's "=" (Associate Family
+//! A row of the object's Properties and the editor it takes: read-only text, a box committed with Enter, a tick, a list (opened in place,
+//! under its row, so no popup is over the window), a button that opens a dialog, and at the row's end Revit's "=" (Associate Object
 //! Parameter). A handler only calls a method of `App` (`app/object/props.rs`).
 
 use rune::tok::{Theme, type_};

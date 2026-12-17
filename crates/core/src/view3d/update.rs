@@ -7,7 +7,7 @@
 //! - what touches it: a wall's joins, a slab cut by a shaft. Each element made again is compared with what the scene held, and
 //!   only one that came out otherwise, or one the edit touched, makes those its box touches (grown a little) be made again, until
 //!   none does;
-//! - the library (types, materials, families) and the project's settings: an edit of those is a whole scene again.
+//! - the library (types, materials, objects) and the project's settings: an edit of those is a whole scene again.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -406,7 +406,7 @@ fn element_tris(m: &Model, elements: &[(Id, &Element)], index: &crate::walls::In
 }
 
 /// The copies of shapes element `id` is, as the whole scene finds them, each with where it starts among the element's
-/// triangles: a component's of its family's, a round run's of its material's tube, a curtain wall's parts; a shape one is the
+/// triangles: a component's of its object's, a round run's of its material's tube, a curtain wall's parts; a shape one is the
 /// first of is added.
 fn copies_of(
     m: &Model,

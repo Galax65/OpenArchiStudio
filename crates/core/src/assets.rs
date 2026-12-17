@@ -3,7 +3,7 @@
 //! and where that is.
 //!
 //! What uses an asset is found as Purge Unused counts it (`Model::lib_refs_mut`), each place by who holds it: an element
-//! (a detail line its style, a face painted its material), a type's layer, a family, another asset (a material its picture
+//! (a detail line its style, a face painted its material), a type's layer, an object, another asset (a material its picture
 //! and fill patterns, a fill type its patterns, a line style its pattern), a view template's overrides or a group's member.
 
 use std::collections::BTreeMap;

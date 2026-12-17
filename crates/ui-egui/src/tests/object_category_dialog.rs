@@ -1,5 +1,5 @@
-//! T5b: Family Category and Parameters as Revit's (the category list under a filter, and a Family Parameters table of the
-//! family's options), and the same options in Properties' Other group when nothing is selected. Both edit the draft: the
+//! T5b: Object Category and Parameters as Revit's (the category list under a filter, and a Object Parameters table of the
+//! object's options), and the same options in Properties' Other group when nothing is selected. Both edit the draft: the
 //! dialog's visit is one step of the document's history, Cancel puts back what it began from, and Properties' rows undo.
 use super::*;
 use egui_kittest::kittest::NodeT;
@@ -16,28 +16,28 @@ object {"name": "Sign", "types": {"A": {}}, "options": {"work_plane_based": true
 reference_plane {"name": "Ramp", "start": [3000, 0, 0], "end": [8000, 0, 0], "up": [0, 0.8660254037844386, 0.5]}
 component {"object": "Sign", "at": [4000, 2000], "host": {"plane": "Ramp"}}"#;
 
-/// The project, `family` open as a document.
-fn opened(family: &str) -> Harness<'static, BimApp> {
+/// The project, `object` open as a document.
+fn opened(object: &str) -> Harness<'static, BimApp> {
     let mut h = app(BOXES);
     h.set_size(vec2(1800.0, 1200.0));
-    h.state_mut().edit_family(family);
+    h.state_mut().edit_object(object);
     h.run();
     h
 }
 
-/// Family Category and Parameters opened.
+/// Object Category and Parameters opened.
 fn dialog(h: &mut Harness<BimApp>) {
     press(h, "Object Category and Parameters");
     assert!(open(h));
 }
 
 fn open(h: &Harness<BimApp>) -> bool {
-    h.state().active_family().is_some_and(|e| e.dialog.is_some())
+    h.state().active_object().is_some_and(|e| e.dialog.is_some())
 }
 
 /// The draft as it stands, built.
 fn draft(h: &Harness<BimApp>) -> ObjectDefinition {
-    h.state().active_family().unwrap().draft_family().unwrap()
+    h.state().active_object().unwrap().draft_object().unwrap()
 }
 
 /// Pick the control in the centred dialog, even if a side palette also has one.
@@ -123,14 +123,14 @@ fn every_option_round_trips_through_the_dialog() {
     press(&mut h, "Undo");
     let f = draft(&h);
     assert!(!f.work_plane_based && f.always_vertical && !f.shared && f.omniclass.is_none() && f.default_elevation == 0.0);
-    // Loaded, the project's family has them.
+    // Loaded, the project's object has them.
     press(&mut h, "Redo");
     press(&mut h, "Load into Project");
     if h.query_by_label(VERSION).is_some() {
         press(&mut h, VERSION);
     }
     let p = &h.state().session.model.objects["Box"];
-    assert!(p.work_plane_based && p.shared && p.default_elevation == 450.0, "{:?}", h.state().active_family().unwrap().problem());
+    assert!(p.work_plane_based && p.shared && p.default_elevation == 450.0, "{:?}", h.state().active_object().unwrap().problem());
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn enable_cutting_in_views_is_by_category_unless_said_and_sections_show_it_once_
     press(&mut h, "Cancel");
 }
 
-/// The category `name` picked in Family Category and Parameters' list, through its filter.
+/// The category `name` picked in Object Category and Parameters' list, through its filter.
 fn pick_category(h: &mut Harness<BimApp>, name: &str) {
     dialog(h);
     typed(h, "Filter", name);
@@ -321,7 +321,7 @@ fn turning_work_plane_based_off_while_components_are_on_planes_is_refused_on_loa
     if h.query_by_label(VERSION).is_some() {
         press(&mut h, VERSION);
     }
-    let ed = h.state().active_family().unwrap();
+    let ed = h.state().active_object().unwrap();
     assert!(ed.problem().is_some_and(|p| p.contains("isn't work plane-based")), "{:?}", ed.problem());
     assert!(h.query_by_label_contains("isn't work plane-based").is_some(), "said in the document");
     assert_eq!(h.state().session.model.to_json().unwrap(), was, "the project is as it was");

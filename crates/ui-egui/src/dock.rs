@@ -990,7 +990,7 @@ impl BimApp {
         match p {
             Palette::Properties | Palette::Tools | Palette::Assistant | Palette::Scripts | Palette::Renovation => t(p.label()).to_string(),
             Palette::Plugin(_) => p.title(),
-            Palette::Browser => match self.active_family() {
+            Palette::Browser => match self.active_object() {
                 Some(ed) => format!("{} · {}", t(p.label()), ed.title()),
                 _ => format!("{} · {}", t(p.label()), self.session.model.name),
             },
@@ -1003,7 +1003,7 @@ impl BimApp {
         let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).min_scrolled_height(0.0).max_width(ui.available_width());
         match p {
             Palette::Properties if self.object_doc() => {
-                scroll.id_salt("family-properties").show(ui, |ui| Frame::new().inner_margin(8.0).show(ui, |ui| self.object_properties(ui)));
+                scroll.id_salt("object-properties").show(ui, |ui| Frame::new().inner_margin(8.0).show(ui, |ui| self.object_properties(ui)));
             }
             Palette::Properties => {
                 scroll.id_salt("properties").show(ui, |ui| Frame::new().inner_margin(8.0).show(ui, |ui| self.properties(ui)));
@@ -1054,7 +1054,7 @@ impl BimApp {
         self.floating.iter().any(|f| f.sheet == sheet)
     }
 
-    /// The views open in the project: the tabs that aren't family documents, and every window.
+    /// The views open in the project: the tabs that aren't object documents, and every window.
     pub(crate) fn project_views(&self) -> usize {
         self.views.iter().filter(|v| !matches!(v, Sheet::Object(..))).count() + self.floating.len()
     }

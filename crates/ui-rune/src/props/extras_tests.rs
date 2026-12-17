@@ -1,4 +1,4 @@
-//! The rows the project's data adds to the palette, with no window: the project's parameters of the category and a component's family
+//! The rows the project's data adds to the palette, with no window: the project's parameters of the category and a component's object
 //! parameters, and an edit of each through the palette as `modify` with `params`.
 
 use openarchistudio_core::model::{Element, Id, Location};
@@ -75,7 +75,7 @@ fn a_number_parameter_is_typed_whole_and_a_read_only_one_is_not_a_field() {
 
 /// A cabinet with an instance length (Height), a yes or no and a text, and two components of it.
 fn cabinets(app: &mut App) -> Vec<Id> {
-    let family = json!({
+    let object = json!({
         "name": "Cabinet",
         "parameters": [
             {"name": "Width", "value": 600},
@@ -87,7 +87,7 @@ fn cabinets(app: &mut App) -> Vec<Id> {
         "types": {"Small": {"Width": 500}},
         "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]], "to": "Height"}]
     });
-    let made = app.session.execute("object", &family);
+    let made = app.session.execute("object", &object);
     assert!(made.is_ok(), "{made:?}");
     (0..2)
         .map(|i| {
@@ -99,7 +99,7 @@ fn cabinets(app: &mut App) -> Vec<Id> {
 }
 
 #[test]
-fn a_components_family_parameters_are_rows_under_the_headings_and_an_edit_reaches_every_component() {
+fn a_components_object_parameters_are_rows_under_the_headings_and_an_edit_reaches_every_component() {
     let mut app = App::sample();
     let ids = cabinets(&mut app);
     assert!(ids.iter().all(|i| *i != 0), "{ids:?}");

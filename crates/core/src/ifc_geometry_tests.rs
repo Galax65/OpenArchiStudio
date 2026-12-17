@@ -92,16 +92,16 @@ impl G {
     }
 }
 
-/// The triangles of the component of family `family`, in its own axes.
-pub(crate) fn mesh(m: &Model, family: &str) -> Vec<[P3; 3]> {
+/// The triangles of the component of object `object`, in its own axes.
+pub(crate) fn mesh(m: &Model, object: &str) -> Vec<[P3; 3]> {
     let c = m
         .elements
         .values()
         .find_map(|e| match e {
-            Element::Component(c) if c.family == family => Some(c),
+            Element::Component(c) if c.object == object => Some(c),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("no component of {family}"));
+        .unwrap_or_else(|| panic!("no component of {object}"));
     m.component_local_pieces(c).into_iter().flat_map(|p| p.tris).collect()
 }
 
@@ -302,7 +302,7 @@ fn a_brep_with_a_bspline_surface_is_left_out_saying_so_and_a_body_with_more_keep
     let curved_too = holed(&mut g, Some(BSPLINE));
     g.proxy("Mixed", &[solid, curved_too]);
     let i = g.import();
-    assert!(!i.model.elements.values().any(|e| matches!(e, Element::Component(c) if c.family == "Curved")));
+    assert!(!i.model.elements.values().any(|e| matches!(e, Element::Component(c) if c.object == "Curved")));
     let left: Vec<&String> = i.skipped.iter().filter(|s| s.contains("B-spline")).collect();
     assert_eq!(left.len(), 2, "{:?}", i.skipped);
     assert!(left.iter().any(|s| s.contains("IFCBUILDINGELEMENTPROXY") && s.contains("no body")), "{left:?}");

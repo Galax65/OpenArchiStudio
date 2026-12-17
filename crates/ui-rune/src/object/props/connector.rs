@@ -1,7 +1,7 @@
 //! A connector selected, as Revit's Connector Element shows it (egui's `editor/connectors.rs`): Identity Data (its name), what it carries
 //! (a pipe's Mechanical rows, another's System: the system, a pipe's domain, a pipe's, data's or earthing's flow and size), Constraints
-//! (its place and the way it faces, in the family's axes: x along it, y to its left, z up from its base) and, for a device, Electrical
-//! (poles, voltage, load, power factor, classification). The numbers are boxes that take a number or a formula over the family's
+//! (its place and the way it faces, in the object's axes: x along it, y to its left, z up from its base) and, for a device, Electrical
+//! (poles, voltage, load, power factor, classification). The numbers are boxes that take a number or a formula over the object's
 //! parameters. The `object` command has no patch for one connector, so an edit gives the list again, each connector with its id and
 //! GUID, which `keep_parts` leaves as they are.
 
@@ -34,7 +34,7 @@ pub fn kind_name(kind: ConnectorKind) -> &'static str {
     }
 }
 
-/// A connector in a line, as the browser lists it: what it is, what it carries, and where it is and faces in the family's axes.
+/// A connector in a line, as the browser lists it: what it is, what it carries, and where it is and faces in the object's axes.
 pub fn describe(c: &Connector) -> String {
     let xyz = |p: &[Expr; 3]| format!("({}, {}, {})", expr_text(&p[0]), expr_text(&p[1]), expr_text(&p[2]));
     let mut parts = vec![word(json!(c.kind))];
@@ -70,7 +70,7 @@ fn load_text(load: &Load) -> String {
 }
 
 pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
-    let c = ctx.family.connectors.get(i)?;
+    let c = ctx.object.connectors.get(i)?;
     let kind = c.kind;
     let xyz = |p: &Option<[Expr; 3]>, k: usize| p.as_ref().and_then(|p| p.get(k)).map(expr_text).unwrap_or_default();
     let identity = vec![Row::text(Field::ConnectorName, "Name", c.name.clone())];
@@ -135,7 +135,7 @@ pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, St
     {
         return Err(tf("`{}` is too long", &["…"]));
     }
-    let mut connectors = ctx.family.connectors.clone();
+    let mut connectors = ctx.object.connectors.clone();
     let c = connectors.get_mut(i).ok_or_else(stale)?;
     match (field, edit) {
         (Field::ConnectorName, Edit::Text(s)) => c.name = s.trim().to_string(),

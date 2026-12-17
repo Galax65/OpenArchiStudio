@@ -1,17 +1,17 @@
-//! Properties in the family document show what is selected, as Revit's do: nothing selected, the family's own (Identity Data,
-//! Family Category and Parameters' Other); a form, its own (Constraints, Graphics, Materials and Finishes, Identity Data); a
+//! Properties in the object document show what is selected, as Revit's do: nothing selected, the object's own (Identity Data,
+//! Object Category and Parameters' Other); a form, its own (Constraints, Graphics, Materials and Finishes, Identity Data); a
 //! plan symbol, its rows. The forms and symbols are listed in the Project Browser, whose right-click menu selects, deletes,
 //! moves a form up and down and edits its sketch; Annotate's Detail panel makes symbols, Create's Connectors panel places
-//! connectors, Manage's Adaptive Component makes the family adaptive.
+//! connectors, Manage's Adaptive Component makes the object adaptive.
 use super::object_views::editor;
 use super::*;
 use openarchistudio_core::object::Category;
 
-/// A new family of `category` in its document, in a window wide enough for its ribbon.
+/// A new object of `category` in its document, in a window wide enough for its ribbon.
 fn document(category: Category) -> Harness<'static, BimApp> {
     let mut h = app("");
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().new_family(category);
+    h.state_mut().new_object(category);
     h.run();
     h
 }
@@ -34,7 +34,7 @@ fn browser_menu(h: &mut Harness<BimApp>, label: &str, item: &str) {
 }
 
 #[test]
-fn nothing_selected_shows_the_familys_own_properties_and_no_forms_list() {
+fn nothing_selected_shows_the_objects_own_properties_and_no_forms_list() {
     let h = document(Category::Furniture);
     assert_eq!(editor(&h).selected_form(), None);
     for row in ["Object name", "Identity Data", "Other", "Work Plane-Based", "Always Vertical"] {
@@ -48,7 +48,7 @@ fn nothing_selected_shows_the_familys_own_properties_and_no_forms_list() {
 }
 
 #[test]
-fn a_form_selected_in_the_browser_shows_its_own_properties_and_escape_shows_the_familys_again() {
+fn a_form_selected_in_the_browser_shows_its_own_properties_and_escape_shows_the_objects_again() {
     let mut h = document(Category::Furniture);
     browse(&mut h, "1. Extrusion");
     assert_eq!(editor(&h).selected_form(), Some(0));
@@ -64,11 +64,11 @@ fn a_form_selected_in_the_browser_shows_its_own_properties_and_escape_shows_the_
 }
 
 #[test]
-fn a_void_selected_shows_solid_void_and_in_a_doors_family_what_it_cuts() {
+fn a_void_selected_shows_solid_void_and_in_a_doors_object_what_it_cuts() {
     let mut h = document(Category::Door);
     browse(&mut h, "1. Extrusion");
     choose(&mut h, "Solid/Void", "Void");
-    assert!(editor(&h).draft_family().unwrap().forms[0].void);
+    assert!(editor(&h).draft_object().unwrap().forms[0].void);
     assert_eq!(h.get_by_label("Solid/Void").value().as_deref(), Some("Void"));
     assert_eq!(h.get_by_label("Cuts").value().as_deref(), Some("Forms and Host"));
     // The browser names it a void.
@@ -80,7 +80,7 @@ fn a_void_selected_shows_solid_void_and_in_a_doors_family_what_it_cuts() {
 #[test]
 fn the_browsers_menu_moves_a_form_down_and_up_deletes_it_and_edits_its_sketch() {
     let mut h = document(Category::Door);
-    let guids = |h: &Harness<BimApp>| editor(h).draft_family().unwrap().forms.iter().map(|f| f.guid).collect::<Vec<_>>();
+    let guids = |h: &Harness<BimApp>| editor(h).draft_object().unwrap().forms.iter().map(|f| f.guid).collect::<Vec<_>>();
     let before = guids(&h);
     assert_eq!(before.len(), 3);
     // Move Down: the first goes second (a void cuts the forms listed above it).
@@ -117,17 +117,17 @@ fn annotates_detail_panel_makes_symbols_the_browser_lists_and_selects_and_delete
     assert_eq!(editor(&h).selected_symbol(), Some(0));
     assert_eq!(h.get_by_label("Symbol Text 1").value().as_deref(), Some("D1"));
     browser_menu(&mut h, "2. Dot", "Delete");
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.symbols.len(), 1);
     assert_eq!(f.symbols[0].text.as_ref().map(|l| l.value.as_str()), Some("D1"));
     // Delete takes the selected one, as the ribbon's does.
     browse(&mut h, "1. Text");
     key(&mut h, Key::Delete);
-    assert!(editor(&h).draft_family().unwrap().symbols.is_empty());
+    assert!(editor(&h).draft_object().unwrap().symbols.is_empty());
 }
 
 #[test]
-fn manages_adaptive_component_makes_the_family_adaptive() {
+fn manages_adaptive_component_makes_the_object_adaptive() {
     let mut h = document(Category::Generic);
     press(&mut h, "Manage");
     press(&mut h, "Make Object Adaptive");
@@ -146,7 +146,7 @@ fn a_sweeps_properties_name_its_path_and_profile() {
                                                 {"start": [50, 80], "end": [-50, 80]}, {"start": [-50, 80], "end": [-50, 0]}]}}]}),
     );
     assert!(made.is_some());
-    h.state_mut().edit_family("Rail");
+    h.state_mut().edit_object("Rail");
     h.run();
     browse(&mut h, "1. Sweep");
     assert!(h.query_all_by_label("Modify | Sweep").count() > 0);
@@ -157,7 +157,7 @@ fn a_sweeps_properties_name_its_path_and_profile() {
 }
 
 /// The window as it looks at each step this area changed, saved as `rv2-*.png` in `OPENARCHISTUDIO_RV2_DUMP`: the start page, File's
-/// New, Modify | Furniture's Edit Family, and the family document's Properties with nothing, an extrusion and a void selected, and
+/// New, Modify | Furniture's Edit Object, and the object document's Properties with nothing, an extrusion and a void selected, and
 /// the browser's Forms with a form's menu.
 #[test]
 #[ignore = "saves screenshots for looking at"]
@@ -199,7 +199,7 @@ fn rv2_screenshots() {
     browse(&mut h, "1. Extrusion");
     save(&mut h, "properties-extrusion", [16, 50, 580, 250]);
     key(&mut h, Key::Escape);
-    h.state_mut().new_family(Category::Door);
+    h.state_mut().new_object(Category::Door);
     h.run();
     browse(&mut h, "1. Extrusion");
     choose(&mut h, "Solid/Void", "Void");
@@ -219,12 +219,12 @@ fn creates_connectors_panel_places_connectors_the_browser_lists_and_properties_t
     press(&mut h, "Pipe Connector");
     assert_eq!(editor(&h).selected_connector(), Some(0), "placed selected, as Revit's");
     assert!(h.query_all_by_label("Modify | Connectors").count() > 0, "its contextual tab");
-    // Its rows in Properties: where it is and faces, in the family's axes, and what it carries.
+    // Its rows in Properties: where it is and faces, in the object's axes, and what it carries.
     type_into(&mut h, "Connector Location Z 1", "400");
     type_into(&mut h, "Connector Size 1", "50");
     choose(&mut h, "Connector Domain 1", "waste");
     choose(&mut h, "Connector Flow 1", "out");
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let c = &f.connectors[0];
     assert_eq!((c.kind, c.domain, c.flow), (ConnectorKind::Pipe, Some(Domain::Waste), openarchistudio_core::object::Flow::Out));
     assert_eq!(c.at.as_ref().map(|p| p[2].clone()), Some(Expr::Number(400.0)));
@@ -240,34 +240,34 @@ fn creates_connectors_panel_places_connectors_the_browser_lists_and_properties_t
     browse(&mut h, &row);
     assert_eq!(editor(&h).selected_connector(), Some(0));
     assert_eq!(h.get_by_label("Connector Size 1").value().as_deref(), Some("50"));
-    // What is typed builds: the family checks it as the `object` command would.
-    let f = editor(&h).draft_family().unwrap();
+    // What is typed builds: the object checks it as the `object` command would.
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.connectors[1].kind, ConnectorKind::Power);
     assert_eq!(f.check(&|_| true), Ok(()));
     // Delete takes the selected one, as the ribbon's does; the browser's menu the other.
     key(&mut h, Key::Delete);
-    assert_eq!(editor(&h).draft_family().unwrap().connectors.len(), 1);
+    assert_eq!(editor(&h).draft_object().unwrap().connectors.len(), 1);
     let row = editor(&h).connector_name(0);
     assert!(row.starts_with("1. power"), "{row}");
     browser_menu(&mut h, &row, "Delete");
-    assert!(editor(&h).draft_family().unwrap().connectors.is_empty());
+    assert!(editor(&h).draft_object().unwrap().connectors.is_empty());
 }
 
-/// Undo takes a connector placed since away again and Redo puts it back, as for every other part of the family: each step of
+/// Undo takes a connector placed since away again and Redo puts it back, as for every other part of the object: each step of
 /// the document's history holds the connectors.
 #[test]
 fn undo_and_redo_take_a_placed_connector_away_and_put_it_back() {
     let mut h = document(Category::Plumbing);
     press(&mut h, "Connector");
     press(&mut h, "Pipe Connector");
-    assert_eq!(editor(&h).draft_family().unwrap().connectors.len(), 1, "placed");
+    assert_eq!(editor(&h).draft_object().unwrap().connectors.len(), 1, "placed");
     assert_eq!(editor(&h).selected_connector(), Some(0));
     // Undo takes it away, and from the selection; Redo puts it back.
     h.state_mut().object_undo();
     h.run();
-    assert!(editor(&h).draft_family().unwrap().connectors.is_empty(), "undone: gone");
+    assert!(editor(&h).draft_object().unwrap().connectors.is_empty(), "undone: gone");
     assert_eq!(editor(&h).selected_connector(), None, "and no longer selected");
     h.state_mut().object_redo();
     h.run();
-    assert_eq!(editor(&h).draft_family().unwrap().connectors.len(), 1, "redone: back");
+    assert_eq!(editor(&h).draft_object().unwrap().connectors.len(), 1, "redone: back");
 }

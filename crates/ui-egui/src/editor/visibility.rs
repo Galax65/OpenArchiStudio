@@ -1,4 +1,4 @@
-//! F8: Revit's Family Element Visibility Settings in the family document, for a form (its contextual tab's Visibility
+//! F8: Revit's Object Element Visibility Settings in the object document, for a form (its contextual tab's Visibility
 //! Settings, or Properties' Visibility/Graphics Overrides Edit…), a nested instance and a symbol (its row's Visibility…, the
 //! detail levels only, as Revit's symbolic lines have them). View Specific Display (Plan/RCP, Front/Back, Left/Right, Only
 //! shown when cut) and Detail Levels (Coarse, Medium, Fine); Default ticks them as a new element is, OK writes them to the
@@ -70,7 +70,7 @@ impl ObjectEditor {
         let symbol = matches!(d.target, Target::Symbol(_));
         let (mut ok, mut cancel, mut default) = (false, false, false);
         let title = t("Element Visibility");
-        let r = Modal::new(UiId::new("family-visibility"), title).width(380.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-visibility"), title).width(380.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 let v = &mut d.ticked;
                 ui.label(RichText::new(t("View Specific Display")).strong());

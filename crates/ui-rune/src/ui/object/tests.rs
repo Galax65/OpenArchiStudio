@@ -1,4 +1,4 @@
-//! The family window driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view. A document replaces the
+//! The object window driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view. A document replaces the
 //! project's window, the strip brings the project back, the document's keys reach its own history, and the questions it asks are
 //! answered by their buttons.
 
@@ -17,7 +17,7 @@ use crate::ui::{on_key, view};
 
 fn window() -> Runtime<App> {
     let mut app = App::sample();
-    app.objects.favorites = Some(std::env::temp_dir().join(format!("rune-family-ui-{}-favorites.json", std::process::id())));
+    app.objects.favorites = Some(std::env::temp_dir().join(format!("rune-object-ui-{}-favorites.json", std::process::id())));
     let mut rt = Runtime::new(app, view, (1280.0, 800.0), Env::new(true, 1.0));
     rt.on_key = Some(on_key);
     for _ in 0..3 {
@@ -83,9 +83,9 @@ fn frames(rt: &mut Runtime<App>) {
     }
 }
 
-fn new_family(rt: &mut Runtime<App>) {
+fn new_object(rt: &mut Runtime<App>) {
     rt.update(|s, _| {
-        s.new_family(Category::Furniture);
+        s.new_object(Category::Furniture);
     });
     frames(rt);
 }
@@ -93,31 +93,31 @@ fn new_family(rt: &mut Runtime<App>) {
 #[test]
 fn a_document_replaces_the_projects_window_and_the_strip_brings_the_project_back() {
     let mut rt = window();
-    assert!(rt.find("topbar").is_some() && rt.find("family-root").is_none());
-    new_family(&mut rt);
-    assert!(rt.find("family-root").is_some() && rt.find("topbar").is_none(), "the document takes the whole window");
-    assert!(rt.find("family-tab-1").is_some() && rt.find("family-project").is_some() && rt.find("family-canvas").is_some());
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
-    assert_eq!(text_of(&rt, "family-forms-value").as_deref(), Some("1"));
-    tap(&mut rt, "family-project");
-    assert!(rt.find("topbar").is_some() && rt.find("family-root").is_none());
+    assert!(rt.find("topbar").is_some() && rt.find("object-root").is_none());
+    new_object(&mut rt);
+    assert!(rt.find("object-root").is_some() && rt.find("topbar").is_none(), "the document takes the whole window");
+    assert!(rt.find("object-tab-1").is_some() && rt.find("object-project").is_some() && rt.find("object-canvas").is_some());
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Object 1"));
+    assert_eq!(text_of(&rt, "object-forms-value").as_deref(), Some("1"));
+    tap(&mut rt, "object-project");
+    assert!(rt.find("topbar").is_some() && rt.find("object-root").is_none());
     assert_eq!(rt.state.objects.docs().len(), 1, "the document stays open");
-    // Edit Family on a family again brings the document back.
+    // Edit Object on an object again brings the document back.
     let id = rt.state.objects.docs()[0].id;
     rt.update(move |s, _| {
-        s.show_family(id);
+        s.show_object(id);
     });
     frames(&mut rt);
-    assert!(rt.find("family-root").is_some());
+    assert!(rt.find("object-root").is_some());
 }
 
 #[test]
-fn edit_family_from_the_menu_opens_the_window_on_the_selected_instance() {
+fn edit_object_from_the_menu_opens_the_window_on_the_selected_instance() {
     let mut rt = window();
     rt.update(|s, _| {
-        s.new_family(Category::Furniture);
+        s.new_object(Category::Furniture);
         let id = s.objects.active.expect("a document");
-        assert!(s.load_family(id, true));
+        assert!(s.load_object(id, true));
         let placed = s.session.execute("component", &json!({"object": "Object 1", "variant": "1000 x 600", "at": [0, 0]}));
         assert!(placed.is_ok(), "{placed:?}");
         let component = s
@@ -132,84 +132,84 @@ fn edit_family_from_the_menu_opens_the_window_on_the_selected_instance() {
         s.act(Action::EditObject);
     });
     frames(&mut rt);
-    assert!(rt.find("family-root").is_some());
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
+    assert!(rt.find("object-root").is_some());
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Object 1"));
 }
 
 #[test]
 fn ctrl_z_reaches_the_documents_own_history_and_not_the_projects() {
     let mut rt = window();
-    new_family(&mut rt);
+    new_object(&mut rt);
     let project = std::sync::Arc::clone(&rt.state.session.model);
     rt.update(|s, _| {
         let id = s.objects.active.expect("a document");
         s.objects.get_mut(id).expect("open").edit(json!({"rename": "Table"})).expect("a rename");
     });
     frames(&mut rt);
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Table"));
-    assert_eq!(text_of(&rt, "family-tab-1-label").as_deref(), Some("Table *"), "the tab says it has changes");
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Table"));
+    assert_eq!(text_of(&rt, "object-tab-1-label").as_deref(), Some("Table *"), "the tab says it has changes");
     press(&mut rt, Key::Command('z'), Mods { cmd: true, ..Mods::default() });
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Object 1"));
     press(&mut rt, Key::Command('y'), Mods { cmd: true, ..Mods::default() });
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Table"));
-    tap(&mut rt, "family-undo");
-    assert_eq!(text_of(&rt, "family-name-value").as_deref(), Some("Object 1"));
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Table"));
+    tap(&mut rt, "object-undo");
+    assert_eq!(text_of(&rt, "object-name-value").as_deref(), Some("Object 1"));
     assert!(std::sync::Arc::ptr_eq(&project, &rt.state.session.model), "the project was never touched");
 }
 
 #[test]
 fn closing_a_changed_document_asks_and_its_buttons_answer() {
     let mut rt = window();
-    new_family(&mut rt);
+    new_object(&mut rt);
     rt.update(|s, _| {
         let id = s.objects.active.expect("a document");
         s.objects.get_mut(id).expect("open").edit(json!({"rename": "Table"})).expect("a rename");
     });
     frames(&mut rt);
-    tap(&mut rt, "family-close");
-    assert!(rt.find("family-unsaved-load").is_some() && rt.find("family-unsaved-discard").is_some());
-    tap(&mut rt, "family-unsaved-cancel");
-    assert!(rt.find("family-unsaved-load").is_none() && rt.state.objects.docs().len() == 1);
-    tap(&mut rt, "family-close");
+    tap(&mut rt, "object-close");
+    assert!(rt.find("object-unsaved-load").is_some() && rt.find("object-unsaved-discard").is_some());
+    tap(&mut rt, "object-unsaved-cancel");
+    assert!(rt.find("object-unsaved-load").is_none() && rt.state.objects.docs().len() == 1);
+    tap(&mut rt, "object-close");
     press(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.find("family-unsaved-load").is_none(), "Escape says no too");
-    tap(&mut rt, "family-close");
-    tap(&mut rt, "family-unsaved-discard");
+    assert!(rt.find("object-unsaved-load").is_none(), "Escape says no too");
+    tap(&mut rt, "object-close");
+    tap(&mut rt, "object-unsaved-discard");
     assert!(rt.state.objects.is_empty());
-    assert!(rt.find("topbar").is_some() && rt.find("family-root").is_none(), "the project is the window again");
+    assert!(rt.find("topbar").is_some() && rt.find("object-root").is_none(), "the project is the window again");
 }
 
 #[test]
-fn load_into_project_asks_family_already_exists_and_a_button_picks_the_answer() {
+fn load_into_project_asks_object_already_exists_and_a_button_picks_the_answer() {
     let mut rt = window();
-    new_family(&mut rt);
-    tap(&mut rt, "family-load");
+    new_object(&mut rt);
+    tap(&mut rt, "object-load");
     assert!(rt.state.session.model.objects.contains_key("Object 1"), "{:?}", rt.state.message);
     rt.update(|s, _| {
         let id = s.objects.active.expect("a document");
         s.objects.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     });
     frames(&mut rt);
-    tap(&mut rt, "family-load");
-    assert!(rt.find("family-overwrite").is_some() && rt.find("family-exists-cancel").is_some());
-    tap(&mut rt, "family-exists-cancel");
+    tap(&mut rt, "object-load");
+    assert!(rt.find("object-overwrite").is_some() && rt.find("object-exists-cancel").is_some());
+    tap(&mut rt, "object-exists-cancel");
     assert_eq!(rt.state.session.model.objects.get("Object 1").map(|f| f.types.len()), Some(1));
-    tap(&mut rt, "family-load");
-    tap(&mut rt, "family-overwrite");
-    assert!(rt.find("family-overwrite").is_none());
+    tap(&mut rt, "object-load");
+    tap(&mut rt, "object-overwrite");
+    assert!(rt.find("object-overwrite").is_none());
     assert_eq!(rt.state.session.model.objects.get("Object 1").map(|f| f.types.len()), Some(2), "{:?}", rt.state.message);
 }
 
 #[test]
-fn the_start_dialog_lists_the_categories_and_one_opens_a_new_family() {
+fn the_start_dialog_lists_the_categories_and_one_opens_a_new_object() {
     let mut rt = window();
     rt.update(|s, _| s.open_start());
     frames(&mut rt);
-    assert!(rt.find("start-new-family").is_some() && rt.find("start-open-family").is_some() && rt.find("start-category-0").is_none());
-    tap(&mut rt, "start-new-family");
+    assert!(rt.find("start-new-object").is_some() && rt.find("start-open-object").is_some() && rt.find("start-category-0").is_none());
+    tap(&mut rt, "start-new-object");
     assert!(rt.find("start-category-0").is_some() && rt.find("start-category-19").is_some(), "one button for each category");
     tap(&mut rt, "start-category-0");
-    assert!(rt.find("family-root").is_some() && rt.state.dialogs.start.is_none());
+    assert!(rt.find("object-root").is_some() && rt.state.dialogs.start.is_none());
     assert_eq!(rt.state.objects.active_doc().and_then(|d| d.object_definition()).map(|f| f.category), Some(Category::Furniture));
 }
 
@@ -231,7 +231,7 @@ fn made(rt: &mut Runtime<App>) {
 
 /// The canvas point `q` as a window point: the canvas's middle is what `find` gives, and its size is what the layout told the document.
 fn on_canvas(rt: &Runtime<App>, q: (f32, f32)) -> (f32, f32) {
-    let (cx, cy) = rt.find("family-canvas").expect("the canvas");
+    let (cx, cy) = rt.find("object-canvas").expect("the canvas");
     let (w, h) = rt.state.objects.active_doc().map_or((0.0, 0.0), |d| d.views.size);
     (cx - w / 2.0 + q.0, cy - h / 2.0 + q.1)
 }
@@ -239,12 +239,12 @@ fn on_canvas(rt: &Runtime<App>, q: (f32, f32)) -> (f32, f32) {
 #[test]
 fn the_canvas_shows_the_view_and_a_click_on_the_piece_selects_it() {
     let mut rt = window();
-    new_family(&mut rt);
-    assert!(rt.find("family-note").is_some(), "the view is being made");
-    tap(&mut rt, "family-view-3");
+    new_object(&mut rt);
+    assert!(rt.find("object-note").is_some(), "the view is being made");
+    tap(&mut rt, "object-view-3");
     assert_eq!(rt.state.objects.active_doc().map(|d| d.views.shown), Some(Which::Elevation(Side::Front)));
     made(&mut rt);
-    assert!(rt.find("family-note").is_none() && rt.find("family-world").is_some());
+    assert!(rt.find("object-note").is_none() && rt.find("object-world").is_some());
     let at = {
         let m = rt.state.objects.active_doc().and_then(|d| d.views.current()).expect("a view");
         m.lines.view.px(m.staged.to_view(m.which, [250.0, 0.0, 375.0]))
@@ -254,59 +254,59 @@ fn the_canvas_shows_the_view_and_a_click_on_the_piece_selects_it() {
     rt.pointer_up(x, y);
     frames(&mut rt);
     assert_eq!(rt.state.objects.active_doc().map(|d| d.selection.items().to_vec()), Some(vec![Picked::Form(0)]));
-    assert_eq!(text_of(&rt, "family-selected-value").as_deref(), Some("1"));
+    assert_eq!(text_of(&rt, "object-selected-value").as_deref(), Some("1"));
     let (x, y) = on_canvas(&rt, (2.0, 2.0));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     frames(&mut rt);
-    assert_eq!(text_of(&rt, "family-selected-value").as_deref(), Some("0"), "a click on nothing lets go");
+    assert_eq!(text_of(&rt, "object-selected-value").as_deref(), Some("0"), "a click on nothing lets go");
     // Escape lets go of a selection too.
     let (x, y) = on_canvas(&rt, at);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     frames(&mut rt);
     press(&mut rt, Key::Escape, Mods::default());
-    assert_eq!(text_of(&rt, "family-selected-value").as_deref(), Some("0"));
+    assert_eq!(text_of(&rt, "object-selected-value").as_deref(), Some("0"));
 }
 
 #[test]
 fn the_views_bar_has_a_button_for_each_view_and_zoom_to_fit_fits_afresh() {
     let mut rt = window();
-    new_family(&mut rt);
+    new_object(&mut rt);
     for i in 0..6 {
-        assert!(rt.find(&format!("family-view-{i}")).is_some(), "view {i}");
+        assert!(rt.find(&format!("object-view-{i}")).is_some(), "view {i}");
     }
-    assert!(rt.find("family-view-6").is_none());
+    assert!(rt.find("object-view-6").is_none());
     made(&mut rt);
     rt.update(|s, _| s.object_zoom(100.0, 100.0, 2.0));
     assert_eq!(rt.state.objects.active_doc().map(|d| d.views.frame().0), Some(2.0));
-    tap(&mut rt, "family-fit");
+    tap(&mut rt, "object-fit");
     assert_eq!(rt.state.objects.active_doc().map(|d| d.views.frame().0), Some(1.0));
-    tap(&mut rt, "family-previous");
+    tap(&mut rt, "object-previous");
     assert_eq!(rt.state.objects.active_doc().map(|d| d.views.frame().0), Some(2.0));
-    tap(&mut rt, "family-view-1");
+    tap(&mut rt, "object-view-1");
     assert_eq!(rt.state.objects.active_doc().map(|d| d.views.shown), Some(Which::Ceiling));
 }
 
 const DIALOGS_CABINET: &str = r#"{"name": "Cabinet", "category": "generic", "parameters": [{"name": "Width", "value": 1000}, {"name": "Depth", "value": 600}], "types": {"A": {}, "B": {"Width": 600}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]], "to": 500}]}"#;
 
-/// The project with a Cabinet family and its document open.
+/// The project with a Cabinet object and its document open.
 fn cabinet(rt: &mut Runtime<App>) {
     rt.update(|s, _| {
         let definition: serde_json::Value = serde_json::from_str(DIALOGS_CABINET).expect("JSON");
         assert!(s.session.execute("object", &definition).is_ok());
-        assert!(s.edit_family("Cabinet"));
+        assert!(s.edit_object("Cabinet"));
     });
     frames(rt);
 }
 
 #[test]
-fn the_dialogs_bar_opens_family_types_over_the_window_and_its_buttons_answer() {
+fn the_dialogs_bar_opens_object_types_over_the_window_and_its_buttons_answer() {
     let mut rt = window();
     cabinet(&mut rt);
-    assert!(rt.find("family-dialog-types").is_some() && rt.find("family-dialog-category").is_some());
+    assert!(rt.find("object-dialog-types").is_some() && rt.find("object-dialog-category").is_some());
     assert!(rt.find("discipline-foot-ok").is_none());
-    tap(&mut rt, "family-dialog-types");
+    tap(&mut rt, "object-dialog-types");
     assert!(rt.state.object_dialog_open());
     assert!(
         rt.find("discipline-foot-ok").is_some()
@@ -337,17 +337,17 @@ fn the_dialogs_bar_opens_family_types_over_the_window_and_its_buttons_answer() {
 }
 
 #[test]
-fn escape_closes_a_family_dialog_and_the_document_keeps_its_keys_after() {
+fn escape_closes_an_object_dialog_and_the_document_keeps_its_keys_after() {
     let mut rt = window();
     cabinet(&mut rt);
-    tap(&mut rt, "family-dialog-category");
+    tap(&mut rt, "object-dialog-category");
     assert!(rt.state.object_dialog_open());
     press(&mut rt, Key::Escape, Mods::default());
     assert!(!rt.state.object_dialog_open() && rt.find("discipline-foot-ok").is_none());
-    tap(&mut rt, "family-dialog-types");
+    tap(&mut rt, "object-dialog-types");
     tap(&mut rt, "discipline-foot-cancel");
     assert!(!rt.state.object_dialog_open());
-    assert!(rt.find("family-root").is_some(), "the document is still the window");
+    assert!(rt.find("object-root").is_some(), "the document is still the window");
 }
 
 /// The height of the element keyed `key`, as the layout drew it.
@@ -358,11 +358,11 @@ fn height_of(rt: &Runtime<App>, key: &str) -> f32 {
 #[test]
 fn the_one_chrome_stacks_under_400_points_and_leaves_the_canvas_240_or_more_in_an_800_point_window() {
     let mut rt = window();
-    new_family(&mut rt);
+    new_object(&mut rt);
     // The rows the window stacks over the canvas in the common case (no tool, no sketch), as the layout reports them.
-    let rows = ["family-strip", "family-ribbon", "family-bar", "family-views"];
+    let rows = ["object-strip", "object-ribbon", "object-bar", "object-views"];
     let above: f32 = rows.iter().map(|key| height_of(&rt, key)).sum();
-    let canvas = height_of(&rt, "family-canvas");
+    let canvas = height_of(&rt, "object-canvas");
     assert!(above > 200.0 && above < 400.0, "the rows over the canvas add up to {above} points");
     assert!(canvas >= 240.0, "the canvas is {canvas} points high with {above} over it");
     assert!((above + canvas - 800.0).abs() < 1.5, "nothing else is stacked: {above} + {canvas} fill 800");
@@ -371,12 +371,12 @@ fn the_one_chrome_stacks_under_400_points_and_leaves_the_canvas_240_or_more_in_a
         assert!(s.object_datum_tool(false), "{:?}", s.message);
     });
     frames(&mut rt);
-    let options = height_of(&rt, "family-tools-options");
-    let with_tool = height_of(&rt, "family-canvas");
+    let options = height_of(&rt, "object-tools-options");
+    let with_tool = height_of(&rt, "object-canvas");
     assert!(options > 0.0, "the Options Bar is there");
     assert!(with_tool >= 240.0 && (with_tool + options - canvas).abs() < 1.5, "the canvas gave up what the Options Bar took: {with_tool}");
     // None of the older rows is there: the ribbon has what they had.
-    for key in ["family-controls", "family-temp", "family-dialogs", "family-dialogs-more", "family-tools-create", "family-tools-modify"] {
+    for key in ["object-controls", "object-temp", "object-dialogs", "object-dialogs-more", "object-tools-create", "object-tools-modify"] {
         assert!(rt.find(key).is_none(), "the row {key} is gone");
     }
 }
@@ -384,7 +384,7 @@ fn the_one_chrome_stacks_under_400_points_and_leaves_the_canvas_240_or_more_in_a
 #[test]
 fn every_button_of_every_tab_is_inside_the_ribbon_and_the_window_so_a_click_reaches_it() {
     let mut rt = window();
-    new_family(&mut rt);
+    new_object(&mut rt);
     for tab in Tab::PLAIN {
         rt.update(move |s, _| s.object_ribbon_tab(tab));
         frames(&mut rt);
@@ -395,7 +395,7 @@ fn every_button_of_every_tab_is_inside_the_ribbon_and_the_window_so_a_click_reac
             .map(|d| ribbon::panels(tab, d).into_iter().flat_map(|p| p.buttons).map(|b| b.drawn_key()).collect())
             .unwrap_or_default();
         assert!(!keys.is_empty(), "{tab:?}");
-        let (chrome, _) = rt.presented("family-ribbon").expect("the ribbon");
+        let (chrome, _) = rt.presented("object-ribbon").expect("the ribbon");
         for key in keys {
             let (r, _) = rt.presented(&key).unwrap_or_else(|| panic!("{tab:?}: no button keyed {key}"));
             assert!(
@@ -409,7 +409,7 @@ fn every_button_of_every_tab_is_inside_the_ribbon_and_the_window_so_a_click_reac
 #[test]
 fn no_key_of_a_button_appears_twice_in_the_window_whatever_tab_is_shown() {
     let mut rt = window();
-    new_family(&mut rt);
+    new_object(&mut rt);
     // The tool first: putting a Datum tool in hand lets go of the selection, and the contextual tab needs one.
     rt.update(|s, _| {
         assert!(s.object_datum_tool(false), "{:?}", s.message);
@@ -424,7 +424,7 @@ fn no_key_of_a_button_appears_twice_in_the_window_whatever_tab_is_shown() {
         let mut seen: Vec<String> = Vec::new();
         // Only the window's own keys: a kit widget has keys of its own (a collapsible's header is `trigger`, one for each group).
         for e in rt.elements().into_iter().filter(|e| e.role == "button") {
-            if let Some(key) = e.key.filter(|k| k.starts_with("family-")) {
+            if let Some(key) = e.key.filter(|k| k.starts_with("object-")) {
                 assert!(!seen.contains(&key), "{tab:?}: {key} is the key of two buttons");
                 seen.push(key);
             }

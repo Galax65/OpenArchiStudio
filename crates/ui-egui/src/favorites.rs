@@ -1,4 +1,4 @@
-//! The Favorites window (Manage > Favorites): the materials and families the user keeps for every
+//! The Favorites window (Manage > Favorites): the materials and objects the user keeps for every
 //! project. What it shows it reads from the favorites file itself; every change to the project goes
 //! through a `favorite` command, so it's checked and undone like any other.
 
@@ -33,7 +33,7 @@ pub(crate) struct FavoritesDialog {
     swatches: HashMap<String, TextureHandle>,
 }
 
-/// A family's category, as the window names it.
+/// An object's category, as the window names it.
 fn category_name(c: openarchistudio_core::object::Category) -> String {
     crate::editor::category_label(c)
 }
@@ -154,7 +154,7 @@ impl BimApp {
                         if f.objects.is_empty() && f.title_blocks.is_empty() {
                             ui.label(RichText::new(t("Add your first favorite in the Object Editor.")).color(pal().muted));
                         }
-                        // A title block an older version kept is a title block family as it comes in, its papers its types.
+                        // A title block an older version kept is a title block object as it comes in, its papers its types.
                         let old = f
                             .title_blocks
                             .iter()
@@ -163,7 +163,7 @@ impl BimApp {
                         let listed = f
                             .objects
                             .iter()
-                            .map(|(n, e)| (n, e.family.category, e.family.types.keys().cloned().collect::<Vec<_>>().join(", ")));
+                            .map(|(n, e)| (n, e.object.category, e.object.types.keys().cloned().collect::<Vec<_>>().join(", ")));
                         for (name, category, types) in listed.chain(old) {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {

@@ -1,5 +1,5 @@
-//! Family forms and the voids that cut them. A backend receives the original form recipe, including
-//! analytic sketch curves, and borrows the family's formula cache. Only the finished solids need to
+//! Object forms and the voids that cut them. A backend receives the original form recipe, including
+//! analytic sketch curves, and borrows the object's formula cache. Only the finished solids need to
 //! become mesh pieces for existing consumers. Adaptive and project-view booleans have separate builders.
 
 use super::{Form, Node, ObjectDefinition, Piece, Val, heights};
@@ -11,10 +11,10 @@ pub(super) trait FormKernel {
     type Solid: Into<Piece>;
     type Cutter;
 
-    /// Build the visible form in family coordinates. Hidden forms return `None`.
+    /// Build the visible form in object coordinates. Hidden forms return `None`.
     fn form<'a>(
         &self,
-        family: &'a ObjectDefinition,
+        object: &'a ObjectDefinition,
         form: &'a Form,
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
@@ -23,7 +23,7 @@ pub(super) trait FormKernel {
     /// Keep just the geometry that subtraction needs.
     fn cutter(&self, solid: Self::Solid) -> Self::Cutter;
 
-    /// Subtract this void using the CSG budget shared by the family build.
+    /// Subtract this void using the CSG budget shared by the object build.
     fn cut(&self, solid: &mut Self::Solid, cutter: &Self::Cutter, budget: &mut csg::Meter) -> Result<(), String>;
 }
 
@@ -35,12 +35,12 @@ impl FormKernel for MeshKernel {
 
     fn form<'a>(
         &self,
-        family: &'a ObjectDefinition,
+        object: &'a ObjectDefinition,
         form: &'a Form,
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Piece>, String> {
-        family.mesh_form(form, values, read)
+        object.mesh_form(form, values, read)
     }
 
     fn cutter(&self, solid: Piece) -> Self::Cutter {

@@ -61,7 +61,7 @@ fn definition_and_instance_frames_are_independent() {
     near(xyz(&d.evaluate(&BTreeMap::new(), &d.preview), "child"), [100., 0., 0.]);
 }
 #[test]
-fn child_offsets_resolve_shared_family_parameters() {
+fn child_offsets_resolve_shared_object_parameters() {
     let mut d = panel();
     d.nodes.push(node(
         "child",

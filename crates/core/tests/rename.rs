@@ -1,4 +1,4 @@
-//! `rename`: one command for a view, a level, a schedule, a sheet, a family and a type, with the built-in schedules and the
+//! `rename`: one command for a view, a level, a schedule, a sheet, an object and a type, with the built-in schedules and the
 //! default `{3D}` made elements the first time they are renamed.
 
 #![allow(clippy::unwrap_used)]
@@ -99,7 +99,7 @@ fn an_object_and_its_variant_are_renamed_through_the_commands_that_own_them() {
     let mut s = Session::new();
     s.execute("object", &json!({"name":"Table","types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
         .unwrap();
-    // `Desk` is one of the starter families a project starts with; rename to a free name.
+    // `Desk` is one of the starter objects a project starts with; rename to a free name.
     let reply = s.execute("rename", &json!({"object": "Table", "rename": "Atrium Bench"})).unwrap();
     assert_eq!(
         (reply["kind"].as_str(), reply["from"].as_str(), reply["to"].as_str()),

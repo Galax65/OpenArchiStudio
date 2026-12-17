@@ -38,9 +38,9 @@ pub enum Found {
     Discipline(crate::discipline::Kind),
     /// Runs a plugin's function, by its command id (`plugin:<plugin>:<function>`).
     Plugin(String),
-    /// Opens the Start dialog on its list of categories, to begin a New Family.
+    /// Opens the Start dialog on its list of categories, to begin a New Object.
     NewObject,
-    /// Shows an open family document.
+    /// Shows an open object document.
     Object(DocId),
 }
 
@@ -81,7 +81,7 @@ fn rank(label: &str, first: &str) -> u8 {
     }
 }
 
-/// What Find lists of the Object Editor: New Family, and each open family document by its name. Not in [`MOST`]: they come after the rest.
+/// What Find lists of the Object Editor: New Object, and each open object document by its name. Not in [`MOST`]: they come after the rest.
 pub fn object_hits(query: &str, docs: &[(DocId, String)]) -> Vec<Hit> {
     let mut hits = Vec::new();
     let new = t("New Object");
@@ -198,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn new_family_and_the_open_documents_are_found_by_their_words() {
+    fn new_object_and_the_open_documents_are_found_by_their_words() {
         let docs = [(DocId(1), "Table".to_string()), (DocId(2), "Chair".to_string())];
         let hits = object_hits("new fam", &docs);
         assert_eq!(hits.iter().map(|h| &h.found).collect::<Vec<_>>(), [&Found::NewObject]);

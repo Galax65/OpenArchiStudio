@@ -2,7 +2,7 @@
 //! (a form drawn on it turning with it), a reference line turns about where it crosses the reference, a plane Align-locked to
 //! a form's line carries that line, a sketch line turns in sketch mode, and a pivoted plane or line turns about its pivot
 //! (its own angle, or its parameter). What a dimension holds, and a form's face, are refused in words that say why.
-use super::object_views::{click_family, editor, open, view};
+use super::object_views::{click_object, editor, open, view};
 use super::*;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::object::views::Which;
@@ -23,14 +23,14 @@ fn g(s: &str) -> Guid {
 
 /// Slant, a plane from (300, -1000) to (600, 1000) (x = 450 + 0.15 y), a pane drawn on it; East at x = 500, a box's east line
 /// Align-locked to it; Held at y = -1200, Depth from Center (Front/Back); and a reference line from (-800, -200) to (-300, 400).
-fn family() -> String {
+fn object() -> String {
     format!(
         r#"object {{"name": "Turns", "category": "generic", "parameters": [{{"name": "Depth", "value": 1200}}], "types": {{"T": {{}}}}, "ref_planes": [{{"guid": "{SLANT}", "name": "Slant", "start": [300, -1000, 0], "end": [600, 1000, 0], "up": [0, 0, 1]}}, {{"guid": "{EAST}", "name": "East", "start": [500, -1500, 0], "end": [500, 1500, 0], "up": [0, 0, 1]}}, {{"guid": "{HELD}", "name": "Held", "start": [-1500, -1200, 0], "end": [1500, -1200, 0], "up": [0, 0, 1]}}], "ref_lines": [{{"guid": "{LINE}", "start": [-800, -200, 0], "end": [-300, 400, 0]}}], "forms": [{{"guid": "{BOX}", "sketch": [{{"start": [-300, -200], "end": [500, -200]}}, {{"guid": "{BOX_EAST}", "start": [500, -200], "end": [500, 200]}}, {{"start": [500, 200], "end": [-300, 200]}}, {{"start": [-300, 200], "end": [-300, -200]}}], "to": 100}}, {{"guid": "{PANE}", "host": {{"plane": "{SLANT}"}}, "profile": [[200, 0], [600, 0], [600, 300], [200, 300]], "to": 50}}], "dimensions": [{{"refs": [{{"plane": "{CFB}"}}, {{"plane": "{HELD}"}}], "at": [1200, -600, 0], "label": "Depth"}}, {{"refs": [{{"plane": "{EAST}"}}, {{"form": "{BOX}", "line": "{BOX_EAST}"}}], "at": [500, 0, 0], "locked": [{{"segment": 0, "length": 0}}], "alignment": true}}]}}"#
     )
 }
 
 fn in_plan() -> Harness<'static, BimApp> {
-    let (mut h, _) = open(&family(), "Turns");
+    let (mut h, _) = open(&object(), "Turns");
     view(&mut h, Some(Which::Plan));
     h
 }
@@ -40,7 +40,7 @@ fn status(h: &Harness<BimApp>) -> String {
 }
 
 fn flexed(h: &Harness<BimApp>) -> ObjectDefinition {
-    let f = editor(h).draft_family().unwrap();
+    let f = editor(h).draft_object().unwrap();
     f.flexed(&editor(h).values()).unwrap().into_owned()
 }
 
@@ -54,12 +54,12 @@ fn on_slant(p: [f64; 2]) -> bool {
     (p[0] - 450.0 - 0.15 * p[1]).abs() < 2e-3
 }
 
-/// Align (AL): a click at `reference`, then at `target` (family points).
+/// Align (AL): a click at `reference`, then at `target` (object points).
 fn align(h: &mut Harness<BimApp>, reference: [f64; 3], target: [f64; 3]) {
     shortcut(h, "AL");
-    click_family(h, reference);
+    click_object(h, reference);
     assert!(matches!(editor(h).views.aligning, Some(Some(_))), "a reference at {reference:?}: {}", status(h));
-    click_family(h, target);
+    click_object(h, target);
 }
 
 /// The padlock Align offers, clicked.
@@ -71,7 +71,7 @@ fn lock(h: &mut Harness<BimApp>) {
     key(h, Key::Escape);
 }
 
-/// The pane's corners in the family's axes, as drawn on Slant.
+/// The pane's corners in the object's axes, as drawn on Slant.
 fn pane(h: &Harness<BimApp>) -> Vec<[f64; 3]> {
     let f = flexed(h);
     let form = f.forms.iter().find(|x| x.guid == g(PANE)).unwrap();
@@ -155,7 +155,7 @@ fn what_holds_a_plane_or_a_form_s_face_is_named_when_align_can_t_turn_it() {
     key(&mut h, Key::Escape);
     // A datum doesn't either.
     align(&mut h, [570.0, 800.0, 0.0], [0.0, 1300.0, 0.0]);
-    assert!(status(&h).contains("defines the family's origin and doesn't turn"), "{}", status(&h));
+    assert!(status(&h).contains("defines the object's origin and doesn't turn"), "{}", status(&h));
 }
 
 #[test]
@@ -163,11 +163,11 @@ fn a_sketch_line_turns_onto_a_slanted_plane_in_sketch_mode() {
     let mut h = in_plan();
     press(&mut h, "Extrusion");
     press(&mut h, "Rectangle");
-    click_family(&mut h, [-1300.0, 600.0, 0.0]);
-    click_family(&mut h, [-1000.0, 900.0, 0.0]);
+    click_object(&mut h, [-1300.0, 600.0, 0.0]);
+    click_object(&mut h, [-1000.0, 900.0, 0.0]);
     shortcut(&mut h, "AL");
-    click_family(&mut h, [570.0, 800.0, 0.0]);
-    click_family(&mut h, [-1000.0, 750.0, 0.0]);
+    click_object(&mut h, [570.0, 800.0, 0.0]);
+    click_object(&mut h, [-1000.0, 750.0, 0.0]);
     let s = editor(&h).sketch.as_ref().expect("sketching");
     let on: Vec<_> = s.sketch.lines.iter().filter(|l| on_slant([l.start().0, l.start().1]) && on_slant([l.end().0, l.end().1])).collect();
     let all: Vec<_> = s.sketch.lines.iter().map(|l| (l.start(), l.end())).collect();
@@ -185,7 +185,7 @@ const HINGE: &str = "88888888-8888-4888-8888-000000000001";
 const LEAF: &str = "88888888-8888-4888-8888-000000000002";
 const PANEL: &str = "88888888-8888-4888-8888-000000000003";
 
-/// The pivots' family: Hinge at x = -450; Leaf from (-450, 0) along x, pivoted there by Swing Angle (0..90); Panel from
+/// The pivots' object: Hinge at x = -450; Leaf from (-450, 0) along x, pivoted there by Swing Angle (0..90); Panel from
 /// (-450, -600) along x, pivoted there by its own angle (-90..0); Diag through (-450, -600) at -45°, Up through (-450, 0)
 /// at 45°, Off through neither.
 fn pivots() -> String {
@@ -222,9 +222,9 @@ fn a_pivoted_plane_or_line_turns_about_its_pivot_onto_the_reference() {
 #[test]
 fn align_rotate_screenshots() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_ALIGN_DUMP") else { return };
-    let mut h = app(&family());
+    let mut h = app(&object());
     h.set_size(egui::vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Turns");
+    h.state_mut().edit_object("Turns");
     h.run();
     view(&mut h, Some(Which::Plan));
     h.run();

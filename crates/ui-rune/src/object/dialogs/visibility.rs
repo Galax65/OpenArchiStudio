@@ -1,4 +1,4 @@
-//! Revit's Family Element Visibility Settings (egui's `visibility.rs`) for the form or the symbol selected: View Specific Display (Plan/RCP,
+//! Revit's Object Element Visibility Settings (egui's `visibility.rs`) for the form or the symbol selected: View Specific Display (Plan/RCP,
 //! Front/Back, Left/Right, Only shown when cut) and Detail Levels (Coarse, Medium, Fine). Default ticks them as a new element is, OK sends
 //! them as one `object` command (a step of the draft's history), Cancel leaves them. A symbol takes only the detail levels, as Revit's
 //! symbolic lines have them. What it sets is the core's `object::visibility`: drawing only, never the model's or IFC's.
@@ -31,14 +31,14 @@ impl Settings {
     /// Opened on the form or symbol selected alone, ticked as it is now (none is Revit's default: everything ticked, a symbol's Medium and
     /// Fine).
     pub fn open(doc: &ObjectDoc) -> Result<Settings, String> {
-        let family = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
+        let object = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let (key, guid, symbol, now) = match doc.selection.only() {
             Some(Picked::Form(i)) => {
-                let f = family.forms.get(i).ok_or_else(|| t("That form is gone.").to_string())?;
+                let f = object.forms.get(i).ok_or_else(|| t("That form is gone.").to_string())?;
                 ("form", f.guid, false, f.visibility.unwrap_or_default())
             }
             Some(Picked::Symbol(i)) => {
-                let y = family.symbols.get(i).ok_or_else(|| t("That symbol is gone.").to_string())?;
+                let y = object.symbols.get(i).ok_or_else(|| t("That symbol is gone.").to_string())?;
                 ("symbol", y.guid, true, y.visibility.unwrap_or(SYMBOL_DEFAULT))
             }
             _ => return Err(t("Select one form or one symbol to set its visibility.").to_string()),

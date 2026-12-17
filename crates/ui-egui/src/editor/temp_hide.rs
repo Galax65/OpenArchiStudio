@@ -1,12 +1,12 @@
-//! Temporary Hide/Isolate in the family document's view, as the project's view has it (`footer.rs`) and Revit's family editor
+//! Temporary Hide/Isolate in the object document's view, as the project's view has it (`footer.rs`) and Revit's object editor
 //! does: Hide Element (HH), Hide Category (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), from the view control
 //! bar's menu or the keys. What is hidden is the view's for now: no part of the draft, so neither saved, nor a step of its
-//! history, nor an unsaved change; it goes when the family closes. While it hides anything, the view wears the project's cyan
+//! history, nor an unsaved change; it goes when the object closes. While it hides anything, the view wears the project's cyan
 //! frame and the bar says so.
 //!
-//! A family has no categories of elements to hide as a project has, so the view's own stand for them, as Revit's family editor
+//! An object has no categories of elements to hide as a project has, so the view's own stand for them, as Revit's object editor
 //! names them: the forms (solid and void alike: they have no subcategory), the reference points, the lines (an adaptive
-//! family's reference and model lines), the reference planes (the datums and the family's own planes, which the modelling view
+//! object's reference and model lines), the reference planes (the datums and the object's own planes, which the modelling view
 //! draws) and, in the preview of a door or a window, the wall it stands in. Only forms, points and lines can be selected, so
 //! only they are hidden by Hide Category; Isolate Category hides every other one the view draws, and Isolate Element the
 //! reference planes or the wall too, as Revit's hides every element but those selected.
@@ -16,29 +16,29 @@ use crate::adaptive_view::Hidden;
 use openarchistudio_core::adaptive::{Definition, Operation as Node};
 use std::collections::BTreeSet;
 
-/// What the family document's view counts as a category, for Hide and Isolate Category.
+/// What the object document's view counts as a category, for Hide and Isolate Category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Kind {
     /// Every form, solid or void.
     Forms,
-    /// An adaptive family's reference and adaptive points.
+    /// An adaptive object's reference and adaptive points.
     Points,
-    /// An adaptive family's lines.
+    /// An adaptive object's lines.
     Lines,
-    /// The datums and the family's own reference planes, as the modelling view draws them.
+    /// The datums and the object's own reference planes, as the modelling view draws them.
     Planes,
     /// The wall a door's or a window's preview stands in.
     Host,
 }
 
-/// What the family document's view hides for now.
+/// What the object document's view hides for now.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Temp {
-    /// A family's forms, by their `tag` (one that isn't adaptive).
+    /// An object's forms, by their `tag` (one that isn't adaptive).
     forms: BTreeSet<u64>,
-    /// An adaptive family's elements, by id.
+    /// An adaptive object's elements, by id.
     nodes: BTreeSet<String>,
-    /// A family's reference planes, by GUID, selected in a plan or an elevation (F4).
+    /// An object's reference planes, by GUID, selected in a plan or an elevation (F4).
     planes: BTreeSet<openarchistudio_core::ids::Guid>,
     kinds: BTreeSet<Kind>,
 }
@@ -50,7 +50,7 @@ impl Temp {
     }
 }
 
-/// The category an adaptive family's element `n` is drawn as.
+/// The category an adaptive object's element `n` is drawn as.
 fn kind_of(n: &openarchistudio_core::adaptive::Node) -> Kind {
     match n.operation {
         _ if n.is_form() => Kind::Forms,
@@ -59,7 +59,7 @@ fn kind_of(n: &openarchistudio_core::adaptive::Node) -> Kind {
     }
 }
 
-/// What the family document's temporary hide was asked for.
+/// What the object document's temporary hide was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asked {
     /// Hide Element (HH), or with `category` Hide Category (HC).
@@ -128,7 +128,7 @@ impl ObjectEditor {
                     )
                 }
             };
-        // The planes selected in a plan or an elevation, and every plane of the family's own (the datums are Planes alone).
+        // The planes selected in a plan or an elevation, and every plane of the object's own (the datums are Planes alone).
         let plane: BTreeSet<openarchistudio_core::ids::Guid> = self.picked_planes().collect();
         let every_plane: BTreeSet<openarchistudio_core::ids::Guid> = self.planes.iter().filter(|p| !p.level).map(|p| p.guid).collect();
         let t = &mut self.document.temp;
@@ -161,13 +161,13 @@ impl ObjectEditor {
         Ok(())
     }
 
-    /// Whether plane `g` (a datum or the family's own) is hidden for now, in a plan or an elevation.
+    /// Whether plane `g` (a datum or the object's own) is hidden for now, in a plan or an elevation.
     pub(super) fn temp_hidden_plane(&self, g: openarchistudio_core::ids::Guid) -> bool {
         let t = &self.document.temp;
         t.kinds.contains(&Kind::Planes) || t.planes.contains(&g) || self.kept_hides(self.views.shown, g)
     }
 
-    /// Whether form `i` of a family that isn't adaptive is hidden for now.
+    /// Whether form `i` of an object that isn't adaptive is hidden for now.
     /// Or hidden in the view shown for good (`view_graphics.rs`), unless it reveals what it hides.
     pub(super) fn temp_hidden_form(&self, i: usize) -> bool {
         self.temp_only_form(i) || self.kept_hides_form(self.views.shown, i)
@@ -180,8 +180,8 @@ impl ObjectEditor {
     }
 
     /// Apply Hide/Isolate to View: the forms and planes hidden for now, and Forms hidden as a category, hidden in the view
-    /// shown for good, as its Hide in View does; what a family's view has no way to keep (the reference planes, the wall as
-    /// categories) stays hidden for now. Not in an adaptive family, whose views hide for now only.
+    /// shown for good, as its Hide in View does; what an object's view has no way to keep (the reference planes, the wall as
+    /// categories) stays hidden for now. Not in an adaptive object, whose views hide for now only.
     pub(crate) fn apply_temp_to_view(&mut self) {
         if self.adaptive.is_some() {
             return;
@@ -205,7 +205,7 @@ impl ObjectEditor {
         self.document.temp.kinds.contains(&Kind::Host)
     }
 
-    /// What the modelling view of adaptive family `d` leaves out for now.
+    /// What the modelling view of adaptive object `d` leaves out for now.
     pub(super) fn temp_hidden(&self, d: &Definition) -> Hidden {
         let t = &self.document.temp;
         let nodes = d.nodes.iter().filter(|n| t.nodes.contains(&n.id) || t.kinds.contains(&kind_of(n))).map(|n| n.id.clone()).collect();
@@ -213,7 +213,7 @@ impl ObjectEditor {
     }
 }
 
-/// Family `f` as the preview draws it while forms are hidden for now: each solid form `hidden` says is left out. A void stays,
+/// Object `f` as the preview draws it while forms are hidden for now: each solid form `hidden` says is left out. A void stays,
 /// cutting as it did: the preview never draws one, so hiding it hides nothing. None when none is.
 pub(super) fn without(f: &ObjectDefinition, hidden: impl Fn(usize) -> bool) -> Option<ObjectDefinition> {
     let mut g = f.clone();
@@ -228,9 +228,9 @@ pub(super) fn without(f: &ObjectDefinition, hidden: impl Fn(usize) -> bool) -> O
 }
 
 impl BimApp {
-    /// Temporary Hide/Isolate in the family document's view; what it can't do, in the status bar.
+    /// Temporary Hide/Isolate in the object document's view; what it can't do, in the status bar.
     pub(crate) fn object_temp(&mut self, asked: Asked) {
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         if let Err(why) = ed.temp(asked) {
             self.status = Status { text: t(why).into(), error: true };
         }
@@ -256,7 +256,7 @@ impl BimApp {
                 }
             }
             ui.separator();
-            // What is hidden for now, hidden in the view for good; an adaptive family's views hide for now only.
+            // What is hidden for now, hidden in the view for good; an adaptive object's views hide for now only.
             if ui.add_enabled(hides && ed.adaptive.is_none(), egui::Button::new(t("Apply Hide/Isolate to View"))).clicked() {
                 ed.apply_temp_to_view();
             }
@@ -275,7 +275,7 @@ impl BimApp {
         }
     }
 
-    /// The family document's shortcut sequences, including Temporary Hide/Isolate and snap overrides.
+    /// The object document's shortcut sequences, including Temporary Hide/Isolate and snap overrides.
     pub(super) fn object_typed(&mut self, ctx: &Context) {
         for ch in crate::sequence_letters(ctx) {
             self.typed.push(ch);
@@ -310,13 +310,13 @@ impl BimApp {
         }
     }
 
-    /// Whether the two letters in `typed` are one of the family document's shortcuts, which it then does.
+    /// Whether the two letters in `typed` are one of the object document's shortcuts, which it then does.
     fn object_shortcut(&mut self, ctx: &Context) -> bool {
         let action = self.shortcuts.action_for_text(&self.typed);
         if let Some(id) = action.as_deref().filter(|id| crate::shortcuts::is_snap_override(id)) {
             return self.execute_action(ctx, id);
         }
-        // Reference Plane, in a family's plan or elevation (F4): the family document's own.
+        // Reference Plane, in an object's plan or elevation (F4): the object document's own.
         if self.typed == "RP"
             && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
             && ed.editing_2d()

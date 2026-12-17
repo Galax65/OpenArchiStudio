@@ -1188,7 +1188,7 @@ pub struct Row {
     pub key: String,
     pub category: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub family: String,
+    pub object: String,
     #[serde(rename = "type", default, skip_serializing_if = "String::is_empty")]
     pub type_name: String,
     /// A room's name and number, or another element's mark.
@@ -1359,14 +1359,14 @@ pub fn brief(m: &Model, ask: &BriefAsk) -> Result<Brief, String> {
             };
             let Some(key) = key else { continue };
             let row = rows.entry(key.clone()).or_insert_with(|| {
-                let (family, ty) = match e.object_ref() {
+                let (object, ty) = match e.object_ref() {
                     Some((f, t)) => (f.to_string(), t.to_string()),
                     None => (String::new(), parameters::type_entry(e).map(|(_, n)| n).unwrap_or_default()),
                 };
                 Row {
                     key,
                     category: e.category().to_string(),
-                    family,
+                    object,
                     type_name: ty,
                     sizes: sizes_of(m, e),
                     materials: materials_of(m, e),
@@ -1483,7 +1483,7 @@ fn alike(a: &str, b: &str) -> bool {
 }
 
 /// The `n` codes of `table` most like a category's rows: their titles (and their parents') scored by the words of the
-/// category, the rows' types, families, materials and hosts, the more specific code first among equals.
+/// category, the rows' types, objects, materials and hosts, the more specific code first among equals.
 pub fn candidates_for(table: &Table, cat: &str, rows: &[&Row], n: usize) -> Vec<(String, String)> {
     let mut want: Vec<(String, f64)> = Vec::new();
     for w in category_words(cat) {
@@ -1492,7 +1492,7 @@ pub fn candidates_for(table: &Table, cat: &str, rows: &[&Row], n: usize) -> Vec<
         }
     }
     for r in rows {
-        let text = format!("{} {} {} {}", r.family, r.type_name, r.materials.join(" "), r.name);
+        let text = format!("{} {} {} {}", r.object, r.type_name, r.materials.join(" "), r.name);
         for w in words(&text) {
             want.push((w, 1.0));
         }
@@ -1566,7 +1566,7 @@ pub fn instructions(brief: &Brief, files: bool) -> String {
         "# Classify building elements\n\n\
          You are classifying the elements of a building model by construction classification tables. Each row of the brief is \
          an element type (or, for spaces and other per-element tables, one element), with what the model knows of it: its \
-         category, family, type name, materials, the levels it is on, what hosts it, its sizes and how many elements it stands \
+         category, object, type name, materials, the levels it is on, what hosts it, its sizes and how many elements it stands \
          for. Pick, for each row and each table it lists, the code of that table that best says what the row is.\n\n\
          ## Rules\n\n\
          - Use only codes of the table. Never make one up, and never shorten or reformat one: copy it as the table writes it.\n\

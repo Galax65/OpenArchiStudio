@@ -22,7 +22,7 @@ impl App {
     }
 
     /// A press on a row of the browser, with what was held. A view opens, and is the one picked; with Ctrl or Shift held views are picked
-    /// together instead, and none opens. A type of a family opens its Type Properties; a linked model is selected.
+    /// together instead, and none opens. A type of an object opens its Type Properties; a linked model is selected.
     pub fn press_row(&mut self, pick: &Pick, kind: ViewKind, shift: bool, ctrl: bool) {
         match pick {
             Pick::Open if shift || ctrl => {

@@ -31,9 +31,9 @@ fn found(worker: &mut Worker, project: Option<PathBuf>) -> Vec<Backup> {
 
 #[test]
 fn a_project_saves_as_arch_and_the_names_say_what_each_extension_is() {
-    assert_eq!((files::PROJECT, files::BACKUP, files::TEMPLATE, files::FAMILY), ("arch", "bimb", "bimt", "oas"));
+    assert_eq!((files::PROJECT, files::BACKUP, files::TEMPLATE, files::OBJECT), ("arch", "bimb", "bimt", "oas"));
     assert_eq!(files::file_name("House", files::PROJECT), "House.arch");
-    assert_eq!(files::file_name("A/B\\C", files::FAMILY), "A-B-C.oas", "a name has no path in it");
+    assert_eq!(files::file_name("A/B\\C", files::OBJECT), "A-B-C.oas", "a name has no path in it");
     for e in ["arch", "bimt", "bimb", "bimc", "bimcraft", "revcraft", "ARCH", "BimC"] {
         assert!(files::is_project(Path::new(&format!("/x/a.{e}"))), "{e}");
     }
@@ -48,11 +48,11 @@ fn a_project_saves_as_arch_and_the_names_say_what_each_extension_is() {
     assert_eq!(named("/x/plan.bimt", &files::SAVED), PathBuf::from("/x/plan.bimt"));
     assert_eq!(named("/x/plan.png", &["ifc"]), PathBuf::from("/x/plan.ifc"));
     assert_eq!(named("/x/plan", &[]), PathBuf::from("/x/plan"), "nothing offered, nothing added");
-    // An `.oas` or `.bimf` is known for a family at sight: a `.json` may be anything, and one that was a project opens as one.
-    assert_eq!(files::FAMILIES, ["oas", "bimf", "json"]);
-    assert!(files::is_family(Path::new("/x/a.OAS")));
-    assert!(files::is_family(Path::new("/x/a.bimf")) && files::is_family(Path::new("/x/a.BIMF")));
-    assert!(!files::is_family(Path::new("/x/a.json")) && !files::is_family(Path::new("/x/a.arch")));
+    // An `.oas` or `.bimf` is known for an object at sight: a `.json` may be anything, and one that was a project opens as one.
+    assert_eq!(files::OBJECT_SOURCES, ["oas", "bimf", "json"]);
+    assert!(files::is_object_source(Path::new("/x/a.OAS")));
+    assert!(files::is_object_source(Path::new("/x/a.bimf")) && files::is_object_source(Path::new("/x/a.BIMF")));
+    assert!(!files::is_object_source(Path::new("/x/a.json")) && !files::is_object_source(Path::new("/x/a.arch")));
 }
 
 #[test]

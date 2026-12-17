@@ -56,12 +56,12 @@ const UP: [f64; 3] = [0.0, 0.0, 1.0];
 const NORTH: [f64; 3] = [0.0, 1.0, 0.0];
 const EAST: [f64; 3] = [1.0, 0.0, 0.0];
 
-/// The components of family `family`.
-fn copies<'a>(m: &'a Model, family: &str) -> Vec<&'a Component> {
+/// The components of object `object`.
+fn copies<'a>(m: &'a Model, object: &str) -> Vec<&'a Component> {
     m.elements
         .values()
         .filter_map(|e| match e {
-            Element::Component(c) if c.family == family => Some(c),
+            Element::Component(c) if c.object == object => Some(c),
             _ => None,
         })
         .collect()
@@ -83,7 +83,7 @@ fn a_mapped_straight_extrusion_comes_in_as_the_form_it_is_and_draws_as_the_solid
     assert!(matches!(&form.sketch[..], [l] if matches!(l.curve, FormCurve::Circle { radius: Expr::Number(r), .. } if r == 8.0)));
     let (Expr::Number(from), Expr::Number(to)) = (&form.from, &form.to) else { panic!("{:?} {:?}", form.from, form.to) };
     assert_eq!(to - from, 50.0);
-    // Drawn, it is the rod: its volume within what a polygon of the family's sides takes off a circle.
+    // Drawn, it is the rod: its volume within what a polygon of the object's sides takes off a circle.
     let v = volume(&mesh(m, "Bolt"));
     let solid = std::f64::consts::PI * 64.0 * 50.0;
     assert!((v / solid - 1.0).abs() < 0.01, "{v} for {solid}");
@@ -131,9 +131,9 @@ fn copies_of_one_mapped_shape_moved_turned_or_a_few_hundredths_apart_are_one_typ
 }
 
 #[test]
-fn a_family_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leaving_it_out() {
+fn an_object_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leaving_it_out() {
     let mut g = G::new();
-    // 260 bolts of as many sizes: one form each, four more than a family holds.
+    // 260 bolts of as many sizes: one form each, four more than an object holds.
     for k in 0..260 {
         let r = rod(&mut g, 5.0 + 0.5 * f64::from(k), 50.0);
         let map = shape(&mut g, &[r]);
@@ -141,7 +141,7 @@ fn a_family_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leavi
     }
     let i = g.import();
     let m = &i.model;
-    assert!(!i.skipped.iter().any(|s| s.contains("more shapes than one family holds")), "{:?}", i.skipped);
+    assert!(!i.skipped.iter().any(|s| s.contains("more shapes than one object holds")), "{:?}", i.skipped);
     let most = crate::object::MAX_FORMS;
     assert_eq!(m.objects["Bolt"].forms.len(), most);
     assert_eq!(m.objects["Bolt (2)"].forms.len(), 260 - most);
@@ -149,7 +149,7 @@ fn a_family_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leavi
 }
 
 #[test]
-fn a_bolt_whose_file_gives_its_size_comes_in_in_a_family_of_that_size() {
+fn a_bolt_whose_file_gives_its_size_comes_in_in_an_object_of_that_size() {
     let mut g = G::new();
     let r = rod(&mut g, 10.0, 60.0);
     let map = shape(&mut g, &[r]);
@@ -295,7 +295,7 @@ fn a_profile_with_arcs_comes_in_with_its_arcs_not_their_chords() {
         })
         .collect();
     assert_eq!(turns, [180.0, 180.0]);
-    // Drawn, it is the slot: two half circles and the rectangle between, within what the family's chords take off.
+    // Drawn, it is the slot: two half circles and the rectangle between, within what the object's chords take off.
     let v = volume(&mesh(m, "Slot"));
     let solid = (22.0 * 40.0 + std::f64::consts::PI * 121.0) * 12.0;
     assert!((v / solid - 1.0).abs() < 0.01, "{v} for {solid}");
@@ -325,9 +325,9 @@ fn a_side_under_a_millimetre_joins_its_neighbours_so_the_profile_still_comes_in(
 }
 
 #[test]
-fn an_arc_too_small_for_a_familys_chords_comes_in_as_chords_of_its_own() {
+fn an_arc_too_small_for_an_objects_chords_comes_in_as_chords_of_its_own() {
     let mut g = G::new();
-    // A slot whose half circles are 5 mm across: a family draws an arc in 32 chords a turn, 0.98 mm each here, and takes
+    // A slot whose half circles are 5 mm across: an object draws an arc in 32 chords a turn, 0.98 mm each here, and takes
     // no two points under a millimetre apart.
     let hole = slot(&mut g, 40.0, 5.0, 12.0);
     let map = shape(&mut g, &[hole]);

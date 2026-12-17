@@ -610,7 +610,7 @@ fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
     let f = &s.model.objects["Workspace"];
     assert_eq!(f.nested.len(), 1);
     let parts = serde_json::to_value(&f.nested_instances).unwrap();
-    assert_eq!(parts[0]["params"]["Width"], 1660.0);
+    assert_eq!(parts[0]["values"]["Width"], 1660.0);
     assert_eq!(parts[1]["at"], json!([2000.0, 500.0]));
     assert_eq!(parts[1]["offset"], 35.0);
     assert_eq!(parts[1]["angle"], 90.0);
@@ -621,9 +621,9 @@ fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
     let source: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     assert!(source["parts"][0]["object"]["body"].is_array());
     assert!(source["parts"][0].get("family").is_none());
-    assert_eq!(source["placements"][0]["object"], parts[0]["family"]);
-    assert_eq!(source["placements"][0]["variant"], parts[0]["type"]);
-    assert_eq!(source["placements"][0]["values"], parts[0]["params"]);
+    assert_eq!(source["placements"][0]["object"], parts[0]["object"]);
+    assert_eq!(source["placements"][0]["variant"], parts[0]["variant"]);
+    assert_eq!(source["placements"][0]["values"], parts[0]["values"]);
     let mut ambiguous = source.clone();
     ambiguous["placements"][0]["family"] = json!("Other");
     assert!(s.execute("object_load", &json!({"objects":[ambiguous],"update":true})).is_err());

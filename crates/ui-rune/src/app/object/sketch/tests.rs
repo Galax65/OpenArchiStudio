@@ -1,4 +1,4 @@
-//! The family window's sketch mode with no window: Create starts on the plane the view faces, the pointer's clicks over a plan or {3D} draw,
+//! The object window's sketch mode with no window: Create starts on the plane the view faces, the pointer's clicks over a plan or {3D} draw,
 //! Finish makes the form and a refusal is said in the strip with the sketch still open, the keys are the sketch's while it is open, a grip
 //! and a box work with Modify, the Dimension tool measures two lines, and an edit follows the view that sees its plane.
 
@@ -20,7 +20,7 @@ use crate::object::sketch::{FormSketch, Part, SketchField, plane};
 /// A new piece of furniture, its canvas 640 x 480.
 fn opened() -> App {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Furniture));
+    assert!(app.new_object(Category::Furniture));
     app.object_resize(640.0, 480.0);
     app
 }
@@ -36,7 +36,7 @@ fn sk(app: &App) -> &FormSketch {
 /// Asks and polls until the plan or elevation shown is made.
 fn made(app: &mut App) {
     for _ in 0..2000 {
-        app.ask_family_view();
+        app.ask_object_view();
         if let Some(d) = app.objects.active_doc_mut() {
             d.views.poll();
             if d.views.current().is_some() && !d.views.busy() {
@@ -51,7 +51,7 @@ fn made(app: &mut App) {
 /// Asks and polls until {3D} has its picture.
 fn pictured(app: &mut App) {
     for _ in 0..2000 {
-        app.ask_family_scene();
+        app.ask_object_scene();
         if let Some(d) = app.objects.active_doc_mut() {
             d.scene.poll();
             if !d.scene.busy() && d.scene.orbit.frame.is_some() && d.scene.staged.is_some() {
@@ -66,7 +66,7 @@ fn pictured(app: &mut App) {
 /// Plane point `q` of the plane being sketched on, where the view shown draws it on the canvas.
 fn at(app: &App, q: P2) -> Pt {
     let d = doc(app);
-    let frame = sk(app).frame(d.object_definition().expect("a family"), &d.sketch_values()).expect("a plane");
+    let frame = sk(app).frame(d.object_definition().expect("an object"), &d.sketch_values()).expect("a plane");
     if d.scene.on {
         plane::in_3d(&d.scene.camera().expect("a picture"), &frame, q).expect("on screen")
     } else {
@@ -101,7 +101,7 @@ fn forms(app: &App) -> usize {
 
 fn bounds(app: &App, i: usize) -> ([f64; 3], [f64; 3]) {
     let d = doc(app);
-    let f = d.object_definition().expect("a family");
+    let f = d.object_definition().expect("an object");
     let values = f.values(&d.preview_type(), &BTreeMap::new()).expect("the type's values");
     let shape = f.shapes(&values).into_iter().find(|x| x.index == i).expect("the form builds");
     (shape.min, shape.max)

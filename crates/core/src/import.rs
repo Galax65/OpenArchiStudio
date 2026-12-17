@@ -46,7 +46,7 @@ const NO_BODY: &str = "it has no body OpenArchiStudio can read";
 /// all its values.
 const MAX_VALUES: usize = 1_000_000;
 
-/// The most generic families of one name an import makes, each of another IFC class.
+/// The most generic objects of one name an import makes, each of another IFC class.
 const MAX_NAMESAKES: usize = 100;
 
 /// Faces of a body item, with the look they are drawn in.
@@ -899,9 +899,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Item `it`, mapped by `mf` into the product's axes, as a form in the family's (`to_local`), where it is an extrusion
+    /// Item `it`, mapped by `mf` into the product's axes, as a form in the object's (`to_local`), where it is an extrusion
     /// straight along its own axes of a circle or of a profile of lines (an arc's chords among them); its plane stored in
-    /// `planes`, one GUID for one plane whichever family draws on it.
+    /// `planes`, one GUID for one plane whichever object draws on it.
     #[allow(clippy::too_many_arguments)]
     fn exact_form(
         &self,
@@ -922,9 +922,9 @@ impl<'a> Reader<'a> {
         }
         let sign = along[2].signum();
         let profile = self.get(reference(e.args.first())?)?;
-        // The plane: one for each direction a form is square to, through the family's origin, its axes the same for every form
-        // on it (x the family's x, or y, made square to the direction), so a bolt's shank, washer and nut share one; how far
-        // up the direction a form stands is its from and to, as a family drawn by hand has it.
+        // The plane: one for each direction a form is square to, through the object's origin, its axes the same for every form
+        // on it (x the object's x, or y, made square to the direction), so a bolt's shank, washer and nut share one; how far
+        // up the direction a form stands is its from and to, as an object drawn by hand has it.
         let at = |q: P3| to_local(mf.at(pos.at(q)));
         let r1 = |v: f64| (v * 1e3).round() / 1e3 + 0.0;
         let r6 = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
@@ -951,8 +951,8 @@ impl<'a> Reader<'a> {
             "IFCARBITRARYCLOSEDPROFILEDEF" if let Some(sides) = self.outline(reference(profile.args.get(2)), 0) => {
                 let turned = |t: f64| Expr::Number((t * 1e6).round() / 1e6 + 0.0);
                 // A side under a millimetre (a fillet's sliver, two points Tekla writes a hair apart) joins its neighbours,
-                // as a family's sketch takes no line that short: the next side starts where the last kept one ends.
-                // An arc too small for a family's chords (it draws an arc in SEGMENTS chords a turn, and takes no two points
+                // as an object's sketch takes no line that short: the next side starts where the last kept one ends.
+                // An arc too small for an object's chords (it draws an arc in SEGMENTS chords a turn, and takes no two points
                 // a millimetre apart: a 5 mm fillet's are 0.98 mm) comes in as chords of its own, each over a millimetre.
                 let sides: Vec<(P2, P2, Option<f64>)> = sides
                     .into_iter()
@@ -3689,12 +3689,12 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         seen.insert(id);
     }
 
-    // Furniture, sanitary terminals, light fixtures and proxies: components of families made of
+    // Furniture, sanitary terminals, light fixtures and proxies: components of objects made of
     // their bodies, each a mesh in its own axes stood upright, its faces grouped by what they're made
-    // of. A family for each name the file gives them ("Family:Type", as Revit and OpenArchiStudio name
-    // them), a type for each type; the file's family over the library's of its name.
+    // of. An object for each name the file gives them ("Object:Type", as Revit and OpenArchiStudio name
+    // them), a type for each type; the file's object over the library's of its name.
     let looks = looks(&r, &named(&["IFCSTYLEDITEM", "IFCINDEXEDCOLOURMAP"]));
-    // Each family: its category, the IFC class a generic one remembers, its types in the order they came (each its forms and its
+    // Each object: its category, the IFC class a generic one remembers, its types in the order they came (each its forms and its
     // shapes' key), the types by the name the file gives them, and how many forms it has.
     #[derive(Default)]
     struct Made {
@@ -3711,7 +3711,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         forms: usize,
         planes: HashSet<Guid>,
     }
-    // What a device's connector says, as OpenArchiStudio writes it (`Pset_ElectricalDeviceCommon` and `OpenArchiStudio_Connector`): a family
+    // What a device's connector says, as OpenArchiStudio writes it (`Pset_ElectricalDeviceCommon` and `OpenArchiStudio_Connector`): an object
     // gets a connector of it, its type's load a parameter of the type. A device another tool wrote has no such set, and no connector.
     #[derive(Clone)]
     struct Draw {
@@ -3757,15 +3757,15 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             );
         }
     }
-    // The planes exact forms are drawn on, by GUID: one GUID for one plane, whichever family draws on it.
+    // The planes exact forms are drawn on, by GUID: one GUID for one plane, whichever object draws on it.
     let proto_planes: RefCell<HashMap<Guid, crate::object::RefPlane>> = RefCell::new(HashMap::new());
-    // A bolt's size, as Tekla names it ("BOLTM20*60" in its `Tekla Bolt` set), names its family after the product's name:
-    // a steel model's bolts in a family for each size, rather than thousands of types in "Bolt assembly", "(2)" and on.
+    // A bolt's size, as Tekla names it ("BOLTM20*60" in its `Tekla Bolt` set), names its object after the product's name:
+    // a steel model's bolts in an object for each size, rather than thousands of types in "Bolt assembly", "(2)" and on.
     let sizes = PropertySets::read(&r, &named(&["IFCRELDEFINESBYPROPERTIES"]), &["Tekla Bolt"]);
-    // A product to place: it, its family and type, whether mirrored, where, its angle and its height.
+    // A product to place: it, its object and type, whether mirrored, where, its angle and its height.
     type Placed = (u64, String, String, bool, P2, f64, f64, Option<[P3; 2]>);
-    // Reads product `x` as a component of a family of `category` in `made`, its type found or made, and puts it in `placed`; a
-    // generic family remembers `class`, its name apart from those `taken` and from a family of another class. Leaves it out
+    // Reads product `x` as a component of an object of `category` in `made`, its type found or made, and puts it in `placed`; a
+    // generic object remembers `class`, its name apart from those `taken` and from an object of another class. Leaves it out
     // where it breaks a rule; false where it has no body OpenArchiStudio can read.
     let component = |id: u64,
                      x: &Entity,
@@ -3805,7 +3805,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let fallback = element_material(&r, &l, id).unwrap_or_default();
         let mut groups: BTreeMap<String, Vec<[P3; 3]>> = BTreeMap::new();
         // A straight extrusion inside the body's maps comes in as the form it is (a profile on a plane, from and to), in
-        // the map's axes, as a family drawn by hand holds one, and is meshed only where it is drawn: a bolt's shaft, nut and
+        // the map's axes, as an object drawn by hand holds one, and is meshed only where it is drawn: a bolt's shaft, nut and
         // washer, by the ten thousand in a steel model. What isn't one comes in as triangles, as before.
         let (looked, mut exact): (Vec<LookedFaces>, Vec<Form>) =
             if in_map && class.is_some() {
@@ -3868,30 +3868,30 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 _ => None,
             })
             .collect();
-        // A product whose object type marks what it is (a lightning terminal) has its family and type in its name.
+        // A product whose object type marks what it is (a lightning terminal) has its object and type in its name.
         let marked = category.ifc().2.is_some();
         let name =
             if marked { None } else { label(id) }.or_else(|| text(x.args.get(2)).map(String::from)).unwrap_or_else(|| x.name.clone());
         let mut parts = name.splitn(3, ':').map(str::trim);
-        let family = clip(parts.next().unwrap_or_default());
-        let base = clip(parts.next().unwrap_or(&family));
-        let family = match sizes.said(id, "Bolt Name").and_then(|p| text(p.args.get(2))) {
-            Some(size) if class.is_some() && !size.trim().is_empty() => clip(&format!("{family} {}", size.trim())),
-            _ => family,
+        let object = clip(parts.next().unwrap_or_default());
+        let base = clip(parts.next().unwrap_or(&object));
+        let object = match sizes.said(id, "Bolt Name").and_then(|p| text(p.args.get(2))) {
+            Some(size) if class.is_some() && !size.trim().is_empty() => clip(&format!("{object} {}", size.trim())),
+            _ => object,
         };
-        // A generic family of the name but another class is another family, numbered on; so is one of the class with no room
+        // A generic object of the name but another class is another object, numbered on; so is one of the class with no room
         // left for another type's forms, its types going on in the next (a steel model's bolts, thousands of sizes).
         let names: Vec<String> = match &class {
-            None => vec![family.clone()],
-            Some(_) => (1..=MAX_NAMESAKES).map(|n| if n == 1 { family.clone() } else { clip(&format!("{family} ({n})")) }).collect(),
+            None => vec![object.clone()],
+            Some(_) => (1..=MAX_NAMESAKES).map(|n| if n == 1 { object.clone() } else { clip(&format!("{object} ({n})")) }).collect(),
         };
-        let full = format!("family `{family}` has more shapes than one family holds ({} forms)", crate::object::MAX_FORMS);
+        let full = format!("object `{object}` has more shapes than one object holds ({} forms)", crate::object::MAX_FORMS);
         if forms.len() > crate::object::MAX_FORMS {
             leave(skipped, seen, id, &full);
             return true;
         }
         // A type of that name and shape, or its mirror image, found by its shapes' key; a type the
-        // file gives another shape is another type, while the family has room for its forms.
+        // file gives another shape is another type, while the object has room for its forms.
         let flipped = if forms.iter().any(|f| !f.sketch.is_empty()) { forms.clone() } else { mirrored(&forms) };
         // In its map's axes, copies of one shape a few hundredths apart (as Tekla writes them) are one type, the first's
         // values kept as they are: they are told apart to a tenth of a millimetre. Any other body is told apart exactly.
@@ -3934,29 +3934,29 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             chosen = Some((name, (t, false)));
             break;
         }
-        let Some((family, pick)) = chosen else {
+        let Some((object, pick)) = chosen else {
             let why = match &class {
                 None => full,
-                Some(_) => format!("more than {MAX_NAMESAKES} families are named `{family}`, each full or of another IFC class"),
+                Some(_) => format!("more than {MAX_NAMESAKES} objects are named `{object}`, each full or of another IFC class"),
             };
             leave(skipped, seen, id, &why);
             return true;
         };
         if tilted {
             let tilt = [b.x, b.z].map(|v| v.map(|c| (c * 1e9).round() / 1e9 + 0.0));
-            placed.push((id, family, pick.0, pick.1, r.flat(b.o), 0.0, b.o[2], Some(tilt)));
+            placed.push((id, object, pick.0, pick.1, r.flat(b.o), 0.0, b.o[2], Some(tilt)));
             return true;
         }
         if in_map {
             let angle = (b.x[1].atan2(b.x[0]).to_degrees() * 1e6).round() / 1e6 + 0.0;
-            placed.push((id, family, pick.0, pick.1, r.flat(b.o), angle, b.o[2], None));
+            placed.push((id, object, pick.0, pick.1, r.flat(b.o), angle, b.o[2], None));
             return true;
         }
         let (sin, cos) = (along[1], along[0]);
-        placed.push((id, family, pick.0, pick.1, r.flat(f.o), (sin.atan2(cos).to_degrees() * 1e6).round() / 1e6 + 0.0, f.o[2], None));
+        placed.push((id, object, pick.0, pick.1, r.flat(f.o), (sin.atan2(cos).to_degrees() * 1e6).round() / 1e6 + 0.0, f.o[2], None));
         true
     };
-    // The families `made`, each a type for each of its types, and the components `placed` of them, in the model; a family that
+    // The objects `made`, each a type for each of its types, and the components `placed` of them, in the model; an object that
     // isn't sound leaves its components out, with why.
     let settle = |made: BTreeMap<String, Made>,
                   placed: Vec<Placed>,
@@ -3966,15 +3966,15 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                   from: &mut HashMap<Id, String>,
                   origin: &mut HashMap<u64, Id>,
                   elements_from: &mut HashMap<u64, Vec<Id>>| {
-        let mut families: BTreeMap<String, ObjectDefinition> = BTreeMap::new();
+        let mut objects: BTreeMap<String, ObjectDefinition> = BTreeMap::new();
         for (name, Made { category, ifc, kind, types, draws, .. }) in made {
             // Several types: each its own forms, shown by a parameter only its type sets.
             let several = types.len() > 1;
-            let mut family = ObjectDefinition { category, ifc, kind: kind.map(String::from), ..ObjectDefinition::default() };
+            let mut object = ObjectDefinition { category, ifc, kind: kind.map(String::from), ..ObjectDefinition::default() };
             if several {
-                family.parameters.push(Parameter { name: "Variant".into(), kind: crate::object::Kind::Number, ..Parameter::default() });
+                object.parameters.push(Parameter { name: "Variant".into(), kind: crate::object::Kind::Number, ..Parameter::default() });
             }
-            // Its connector: the first type's, with the load of each type a parameter of it, as the starter families do.
+            // Its connector: the first type's, with the load of each type a parameter of it, as the starter objects do.
             let connector = draws.iter().flatten().next().cloned();
             let load_names: Vec<String> = match &connector {
                 Some(c) if c.system == "power-unbalanced" => (1..=c.by_phase.len()).map(|k| format!("Load L{k}")).collect(),
@@ -3982,7 +3982,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 _ => Vec::new(),
             };
             for n in &load_names {
-                family.parameters.push(Parameter {
+                object.parameters.push(Parameter {
                     name: n.clone(),
                     kind: crate::object::Kind::Number,
                     value: serde_json::json!(0),
@@ -4000,7 +4000,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                     (ConnectorSystem::PowerBalanced, [n]) => Load::One(Expr::Formula(n.clone())),
                     _ => Load::One(Expr::default()),
                 };
-                family.connectors.push(Connector {
+                object.connectors.push(Connector {
                     id: 0,
                     guid: Guid::default(),
                     name: String::new(),
@@ -4035,26 +4035,26 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                         }
                     }
                 }
-                family.types.insert(t, set);
+                object.types.insert(t, set);
                 for f in &forms {
                     if let crate::object::PlaneRef::Plane(g) = f.host
                         && let Some(p) = proto_planes.borrow().get(&g)
-                        && !family.planes.iter().any(|q| q.guid == g)
+                        && !object.planes.iter().any(|q| q.guid == g)
                     {
-                        family.planes.push(p.clone());
+                        object.planes.push(p.clone());
                     }
                 }
-                family
+                object
                     .forms
                     .extend(forms.into_iter().map(|f| Form { visible: several.then(|| Expr::Formula(format!("Variant = {k}"))), ..f }));
             }
-            families.insert(name, family);
+            objects.insert(name, object);
         }
         // Each checked once.
         let unsound: HashMap<String, String> =
-            families.iter().filter_map(|(n, f)| f.check(&|_| true).err().map(|e| (n.clone(), e))).collect();
-        for (id, family, type_name, mirrored, at, angle, z, tilt) in placed {
-            if let Some(why) = unsound.get(&family) {
+            objects.iter().filter_map(|(n, f)| f.check(&|_| true).err().map(|e| (n.clone(), e))).collect();
+        for (id, object, type_name, mirrored, at, angle, z, tilt) in placed {
+            if let Some(why) = unsound.get(&object) {
                 leave(skipped, seen, id, why);
                 continue;
             }
@@ -4062,7 +4062,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             let offset = ((z - elevation(level)) * 1000.0).round() / 1000.0 + 0.0;
             let c = Component {
                 adaptive: None,
-                family,
+                object,
                 type_name,
                 level,
                 at: micron(at),
@@ -4080,7 +4080,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             elements_from.entry(id).or_default().push(cid);
             seen.insert(id);
         }
-        for (name, f) in families.into_iter().filter(|(n, _)| !unsound.contains_key(n)) {
+        for (name, f) in objects.into_iter().filter(|(n, _)| !unsound.contains_key(n)) {
             m.objects.insert(name, f);
         }
     };
@@ -4093,7 +4093,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             step();
             // A mass is read above.
             let Some(x) = e(id).filter(|_| !seen.contains(&id)) else { continue };
-            // Its class and its type say which kind of family it is of; one of another kind is read in its turn.
+            // Its class and its type say which kind of object it is of; one of another kind is read in its turn.
             if Category::from_ifc(&x.name, enumeration(x.args.get(8)), text(x.args.get(4))) != Some(category) {
                 continue;
             }
@@ -4102,7 +4102,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             }
         }
     }
-    // The families of the file's, which a generic one takes no name of.
+    // The objects of the file's, which a generic one takes no name of.
     let of_file: HashSet<String> = made.keys().cloned().collect();
     settle(made, placed, &mut m, &mut skipped, &mut seen, &mut from, &mut origin, &mut elements_from);
 
@@ -4652,7 +4652,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     }
 
     // Doors' and windows' marks: their tags, unless a tag is only the element's id (Revit names a
-    // door `Family:Type:123456` and tags it `123456`) or another door or window took it first.
+    // door `Object:Type:123456` and tags it `123456`) or another door or window took it first.
     // The rest are numbered on in the series the tags are numbered in.
     let mut marks: [BTreeSet<String>; 2] = Default::default();
     let mut tags: HashMap<u64, String> = HashMap::new();
@@ -4738,7 +4738,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let flip_hand = operated.map_or_else(|| enumeration(o.args.get(11)).is_some_and(|op| op.contains("RIGHT")), |(_, right)| right);
         let op = Opening {
             params: Default::default(),
-            family: None,
+            object: None,
             type_name,
             host: Guid::of_id(host),
             offset: micron(P2((s0 + s1) / 2.0, 0.0)).0,
@@ -4993,7 +4993,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         elements_from.entry(id).or_default().push(gid);
     }
 
-    // What else in the building has a body: a component of a generic family that remembers the IFC class it came in as, with its
+    // What else in the building has a body: a component of a generic object that remembers the IFC class it came in as, with its
     // predefined type (its type object's, where it has none of its own) and the object type that says what it is, so it goes back
     // out as it. Not an opening or another feature, a virtual element, an annotation, a spatial element, a grid or a port; not a
     // part of what came in above or was left out, which is that element's; an assembly (a curtain wall, an element assembly) by
@@ -5136,7 +5136,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             for id in on.iter().filter_map(|x| elements_from.get(x)).flatten() {
                 let Some(el) = m.elements.get(id) else { continue };
                 let cat = el.category();
-                // A component's parameter may not be one a family of the project has, whichever family it is: `Model::check` refuses it.
+                // A component's parameter may not be one an object of the project has, whichever object it is: `Model::check` refuses it.
                 if cat == "component" && m.objects.values().any(|f| f.parameters.iter().any(|p| p.name == name)) {
                     clash.insert(name.to_string());
                     continue;
@@ -5357,7 +5357,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     if !clash.is_empty() {
         let names: Vec<&str> = clash.iter().map(String::as_str).collect();
         skipped.push(format!(
-            "{} on components: a family of the project has a parameter of that name, so it is not a project parameter too",
+            "{} on components: an object of the project has a parameter of that name, so it is not a project parameter too",
             names.join(", ")
         ));
     }
@@ -6394,7 +6394,7 @@ ENDSEC;END-ISO-10303-21;",
     }
 
     #[test]
-    fn a_property_named_as_a_parameter_of_a_family_does_not_stop_the_file_from_opening() {
+    fn a_property_named_as_a_parameter_of_an_object_does_not_stop_the_file_from_opening() {
         let mut s = crate::engine::Session::new();
         s.script(
             r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
@@ -6405,14 +6405,14 @@ ENDSEC;END-ISO-10303-21;",
         .unwrap();
         let chair = s.model.elements.iter().find(|(_, e)| e.category() == "component").map(|(id, _)| *id).unwrap();
         s.execute("modify", &json!({"id": chair, "params": {"Depth Of": 450, "Supplier": "Acme"}})).unwrap();
-        // Another program calls the property by the name of a parameter the starter "Base Cabinet" family has.
+        // Another program calls the property by the name of a parameter the starter "Base Cabinet" object has.
         assert!(s.model.objects.values().any(|f| f.parameters.iter().any(|p| p.name == "Depth")));
         let file = crate::ifc::export(&s.model).replace("'Depth Of'", "'Depth'");
         let i = ifc(file.as_bytes(), "x").unwrap();
-        assert!(!i.model.parameters.contains_key("Depth"), "a family's parameter is not a project parameter too");
+        assert!(!i.model.parameters.contains_key("Depth"), "an object's parameter is not a project parameter too");
         let kept = i.model.elements.values().find(|e| e.category() == "component").and_then(Element::params).unwrap();
         assert_eq!(kept.get("Supplier"), Some(&json!("Acme")), "the other values stay");
-        assert!(i.skipped.iter().any(|n| n.contains("Depth") && n.contains("family")), "{:?}", i.skipped);
+        assert!(i.skipped.iter().any(|n| n.contains("Depth") && n.contains("object")), "{:?}", i.skipped);
     }
 
     #[test]
@@ -6480,17 +6480,17 @@ ENDSEC;END-ISO-10303-21;",
             m.elements.values().filter_map(|e| if let Element::Component(c) = e { Some(c.clone()) } else { None }).collect()
         };
         let (mut before, mut after) = (comps(&s.model), comps(&i.model));
-        before.sort_by(|a, b| a.family.cmp(&b.family));
-        after.sort_by(|a, b| a.family.cmp(&b.family));
+        before.sort_by(|a, b| a.object.cmp(&b.object));
+        after.sort_by(|a, b| a.object.cmp(&b.object));
         assert_eq!(after.len(), 4);
         for (a, b) in before.iter().zip(&after) {
-            assert_eq!((&a.family, &a.type_name, a.level), (&b.family, &b.type_name, b.level));
-            assert_eq!(extent(&s.model, a), extent(&i.model, b), "{} {}", a.family, a.type_name);
+            assert_eq!((&a.object, &a.type_name, a.level), (&b.object, &b.type_name, b.level));
+            assert_eq!(extent(&s.model, a), extent(&i.model, b), "{} {}", a.object, a.type_name);
         }
-        let of = |family: &str| after.iter().rfind(|c| c.family == family).unwrap();
+        let of = |object: &str| after.iter().rfind(|c| c.object == object).unwrap();
         assert_eq!((of("Table").angle, of("WC").offset), (30.0, 50.0));
         // A mirror image of a type is that type, mirrored.
-        let mirrored: Vec<(&str, bool)> = after.iter().filter(|c| c.family == "WC").map(|c| (c.type_name.as_str(), c.mirrored)).collect();
+        let mirrored: Vec<(&str, bool)> = after.iter().filter(|c| c.object == "WC").map(|c| (c.type_name.as_str(), c.mirrored)).collect();
         assert_eq!(mirrored, [("400 x 650", false), ("400 x 650", true)]);
         // Its forms, as the file had them: in their materials, which come in with their colours.
         let bed = &i.model.objects["Bed"];
@@ -6564,7 +6564,7 @@ ENDSEC;END-ISO-10303-21;",
     }
 
     #[test]
-    fn more_shapes_of_one_family_than_it_holds_leave_only_the_rest_out() {
+    fn more_shapes_of_one_object_than_it_holds_leave_only_the_rest_out() {
         let square = [(0.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)];
         let n = crate::object::MAX_FORMS + 3;
         let i = ifc(proxies("Thing:A", n, &square, "0.,0.,1.", 400.0).as_bytes(), "x").unwrap();

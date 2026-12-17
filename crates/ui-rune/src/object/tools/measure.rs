@@ -1,4 +1,4 @@
-//! Measure in a family's plans and elevations (slice 6, egui's `editor/measure.rs`): a ruler laid by two clicks, snapped as the Modify
+//! Measure in an object's plans and elevations (slice 6, egui's `editor/measure.rs`): a ruler laid by two clicks, snapped as the Modify
 //! tools' points are, read in the status line and over the view (its length, its angle from the view's across, and its parts across and
 //! up), changing nothing. The ruler stays on show until the next first click, Escape or another tool, as the project's Measure does.
 //! It is not a step of the document's history.

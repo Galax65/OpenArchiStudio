@@ -1,6 +1,6 @@
 //! The dimension tools, the padlocks and the handles in the app with no window, driven as the canvas drives them (a press, a move, a lift at
-//! points of the canvas): egui's `family_dimensions`, `family_shape_handles`, `family_handle_params` and `family_pivots` replayed on a
-//! family opened with Edit Family and its plan made by the thread.
+//! points of the canvas): egui's `object_dimensions`, `object_shape_handles`, `object_handle_params` and `object_pivots` replayed on a
+//! object opened with Edit Object and its plan made by the thread.
 
 use std::time::Duration;
 
@@ -36,7 +36,7 @@ fn g(s: &str) -> Guid {
 /// Waits for what the thread was asked, taken in, then brings the marks and the handles up to date.
 fn settle(app: &mut App) {
     for _ in 0..500 {
-        app.ask_family_view();
+        app.ask_object_view();
         let Some(doc) = app.objects.active_doc_mut() else { return };
         // Whether it is busy is read before the answer is taken: an answer is queued before the thread says it is through.
         let busy = doc.views.busy();
@@ -49,12 +49,12 @@ fn settle(app: &mut App) {
     app.object_refresh();
 }
 
-/// The family `definition` in the project, opened with Edit Family, its plan shown on a canvas of 640 x 480.
+/// The object `definition` in the project, opened with Edit Object, its plan shown on a canvas of 640 x 480.
 fn opened(definition: &Value, name: &str) -> App {
     let mut app = App::sample();
     let made = app.session.execute("object", definition);
     assert!(made.is_ok(), "{made:?}");
-    assert!(app.edit_family(name));
+    assert!(app.edit_object(name));
     app.object_resize(640.0, 480.0);
     app.object_show(Which::Plan);
     settle(&mut app);
@@ -99,15 +99,15 @@ fn doc(app: &App) -> &ObjectDoc {
     app.objects.active_doc().expect("a document")
 }
 
-fn family(app: &App) -> &ObjectDefinition {
-    doc(app).object_definition().expect("the family")
+fn object(app: &App) -> &ObjectDefinition {
+    doc(app).object_definition().expect("the object")
 }
 
 fn dimensions(app: &App) -> Vec<ObjectDimension> {
-    family(app).dimensions.clone()
+    object(app).dimensions.clone()
 }
 
-/// Where family point `p` is on the canvas, in the view shown.
+/// Where object point `p` is on the canvas, in the view shown.
 fn screen(app: &App, p: [f64; 3]) -> Pt {
     let m = doc(app).views.current().expect("a view");
     m.lines.view.px(m.staged.to_view(m.which, p))
@@ -152,7 +152,7 @@ fn drag_screen(app: &mut App, from: Pt, to: Pt) {
     settle(app);
 }
 
-/// The shape handle nearest family point `p`, on the canvas: it must be within a couple of points of it.
+/// The shape handle nearest object point `p`, on the canvas: it must be within a couple of points of it.
 fn handle_at(app: &App, p: [f64; 3]) -> Pt {
     let m = doc(app).views.current().expect("a view");
     let want = screen(app, p);
@@ -168,7 +168,7 @@ fn handle_at(app: &App, p: [f64; 3]) -> Pt {
     best
 }
 
-/// A drag from the handle at family point `p` by `by` (mm, family axes).
+/// A drag from the handle at object point `p` by `by` (mm, object axes).
 fn drag_handle(app: &mut App, p: [f64; 3], by: [f64; 3]) {
     let from = handle_at(app, p);
     let (a, b) = (screen(app, p), screen(app, [p[0] + by[0], p[1] + by[1], p[2] + by[2]]));
@@ -186,7 +186,7 @@ fn ends(app: &App, i: usize) -> Vec<[f64; 4]> {
         Expr::Number(x) => *x,
         Expr::Formula(_) => f64::INFINITY,
     };
-    family(app).forms[i]
+    object(app).forms[i]
         .sketch
         .iter()
         .map(|l| match &l.curve {
@@ -213,7 +213,7 @@ fn aligned_dimension_picks_two_planes_a_click_on_nothing_places_it_and_a_label_s
     assert!(doc(&app).dims.tool.is_none());
     click(&mut app, [200.0, -700.0, 0.0]);
     assert_eq!(doc(&app).selected_dimension(), Some(dims[0].guid));
-    // Its label: a length parameter of the family's, which flexes the planes for every type.
+    // Its label: a length parameter of the object's, which flexes the planes for every type.
     app.object_set_label(Some("Width".to_string()));
     assert_eq!(dimensions(&app)[0].label.as_deref(), Some("Width"));
     // Create Parameter: a reporting parameter made and given to the dimension as its label, through its dialog.
@@ -225,7 +225,7 @@ fn aligned_dimension_picks_two_planes_a_click_on_nothing_places_it_and_a_label_s
     app.object_create_ok();
     assert!(doc(&app).dims.creating.is_none(), "{:?}", app.message);
     assert_eq!(dimensions(&app)[0].label.as_deref(), Some("Span"));
-    assert!(family(&app).parameters.iter().any(|p| p.name == "Span" && p.reporting));
+    assert!(object(&app).parameters.iter().any(|p| p.name == "Span" && p.reporting));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn align_moves_an_extrusions_end_onto_a_plane_and_its_padlock_when_clicked_locks
     click(&mut app, [500.0, 600.0, 0.0]);
     assert_eq!(doc(&app).dims.picked, vec![DimRef::Plane(g(RIGHT))], "the reference");
     click(&mut app, [400.0, 0.0, 0.0]);
-    assert_eq!(family(&app).forms[0].to, Expr::Number(500.0), "the bar's end onto Right");
+    assert_eq!(object(&app).forms[0].to, Expr::Number(500.0), "the bar's end onto Right");
     let offered = doc(&app).dims.shown.offer_at().expect("its padlock, open");
     click_at(&mut app, (offered.x, offered.y));
     let lock = dimensions(&app).last().cloned().expect("locked");
@@ -362,11 +362,11 @@ fn a_labelled_edge_drags_its_label_and_a_drag_leaving_no_profile_is_refused_and_
     let before = ends(&app, 0);
     // The east side's distance from West is Len's: out 200, Len is 1200 for the type.
     drag_handle(&mut app, [1000.0, 250.0, 0.0], [200.0, 0.0, 0.0]);
-    let len = family(&app).types["T"].get("Len").and_then(Value::as_f64);
+    let len = object(&app).types["T"].get("Len").and_then(Value::as_f64);
     assert!(len.is_some_and(|x| (x - 1200.0).abs() < 15.0), "{len:?} {:?}", app.message);
     assert!(app.object_undo());
     assert_eq!(ends(&app, 0), before);
-    assert!(!family(&app).types["T"].contains_key("Len"));
+    assert!(!object(&app).types["T"].contains_key("Len"));
     // The notch's wall (x 500) right past the east side: the floor would turn back on itself where it is let go.
     drag_handle(&mut app, [500.0, 750.0, 0.0], [800.0, 0.0, 0.0]);
     assert!(app.message.as_deref().is_some_and(|m| m.contains("can't take")), "{:?}", app.message);
@@ -425,12 +425,12 @@ fn pivot_pins_a_selected_line_where_two_planes_cross_and_its_grip_swings_it_with
     let grip = doc(&app).handles.shown.grips.first().map(|(_, p)| (p.x, p.y)).expect("a grip shown");
     let to = screen(&app, round(30.2));
     drag_screen(&mut app, grip, to);
-    assert_eq!(family(&app).types["Half"]["Swing Angle"].as_f64(), Some(30.0), "{:?}", app.message);
+    assert_eq!(object(&app).types["Half"]["Swing Angle"].as_f64(), Some(30.0), "{:?}", app.message);
     // Past its maximum it stops there.
     let grip = doc(&app).handles.shown.grips.first().map(|(_, p)| (p.x, p.y)).expect("a grip shown");
     let to = screen(&app, round(140.0));
     drag_screen(&mut app, grip, to);
-    assert_eq!(family(&app).types["Half"]["Swing Angle"].as_f64(), Some(90.0));
+    assert_eq!(object(&app).types["Half"]["Swing Angle"].as_f64(), Some(90.0));
 }
 
 #[test]

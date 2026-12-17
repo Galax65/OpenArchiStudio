@@ -225,9 +225,9 @@ impl Panel {
             first,
             units: m.units,
             levels: m.levels().into_iter().take(MAX_OPTIONS).map(|(id, l)| (id, l.name.clone())).collect(),
-            // Components all of work plane-based families show where they are on their work planes.
+            // Components all of work plane-based objects show where they are on their work planes.
             based: self.ids.iter().all(|id| match m.elements.get(*id) {
-                Some(Element::Component(c)) => m.objects.get(&c.family).is_some_and(|f| f.work_plane_based),
+                Some(Element::Component(c)) => m.objects.get(&c.object).is_some_and(|f| f.work_plane_based),
                 _ => false,
             }),
             // A note on a sheet sits in paper mm.
@@ -252,7 +252,7 @@ impl Panel {
             self.notes.push(t("Not enclosed: the walls around it don't close.").to_string());
         }
         self.groups = groups;
-        // What the project's own data adds: a family's parameters and the project's parameters of the category.
+        // What the project's own data adds: an object's parameters and the project's parameters of the category.
         if category.is_some() {
             self.blocks = extras::blocks(m, &self.ids, &all);
             let added = extras::object_groups(m, &self.ids, &all)
@@ -279,7 +279,7 @@ impl Panel {
     }
 }
 
-/// Whether row `label` shows for components that are (`based`) or aren't of work plane-based families.
+/// Whether row `label` shows for components that are (`based`) or aren't of work plane-based objects.
 fn work_plane_row(label: &str, based: bool) -> bool {
     const WORK_PLANE_ROWS: [&str; 3] = ["Schedule Level", "Work Plane", "Offset from Host"];
     const LEVEL_ROWS: [&str; 1] = ["Level"];

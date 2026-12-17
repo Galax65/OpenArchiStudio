@@ -59,7 +59,7 @@ fn ring(s: &Session, id: u64, at: Address) -> [P2; 4] {
 // ---------- corner mullions ----------
 
 #[test]
-fn a_project_starts_with_the_two_corner_mullions_of_their_own_family() {
+fn a_project_starts_with_the_two_corner_mullions_of_their_own_object() {
     let s = Session::new();
     assert_eq!(s.model.type_names("cornermullion"), [curtain::SQUARE_CORNER, curtain::RECTANGULAR_CORNER]);
     assert_eq!(s.model.type_names("corner mullion"), [curtain::SQUARE_CORNER, curtain::RECTANGULAR_CORNER]);
@@ -69,7 +69,7 @@ fn a_project_starts_with_the_two_corner_mullions_of_their_own_family() {
     assert_eq!(t[curtain::RECTANGULAR_CORNER].rotation, 45.0);
     assert_eq!((t[curtain::SQUARE_CORNER].width(), t[curtain::SQUARE_CORNER].depth()), (150.0, 150.0));
     assert_eq!(t[curtain::SQUARE_CORNER].rotation, 0.0);
-    assert!(s.model.types.mullion.values().all(|x| x.rotation == 0.0), "the plain family doesn't turn");
+    assert!(s.model.types.mullion.values().all(|x| x.rotation == 0.0), "the plain object doesn't turn");
     let wall = s.model.types.wall[curtain::CURTAIN_WALL].curtain.as_ref().unwrap();
     assert_eq!(wall.corner.as_deref(), Some(curtain::RECTANGULAR_CORNER));
 }
@@ -878,7 +878,7 @@ fn auto_rotation_adds_what_the_corner_asks_to_the_rotation_given() {
 }
 
 #[test]
-fn auto_rotation_is_the_corner_familys_and_goes_to_a_file() {
+fn auto_rotation_is_the_corner_objects_and_goes_to_a_file() {
     let mut s = Session::new();
     let why = fails(&mut s, "type", json!({"category": "mullion", "name": "Plain", "width": 50, "depth": 50, "auto_rotation": true}));
     assert!(why.contains("auto_rotation"), "{why}");

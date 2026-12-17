@@ -1,6 +1,6 @@
 //! Doors > Opening and Windows > Opening: the subcategory a door's swing and a window's opening lines are drawn in, as
 //! Revit's, so a view's Visibility/Graphics (and Object Styles) turns them off or restyles them apart from the leaf and frame.
-//! A family's symbol names it (`subcategory: "Opening"`); the starter doors' and windows' symbols do.
+//! An object's symbol names it (`subcategory: "Opening"`); the starter doors' and windows' symbols do.
 
 use serde_json::{Value, json};
 
@@ -265,18 +265,18 @@ fn object_styles_give_doors_opening_its_own_pen_which_starts_as_the_doors() {
 #[test]
 fn a_symbol_names_a_subcategory_its_category_has_or_is_refused() {
     let mut s = Session::new();
-    let family = |sub: &str, category: &str| {
+    let object = |sub: &str, category: &str| {
         json!({"name": "Odd", "category": category, "types": {"A": {}},
             "parameters": [{"name": "Width", "value": 900}, {"name": "Height", "value": 2100}],
             "forms": [{"profile": [[-450, -50], [450, -50], [450, 50], [-450, 50]], "to": 2100}],
             "symbols": [{"line": [[0, 0], [0, 500]], "subcategory": sub}]})
     };
-    let e = s.execute("object", &family("Glass", "door")).unwrap_err();
+    let e = s.execute("object", &object("Glass", "door")).unwrap_err();
     assert!(e.contains("Glass") && e.contains("Opening"), "says what it may be: {e}");
-    let e = s.execute("object", &family("Opening", "furniture")).unwrap_err();
+    let e = s.execute("object", &object("Opening", "furniture")).unwrap_err();
     assert!(e.contains("Opening"), "{e}");
     // Named in any case, it is kept as written and drawn in it.
-    run(&mut s, "object", family("opening", "door"));
+    run(&mut s, "object", object("opening", "door"));
     assert_eq!(s.model.objects["Odd"].symbols[0].subcategory.as_deref(), Some("opening"));
     // None, nothing is written; a file round trip keeps it.
     let v = serde_json::to_value(&s.model.objects["Single Door"].symbols[0]).unwrap();

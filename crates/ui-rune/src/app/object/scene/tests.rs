@@ -1,4 +1,4 @@
-//! The family window's {3D} handlers with no window: the picture is made by the threads, a click picks the part under it, the pointer tints
+//! The object window's {3D} handlers with no window: the picture is made by the threads, a click picks the part under it, the pointer tints
 //! it, the wheel and a drag move the camera, and Detail Level, Preview Visibility and Temporary Hide/Isolate reach every view of the document.
 
 use std::time::Duration;
@@ -14,7 +14,7 @@ use crate::object::ObjectDoc;
 /// Asks and polls until `done` says what the threads made is what a test wants.
 fn until(app: &mut App, done: impl Fn(&ObjectDoc) -> bool) {
     for _ in 0..2000 {
-        app.ask_family_scene();
+        app.ask_object_scene();
         let Some(doc) = app.objects.active_doc_mut() else { panic!("no document") };
         doc.scene.poll();
         if !doc.scene.busy() && done(doc) {
@@ -33,7 +33,7 @@ fn pictured(d: &ObjectDoc) -> bool {
 /// A new piece of furniture shown in {3D} on a canvas of 640 x 480, its picture made.
 fn shown() -> App {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Furniture));
+    assert!(app.new_object(Category::Furniture));
     app.object_scene_resize(640.0, 480.0);
     app.object_show_3d();
     until(&mut app, pictured);
@@ -125,7 +125,7 @@ fn the_wheel_zooms_and_a_drag_orbits_and_a_press_that_only_shakes_moves_nothing(
     app.object_scene_release();
     assert_eq!((cam(&app).azimuth, cam(&app).scale), (before.azimuth, before.scale));
     assert_ne!(cam(&app).target, before.target);
-    // Zoom to Fit frames the family again from where the camera looks.
+    // Zoom to Fit frames the object again from where the camera looks.
     app.object_fit();
     until(&mut app, |d| d.scene.orbit.camera.is_some_and(|c| (c.scale - before.scale).abs() > f64::EPSILON));
     app.object_scene_zoom(f32::NAN, 1.0, 2.0);
@@ -142,7 +142,7 @@ fn temporary_hide_and_isolate_take_the_selection_and_leave_the_picture_without_i
     assert!(app.object_temp(Asked::Hide { category: false }));
     assert!(doc(&app).scene.display.temp.hides() && selected(&app).is_empty(), "the selection goes, as the project's does");
     until(&mut app, |d| d.scene.staged.as_ref().is_some_and(|s| s.part.is_empty()));
-    assert!(!doc(&app).unsaved(), "hiding is no change to the family");
+    assert!(!doc(&app).unsaved(), "hiding is no change to the object");
     assert!(app.object_temp(Asked::Reset));
     until(&mut app, |d| d.scene.staged.as_ref().is_some_and(|s| s.part.len() == 1));
     assert!(!doc(&app).scene.display.temp.hides());
@@ -177,7 +177,7 @@ fn detail_level_and_preview_visibility_reach_the_plans_and_the_picture() {
     // The plans follow: the view made says the detail it was drawn at, once {3D} is put down.
     app.object_show(Which::Plan);
     for _ in 0..2000 {
-        app.ask_family_view();
+        app.ask_object_view();
         if app.objects.active_doc_mut().is_some_and(|d| d.views.poll() && d.views.current().is_some_and(|m| m.detail == Detail::Coarse)) {
             return;
         }

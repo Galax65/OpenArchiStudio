@@ -71,13 +71,13 @@ pub fn kept(m: &Model, ids: &[Id], by: &str, keep: &[String]) -> Vec<Id> {
     out
 }
 
-/// The library type an instance belongs to. Family types include their family name,
-/// so equal type names from different families never select each other.
+/// The library type an instance belongs to. Object types include their object name,
+/// so equal type names from different objects never select each other.
 pub fn instance_type(e: &crate::model::Element) -> Option<(crate::library::Kind, String)> {
     use crate::library::Kind;
     use crate::model::Element;
-    if let Some((family, ty)) = e.object_ref() {
-        return Some((Kind::ObjectVariant, format!("{family}: {ty}")));
+    if let Some((object, ty)) = e.object_ref() {
+        return Some((Kind::ObjectVariant, format!("{object}: {ty}")));
     }
     if let Some(run) = e.run() {
         return Some((Kind::Type(e.category().into()), run.type_name.clone()));

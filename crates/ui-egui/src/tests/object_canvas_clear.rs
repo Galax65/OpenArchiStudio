@@ -1,4 +1,4 @@
-//! A family's plan, elevation and {3D} are drawn below the view tabs that float over the view's top, and fitted to what
+//! An object's plan, elevation and {3D} are drawn below the view tabs that float over the view's top, and fitted to what
 //! they draw, lettering included: an elevation's plane names along its top, a plan's elevation marks' names at its sides, and
 //! {3D}'s box all show, in the OpenArchiStudio profile's narrower view as in the Rev profile's.
 use super::object_views::{editor, view};
@@ -17,7 +17,7 @@ fn object_views_are_drawn_below_the_tabs_and_show_all_they_draw() {
     for own in [true, false] {
         let mut h = if own { openarchistudio(BOX) } else { app(BOX) };
         h.set_size(egui::vec2(1600.0, 1000.0));
-        h.state_mut().edit_family("Box");
+        h.state_mut().edit_object("Box");
         h.run();
         for which in [Some(Which::Plan), Some(Which::Elevation(Side::Front)), Some(Which::Elevation(Side::Left)), None] {
             view(&mut h, which);

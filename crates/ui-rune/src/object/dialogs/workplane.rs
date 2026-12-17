@@ -1,6 +1,6 @@
 //! Revit's Work Plane dialog (egui's `work_plane.rs`), for a form's (Edit Work Plane: the form moves with the plane, `edit_work_plane` on
 //! the draft, one step) and for the document's own (Work Plane > Set: kept in `Dialogs::work_plane` for the tools of the later slices to
-//! draw on). Current Work Plane names it; Specify a new Work Plane lists the family's planes by name, as the core names them. Not here
+//! draw on). Current Work Plane names it; Specify a new Work Plane lists the object's planes by name, as the core names them. Not here
 //! yet: Pick a plane and Pick a line (a click in a view, slice 6), Show (a tint in a view), Go To View (the view's work plane needs the
 //! views of the later slices) and the work plane of a form being sketched (slice 8).
 
@@ -19,7 +19,7 @@ use crate::object::select::Picked;
 pub struct WorkPlane {
     /// The form it is of (its GUID), none for the document's.
     form: Option<Guid>,
-    family: String,
+    object: String,
     listed: Vec<(PlaneRef, String)>,
     current: PlaneRef,
     chosen: PlaneRef,
@@ -29,17 +29,17 @@ pub struct WorkPlane {
 impl WorkPlane {
     /// Opened on the form selected alone (Edit Work Plane), else on the document's own work plane.
     pub fn open(doc: &ObjectDoc) -> Result<WorkPlane, String> {
-        let family = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
+        let object = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let form = match doc.selection.only() {
-            Some(Picked::Form(i)) => family.forms.get(i).map(|f| (f.guid, f.host)),
+            Some(Picked::Form(i)) => object.forms.get(i).map(|f| (f.guid, f.host)),
             _ => None,
         };
         let current = form.map_or(doc.dialogs.work_plane, |(_, host)| host);
-        let listed = Planes { planes: &family.planes, lines: &family.lines }.listed();
-        Ok(WorkPlane { form: form.map(|(g, _)| g), family: doc.name(), listed, current, chosen: current, error: None })
+        let listed = Planes { planes: &object.planes, lines: &object.lines }.listed();
+        Ok(WorkPlane { form: form.map(|(g, _)| g), object: doc.name(), listed, current, chosen: current, error: None })
     }
 
-    /// The name the dialog gives plane `r`: a plane of the family's own with no name is a Reference Plane.
+    /// The name the dialog gives plane `r`: a plane of the object's own with no name is a Reference Plane.
     fn label(&self, r: PlaneRef) -> String {
         let found = self.listed.iter().find(|(p, _)| *p == r).map(|(_, l)| t(l).to_string());
         found.unwrap_or_else(|| t("Reference Plane").to_string())
@@ -92,7 +92,7 @@ impl Discipline for WorkPlane {
                 }
                 let made = match self.form {
                     // The form moves with the plane (it keeps its profile in the new plane's axes).
-                    Some(guid) => host.execute("edit_work_plane", &json!({"object": self.family, "form": guid, "host": self.chosen})),
+                    Some(guid) => host.execute("edit_work_plane", &json!({"object": self.object, "form": guid, "host": self.chosen})),
                     None => host.execute("work_plane", &json!({"plane": self.chosen})),
                 };
                 match made {

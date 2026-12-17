@@ -24,13 +24,13 @@ open the status says to open one.
 It is a list too: a click picks the row (a view, a sheet or a schedule opens on a double click), Ctrl adds or takes one, Shift takes the run from the last pick, and
 the picked rows (`BrowserSel`) stay picked while views open. With the browser the last clicked, Delete (Del, or Backspace on
 a Mac) takes the picked rows and never the view's selection behind them; anywhere else it deletes the view's selection as
-before. Elements go in one `delete`, types and families through `delete_type`, all in one `Session::transaction`, so Undo is
+before. Elements go in one `delete`, types and objects through `delete_type`, all in one `Session::transaction`, so Undo is
 one step and a used type rolls the whole batch back. Every row that can be deleted has Delete in its right-click menu (a
-type says Delete Type, a family Delete Family, a link Delete); `{3D}`, the seven standard schedules, groups and headers have
+type says Delete Type, an object Delete Object, a link Delete); `{3D}`, the seven standard schedules, groups and headers have
 none. A right click outside the picked rows picks the one clicked first, as a list does; a click on empty space lets the
 picking go. A field or a dialog takes the key first, and a hidden palette keeps no focus.
 
-A row that names something (a level, a view, a schedule, a sheet, a family or a type) also carries a `browser::Ren`, which
+A row that names something (a level, a view, a schedule, a sheet, an object or a type) also carries a `browser::Ren`, which
 survives the tree being built again each frame. F2 (or the row's Rename, with `F2` shown) opens a `TextEdit` in the row
 over its name, for the row last clicked, whose accent bar marks it even when several are picked. Enter saves it as one undo
 step, Esc cancels, and losing the focus saves what the command takes and cancels what it refuses, saying why in the row or
@@ -63,7 +63,7 @@ of a tree has New Folder; rows and folders drag onto a folder or the top of thei
 taking the other picked rows along.
 `BimApp::browser_ren` is the row F2 renames and `browser_edit` the name being edited. The picks follow a rename, so Delete
 never acts on a name that is gone, and Delete on a renamed level plan still takes the level. The command is `rename`
-([schedules](schedules.md), [families](objects.md), [views and graphics](views-and-graphics.md)); a family's type and a
+([schedules](schedules.md), [objects](objects.md), [views and graphics](views-and-graphics.md)); an object's type and a
 category's type go through `rename_type`, and the window follows them in `component` and `types`, so the Component tool
 never goes on placing a name that is gone.
 Palettes dock and float (`dock.rs`): `Docking` is where they are (stacks of tabs down the left or right side or along the
@@ -71,7 +71,7 @@ bottom, or floating windows), apart from its drawing, so tests and the settings 
 `Palette` and its body in `palette_body`. A view's tab floats it in a window (`BimApp::floating`; `views` are the tabs and
 `front` the one the views' area shows): the active view (`BimApp::sheet`) takes the tools, any other on screen draws through
 `view_pane` as it is, with the canvas `at_rest` and `passive` set so it takes no clicks, and a click makes it active. Widget
-ids inside a view are per view (`push_id`), so two views on screen never clash. The start page is `start.rs` (`BimApp::home`; the desktop's `main` shows it when given no file, the quick access bar's Home and Ctrl+D bring it back over a project and go back to it, `BimApp::toggle_home`, and `Home::over` says there is one behind it): its tiles' pictures are drawn on a thread (`start::picture`, a project file's 3D view) and a test waits for them with `Home::settled`. Its Sample Project button (`Pending::Sample`, `BimApp::open_sample`) builds the sample house, `openarchistudio_core::sample::SAMPLE`, as a project with no file, so Save asks where to put it; it goes through `guard` like New and Open, and the script's steps are not undo steps, as with `--sample`. Its Families group (New Family, its categories dropped down, and Open Family…) opens a family document over the page ([families](objects.md)). File > Settings is `settings.rs`, the user's
+ids inside a view are per view (`push_id`), so two views on screen never clash. The start page is `start.rs` (`BimApp::home`; the desktop's `main` shows it when given no file, the quick access bar's Home and Ctrl+D bring it back over a project and go back to it, `BimApp::toggle_home`, and `Home::over` says there is one behind it): its tiles' pictures are drawn on a thread (`start::picture`, a project file's 3D view) and a test waits for them with `Home::settled`. Its Sample Project button (`Pending::Sample`, `BimApp::open_sample`) builds the sample house, `openarchistudio_core::sample::SAMPLE`, as a project with no file, so Save asks where to put it; it goes through `guard` like New and Open, and the script's steps are not undo steps, as with `--sample`. Its Objects group (New Object, its categories dropped down, and Open Object…) opens an object document over the page ([objects](objects.md)). File > Settings is `settings.rs`, the user's
 `settings.json` beside the favorites (`BimApp::use_settings`, which the desktop's `main` calls; tests never write it unless
 they hand it a file): what it keeps is `Settings`, written when it changes, between drags; a setting still to come goes on
 its page greyed out (`later`).
@@ -165,7 +165,7 @@ close it. Nested dialogs keep their own positions and close independently. The d
 OK, Cancel, Apply and other closing actions stay at the bottom, including on shorter windows and when tabs have different amounts of content.
 Imports and installations keep their close button disabled while they replace the project or application. Native file dialogs keep their system frames.
 
-The system's file dialogs (Open, Save As, the exports, Load Family, Link Model, a material's picture) are asked for through
+The system's file dialogs (Open, Save As, the exports, Load Object, Link Model, a material's picture) are asked for through
 `BimApp::ask_file` (`dialog.rs`), never with a blocking `rfd::FileDialog`: a native dialog run inside the window's event
 handler nests a run loop in it, and on macOS a drag reaching the window meanwhile re-enters the handler and aborts the app
 (issue 43). The dialog (`rfd::AsyncFileDialog`) is begun on the window's thread, where AppKit wants it and where a sheet does not
@@ -270,10 +270,10 @@ selection to flip, Space gives what is taken up again a quarter turn, as Revit's
 selection is dragged it turns as it goes, about the one component's or column's own point or else the point it was taken by
 (`Canvas::moving_from`), and the drag goes on with it turned; not dragged, one component or column selected turns where it stands.
 Each press is one `rotate`. A plan symbol's circuit label (`Label Position`, IEC 60617's symbol set) steps round right, above, left,
-below on Ctrl+Space (Cmd+Space on macOS) in Modify, for every selected component whose family has that instance parameter, whatever
+below on Ctrl+Space (Cmd+Space on macOS) in Modify, for every selected component whose object has that instance parameter, whatever
 else is selected; Space does the same only where it would do nothing else, so with no flip and no quarter turn to give (several
 components selected, not dragged): one symbol alone still turns (`BimApp::label_cycle`). Each press is one Undo step for the whole
-selection, `Label Position`; the next value counts on from the component's own, else the family's, a value out of the four taken round.
+selection, `Label Position`; the next value counts on from the component's own, else the object's, a value out of the four taken round.
 A selected door or window shows two temporary dimensions from its middle
 to the faces of the walls meeting its wall either side of it, or to its wall's ends where none does (`Model::opening_span`), as Revit's
 measure to wall faces; typing one counts from that face. Placed or dragged alone within `SNAP` px of the middle between those faces, a
@@ -345,7 +345,7 @@ section or an elevation and with something selected it takes (`openarchistudio_c
 `scale::in_plan`'s model elements too: `BimApp::scale_takes`; `BimApp::scale_refused` says why not), and runs the core's
 `scale_elements` in the view's own terms, so a section's detail lines scale by its along and up; a section sends only its
 annotation, since its points aren't a plan's. In a plan the model elements are laid out bigger or smaller at their heights:
-walls, runs, grids and sketched elements scaled, families, columns, doors and windows (with their walls) going where their
+walls, runs, grids and sketched elements scaled, objects, columns, doors and windows (with their walls) going where their
 points go at their own size, stairs and ramps moved whole, section and elevation lines scaled as grids, so Scale makes a whole floor plan bigger.
 The plan's preview draws what it scales grown about the point (`ghost_of` with the factor, the percentage's at the cursor, the
 length's as typed). What the core leaves out goes in the status bar, each with why. The 3D view and sheets show nothing it
@@ -375,7 +375,7 @@ fields (length, then angle) and `Shift+Tab` steps the three, a number typed or n
 draws no chain (Dimension, a curtain wall's parts, a section, the 3D view) `Shift+Tab` is `Tab`. The line held is drawn
 in the canvas's hover ink before a click, so a face and a centre line are told apart before they are taken. A stair outside the rules takes `Tab` before both: the nearest stair that fits gives its
 riser, tread and width.
-With Modify (and in a sketch, a family document's plan or elevation, and the 3D view) `Tab` lights the tangent chain of the
+With Modify (and in a sketch, an object document's plan or elevation, and the 3D view) `Tab` lights the tangent chain of the
 line under the pointer: every line joined to it at a shared end, corners included, the whole rectangle or closed contour at once
 (`openarchistudio_core::chain::tangent_chain`, `Canvas::chain_candidates`). Where three or more lines meet, the chain takes the
 straightest continuation and does not branch; a T junction or a crossing in the middle joins nothing. A chain keeps to its
@@ -429,7 +429,7 @@ and the middle button alone pans. Alt (Option on a Mac) and the primary button a
 mouse don't have (`Orbit::navigate`, issue 459). The user's orbit key — Settings > Graphics, ⌘ on a Mac by default — and the primary
 button turn the view, one key, for the same reason a trackpad can't make the middle button's Shift-and-middle gesture
 (`OrbitModifier`). A primary drag alone never moves the camera: in Modify an uncaptured drag is a
-selection box, as in a plan, adding to the selection with Shift held (the family editor's views have no box, so there it still orbits, `Orbit::hand_orbits`); it takes levels by what of
+selection box, as in a plan, adding to the selection with Shift held (the object editor's views have no box, so there it still orbits, `Orbit::hand_orbits`); it takes levels by what of
 them is drawn, the far edges of each plane and its head (`Orbit::select`, drawn by `canvas::box_shapes`), which picks what `Scene::in_box` finds: from the left what lies wholly
 inside, from the right what it touches, by where the model is rather than what's in front, so what's behind is boxed too.
 
@@ -473,7 +473,7 @@ turned to perspective as it begins (`perspective`), since only a perspective vie
 pointer, hidden (locked where the system can, else confined to the window; the mouse's own motion, egui's `pointer.motion`, turns the
 view), and a banner over the view says so. Clicks are dropped while it flies (`raw_input_hook`): X11 can't lock the pointer, and the
 hidden one would click whatever it roamed over. The letters fly only with no Ctrl, Cmd or Alt held, so Ctrl+S saves and Alt+drag still
-turns the view. Esc, FY or the wing again end it, and so do leaving the 3D view, opening a family, a dialog that takes the keys
+turns the view. Esc, FY or the wing again end it, and so do leaving the 3D view, opening an object, a dialog that takes the keys
 (`keys_taken`) or the window losing focus (`BimApp::fly_frame`). A camera view writes where it flew to back to its camera once, as fly
 mode ends however it ends, so a flight is one step to undo. It is the 3D view's only: elsewhere FY says so.
 
@@ -562,11 +562,11 @@ is drawn in plans only (a door's in a box, a window's in a hexagon, any other's 
 with it. The Tag tool picks whatever `anchor` finds a point for, and the Options Bar's Label field is the `label` the click passes on; Tag All (`tag` without `ids`)
 still takes doors and windows unless given a `category`.
 
-Type Properties (`typeprops.rs`). Every kind of type opens in one dialog, after Revit's: the shared title bar, then `head` (Family, shown and not picked, and
+Type Properties (`typeprops.rs`). Every kind of type opens in one dialog, after Revit's: the shared title bar, then `head` (Object, shown and not picked, and
 Type, with Duplicate… and Rename… beside it; either opens a Name row under it, Enter or its button doing it), then `table` (Parameter and Value
 under group bars that fold, `Table::row` and its helpers for a field, a check box, a drop-down, a dragged number, a colour, a value worked out, and
 `Table::full` for what spans both columns, a type's layers or a sample), then `foot` (what stopped it, and OK, Cancel and Apply). Each dialog keeps its
-state and its commands: the project's own types and a family's in `properties.rs` (`type`, `family`, and `rename_type` for Rename), text types in
+state and its commands: the project's own types and an object's in `properties.rs` (`type`, `object`, and `rename_type` for Rename), text types in
 `notes.rs` (`text_type`, with `rename`), filled region types in `fillpatterns.rs`, where Duplicate and Rename change the draft OK applies and a
 pattern's … opens the Patterns tab. The dialogs are one width, and the table's body one height where the window has room, known from the first frame:
 a body that fitted its rows grew over a few frames, and a click meant for one row landed on the next. A refusal is said in the dialog.
@@ -587,7 +587,7 @@ palette sits below the Navigator. Drag the divider to give it more room. The vie
 Choose **Floating** or **Compact** in Settings. The profile uses the shared theme and accent colours.
 Pick a preset from the project scale menu on the title bar. Use **Edit Tools** to choose toolbox and toolbar buttons.
 **Done** saves the changes in the active preset.
-The family editor keeps its own ribbon.
+The object editor keeps its own ribbon.
 
 The settings file stores this palette arrangement separately from the one shared by OpenArchiStudio and Rev.
 **Reset Palette Layout** restores the current profile's panels. See [keyboard shortcuts](shortcuts.md) for the
@@ -618,7 +618,7 @@ out of the ribbon and the palette (Find still lists it). A panel's name is a box
 and keeps its tools in Edit Tools and Find; what is cleared is `panels_hidden`, keyed by `tab:<tab>/<panel>` (a plugin's
 `tab:plugin:<name>/<panel>`). A right click on a panel's name — on the ribbon, on a folded panel's button, in Edit Tools or in the Tools
 palette — opens the panels menu (`ribbon::panel_menu`): the tab's panels, ticked while they are shown, then **Other Tabs** with every
-other tab's, a plugin's or a family document's. A tick hides or shows the panel at once, through the same `panels_hidden` and the same
+other tab's, a plugin's or an object document's. A tick hides or shows the panel at once, through the same `panels_hidden` and the same
 queue as Edit Tools' boxes; the menu stays open to change several, and closes when the panel it hangs from goes. A panel the project's
 scale leaves out is listed unticked and disabled, with a tooltip. The menu changes the window, not a preset: **Done**, **Update from
 Current Layout** or **Save Preset** keeps it. Both the menu and the preset editor list the panels from `BimApp::panel_groups`. A palette's dock
@@ -719,7 +719,7 @@ A sheet's **Size** and **Orientation** are drop-downs in Properties, not typed s
 from 100 to 1219.2, and writes a `width x height` size when one is typed; `BimApp::sheet_custom` keeps the chosen sheet custom while
 its size is still a named one. Landscape is the default and is left out of the file; Portrait swaps the paper's sides and leaves the
 views at their paper coordinates. Each change is one `modify`, so one Undo.
-What the palette reads of its elements, `element_json`, it reads several times a frame (the Type Selector, the rows, a family's
+What the palette reads of its elements, `element_json`, it reads several times a frame (the Type Selector, the rows, an object's
 parameters), and a component's says the room it stands in, which costs its level's room boundaries: `BimApp::elements_json` keeps
 each element's for the model it was found in (`palette_json`, by a `Weak<Model>` as the canvas keeps room outlines) and finds what it
 lacks together, among one `Rooms`, so a level's rooms are found once for the whole selection. On the 20-storey highrise with two rooms
@@ -727,10 +727,10 @@ a storey, 50 selected components cost 180 ms a frame read afresh; kept, 0.004 ms
 over all twenty.
 
 Select All Instances offers **Visible in View** (also SA) and **In Entire Project** in the canvas's context menu and on a
-system or loadable-family type in the Project Browser. Browser selection needs no selected instance and leaves the placement
+system or loadable-object variant in the Project Browser. Browser selection needs no selected instance and leaves the placement
 tool unchanged. Both use the read-only `select_instances` command: selected `ids` (ids or GUIDs) identify types, or `category`
-and `type` / `family` and `type` name a browser type. Optional `within` restricts matching to candidate ids (empty means none);
-omitting it searches the project. Matching uses library type identity, including the family for loadable types, without
+and `type` / `object` and `variant` name a browser type. Optional `within` restricts matching to candidate ids (empty means none);
+omitting it searches the project. Matching uses library type identity, including the object for loadable types, without
 computing rooms or serializing every candidate. View candidates follow the active view's graphics and temporary visibility;
 the project scope includes hidden instances. Selecting creates no model edit or undo step.
 
@@ -822,7 +822,7 @@ the element's triangles in the plane of the one hit); Pick three points snaps ea
 the snap's reach (`Scene::corner_near`, a square marking it, as a dimension's ends snap in plan), else the surface's point there (a
 circle), the points taken drawn as dots (`workplane::aim`, `draw_aim`). What `work_plane` refuses is said in the dialog, which comes
 back. The plane is drawn tinted, with a grid (`workplane::grid_step`) and its outline, over as much of it as the model spans and 2 m
-round while the dialog is up, while Show is on and while a new outline is sketched on it, as a family's {3D} draws its own
+round while the dialog is up, while Show is on and while a new outline is sketched on it, as an object's {3D} draws its own
 (`workplane::plane_mark`). The plane and the patch are drawn into the picture, not over it (`workplane::marks`, core
 `view3d::PlaneMark`): depth tested on the processor (`Image::draw_marks`, laid over the picture as shown, so a change of the marks
 alone, the patch lit or Show turned on, lays them again without drawing the model) and on the card (`gpu.wgsl`'s `fs_marks`, a pass
@@ -855,7 +855,7 @@ on both. A floating or linked 3D view beside the active one draws it but takes n
 ### The view house
 
 The ViewCube, shaped as a little house (`view_house.rs`), in the top right corner of the project's 3D view (left of its navigation
-bar), of the family's {3D} and of the adaptive modelling view. A low-poly gable house, the model's directions plain on it: its front
+bar), of the object's {3D} and of the adaptive modelling view. A low-poly gable house, the model's directions plain on it: its front
 is the gable with the door in its middle (the model's south, -y, Revit's Front), its right side the wall with the window in its middle
 (east, +x), its top the roof, its bottom the floor. It turns with the camera, drawn on the painter from the camera alone, so it is the
 same over the processor's picture and the card's, shaded by a light over the front left.
@@ -867,9 +867,9 @@ same over the processor's picture and the card's, shaded by a light over the fro
   polygon runs its anti-aliased rim out along each corner's bisector by one over its sine, and a side seen nearly edge on shot out in
   long spikes as the house turned.
 - **The house or the triad, never both.** The gizmo each environment shows is the user's (`Gizmos`, `view_gizmo` in `settings.json`):
-  the project's 3D views the house by default, the families' {3D} the triad. Both have the same right-click menu, whose View House and
+  the project's 3D views the house by default, the objects' {3D} the triad. Both have the same right-click menu, whose View House and
   Navigation Triad swap them; the triad stands where the house would. `Orbit::gizmo` is set by the view each frame, `Orbit::input` makes
-  the one widget, and `Orbit::nav` keeps where it stood (`Nav`: the canvas and the corner). The family's stands in the canvas's corner
+  the one widget, and `Orbit::nav` keeps where it stood (`Nav`: the canvas and the corner). The object's stands in the canvas's corner
   as the project's does, up over the Options Bar's row its view keeps (untiled), not in the view's own pane below it. The adaptive
   modelling view always shows the house.
 
@@ -893,13 +893,13 @@ same over the processor's picture and the card's, shaded by a light over the fro
 - **Its menu** (right click), as the ViewCube's: Go Home; Zoom to Fit; Perspective and Parallel (the `perspective` command; the project's
   only); Orient to View, by kind (Floor Plans, Ceiling Plans, Elevations, Sections, 3D Views: the core's `orient::targets`), which runs
   `orient_to_view` (the view turned to look as the other does and, for a plan, a section or an elevation square to the axes, its section
-  box set round what that view shows) and glides there; the family's offers its own plans and elevations. View House or Navigation
+  box set round what that view shows) and glides there; the object's offers its own plans and elevations. View House or Navigation
   Triad (above). House Colors… opens a dialog
   with the roof's, the walls', the door's and the window's colour and Reset; Settings keeps them (`view_house` in `settings.json`).
 
 `Orbit::input` makes the house's widget over the view's before the triad's, so a click, a drag or a right click on it is its own; what it
-asks comes back in `Input::house`, `navigate` does the turns and the drags, and the view does the rest (`BimApp::house_asked`; the family's
-in `family_3d`). The adaptive modelling view takes its clicks and draws it, without the drag or the menu.
+asks comes back in `Input::house`, `navigate` does the turns and the drags, and the view does the rest (`BimApp::house_asked`; the object's
+in `object_3d`). The adaptive modelling view takes its clicks and draws it, without the drag or the menu.
 
 Floor goes into sketch mode at once, in a plan as in 3D, as Revit's does (`set_tool`); its sketch's ribbon has Walls' Outline
 (`walls_outline_panel`), which puts the outline the level's walls enclose, and its courtyards, in the sketch as lines to edit
@@ -930,8 +930,8 @@ card frame (`style::card`: 8 px corners, a hairline border and a soft shadow, st
 and Mono (`assets/fonts`, SIL OFL 1.1; built into the executable, so `NOTICE` names them with their versions and sha256 and every package
 carries it and both OFL.txt, as `copy_docs` in `packaging/env.sh`, `openarchistudio.wxs` and `portable.ps1` do: `tests/fonts.rs` checks), with
 `style::semibold` for titles and tabs (the body's face until the window has loaded it, a frame after `apply`). The semibold face is a
-family of its own, and egui does not fall back across families, so the fonts with the hanzi and the Hangul join every family in
-`style::families` (`lang::use_cjk_font`), whatever language the window speaks. `BimApp::show` paints the active view's ground (`backdrop`) under everything, then the app bar (Home, File, the
+object of its own, and egui does not fall back across objects, so the fonts with the hanzi and the Hangul join every object in
+`style::objects` (`lang::use_cjk_font`), whatever language the window speaks. `BimApp::show` paints the active view's ground (`backdrop`) under everything, then the app bar (Home, File, the
 Quick Access Toolbar and the title, light on dark, `style::on_app_bar`), and the ribbon, the Options Bar, the status bar and each docked
 palette stack as cards, so the gaps between them read as the view going on beneath. A drawn view (a plan, a section, the 3D view, a
 sheet) fills its pane from the top of the pane to its foot: its tabs float over its top left on a card of their own and the view control
@@ -991,8 +991,8 @@ The ribbon's panels (`ribbon.rs`). A panel's name, under its tools, is a button 
 wide for the window makes room from the right, on the last frame's widths (`ribbon::tab`, `ribbon::fits`): a panel hands its last tools
 over to its list (`ribbon::handed_over`: counted, not drawn), and when one tool left isn't room enough it folds to one button that lists
 them all, and the panel before it is asked; what still doesn't fit scrolls sideways. A panel drawn with `ribbon::yielding` is asked
-first and hands over all but its first tool at most (the family document's Model and Datum, whose last tools are greyed, not in
-OpenArchiStudio yet); one drawn with `ribbon::kept` is asked last, once every other has folded (the family document's Object Editor, Load
+first and hands over all but its first tool at most (the object document's Model and Datum, whose last tools are greyed, not in
+OpenArchiStudio yet); one drawn with `ribbon::kept` is asked last, once every other has folded (the object document's Object Editor, Load
 into Project). Once every panel has made what room it can, `ribbon::tab` asks no frame more. A tool that drops a list of choices down (Project
 Units, Schedules, Duplicate View...) goes through `ribbon::choices`, never `Popup::menu` on its own button: egui keeps one
 popup open, so a popup of a row's own closes the panel's list that holds the row, and with it itself. In a list the choices are a
@@ -1009,9 +1009,9 @@ only when Keyboard Shortcuts assigned it (`action_for_chord`), at once and with 
 and a letter typed after them is the length's too, so a length never becomes a sequence.
 Bindings are read from `Event::Key`'s `physical_key`, never from `Event::Text`, so `Ctrl+D` and `Ctrl+В` are the same key and the two letters work on a
 Russian layout; modifiers match exactly (`matches_exact`), so `Ctrl+Shift+D` never runs `Ctrl+D`. Ctrl+C, Ctrl+X and Ctrl+V stay the clipboard's
-everywhere, on a view too, because egui-winit turns them into Copy, Cut and Paste events rather than key events. The family document's keys come the same way,
-through `sequence_letters` (never while a text field has the keys), its two-letter actions are looked up in the same registry (`family_shortcut`), and its
-Ctrl chords (Save, Save As, Find, Undo, Redo) are the registry's too (`family_shortcut_action`). The registry's actions have stable ids
+everywhere, on a view too, because egui-winit turns them into Copy, Cut and Paste events rather than key events. The object document's keys come the same way,
+through `sequence_letters` (never while a text field has the keys), its two-letter actions are looked up in the same registry (`object_shortcut`), and its
+Ctrl chords (Save, Save As, Find, Undo, Redo) are the registry's too (`object_shortcut_action`). The registry's actions have stable ids
 (`cmd.move`, `ui.file.save_as`, `legacy.…`) and are saved in `settings.json` as `Settings::shortcuts` (`version`, `profile`, `bindings`), a full effective
 set, so a default the user deleted does not creep back. Controls: All, Assigned, Without keys and Changed; category and profile; Import (`bks`, `txt`, `json`, Revit XML),
 Export (`txt`/`json`), Help (Markdown) and Reset All. The text format is `action = binding`, one line per binding, `#` comments; the same parser reads the old
@@ -1051,7 +1051,7 @@ from what the project draws now (Start from the project's current settings), and
 edited in the same tabs: Overview (region, governing body, references, description, projection, default units), Line Weights, Sheets &
 Margins, Object Styles, and Dimensions & Annotations, with Save, Rename and Delete. The Ukrainian preset's Dimensions &
 Annotations tab shows its dimension type, `UA – Level Head` (`±0.000`), `UA – Spot Elevation` (`+3.600` in a frame),
-`UA – Section` (`1—1`), `UA – Elevation` (`А—А`), its `UA – 2.5` to `UA – 10.0` text types, its four annotation families and
+`UA – Section` (`1—1`), `UA – Elevation` (`А—А`), its `UA – 2.5` to `UA – 10.0` text types, its four annotation objects and
 `UA – Title Block` (ДСТУ form 3, 185 × 55 mm); the same tab edits the adopted type names and the title block in a copy. A banner says when the project's values differ from
 the standard and offers Save as my standard (a copy of the drawing) or Adopt the standard. Line Weights, Object Styles, and the Spot
 Elevation and Level Type Properties dialogs follow the same rule: under a built-in standard their fields are read-only and a
@@ -1159,22 +1159,22 @@ Tests and capture switches: `tests/sketch.rs`, `OPENARCHISTUDIO_ROOF_MULTI_DUMP`
 
 A spot elevation and a level draw their label in a type, chosen in the Type Selector: Edit Type in Properties (or the Project
 Browser) opens Spot Elevation Type Properties or Level Type Properties (`leveltypes.rs`). The dialogs set the label's units
-and places, its marker (`symbol`, `symbol_size`, a triangle, none, a rectangle or an annotation family) and its lettering, and
+and places, its marker (`symbol`, `symbol_size`, a triangle, none, a rectangle or an annotation object) and its lettering, and
 a level's `show_name`; a preview under them reads zero,
 `+3.6` and `-0.45` as the type will, with the project's signs. The signs themselves stay in Manage > Project Units.
 
 A section and an elevation draw their head in a type too, chosen in the Type Selector: Edit Type in Properties (or the
 Project Browser) opens Section Type Properties or Elevation Type Properties (`sectiontypes.rs`). The dialogs set the marks at
-a section's ends (`flag`, `tick`, `annotation_family`, `none`) or an elevation's mark (`circle_flag`, `arrow`,
-`annotation_family`, `none`), the heading's label and text offset, its numbering (`manual`/`auto`, Arabic or Cyrillic upper,
+a section's ends (`flag`, `tick`, `annotation_object`, `none`) or an elevation's mark (`circle_flag`, `arrow`,
+`annotation_object`, `none`), the heading's label and text offset, its numbering (`manual`/`auto`, Arabic or Cyrillic upper,
 prefix, suffix, separator and skipped letters) and its lettering; a preview shows the head. **Start Marker** and **End Marker**
-each open **Heading Family (Start Marker)** and **Parameter Links (Start Marker)**, or the **End Marker** pair, when
-`Annotation Family` is picked; otherwise those groups stay visible, greyed and untouchable. Elevation's **Marker** does the same
-for its one **Heading Family**. Every dialog puts **Heading Family** right after **Marker**, then **Parameter Links**; **Family
-Type** and **Family Offset** appear only once a family is chosen. A family puts an annotation in the head: each instance text
-parameter is given an owner value (`Title ← {name}`, `Mark ← {number}`, `Name ← {name}`, `Elevation ← {value}`). Whether that family's text stays
-horizontal when the mark turns is its own **Text Rotation** list in Family Category and Parameters: **Upright**, **Rotate with
-Family** (flips a half-turn back) or **Follow Family**. `{number}` is the view's **Number** in Properties, or the next free one
+each open **Heading Object (Start Marker)** and **Parameter Links (Start Marker)**, or the **End Marker** pair, when
+`Annotation Object` is picked; otherwise those groups stay visible, greyed and untouchable. Elevation's **Marker** does the same
+for its one **Heading Object**. Every dialog puts **Heading Object** right after **Marker**, then **Parameter Links**; **Object
+Type** and **Object Offset** appear only once an object is chosen. An object puts an annotation in the head: each instance text
+parameter is given an owner value (`Title ← {name}`, `Mark ← {number}`, `Name ← {name}`, `Elevation ← {value}`). Whether that object's text stays
+horizontal when the mark turns is its own **Text Rotation** list in Object Category and Parameters: **Upright**, **Rotate with
+Object** (flips a half-turn back) or **Follow Object**. `{number}` is the view's **Number** in Properties, or the next free one
 when the type's numbering is Automatic. `section` and `elevation` take the type and number, and `elements`/`modify` give and take both with the
 finished `heading_text`.
 
@@ -1280,7 +1280,7 @@ Other model creation/modification tools still use their supported plan/3D workfl
 ## Lengths in fields
 
 A dialog that fills a field from the model and reads every field back when OK or Apply is pressed (Type Properties, a room type's
-offsets, a stair type's rules, Edit Pattern, a view range, Reinforce, a project parameter's value, a family's type parameters)
+offsets, a stair type's rules, Edit Pattern, a view range, Reinforce, a project parameter's value, an object's type parameters)
 fills a length with `Units::field`, never `Units::length`. `length` is what drawings show, rounded (3 mm in metres is `0.00`), so
 a field left alone would be read back as 0. In mm, cm and m, `field` is `length` while that reads back as the value, else the
 value in mm with its unit (`3 mm`), which `Units::parse` reads. Inches and feet round to a sixteenth of an inch and a hundredth
@@ -1298,11 +1298,11 @@ Code that has a `Model` shows a length with `Model::length`, `Model::with_unit` 
 the places as `DimensionType::length` and `schedule::shown_to` do. Typed lengths are read exactly whatever places are shown.
 
 Type Properties additionally stages the raw value, initial text and edit state of native dimension fields, layer thicknesses,
-room offsets and family type lengths (`OriginalLength` in `properties.rs`). An untouched field keeps its raw value, even when
+room offsets and object variant lengths (`OriginalLength` in `properties.rs`). An untouched field keeps its raw value, even when
 imperial display rounds or the value is finer than the typed-input parser's 0.001 mm precision. An actual text edit uses that
 parser, including deliberately retyping the same rounded text. The snapshot travels with a reordered layer; Apply refreshes it.
 An unchanged Apply/OK skips the type command, so one Undo reaches the real edit. Validation and history still belong to the
-existing `type`, `family` and `type_parameter` commands. Instance/project-parameter change-only controls retain their existing
+existing `type`, `object` and `type_parameter` commands. Instance/project-parameter change-only controls retain their existing
 paths. Object Editor, the separate stair-rule table and other dialogs are outside this bounded staging repair.
 
 ## Units in values and signs
@@ -1314,7 +1314,7 @@ cubic units; Slope degrees or percent; Mass Density kg/m³ or lb/ft³; Time s, m
 its symbol. Every change is the `units` command's (`area`, `volume`, `slope`, `mass_density`, `time`, `speed`, `currency`), kept
 with the project, and undone as one step. The dialog also holds the user's **Show units in values** (on by default); Settings
 has no Units page. Signs are the project's, set in each Format dialog: **Show + for positive values**, **Show ± for zero**,
-**Sign after the number** and **Text by the sign**. A dimensional value in Properties, in a component's parameters and in Family Types then reads the number and its unit
+**Sign after the number** and **Text by the sign**. A dimensional value in Properties, in a component's parameters and in Object Variants then reads the number and its unit
 (`12.34 m²`, `3000 mm`, `30°`), and the field's name never carries the unit. A field still takes a value with or without it
 (`3000`, `3000 mm`, `3.00 m`, `12.5 m²`). `Show units` is the user's and lives in `settings.json` (`show_units`), never in the
 project, so saving and opening a project does not depend on it; signs are the project's. Each row's Format dialog has the
@@ -1388,12 +1388,12 @@ some extra work on save and open. Turn it off for plain JSON. Open reads either 
 With one ordinary door/window selected, the contextual Modify tools and its right-click menu offer **Pick New Host**.
 It is enabled in floor and ceiling plans for an unpinned, ungrouped opening in an ordinary straight wall, outside Edit Group.
 The user points at another drawn wall, sees the opening preview and distances, then clicks once to commit. A nearby stretch
-centre uses the existing origin-aware opening centre snap. The cursor places the family insertion point; the command's
+centre uses the existing origin-aware opening centre snap. The cursor places the object insertion point; the command's
 `offset` also permits exact millimetre placement of that point from scripts;
 after placement the existing temporary dimensions remain available. There is no new drag gesture or numeric preview editor.
 
 The target must share the source wall's level and base elevation. Sill, type, instance values, mark and interior/exterior-relative
-hand/facing settings are retained. A thicker wall reevaluates a family's Wall Thickness. Invalid fit or unsupported hosts show
+hand/facing settings are retained. A thicker wall reevaluates an object's Wall Thickness. Invalid fit or unsupported hosts show
 why and make no edit. Curved/slanted/profiled/curtain/grouped hosts are unsupported. Sections/elevations/3D show the action disabled; switch to
 a plan. Existing plan visibility/picking determines which wall can be targeted.
 
@@ -1402,7 +1402,7 @@ on a scratch session seeded from the checked snapshot; the live click runs it th
 operation. Escape keeps the original opening selected and changes nothing. Switching views or an intervening model edit
 cancels the pending pick. A successful click returns to Modify with the same element selected and adds one Undo step.
 `tests/rehost.rs` drives discovery, clicking, cancellation and stale previews; `tests/control.rs` exercises the connected
-command and invalidation of a pending user pick. Rehosting changes the model, not the family's definition or placement defaults.
+command and invalidation of a pending user pick. Rehosting changes the model, not the object's definition or placement defaults.
 
 ## Project templates
 

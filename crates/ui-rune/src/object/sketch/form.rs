@@ -153,7 +153,7 @@ pub struct FormSketch {
     /// Where the cursor is on the plane, snapped, and what it snapped to.
     pub hover: Option<P2>,
     pub found: Option<Found>,
-    /// What the sketch snaps to (`Family::sketch_targets`), and the draft's model and the type previewed it was found for (the model
+    /// What the sketch snaps to (`ObjectDefinition::sketch_targets`), and the draft's model and the type previewed it was found for (the model
     /// is kept, so its address is not another's, and an edit copies it rather than changing it under the key).
     pub targets: Option<(Arc<Model>, String, Targets)>,
     /// The form's GUID: its own when edited, a new one for a new form, so its lines can be named by a dimension before it is made.

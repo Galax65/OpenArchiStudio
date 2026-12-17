@@ -1,5 +1,5 @@
-//! What the {3D} view's thread makes (egui's `editor/lit3d.rs`, `staged_3d`): the family staged in a scratch project, each of its parts a
-//! family of its own, so the picture's tints colour each and its pick finds each (`Staged3::part`). The picture itself is the document's
+//! What the {3D} view's thread makes (egui's `editor/lit3d.rs`, `staged_3d`): the object staged in a scratch project, each of its parts a
+//! object of its own, so the picture's tints colour each and its pick finds each (`Staged3::part`). The picture itself is the document's
 //! `Orbit`'s, asked of the staged model. A form the type hides (or its Visibility Settings leave out of {3D} at the document's Detail Level)
 //! is drawn ghosted unless Preview Visibility is on, a void is drawn see-through while it is selected, and what Temporary Hide/Isolate hides
 //! is left out. The ghosts the plans and elevations draw (`ghosts`) are made here too, since they are the same rule.
@@ -24,7 +24,7 @@ use crate::worker::Cancelled;
 /// The material a selected void is drawn in: see-through, the selection's tint over it. The scratch project's own.
 const VOID: &str = "(selected void)";
 
-/// What to stage: the family `name` of `model` (the draft's) as the type `type_name` flexes it, `display` the way it is looked at, `void` the
+/// What to stage: the object `name` of `model` (the draft's) as the type `type_name` flexes it, `display` the way it is looked at, `void` the
 /// void selected (the one form, which is drawn only while it is).
 #[derive(Clone)]
 pub struct Request {
@@ -46,13 +46,13 @@ impl Request {
     }
 }
 
-/// The family's {3D} staged: the scratch model its picture is made of, which part each element is, the family as the type flexes it and
+/// The object's {3D} staged: the scratch model its picture is made of, which part each element is, the object as the type flexes it and
 /// what it takes up (what the marks over the picture are worked out from).
 pub struct Staged3 {
     pub model: Arc<Model>,
     pub part: BTreeMap<Id, Part>,
-    pub family: ObjectDefinition,
-    /// What the family takes up, its least and greatest corners.
+    pub object: ObjectDefinition,
+    /// What the object takes up, its least and greatest corners.
     pub extents: (P3, P3),
 }
 
@@ -89,16 +89,16 @@ pub fn make(request: Request, cancelled: Cancelled<'_>) -> Option<Result<Staged3
     if cancelled() { None } else { made }
 }
 
-/// The family staged; `Ok(None)` when a newer request cancelled it between two parts.
+/// The object staged; `Ok(None)` when a newer request cancelled it between two parts.
 fn stage(r: &Request, cancelled: Cancelled<'_>) -> Result<Option<Staged3>, String> {
-    let family = r.model.objects.get(r.name.as_str()).ok_or_else(|| format!("there is no family {}", r.name))?;
-    let values = family.values(&r.type_name, &BTreeMap::new())?;
-    let f = family.flexed(&values).map(Cow::into_owned).unwrap_or_else(|_| family.clone());
+    let object = r.model.objects.get(r.name.as_str()).ok_or_else(|| format!("there is no object {}", r.name))?;
+    let values = object.values(&r.type_name, &BTreeMap::new())?;
+    let f = object.flexed(&values).map(Cow::into_owned).unwrap_or_else(|_| object.clone());
     let by_view = fv::hidden_in(&f, &values, None, r.display.detail, 0.0);
     let shown = if r.display.preview { f.clone() } else { ghosted(&f, &values, &by_view).unwrap_or_else(|| f.clone()) };
     let shown = hide::without(&shown, |i| r.display.temp.form(&f, i)).unwrap_or(shown);
-    // The family placed once with its solids hidden (a door's or a window's opening still cuts its wall), and each solid form and
-    // nested instance beside it as a family of its own, where the family is.
+    // The object placed once with its solids hidden (a door's or a window's opening still cuts its wall), and each solid form and
+    // nested instance beside it as an object of its own, where the object is.
     let mut host = shown.clone();
     for form in host.forms.iter_mut().filter(|form| !form.void) {
         form.visible = Some(Expr::Number(0.0));
@@ -126,8 +126,8 @@ fn stage(r: &Request, cancelled: Cancelled<'_>) -> Result<Option<Staged3>, Strin
         .chain((0..shown.nested_instances.len()).filter(|k| !left_out(&shown.nested_instances[*k].visible, &values)).map(Part::Nested))
         .collect();
     s.model_mut().materials.insert(VOID.into(), Material { color: [40, 120, 230], transparency: 55, ..Default::default() });
-    // Every part's family goes into the library before the first is placed: the library is shared, and a command keeps the model it began
-    // with, so a family added after a placement copies all the families before it.
+    // Every part's object goes into the library before the first is placed: the library is shared, and a command keeps the model it began
+    // with, so an object added after a placement copies all the objects before it.
     let mut named = Vec::new();
     for (k, p) in parts.into_iter().enumerate() {
         let mut g = alone(&shown, p);
@@ -173,10 +173,10 @@ fn stage(r: &Request, cancelled: Cancelled<'_>) -> Result<Option<Staged3>, Strin
         scope_box: None,
     }));
     let extents = fv::extents(&f, &values);
-    Ok(Some(Staged3 { model: Arc::clone(&s.model), part, family: f, extents }))
+    Ok(Some(Staged3 { model: Arc::clone(&s.model), part, object: f, extents }))
 }
 
-/// Family `f` with only part `p` of it seen: a form alone with the voids that cut it (a void, made a see-through solid), a nested instance
+/// Object `f` with only part `p` of it seen: a form alone with the voids that cut it (a void, made a see-through solid), a nested instance
 /// alone.
 fn alone(f: &ObjectDefinition, p: Part) -> ObjectDefinition {
     let off = || Some(Expr::Number(0.0));
@@ -201,7 +201,7 @@ fn alone(f: &ObjectDefinition, p: Part) -> ObjectDefinition {
     g
 }
 
-/// A door's or a window's part made a generic family, its wall's thickness a parameter, so it stands as a component at the opening's frame
+/// A door's or a window's part made a generic object, its wall's thickness a parameter, so it stands as a component at the opening's frame
 /// beside the opening rather than a second opening in the wall.
 fn generic(g: &mut ObjectDefinition, values: &BTreeMap<String, Val>) {
     wall_parameter(g, values);
@@ -222,8 +222,8 @@ fn wall_parameter(g: &mut ObjectDefinition, values: &BTreeMap<String, Val>) -> O
     Some(())
 }
 
-/// The family as {3D} draws it while Preview Visibility is off: each solid form the type (its `values`) hides, or its Visibility Settings
-/// leave out of {3D} at the document's Detail Level (`by_view`), shown, in the ghost's material, as Revit's family editor greys a form
+/// The object as {3D} draws it while Preview Visibility is off: each solid form the type (its `values`) hides, or its Visibility Settings
+/// leave out of {3D} at the document's Detail Level (`by_view`), shown, in the ghost's material, as Revit's object editor greys a form
 /// hidden in a type so it can still be edited. A void stays as it builds: never seen, it cuts only where it is there. None when the type
 /// hides no form.
 pub fn ghosted(f: &ObjectDefinition, values: &BTreeMap<String, Val>, by_view: &[bool]) -> Option<ObjectDefinition> {
@@ -242,7 +242,7 @@ pub fn ghosted(f: &ObjectDefinition, values: &BTreeMap<String, Val>, by_view: &[
 
 /// The solid forms the type previewed (`values`) hides, and those the view's Visibility Settings leave out (`by_view`), alone: what a plan
 /// or an elevation draws halftone while Preview Visibility is off. Every other form, and each `hidden` for now, is left out. A door's or a
-/// window's is a generic family of its own, its wall's thickness a parameter, so it stands as a component beside the opening rather than a
+/// window's is a generic object of its own, its wall's thickness a parameter, so it stands as a component beside the opening rather than a
 /// second opening in the wall. None when nothing is hidden.
 pub fn ghosts(
     f: &ObjectDefinition,
@@ -266,7 +266,7 @@ pub fn ghosts(
         g.category = Category::Generic;
         g.operation = None;
     }
-    // Its symbols and nested instances are the family's, drawn as it draws them.
+    // Its symbols and nested instances are the object's, drawn as it draws them.
     g.symbols.clear();
     g.nested_instances.clear();
     Some(g)

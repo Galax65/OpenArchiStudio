@@ -1,7 +1,7 @@
 //! Which view the window shows, and what the Project Browser lists of the model. No toolkit here: what a kind of view is, whether
 //! the model still has it, how it is drawn and framed (a plan's, for now), its name, and the browser's tree in the groups egui's
 //! browser has (floor plans, ceiling plans, 3D views, elevations, sections, callouts, schedules, panel schedules, reinforcement
-//! details, sheets, the families' types, the linked models), kept to a tab (All, Views, Schedules, Sheets, Families) and to what a search
+//! details, sheets, the objects' types, the linked models), kept to a tab (All, Views, Schedules, Sheets, Objects) and to what a search
 //! with wildcards finds, and which views are picked together. The selection belongs to the model, so opening a view never touches it
 //! (`App::open_view`).
 
@@ -93,12 +93,12 @@ impl Tab {
             Tab::Views => "tab-views",
             Tab::Schedules => "tab-schedules",
             Tab::Sheets => "tab-sheets",
-            Tab::Objects => "tab-families",
+            Tab::Objects => "tab-objects",
         }
     }
 }
 
-/// What a press on a row does besides lighting it: a view opens; a type of a family opens Type Properties; a linked model is selected.
+/// What a press on a row does besides lighting it: a view opens; a type of an object opens Type Properties; a linked model is selected.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Pick {
     Open,
@@ -141,8 +141,8 @@ pub enum Target {
     Group(&'static str),
 }
 
-/// The Families group's label: it starts folded, being the longest.
-pub const FAMILIES: &str = msg!("Objects");
+/// The Objects group's label: it starts folded, being the longest.
+pub const OBJECTS: &str = msg!("Objects");
 /// The browser's groups of the framing library and the systems in the model.
 pub const FRAMING_RULES: &str = "Framing Rules";
 pub const FRAMING_SYSTEM_TYPES: &str = "Framing System Types";
@@ -171,8 +171,8 @@ impl Views {
     pub fn rebuild(&mut self, m: &Model, shown: ViewKind) {
         let (groups, title) = (tree(m), title(m, shown));
         if !self.seeded {
-            // The families are the longest list and start folded.
-            (self.seeded, self.folded) = (true, BTreeSet::from([FAMILIES]));
+            // The objects are the longest list and start folded.
+            (self.seeded, self.folded) = (true, BTreeSet::from([OBJECTS]));
         }
         let before = (self.picked.len(), self.anchor);
         self.picked.retain(|k| exists(m, *k));
@@ -452,7 +452,7 @@ fn sheets(m: &Model) -> Vec<Entry> {
     v.into_iter().map(|(id, label)| Entry::new(label, ViewKind::Sheet(id))).collect()
 }
 
-/// The types of the project's families (each category's), as rows `Wall: Generic - 200mm`, by category and name; a press on one opens
+/// The types of the project's objects (each category's), as rows `Wall: Generic - 200mm`, by category and name; a press on one opens
 /// its Type Properties. The framing types and Framing System types have groups of their own.
 fn types(m: &Model) -> Vec<Entry> {
     let mut rows: Vec<(String, String, String)> = typeprops::all(m)
@@ -514,7 +514,7 @@ fn links(m: &Model) -> Vec<Entry> {
         .collect()
 }
 
-/// Everything the browser lists. The floor plans, ceiling plans, 3D views, schedules and families are always there; the other groups
+/// Everything the browser lists. The floor plans, ceiling plans, 3D views, schedules and objects are always there; the other groups
 /// only when the project has something in them.
 pub fn tree(m: &Model) -> Vec<Group> {
     let mut schedules: Vec<Entry> =
@@ -533,11 +533,11 @@ pub fn tree(m: &Model) -> Vec<Group> {
         (msg!("Sheets (all)"), Tab::Sheets, sheets(m)),
         (FRAMING_RULES, Tab::Objects, type_rows(m, "framing")),
         (FRAMING_SYSTEM_TYPES, Tab::Objects, type_rows(m, "framingsystem")),
-        (FAMILIES, Tab::Objects, types(m)),
+        (OBJECTS, Tab::Objects, types(m)),
         (FRAMING_SYSTEMS, Tab::All, systems(m)),
         (msg!("Linked Models"), Tab::All, links(m)),
     ];
-    let kept = ["Floor Plans", "Ceiling Plans", "3D Views", "Schedules/Quantities (all)", FAMILIES, FRAMING_SYSTEM_TYPES];
+    let kept = ["Floor Plans", "Ceiling Plans", "3D Views", "Schedules/Quantities (all)", OBJECTS, FRAMING_SYSTEM_TYPES];
     always
         .into_iter()
         .filter(|(label, _, entries)| kept.contains(label) || !entries.is_empty())

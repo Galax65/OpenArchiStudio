@@ -1,6 +1,6 @@
-//! The family dialogs as data, with no window: opened on a document of an `App`, a button pressed, a box typed in, and what they made read
-//! from the commands' effect on the draft (the project's family is never touched). Replays the intent of egui's `family_types_dialog`,
-//! `family_formulas` and `family_category_dialog`.
+//! The object dialogs as data, with no window: opened on a document of an `App`, a button pressed, a box typed in, and what they made read
+//! from the commands' effect on the draft (the project's object is never touched). Replays the intent of egui's `object_types_dialog`,
+//! `object_formulas` and `object_category_dialog`.
 
 use openarchistudio_core::object::{
     CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Expr, Group, ObjectDefinition, PlaneRef, Under, Visibility,
@@ -19,25 +19,25 @@ const BOX: &str = r#"{"name": "Box", "category": "furniture", "parameters": [{"n
 const LEFT: &str = "11111111-1111-4111-8111-000000000001";
 const RIGHT: &str = "11111111-1111-4111-8111-000000000002";
 
-/// A box family with its Width labelling a dimension between two planes: Small 600, Large 1400.
+/// A box object with its Width labelling a dimension between two planes: Small 600, Large 1400.
 fn labelled() -> String {
     format!(
         r#"{{"name": "Frame", "category": "generic", "parameters": [{{"name": "Width", "value": 1000}}], "types": {{"Small": {{"Width": 600}}, "Large": {{"Width": 1400}}}}, "ref_planes": [{{"guid": "{LEFT}", "name": "Left", "start": [-500, -2000, 0], "end": [-500, 2000, 0], "up": [0, 0, 1]}}, {{"guid": "{RIGHT}", "name": "Right", "start": [500, -2000, 0], "end": [500, 2000, 0], "up": [0, 0, 1]}}], "forms": [{{"profile": [[-100, 0], [100, 0], [100, 50], [-100, 50]], "from": -400, "to": 400}}], "dimensions": [{{"refs": [{{"plane": "{LEFT}"}}, {{"plane": "{RIGHT}"}}], "at": [0, -700, 0], "label": "Width"}}]}}"#
     )
 }
 
-/// The sample project with `family` loaded, and its document open.
-fn with(family: &str, name: &str) -> App {
+/// The sample project with `object` loaded, and its document open.
+fn with(object: &str, name: &str) -> App {
     let mut app = App::sample();
-    let definition: serde_json::Value = serde_json::from_str(family).expect("a family as JSON");
+    let definition: serde_json::Value = serde_json::from_str(object).expect("an object as JSON");
     let loaded = app.session.execute("object", &definition);
     assert!(loaded.is_ok(), "{loaded:?}");
-    assert!(app.edit_family(name), "{:?}", app.message);
+    assert!(app.edit_object(name), "{:?}", app.message);
     app
 }
 
 fn open(app: &mut App, kind: Kind) {
-    assert!(app.open_family_dialog(kind), "{:?}", app.message);
+    assert!(app.open_object_dialog(kind), "{:?}", app.message);
 }
 
 fn dialog(app: &App) -> &dyn Discipline {
@@ -118,7 +118,7 @@ fn the_kinds_have_a_name_and_each_opens_on_a_document() {
     }
     // With no document shown there is nothing to open one on.
     app.show_project();
-    assert!(!app.open_family_dialog(Kind::Types) && !app.object_dialog_open());
+    assert!(!app.open_object_dialog(Kind::Types) && !app.object_dialog_open());
 }
 
 #[test]
@@ -134,16 +134,16 @@ fn a_value_typed_for_a_type_is_the_types_own_and_ok_is_one_undo_step() {
     assert!(!f.types["A"].contains_key("Depth"), "the type shown's own value, not the others'");
     assert!(app.object_undo());
     assert!(!draft(&app).types["B"].contains_key("Depth"), "one step took it back");
-    // Another type, blank: the family's value again.
+    // Another type, blank: the object's value again.
     open(&mut app, Kind::Types);
     app.object_dialog_choose(0, 1);
     type_into(&mut app, "Parameter Value Width", "");
     assert!(!press(&mut app, "ok", 0));
-    assert!(!draft(&app).types["B"].contains_key("Width"), "blank: the type goes by the family's");
+    assert!(!draft(&app).types["B"].contains_key("Width"), "blank: the type goes by the object's");
 }
 
 #[test]
-fn an_instance_parameter_is_marked_default_and_its_value_is_the_familys() {
+fn an_instance_parameter_is_marked_default_and_its_value_is_the_objects() {
     let mut app = with(CABINET, "Cabinet");
     open(&mut app, Kind::Types);
     assert!(has_text(&app, "Note (default)") && has_text(&app, "Width") && !has_text(&app, "Width (default)"));
@@ -163,9 +163,9 @@ fn a_row_a_formula_drives_shows_what_it_comes_to_and_a_good_formula_is_taken_a_b
     assert!(press(&mut app, "apply", 0));
     assert_eq!(draft(&app).parameters[place(&app, "Depth")].formula.as_deref(), Some("Width * 0.5"));
     assert!(!has_field(&app, "Parameter Value Depth") && has_text(&app, "500"), "driven now");
-    // A name the family hasn't: OK is refused, the dialog stays and says why, the draft is as it was.
+    // A name the object hasn't: OK is refused, the dialog stays and says why, the draft is as it was.
     type_into(&mut app, "Parameter Formula Depth", "Nope + 1");
-    assert!(press(&mut app, "ok", 0), "refused: Family Types stays open");
+    assert!(press(&mut app, "ok", 0), "refused: Object Types stays open");
     assert!(error(&app).contains("Nope"), "{}", error(&app));
     assert_eq!(draft(&app).parameters[place(&app, "Depth")].formula.as_deref(), Some("Width * 0.5"));
     // Cancel goes back to what Apply kept.
@@ -244,7 +244,7 @@ fn new_rename_and_delete_type_and_the_last_type_stays_and_cancel_puts_every_type
 }
 
 #[test]
-fn cancel_puts_back_what_family_types_began_with() {
+fn cancel_puts_back_what_object_types_began_with() {
     let mut app = with(CABINET, "Cabinet");
     let was = draft(&app);
     open(&mut app, Kind::Types);
@@ -316,7 +316,7 @@ fn new_edit_and_delete_parameter_and_a_parameter_in_use_is_not_deleted() {
 }
 
 #[test]
-fn a_parameter_goes_under_a_heading_of_the_familys_own_listed_after_revits_groups() {
+fn a_parameter_goes_under_a_heading_of_the_objects_own_listed_after_revits_groups() {
     let mut app = with(CABINET, "Cabinet");
     open(&mut app, Kind::Types);
     press(&mut app, "new_param", 0);
@@ -332,7 +332,7 @@ fn a_parameter_goes_under_a_heading_of_the_familys_own_listed_after_revits_group
             _ => None,
         })
         .collect();
-    assert_eq!(heads.last().map(String::as_str), Some("- Finishes"), "after the groups of Revit's the family uses");
+    assert_eq!(heads.last().map(String::as_str), Some("- Finishes"), "after the groups of Revit's the object uses");
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn a_parameter_whose_kind_changes_starts_again_from_the_new_kinds_value() {
 }
 
 #[test]
-fn move_up_and_sort_order_a_groups_rows_and_the_family_keeps_the_order() {
+fn move_up_and_sort_order_a_groups_rows_and_the_object_keeps_the_order() {
     let mut app = with(CABINET, "Cabinet");
     open(&mut app, Kind::Types);
     let at = place(&app, "Depth");
@@ -409,7 +409,7 @@ fn a_value_the_types_dimensions_cant_hold_is_refused_in_the_dialog_and_the_draft
 }
 
 #[test]
-fn every_option_round_trips_through_family_category_and_parameters_as_one_step() {
+fn every_option_round_trips_through_object_category_and_parameters_as_one_step() {
     let mut app = with(BOX, "Box");
     open(&mut app, Kind::Category);
     assert_eq!(checks(&app, "always_vertical"), [(0, true, true)], "Revit's default");
@@ -483,7 +483,7 @@ fn enable_cutting_in_views_is_by_category_unless_said() {
     assert_eq!(checks(&app, "by_category"), [(0, true, true)]);
     assert_eq!(checks(&app, "cut_in_views"), [(0, false, false)], "the category's rule shown (furniture: sections don't cut it), greyed");
     press(&mut app, "by_category", 0);
-    assert_eq!(checks(&app, "cut_in_views"), [(0, false, true)], "the family's own now, as the rule was");
+    assert_eq!(checks(&app, "cut_in_views"), [(0, false, true)], "the object's own now, as the rule was");
     press(&mut app, "cut_in_views", 0);
     assert!(!press(&mut app, "ok", 0));
     assert_eq!(draft(&app).cut_in_views, Some(true));
@@ -512,7 +512,7 @@ fn the_category_list_filters_a_door_shows_operation_and_refuses_work_plane_based
     assert!(ops.len() > 2);
     assert!(!press(&mut app, "cancel", 0));
     assert_eq!(draft(&app).category, Category::Furniture, "Cancel changes nothing");
-    // Casework: a category the family may take.
+    // Casework: a category the object may take.
     open(&mut app, Kind::Category);
     type_into(&mut app, "Filter", "case");
     app.object_dialog_choose(0, 0);
@@ -521,14 +521,14 @@ fn the_category_list_filters_a_door_shows_operation_and_refuses_work_plane_based
 }
 
 #[test]
-fn the_family_can_be_renamed_in_its_category_dialog_and_the_project_is_untouched() {
+fn the_object_can_be_renamed_in_its_category_dialog_and_the_project_is_untouched() {
     let mut app = with(BOX, "Box");
     let project = app.session.model.objects.get("Box").cloned();
     open(&mut app, Kind::Category);
     type_into(&mut app, "Object name", "Crate");
     assert!(!press(&mut app, "ok", 0), "{}", error(&app));
     assert_eq!(app.objects.active_doc().map(|d| d.name()).as_deref(), Some("Crate"));
-    assert_eq!(app.session.model.objects.get("Box").cloned(), project, "the project's family is the project's until it is loaded");
+    assert_eq!(app.session.model.objects.get("Box").cloned(), project, "the project's object is the project's until it is loaded");
     assert!(!app.session.model.objects.contains_key("Crate"));
 }
 
@@ -551,16 +551,16 @@ fn foot_on(app: &App, action: &str) -> bool {
 fn a_dialog_that_needs_a_selection_says_why_it_cannot_open_without_one() {
     let mut app = with(CABINET, "Cabinet");
     for kind in [Kind::Visibility, Kind::Filter, Kind::Ids] {
-        assert!(!app.open_family_dialog(kind) && !app.object_dialog_open(), "{kind:?}");
+        assert!(!app.open_object_dialog(kind) && !app.object_dialog_open(), "{kind:?}");
         assert!(app.message.as_deref().is_some_and(|m| m.starts_with("Select")), "{kind:?}: {:?}", app.message);
         app.message = None;
     }
     // Two forms are not one form: Visibility Settings is of one.
     select(&mut app, &[Picked::Form(0), Picked::Plane(CENTER_FRONT_BACK)]);
-    assert!(!app.open_family_dialog(Kind::Visibility));
+    assert!(!app.open_object_dialog(Kind::Visibility));
     // Select by ID, Work Plane and Purge Unused need none.
     for kind in [Kind::ById, Kind::WorkPlane, Kind::Purge] {
-        assert!(app.open_family_dialog(kind), "{kind:?}: {:?}", app.message);
+        assert!(app.open_object_dialog(kind), "{kind:?}: {:?}", app.message);
         assert!(!press(&mut app, "cancel", 0));
     }
 }
@@ -657,9 +657,9 @@ fn purge_unused_offers_what_nothing_uses_unticked_and_takes_it_out_as_one_step()
     press(&mut app, "parameter", 0);
     assert!(!press(&mut app, "ok", 0), "{}", error(&app));
     assert!(!names(&draft(&app)).contains(&"Spare") && names(&draft(&app)).contains(&"Depth"));
-    assert!(app.session.model.objects["Shelf"].parameters.iter().any(|p| p.name == "Spare"), "the project's family, not yet");
+    assert!(app.session.model.objects["Shelf"].parameters.iter().any(|p| p.name == "Spare"), "the project's object, not yet");
     assert!(app.object_undo());
-    assert!(names(&draft(&app)).contains(&"Spare"), "back with the family's Undo");
+    assert!(names(&draft(&app)).contains(&"Spare"), "back with the object's Undo");
     // Nothing ticked, nothing taken out.
     open(&mut app, Kind::Purge);
     assert!(!press(&mut app, "ok", 0));
@@ -667,7 +667,7 @@ fn purge_unused_offers_what_nothing_uses_unticked_and_takes_it_out_as_one_step()
 }
 
 #[test]
-fn purge_unused_in_a_family_with_nothing_unused_says_so() {
+fn purge_unused_in_an_object_with_nothing_unused_says_so() {
     let mut app = with(&SHELF.replace(r#", {"name": "Spare", "value": 7}"#, ""), "Shelf");
     open(&mut app, Kind::Purge);
     assert!(has_text(&app, "All parts of this object are in use."));

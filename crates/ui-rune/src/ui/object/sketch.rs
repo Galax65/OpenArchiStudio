@@ -1,4 +1,4 @@
-//! Sketch mode in the family window (slice 8): the bars while a form is sketched (Mode with Finish and Cancel Edit Mode and the parts of the
+//! Sketch mode in the object window (slice 8): the bars while a form is sketched (Mode with Finish and Cancel Edit Mode and the parts of the
 //! form, Draw with the core's shapes, Modify, Dimension, the Options Bar), and the canvas, which is the document's own canvas (a plan, an
 //! elevation or {3D}) with its pointer taken over: the sketch's lines, the shape being drawn, the snap's marker and what is picked, laid
 //! over the picture. Create's buttons (Extrusion, Blend, Revolve, Sweep, Swept Blend and their void forms) and Edit are the ribbon's. A
@@ -86,26 +86,26 @@ fn field(sk: &FormSketch, which: SketchField, name: &str, th: &Theme, kit: &Kit)
         input = input.on_submit(|s: &mut App, _: &mut Tx| s.object_sketch_depth());
     }
     row()
-        .key(format!("family-sketch-field-{which:?}").to_lowercase())
+        .key(format!("object-sketch-field-{which:?}").to_lowercase())
         .gap(4.0)
         .center_y()
-        .child(label(format!("family-sketch-field-{which:?}-label").to_lowercase(), name, th))
+        .child(label(format!("object-sketch-field-{which:?}-label").to_lowercase(), name, th))
         .child(input.build(kit))
 }
 
 /// The bars while a form is sketched.
 fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
-    let mut mode = bar("family-sketch-mode", th)
-        .child(text(t(sk.title()).to_string()).key("family-sketch-title").font(type_::LABEL).color(th.text))
-        .child(button("family-sketch-finish".into(), t("Finish Edit Mode").to_string(), false, th, |s: &mut App, _: &mut Tx| {
+    let mut mode = bar("object-sketch-mode", th)
+        .child(text(t(sk.title()).to_string()).key("object-sketch-title").font(type_::LABEL).color(th.text))
+        .child(button("object-sketch-finish".into(), t("Finish Edit Mode").to_string(), false, th, |s: &mut App, _: &mut Tx| {
             s.object_finish_sketch();
         }))
-        .child(button("family-sketch-cancel".into(), t("Cancel Edit Mode").to_string(), false, th, |s: &mut App, _: &mut Tx| {
+        .child(button("object-sketch-cancel".into(), t("Cancel Edit Mode").to_string(), false, th, |s: &mut App, _: &mut Tx| {
             s.object_cancel_sketch();
         }));
     // The form's parts: a Blend's base and top, a sweep's path and profiles.
     let part = |key: &str, name: &str, p: Part, on: bool| {
-        button(format!("family-sketch-part-{key}"), t(name).to_string(), on, th, move |s: &mut App, _: &mut Tx| {
+        button(format!("object-sketch-part-{key}"), t(name).to_string(), on, th, move |s: &mut App, _: &mut Tx| {
             s.object_sketch_part(p);
         })
     };
@@ -116,7 +116,7 @@ fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
         }
         FormKind::Sweep | FormKind::SweptBlend => {
             mode = mode.child(part("path", "Sketch Path", Part::Main, sk.part == Part::Main)).child(button(
-                "family-sketch-pick-path".into(),
+                "object-sketch-pick-path".into(),
                 t("Pick Path").to_string(),
                 false,
                 th,
@@ -137,22 +137,22 @@ fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
     }
     if matches!(sk.kind, FormKind::Blend | FormKind::SweptBlend) {
         mode = mode
-            .child(button("family-sketch-twist-left".into(), t("Twist Left").to_string(), false, th, |s: &mut App, _: &mut Tx| {
+            .child(button("object-sketch-twist-left".into(), t("Twist Left").to_string(), false, th, |s: &mut App, _: &mut Tx| {
                 s.object_sketch_twist(1);
             }))
-            .child(button("family-sketch-twist-right".into(), t("Twist Right").to_string(), false, th, |s: &mut App, _: &mut Tx| {
+            .child(button("object-sketch-twist-right".into(), t("Twist Right").to_string(), false, th, |s: &mut App, _: &mut Tx| {
                 s.object_sketch_twist(-1);
             }))
-            .child(note("family-sketch-twist", tf("Twist: {}", &[&sk.twist.to_string()]), th));
+            .child(note("object-sketch-twist", tf("Twist: {}", &[&sk.twist.to_string()]), th));
     }
     // Draw: Boundary Line or Axis Line over the shapes the form's sketch takes, Pick Lines among them.
-    let mut draw = bar("family-sketch-draw", th);
-    draw = draw.child(button("family-sketch-boundary".into(), t("Boundary Line").to_string(), !sk.axis_tool && sk.tool.is_some(), th, {
+    let mut draw = bar("object-sketch-draw", th);
+    draw = draw.child(button("object-sketch-boundary".into(), t("Boundary Line").to_string(), !sk.axis_tool && sk.tool.is_some(), th, {
         let tool = sk.tool.or(Some(Draw::Line));
         move |s: &mut App, _: &mut Tx| s.object_sketch_tool(tool, false)
     }));
     if sk.kind == FormKind::Revolve && sk.part == Part::Main {
-        draw = draw.child(button("family-sketch-axis".into(), t("Axis Line").to_string(), sk.axis_tool, th, |s: &mut App, _: &mut Tx| {
+        draw = draw.child(button("object-sketch-axis".into(), t("Axis Line").to_string(), sk.axis_tool, th, |s: &mut App, _: &mut Tx| {
             s.object_sketch_tool(Some(Draw::Line), true);
         }));
     }
@@ -162,7 +162,7 @@ fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
         let on = sk.tool == Some(shape) && sk.dimensioning.is_none();
         let axis = sk.axis_tool;
         draw = draw.child(button(
-            format!("family-sketch-shape-{shape:?}").to_lowercase(),
+            format!("object-sketch-shape-{shape:?}").to_lowercase(),
             t(shape.label()).to_string(),
             on,
             th,
@@ -170,15 +170,15 @@ fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
         ));
     }
     // Modify and the Dimension tools.
-    let mut modify = bar("family-sketch-modify", th);
+    let mut modify = bar("object-sketch-modify", th);
     modify = modify.child(button(
-        "family-sketch-modify-tool".into(),
+        "object-sketch-modify-tool".into(),
         t("Modify").to_string(),
         sk.tool.is_none() && sk.dimensioning.is_none(),
         th,
         |s: &mut App, _: &mut Tx| s.object_sketch_tool(None, false),
     ));
-    modify = modify.child(button("family-sketch-delete".into(), t("Delete").to_string(), false, th, |s: &mut App, _: &mut Tx| {
+    modify = modify.child(button("object-sketch-delete".into(), t("Delete").to_string(), false, th, |s: &mut App, _: &mut Tx| {
         s.object_sketch_delete();
     }));
     for (key, name, kind) in [
@@ -188,15 +188,15 @@ fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
     ] {
         let on = sk.dimensioning.is_some_and(|d| d.kind == kind);
         modify =
-            modify.child(button(format!("family-sketch-dimension-{key}"), t(name).to_string(), on, th, move |s: &mut App, _: &mut Tx| {
+            modify.child(button(format!("object-sketch-dimension-{key}"), t(name).to_string(), on, th, move |s: &mut App, _: &mut Tx| {
                 s.object_sketch_dimension(kind);
             }));
     }
     if !sk.dims.is_empty() {
-        modify = modify.child(note("family-sketch-dimensions", tf("Dimensions: {}", &[&sk.dims.len().to_string()]), th));
+        modify = modify.child(note("object-sketch-dimensions", tf("Dimensions: {}", &[&sk.dims.len().to_string()]), th));
     }
     // The Options Bar: Depth, Chain, a polygon's sides, a fixed radius, Offset; and what is asked next.
-    let mut options = bar("family-sketch-options", th);
+    let mut options = bar("object-sketch-options", th);
     if matches!(sk.kind, FormKind::Extrusion | FormKind::Blend) {
         options = options.child(field(sk, SketchField::Depth, "Depth", th, kit));
     }
@@ -232,7 +232,7 @@ fn sketching(sk: &FormSketch, th: &Theme, kit: &Kit) -> Vec<El> {
     }
     options = options
         .child(el().grow(1.0))
-        .child(text(t(prompt(sk)).to_string()).key("family-sketch-prompt").font(type_::LABEL).color(th.text_secondary).truncate());
+        .child(text(t(prompt(sk)).to_string()).key("object-sketch-prompt").font(type_::LABEL).color(th.text_secondary).truncate());
     vec![mode, draw, modify, options]
 }
 
@@ -262,15 +262,15 @@ fn square(c: [f32; 2], half: f32) -> Vec<[f32; 2]> {
 /// What the sketch lays over the picture: `at` puts a point of a plane (the plane's frame, the point in its own axes) on the canvas, `reach`
 /// is how far a click reaches in the plane's millimetres.
 fn overlay(doc: &ObjectDoc, pal: &Palette, at: &dyn Fn(&Frame, P2) -> Option<[f32; 2]>, reach: f64) -> Shape {
-    let (Some(s), Some(family)) = (doc.sketch.form.as_ref(), doc.object_definition()) else { return Shape::new() };
+    let (Some(s), Some(object)) = (doc.sketch.form.as_ref(), doc.object_definition()) else { return Shape::new() };
     let values = doc.sketch_values();
-    let Some(frame) = s.frame(family, &values) else { return Shape::new() };
+    let Some(frame) = s.frame(object, &values) else { return Shape::new() };
     let line = |f: &Frame, pts: &[P2]| -> Vec<[f32; 2]> { pts.iter().filter_map(|q| at(f, *q)).collect() };
     let stroke = |shape: Shape, pts: Vec<[f32; 2]>, width: f32, color: Color| {
         if pts.len() >= 2 { shape.stroke_with(pts, false, width, LineCap::Round, color) } else { shape }
     };
     let mut shape = Shape::new();
-    for (f, polys) in s.other_parts(family, &values) {
+    for (f, polys) in s.other_parts(object, &values) {
         for poly in polys {
             shape = stroke(shape, line(&f, &poly), 1.5, ghost_ink());
         }
@@ -363,7 +363,7 @@ pub fn view(doc: &ObjectDoc, th: &Theme) -> El {
                     }
                 }
             })
-            .child(layer("family-sketch-lines", shape));
+            .child(layer("object-sketch-lines", shape));
     }
     let shape = match doc.views.current() {
         Some(made) => overlay(
@@ -396,7 +396,7 @@ pub fn view(doc: &ObjectDoc, th: &Theme) -> El {
                 (_, Phase::Up) => s.object_sketch_release(from, to, tx.mods().shift),
             }
         })
-        .child(layer("family-sketch-lines", shape))
+        .child(layer("object-sketch-lines", shape))
 }
 
 #[cfg(test)]

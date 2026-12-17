@@ -1,4 +1,4 @@
-//! Handles with no window: egui's `family_shape_handles`, `family_handle_params`, `family_handles_3d` and `family_pivots` replayed on a
+//! Handles with no window: egui's `object_shape_handles`, `object_handle_params`, `object_handles_3d` and `object_pivots` replayed on a
 //! document. Which handles an L-shaped form has and how each drags (`drive`), an edge offset and refused (`edge_to`), an End dragged in {3D}
 //! through `hold`, `move_held` and `finish_held` as one step, and a pivot pinned, tied to a parameter and swung by its grip.
 
@@ -58,8 +58,8 @@ fn ell() -> ObjectDoc {
     )
 }
 
-fn family(doc: &ObjectDoc) -> &ObjectDefinition {
-    doc.object_definition().expect("the family")
+fn object(doc: &ObjectDoc) -> &ObjectDefinition {
+    doc.object_definition().expect("the object")
 }
 
 /// Form `i`'s lines' ends as numbers (a formula infinite).
@@ -85,11 +85,11 @@ fn near(a: [f64; 4], b: [f64; 4]) -> bool {
 #[test]
 fn a_locked_edge_has_no_handle_a_labelled_one_drags_its_label_and_a_free_one_moves_alone() {
     let doc = ell();
-    let f = family(&doc);
+    let f = object(&doc);
     assert_eq!(drive(f, "T", 0, Target::Edge(5, P2(-1.0, 0.0))), Drive::Hidden, "the west side is locked to West");
     assert_eq!(drive(f, "T", 0, Target::Edge(1, P2(1.0, 0.0))), Drive::Param(vec!["Len".to_string()]), "the east side's place is Len's");
     assert_eq!(drive(f, "T", 0, Target::Edge(2, P2(0.0, 1.0))), Drive::Free);
-    // An End that is a number is free; the family has no type to set a parameter of, where it has none.
+    // An End that is a number is free; the object has no type to set a parameter of, where it has none.
     assert_eq!(drive(f, "T", 0, Target::End(true)), Drive::Free);
     assert!(matches!(drive(f, "Nowhere", 0, Target::Edge(1, P2(1.0, 0.0))), Drive::Refused(_)));
 }
@@ -97,7 +97,7 @@ fn a_locked_edge_has_no_handle_a_labelled_one_drags_its_label_and_a_free_one_mov
 #[test]
 fn an_edge_offset_moves_its_neighbours_with_it_and_a_drag_that_leaves_no_profile_is_refused() {
     let doc = ell();
-    let f = family(&doc);
+    let f = object(&doc);
     let values = f.values("T", &BTreeMap::new()).expect("values");
     let shown = f.flexed(&values).expect("flexed").into_owned();
     // The notch's floor (y 500) up 200: the east side runs to 700, the notch's wall starts there.
@@ -115,32 +115,32 @@ fn an_edge_offset_moves_its_neighbours_with_it_and_a_drag_that_leaves_no_profile
 #[test]
 fn a_form_selected_has_handles_in_3d_on_its_free_sides_and_both_ends_and_an_end_drags_as_one_step() {
     let mut doc = ell();
-    let values = family(&doc).values("T", &BTreeMap::new()).expect("values");
-    let all = h3d::handles_3d(family(&doc), "T", &values, 0);
+    let values = object(&doc).values("T", &BTreeMap::new()).expect("values");
+    let all = h3d::handles_3d(object(&doc), "T", &values, 0);
     assert_eq!(all.len(), 7, "five sides (the west is locked) and the two ends");
     let end = all.iter().find(|h| h.grab == h3d::Grab::End(true)).expect("the End");
     let start = all.iter().find(|h| h.grab == h3d::Grab::End(false)).expect("the Start");
     assert_eq!((end.way, start.way), ([0.0, 0.0, 1.0], [0.0, 0.0, -1.0]));
     assert!((end.at[2] - 300.0).abs() < 1e-9 && start.at[2].abs() < 1e-9);
-    assert!(h3d::handles_3d(family(&doc), "T", &values, 7).is_empty(), "no such form");
+    assert!(h3d::handles_3d(object(&doc), "T", &values, 7).is_empty(), "no such form");
     // The End held, taken 100 mm up its arrow, written once it is let go: one step.
     doc.selection.apply(&[Picked::Form(0)], How::Replace);
     let held = Held::new(What::End(true), [0.0, 0.0, 1.0], 0, v(0.0, 0.0), None, v(1.0, 0.0));
     doc.hold(held, None, None, 10.0).expect("held");
     assert!(doc.move_held(100.0).is_none());
     assert_eq!(doc.handles.held.as_ref().map(|h| h.d), Some(100.0));
-    assert_eq!(family(&doc).forms[0].to, Expr::Number(300.0), "nothing is written while the hand moves");
+    assert_eq!(object(&doc).forms[0].to, Expr::Number(300.0), "nothing is written while the hand moves");
     assert_eq!(doc.finish_held(None).expect("let go"), None);
-    assert_eq!(family(&doc).forms[0].to, Expr::Number(400.0));
+    assert_eq!(object(&doc).forms[0].to, Expr::Number(400.0));
     assert!(doc.handles.held.is_none());
     assert!(doc.undo());
-    assert_eq!(family(&doc).forms[0].to, Expr::Number(300.0));
+    assert_eq!(object(&doc).forms[0].to, Expr::Number(300.0));
     // A refused handle is held doing nothing, saying why, and writes nothing.
     let held = Held::new(What::End(true), [0.0, 0.0, 1.0], 0, v(0.0, 0.0), None, v(1.0, 0.0));
     assert_eq!(doc.hold(held, None, Some("locked"), 10.0), Err("locked".to_string()));
     assert!(doc.move_held(50.0).is_none());
     assert_eq!(doc.finish_held(None), Ok(None));
-    assert_eq!(family(&doc).forms[0].to, Expr::Number(300.0));
+    assert_eq!(object(&doc).forms[0].to, Expr::Number(300.0));
     // Given up, it is gone and nothing was written.
     let held = Held::new(What::End(false), [0.0, 0.0, -1.0], 0, v(0.0, 0.0), None, v(1.0, 0.0));
     doc.hold(held, None, None, 10.0).expect("held");
@@ -150,7 +150,7 @@ fn a_form_selected_has_handles_in_3d_on_its_free_sides_and_both_ends_and_an_end_
 #[test]
 fn a_parameter_drag_let_go_after_a_refused_frame_writes_nothing_not_a_plain_edit_of_the_frame_before() {
     let mut doc = ell();
-    let before = ends(family(&doc), 0);
+    let before = ends(object(&doc), 0);
     doc.selection.apply(&[Picked::Form(0)], How::Replace);
     // The east side, whose place is Len's, held to drag the label.
     let edge = shape::ShapeHandle {
@@ -170,7 +170,7 @@ fn a_parameter_drag_let_go_after_a_refused_frame_writes_nothing_not_a_plain_edit
     }
     assert_eq!(doc.finish_held(None), Ok(None), "no plain edit of 100 mm in its place");
     assert!(doc.handles.held.is_none());
-    assert_eq!(ends(family(&doc), 0), before, "the draft is as it was");
+    assert_eq!(ends(object(&doc), 0), before, "the draft is as it was");
 }
 
 /// A door's swing waiting for its pivot: Hinge, a plane square to x at -450; a reference line from (-450, 0) along x, 900 long; Swing Angle
@@ -187,7 +187,7 @@ fn swing() -> ObjectDoc {
 }
 
 fn swing_angle(doc: &ObjectDoc) -> Option<f64> {
-    family(doc).types["Half"]["Swing Angle"].as_f64()
+    object(doc).types["Half"]["Swing Angle"].as_f64()
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn a_reference_lines_end_grip_moves_the_end_and_a_plane_is_a_pivot_candidate_but
     let mut doc = swing();
     let leaf = g(LEAF);
     doc.drag_grip(GripMove::End(leaf, openarchistudio_core::object::Spot::End, [100.0, 0.0, 0.0])).expect("moved");
-    let line = family(&doc).lines.iter().find(|l| l.guid == leaf).expect("the line");
+    let line = object(&doc).lines.iter().find(|l| l.guid == leaf).expect("the line");
     assert!((line.end[0] - 550.0).abs() < 1e-6 && (line.start[0] + 450.0).abs() < 1e-6, "{:?} {:?}", line.start, line.end);
     doc.selection.apply(&[Picked::Plane(g(HINGE))], How::Replace);
     assert_eq!(doc.pivot_candidate(), Some(g(HINGE)));

@@ -1,0 +1,35 @@
+# Compact apartment. Dimensions in millimetres. All eleven residential objects come from the offline catalog.
+library_import {"collection":"starter","select":["residential/bypass-door.oas","residential/dining-chair.oas","residential/entry-wardrobe.oas","residential/linear-light.oas","residential/paired-door.oas","residential/platform-bed.oas","residential/three-drawers.oas","residential/triple-pane.oas","residential/twin-pane.oas","residential/wall-basin.oas","residential/wall-wc.oas"]}
+
+floor {"boundary":[[-100,-100],[9100,-100],[9100,6700],[-100,6700]]}
+wall {"points":[[0,0],[9000,0],[9000,6600],[0,6600]],"closed":true,"height":3000}
+wall {"points":[[5150,0],[5150,6600]],"height":3000}
+wall {"points":[[5150,2500],[9000,2500]],"height":3000}
+object_place {"object":"oas.paired-door","variant":"1500 × 2100","at":[3010,0]}
+object_place {"object":"oas.bypass-door","variant":"1500 × 2100","at":[5150,4020]}
+object_place {"object":"oas.rebated-door","variant":"900 × 2100","at":[5150,1260],"flip_facing":true}
+object_place {"object":"oas.triple-pane","variant":"1800 × 1500","at":[3240,6600]}
+object_place {"object":"oas.twin-pane","variant":"1500 × 1600","at":[6810,6600],"flip_facing":true}
+
+room {"name":"Living","number":"01","point":[3300,2000]}
+room {"name":"Bedroom","number":"02","point":[6710,3240]}
+room {"name":"Bathroom","number":"03","point":[6830,1440]}
+
+# Repeated units share a variant. The third unit has an individual width.
+object_place {"object":"oas.entry-wardrobe","variant":"1200 × 650","at":[100,1440],"angle":90}
+object_place {"object":"oas.three-drawers","variant":"600 × 610","at":[400,6500]}
+object_place {"object":"oas.three-drawers","variant":"600 × 610","at":[1000,6500]}
+object_place {"object":"oas.three-drawers","variant":"600 × 610","at":[1690,6500],"values":{"width":780}}
+object_place {"object":"oas.shelf","variant":"900 × 300","at":[100,4900],"angle":90,"offset":1350}
+object_place {"object":"oas.studio-table","variant":"1400 × 700","at":[2140,3900]}
+object_place {"object":"oas.dining-chair","variant":"470 × 510","at":[1790,4870]}
+object_place {"object":"oas.dining-chair","variant":"470 × 510","at":[2490,4870],"angle":180,"mirrored":true}
+object_place {"object":"oas.dining-chair","variant":"470 × 510","at":[1790,2930],"angle":180}
+object_place {"object":"oas.dining-chair","variant":"470 × 510","at":[2490,2930],"angle":180}
+object_place {"object":"oas.linear-light","variant":"1200 mm","at":[4180,4630],"angle":90,"offset":2820}
+object_place {"object":"oas.platform-bed","variant":"1600 × 2100","at":[8900,4810],"angle":270}
+object_place {"object":"oas.wall-basin","variant":"600 × 455","at":[8900,1720],"angle":270}
+object_place {"object":"oas.wall-wc","variant":"370 × 545","at":[8900,720],"angle":270}
+schedule {"name":"Furniture and equipment","category":"component","fields":["Object","Type","Width","Depth","Height"],"sort":["Object","Type"]}
+schedule {"name":"Windows","category":"window","fields":["Object","Type","Width","Height","Sill"]}
+schedule {"name":"Doors","category":"door","fields":["Object","Type","Width","Height"]}

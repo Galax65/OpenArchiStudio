@@ -1,5 +1,5 @@
-//! A family's parameters as Revit's Parameter Properties describe them: their kinds (text, integer, area, volume, URL and
-//! family type besides lengths, numbers, angles, yes/no and materials), the group each is listed under, Family or Shared
+//! An object's parameters as Revit's Parameter Properties describe them: their kinds (text, integer, area, volume, URL and
+//! object type besides lengths, numbers, angles, yes/no and materials), the group each is listed under, Object or Shared
 //! (a GUID of its own), Type or Instance switched without losing what components hold, and reporting parameters. Driven
 //! through `Session::execute`, as every front end drives it.
 
@@ -54,7 +54,7 @@ fn values(s: &Session, id: u64) -> Value {
 }
 
 #[test]
-fn a_family_holds_text_integer_area_volume_url_and_family_type_parameters() {
+fn an_object_holds_text_integer_area_volume_url_and_object_type_parameters() {
     let mut s = Session::new();
     let r = run(
         &mut s,
@@ -69,7 +69,7 @@ fn a_family_holds_text_integer_area_volume_url_and_family_type_parameters() {
                 {"name": "Footprint", "kind": "area", "formula": "Width * Depth"},
                 {"name": "Space", "kind": "volume", "value": 2.5e8},
                 {"name": "Datasheet", "kind": "url", "value": "https://example.org/box"},
-                {"name": "Handle", "kind": "familytype", "of": "furniture"}
+                {"name": "Handle", "kind": "variant", "of": "furniture"}
             ],
             "types": {"A": {"Maker": "Other Co", "Shelves": 4}},
             "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]], "to": 100}]
@@ -83,7 +83,7 @@ fn a_family_holds_text_integer_area_volume_url_and_family_type_parameters() {
     assert_eq!(a["Footprint"], json!(1.0e6), "an area in mm², as its lengths are in mm");
     assert_eq!(a["Space"], json!(2.5e8));
     assert_eq!(a["Datasheet"], json!("https://example.org/box"));
-    assert_eq!(a["Handle"], json!(""), "no family type is chosen until nested families exist");
+    assert_eq!(a["Handle"], json!(""), "no object type is chosen until nested objects exist");
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn a_formula_reads_no_text_and_text_takes_no_formula() {
     };
     let e = err(&mut s, "object", with(json!({"name": "Odd", "formula": "Width + Maker"})));
     assert!(e.contains("`Maker`") && e.contains("text"), "{e}");
-    for kind in ["text", "url", "familytype"] {
+    for kind in ["text", "url", "variant"] {
         let e = err(&mut s, "object", with(json!({"name": "Said", "kind": kind, "of": "furniture", "formula": "Width"})));
         assert!(e.contains("Said") && e.contains("no formula"), "{kind}: {e}");
     }
@@ -126,7 +126,7 @@ fn an_integer_is_whole_and_its_formula_rounds() {
 }
 
 #[test]
-fn schedules_show_a_familys_area_in_square_metres_and_its_volume_in_cubic_metres() {
+fn schedules_show_an_objects_area_in_square_metres_and_its_volume_in_cubic_metres() {
     let mut s = Session::new();
     run(
         &mut s,
@@ -176,7 +176,7 @@ fn a_parameter_is_grouped_by_its_kind_unless_told_and_keeps_its_group_in_files()
     assert_eq!(group(&s, "Width"), Some(Under::Own("nowhere".into())));
     let e = err(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Width", "group": "two\nlines"}}));
     assert!(e.contains("group"), "{e}");
-    // In a project file, and in a family file another project loads.
+    // In a project file, and in an object file another project loads.
     let (back, left_out) = crate::model::Model::read(&s.model.to_json().unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(back.objects["Cabinet"], s.model.objects["Cabinet"]);
@@ -219,7 +219,7 @@ fn an_instance_parameter_made_type_takes_what_its_components_agree_on() {
     run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Height", "instance": false}}));
     let f = &s.model.objects["Cabinet"];
     assert_eq!(f.types["Small"]["Height"], json!(1000));
-    assert!(!f.types["Large"].contains_key("Height"), "the default they share stays the family's");
+    assert!(!f.types["Large"].contains_key("Height"), "the default they share stays the object's");
     for (id, h) in [(a, 1000.0), (b, 1000.0), (c, 900.0), (d, 900.0)] {
         assert_eq!(values(&s, id)["Height"], json!(h));
         assert!(crate::element_json(&s.model, id)["local"].get("Height").is_none());
@@ -262,11 +262,11 @@ fn a_shared_parameter_keeps_its_name_and_kind() {
     assert!(e.contains("shared"), "{e}");
     let e = err(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Fire Rating", "kind": "number"}}));
     assert!(e.contains("shared"), "{e}");
-    // Its group and Type/Instance are the family's to choose; and it may stop being shared.
+    // Its group and Type/Instance are the object's to choose; and it may stop being shared.
     run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Fire Rating", "instance": true, "group": "identity-data"}}));
     run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Fire Rating", "shared": null}}));
     assert!(s.model.objects["Cabinet"].parameters.iter().all(|p| p.shared.is_none()));
-    // A family parameter stays in schedules, as it always was.
+    // An object parameter stays in schedules, as it always was.
     run(&mut s, "component", json!({"object": "Cabinet", "at": [0, 0]}));
     let r = run(&mut s, "schedule", json!({"name": "Cabinets", "category": "component", "fields": ["Width"]}));
     assert_eq!(r["rows"], json!([[800.0]]), "the first type, Large: {r}");
@@ -297,7 +297,7 @@ fn a_shared_guid_is_one_name_and_one_kind_across_the_project() {
     let e = err(&mut s, "object", other(json!({"name": "Fire Rating", "kind": "text", "shared": ACOUSTIC})));
     assert!(e.contains(FIRE) && e.contains(ACOUSTIC), "{e}");
     run(&mut s, "object", other(json!({"name": "Fire Rating", "kind": "text", "shared": FIRE})));
-    // A family parameter of the same name, not shared, is a parameter of its own.
+    // An object parameter of the same name, not shared, is a parameter of its own.
     run(&mut s, "object", json!({"name": "Plain", "parameters": [{"name": "Fire Rating", "kind": "text"}], "types": {"A": {}}}));
 }
 
@@ -322,20 +322,20 @@ fn a_reporting_parameter_is_a_length_or_an_angle_nothing_sets() {
 }
 
 #[test]
-fn a_family_type_parameter_names_a_category_and_holds_no_value_yet() {
+fn an_object_type_parameter_names_a_category_and_holds_no_value_yet() {
     let mut s = Session::new();
     cabinet(&mut s);
-    let e = err(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "familytype"}}));
+    let e = err(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "variant"}}));
     assert!(e.contains("Handle") && e.contains("`of`"), "{e}");
     let e = err(
         &mut s,
         "object",
-        json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "familytype", "of": "furniture", "value": "Knob: A"}}),
+        json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "variant", "of": "furniture", "value": "Knob: A"}}),
     );
     assert!(e.contains("Handle") && e.contains("value"), "{e}");
     let e = err(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Plain", "kind": "text", "of": "furniture"}}));
     assert!(e.contains("Plain") && e.contains("`of`"), "{e}");
-    run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "familytype", "of": "furniture"}}));
+    run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "variant", "of": "furniture"}}));
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn a_deleted_parameter_takes_its_values_and_is_refused_while_named() {
 }
 
 #[test]
-fn a_file_of_the_format_before_reads_every_parameter_as_a_family_one() {
+fn a_file_of_the_format_before_reads_every_parameter_as_an_object_one() {
     let mut s = Session::new();
     cabinet(&mut s);
     let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap_or_default()).unwrap_or_default();

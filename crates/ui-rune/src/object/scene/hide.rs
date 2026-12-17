@@ -1,9 +1,9 @@
-//! Temporary Hide/Isolate in the family document's views (egui's `editor/temp_hide.rs`, for a family that is not adaptive): Hide Element
+//! Temporary Hide/Isolate in the object document's views (egui's `editor/temp_hide.rs`, for an object that is not adaptive): Hide Element
 //! (HH), Hide Category (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR). What is hidden is the views' for now: no part of
-//! the draft, so neither saved, nor a step of its history, nor an unsaved change; it goes when the family closes.
+//! the draft, so neither saved, nor a step of its history, nor an unsaved change; it goes when the object closes.
 //!
-//! A family has no categories of elements as a project has, so its views' own stand for them, as Revit's family editor names them: the
-//! forms (solid and void alike), the reference planes (the family's own and the center datums; Ref. Level, which every view stands on, is left alone) and, in the
+//! An object has no categories of elements as a project has, so its views' own stand for them, as Revit's object editor names them: the
+//! forms (solid and void alike), the reference planes (the object's own and the center datums; Ref. Level, which every view stands on, is left alone) and, in the
 //! preview of a door or a window, the wall it stands in. Only forms and planes can be selected, so only they are hidden by Hide Category;
 //! Isolate Category hides every other one the view draws, and Isolate Element the reference planes or the wall too, as Revit's hides every
 //! element but those selected.
@@ -16,12 +16,12 @@ use openarchistudio_core::object::{Expr, ObjectDefinition};
 
 use crate::object::select::Selection;
 
-/// What the views of a family count as a category, for Hide and Isolate Category.
+/// What the views of an object count as a category, for Hide and Isolate Category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// Every form, solid or void.
     Forms,
-    /// The family's own reference planes.
+    /// The object's own reference planes.
     Planes,
     /// The wall a door's or a window's preview stands in.
     Host,
@@ -128,7 +128,7 @@ impl Temp {
     }
 }
 
-/// Family `f` as the views draw it while forms are hidden for now: each solid form `hidden` says is left out. A void stays, cutting as it
+/// Object `f` as the views draw it while forms are hidden for now: each solid form `hidden` says is left out. A void stays, cutting as it
 /// did: a view never draws one, so hiding it hides nothing. None when none is.
 pub fn without(f: &ObjectDefinition, hidden: impl Fn(usize) -> bool) -> Option<ObjectDefinition> {
     let mut g = f.clone();

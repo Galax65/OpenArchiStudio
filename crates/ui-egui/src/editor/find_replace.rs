@@ -1,7 +1,7 @@
-//! Find/Replace on a family's text, Annotate > Find/Replace: what to find, what to put in its
+//! Find/Replace on an object's text, Annotate > Find/Replace: what to find, what to put in its
 //! place, Match case and Match whole word only. Find All selects the texts it is found in; Replace All replaces it in every
-//! text of the family, the dialog's whole visit one step of the history (`ObjectEditor::history`). What a text names in
-//! braces (`{Width}`, a parameter) is never found nor changed. It has no key in a family yet: the project's FR is Filled Region.
+//! text of the object, the dialog's whole visit one step of the history (`ObjectEditor::history`). What a text names in
+//! braces (`{Width}`, a parameter) is never found nor changed. It has no key in an object yet: the project's FR is Filled Region.
 
 use egui::{Align, Context, Id as UiId, Layout, TextEdit};
 use openarchistudio_core::object::Label;
@@ -75,9 +75,9 @@ impl ObjectEditor {
     pub(crate) fn find_replace_dialog(&mut self, ctx: &Context) -> Option<Said> {
         let mut d = self.find_replace.take()?;
         let (mut find_all, mut replace_all, mut close) = (false, false, false);
-        let r = Modal::new(UiId::new("family-find-replace"), t("Find/Replace")).width(380.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-find-replace"), t("Find/Replace")).width(380.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                egui::Grid::new("family-find-replace-grid").num_columns(2).show(ui, |ui| {
+                egui::Grid::new("object-find-replace-grid").num_columns(2).show(ui, |ui| {
                     for (label, field) in [(t("Find:"), &mut d.find), (t("Replace with:"), &mut d.with)] {
                         let name = ui.label(label);
                         ui.add(TextEdit::singleline(field).desired_width(240.0)).labelled_by(name.id);

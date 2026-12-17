@@ -66,9 +66,9 @@ pub(crate) struct VgDialog {
     search: String,
     /// The categories whose subcategories are unfolded.
     unfolded: BTreeSet<String>,
-    /// Opened on a family document's view: its Model and Annotation Categories tabs alone, listing what the family's
+    /// Opened on an object document's view: its Model and Annotation Categories tabs alone, listing what the object's
     /// views draw, and OK hands the draft back to the document rather than running a command.
-    family: Option<crate::editor::view_graphics::ObjectView>,
+    object: Option<crate::editor::view_graphics::ObjectView>,
 }
 
 /// What the Filters dialog has picked: a filter, and the name typed for it.
@@ -175,12 +175,12 @@ impl VgDialog {
             cell: None,
             search: String::new(),
             unfolded: BTreeSet::new(),
-            family: None,
+            object: None,
         }
     }
 
-    /// The dialog on a family document's view, titled `title`, its graphics `graphics`.
-    pub(crate) fn for_family(view: crate::editor::view_graphics::ObjectView, title: String, graphics: Graphics) -> VgDialog {
+    /// The dialog on an object document's view, titled `title`, its graphics `graphics`.
+    pub(crate) fn for_object(view: crate::editor::view_graphics::ObjectView, title: String, graphics: Graphics) -> VgDialog {
         VgDialog {
             view: Value::Null,
             template: None,
@@ -193,7 +193,7 @@ impl VgDialog {
             cell: None,
             search: String::new(),
             unfolded: BTreeSet::new(),
-            family: Some(view),
+            object: Some(view),
         }
     }
 
@@ -270,7 +270,7 @@ impl BimApp {
         };
         let own = self.graphics_now();
         let listed = own.elements.keys().filter_map(|g| self.session.model.elements.id(g)).collect();
-        // What an older project says of `component` is split among the family categories, which are the rows now.
+        // What an older project says of `component` is split among the object categories, which are the rows now.
         let mut draft = own.clone();
         draft.split_component();
         self.vg_dialog = Some(VgDialog {
@@ -285,7 +285,7 @@ impl BimApp {
             cell: None,
             search: String::new(),
             unfolded: BTreeSet::new(),
-            family: None,
+            object: None,
         });
     }
 
@@ -401,8 +401,8 @@ impl BimApp {
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        // A family's views: the categories' tabs alone.
-                        let shows = |i: usize| match &d.family {
+                        // An object's views: the categories' tabs alone.
+                        let shows = |i: usize| match &d.object {
                             Some(_) => i < 2,
                             None => d.template.is_none() || i != ELEMENTS_TAB,
                         };
@@ -419,7 +419,7 @@ impl BimApp {
                     match d.tab {
                         0 | 1 => {
                             // A view's point clouds with its model's categories: Revit gives them a tab of their own.
-                            let names: Vec<&str> = match (&d.family, d.tab) {
+                            let names: Vec<&str> = match (&d.object, d.tab) {
                                 (Some(f), 0) => f.model.clone(),
                                 (Some(f), _) => f.annotation.clone(),
                                 (None, 0) => MODEL.iter().chain(&SCANS).copied().collect(),
@@ -457,18 +457,18 @@ impl BimApp {
             });
         cell_window(ctx, &mut d, &model);
         if styles {
-            // From a family document's view, the family's own: the family's category first, and the note that it changes the project.
-            self.object_styles_dialog = Some(match d.family.as_ref().and_then(|f| f.model.first()) {
-                Some(cat) => crate::objectstyles::ObjectStylesDialog::for_family(&model, cat),
+            // From an object document's view, the object's own: the object's category first, and the note that it changes the project.
+            self.object_styles_dialog = Some(match d.object.as_ref().and_then(|f| f.model.first()) {
+                Some(cat) => crate::objectstyles::ObjectStylesDialog::for_object(&model, cat),
                 None => crate::objectstyles::ObjectStylesDialog::new(&model),
             });
         }
         // What's different from the project's, as one command; a refusal keeps the dialog open to fix it.
         let mut failed = false;
         if (ok || apply)
-            && let Some(view) = d.family.clone()
+            && let Some(view) = d.object.clone()
         {
-            // A family document's view: its graphics for the session.
+            // An object document's view: its graphics for the session.
             self.object_vg_done(&view, &d.draft);
             d.own = d.draft.clone();
         } else if (ok || apply)
@@ -698,7 +698,7 @@ impl BimApp {
                     }
                 });
                 ui.end_row();
-                // F8: the family forms the 3D view draws, as their Visibility Settings say.
+                // F8: the object forms the 3D view draws, as their Visibility Settings say.
                 let note = controlled(Group::Detail);
                 let label = ui.label(t("Detail Level"));
                 let label = if let Some(n) = &note { label.on_hover_text(n) } else { label };

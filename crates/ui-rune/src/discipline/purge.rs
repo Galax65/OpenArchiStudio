@@ -1,5 +1,5 @@
 //! Manage > Purge Unused (PU), egui's `purge.rs`: what nothing in the project uses, by kind, taken out together. The command is `purge`: a
-//! dry run lists what the kinds checked would take out, and Purge runs the same. Types and families start checked, as Revit's does.
+//! dry run lists what the kinds checked would take out, and Purge runs the same. Types and objects start checked, as Revit's does.
 
 use openarchistudio_core::library::PURGE_KINDS;
 use rune::TextEdit;
@@ -174,7 +174,7 @@ mod tests {
     fn with_nothing_unused_the_list_says_so_and_purge_cannot_be_pressed() {
         let mut app = App::sample();
         assert!(app.open_discipline(Kind::PurgeUnused));
-        assert!(!app.discipline_press("purge", 0), "types and families, which leaves none unused");
+        assert!(!app.discipline_press("purge", 0), "types and objects, which leaves none unused");
         assert!(app.open_discipline(Kind::PurgeUnused));
         assert!(rows(&app).iter().any(|r| r == "Nothing is unused."), "{:?}", rows(&app));
         assert!(app.dialogs.discipline.as_ref().is_some_and(|o| o.dialog.foot().iter().any(|f| f.action == "purge" && !f.on)));

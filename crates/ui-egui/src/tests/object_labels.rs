@@ -1,34 +1,34 @@
-//! Labels in an annotation family's document, as Revit's: the Label tool's click opens Edit Label, whose Category Parameters
-//! are the family's and whose Label Parameters are the label's parts, each with its Prefix, Sample Value, Suffix and Break;
-//! New Parameter makes one of the family's; a label's double click and Properties' Edit Label open it again; and an older
-//! family's `{Parameter}` text opens as a label.
-use super::object_views::{click_family, editor, open};
+//! Labels in an annotation object's document, as Revit's: the Label tool's click opens Edit Label, whose Category Parameters
+//! are the object's and whose Label Parameters are the label's parts, each with its Prefix, Sample Value, Suffix and Break;
+//! New Parameter makes one of the object's; a label's double click and Properties' Edit Label open it again; and an older
+//! object's `{Parameter}` text opens as a label.
+use super::object_views::{click_object, editor, open};
 use super::*;
 use egui_kittest::kittest::NodeT;
 use openarchistudio_core::object::{Category, LabelPart};
 
-/// A new Generic Annotation family with the Label tool's click at [20, 10]: Edit Label open on the new label.
+/// A new Generic Annotation object with the Label tool's click at [20, 10]: Edit Label open on the new label.
 fn labelled() -> Harness<'static, BimApp> {
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().new_family(Category::Annotation);
+    h.state_mut().new_object(Category::Annotation);
     h.run();
     press(&mut h, "Annotate");
     h.get_all_by_label("Label").find(|n| n.accesskit_node().role() == Role::Button).unwrap().click();
     h.run();
-    click_family(&mut h, [20.0, 10.0, 0.0]);
+    click_object(&mut h, [20.0, 10.0, 0.0]);
     h
 }
 
-/// The parts of the family's label `i` in the draft, and the `value` it keeps for a build from before parts.
+/// The parts of the object's label `i` in the draft, and the `value` it keeps for a build from before parts.
 fn label(h: &Harness<BimApp>, i: usize) -> (Vec<LabelPart>, String) {
-    let f = editor(h).draft_family().unwrap();
+    let f = editor(h).draft_object().unwrap();
     let l = f.symbols[i].text.clone().unwrap();
     (l.parts, l.value)
 }
 
 fn dialog_open(h: &Harness<BimApp>) -> bool {
-    h.state().active_family().is_some_and(|ed| ed.label_dialog.is_some())
+    h.state().active_object().is_some_and(|ed| ed.label_dialog.is_some())
 }
 
 #[test]
@@ -59,11 +59,11 @@ fn cancel_takes_a_new_label_away_and_ok_with_nothing_to_show_is_refused() {
     assert!(h.query_by_label_contains("at least one parameter").is_some());
     press(&mut h, "Cancel");
     assert!(!dialog_open(&h));
-    assert!(editor(&h).draft_family().unwrap().symbols.is_empty(), "the new label went with Cancel");
+    assert!(editor(&h).draft_object().unwrap().symbols.is_empty(), "the new label went with Cancel");
 }
 
 #[test]
-fn new_parameter_makes_one_of_the_familys_and_the_label_shows_it() {
+fn new_parameter_makes_one_of_the_objects_and_the_label_shows_it() {
     let mut h = labelled();
     press(&mut h, "New Parameter…");
     type_into(&mut h, "New Parameter Name", "Drawn By");
@@ -71,14 +71,14 @@ fn new_parameter_makes_one_of_the_familys_and_the_label_shows_it() {
     press(&mut h, "Add Parameter to Label");
     type_into(&mut h, "Sample Value 1", "AB");
     press(&mut h, "OK");
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let p = f.parameters.iter().find(|p| p.name == "Drawn By").expect("made");
     assert_eq!(p.kind, openarchistudio_core::object::Kind::Text);
     let (parts, value) = label(&h, 0);
     assert_eq!(parts[0].sample, "AB");
     assert_eq!(value, "{Drawn By}");
-    // A name the family has already is refused, saying so.
-    h.state_mut().active_family_mut().unwrap().open_edit_label(0, false);
+    // A name the object has already is refused, saying so.
+    h.state_mut().active_object_mut().unwrap().open_edit_label(0, false);
     h.run();
     press(&mut h, "New Parameter…");
     type_into(&mut h, "New Parameter Name", "Width");
@@ -93,20 +93,20 @@ fn list_from(h: &mut Harness<BimApp>, from: &str) {
     press_near(h, from, "Parameters From");
 }
 
-/// The family parameter named `name` in the draft.
+/// The object parameter named `name` in the draft.
 fn object_parameter(h: &Harness<BimApp>, name: &str) -> openarchistudio_core::object::Parameter {
-    editor(h).draft_family().unwrap().parameters.iter().find(|p| p.name == name).cloned().unwrap_or_else(|| panic!("no {name}"))
+    editor(h).draft_object().unwrap().parameters.iter().find(|p| p.name == name).cloned().unwrap_or_else(|| panic!("no {name}"))
 }
 
 #[test]
-fn a_project_parameter_comes_into_the_family_shared_and_the_label_shows_it() {
+fn a_project_parameter_comes_into_the_object_shared_and_the_label_shows_it() {
     let mut h = labelled();
     h.state_mut().run("parameter", serde_json::json!({"name": "Drawn By", "kind": "text", "categories": ["wall"]}));
     h.run();
     let guid = openarchistudio_core::parameters::definition(&h.state().session.model, "Drawn By").and_then(|d| d.guid).unwrap();
-    assert!(h.query_by_label("New Parameter…").is_some(), "offered while the family's parameters are listed");
+    assert!(h.query_by_label("New Parameter…").is_some(), "offered while the object's parameters are listed");
     list_from(&mut h, "Project Parameters");
-    assert!(h.query_by_label("New Parameter…").is_none(), "it makes a family parameter, so it goes with the project's");
+    assert!(h.query_by_label("New Parameter…").is_none(), "it makes an object parameter, so it goes with the project's");
     h.get_by_label("Drawn By").click();
     h.run();
     press(&mut h, "Add Parameter to Label");
@@ -115,8 +115,8 @@ fn a_project_parameter_comes_into_the_family_shared_and_the_label_shows_it() {
     assert_eq!(p.shared, Some(guid), "shared, as the project's, so the project fills it in");
     assert_eq!(p.kind, openarchistudio_core::object::Kind::Text);
     assert_eq!(label(&h, 0).1, "{Drawn By}");
-    // Added again, it is the one the family has now, not another.
-    h.state_mut().active_family_mut().unwrap().open_edit_label(0, false);
+    // Added again, it is the one the object has now, not another.
+    h.state_mut().active_object_mut().unwrap().open_edit_label(0, false);
     h.run();
     list_from(&mut h, "Project Parameters");
     h.get_by_label("Drawn By").click();
@@ -124,11 +124,11 @@ fn a_project_parameter_comes_into_the_family_shared_and_the_label_shows_it() {
     press(&mut h, "Add Parameter to Label");
     press(&mut h, "OK");
     assert_eq!(label(&h, 0).1, "{Drawn By} {Drawn By}");
-    assert_eq!(editor(&h).draft_family().unwrap().parameters.iter().filter(|p| p.name == "Drawn By").count(), 1);
+    assert_eq!(editor(&h).draft_object().unwrap().parameters.iter().filter(|p| p.name == "Drawn By").count(), 1);
 }
 
 #[test]
-fn a_project_parameter_named_as_one_of_the_familys_own_is_refused_saying_so() {
+fn a_project_parameter_named_as_one_of_the_objects_own_is_refused_saying_so() {
     let mut h = labelled();
     h.state_mut().run("parameter", serde_json::json!({"name": "Width", "kind": "length", "categories": ["wall"]}));
     h.run();
@@ -137,7 +137,7 @@ fn a_project_parameter_named_as_one_of_the_familys_own_is_refused_saying_so() {
     h.run();
     press(&mut h, "Add Parameter to Label");
     assert!(h.query_by_label_contains("already uses the name Width for a different parameter.").is_some());
-    assert!(object_parameter(&h, "Width").shared.is_none(), "the family's own stays as it was");
+    assert!(object_parameter(&h, "Width").shared.is_none(), "the object's own stays as it was");
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn a_label_shows_label_until_it_has_a_parameter_then_the_parameters_name_until_i
     let says = |h: &Harness<BimApp>| {
         // Drawn as the Object Editor draws it, its samples shown.
         let ed = editor(h);
-        let mut f = ed.draft_family().unwrap();
+        let mut f = ed.draft_object().unwrap();
         f.samples = true;
         let marks = openarchistudio_core::object::annotation::marks_indexed(&f, &ed.values()).unwrap();
         match marks.into_iter().next().map(|(_, m)| m) {
@@ -197,7 +197,7 @@ fn a_label_shows_label_until_it_has_a_parameter_then_the_parameters_name_until_i
     press(&mut h, "Add Parameter to Label");
     press(&mut h, "OK");
     assert_eq!(says(&h), "Width");
-    h.state_mut().active_family_mut().unwrap().open_edit_label(0, false);
+    h.state_mut().active_object_mut().unwrap().open_edit_label(0, false);
     h.run();
     type_into(&mut h, "Sample Value 1", "1200");
     press(&mut h, "OK");
@@ -214,7 +214,7 @@ const LABELLED: &str = r#"object {"name": "Tag", "category": "annotation", "type
 fn a_labels_double_click_opens_edit_label_on_its_parts_which_move_and_go() {
     let mut h = app_at(&LABELLED.replace('\n', " "), 0.02);
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().edit_family("Tag");
+    h.state_mut().edit_object("Tag");
     h.run();
     let at = editor(&h).views.screen_of([1.0, 0.0, 0.0]).unwrap();
     h.run_steps(15);
@@ -238,13 +238,13 @@ fn a_labels_double_click_opens_edit_label_on_its_parts_which_move_and_go() {
 }
 
 #[test]
-fn an_older_familys_parameter_text_opens_as_a_label() {
+fn an_older_objects_parameter_text_opens_as_a_label() {
     let older = r#"object {"name": "Tag", "category": "annotation", "types": {"Standard": {}},
  "parameters": [{"name": "Width", "value": 100}],
  "symbols": [{"text": {"at": [0, 0], "height": 4, "value": "W={Width} mm"}}]}"#
         .replace('\n', " ");
     let (mut h, _) = open(&older, "Tag");
-    h.state_mut().active_family_mut().unwrap().select_symbol(0);
+    h.state_mut().active_object_mut().unwrap().select_symbol(0);
     h.run();
     assert!(h.query_by_label("Edit Label").is_some(), "a label, edited in Edit Label");
     let (parts, value) = label(&h, 0);
@@ -271,9 +271,9 @@ fn edit_label_in_three_looks() {
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
         h.set_size(vec2(1600., 1000.));
-        h.state_mut().edit_family("Tag");
+        h.state_mut().edit_object("Tag");
         h.run();
-        h.state_mut().active_family_mut().unwrap().open_edit_label(0, false);
+        h.state_mut().active_object_mut().unwrap().open_edit_label(0, false);
         h.run();
         h.get_by_label("Width").click();
         h.run();
@@ -287,14 +287,14 @@ fn edit_label_in_three_looks() {
         list_from(&mut h, "Project Parameters");
         save(&mut h, "edit-label-project");
         press(&mut h, "Cancel");
-        h.state_mut().active_family_mut().unwrap().select_symbol(0);
+        h.state_mut().active_object_mut().unwrap().select_symbol(0);
         h.run();
         save(&mut h, "label-properties");
         // A new label: Edit Label of no part, and the label saying so behind it.
         press(&mut h, "Annotate");
         h.get_all_by_label("Label").find(|n| n.accesskit_node().role() == Role::Button).unwrap().click();
         h.run();
-        click_family(&mut h, [20.0, 10.0, 0.0]);
+        click_object(&mut h, [20.0, 10.0, 0.0]);
         save(&mut h, "edit-label-empty");
     }
 }
@@ -333,11 +333,11 @@ fn a_selected_multi_line_label_is_lit_whole_as_it_is_drawn() {
     pick(&mut h, Role::CheckBox, "Break 2");
     press(&mut h, "OK");
     // The new label stays selected: let go, it is drawn in black.
-    h.state_mut().active_family_mut().unwrap().let_everything_go();
+    h.state_mut().active_object_mut().unwrap().let_everything_go();
     h.run_steps(3);
     let dark = |p: image::Rgba<u8>| p[0] < 90 && p[1] < 90 && p[2] < 90;
     let (top, bottom) = rows_of(&mut h, dark).expect("the label drawn: its three lines, each its parameter's name");
-    h.state_mut().active_family_mut().unwrap().select_symbol(0);
+    h.state_mut().active_object_mut().unwrap().select_symbol(0);
     h.run_steps(3);
     let blue = |p: image::Rgba<u8>| p[2] > 180 && p[0] < 110 && p[1] < 170 && p[2] > p[0] + 80;
     let (lit_top, lit_bottom) = rows_of(&mut h, blue).expect("the label lit");

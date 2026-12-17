@@ -81,7 +81,7 @@ impl BimApp {
         // The side of the wall the cursor is on: a door swings into it, a window faces out of it.
         let side = Axis::of(w).project(P2(hit.at[0], hit.at[1])).1 < walls::centre(base, w);
         if door {
-            if base.door_flips(o.family.as_deref(), &o.type_name).hand {
+            if base.door_flips(o.object.as_deref(), &o.type_name).hand {
                 params["flip_hand"] = json!(self.door_flip_hand);
                 params["flip_facing"] = json!(side);
             }

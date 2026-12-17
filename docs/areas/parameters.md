@@ -1,7 +1,7 @@
 # Parameters
 
 Manage > Project Parameters is the one place for everything about parameters: project and shared parameters in one table,
-their categories, new parameters for families in bulk, transfer between families, dictionaries, import and export. The core is `crates/core/src/parameters.rs` and
+their categories, new parameters for objects in bulk, transfer between objects, dictionaries, import and export. The core is `crates/core/src/parameters.rs` and
 `parameters/table.rs`; the window is `crates/ui-egui/src/parameters.rs`. Values on elements, schedules and tags: [schedules](schedules.md).
 
 ## Identity
@@ -56,7 +56,7 @@ file's `format` stays 1. A file of a newer `format` is refused.
 A project keeps the dictionaries it has loaded (`dictionary_mount`, `Model::dictionaries`), any number, in its own file: they are there when the
 window opens again and when the project does. Loading takes nothing in. A moved file is the same dictionary by its GUID and takes the new path, a
 different one of a loaded name is refused, and one is taken off only when no parameter comes from it. A file that has gone says so, and Load
-Dictionary finds it again. A radio button in the tab's top card says which is active; the rest of the tab and the Families tab's New Parameter
+Dictionary finds it again. A radio button in the tab's top card says which is active; the rest of the tab and the Objects tab's New Parameter
 read the files (`ParameterManager::loaded`) when the tab opens.
 
 ## Import and export
@@ -83,7 +83,7 @@ Read, never written (`parameter_export` refuses `.txt`; the owner's decision, 20
 API documentation, "Definition File", so it isn't under the `.rvt` fence: tab-separated blocks, each headed by a `*` line naming its
 columns, and columns are found by those names. UTF-8 and UTF-16 by the file's mark. GUIDs are kept. The file names no categories, so
 the import asks for them, and instance or type. `VISIBLE` and `HIDEWHENNOVALUE` aren't read: nothing here hides a parameter, since a value
-Properties doesn't show could only be set by a script (the owner's decision, 2026-11-03). A `DATATYPE` with no kind here (`FORCE`…) comes in as a number and is listed; a family type, a material or an
+Properties doesn't show could only be set by a script (the owner's decision, 2026-11-03). A `DATATYPE` with no kind here (`FORCE`…) comes in as a number and is listed; an object variant, a material or an
 image is left out and listed. The file itself is never copied into a project.
 
 ## Between projects
@@ -102,22 +102,22 @@ values that differ unless `overwrite`, and adds the old GUID to `same_as`. `para
 
 `read_only` (the window's Editable), `group` and `description` are how Properties and Type Properties show a parameter; a command can
 still set a read-only one. A group (`object::Under`) is one of Revit's, by its name (`identity-data`) or its heading, or a heading of
-the project's own, for project and family parameters alike; Revit's are listed first, in their order, then the own ones by name. A
+the project's own, for project and object parameters alike; Revit's are listed first, in their order, then the own ones by name. A
 table's blank User Modifiable says nothing: a parameter keeps what it has. Area parameters are m², volumes m³, angles degrees.
 
-`object_parameter_transfer` copies a family's parameters to others, with the parameters their formulas read; a name a family
+`object_parameter_transfer` copies an object's parameters to others, with the parameters their formulas read; a name an object
 has is skipped and listed.
 
-## Families in bulk
+## Objects in bulk
 
-`object_parameter_add` gives many families new parameters at once, all or none (`Model::check` goes over each family). A type parameter's
-`value` is the family's own default, so it's every type's until a type sets its own in Type Properties. A family parameter may be `text`
+`object_parameter_add` gives many objects new parameters at once, all or none (`Model::check` goes over each object). A type parameter's
+`value` is the object's own default, so it's every type's until a type sets its own in Type Properties. An object parameter may be `text`
 (`object::Kind::Text`), which takes no formula and which a formula can't read; `group` puts it under one of Revit's groups or a heading of its own in Properties.
 
-`definition` ties a family's parameter to a dictionary's or a project parameter's GUID, so the two are one parameter: a project parameter may
-share its name with a family's only if tied (`family_clash`), a schedule has one column for it, and the element reads the family's value
-(`schedule.rs` looks at the family first). A tied project parameter can't be renamed: there's no way yet to rename a family's parameter with
-its forms' formulas, and two names would split the column. An integer, an area and a volume go in a family as numbers (`family_kind`).
+`definition` ties an object's parameter to a dictionary's or a project parameter's GUID, so the two are one parameter: a project parameter may
+share its name with an object's only if tied (`object_clash`), a schedule has one column for it, and the element reads the object's value
+(`schedule.rs` looks at the object first). A tied project parameter can't be renamed: there's no way yet to rename an object's parameter with
+its forms' formulas, and two names would split the column. An integer, an area and a volume go in an object as numbers (`object_kind`).
 
 ## Project Information
 
@@ -130,7 +130,7 @@ change and taking the category off reach its values as they reach an element's; 
 says nothing. Revit's `OST_ProjectInformation` is ours by name (`NAMED_CATEGORIES`).
 
 A sheet's title block letters them through its labels, by the built-in names (Client Name, Project Number, Project Status,
-Project Issue Date, …: `title_block::BUILT_IN`), and the project parameters for `project` the family holds too. IFC
+Project Issue Date, …: `title_block::BUILT_IN`), and the project parameters for `project` the object holds too. IFC
 writes the status as `IfcProject.Phase`, the building's name and an `IfcPostalAddress` (its lines) on `IfcBuilding`, every field as typed in
 `OpenArchiStudio_ProjectInformation` on the project, and the project parameters in `Project Parameters` on the project, as any element's; the
 import reads them back, and from another program's file the phase, the building's name and its address (lines, postal code and town,
@@ -141,7 +141,7 @@ region, country). Manage > Project Information (`crates/ui-egui/src/projectinfo.
 
 As Revit's Sheets and Title Blocks categories: a project parameter for `sheet` has a value on each sheet (`modify {ids: [sheet],
 params}`, the sheet's Properties), and one for `titleblock` on each title block placed on a sheet (`Model::parameter_category` says
-`titleblock` for an annotation of a title block family, `annotation` for any other). A title block family that holds a parameter of
+`titleblock` for an annotation of a title block object, `annotation` for any other). A title block object that holds a parameter of
 the same name letters it in a label: the sheet's value for one for sheets, its own for one for title blocks, the project's
 information for one for `project` (`title_block::values_on`). A placed title block can't be given a value of one for sheets or the
 project (`title_block::read_from`), and its Properties leave those out.
@@ -160,18 +160,18 @@ of Checked). Add Checked to Project opens the import page for those parameters.
 Import is a dry run shown as a comparison (`review_view`): what the project has on the left, what the file has on the right, and a mark
 between them, a blue arrow for what comes in (new or updated), a green tick for what the project has already, a red exclamation mark for a
 decision, which is made in the row; the file's categories are mapped and instance or type is picked there too, and it runs again after each
-choice. Remove categories the file doesn't list is `replace_categories`. The Families tab's table is staged until its Apply. Text in a
+choice. Remove categories the file doesn't list is `replace_categories`. The Objects tab's table is staged until its Apply. Text in a
 table's narrow column goes through `wrapped`, which knows its height first: a cell that grew later would run over the next row.
 
 ## Not yet
 
-- A value for each type in the tools that have no Type Properties yet; the Families tab's Modify (existing parameters are changed in the Family
+- A value for each type in the tools that have no Type Properties yet; the Objects tab's Modify (existing parameters are changed in the Object
   Editor) and Discipline, which has no meaning here yet.
 - Group Values in a table's columns (`.xlsx`, `.csv`, Revit's shared parameter files): a parameter that comes in from one
   keeps its own, or is aligned per group type when it's new. `parameter_merge` doesn't reach group types' members yet, so a
   merge that changes grouped elements' values is refused as a group conflict.
-- Renaming a project parameter a family is tied to.
-- Nested family parameters: they wait for family nesting ([ROADMAP](../../ROADMAP.md)).
+- Renaming a project parameter an object is tied to.
+- Nested object parameters: they wait for object nesting ([ROADMAP](../../ROADMAP.md)).
 - Dragging categories between parameters: Copy Categories From does that job.
 - The definition's GUID through IFC: a project parameter's name goes out in its property set, its GUID doesn't, so one that has
   been through IFC is a new parameter. Requirements from IDS and URIs to bSDD build on that.

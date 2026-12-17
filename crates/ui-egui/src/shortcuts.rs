@@ -1030,7 +1030,7 @@ pub(crate) fn canonical_action(action: &str) -> &str {
     }
 }
 
-/// Whether this action can override the next snap in either the project or a family.
+/// Whether this action can override the next snap in either the project or an object.
 pub(crate) fn is_snap_override(id: &str) -> bool {
     registry().get(id).is_some_and(|action| action.category == Category::Snaps)
 }
@@ -1783,7 +1783,7 @@ impl Shortcuts {
         self.by_sequence.get(&keys)
     }
 
-    /// The action a two- or three-character text names, for the family document and the tests.
+    /// The action a two- or three-character text names, for the object document and the tests.
     pub fn action_for_text(&self, text: &str) -> Option<ActionId> {
         match keys_of_text(text)?.as_slice() {
             [a, z] => self.by_sequence.get(&[*a, *z]).cloned(),
@@ -2861,7 +2861,7 @@ impl BimApp {
         }
     }
 
-    /// Apply a snap override on the active tab. The family remembers the tool the next point belongs to.
+    /// Apply a snap override on the active tab. The object remembers the tool the next point belongs to.
     fn snap_override(&mut self, action: &str) -> bool {
         let once = match action {
             "Snap to Endpoints" => Some(Once::Only(Snap::Endpoint)),
@@ -2877,7 +2877,7 @@ impl BimApp {
             _ => return false,
         };
         self.snap_once = once;
-        if let Some(ed) = self.active_family_mut() {
+        if let Some(ed) = self.active_object_mut() {
             ed.snap_override_tool = once.map(|_| ed.snap_tool());
         }
         true

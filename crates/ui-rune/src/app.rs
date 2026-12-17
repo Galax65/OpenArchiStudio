@@ -366,7 +366,7 @@ impl App {
         let mut app = App::new(session);
         app.profile = start.profile;
         app.message = why;
-        // A Revit file or a family named at the start is opened once the window is up (`project::load` left it alone).
+        // A Revit file or an object named at the start is opened once the window is up (`project::load` left it alone).
         if let Source::File(path) = &start.source
             && project::opens_later(path)
         {
@@ -948,13 +948,13 @@ impl App {
         if self.importing() {
             return false;
         }
-        // A Revit file is read on a thread of its own and comes in as a new project (`app/revit.rs`); a family opens in a document of its own,
+        // A Revit file is read on a thread of its own and comes in as a new project (`app/revit.rs`); an object opens in a document of its own,
         // the project left as it is.
         if crate::revit::is_revit(&path) {
             return self.open_revit(&path);
         }
-        if openarchistudio_core::files::is_family(&path) {
-            return self.open_family_file(&path);
+        if openarchistudio_core::files::is_object_source(&path) {
+            return self.open_object_file(&path);
         }
         // Not `run`, which settles at once: the project that came in would be drawn once through what the last one hid for now.
         // The window has asked about unsaved changes before it gets here; without the flag `open` would save or refuse (#719).

@@ -1,9 +1,9 @@
-//! Slice 5: the dialogs of a family document (Revit's Family Types, Family Category and Parameters, and, with the later modules, Visibility
+//! Slice 5: the dialogs of an object document (Revit's Object Types, Object Category and Parameters, and, with the later modules, Visibility
 //! Settings, Work Plane, Purge Unused, Filter, Select by ID and the Manage dialogs). Each is a [`Discipline`], the dialog described as data
 //! (`discipline.rs`), so one widget draws it (`ui/discipline.rs`) and it is tested with no window: press, read the commands it made, read
-//! the draft's family. A document holds the one dialog open (`Dialogs`), and a press runs through a `DocHost` (`app/object/dialog.rs`),
+//! the draft's object. A document holds the one dialog open (`Dialogs`), and a press runs through a `DocHost` (`app/object/dialog.rs`),
 //! whose `object` command is the draft's own: every change a dialog makes is one command on the draft's private session, so Undo takes it
-//! back. A dialog starts from a copy of the draft's family and keeps what is typed in its boxes until a button says so (egui's text
+//! back. A dialog starts from a copy of the draft's object and keeps what is typed in its boxes until a button says so (egui's text
 //! drafts, which Rune does not need elsewhere, live here as the boxes themselves).
 
 use openarchistudio_core::ids::Guid;
@@ -32,15 +32,15 @@ pub(crate) const MAX_REFUSAL: usize = 2_000;
 /// The dialogs a document has, and how its bar and Find name them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Revit's Family Types: the types, their parameters, formulas and locks.
+    /// Revit's Object Types: the types, their parameters, formulas and locks.
     Types,
-    /// Revit's Family Category and Parameters: the name, the category and the options.
+    /// Revit's Object Category and Parameters: the name, the category and the options.
     Category,
-    /// Family Element Visibility Settings of the form or symbol selected.
+    /// Object Element Visibility Settings of the form or symbol selected.
     Visibility,
     /// Work Plane: the one a selected form is drawn on (Edit Work Plane), else the document's.
     WorkPlane,
-    /// Manage > Purge Unused: what nothing in the family uses.
+    /// Manage > Purge Unused: what nothing in the object uses.
     Purge,
     /// Filter on the selection: which kinds of what is selected stay selected.
     Filter,
@@ -68,7 +68,7 @@ impl Kind {
         }
     }
 
-    /// The dialog opened on the document: it starts from the draft's family as it is now and what is selected in it, lengths shown in
+    /// The dialog opened on the document: it starts from the draft's object as it is now and what is selected in it, lengths shown in
     /// the `project`'s units, and the project's own components saying which parameters hold values. Why not, in words.
     pub fn open(self, doc: &ObjectDoc, project: &Model) -> Result<Box<dyn Discipline>, String> {
         match self {
@@ -84,8 +84,8 @@ impl Kind {
     }
 }
 
-/// The project's own dialogs a family document's Manage tab opens: they change the project now (not on Load into Project), and their
-/// changes are the project's undo steps, never the family's.
+/// The project's own dialogs an object document's Manage tab opens: they change the project now (not on Load into Project), and their
+/// changes are the project's undo steps, never the object's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Manage {
     Materials,
@@ -131,7 +131,7 @@ impl Dialogs {
     }
 }
 
-/// A part of the family as a `select` pseudo-command (`DocHost`) carries it: what a dialog that changes the selection says, since a dialog
+/// A part of the object as a `select` pseudo-command (`DocHost`) carries it: what a dialog that changes the selection says, since a dialog
 /// reaches the document only through commands.
 pub(crate) fn encode(p: Picked) -> Value {
     match p {
@@ -162,12 +162,12 @@ pub(crate) fn decode(v: &Value) -> Option<Picked> {
     })
 }
 
-/// The family the draft holds now, as the host's model has it.
+/// The object the draft holds now, as the host's model has it.
 pub(crate) fn draft(host: &dyn Host) -> Option<ObjectDefinition> {
     host.model().objects.values().next().cloned()
 }
 
-/// The family the draft holds now and its name.
+/// The object the draft holds now and its name.
 pub(crate) fn draft_named(host: &dyn Host) -> Option<(String, ObjectDefinition)> {
-    host.model().objects.iter().next().map(|(name, family)| (name.clone(), family.clone()))
+    host.model().objects.iter().next().map(|(name, object)| (name.clone(), object.clone()))
 }

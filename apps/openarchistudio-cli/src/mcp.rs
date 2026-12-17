@@ -35,8 +35,8 @@ railings: true} (with landings: [{at: 8, turn: -90}], it turns right after 8 ris
 dimension {refs: [[0, 3000], [8000, 3000]], at: [4000, -1000]} (between the walls under those points), tag {} (every door and \
 window); or send several at once with script, one `command {json}` per line. list_commands shows every command and its \
 parameters, and the menu it sits in. Check your work with inspect_model and query_elements, look at it with render (a PNG of a level's plan, with \
-ceiling: true its reflected ceiling plan, of a section or elevation by name, or of the 3D view with view \"{3D}\"; or a family \
-alone with family, type and mode \"3d\", \"plan\" or \"elevation\" — which draws in no project of yours), and save \
+ceiling: true its reflected ceiling plan, of a section or elevation by name, or of the 3D view with view \"{3D}\"; or an object \
+alone with object, variant and mode \"3d\", \"plan\" or \"elevation\" — which draws in no project of yours), and save \
 to .arch or .ifc. new and open work on files: they save the current project to its own file first when it has unsaved changes, \
 and a project that has never been saved is refused unless discard_current is true.";
 
@@ -918,9 +918,9 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         let _ = std::fs::remove_file(path);
     }
 
-    /// The render card offers a family's preview, and a preview through MCP leaves nothing in the project.
+    /// The render card offers an object's preview, and a preview through MCP leaves nothing in the project.
     #[test]
-    fn render_draws_a_family_on_its_own_and_the_project_keeps_nothing_of_it() {
+    fn render_draws_a_object_on_its_own_and_the_project_keeps_nothing_of_it() {
         let mut s = Server::new();
         tool(&mut s, "new_model", json!({ "name": "Preview" }));
         tool(
@@ -948,7 +948,7 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
             assert_eq!(content[0]["mimeType"], json!("image/png"), "{mode}: {r}");
             assert_eq!(content[1]["text"], json!("Preview Stool (object 3d preview), 300 x 240 px".replace("3d", mode)), "{mode}: {r}");
         }
-        // The render card says what a family's preview takes, so an agent asks for one.
+        // The render card says what an object's preview takes, so an agent asks for one.
         let tools = call(&mut s, 2, "tools/list", json!({}));
         let render = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "render").unwrap();
         assert_eq!(render["inputSchema"]["properties"]["mode"]["enum"], json!(["3d", "plan", "elevation"]));
@@ -960,8 +960,8 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         let after = tool(&mut s, "inspect_model", json!({}));
         assert_eq!(after["counts"], before["counts"], "a preview makes no element");
         assert_eq!(after["history"], before["history"], "a preview makes no undo step");
-        // A family's preview written to a path, and a family that isn't there, is a tool error naming it.
-        let path = std::env::temp_dir().join(format!("openarchistudio-mcp-family-{}.png", std::process::id()));
+        // An object's preview written to a path, and an object that isn't there, is a tool error naming it.
+        let path = std::env::temp_dir().join(format!("openarchistudio-mcp-object-{}.png", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let r = call(
             &mut s,

@@ -1,5 +1,5 @@
 //! What a component stands on and how it is placed (T4, T13, T16): the project's reference planes, a work plane-based
-//! component hosted on one or on a face of a wall, a floor, a ceiling or a roof ([`Hosted`], [`FaceRole`]), and the one placement of a component's family axes in the model
+//! component hosted on one or on a face of a wall, a floor, a ceiling or a roof ([`Hosted`], [`FaceRole`]), and the one placement of a component's object axes in the model
 //! ([`Model::component_placement`]) that every drawing, the 3D view, bounds, rooms and IFC read.
 //!
 //! A hosted component's truth is its place in its host's own axes (`uv`) and its Offset from Host along the host's normal;
@@ -26,7 +26,7 @@ type P3Tri = [P3; 3];
 
 /// A reference plane of the project, as Revit's Reference Plane: the line it was drawn as, `start` to `end` (mm, the
 /// model's axes), and `up`, its other direction; a plane drawn in plan is upright (`up` the vertical). Its own axes, as a
-/// family's planes have them: x along the line, y `up` made square to it, z (its normal) `x × y`; its origin is `start`, so
+/// object's planes have them: x along the line, y `up` made square to it, z (its normal) `x × y`; its origin is `start`, so
 /// what it hosts moves and turns with it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -159,8 +159,8 @@ pub fn slab_side(n: P3) -> Option<FaceRole> {
 }
 
 /// **Always Vertical, the one rule (T16).** The z a hosted component stands with, given its host's normal `n` where it
-/// stands and its family's Always Vertical: `Some(z)` keeps it plumb with that z; `None` lets it follow the host, its z the
-/// normal. As Revit's work plane-based families: Always Vertical on, z stays up on every host, a sloped one, an upright
+/// stands and its object's Always Vertical: `Some(z)` keeps it plumb with that z; `None` lets it follow the host, its z the
+/// normal. As Revit's work plane-based objects: Always Vertical on, z stays up on every host, a sloped one, an upright
 /// one and an underside too (the component stands up from a ceiling's underside); off, z is the face's normal, so it tilts
 /// with a slope, stands out from a wall and hangs from an underside. To hang from undersides even when Always Vertical,
 /// return `Some([0.0, 0.0, -1.0])` here where `n[2] < 0.0`: everything else follows from this.
@@ -217,8 +217,8 @@ pub struct Hosted {
     pub offset: f64,
 }
 
-/// Where a component's family axes are in the model: `origin`, where the family's own (the datums' crossing) is, and the
-/// model's directions of its x, y and z; `insertion`, its insertion point, where the planes that define the family's origin
+/// Where a component's object axes are in the model: `origin`, where the object's own (the datums' crossing) is, and the
+/// model's directions of its x, y and z; `insertion`, its insertion point, where the planes that define the object's origin
 /// cross ([`crate::object::ObjectDefinition::origin`]), which is `origin` while the datums define it. `upright` when z is the vertical,
 /// as every component but one tilted with its plane is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -230,10 +230,10 @@ pub struct Placement {
 }
 
 impl Placement {
-    /// **The one placement of a family's axes in the model.** A family stands by its insertion point: `insertion`, where its
-    /// axes go `axes` (x, y and z), and `origin`, the family's origin in its own axes, flipped as its pieces are where the
+    /// **The one placement of an object's axes in the model.** An object stands by its insertion point: `insertion`, where its
+    /// axes go `axes` (x, y and z), and `origin`, the object's origin in its own axes, flipped as its pieces are where the
     /// instance is mirrored ([`crate::object::ObjectDefinition::origin`]). Its own axes' zero, the datums' crossing, is then `origin`
-    /// back from the insertion point along the axes. Every way a family's pieces, marks, connectors, room point, bounds or
+    /// back from the insertion point along the axes. Every way an object's pieces, marks, connectors, room point, bounds or
     /// IFC body is put in the model goes through here: a component ([`Model::component_placement`]), a door or a window in
     /// its wall ([`Model::opening_placement`]) and a nested instance in its host.
     pub fn by_origin(insertion: P3, axes: [P3; 3], upright: bool, origin: P3) -> Placement {
@@ -245,7 +245,7 @@ impl Placement {
         Placement { origin: zero, axes, upright, insertion }
     }
 
-    /// Point `p` of the family's axes in the model's. Upright, this is to the last bit `at + (x cos - y sin, x sin + y cos,
+    /// Point `p` of the object's axes in the model's. Upright, this is to the last bit `at + (x cos - y sin, x sin + y cos,
     /// z)`, as components always were placed: the extra terms add zero.
     pub fn place(&self, p: P3) -> P3 {
         let [a, b, c] = self.axes;
@@ -260,7 +260,7 @@ impl Placement {
         Piece { tris, outline: Vec::new(), holes: Vec::new(), bottom, top, ..pc.clone() }
     }
 
-    /// A piece of the family's (mirrored already, if it is) where the component stands. Upright, its outline is placed and
+    /// A piece of the object's (mirrored already, if it is) where the component stands. Upright, its outline is placed and
     /// its bottom and top are its own over the origin's height; tilted, its outline is what its triangles cover seen from
     /// above (their hull) and its bottom and top theirs.
     pub fn piece(&self, pc: &Piece) -> Piece {
@@ -305,7 +305,7 @@ impl Model {
         }
     }
 
-    /// Where component `c`'s family axes are in the model. Its insertion point is `at`, `offset` over its level. Its z is
+    /// Where component `c`'s object axes are in the model. Its insertion point is `at`, `offset` over its level. Its z is
     /// the vertical and it turns `angle` degrees about it, counter-clockwise from east, unless it is hosted and
     /// [`vertical_z`] lets it follow its host: then on a plane, a floor, a ceiling or a roof it tilts with it, by the least
     /// turn that takes the vertical to the normal, so on a level face both are the same and `angle` still turns it about
@@ -318,15 +318,15 @@ impl Model {
     pub fn component_placement(&self, c: &Component) -> Placement {
         let (axes, upright) = self.component_turn(c);
         let insertion = [c.at.0, c.at.1, self.elevation(c.level) + c.offset];
-        // An adaptive family has no insertion point: its points place it, in its own axes as drawn.
-        let origin = match self.objects.get(&c.family) {
+        // An adaptive object has no insertion point: its points place it, in its own axes as drawn.
+        let origin = match self.objects.get(&c.object) {
             Some(f) if !self.placed_by_points(c) => f.origin(),
             _ => [0.0; 3],
         };
         Placement::by_origin(insertion, axes, upright, [origin[0], if c.mirrored { -origin[1] } else { origin[1] }, origin[2]])
     }
 
-    /// The model's directions of component `c`'s family axes, and whether its z is the vertical ([`Model::component_placement`]).
+    /// The model's directions of component `c`'s object axes, and whether its z is the vertical ([`Model::component_placement`]).
     fn component_turn(&self, c: &Component) -> ([P3; 3], bool) {
         let (sin, cos) = c.angle.to_radians().sin_cos();
         let upright = [[cos, sin, 0.0], [-sin, cos, 0.0], [0.0, 0.0, 1.0]];
@@ -340,7 +340,7 @@ impl Model {
         }
         let Some(h) = c.host else { return (upright, true) };
         let Some(at) = self.host_at(&h) else { return (upright, true) };
-        let always_vertical = self.objects.get(&c.family).is_none_or(|f| f.always_vertical);
+        let always_vertical = self.objects.get(&c.object).is_none_or(|f| f.always_vertical);
         let z = vertical_z(at.normal, always_vertical).unwrap_or(at.normal);
         let up = z[0].abs() < 1e-12 && z[1].abs() < 1e-12 && z[2] > 0.0;
         match at.across {
@@ -353,10 +353,10 @@ impl Model {
         }
     }
 
-    /// Whether component `c` takes its place from its adaptive points: it has frames of its own (`adaptive`), or its family
-    /// is adaptive and it stands on the family's test placement. Such a component has no work plane but its level.
+    /// Whether component `c` takes its place from its adaptive points: it has frames of its own (`adaptive`), or its object
+    /// is adaptive and it stands on the object's test placement. Such a component has no work plane but its level.
     pub fn placed_by_points(&self, c: &Component) -> bool {
-        c.adaptive.is_some() || self.objects.get(&c.family).is_some_and(|f| f.adaptive.is_some())
+        c.adaptive.is_some() || self.objects.get(&c.object).is_some_and(|f| f.adaptive.is_some())
     }
 
     /// The insertion point of a component hosted on `frame` at `uv`, `offset` off it along its normal.
@@ -566,15 +566,15 @@ impl Model {
             .collect()
     }
 
-    /// The voids face-hosted component `c` cuts its host with (T16b), in the model's axes: its family's voids that cut none
+    /// The voids face-hosted component `c` cuts its host with (T16b), in the model's axes: its object's voids that cut none
     /// of its own forms ([`crate::object::ObjectDefinition::face_voids`]), mirrored if it is and placed where it stands. None for a
-    /// component on a level or a plane, of a family with none, or one that doesn't build. Whether each reaches its host is
+    /// component on a level or a plane, of an object with none, or one that doesn't build. Whether each reaches its host is
     /// for the host's solids to find: one that doesn't cuts nothing.
     pub fn face_voids(&self, c: &Component) -> Vec<Vec<P3Tri>> {
         if !matches!(c.host, Some(Hosted { host: HostRef::Face { .. }, .. })) || self.placed_by_points(c) {
             return Vec::new();
         }
-        let Some(f) = self.objects.get(&c.family) else { return Vec::new() };
+        let Some(f) = self.objects.get(&c.object) else { return Vec::new() };
         if !f.forms.iter().any(|x| x.void) {
             return Vec::new();
         }

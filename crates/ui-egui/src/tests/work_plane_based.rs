@@ -1,6 +1,6 @@
 use super::*;
 
-/// A box, a work plane-based family `Sign` that tilts with its plane, and a reference plane `Ramp` rising 30 degrees north.
+/// A box, a work plane-based object `Sign` that tilts with its plane, and a reference plane `Ramp` rising 30 degrees north.
 const SIGN: &str = r#"object {"name": "Sign", "types": {"A": {}}, "options": {"work_plane_based": true, "always_vertical": false}, "forms": [{"profile": [[0, 0], [600, 0], [600, 600], [0, 600]], "to": 50}]}
 reference_plane {"name": "Ramp", "start": [0, 0, 0], "end": [8000, 0, 0], "up": [0, 0.8660254037844386, 0.5]}"#;
 
@@ -11,7 +11,7 @@ fn placing_sign(h: &mut Harness<BimApp>) {
 }
 
 #[test]
-fn a_work_plane_based_family_is_placed_on_the_placement_plane_and_rotated_after_placement() {
+fn a_work_plane_based_object_is_placed_on_the_placement_plane_and_rotated_after_placement() {
     let mut h = app(&format!("{BOX}\n{SIGN}"));
     placing_sign(&mut h);
     // Its Options Bar: Place on Work Plane, the plan's level as its Placement Plane until another is chosen.
@@ -64,7 +64,7 @@ fn the_reference_plane_tool_draws_an_upright_plane_through_two_clicks() {
 }
 
 #[test]
-fn place_on_face_puts_a_work_plane_based_family_on_the_floor_in_plan_and_the_ceiling_in_a_ceiling_plan() {
+fn place_on_face_puts_a_work_plane_based_object_on_the_floor_in_plan_and_the_ceiling_in_a_ceiling_plan() {
     let script = format!(
         "{BOX}\n{SIGN}\nfloor {{\"boundary\": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], \"offset\": 300}}\n\
          ceiling {{\"boundary\": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]]}}"

@@ -1,5 +1,5 @@
 //! What a dimension, a drag or Align changes in the draft (egui's `editor/dimensions.rs`, its editing half). egui writes into text drafts;
-//! here every change is worked out on a copy of the family, solved for the type previewed, and sent as one `object` command (`commit`:
+//! here every change is worked out on a copy of the object, solved for the type previewed, and sent as one `object` command (`commit`:
 //! only the lists that differ), so it is one step of the document's history, a refusal leaves the draft as it was, and the core says again
 //! what it will not take. The edits a solve answers with (`constraints::Edit`) are written to the copy by `apply_edits`.
 
@@ -64,7 +64,7 @@ pub fn number_text(x: f64) -> String {
 }
 
 /// The `object` command's parameters that make `before` what `after` is: only the lists that differ (a type's values merged), none when
-/// nothing does. Reference planes go as the family's own (the datums are pinned), forms, lines and dimensions by their place.
+/// nothing does. Reference planes go as the object's own (the datums are pinned), forms, lines and dimensions by their place.
 pub fn patch_between(before: &ObjectDefinition, after: &ObjectDefinition) -> Value {
     let mut p = serde_json::Map::new();
     let mut put = |key: &str, v: serde_json::Result<Value>| {
@@ -95,7 +95,7 @@ pub fn patch_between(before: &ObjectDefinition, after: &ObjectDefinition) -> Val
     Value::Object(p)
 }
 
-/// Line `g` and the lines drawn on it, as far down as they go, moved `by` (the family's axes).
+/// Line `g` and the lines drawn on it, as far down as they go, moved `by` (the object's axes).
 fn move_line(f: &mut ObjectDefinition, g: Guid, by: [f64; 3]) {
     let mut moving = vec![g];
     for l in f.lines.iter_mut() {
@@ -226,14 +226,14 @@ pub fn apply_edits(f: &mut ObjectDefinition, values: &BTreeMap<String, Val>, ty:
     }
 }
 
-fn no_family() -> String {
+fn no_object() -> String {
     "the document has no object".to_string()
 }
 
 impl ObjectDoc {
-    /// The draft's family and the values of the type previewed, which a solve reads.
+    /// The draft's object and the values of the type previewed, which a solve reads.
     pub fn draft_and_values(&self) -> Result<(ObjectDefinition, BTreeMap<String, Val>), String> {
-        let f = self.object_definition().ok_or_else(no_family)?;
+        let f = self.object_definition().ok_or_else(no_object)?;
         let values = f.values(&self.preview_type(), &BTreeMap::new())?;
         Ok((f.clone(), values))
     }
@@ -243,18 +243,18 @@ impl ObjectDoc {
         self.draft_and_values().map(|(_, v)| v)
     }
 
-    /// `after` made the draft's family: one command with what differs from the draft now, nothing sent when nothing does. The core's
+    /// `after` made the draft's object: one command with what differs from the draft now, nothing sent when nothing does. The core's
     /// refusal comes back as it says it.
     pub fn commit(&mut self, after: &ObjectDefinition) -> Result<(), String> {
-        let patch = patch_between(self.object_definition().ok_or_else(no_family)?, after);
+        let patch = patch_between(self.object_definition().ok_or_else(no_object)?, after);
         if patch.as_object().is_none_or(|m| m.is_empty()) {
             return Ok(());
         }
         self.edit(patch).map(|_| ())
     }
 
-    /// `f` made the draft's family if its constraints still solve for the type previewed: else why not, nothing changed.
-    fn try_family(&mut self, f: ObjectDefinition) -> Result<(), Refusal> {
+    /// `f` made the draft's object if its constraints still solve for the type previewed: else why not, nothing changed.
+    fn try_object(&mut self, f: ObjectDefinition) -> Result<(), Refusal> {
         let values = f.values(&self.preview_type(), &BTreeMap::new())?;
         f.solve(&values)?;
         self.commit(&f)?;
@@ -263,12 +263,12 @@ impl ObjectDoc {
 
     /// The draft with `change` made to its dimensions, if its constraints still solve: else why not, nothing changed.
     fn try_dimensions(&mut self, change: impl FnOnce(&mut Vec<ObjectDimension>)) -> Result<(), Refusal> {
-        let mut f = self.object_definition().cloned().ok_or_else(no_family)?;
+        let mut f = self.object_definition().cloned().ok_or_else(no_object)?;
         change(&mut f.dimensions);
-        self.try_family(f)
+        self.try_object(f)
     }
 
-    /// The dimension selected, while it alone is and the family has it.
+    /// The dimension selected, while it alone is and the object has it.
     pub fn selected_dimension(&self) -> Option<Guid> {
         match self.selection.only() {
             Some(Picked::Dimension(g)) if self.object_definition().is_some_and(|f| f.dimensions.iter().any(|d| d.guid == g)) => Some(g),
@@ -380,7 +380,7 @@ impl ObjectDoc {
             alignment: true,
             kind: DimKind::Aligned,
         });
-        // A lock the family cannot keep (references that are not parallel as drawn) is not left behind.
+        // A lock the object cannot keep (references that are not parallel as drawn) is not left behind.
         f.check(&|_| true)?;
         f.solve(&values).map_err(said)?;
         self.commit(&f)
@@ -388,7 +388,7 @@ impl ObjectDoc {
 
     /// The constraints of dimensions `dims` taken off (Remove Constraints): labels, locks and equality; Align's locks go.
     pub fn remove_constraints(&mut self, dims: &[Guid]) -> Result<(), String> {
-        let mut f = self.object_definition().cloned().ok_or_else(no_family)?;
+        let mut f = self.object_definition().cloned().ok_or_else(no_object)?;
         let places: Vec<usize> = dims.iter().filter_map(|g| f.dimensions.iter().position(|d| d.guid == *g)).collect();
         f.remove_constraints(&places);
         self.commit(&f)
@@ -473,6 +473,6 @@ impl ObjectDoc {
             Some(d) => d.label = Some(name.to_string()),
             None => return Err(t("It is no longer there.").to_string()),
         }
-        self.try_family(f).map_err(Refusal::text)
+        self.try_object(f).map_err(Refusal::text)
     }
 }

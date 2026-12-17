@@ -2,7 +2,7 @@
 //!
 //! [`openarchistudio_core::chain`] builds the chain from geometry alone; this module says which elements of a view are lines and
 //! which of them may join: only the same category (a detail line never joins a wall), and only what the view draws (hidden
-//! categories and elements are not in `drawn`). The family editor builds its own candidates from its reference lines and
+//! categories and elements are not in `drawn`). The object editor builds its own candidates from its reference lines and
 //! planes, which are not model elements.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -288,7 +288,7 @@ pub(crate) fn candidates<K: Copy + Ord>(under: &[K], cap: usize, lines_for: impl
     candidates_with(under, cap, lines_for, |list, at| tangent_chain(list, at, CHAIN_JOIN_TOL, CHAIN_ANGLE_TOL, CHAIN_MAX))
 }
 
-/// [`candidates`] for lines in 3D, a family's reference lines.
+/// [`candidates`] for lines in 3D, an object's reference lines.
 pub(crate) fn candidates3d<K: Copy + Ord>(
     under: &[K],
     cap: usize,

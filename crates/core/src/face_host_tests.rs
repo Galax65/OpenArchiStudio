@@ -1,4 +1,4 @@
-//! Place on Face (T16): a work plane-based family's component hosted on a face of a wall, a floor, a ceiling or a roof,
+//! Place on Face (T16): a work plane-based object's component hosted on a face of a wall, a floor, a ceiling or a roof,
 //! named by its role (`exterior`, `interior`, `top`, `bottom`) with its place in that face's own terms; following the face
 //! when the host moves, turns, changes its slope, thickness or type; Always Vertical on every face; carried and copied
 //! with its host, deleted with it, kept with a warning when its face no longer reaches it; and files of 17.
@@ -65,7 +65,7 @@ fn point(s: &Session, id: Id) -> [f64; 3] {
     [c.at.0, c.at.1, s.model.elevation(c.level) + c.offset]
 }
 
-/// Its family's z in the model.
+/// Its object's z in the model.
 fn z_of(s: &Session, id: Id) -> [f64; 3] {
     s.model.component_placement(component(s, id)).axes[2]
 }
@@ -311,7 +311,7 @@ fn deleting_the_host_deletes_its_components_and_one_its_face_no_longer_reaches_i
 }
 
 #[test]
-fn only_a_face_its_element_has_hosts_and_only_a_work_plane_based_familys_component() {
+fn only_a_face_its_element_has_hosts_and_only_a_work_plane_based_objects_component() {
     let mut s = Session::new();
     light(&mut s, true);
     let f = floor(&mut s);

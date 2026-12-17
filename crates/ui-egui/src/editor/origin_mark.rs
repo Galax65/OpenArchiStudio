@@ -1,7 +1,7 @@
-//! The family's insertion point in its views (O1): a small mark where the planes that define its origin cross. In its plans
+//! The object's insertion point in its views (O1): a small mark where the planes that define its origin cross. In its plans
 //! and its elevations it is a ring with a cross; in {3D}, a point in space: three short axes, dropped to Ref. Level by dashed
-//! lines. Each is an overlay drawn through the view's own `project` (a point of the family's axes to where it shows on
-//! screen), so it keeps its size whatever the zoom. Defines Origin on a plane's Properties moves it; an adaptive family, whose
+//! lines. Each is an overlay drawn through the view's own `project` (a point of the object's axes to where it shows on
+//! screen), so it keeps its size whatever the zoom. Defines Origin on a plane's Properties moves it; an adaptive object, whose
 //! points place it, has none.
 
 use egui::{Color32, Painter, Stroke, vec2};
@@ -18,7 +18,7 @@ const CROSS: f32 = 11.0;
 pub(crate) const INK: Color32 = Color32::from_rgb(200, 30, 90);
 
 impl ObjectEditor {
-    /// The insertion point in the family's axes: where its planes that define the origin cross; none in an adaptive family.
+    /// The insertion point in the object's axes: where its planes that define the origin cross; none in an adaptive object.
     pub(crate) fn origin_mark(&self) -> Option<[f64; 3]> {
         if self.adaptive.is_some() {
             return None;
@@ -45,7 +45,7 @@ impl ObjectEditor {
 /// How long the {3D} mark's axes are on screen, points.
 const TRIPOD: f32 = 26.0;
 
-/// The insertion point `at` in {3D}, as a point in space: three short axes along the family's x, y and z in the view's triad
+/// The insertion point `at` in {3D}, as a point in space: three short axes along the object's x, y and z in the view's triad
 /// colours, so the view's turn shows in them, and, off Ref. Level or off the datums' crossing, thin dashed lines dropping
 /// from it to Ref. Level and running there to the datums' crossing, so where it is in depth reads against what is drawn.
 pub(crate) fn paint_3d(painter: &Painter, project: Project, at: [f64; 3]) {
@@ -79,7 +79,7 @@ pub(crate) fn paint_3d(painter: &Painter, project: Project, at: [f64; 3]) {
     painter.circle_filled(c, 2.0, INK);
 }
 
-/// The insertion point `at` (the family's axes) drawn where the view shows it: a ring with a cross through it.
+/// The insertion point `at` (the object's axes) drawn where the view shows it: a ring with a cross through it.
 pub(crate) fn paint(painter: &Painter, project: Project, at: [f64; 3]) {
     let Some(c) = project(at) else { return };
     let stroke = Stroke::new(1.6, INK);

@@ -201,7 +201,7 @@ impl Model {
             if !seen.insert(id) {
                 return Err(format!("repeated component {id}"));
             }
-            let part = self.objects.get(&c.family).ok_or("missing object")?;
+            let part = self.objects.get(&c.object).ok_or("missing object")?;
             if self.placed_by_points(c)
                 || c.host.is_some()
                 || c.tilt.is_some()
@@ -211,11 +211,11 @@ impl Model {
             {
                 return Err(format!("component {id} has a special placement or connections that cannot be nested"));
             }
-            if object.nested_family(&c.family).is_none() {
+            if object.nested_object(&c.object).is_none() {
                 if object.nested.len() >= nested::MAX_NESTED {
                     return Err("too many different objects in the selection".into());
                 }
-                object.nested.push(ObjectPart { name: c.family.clone(), family: part.clone(), ..Default::default() });
+                object.nested.push(ObjectPart { name: c.object.clone(), object: part.clone(), ..Default::default() });
             }
             let params = part
                 .parameters
@@ -238,7 +238,7 @@ impl Model {
             let (origin, z) = *first.get_or_insert((c.at, height));
             let delta = c.at - origin;
             object.nested_instances.push(PartPlacement {
-                family: c.family.clone(),
+                object: c.object.clone(),
                 type_name: c.type_name.clone(),
                 params,
                 at: [Expr::Number(delta.0), Expr::Number(delta.1)],

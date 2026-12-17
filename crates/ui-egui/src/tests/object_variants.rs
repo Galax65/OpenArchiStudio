@@ -96,6 +96,25 @@ fn import_a_library_folder_from_object_settings_and_undo_the_batch() {
 }
 
 #[test]
+fn dimensions_follow_input_roles_when_an_author_changes_the_names() {
+    let mut h = wide(
+        r#"object {"name":"Span worktop","library_id":"local.worktop","types":{"Base":{}},"parameters":[{"name":"Width","kind":"length","value":30,"input":{"id":"gauge","role":"thickness"}},{"name":"Span","kind":"length","value":900,"input":{"id":"span","role":"width"}},{"name":"Reach","kind":"length","value":500,"instance":true,"input":{"id":"reach","role":"depth"}}],"forms":[{"profile":[[0,0],["Span",0],["Span","Reach"],[0,"Reach"]],"to":"Width"}]}
+object_place {"object":"local.worktop","at":[0,0]}"#,
+    );
+    let id = ids(&h, "component")[0];
+    h.state_mut().selection = vec![id];
+    h.state_mut().resize_in_box("Width", 1250., 0.);
+    h.state_mut().resize_in_box("Depth", 700., 0.);
+    let values = |h: &Harness<BimApp>| openarchistudio_core::element_json(&h.state().session.model, id)["values"].clone();
+    assert_eq!(values(&h)["Width"].as_f64(), Some(30.));
+    assert_eq!(values(&h)["Span"].as_f64(), Some(1250.));
+    assert_eq!(values(&h)["Reach"].as_f64(), Some(700.));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(values(&h)["Span"].as_f64(), Some(1250.));
+    assert_eq!(values(&h)["Reach"].as_f64(), Some(500.));
+}
+
+#[test]
 fn create_a_shelf_from_the_visual_template_and_round_trip_its_source() {
     let mut h = wide(r#"object_place {"object":"oas.table","at":[0,0]}"#);
     let id = ids(&h, "component")[0];

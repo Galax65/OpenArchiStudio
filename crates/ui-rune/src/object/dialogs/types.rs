@@ -1,4 +1,4 @@
-//! Revit's Family Types (egui's `types_dialog.rs`): the family's types in a list with New Type, Rename Type and Delete Type beside it, a search
+//! Revit's Object Types (egui's `types_dialog.rs`): the object's types in a list with New Type, Rename Type and Delete Type beside it, a search
 //! box, and one table of every parameter (Parameter, Value, Formula, Lock) under its group's heading, in the order the Properties palette
 //! lists groups, each heading folding its rows. A type parameter's value is the type's, an instance parameter's (marked "(default)") the
 //! value a new instance starts with; a value a formula works out shows what it comes to. Under the table New, Edit and Delete Parameter, Move
@@ -57,10 +57,10 @@ enum Sub {
 }
 
 pub struct Types {
-    /// The draft's family as it was when the dialog last read it.
-    family: ObjectDefinition,
+    /// The draft's object as it was when the dialog last read it.
+    object: ObjectDefinition,
     materials: Vec<String>,
-    /// The types' names, and the one shown (the one the family's views preview).
+    /// The types' names, and the one shown (the one the object's views preview).
     type_names: Vec<String>,
     ty: usize,
     /// What the type shown comes to, parameter by parameter.
@@ -115,13 +115,13 @@ fn sorted(params: &[Parameter], ascending: bool) -> Vec<Parameter> {
 }
 
 impl Types {
-    /// Family Types opened on the document: on the type its views preview.
+    /// Object Types opened on the document: on the type its views preview.
     pub fn open(doc: &ObjectDoc) -> Result<Types, String> {
-        let family = doc.object_definition().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
+        let object = doc.object_definition().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let materials = doc.model().materials.keys().cloned().collect();
-        let ty = family.types.keys().position(|n| *n == doc.preview_type()).unwrap_or(0);
+        let ty = object.types.keys().position(|n| *n == doc.preview_type()).unwrap_or(0);
         let mut s = Types {
-            family,
+            object,
             materials,
             type_names: Vec::new(),
             ty,
@@ -139,19 +139,19 @@ impl Types {
         Ok(s)
     }
 
-    /// The boxes made again from the family as it is: a value and a formula for each parameter, for the type shown.
+    /// The boxes made again from the object as it is: a value and a formula for each parameter, for the type shown.
     fn rebuild(&mut self) {
-        self.type_names = self.family.types.keys().cloned().collect();
+        self.type_names = self.object.types.keys().cloned().collect();
         self.ty = self.ty.min(self.type_names.len().saturating_sub(1));
         let ty = self.type_names.get(self.ty).cloned();
-        self.values = ty.as_deref().and_then(|n| self.family.values(n, &BTreeMap::new()).ok()).unwrap_or_default();
+        self.values = ty.as_deref().and_then(|n| self.object.values(n, &BTreeMap::new()).ok()).unwrap_or_default();
         self.edits.resize_with(ROWS, || TextEdit::new(""));
         self.typed.clear();
         self.locks.clear();
-        let own = ty.as_ref().and_then(|n| self.family.types.get(n));
-        for p in &self.family.parameters {
-            // A type parameter's value is the type's own, else the family's; an instance's, a reporting one's (no type sets it) or one
-            // of a family with no type is the family's.
+        let own = ty.as_ref().and_then(|n| self.object.types.get(n));
+        for p in &self.object.parameters {
+            // A type parameter's value is the type's own, else the object's; an instance's, a reporting one's (no type sets it) or one
+            // of an object with no type is the object's.
             let typed = (!p.instance && !p.reporting).then(|| own.and_then(|set| set.get(&p.name))).flatten();
             let value = value_text(p.kind, typed.unwrap_or(&p.value));
             let formula = p.formula.clone().unwrap_or_default();
@@ -165,17 +165,17 @@ impl Types {
         self.edits.get(i).map_or("", |e| e.text.as_str())
     }
 
-    /// The headings the parameters are listed under, as the palette lists them: Revit's groups, then the family's own.
+    /// The headings the parameters are listed under, as the palette lists them: Revit's groups, then the object's own.
     fn headings(&self) -> Vec<Under> {
-        let mut all = Under::listed(self.family.parameters.iter().map(Parameter::group));
+        let mut all = Under::listed(self.object.parameters.iter().map(Parameter::group));
         all.dedup();
         all
     }
 
-    /// The selected parameter's place, if it is still in the family.
+    /// The selected parameter's place, if it is still in the object.
     fn selected_at(&self) -> Option<usize> {
         let name = self.selected.as_deref()?;
-        self.family.parameters.iter().position(|p| p.name.trim() == name)
+        self.object.parameters.iter().position(|p| p.name.trim() == name)
     }
 
     /// What a parameter of the type shown comes to, as the table shows a value a formula works out.
@@ -192,7 +192,7 @@ impl Types {
     fn lock_state(&self, k: usize, p: &Parameter) -> (bool, bool) {
         let name = p.name.trim();
         let labelled: Vec<&ObjectDimension> =
-            self.family.dimensions.iter().filter(|d| d.label.as_deref() == Some(name) && !d.alignment).collect();
+            self.object.dimensions.iter().filter(|d| d.label.as_deref() == Some(name) && !d.alignment).collect();
         let can = !labelled.is_empty() && self.text(formula_at(k)).trim().is_empty() && !p.reporting;
         let now = labelled.iter().all(|d| d.is_locked(0));
         (can, can && self.locks.get(name).copied().unwrap_or(now))
@@ -200,7 +200,7 @@ impl Types {
 
     /// Row `k` of the table: its name (selecting it), its value, its formula and its lock.
     fn row(&self, k: usize) -> Vec<Cell> {
-        let Some(p) = self.family.parameters.get(k) else { return Vec::new() };
+        let Some(p) = self.object.parameters.get(k) else { return Vec::new() };
         let name = p.name.trim();
         let mark = if self.selected.as_deref() == Some(name) { "[x]" } else { "[ ]" };
         // Revit marks an instance parameter's: what is typed is the value a new instance starts with.
@@ -246,7 +246,7 @@ impl Types {
             ],
             vec![Cell::text(t("Search parameters"), 130.0), Cell::field(SEARCH, t("Search parameters"), t("Search…"), 260.0)],
         ];
-        if self.family.category.hosted() {
+        if self.object.category.hosted() {
             let note = t("A door or a window needs lengths named Width and Height; its formulas can read Wall Thickness, the wall's.");
             top.push(vec![Cell::text(note, NAME_W + VALUE_W + FORMULA_W)]);
         }
@@ -261,7 +261,7 @@ impl Types {
         let mut shown = false;
         for (gi, g) in self.headings().iter().enumerate() {
             let rows: Vec<usize> = self
-                .family
+                .object
                 .parameters
                 .iter()
                 .enumerate()
@@ -310,21 +310,21 @@ impl Types {
         }
     }
 
-    /// One `object` command on the draft, then the dialog reads the family again. A refusal is the core's words.
+    /// One `object` command on the draft, then the dialog reads the object again. A refusal is the core's words.
     fn run(&mut self, host: &mut dyn Host, patch: Value) -> Result<(), String> {
         host.execute("object", &patch).map_err(|why| cut(&why, MAX_REFUSAL))?;
         self.steps += 1;
-        if let Some(family) = draft(&*host) {
-            self.family = family;
+        if let Some(object) = draft(&*host) {
+            self.object = object;
         }
         self.rebuild();
         Ok(())
     }
 
-    /// What was typed (values, formulas, locks) as one `family` patch, or none when nothing changed; why it can't be read.
+    /// What was typed (values, formulas, locks) as one `object` patch, or none when nothing changed; why it can't be read.
     fn patch(&self) -> Result<Option<Value>, String> {
         let ty = self.type_names.get(self.ty);
-        let mut parameters = self.family.parameters.clone();
+        let mut parameters = self.object.parameters.clone();
         let mut changed = false;
         let mut own = Map::new();
         for (k, p) in parameters.iter_mut().enumerate() {
@@ -345,7 +345,7 @@ impl Types {
                 }
             }
         }
-        let mut dimensions = self.family.dimensions.clone();
+        let mut dimensions = self.object.dimensions.clone();
         let mut locked = false;
         for d in &mut dimensions {
             let Some(name) = d.label.clone() else { continue };
@@ -418,7 +418,7 @@ impl Types {
         if !self.apply(host) {
             return Err(self.error.clone().unwrap_or_default());
         }
-        let values = self.family.types.get(&now).cloned().unwrap_or_default();
+        let values = self.object.types.get(&now).cloned().unwrap_or_default();
         let mut types = Map::new();
         if rename {
             types.insert(now, Value::Null);
@@ -436,7 +436,7 @@ impl Types {
 
     /// Parameter Properties' OK: the parameter added or changed.
     fn param_ok(&mut self, e: &Editing, host: &mut dyn Host) -> Result<(), String> {
-        let patch = param::commit(e, self.text(NAME), self.text(OWN), &self.family)?;
+        let patch = param::commit(e, self.text(NAME), self.text(OWN), &self.object)?;
         if !self.apply(host) {
             return Err(self.error.clone().unwrap_or_default());
         }
@@ -455,7 +455,7 @@ impl Types {
                     self.collapsed.insert(g);
                 }
             }
-            "select" => self.selected = self.family.parameters.get(arg).map(|p| p.name.trim().to_string()),
+            "select" => self.selected = self.object.parameters.get(arg).map(|p| p.name.trim().to_string()),
             "yesno" => {
                 if let Some(e) = self.edits.get_mut(value_at(arg)) {
                     let on = e.text == "1";
@@ -463,7 +463,7 @@ impl Types {
                 }
             }
             "lock" => {
-                if let Some(p) = self.family.parameters.get(arg) {
+                if let Some(p) = self.object.parameters.get(arg) {
                     let (can, on) = self.lock_state(arg, p);
                     if can {
                         self.locks.insert(p.name.trim().to_string(), !on);
@@ -502,7 +502,7 @@ impl Types {
                 let editing = if action == "new_param" {
                     Some(Editing::new())
                 } else {
-                    self.selected_at().and_then(|k| self.family.parameters.get(k)).map(Editing::of)
+                    self.selected_at().and_then(|k| self.object.parameters.get(k)).map(Editing::of)
                 };
                 if let Some(e) = editing {
                     let name = e.was.clone().unwrap_or_default();
@@ -528,13 +528,13 @@ impl Types {
             }
             "up" | "down" => {
                 let by = if action == "up" { -1 } else { 1 };
-                let list = self.selected.as_deref().and_then(|name| moved(&self.family.parameters, name, by));
+                let list = self.selected.as_deref().and_then(|name| moved(&self.object.parameters, name, by));
                 if let Some(list) = list {
                     self.reorder(list, host);
                 }
             }
             "sort" => {
-                let list = sorted(&self.family.parameters, arg == 1);
+                let list = sorted(&self.object.parameters, arg == 1);
                 self.reorder(list, host);
             }
             "apply" => {
@@ -558,7 +558,7 @@ impl Types {
 
     /// The parameters in a new order: one command, after what was typed.
     fn reorder(&mut self, list: Vec<Parameter>, host: &mut dyn Host) {
-        if list == self.family.parameters || !self.apply(host) {
+        if list == self.object.parameters || !self.apply(host) {
             return;
         }
         let patch = serde_json::to_value(&list).map(|v| json!({ "parameters": v }));
@@ -596,7 +596,7 @@ impl Discipline for Types {
 
     fn choice(&self, pick: usize) -> Option<Choice> {
         if let Some(Sub::Param(e)) = &self.sub {
-            return param::choice(e, pick, &self.family);
+            return param::choice(e, pick, &self.object);
         }
         if self.sub.is_some() {
             return None;
@@ -609,7 +609,7 @@ impl Discipline for Types {
             });
         }
         let k = pick.checked_sub(MATERIAL_PICK)?;
-        let p = self.family.parameters.get(k)?;
+        let p = self.object.parameters.get(k)?;
         let mut options = vec![t("(none)").to_string()];
         options.extend(self.materials.iter().cloned());
         let now = self.text(value_at(k)).trim();
@@ -619,7 +619,7 @@ impl Discipline for Types {
 
     fn choose(&mut self, pick: usize, option: usize, host: &mut dyn Host) {
         if let Some(Sub::Param(e)) = self.sub.as_mut() {
-            param::choose(e, pick, option, &self.family, &mut self.edits);
+            param::choose(e, pick, option, &self.object, &mut self.edits);
             return;
         }
         if self.sub.is_some() {

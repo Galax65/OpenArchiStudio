@@ -441,7 +441,7 @@ impl BimApp {
             crate::Sheet::Table(id) => {
                 ("schedule", Some(id), matches!(m.elements.get(id), Some(openarchistudio_core::model::Element::Schedule(_))))
             }
-            // A family document's view: not the project's, so it has no id here.
+            // An object document's view: not the project's, so it has no id here.
             crate::Sheet::Object(..) => ("object", None, true),
         };
         let active_view = if exists {

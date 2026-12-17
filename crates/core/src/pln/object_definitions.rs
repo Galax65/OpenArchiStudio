@@ -169,17 +169,17 @@ impl ObjectDefinitions {
         }
         def["types"][&name] = dims;
         if let Some(mut item) = instance {
-            item["family"] = def["name"].clone();
-            item["type"] = json!(name);
+            item["object"] = def["name"].clone();
+            item["variant"] = json!(name);
             self.instances.push((cmd, item));
         }
     }
 
     pub fn install(&mut self, session: &mut Session, progress: &Progress) -> Result<()> {
         progress.stage("OpenArchiStudio", (self.definitions.len() + self.instances.len()) as u64);
-        for family in self.definitions.drain(..) {
+        for object in self.definitions.drain(..) {
             progress.check()?;
-            session.execute("object", &family).map_err(|e| format!("{}: {e}", family["name"]))?;
+            session.execute("object", &object).map_err(|e| format!("{}: {e}", object["name"]))?;
             progress.step(1);
         }
         for (cmd, item) in self.instances.drain(..) {

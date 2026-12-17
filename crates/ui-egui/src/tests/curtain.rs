@@ -690,7 +690,7 @@ fn properties_says_whether_a_grid_is_auto_or_manual() {
 }
 
 #[test]
-fn the_browser_lists_the_corner_mullion_family_and_its_rotation_is_typed_in_degrees() {
+fn the_browser_lists_the_corner_mullion_object_and_its_rotation_is_typed_in_degrees() {
     let h = app(TALL);
     let d = crate::properties::TypeDialog::new(
         &h.state().session.model,

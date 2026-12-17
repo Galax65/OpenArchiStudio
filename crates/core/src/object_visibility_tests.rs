@@ -1,4 +1,4 @@
-//! F8: a family's Visibility Settings, as Revit's Family Element Visibility Settings. A door-like family, its leaf hidden in
+//! F8: an object's Visibility Settings, as Revit's Object Element Visibility Settings. A door-like object, its leaf hidden in
 //! plan and at Coarse and its swing a symbolic arc, placed in a wall: what a plan at each detail level, an elevation, a
 //! section through it and the 3D view draw; the settings kept through a file; a file of 17 drawn as before; IFC untouched.
 //!
@@ -30,9 +30,9 @@ fn id_of(v: &Value) -> Id {
 /// The leaf's colour in a shaded 3D view: nothing else in the project is this red.
 const LEAF: [u8; 3] = [220, 20, 20];
 
-/// A door family: a frame (two jambs and a head, as a file of 17 has them), a leaf 760 x 2000 inside it whose settings are
+/// A door object: a frame (two jambs and a head, as a file of 17 has them), a leaf 760 x 2000 inside it whose settings are
 /// `leaf`, and a symbolic swing (an arc and the leaf open) in Opening, its settings `swing`.
-fn door_family(leaf: Value, swing: Value) -> Value {
+fn door_object(leaf: Value, swing: Value) -> Value {
     let block = |x: [f64; 2], y: [&str; 2], z: [f64; 2]| json!({"profile": [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]], "from": z[0], "to": z[1]});
     let (half_t, minus_half_t) = ("Wall Thickness / 2", "-Wall Thickness / 2");
     let mut leaf_form = json!({"profile": [[-380, -20], [380, -20], [380, 20], [-380, 20]], "to": 2000, "material": "Leaf Red"});
@@ -60,11 +60,11 @@ fn door_family(leaf: Value, swing: Value) -> Value {
     })
 }
 
-/// A project: a 200 mm wall along x from 0 to 6000, and in its middle a door of [`door_family`], hung on the wall's centre.
+/// A project: a 200 mm wall along x from 0 to 6000, and in its middle a door of [`door_object`], hung on the wall's centre.
 fn project(leaf: Value, swing: Value) -> (Session, Id) {
     let mut s = Session::new();
     run(&mut s, "material", json!({"name": "Leaf Red", "color": LEAF}));
-    run(&mut s, "object", door_family(leaf, swing));
+    run(&mut s, "object", door_object(leaf, swing));
     run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
     let door = id_of(&run(&mut s, "door", json!({"at": [3000, 0], "object": "Test Door", "variant": "900 x 2100"})));
     (s, door)
@@ -133,7 +133,7 @@ fn a_symbols_detail_levels_and_a_form_ticked_for_coarse_are_drawn_at_coarse() {
     assert_eq!(leaf_and_swing(&mut s, "coarse"), (true, true), "Coarse: the leaf and the swing, as their settings tick it");
     assert_eq!(leaf_and_swing(&mut s, "fine"), (false, false), "Fine: neither");
     // A symbol takes only detail levels: Plan/RCP and the rest are refused, naming them.
-    let mut f = door_family(Value::Null, json!({"plan": false}));
+    let mut f = door_object(Value::Null, json!({"plan": false}));
     f["name"] = json!("Other Door");
     let e = err(&mut s, "object", f);
     assert!(e.contains("symbol 1") && e.contains("only in plan"), "{e}");
@@ -260,7 +260,7 @@ fn ifc_and_the_model_keep_the_leaf_whatever_the_views_draw() {
 }
 
 #[test]
-fn settings_are_kept_through_a_file_and_read_back_by_the_family_command() {
+fn settings_are_kept_through_a_file_and_read_back_by_the_object_command() {
     let (mut s, _) = project(leaf_hidden(), json!({"coarse": true}));
     let dir = std::env::temp_dir().join(format!("openarchistudio-f8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -324,9 +324,9 @@ fn a_file_of_17_reads_with_no_settings_and_draws_as_it_did() {
 }
 
 #[test]
-fn a_nested_instances_settings_and_with_its_familys() {
+fn a_nested_instances_settings_and_with_its_objects() {
     let (mut s, _) = project(Value::Null, Value::Null);
-    // A generic family nesting the door's leaf as a box, its instance hidden in plan: the box is left out of the host's plan.
+    // A generic object nesting the door's leaf as a box, its instance hidden in plan: the box is left out of the host's plan.
     run(
         &mut s,
         "object",
@@ -338,7 +338,7 @@ fn a_nested_instances_settings_and_with_its_familys() {
     run(
         &mut s,
         "object",
-        json!({"name": "Host", "nested_instance": {"family": "Leaf", "type": "A", "at": [500, 500], "visibility": {"plan": false}}}),
+        json!({"name": "Host", "nested_instance": {"object": "Leaf", "variant": "A", "at": [500, 500], "visibility": {"plan": false}}}),
     );
     let host = id_of(&run(&mut s, "component", json!({"object": "Host", "variant": "A", "at": [1000, 2000]})));
     let c = s.model.elements.get(host).and_then(|e| if let crate::model::Element::Component(c) = e { Some(c) } else { None }).unwrap();

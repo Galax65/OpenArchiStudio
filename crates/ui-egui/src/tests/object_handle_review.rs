@@ -1,5 +1,5 @@
-//! A handle that shows works, for every form a family can make. Its parameter is found by moving it (a
-//! name that isn't the family's, or one that moves nothing, greys it), the drag searches for the value (a nonlinear formula,
+//! A handle that shows works, for every form an object can make. Its parameter is found by moving it (a
+//! name that isn't the object's, or one that moves nothing, greys it), the drag searches for the value (a nonlinear formula,
 //! an `if()`, one flat where it starts, a whole number), the size before the position (`Offset + Width / 2` drags Width), a
 //! label before EQ; a form turned inside out is refused whatever the kind; {3D} writes once the button is up, shows no
 //! handle on a face turned away or on a hidden form; the button's last frame counts; Undo and Redo mid-drag give it up. An
@@ -133,12 +133,12 @@ fn a_label_holds_the_side_before_an_eq_listed_first() {
 #[test]
 fn every_handle_a_door_shows_drags_or_is_greyed_saying_why() {
     let (mut h, _) = open(&boxed(W, r#"{"T": {}}"#, "Width / 2"), "R");
-    h.state_mut().new_family(openarchistudio_core::object::Category::Door);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Door);
     h.run();
     view(&mut h, Some(Which::Plan));
-    let forms = editor(&h).draft_family().unwrap().forms.len();
+    let forms = editor(&h).draft_object().unwrap().forms.len();
     for i in 0..forms {
-        h.state_mut().active_family_mut().unwrap().select_form(i);
+        h.state_mut().active_object_mut().unwrap().select_form(i);
         h.run();
         h.run();
         let shown = editor(&h).views.shapes_shown.clone();
@@ -148,14 +148,14 @@ fn every_handle_a_door_shows_drags_or_is_greyed_saying_why() {
                 assert!(!why.is_empty(), "form {i} line {}: greyed, saying why", s.line);
                 continue;
             }
-            let before = editor(&h).draft_family().unwrap();
+            let before = editor(&h).draft_object().unwrap();
             let way = egui::vec2(s.way[0] as f32, -s.way[1] as f32).normalized();
             press_move(&mut h, at, at + way * 15.0);
             release(&mut h, at + way * 15.0);
-            assert_ne!(editor(&h).draft_family().unwrap(), before, "form {i} line {}: a blue handle drags: {:?}", s.line, status(&h));
+            assert_ne!(editor(&h).draft_object().unwrap(), before, "form {i} line {}: a blue handle drags: {:?}", s.line, status(&h));
             h.state_mut().object_undo();
             h.run();
-            h.state_mut().active_family_mut().unwrap().select_form(i);
+            h.state_mut().active_object_mut().unwrap().select_form(i);
             h.run();
             h.run();
         }
@@ -166,7 +166,7 @@ fn every_handle_a_door_shows_drags_or_is_greyed_saying_why() {
 fn a_parameter_set_by_the_instance_previewed_is_greyed_and_refuses() {
     let p = r#"{"name": "Width", "value": 1000, "instance": true}"#;
     let mut h = plan(&boxed(p, r#"{"A": {}}"#, "Width / 2"));
-    h.state_mut().active_family_mut().unwrap().set_preview_param("Width", serde_json::json!(1000));
+    h.state_mut().active_object_mut().unwrap().set_preview_param("Width", serde_json::json!(1000));
     h.run();
     h.run();
     let (at, free) = handle(&h, top_at(500.0, false));
@@ -177,7 +177,7 @@ fn a_parameter_set_by_the_instance_previewed_is_greyed_and_refuses() {
     // Not set by it, the instance parameter's own value is dragged.
     let mut h = plan(&boxed(p, r#"{"A": {}}"#, "Width / 2"));
     east(&mut h, 500.0, 100.0);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert!(f.parameters[0].value.as_f64().is_some_and(|w| (w - 1200.0).abs() < 1.0), "{:?}", f.parameters[0].value);
 }
 
@@ -223,7 +223,7 @@ fn undo_and_redo_mid_drag_give_the_parameter_drag_up() {
         release(&mut h, at);
         assert_eq!(value(&h, "T", "Width"), None, "{which:?}");
         // Redo mid-drag: the undone drag back, this one given up.
-        h.state_mut().active_family_mut().unwrap().select_form(0);
+        h.state_mut().active_object_mut().unwrap().select_form(0);
         h.run();
         h.run();
         let at = drag(&mut h, top(500.0), [0.0, 0.0, 300.0], true);
@@ -254,7 +254,7 @@ fn in_3d_no_handle_on_a_face_turned_away_or_a_hidden_form() {
     assert_eq!(ways.len(), 3, "{ways:?}");
     assert!(ways.iter().all(|w| w[2] >= 0.0 && w[1] <= 0.0 + 1e-9 && w[0] >= -1e-9), "{ways:?}");
     // Seen from below, the Start shows and the End doesn't.
-    if let Some(c) = h.state_mut().active_family_mut().unwrap().orbit.camera.as_mut() {
+    if let Some(c) = h.state_mut().active_object_mut().unwrap().orbit.camera.as_mut() {
         c.elevation = -40.0;
     }
     h.run();
@@ -266,7 +266,7 @@ fn in_3d_no_handle_on_a_face_turned_away_or_a_hidden_form() {
     assert!(!editor(&h).views.handles3d_shown.is_empty());
     shortcut(&mut h, "HH");
     h.run();
-    h.state_mut().active_family_mut().unwrap().select_form(0);
+    h.state_mut().active_object_mut().unwrap().select_form(0);
     h.run();
     h.run();
     assert_eq!(editor(&h).selected_form(), Some(0));

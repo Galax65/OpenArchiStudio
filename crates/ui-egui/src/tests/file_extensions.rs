@@ -1,5 +1,5 @@
 //! Discussion 310: a project is saved as `.arch` (a typed `.bimt` kept), an object is an `.oas`, and what was
-//! written under the old names (`.bimc`, a family's `.json`) still opens, in every way a file opens, and is never rewritten.
+//! written under the old names (`.bimc`, an object's `.json`) still opens, in every way a file opens, and is never rewritten.
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -95,7 +95,7 @@ fn a_project_from_before_the_new_names_opens_every_way_a_file_opens_and_is_not_r
 }
 
 #[test]
-fn the_open_and_link_dialogs_list_every_project_extension_and_the_family_dialogs_both_of_theirs() {
+fn the_open_and_link_dialogs_list_every_project_extension_and_the_object_dialogs_both_of_theirs() {
     let open = open_extensions(false);
     for e in ["arch", "bimt", "bimb", "bimc", "revcraft", "ifc", "pln"] {
         assert!(open.contains(&e), "File > Open lists .{e}: {open:?}");
@@ -105,10 +105,10 @@ fn the_open_and_link_dialogs_list_every_project_extension_and_the_family_dialogs
     for e in ["arch", "bimt", "bimc", "ifc"] {
         assert!(link.contains(&e), "Link Model lists .{e}: {link:?}");
     }
-    assert_eq!(files::FAMILIES, ["oas", "bimf", "json"], "Save Object offers the first and all three open");
+    assert_eq!(files::OBJECT_SOURCES, ["oas", "bimf", "json"], "Save Object offers the first and all three open");
 }
 
-/// A family file as Save Family writes one, under `name`.
+/// An object file as Save Object writes one, under `name`.
 fn stool(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
     let mut s = Session::new();
@@ -129,7 +129,7 @@ fn stool(dir: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
-fn a_bimf_file_the_system_opens_is_a_family_document_and_leaves_an_unsaved_project_alone() {
+fn a_bimf_file_the_system_opens_is_an_object_document_and_leaves_an_unsaved_project_alone() {
     let dir = tempfile::tempdir().unwrap();
     let file = stool(dir.path(), "Stool.bimf");
     let mut h = app(BOX);
@@ -140,19 +140,19 @@ fn a_bimf_file_the_system_opens_is_a_family_document_and_leaves_an_unsaved_proje
     assert!(h.state().dirty());
     inbox.borrow_mut().push(OsEvent::Open(file.clone()));
     h.run();
-    assert_eq!(h.state().active_family().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
+    assert_eq!(h.state().active_object().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
     assert!(h.query_by_label_contains("Save changes").is_none(), "the project is not replaced, so it is not asked about");
     assert_eq!(walls(&h).len(), 5);
     // The same file through File > Open's path, with the project behind it as it was.
     let mut h = app(BOX);
     assert!(h.state_mut().open_path(&file), "{}", h.state().status.text);
-    assert_eq!(h.state().active_family().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
+    assert_eq!(h.state().active_object().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
     assert_eq!(walls(&h).len(), 4);
-    // The family an earlier version saved, a `.json`, is still a family to open from the Object Editor.
+    // The object an earlier version saved, a `.json`, is still an object to open from the Object Editor.
     let old = stool(dir.path(), "Old Stool.json");
     let mut h = app(BOX);
-    h.state_mut().open_family_file(&old);
-    assert_eq!(h.state().active_family().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
+    h.state_mut().open_object_file(&old);
+    assert_eq!(h.state().active_object().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
 }
 
 #[test]

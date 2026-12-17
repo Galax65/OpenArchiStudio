@@ -80,8 +80,8 @@ type TypedValues = (String, BTreeMap<String, Value>, BTreeMap<String, String>);
 
 /// The window's state between frames.
 pub(crate) struct MaterialsDialog {
-    /// Opened from a family document (FE-19): it says the project's materials change, now.
-    pub(crate) from_family: bool,
+    /// Opened from an object document (FE-19): it says the project's materials change, now.
+    pub(crate) from_object: bool,
     picked: String,
     /// Its name as typed: a rename once typed in.
     name: String,
@@ -146,7 +146,7 @@ impl MaterialsDialog {
     pub(crate) fn new(m: &Model, favorites: Option<&PathBuf>) -> MaterialsDialog {
         let picked = m.materials.keys().next().cloned().unwrap_or_default();
         MaterialsDialog {
-            from_family: false,
+            from_object: false,
             name: picked.clone(),
             picked,
             search: String::new(),
@@ -1032,7 +1032,7 @@ impl BimApp {
         let released = ctx.input(|i| !i.pointer.any_down());
         let r = Modal::new(UiId::new("materials"), t("Materials")).width(WIDTH).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                if d.from_family {
+                if d.from_object {
                     ui.label(RichText::new(t(crate::editor::PROJECT_NOTE_MATERIALS)).strong());
                     ui.add_space(4.0);
                 }

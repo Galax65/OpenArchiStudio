@@ -1,27 +1,27 @@
-//! FE-20: the selection's commands in a family document, over the one selection set
+//! FE-20: the selection's commands in an object document, over the one selection set
 //! (FE-1). Filter keeps the kinds checked; Select Previous brings back the selection before it was let go or replaced,
 //! without what was deleted since; Select by ID selects what a list of ids and GUIDs names and says what names nothing, and
 //! IDs of Selection shows them; Select Elements by Face says whether a face selects what it is of, and Drag Elements on
 //! Selection whether a drag from a face is a box's or the element's. A command with nothing to work on does nothing, and
-//! nothing of it reaches the project. The commands are run as Find runs them (`BimApp::family_find_action`).
+//! nothing of it reaches the project. The commands are run as Find runs them (`BimApp::object_find_action`).
 use super::object_box_select::{BOXES, DIM, EDGE, LINE, boxed, click_with_mods, g, plan, selected, set};
-use super::object_views::{click_family, editor, view};
+use super::object_views::{click_object, editor, view};
 use super::*;
 use crate::editor::select_box::Picked;
 use openarchistudio_core::object::views::{Side, Which};
 
-/// The family document's command `name`, as Find runs it (`BimApp::family_find_action`): what its button does, where the
-/// button is enabled; nothing where the family has it not.
+/// The object document's command `name`, as Find runs it (`BimApp::object_find_action`): what its button does, where the
+/// button is enabled; nothing where the object has it not.
 pub(super) fn command(h: &mut Harness<BimApp>, name: &str) {
     h.state_mut().object_find_action(name);
     h.run();
 }
 
 fn editor_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().expect("a family open")
+    h.state_mut().active_object_mut().expect("an object open")
 }
 
-/// The project as a file holds it, and what it has selected and open: what the family document's commands must leave be.
+/// The project as a file holds it, and what it has selected and open: what the object document's commands must leave be.
 fn project(h: &Harness<BimApp>) -> (String, Vec<Id>, bool) {
     let app = h.state();
     let dialogs = app.selection_filter.is_some() || app.select_by_id.is_some() || app.ids_of_selection.is_some();
@@ -49,7 +49,7 @@ fn all_six(h: &mut Harness<BimApp>) {
     );
 }
 
-/// The family document's Manage tab shown (the window's own bar has a Manage of its own in this profile).
+/// The object document's Manage tab shown (the window's own bar has a Manage of its own in this profile).
 fn manage(h: &mut Harness<BimApp>) {
     editor_mut(h).doc_tab = crate::editor::DocTab::Manage;
     h.run();
@@ -108,8 +108,8 @@ fn filter_counts_the_selection_by_kind_and_keeps_the_kinds_checked() {
     pick(&mut h, Role::CheckBox, "Symbols");
     press(&mut h, "OK");
     assert_eq!(selected(&h), set(vec![Picked::Line(g(LINE)), Picked::Dimension(g(DIM))]));
-    // The status bar's funnel counts the family's selection and filters it, never the project's.
-    assert!(painted_text(&h).contains(&":2".to_string()), "the status bar counts the family's selection");
+    // The status bar's funnel counts the object's selection and filters it, never the project's.
+    assert!(painted_text(&h).contains(&":2".to_string()), "the status bar counts the object's selection");
     press(&mut h, "Filter Selection");
     assert!(filtering(&h), "the status bar's funnel");
     h.get_by_label("Total selected items: 2");
@@ -131,7 +131,7 @@ fn filter_does_nothing_with_nothing_selected_and_none_of_the_commands_work_while
     press(&mut h, "Filter Selection");
     assert!(!filtering(&h));
     // Select Previous with no selection before this one: nothing.
-    click_family(&mut h, [700.0, 400.0, 0.0]);
+    click_object(&mut h, [700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)]);
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), vec![Picked::Form(1)], "Select Previous");
@@ -163,7 +163,7 @@ fn pr_brings_back_the_selection_before_this_one_without_what_was_deleted_since()
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), three, "Select Previous after Escape");
     // Replaced by a click, it comes back, and what it replaced is the previous one: the two change places.
-    click_family(&mut h, [-150.0, 900.0, 0.0]);
+    click_object(&mut h, [-150.0, 900.0, 0.0]);
     let one = vec![Picked::Line(g(LINE))];
     assert_eq!(selected(&h), one, "the reference line alone");
     command(&mut h, "Select Previous");
@@ -183,15 +183,15 @@ fn pr_brings_back_the_selection_before_this_one_without_what_was_deleted_since()
     click_with_mods(&mut h, [-700.0, 400.0, 0.0], Modifiers::COMMAND);
     assert_eq!(selected(&h), three);
     key(&mut h, Key::Escape);
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(0)], "A alone");
     key(&mut h, Key::Delete);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms.len(), 1, "A deleted");
     assert!(selected(&h).is_empty());
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), set(vec![Picked::Form(0), Picked::Plane(g(EDGE))]), "B, now the first form, and Edge: A is skipped");
-    assert!((editor(&h).draft_family().unwrap().forms[0].corners().is_some()), "B is the form left");
+    assert!((editor(&h).draft_object().unwrap().forms[0].corners().is_some()), "B is the form left");
     // Let go and both deleted from the browser's side of things: nothing is left to bring back, and Select Previous does
     // nothing.
     key(&mut h, Key::Escape);
@@ -201,7 +201,7 @@ fn pr_brings_back_the_selection_before_this_one_without_what_was_deleted_since()
     command(&mut h, "Select Previous");
     assert!(selected(&h).is_empty(), "nothing left to bring back");
     // The reference line selected and let go is the one Select Previous brings back now.
-    click_family(&mut h, [-150.0, 900.0, 0.0]);
+    click_object(&mut h, [-150.0, 900.0, 0.0]);
     key(&mut h, Key::Escape);
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), one);
@@ -212,9 +212,9 @@ fn pr_brings_back_the_selection_before_this_one_without_what_was_deleted_since()
 fn id_selects_what_a_list_of_ids_and_guids_names_and_says_what_names_nothing() {
     let mut h = plan();
     let before = project(&h);
-    let family = editor(&h).draft_family().unwrap();
-    let (a, b) = (family.forms[0].id, family.forms[1].guid);
-    assert!(a >= 100_000 && !b.is_nil(), "a form of a family the project has holds an id and a GUID: {a} {b}");
+    let object = editor(&h).draft_object().unwrap();
+    let (a, b) = (object.forms[0].id, object.forms[1].guid);
+    assert!(a >= 100_000 && !b.is_nil(), "a form of an object the project has holds an id and a GUID: {a} {b}");
     let label = "IDs, GUIDs or IFC GlobalIds, as many as you like:";
     // Manage > Inquiry > Select by ID, as the project's.
     manage(&mut h);
@@ -255,8 +255,8 @@ fn id_selects_what_a_list_of_ids_and_guids_names_and_says_what_names_nothing() {
     assert!(h.query_by_label("Copy GUIDs").is_none());
     // A plane drawn since has no id yet: a dash, and a note of it; it is found by its GUID.
     shortcut(&mut h, "RP");
-    click_family(&mut h, [-1100.0, -1000.0, 0.0]);
-    click_family(&mut h, [-1100.0, 1000.0, 0.0]);
+    click_object(&mut h, [-1100.0, -1000.0, 0.0]);
+    click_object(&mut h, [-1100.0, 1000.0, 0.0]);
     key(&mut h, Key::Escape);
     let drawn = editor(&h).planes.last().unwrap().guid;
     assert_eq!(selected(&h), vec![Picked::Plane(drawn)]);
@@ -275,10 +275,10 @@ fn id_selects_what_a_list_of_ids_and_guids_names_and_says_what_names_nothing() {
 /// A small box of two types, Short 100 wide and Long 300, to nest.
 fn small_file(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("Small.json");
-    let family = json!({"name": "Small", "category": "generic", "parameters": [{"name": "W", "value": 100}],
+    let object = json!({"name": "Small", "category": "generic", "parameters": [{"name": "W", "value": 100}],
         "types": {"Short": {}, "Long": {"W": 300}},
         "forms": [{"profile": [[0, 0], ["W", 0], ["W", 100], [0, 100]], "to": 100}]});
-    std::fs::write(&path, family.to_string()).unwrap();
+    std::fs::write(&path, object.to_string()).unwrap();
     path
 }
 
@@ -294,14 +294,14 @@ fn place(h: &mut Harness<BimApp>, type_name: &str, at: [f64; 3]) {
 }
 
 #[test]
-fn the_selections_commands_are_not_an_adaptive_familys() {
+fn the_selections_commands_are_not_an_adaptive_objects() {
     let (mut h, points, _) = super::object_temporary_hide::adaptive();
     editor_mut(&mut h).modeller.selection = vec![points[0].clone()];
     h.run();
     assert!(painted_text(&h).contains(&":1".to_string()), "the status bar counts the point selected");
     for name in ["Filter Selection", "Select Previous", "Select by ID"] {
         command(&mut h, name);
-        assert!(!filtering(&h) && h.query_by_label("Add to the selection").is_none(), "{name} in an adaptive family");
+        assert!(!filtering(&h) && h.query_by_label("Add to the selection").is_none(), "{name} in an adaptive object");
         assert_eq!(editor(&h).modeller.selection.len(), 1, "{name}");
         assert_eq!(h.state().tool, Tool::Modify, "{name}: no project tool");
     }
@@ -316,10 +316,10 @@ fn select_elements_by_face_decides_whether_a_face_selects_by_a_click_and_by_a_cr
     let before = project(&h);
     assert!(h.state().select_by_face, "on to begin with: a click has always taken a form by its face");
     // On: a click inside B selects it, and so does one on its edge.
-    click_family(&mut h, [700.0, 400.0, 0.0]);
+    click_object(&mut h, [700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)], "a click on its face");
     key(&mut h, Key::Escape);
-    click_family(&mut h, [900.0, 400.0, 0.0]);
+    click_object(&mut h, [900.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)], "a click on its edge");
     key(&mut h, Key::Escape);
     // A crossing box drawn wholly inside A's face takes A; a window there holds none of it.
@@ -332,7 +332,7 @@ fn select_elements_by_face_decides_whether_a_face_selects_by_a_click_and_by_a_cr
     boxed(&mut h, [750.0, 450.0, 0.0], [650.0, 350.0, 0.0], Modifiers::COMMAND);
     assert_eq!(selected(&h), vec![Picked::Form(0), Picked::Form(1)], "Ctrl adds");
     // From the face of one selected no box is drawn: its drag is its own, and moves the selection; Undo puts it back.
-    let forms = |h: &Harness<BimApp>| editor(h).draft_family().unwrap().forms;
+    let forms = |h: &Harness<BimApp>| editor(h).draft_object().unwrap().forms;
     let unmoved = forms(&h);
     boxed(&mut h, [750.0, 450.0, 0.0], [650.0, 350.0, 0.0], Modifiers::NONE);
     assert_eq!(selected(&h), vec![Picked::Form(0), Picked::Form(1)], "a drag from a selected form's face boxes nothing");
@@ -344,9 +344,9 @@ fn select_elements_by_face_decides_whether_a_face_selects_by_a_click_and_by_a_cr
     command(&mut h, "Select Elements by Face");
     assert!(!h.state().select_by_face, "Select Elements by Face");
     key(&mut h, Key::Escape);
-    click_family(&mut h, [700.0, 400.0, 0.0]);
+    click_object(&mut h, [700.0, 400.0, 0.0]);
     assert!(selected(&h).is_empty(), "off, a click on a face selects nothing");
-    click_family(&mut h, [900.0, 400.0, 0.0]);
+    click_object(&mut h, [900.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)], "off, a click on an edge selects");
     boxed(&mut h, [-650.0, 450.0, 0.0], [-750.0, 350.0, 0.0], Modifiers::NONE);
     assert!(selected(&h).is_empty(), "off, a crossing inside a face takes nothing, and lets the selection go");
@@ -363,7 +363,7 @@ fn select_elements_by_face_decides_whether_a_face_selects_by_a_click_and_by_a_cr
     // The status bar's toggle turns it on again.
     press(&mut h, "Select Elements by Face");
     assert!(h.state().select_by_face, "the status bar's toggle");
-    click_family(&mut h, [700.0, 400.0, 0.0]);
+    click_object(&mut h, [700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)]);
     // An elevation picks as a plan does.
     view(&mut h, Some(Which::Elevation(Side::Front)));
@@ -371,9 +371,9 @@ fn select_elements_by_face_decides_whether_a_face_selects_by_a_click_and_by_a_cr
     boxed(&mut h, [-650.0, 0.0, 350.0], [-750.0, 0.0, 250.0], Modifiers::NONE);
     assert_eq!(selected(&h), vec![Picked::Form(0)], "a crossing inside A's face in the Front elevation");
     command(&mut h, "Select Elements by Face");
-    click_family(&mut h, [700.0, 0.0, 300.0]);
+    click_object(&mut h, [700.0, 0.0, 300.0]);
     assert!(selected(&h).is_empty(), "off, in an elevation too");
-    click_family(&mut h, [700.0, 0.0, 600.0]);
+    click_object(&mut h, [700.0, 0.0, 600.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)], "its top edge");
     assert_eq!(project(&h), before, "nothing of it reaches the project");
 }
@@ -394,7 +394,7 @@ fn select_elements_by_face_is_greyed_where_it_changes_nothing_and_is_kept_with_t
     h.get_by_label("Select Elements by Face").click();
     h.run();
     assert!(h.state().select_by_face, "greyed in {{3D}}");
-    // In a plan it is the window's, kept in the settings file and not in the family or the project.
+    // In a plan it is the window's, kept in the settings file and not in the object or the project.
     view(&mut h, Some(Which::Plan));
     press(&mut h, "Select Elements by Face");
     assert!(!h.state().select_by_face);
@@ -410,10 +410,10 @@ fn select_elements_by_face_is_greyed_where_it_changes_nothing_and_is_kept_with_t
     h.get_by_label("Select Elements by Face").click();
     h.run();
     assert!(!h.state().select_by_face, "greyed while sketching");
-    // An adaptive family selects its own way: no toggle, and Find hasn't the command.
+    // An adaptive object selects its own way: no toggle, and Find hasn't the command.
     let (mut h, ..) = super::object_temporary_hide::adaptive();
     let was = h.state().select_by_face;
-    assert_eq!(h.query_all_by_label("Select Elements by Face").count(), 0, "no toggle in an adaptive family");
+    assert_eq!(h.query_all_by_label("Select Elements by Face").count(), 0, "no toggle in an adaptive object");
     command(&mut h, "Select Elements by Face");
     assert_eq!(h.state().select_by_face, was);
     // On the project's tab neither: its views pick as they always have.
@@ -431,7 +431,7 @@ fn drag_elements_on_selection_lets_a_drag_from_a_face_not_selected_select_and_mo
     let dir = tempfile::tempdir().unwrap();
     let mut h = plan();
     let before = project(&h);
-    let forms = |h: &Harness<BimApp>| editor(h).draft_family().unwrap().forms;
+    let forms = |h: &Harness<BimApp>| editor(h).draft_object().unwrap().forms;
     assert!(!h.state().drag_on_selection, "off to begin with");
     let unmoved = forms(&h);
     // Off: a window from inside B's face, B not selected, holds none of it and moves nothing.
@@ -483,7 +483,7 @@ fn drag_elements_on_selection_lets_a_drag_from_a_face_not_selected_select_and_mo
     command(&mut h, "Select Elements by Face");
     assert!(h.state().select_by_face);
     // A form hidden for now (HH) is taken by neither its face nor a drag from it: a box, which moves nothing.
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     shortcut(&mut h, "HH");
     assert!(editor(&h).temporary().hides() && selected(&h).is_empty(), "HH");
     boxed(&mut h, [-750.0, 350.0, 0.0], [-650.0, 450.0, 0.0], Modifiers::NONE);
@@ -491,8 +491,8 @@ fn drag_elements_on_selection_lets_a_drag_from_a_face_not_selected_select_and_mo
     assert_eq!(forms(&h), unmoved, "A hidden stays");
     shortcut(&mut h, "HR");
     // A nested instance by its face, on: selected and moved; off, its face is the box's.
-    let doc = h.state().active_doc().expect("a family document");
-    h.state_mut().nest_family_file(doc, &small_file(dir.path()));
+    let doc = h.state().active_doc().expect("an object document");
+    h.state_mut().nest_object_file(doc, &small_file(dir.path()));
     h.run();
     place(&mut h, "Short", [0.0, -400.0, 0.0]);
     key(&mut h, Key::Escape);
@@ -512,7 +512,7 @@ fn drag_elements_on_selection_lets_a_drag_from_a_face_not_selected_select_and_mo
 }
 
 /// Drag Elements on Selection is the window's, as Select Elements by Face is: kept in the settings file, carried to a new
-/// project's family tabs, greyed in {3D} and while a form is sketched, absent from an adaptive family and a project's tab.
+/// project's object tabs, greyed in {3D} and while a form is sketched, absent from an adaptive object and a project's tab.
 #[test]
 fn drag_elements_on_selection_is_kept_with_the_settings_and_is_greyed_as_select_by_face_is() {
     let dir = tempfile::tempdir().unwrap();
@@ -522,7 +522,7 @@ fn drag_elements_on_selection_is_kept_with_the_settings_and_is_greyed_as_select_
     h.state_mut().use_settings(settings.clone());
     h.run();
     assert!(!h.state().drag_on_selection, "off, in a settings file that says nothing of it");
-    // Find's command toggles it, on a family's tab.
+    // Find's command toggles it, on an object's tab.
     command(&mut h, "Drag Elements on Selection");
     assert!(h.state().drag_on_selection, "Find's command");
     let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
@@ -545,33 +545,33 @@ fn drag_elements_on_selection_is_kept_with_the_settings_and_is_greyed_as_select_
     h.run();
     command(&mut h, "Drag Elements on Selection");
     assert!(h.state().drag_on_selection, "greyed while sketching");
-    // A new project (File > New) keeps it, and so does the next family opened.
+    // A new project (File > New) keeps it, and so does the next object opened.
     h.state_mut().reopened();
     h.run();
     assert!(h.state().drag_on_selection, "kept by a new project");
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
-    assert!(editor(&h).selecting.drag_faces, "a fresh family editor has it");
-    // An adaptive family selects its own way: no toggle. Nor has a project's tab.
+    assert!(editor(&h).selecting.drag_faces, "a fresh object editor has it");
+    // An adaptive object selects its own way: no toggle. Nor has a project's tab.
     let (h, ..) = super::object_temporary_hide::adaptive();
-    assert_eq!(h.query_all_by_label("Drag Elements on Selection").count(), 0, "no toggle in an adaptive family");
+    assert_eq!(h.query_all_by_label("Drag Elements on Selection").count(), 0, "no toggle in an adaptive object");
     let h = app(BOX);
     assert_eq!(h.query_all_by_label("Drag Elements on Selection").count(), 0, "no toggle on a project's tab");
 }
 
-/// Looking at the result: with `OPENARCHISTUDIO_FAMILY_SELECTION_DUMP` naming a folder, the family's plan with several selected
+/// Looking at the result: with `OPENARCHISTUDIO_OBJECT_SELECTION_DUMP` naming a folder, the object's plan with several selected
 /// (the Select panel's Filter, the status bar's count, funnel and Select Elements by Face), Filter, Select by ID and IDs of
 /// Selection, each in the three looks.
 #[test]
 fn the_selections_dialogs_and_status_bar_in_the_three_looks() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_SELECTION_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_SELECTION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-ui-light-canvas", true, true)] {
         let mut h = app(BOXES);
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
         h.set_size(vec2(1600., 1000.));
-        h.state_mut().edit_family("Boxes");
+        h.state_mut().edit_object("Boxes");
         h.run();
         view(&mut h, Some(Which::Plan));
         let shot = |h: &mut Harness<BimApp>, what: &str| {
@@ -594,17 +594,17 @@ fn the_selections_dialogs_and_status_bar_in_the_three_looks() {
     }
 }
 
-/// Looking at the status bar: with `OPENARCHISTUDIO_FAMILY_SELECTION_DUMP` naming a folder, Drag Elements on Selection and Select
+/// Looking at the status bar: with `OPENARCHISTUDIO_OBJECT_SELECTION_DUMP` naming a folder, Drag Elements on Selection and Select
 /// Elements by Face in each of their four states, greyed in {3D}, and the new toggle's tooltip, light and dark.
 #[test]
 fn the_status_bars_two_toggles_in_each_state() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_SELECTION_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_SELECTION_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark) in [("light", false), ("dark", true)] {
         let mut h = app(BOXES);
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.set_size(vec2(1600., 1000.));
-        h.state_mut().edit_family("Boxes");
+        h.state_mut().edit_object("Boxes");
         h.run();
         view(&mut h, Some(Which::Plan));
         let shot = |h: &mut Harness<BimApp>, what: &str| {
@@ -640,8 +640,8 @@ fn the_status_bars_two_toggles_in_each_state() {
 fn a_click_on_a_plane_beside_a_nested_instance_aligned_to_it_selects_the_plane() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = plan();
-    let doc = h.state().active_doc().expect("a family document");
-    h.state_mut().nest_family_file(doc, &small_file(dir.path()));
+    let doc = h.state().active_doc().expect("an object document");
+    h.state_mut().nest_object_file(doc, &small_file(dir.path()));
     h.run();
     // Its west side on Center (Left/Right), in front of the boxes.
     place(&mut h, "Short", [0.0, -400.0, 0.0]);
@@ -657,14 +657,14 @@ fn a_click_on_a_plane_beside_a_nested_instance_aligned_to_it_selects_the_plane()
         assert_eq!(selected(&h), vec![Picked::Plane(center)], "the plane beside the instance, by face {by_face}");
         key(&mut h, Key::Escape);
         // Its east side, where no plane is, still selects it.
-        click_family(&mut h, [100.0, -350.0, 0.0]);
+        click_object(&mut h, [100.0, -350.0, 0.0]);
         assert_eq!(selected(&h), vec![Picked::Nested(0)], "its own edge, by face {by_face}");
         key(&mut h, Key::Escape);
     }
     // Its face, while a face selects, is the instance's, as it always was.
     h.state_mut().select_by_face = true;
     h.run();
-    click_family(&mut h, [50.0, -350.0, 0.0]);
+    click_object(&mut h, [50.0, -350.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Nested(0)]);
 }
 
@@ -678,15 +678,15 @@ fn pr_after_an_undo_brings_back_the_form_that_was_selected_not_the_one_now_in_it
         h.run();
     };
     // B selected and let go, then A selected and deleted: B is the first form now, and the one Select Previous would bring back.
-    click_family(&mut h, [700.0, 400.0, 0.0]);
+    click_object(&mut h, [700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)]);
     key(&mut h, Key::Escape);
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     key(&mut h, Key::Delete);
-    assert_eq!(editor(&h).draft_family().unwrap().forms.len(), 1, "A deleted");
+    assert_eq!(editor(&h).draft_object().unwrap().forms.len(), 1, "A deleted");
     // Undo puts A back in the first place: Select Previous brings back B, in the second, not A.
     undo(&mut h);
-    assert_eq!(editor(&h).draft_family().unwrap().forms.len(), 2, "A back");
+    assert_eq!(editor(&h).draft_object().unwrap().forms.len(), 2, "A back");
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), vec![Picked::Form(1)], "B, where it is now");
     // Move Up, undone: B let go, moved up to the first place and back by Undo, is still the one Select Previous brings back.
@@ -735,12 +735,12 @@ fn an_edge_is_one_the_view_draws_of_a_form_not_a_side_of_its_hull() {
         key(&mut h, Key::Escape);
         // Its inner edges, each at its middle, and an outer one.
         for at in [[900.0, 600.0, 0.0], [600.0, 900.0, 0.0], [1200.0, 400.0, 0.0]] {
-            click_family(&mut h, at);
+            click_object(&mut h, at);
             assert_eq!(selected(&h), form, "an edge at {at:?}, by face {by_face}");
             key(&mut h, Key::Escape);
         }
         // The middle of the hull's chord, in the empty corner: nothing there to click.
-        click_family(&mut h, [900.0, 900.0, 0.0]);
+        click_object(&mut h, [900.0, 900.0, 0.0]);
         assert!(selected(&h).is_empty(), "the hull's chord over empty space, by face {by_face}");
         // A crossing box across an inner edge takes the form; one in the empty corner, over the chord alone, doesn't.
         boxed(&mut h, [1000.0, 700.0, 0.0], [800.0, 500.0, 0.0], Modifiers::NONE);
@@ -755,14 +755,14 @@ fn an_edge_is_one_the_view_draws_of_a_form_not_a_side_of_its_hull() {
     h.state_mut().select_by_face = false;
     view(&mut h, Some(Which::Elevation(Side::Front)));
     key(&mut h, Key::Escape);
-    click_family(&mut h, [900.0, 0.0, 250.0]);
+    click_object(&mut h, [900.0, 0.0, 250.0]);
     assert!(selected(&h).is_empty(), "the face between its edges, off");
-    click_family(&mut h, [1200.0, 0.0, 250.0]);
+    click_object(&mut h, [1200.0, 0.0, 250.0]);
     assert_eq!(selected(&h), form, "its right side");
 }
 
 /// A box takes nothing the view doesn't draw: a form its Visibility Settings leave out of the plan, while Preview Visibility
-/// shows the family as placed (off, the plan draws it halftone, and a box takes it as a click does), and a nested instance
+/// shows the object as placed (off, the plan draws it halftone, and a box takes it as a click does), and a nested instance
 /// they leave out, which the plan never draws, nor a click takes.
 #[test]
 fn a_box_takes_nothing_the_view_leaves_out_by_its_visibility_settings() {
@@ -773,8 +773,8 @@ fn a_box_takes_nothing_the_view_leaves_out_by_its_visibility_settings() {
     view(&mut h, Some(Which::Plan));
     let before = project(&h);
     // Two Shorts in front, the first left out of the plans too.
-    let doc = h.state().active_doc().expect("a family document");
-    h.state_mut().nest_family_file(doc, &small_file(dir.path()));
+    let doc = h.state().active_doc().expect("an object document");
+    h.state_mut().nest_object_file(doc, &small_file(dir.path()));
     h.run();
     for x in [200.0, 600.0] {
         place(&mut h, "Short", [x, -400.0, 0.0]);
@@ -793,7 +793,7 @@ fn a_box_takes_nothing_the_view_leaves_out_by_its_visibility_settings() {
     assert!(selected(&h).is_empty(), "a crossing across it");
     boxed(&mut h, [100.0, -200.0, 0.0], [400.0, -500.0, 0.0], Modifiers::NONE);
     assert!(selected(&h).is_empty(), "a window round it");
-    click_family(&mut h, [250.0, -350.0, 0.0]);
+    click_object(&mut h, [250.0, -350.0, 0.0]);
     assert!(selected(&h).is_empty(), "a click on it");
     // The second, drawn, is taken.
     boxed(&mut h, [750.0, -320.0, 0.0], [550.0, -380.0, 0.0], Modifiers::NONE);
@@ -838,7 +838,7 @@ fn a_slow_or_shaky_click_is_a_click_and_not_a_tiny_box() {
     let mut h = plan();
     let before = project(&h);
     let at = |h: &Harness<BimApp>, p: [f64; 3]| editor(h).views.screen_of(p).expect("a view shown");
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(0)]);
     // On B's face, which isn't selected (the box's to begin in), the hand moving 3 px: B, as a click there selects it.
     let b = at(&h, [700.0, 400.0, 0.0]);
@@ -853,7 +853,7 @@ fn a_slow_or_shaky_click_is_a_click_and_not_a_tiny_box() {
     slow_press(&mut h, nothing, nothing + egui::vec2(2.0, -3.0), Modifiers::NONE);
     assert!(selected(&h).is_empty(), "a click on nothing");
     // Past them, a box: a window 20 px across inside B's face holds none of it, and lets the selection go.
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     slow_press(&mut h, b, b + egui::vec2(20.0, 10.0), Modifiers::NONE);
     assert!(selected(&h).is_empty(), "a window inside B's face");
     assert_eq!(project(&h), before, "nothing of it reaches the project");
@@ -861,23 +861,23 @@ fn a_slow_or_shaky_click_is_a_click_and_not_a_tiny_box() {
 
 /// What the view leaves out is picked by nothing, as no box takes it: a form hidden for now (HH), neither by a click on its
 /// face with Select Elements by Face on nor by one on its edge with it off, and a drag from its edge draws a box, moving
-/// nothing; and while Preview Visibility shows the family as placed, a form its Visibility Settings leave out of the view.
+/// nothing; and while Preview Visibility shows the object as placed, a form its Visibility Settings leave out of the view.
 #[test]
 fn a_form_the_view_leaves_out_is_picked_neither_by_its_face_nor_by_its_edge() {
     let mut h = plan();
     let before = project(&h);
-    let forms = |h: &Harness<BimApp>| editor(h).draft_family().unwrap().forms;
+    let forms = |h: &Harness<BimApp>| editor(h).draft_object().unwrap().forms;
     let unmoved = forms(&h);
     // A, hidden for now: the selection goes with it.
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(0)]);
     shortcut(&mut h, "HH");
     assert!(editor(&h).temporary().hides() && selected(&h).is_empty(), "HH");
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     assert!(selected(&h).is_empty(), "a click on A's face, a face selecting");
     h.state_mut().select_by_face = false;
     h.run();
-    click_family(&mut h, [-500.0, 400.0, 0.0]);
+    click_object(&mut h, [-500.0, 400.0, 0.0]);
     assert!(selected(&h).is_empty(), "a click on A's edge, only edges selecting");
     // From A's edge, leftwards over Edge: a crossing box, which takes Edge and not A; nothing moves.
     boxed(&mut h, [-500.0, 400.0, 0.0], [-1400.0, 300.0, 0.0], Modifiers::NONE);
@@ -890,15 +890,15 @@ fn a_form_the_view_leaves_out_is_picked_neither_by_its_face_nor_by_its_edge() {
     view(&mut h, Some(Which::Plan));
     super::preview_visibility::toggle(&mut h);
     assert!(editor(&h).preview_visibility(), "Preview Visibility on");
-    click_family(&mut h, [-700.0, 400.0, 0.0]);
+    click_object(&mut h, [-700.0, 400.0, 0.0]);
     assert!(selected(&h).is_empty(), "a click on where A's face would be");
     h.state_mut().select_by_face = false;
     h.run();
-    click_family(&mut h, [-500.0, 400.0, 0.0]);
+    click_object(&mut h, [-500.0, 400.0, 0.0]);
     assert!(selected(&h).is_empty(), "a click on where A's edge would be");
     // Off, A is drawn halftone: picked as a click picks it.
     super::preview_visibility::toggle(&mut h);
-    click_family(&mut h, [-500.0, 400.0, 0.0]);
+    click_object(&mut h, [-500.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(0)], "A drawn halftone");
 }
 
@@ -908,8 +908,8 @@ fn a_form_the_view_leaves_out_is_picked_neither_by_its_face_nor_by_its_edge() {
 fn pr_keeps_symbols_and_nested_instances_an_undo_didnt_touch() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = plan();
-    let doc = h.state().active_doc().expect("a family document");
-    h.state_mut().nest_family_file(doc, &small_file(dir.path()));
+    let doc = h.state().active_doc().expect("an object document");
+    h.state_mut().nest_object_file(doc, &small_file(dir.path()));
     h.run();
     place(&mut h, "Short", [200.0, -400.0, 0.0]);
     key(&mut h, Key::Escape);
@@ -918,25 +918,25 @@ fn pr_keeps_symbols_and_nested_instances_an_undo_didnt_touch() {
     key(&mut h, Key::Escape);
     assert!(selected(&h).is_empty());
     // B deleted, and the deletion undone: neither the symbol nor the instance was touched.
-    click_family(&mut h, [700.0, 400.0, 0.0]);
+    click_object(&mut h, [700.0, 400.0, 0.0]);
     assert_eq!(selected(&h), vec![Picked::Form(1)]);
     key(&mut h, Key::Delete);
-    assert_eq!(editor(&h).draft_family().unwrap().forms.len(), 1, "B deleted");
+    assert_eq!(editor(&h).draft_object().unwrap().forms.len(), 1, "B deleted");
     h.state_mut().object_undo();
     h.run();
-    assert_eq!(editor(&h).draft_family().unwrap().forms.len(), 2, "B back");
+    assert_eq!(editor(&h).draft_object().unwrap().forms.len(), 2, "B back");
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), vec![Picked::Symbol(0), Picked::Nested(0)], "the symbol and the instance, as they were");
     // Undone again past the instance's placing: it is gone, and goes from what Select Previous brings back; the symbol stays.
     key(&mut h, Key::Escape);
     for _ in 0..4 {
-        if editor(&h).draft_family().unwrap().nested_instances.is_empty() {
+        if editor(&h).draft_object().unwrap().nested_instances.is_empty() {
             break;
         }
         h.state_mut().object_undo();
         h.run();
     }
-    assert!(editor(&h).draft_family().unwrap().nested_instances.is_empty(), "the placing undone");
+    assert!(editor(&h).draft_object().unwrap().nested_instances.is_empty(), "the placing undone");
     command(&mut h, "Select Previous");
     assert_eq!(selected(&h), vec![Picked::Symbol(0)], "the symbol alone");
 }

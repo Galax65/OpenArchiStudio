@@ -44,7 +44,7 @@ changes (`Session::dirty`). Only saving a project file (`.arch`, `.json`) sets t
   `export_formats` lists them all. Views and sheets hold no project parameters yet, so today a parameter's value is the
   project's.
 
-| Family | Formats |
+| Object | Formats |
 |---|---|
 | Document | PDF through krilla (MIT/Apache): sheets in one file, pages laid out, PDF/A-1b, 2b, 2u, 3b or 4, version 1.4 to 2.0, vector or raster pages, cut marks, title, author, subject, creator and producer |
 | Vector | SVG |
@@ -162,7 +162,7 @@ ezdxf's audit, IFC4.3 and IFC2x3 with IfcOpenShell (CI validates `coverage-4x3.i
   dialog comes back with them; Esc brings it back unchanged. A drawing of no pages (SVG, DXF, DWG) gets the colour and
   hairline settings too. That is the plan, section, sheet or
   schedule, or the active 3D view; a model format from a view that isn't 3D writes the whole project. The format list is
-  grouped by family. Formats the source can't be written as are greyed out, and so are planned ones. Experimental ones
+  grouped by object. Formats the source can't be written as are greyed out, and so are planned ones. Experimental ones
   say so.
 - **Of**: what the window shows, every sheet (PDF), or a print set, picked by name, with Print Sets… beside it. A set to a
   format that doesn't combine writes a file each, named after the file asked for and the view.
@@ -192,7 +192,7 @@ ezdxf's audit, IFC4.3 and IFC2x3 with IfcOpenShell (CI validates `coverage-4x3.i
   is asked for at Publish), Overwrite existing files, and its folders. Each folder is a separate rounded card with a corner
   X to delete it. A folder has a name (a `/` nests it; none is the destination itself), Add Print Set,
   and a row for each print set: the print set (New Print Set…
-  opens Print Sets on a set not made yet, and the row takes the set made), the format (grouped by family; one the print
+  opens Print Sets on a set not made yet, and the row takes the set made), the format (grouped by object; one the print
   set holds nothing for, or one the folder already has for that print set, is greyed), a sample of the file name, File
   Names…, Settings… and Remove. The sample file name sits on a separate line below these controls, truncated to the card's
   width with its full name on hover. File Names… puts a template together: tokens in three groups (views and sheets, Project

@@ -1,4 +1,4 @@
-//! View graphics in the family document. Each of its views ({3D}, the two plans and the four elevations) keeps its own
+//! View graphics in the object document. Each of its views ({3D}, the two plans and the four elevations) keeps its own
 //! Visibility/Graphics, visual style, Graphic Display Options and, in a plan, View Range, with Thin Lines the window's, as the
 //! project's tab has it. The commands are run as Find runs them. What they set is the view's for
 //! the session: no part of the draft, so neither saved, nor a step of its history, nor an unsaved change.
@@ -17,25 +17,25 @@ const BOX: &str = r#"object {"name": "Box", "category": "generic", "types": {"T"
 const IN_PLAN: [f64; 3] = [750.0, 300.0, 0.0];
 const IN_FRONT: [f64; 3] = [1000.0, 0.0, 1000.0];
 
-/// The Visibility/Graphics dialog's title for the family's views.
+/// The Visibility/Graphics dialog's title for the object's views.
 fn vg_open(h: &Harness<BimApp>) -> bool {
     h.query_by_label_contains("Visibility/Graphics Overrides for").is_some()
 }
 
-/// Whether the family document is as it was opened: no step of its history, no unsaved change.
+/// Whether the object document is as it was opened: no step of its history, no unsaved change.
 fn untouched(h: &Harness<BimApp>) -> bool {
     let ed = editor(h);
     ed.steps() == 0 && !ed.unsaved()
 }
 
 #[test]
-fn visibility_graphics_hides_the_familys_category_in_the_view_shown_alone_for_the_session() {
+fn visibility_graphics_hides_the_objects_category_in_the_view_shown_alone_for_the_session() {
     let (mut h, pictures) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
     assert!(darkest(&around(&h, &pictures, IN_PLAN, 2)) < 200, "the box, cut");
     command(&mut h, "Visibility/Graphics");
     assert!(vg_open(&h), "Visibility/Graphics opens on the plan");
-    // A family has no filters, links, design options or elements of the project's: the two categories' tabs alone.
+    // An object has no filters, links, design options or elements of the project's: the two categories' tabs alone.
     assert!(h.query_by_label("Model Categories").is_some() && h.query_by_label("Annotation Categories").is_some());
     for gone in ["Filters", "Design Options", "Imported Categories", "Elements"] {
         assert!(h.query_by_label(gone).is_none(), "no {gone} tab");
@@ -75,8 +75,8 @@ fn visibility_graphics_hides_the_familys_category_in_the_view_shown_alone_for_th
 fn the_view_tab_has_visibility_graphics_and_thin_lines() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
-    // The family document's View tab (the project's ribbon names a tab View too).
-    h.state_mut().active_family_mut().unwrap().doc_tab = crate::editor::DocTab::View;
+    // The object document's View tab (the project's ribbon names a tab View too).
+    h.state_mut().active_object_mut().unwrap().doc_tab = crate::editor::DocTab::View;
     h.run();
     assert!(!is_disabled(&h, Role::Button, "Visibility/Graphics"), "the View tab's Visibility/Graphics");
     press(&mut h, "Visibility/Graphics");
@@ -129,7 +129,7 @@ fn strokes(h: &Harness<BimApp>) -> Vec<(f32, egui::Color32)> {
 }
 
 #[test]
-fn thin_lines_draws_the_familys_plans_and_elevations_one_pixel_wide() {
+fn thin_lines_draws_the_objects_plans_and_elevations_one_pixel_wide() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
     // The window's own marks over the view (the view control bar, grips) are 1.5 px at most whatever Thin Lines says; the
@@ -249,11 +249,11 @@ fn view_range_sets_a_plans_range_alone() {
     assert!(h.state().status.error && h.state().status.text.contains("plan"), "{}", h.state().status.text);
 }
 
-/// The family's Visibility/Graphics on its plan, {3D} in Wireframe, the plan's View Range and the plan in Thin Lines, in the
-/// three looks, when `OPENARCHISTUDIO_FAMILY_VIEW_GRAPHICS_DUMP` names a folder.
+/// The object's Visibility/Graphics on its plan, {3D} in Wireframe, the plan's View Range and the plan in Thin Lines, in the
+/// three looks, when `OPENARCHISTUDIO_OBJECT_VIEW_GRAPHICS_DUMP` names a folder.
 #[test]
 fn object_view_graphics_in_three_looks() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_VIEW_GRAPHICS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_VIEW_GRAPHICS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark, light_canvas, own) in [
         ("light", false, false, false),
@@ -263,7 +263,7 @@ fn object_view_graphics_in_three_looks() {
     ] {
         let mut h = if own { openarchistudio(BOX) } else { app(BOX) };
         h.set_size(egui::vec2(1600.0, 1000.0));
-        h.state_mut().edit_family("Box");
+        h.state_mut().edit_object("Box");
         h.run();
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
@@ -274,7 +274,7 @@ fn object_view_graphics_in_three_looks() {
             h.render().unwrap().save(std::path::Path::new(&folder).join(format!("view-graphics-{what}-{name}.png"))).unwrap();
         };
         view(&mut h, Some(Which::Plan));
-        h.state_mut().active_family_mut().unwrap().doc_tab = crate::editor::DocTab::View;
+        h.state_mut().active_object_mut().unwrap().doc_tab = crate::editor::DocTab::View;
         command(&mut h, "Visibility/Graphics");
         save(&mut h, "vg");
         press(&mut h, "Cancel");
@@ -306,11 +306,11 @@ fn object_view_graphics_in_three_looks() {
 
 /// How many forms the draft has.
 fn forms(h: &Harness<BimApp>) -> usize {
-    editor(h).draft_family().map(|f| f.forms.len()).unwrap_or(0)
+    editor(h).draft_object().map(|f| f.forms.len()).unwrap_or(0)
 }
 
 #[test]
-fn keys_are_the_dialogs_not_the_familys_while_one_is_open() {
+fn keys_are_the_dialogs_not_the_objects_while_one_is_open() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
     // Delete under Visibility/Graphics deletes nothing.
@@ -359,7 +359,7 @@ fn view_range_is_the_floor_plans() {
 }
 
 #[test]
-fn object_styles_from_the_familys_visibility_graphics_is_the_familys() {
+fn object_styles_from_the_objects_visibility_graphics_is_the_objects() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
     command(&mut h, "Visibility/Graphics");
@@ -368,7 +368,7 @@ fn object_styles_from_the_familys_visibility_graphics_is_the_familys() {
 }
 
 #[test]
-fn the_family_views_graphics_never_touch_the_project() {
+fn the_object_views_graphics_never_touch_the_project() {
     let (mut h, _) = open(BOX, "Box");
     let model = serde_json::to_string(&*h.state().session.model).unwrap();
     let dirty = h.state().dirty();

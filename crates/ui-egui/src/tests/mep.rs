@@ -125,17 +125,17 @@ const RUN_TOOLS: &[RunTool] = &[
 /// What Visibility/Graphics lists the categories of these tabs as.
 const CATEGORY_NAMES: &[&str] = &["Pipes", "Conduits", "Cable Trays", "Wires", "Down Conductors", "Earthing Conductors", "Cables"];
 
-/// A fixture tab's tool: the tab, the button, its contextual tab, the shortcut, the families it places and one it doesn't.
+/// A fixture tab's tool: the tab, the button, its contextual tab, the shortcut, the objects it places and one it doesn't.
 struct FixtureTool {
     tab: &'static str,
     button: &'static str,
     key: &'static str,
     context: &'static str,
     letters: &'static str,
-    /// A "Family: Type" the Type Selector lists, and one it doesn't.
+    /// A "Object: Type" the Type Selector lists, and one it doesn't.
     listed: &'static str,
     not_listed: &'static str,
-    /// The family placed when none is picked.
+    /// The object placed when none is picked.
     first: &'static str,
 }
 
@@ -392,7 +392,7 @@ fn tests_previewed(h: &Harness<BimApp>) -> Vec<Vec<Pos2>> {
 }
 
 #[test]
-fn a_fixture_tool_places_a_family_of_its_kind_where_clicked_and_lists_only_those() {
+fn a_fixture_tool_places_an_object_of_its_kind_where_clicked_and_lists_only_those() {
     for c in FIXTURE_TOOLS {
         let mut h = app(BOX);
         from_tab(&mut h, c.tab, c.button);
@@ -402,16 +402,16 @@ fn a_fixture_tool_places_a_family_of_its_kind_where_clicked_and_lists_only_those
         click(&mut h, P2(2000.0, 2000.0));
         let placed = ids(&h, "component");
         assert_eq!((placed.len(), field(&h, placed[0], "object")), (1, json!(c.first)), "{}", c.button);
-        // The Type Selector lists the families of its kind, and no others; the one picked is the one placed, turned by Space.
+        // The Type Selector lists the objects of its kind, and no others; the one picked is the one placed, turned by Space.
         press(&mut h, "Type Selector");
         assert!(h.query_by_label(c.listed).is_some(), "{} lists {}", c.button, c.listed);
         assert!(h.query_by_label(c.not_listed).is_none(), "{} lists {}", c.button, c.not_listed);
         press(&mut h, c.listed);
         key(&mut h, Key::Space);
         click(&mut h, P2(4000.0, 2000.0));
-        let (family, ty) = c.listed.split_once(": ").unwrap_or_default();
+        let (object, ty) = c.listed.split_once(": ").unwrap_or_default();
         let second = ids(&h, "component")[1];
-        assert_eq!((field(&h, second, "object"), field(&h, second, "variant")), (json!(family), json!(ty)), "{}", c.button);
+        assert_eq!((field(&h, second, "object"), field(&h, second, "variant")), (json!(object), json!(ty)), "{}", c.button);
         assert_eq!(field(&h, second, "angle"), json!(90.0), "{}", c.button);
         key(&mut h, Key::Escape);
         assert_eq!(h.state().tool, Tool::Modify);
@@ -680,20 +680,20 @@ fn the_electrical_tab_loads_the_iec_60617_symbols_on_request_and_only_once() {
     // A new project doesn't come with them.
     assert!(!h.state().session.model.objects.contains_key("Switch (IEC 60617)"));
     from_tab(&mut h, "Electrical", "Load IEC 60617 Symbols");
-    let families = |h: &Harness<BimApp>| h.state().session.model.objects.clone();
-    let loaded = families(&h);
+    let objects = |h: &Harness<BimApp>| h.state().session.model.objects.clone();
+    let loaded = objects(&h);
     assert!(loaded.contains_key("Switch (IEC 60617)") && loaded.contains_key("Socket (IEC 60617)"));
     assert!(!h.state().status.error, "{}", h.state().status.text);
     // Again changes nothing, and the Device tool lists the symbols of its kinds.
     press(&mut h, "Load IEC 60617 Symbols");
-    assert_eq!(families(&h), loaded);
+    assert_eq!(objects(&h), loaded);
     h.get_by_label("Device").scroll_to_me();
     h.run();
     press(&mut h, "Device");
     press(&mut h, "Type Selector");
     assert!(h.query_by_label("Switch (IEC 60617): Single-pole").is_some());
     assert!(h.query_by_label("Cooker: Standard").is_none(), "a cooker is not a device");
-    // And one placed on the plan is a component of its family.
+    // And one placed on the plan is a component of its object.
     h.get_by_label("Switch (IEC 60617): Single-pole").scroll_to_me();
     h.run();
     press(&mut h, "Switch (IEC 60617): Single-pole");
@@ -708,9 +708,9 @@ component {"object": "Ceiling Luminaire", "at": [2000, 2000], "offset": -2000}
 component {"object": "Outlet", "variant": "Low 300", "at": [1000, 300]}
 component {"object": "Switch", "variant": "Low 300", "at": [3000, 300]}"#;
 
-/// The component of `family`, by its id.
-fn placed(h: &Harness<BimApp>, family: &str) -> Id {
-    ids(h, "component").into_iter().find(|id| field(h, *id, "object") == json!(family)).unwrap()
+/// The component of `object`, by its id.
+fn placed(h: &Harness<BimApp>, object: &str) -> Id {
+    ids(h, "component").into_iter().find(|id| field(h, *id, "object") == json!(object)).unwrap()
 }
 
 /// What the plan of Level 1 draws of element `id`, as the window's own view of it shows: its primitives.
@@ -724,7 +724,7 @@ fn lighting_hidden_in_visibility_graphics(mut h: Harness<'static, BimApp>) {
     let (lamp, outlet, switch) = (placed(&h, "Ceiling Luminaire"), placed(&h, "Outlet"), placed(&h, "Switch"));
     assert!([lamp, outlet, switch].iter().all(|id| drawn_of(&h, *id) > 0), "all three are drawn to begin with");
     shortcut(&mut h, "VV");
-    // Each family category is a row of its own: Lighting, Outlets, Switches… and no Components row.
+    // Each object category is a row of its own: Lighting, Outlets, Switches… and no Components row.
     for row in ["Lighting Fixtures", "Outlets", "Switches", "Electrical Equipment", "Data Outlets"] {
         assert!(h.query_by_role_and_label(Role::CheckBox, row).is_some(), "{row}");
     }
@@ -751,7 +751,7 @@ fn hiding_lighting_in_visibility_graphics_hides_the_luminaires_of_the_plan_in_op
 
 /// A project from before the rows were split, which hid `component` in a view, shows its rows as hidden and lets the view show
 /// one of them again.
-fn an_older_components_override_is_the_rows_of_the_family_categories(mut h: Harness<'static, BimApp>) {
+fn an_older_components_override_is_the_rows_of_the_object_categories(mut h: Harness<'static, BimApp>) {
     let (lamp, outlet) = (placed(&h, "Ceiling Luminaire"), placed(&h, "Outlet"));
     h.state_mut().run("graphics", json!({"view": 100000, "hide": ["component"]}));
     h.run();
@@ -766,13 +766,13 @@ fn an_older_components_override_is_the_rows_of_the_family_categories(mut h: Harn
 }
 
 #[test]
-fn an_older_components_override_is_the_rows_of_the_family_categories_in_rev() {
-    an_older_components_override_is_the_rows_of_the_family_categories(app(FIXTURES_PLAN));
+fn an_older_components_override_is_the_rows_of_the_object_categories_in_rev() {
+    an_older_components_override_is_the_rows_of_the_object_categories(app(FIXTURES_PLAN));
 }
 
 #[test]
-fn an_older_components_override_is_the_rows_of_the_family_categories_in_openarchistudio() {
-    an_older_components_override_is_the_rows_of_the_family_categories(openarchistudio(FIXTURES_PLAN));
+fn an_older_components_override_is_the_rows_of_the_object_categories_in_openarchistudio() {
+    an_older_components_override_is_the_rows_of_the_object_categories(openarchistudio(FIXTURES_PLAN));
 }
 
 /// A distribution board placed by command, and selected.
@@ -1016,12 +1016,12 @@ fn the_panel_schedule_edits_its_circuits_in_place_and_marks_slots_as_spares_and_
 /// A box with IEC 60617's symbols loaded and two switches placed, and a bed: what Label Position's keys are tried on.
 fn symbols(h: &Harness<BimApp>) -> (Id, Id, Id) {
     let comps = ids(h, "component");
-    let family = |id: Id| match h.state().session.model.elements.get(id) {
-        Some(Element::Component(c)) => c.family.clone(),
+    let object = |id: Id| match h.state().session.model.elements.get(id) {
+        Some(Element::Component(c)) => c.object.clone(),
         _ => String::new(),
     };
-    let switches: Vec<Id> = comps.iter().copied().filter(|id| family(*id) == "Switch (IEC 60617)").collect();
-    let bed = comps.iter().copied().find(|id| family(*id) == "Bed").expect("a bed");
+    let switches: Vec<Id> = comps.iter().copied().filter(|id| object(*id) == "Switch (IEC 60617)").collect();
+    let bed = comps.iter().copied().find(|id| object(*id) == "Bed").expect("a bed");
     (switches[0], switches[1], bed)
 }
 
@@ -1043,7 +1043,7 @@ fn ctrl_space(h: &mut Harness<BimApp>) {
 fn ctrl_space_steps_a_symbols_label_round_right_above_left_below_one_undo_step_a_press() {
     let mut h = app(&format!("{BOX}\n{SYMBOLS}"));
     let (switch, _, _) = symbols(&h);
-    assert_eq!(label_position(&h, switch), Value::Null, "the family's default, right");
+    assert_eq!(label_position(&h, switch), Value::Null, "the object's default, right");
     h.state_mut().selection = vec![switch];
     h.run();
     let steps = h.state().session.history().len();

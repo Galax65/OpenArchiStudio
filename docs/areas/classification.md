@@ -84,10 +84,10 @@ longer has.
 
 `classification_brief` is what a model is handed:
 
-- One row per type (per element for a table of each element's), with its category, family, type, materials, distinct
+- One row per type (per element for a table of each element's), with its category, object, type, materials, distinct
   levels, hosts, sizes, count and code now.
 - For each table and category, **candidates** (`candidates_for`): the codes whose titles (and parents') share words with
-  the category's (in the systems' languages) and the rows' type, family, materials and names.
+  the category's (in the systems' languages) and the rows' type, object, materials and names.
 - Instructions (`instructions`) and the answer's JSON Schema (`answer_schema`).
 
 `Brief::chunks` cuts a brief into batches, and `handover` writes each batch as text, with the candidates in it; with `files`
@@ -109,7 +109,7 @@ the AI chat's own ([the assistant](assistant.md)).
   (its answer goes nowhere) and asks no more; what came back before is put up for review.
 - The tokens each reply counts are added to the project's in Settings > Assistant, as the chat's are.
 - **What leaves the machine, said first.** Before the first request of the session to a provider, the tab says what goes
-  (each type's category, family, type name, materials, levels, hosts and sizes, and the tables' candidate codes), to which
+  (each type's category, object, type name, materials, levels, hosts and sizes, and the tables' candidate codes), to which
   provider and on whose key, and the button reads Agree and Ask the Agent. Nothing is sent before that click, and nothing at
   start, when the window opens or when a key is typed.
 - **No key, no network.** With no key (none typed, none in the provider's environment variable, or one locked under its
@@ -136,7 +136,7 @@ answer that isn't one, Cancel, and no key.
 
 - **Export** (`ifc::classify`, ISO 16739's classification resource):
   - an `IfcClassification` for each system (its publisher, its tables' edition, left out when they disagree, as NBR
-    15965's parts, published from 2011 to 2022, do; its name), the same one a family's OmniClass number and a project
+    15965's parts, published from 2011 to 2022, do; its name), the same one an object's OmniClass number and a project
     parameter's own classification are of (`Step::classification_by`)
   - an `IfcClassificationReference` for each code held (code, title, system)
   - an `IfcRelAssociatesClassification` from each code to the elements holding it, their own or their type's

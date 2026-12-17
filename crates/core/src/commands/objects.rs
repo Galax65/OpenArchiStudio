@@ -31,9 +31,9 @@ impl<'a> Target<'a> {
             let compatible = match e {
                 Element::Window(_) => object.category == Category::Window,
                 Element::Door(_) => object.category == Category::Door,
-                Element::Annotation(x) => m.objects.get(&x.family).is_some_and(|old| old.category == object.category),
+                Element::Annotation(x) => m.objects.get(&x.object).is_some_and(|old| old.category == object.category),
                 Element::Component(x) => {
-                    x.family == *key
+                    x.object == *key
                         || (x.adaptive.is_none() && !object.category.hosted() && !object.is_paper() && object.adaptive.is_none())
                 }
                 _ => false,

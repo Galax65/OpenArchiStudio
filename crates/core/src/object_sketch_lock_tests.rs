@@ -1,5 +1,5 @@
-//! F7b: a form's sketch lines, their points and circles, and reference lines' faces as references of a family's dimensions,
-//! solved as a type flexes: a sketched form locked to its planes flexes with them (`family/constraints.rs`).
+//! F7b: a form's sketch lines, their points and circles, and reference lines' faces as references of an object's dimensions,
+//! solved as a type flexes: a sketched form locked to its planes flexes with them (`object/constraints.rs`).
 
 use std::collections::BTreeMap;
 
@@ -334,7 +334,7 @@ fn a_reference_lines_face_is_a_reference_and_moves_with_its_plane() {
 }
 
 #[test]
-fn a_file_keeps_its_sketch_dimensions_and_a_copy_of_the_family_measures_its_own_lines() {
+fn a_file_keeps_its_sketch_dimensions_and_a_copy_of_the_object_measures_its_own_lines() {
     let s = slab();
     let text = s.model.to_json().unwrap();
     assert!(
@@ -350,7 +350,7 @@ fn a_file_keeps_its_sketch_dimensions_and_a_copy_of_the_family_measures_its_own_
     let (m, left_out) = Model::read(&v.to_string()).unwrap();
     assert_eq!(left_out, vec!["/objects/Slab/dimensions/5".to_string()]);
     assert_eq!(m.objects["Slab"].dimensions.len(), 7);
-    // The family loaded again under another name: its parts get GUIDs of their own, and its dimensions follow them.
+    // The object loaded again under another name: its parts get GUIDs of their own, and its dimensions follow them.
     let mut s = slab();
     let file = tempfile::tempdir().unwrap();
     let path = file.path().join("Slab.oas");

@@ -111,14 +111,14 @@ fn overwrite_is_strict_and_only_for_loading() {
 }
 
 #[test]
-fn overwrite_dry_run_is_nonmutating_and_new_family_loads_with_no() {
+fn overwrite_dry_run_is_nonmutating_and_new_object_loads_with_no() {
     let (mut s, _dir, file) = setup();
     let before = s.model.to_json().unwrap();
     let reply = run(&mut s, json!({"path":file,"overwrite":"version","dry_run":true}));
     assert!(s.model.to_json().unwrap() == before, "the project snapshot changed");
     assert_eq!(reply["object"]["variants"]["A"]["Width"], json!(150));
-    run(&mut s, json!({"path":file,"name":"New family","overwrite":"no"}));
-    assert_eq!(s.model.objects["New family"].types["A"]["Width"], json!(250));
+    run(&mut s, json!({"path":file,"name":"New object","overwrite":"no"}));
+    assert_eq!(s.model.objects["New object"].types["A"]["Width"], json!(250));
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn new_types_keep_incoming_defaults_while_existing_types_keep_project_defaults()
 }
 
 #[test]
-fn renamed_family_loads_as_new_and_renamed_type_is_added_without_moving_instances() {
+fn renamed_object_loads_as_new_and_renamed_type_is_added_without_moving_instances() {
     let (mut s, _dir, file) = setup();
     let placed = s.execute("component", &json!({"object":"Reload","variant":"A","at":[0,0]})).unwrap();
     let id = placed["id"].as_u64().unwrap();
@@ -188,12 +188,12 @@ fn renamed_family_loads_as_new_and_renamed_type_is_added_without_moving_instance
     let original = s.model.objects["Reload"].clone();
     write_legacy(&s, "Reload", &file);
     let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
-    data["name"] = json!("Renamed family");
+    data["name"] = json!("Renamed object");
     std::fs::write(&file, data.to_string()).unwrap();
     run(&mut s, json!({"path":file,"overwrite":"no"}));
     assert_eq!(s.model.objects["Reload"], original);
-    assert!(s.model.objects.contains_key("Renamed family"));
-    assert_ne!(s.model.objects["Reload"].forms[0].guid, s.model.objects["Renamed family"].forms[0].guid);
+    assert!(s.model.objects.contains_key("Renamed object"));
+    assert_ne!(s.model.objects["Reload"].forms[0].guid, s.model.objects["Renamed object"].forms[0].guid);
     data["name"] = json!("Reload");
     let values = data["types"].as_object_mut().unwrap().remove("A").unwrap();
     data["types"]["Renamed type"] = values;
@@ -206,7 +206,7 @@ fn renamed_family_loads_as_new_and_renamed_type_is_added_without_moving_instance
 }
 
 #[test]
-fn unchanged_family_load_is_skipped_without_an_undo_step() {
+fn unchanged_object_load_is_skipped_without_an_undo_step() {
     for policy in ["no", "version", "version_and_values"] {
         let (mut s, _dir, file) = setup();
         run(&mut s, json!({"name":"Reload", "types":{"A":{"Width":null}}}));
@@ -253,7 +253,7 @@ fn reload_only_carries_values_between_matching_shared_identities() {
 }
 
 #[test]
-fn reload_keeps_values_by_shared_guid_when_the_incoming_family_swaps_parameter_names() {
+fn reload_keeps_values_by_shared_guid_when_the_incoming_object_swaps_parameter_names() {
     let width = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let depth = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     for (policy, default_width, default_depth, type_width, type_depth) in
@@ -275,16 +275,16 @@ fn reload_keeps_values_by_shared_guid_when_the_incoming_family_swaps_parameter_n
             {"name":"Depth", "shared":width, "value":30}, {"name":"Width", "shared":depth, "value":40}
         ], "types":{"A":{"Depth":31,"Width":41}, "Incoming only":{}}}}),
         );
-        let family = &s.model.objects["Panel"];
+        let object = &s.model.objects["Panel"];
         assert_eq!(s.model.library.guid(&kind, "Panel: Depth"), Some(width_entry));
         assert_eq!(s.model.library.guid(&kind, "Panel: Width"), Some(depth_entry));
-        assert_eq!(family.parameters[0].value, default_width);
-        assert_eq!(family.parameters[1].value, default_depth);
-        assert_eq!(family.types["A"]["Depth"], type_width);
-        assert_eq!(family.types["A"]["Width"], type_depth);
-        assert_eq!(family.types["Project only"]["Depth"], 12);
-        assert_eq!(family.types["Project only"]["Width"], 20);
-        let values = family.values("Incoming only", &Default::default()).unwrap();
+        assert_eq!(object.parameters[0].value, default_width);
+        assert_eq!(object.parameters[1].value, default_depth);
+        assert_eq!(object.types["A"]["Depth"], type_width);
+        assert_eq!(object.types["A"]["Width"], type_depth);
+        assert_eq!(object.types["Project only"]["Depth"], 12);
+        assert_eq!(object.types["Project only"]["Width"], 20);
+        let values = object.values("Incoming only", &Default::default()).unwrap();
         assert_eq!(values["Depth"], openarchistudio_core::object::Val::Number(30.0));
         assert_eq!(values["Width"], openarchistudio_core::object::Val::Number(40.0));
     }
@@ -370,17 +370,19 @@ fn reporting_values_are_never_carried_over_on_reload() {
 fn object_type_reload_keeps_values_null_and_uses_incoming_category() {
     for of in ["door", "furniture"] {
         let mut s = Session::new();
-        run(
-            &mut s,
-            json!({"name":"Family types","parameters":[{"name":"Part","kind":"familytype","of":"door"}],"types":{"A":{"Part":null}}}),
-        );
+        run(&mut s, json!({"name":"Object types","parameters":[{"name":"Part","kind":"variant","of":"door"}],"types":{"A":{"Part":null}}}));
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("familytypes.json");
-        std::fs::write(&file,json!({"name":"Family types","parameters":[{"name":"Part","kind":"familytype","of":of,"group":"constraints"}],"types":{"A":{}}}).to_string()).unwrap();
+        let file = dir.path().join("variants.json");
+        std::fs::write(
+            &file,
+            json!({"name":"Object types","parameters":[{"name":"Part","kind":"variant","of":of,"group":"constraints"}],"types":{"A":{}}})
+                .to_string(),
+        )
+        .unwrap();
         run(&mut s, json!({"path":file,"overwrite":"version"}));
-        let current = s.execute("object", &json!({"name":"Family types"})).unwrap();
+        let current = s.execute("object", &json!({"name":"Object types"})).unwrap();
         assert_eq!(current["object"]["inputs"][0]["kind"], "variant");
-        let f = &s.model.objects["Family types"];
+        let f = &s.model.objects["Object types"];
         assert!(f.parameters[0].value.is_null());
         assert_eq!(serde_json::to_value(&f.parameters[0]).unwrap()["of"], json!(of));
         assert!(f.types.values().all(|t| t.get("Part").is_none_or(Value::is_null)));
@@ -450,7 +452,7 @@ fn reload_preserves_reference_planes_lines_and_form_hosts() {
 }
 
 #[test]
-fn reload_replaces_all_family_options_and_resets_omitted_defaults() {
+fn reload_replaces_all_object_options_and_resets_omitted_defaults() {
     use openarchistudio_core::object::{Expr, ObjectDefinition};
     let old_options = json!({"work_plane_based":true,"always_vertical":false,"default_elevation":450,"shared":true,
         "room_calculation_point":["Width / 2",0,0],"cut_in_views":false,"omniclass":{"number":"23.30","title":"Original"}});
@@ -486,7 +488,7 @@ fn reload_replaces_all_family_options_and_resets_omitted_defaults() {
 }
 
 #[test]
-fn loading_and_reloading_a_file_keeps_nondefault_family_options() {
+fn loading_and_reloading_a_file_keeps_nondefault_object_options() {
     use openarchistudio_core::object::{Expr, ObjectDefinition};
     let mut f = ObjectDefinition::default();
     f.types.insert("A".into(), Default::default());
@@ -568,7 +570,7 @@ fn reload_keeps_components_hosted_on_planes_and_faces_where_they_are() {
         s.model.check().unwrap();
 
         // A version that is no longer work plane-based can't strand them: the reload is refused and nothing moves. (A
-        // legacy merge's `dry_run` checks the family alone, as it always has; only its real run meets the model's check.)
+        // legacy merge's `dry_run` checks the object alone, as it always has; only its real run meets the model's check.)
         let file = saved(&mut s, "Light", &dir, |v| v["work_plane_based"] = json!(false));
         let before = s.model.to_json().unwrap();
         for dry in if policy.is_some() { vec![true, false] } else { vec![false] } {
@@ -589,7 +591,7 @@ fn reload_keeps_adaptive_definitions_and_placed_points() {
     use openarchistudio_core::model::Element;
     use openarchistudio_core::object::Expr;
     let distance = |s: &Session| {
-        let d = s.model.objects["Panel"].adaptive.as_ref().expect("the family is still adaptive");
+        let d = s.model.objects["Panel"].adaptive.as_ref().expect("the object is still adaptive");
         d.nodes
             .iter()
             .find_map(|n| match &n.operation {
@@ -645,13 +647,13 @@ fn reload_keeps_adaptive_definitions_and_placed_points() {
 }
 
 #[test]
-fn reload_refuses_formulas_naming_what_the_incoming_family_lacks() {
+fn reload_refuses_formulas_naming_what_the_incoming_object_lacks() {
     for policy in [None, Some("version"), Some("version_and_values")] {
         for (at, formula) in [("parameter", "Width * 2"), ("form", "Depth + 10")] {
             let (mut s, _dir, file) = setup();
             let mut data: Value = serde_json::from_str(&openarchistudio_core::project_file::read_to_string(&file).unwrap()).unwrap();
             if at == "parameter" {
-                // The project family has Width; the incoming one drops it while a formula still says it.
+                // The project object has Width; the incoming one drops it while a formula still says it.
                 data["parameters"][0] = json!({"name":"Length","kind":"length","value":200});
                 data["parameters"][2]["formula"] = json!(formula);
                 data["types"] = json!({"A":{"Length":250}});
@@ -679,7 +681,7 @@ fn reload_refuses_formulas_naming_what_the_incoming_family_lacks() {
     }
 }
 
-/// `definition` loads a family as its file holds it, given inline: the same policies, read strictly, and never with `path`.
+/// `definition` loads an object as its file holds it, given inline: the same policies, read strictly, and never with `path`.
 #[test]
 fn a_definition_loads_as_its_file_would_under_every_policy() {
     let (mut s, _dir, file) = setup();
@@ -694,7 +696,7 @@ fn a_definition_loads_as_its_file_would_under_every_policy() {
     s.execute("undo", &json!({})).unwrap();
     run(&mut s, json!({"definition":definition,"overwrite":"version_and_values"}));
     assert_eq!(s.model.objects["Reload"].types["A"]["Width"], json!(250));
-    // The caller's name wins over the definition's; a new family loads whatever the policy.
+    // The caller's name wins over the definition's; a new object loads whatever the policy.
     run(&mut s, json!({"definition":definition,"name":"Inline","overwrite":"version"}));
     assert_eq!(s.model.objects["Inline"].types["A"]["Width"], json!(250));
     // Loaded again as the project holds it, it is the same: skipped.

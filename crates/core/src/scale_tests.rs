@@ -1,5 +1,5 @@
 //! Scale (RE) through the `scale` command: annotation, CAD drawings, images and PDFs `factor` times their size about a point
-//! that stays; text, tags, groups, families and model elements left out, each with why.
+//! that stays; text, tags, groups, objects and model elements left out, each with why.
 
 use serde_json::{Value, json};
 
@@ -124,7 +124,7 @@ fn p(x: f64, y: f64) -> crate::geom::P2 {
 }
 
 #[test]
-fn a_floor_plan_grows_in_plan_and_keeps_its_heights_and_its_families_sizes() {
+fn a_floor_plan_grows_in_plan_and_keeps_its_heights_and_its_objects_sizes() {
     let mut s = Session::new();
     // A room of four joined walls, a door in the south one, a floor under it, a desk and a column in it.
     let walls = wall(&mut s, json!([[0, 0], [4000, 0], [4000, 3000], [0, 3000], [0, 0]]));
@@ -210,7 +210,7 @@ fn a_door_without_its_wall_and_a_level_are_left_out() {
 }
 
 #[test]
-fn a_family_on_a_walls_side_keeps_its_place_along_the_wall_scaled() {
+fn an_object_on_a_walls_side_keeps_its_place_along_the_wall_scaled() {
     let mut s = Session::new();
     let walls = wall(&mut s, json!([[0, 0], [4000, 0]]));
     run(

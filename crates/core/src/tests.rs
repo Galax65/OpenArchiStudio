@@ -142,9 +142,9 @@ fn a_conditional_command_says_which_parameters_reach_the_disk() {
     assert!(!given("render", json!({})), "the default is a picture in the reply");
     assert!(given("material", json!({"texture": {"kind": "image", "path": "oak.png"}})), "a texture read from a file");
     assert!(!given("material", json!({"texture": {"kind": "image", "image": "aGVsbG8="}})), "a texture given as bytes");
-    assert!(given("object", json!({"save": "door.json"})), "a family written to a file");
-    assert!(given("object", json!({"path": "door.json"})), "a family read from a file");
-    assert!(!given("object", json!({"category": "door"})), "a family made in the project");
+    assert!(given("object", json!({"save": "door.json"})), "an object written to a file");
+    assert!(given("object", json!({"path": "door.json"})), "an object read from a file");
+    assert!(!given("object", json!({"category": "door"})), "an object made in the project");
     // The binary writers: any path they take is a file they write.
     for id in ["schedule", "export_fill_patterns", "export_crosscheck"] {
         assert!(given(id, json!({"path": "out.bin"})), "`{id}` writes a file");
@@ -1487,7 +1487,7 @@ fn project_parameters_give_the_elements_of_their_categories_values_of_their_own(
         (json!({"name": "X", "kind": "colour", "categories": ["wall"]}), "colour"),
         (json!({"name": "X", "categories": []}), "categor"),
         (json!({"name": "1st", "categories": ["wall"]}), "name"),
-        (json!({"name": "Width", "categories": ["component"]}), "family"),
+        (json!({"name": "Width", "categories": ["component"]}), "object"),
     ] {
         let e = s.execute("parameter", &bad).unwrap_err();
         assert!(e.contains(says), "{bad}: {e}");
@@ -1706,11 +1706,11 @@ fn schedules_follow_the_project_parameters_they_show() {
 }
 
 #[test]
-fn component_schedules_show_their_families_parameters() {
+fn component_schedules_show_their_objects_parameters() {
     let mut s = Session::new();
     flat(&mut s);
-    for (family, x) in [("Chair", 1000), ("Chair", 2000), ("Table", 3000)] {
-        run(&mut s, "component", json!({"object": family, "at": [x, 2000]}));
+    for (object, x) in [("Chair", 1000), ("Chair", 2000), ("Table", 3000)] {
+        run(&mut s, "component", json!({"object": object, "at": [x, 2000]}));
     }
     let r = run(
         &mut s,
@@ -1815,7 +1815,7 @@ fn a_chain_of_calculated_fields_is_capped_whichever_order_they_come_in() {
 }
 
 #[test]
-fn a_components_familys_values_are_its_familys_not_the_projects() {
+fn a_components_objects_values_are_its_objects_not_the_projects() {
     let mut s = Session::new();
     flat(&mut s);
     run(
@@ -1825,13 +1825,13 @@ fn a_components_familys_values_are_its_familys_not_the_projects() {
                "forms": [{"profile": [[0, 0], [500, 0], [500, 500], [0, 500]], "to": 500}]}),
     );
     run(&mut s, "component", json!({"object": "Crate", "at": [1000, 1000], "values": {"Cost": 7}}));
-    // A project parameter of the same name for doors: the crate's value is its family's.
+    // A project parameter of the same name for doors: the crate's value is its object's.
     run(&mut s, "parameter", json!({"name": "Cost", "kind": "number", "categories": ["door"]}));
     let door = run(&mut s, "elements", json!({"category": "doors"}))["elements"][0]["id"].as_u64().unwrap();
     run(&mut s, "modify", json!({"id": door, "params": {"Cost": 100}}));
     let crates = json!({"name": "Crates", "category": "components", "fields": ["Object", "Cost"], "filters": [{"field": "Cost", "op": "has-value"}], "sort": ["Cost"]});
     assert_eq!(run(&mut s, "schedule", crates)["rows"], json!([["Crate", 7.0]]));
-    // Off doors, the doors' values go; the crates' schedule keeps its family's Cost.
+    // Off doors, the doors' values go; the crates' schedule keeps its object's Cost.
     run(&mut s, "parameter", json!({"name": "Cost", "categories": ["wall"]}));
     let r = run(&mut s, "schedule", json!({"name": "Crates"}));
     assert_eq!((r["columns"].clone(), r["rows"].clone()), (json!(["Object", "Cost"]), json!([["Crate", 7.0]])));
@@ -1839,7 +1839,7 @@ fn a_components_familys_values_are_its_familys_not_the_projects() {
         Some(sc) => assert_eq!((sc.filters.len(), sc.sort.len()), (1, 1)),
         None => panic!("no schedule"),
     }
-    // IFC carries the door's project value, not the crate's family one.
+    // IFC carries the door's project value, not the crate's object one.
     run(&mut s, "parameter", json!({"name": "Cost", "categories": ["door"]}));
     run(&mut s, "modify", json!({"id": door, "params": {"Cost": 100}}));
     let file = crate::ifc::export(&s.model);
@@ -1859,7 +1859,7 @@ fn an_unset_yes_or_no_is_no() {
     assert_eq!(r["rows"], json!([["Living", false]]));
 }
 
-/// A desk family: a top `Height` up, as wide and deep as its type says.
+/// A desk object: a top `Height` up, as wide and deep as its type says.
 fn desk(s: &mut Session) {
     run(
         s,
@@ -1879,7 +1879,7 @@ fn desk(s: &mut Session) {
 }
 
 #[test]
-fn components_place_a_familys_type_sized_by_its_parameters() {
+fn components_place_an_objects_type_sized_by_its_parameters() {
     let mut s = Session::new();
     desk(&mut s);
     let id = run(&mut s, "component", json!({"object": "Work Desk", "variant": "1600 x 800", "at": [1000, 2000], "angle": 90}))["id"]
@@ -1908,7 +1908,7 @@ fn components_place_a_familys_type_sized_by_its_parameters() {
     assert!(e.contains("Height") && e.contains("number"), "{e}");
     let e = s.execute("object", &json!({"name": "Work Desk", "types": {"1600 x 800": {"Width": 0}}})).unwrap_err();
     assert!(e.contains("no area"), "{e}");
-    // A family's types change every component of them; renamed, they follow; used, it stays.
+    // An object's variants change every component of them; renamed, they follow; used, it stays.
     run(&mut s, "object", json!({"name": "Work Desk", "types": {"1600 x 800": {"Width": 1700}}}));
     assert_eq!(piece(&s).outline[1].1.round(), 3700.0);
     assert_eq!(s.model.objects["Work Desk"].types["1600 x 800"]["Depth"], json!(800), "a type's values merge");
@@ -1917,8 +1917,8 @@ fn components_place_a_familys_type_sized_by_its_parameters() {
     let e = s.execute("object", &json!({"name": "Writing desk", "delete": true})).unwrap_err();
     assert!(e.contains(&id.to_string()), "{e}");
     let e = s.execute("component", &json!({"object": "Work Desk", "at": [0, 0]})).unwrap_err();
-    assert!(e.contains("Writing desk"), "it lists the families there are: {e}");
-    // Placed without a type: the family's first.
+    assert!(e.contains("Writing desk"), "it lists the objects there are: {e}");
+    // Placed without a type: the object's first.
     let other = run(&mut s, "component", json!({"object": "Writing desk", "at": [0, 0]}))["id"].as_u64().unwrap();
     assert_eq!(crate::element_json(&s.model, other)["variant"], json!("1200 x 600"));
     run(&mut s, "delete", json!({"ids": [id, other]}));
@@ -1932,7 +1932,7 @@ fn an_object_loads_from_its_file() {
     desk(&mut s);
     let saved = run(&mut s, "inspect", json!({}));
     assert_eq!(saved["objects"]["Work Desk"]["variants"], json!(["1200 x 600", "1600 x 800"]));
-    // A family as `family` returns it, with its name, saved to a file and loaded by another project.
+    // An object as `object` returns it, with its name, saved to a file and loaded by another project.
     let mut f = run(&mut s, "object", json!({"name": "Work Desk"}))["object"].clone();
     f["name"] = json!("Work Desk");
     let path = std::env::temp_dir().join(format!("openarchistudio-desk-{}.json", std::process::id()));
@@ -1944,13 +1944,13 @@ fn an_object_loads_from_its_file() {
     run(&mut other, "object", json!({"path": path, "name": "Writing Table"}));
     assert!(other.model.objects.contains_key("Writing Table"));
     std::fs::write(&path, "[1, 2]").unwrap();
-    assert!(other.execute("object", &json!({"path": path})).unwrap_err().contains("isn't an object"));
+    assert!(other.execute("object", &json!({"path": path})).unwrap_err().contains("must contain an object definition"));
     let _ = std::fs::remove_file(&path);
 }
 
-/// Reading a family is a read: no undo step, no file, and every form there with its id and GUID.
+/// Reading an object is a read: no undo step, no file, and every form there with its id and GUID.
 #[test]
-fn reading_a_family_adds_no_undo_step() {
+fn reading_an_object_adds_no_undo_step() {
     let mut s = Session::new();
     desk(&mut s);
     let before = s.history().len();
@@ -1962,24 +1962,24 @@ fn reading_a_family_adds_no_undo_step() {
     assert!(form["id"].as_u64().is_some() && form["guid"].as_str().is_some(), "{form}");
     assert_eq!(read["object"]["category"], json!("furniture"));
     assert_eq!(read["values"]["1600 x 800"]["Top"], json!(710.0), "its formula worked out");
-    assert!(read["warnings"].as_array().is_some_and(|w| w.is_empty()), "a sound family warns of nothing: {}", read["warnings"]);
-    // Without a name: the project's families, each its category and how much of it there is.
+    assert!(read["warnings"].as_array().is_some_and(|w| w.is_empty()), "a sound object warns of nothing: {}", read["warnings"]);
+    // Without a name: the project's objects, each its category and how much of it there is.
     let list = run(&mut s, "object", json!({}));
     let list = list["objects"].as_array().unwrap();
     let desk = list.iter().find(|f| f["name"] == json!("Work Desk")).expect("Work Desk in the list");
     assert_eq!(desk["category"], json!("furniture"));
     assert_eq!((&desk["variants"], &desk["body"], &desk["plan"]), (&json!(2), &json!(1), &json!(0)));
-    assert!(list.len() > 1, "the project's own families are there with the starter's");
-    // A family there is none of says so, without making one.
+    assert!(list.len() > 1, "the project's own objects are there with the starter's");
+    // An object there is none of says so, without making one.
     let e = s.execute("object", &json!({"name": "Nope"})).unwrap_err();
-    assert!(e.contains("there's no family `Nope`"), "{e}");
+    assert!(e.contains("there's no object `Nope`"), "{e}");
     assert!(!s.model.objects.contains_key("Nope"));
     assert_eq!(s.history().len(), before, "not even a failed read costs an undo step");
 }
 
-/// `dry_run` holds when the family comes from a file (`path`) and when it is saved to one (`save`): neither loads nor writes.
+/// `dry_run` holds when the object comes from a file (`path`) and when it is saved to one (`save`): neither loads nor writes.
 #[test]
-fn dry_run_holds_for_a_family_loaded_from_a_file_and_one_saved_to_a_file() {
+fn dry_run_holds_for_an_object_loaded_from_a_file_and_one_saved_to_a_file() {
     let mut s = Session::new();
     desk(&mut s);
     let file = temp("desk-dry-run.oas");
@@ -1989,7 +1989,7 @@ fn dry_run_holds_for_a_family_loaded_from_a_file_and_one_saved_to_a_file() {
     run(&mut s, "object", json!({"name": "Work Desk", "save": file_name}));
     assert!(file.exists());
     let before = s.history().len();
-    // Loaded under another name with `dry_run`: it says what it would make, and the project has no such family.
+    // Loaded under another name with `dry_run`: it says what it would make, and the project has no such object.
     let dry = run(&mut s, "object", json!({"path": file_name, "name": "Loaded Desk", "dry_run": true}));
     assert_eq!(dry["dry_run"], json!(true), "{dry}");
     assert!(!s.model.objects.contains_key("Loaded Desk"), "a dry run of a file makes nothing");
@@ -2032,11 +2032,11 @@ fn dry_run_reports_changes_and_keeps_the_model() {
     assert_eq!(proposed["variants"]["1800 x 900"]["Width"], json!(1800));
     assert!(proposed["inputs"].as_array().unwrap().iter().any(|p| p["name"] == json!("Shelf")));
     assert_eq!(proposed["body"], run(&mut s, "object", json!({"name": "Work Desk"}))["object"]["body"], "its forms are as they stand");
-    // A `dry_run` of nothing to change reads the family as reading it does.
+    // A `dry_run` of nothing to change reads the object as reading it does.
     let plain = run(&mut s, "object", json!({"name": "Work Desk"}));
     assert_eq!(run(&mut s, "object", json!({"name": "Work Desk", "dry_run": true}))["object"], plain["object"]);
     assert_eq!(s.history().len(), before, "dry_run costs no undo step");
-    // The same change without `dry_run` makes it: one undo step, and the family as it said it would be.
+    // The same change without `dry_run` makes it: one undo step, and the object as it said it would be.
     let mut change = change;
     change["dry_run"] = Value::Null;
     run(&mut s, "object", change);
@@ -2094,11 +2094,11 @@ fn patching_one_form_keeps_every_other_guid() {
     let left: Vec<(u64, String)> = parts(&mut s).into_iter().map(|(id, guid, _)| (id, guid)).collect();
     assert_eq!(left, vec![(before[1].0, before[1].1.clone()), (before[2].0, before[2].1.clone())]);
     assert_eq!(s.model.objects["Shelf"].forms.len(), 2);
-    // A form of another family, or none at all, says so exactly, and changes nothing.
+    // A form of another object, or none at all, says so exactly, and changes nothing.
     for (p, says) in [
-        (json!({"name": "Shelf", "form": {"id": 999580, "to": 1}}), "form 999580 is not of family \"Shelf\""),
-        (json!({"name": "Shelf", "symbol": {"guid": before[1].1.clone()}}), "is not of family \"Shelf\""),
-        (json!({"name": "Shelf", "delete_form": [999580]}), "form 999580 is not of family \"Shelf\""),
+        (json!({"name": "Shelf", "form": {"id": 999580, "to": 1}}), "form 999580 is not of object \"Shelf\""),
+        (json!({"name": "Shelf", "symbol": {"guid": before[1].1.clone()}}), "is not of object \"Shelf\""),
+        (json!({"name": "Shelf", "delete_form": [999580]}), "form 999580 is not of object \"Shelf\""),
         (json!({"name": "Shelf", "form": {"to": 1}}), "needs the form's `id` or `guid`"),
     ] {
         let e = s.execute("object", &p).unwrap_err();
@@ -2129,7 +2129,7 @@ fn warnings_are_collected_not_stopped_at_the_first() {
     assert!(said("form 2") && said("cuts nothing"), "{warnings:?}");
     assert!(said("form 3") && said("outside the opening"), "{warnings:?}");
     assert!(said("no symbols"), "{warnings:?}");
-    // What a type's geometry says names the type it's of; the family's own fault needs no type.
+    // What a type's geometry says names the type it's of; the object's own fault needs no type.
     assert!(warnings.iter().filter(|w| w.contains("form ")).all(|w| w.contains("(in type `900 x 2100`)")), "{warnings:?}");
     // A formula that reads a parameter there is none of, and one that doesn't read at all: both, in
     // one reply, each its own. Its geometry can't be worked out while its values can't be, and the
@@ -2157,11 +2157,11 @@ fn warnings_are_collected_not_stopped_at_the_first() {
     assert!(e.contains("no area") && e.contains("cuts nothing"), "{e}");
 }
 
-/// What a family is in a file: its own fields, no more and no less, and a project written here read
+/// What an object is in a file: its own fields, no more and no less, and a project written here read
 /// back whole (ТЗ-003 §6.8). FORMAT 18 grew its `planes` (the datums, always written), a form's `host`, and its `sketch`
 /// in place of its `profile`.
 #[test]
-fn a_family_is_saved_with_the_fields_it_has_always_had() {
+fn an_object_is_saved_with_the_fields_it_has_always_had() {
     let mut s = Session::new();
     desk(&mut s);
     let f = serde_json::to_value(&s.model.objects["Work Desk"]).unwrap();
@@ -2172,19 +2172,19 @@ fn a_family_is_saved_with_the_fields_it_has_always_had() {
     }
     assert_eq!(keys(&f), ["category", "forms", "parameters", "planes", "types"], "`symbols` and `operation` are only there when they are");
     assert_eq!(keys(&f["forms"][0]), ["from", "guid", "host", "id", "material", "sketch", "to"], "every other field is unset");
-    let path = temp("family-format.arch");
+    let path = temp("object-format.arch");
     run(&mut s, "save", json!({"path": path}));
     let mut back = Session::new();
     run(&mut back, "open", json!({"path": path}));
-    assert_eq!(back.model.objects, s.model.objects, "a family reads back exactly as it was saved");
+    assert_eq!(back.model.objects, s.model.objects, "an object reads back exactly as it was saved");
     assert_eq!(back.model.check(), Ok(()), "and the project it comes back in is sound");
     let _ = std::fs::remove_file(path);
 }
 
-/// A family drawn on its own, in a model of its own: drawn in every mode, the same picture as the
+/// An object drawn on its own, in a model of its own: drawn in every mode, the same picture as the
 /// model the expensive way builds, and the project left exactly as it was.
 #[test]
-fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
+fn an_object_is_drawn_on_its_own_and_the_project_is_left_alone() {
     let mut s = object_house();
     let before = s.history().len();
     let counts = run(&mut s, "inspect", json!({}))["counts"].clone();
@@ -2196,8 +2196,8 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
         m.images = s.model.images.clone();
         m.objects.insert("Single Door".into(), s.model.objects["Single Door"].clone());
     }
-    run(&mut hand, "type", json!({"category": "wall", "name": "Family Preview Wall", "thickness": 200}));
-    run(&mut hand, "wall", json!({"points": [[-2000, 0], [2000, 0]], "type": "Family Preview Wall", "height": 3000}));
+    run(&mut hand, "type", json!({"category": "wall", "name": "Object Preview Wall", "thickness": 200}));
+    run(&mut hand, "wall", json!({"points": [[-2000, 0], [2000, 0]], "type": "Object Preview Wall", "height": 3000}));
     run(&mut hand, "door", json!({"at": [0, 0], "object": "Single Door", "variant": "800 x 2100"}));
     for (mode, view) in
         [("3d", json!({"view": "{3D}"})), ("plan", json!({})), ("elevation", json!({"view": "{3D}", "azimuth": 90.0, "elevation": 0.0}))]
@@ -2221,7 +2221,7 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
     // The project: no element made, no step of history, nothing of it drawn on.
     assert_eq!(run(&mut s, "inspect", json!({}))["counts"], counts, "a preview makes no element");
     assert_eq!(s.history().len(), before, "a preview makes no undo step");
-    // A family never placed anywhere draws as well: it's drawn from what it is, not from what stands.
+    // An object never placed anywhere draws as well: it's drawn from what it is, not from what stands.
     let never = json!({"name": "Draft Stool", "types": {"A": {}}, "forms": [
         {"profile": [[0, 0], [320, 0], [320, 320], [0, 320]], "from": 420, "to": 450, "material": "Timber"},
         {"profile": [[20, 20], [60, 20], [60, 60], [20, 60]], "to": 420, "material": "Timber"},
@@ -2234,10 +2234,10 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
     let stool = run(&mut s, "render", json!({"object": "Draft Stool", "width": 300, "height": 300}));
     assert!(stool["pngBase64"].as_str().is_some_and(|b| !b.is_empty()), "{stool}");
     assert_eq!((&stool["variant"], &stool["kind"]), (&json!("A"), &json!("object 3d preview")));
-    // The first type when `type` isn't given: a family's types are by name in a `BTreeMap`, so say which.
+    // The first type when `type` isn't given: an object's variants are by name in a `BTreeMap`, so say which.
     assert_eq!(run(&mut s, "render", json!({"object": "Single Door"}))["variant"], json!("1000 x 2100"));
     // Written to a path: a PNG on disk, and no picture sent back.
-    let path = std::env::temp_dir().join(format!("openarchistudio-family-preview-{}.png", std::process::id()));
+    let path = std::env::temp_dir().join(format!("openarchistudio-object-preview-{}.png", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let written = run(&mut s, "render", json!({"object": "Single Door", "mode": "plan", "path": path}));
     assert_eq!(written["path"], json!(path.to_string_lossy()));
@@ -2245,7 +2245,7 @@ fn a_family_is_drawn_on_its_own_and_the_project_is_left_alone() {
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A], "a PNG was written");
     let _ = std::fs::remove_file(&path);
-    // What's refused says so and draws nothing: no such family, no such type, no such mode.
+    // What's refused says so and draws nothing: no such object, no such type, no such mode.
     // (The history grew once above, when `Draft Stool` was made: a real change, as it should be.)
     let before = s.history().len();
     for (p, says) in [
@@ -2321,7 +2321,7 @@ fn components_show_in_plan_from_above_in_3d_and_beyond_a_section() {
 }
 
 #[test]
-fn a_new_project_comes_with_a_library_of_families() {
+fn a_new_project_comes_with_a_library_of_objects() {
     use crate::language::Language;
     for language in Language::ALL {
         let m = Model::new_in("x", language);
@@ -2332,7 +2332,7 @@ fn a_new_project_comes_with_a_library_of_families() {
             17 + 6 + 11 + crate::fixtures::library(language).len(),
             "{names:?}: furniture and fittings, six doors, eleven windows including seven divided windows, and fixtures"
         );
-        // Every type of every family places and builds: a component's as one, a door's or a window's in a wall's opening.
+        // Every type of every object places and builds: a component's as one, a door's or a window's in a wall's opening.
         let mut s = Session::new();
         s.reset(m.clone(), None);
         // Allow a separate bay for each opening size, including the wider divided windows.
@@ -2341,18 +2341,18 @@ fn a_new_project_comes_with_a_library_of_families() {
         let half = (bays + 1) as f64 * spacing / 2.0;
         run(&mut s, "wall", json!({"points": [[-half, 5000], [half, 5000]]}));
         let mut along = -half;
-        for (family, f) in &m.objects {
+        for (object, f) in &m.objects {
             for t in f.types.keys().filter(|_| f.category.hosted()) {
                 let kind = if f.category == crate::object::Category::Door { "door" } else { "window" };
                 along += spacing;
-                let id = run(&mut s, kind, json!({"at": [along, 5000], "object": family, "variant": t}))["id"].as_u64().unwrap();
-                let (pieces, strokes) = s.model.opening_local(&s.model.elements[&id]).unwrap_or_else(|| panic!("{family}: {t}"));
-                assert!(!pieces.is_empty() && (f.category != crate::object::Category::Door || !strokes.is_empty()), "{family}: {t}");
+                let id = run(&mut s, kind, json!({"at": [along, 5000], "object": object, "variant": t}))["id"].as_u64().unwrap();
+                let (pieces, strokes) = s.model.opening_local(&s.model.elements[&id]).unwrap_or_else(|| panic!("{object}: {t}"));
+                assert!(!pieces.is_empty() && (f.category != crate::object::Category::Door || !strokes.is_empty()), "{object}: {t}");
             }
             for t in f.types.keys().filter(|_| !f.category.hosted()) {
-                let id = run(&mut s, "component", json!({"object": family, "variant": t, "at": [0, 0]}))["id"].as_u64().unwrap();
+                let id = run(&mut s, "component", json!({"object": object, "variant": t, "at": [0, 0]}))["id"].as_u64().unwrap();
                 let Some(crate::model::Element::Component(c)) = s.model.elements.get(id) else { panic!("no component") };
-                assert!(!s.model.component_pieces(c).is_empty(), "{family}: {t}");
+                assert!(!s.model.component_pieces(c).is_empty(), "{object}: {t}");
             }
         }
     }
@@ -2360,15 +2360,15 @@ fn a_new_project_comes_with_a_library_of_families() {
     assert!(pt.objects.contains_key("Cama") && pt.objects["Cama"].parameters.iter().any(|p| p.name == "Largura"));
     // A table's legs and a chair's legs and back stand within its top or its seat.
     let m = Model::new("x");
-    for family in ["Table", "Chair"] {
-        let f = &m.objects[family];
+    for object in ["Table", "Chair"] {
+        let f = &m.objects[object];
         for t in f.types.keys() {
             let pieces = f.pieces(&f.values(t, &Default::default()).unwrap()).unwrap();
             let (lo, hi) = pieces[0].outline.iter().fold((P2(f64::MAX, f64::MAX), P2(f64::MIN, f64::MIN)), |(lo, hi), q| {
                 (P2(lo.0.min(q.0), lo.1.min(q.1)), P2(hi.0.max(q.0), hi.1.max(q.1)))
             });
             for q in pieces.iter().flat_map(|p| &p.outline) {
-                assert!(q.0 >= lo.0 - 1e-6 && q.0 <= hi.0 + 1e-6 && q.1 >= lo.1 - 1e-6 && q.1 <= hi.1 + 1e-6, "{family} {t}: {q:?}");
+                assert!(q.0 >= lo.0 - 1e-6 && q.0 <= hi.0 + 1e-6 && q.1 >= lo.1 - 1e-6 && q.1 <= hi.1 + 1e-6, "{object} {t}: {q:?}");
             }
         }
     }
@@ -2383,9 +2383,9 @@ fn a_new_project_comes_with_a_library_of_families() {
 }
 
 #[test]
-fn a_family_file_brings_only_a_family_and_nulls_take_values_away() {
+fn an_object_file_brings_only_an_object_and_nulls_take_values_away() {
     let mut s = Session::new();
-    // A file that says to delete or rename: only the family it holds comes in.
+    // A file that says to delete or rename: only the object it holds comes in.
     let path = std::env::temp_dir().join(format!("openarchistudio-chair-{}.json", std::process::id()));
     std::fs::write(&path, json!({"name": "Chair", "delete": true, "rename": "Gone", "types": {"Tall": {"Height": 1100}}}).to_string())
         .unwrap();
@@ -2393,7 +2393,7 @@ fn a_family_file_brings_only_a_family_and_nulls_take_values_away() {
     let _ = std::fs::remove_file(&path);
     assert!(s.model.objects.contains_key("Chair") && !s.model.objects.contains_key("Gone"));
     assert_eq!(s.model.objects["Chair"].types["Tall"]["Height"], json!(1100));
-    // A null in a new type, in a component's own values, or in `modify`: no value, the family's.
+    // A null in a new type, in a component's own values, or in `modify`: no value, the object's.
     run(&mut s, "object", json!({"name": "Chair", "types": {"Low": {"Height": null, "Width": 500}}}));
     assert_eq!(s.model.objects["Chair"].types["Low"], std::collections::BTreeMap::from([("Width".to_string(), json!(500))]));
     run(
@@ -2407,7 +2407,7 @@ fn a_family_file_brings_only_a_family_and_nulls_take_values_away() {
 }
 
 #[test]
-fn an_undo_step_shares_a_familys_triangles() {
+fn an_undo_step_shares_an_objects_triangles() {
     let mut s = Session::new();
     let tri = json!([[0, 0, 0], [100, 0, 0], [0, 100, 0]]);
     run(&mut s, "object", json!({"name": "Mesh", "types": {"A": {}}, "forms": [{"mesh": [tri, tri]}]}));
@@ -2416,7 +2416,7 @@ fn an_undo_step_shares_a_familys_triangles() {
 }
 
 #[test]
-fn a_mirrored_component_is_its_familys_mirror_image() {
+fn a_mirrored_component_is_its_objects_mirror_image() {
     let mut s = Session::new();
     // An L: what's mirrored shows.
     run(
@@ -2860,7 +2860,7 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"name": "F", "types": {"A": {}}, "symbols": [{"line": [[0, 0], [1e300, 0]], "visibility": {"plan": false, "only_when_cut": true}}, {"dot": {"centre": [0, 0], "radius": 1}, "visibility": "coarse"}]}),
         json!({"name": "F", "types": {"A": {}}, "symbols": [{"arc": {"centre": [0, 0], "radius": 1e300, "from": 0, "to": 90}, "visibility": {"coarse": true, "medium": false, "fine": false}}]}),
         json!({"name": "Generic", "form": {"id": 1, "visibility": {"plan": null, "fine": [], "x": 1}}}),
-        json!({"name": "Generic", "symbol": {"id": 1, "visibility": {"coarse": "yes"}}, "nested_instance": {"family": "Nope", "type": "A", "visibility": {"plan": 1e300}}}),
+        json!({"name": "Generic", "symbol": {"id": 1, "visibility": {"coarse": "yes"}}, "nested_instance": {"object": "Nope", "variant": "A", "visibility": {"plan": 1e300}}}),
         json!({"view": "{3D}", "detail": "ultra"}),
         json!({"view": "{3D}", "detail": ["coarse"]}),
         json!({"view": 999999, "detail": "coarse"}),
@@ -2911,7 +2911,7 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"name": "F", "types": {"A": {}}, "forms": [{"sketch": [{"start": [0, 0], "end": [1000, 0]}], "sweep": {"profile": [{"start": [-1e300, 0], "end": [1e300, 0]}, {"start": [1e300, 0], "end": [0, 1e300]}, {"start": [0, 1e300], "end": [-1e300, 0]}], "nope": 1}}]}),
         json!({"name": "F", "options": "x"}),
         json!({"name": "F", "options": [null, 1]}),
-        // A family's own styles, hostile.
+        // An object's own styles, hostile.
         json!({"name": "S", "types": {"A": {}}, "symbols": [{"line": [[0, 0], [1, 0]], "style": "x".repeat(10_000)}],
             "line_styles": {"": {"pen": -1}, "x": {"pen": 99999, "pattern": "\u{0}"}}, "line_patterns": {"Solid": [{"dash": f64::NAN}]},
             "fill_patterns": {"F": {"lines": [{"angle": f64::INFINITY, "spacing": 0}]}}, "region_types": {"R": {"foreground": "Nope"}}}),
@@ -2923,13 +2923,13 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"name": "T", "category": "title_block", "types": {"A": {}}, "options": {"drawing_area": [[0, 0], ["Sheet Width", "Sheet Height"], [1, 1]], "folding_marks": false},
             "parameters": [{"name": "Sheet Width", "kind": "length", "value": -1}, {"name": "Sheet Height", "kind": "length", "instance": true, "value": 297}]}),
         json!({"name": "", "delete": true, "rename": ""}),
-        json!({"name": "Outlet", "parameter": {"name": "X", "kind": "familytype", "of": "nowhere", "shared": 5, "group": [], "rename": ""}}),
+        json!({"name": "Outlet", "parameter": {"name": "X", "kind": "variant", "of": "nowhere", "shared": 5, "group": [], "rename": ""}}),
         json!({"name": "Outlet", "parameter": {"name": "Load", "instance": true, "rename": "Width", "reporting": true, "kind": "integer"}}),
         json!({"name": "Outlet", "parameter": {"name": "Height", "rename": "1 bad", "kind": "url", "value": "a\nb"}, "delete_parameter": ["Nope", 5]}),
         json!({"name": "Outlet", "parameter": "x", "delete_parameter": "x"}),
-        json!({"path": "/nonexistent/family.json"}),
+        json!({"path": "/nonexistent/object.json"}),
         json!({"path": "/nonexistent/shared.txt", "action": "load", "object": "Outlet", "name": "X", "guid": "x", "under": 5}),
-        json!({"path": "/nonexistent/shared.txt", "action": "export", "group": "\u{0}", "kind": "familytype", "of": "rack"}),
+        json!({"path": "/nonexistent/shared.txt", "action": "export", "group": "\u{0}", "kind": "variant", "of": "rack"}),
         json!({"name": "P", "kind": "length", "categories": ["wall", "wall", "clouds"], "rename": "Q"}),
         json!({"name": "P", "kind": "yesno", "categories": ["door", "component"], "rename": "1 bad"}),
         json!({"name": "Count", "categories": ["room"]}),
@@ -3051,7 +3051,7 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"id": 100006, "boundary": [[0, 0], [1e300, 1e300], [0, 1]]}),
         json!({"id": 100006, "level": 1e300, "base_offset": f64::MAX}),
         json!({"id": 100006, "params": {"Phase Created": "Existing"}}),
-        // The `family` patch keys and `dry_run`: an id nothing has, a patch that isn't one, a field
+        // The `object` patch keys and `dry_run`: an id nothing has, a patch that isn't one, a field
         // no form has, and a dry run of a change that can't be made.
         json!({"name": "Single Door", "form": {"id": 999580, "to": 1e300}}),
         json!({"name": "Single Door", "form": "x"}),
@@ -3067,7 +3067,7 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"name": "Single Door", "dry_run": true, "forms": [[0, 0]]}),
         json!({"name": "Single Door", "dry_run": true, "delete": true}),
         json!({"name": "Single Door", "dry_run": true, "parameters": [{"name": "", "formula": "1 +"}]}),
-        // A family's preview: a mode that isn't one, a wall nothing is that thick, a type there is none of.
+        // An object's preview: a mode that isn't one, a wall nothing is that thick, a type there is none of.
         json!({"object": "Single Door", "mode": "plan view"}),
         json!({"object": "Single Door", "wall_thickness": -5}),
         json!({"object": "Single Door", "variant": 1e300}),
@@ -3249,34 +3249,34 @@ fn hostile_params_never_panic_or_break_the_model() {
         json!({"ids": [100002, 100003], "top_offset": 1e-300, "top_level": null, "height": -1}),
         wall,
     ];
-    // Nested families (T6a): deep, cyclic, a family nesting itself, huge counts, hostile places and associations.
+    // Nested objects (T6a): deep, cyclic, an object nesting itself, huge counts, hostile places and associations.
     let nested = {
         let leaf = json!({"types": {"A": {}}, "parameters": [{"name": "W", "value": 10}], "forms": [{"profile": [[0, 0], ["W", 0], ["W", 1], [0, 1]], "to": 1}]});
         let mut deep = leaf.clone();
         for k in 0..12 {
-            deep = json!({"types": {"A": {}}, "nested": [{"name": format!("N{k}"), "family": deep}], "nested_instances": [{"family": format!("N{k}"), "type": "A"}]});
+            deep = json!({"types": {"A": {}}, "nested": [{"name": format!("N{k}"), "object": deep}], "nested_instances": [{"object": format!("N{k}"), "variant": "A"}]});
         }
         let many: Vec<Value> = (0..300).map(|i| json!({"object": "L", "variant": "A", "at": [i, 0]})).collect();
         let wide: Vec<Value> = (0..256).map(|i| json!({"object": "L", "variant": "A", "at": [i, 0]})).collect();
-        let fan = json!({"types": {"A": {}}, "nested": [{"name": "L", "family": leaf}], "nested_instances": wide});
+        let fan = json!({"types": {"A": {}}, "nested": [{"name": "L", "object": leaf}], "nested_instances": wide});
         let fans: Vec<Value> = (0..256).map(|i| json!({"object": "Fan", "variant": "A", "at": [0, i]})).collect();
         vec![
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "D", "family": deep}]}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "F", "family": leaf}]}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "D", "object": deep}]}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "F", "object": leaf}]}),
             json!({"name": "F", "nest": {"definition": {"name": "F", "types": {"A": {}}}}}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "B", "family": {"types": {"A": {}}, "nested": [{"name": "F", "family": leaf}]}}]}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "family": leaf}, {"name": "L", "family": leaf}]}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "family": leaf}], "nested_instances": many}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "Fan", "family": fan}], "nested_instances": fans}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "family": leaf}],
-                   "nested_instances": [{"family": "L", "type": "A", "at": [1e300, "W / 0"], "offset": f64::MAX, "angle": "1e308 * 10",
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "B", "object": {"types": {"A": {}}, "nested": [{"name": "F", "object": leaf}]}}]}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "object": leaf}, {"name": "L", "object": leaf}]}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "object": leaf}], "nested_instances": many}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "Fan", "object": fan}], "nested_instances": fans}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "object": leaf}],
+                   "nested_instances": [{"object": "L", "variant": "A", "at": [1e300, "W / 0"], "offset": f64::MAX, "angle": "1e308 * 10",
                    "params": {"W": "Nope", "X": 1}, "visible": "x", "host": {"plane": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8"}}]}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "family": leaf}],
-                   "nested_instance": {"family": "L", "type": "A", "host": "Reference Plane : nowhere", "params": {"W": 1e300}}}),
-            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "", "family": leaf}], "delete_nested": ["L", 5], "delete_nested_instance": "x"}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "L", "object": leaf}],
+                   "nested_instance": {"object": "L", "variant": "A", "host": "Reference Plane : nowhere", "values": {"W": 1e300}}}),
+            json!({"name": "F", "types": {"A": {}}, "nested": [{"name": "", "object": leaf}], "delete_nested": ["L", 5], "delete_nested_instance": "x"}),
             json!({"name": "F", "types": {"A": {}}, "nest": {"path": "/nonexistent/x.json", "definition": {}, "overwrite": "maybe", "shared_nested": 5}}),
             json!({"definition": {"name": "S", "types": {"A": {}}, "nested": [{"name": "L", "object": {"shared": true, "types": {"A": {}}}}]}, "shared_nested": {"L": "neither"}}),
-            json!({"name": "F", "types": {"A": {}}, "nested": "x", "nested_instances": [{"family": 5}], "nested_instance": {"id": u64::MAX}}),
+            json!({"name": "F", "types": {"A": {}}, "nested": "x", "nested_instances": [{"object": 5}], "nested_instance": {"id": u64::MAX}}),
         ]
     };
     // A strip footing of the runs' own: its gripped end, an end that isn't one, an end for a wall and a
@@ -3346,8 +3346,8 @@ fn hostile_params_never_panic_or_break_the_model() {
     ];
     // A distribution board with a circuit of a luminaire, and a second luminaire and an outlet out of it, which the circuit payloads
     // name: made after the views, so that no id the other payloads use moves.
-    let place = |s: &mut Session, family: &str| {
-        s.execute("component", &json!({"object": family, "at": [1500, 1500]})).ok().and_then(|r| r["id"].as_u64())
+    let place = |s: &mut Session, object: &str| {
+        s.execute("component", &json!({"object": object, "at": [1500, 1500]})).ok().and_then(|r| r["id"].as_u64())
     };
     let ids = [
         place(&mut base, "Distribution Board"),
@@ -3551,8 +3551,8 @@ fn hostile_params_never_panic_or_break_the_model() {
         }
     }
     let _ = std::fs::remove_dir_all(&exports);
-    // A family's connectors, each field of one given every hostile value, on a starter family (placed in the base, if the
-    // house has any) and on a new one; and far more connectors than a family may hold.
+    // An object's connectors, each field of one given every hostile value, on a starter object (placed in the base, if the
+    // house has any) and on a new one; and far more connectors than an object may hold.
     let values = [
         json!(1e300),
         json!(-1e300),
@@ -5653,9 +5653,9 @@ fn layers_pick_their_materials_from_the_projects_library() {
     assert!(e.contains("Oak floor"), "{e}");
     run(&mut s, "material", json!({"name": "Marble", "delete": true}));
     assert_eq!(run(&mut s, "inspect", json!({}))["materials"]["Marble"], Value::Null);
-    // The families use timber: it can't go, and renamed, they follow it.
+    // The objects use timber: it can't go, and renamed, they follow it.
     let e = s.execute("material", &json!({"name": "Timber", "delete": true})).unwrap_err();
-    assert!(e.contains("family"), "{e}");
+    assert!(e.contains("object"), "{e}");
     run(&mut s, "material", json!({"name": "Timber", "rename": "Spruce"}));
     let table = &s.model.objects["Table"];
     assert_eq!(table.parameters.iter().find(|p| p.name == "Material").map(|p| p.value.clone()), Some(json!("Spruce")));
@@ -5914,12 +5914,12 @@ fn a_new_project_has_doors_and_windows_of_its_own_that_build_in_every_language()
         ] {
             assert!(hosted.contains(&(named(english).as_str(), kind)), "{l:?}: {english} in {hosted:?}");
         }
-        // Each family builds, every type of it, with every material it names in the library.
+        // Each object builds, every type of it, with every material it names in the library.
         assert_eq!(m.check(), Ok(()), "{l:?}");
     }
 }
 
-/// An 8 x 6 m box of walls, a single door in its south wall and a fixed window in its east one, both of the project's families.
+/// An 8 x 6 m box of walls, a single door in its south wall and a fixed window in its east one, both of the project's objects.
 fn object_house() -> Session {
     let mut s = Session::new();
     s.script(
@@ -5943,11 +5943,11 @@ fn library_door_and_window_set_the_opening_size_and_sill() {
     assert_eq!((&door["values"]["Wall Thickness"], &door["values"]["Frame Width"]), (&json!(200.0), &json!(50.0)));
     let window = crate::element_json(&s.model, 100007);
     assert_eq!((&window["width"], &window["height"], &window["sill"]), (&json!(600.0), &json!(900.0), &json!(1100.0)), "its type's sill");
-    // The wall's opening is the family's size: a 1000 wide type, as the family says, in place of the 800.
+    // The wall's opening is the object's size: a 1000 wide type, as the object says, in place of the 800.
     let mut s = s;
     run(&mut s, "modify", json!({"id": 100006, "type": "1000 x 2100"}));
     assert_eq!(crate::element_json(&s.model, 100006)["width"], json!(1000.0));
-    // A door of a family that isn't a door's, or of none, is refused; so is a type the family hasn't.
+    // A door of an object that isn't a door's, or of none, is refused; so is a type the object hasn't.
     for (p, says) in [
         (json!({"at": [4000, 0], "object": "Fixed Window"}), "no door object"),
         (json!({"at": [4000, 0], "object": "Nowhere"}), "no door object"),
@@ -5956,7 +5956,7 @@ fn library_door_and_window_set_the_opening_size_and_sill() {
         let e = s.execute("door", &p).unwrap_err();
         assert!(e.contains(says), "{p}: {e}");
     }
-    // A door's family can't be placed as furniture, and while openings are of it, it can't go.
+    // A door's object can't be placed as furniture, and while openings are of it, it can't go.
     let e = s.execute("component", &json!({"object": "Single Door", "at": [1000, 1000]})).unwrap_err();
     assert!(e.contains("door"), "{e}");
     let e = s.execute("object", &json!({"name": "Single Door", "delete": true})).unwrap_err();
@@ -5964,7 +5964,7 @@ fn library_door_and_window_set_the_opening_size_and_sill() {
 }
 
 #[test]
-fn a_door_familys_instance_parameters_are_its_own_and_its_type_parameters_its_types() {
+fn a_door_objects_instance_parameters_are_its_own_and_its_type_parameters_its_types() {
     let mut s = object_house();
     run(
         &mut s,
@@ -5976,7 +5976,7 @@ fn a_door_familys_instance_parameters_are_its_own_and_its_type_parameters_its_ty
     assert_eq!(crate::element_json(&s.model, id)["width"], json!(600.0));
     run(&mut s, "modify", json!({"id": id, "params": {"Width": 900}}));
     assert_eq!(crate::element_json(&s.model, id)["width"], json!(900.0), "its own width, as a component's own parameter");
-    // A type parameter isn't the opening's to set, and a family that isn't sound is refused, saying why.
+    // A type parameter isn't the opening's to set, and an object that isn't sound is refused, saying why.
     let e = s.execute("modify", &json!({"id": id, "params": {"Height": 5}})).unwrap_err();
     assert!(e.contains("type parameter"), "{e}");
     for (p, says) in [
@@ -6000,7 +6000,7 @@ fn a_door_familys_instance_parameters_are_its_own_and_its_type_parameters_its_ty
 }
 
 #[test]
-fn a_door_familys_swing_is_drawn_in_plan_and_flips_with_the_door() {
+fn a_door_objects_swing_is_drawn_in_plan_and_flips_with_the_door() {
     let mut s = object_house();
     let level = 1;
     // The polylines the door draws that aren't closed: its leaf's swing, as lines of points in the plan's own millimetres.
@@ -6039,7 +6039,7 @@ fn a_door_familys_swing_is_drawn_in_plan_and_flips_with_the_door() {
 }
 
 #[test]
-fn a_family_door_flipped_either_way_keeps_its_forms_turned_out_and_the_same_size() {
+fn an_object_door_flipped_either_way_keeps_its_forms_turned_out_and_the_same_size() {
     let mut s = object_house();
     // What each form encloses, from its triangles, in the opening's own axes: positive while they face out.
     let volumes = |s: &Session| -> Vec<f64> {
@@ -6138,13 +6138,13 @@ fn sliding_doors_and_windows_say_how_they_open_in_ifc_and_in_schedules() {
 }
 
 #[test]
-fn a_family_door_and_window_show_in_a_schedule_by_their_family() {
+fn an_object_door_and_window_show_in_a_schedule_by_their_object() {
     let mut s = object_house();
     let r = run(&mut s, "schedule", json!({"name": "D", "category": "doors", "fields": ["Mark", "Object", "Type", "Width"]}));
     assert_eq!(r["rows"], json!([["1", "Single Door", "800 x 2100", 800.0]]));
     let r = run(&mut s, "schedule", json!({"name": "W", "category": "windows", "fields": ["Object", "Type", "Sill"]}));
     assert_eq!(r["rows"], json!([["Fixed Window", "600 x 900", 1100.0]]));
-    // The Family field is there to pick, and not shown unless it is.
+    // The Object field is there to pick, and not shown unless it is.
     assert_eq!(
         run(&mut s, "schedule", json!({"category": "doors"}))["columns"],
         json!(["Mark", "Type", "Width", "Height", "Level", "Wall"])
@@ -6303,7 +6303,7 @@ fn paint_gives_a_face_a_material_and_takes_it_off_and_a_material_painted_on_stay
         let e = s.execute("modify", &json!({"id": 100002, "params": {"Paint": value}})).unwrap_err();
         assert!(e.contains(says), "{value}: {e}");
     }
-    // A project parameter can't be called Paint, nor a family's parameter.
+    // A project parameter can't be called Paint, nor an object's parameter.
     let e = s.execute("parameter", &json!({"name": "Paint", "categories": ["wall"]})).unwrap_err();
     assert!(e.contains("paint"), "{e}");
     let e =
@@ -6315,7 +6315,7 @@ fn paint_gives_a_face_a_material_and_takes_it_off_and_a_material_painted_on_stay
 }
 
 #[test]
-fn favorites_keep_materials_and_families_for_every_project() {
+fn favorites_keep_materials_and_objects_for_every_project() {
     let file = temp("favorites.json");
     let _ = std::fs::remove_file(&file);
     let picture = picture_file("fav", 8, 8, [10, 200, 30, 255]);
@@ -6326,7 +6326,7 @@ fn favorites_keep_materials_and_families_for_every_project() {
         json!({"name": "My Lawn", "color": "#33aa33", "texture": {"kind": "image", "path": picture, "size": [500, 500]}}),
     );
     run(&mut a, "material", json!({"name": "My Oak", "color": "#a0703c", "texture": {"kind": "boards", "angle": 30}}));
-    // None to begin with; then two, a material with its picture and a family with the materials it's made of.
+    // None to begin with; then two, a material with its picture and an object with the materials it's made of.
     assert_eq!(run(&mut a, "favorite", json!({"path": file}))["materials"], json!([]));
     run(&mut a, "favorite", json!({"action": "save", "name": "My Lawn", "path": file}));
     run(&mut a, "favorite", json!({"action": "save", "name": "My Oak", "as": "Oak, aged", "path": file}));
@@ -6344,7 +6344,7 @@ fn favorites_keep_materials_and_families_for_every_project() {
         json!([{"name": "My Lawn", "color": [51, 170, 51], "texture": "image"}, {"name": "Oak, aged", "color": [160, 112, 60], "texture": "boards"}])
     );
     assert!(listed.get("families").is_none());
-    // In another project, from the file alone: the lawn comes with its picture, the family with the oak it's made of.
+    // In another project, from the file alone: the lawn comes with its picture, the object with the oak it's made of.
     let mut b = Session::new();
     let before = b.model.images.len();
     run(&mut b, "favorite", json!({"action": "load", "name": "My Lawn", "as": "Lawn", "path": file}));
@@ -6353,7 +6353,7 @@ fn favorites_keep_materials_and_families_for_every_project() {
     assert_eq!(b.model.materials["My Oak"].color, [160, 112, 60]);
     let bench = run(&mut b, "component", json!({"object": "Garden Bench", "at": [0, 0]}))["id"].as_u64().unwrap();
     assert!(b.model.elements.contains_key(bench));
-    // A name the project has is its own, unless the favorite is to replace it; the project's material of a family's keeps its own.
+    // A name the project has is its own, unless the favorite is to replace it; the project's material of an object's keeps its own.
     let e = b.execute("favorite", &json!({"action": "load", "name": "My Lawn", "as": "Lawn", "path": file})).unwrap_err();
     assert!(e.contains("replace"), "{e}");
     run(&mut b, "material", json!({"name": "Lawn", "color": "#000000"}));
@@ -6387,7 +6387,7 @@ fn favorites_keep_materials_and_families_for_every_project() {
     let e = a.execute("favorite", &json!({"action": "save", "name": "My Oak", "path": file})).unwrap_err();
     assert!(e.contains("isn't a favorites file"), "{e}");
     assert_eq!(crate::project_file::read_to_string(&file).unwrap(), "not favorites");
-    // A family goes to a file of its own, and comes back from it.
+    // An object goes to a file of its own, and comes back from it.
     let bench_file = temp("bench.oas");
     run(&mut a, "object", json!({"name": "Garden Bench", "save": bench_file}));
     let mut c = Session::new();
@@ -7317,7 +7317,7 @@ fn a_file_from_before_guids_opens_with_guids_and_six_digit_ids() {
 }
 
 #[test]
-fn a_file_of_the_family_editors_unreleased_formats_past_this_one_up_to_32_is_refused_as_newer() {
+fn a_file_of_the_object_editors_unreleased_formats_past_this_one_up_to_32_is_refused_as_newer() {
     // Files above the supported project format are refused before migration.
     use crate::model::{FORMAT, Model};
     // 25 uses the OAS vocabulary in the project and its library index.
@@ -7343,7 +7343,7 @@ fn a_project_is_saved_in_the_current_format_and_one_of_format_4_up_opens_as_it_i
     use crate::model::{FORMAT, Model};
     // 5 added the scans a project holds and the point clouds that place them; 6 added detailing (lines, regions, groups,
     // repeating details, line and fill styles); 7 its CAD drawings and the imports that place them; 8 text types; 9 graphic line patterns; 10 dimensions to points and linear ones; 11 and 12 the project languages Swedish, Czech and French, and Dutch;
-    // 13 floors' and flat roofs' shapes; 14 the categories of family components, which the starter view templates name; 15 a roof's slope for each
+    // 13 floors' and flat roofs' shapes; 14 the categories of object components, which the starter view templates name; 15 a roof's slope for each
     // edge and a wall's top offset; 16 dimensions in 3D views and the locks Align leaves; 17 multi-category schedules and Italian projects; 18 a wall or a run
     // that refuses to join, circuits and panel schedules; 19 a sheet list. Nothing in a file of 4
     // to 7 that holds no notes changes.
@@ -7453,15 +7453,15 @@ fn a_file_with_fields_this_openarchistudio_does_not_know_opens_without_them_and_
     let mut v = serde_json::to_value(&*s.model).unwrap();
     let first = |cat: &str| v["elements"].as_object().unwrap().iter().find(|(_, e)| e["category"] == cat).unwrap().0.clone();
     let (wall, level, schedule) = (first("wall"), first("level"), first("schedule"));
-    let family = v["objects"].as_object().unwrap().keys().next().unwrap().clone();
+    let object = v["objects"].as_object().unwrap().keys().next().unwrap().clone();
     // What a newer OpenArchiStudio might add, at every depth: the project, an element, a struct inside one, a type's layer,
-    // a family's form, a material, and a key with a `/` in it.
+    // an object's form, a material, and a key with a `/` in it.
     let added = [
         "/weather".to_string(),
         format!("/elements/{wall}/finish_date"),
         format!("/elements/{level}/view_range/glow"),
         "/types/wall/Exterior - 300mm/layers/0/u_value".into(),
-        format!("/objects/{}/body/0/smoothing", family.replace('/', "~1")),
+        format!("/objects/{}/body/0/smoothing", object.replace('/', "~1")),
         "/materials/Brick/roughness".into(),
         format!("/elements/{schedule}/totals~1grand"),
     ];
@@ -7898,9 +7898,9 @@ fn the_ukrainian_standard_applies_its_types_and_locks_them() {
     let a4 = s.model.standard_margins("A4");
     assert_eq!((a4.left, a4.top, a4.right, a4.bottom), (20.0, 5.0, 5.0, 5.0));
     assert_eq!((a4.title_width, a4.title_height), (185.0, 55.0));
-    // A sheet that names none has the standard's ДСТУ form 3 basic inscription, a title block family of its own.
+    // A sheet that names none has the standard's ДСТУ form 3 basic inscription, a title block object of its own.
     let sheet = run(&mut s, "sheet", json!({"name": "Plan", "size": "A4"}))["id"].as_u64().unwrap();
-    let (tb, placed) = s.model.title_block_on(sheet).map(|(id, a)| (id, a.family.clone())).unwrap();
+    let (tb, placed) = s.model.title_block_on(sheet).map(|(id, a)| (id, a.object.clone())).unwrap();
     assert_eq!(placed, "UA – Title Block");
     assert_eq!(s.model.sheet_paper(sheet), Some(crate::geom::P2(297.0, 210.0)));
     // Its fields are the title block's parameters, the information's the project's.
@@ -7930,7 +7930,7 @@ fn the_ukrainian_standard_applies_its_types_and_locks_them() {
     assert_eq!(definition.section_type_name.as_deref(), Some("UA Office – Section"));
     assert_eq!(definition.elevation_type_name.as_deref(), Some("UA Office – Elevation"));
     assert_eq!(definition.text_type_name.as_deref(), Some("UA Office – Text 2.5"));
-    assert!(definition.annotation_families.contains_key("UA Office – Section Head"));
+    assert!(definition.annotation_objects.contains_key("UA Office – Section Head"));
     s.model.check().unwrap();
 }
 
@@ -7984,7 +7984,7 @@ fn the_ukrainian_standard_round_trips_through_a_bimstd_file() {
     let definition = s.model.standard_definition();
     assert_eq!(definition.section_type_name.as_deref(), Some("UA Office – Section"));
     assert!(definition.text_types.contains_key("UA Office – Text 2.5"));
-    assert!(definition.annotation_families.contains_key("UA Office – Level Head"));
+    assert!(definition.annotation_objects.contains_key("UA Office – Level Head"));
     s.model.check().unwrap();
     let _ = std::fs::remove_file(path);
 }
@@ -8099,7 +8099,7 @@ fn a_pattern_made_of_lines_remembers_its_scale_and_turned_drafting_by_fill_patte
 
 // ---- plan symbols on every category ----
 
-/// A socket-like family: a short line, a half circle (when `Show` is on), a label reading its `Circuit` and a solid dot.
+/// A socket-like object: a short line, a half circle (when `Show` is on), a label reading its `Circuit` and a solid dot.
 fn socket(category: &str) -> Value {
     json!({"name": "Socket", "category": category,
     "parameters": [{"name": "Show", "kind": "yesno", "value": 1, "instance": true}, {"name": "Circuit", "kind": "number", "value": 3, "instance": true}],
@@ -8258,7 +8258,7 @@ fn symbols_that_cant_be_drawn_are_refused_saying_what_to_fix() {
 }
 
 #[test]
-fn a_family_with_every_symbol_kind_round_trips_through_its_file_and_leaves_ifc_alone() {
+fn an_object_with_every_symbol_kind_round_trips_through_its_file_and_leaves_ifc_alone() {
     let mut s = Session::new();
     run(&mut s, "object", socket("lighting"));
     let id = run(&mut s, "component", json!({"object": "Socket", "at": [1000, 1000]}))["id"].as_u64().unwrap();
@@ -8284,7 +8284,7 @@ fn a_family_with_every_symbol_kind_round_trips_through_its_file_and_leaves_ifc_a
 }
 
 #[test]
-fn a_family_of_symbols_alone_is_seen_in_plan_where_it_stands() {
+fn an_object_of_symbols_alone_is_seen_in_plan_where_it_stands() {
     let mut s = Session::new();
     let mut f = socket("lighting");
     f["forms"] = json!([]);
@@ -8641,16 +8641,16 @@ fn a_model_opened_on_another_session_is_taken_as_checked() {
     assert!(window.checked(), "the model read isn't taken as checked");
 }
 
-/// #609: a family renders in a project of another language. The preview stands in a scratch project of its own, whose starter
-/// families name the English materials (`Base Cabinet` is of `Timber`); a Portuguese project's library has `Madeira` instead,
+/// #609: an object renders in a project of another language. The preview stands in a scratch project of its own, whose starter
+/// objects name the English materials (`Base Cabinet` is of `Timber`); a Portuguese project's library has `Madeira` instead,
 /// and copied over the scratch's whole, it left those starters naming a material that wasn't there.
 #[test]
-fn a_family_renders_in_a_project_of_another_language() {
+fn an_object_renders_in_a_project_of_another_language() {
     let mut s = Session::new();
     run(&mut s, "new", json!({"language": "pt"}));
     assert!(!s.model.materials.contains_key("Timber"), "the project's library is Portuguese");
-    let family = s.model.objects.keys().next().cloned().unwrap();
-    let r = run(&mut s, "render", json!({"object": family, "width": 200, "height": 200}));
+    let object = s.model.objects.keys().next().cloned().unwrap();
+    let r = run(&mut s, "render", json!({"object": object, "width": 200, "height": 200}));
     assert!(r["pngBase64"].as_str().is_some_and(|b| !b.is_empty()), "{r}");
 }
 

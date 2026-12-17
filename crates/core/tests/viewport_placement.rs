@@ -218,20 +218,20 @@ mod tests {
         assert!(!render::png(&d).unwrap().is_empty());
     }
 
-    /// The plan of a project with a title block family of its own, an A3 type drawing `symbols` with options `options`, on an
+    /// The plan of a project with a title block object of its own, an A3 type drawing `symbols` with options `options`, on an
     /// A3 sheet; `none` for a sheet with no title block.
     fn with_title_block(title_block: serde_json::Value) -> Session {
         let mut s = project("A3");
         let name = title_block["name"].as_str().unwrap_or("none").to_string();
         if name != "none" {
-            let mut family = json!({"name": name, "category": "title_block", "types": {"A3": {}},
+            let mut object = json!({"name": name, "category": "title_block", "types": {"A3": {}},
                 "parameters": [{"name": "Sheet Width", "kind": "length", "value": 420}, {"name": "Sheet Height", "kind": "length", "value": 297}]});
             for k in ["symbols", "options"] {
                 if let Some(v) = title_block.get(k) {
-                    family[k] = v.clone();
+                    object[k] = v.clone();
                 }
             }
-            s.execute("object", &family).unwrap();
+            s.execute("object", &object).unwrap();
         }
         let which = if name == "none" { name } else { format!("{name}: A3") };
         s.execute("sheet", &json!({"number":"A102","name":"Own","title_block":which})).unwrap();

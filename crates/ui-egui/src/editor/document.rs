@@ -1,10 +1,10 @@
-//! Every family edited as Revit edits a family: a document that takes the whole window. Its own ribbon (Create and Modify,
-//! and for an adaptive family a contextual tab such as "Modify | Reference Points" for what is selected or the tool in hand),
-//! Properties on the left with Revit's groups, a Project Browser of the family's views, the view in the middle with its tab and
-//! view control bar (an adaptive family's modelling view, or the 3D preview of a family that isn't adaptive), and the Options
-//! Bar over it. What the ribbon asks for (Load into Project, closing it) is done after the frame is drawn (`family_asked`);
-//! Family Types and Family Category and Parameters are dialogs, as Revit's. The document has its own Undo and Redo, through
-//! the draft's history (`Draft`): the project's is never touched until the family is loaded into it.
+//! Every object edited as Revit edits an object: a document that takes the whole window. Its own ribbon (Create and Modify,
+//! and for an adaptive object a contextual tab such as "Modify | Reference Points" for what is selected or the tool in hand),
+//! Properties on the left with Revit's groups, a Project Browser of the object's views, the view in the middle with its tab and
+//! view control bar (an adaptive object's modelling view, or the 3D preview of an object that isn't adaptive), and the Options
+//! Bar over it. What the ribbon asks for (Load into Project, closing it) is done after the frame is drawn (`object_asked`);
+//! Object Types and Object Category and Parameters are dialogs, as Revit's. The document has its own Undo and Redo, through
+//! the draft's history (`Draft`): the project's is never touched until the object is loaded into it.
 use super::select_box::Picked;
 use super::*;
 use crate::Sheet;
@@ -67,7 +67,7 @@ pub(crate) fn object_tile_rects(area: Rect, count: usize) -> Vec<Rect> {
         .collect()
 }
 
-/// What the family document keeps of its own: its history.
+/// What the object document keeps of its own: its history.
 #[derive(Default)]
 pub(crate) struct State {
     /// Committed draft generation for passive tile pictures; in-progress edits wait for release.
@@ -84,16 +84,16 @@ pub(crate) struct State {
     /// The draft as it was opened, last saved to a file or the Favorites, or last loaded into the project: any other has
     /// unsaved changes.
     clean: Option<Draft>,
-    /// Revit's Preview Visibility: the preview shows the family as placed, the forms its type hides left out, rather than
+    /// Revit's Preview Visibility: the preview shows the object as placed, the forms its type hides left out, rather than
     /// ghosted. The view's own: no part of the draft, so neither saved nor a step of its history.
     pub(super) preview_visibility: bool,
     /// Temporary Hide/Isolate: what the view hides for now (`temp_hide.rs`). The view's own, as Preview Visibility.
     pub(super) temp: super::temp_hide::Temp,
     /// Load into Project and Close went in: the document closes once the frame's work is done.
     pub(super) loaded_to_close: bool,
-    /// Why Family Category and Parameters' Apply or OK was refused, while the draft is as it was then.
+    /// Why Object Category and Parameters' Apply or OK was refused, while the draft is as it was then.
     options_refused: Option<(Draft, String)>,
-    /// What Family Category and Parameters' category list is filtered by, and whether the list has been shown since it opened.
+    /// What Object Category and Parameters' category list is filtered by, and whether the list has been shown since it opened.
     category_filter: String,
     category_shown: bool,
 }
@@ -120,9 +120,9 @@ pub(super) struct Draft {
     lines: Vec<RefLine>,
     /// Its dimensions: drawn, labelled and locked in its plans and elevations.
     dimensions: Vec<openarchistudio_core::object::ObjectDimension>,
-    /// Its options: Family Category and Parameters' table, Properties' Other group.
+    /// Its options: Object Category and Parameters' table, Properties' Other group.
     options: super::options::OptionsText,
-    /// Its nested families and their instances (T6a).
+    /// Its nested objects and their instances (T6a).
     nested: Vec<openarchistudio_core::object::ObjectPart>,
     nested_instances: Vec<openarchistudio_core::object::PartPlacement>,
     /// Its own text types: made, changed and renamed in Text Type Properties.
@@ -131,7 +131,7 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    /// The same draft under name `name`: what a family saved to a file is, named after it.
+    /// The same draft under name `name`: what an object saved to a file is, named after it.
     pub(super) fn renamed(mut self, name: &str) -> Draft {
         self.name = name.to_string();
         self
@@ -209,7 +209,7 @@ impl Draft {
 }
 
 /// Where what was at place `i` of `before` is in `after`, a step of the document's history between them: by its GUID, or,
-/// with none yet (made since the family was last loaded), at its place while the step left it there as it was. None where
+/// with none yet (made since the object was last loaded), at its place while the step left it there as it was. None where
 /// it is gone, or can't be told from another.
 fn followed<T: PartialEq>(before: &[T], after: &[T], i: usize, guid: impl Fn(&T) -> openarchistudio_core::ids::Guid) -> Option<usize> {
     let was = before.get(i)?;
@@ -283,7 +283,7 @@ impl ObjectEditor {
                 let chosen = self.last_component.clone();
                 self.component_tool();
                 if let Some(chosen) =
-                    chosen.filter(|(family, ty)| self.nested.iter().any(|n| n.name == *family && n.family.types.contains_key(ty)))
+                    chosen.filter(|(object, ty)| self.nested.iter().any(|n| n.name == *object && n.object.types.contains_key(ty)))
                 {
                     self.placing = Some(chosen.clone());
                     self.last_component = Some(chosen);
@@ -294,7 +294,7 @@ impl ObjectEditor {
         Ok(())
     }
 
-    /// Whether something of the family's own is selected that Delete takes away: a form, a plane of its own (a datum stays), a
+    /// Whether something of the object's own is selected that Delete takes away: a form, a plane of its own (a datum stays), a
     /// dimension, a nested instance, a reference line, a symbol or a connector, one or several (FE-1).
     pub(crate) fn deletable(&self) -> bool {
         self.deletable_picked()
@@ -341,7 +341,7 @@ impl ObjectEditor {
         self.document.clean = Some(d);
     }
 
-    /// Whether Preview Visibility is on: the preview shows the family as placed.
+    /// Whether Preview Visibility is on: the preview shows the object as placed.
     pub(crate) fn preview_visibility(&self) -> bool {
         self.document.preview_visibility
     }
@@ -351,7 +351,7 @@ impl ObjectEditor {
         self.document.clean.as_ref().is_some_and(|clean| *clean != Draft::of(self))
     }
 
-    /// Whether a dialog of the document's is open: Family Types, Family Category and Parameters, or an association.
+    /// Whether a dialog of the document's is open: Object Types, Object Category and Parameters, or an association.
     pub(crate) fn modal(&self) -> bool {
         self.dialog.is_some()
             || self.text_type_open
@@ -502,7 +502,7 @@ fn dimension_prompt(kind: openarchistudio_core::object::DimKind) -> &'static str
     }
 }
 
-/// The contextual tab for what the family document has in hand: the tool, else what is selected, as Revit names them.
+/// The contextual tab for what the object document has in hand: the tool, else what is selected, as Revit names them.
 fn context(ed: &ObjectEditor) -> Option<&'static str> {
     let m = &ed.modeller;
     match m.tool {
@@ -510,7 +510,7 @@ fn context(ed: &ObjectEditor) -> Option<&'static str> {
         Draw::Line(_) => return Some(msg!("Modify | Place Lines")),
         Draw::Modify | Draw::Move { .. } | Draw::Rotate { .. } => {}
     }
-    // A form of a family that isn't adaptive, selected.
+    // A form of an object that isn't adaptive, selected.
     if ed.adaptive.is_none() {
         if let Some(title) = ed.sketch_title() {
             return Some(title);
@@ -595,7 +595,7 @@ fn form_context(ed: &ObjectEditor, i: usize) -> &'static str {
     }
 }
 
-/// What a family document's view tab and title call its view.
+/// What an object document's view tab and title call its view.
 pub(crate) const VIEW: &str = "{3D}";
 
 impl BimApp {
@@ -642,7 +642,7 @@ impl BimApp {
                         .collect();
                     let picture =
                         egui::ColorImage { size: [image.width as usize, image.height as usize], pixels, source_size: Default::default() };
-                    let texture = ui.ctx().load_texture("family-tile-3d", picture, egui::TextureOptions::NEAREST);
+                    let texture = ui.ctx().load_texture("object-tile-3d", picture, egui::TextureOptions::NEAREST);
                     ed.views.tile_3d = Some(super::views::Tile3d { key, texture });
                 }
             }
@@ -652,25 +652,25 @@ impl BimApp {
         }
     }
 
-    /// Whether a family document has the window: a family open in the Object Editor.
+    /// Whether an object document has the window: an object open in the Object Editor.
     pub(crate) fn object_doc(&self) -> bool {
-        self.active_family().is_some()
+        self.active_object().is_some()
     }
 
-    /// The title the window and its title bar give a family document: the family and its view.
+    /// The title the window and its title bar give an object document: the object and its view.
     pub(crate) fn object_title(&self) -> Option<String> {
-        let ed = self.active_family()?;
+        let ed = self.active_object()?;
         let view =
             if ed.category.is_paper() { super::paper_view_name(ed.category).to_string() } else { super::views::view_title(ed.views.shown) };
         Some(format!("{} · {}", ed.title(), view))
     }
 
-    /// The family document's ribbon: its tabs, then the active tab's panels, folding to fit as the project's do.
+    /// The object document's ribbon: its tabs, then the active tab's panels, folding to fit as the project's do.
     pub(crate) fn object_ribbon(&mut self, ui: &mut Ui) {
-        let Some(mut ed) = self.take_family() else { return };
+        let Some(mut ed) = self.take_object() else { return };
         // The contextual tab comes up when it appears or changes, and goes back to the tab it came from when it goes.
         let now = context(&ed);
-        let seen = UiId::new("family-context");
+        let seen = UiId::new("object-context");
         let before = ui.ctx().data(|d| d.get_temp::<Option<&'static str>>(seen)).flatten();
         if now.is_some() && now != before && ed.doc_tab != DocTab::Context {
             ed.doc_back = ed.doc_tab;
@@ -707,12 +707,12 @@ impl BimApp {
         ui.painter().hline(base.x_range(), base.bottom(), Stroke::new(1.0, pal().border));
         self.ribbon_bottom = ui.min_rect().left_bottom();
         Frame::new().inner_margin(Margin { left: 6, right: 6, top: 4, bottom: 4 }).show(ui, |ui| {
-            let key = UiId::new(("family-ribbon-widths", ed.doc_tab as u8));
+            let key = UiId::new(("object-ribbon-widths", ed.doc_tab as u8));
             let room = ui.available_width();
-            let tab = format!("family:{}", ed.doc_tab.key());
+            let tab = format!("object:{}", ed.doc_tab.key());
             ribbon::set_tab(&tab);
             ribbon::begin_tab();
-            ScrollArea::horizontal().id_salt(("family-ribbon", ed.doc_tab as u8)).auto_shrink([false, true]).show(ui, |ui| {
+            ScrollArea::horizontal().id_salt(("object-ribbon", ed.doc_tab as u8)).auto_shrink([false, true]).show(ui, |ui| {
                 ribbon::tab(ui, key, room, |ui| {
                     ui.horizontal(|ui| self.object_panels(ui, &mut ed));
                 });
@@ -721,10 +721,10 @@ impl BimApp {
                 self.empty_tab_notice(ui, &tab);
             }
         });
-        self.put_family(ed);
+        self.put_object(ed);
     }
 
-    /// The panels of the family document's active tab, as Revit's family editor lays them out: Create (drawing), Insert, View,
+    /// The panels of the object document's active tab, as Revit's object editor lays them out: Create (drawing), Insert, View,
     /// Manage, Modify (editing what is selected), and the contextual tab, Modify's panels with the selection's own. A tool
     /// OpenArchiStudio does not have yet shows where Revit has it, greyed.
     fn object_panels(&mut self, ui: &mut Ui, ed: &mut ObjectEditor) {
@@ -750,7 +750,7 @@ impl BimApp {
                 draw_panel(ui, ed);
                 work_plane_panel(ui, ed);
             }
-            // A family that isn't adaptive is made of forms drawn in sketches, which OpenArchiStudio doesn't have yet: its forms are
+            // An object that isn't adaptive is made of forms drawn in sketches, which OpenArchiStudio doesn't have yet: its forms are
             // added and edited in Properties.
             DocTab::Create => ribbon::panel(ui, msg!("Forms"), |ui| {
                 if ed.category.is_paper() {
@@ -808,7 +808,7 @@ impl BimApp {
             DocTab::Create => {
                 // Model and Datum make room first in a narrow window: their last tools are greyed, not in OpenArchiStudio yet.
                 ribbon::yielding(ui, msg!("Model"), |ui| {
-                    // A family loaded into this one placed (T6a): in a plan or an elevation, on the view's work plane.
+                    // An object loaded into this one placed (T6a): in a plan or an elevation, on the view's work plane.
                     let tip = msg!("Click in plan or elevation to place a detail");
                     let can = !adaptive && !ed.nested.is_empty();
                     if ui.add_enabled_ui(can, |ui| big_button(ui, Icon::Component, "Component", ed.placing.is_some(), tip)).inner.clicked()
@@ -818,7 +818,7 @@ impl BimApp {
                     later(ui, Icon::ModelText, msg!("Model Text"));
                 });
                 ribbon::yielding(ui, msg!("Datum"), |ui| {
-                    // Drawn in a plan or an elevation of a family that isn't adaptive, as Revit's (F4).
+                    // Drawn in a plan or an elevation of an object that isn't adaptive, as Revit's (F4).
                     let tip = msg!("Reference Plane (RP): a plane drawn by two clicks in a plan or an elevation");
                     let on = ed.views.drawing.is_some() && !ed.views.drawing_line;
                     if ui
@@ -828,7 +828,7 @@ impl BimApp {
                     {
                         ed.reference_plane_tool();
                     }
-                    // FE-11: in a family of any category; an adaptive family draws its own in {3D}.
+                    // FE-11: in an object of any category; an adaptive object draws its own in {3D}.
                     let tip = msg!("Reference Line: a line on the view's work plane, drawn by two clicks in a plan or an elevation");
                     let on = ed.views.drawing.is_some() && ed.views.drawing_line;
                     if ui
@@ -840,7 +840,7 @@ impl BimApp {
                     }
                     later(ui, Icon::Level, "Level");
                 });
-                // Drawn in a plan or an elevation of a family that isn't adaptive (F7).
+                // Drawn in a plan or an elevation of an object that isn't adaptive (F7).
                 if !adaptive {
                     dimension_panel(ui, ed);
                 }
@@ -854,8 +854,8 @@ impl BimApp {
                 }
             }
             DocTab::Annotate => {
-                // What an annotation family's plan draws: symbolic lines, arcs, text, labels, dots and regions. A component
-                // family keeps the Annotate tab as it was; its symbols are plan marks made in Properties, not drawn here.
+                // What an annotation object's plan draws: symbolic lines, arcs, text, labels, dots and regions. A component
+                // object keeps the Annotate tab as it was; its symbols are plan marks made in Properties, not drawn here.
                 if !adaptive && ed.category.is_paper() {
                     use super::views::SymbolKind;
                     ribbon::panel(ui, msg!("Detail"), |ui| {
@@ -900,7 +900,7 @@ impl BimApp {
                         }
                     });
                 } else if !adaptive {
-                    // A component family's plan symbols: a line or an arc, text and a dot, made selected so Properties show
+                    // A component object's plan symbols: a line or an arc, text and a dot, made selected so Properties show
                     // their numbers. They are plan marks, not annotation paper.
                     use super::Part;
                     ribbon::panel(ui, msg!("Detail"), |ui| {
@@ -918,7 +918,7 @@ impl BimApp {
                         if big_button(ui, Icon::Text, "Text", false, tip).clicked() {
                             ed.add_symbol(Part::Text);
                         }
-                        // Find/Replace in the family's text, beside Text; greyed while a form is sketched, as Find leaves it
+                        // Find/Replace in the object's text, beside Text; greyed while a form is sketched, as Find leaves it
                         // out then.
                         let tip = msg!("Find and replace text in the object");
                         let free = ed.sketch.is_none();
@@ -984,7 +984,7 @@ impl BimApp {
                     }
                     let tip = msg!("Keep this view and one view per open object");
                     if big_button(ui, Icon::CloseInactive, msg!("Close Inactive Views"), false, tip).clicked() {
-                        self.close_inactive_family_views();
+                        self.close_inactive_object_views();
                     }
                 });
             }
@@ -1015,7 +1015,7 @@ impl BimApp {
                 });
                 // Select by ID and IDs of Selection (FE-20), as the project's Manage tab has them.
                 super::selection::inquiry_panel(ui, ed);
-                // An adaptive family is placed by its points, as Revit's Generic Model Adaptive: made so here, its forms then
+                // An adaptive object is placed by its points, as Revit's Generic Model Adaptive: made so here, its forms then
                 // drawn through its points in the modelling view.
                 if !adaptive {
                     ribbon::panel(ui, msg!("Adaptive Component"), |ui| {
@@ -1035,8 +1035,8 @@ impl BimApp {
                     draw_panel(ui, ed);
                     work_plane_panel(ui, ed);
                 }
-                // The project's Clipboard panel, for the family's clipboard: done on the next frame, where the window's context
-                // reaches the system clipboard. An adaptive family's Paste stays greyed.
+                // The project's Clipboard panel, for the object's clipboard: done on the next frame, where the window's context
+                // reaches the system clipboard. An adaptive object's Paste stays greyed.
                 let doc = self.active_doc();
                 let mut asked: Option<crate::clipboard::Command> = None;
                 ribbon::panel(ui, msg!("Clipboard"), |ui| match doc.filter(|_| !adaptive) {
@@ -1053,7 +1053,7 @@ impl BimApp {
                 let mut modify: Option<super::modify::Tool> = None;
                 ribbon::panel(ui, msg!("Modify"), |ui| {
                     let some = !ed.modeller.selection.is_empty();
-                    // Align, in a plan or an elevation of a family that isn't adaptive (F7): what is picked second onto what is
+                    // Align, in a plan or an elevation of an object that isn't adaptive (F7): what is picked second onto what is
                     // picked first, and a padlock that locks them.
                     if ed.editing_2d() || ed.aligns_in_3d() {
                         let tip = msg!("Align (AL): pick a reference, then what moves onto it; its padlock locks them");
@@ -1140,7 +1140,7 @@ impl BimApp {
                     }
                 }
                 ribbon::panel(ui, msg!("Measure"), |ui| {
-                    // Measure, in a plan or an elevation of a family that isn't adaptive.
+                    // Measure, in a plan or an elevation of an object that isn't adaptive.
                     let tip = msg!("Measure: click two points; the ruler reads its length, its angle and its parts");
                     if ed.editing_2d() && ed.sketch.is_none() {
                         if big_button(ui, Icon::Measure, msg!("Measure"), ed.measuring(), tip).clicked() {
@@ -1159,7 +1159,7 @@ impl BimApp {
                     if let Some(i) = ed.selected_nested() {
                         self.nested_mode_panel(ui, ed, i);
                     }
-                    // F7d: a reference line or a plane of the family's own turns about a point it is pinned to.
+                    // F7d: a reference line or a plane of the object's own turns about a point it is pinned to.
                     if ed.editing_2d() && ed.pivot_candidate().is_some() {
                         ribbon::panel(ui, msg!("Rotation"), |ui| {
                             let tip = msg!(
@@ -1218,15 +1218,15 @@ impl BimApp {
                 }
             }
         }
-        // Where the family joins a system (#269), as Revit's Connectors panel, before Object Editor, in every category's family:
-        // each placed at the family's origin and selected, its place and what it carries typed in Properties.
+        // Where the object joins a system (#269), as Revit's Connectors panel, before Object Editor, in every category's object:
+        // each placed at the object's origin and selected, its place and what it carries typed in Properties.
         if tab == DocTab::Create && ed.adaptive.is_none() {
             connectors_panel(ui, ed);
         }
         let into_host = ed.into_host;
-        // Kept whole while the tab makes room, as Revit's: the family's way back into the project stays in sight.
+        // Kept whole while the tab makes room, as Revit's: the object's way back into the project stays in sight.
         ribbon::kept(ui, msg!("Object Editor"), |ui| {
-            // Opened from a family it is nested in, it loads back into that one (T6a), as Revit's does into the open family.
+            // Opened from an object it is nested in, it loads back into that one (T6a), as Revit's does into the open object.
             let (load, tip) = if into_host {
                 (msg!("Update Parent Object"), msg!("Update the detail in its parent and keep editing"))
             } else {
@@ -1274,7 +1274,7 @@ impl BimApp {
         });
     }
 
-    /// OpenArchiStudio's own Test Placement panel: replaying the instance the family was opened from, capturing the project's
+    /// OpenArchiStudio's own Test Placement panel: replaying the instance the object was opened from, capturing the project's
     /// selection, giving the test placement to an instance or placing a new one.
     fn test_placement_panel(&mut self, ui: &mut Ui, ed: &mut ObjectEditor) {
         let sources = !self.capture_sources().is_empty();
@@ -1331,14 +1331,14 @@ impl BimApp {
         }
     }
 
-    /// The family document's Properties palette: what is selected in its view, with Revit's groups, or the family itself; for a
-    /// family that isn't adaptive, the family and its forms and symbols.
+    /// The object document's Properties palette: what is selected in its view, with Revit's groups, or the object itself; for a
+    /// object that isn't adaptive, the object and its forms and symbols.
     pub(crate) fn object_properties(&mut self, ui: &mut Ui) {
-        let Some(mut ed) = self.take_family() else { return };
+        let Some(mut ed) = self.take_object() else { return };
         // A form being sketched: what it will be.
         if ed.sketching() {
             self.form_sketch_properties(ui, &mut ed);
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         let values = ed.values();
@@ -1348,7 +1348,7 @@ impl BimApp {
         // Several selected (FE-1): how many, and none of their rows.
         if ed.adaptive.is_none() && ed.selection.len() > 1 {
             selector(ui, Icon::Modify, &tf("Multi-Select ({})", &[&ed.selection.len().to_string()]));
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         // A reference line selected (F7d): its pivot.
@@ -1359,7 +1359,7 @@ impl BimApp {
             if let Some(e) = ed.pivot_properties(ui, g, self.session.model.units) {
                 self.status = Status { text: e, error: true };
             }
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         // A reference plane selected in a plan or an elevation: its name, and its pivot (F7d).
@@ -1381,8 +1381,8 @@ impl BimApp {
                     self.status = Status { text: e, error: true };
                 }
             }
-            // Defines Origin (O1): where the planes ticked cross is the insertion point the family is placed by. Ticked on one
-            // plane, the other of its direction lets go; a datum ticked stays so until another plane takes it. An adaptive family
+            // Defines Origin (O1): where the planes ticked cross is the insertion point the object is placed by. Ticked on one
+            // plane, the other of its direction lets go; a datum ticked stays so until another plane takes it. An adaptive object
             // has no insertion point.
             if ed.adaptive.is_none()
                 && let Some(p) = ed.planes.iter().find(|p| p.guid == g)
@@ -1401,16 +1401,16 @@ impl BimApp {
                     ed.define_origin(g, on);
                 }
             }
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
-        // A nested instance selected: its type, where it stands and its family's parameters (T6a).
+        // A nested instance selected: its type, where it stands and its object's parameters (T6a).
         if let Some(i) = ed.selected_nested() {
-            let what = ed.nested_instances.get(i).map(|n| format!("{} : {}", n.family, n.type_name)).unwrap_or_default();
+            let what = ed.nested_instances.get(i).map(|n| format!("{} : {}", n.object, n.type_name)).unwrap_or_default();
             selector(ui, Icon::Component, &what);
             ui.add_space(6.0);
             self.nested_properties(ui, &mut ed, i);
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         // A form selected: its own Properties, as Revit's show only what is selected.
@@ -1418,7 +1418,7 @@ impl BimApp {
             selector(ui, ed.forms[i].icon(), &ed.forms[i].describe());
             ui.add_space(6.0);
             self.form_properties(ui, &mut ed, i);
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         // A symbol selected: its own rows.
@@ -1432,7 +1432,7 @@ impl BimApp {
             ui.add_space(6.0);
             let choices = super::StyleChoices::of(&ed.styles, &self.session.model);
             super::symbol_properties(&mut ed, ui, i, &choices);
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         // A connector selected (#269): its own rows, as Revit's Connector Element shows them.
@@ -1441,10 +1441,10 @@ impl BimApp {
             selector(ui, icon, t(super::connectors::kind_name(ed.connectors[i].kind())));
             ui.add_space(6.0);
             super::connectors::connector_properties(&mut ed, ui, i);
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
-        // Nothing selected: the family's own, as Revit's Properties show them (Identity Data, then Family Category and
+        // Nothing selected: the object's own, as Revit's Properties show them (Identity Data, then Object Category and
         // Parameters' Other). Its forms, symbols and connectors are in the Project Browser, made on the Create tab.
         if ed.adaptive.is_none() {
             selector(ui, Icon::ObjectEditor, &tf("Object · {}", &[&category]));
@@ -1452,11 +1452,11 @@ impl BimApp {
             identity(ui, &mut ed.name, &category);
             ui.add_space(6.0);
             other(ui, &mut ed, self.session.model.units);
-            self.put_family(ed);
+            self.put_object(ed);
             return;
         }
         if let Some(d) = ed.adaptive.as_ref() {
-            // The type selector's place: what is selected, as Revit names it, or the family.
+            // The type selector's place: what is selected, as Revit names it, or the object.
             let (what, icon) = match selected.as_slice() {
                 [] => (tf("Object · {}", &[&category]), Icon::ObjectEditor),
                 [id] => match d.point_type(id) {
@@ -1490,9 +1490,9 @@ impl BimApp {
                         ed.associating = Some(a);
                     }
                     if let Some(node) = d.nodes.iter_mut().find(|n| &n.id == id) {
-                        let open = ui.ctx().data(|w| w.get_temp::<bool>(UiId::new("family-relationship"))).unwrap_or(true);
+                        let open = ui.ctx().data(|w| w.get_temp::<bool>(UiId::new("object-relationship"))).unwrap_or(true);
                         if group_header(ui, t("Relationship"), open) {
-                            ui.ctx().data_mut(|w| w.insert_temp(UiId::new("family-relationship"), !open));
+                            ui.ctx().data_mut(|w| w.insert_temp(UiId::new("object-relationship"), !open));
                         }
                         if open {
                             Frame::new().inner_margin(Margin { left: 8, right: 4, top: 4, bottom: 4 }).show(ui, |ui| {
@@ -1525,11 +1525,11 @@ impl BimApp {
         {
             ed.associating = Some(a);
         }
-        self.put_family(ed);
+        self.put_object(ed);
     }
 
-    /// The family document's Project Browser: its views, as a family template has them, and the forms and plan symbols of a
-    /// family that isn't adaptive. A click selects one, so Properties show it; its right-click menu has Select, Delete, and for a
+    /// The object document's Project Browser: its views, as an object template has them, and the forms and plan symbols of a
+    /// object that isn't adaptive. A click selects one, so Properties show it; its right-click menu has Select, Delete, and for a
     /// form Move Up and Move Down (the order says which forms a void cuts: those listed above it) and Edit Extrusion and the like.
     pub(crate) fn object_browser(&mut self, ui: &mut Ui) {
         /// What a row of Forms or Symbols asked for, done once the browser is drawn.
@@ -1544,14 +1544,14 @@ impl BimApp {
             Edit(usize),
         }
         // What is selected, each row of it lit: one, or several (FE-1).
-        let chosen = self.active_family().map(|ed| ed.selection.items().to_vec()).unwrap_or_default();
+        let chosen = self.active_object().map(|ed| ed.selection.items().to_vec()).unwrap_or_default();
         let picked = |p: super::select_box::Picked| chosen.contains(&p);
-        let connectors: Vec<String> = match self.active_family() {
+        let connectors: Vec<String> = match self.active_object() {
             Some(ed) if ed.adaptive.is_none() => (0..ed.connectors.len()).map(|i| ed.connector_name(i)).collect(),
             _ => Vec::new(),
         };
         type Row = (String, bool, &'static str);
-        let (forms, symbols): (Vec<Row>, Vec<String>) = match self.active_family() {
+        let (forms, symbols): (Vec<Row>, Vec<String>) = match self.active_object() {
             Some(ed) if ed.adaptive.is_none() => (
                 ed.forms
                     .iter()
@@ -1566,14 +1566,14 @@ impl BimApp {
             _ => (Vec::new(), Vec::new()),
         };
         let mut asked = None;
-        ScrollArea::vertical().id_salt("family-browser").auto_shrink([false, false]).show(ui, |ui| {
+        ScrollArea::vertical().id_salt("object-browser").auto_shrink([false, false]).show(ui, |ui| {
             Frame::new().inner_margin(8.0).show(ui, |ui| {
-                egui::CollapsingHeader::new(t("Views (all)")).id_salt("family-views").default_open(true).show(ui, |ui| {
+                egui::CollapsingHeader::new(t("Views (all)")).id_salt("object-views").default_open(true).show(ui, |ui| {
                     use openarchistudio_core::object::views::{Side, Which};
                     let elevations: Vec<(Option<Which>, &str)> = Side::ALL.iter().map(|s| (Some(Which::Elevation(*s)), s.name())).collect();
                     type Entries<'a> = Vec<(Option<Which>, &'a str)>;
-                    // An annotation family is drawn in its plan alone: no ceiling plan, no 3D view, no elevations.
-                    let paper = self.active_family().map(|ed| ed.category).filter(|c| c.is_paper());
+                    // An annotation object is drawn in its plan alone: no ceiling plan, no 3D view, no elevations.
+                    let paper = self.active_object().map(|ed| ed.category).filter(|c| c.is_paper());
                     let groups: Vec<(&str, Entries)> = if let Some(c) = paper {
                         vec![(super::paper_view_name(c), vec![(Some(Which::Plan), "Ref. Level")])]
                     } else {
@@ -1584,12 +1584,12 @@ impl BimApp {
                             (msg!("Elevations"), elevations),
                         ]
                     };
-                    let shown = self.active_family().and_then(|ed| ed.views.shown);
+                    let shown = self.active_object().and_then(|ed| ed.views.shown);
                     for (group, views) in groups {
-                        egui::CollapsingHeader::new(t(group)).id_salt(("family-views", group)).default_open(true).show(ui, |ui| {
+                        egui::CollapsingHeader::new(t(group)).id_salt(("object-views", group)).default_open(true).show(ui, |ui| {
                             for (which, view) in views {
                                 if ui.selectable_label(shown == which, t(view)).clicked()
-                                    && let Some(ed) = self.active_family_mut()
+                                    && let Some(ed) = self.active_object_mut()
                                 {
                                     ed.views.show(which);
                                 }
@@ -1599,7 +1599,7 @@ impl BimApp {
                 });
                 self.nested_browser(ui);
                 if !forms.is_empty() {
-                    egui::CollapsingHeader::new(t("Forms")).id_salt("family-forms").default_open(true).show(ui, |ui| {
+                    egui::CollapsingHeader::new(t("Forms")).id_salt("object-forms").default_open(true).show(ui, |ui| {
                         let last = forms.len() - 1;
                         for (i, (form, mesh, edit)) in forms.iter().enumerate() {
                             let r = ui.selectable_label(picked(super::select_box::Picked::Form(i)), form);
@@ -1629,7 +1629,7 @@ impl BimApp {
                     });
                 }
                 if !symbols.is_empty() {
-                    egui::CollapsingHeader::new(t("Symbols")).id_salt("family-symbols").default_open(true).show(ui, |ui| {
+                    egui::CollapsingHeader::new(t("Symbols")).id_salt("object-symbols").default_open(true).show(ui, |ui| {
                         for (i, symbol) in symbols.iter().enumerate() {
                             let r = ui.selectable_label(picked(super::select_box::Picked::Symbol(i)), symbol);
                             if r.clicked() {
@@ -1648,7 +1648,7 @@ impl BimApp {
                 }
                 // Its connectors, as Revit's browser lists none but its Properties show each: a click selects one.
                 if !connectors.is_empty() {
-                    egui::CollapsingHeader::new(t("Connectors")).id_salt("family-connectors").default_open(true).show(ui, |ui| {
+                    egui::CollapsingHeader::new(t("Connectors")).id_salt("object-connectors").default_open(true).show(ui, |ui| {
                         for (i, connector) in connectors.iter().enumerate() {
                             let r = ui.selectable_label(picked(super::select_box::Picked::Connector(i)), connector);
                             if r.clicked() {
@@ -1667,7 +1667,7 @@ impl BimApp {
                 }
             });
         });
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         match asked {
             // Selected, as Revit's browser selects what it lists: its Properties show.
             Some(Asked::Form(i)) => ed.select_only_form(i),
@@ -1687,11 +1687,11 @@ impl BimApp {
         }
     }
 
-    /// The family document's view: the modelling view (an adaptive family's) or the 3D preview (another's, turned by a drag, or
-    /// as Revit's by Shift and the middle button) filling the pane, its tab over its top left corner with the family's close
+    /// The object document's view: the modelling view (an adaptive object's) or the 3D preview (another's, turned by a drag, or
+    /// as Revit's by Shift and the middle button) filling the pane, its tab over its top left corner with the object's close
     /// button, and its view control bar at the bottom.
     pub(crate) fn object_central(&mut self, ui: &mut Ui) {
-        let Some(mut ed) = self.take_family() else { return };
+        let Some(mut ed) = self.take_object() else { return };
         // Its own Snaps dialog wins once it changed anything; until then the window's settings seed it.
         if !ed.snaps_edited {
             ed.snaps = self.snaps;
@@ -1711,7 +1711,7 @@ impl BimApp {
         // And between the Options Bar's row, kept whether or not a card is on it so the view never moves as one comes and
         // goes, and the view-control bar along its foot, so neither a plane's name nor {3D}'s box runs under them.
         let row = if ed.adaptive.is_none() { f32::from(crate::style::gap()) + crate::OPTIONS_CARD } else { 0.0 };
-        // An adaptive family's canvas fills the pane, as before.
+        // An adaptive object's canvas fills the pane, as before.
         let bottom = if ed.adaptive.is_none() {
             (pane.bottom() - self.object_bar_cover - f32::from(crate::style::gap()))
                 .floor()
@@ -1763,7 +1763,7 @@ impl BimApp {
                 active_pane = tile;
                 ed.views.pane = Some(tile);
                 let mut clipped = tiled.then(|| {
-                    let mut child = ui.new_child(UiBuilder::new().id_salt(("family-active-tile", index)).max_rect(tile));
+                    let mut child = ui.new_child(UiBuilder::new().id_salt(("object-active-tile", index)).max_rect(tile));
                     child.set_clip_rect(tile.shrink(4.0));
                     child
                 });
@@ -1794,7 +1794,7 @@ impl BimApp {
                 } else {
                     ed.passive_picture(|ed| self.object_tile_3d(ui, ed, tile, freeze));
                 }
-                let response = ui.interact(tile, UiId::new(("family-tile", sheet)), Sense::click());
+                let response = ui.interact(tile, UiId::new(("object-tile", sheet)), Sense::click());
                 if response.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
@@ -1821,22 +1821,22 @@ impl BimApp {
         }
         // Zoom In Region's drag, over the view (`zoom.rs`).
         ed.zoom_region_drag(ui, active_pane);
-        // The window's tabs, the project's and each family document's, over the view's top left corner.
+        // The window's tabs, the project's and each object document's, over the view's top left corner.
         let card = crate::style::card([true, false, true, false]).inner_margin(Margin::same(2));
-        let mut over = ui.new_child(UiBuilder::new().id_salt("family-view-tabs").max_rect(pane));
+        let mut over = ui.new_child(UiBuilder::new().id_salt("object-view-tabs").max_rect(pane));
         // While the bar is drawn the document is in its place, so its tabs are named.
-        self.put_family(ed);
+        self.put_object(ed);
         if let Some(sheet) = activate {
             self.open_sheet(sheet);
         }
         let foot = card.show(&mut over, |ui| self.view_tabs(ui));
-        let Some(mut ed) = self.take_family() else {
+        let Some(mut ed) = self.take_object() else {
             self.tabs_foot = foot.response.rect.bottom();
             return;
         };
         self.tabs_foot = foot.response.rect.bottom();
         // The view control bar, at the view's bottom left.
-        let mut bar = ui.new_child(UiBuilder::new().id_salt("family-view-bar").max_rect(pane).layout(Layout::bottom_up(Align::Min)));
+        let mut bar = ui.new_child(UiBuilder::new().id_salt("object-view-bar").max_rect(pane).layout(Layout::bottom_up(Align::Min)));
         let bar_card = crate::style::card([true, true, true, true]).inner_margin(Margin::symmetric(6, 2)).show(&mut bar, |ui| {
             ui.horizontal(|ui| {
                 // F8: the document's Detail Level, which each of its views draws its forms and symbols at.
@@ -1870,7 +1870,7 @@ impl BimApp {
                             && let Some(doc) = self.active_doc()
                         {
                             let options = ed.views.kept.display;
-                            self.display_dialog = Some(crate::display::DisplayDialog::for_family(options, doc));
+                            self.display_dialog = Some(crate::display::DisplayDialog::for_object(options, doc));
                         }
                     });
                 }
@@ -1887,7 +1887,7 @@ impl BimApp {
                 if icon_button(ui, Icon::ZoomPrevious, "Previous Pan/Zoom").clicked() {
                     ed.previous_zoom();
                 }
-                // Revit's Preview Visibility: the family as placed, the forms its type hides left out rather than ghosted.
+                // Revit's Preview Visibility: the object as placed, the forms its type hides left out rather than ghosted.
                 if ed.adaptive.is_none() {
                     let on = ed.preview_visibility();
                     if crate::small_button(ui, Icon::Visibility, PREVIEW_VISIBILITY, on, PREVIEW_VISIBILITY).clicked() {
@@ -1930,7 +1930,7 @@ impl BimApp {
             ui.painter().rect_filled(banner, 3.0, super::PREVIEW_FRAME);
             ui.put(banner, egui::Label::new(RichText::new(text).font(font).color(Color32::WHITE).strong()).selectable(false));
         }
-        // Why a family that isn't adaptive can't be tried or loaded, in the view under its tab (a dialog open says it itself).
+        // Why an object that isn't adaptive can't be tried or loaded, in the view under its tab (a dialog open says it itself).
         if ed.adaptive.is_none()
             && ed.dialog.is_none()
             && let Some(problem) = ed.problem()
@@ -1942,10 +1942,10 @@ impl BimApp {
                 });
             });
         }
-        self.put_family(ed);
+        self.put_object(ed);
     }
 
-    /// The family document's Options Bar: the contextual tab's name; drawing, Revit's Placement Plane; with lines selected, the
+    /// The object document's Options Bar: the contextual tab's name; drawing, Revit's Placement Plane; with lines selected, the
     /// depth Create Form gives a solid or a void.
     pub(crate) fn object_options(&mut self, ui: &mut Ui) -> bool {
         let units = self.session.model.units;
@@ -1991,7 +1991,7 @@ impl BimApp {
                 } else {
                     planes.iter().find(|(p, _)| *p == ed.modeller.work_plane).map(|(_, n)| n.clone()).unwrap_or_default()
                 };
-                let list = ComboBox::from_id_salt("family-placement-plane").selected_text(shown).width(280.0).show_ui(ui, |ui| {
+                let list = ComboBox::from_id_salt("object-placement-plane").selected_text(shown).width(280.0).show_ui(ui, |ui| {
                     // As Revit's: Pick first, a plane picked in the view.
                     if ui.selectable_label(ed.modeller.picking_plane, t(PICK)).clicked() {
                         ed.modeller.picking_plane = true;
@@ -2008,7 +2008,7 @@ impl BimApp {
                 let l = ui.label(t("Depth (mm)"));
                 ui.add(egui::DragValue::new(&mut ed.modeller.depth).speed(5.).range(1.0..=100_000.0)).labelled_by(l.id);
             }
-            // Component's family and type (T6a).
+            // Component's object and type (T6a).
             super::nested::placing_options(ui, ed);
             // A dimension's Label, as Revit's Options Bar has it (T19).
             if let Some(g) = ed.selected_dimension() {
@@ -2032,14 +2032,14 @@ impl BimApp {
         true
     }
 
-    /// Whether the family document's Options Bar has anything to show: only with a contextual tab, as Revit's.
+    /// Whether the object document's Options Bar has anything to show: only with a contextual tab, as Revit's.
     pub(crate) fn object_has_options(&self) -> bool {
-        self.active_family().is_some_and(|ed| context(ed).is_some())
+        self.active_object().is_some_and(|ed| context(ed).is_some())
     }
 
-    /// What the family document's status bar asks for: an adaptive family's modelling view's tool, or how another's preview turns.
+    /// What the object document's status bar asks for: an adaptive object's modelling view's tool, or how another's preview turns.
     pub(crate) fn object_prompt(&self) -> Option<&'static str> {
-        let ed = self.active_family()?;
+        let ed = self.active_object()?;
         // Zoom In Region armed (FE-3), over whatever else is in hand.
         if ed.zoom_region_armed() {
             return Some(msg!("Zoom In Region: drag a rectangle over the view to fit it. Esc cancels."));
@@ -2128,9 +2128,9 @@ impl BimApp {
         })
     }
 
-    /// Undo in a family document: one step back through its own history, done when the frame ends; the project's is not touched.
+    /// Undo in an object document: one step back through its own history, done when the frame ends; the project's is not touched.
     pub(crate) fn object_undo(&mut self) {
-        if let Some(ed) = self.active_family_mut() {
+        if let Some(ed) = self.active_object_mut() {
             // While sketching, the sketch's own last change.
             if ed.sketching() {
                 ed.undo_sketch();
@@ -2140,20 +2140,20 @@ impl BimApp {
         }
     }
 
-    /// Redo in a family document: a step undone done again.
+    /// Redo in an object document: a step undone done again.
     pub(crate) fn object_redo(&mut self) {
-        if let Some(ed) = self.active_family_mut().filter(|ed| !ed.sketching()) {
+        if let Some(ed) = self.active_object_mut().filter(|ed| !ed.sketching()) {
             ed.ask.redo = true;
         }
     }
 
-    /// What Find lists on a family tab, by name: what the family document does itself (Modify, Delete, Align and Aligned
+    /// What Find lists on an object tab, by name: what the object document does itself (Modify, Delete, Align and Aligned
     /// Dimension in a plan or an elevation, the selection's commands, the Modify panel's tools and the clipboard's, Measure, Create Similar, the view's graphics, Temporary Hide/Isolate, Zoom to Fit in the view shown,
     /// its {3D} view) and what is the window's (Properties, Project Browser, Keyboard Shortcuts). The project's tools are left
-    /// out: from a family tab they would change the project out of sight. [`family_find_action`](Self::family_find_action)
+    /// out: from an object tab they would change the project out of sight. [`object_find_action`](Self::object_find_action)
     /// does each, as its button does.
     pub(crate) fn object_find_actions(&self) -> Vec<&'static str> {
-        let Some(ed) = self.active_family() else { return Vec::new() };
+        let Some(ed) = self.active_object() else { return Vec::new() };
         // A sweep's own mode draws nothing: the sketch's tools wait for Sketch Path or Edit Profile.
         let waits = ed.sketch.as_ref().is_some_and(|s| s.parent());
         let mut out = vec!["Modify"];
@@ -2170,7 +2170,7 @@ impl BimApp {
         if ed.aligns_in_3d() {
             out.push("Align");
         }
-        // The selection's commands (FE-20), in a family that isn't adaptive, outside a sketch; the status bar's two toggles
+        // The selection's commands (FE-20), in an object that isn't adaptive, outside a sketch; the status bar's two toggles
         // where they change something.
         if ed.adaptive.is_none() && !ed.sketching() {
             out.extend([msg!("Filter Selection"), msg!("Select Previous"), msg!("Select by ID")]);
@@ -2178,13 +2178,13 @@ impl BimApp {
         if ed.adaptive.is_none() && ed.picks_by_face() {
             out.extend([msg!("Select Elements by Face"), msg!("Drag Elements on Selection")]);
         }
-        // The Modify panel's tools, in a family that isn't adaptive: one that can't be used now says why, as its greyed
+        // The Modify panel's tools, in an object that isn't adaptive: one that can't be used now says why, as its greyed
         // button's tooltip does.
         if ed.adaptive.is_none() && !waits {
             out.extend(super::modify::FIND.iter().map(|(name, _)| *name));
             out.extend(super::clipboard::FIND.iter().map(|(name, _)| *name));
         }
-        // Measure in a plan or an elevation, and Create Similar, outside a sketch of a family that isn't adaptive.
+        // Measure in a plan or an elevation, and Create Similar, outside a sketch of an object that isn't adaptive.
         if ed.adaptive.is_none() && !ed.sketching() {
             if ed.editing_2d() {
                 out.push("Measure");
@@ -2196,7 +2196,7 @@ impl BimApp {
             out.extend(["Object Styles", "Materials", "Project Units", "Purge Unused"]);
         }
         // The view shown's graphics, for the session: Visibility/Graphics, {3D}'s visual styles and Graphic Display Options,
-        // the floor plan's View Range, Hide in View and its undoing, Reveal Hidden Elements and Override Graphics, in a family
+        // the floor plan's View Range, Hide in View and its undoing, Reveal Hidden Elements and Override Graphics, in an object
         // that isn't adaptive (whose views hide for now only); and the window's Thin Lines.
         out.push("Thin Lines");
         if ed.adaptive.is_none() {
@@ -2223,8 +2223,8 @@ impl BimApp {
             "Reset Temporary Hide/Isolate",
             "3D View",
         ]);
-        // The window's commands: Close Inactive Views, Tile Windows and Tab Windows (this family's views together or one at a
-        // time, but for an adaptive family, whose modelling view keeps the whole canvas), and Repeat Last Command outside a
+        // The window's commands: Close Inactive Views, Tile Windows and Tab Windows (this object's views together or one at a
+        // time, but for an adaptive object, whose modelling view keeps the whole canvas), and Repeat Last Command outside a
         // sketch.
         out.push("Close Inactive Views");
         if ed.adaptive.is_none() {
@@ -2252,7 +2252,7 @@ impl BimApp {
         out
     }
 
-    /// One of `family_find_actions` done on the active family document, as its own keys and ribbon do it; whether it was one.
+    /// One of `object_find_actions` done on the active object document, as its own keys and ribbon do it; whether it was one.
     pub(crate) fn object_find_action(&mut self, action: &str) -> bool {
         if !self.object_find_actions().contains(&action) {
             return false;
@@ -2261,7 +2261,7 @@ impl BimApp {
         let isolate = |category| super::temp_hide::Asked::Isolate { category };
         match action {
             "Modify" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 // While a form is sketched, the sketch's Modify: its Draw panel's shape put down.
                 match ed.sketch.as_mut() {
                     Some(s) => {
@@ -2279,7 +2279,7 @@ impl BimApp {
                 }
             }
             _ if super::modify::found(action).is_some() => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 let Some(tool) = super::modify::found(action) else { return false };
                 match ed.modify_tool_on(tool) {
                     Ok(()) => self.status = Status::default(),
@@ -2287,7 +2287,7 @@ impl BimApp {
                 }
             }
             "Measure" | "Create Similar" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 if action == "Measure" {
                     ed.measure_tool();
                 } else if let Err(text) = ed.create_similar() {
@@ -2295,7 +2295,7 @@ impl BimApp {
                 }
             }
             "Filter Selection" | "Select Previous" | "Select by ID" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 match action {
                     "Filter Selection" => ed.open_filter(),
                     "Select Previous" => ed.select_previous(),
@@ -2303,7 +2303,7 @@ impl BimApp {
                 }
             }
             "Object Styles" | "Materials" | "Purge Unused" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 ed.ask.manage = Some(match action {
                     "Object Styles" => super::Manage::ObjectStyles,
                     "Materials" => super::Manage::Materials,
@@ -2311,15 +2311,15 @@ impl BimApp {
                 });
             }
             "Project Units" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 ed.doc_tab = super::DocTab::Manage;
                 self.open_project_units();
             }
             "Visibility/Graphics" => self.object_vg(),
             "Thin Lines" => self.thin = !self.thin,
-            "Wireframe" => self.family_style(openarchistudio_core::graphics::VisualStyle::Wireframe),
-            "Hidden Line" => self.family_style(openarchistudio_core::graphics::VisualStyle::HiddenLine),
-            "Shaded" => self.family_style(openarchistudio_core::graphics::VisualStyle::Shaded),
+            "Wireframe" => self.object_style(openarchistudio_core::graphics::VisualStyle::Wireframe),
+            "Hidden Line" => self.object_style(openarchistudio_core::graphics::VisualStyle::HiddenLine),
+            "Shaded" => self.object_style(openarchistudio_core::graphics::VisualStyle::Shaded),
             "Graphic Display Options" => self.object_display(),
             "View Range" => self.object_view_range(),
             "Hide Element"
@@ -2331,31 +2331,31 @@ impl BimApp {
             "Select Elements by Face" => self.select_by_face = !self.select_by_face,
             "Drag Elements on Selection" => self.drag_on_selection = !self.drag_on_selection,
             "Selection Box" => self.object_selection_box(),
-            "Close Inactive Views" => self.close_inactive_family_views(),
+            "Close Inactive Views" => self.close_inactive_object_views(),
             "Tile Windows" | "Tab Windows" => {
-                if let Some(ed) = self.active_family_mut() {
+                if let Some(ed) = self.active_object_mut() {
                     ed.views.tiled = action == "Tile Windows";
                 }
             }
             "Repeat Last Command" => {
-                if let Some(ed) = self.active_family_mut().filter(|ed| ed.sketch.is_none() && !ed.modal())
+                if let Some(ed) = self.active_object_mut().filter(|ed| ed.sketch.is_none() && !ed.modal())
                     && let Err(text) = ed.repeat_last_tool()
                 {
                     self.status = Status { text, error: true };
                 }
             }
             "Find/Replace" => {
-                if let Some(ed) = self.active_family_mut() {
+                if let Some(ed) = self.active_object_mut() {
                     ed.open_find_replace();
                 }
             }
             "Edit Witness Lines" => {
-                if let Some(ed) = self.active_family_mut() {
+                if let Some(ed) = self.active_object_mut() {
                     ed.witness_tool();
                 }
             }
             "Delete" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 // The dimension selected while sketching, else a sketch's lines picked, else what is selected, as the Delete
                 // key does.
                 if let Some(g) = ed.sketch.as_ref().and_then(|s| s.selected_dim) {
@@ -2369,7 +2369,7 @@ impl BimApp {
                 }
             }
             "Aligned Dimension" | "Align" | "Reference Line" => {
-                let Some(ed) = self.active_family_mut() else { return false };
+                let Some(ed) = self.active_object_mut() else { return false };
                 match action {
                     "Align" => ed.align_tool(),
                     "Reference Line" => ed.reference_line_tool(),
@@ -2382,19 +2382,19 @@ impl BimApp {
             "Temporary Isolate Category" => self.object_temp(isolate(true)),
             "Reset Temporary Hide/Isolate" => self.object_temp(super::temp_hide::Asked::Reset),
             "3D View" => {
-                if let Some(ed) = self.active_family_mut() {
+                if let Some(ed) = self.active_object_mut() {
                     ed.views.show(None);
                 }
             }
-            // The family's {3D}, the window's palettes and dialogs: as anywhere.
+            // The object's {3D}, the window's palettes and dialogs: as anywhere.
             _ => return self.execute_shortcut_action(action),
         }
         true
     }
 
-    /// The chords a family tab takes from the registry: its own Save, Save As, Find, Undo and Redo, and the window's palettes
-    /// and dialogs, which act the same there. A project tool's chord is the project's, and a family tab leaves it.
-    const FAMILY_CHORDS: &'static [&'static str] = &[
+    /// The chords an object tab takes from the registry: its own Save, Save As, Find, Undo and Redo, and the window's palettes
+    /// and dialogs, which act the same there. A project tool's chord is the project's, and an object tab leaves it.
+    const OBJECT_CHORDS: &'static [&'static str] = &[
         "cmd.save",
         "ui.file.save_as",
         "ui.find",
@@ -2409,10 +2409,10 @@ impl BimApp {
         "ui.assistant",
     ];
 
-    /// Save and Save As on a family tab (the Quick Access Toolbar's Save, File > Save Family and Save Family As…, Ctrl+S and
-    /// Ctrl+Shift+S): the active family document to its file, as Revit saves the active document; the project never.
+    /// Save and Save As on an object tab (the Quick Access Toolbar's Save, File > Save Object and Save Object As…, Ctrl+S and
+    /// Ctrl+Shift+S): the active object document to its file, as Revit saves the active document; the project never.
     pub(crate) fn object_save(&mut self, ask: bool) {
-        if let Some(ed) = self.active_family_mut() {
+        if let Some(ed) = self.active_object_mut() {
             if ask {
                 ed.ask.save = true;
             } else {
@@ -2421,12 +2421,12 @@ impl BimApp {
         }
     }
 
-    /// The family document's keys: the chords Keyboard Shortcuts assigned (Ctrl+S saves the family, Ctrl+Shift+S asks where,
+    /// The object document's keys: the chords Keyboard Shortcuts assigned (Ctrl+S saves the object, Ctrl+Shift+S asks where,
     /// Ctrl+K opens Find, Ctrl+Z and Ctrl+Y undo and redo a step of the document's own), and the two letters of Temporary
     /// Hide/Isolate (`temp_hide.rs`), unless a field being typed in (whose own they are) or a dialog has them; Ctrl+S and
     /// Ctrl+K work while a field has the keyboard, as on a project's tab.
     pub(crate) fn object_keys(&mut self, ctx: &Context) {
-        let Some(ed) = self.active_family() else { return };
+        let Some(ed) = self.active_object() else { return };
         // A dialog of the document's, of its views', or of the window's has the keys.
         if ed.modal() || ed.views.kept.dialog_open() || self.keys_taken(ctx) {
             return;
@@ -2446,7 +2446,7 @@ impl BimApp {
                     // The document's own handlers still take its ordinary bare keys.
                     (modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd)
                         && (!focused || matches!(physical, egui::Key::S | egui::Key::K))
-                        && Self::FAMILY_CHORDS.contains(&action.as_ref())
+                        && Self::OBJECT_CHORDS.contains(&action.as_ref())
                 };
                 if !accepted {
                     continue;
@@ -2469,13 +2469,13 @@ impl BimApp {
         if !egui::Popup::is_any_open(ctx) {
             self.object_typed(ctx);
         }
-        // Ctrl+C, Ctrl+X and Ctrl+V in a family that isn't adaptive: the window's Copy, Cut and Paste, taken as on a
-        // project's tab (`BimApp::clipboard_events`), for the family's clipboard.
+        // Ctrl+C, Ctrl+X and Ctrl+V in an object that isn't adaptive: the window's Copy, Cut and Paste, taken as on a
+        // project's tab (`BimApp::clipboard_events`), for the object's clipboard.
         // Not while a dialog of the window's has the keys, as on a project's tab.
-        if !self.keys_taken(ctx) && self.active_family().is_some_and(|ed| ed.adaptive.is_none()) {
+        if !self.keys_taken(ctx) && self.active_object().is_some_and(|ed| ed.adaptive.is_none()) {
             self.clipboard_events(ctx);
         }
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         // Zoom In Region armed: Escape gives it up, and nothing else.
         if ed.zoom_region_armed() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             ed.cancel_zoom_region();
@@ -2560,8 +2560,8 @@ impl BimApp {
         }
     }
 
-    /// One of the registry's actions done on the active family document where the document does it itself, else as the window
-    /// does everywhere: Save saves the family (asking where when its file is unknown), Find opens, Undo and Redo step through
+    /// One of the registry's actions done on the active object document where the document does it itself, else as the window
+    /// does everywhere: Save saves the object (asking where when its file is unknown), Find opens, Undo and Redo step through
     /// the document's own history, and its two-letter actions are the document's.
     fn object_shortcut_action(&mut self, ctx: &Context, action: &str) {
         match action {
@@ -2578,11 +2578,11 @@ impl BimApp {
         }
     }
 
-    /// The dialogs a family document's ribbon opens: Family Types (its types and one table of its parameters: `types_dialog`) and Family
+    /// The dialogs an object document's ribbon opens: Object Types (its types and one table of its parameters: `types_dialog`) and Object
     /// Category and Parameters (its name, category, options (`options.rs`) and, for a door or a window, how it opens). Apply keeps what is typed,
     /// Cancel puts back what was there when the dialog opened or last applied, OK keeps it and closes the dialog.
     pub(crate) fn document_dialogs(&mut self, ctx: &Context, ed: &mut ObjectEditor, materials: &[String]) {
-        // Associate Family Parameter, from a row's "=": a parameter New Parameter makes goes in the family at once, as in Revit.
+        // Associate Object Parameter, from a row's "=": a parameter New Parameter makes goes in the object at once, as in Revit.
         ed.associate_dialog(ctx);
         // F7: Constraints are not satisfied, and Create Parameter… for a dimension's label.
         ed.constraints_dialog(ctx);
@@ -2597,21 +2597,21 @@ impl BimApp {
         if let Some(done) = ed.paste_views_dialog(ctx) {
             self.clipboard_said(done.map(Some));
         }
-        // F8: Family Element Visibility Settings.
+        // F8: Object Element Visibility Settings.
         ed.visibility_dialog(ctx);
-        // Edit Label, on a label of the family's, which may show the project's parameters; its Browse… asks for a dictionary.
+        // Edit Label, on a label of the object's, which may show the project's parameters; its Browse… asks for a dictionary.
         ed.edit_label_dialog(ctx, &self.session.model);
         if ed.label_dialog.as_mut().is_some_and(|d| std::mem::take(&mut d.browse)) {
             let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["bimparams", "xlsx", "csv", "txt"]);
             self.ask_file(ctx, dialog, false, |app, path| {
-                if let Some(d) = app.active_family_mut().and_then(|ed| ed.label_dialog.as_mut()) {
+                if let Some(d) = app.active_object_mut().and_then(|ed| ed.label_dialog.as_mut()) {
                     d.source = super::edit_label::Source::File(path.to_string_lossy().into_owned());
                 }
             });
         }
         // FE-19: Manage > Purge Unused, on the draft.
         ed.purge_dialog(ctx);
-        // Annotate > Find/Replace, on the family's text.
+        // Annotate > Find/Replace, on the object's text.
         if let Some(said) = ed.find_replace_dialog(ctx) {
             self.status = Status { text: said.text, error: said.error };
         }
@@ -2635,7 +2635,7 @@ impl BimApp {
         let units = base.units;
         let (mut apply, mut ok, mut cancel) = (false, false, false);
         let width = if dialog == DocDialog::Category { 560.0 } else { 900.0 };
-        let r = Modal::new(UiId::new(("family-dialog", dialog as u8)), title).width(width).show(ctx, |ui| {
+        let r = Modal::new(UiId::new(("object-dialog", dialog as u8)), title).width(width).show(ctx, |ui| {
             crate::popup::body(ui, |ui| match dialog {
                 DocDialog::Types => super::types_dialog::body(ed, ui, &base, materials, self.show_units),
                 DocDialog::Category => category_body(ed, ui, units),
@@ -2649,10 +2649,10 @@ impl BimApp {
             });
         });
         if dialog == DocDialog::Types {
-            // Name and Parameter Properties, over Family Types.
+            // Name and Parameter Properties, over Object Types.
             super::types_dialog::over(ctx, ed, &base);
         }
-        // A formula that doesn't read is refused, as Revit's Family Types refuses it, with T9's words; Cancel still goes back.
+        // A formula that doesn't read is refused, as Revit's Object Types refuses it, with T9's words; Cancel still goes back.
         if (ok || apply)
             && !cancel
             && dialog == DocDialog::Types
@@ -2695,12 +2695,12 @@ impl BimApp {
     }
 }
 
-/// Family Category and Parameters' body, as Revit's: the family's name; Family Category, the categories in a list under a
-/// filter, the family's picked; Family Parameters, a table of Parameter and Value (its options, `options.rs`, and a door's or a
+/// Object Category and Parameters' body, as Revit's: the object's name; Object Category, the categories in a list under a
+/// filter, the object's picked; Object Parameters, a table of Parameter and Value (its options, `options.rs`, and a door's or a
 /// window's Operation); then what Apply or OK was refused for, or why the draft can't be tried.
 fn category_body(ed: &mut ObjectEditor, ui: &mut Ui, units: Units) {
     let h = ui.spacing().interact_size.y;
-    Grid::new("family-category").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+    Grid::new("object-category").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         let l = ui.label(t("Object name"));
         ui.add_sized([260.0, h], TextEdit::singleline(&mut ed.name)).labelled_by(l.id);
         ui.end_row();
@@ -2713,10 +2713,10 @@ fn category_body(ed: &mut ObjectEditor, ui: &mut Ui, units: Units) {
         ui.add_sized([260.0, h], field).labelled_by(l.id);
     });
     let filter = ed.document.category_filter.trim().to_lowercase();
-    // The list scrolls to the family's category when the dialog opens.
+    // The list scrolls to the object's category when the dialog opens.
     let first = !std::mem::replace(&mut ed.document.category_shown, true);
     Frame::new().stroke(Stroke::new(1.0, pal().border)).inner_margin(Margin::same(4)).show(ui, |ui| {
-        ScrollArea::vertical().id_salt("family-category-list").max_height(150.0).auto_shrink([false, true]).show(ui, |ui| {
+        ScrollArea::vertical().id_salt("object-category-list").max_height(150.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.with_layout(Layout::top_down_justified(Align::Min), |ui| category_list(ed, ui, &filter, first));
         });
     });
@@ -2725,19 +2725,19 @@ fn category_body(ed: &mut ObjectEditor, ui: &mut Ui, units: Units) {
     // The table as wide as the dialog: the names' column, the values' the rest.
     const NAME_W: f32 = 230.0;
     let value_w = (ui.available_width() - NAME_W - 12.0).max(160.0);
-    Grid::new("family-parameters").num_columns(2).striped(true).spacing(vec2(12.0, 4.0)).min_col_width(NAME_W).show(ui, |ui| {
+    Grid::new("object-parameters").num_columns(2).striped(true).spacing(vec2(12.0, 4.0)).min_col_width(NAME_W).show(ui, |ui| {
         ui.label(RichText::new(t("Parameter")).strong());
         ui.label(RichText::new(t("Value")).strong());
         ui.end_row();
-        super::options::rows(ui, &mut ed.options, ed.category, units, "family-category-dialog", value_w);
+        super::options::rows(ui, &mut ed.options, ed.category, units, "object-category-dialog", value_w);
         if ed.category.hosted() {
             let l = ui.label(t("Operation"));
             let shown = ed.operation.map_or(t("(none)"), |op| t(op.label()));
-            let c = ComboBox::from_id_salt("family-operation").selected_text(shown).width(value_w).show_ui(ui, |ui| {
+            let c = ComboBox::from_id_salt("object-operation").selected_text(shown).width(value_w).show_ui(ui, |ui| {
                 if ui.selectable_label(ed.operation.is_none(), t("(none)")).clicked() {
                     ed.operation = None;
                 }
-                // A window offers no gate's operation, which the family would refuse.
+                // A window offers no gate's operation, which the object would refuse.
                 for op in Operation::ALL.into_iter().filter(|op| ed.category != Category::Window || !op.industrial()) {
                     if ui.selectable_label(ed.operation == Some(op), t(op.label())).clicked() {
                         ed.operation = Some(op);
@@ -2759,7 +2759,7 @@ fn category_body(ed: &mut ObjectEditor, ui: &mut Ui, units: Units) {
     }
 }
 
-/// Family Category and Parameters' list: the categories `filter` keeps, the family's picked; scrolled to it when the dialog
+/// Object Category and Parameters' list: the categories `filter` keeps, the object's picked; scrolled to it when the dialog
 /// opens (`first`).
 fn category_list(ed: &mut ObjectEditor, ui: &mut Ui, filter: &str, first: bool) {
     let mut any = false;
@@ -2788,7 +2788,7 @@ const PREVIEW_VISIBILITY: &str = msg!("Preview Visibility");
 /// Placement Plane's first entry: a plane picked in the view.
 const PICK: &str = msg!("Pick…");
 
-/// The work planes a family offers, as Placement Plane lists them: the family's planes (its datums, its named planes, its
+/// The work planes an object offers, as Placement Plane lists them: the object's planes (its datums, its named planes, its
 /// reference lines' faces: `Planes::listed`), then each point's three planes.
 pub(crate) fn work_planes(
     d: &openarchistudio_core::adaptive::Definition,
@@ -2805,12 +2805,12 @@ pub(crate) fn work_planes(
     out
 }
 
-/// A tool Revit's family editor has and OpenArchiStudio does not yet: where Revit has it, greyed.
+/// A tool Revit's object editor has and OpenArchiStudio does not yet: where Revit has it, greyed.
 fn later(ui: &mut Ui, icon: Icon, label: &str) {
     ui.add_enabled_ui(false, |ui| big_button(ui, icon, label, false, msg!("Not in OpenArchiStudio yet")));
 }
 
-/// Where a point of the family's axes shows on `pane`, the {3D} picture `size` pixels wide drawn through `cam` and stretched over
+/// Where a point of the object's axes shows on `pane`, the {3D} picture `size` pixels wide drawn through `cam` and stretched over
 /// it; none behind the eye.
 fn on_pane(cam: openarchistudio_core::view3d::Camera, size: [u32; 2], pane: Rect) -> impl Fn([f64; 3]) -> Option<egui::Pos2> {
     move |q| {
@@ -2901,7 +2901,7 @@ fn work_plane_panel(ui: &mut Ui, ed: &mut ObjectEditor) {
     });
 }
 
-/// Work Plane on the Create tab of a family that isn't adaptive: Set opens Revit's Work Plane dialog for the view's work plane
+/// Work Plane on the Create tab of an object that isn't adaptive: Set opens Revit's Work Plane dialog for the view's work plane
 /// (T12: Name, Pick a plane, Pick a line, Go To View); Show tints it.
 fn views_work_plane_panel(ui: &mut Ui, ed: &mut ObjectEditor) {
     ribbon::panel(ui, msg!("Work Plane"), |ui| {
@@ -2919,7 +2919,7 @@ fn views_work_plane_panel(ui: &mut Ui, ed: &mut ObjectEditor) {
     });
 }
 
-/// The family's Identity Data in Properties: its name, typed, and its category.
+/// The object's Identity Data in Properties: its name, typed, and its category.
 fn identity(ui: &mut Ui, name: &mut String, category: &str) {
     group(ui, msg!("Identity Data"), |ui| {
         let l = ui.label(t("Object name"));
@@ -2931,12 +2931,12 @@ fn identity(ui: &mut Ui, name: &mut String, category: &str) {
     });
 }
 
-/// The family's Other group in Properties, as Revit's: its options (`options.rs`), edited in the draft. What the `family`
-/// command would refuse of them is why the draft can't be tried, which the view says (Properties, for an adaptive family).
+/// The object's Other group in Properties, as Revit's: its options (`options.rs`), edited in the draft. What the `object`
+/// command would refuse of them is why the draft can't be tried, which the view says (Properties, for an adaptive object).
 fn other(ui: &mut Ui, ed: &mut ObjectEditor, units: Units) {
     let category = ed.category;
     let w = (ui.available_width() / 2.0 - 16.0).max(60.0);
-    group(ui, msg!("Other"), |ui| super::options::rows(ui, &mut ed.options, category, units, "family-properties-other", w));
+    group(ui, msg!("Other"), |ui| super::options::rows(ui, &mut ed.options, category, units, "object-properties-other", w));
 }
 
 /// Where Properties names what it shows, as Revit's type selector does: an icon and the name, on a box of its own.
@@ -2952,21 +2952,21 @@ fn selector(ui: &mut Ui, icon: Icon, what: &str) {
 
 /// A group of Properties as Revit's palette has one: its header, folding, over rows of a label and a value.
 pub(crate) fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    let key = UiId::new(("family-group", title));
+    let key = UiId::new(("object-group", title));
     let open = ui.ctx().data(|w| w.get_temp::<bool>(key)).unwrap_or(true);
     if group_header(ui, t(title), open) {
         ui.ctx().data_mut(|w| w.insert_temp(key, !open));
     }
     if open {
         let half = (ui.available_width() / 2.0 - 12.0).max(60.0);
-        ui.ctx().data_mut(|w| w.insert_temp(UiId::new("family-group-column"), half));
+        ui.ctx().data_mut(|w| w.insert_temp(UiId::new("object-group-column"), half));
         Frame::new().inner_margin(Margin { left: 8, right: 4, top: 2, bottom: 4 }).show(ui, |ui| {
             Grid::new(key).num_columns(2).striped(true).min_col_width(half).max_col_width(half).show(ui, add);
         });
     }
 }
 
-/// Revit's Visibility panel on a form's or a nested instance's contextual tab: Visibility Settings opens Family Element
+/// Revit's Visibility panel on a form's or a nested instance's contextual tab: Visibility Settings opens Object Element
 /// Visibility Settings for it (F8).
 fn visibility_panel(ui: &mut Ui, ed: &mut ObjectEditor, target: super::visibility::Target) {
     ribbon::panel(ui, msg!("Visibility"), |ui| {
@@ -2980,7 +2980,7 @@ fn visibility_panel(ui: &mut Ui, ed: &mut ObjectEditor, target: super::visibilit
 }
 
 impl BimApp {
-    /// The family's {3D} in `pane`, drawn as the project's 3D view is (`orbit.rs`): its scene and mesh made on the document's own
+    /// The object's {3D} in `pane`, drawn as the project's 3D view is (`orbit.rs`): its scene and mesh made on the document's own
     /// worker, its picture on the card or the processor, and turned, panned and zoomed by the hand, the wheel, the 3D mouse, the
     /// triad and the ViewCube. A click selects the form or the nested instance under it (the connectors' symbols first, which lie
     /// over it), and on nothing lets the selection go, as in Revit and the project's 3D view; the pointer over one lights it
@@ -2990,14 +2990,14 @@ impl BimApp {
         {
             ed.views.drawn = Some(pane);
         }
-        let response = ui.interact(pane, UiId::new("family-preview"), Sense::click_and_drag());
+        let response = ui.interact(pane, UiId::new("object-preview"), Sense::click_and_drag());
         self.canvas.track(ui, &response);
         // The triad or the view house (Settings says which: the triad unless the user picks the house) in the canvas's top right
         // corner, where the project's stands, laid over the view so a click on it is its own. Its menu orients the view to the
-        // family's own views. Untiled, the canvas runs up over the Options Bar's row to the ribbon, as the project's 3D view's.
+        // object's own views. Untiled, the canvas runs up over the Options Bar's row to the ribbon, as the project's 3D view's.
         let canvas = if ed.views.tiled { pane } else { pane.with_min_y(self.pane.top().min(pane.top())) };
         let gizmo_at = crate::view_house::Nav { canvas, corner: self.under_options(canvas, canvas.right_top() + egui::vec2(-6.0, 14.0)) };
-        let gizmo = self.gizmos.family;
+        let gizmo = self.gizmos.object;
         ed.orbit.gizmo = gizmo;
         let off_gizmo = move |p: &egui::Pos2| !crate::view_house::on_gizmo(gizmo, gizmo_at, *p);
         let device = self.space_mouse.as_ref().and_then(crate::spacemouse::SpaceMouse::motion);
@@ -3029,8 +3029,8 @@ impl BimApp {
         let (Some((_, scene)), Some(camera)) = (ed.orbit.scene.clone(), ed.orbit.camera) else { return };
         let fresh = ed.orbit.shows(&model);
         let cam = ed.orbit.zoom(ui.ctx(), &input, camera.sized(w, h, None), fresh.then_some(&*scene));
-        // The view house: a zone clicked looks at the family from there and a drag orbits it (`navigate`, below); Home is
-        // Revit's default 3D view; its menu fits, orients to the family's views and colours it.
+        // The view house: a zone clicked looks at the object from there and a drag orbits it (`navigate`, below); Home is
+        // Revit's default 3D view; its menu fits, orients to the object's views and colours it.
         {
             use crate::view_house::{Ask as House, Target};
             match input.house {
@@ -3038,7 +3038,7 @@ impl BimApp {
                 Some(House::Fit) => ed.orbit.fit(),
                 Some(House::Orient(Target::Look(azimuth, elevation))) => ed.orbit.turn_to(cam, azimuth, elevation),
                 Some(House::Colours) => self.house_colours_open = true,
-                Some(House::Gizmo(gizmo)) => self.gizmos.family = gizmo,
+                Some(House::Gizmo(gizmo)) => self.gizmos.object = gizmo,
                 _ => {}
             }
         }
@@ -3246,7 +3246,7 @@ impl BimApp {
             let at = on_pane(cam, size, pane);
             crate::section_box::draw(&p, &cam, b, false, (None, None), |q| at(q).unwrap_or(egui::pos2(f32::NAN, f32::NAN)));
         }
-        // The connectors over it, at their places in the family's axes.
+        // The connectors over it, at their places in the object's axes.
         let lit = (crate::style::canvas_pal().accent, crate::style::canvas_pal().hover);
         let chosen: Vec<usize> = ed
             .selection

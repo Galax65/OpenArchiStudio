@@ -1,4 +1,4 @@
-//! Connectors with a place: where a pipe, a data cable or an earthing conductor meets a family, which way it faces and how
+//! Connectors with a place: where a pipe, a data cable or an earthing conductor meets an object, which way it faces and how
 //! big it is, worked out for a component where it stands. What a network makes of them is a later piece; these are the
 //! connectors themselves, through the commands every front end drives.
 
@@ -138,12 +138,12 @@ fn an_unsound_connector_is_refused_and_says_what_to_fix() {
     run(&mut s, "object", json!({"name": "Jack", "types": {"A": {}}, "connectors": [{"kind": "data", "at": [0, 0, 300]}]}));
 }
 
-/// A family's connectors, as (domain, flow, DN).
+/// An object's connectors, as (domain, flow, DN).
 type Want = &'static [(&'static str, &'static str, f64)];
 
 #[test]
 fn the_starter_fixtures_carry_their_waste_and_water_in_every_language() {
-    // (family, its connectors as (domain, flow, DN))
+    // (object, its connectors as (domain, flow, DN))
     let cases: [(&str, Want); 6] = [
         ("WC", &[("waste", "out", 100.0), ("cold", "in", 20.0)]),
         ("Washbasin", &[("waste", "out", 40.0), ("cold", "in", 20.0)]),
@@ -155,8 +155,8 @@ fn the_starter_fixtures_carry_their_waste_and_water_in_every_language() {
     for l in Language::ALL {
         let m = Model::new_in("x", l);
         assert_eq!(m.check(), Ok(()), "{l:?}");
-        for (family, want) in cases {
-            let f = m.objects.get(l.word(family)).unwrap_or_else(|| panic!("{l:?}: no {family}"));
+        for (object, want) in cases {
+            let f = m.objects.get(l.word(object)).unwrap_or_else(|| panic!("{l:?}: no {object}"));
             for t in f.types.keys() {
                 let got: Vec<(String, String, f64)> = f
                     .connector_values(t, &Default::default())
@@ -165,12 +165,12 @@ fn the_starter_fixtures_carry_their_waste_and_water_in_every_language() {
                     .map(|c| {
                         let domain = serde_json::to_value(c.domain).unwrap().as_str().unwrap_or_default().to_string();
                         let flow = serde_json::to_value(c.flow).unwrap().as_str().unwrap_or_default().to_string();
-                        assert!(c.at.is_some() && c.direction.is_some(), "{l:?} {family} {t}");
+                        assert!(c.at.is_some() && c.direction.is_some(), "{l:?} {object} {t}");
                         (domain, flow, c.size.unwrap_or_default())
                     })
                     .collect();
                 let want: Vec<(String, String, f64)> = want.iter().map(|(d, f, n)| (d.to_string(), f.to_string(), *n)).collect();
-                assert_eq!(got, want, "{l:?} {family} {t}");
+                assert_eq!(got, want, "{l:?} {object} {t}");
             }
         }
     }
@@ -197,7 +197,7 @@ fn a_plumbing_fixture_with_pipe_connectors_is_no_electrical_device_in_ifc() {
 }
 
 #[test]
-fn a_family_with_pipe_connectors_saves_and_opens_as_it_was() {
+fn an_object_with_pipe_connectors_saves_and_opens_as_it_was() {
     let mut s = Session::new();
     trap(&mut s);
     let before = s.model.objects["Trap"].clone();
@@ -210,7 +210,7 @@ fn a_family_with_pipe_connectors_saves_and_opens_as_it_was() {
 
 #[test]
 fn a_fitting_has_a_connector_at_each_end_of_its_diameter_and_takes_its_pipes_domain() {
-    // (family, its ends' directions)
+    // (object, its ends' directions)
     let cases: [(&str, &[[f64; 3]]); 3] = [
         ("Elbow 90", &[[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
         ("Tee", &[[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
@@ -218,18 +218,18 @@ fn a_fitting_has_a_connector_at_each_end_of_its_diameter_and_takes_its_pipes_dom
     ];
     for l in Language::ALL {
         let m = Model::new_in("x", l);
-        for (family, ends) in cases {
-            let f = &m.objects[l.word(family)];
+        for (object, ends) in cases {
+            let f = &m.objects[l.word(object)];
             for t in f.types.keys() {
                 let dn: f64 = t.parse().unwrap();
                 let c = f.connector_values(t, &Default::default()).unwrap();
-                assert_eq!(c.iter().map(|c| c.direction.unwrap()).collect::<Vec<_>>(), ends.to_vec(), "{l:?} {family} {t}");
+                assert_eq!(c.iter().map(|c| c.direction.unwrap()).collect::<Vec<_>>(), ends.to_vec(), "{l:?} {object} {t}");
                 for c in &c {
-                    assert_eq!((c.size, c.domain), (Some(dn), None), "{l:?} {family} {t}");
+                    assert_eq!((c.size, c.domain), (Some(dn), None), "{l:?} {object} {t}");
                     // Each end is where its pipe goes in: a diameter and a half and 30 mm out from the middle.
                     let at = c.at.unwrap();
                     let out = at[0].abs().max(at[1].abs());
-                    assert!((out - (dn * 1.5 + 30.0)).abs() < 1e-9 && at[2] == 0.0, "{l:?} {family} {t}: {at:?}");
+                    assert!((out - (dn * 1.5 + 30.0)).abs() < 1e-9 && at[2] == 0.0, "{l:?} {object} {t}: {at:?}");
                 }
             }
         }

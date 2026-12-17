@@ -101,7 +101,7 @@ impl Cycle {
         let e = model.elements.get(id)?;
         let owner = format!("{} {id}", crate::lang::category(e.category(), false));
         Some(match e {
-            Element::Component(c) => format!("{owner} · {} / {}", c.family, c.type_name),
+            Element::Component(c) => format!("{owner} · {} / {}", c.object, c.type_name),
             Element::Level(l) => format!("{owner} · {}", l.name),
             Element::Grid(g) => format!("{owner} · {}", g.name),
             _ => owner,

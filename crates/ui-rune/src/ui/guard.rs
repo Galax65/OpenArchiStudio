@@ -172,7 +172,7 @@ pub fn drops(root: El) -> El {
     root.on_drop_files(|s: &mut App, files: &[PathBuf], _: &mut Tx| s.open_requested(files))
 }
 
-/// Every frame: the recovery copies' worker and timer, the swap banner, and a close that waited for a family document's answer.
+/// Every frame: the recovery copies' worker and timer, the swap banner, and a close that waited for an object document's answer.
 pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     let (copies, due) = s.poll_autosave();
     if let Some(due) = due {

@@ -1,8 +1,8 @@
-//! Align on a finished form's faces, as a tester hit it: a blank Generic family's starter box, and a box drawn with Create >
+//! Align on a finished form's faces, as a tester hit it: a blank Generic object's starter box, and a box drawn with Create >
 //! Extrusion and Rectangle. Align (AL) to a reference plane and the box's edge in plan, its side and its end in an elevation,
 //! with the padlock; the reverse order; one form's face to another's; a reference line; and the paths that pick the same
 //! edge (click-select, Aligned Dimension).
-use super::object_views::{click_family, editor, open};
+use super::object_views::{click_object, editor, open};
 use super::*;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
@@ -32,7 +32,7 @@ fn status(h: &Harness<BimApp>) -> String {
 }
 
 fn draft(h: &Harness<BimApp>) -> ObjectDefinition {
-    editor(h).draft_family().unwrap()
+    editor(h).draft_object().unwrap()
 }
 
 fn button(h: &mut Harness<BimApp>, label: &str) {
@@ -77,11 +77,11 @@ fn click_plane(h: &mut Harness<BimApp>, q: P2) {
     click_at(h, at);
 }
 
-/// A new Generic family, its starter box (Width 1000 by Depth 600, 750 tall) as File > New > Family gives it, in its plan.
+/// A new Generic object, its starter box (Width 1000 by Depth 600, 750 tall) as File > New > Object gives it, in its plan.
 fn generic() -> Harness<'static, BimApp> {
     let mut h = project();
-    new_family_of(&mut h, "Generic");
-    assert!(h.state().active_family().is_some(), "the family document is open");
+    new_object_of(&mut h, "Generic");
+    assert!(h.state().active_object().is_some(), "the object document is open");
     key(&mut h, Key::Enter);
     super::object_views::view(&mut h, Some(Which::Plan));
     assert_eq!(draft(&h).forms.len(), 1, "the starter box");
@@ -107,24 +107,24 @@ fn draw_box(h: &mut Harness<BimApp>, a: P2, b: P2) -> usize {
     before
 }
 
-/// A reference plane drawn by two clicks at family points `a` and `b` in the view shown: its GUID.
+/// A reference plane drawn by two clicks at object points `a` and `b` in the view shown: its GUID.
 fn reference_plane(h: &mut Harness<BimApp>, a: [f64; 3], b: [f64; 3]) -> Guid {
     shortcut(h, "RP");
-    click_family(h, a);
-    click_family(h, b);
+    click_object(h, a);
+    click_object(h, b);
     let g = editor(h).planes.last().unwrap().guid;
     key(h, Key::Escape);
     key(h, Key::Escape);
     g
 }
 
-/// Align (AL): a click at `reference`, then at `target` (family points), and the padlock it offers clicked.
+/// Align (AL): a click at `reference`, then at `target` (object points), and the padlock it offers clicked.
 fn align(h: &mut Harness<BimApp>, reference: [f64; 3], target: [f64; 3]) {
     shortcut(h, "AL");
     assert!(editor(h).views.aligning.is_some(), "Align is on");
-    click_family(h, reference);
+    click_object(h, reference);
     assert!(matches!(editor(h).views.aligning, Some(Some(_))), "a reference at {reference:?}: {}", status(h));
-    click_family(h, target);
+    click_object(h, target);
     assert!(editor(h).views.align_lock.is_some(), "aligned, the padlock offered: {}", status(h));
     h.run();
     let at = editor(h).views.offer_shown.expect("the padlock shown");
@@ -137,7 +137,7 @@ fn locks(h: &Harness<BimApp>) -> Vec<Vec<DimRef>> {
     editor(h).dimensions.iter().filter(|d| d.alignment).map(|d| d.refs.clone()).collect()
 }
 
-/// Form `i`'s sketch line through family point `q` in plan.
+/// Form `i`'s sketch line through object point `q` in plan.
 fn line_through(h: &Harness<BimApp>, i: usize, q: [f64; 2]) -> DimRef {
     let f = flexed(h);
     let on = |a: [f64; 2], b: [f64; 2]| {
@@ -162,14 +162,14 @@ fn the_blank_generic_box_s_edge_aligns_to_a_plane_in_plan_and_its_padlock_locks_
 #[test]
 fn the_blank_generic_box_s_edge_is_picked_by_click_select_and_aligned_dimension_in_plan() {
     let mut h = generic();
-    click_family(&mut h, [250.0, -300.0, 0.0]);
+    click_object(&mut h, [250.0, -300.0, 0.0]);
     assert_eq!(editor(&h).selected_form(), Some(0), "selected by its edge: {}", status(&h));
     key(&mut h, Key::Escape);
     let south = line_through(&h, 0, [0.0, -300.0]);
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [900.0, 0.0, 0.0]);
-    click_family(&mut h, [250.0, -300.0, 0.0]);
-    click_family(&mut h, [800.0, -150.0, 0.0]);
+    click_object(&mut h, [900.0, 0.0, 0.0]);
+    click_object(&mut h, [250.0, -300.0, 0.0]);
+    click_object(&mut h, [800.0, -150.0, 0.0]);
     let d = editor(&h).dimensions.last().cloned().expect("placed");
     assert_eq!(d.refs, vec![DimRef::Plane(CENTER_FRONT_BACK), south], "{}", status(&h));
 }
@@ -228,11 +228,11 @@ fn a_box_s_edge_aligns_to_a_reference_line_in_plan() {
 fn a_click_inside_a_form_says_what_of_it_align_takes() {
     let mut h = generic();
     shortcut(&mut h, "AL");
-    click_family(&mut h, [900.0, 0.0, 0.0]);
-    click_family(&mut h, [250.0, 150.0, 0.0]);
+    click_object(&mut h, [900.0, 0.0, 0.0]);
+    click_object(&mut h, [250.0, 150.0, 0.0]);
     assert!(status(&h).contains("Align takes a form's straight edge, a side the view sees edge on, or its end"), "{}", status(&h));
     // The reference again: said so.
-    click_family(&mut h, [900.0, 0.0, 0.0]);
+    click_object(&mut h, [900.0, 0.0, 0.0]);
     assert!(status(&h).contains("That is the reference"), "{}", status(&h));
 }
 
@@ -248,9 +248,9 @@ fn align_screenshots() {
     let mut h = generic();
     save(&mut h, "plan-before");
     shortcut(&mut h, "AL");
-    click_family(&mut h, [900.0, 0.0, 0.0]);
+    click_object(&mut h, [900.0, 0.0, 0.0]);
     save(&mut h, "plan-reference");
-    click_family(&mut h, [250.0, 300.0, 0.0]);
+    click_object(&mut h, [250.0, 300.0, 0.0]);
     save(&mut h, "plan-padlock");
     let at = editor(&h).views.offer_shown.expect("the padlock shown");
     click_at(&mut h, at);
@@ -259,7 +259,7 @@ fn align_screenshots() {
     super::object_views::view(&mut h, Some(Which::Elevation(Side::Front)));
     save(&mut h, "front-before");
     shortcut(&mut h, "AL");
-    click_family(&mut h, [0.0, 0.0, 1500.0]);
-    click_family(&mut h, [-500.0, 0.0, 300.0]);
+    click_object(&mut h, [0.0, 0.0, 1500.0]);
+    click_object(&mut h, [-500.0, 0.0, 300.0]);
     save(&mut h, "front-padlock");
 }

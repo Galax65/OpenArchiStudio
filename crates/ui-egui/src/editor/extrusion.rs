@@ -1,8 +1,8 @@
-//! A form of a family's own selected in its document (from the Project Browser's Forms list or the Forms tab's Select), shown
+//! A form of an object's own selected in its document (from the Project Browser's Forms list or the Forms tab's Select), shown
 //! as Revit shows an Extrusion: its instance Properties (Constraints, Graphics, Materials and Finishes, Identity Data), its
 //! Depth in the Options Bar, and Edit Work Plane on its contextual tab. Edits go to the draft, so the document's history
-//! undoes them. Solid/Void and Edit Work Plane run the `family` and `edit_work_plane` commands on a private session holding
-//! the draft's family, as Save Family does, and take the form back from it: the project is never touched.
+//! undoes them. Solid/Void and Edit Work Plane run the `object` and `edit_work_plane` commands on a private session holding
+//! the draft's object, as Save Object does, and take the form back from it: the project is never touched.
 use super::document::group;
 use super::*;
 use crate::adaptive_editor::{Field, Slot, associating, worth};
@@ -50,13 +50,13 @@ impl ObjectEditor {
         self.preview_params.insert(name.to_string(), v);
     }
 
-    /// The family as the draft has it now, built: what the document would load into the project.
+    /// The object as the draft has it now, built: what the document would load into the project.
     #[cfg(test)]
-    pub(crate) fn draft_family(&self) -> Result<ObjectDefinition, String> {
+    pub(crate) fn draft_object(&self) -> Result<ObjectDefinition, String> {
         self.object_definition()
     }
 
-    /// `command` run on form `i` in a private session holding the draft's family (`params` given the family's name and the
+    /// `command` run on form `i` in a private session holding the draft's object (`params` given the object's name and the
     /// form's GUID there), and the form taken back from it, keeping the id and GUID the draft gave it.
     pub(super) fn through(
         &mut self,
@@ -86,7 +86,7 @@ impl ObjectEditor {
 fn host_label(planes: openarchistudio_core::object::Planes, host: &PlaneRef) -> String {
     match planes.listed().into_iter().find(|(p, _)| p == host) {
         Some((_, label)) => t(&label).to_string(),
-        // An unnamed plane of the family's own, which Revit does not list either.
+        // An unnamed plane of the object's own, which Revit does not list either.
         None => t("Reference Plane").to_string(),
     }
 }
@@ -98,7 +98,7 @@ fn width(ui: &Ui) -> f32 {
 
 /// The value column's width, for a field with no "=" beside it.
 fn column(ui: &Ui) -> f32 {
-    ui.ctx().data(|w| w.get_temp::<f32>(UiId::new("family-group-column"))).unwrap_or(160.0)
+    ui.ctx().data(|w| w.get_temp::<f32>(UiId::new("object-group-column"))).unwrap_or(160.0)
 }
 
 /// A number typed into a field labelled by `label`, kept as typed while the field has the focus (so "2." is not read back as
@@ -224,7 +224,7 @@ impl BimApp {
         });
         group(ui, msg!("Graphics"), |ui| {
             visible = visible_row(ui, &mut f.visible, t("Visible").to_string(), &values);
-            // F8: Family Element Visibility Settings.
+            // F8: Object Element Visibility Settings.
             let l = ui.label(t("Visibility/Graphics Overrides"));
             let tip = msg!("Choose the views and detail levels that show this element");
             edit_visibility = ui.button(t("Edit…")).labelled_by(l.id).on_hover_text(t(tip)).clicked();
@@ -343,7 +343,7 @@ pub(super) fn depth(ui: &mut Ui, units: Units, f: &mut FormText, values: &BTreeM
     match from {
         Some(start) if free => {
             let typed =
-                ui.allocate_ui(size, |ui| typed(ui, UiId::new("family-options-depth"), l.id, shown, 90.0, |s| units.parse(s))).inner;
+                ui.allocate_ui(size, |ui| typed(ui, UiId::new("object-options-depth"), l.id, shown, 90.0, |s| units.parse(s))).inner;
             if let Some(d) = typed {
                 f.to = number_text(start + d);
             }

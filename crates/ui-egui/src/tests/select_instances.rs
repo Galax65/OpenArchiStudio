@@ -42,16 +42,16 @@ fn select_instances_browser_type_needs_no_selected_instance() {
 }
 
 #[test]
-fn select_instances_browser_family_types_do_not_select_another_familys_same_named_type() {
+fn select_instances_browser_object_types_do_not_select_another_objects_same_named_type() {
     let mut h = app("");
     let mut placed = Vec::new();
-    for family in ["First", "Second"] {
+    for object in ["First", "Second"] {
         h.state_mut()
             .session
-            .execute("object", &json!({"name":family,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
+            .execute("object", &json!({"name":object,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
             .unwrap();
         for x in [0, 200] {
-            placed.push(h.state_mut().session.execute("component", &json!({"object":family,"at":[x,0]})).unwrap()["id"].as_u64().unwrap());
+            placed.push(h.state_mut().session.execute("component", &json!({"object":object,"at":[x,0]})).unwrap()["id"].as_u64().unwrap());
         }
     }
     h.run();

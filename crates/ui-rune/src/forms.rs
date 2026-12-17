@@ -616,7 +616,7 @@ mod tests {
         assert_eq!(kinds(&f), [("id", false, &Kind::Id), ("ids", false, &Kind::Ids)], "an alternative is not required");
         assert!(f.rest, "`…fields` is the rest box");
 
-        let f = form("{kinds?: [type|family|material, …], widths: [16 widths]}");
+        let f = form("{kinds?: [type|object|material, …], widths: [16 widths]}");
         assert_eq!(f.fields[0].kind, Kind::Strings);
         assert_eq!(f.fields[1].kind, Kind::Any);
     }
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn a_field_that_names_a_thing_the_project_holds_is_picked_and_the_options_are_the_projects() {
-        let f = form("{level?, top_level?, material?, cut_material?, type?, family?, phase?, line_style?, name?: string, view?}");
+        let f = form("{level?, top_level?, material?, cut_material?, type?, object?, phase?, line_style?, name?: string, view?}");
         let k = kinds(&f);
         let class = |i: usize| match k[i].2 {
             Kind::Pick(c) => Some(*c),

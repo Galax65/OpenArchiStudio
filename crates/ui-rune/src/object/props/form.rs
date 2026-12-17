@@ -40,21 +40,21 @@ pub fn edit_label(kind: FormKind) -> &'static str {
 
 /// The name Properties' Work Plane gives the plane a form is drawn on, as Placement Plane lists it.
 pub fn host_label(ctx: &Ctx, host: &PlaneRef) -> String {
-    let planes = Planes { planes: &ctx.family.planes, lines: &ctx.family.lines };
+    let planes = Planes { planes: &ctx.object.planes, lines: &ctx.object.lines };
     match planes.listed().into_iter().find(|(p, _)| p == host) {
         Some((_, label)) => t(&label).to_string(),
-        // An unnamed plane of the family's own, which Revit does not list either.
+        // An unnamed plane of the object's own, which Revit does not list either.
         None => t("Reference Plane").to_string(),
     }
 }
 
 /// What form `i`'s start and end are, where the type previewed's dimensions set them.
 fn driven_ends(ctx: &Ctx, i: usize) -> [Option<f64>; 2] {
-    let family = ctx.family;
-    if !family.constrained() {
+    let object = ctx.object;
+    if !object.constrained() {
         return [None; 2];
     }
-    let Ok(solved) = family.solve(&ctx.values) else { return [None; 2] };
+    let Ok(solved) = object.solve(&ctx.values) else { return [None; 2] };
     let at = |e: Extent| solved.ends.iter().find(|(k, x, _)| *k == i && *x == e).map(|(_, _, v)| *v);
     [at(Extent::Start), at(Extent::End)]
 }
@@ -73,7 +73,7 @@ fn depth(ctx: &Ctx, f: &Form, driven: [Option<f64>; 2]) -> Row {
 }
 
 pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
-    let f = ctx.family.forms.get(i)?;
+    let f = ctx.object.forms.get(i)?;
     let kind = f.kind();
     let mut constraints = Vec::new();
     if !f.mesh.is_empty() {
@@ -177,7 +177,7 @@ pub fn expr_patch(f: &Form, field: &Field, e: Expr) -> Result<Value, String> {
 
 /// The patch an edit of a form's row makes.
 pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, String> {
-    let f = ctx.family.forms.get(i).ok_or_else(stale)?;
+    let f = ctx.object.forms.get(i).ok_or_else(stale)?;
     let set = |fields: Value| -> Result<Value, String> { Ok(json!({"form": part(f.id, f.guid, fields)?})) };
     match (field, edit) {
         (Field::FormFrom | Field::FormTo, Edit::Text(s)) => {

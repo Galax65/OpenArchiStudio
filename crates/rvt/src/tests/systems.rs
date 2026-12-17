@@ -109,7 +109,7 @@ fn a_duct_and_its_fitting_take_the_colour_their_system_types_overrides_give_line
     };
     let fitting = by_id(301);
     assert_eq!(fitting.params.get("System Material").and_then(|v| v.as_str()), Some("Supply Air"), "{:?}", i.skipped);
-    let family = &i.model.objects[&fitting.family];
+    let family = &i.model.objects[&fitting.object];
     let p = family.parameters.iter().find(|p| p.name == "System Material").expect("the parameter");
     assert!(p.kind == Kind::Material && p.instance, "{p:?}");
     assert!(

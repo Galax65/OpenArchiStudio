@@ -1,5 +1,5 @@
-//! The family window's ribbon on `App` (slice 4; the table is `object/ribbon.rs`, the buttons `ui/object/panel/tabs.rs`): the tab shown,
-//! and what a button does. The ribbon is the window's one chrome, so every tool of slices 3 to 9 comes in at `family_tool`: its id is in
+//! The object window's ribbon on `App` (slice 4; the table is `object/ribbon.rs`, the buttons `ui/object/panel/tabs.rs`): the tab shown,
+//! and what a button does. The ribbon is the window's one chrome, so every tool of slices 3 to 9 comes in at `object_tool`: its id is in
 //! `ribbon::WIRED` and has an arm here, and the arm calls the method the older row's button called.
 
 use openarchistudio_core::graphics::Detail;
@@ -48,7 +48,7 @@ impl App {
     }
 
     /// A button of the ribbon pressed; `label` is its words, for what is said of a tool that is not in this window yet. Save and Save As
-    /// need the system's file dialog, so the window's own handler answers Save when the document has no file (and Load Family, and the
+    /// need the system's file dialog, so the window's own handler answers Save when the document has no file (and Load Object, and the
     /// system clipboard Copy and Cut fill). True when it did something.
     pub fn object_act(&mut self, act: Act, label: &str) -> bool {
         let Some(id) = self.objects.active else { return false };
@@ -61,14 +61,14 @@ impl App {
                 }
                 None => false,
             },
-            Act::Dialog(kind) => self.open_family_dialog(kind),
+            Act::Dialog(kind) => self.open_object_dialog(kind),
             Act::Manage(which) => {
-                self.open_family_manage(which);
+                self.open_object_manage(which);
                 true
             }
-            Act::Save => self.save_family(id),
-            Act::Favorites => self.add_family_to_favorites(id),
-            Act::Load { close } => self.load_family(id, close),
+            Act::Save => self.save_object(id),
+            Act::Favorites => self.add_object_to_favorites(id),
+            Act::Load { close } => self.load_object(id, close),
             // The ribbon's selection delete leaves a connector or a nested instance alone; the browser's delete takes those.
             Act::Delete => self.object_delete() || self.object_browse_delete(),
             Act::Tool(tool) => self.object_tool(tool, label),
@@ -76,7 +76,7 @@ impl App {
         }
     }
 
-    /// A tool by its id: what the older row's button of the same key ran. Load Family needs the system's file dialog, which the window's
+    /// A tool by its id: what the older row's button of the same key ran. Load Object needs the system's file dialog, which the window's
     /// handler asks (`ui/object/tools.rs`); a tool with no arm says so in the status bar.
     pub fn object_tool(&mut self, id: &'static str, label: &str) -> bool {
         if let Some(kind) = form_of(id) {
@@ -135,7 +135,7 @@ impl App {
             "temp-reset" => self.object_temp(Asked::Reset),
             "make-adaptive" => self.object_make_adaptive(false),
             "four-point" => self.object_make_adaptive(true),
-            "load-family" => false,
+            "load-object" => false,
             other => self.object_modelling_tool(other).unwrap_or_else(|| {
                 self.message = Some(tf("{} is not in this window yet", &[t(label)]));
                 false
@@ -143,7 +143,7 @@ impl App {
         }
     }
 
-    /// A button of an adaptive family's modelling view, by its id; none for an id that is not one of them.
+    /// A button of an adaptive object's modelling view, by its id; none for an id that is not one of them.
     fn object_modelling_tool(&mut self, id: &str) -> Option<bool> {
         let tool = |app: &mut App, draw: Draw| {
             app.object_adaptive_tool(draw);

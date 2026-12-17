@@ -1,4 +1,4 @@
-//! In the family's {3D}, Mirror - Pick Axis, Offset and Align pick references in the picture: reference planes (the datums
+//! In the object's {3D}, Mirror - Pick Axis, Offset and Align pick references in the picture: reference planes (the datums
 //! too), reference lines and the forms' edges as drawn.
 
 use super::object_drag_move::{EDGE, g, pick, status};
@@ -8,10 +8,10 @@ use super::*;
 use crate::editor::modify::Tool as M;
 use crate::editor::select_box::Picked;
 
-/// The Movers family in its {3D}, zoomed out to show Edge (x 1000) and the reference line (y 1200).
+/// The Movers object in its {3D}, zoomed out to show Edge (x 1000) and the reference line (y 1200).
 fn zoomed() -> Harness<'static, BimApp> {
     let mut h = in_3d();
-    if let Some(c) = h.state_mut().active_family_mut().and_then(|f| f.orbit.camera.as_mut()) {
+    if let Some(c) = h.state_mut().active_object_mut().and_then(|f| f.orbit.camera.as_mut()) {
         c.scale *= 0.5;
     }
     for _ in 0..4 {
@@ -20,7 +20,7 @@ fn zoomed() -> Harness<'static, BimApp> {
     h
 }
 
-/// A click in {3D} a few pixels off where family point `p` shows.
+/// A click in {3D} a few pixels off where object point `p` shows.
 fn click_off(h: &mut Harness<BimApp>, p: [f64; 3]) {
     let at = h.state().object_screen3(p).expect("{3D} drawn") + egui::vec2(3.0, 2.0);
     click_at(h, at);
@@ -98,7 +98,7 @@ fn mirror_pick_axis_in_3d_refuses_a_line_along_the_planes_normal_and_a_plane_par
     assert!(about(extent(&h, 0), [100.0, 500.0, 1900.0, 2300.0]), "{:?}: {}", extent(&h, 0), status(&h));
 }
 
-/// A click in {3D} right where family point `p` shows.
+/// A click in {3D} right where object point `p` shows.
 fn click_on(h: &mut Harness<BimApp>, p: [f64; 3]) {
     let at = h.state().object_screen3(p).expect("{3D} drawn");
     click_at(h, at);
@@ -115,24 +115,24 @@ fn offsetting() -> Harness<'static, BimApp> {
 
 #[test]
 fn offset_in_3d_takes_a_plane_or_a_reference_line_toward_the_side_clicked() {
-    use super::object_drag_move::{LINE, family};
+    use super::object_drag_move::{LINE, object};
     // Edge (x 1000), clicked just east of the line it was drawn as: 300 east.
     let mut h = offsetting();
     click_on(&mut h, [1010.0, 600.0, 0.0]);
-    let edge = family(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
+    let edge = object(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
     assert!((edge.start[0] - 1300.0).abs() < 1e-6 && (edge.end[0] - 1300.0).abs() < 1e-6, "{edge:?}: {}", status(&h));
     // The reference line (y 1200), clicked just south of it: 300 south.
     let mut h = offsetting();
     click_on(&mut h, [0.0, 1190.0, 0.0]);
-    let line = family(&h).lines.iter().find(|l| l.guid == g(LINE)).unwrap().clone();
+    let line = object(&h).lines.iter().find(|l| l.guid == g(LINE)).unwrap().clone();
     assert!((line.start[1] - 900.0).abs() < 1e-6 && (line.end[1] - 900.0).abs() < 1e-6, "{line:?}: {}", status(&h));
     // With Copy, a new plane 300 off, Edge where it was.
     let mut h = offsetting();
     super::object_drag_move::ed(&mut h).views.modify_options.offset_copy = true;
-    let planes = family(&h).planes.len();
+    let planes = object(&h).planes.len();
     click_on(&mut h, [1010.0, 600.0, 0.0]);
-    assert_eq!(family(&h).planes.len(), planes + 1, "{}", status(&h));
-    assert!(family(&h).planes.iter().any(|p| (p.start[0] - 1300.0).abs() < 1e-6), "a copy at x 1300");
+    assert_eq!(object(&h).planes.len(), planes + 1, "{}", status(&h));
+    assert!(object(&h).planes.iter().any(|p| (p.start[0] - 1300.0).abs() < 1e-6), "a copy at x 1300");
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn references_in_3d_screenshots() {
             // The ribbon's harness, whose renderer draws.
             let mut h = app(&object_with(""));
             h.set_size(egui::vec2(1400.0, 900.0));
-            h.state_mut().edit_family("Movers");
+            h.state_mut().edit_object("Movers");
             h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
             h.state_mut().light_canvas = light_canvas;
             for _ in 0..4 {
@@ -213,7 +213,7 @@ fn references_in_3d_screenshots() {
             for _ in 0..4 {
                 h.run();
             }
-            if let Some(c) = h.state_mut().active_family_mut().and_then(|f| f.orbit.camera.as_mut()) {
+            if let Some(c) = h.state_mut().active_object_mut().and_then(|f| f.orbit.camera.as_mut()) {
                 c.scale *= 0.5;
             }
             for _ in 0..2 {
@@ -246,7 +246,7 @@ fn references_in_3d_screenshots() {
     }
 }
 
-/// A reference plane of the family's own through `start` and `end`, `up` the other way it runs, put straight into the
+/// A reference plane of the object's own through `start` and `end`, `up` the other way it runs, put straight into the
 /// editor; its GUID.
 fn plane(h: &mut Harness<BimApp>, start: [f64; 3], end: [f64; 3], up: [f64; 3]) -> openarchistudio_core::ids::Guid {
     let guid = openarchistudio_core::ids::Guid::new();
@@ -259,12 +259,12 @@ fn plane(h: &mut Harness<BimApp>, start: [f64; 3], end: [f64; 3], up: [f64; 3]) 
 
 #[test]
 fn offset_in_3d_reads_the_side_beside_a_plane_drawn_up_off_the_work_plane() {
-    use super::object_drag_move::family;
+    use super::object_drag_move::object;
     // A plane x 300 drawn upright, from z 0 to 1600: clicked 10 east of it at z 800, it goes 300 east.
     let mut h = offsetting();
     let g = plane(&mut h, [300.0, -500.0, 0.0], [300.0, -500.0, 1600.0], [0.0, 1.0, 0.0]);
     click_on(&mut h, [310.0, -500.0, 800.0]);
-    let p = family(&h).planes.iter().find(|p| p.guid == g).unwrap().clone();
+    let p = object(&h).planes.iter().find(|p| p.guid == g).unwrap().clone();
     assert!((p.start[0] - 600.0).abs() < 1e-6, "{p:?}: {}", status(&h));
 }
 
@@ -281,13 +281,13 @@ fn a_datum_is_picked_in_3d_as_an_axis_and_offset_refuses_it() {
 
 #[test]
 fn align_in_3d_takes_a_plane_drawn_along_the_normal_and_refuses_one_level_with_the_work_plane() {
-    use super::object_drag_move::family;
+    use super::object_drag_move::object;
     // A plane x 300 drawn upright: Edge (x 1000) aligned onto it.
     let mut h = aligning();
     plane(&mut h, [300.0, -500.0, 0.0], [300.0, -500.0, 1600.0], [0.0, 1.0, 0.0]);
     click_on(&mut h, [310.0, -500.0, 800.0]);
     click_off(&mut h, [1000.0, 600.0, 0.0]);
-    let edge = family(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
+    let edge = object(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
     assert!((edge.start[0] - 300.0).abs() < 1e-6, "{edge:?}: {}", status(&h));
     // A plane level with Ref. Level, 600 over it: no plan sees it edge on.
     let mut h = aligning();
@@ -311,7 +311,7 @@ fn top_onto_a_shelf(work: Option<[[f64; 3]; 3]>) -> (Harness<'static, BimApp>, O
     click_off(&mut h, [0.0, 800.0, 600.0]);
     // Box A's south edge on its top, running along x.
     click_off(&mut h, [300.0, 100.0, 300.0]);
-    let to = serde_json::to_value(&super::object_drag_move::family(&h).forms[0]).unwrap()["to"].clone();
+    let to = serde_json::to_value(&super::object_drag_move::object(&h).forms[0]).unwrap()["to"].clone();
     assert_eq!(to.as_f64(), Some(600.0), "{to}: {}", status(&h));
     let view = super::object_views::editor(&h).views.align_lock_3d.map(|l| l.3);
     if let Some(at) = super::object_views::editor(&h).views.align_lock_3d.map(|l| l.2) {

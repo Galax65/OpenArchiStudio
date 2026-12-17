@@ -4,7 +4,7 @@ An IFC file becomes a project by File > Open, is shown in one by Insert > Link M
 project open by Insert > Import IFC (`insert`, as Insert from File). A whole-file insert brings the library even when no
 new elements come in. It reuses levels of exactly the same name and elevation only when the source level has default settings,
 no viewport on a sheet or primary plan of its own, and a GUID not already here. The file's project information stays behind
-where the project has its own. What `import::ifc` reads of an element's body and look, beside what [families](objects.md) says of the generic components
+where the project has its own. What `import::ifc` reads of an element's body and look, beside what [objects](objects.md) says of the generic components
 it makes and [looking at the result](looking-at-results.md) of checking an import. Each element is measured from its body, so
 how a file builds a body is what decides whether it comes in.
 
@@ -42,7 +42,7 @@ rest that OpenArchiStudio builds:
   radii, disks that do not meet end to end, and a body of several separate bars make no one line: the bar is left out, and
   the import's `skipped` messages say so.
 
-An item builds at most `shapes::MAX_FACES` (a family mesh's `MAX_TRIANGLES`) faces; past them it builds none. A curved face
+An item builds at most `shapes::MAX_FACES` (an object mesh's `MAX_TRIANGLES`) faces; past them it builds none. A curved face
 takes at most `MAX_ROUND` points round it and `MAX_INSIDE` inside. Why an item built nothing, or less than it holds, is
 `Reader::give_up`'s, kept by item (`Reader::unread`): a product left out as having no body says it after `it has no body
 OpenArchiStudio can read: `, and one that came in without part of its body has its own note, `part of its body was left out, …`.
@@ -59,17 +59,17 @@ and the shaft would take a hole out of the roof above it (a dormer's).
 ## Shared shapes
 
 A body an `IfcMappedItem` maps (as Tekla writes every bolt and Revit a type's geometry) is read once in its
-`IfcRepresentationMap`'s frame (`map_frame`), so copies of one shape, moved, turned or lying down, are one type of one family.
+`IfcRepresentationMap`'s frame (`map_frame`), so copies of one shape, moved, turned or lying down, are one type of one object.
 Copies are told apart to a tenth of a millimetre and a thousandth of a degree (`identity`), as Tekla writes copies a few
 hundredths apart; the type keeps the first copy's values exactly. A copy that doesn't stand upright keeps its 3D orientation as
-the component's `tilt` ([families](objects.md)); an upright one gets its turn as `angle`.
+the component's `tilt` ([objects](objects.md)); an upright one gets its turn as `angle`.
 
 Inside a mapped body, a straight extrusion of a circle or a profile of lines and arcs comes in as the form it is
-(`exact_form`): its profile on a plane, from and to, meshed only where it is drawn, as a family drawn by hand is. An arc
-(`IfcTrimmedCurve`) stays an arc, a line with a turn; an arc too small for the family's chords comes in as chords of its own,
+(`exact_form`): its profile on a plane, from and to, meshed only where it is drawn, as an object drawn by hand is. An arc
+(`IfcTrimmedCurve`) stays an arc, a line with a turn; an arc too small for the object's chords comes in as chords of its own,
 and a side under a millimetre joins its neighbours. Forms square to one direction share one reference plane through the
-family's origin, how far along it each stands kept in its from and to, so a family doesn't gather a plane for each copy. Any
-other item (a B-rep, a face set) stays a mesh. A family that is full goes on in `Name (2)` ([families](objects.md)).
+object's origin, how far along it each stands kept in its from and to, so an object doesn't gather a plane for each copy. Any
+other item (a B-rep, a face set) stays a mesh. An object that is full goes on in `Name (2)` ([objects](objects.md)).
 
 On a steel model of 39,739 bolts (#264) this brings every bolt in, against 1,366 before. The 3D view has about 28 times
 the triangles to draw (45 M), building its scene in about 25 s and rotating at about 12 frames a second, as #423 measured
@@ -98,7 +98,7 @@ name alone: a styled item on their bodies doesn't colour them.
 ## Classes
 
 A product comes in as OpenArchiStudio's element where OpenArchiStudio has one with its meaning, and as a generic component that remembers its
-class where it hasn't ([families](objects.md)); a class is never forced into an element of another meaning.
+class where it hasn't ([objects](objects.md)); a class is never forced into an element of another meaning.
 
 - **`IfcMember` as a beam.** A member that frames, its predefined type (else its type object's) a brace, strut, chord, collar,
   purlin, rafter, member or stiffening member, or none, comes in as a beam (`FRAMING`) where it runs along a line as a beam may
@@ -119,7 +119,7 @@ class where it hasn't ([families](objects.md)); a class is never forced into an 
 - **No new categories for mechanical equipment, duct fittings or fire protection terminals.** A category of OpenArchiStudio's goes
   out as one IFC class (`Category::ifc`), and these are many (`IfcPump`, `IfcFan`, `IfcBoiler`, `IfcTank`, `IfcChiller`…;
   `IfcDuctFitting` of its kinds; `IfcFireSuppressionTerminal`'s sprinklers and hydrants): a category would send each back out
-  as one class, where the generic family sends it out as its own class, predefined type and object type. A category of its
+  as one class, where the generic object sends it out as its own class, predefined type and object type. A category of its
   own would also need its place in Visibility/Graphics, Object Styles, the schedules' `OWN` table, the Object Editor's list, the
   discipline tabs, `lenient` and the translations; worth doing when OpenArchiStudio has tools for those systems, not as an import's
   side effect.

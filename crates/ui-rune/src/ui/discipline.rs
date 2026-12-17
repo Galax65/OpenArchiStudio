@@ -11,7 +11,7 @@ use crate::discipline::{Cell, Discipline, Foot, Gesture, Picture};
 use crate::lang::t;
 use crate::paint::{Palette, rgb8};
 
-/// Whose dialog it is: the project's (`App::dialogs`) or the family document's (`ObjectDoc::dialogs`). The widget is the same; what a
+/// Whose dialog it is: the project's (`App::dialogs`) or the object document's (`ObjectDoc::dialogs`). The widget is the same; what a
 /// handler calls on `App` is not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {

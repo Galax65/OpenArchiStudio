@@ -1,7 +1,7 @@
-//! What is selected in a family's plan or elevation moved together by a drag. The planes, reference
+//! What is selected in an object's plan or elevation moved together by a drag. The planes, reference
 //! lines and forms moved are held where the move puts them (each unknown of theirs at where it is drawn plus the shift: a
 //! plane along its normal, a line's start in the axes of what it is drawn on, a form's sketch in its host's axes and its
-//! ends along its normal), those rows first; then every constraint of the family. What the constraints tie to what is moved
+//! ends along its normal), those rows first; then every constraint of the object. What the constraints tie to what is moved
 //! follows it where they let it (a form's line locked to a plane that moves goes with the plane); a constraint that would
 //! have to change to let the move be (a lock, a label, EQ, an Align lock to what stays) holds it, and the move is refused,
 //! naming it. Before the constraints are asked, what can't move at all is refused ([`Stays`]): a datum, a plane that defines
@@ -10,7 +10,7 @@
 
 use super::*;
 
-/// What a move takes along: the family's own reference planes and its reference lines by GUID, its forms by place.
+/// What a move takes along: the object's own reference planes and its reference lines by GUID, its forms by place.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moving {
     pub planes: Vec<Guid>,
@@ -18,7 +18,7 @@ pub struct Moving {
     pub forms: Vec<usize>,
 }
 
-/// What a refusal names: a plane or a reference line by GUID, a form by place; [`Family::said`] says it.
+/// What a refusal names: a plane or a reference line by GUID, a form by place; [`ObjectDefinition::said`] says it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Named {
     Plane(Guid),
@@ -64,7 +64,7 @@ impl Moving {
         self.planes.is_empty() && self.lines.is_empty() && self.forms.is_empty()
     }
 
-    /// How far what `host` names goes when everything moved goes by `d` (the family's axes): a plane moved along its normal
+    /// How far what `host` names goes when everything moved goes by `d` (the object's axes): a plane moved along its normal
     /// (its trace sliding along itself moves nothing drawn on it), a reference line moved by all of `d`, one drawn on what
     /// moves with it; else nowhere.
     pub fn host_shift(&self, f: &ObjectDefinition, host: &PlaneRef, d: P3) -> P3 {
@@ -162,7 +162,7 @@ impl ObjectDefinition {
         }
     }
 
-    /// What `moving` takes along moved by `d` (the family's axes, mm) for `values`: the edits that do it, what the
+    /// What `moving` takes along moved by `d` (the object's axes, mm) for `values`: the edits that do it, what the
     /// constraints tie to it following; or why not. Worked out from where the type has them, as a drag of a plane is.
     pub fn move_by(&self, values: &BTreeMap<String, Val>, moving: &Moving, d: P3) -> Result<Vec<Edit>, MoveRefused> {
         if !d.iter().all(|v| v.is_finite() && v.abs() <= MAX_COORD) {

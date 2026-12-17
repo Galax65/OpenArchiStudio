@@ -18,14 +18,14 @@ use crate::{BimApp, Sheet, Status};
 pub(crate) struct DisplayDialog {
     pub(crate) options: DisplayOptions,
     error: Option<String>,
-    /// Opened on a family document's {3D}: OK and Apply hand the options back to it rather than run a command.
-    family: Option<crate::editor::tabs::DocId>,
+    /// Opened on an object document's {3D}: OK and Apply hand the options back to it rather than run a command.
+    object: Option<crate::editor::tabs::DocId>,
 }
 
 impl DisplayDialog {
-    /// The dialog on family document `doc`'s {3D}, its options `options`.
-    pub(crate) fn for_family(options: DisplayOptions, doc: crate::editor::tabs::DocId) -> DisplayDialog {
-        DisplayDialog { options, error: None, family: Some(doc) }
+    /// The dialog on object document `doc`'s {3D}, its options `options`.
+    pub(crate) fn for_object(options: DisplayOptions, doc: crate::editor::tabs::DocId) -> DisplayDialog {
+        DisplayDialog { options, error: None, object: Some(doc) }
     }
 }
 
@@ -47,7 +47,7 @@ impl BimApp {
     /// Graphic Display Options (GD) for the 3D view; in another view, says they are the 3D view's.
     pub(crate) fn open_display(&mut self) {
         if self.sheet == Sheet::View3D {
-            self.display_dialog = Some(DisplayDialog { options: self.display_now(), error: None, family: None });
+            self.display_dialog = Some(DisplayDialog { options: self.display_now(), error: None, object: None });
         } else {
             let text = t("graphic display options are for the 3D view: open it from the Project Browser");
             self.status = Status { text: text.into(), error: true };
@@ -56,8 +56,8 @@ impl BimApp {
 
     pub(crate) fn display_window(&mut self, ctx: &Context) {
         // Hidden Line and Wireframe draw their edges whatever the view says, as Revit's do.
-        let family = self.display_dialog.as_ref().and_then(|d| d.family);
-        let style = match family.and_then(|doc| self.object_of(doc)) {
+        let object = self.display_dialog.as_ref().and_then(|d| d.object);
+        let style = match object.and_then(|doc| self.object_of(doc)) {
             Some(ed) => ed.views.kept.graphics_of(None).style,
             None => self.graphics_shown().style,
         };
@@ -114,8 +114,8 @@ impl BimApp {
     /// view has it now. A refusal is said in the dialog.
     fn apply_display(&mut self) -> bool {
         let Some(o) = self.display_dialog.as_ref().map(|d| d.options) else { return false };
-        // A family document's {3D}: its options for the session.
-        if let Some(doc) = self.display_dialog.as_ref().and_then(|d| d.family) {
+        // An object document's {3D}: its options for the session.
+        if let Some(doc) = self.display_dialog.as_ref().and_then(|d| d.object) {
             self.object_display_done(doc, o);
             return true;
         }

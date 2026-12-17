@@ -2,7 +2,7 @@
 //! and the two compared.
 //!
 //! [`describe`] writes a model's levels, walls, floors, shafts, doors, windows and rooms as plain numbers (millimetres,
-//! GUIDs): what `tools/revit-crosscheck/crosscheck.py` builds the same model from in Revit, with Revit's own system families
+//! GUIDs): what `tools/revit-crosscheck/crosscheck.py` builds the same model from in Revit, with Revit's own system objects
 //! and nothing of Autodesk's copied here. The script writes what Revit reports of it, one row a quantity
 //! (`kind,id,quantity,value`: the element's id, which the same commands give again, where its GUID is new each time), and
 //! [`compare`] holds that against [`ours`], the same quantities as this model works them

@@ -1,6 +1,6 @@
 //! Revit's zoom commands, for any view whatever its camera: Zoom In Region (the rectangle dragged fitted to the view), Zoom Out
 //! (2x) about the view's middle, and Previous Pan/Zoom, a short history of what the commands left. A 3D view's camera is the
-//! core's `view3d::Camera`; a 2D view's is the scale and middle of a `render::View`. The family document's views use them
+//! core's `view3d::Camera`; a 2D view's is the scale and middle of a `render::View`. The object document's views use them
 //! (`editor::zoom`).
 use egui::{CursorIcon, Id, Pos2, Rect, Response, Sense, Ui};
 use openarchistudio_core::geom::P2;

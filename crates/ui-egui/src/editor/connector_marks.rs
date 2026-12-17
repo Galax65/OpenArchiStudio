@@ -1,8 +1,8 @@
-//! A family's connectors in its views, as Revit's family editor shows them: a small symbol where each is (a circle for a pipe's,
+//! An object's connectors in its views, as Revit's object editor shows them: a small symbol where each is (a circle for a pipe's,
 //! a square for a power, switch or data connector's, an earthing mark for an earthing one's) and an arrow the way it faces, in
 //! {3D}, its plans and its elevations, lit when selected or under the pointer, and picked by a click.
 //!
-//! An overlay over the view's picture, drawn and picked through `project`: a point of the family's axes to where it shows on
+//! An overlay over the view's picture, drawn and picked through `project`: a point of the object's axes to where it shows on
 //! screen (none, behind the eye). The symbols keep their size on screen whatever the zoom, so a view hands over its camera and
 //! nothing else, and the {3D} preview or the project's 3D view can draw them alike.
 
@@ -12,7 +12,7 @@ use openarchistudio_core::object::ConnectorKind;
 use super::ObjectEditor;
 
 /// A connector where the type previewed puts it: its place in the list, its kind, where it is and which way it faces, in the
-/// family's axes.
+/// object's axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Mark {
     pub(crate) index: usize,
@@ -31,12 +31,12 @@ pub(crate) const REACH: f32 = 11.0;
 /// on a light canvas and a dark one alike.
 const INK: Color32 = Color32::from_rgb(196, 98, 16);
 
-/// A point of the family's axes to where it shows on screen; none, behind the eye.
+/// A point of the object's axes to where it shows on screen; none, behind the eye.
 pub(crate) type Project<'a> = &'a dyn Fn([f64; 3]) -> Option<Pos2>;
 
 impl ObjectEditor {
     /// The connectors that have a place, where the type previewed (and its instance values) puts them; none in an adaptive
-    /// family's views, or while the family doesn't work out.
+    /// object's views, or while the object doesn't work out.
     pub(crate) fn connector_marks(&self) -> Vec<Mark> {
         if self.adaptive.is_some() || self.connectors.is_empty() {
             return Vec::new();

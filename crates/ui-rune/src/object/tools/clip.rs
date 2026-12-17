@@ -1,6 +1,6 @@
-//! The Clipboard panel of a family document (slice 6, egui's `editor/clipboard.rs` without the sketch's half): Copy to Clipboard (Ctrl+C),
+//! The Clipboard panel of an object document (slice 6, egui's `editor/clipboard.rs` without the sketch's half): Copy to Clipboard (Ctrl+C),
 //! Cut to Clipboard (Ctrl+X) and Paste (Ctrl+V). What is copied, kept and refused is the core's (`object::clipboard`): the copies are held as
-//! a family of their own with new GUIDs at each paste, the constraints among them kept and those to what was left behind dropped. This is
+//! an object of their own with new GUIDs at each paste, the constraints among them kept and those to what was left behind dropped. This is
 //! the part with no window: what a copy holds (`Held`), its text on the system clipboard, what a paste would put (`preview`) and where the
 //! middle of the copies is in a view (`centre`), which a paste following the pointer is put by.
 
@@ -16,11 +16,11 @@ use super::edit::{copy_said, copying_of};
 use crate::lang::t;
 use crate::object::select::Picked;
 
-/// What the clipboard holds: the family it was copied in, the GUID of the copy (which its text on the system clipboard carries, so this
+/// What the clipboard holds: the object it was copied in, the GUID of the copy (which its text on the system clipboard carries, so this
 /// window knows its own copy), and the copy.
 #[derive(Clone, Debug)]
 pub struct Held {
-    pub family: String,
+    pub object: String,
     pub copy: Guid,
     pub clip: Clip,
 }
@@ -28,7 +28,7 @@ pub struct Held {
 impl Held {
     /// Its text on the system clipboard.
     pub fn text(&self) -> Result<String, String> {
-        core_clip::text(&Source { family: self.family.clone(), copy: self.copy }, Copied::Elements(&self.clip))
+        core_clip::text(&Source { object: self.object.clone(), copy: self.copy }, Copied::Elements(&self.clip))
     }
 }
 
@@ -47,30 +47,30 @@ pub fn take(f: &ObjectDefinition, items: &[Picked]) -> Result<Clip, String> {
     Ok(clip)
 }
 
-/// Why a paste of `held` cannot be made in family `name` now, if it cannot: nothing copied, or copied in another family (a copy names the
-/// planes, parameters and nested families of the family it came from, so pasting into another is refused).
+/// Why a paste of `held` cannot be made in object `name` now, if it cannot: nothing copied, or copied in another object (a copy names the
+/// planes, parameters and nested objects of the object it came from, so pasting into another is refused).
 pub fn blocked(held: Option<&Held>, name: &str) -> Option<String> {
     let Some(held) = held else { return Some(t("Nothing has been copied to the clipboard.").to_string()) };
-    (held.family != name).then(|| crate::lang::tf("Paste in {}. Copying between objects is unavailable.", &[&held.family]))
+    (held.object != name).then(|| crate::lang::tf("Paste in {}. Copying between objects is unavailable.", &[&held.object]))
 }
 
-/// Whether `text` from the system clipboard is a family's copy made in another window (not `held`'s): what a paste refuses, naming the
-/// family. None when it is this window's own copy, or no family's at all (this window's copy is pasted then).
+/// Whether `text` from the system clipboard is an object's copy made in another window (not `held`'s): what a paste refuses, naming the
+/// object. None when it is this window's own copy, or no object's at all (this window's copy is pasted then).
 pub fn foreign(text: &str, held: Option<&Held>) -> Option<String> {
     if openarchistudio_core::clipboard::is_clipboard(text) {
         return Some(t("Paste these elements in the project tab or copy from the object again.").to_string());
     }
-    if !core_clip::is_family_clipboard(text) {
+    if !core_clip::is_object_clipboard(text) {
         return None;
     }
     match core_clip::source(text) {
         Ok(s) if Some(s.copy) == held.map(|h| h.copy) => None,
-        Ok(s) => Some(crate::lang::tf("Paste in the original window for {}. Copying between objects is unavailable.", &[&s.family])),
+        Ok(s) => Some(crate::lang::tf("Paste in the original window for {}. Copying between objects is unavailable.", &[&s.object])),
         Err(why) => Some(why),
     }
 }
 
-/// The copies a paste would make where they were copied, and the family with them: what its preview is drawn from.
+/// The copies a paste would make where they were copied, and the object with them: what its preview is drawn from.
 fn preview(f: &ObjectDefinition, clip: &Clip) -> Option<(ObjectDefinition, Vec<Picked>)> {
     let c = f.paste(clip).ok()?;
     let mut g = f.clone();

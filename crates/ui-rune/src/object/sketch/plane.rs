@@ -124,8 +124,8 @@ impl FormSketch {
 
     /// The frame part `p` is drawn on: the host's; a Blend's top's, at its Second End; a sweep's profile plane, square to its path where
     /// it is shown. None where it has no plane yet (a profile of a path that does not chain).
-    pub fn part_frame(&self, family: &ObjectDefinition, values: &BTreeMap<String, Val>, p: Part) -> Option<Frame> {
-        let host = family.frame(&self.host).ok()?;
+    pub fn part_frame(&self, object: &ObjectDefinition, values: &BTreeMap<String, Val>, p: Part) -> Option<Frame> {
+        let host = object.frame(&self.host).ok()?;
         match p {
             Part::Main => Some(host),
             Part::Top => {
@@ -148,18 +148,18 @@ impl FormSketch {
     }
 
     /// The frame of the plane being sketched on.
-    pub fn frame(&self, family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Option<Frame> {
-        self.part_frame(family, values, self.part)
+    pub fn frame(&self, object: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Option<Frame> {
+        self.part_frame(object, values, self.part)
     }
 
     /// The lines of the parts not on screen, each as polylines on its own plane: drawn grey under the one being sketched.
-    pub fn other_parts(&self, family: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Vec<(Frame, Vec<Vec<P2>>)> {
+    pub fn other_parts(&self, object: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Vec<(Frame, Vec<Vec<P2>>)> {
         let mut out = Vec::new();
         for p in Part::ALL {
             if p == self.part || self.parts[p as usize].is_empty() {
                 continue;
             }
-            if let Some(f) = self.part_frame(family, values, p) {
+            if let Some(f) = self.part_frame(object, values, p) {
                 out.push((f, self.parts[p as usize].iter().map(|l| l.curve.points()).collect()));
             }
         }

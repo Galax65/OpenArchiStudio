@@ -1,7 +1,7 @@
 //! More of the Modify tools in {3D}: Copy's Multiple, planes and lines, a solid and a void together, views that see the work
 //! plane edge on or graze it, an upright work plane, a nested instance, and a drag that turns the view.
 
-use super::object_drag_move::{EDGE, LINE, ed, family, g, object_with, pick, points, status};
+use super::object_drag_move::{EDGE, LINE, ed, g, object, object_with, pick, points, status};
 use super::object_selection::command;
 use super::object_views::{editor, open, view};
 use super::*;
@@ -41,7 +41,7 @@ fn num(e: &Expr) -> f64 {
 fn copy_multiple_in_3d_copies_at_each_click() {
     let mut h = in_3d_of(&object_with(""));
     pick(&mut h, &[Picked::Form(0)]);
-    let n = family(&h).forms.len();
+    let n = object(&h).forms.len();
     command(&mut h, "Copy");
     ed(&mut h).views.modify_options.multiple = true;
     click3(&mut h, [0.0, 0.0, 0.0]);
@@ -54,7 +54,7 @@ fn copy_multiple_in_3d_copies_at_each_click() {
     for _ in 0..3 {
         h.run();
     }
-    assert_eq!(family(&h).forms.len(), n + 2, "Multiple: a second copy from the third click");
+    assert_eq!(object(&h).forms.len(), n + 2, "Multiple: a second copy from the third click");
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn rotate_in_3d_turns_a_plane_alone() {
     // (East of the plane the clicks fell off the pane: from west of its middle, turned towards the south-west.)
     click3(&mut h, [400.0, 0.0, 0.0]);
     click3(&mut h, [400.0, -300.0, 0.0]);
-    let p = family(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
+    let p = object(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
     assert!((p.start[0] - 1000.0).abs() > 1.0 || (p.end[0] - 1000.0).abs() > 1.0, "the plane turned: {}", status(&h));
 }
 
@@ -80,7 +80,7 @@ fn a_plane_and_a_line_move_in_3d() {
     command(&mut h, "Move");
     click3(&mut h, [0.0, 0.0, 0.0]);
     click3(&mut h, [300.0, 100.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     let p = f.planes.iter().find(|p| p.guid == g(EDGE)).unwrap();
     let l = f.lines.iter().find(|l| l.guid == g(LINE)).unwrap();
     assert!((p.start[0] - 1300.0).abs() < 2.0, "plane x");
@@ -94,7 +94,7 @@ fn a_solid_and_a_void_move_together_in_3d() {
         r#""to": 300}, {"void": true, "sketch": [{"start": [200, 200], "end": [400, 200]}, {"start": [400, 200], "end": [400, 400]}, {"start": [400, 400], "end": [200, 400]}, {"start": [200, 400], "end": [200, 200]}], "from": -10, "to": 310}], "dimensions""#,
     );
     let mut h = in_3d_of(&script);
-    assert_eq!(family(&h).forms.len(), 3);
+    assert_eq!(object(&h).forms.len(), 3);
     pick(&mut h, &[Picked::Form(0), Picked::Form(2)]);
     for _ in 0..3 {
         h.run();
@@ -165,7 +165,7 @@ fn rotate_on_an_upright_plane_refuses_to_take_a_form_off_its_level() {
     let mut h = in_3d_of(&object_with(""));
     ed(&mut h).views.set_work_plane(openarchistudio_core::object::PlaneRef::Plane(g(FRONT_BACK)));
     pick(&mut h, &[Picked::Form(0)]);
-    let before = serde_json::to_value(&family(&h).forms[0]).unwrap();
+    let before = serde_json::to_value(&object(&h).forms[0]).unwrap();
     command(&mut h, "Rotate");
     for _ in 0..2 {
         h.run();
@@ -175,7 +175,7 @@ fn rotate_on_an_upright_plane_refuses_to_take_a_form_off_its_level() {
     click3(&mut h, [700.0, 0.0, 150.0]);
     click3(&mut h, [300.0, 0.0, 550.0]);
     // A turn about the upright plane's normal would take the box off Ref. Level, which stays: refused, saying so.
-    let after = serde_json::to_value(&family(&h).forms[0]).unwrap();
+    let after = serde_json::to_value(&object(&h).forms[0]).unwrap();
     assert_eq!(before, after);
     assert!(status(&h).contains("Ref. Level") && status(&h).contains("datum"), "{}", status(&h));
 }
@@ -194,7 +194,7 @@ fn a_nested_instance_moves_in_3d() {
     )
     .unwrap();
     let doc = h.state().active_doc().unwrap();
-    h.state_mut().nest_family_file(doc, &path);
+    h.state_mut().nest_object_file(doc, &path);
     h.run();
     ed(&mut h).component_tool();
     h.run();
@@ -209,11 +209,11 @@ fn a_nested_instance_moves_in_3d() {
         h.run();
     }
     pick(&mut h, &[Picked::Nested(0)]);
-    let at = family(&h).nested_instances[0].at.clone();
+    let at = object(&h).nested_instances[0].at.clone();
     command(&mut h, "Move");
     click3(&mut h, [0.0, 0.0, 0.0]);
     click3(&mut h, [300.0, 0.0, 0.0]);
-    let now = family(&h).nested_instances[0].at.clone();
+    let now = object(&h).nested_instances[0].at.clone();
     assert!((num(&now[0]) - num(&at[0]) - 300.0).abs() < 2.0);
 }
 
@@ -256,7 +256,7 @@ fn modify_in_3d_on_an_upright_plane_screenshots() {
     ] {
         let mut h = app(&object_with(""));
         h.set_size(vec2(1400.0, 900.0));
-        h.state_mut().edit_family("Movers");
+        h.state_mut().edit_object("Movers");
         h.ctx.set_theme(egui::ThemePreference::Light);
         for _ in 0..4 {
             h.run();

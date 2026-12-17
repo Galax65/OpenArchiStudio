@@ -1,6 +1,6 @@
-//! Slice 5: the document's dialogs, drawn. A dialog is a `Discipline` (`family/dialogs/`) held by the document, and the one widget that draws
-//! the project's discipline dialogs draws it too (`ui/discipline.rs`, through `Route::Family`); this file mounts the one that is open over
-//! the window. The buttons that open them (each is one method of `App`, `open_family_dialog`) are the ribbon's (`panel/tabs.rs`).
+//! Slice 5: the document's dialogs, drawn. A dialog is a `Discipline` (`object/dialogs/`) held by the document, and the one widget that draws
+//! the project's discipline dialogs draws it too (`ui/discipline.rs`, through `Route::Object`); this file mounts the one that is open over
+//! the window. The buttons that open them (each is one method of `App`, `open_object_dialog`) are the ribbon's (`panel/tabs.rs`).
 
 use rune::{El, text};
 use rune_kit::Kit;
@@ -15,7 +15,7 @@ pub fn layers(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     crate::ui::dialog::layers(s, k, layer);
     if let Some(note) = s.object_manage_note() {
-        layer.push(text(note).key("family-manage-note").font(k.ty.caption()).color(k.c.text_muted).inert().pin(
+        layer.push(text(note).key("object-manage-note").font(k.ty.caption()).color(k.c.text_muted).inert().pin(
             Some(16.0),
             Some(8.0),
             None,

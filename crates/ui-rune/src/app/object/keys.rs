@@ -1,5 +1,5 @@
-//! The family document's own keys, while it is the window's: Ctrl+Z and Ctrl+Y or Ctrl+Shift+Z undo and redo its own history (never the
-//! project's), Delete deletes what is selected, Escape gives up what is in hand (`family_escape`), then lets the selection go. A plain letter
+//! The object document's own keys, while it is the window's: Ctrl+Z and Ctrl+Y or Ctrl+Shift+Z undo and redo its own history (never the
+//! project's), Delete deletes what is selected, Escape gives up what is in hand (`object_escape`), then lets the selection go. A plain letter
 //! is a shortcut's (`scene.rs`: HH, HC, HI, IC, HR and ZF are slice 3's, RP, CM, ME, MV, CO, RO, RE, OF, MM and DM slice 6's, AL and DI slice
 //! 7's). With a question or a dialog open the keys are its: Escape says no, and a letter is never a shortcut's. Ctrl+S needs the window's
 //! file dialog, so it is `ui/object/window.rs`'s.
@@ -64,7 +64,7 @@ impl App {
         }
     }
 
-    /// A key while a family document is the window's: true when it was taken.
+    /// A key while an object document is the window's: true when it was taken.
     pub fn object_key(&mut self, key: &KeyEvent) -> bool {
         if self.objects.asking.is_some() || self.objects.closing.is_some() {
             if matches!(key.key, Key::Escape) {
@@ -89,7 +89,7 @@ impl App {
             }
             return false;
         }
-        // Associate Family Parameter (a row's "=") is open: Escape says no, the rest goes on to the box that has the focus.
+        // Associate Object Parameter (a row's "=") is open: Escape says no, the rest goes on to the box that has the focus.
         if self.object_assoc_active() {
             if matches!(key.key, Key::Escape) {
                 self.object_assoc_cancel();
@@ -107,8 +107,8 @@ impl App {
             }
             return false;
         }
-        // The modelling view of an adaptive family ends a chain, puts a tool down and deletes what it has selected (slice 9). A sketch is
-        // never open there (an adaptive family has no forms to sketch), so slice 8's early returns in Undo, Redo, Delete and Escape
+        // The modelling view of an adaptive object ends a chain, puts a tool down and deletes what it has selected (slice 9). A sketch is
+        // never open there (an adaptive object has no forms to sketch), so slice 8's early returns in Undo, Redo, Delete and Escape
         // come to the same.
         if self.adaptive_key(key) {
             return true;
@@ -127,7 +127,7 @@ impl App {
             // A letter or digit typed plainly, with no key held but Shift, is a shortcut's (HH, HC, HI, IC, HR, ZF).
             (Key::Text(text), false, _) if !key.mods.alt && !key.mods.ctrl && !key.mods.logo => {
                 return match (text.chars().next(), text.chars().count()) {
-                    (Some(c), 1) => self.family_type(c),
+                    (Some(c), 1) => self.object_type(c),
                     _ => false,
                 };
             }

@@ -1,4 +1,4 @@
-//! Modelling an adaptive family as in Revit's family editor: reference points placed on a work plane or hosted on a line, made
+//! Modelling an adaptive object as in Revit's object editor: reference points placed on a work plane or hosted on a line, made
 //! adaptive in the order they are made so, lines drawn through points, forms made from profiles, points moved, elements
 //! deleted with what depends on them, and what the pointer is over in a picture of the evaluation. Each edit changes the
 //! canonical [`Definition`]; nothing here keeps state of its own.
@@ -128,9 +128,9 @@ impl Evaluation {
     }
 
     /// The work plane under the pointer, for Placement Plane's Pick: of each point's three planes (squares `half` mm from it
-    /// each way), the one nearest the eye where the pointer's ray meets it; with none under it, of the family's planes that
+    /// each way), the one nearest the eye where the pointer's ray meets it; with none under it, of the object's planes that
     /// Placement Plane lists (`planes`: the datums, its named planes, its reference lines' faces; as far as box `room`
-    /// reaches), the nearest. A point's planes come first, as in Revit: the family's fill the room, so one in front of a
+    /// reaches), the nearest. A point's planes come first, as in Revit: the object's fill the room, so one in front of a
     /// point would hide them. `hit` gives where the ray meets the plane through a point square to a direction, `depth` how
     /// near the eye a point is (larger is nearer).
     pub fn pick_plane(
@@ -232,7 +232,7 @@ impl Definition {
         id
     }
 
-    /// A reference point at `at`, its axes the family's (Revit's Point Element on Ref. Level, its default work plane, for a
+    /// A reference point at `at`, its axes the object's (Revit's Point Element on Ref. Level, its default work plane, for a
     /// point at height 0); its id.
     pub fn add_point(&mut self, at: P3) -> String {
         let plane = (at[2] == 0.).then_some(PlaneRef::Plane(REF_LEVEL));
@@ -241,7 +241,7 @@ impl Definition {
     }
 
     /// A reference point drawn on work plane `plane` where `at` falls square onto it, as `evaluation` has the points and
-    /// `planes` the family's planes: on one of the family's planes, with its axes; on a point's plane, hosted on it (so it
+    /// `planes` the object's planes: on one of the object's planes, with its axes; on a point's plane, hosted on it (so it
     /// follows that point), at an offset in it. Its id.
     pub fn add_point_on(&mut self, plane: &WorkPlane, at: P3, evaluation: &Evaluation, planes: Planes) -> Result<String, String> {
         if !at.iter().all(|v| v.is_finite() && v.abs() <= 1e9) {
@@ -596,12 +596,12 @@ impl Definition {
     /// placement point, numbered next. The copies' ids, in the order of the originals.
     pub fn copy_elements(&mut self, ids: &[String], by: P3, evaluation: &Evaluation) -> Result<Vec<String>, String> {
         if self.nodes.len() + ids.len() > super::MAX_NODES {
-            return Err(format!("Adaptive family exceeds {} nodes", super::MAX_NODES));
+            return Err(format!("Adaptive object exceeds {} nodes", super::MAX_NODES));
         }
         let taken = self.closure(ids);
         let originals: Vec<Node> = self.nodes.iter().filter(|n| taken.contains(&n.id)).cloned().collect();
         if self.nodes.len() + originals.len() > super::MAX_NODES {
-            return Err(format!("Adaptive family exceeds {} nodes", super::MAX_NODES));
+            return Err(format!("Adaptive object exceeds {} nodes", super::MAX_NODES));
         }
         // New ids first, so references between the copies point at the copies.
         let mut names = std::collections::BTreeMap::new();

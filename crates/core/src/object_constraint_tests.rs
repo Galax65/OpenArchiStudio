@@ -1,4 +1,4 @@
-//! F7a: a family's dimensions, labels, locks, EQ and Align's locks, solved as a type is flexed (`family/constraints.rs`).
+//! F7a: an object's dimensions, labels, locks, EQ and Align's locks, solved as a type is flexed (`object/constraints.rs`).
 
 use std::collections::BTreeMap;
 
@@ -237,7 +237,7 @@ fn a_reload_with_a_dimension_measuring_to_nothing_is_refused_unless_told_to_dele
     let p = json!({"definition": incoming, "name": name, "overwrite": "version"});
     let e = s.execute("object", &p).unwrap_err();
     assert!(e.contains(crate::object::constraints::INVALID_DIMENSIONS) && e.contains("dimension 5, 8"), "{e}");
-    assert!(s.model.objects["Box"].planes.iter().any(|q| q.guid == g(TOP)), "the project's family as it was");
+    assert!(s.model.objects["Box"].planes.iter().any(|q| q.guid == g(TOP)), "the project's object as it was");
     let mut p = p;
     p["invalid_dimensions"] = json!("delete");
     let r = run(&mut s, "object", p);
@@ -283,7 +283,7 @@ fn dragging_a_plane_changes_its_label_or_is_refused_where_the_constraints_hold_i
     let edits = f.drag_plane(&v, g(RIGHT), 400.0).unwrap();
     assert!(edits.contains(&Edit::Parameter("Width".into(), 800.0)), "{edits:?}");
     assert!(edits.iter().any(|e| matches!(e, Edit::Plane(p, x) if *p == g(LEFT) && (x + 400.0).abs() < 1e-9)), "{edits:?}");
-    // Locked (Family Types' Lock), Width can't change: the drag is refused, saying what holds it.
+    // Locked (Object Types' Lock), Width can't change: the drag is refused, saying what holds it.
     let mut locked = f.clone();
     locked.dimensions[0].locked = vec![crate::model::Lock { segment: 0, length: 600.0 }];
     let e = locked.drag_plane(&v, g(RIGHT), 400.0).unwrap_err();
@@ -473,7 +473,7 @@ fn a_copy_gives_new_guids_and_takes_the_constraints_among_what_it_copies() {
     assert_eq!(locks.len(), 2);
     assert!(locks.iter().all(|d| d.refs.iter().all(|r| !r.names(g(BAR)) && !r.names(g(LEFT)) && !r.names(g(RIGHT)))), "{locks:?}");
     assert!(c.selected.is_empty(), "none was selected");
-    // Added and moved together, the family solves: the copy's Width holds the copies' planes.
+    // Added and moved together, the object solves: the copy's Width holds the copies' planes.
     let mut with = f.clone();
     let n = with.forms.len();
     with.planes.extend(c.planes.iter().cloned());
@@ -553,7 +553,7 @@ fn a_file_with_two_dimensions_reporting_one_parameter_still_opens_and_warns() {
     assert_eq!((twice.len(), twice[0].0.as_str(), twice[0].1.last()), (1, "Span", Some(&(n - 1))), "{twice:?}");
     let vals = f.values("Large", &BTreeMap::new()).unwrap();
     assert_eq!(vals["Span"], crate::object::Val::Number(800.0), "it reads the last: Depth");
-    // The family's file loads into another project, and says what it reads.
+    // The object's file loads into another project, and says what it reads.
     let mut fam = v["objects"]["Box"].clone();
     fam["name"] = json!("Box");
     fam["oas"] = json!(openarchistudio_oas::VERSION);

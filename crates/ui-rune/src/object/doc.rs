@@ -1,4 +1,4 @@
-//! A family document: a draft of one family in a `Session` of its own (as egui's `scratch` is, seeded with the project's materials and
+//! An object document: a draft of one object in a `Session` of its own (as egui's `scratch` is, seeded with the project's materials and
 //! pictures), never the project's. Every edit is a `object` command on that session, so its history is the session's undo and what a
 //! command refuses leaves the draft as it was; Save is `object {save}`, opening is `object {path}` or `{definition}`, and Load into
 //! Project is `object {definition, overwrite}` on the project's session (`load_params`). Rune's fields commit on Enter, so no
@@ -22,9 +22,9 @@ pub struct ObjectDoc {
     pub id: DocId,
     /// The file it was opened from or last saved to: Save writes to it without asking.
     pub path: Option<PathBuf>,
-    /// The name of the project's family it was opened from (Edit Family); none for a new one or one opened from a file.
+    /// The name of the project's object it was opened from (Edit Object); none for a new one or one opened from a file.
     pub original: Option<String>,
-    /// What is selected: forms and symbols by their place in the family's lists, planes, lines and dimensions by their GUID (the core's
+    /// What is selected: forms and symbols by their place in the object's lists, planes, lines and dimensions by their GUID (the core's
     /// `Picked`).
     pub selection: Selection,
     scratch: Session,
@@ -43,13 +43,13 @@ pub struct ObjectDoc {
     pub adaptive: adaptive::Adaptive,
 }
 
-/// A session of its own with the project's materials and pictures (what a family's forms are made of), and the family `load` brings in.
-/// Its history starts there, so Undo never takes the family itself away.
+/// A session of its own with the project's materials and pictures (what an object's forms are made of), and the object `load` brings in.
+/// Its history starts there, so Undo never takes the object itself away.
 fn draft(base: &Model, load: &Value) -> Result<Session, String> {
     let mut s = Session::new();
     {
         let m = s.model_mut();
-        // A new session starts with the starter families: the draft holds one family, the one that is edited.
+        // A new session starts with the starter objects: the draft holds one object, the one that is edited.
         m.objects = Default::default();
         m.materials = base.materials.clone();
         m.images = base.images.clone();
@@ -83,28 +83,28 @@ impl ObjectDoc {
         }
     }
 
-    /// Edit Family: the project's family `name` as it is defined, in a draft of its own.
+    /// Edit Object: the project's object `name` as it is defined, in a draft of its own.
     pub fn from_project(id: DocId, base: &Model, name: &str) -> Result<ObjectDoc, String> {
-        let family = base.objects.get(name).ok_or_else(|| crate::lang::tf("The project has no object named {}", &[name]))?;
-        let definition = serde_json::to_value(family).map_err(|e| e.to_string())?;
+        let object = base.objects.get(name).ok_or_else(|| crate::lang::tf("The project has no object named {}", &[name]))?;
+        let definition = serde_json::to_value(object).map_err(|e| e.to_string())?;
         let session = draft(base, &json!({"name": name, "definition": definition}))?;
         Ok(ObjectDoc::new(id, session, None, Some(name.to_string())))
     }
 
-    /// New Family: a blank one of `category` named `name`, as egui's editor starts one.
+    /// New Object: a blank one of `category` named `name`, as egui's editor starts one.
     pub fn blank(id: DocId, base: &Model, category: Category, name: &str) -> Result<ObjectDoc, String> {
         let session = draft(base, &json!({"name": name, "definition": blank_definition(category)?}))?;
         Ok(ObjectDoc::new(id, session, None, None))
     }
 
-    /// Open Family: the family in the file at `path` (OpenArchiStudio's own JSON, as Load Family reads it), the project left as it is. A file
-    /// that is not a family says why.
+    /// Open Object: the object in the file at `path` (OpenArchiStudio's own JSON, as Load Object reads it), the project left as it is. A file
+    /// that is not an object says why.
     pub fn from_file(id: DocId, base: &Model, path: &Path) -> Result<ObjectDoc, String> {
         let session = draft(base, &json!({"path": path.to_string_lossy()}))?;
         Ok(ObjectDoc::new(id, session, Some(path.to_path_buf()), None))
     }
 
-    /// The family's name in the draft.
+    /// The object's name in the draft.
     pub fn name(&self) -> String {
         self.scratch.model.objects.keys().next().cloned().unwrap_or_default()
     }
@@ -129,18 +129,18 @@ impl ObjectDoc {
         &self.scratch.model
     }
 
-    /// A change to the family: a patch of the `object` command (`form`, `symbol`, `ref_plane`, `parameter`, `rename` and the rest), the
-    /// family's own name added. A refusal changes nothing; a change is one step of the document's history.
+    /// A change to the object: a patch of the `object` command (`form`, `symbol`, `ref_plane`, `parameter`, `rename` and the rest), the
+    /// object's own name added. A refusal changes nothing; a change is one step of the document's history.
     pub fn edit(&mut self, mut patch: Value) -> Result<Value, String> {
         let name = self.name();
-        let Some(fields) = patch.as_object_mut() else { return Err("a change to a family is an object".to_string()) };
+        let Some(fields) = patch.as_object_mut() else { return Err("a change to an object is an object".to_string()) };
         fields.insert("name".into(), json!(name));
         let reply = self.scratch.execute("object", &patch)?;
         self.tidy();
         Ok(reply)
     }
 
-    /// A command of the core run on the draft's session as it is given (`edit_work_plane` and the like, which name the family themselves,
+    /// A command of the core run on the draft's session as it is given (`edit_work_plane` and the like, which name the object themselves,
     /// and the history's `undo` a dialog takes back what it did with). A refusal changes nothing.
     pub fn run(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         let reply = self.scratch.execute(command, params)?;
@@ -165,7 +165,7 @@ impl ObjectDoc {
     /// What is selected still exists: a part that an edit, an undo or a redo took away drops out.
     fn tidy(&mut self) {
         match self.scratch.model.objects.values().next() {
-            Some(family) => self.selection.prune(family),
+            Some(object) => self.selection.prune(object),
             None => self.selection.clear(),
         }
     }
@@ -183,7 +183,7 @@ impl ObjectDoc {
                 Picked::Plane(g) => planes.push(g),
                 Picked::Line(g) => lines.push(g),
                 Picked::Dimension(g) => dimensions.push(g),
-                // A part with no GUID yet (made since the family was loaded) is named by its place: the core takes either.
+                // A part with no GUID yet (made since the object was loaded) is named by its place: the core takes either.
                 Picked::Nested(i) => {
                     nested.extend(f.nested_instances.get(i).map(|x| if x.guid.is_nil() { json!(x.id) } else { json!(x.guid) }))
                 }
@@ -228,7 +228,7 @@ impl ObjectDoc {
         self.saved = Arc::clone(&self.scratch.model);
     }
 
-    /// Save As: the family written to the file at `path` (`object {save}`), which Save writes to from now on.
+    /// Save As: the object written to the file at `path` (`object {save}`), which Save writes to from now on.
     pub fn save_to(&mut self, path: &Path) -> Result<(), String> {
         let name = self.name();
         self.scratch.execute("object_export", &json!({"objects":[name],"path": path.to_string_lossy()}))?;
@@ -237,7 +237,7 @@ impl ObjectDoc {
         Ok(())
     }
 
-    /// Add to Favorites: the family kept in the file at `favorites` (the user's own when none). Run on a copy of the session, as egui
+    /// Add to Favorites: the object kept in the file at `favorites` (the user's own when none). Run on a copy of the session, as egui
     /// runs it on a draft: the command is not an edit of this one.
     pub fn add_to_favorites(&mut self, favorites: Option<&Path>) -> Result<(), String> {
         let mut params = json!({"action": "save", "kind": "object", "name": self.name()});
@@ -251,13 +251,13 @@ impl ObjectDoc {
         Ok(())
     }
 
-    /// The family as a file holds it.
+    /// The object as a file holds it.
     pub fn definition(&self) -> Result<Value, String> {
-        let family = self.object_definition().ok_or_else(|| "the document has no object".to_string())?;
-        serde_json::to_value(family).map_err(|e| e.to_string())
+        let object = self.object_definition().ok_or_else(|| "the document has no object".to_string())?;
+        serde_json::to_value(object).map_err(|e| e.to_string())
     }
 
-    /// The `object` command's parameters that make the project's family what the draft is, `overwrite` added when the project has one
+    /// The `object` command's parameters that make the project's object what the draft is, `overwrite` added when the project has one
     /// of its name and the user chose how.
     pub fn load_params(&self, overwrite: Option<Overwrite>) -> Result<Value, String> {
         let mut params = json!({"name": self.name(), "definition": self.definition()?});
@@ -268,7 +268,7 @@ impl ObjectDoc {
     }
 }
 
-/// A blank family of `category`, as egui's editor starts one: a box (a door's or a window's, two jambs and a leaf in the opening).
+/// A blank object of `category`, as egui's editor starts one: a box (a door's or a window's, two jambs and a leaf in the opening).
 fn blank_definition(category: Category) -> Result<Value, String> {
     let length = |name: &str, value: f64| json!({"name": name, "value": value});
     let block = |x: [&str; 2], y: [&str; 2], z: [&str; 2]| json!({"profile": [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]], "from": z[0], "to": z[1]});
@@ -284,18 +284,18 @@ fn blank_definition(category: Category) -> Result<Value, String> {
                "types": {"1000 x 600": {}},
                "forms": [block(["-Width / 2", "Width / 2"], ["-Depth / 2", "Depth / 2"], ["0", "Height"])]})
     };
-    let mut family: ObjectDefinition = serde_json::from_value(definition).map_err(|e| e.to_string())?;
+    let mut object: ObjectDefinition = serde_json::from_value(definition).map_err(|e| e.to_string())?;
     if category == Category::Window {
-        sill_plane(&mut family);
+        sill_plane(&mut object);
     }
-    serde_json::to_value(&family).map_err(|e| e.to_string())
+    serde_json::to_value(&object).map_err(|e| e.to_string())
 }
 
 /// A window's Sill (F10c): a reference plane on Ref. Level, seen edge on in the elevations, Align-locked to it so a Height
 /// dimensioned from it moves its head alone. A window's axes rise from its sill, so the two lie on one another.
-fn sill_plane(family: &mut ObjectDefinition) {
+fn sill_plane(object: &mut ObjectDefinition) {
     let guid = Guid::new();
-    family.planes.push(RefPlane {
+    object.planes.push(RefPlane {
         id: 0,
         guid,
         name: crate::lang::t("Sill").to_string(),
@@ -309,7 +309,7 @@ fn sill_plane(family: &mut ObjectDefinition) {
         pivot: None,
         turned: None,
     });
-    family.dimensions.push(ObjectDimension {
+    object.dimensions.push(ObjectDimension {
         id: 0,
         guid: Guid::new(),
         view: DimView::Front,

@@ -469,7 +469,7 @@ modify {"id":"$last","mark":"Entry"}"#,
         p.levels = vec![
             Lev::new(11, "Level 2", 9.84251968503937),
             Lev { story: Some(true), ..Lev::new(10, "Level 1", 0.0) },
-            Lev { story: Some(false), owner: Some(4321), ..Lev::new(12, "Inside a family", 4.0) },
+            Lev { story: Some(false), owner: Some(4321), ..Lev::new(12, "Inside an object", 4.0) },
         ];
         // Its own name: another test writes a house.rvt of its own in the same folder, at the same time.
         let path = revit_file("info.rvt", &p.file());
@@ -544,7 +544,7 @@ modify {"id":"$last","mark":"Entry"}"#,
         let not = revit_file("fake.rvt", b"this is not a Revit file at all");
         let e = cli_out(&["info", &not]).unwrap_err();
         assert!(e.contains("fake.rvt") && e.contains("Compound File"), "{e}");
-        // A file with the metadata and no partition (a family, say) still shows what it has, and says why it has no elements.
+        // A file with the metadata and no partition (an object, say) still shows what it has, and says why it has no elements.
         let bytes = openarchistudio_rvt::fixture::container(&[(
             "BasicFileInfo",
             &openarchistudio_rvt::fixture::basic_file_info(&openarchistudio_rvt::fixture::Basic::default()),

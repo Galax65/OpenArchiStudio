@@ -50,7 +50,7 @@ dialogs that are written by hand.
 **Find.** Ctrl+K (or the Find button on the top bar) opens a field and the rows under it; the arrow keys move, Enter or a press takes a
 row, Escape or a press outside closes it. A tool is put in hand through `App::set_tool` (and left there when it already is), a command
 opens its form, a level shows its plan. While a dialog is open the window's own keys (Delete, Ctrl+Z, Tab) are not read, so a key typed
-in a field cannot delete the selection under it. egui's Find also lists the plugins' functions and the family document's own commands:
+in a field cannot delete the selection under it. egui's Find also lists the plugins' functions and the object document's own commands:
 not here yet. The Revit shortcuts are matched as text (typing `WA` finds Wall) but are not bound to keys: they wait for the shared
 registry.
 
@@ -60,7 +60,7 @@ JSON object, like {"key": 1}. The form's errors (`elevation is required`) are En
 the core's own, so it is translated where the core's catalog is.
 
 **Not done.** Command-specific controls (a level picker where the doc says a level, a material picker, a file dialog for a `path`);
-the form does not learn a command's parameters from the model (the types a family has, for example); undo and redo are the same
+the form does not learn a command's parameters from the model (the types an object has, for example); undo and redo are the same
 commands as any, not the top bar's buttons; the Find list does not show the keys a command is bound to.
 
 ## Piece 2: settings.json, the window's size, and the Settings dialog
@@ -120,7 +120,7 @@ the dialog then shows the type as the project now holds it. A field that is no n
 
 **Not done in this piece.** (Materials and Parameters were done in round 2: they are library managers.) A
 layer editor for compound types; a picker for a field that names another type or a material; units in the boxes (millimetres, as the
-type is held); the Type Properties of a family's types.
+type is held); the Type Properties of an object's types.
 
 ## Where it stands, and what piece 4 needs
 
@@ -147,7 +147,7 @@ because each is a table of the project and a command of the core, and the generi
 
 | Module | What it owns | Tests |
 |---|---|---|
-| `forms.rs` (`Kind::Pick`, `Class`, `options`) | a field the doc leaves untyped that is named `level`, `top_level`, `base_level`, `material`, `*_material`, `type`, `family`, `phase` or `line_style` is picked from the project's own names (a type is of the command's own category: `wall` offers the wall types) | 1, and the sweep |
+| `forms.rs` (`Kind::Pick`, `Class`, `options`) | a field the doc leaves untyped that is named `level`, `top_level`, `base_level`, `material`, `*_material`, `type`, `object`, `phase` or `line_style` is picked from the project's own names (a type is of the command's own category: `wall` offers the wall types) | 1, and the sweep |
 | `app/dialogs.rs` (`FormState::options`) | the lists, read when the form opens; a picker with nothing to offer is `Kind::Any` again, so it is typed | 2, no window |
 | `library.rs` | the managers, pure: `Source` (Materials, Line Styles, Line Patterns, Fill Patterns, Phases, Phase Filters, View Filters, View Templates, Text Types, Project Parameters, Object Styles), each a table of `Model` as JSON (an entry a file writes as a list, a line pattern's dashes, is `{"value": [..]}`) and one command; `changes`, `deletion` | 3 |
 | `app/library.rs`, `ui/library.rs` | the dialog: an entry chosen from a list, its fields that can be typed, a new name, Apply, Delete, New | 5, no window; 2 in `ui/dialog_tests.rs` |
@@ -349,7 +349,7 @@ Lane C of round 7, on `work/Rune-GUI-dialogs` from `af0b1e449`. Every typed code
 - **The window's maximized state** is applied at start and kept (`App::window_maximized`, read from `Tx` by the poll); a maximized window's size is not the one kept.
 - **Runtime tests** now tap through the Coordinates map (a press puts the degrees in the boxes, a drag pans and is no press, the wheel zooms) and Restart and install (one tap on a project as saved; the question, its three answers and the file saved first on a modified one).
 
-**Left out, and why.** PP and NP (hide the Properties palette and the Project Browser): the window has no state for either, and the panels belong to the properties lane. TL (Thin Lines): a paint flag of the plan, the views lane's. EU, UE, VU, EO, VV, VG, HH, HI, HR, RH are the views'; LS, NS and XS the properties' PyAddins. DO (Design Options), MM, DM and DW (no tool). MD and PP in the family window are wired (round 7's ribbon work).
+**Left out, and why.** PP and NP (hide the Properties palette and the Project Browser): the window has no state for either, and the panels belong to the properties lane. TL (Thin Lines): a paint flag of the plan, the views lane's. EU, UE, VU, EO, VV, VG, HH, HI, HR, RH are the views'; LS, NS and XS the properties' PyAddins. DO (Design Options), MM, DM and DW (no tool). MD and PP in the object window are wired (round 7's ribbon work).
 
 **Signatures.** `Kind` has two new variants (`UnderlaySettings`, `PurgeUnused`; `Kind::ALL` is 21) and `Kind::of_desktop` knows "Underlay Settings"; `Host` has one new defaulted method, `plan_shown`; `Snapper` has a field `once` and methods `now` and `note`, and `snapping::Once` is new; `tools::id_of_label`, `keys::listing` and `App::window_maximized` are new. No `App` field and no required `Host` method.
 

@@ -21,7 +21,7 @@ pub struct StartDialog {
     pub recent: Vec<PathBuf>,
     pub templates: Vec<PathBuf>,
     pub error: Option<String>,
-    /// The categories of a New Family are listed (the New Family button, or Find, opened them).
+    /// The categories of a New Object are listed (the New Object button, or Find, opened them).
     pub categories: bool,
 }
 
@@ -40,31 +40,31 @@ impl App {
         self.dialogs.start = Some(StartDialog { recent, templates, error: None, categories: false });
     }
 
-    /// The Start dialog with the categories of a New Family listed (Find's New Family).
-    pub fn open_start_families(&mut self) {
+    /// The Start dialog with the categories of a New Object listed (Find's New Object).
+    pub fn open_start_objects(&mut self) {
         self.open_start();
         self.start_categories(true);
     }
 
-    /// The categories of a New Family listed, or put away again.
+    /// The categories of a New Object listed, or put away again.
     pub fn start_categories(&mut self, on: bool) {
         if let Some(d) = self.dialogs.start.as_mut() {
             d.categories = on;
         }
     }
 
-    /// New Family of `category`: its document opens over the project, and the dialog closes. A refusal is said in the dialog.
-    pub fn start_new_family(&mut self, category: openarchistudio_core::object::Category) -> bool {
-        self.new_family(category) || self.start_family_refused()
+    /// New Object of `category`: its document opens over the project, and the dialog closes. A refusal is said in the dialog.
+    pub fn start_new_object(&mut self, category: openarchistudio_core::object::Category) -> bool {
+        self.new_object(category) || self.start_object_refused()
     }
 
-    /// Open Family from the file at `path`: as New Family does.
-    pub fn start_open_family(&mut self, path: &Path) -> bool {
-        self.open_family_file(path) || self.start_family_refused()
+    /// Open Object from the file at `path`: as New Object does.
+    pub fn start_open_object(&mut self, path: &Path) -> bool {
+        self.open_object_file(path) || self.start_object_refused()
     }
 
-    /// What the last family opening refused, moved from the status bar into the dialog.
-    fn start_family_refused(&mut self) -> bool {
+    /// What the last object opening refused, moved from the status bar into the dialog.
+    fn start_object_refused(&mut self) -> bool {
         let why = self.message.take().unwrap_or_default();
         self.start_refused(why)
     }
@@ -105,12 +105,12 @@ impl App {
         true
     }
 
-    /// Opens a recent file or a template (a `.bimt` comes in as a new, unsaved project; the core's `open` clears its file). A family opens in
+    /// Opens a recent file or a template (a `.bimt` comes in as a new, unsaved project; the core's `open` clears its file). An object opens in
     /// its own document; any other file replaces the project, so a project with changes asks first. A Revit file is read on a thread of its own
     /// (`App::open_revit`), with the dialog closed for the box over the window.
     pub fn start_open(&mut self, path: &Path) -> bool {
-        if openarchistudio_core::files::is_family(path) {
-            return self.start_open_family(path);
+        if openarchistudio_core::files::is_object_source(path) {
+            return self.start_open_object(path);
         }
         if self.asked_first(Pending::OpenPath(path.to_path_buf())) {
             return false;

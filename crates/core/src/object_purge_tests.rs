@@ -1,6 +1,6 @@
-//! FE-19: what Purge Unused offers in a family, and only that: a parameter or a nested family is offered only where nothing
+//! FE-19: what Purge Unused offers in an object, and only that: a parameter or a nested object is offered only where nothing
 //! names it (a formula, a form, a label, a dimension, a type's value, a visibility formula, a connector, a nested instance,
-//! a reporting or a shared parameter), the project holds no value of it, and the family
+//! a reporting or a shared parameter), the project holds no value of it, and the object
 //! passes its checks without it.
 
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-/// A family of `category` with type `A` and a length parameter `W`: what is nested.
+/// An object of `category` with type `A` and a length parameter `W`: what is nested.
 fn nested(s: &mut Session, name: &str, category: &str) {
     run(
         s,
@@ -21,7 +21,7 @@ fn nested(s: &mut Session, name: &str, category: &str) {
     );
 }
 
-/// A family with a parameter used only by each kind of reference, and `Free` and `Loose`, which nothing uses; nested `Placed`
+/// An object with a parameter used only by each kind of reference, and `Free` and `Loose`, which nothing uses; nested `Placed`
 /// (placed) and `Idle` (not).
 fn host(s: &mut Session) {
     for (n, category) in [("Placed", "furniture"), ("Idle", "generic")] {
@@ -46,7 +46,7 @@ fn host(s: &mut Session) {
                 {"name": "Passed", "value": 80},
                 {"name": "Read", "reporting": true},
                 {"name": "Common", "value": 5, "shared": "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"},
-                {"name": "Handle", "kind": "familytype", "of": "furniture"},
+                {"name": "Handle", "kind": "variant", "of": "furniture"},
                 {"name": "Free", "value": 7},
                 {"name": "Loose", "kind": "text", "value": "y"}
             ],
@@ -65,7 +65,7 @@ fn host(s: &mut Session) {
         let definition = serde_json::to_value(&s.model.objects[n]).unwrap();
         run(s, "object", json!({"name": "Host", "nest": {"definition": definition, "name": n}}));
     }
-    run(s, "object", json!({"name": "Host", "nested_instances": [{"family": "Placed", "type": "A", "params": {"W": "Passed"}}]}));
+    run(s, "object", json!({"name": "Host", "nested_instances": [{"object": "Placed", "variant": "A", "values": {"W": "Passed"}}]}));
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn purge_offers_only_what_nothing_uses() {
     host(&mut s);
     let f = &s.model.objects["Host"];
     let u = f.unused(&|_| false, &|m| s.model.materials.contains_key(m));
-    // Twice is a formula nothing reads, Handle a Family Type parameter nothing reads: unused too, though they read others.
+    // Twice is a formula nothing reads, Handle a Object Type parameter nothing reads: unused too, though they read others.
     assert_eq!(u.parameters, ["Twice", "Handle", "Free", "Loose"].map(String::from), "nothing else is unused");
     assert_eq!(u.nested, vec!["Idle".to_string()], "Placed is placed");
 }
@@ -89,7 +89,7 @@ fn a_parameter_a_placed_component_holds_a_value_of_is_not_offered() {
 }
 
 #[test]
-fn what_is_purged_goes_what_it_freed_is_offered_next_and_the_family_still_checks() {
+fn what_is_purged_goes_what_it_freed_is_offered_next_and_the_object_still_checks() {
     let mut s = Session::new();
     host(&mut s);
     let has = |m: &str| s.model.materials.contains_key(m);

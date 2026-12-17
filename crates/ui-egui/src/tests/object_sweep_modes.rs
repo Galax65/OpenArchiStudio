@@ -8,12 +8,12 @@ use egui::accesskit::Role;
 use openarchistudio_core::object::forms::FormKind;
 use openarchistudio_core::object::views::{Side, Which};
 
-const FAMILY: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[2000, 2000], [2400, 2000], [2400, 2300], [2000, 2300]], "from": 0, "to": 300}]}"#;
+const OBJECT: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[2000, 2000], [2400, 2000], [2400, 2300], [2000, 2300]], "from": 0, "to": 300}]}"#;
 
 fn open() -> Harness<'static, BimApp> {
-    let mut h = app(FAMILY);
+    let mut h = app(OBJECT);
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     for _ in 0..3 {
         h.run();
     }
@@ -22,7 +22,7 @@ fn open() -> Harness<'static, BimApp> {
 }
 
 fn editor<'a>(h: &'a Harness<'_, BimApp>) -> &'a crate::editor::ObjectEditor {
-    h.state().active_family().expect("a family open")
+    h.state().active_object().expect("an object open")
 }
 
 fn button(h: &mut Harness<BimApp>, label: &str) {
@@ -122,7 +122,7 @@ fn a_sweep_is_its_path_finished_then_its_profile_finished_then_the_sweep() {
     let steps = editor(&h).steps();
     button(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{:?}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms.len(), 2);
     assert_eq!(f.forms[1].kind(), FormKind::Sweep);
     assert_eq!(editor(&h).steps(), steps + 1);
@@ -134,7 +134,7 @@ fn a_sweep_is_its_path_finished_then_its_profile_finished_then_the_sweep() {
     assert!(h.query_by_label("Depth").is_none(), "no Depth for a sweep");
     h.state_mut().object_undo();
     h.run();
-    assert_eq!(editor(&h).draft_family().unwrap().forms.len(), 1, "one Undo takes the sweep back");
+    assert_eq!(editor(&h).draft_object().unwrap().forms.len(), 1, "one Undo takes the sweep back");
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn a_swept_blend_is_its_path_then_profile_1_then_profile_2_each_finished() {
     button(&mut h, "Finish Edit Mode");
     button(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{:?}", status(&h));
-    assert_eq!(editor(&h).draft_family().unwrap().forms[1].kind(), FormKind::SweptBlend);
+    assert_eq!(editor(&h).draft_object().unwrap().forms[1].kind(), FormKind::SweptBlend);
 }
 
 #[test]
@@ -248,12 +248,12 @@ fn edit_sweep_opens_the_sweeps_own_mode_with_its_path_and_profile() {
     let script = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"sketch": [{"start": [0, 0], "end": [1000, 0]}, {"start": [1000, 0], "end": [1000, 800]}], "sweep": {"profile": [{"start": [-100, 0], "end": [100, 0]}, {"start": [100, 0], "end": [100, 200]}, {"start": [100, 200], "end": [-100, 200]}, {"start": [-100, 200], "end": [-100, 0]}]}}]}"#;
     let mut h = app(script);
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     for _ in 0..3 {
         h.run();
     }
     super::object_views::view(&mut h, Some(Which::Plan));
-    h.state_mut().active_family_mut().unwrap().edit_form_sketch(0).unwrap();
+    h.state_mut().active_object_mut().unwrap().edit_form_sketch(0).unwrap();
     h.run();
     assert_eq!(title(&h), "Modify | Sweep");
     assert_eq!((part_len(&h, Part::Main), part_len(&h, Part::Profile)), (2, 4));
@@ -291,7 +291,7 @@ fn sweep_modes_screenshots() {
         button(&mut h, "Finish Edit Mode");
         super::object_views::view(&mut h, None);
         // {3D} keeps the frame it had; Zoom to Fit takes the sweep in too.
-        h.state_mut().active_family_mut().unwrap().zoom_to_fit();
+        h.state_mut().active_object_mut().unwrap().zoom_to_fit();
         for _ in 0..4 {
             h.run();
         }
@@ -315,7 +315,7 @@ fn a_nested_cancel_takes_back_a_dimension_made_in_it() {
     // A dimension made while Edit Profile is open, as the Dimension tool makes one.
     let dim: openarchistudio_core::object::ObjectDimension =
         serde_json::from_value(serde_json::json!({"refs": [{"plane": "11111111-1111-4111-8111-000000000001"}], "at": [0, 0, 0]})).unwrap();
-    h.state_mut().active_family_mut().unwrap().sketch.as_mut().unwrap().dims.push(dim);
+    h.state_mut().active_object_mut().unwrap().sketch.as_mut().unwrap().dims.push(dim);
     h.run();
     button(&mut h, "Cancel Edit Mode");
     assert_eq!(title(&h), "Modify | Sweep");
@@ -347,14 +347,14 @@ fn a_nested_undo_floor_follows_the_history_cap() {
     button(&mut h, "Sketch Path");
     let start = part_len(&h, crate::editor::sketch::Part::Main);
     {
-        let s = h.state_mut().active_family_mut().unwrap().sketch.as_mut().unwrap();
+        let s = h.state_mut().active_object_mut().unwrap().sketch.as_mut().unwrap();
         let line = s.sketch.lines[0].clone();
         for _ in 0..120 {
             s.sketch.lines.push(line.clone());
             s.track();
         }
     }
-    while h.state_mut().active_family_mut().unwrap().sketch.as_mut().unwrap().undo() {}
+    while h.state_mut().active_object_mut().unwrap().sketch.as_mut().unwrap().undo() {}
     // 120 steps, 100 kept: back to 20 lines in, every step the history holds taken back.
     assert_eq!(part_len(&h, crate::editor::sketch::Part::Main), start + 20);
 }
@@ -376,7 +376,7 @@ fn the_sweeps_own_mode_takes_no_tool_and_a_profile_keeps_its_plane() {
     button(&mut h, "Finish Edit Mode");
     button(&mut h, "Edit Profile");
     go_to(&mut h, "Elevation: Right");
-    h.state_mut().active_family_mut().unwrap().open_work_plane_dialog(crate::editor::work_plane::Target::Sketch);
+    h.state_mut().active_object_mut().unwrap().open_work_plane_dialog(crate::editor::work_plane::Target::Sketch);
     h.run();
     assert!(editor(&h).views.dialog.is_none(), "no Work Plane dialog for a profile");
 }

@@ -15,11 +15,11 @@ const LINE: &str = "55555555-5555-4555-8555-0000000000";
 /// The L: 1000 by 1000 less its top right quarter, 300 high, its lines `<LINE>10` to `15` counter-clockwise from the
 /// origin; a void box beside it; a slot whose right end is a half circle about (-500, -700); and a plane West on its west
 /// side (x 0), the west line Align-locked to it and the east line's distance from it labelled `Len`.
-fn family() -> String {
+fn object() -> String {
     object_with("", "")
 }
 
-/// [`family`] with more types (`types`, JSON members after `"T": {}`) and dimensions (`dims`, JSON after the two).
+/// [`object`] with more types (`types`, JSON members after `"T": {}`) and dimensions (`dims`, JSON after the two).
 fn object_with(types: &str, dims: &str) -> String {
     let pts = [(0, 0), (1000, 0), (1000, 500), (500, 500), (500, 1000), (0, 1000)];
     let lines: Vec<String> = (0..6)
@@ -35,13 +35,13 @@ fn object_with(types: &str, dims: &str) -> String {
 }
 
 fn in_plan() -> Harness<'static, BimApp> {
-    let (mut h, _) = open(&family(), "Ell");
+    let (mut h, _) = open(&object(), "Ell");
     view(&mut h, Some(Which::Plan));
     h
 }
 
 fn select(h: &mut Harness<BimApp>, i: usize) {
-    h.state_mut().active_family_mut().unwrap().select_form(i);
+    h.state_mut().active_object_mut().unwrap().select_form(i);
     h.run();
 }
 
@@ -50,7 +50,7 @@ fn shown(h: &Harness<BimApp>) -> Vec<(egui::Pos2, bool)> {
     editor(h).views.shapes_shown.iter().map(|(p, s)| (*p, s.blocked.is_none())).collect()
 }
 
-/// The handle shown nearest family point `p`, which must be within a few points of it.
+/// The handle shown nearest object point `p`, which must be within a few points of it.
 fn handle_at(h: &Harness<BimApp>, p: [f64; 3]) -> (egui::Pos2, bool) {
     let want = editor(h).views.screen_of(p).unwrap();
     let best = shown(h).into_iter().min_by(|a, b| a.0.distance(want).total_cmp(&b.0.distance(want))).expect("handles shown");
@@ -58,7 +58,7 @@ fn handle_at(h: &Harness<BimApp>, p: [f64; 3]) -> (egui::Pos2, bool) {
     best
 }
 
-/// A drag from the handle at family point `p` by `by` (mm, family axes).
+/// A drag from the handle at object point `p` by `by` (mm, object axes).
 fn drag_handle(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3]) {
     let (a, _) = handle_at(h, p);
     let s = editor(h).views.screen_of(p).unwrap();
@@ -68,7 +68,7 @@ fn drag_handle(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3]) {
 
 /// Form `i`'s lines' ends as numbers (a formula infinite).
 fn ends(h: &Harness<BimApp>, i: usize) -> Vec<[f64; 4]> {
-    let f: ObjectDefinition = editor(h).draft_family().unwrap();
+    let f: ObjectDefinition = editor(h).draft_object().unwrap();
     let v = |e: &Expr| match e {
         Expr::Number(x) => *x,
         _ => f64::INFINITY,
@@ -96,7 +96,7 @@ fn untouched(h: &Harness<BimApp>) -> bool {
     editor(h).steps() == 0 && !editor(h).unsaved()
 }
 
-/// A press on the handle at family point `p`, a move by `by` (mm) in steps, and the button held: what a test does mid-drag.
+/// A press on the handle at object point `p`, a move by `by` (mm) in steps, and the button held: what a test does mid-drag.
 fn press_and_move(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3]) -> egui::Pos2 {
     let (a, _) = handle_at(h, p);
     let s = editor(h).views.screen_of(p).unwrap();
@@ -174,12 +174,12 @@ fn a_labelled_edge_drags_its_label_and_a_drag_leaving_no_profile_is_refused_and_
     let before = ends(&h, 0);
     // The east side's distance from West is Len's: out 200, Len is 1200 for the type, the side where the hand let it go.
     drag_handle(&mut h, [1000.0, 250.0, 0.0], [200.0, 0.0, 0.0]);
-    let len = editor(&h).draft_family().unwrap().types["T"].get("Len").and_then(|v| v.as_f64());
+    let len = editor(&h).draft_object().unwrap().types["T"].get("Len").and_then(|v| v.as_f64());
     assert!(len.is_some_and(|x| (x - 1200.0).abs() < 15.0), "{len:?} {}", status(&h));
     h.state_mut().object_undo();
     h.run();
     assert_eq!(ends(&h, 0), before);
-    assert!(!editor(&h).draft_family().unwrap().types["T"].contains_key("Len"));
+    assert!(!editor(&h).draft_object().unwrap().types["T"].contains_key("Len"));
     // The notch's wall (x 500) right past the east side, through places it could take (700, 900) on the way: the floor would
     // turn back on itself where it is let go.
     drag_handle(&mut h, [500.0, 750.0, 0.0], [800.0, 0.0, 0.0]);
@@ -238,11 +238,11 @@ fn a_blends_base_has_handles_in_plan_its_top_staying_and_its_ends_in_an_elevatio
     view(&mut h, Some(Which::Plan));
     select(&mut h, 0);
     assert_eq!(shown(&h).len(), 4, "the base's edges");
-    let top_before = editor(&h).draft_family().unwrap().forms[0].top.clone();
+    let top_before = editor(&h).draft_object().unwrap().forms[0].top.clone();
     drag_handle(&mut h, [600.0, 300.0, 0.0], [200.0, 0.0, 0.0]);
     let b = ends(&h, 0);
     assert!((b[1][0] - 800.0).abs() < 15.0 && b[1][0] == b[1][2] && b[0][2] == b[1][0], "{b:?} {}", status(&h));
-    assert_eq!(editor(&h).draft_family().unwrap().forms[0].top, top_before, "the top stays");
+    assert_eq!(editor(&h).draft_object().unwrap().forms[0].top, top_before, "the top stays");
     // In an elevation: its First and Second End's handles, no side handles (its sides lean).
     view(&mut h, Some(Which::Elevation(Side::Front)));
     assert!(shown(&h).is_empty());
@@ -267,9 +267,9 @@ fn an_end_a_lock_holds_has_no_handle() {
 fn object_shape_handles_screenshots() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_SHAPE_HANDLES_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    let mut h = app(&family());
+    let mut h = app(&object());
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Ell");
+    h.state_mut().edit_object("Ell");
     h.run();
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.run();
@@ -369,7 +369,7 @@ fn escape_undo_and_another_view_mid_drag_give_the_drag_up() {
     assert!(untouched(&h));
     // Another view shown mid-drag: given up.
     let at = press_and_move(&mut h, [750.0, 500.0, 0.0], [0.0, 200.0, 0.0]);
-    h.state_mut().active_family_mut().unwrap().views.show(Some(Which::Elevation(Side::Front)));
+    h.state_mut().active_object_mut().unwrap().views.show(Some(Which::Elevation(Side::Front)));
     h.run();
     h.hover_at(at + vec2(30.0, 0.0));
     h.run();
@@ -379,19 +379,19 @@ fn escape_undo_and_another_view_mid_drag_give_the_drag_up() {
     // Undo mid-drag, after the void (form 2) was deleted and the slot dragged at its place: the void comes back as it was,
     // and nothing of the slot is written over it.
     view(&mut h, Some(Which::Plan));
-    let void = editor(&h).draft_family().unwrap().forms[1].clone();
+    let void = editor(&h).draft_object().unwrap().forms[1].clone();
     select(&mut h, 1);
-    h.state_mut().active_family_mut().unwrap().delete_selected().unwrap();
+    h.state_mut().active_object_mut().unwrap().delete_selected().unwrap();
     h.run();
     select(&mut h, 1);
-    let slot = editor(&h).draft_family().unwrap().forms[1].clone();
+    let slot = editor(&h).draft_object().unwrap().forms[1].clone();
     let at = press_and_move(&mut h, [-750.0, -800.0, 0.0], [0.0, -100.0, 0.0]);
     h.state_mut().object_undo();
     h.run();
     h.hover_at(at + vec2(0.0, 30.0));
     h.run();
     release(&mut h, at + vec2(0.0, 30.0));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms.len(), 3);
     assert_eq!(f.forms[1], void, "the void back, untouched");
     assert_eq!(f.forms[2], slot, "the slot as it was");
@@ -426,7 +426,7 @@ fn a_thin_slots_handle_is_not_greyed_and_takes_a_widening_drag() {
 
 /// A handle is greyed by what ties it (a formula, a parameter), never by where a probe's millimetre would take it: a concave
 /// arc of a hole under 2 mm across (`r` − 1 within `TOL` of nothing) isn't greyed, though a drag into the hole is refused, and a
-/// drag that enlarges it is taken. (A family's sketch keeps its chords a millimetre apart, so this arc is read here as lines,
+/// drag that enlarges it is taken. (An object's sketch keeps its chords a millimetre apart, so this arc is read here as lines,
 /// not drawn.) An edge whose numbers are formulas drags too, the formula kept with the move added.
 #[test]
 fn a_handle_is_never_greyed_by_where_a_probe_would_take_it() {

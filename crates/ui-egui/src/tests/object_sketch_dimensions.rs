@@ -2,7 +2,7 @@
 //! circles and to a reference plane, held with the sketch and written at Finish (one step, undone with the form); a label and
 //! a value typed drive the sketch's lines; a padlock locks; a lock the constraints refuse keeps sketch mode open; Cancel drops
 //! them; a line deleted takes its dimensions with it; the draft's dimensions of the form show and are edited while it is.
-use super::object_views::{click_family, editor, open, view};
+use super::object_views::{click_object, editor, open, view};
 use super::*;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::object::views::Which;
@@ -19,9 +19,9 @@ const DISC: &str = "33333333-3333-4333-8333-000000000006";
 const RING: &str = "33333333-3333-4333-8333-000000000007";
 const SPAN: &str = "44444444-4444-4444-8444-000000000001";
 
-/// A box family: Width 1000 (Small 600, Large 1400, Large previewed), Left and Right at ±500 labelled Width; a slab on Ref.
+/// A box object: Width 1000 (Small 600, Large 1400, Large previewed), Left and Right at ±500 labelled Width; a slab on Ref.
 /// Level sketched as a rectangle at ±300 by ±200, and a disc of radius 80 at (0, 600); `dims`, more dimensions as JSON.
-fn family(dims: &str) -> String {
+fn object(dims: &str) -> String {
     format!(
         r#"object {{"name": "Box", "category": "generic", "parameters": [{{"name": "Width", "value": 1000}}, {{"name": "R", "value": 80}}], "types": {{"Small": {{"Width": 600, "R": 50}}, "Large": {{"Width": 1400, "R": 120}}}}, "ref_planes": [{{"guid": "{LEFT}", "name": "Left", "start": [-500, -2000, 0], "end": [-500, 2000, 0], "up": [0, 0, 1]}}, {{"guid": "{RIGHT}", "name": "Right", "start": [500, -2000, 0], "end": [500, 2000, 0], "up": [0, 0, 1]}}], "forms": [{{"guid": "{SLAB}", "sketch": [{{"guid": "{SOUTH}", "start": [-300, -200], "end": [300, -200]}}, {{"guid": "{EAST}", "start": [300, -200], "end": [300, 200]}}, {{"guid": "33333333-3333-4333-8333-000000000004", "start": [300, 200], "end": [-300, 200]}}, {{"guid": "{WEST}", "start": [-300, 200], "end": [-300, -200]}}], "from": 0, "to": 100}}, {{"guid": "{DISC}", "sketch": [{{"guid": "{RING}", "centre": [0, 600], "radius": 80}}], "from": 0, "to": 50}}], "dimensions": [{{"refs": [{{"plane": "{LEFT}"}}, {{"plane": "{RIGHT}"}}], "at": [0, -900, 0], "label": "Width"}}{dims}]}}"#
     )
@@ -39,7 +39,7 @@ fn g(s: &str) -> Guid {
 }
 
 fn ed_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().unwrap()
+    h.state_mut().active_object_mut().unwrap()
 }
 
 fn status(h: &Harness<BimApp>) -> String {
@@ -48,7 +48,7 @@ fn status(h: &Harness<BimApp>) -> String {
 
 /// Form `i` sketched again in plan (Edit Extrusion), its history and Unsaved mark as they were.
 fn sketching(dims: &str, i: usize) -> Harness<'static, BimApp> {
-    let (mut h, _) = open(&family(dims), "Box");
+    let (mut h, _) = open(&object(dims), "Box");
     view(&mut h, Some(Which::Plan));
     ed_mut(&mut h).edit_form_sketch(i).unwrap();
     h.run();
@@ -72,9 +72,9 @@ fn made(h: &Harness<BimApp>) -> Vec<ObjectDimension> {
 fn dimension_west_to_east(h: &mut Harness<BimApp>) -> ObjectDimension {
     press(h, "Aligned Dimension");
     assert!(editor(h).views.dimensioning.is_some(), "Aligned Dimension, while sketching");
-    click_family(h, [-300.0, 100.0, 0.0]);
-    click_family(h, [300.0, 100.0, 0.0]);
-    click_family(h, [150.0, -450.0, 0.0]);
+    click_object(h, [-300.0, 100.0, 0.0]);
+    click_object(h, [300.0, 100.0, 0.0]);
+    click_object(h, [150.0, -450.0, 0.0]);
     key(h, Key::Escape);
     assert!(editor(h).views.dimensioning.is_none());
     made(h).last().cloned().expect("a dimension made")
@@ -108,30 +108,30 @@ fn two_sketch_lines_dimensioned_are_written_at_finish_and_undone_with_the_form()
 
 #[test]
 fn a_new_extrusion_dimensioned_is_undone_with_its_dimension() {
-    let (mut h, _) = open(&family(""), "Box");
+    let (mut h, _) = open(&object(""), "Box");
     view(&mut h, Some(Which::Plan));
-    let (forms, dims) = (editor(&h).draft_family().unwrap().forms.len(), editor(&h).dimensions.len());
+    let (forms, dims) = (editor(&h).draft_object().unwrap().forms.len(), editor(&h).dimensions.len());
     h.get_by_role_and_label(Role::Button, "Extrusion").click();
     h.run();
     h.get_by_role_and_label(Role::Button, "Rectangle").click();
     h.run();
-    click_family(&mut h, [-200.0, -1300.0, 0.0]);
-    click_family(&mut h, [200.0, -1100.0, 0.0]);
+    click_object(&mut h, [-200.0, -1300.0, 0.0]);
+    click_object(&mut h, [200.0, -1100.0, 0.0]);
     assert_eq!(editor(&h).sketch.as_ref().unwrap().sketch.lines.len(), 4);
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [-200.0, -1150.0, 0.0]);
-    click_family(&mut h, [200.0, -1150.0, 0.0]);
-    click_family(&mut h, [100.0, -1450.0, 0.0]);
+    click_object(&mut h, [-200.0, -1150.0, 0.0]);
+    click_object(&mut h, [200.0, -1150.0, 0.0]);
+    click_object(&mut h, [100.0, -1450.0, 0.0]);
     assert_eq!(made(&h).len(), 1, "{}", status(&h));
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    assert_eq!((editor(&h).draft_family().unwrap().forms.len(), editor(&h).dimensions.len()), (forms + 1, dims + 1));
-    let form = editor(&h).draft_family().unwrap().forms.last().unwrap().guid;
+    assert_eq!((editor(&h).draft_object().unwrap().forms.len(), editor(&h).dimensions.len()), (forms + 1, dims + 1));
+    let form = editor(&h).draft_object().unwrap().forms.last().unwrap().guid;
     assert!(editor(&h).dimensions.last().unwrap().refs.iter().all(|r| r.names(form)));
     h.state_mut().object_undo();
     h.run();
     assert_eq!(
-        (editor(&h).draft_family().unwrap().forms.len(), editor(&h).dimensions.len()),
+        (editor(&h).draft_object().unwrap().forms.len(), editor(&h).dimensions.len()),
         (forms, dims),
         "form and dimension undone together"
     );
@@ -142,7 +142,7 @@ fn a_label_drives_the_sketch_lines_and_a_padlock_locks_the_dimension() {
     let mut h = sketching("", 0);
     let d = dimension_west_to_east(&mut h);
     // Selected by its line: its Label on the Options Bar, Width (Large: 1400).
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     assert_eq!(editor(&h).sketch.as_ref().unwrap().selected_dim, Some(d.guid), "{}", status(&h));
     h.get_by_label("Label").click();
     h.run();
@@ -164,7 +164,7 @@ fn a_label_drives_the_sketch_lines_and_a_padlock_locks_the_dimension() {
     assert!(made(&h)[0].is_locked(0), "{}", status(&h));
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let at = f.dimensions.iter().position(|x| x.guid == d.guid).unwrap();
     for t in ["Small", "Large"] {
         let v = f.values(t, &BTreeMap::new()).unwrap();
@@ -175,17 +175,17 @@ fn a_label_drives_the_sketch_lines_and_a_padlock_locks_the_dimension() {
 #[test]
 fn a_lock_the_constraints_refuse_keeps_sketch_mode_open_and_cancel_drops_the_dimensions() {
     let mut h = sketching("", 0);
-    let (steps, unsaved, before) = (editor(&h).steps(), editor(&h).unsaved(), editor(&h).draft_family().unwrap());
+    let (steps, unsaved, before) = (editor(&h).steps(), editor(&h).unsaved(), editor(&h).draft_object().unwrap());
     dimension_west_to_east(&mut h);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     click_padlock(&mut h, 0.0, -450.0);
     assert!(made(&h)[0].is_locked(0), "{}", status(&h));
     // Align locks the west line to Left and the east one to Right: with the span locked at 600, Width can't be 1400.
     key(&mut h, Key::Escape);
     for (plane, side) in [(-700.0, -300.0), (700.0, 300.0)] {
         press(&mut h, "Align");
-        click_family(&mut h, [plane, 900.0, 0.0]);
-        click_family(&mut h, [side, 100.0, 0.0]);
+        click_object(&mut h, [plane, 900.0, 0.0]);
+        click_object(&mut h, [side, 100.0, 0.0]);
         let at = editor(&h)
             .sketch_padlocks_shown()
             .into_iter()
@@ -198,36 +198,36 @@ fn a_lock_the_constraints_refuse_keeps_sketch_mode_open_and_cancel_drops_the_dim
     press(&mut h, "Finish Edit Mode");
     assert!(editor(&h).sketching(), "refused: sketch mode stays open");
     assert!(status(&h).contains("Large"), "{}", status(&h));
-    assert_eq!(editor(&h).draft_family().unwrap(), before, "the draft as it was");
+    assert_eq!(editor(&h).draft_object().unwrap(), before, "the draft as it was");
     assert_eq!(editor(&h).steps(), steps);
     // Cancel: the dimension and the locks dropped, no step, no Unsaved mark.
     press(&mut h, "Cancel Edit Mode");
     assert!(!editor(&h).sketching());
-    assert_eq!(editor(&h).draft_family().unwrap(), before);
+    assert_eq!(editor(&h).draft_object().unwrap(), before);
     assert_eq!((editor(&h).steps(), editor(&h).unsaved()), (steps, unsaved));
 }
 
 #[test]
 fn a_label_made_by_create_parameter_while_sketching_goes_with_cancel() {
     let mut h = sketching("", 0);
-    let params = editor(&h).draft_family().unwrap().parameters.len();
+    let params = editor(&h).draft_object().unwrap().parameters.len();
     let d = dimension_west_to_east(&mut h);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     h.get_by_label("Label").click();
     h.run();
     press_near(&mut h, "Create Parameter…", "Label");
     type_into(&mut h, "Name", "Span");
     press_near(&mut h, "OK", "Name");
     assert_eq!(made(&h)[0].label.as_deref(), Some("Span"), "{}", status(&h));
-    assert_eq!(editor(&h).draft_family().unwrap().parameters.len(), params, "held with the sketch");
+    assert_eq!(editor(&h).draft_object().unwrap().parameters.len(), params, "held with the sketch");
     assert_eq!(made(&h)[0].guid, d.guid);
     press(&mut h, "Cancel Edit Mode");
-    assert_eq!(editor(&h).draft_family().unwrap().parameters.len(), params, "dropped");
+    assert_eq!(editor(&h).draft_object().unwrap().parameters.len(), params, "dropped");
     // Made again and finished: the parameter comes with the form.
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     dimension_west_to_east(&mut h);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     h.get_by_label("Label").click();
     h.run();
     press_near(&mut h, "Create Parameter…", "Label");
@@ -235,7 +235,7 @@ fn a_label_made_by_create_parameter_while_sketching_goes_with_cancel() {
     press_near(&mut h, "OK", "Name");
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert!(f.parameters.iter().any(|p| p.name == "Span"));
     assert!(f.dimensions.iter().any(|x| x.label.as_deref() == Some("Span")));
 }
@@ -249,7 +249,7 @@ fn a_sketch_line_deleted_takes_its_dimensions_with_it() {
     };
     assert!(names_west(&h));
     // The west line picked and deleted: both dimensions that measure to it go, the one made now and the draft's.
-    click_family(&mut h, [-300.0, 100.0, 0.0]);
+    click_object(&mut h, [-300.0, 100.0, 0.0]);
     assert!(!editor(&h).sketch.as_ref().unwrap().sketch.picked.is_empty(), "picked");
     key(&mut h, Key::Delete);
     assert!(!names_west(&h));
@@ -257,8 +257,8 @@ fn a_sketch_line_deleted_takes_its_dimensions_with_it() {
     // Drawn again and finished: a new line, and no dimension of the old one.
     h.get_by_role_and_label(Role::Button, "Line").click();
     h.run();
-    click_family(&mut h, [-300.0, 200.0, 0.0]);
-    click_family(&mut h, [-300.0, -200.0, 0.0]);
+    click_object(&mut h, [-300.0, 200.0, 0.0]);
+    click_object(&mut h, [-300.0, -200.0, 0.0]);
     key(&mut h, Key::Escape);
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
@@ -271,8 +271,8 @@ fn radial_dimension_on_a_sketch_circle_and_its_label_drives_the_radius() {
     let mut h = sketching("", 1);
     h.get_by_role_and_label(Role::Button, "Radial").click();
     h.run();
-    click_family(&mut h, [80.0, 600.0, 0.0]);
-    click_family(&mut h, [300.0, 700.0, 0.0]);
+    click_object(&mut h, [80.0, 600.0, 0.0]);
+    click_object(&mut h, [300.0, 700.0, 0.0]);
     let r = made(&h).last().cloned().expect("a radial dimension");
     assert_eq!((r.kind, r.refs.clone()), (DimKind::Radial, vec![DimRef::Sketch(g(DISC), g(RING))]), "{}", status(&h));
     key(&mut h, Key::Escape);
@@ -284,7 +284,7 @@ fn radial_dimension_on_a_sketch_circle_and_its_label_drives_the_radius() {
     }
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let v = f.values("Small", &BTreeMap::new()).unwrap();
     let at = f.dimensions.iter().position(|d| d.guid == r.guid).unwrap();
     assert_eq!(f.measured(&v).unwrap()[at], vec![50.0], "the radius flexes with R");
@@ -295,15 +295,15 @@ fn angular_dimension_between_two_sketch_lines() {
     let mut h = sketching("", 0);
     press(&mut h, "Angular");
     assert_eq!(editor(&h).views.dim_kind, DimKind::Angular);
-    click_family(&mut h, [100.0, -200.0, 0.0]);
-    click_family(&mut h, [300.0, 100.0, 0.0]);
-    click_family(&mut h, [200.0, -120.0, 0.0]);
+    click_object(&mut h, [100.0, -200.0, 0.0]);
+    click_object(&mut h, [300.0, 100.0, 0.0]);
+    click_object(&mut h, [200.0, -120.0, 0.0]);
     let d = made(&h).last().cloned().expect("an angular dimension");
     assert_eq!(d.kind, DimKind::Angular);
     assert_eq!(d.refs, vec![DimRef::Sketch(g(SLAB), g(SOUTH)), DimRef::Sketch(g(SLAB), g(EAST))], "{}", status(&h));
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let v = f.values("Large", &BTreeMap::new()).unwrap();
     let at = f.dimensions.iter().position(|x| x.guid == d.guid).unwrap();
     assert_eq!(f.measured(&v).unwrap()[at], vec![90.0]);
@@ -314,9 +314,9 @@ fn a_reference_plane_dimensioned_to_a_sketch_line_while_sketching() {
     let mut h = sketching("", 0);
     press(&mut h, "Aligned Dimension");
     // Left, where Large (previewed) has it, then the west line.
-    click_family(&mut h, [-700.0, 900.0, 0.0]);
-    click_family(&mut h, [-300.0, 100.0, 0.0]);
-    click_family(&mut h, [-500.0, -600.0, 0.0]);
+    click_object(&mut h, [-700.0, 900.0, 0.0]);
+    click_object(&mut h, [-300.0, 100.0, 0.0]);
+    click_object(&mut h, [-500.0, -600.0, 0.0]);
     let d = made(&h).last().cloned().expect("a dimension");
     assert_eq!(d.refs, vec![DimRef::Plane(g(LEFT)), DimRef::Sketch(g(SLAB), g(WEST))], "{}", status(&h));
     press(&mut h, "Finish Edit Mode");
@@ -329,7 +329,7 @@ fn the_drafts_dimensions_of_the_form_show_and_are_edited_while_it_is_sketched() 
     // The span, the draft's, is there to select by its line (with Modify: Escape puts Line down), and its padlock locks it:
     // held with the sketch.
     key(&mut h, Key::Escape);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     assert_eq!(editor(&h).sketch.as_ref().unwrap().selected_dim, Some(g(SPAN)), "{}", status(&h));
     click_padlock(&mut h, 0.0, -450.0);
     assert!(editor(&h).sketch.as_ref().unwrap().changed.iter().any(|d| d.guid == g(SPAN) && d.is_locked(0)), "{}", status(&h));
@@ -340,7 +340,7 @@ fn the_drafts_dimensions_of_the_form_show_and_are_edited_while_it_is_sketched() 
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     key(&mut h, Key::Escape);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     key(&mut h, Key::Delete);
     assert!(editor(&h).dimensions.iter().any(|d| d.guid == g(SPAN)));
     assert_eq!(editor(&h).sketch.as_ref().unwrap().sketch.lines.len(), 4, "no line deleted");
@@ -360,7 +360,7 @@ fn find_runs_aligned_dimension_and_delete_while_sketching() {
     key(&mut h, Key::Escape);
     assert!(editor(&h).views.dimensioning.is_none());
     key(&mut h, Key::Escape);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     assert_eq!(editor(&h).sketch.as_ref().unwrap().selected_dim, Some(g(SPAN)), "{}", status(&h));
     assert!(h.state_mut().object_find_action("Delete"));
     h.run();
@@ -384,7 +384,7 @@ const TOP: &str = "55555555-5555-4555-8555-000000000003";
 
 /// A sweep along y on Ref. Level, its profile a 100 square on its plane (x across, z up), and a Depth parameter (Small 80,
 /// Large 200, Large previewed).
-fn sweep_family() -> String {
+fn sweep_object() -> String {
     format!(
         r#"object {{"name": "Sw", "category": "generic", "parameters": [{{"name": "Depth", "value": 100}}], "types": {{"Small": {{"Depth": 80}}, "Large": {{"Depth": 200}}}}, "forms": [{{"guid": "{SWEEP}", "sketch": [{{"start": [0, -400], "end": [0, 400]}}], "sweep": {{"profile": [{{"guid": "{BOTTOM}", "start": [-50, 0], "end": [50, 0]}}, {{"start": [50, 0], "end": [50, 100]}}, {{"guid": "{TOP}", "start": [50, 100], "end": [-50, 100]}}, {{"start": [-50, 100], "end": [-50, 0]}}]}}}}]}}"#
     )
@@ -405,9 +405,9 @@ fn sweep_profile_dimensioned(h: &mut Harness<BimApp>) -> ObjectDimension {
     assert!(editor(h).views.shown.is_some_and(|w| w != Which::Plan), "an elevation that sees the profile flat");
     assert!(editor(h).sketch_undimensionable().is_none());
     press(h, "Aligned Dimension");
-    click_family(h, [20.0, 0.0, 0.0]);
-    click_family(h, [20.0, 0.0, 100.0]);
-    click_family(h, [300.0, 0.0, 50.0]);
+    click_object(h, [20.0, 0.0, 0.0]);
+    click_object(h, [20.0, 0.0, 100.0]);
+    click_object(h, [300.0, 0.0, 50.0]);
     key(h, Key::Escape);
     let d = made(h).last().cloned().expect("a dimension of the profile");
     assert_eq!(d.refs, vec![DimRef::Sketch(g(SWEEP), g(BOTTOM)), DimRef::Sketch(g(SWEEP), g(TOP))], "{}", status(h));
@@ -417,7 +417,7 @@ fn sweep_profile_dimensioned(h: &mut Harness<BimApp>) -> ObjectDimension {
 
 #[test]
 fn a_sweeps_profile_is_dimensioned_and_labelled_while_sketched() {
-    let (mut h, _) = open(&sweep_family(), "Sw");
+    let (mut h, _) = open(&sweep_object(), "Sw");
     view(&mut h, Some(Which::Plan));
     let d = sweep_profile_dimensioned(&mut h);
     let (b, t) = (line(&h, BOTTOM), line(&h, TOP));
@@ -426,7 +426,7 @@ fn a_sweeps_profile_is_dimensioned_and_labelled_while_sketched() {
     press(&mut h, "Finish Edit Mode");
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let at = f.dimensions.iter().position(|x| x.guid == d.guid).expect("written");
     let v = f.values("Small", &BTreeMap::new()).unwrap();
     assert_eq!(f.measured(&v).unwrap()[at], vec![80.0]);
@@ -438,16 +438,16 @@ fn a_sweeps_profile_is_dimensioned_and_labelled_while_sketched() {
 fn object_sketch_dimensions_screenshots() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_SKETCH_DIMENSIONS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    let mut h = app(&family(""));
+    let mut h = app(&object(""));
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     view(&mut h, Some(Which::Plan));
     h.run();
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     let d = dimension_west_to_east(&mut h);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     ed_mut(&mut h).set_label(d.guid, Some("Width".into())).unwrap();
     h.run();
     let (w, e) = (line(&h, WEST), line(&h, EAST));
@@ -460,8 +460,8 @@ fn object_sketch_dimensions_screenshots() {
     h.run();
     h.get_by_role_and_label(Role::Button, "Radial").click();
     h.run();
-    click_family(&mut h, [80.0, 600.0, 0.0]);
-    click_family(&mut h, [300.0, 750.0, 0.0]);
+    click_object(&mut h, [80.0, 600.0, 0.0]);
+    click_object(&mut h, [300.0, 750.0, 0.0]);
     key(&mut h, Key::Escape);
     // Selected by its leader, labelled R: its padlock shows.
     let r = made(&h).last().cloned().unwrap();
@@ -471,9 +471,9 @@ fn object_sketch_dimensions_screenshots() {
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join("fe12-sketch-radial.png")).unwrap();
     // A sweep's profile in an elevation, its depth labelled, selected.
-    let mut h = app(&sweep_family());
+    let mut h = app(&sweep_object());
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Sw");
+    h.state_mut().edit_object("Sw");
     h.run();
     view(&mut h, Some(Which::Plan));
     h.run();
@@ -504,9 +504,9 @@ fn a_label_set_while_sketching_keeps_the_lines_formulas_as_one_set_after_finish(
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [200.0, 0.0, 0.0]);
-    click_family(&mut h, [200.0, 300.0, 0.0]);
-    click_family(&mut h, [-200.0, 150.0, 0.0]);
+    click_object(&mut h, [200.0, 0.0, 0.0]);
+    click_object(&mut h, [200.0, 300.0, 0.0]);
+    click_object(&mut h, [-200.0, 150.0, 0.0]);
     key(&mut h, Key::Escape);
     let d = made(&h).last().cloned().expect("a dimension");
     assert_eq!(d.refs, vec![DimRef::Sketch(g(BOX), g(BOX_BOTTOM)), DimRef::Sketch(g(BOX), g(BOX_TOP))], "{}", status(&h));
@@ -515,7 +515,7 @@ fn a_label_set_while_sketching_keeps_the_lines_formulas_as_one_set_after_finish(
     assert!(((t.0.1 - b.0.1) - 500.0).abs() < 1e-6, "shown at Depth at once: {b:?} {t:?}");
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let in_sketch = editor(&h).draft_family().unwrap().forms[0].sketch.clone();
+    let in_sketch = editor(&h).draft_object().unwrap().forms[0].sketch.clone();
     assert!(
         in_sketch.iter().filter(|l| l.exprs().contains(&&Expr::Formula("Width".into()))).count() >= 2,
         "the lines still follow Width: {in_sketch:?}"
@@ -527,7 +527,7 @@ fn a_label_set_while_sketching_keeps_the_lines_formulas_as_one_set_after_finish(
     let (mut h2, _) = open(&formula_box(&span), "Fx");
     view(&mut h2, Some(Which::Plan));
     ed_mut(&mut h2).set_label(g(BOX_SPAN), Some("Depth".into())).unwrap();
-    let outside = editor(&h2).draft_family().unwrap().forms[0].sketch.clone();
+    let outside = editor(&h2).draft_object().unwrap().forms[0].sketch.clone();
     let strip = |ls: &[openarchistudio_core::object::sketch::FormLine]| ls.iter().map(|l| l.curve.clone()).collect::<Vec<_>>();
     assert_eq!(strip(&in_sketch), strip(&outside));
 }
@@ -560,18 +560,18 @@ fn a_revolves_axis_drawn_again_keeps_its_dimensions_and_takes_new_ones() {
     h.run();
     h.get_by_role_and_label(Role::Button, "Axis Line").click();
     h.run();
-    click_family(&mut h, [50.0, -700.0, 0.0]);
-    click_family(&mut h, [50.0, 700.0, 0.0]);
+    click_object(&mut h, [50.0, -700.0, 0.0]);
+    click_object(&mut h, [50.0, 700.0, 0.0]);
     key(&mut h, Key::Escape);
     // A dimension from Post to the axis drawn again.
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [-400.0, 900.0, 0.0]);
-    click_family(&mut h, [50.0, 600.0, 0.0]);
-    click_family(&mut h, [-200.0, 1000.0, 0.0]);
+    click_object(&mut h, [-400.0, 900.0, 0.0]);
+    click_object(&mut h, [50.0, 600.0, 0.0]);
+    click_object(&mut h, [-200.0, 1000.0, 0.0]);
     let d = made(&h).last().cloned().expect("a dimension to the axis");
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let axis = f.forms[0].axis_line().expect("its axis").guid;
     for want in [g(TO_AXIS), d.guid] {
         let dim = f.dimensions.iter().find(|x| x.guid == want).unwrap_or_else(|| panic!("dimension {want} kept: {:?}", f.dimensions));
@@ -581,21 +581,21 @@ fn a_revolves_axis_drawn_again_keeps_its_dimensions_and_takes_new_ones() {
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     key(&mut h, Key::Escape);
-    click_family(&mut h, [50.0, 600.0, 0.0]);
+    click_object(&mut h, [50.0, 600.0, 0.0]);
     key(&mut h, Key::Delete);
     h.get_by_role_and_label(Role::Button, "Axis Line").click();
     h.run();
-    click_family(&mut h, [50.0, -700.0, 0.0]);
-    click_family(&mut h, [50.0, 700.0, 0.0]);
+    click_object(&mut h, [50.0, -700.0, 0.0]);
+    click_object(&mut h, [50.0, 700.0, 0.0]);
     key(&mut h, Key::Escape);
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [-400.0, 900.0, 0.0]);
-    click_family(&mut h, [50.0, 600.0, 0.0]);
-    click_family(&mut h, [-200.0, 1100.0, 0.0]);
+    click_object(&mut h, [-400.0, 900.0, 0.0]);
+    click_object(&mut h, [50.0, 600.0, 0.0]);
+    click_object(&mut h, [-200.0, 1100.0, 0.0]);
     let e = made(&h).last().cloned().expect("a dimension to the new axis");
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let axis = f.forms[0].axis_line().expect("its axis").guid;
     assert_ne!(axis, g(AXIS_LINE), "a new line");
     let dim = f.dimensions.iter().find(|x| x.guid == e.guid).expect("kept");
@@ -607,7 +607,7 @@ fn a_revolves_axis_drawn_again_keeps_its_dimensions_and_takes_new_ones() {
 fn ctrl_z_in_a_sketch_takes_back_its_dimensions_with_its_lines() {
     let mut h = sketching("", 0);
     let d = dimension_west_to_east(&mut h);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     assert_eq!(editor(&h).sketch.as_ref().unwrap().selected_dim, Some(d.guid));
     ed_mut(&mut h).set_label(d.guid, Some("Width".into())).unwrap();
     h.run();
@@ -624,7 +624,7 @@ fn ctrl_z_in_a_sketch_takes_back_its_dimensions_with_its_lines() {
     assert_eq!(editor(&h).sketch.as_ref().unwrap().selected_dim, None, "nothing stale selected");
     // A parameter Create Parameter… made goes with its step too.
     let d = dimension_west_to_east(&mut h);
-    click_family(&mut h, [100.0, -450.0, 0.0]);
+    click_object(&mut h, [100.0, -450.0, 0.0]);
     h.get_by_label("Label").click();
     h.run();
     press_near(&mut h, "Create Parameter…", "Label");
@@ -647,7 +647,7 @@ fn a_draft_dimension_missing_a_line_is_not_changed_and_comes_back_whole_with_it(
     );
     let mut h = sketching(&string, 0);
     key(&mut h, Key::Escape);
-    click_family(&mut h, [-300.0, 100.0, 0.0]);
+    click_object(&mut h, [-300.0, 100.0, 0.0]);
     key(&mut h, Key::Delete);
     let shown = editor(&h).sketch_dimensions().into_iter().find(|d| d.guid == g(SPAN)).expect("the string, less the line");
     assert_eq!(shown.refs.len(), 2);
@@ -663,7 +663,7 @@ fn a_draft_dimension_missing_a_line_is_not_changed_and_comes_back_whole_with_it(
 fn a_value_that_would_move_a_plane_rather_than_the_sketch_is_refused() {
     // The west line Align-locked to a plane Inner at x -300: a value from Left to it can only move a plane.
     const INNER: &str = "11111111-1111-4111-8111-000000000009";
-    let script = family(&format!(
+    let script = object(&format!(
         r#", {{"refs": [{{"plane": "{INNER}"}}, {{"form": "{SLAB}", "line": "{WEST}"}}], "at": [-300, 0, 0], "locked": [{{"segment": 0, "length": 0}}], "alignment": true}}"#
     ))
     .replace(
@@ -675,9 +675,9 @@ fn a_value_that_would_move_a_plane_rather_than_the_sketch_is_refused() {
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [-700.0, 900.0, 0.0]);
-    click_family(&mut h, [-300.0, 100.0, 0.0]);
-    click_family(&mut h, [-500.0, -600.0, 0.0]);
+    click_object(&mut h, [-700.0, 900.0, 0.0]);
+    click_object(&mut h, [-300.0, 100.0, 0.0]);
+    click_object(&mut h, [-500.0, -600.0, 0.0]);
     let d = made(&h).last().cloned().expect("a dimension");
     assert_eq!(d.refs, vec![DimRef::Plane(g(LEFT)), DimRef::Sketch(g(SLAB), g(WEST))], "{}", status(&h));
     let before = line(&h, WEST);

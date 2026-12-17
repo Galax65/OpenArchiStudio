@@ -1,7 +1,7 @@
-//! A shared parameters file, as Revit's Manage > Shared Parameters keeps one: a plain-text file outside any project or family,
+//! A shared parameters file, as Revit's Manage > Shared Parameters keeps one: a plain-text file outside any project or object,
 //! groups of parameters each with a GUID, a name, a data type, a description and whether it is shown and may be changed. Read
 //! and written in Revit's tab-separated layout (versions 2 and 1), and driven through `Session::execute`, as every front end
-//! drives it: a parameter from the file goes into a family as a shared parameter, and a family's shared parameters go out to one.
+//! drives it: a parameter from the file goes into an object as a shared parameter, and an object's shared parameters go out to one.
 
 use std::path::PathBuf;
 
@@ -39,8 +39,8 @@ const LOAD: &str = "41112222-3333-4444-8555-666677778888";
 const HANDLE: &str = "51112222-3333-4444-8555-666677778888";
 const COST: &str = "61112222-3333-4444-8555-666677778888";
 
-/// A cabinet family with a width, as the family parameter tests make one, and a shelf with nothing shared.
-fn families(s: &mut Session) {
+/// A cabinet object with a width, as the object parameter tests make one, and a shelf with nothing shared.
+fn objects(s: &mut Session) {
     run(
         s,
         "object",
@@ -71,7 +71,7 @@ fn made(s: &mut Session, path: &PathBuf) {
     add(s, "Dimensions", "Net Area", "area", AREA, json!({}));
     add(s, "Identity", "Datasheet", "url", DOCS, json!({}));
     add(s, "Identity", "Load Class", "integer", LOAD, json!({}));
-    add(s, "Identity", "Handle", "familytype", HANDLE, json!({"of": "furniture"}));
+    add(s, "Identity", "Handle", "variant", HANDLE, json!({"of": "furniture"}));
     for (name, kind) in [("Cost Factor", "number"), ("Tilt", "angle"), ("Bulk", "volume"), ("Fixed", "yesno"), ("Finish", "material")] {
         add(s, "Dimensions", name, kind, "", json!({}));
     }
@@ -98,7 +98,7 @@ fn a_file_written_by_commands_reads_back_as_it_was_written() {
     let maker = identity.as_array().and_then(|ps| ps.iter().find(|p| p["name"] == "Maker")).cloned().unwrap_or_default();
     assert_eq!((maker["visible"].clone(), maker["modifiable"].clone()), (json!(false), json!(false)), "{maker}");
     let handle = identity.as_array().and_then(|ps| ps.iter().find(|p| p["name"] == "Handle")).cloned().unwrap_or_default();
-    assert_eq!((handle["kind"].clone(), handle["of"].clone()), (json!("familytype"), json!("furniture")), "{handle}");
+    assert_eq!((handle["kind"].clone(), handle["of"].clone()), (json!("variant"), json!("furniture")), "{handle}");
     // Each one made without a GUID was given a new one of its own.
     let all: Vec<&Value> = listed["groups"].as_array().into_iter().flatten().flat_map(|g| g["parameters"].as_array()).flatten().collect();
     assert_eq!(all.len(), 12);
@@ -131,7 +131,7 @@ fn a_file_written_by_commands_reads_back_as_it_was_written() {
 }
 
 /// A file in the layout Revit writes, version 2, by hand: comments, every column, Windows line ends, the data types
-/// written as names and as the newer spec ids, a family type of a category by its number, and a type OpenArchiStudio has no kind for.
+/// written as names and as the newer spec ids, an object type of a category by its number, and a type OpenArchiStudio has no kind for.
 fn sample_v2() -> String {
     [
         "# A shared parameters file, written for this test.",
@@ -194,7 +194,7 @@ fn a_hand_written_file_in_revits_layout_is_read_in_versions_2_and_1() {
         (json!(false), json!(false), json!("From the schedule"))
     );
     let handle = find(&r, "Handle").unwrap_or_default();
-    assert_eq!((handle["kind"].clone(), handle["of"].clone()), (json!("familytype"), json!("furniture")));
+    assert_eq!((handle["kind"].clone(), handle["of"].clone()), (json!("variant"), json!("furniture")));
     // A type OpenArchiStudio has no kind for is listed as it is, with its line, and kept when the file is written again.
     let cost = find(&r, "Cost").unwrap_or_default();
     assert_eq!(
@@ -279,7 +279,7 @@ fn every_data_type_name_reads_as_its_kind() {
     for unknown in ["CURRENCY", "HVAC_AIR_FLOW", "autodesk.spec.aec.hvac:airFlow-2.0.0", "", "text"] {
         assert_eq!(shared_parameters::kind_of(unknown, ""), None, "{unknown}");
     }
-    // A family type of a category the file says no number OpenArchiStudio knows: the kind, and no category.
+    // An object type of a category the file says no number OpenArchiStudio knows: the kind, and no category.
     assert_eq!(shared_parameters::kind_of("FAMILYTYPE", "-1"), Some((Kind::ObjectVariant, None)));
     assert!(shared_parameters::datatype(Kind::ObjectVariant, Some(Category::Rack)).is_err());
 }
@@ -337,7 +337,7 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
     let d = dir("refusals");
     let path = d.join("shared.txt");
     let mut s = Session::new();
-    families(&mut s);
+    objects(&mut s);
     made(&mut s, &path);
     let before = std::fs::read(&path).unwrap_or_default();
     let unknown = d.join("unknown.txt");
@@ -368,8 +368,8 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "text", "guid": "x"})), "GUID"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "money"})), "money"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other"})), "kind"),
-        (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "familytype"})), "`of`"),
-        (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "familytype", "of": "rack"})), "rack"),
+        (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "variant"})), "`of`"),
+        (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "variant", "of": "rack"})), "rack"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "Other", "kind": "text", "of": "furniture"})), "`of`"),
         (sp(json!({"path": path, "action": "add", "group": "Identity", "name": "1 Bad-Name", "kind": "text"})), "1 Bad-Name"),
         (
@@ -395,7 +395,7 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
     }
     assert_eq!(std::fs::read(&path).unwrap_or_default(), before, "the file is as it was");
     assert_eq!(crate::project_file::read_to_string(&garbage).unwrap_or_default(), "not a shared parameters file", "never written over");
-    // A family parameter of the name already there, and the parameter itself already there.
+    // An object parameter of the name already there, and the parameter itself already there.
     run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Fire Rating", "kind": "text"}}));
     let e = err(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Cabinet", "name": "Fire Rating"}));
     assert!(e.contains("Cabinet") && e.contains("Fire Rating") && e.contains("already"), "{e}");
@@ -403,7 +403,7 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
     run(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Cabinet", "name": "Fire Rating"}));
     let e = err(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Cabinet", "guid": FIRE}));
     assert!(e.contains("already"), "{e}");
-    // A family type parameter whose category the file can't say takes the caller's `of`; none, refused.
+    // A variant parameter whose category the file can't say takes the caller's `of`; none, refused.
     let open = d.join("open.txt");
     let text = sample_v2().replace("FAMILYTYPE\t-2000080", "FAMILYTYPE\t-1");
     std::fs::write(&open, text).unwrap_or_else(|e| panic!("{e}"));
@@ -416,11 +416,11 @@ fn the_commands_refuse_what_they_cant_do_and_leave_the_file_as_it_was() {
 }
 
 #[test]
-fn a_parameter_from_the_file_goes_into_a_family_and_is_there_when_the_project_is_read_again() {
+fn a_parameter_from_the_file_goes_into_an_object_and_is_there_when_the_project_is_read_again() {
     let d = dir("load");
     let path = d.join("shared.txt");
     let mut s = Session::new();
-    families(&mut s);
+    objects(&mut s);
     made(&mut s, &path);
     let steps = s.history().len();
     let r = run(
@@ -445,22 +445,22 @@ fn a_parameter_from_the_file_goes_into_a_family_and_is_there_when_the_project_is
         (Kind::Length, false, Under::Group(Group::Dimensions)),
         "a type parameter under its kind's group"
     );
-    // Its name and kind are the file's: the family can't change them.
+    // Its name and kind are the file's: the object can't change them.
     let e = err(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Fire Rating", "rename": "Rating"}}));
     assert!(e.contains("shared"), "{e}");
-    // A component holds a value of it; the project, written and read, and the family, saved and loaded elsewhere, keep it all.
+    // A component holds a value of it; the project, written and read, and the object, saved and loaded elsewhere, keep it all.
     let id = run(&mut s, "component", json!({"object": "Cabinet", "at": [0, 0]}))["id"].as_u64().unwrap_or_default();
     run(&mut s, "modify", json!({"id": id, "params": {"Fire Rating": "EI 60"}}));
     let (back, left_out) = crate::model::Model::read(&s.model.to_json().unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(back.objects["Cabinet"], s.model.objects["Cabinet"]);
     assert_eq!(crate::element_json(&back, id)["values"]["Fire Rating"], json!("EI 60"));
-    let family = d.join("cabinet.oas");
-    run(&mut s, "object", json!({"name": "Cabinet", "save": family}));
+    let object = d.join("cabinet.oas");
+    run(&mut s, "object", json!({"name": "Cabinet", "save": object}));
     let mut other = Session::new();
-    run(&mut other, "object", json!({"path": family}));
+    run(&mut other, "object", json!({"path": object}));
     assert_eq!(other.model.objects["Cabinet"].parameters, s.model.objects["Cabinet"].parameters);
-    // Undone, the family is as it was.
+    // Undone, the object is as it was.
     run(&mut s, "undo", json!({}));
     run(&mut s, "undo", json!({}));
     run(&mut s, "undo", json!({}));
@@ -470,11 +470,11 @@ fn a_parameter_from_the_file_goes_into_a_family_and_is_there_when_the_project_is
 }
 
 #[test]
-fn one_shared_parameter_in_two_families_is_one_guid_and_another_name_for_it_is_refused() {
+fn one_shared_parameter_in_two_objects_is_one_guid_and_another_name_for_it_is_refused() {
     let d = dir("two");
     let path = d.join("shared.txt");
     let mut s = Session::new();
-    families(&mut s);
+    objects(&mut s);
     made(&mut s, &path);
     run(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Cabinet", "name": "Fire Rating"}));
     run(&mut s, "shared_parameters", json!({"path": path, "action": "load", "object": "Shelf", "name": "Fire Rating", "instance": true}));
@@ -483,7 +483,7 @@ fn one_shared_parameter_in_two_families_is_one_guid_and_another_name_for_it_is_r
     // The project lists where each of the file's parameters is used.
     let r = run(&mut s, "shared_parameters", json!({"path": path}));
     assert_eq!(r["groups"][0]["parameters"][0]["objects"], json!(["Cabinet", "Shelf"]), "{r}");
-    // Another file says the same GUID under another name, or of another kind: refused, saying which family holds it as what.
+    // Another file says the same GUID under another name, or of another kind: refused, saying which object holds it as what.
     let renamed = d.join("renamed.txt");
     let text = crate::project_file::read_to_string(&path).unwrap_or_default().replace("\tFire Rating\tTEXT", "\tFire Resistance\tTEXT");
     std::fs::write(&renamed, text).unwrap_or_else(|e| panic!("{e}"));
@@ -511,24 +511,20 @@ fn one_shared_parameter_in_two_families_is_one_guid_and_another_name_for_it_is_r
 }
 
 #[test]
-fn a_familys_shared_parameters_go_out_to_a_file() {
+fn an_objects_shared_parameters_go_out_to_a_file() {
     let d = dir("export");
     let mut s = Session::new();
-    families(&mut s);
+    objects(&mut s);
     run(
         &mut s,
         "object",
         json!({"name": "Cabinet", "parameter": {"name": "Fire Rating", "kind": "text", "shared": FIRE, "instance": true}}),
     );
     run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Clear Span", "kind": "length", "shared": SPAN}}));
-    run(
-        &mut s,
-        "object",
-        json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "familytype", "of": "door", "shared": HANDLE}}),
-    );
+    run(&mut s, "object", json!({"name": "Cabinet", "parameter": {"name": "Handle", "kind": "variant", "of": "door", "shared": HANDLE}}));
     run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Fire Rating", "kind": "text", "shared": FIRE}}));
     run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Load Class", "kind": "integer", "shared": LOAD}}));
-    // Into a new file, under a group named for the family; only the shared ones.
+    // Into a new file, under a group named for the object; only the shared ones.
     let path = d.join("out.txt");
     let r = run(&mut s, "shared_parameters", json!({"path": path, "action": "export", "object": "Cabinet"}));
     assert_eq!(r["added"], json!(["Fire Rating", "Clear Span", "Handle"]), "{r}");
@@ -538,7 +534,7 @@ fn a_familys_shared_parameters_go_out_to_a_file() {
     assert_eq!(ps.as_array().map(Vec::len), Some(3), "{listed}");
     assert_eq!((ps[0]["guid"].clone(), ps[0]["kind"].clone()), (json!(FIRE), json!("text")));
     assert_eq!((ps[2]["datatype"].clone(), ps[2]["of"].clone()), (json!("FAMILYTYPE"), json!("door")));
-    // What the file has already is kept as the file says it (its description too); every family's, into a group given.
+    // What the file has already is kept as the file says it (its description too); every object's, into a group given.
     let text = crate::project_file::read_to_string(&path)
         .unwrap_or_default()
         .replace("\tFire Rating\tTEXT\t\t1\t1\t\t", "\tFire Rating\tTEXT\t\t1\t1\tIn minutes\t");
@@ -570,8 +566,8 @@ fn a_familys_shared_parameters_go_out_to_a_file() {
     let e = err(&mut s, "shared_parameters", json!({"path": named, "action": "export", "object": "Shelf"}));
     assert!(e.contains("Load Class") && e.contains(COST), "{e}");
     assert_eq!(crate::project_file::read_to_string(&named).unwrap_or_default(), text);
-    // A family type parameter of a category whose number OpenArchiStudio doesn't know can't be written.
-    run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Rack Type", "kind": "familytype", "of": "rack", "shared": COST}}));
+    // A variant parameter of a category whose number OpenArchiStudio doesn't know can't be written.
+    run(&mut s, "object", json!({"name": "Shelf", "parameter": {"name": "Rack Type", "kind": "variant", "of": "rack", "shared": COST}}));
     let e = err(&mut s, "shared_parameters", json!({"path": d.join("rack.txt"), "action": "export", "object": "Shelf"}));
     assert!(e.contains("Rack Type") && e.contains("rack"), "{e}");
     let _ = std::fs::remove_dir_all(d);
@@ -608,7 +604,7 @@ pub(crate) fn sweep_payloads() -> Vec<(&'static str, Value)> {
             json!({"path": good, "action": "add", "group": "General", "name": "A", "kind": "text", "guid": "00000000-0000-0000-0000-000000000005"}),
         ),
         sp(json!({"path": good, "action": "add", "group": "General", "name": "A", "kind": ["text"], "of": 5, "visible": 1e300})),
-        sp(json!({"path": good, "action": "add", "group": [], "name": {}, "kind": "familytype", "of": "nowhere"})),
+        sp(json!({"path": good, "action": "add", "group": [], "name": {}, "kind": "variant", "of": "nowhere"})),
         sp(json!({"path": good, "action": "add", "group": "General", "name": "A", "kind": "text", "description": "d".repeat(100_000)})),
         sp(json!({"path": good, "action": "load", "object": "Outlet", "name": "Fire Rating", "instance": true, "under": "data"})),
         sp(json!({"path": good, "action": "load", "object": "Outlet", "name": "Cost"})),

@@ -1,10 +1,10 @@
-//! Measure (the Measure panel's) and Create Similar in a family's plans and elevations, as a project's views have them.
+//! Measure (the Measure panel's) and Create Similar in an object's plans and elevations, as a project's views have them.
 //! Measure lays a ruler by two clicks, snapped as the Modify tools' points are, and reads it in the status
 //! bar and over the view (its length, its angle from the view's across, and its parts across and up), changing nothing; the
 //! ruler stays on show until the next first click, Escape or another tool, as the project's Measure does. Create Similar
 //! starts the tool that makes the one thing selected, as it is: a form's Create (its kind, solid or void), Reference Plane for
 //! a plane, the dimension tool of a dimension's kind, another symbol of a symbol's part, a connector of a connector's kind,
-//! and Component with a nested instance's family and type. Neither is a step of the document's history.
+//! and Component with a nested instance's object and type. Neither is a step of the document's history.
 use super::select_box::Picked;
 use super::*;
 use openarchistudio_core::geom::P2;
@@ -29,7 +29,7 @@ pub(super) fn read(r: &Ruler, units: openarchistudio_core::units::Units) -> Stri
 }
 
 impl ObjectEditor {
-    /// Measure: the tool, in a plan or an elevation of a family that isn't adaptive, while nothing is sketched; the
+    /// Measure: the tool, in a plan or an elevation of an object that isn't adaptive, while nothing is sketched; the
     /// selection goes, as with any tool.
     pub(crate) fn measure_tool(&mut self) {
         if self.editing_2d() && self.sketch.is_none() {
@@ -80,7 +80,7 @@ impl ObjectEditor {
     }
 
     /// Create Similar: the tool that makes the one thing selected, as it is; nothing with none or several selected,
-    /// while a form is sketched or in an adaptive family. Why not, where it can't.
+    /// while a form is sketched or in an adaptive object. Why not, where it can't.
     pub(crate) fn create_similar(&mut self) -> Result<(), String> {
         if self.adaptive.is_some() || self.sketch.is_some() {
             return Ok(());
@@ -115,9 +115,9 @@ impl ObjectEditor {
             }
             Picked::Nested(i) => {
                 let n = self.nested_instances.get(i).ok_or_else(|| t("the nested instance is gone").to_string())?;
-                let (family, type_name) = (n.family.clone(), n.type_name.clone());
+                let (object, type_name) = (n.object.clone(), n.type_name.clone());
                 self.component_tool();
-                self.placing = Some((family, type_name));
+                self.placing = Some((object, type_name));
                 self.last_component = self.placing.clone();
             }
         }

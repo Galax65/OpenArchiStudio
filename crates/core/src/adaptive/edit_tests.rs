@@ -1,4 +1,4 @@
-//! Modelling an adaptive family as in Revit's family editor, and moving an instance's adaptive point in the project.
+//! Modelling an adaptive object as in Revit's object editor, and moving an instance's adaptive point in the project.
 use super::*;
 use crate::engine::Session;
 use crate::model::Element;
@@ -91,7 +91,7 @@ fn points_move_where_they_are_dragged_whatever_hosts_them() {
     if let Some(n) = d.nodes.iter_mut().find(|n| n.id == child) {
         n.operation = Operation::Point { host: Host::Frame { point: p[1].clone() }, transform: Transform::default() };
     }
-    // An adaptive point, then one with a test frame of its own: that frame moves, the family's stays.
+    // An adaptive point, then one with a test frame of its own: that frame moves, the object's stays.
     let r = d.evaluate(&BTreeMap::new(), &d.preview);
     d.move_point(&p[0], &r, [0., 0., 300.]).unwrap();
     let r = d.evaluate(&BTreeMap::new(), &d.preview);
@@ -165,7 +165,7 @@ fn an_instances_adaptive_point_moves_to_where_its_grip_is_dragged_in_one_undo_st
 }
 
 #[test]
-fn object_with_only_adaptive_changes_the_family_in_one_undo_step() {
+fn object_with_only_adaptive_changes_the_object_in_one_undo_step() {
     let mut s = Session::new();
     let (d, ..) = drawn();
     s.execute("object", &json!({"name":"Drawn panel","types":{"A":{}},"adaptive":d})).unwrap();

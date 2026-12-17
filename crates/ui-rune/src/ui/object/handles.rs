@@ -1,4 +1,4 @@
-//! The family window's handles, drawn (slice 7): the shape handles of the form selected in a plan or an elevation (an arrow at each edge's
+//! The object window's handles, drawn (slice 7): the shape handles of the form selected in a plan or an elevation (an arrow at each edge's
 //! middle, blue where it can be dragged, grey where it can't), pivots (a ring with a cross, the swing's range, the rotate grip), a reference
 //! line's end grips, the handle held following the pointer with what the drag would make said beside it, the Pivot tools' buttons, and the
 //! arrows in {3D}. What each is and where is `object::handles`'s (`Shown`); this only draws it.
@@ -60,7 +60,7 @@ fn layer(key: &'static str, shape: Shape) -> El {
 pub fn reading(doc: &ObjectDoc) -> Option<El> {
     let held = doc.handles.held.as_ref()?;
     let said = held.reading.clone()?;
-    Some(text(said).key("family-handle-reading").font(type_::LABEL).color(rgb8(30, 30, 30)).inert().pin(
+    Some(text(said).key("object-handle-reading").font(type_::LABEL).color(rgb8(30, 30, 30)).inert().pin(
         Some(held.now.x + 16.0),
         Some(held.now.y - 22.0),
         None,
@@ -81,7 +81,7 @@ pub fn overlay(doc: &ObjectDoc) -> Vec<El> {
     let mut shape = Shape::new();
     for h in &shown.shape {
         let at = screen(h.at);
-        // The way out on screen: the family's way, a metre on, seen through the view.
+        // The way out on screen: the object's way, a metre on, seen through the view.
         let p = made.staged.from_view(made.which, h.at);
         let far = screen(made.staged.to_view(made.which, std::array::from_fn(|k| p[k] + h.way[k] * 1000.0)));
         let per_metre = far - at;
@@ -123,7 +123,7 @@ pub fn overlay(doc: &ObjectDoc) -> Vec<El> {
             }
         }
     }
-    vec![layer("family-handles", shape)]
+    vec![layer("object-handles", shape)]
 }
 
 /// The primary button's phase as the app's handlers take it.

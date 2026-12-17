@@ -2,11 +2,11 @@ use super::*;
 
 const VERSION: &str = "Overwrite the existing version";
 
-/// A box with `element` of `family` in its wall, the family open as a document and its Family Category and Parameters open.
-fn category_dialog(element: &str, family: &str) -> Harness<'static, BimApp> {
-    let mut h = app(&format!("{BOX}\n{element} {{\"at\":[2000,0],\"object\":\"{family}\"}}"));
+/// A box with `element` of `object` in its wall, the object open as a document and its Object Category and Parameters open.
+fn category_dialog(element: &str, object: &str) -> Harness<'static, BimApp> {
+    let mut h = app(&format!("{BOX}\n{element} {{\"at\":[2000,0],\"object\":\"{object}\"}}"));
     h.set_size(vec2(1800.0, 1200.0));
-    h.state_mut().edit_family(family);
+    h.state_mut().edit_object(object);
     h.run();
     press(&mut h, "Object Category and Parameters");
     h
@@ -14,7 +14,7 @@ fn category_dialog(element: &str, family: &str) -> Harness<'static, BimApp> {
 
 /// The open document's draft operation, by name.
 fn draft_operation(h: &Harness<BimApp>) -> Option<&'static str> {
-    h.state().active_family().unwrap().draft_family().unwrap().operation.map(|op| op.name())
+    h.state().active_object().unwrap().draft_object().unwrap().operation.map(|op| op.name())
 }
 
 #[test]
@@ -33,11 +33,11 @@ fn object_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
         assert_eq!(h.state().session.model.objects["Single Door"].operation.unwrap().name(), operation);
         // The dialog shows it again, and a change it doesn't keep is put back by Cancel.
         press(&mut h, "Object Category and Parameters");
-        assert_eq!(combo_value(&h, "Operation"), label, "the family displays its operation");
+        assert_eq!(combo_value(&h, "Operation"), label, "the object displays its operation");
         choose(&mut h, "Operation", "Swing");
         press(&mut h, "Cancel");
         assert_eq!(draft_operation(&h), Some(operation));
-        // Saved and opened again, the project's family keeps it, and the door is the same element.
+        // Saved and opened again, the project's object keeps it, and the door is the same element.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vertical-gate.arch");
         let guid = h.state().session.model.elements.guid(door).unwrap();
@@ -49,11 +49,11 @@ fn object_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
 }
 
 #[test]
-fn a_window_family_is_offered_no_gate_operation() {
+fn a_window_object_is_offered_no_gate_operation() {
     let mut h = category_dialog("window", "Fixed Window");
     h.get_by_role_and_label(Role::ComboBox, "Operation").click_accesskit();
     h.run();
-    // A window opens as a window does; the family would refuse a gate's operation.
+    // A window opens as a window does; the object would refuse a gate's operation.
     assert!(h.query_by_label("Sliding").is_some(), "Operation offers a window's");
     for label in ["Sectional", "Roller"] {
         assert!(h.query_by_label(label).is_none(), "a window is offered {label}");

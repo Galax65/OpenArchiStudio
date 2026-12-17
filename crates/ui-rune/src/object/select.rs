@@ -1,6 +1,6 @@
-//! What a family document selects, and what its plans and elevations pick and box (slice 2, egui's `editor/select_box.rs`): the set
+//! What an object document selects, and what its plans and elevations pick and box (slice 2, egui's `editor/select_box.rs`): the set
 //! (`Selection`: forms, nested instances, reference planes, reference lines and symbols, each once, in the order picked, held as the core's
-//! `Picked`: a form by its place in the family's list) and the `Scene` a view is picked in: the family as the type previewed flexes it, the
+//! `Picked`: a form by its place in the object's list) and the `Scene` a view is picked in: the object as the type previewed flexes it, the
 //! scratch model and drawing it is drawn from, and the frame they are shown through. A click takes what egui's takes, in the same order
 //! (a nested instance by its face, a reference line, a plane, then a form by its face or an edge); a box dragged left to right takes what
 //! lies wholly inside it, right to left what it touches too, each element by what it is drawn with (a form's edges as the view draws
@@ -23,7 +23,7 @@ pub use openarchistudio_core::object::select::Picked;
 pub type Pt = (f32, f32);
 pub type Seg = [Pt; 2];
 
-/// What is selected in a family document, in the order it was picked.
+/// What is selected in an object document, in the order it was picked.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
     items: Vec<Picked>,
@@ -80,9 +80,9 @@ impl Selection {
         self.items.retain(keep);
     }
 
-    /// What of it the family still holds: after an edit, an undo or a redo.
-    pub fn prune(&mut self, family: &ObjectDefinition) {
-        self.items.retain(|p| holds(family, *p));
+    /// What of it the object still holds: after an edit, an undo or a redo.
+    pub fn prune(&mut self, object: &ObjectDefinition) {
+        self.items.retain(|p| holds(object, *p));
     }
 
     /// `gone`, held by its place in a list (a form, a symbol, a connector, a nested instance), taken out of that list: it goes from the
@@ -101,10 +101,10 @@ impl Selection {
     }
 }
 
-/// What a plan or an elevation shows of the family, for picking, boxing and the selection's outlines: the family as the type previewed
+/// What a plan or an elevation shows of the object, for picking, boxing and the selection's outlines: the object as the type previewed
 /// flexes it and its values, the scratch model and drawing it is drawn from, and the frame they are shown through.
 pub struct Scene<'a> {
-    pub family: &'a ObjectDefinition,
+    pub object: &'a ObjectDefinition,
     pub values: &'a BTreeMap<String, Val>,
     pub staged: &'a Staged,
     pub drawing: &'a Drawing,
@@ -123,7 +123,7 @@ impl Scene<'_> {
         self.view.px(q)
     }
 
-    /// Point `p` of the family's axes on the canvas.
+    /// Point `p` of the object's axes on the canvas.
     fn at(&self, p: [f64; 3]) -> Pt {
         self.screen(self.staged.to_view(self.which, p))
     }
@@ -140,8 +140,8 @@ impl Scene<'_> {
     /// The edges form or nested instance `p` is seen with, as the view draws them; none for anything else.
     pub fn edges(&self, p: Picked) -> Vec<Seg> {
         let edges = match p {
-            Picked::Form(i) => fv::outline_edges(self.family, self.values, self.staged, self.which, i),
-            Picked::Nested(i) => fv::nested_outline_edges(self.family, self.values, self.staged, self.which, i),
+            Picked::Form(i) => fv::outline_edges(self.object, self.values, self.staged, self.which, i),
+            Picked::Nested(i) => fv::nested_outline_edges(self.object, self.values, self.staged, self.which, i),
             _ => Vec::new(),
         };
         edges.into_iter().map(|(a, b)| [self.screen(a), self.screen(b)]).collect()
@@ -176,17 +176,17 @@ impl Scene<'_> {
                 if !strokes.is_empty() {
                     return strokes;
                 }
-                let trace = self.family.planes.iter().find(|q| q.guid == g).and_then(|q| plane_trace(self.staged, self.which, &q.frame()));
+                let trace = self.object.planes.iter().find(|q| q.guid == g).and_then(|q| plane_trace(self.staged, self.which, &q.frame()));
                 trace.map(|(a, b)| vec![[self.screen(a), self.screen(b)]]).unwrap_or_default()
             }
-            Picked::Line(g) => match self.family.lines.iter().find(|l| l.guid == g) {
+            Picked::Line(g) => match self.object.lines.iter().find(|l| l.guid == g) {
                 Some(l) => vec![[self.at(l.start), self.at(l.end)]],
                 None => Vec::new(),
             },
             // Symbols are annotation of the plans: the elevations draw none.
             Picked::Symbol(i) if matches!(self.which, Which::Plan | Which::Ceiling) => {
                 use openarchistudio_core::object::Mark;
-                match self.family.symbol_mark(i, self.values, Some(self.detail)) {
+                match self.object.symbol_mark(i, self.values, Some(self.detail)) {
                     Ok(Some(Mark::Line(pts))) => open(&pts),
                     Ok(Some(Mark::Dot { centre, radius })) => {
                         let ring: Vec<P2> = (0..=12)
@@ -220,8 +220,8 @@ impl Scene<'_> {
     /// Everything the view shows that a box may take: what a click there could select, and the symbols the plans draw.
     fn candidates(&self) -> Vec<Picked> {
         let mut out: Vec<Picked> =
-            (0..self.family.forms.len()).filter(|i| !self.family.forms[*i].void && self.shows(*i)).map(Picked::Form).collect();
-        out.extend((0..self.family.nested_instances.len()).map(Picked::Nested));
+            (0..self.object.forms.len()).filter(|i| !self.object.forms[*i].void && self.shows(*i)).map(Picked::Form).collect();
+        out.extend((0..self.object.nested_instances.len()).map(Picked::Nested));
         let mut planes: Vec<Guid> = Vec::new();
         for g in self.drawing.owners.iter().filter_map(|o| o.and_then(|o| self.staged.plane_of(o))) {
             if !planes.contains(&g) {
@@ -229,8 +229,8 @@ impl Scene<'_> {
             }
         }
         out.extend(planes.into_iter().map(Picked::Plane));
-        out.extend(self.family.lines.iter().map(|l| Picked::Line(l.guid)));
-        out.extend((0..self.family.symbols.len()).map(Picked::Symbol));
+        out.extend(self.object.lines.iter().map(|l| Picked::Line(l.guid)));
+        out.extend((0..self.object.symbols.len()).map(Picked::Symbol));
         out
     }
 
@@ -247,7 +247,7 @@ impl Scene<'_> {
                 Picked::Nested(i) => fv::Part::Nested(i),
                 _ => return false,
             };
-            self.by_face && across.crossing && fv::face_in_box(self.family, self.values, self.staged, self.which, part, &across)
+            self.by_face && across.crossing && fv::face_in_box(self.object, self.values, self.staged, self.which, part, &across)
         };
         self.candidates()
             .into_iter()
@@ -271,17 +271,17 @@ impl Scene<'_> {
 
     /// The form whose face the view draws at `q` (the view's millimetres), nearest the eye: past one it leaves out.
     fn form_face(&self, q: P2) -> Option<usize> {
-        fv::form_at_among(self.family, self.values, self.staged, self.which, q, &|i| self.shows(i))
+        fv::form_at_among(self.object, self.values, self.staged, self.which, q, &|i| self.shows(i))
     }
 
     /// The form an edge of which, as the view draws it, passes within `reach` of `q`: none it leaves out.
     fn form_edge(&self, q: P2, reach: f64) -> Option<usize> {
-        fv::form_edge_at_among(self.family, self.values, self.staged, self.which, q, reach, &|i| self.shows(i))
+        fv::form_edge_at_among(self.object, self.values, self.staged, self.which, q, reach, &|i| self.shows(i))
     }
 
     /// The nested instance whose face a click at `q` is on, while a face selects.
     fn nested_face(&self, q: P2) -> Option<usize> {
-        if self.by_face { fv::nested_at(self.family, self.values, self.staged, self.which, q) } else { None }
+        if self.by_face { fv::nested_at(self.object, self.values, self.staged, self.which, q) } else { None }
     }
 
     /// What a click at `q` takes where no reference line and no plane is: the form whose face is there (while a face selects), else the
@@ -290,7 +290,7 @@ impl Scene<'_> {
         let reach = self.reach();
         let face = if self.by_face { self.form_face(q) } else { None };
         face.map(Picked::Form)
-            .or_else(|| fv::nested_edge_at(self.family, self.values, self.staged, self.which, q, reach).map(Picked::Nested))
+            .or_else(|| fv::nested_edge_at(self.object, self.values, self.staged, self.which, q, reach).map(Picked::Nested))
             .or_else(|| self.form_edge(q, reach).map(Picked::Form))
     }
 
@@ -301,7 +301,7 @@ impl Scene<'_> {
         if let Some(i) = self.nested_face(q) {
             return Some(Picked::Nested(i));
         }
-        let line = self.staged.line_at(self.which, q, self.reach()).and_then(|i| self.family.lines.get(i)).map(|l| Picked::Line(l.guid));
+        let line = self.staged.line_at(self.which, q, self.reach()).and_then(|i| self.object.lines.get(i)).map(|l| Picked::Line(l.guid));
         line.or(plane.map(Picked::Plane)).or_else(|| self.body_hit(q))
     }
 

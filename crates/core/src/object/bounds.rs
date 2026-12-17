@@ -17,7 +17,7 @@ impl ObjectDefinition {
     /// Conservative local bounds for visible swept profiles and imported meshes.
     /// No triangles or boolean results are constructed. None means unknown/empty;
     /// callers must keep the instance. Visible voids and revolved forms currently
-    /// return unknown, and so does an adaptive family, whose geometry its instances' points decide. These envelopes must
+    /// return unknown, and so does an adaptive object, whose geometry its instances' points decide. These envelopes must
     /// not replace exact framing extrema.
     pub fn conservative_bounds(&self, values: &BTreeMap<String, Val>) -> Option<[P3; 2]> {
         // Where its dimensions put its planes, ends and sketches for the type (F7).
@@ -27,9 +27,9 @@ impl ObjectDefinition {
         }
     }
 
-    /// [`Family::conservative_bounds`] of what is drawn, as it is drawn.
+    /// [`ObjectDefinition::conservative_bounds`] of what is drawn, as it is drawn.
     fn bounds_as_drawn<'a>(&'a self, values: &BTreeMap<String, Val>) -> Option<[P3; 2]> {
-        // Nested instances (T6a) are boxed by what they build, as an adaptive family is.
+        // Nested instances (T6a) are boxed by what they build, as an adaptive object is.
         if self.adaptive.is_some() || !self.nested_instances.is_empty() {
             return None;
         }
@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn swept_and_imported_family_envelopes_enclose_full_geometry() {
+    fn swept_and_imported_object_envelopes_enclose_full_geometry() {
         let n = Expr::Number;
         let ring = vec![[n(-100.0), n(-50.0)], [n(700.0), n(-30.0)], [n(800.0), n(400.0)], [n(-80.0), n(300.0)]];
         for plane in [Plane::Xy, Plane::Xz, Plane::Yz] {
@@ -149,13 +149,13 @@ mod tests {
     }
 
     #[test]
-    fn default_family_envelopes_cover_their_supported_types() {
+    fn default_object_envelopes_cover_their_supported_types() {
         let mut supported = 0;
-        for family in library(crate::language::Language::English).values() {
-            for name in family.types.keys() {
-                let values = family.values(name, &BTreeMap::new()).unwrap();
-                if family.conservative_bounds(&values).is_some() {
-                    encloses(family, &values);
+        for object in library(crate::language::Language::English).values() {
+            for name in object.types.keys() {
+                let values = object.values(name, &BTreeMap::new()).unwrap();
+                if object.conservative_bounds(&values).is_some() {
+                    encloses(object, &values);
                     supported += 1;
                 }
             }

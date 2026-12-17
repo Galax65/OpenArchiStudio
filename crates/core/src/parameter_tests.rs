@@ -499,15 +499,15 @@ fn what_uses_a_parameter_is_listed_and_what_nothing_uses_is_purged() {
 }
 
 #[test]
-fn a_familys_parameters_go_to_others_with_what_their_formulas_read() {
+fn an_objects_parameters_go_to_others_with_what_their_formulas_read() {
     let mut s = Session::new();
-    let family = |name: &str| {
+    let object = |name: &str| {
         json!({"name": name, "category": "furniture", "parameters": [
             {"name": "Width", "kind": "length", "value": 900.0},
             {"name": "Half", "kind": "length", "formula": "Width / 2"},
         ], "types": {"T": {}}})
     };
-    run(&mut s, "object", family("Source"));
+    run(&mut s, "object", object("Source"));
     run(&mut s, "object", json!({"name": "Target", "category": "furniture", "types": {"T": {}}}));
     run(
         &mut s,
@@ -689,9 +689,9 @@ fn a_type_s_values_follow_it_through_a_rename_a_delete_a_copy_and_a_file() {
 }
 
 #[test]
-fn a_family_s_types_and_a_schedule_and_a_kind_change_go_by_the_type_s_value() {
+fn an_object_s_types_and_a_schedule_and_a_kind_change_go_by_the_type_s_value() {
     let (mut s, a, _) = two_types();
-    let family = s.model.objects.keys().next().cloned();
+    let object = s.model.objects.keys().next().cloned();
     run(&mut s, "parameter", json!({"name": "Rating", "scope": "type"}));
     typed(&mut s, "A", json!("EI60"));
     let e = s.execute("parameter", &json!({"name": "Rating", "kind": "number"})).unwrap_err();
@@ -699,7 +699,7 @@ fn a_family_s_types_and_a_schedule_and_a_kind_change_go_by_the_type_s_value() {
     assert_eq!(crate::parameters::usage(&s.model, "Rating").values, 1);
     let e = s.execute("parameter_purge", &json!({"dry_run": true})).unwrap();
     assert_eq!(e["purged"], json!([]), "a value on a type is a use");
-    let _ = (a, family);
+    let _ = (a, object);
     run(
         &mut s,
         "object",
@@ -843,7 +843,7 @@ fn a_dictionary_counts_its_revisions_and_a_project_remembers_the_one_it_took() {
     assert!(e.contains("Other"), "{e}");
 }
 
-// Families in bulk.
+// Objects in bulk.
 
 fn desk(s: &mut Session, name: &str) {
     run(
@@ -855,7 +855,7 @@ fn desk(s: &mut Session, name: &str) {
 }
 
 #[test]
-fn parameters_are_added_to_families_in_bulk_a_type_s_value_going_on_all_its_types() {
+fn parameters_are_added_to_objects_in_bulk_a_type_s_value_going_on_all_its_types() {
     let mut s = Session::new();
     desk(&mut s, "Plinth");
     desk(&mut s, "Kerb");
@@ -872,10 +872,10 @@ fn parameters_are_added_to_families_in_bulk_a_type_s_value_going_on_all_its_type
     assert_eq!(r["objects"][0]["object"], "Plinth");
     assert_eq!(r["objects"][0]["added"], json!(["Code", "Top", "Twice"]), "{r}");
     assert_eq!(r["objects"][0]["skipped"], json!(["Width"]), "a name it has already");
-    for (family, ty) in [("Plinth", "Small"), ("Plinth", "Big"), ("Kerb", "Big")] {
-        let f = &s.model.objects[family];
+    for (object, ty) in [("Plinth", "Small"), ("Plinth", "Big"), ("Kerb", "Big")] {
+        let f = &s.model.objects[object];
         let v = f.values(ty, &Default::default()).unwrap();
-        assert_eq!(v["Code"], crate::object::Val::Text("X1".into()), "{family} {ty}");
+        assert_eq!(v["Code"], crate::object::Val::Text("X1".into()), "{object} {ty}");
     }
     assert_eq!(s.model.objects["Plinth"].values("Big", &Default::default()).unwrap()["Twice"], crate::object::Val::Number(3600.0));
     let code = s.model.objects["Plinth"].parameters.iter().find(|q| q.name == "Code").unwrap();
@@ -898,7 +898,7 @@ fn parameters_are_added_to_families_in_bulk_a_type_s_value_going_on_all_its_type
 }
 
 #[test]
-fn a_family_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s() {
+fn an_object_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s() {
     let mut s = Session::new();
     desk(&mut s, "Plinth");
     run(&mut s, "parameter", json!({"name": "Code", "kind": "text", "categories": ["component", "wall"]}));
@@ -912,7 +912,7 @@ fn a_family_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s()
         json!({"objects": ["Plinth"], "inputs": [{"name": "Code", "kind": "text", "value": "D1", "definition": guid}]}),
     );
     let c = run(&mut s, "component", json!({"object": "Plinth", "variant": "Big", "at": [0, 0]}))["id"].as_u64().unwrap();
-    assert_eq!(field(&s, c, "Code").as_deref(), Some("D1"), "the family's value, under the one field");
+    assert_eq!(field(&s, c, "Code").as_deref(), Some("D1"), "the object's value, under the one field");
     let fields = crate::schedule::fields(&s.model, "component");
     assert_eq!(fields.iter().filter(|(n, _)| n == "Code").count(), 1, "one column");
     // It keeps the name its definition has.

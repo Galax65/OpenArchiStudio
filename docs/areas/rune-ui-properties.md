@@ -22,26 +22,26 @@ command, mostly `modify`, so it is checked by `Model::check`, rolled back when i
 | `Plan(level)` | nothing selected, a plan | `PLAN` (a level's own plan), `PLAN_VIEW` (a plan view), `PLAN_DEPENDENT`; then the view's graphics, underlay and phasing |
 | `CeilingPlan`, `View3D`, `Schedule` | nothing selected in those views | their own extra panels (camera, section box, schedule fields) |
 
-A group's member selected outside Edit Group of it is greyed apart from the parameters that vary by group instance. A family
-document's Properties are its own (`family_properties`). Several views picked in the Project Browser show what they share
+A group's member selected outside Edit Group of it is greyed apart from the parameters that vary by group instance. An object
+document's Properties are its own (`object_properties`). Several views picked in the Project Browser show what they share
 (`picked_views_properties`, the rows every one has).
 
 ### The Type Selector
 
-A 50 point card: an icon of the category, the family (or category) name over the type's name, a drop-down arrow. Its list is
-`Model::type_names(category)`; for a door or a window also each family's types as `Family: Type`; for a component every family's
+A 50 point card: an icon of the category, the object (or category) name over the type's name, a drop-down arrow. Its list is
+`Model::type_names(category)`; for a door or a window also each object's types as `Object: Type`; for a component every object's
 types (the Fixture tool's kinds only, from a fixture tool). A wall's list shows each type's layers as a sample and sets curtain walls
 under a heading of their own (`type_sections`). Disabled when the category has no types, or when a floor or ceiling follows a room (`follows_a_room`: its type is the room type's).
-Picking applies `modify {ids, type}`, with `family` too for a family pair and `family: null` for a project type of a door or window.
+Picking applies `modify {ids, type}`, with `object` too for an object pair and `object: null` for a project type of a door or window.
 With several elements it shows the type they share, else none. **Edit Type** opens the Type Properties dialog (`edit_type`): one
-of `TypeDialog`, `FamilyDialog`, or the dialogs of text, dimension, spot coordinate, grid and filled-region types.
+of `TypeDialog`, `ObjectDialog`, or the dialogs of text, dimension, spot coordinate, grid and filled-region types.
 
 ### Groups and rows
 
 A row is `(group, key, label, Kind)` (`type Row`): the group it is under, the field as `elements` names it (a field of a field after
 a dot: `view_range.cut`, `values.Opening Area`, `extrusion.from`), its label, and the editor. The groups are: **Constraints**,
 **Dimensions**, **Identity Data**, **Structural**, **Graphics**, **Text**, **Camera**, **Extents**, **Quantities**, **Other**, then
-per project parameter and per family the groups those name (`Under`), and **Electrical**, **Title Block**, **Tied To**, **Phasing**.
+per project parameter and per object the groups those name (`Under`), and **Electrical**, **Title Block**, **Tied To**, **Phasing**.
 A group header is a bar that folds; the folded set is by the group's name, shared by every element (`collapsed`).
 
 The table, by category (`rows`, about 400 lines): wall, door, window, room, floor, ceiling, shaft, mass, level, propertyline, grid,
@@ -81,7 +81,7 @@ rows. A wall has 19, a floor 15.
 - **No row for nothing**: a `LengthShown` or `LengthIf` that is `null` for one element (a straight wall's radius); an image shows page,
   paper and scale only for a PDF.
 - **A kind rewritten by the element** (`parameters`): `Height` is `LengthShown` once the top is a level; a hosted component's
-  `Offset` is shown, not typed; `Point` is `PaperPoint` for a note on a sheet; a floor or ceiling that follows a room shows its level and offset (the room's) and does not take them; a component of a work plane based family shows Schedule Level, Work Plane and Offset
+  `Offset` is shown, not typed; `Point` is `PaperPoint` for a note on a sheet; a floor or ceiling that follows a room shows its level and offset (the room's) and does not take them; a component of a work plane based object shows Schedule Level, Work Plane and Offset
   from Host, and one that is not shows Level (`work_plane_row`).
 - **Missing numbers are 0** (`field_of`): the JSON leaves a number out at 0, so a length or number it lacks is 0; a `null` it has is none.
 - **Several elements** (`Elements`): each row shows the value they all share, else blank; blank across a selection may be values that
@@ -93,15 +93,15 @@ rows. A wall has 19, a floor 15.
 into an object field and removes on a `null`). Text and numbers commit on Enter or when the field loses the keyboard, and Escape cancels
 (`field`). A value that does not parse says `<key>: <why>` in the status line and changes nothing; a refusal from the core says its reason there too.
 Other commands for other things: `crop` (a view's crop), `panel` and `circuit` (an electrical board's and a circuit's fields),
-`modify {params: {name: v}}` for a component's family parameters and a project parameter, `modify {title_block | fields}` for a sheet,
+`modify {params: {name: v}}` for a component's object parameters and a project parameter, `modify {title_block | fields}` for a sheet,
 and `type` from the Type Properties dialog for a type's own values.
 
 ### What else the palette holds
 
 The extra panels, each its own function in egui. **By data, not by rows**: layers of the selected type drawn to thickness (`layer_picture`,
-a click sets a wall's location line), a floor's slope arrow and presets (`floor_slope`), the door or window family picker (`opening_picker`),
+a click sets a wall's location line), a floor's slope arrow and presets (`floor_slope`), the door or window object picker (`opening_picker`),
 a sketch's slope and pick, a roof profile's coordinates, **Tied To** (a wall's openings, a roof's or floor's attached walls, the dimensions
-holding an element), a stair's flights, landings and turns and a ramp's flights, a curtain wall's part panel, **a component's family
+holding an element), a stair's flights, landings and turns and a ramp's flights, a curtain wall's part panel, **a component's object
 parameters** (by their groups: lengths, materials, yes or no, text, formulas shown), a board's **Electrical** group, a circuit's,
 **the project's parameters** for the category (`project_parameters`: a field each, a check box for yes or no, areas and lengths with units,
 `vary_by_group`, `read_only`), a sheet's **Title Block**, **Phasing** and a view's phasing, **Graphics** (scale, detail level, discipline,
@@ -160,7 +160,7 @@ ui/properties.rs    the palette: title, filter, type selector, groups   ui/prope
   `Session::execute` and reads it back; `ui/properties/tests.rs` drives the window.
 
 **Not built from egui's palette yet** (each is a row of the same shape, a kind, or an extra panel): the extra panels of the inventory above
-(layers picture, floor slope presets, opening picker, sketch, ties, stair and ramp flights, curtain part panel, component family parameters,
+(layers picture, floor slope presets, opening picker, sketch, ties, stair and ramp flights, curtain part panel, component object parameters,
 the electrical group of a board and a circuit, the project's parameters, a sheet's title block, phasing, camera, section box, underlay,
 schedule fields, a site point's panel), the greyed rows of a group's member, several views picked in the browser, a field committing when it loses
 the keyboard (the kit's `TextInput` gives Enter only), the Framing drop-down's Type Properties button, `Apply` (a field commits on Enter, as in egui),
@@ -174,7 +174,7 @@ What a tool in hand lets a person set before the click, so a tool no longer runs
 - **The data** (`options.rs`, tested without a window): `controls(tool)` is the bar of each tool as a table (`Height`, `Field`, `List`, `Check`);
   `Settings` holds what was set (the top a height goes up to, the typed fields by key, the location line, the justification, the stair line, Chain,
   Gable, and the type picked for each category); `Settings::feed(tool, model, level, params)` joins it to the params the machine made (`tooling.rs`
-  is not touched): the type (not over one the machine named, and a family tool takes a family only of its kinds), `top_level` or an unconnected
+  is not touched): the type (not over one the machine named, and an object tool takes an object only of its kinds), `top_level` or an unconnected
   `height`, `location`, `justify` and `offset`, `slope`, `overhang`, `gable`, `width`, `line`. A field that is no length, or a slope outside
   0 to 90 degrees, is refused with its text in the message and the click is given back. `items(tool, ...)` is what the bar shows, in the project's
   units; a height list ends with Unconnected, and its field shows only then. Fields default as egui's do (3000, 2600, 500, 30 degrees, the stair's
@@ -183,7 +183,7 @@ What a tool in hand lets a person set before the click, so a tool no longer runs
   what was typed kept in the settings between tools), and which list is open. `drive` calls `feed_options` on what a click makes, which also turns
   a chain the bar switched off into one wall per pair of clicks.
 - **The Type Selector for a tool**: with nothing selected and a tool in hand the palette is about what it places (`Subject::New(category)`, title
-  "New Wall"): the selector lists the category's types and a door's or window's family types too, with the pick (or the project's usual type) as the
+  "New Wall"): the selector lists the category's types and a door's or window's object variants too, with the pick (or the project's usual type) as the
   current one. Picking one stores it in the settings (`App::pick_type`), not as a change to an element. Selecting something brings the palette
   back to the selection; putting the tool down, to the plan.
 - **The widget** (`ui/options_bar.rs`): a row pinned over the plan's top left (under the shape bar), with lists that open under it, fields,
@@ -315,7 +315,7 @@ Options Bar follow) as it already gave up a paste waiting for its click. Replaci
 
 **The tabs of the other disciplines.** The ribbon had Architecture, Structure, Plumbing and Electrical with a few tools each. Structure now has Floor: Structural, the floor tool asking for a slab with `structural`. It also has the tools of egui's Plumbing (Pipe Fitting, Pipe Accessory), Electrical (Electrical Equipment, Wire),
 Lightning Protection (Air Terminal, Down Conductor, Earthing Electrode, Earthing Conductor, Inspection Box) and Data (Data Outlet, Voice Outlet, Rack, Patch Panel, Cabling) tabs: a run is a tool of the same machine as a beam (`wire`,
-`cabling`, `down_conductor`, `ground_conductor`: two clicks, the Options Bar's justification and height), a fixture is the first family of its kind at the click, as Outlet and Lighting Fixture are. Two tabs of buttons follow
+`cabling`, `down_conductor`, `ground_conductor`: two clicks, the Options Bar's justification and height), a fixture is the first object of its kind at the click, as Outlet and Lighting Fixture are. Two tabs of buttons follow
 the tools' tabs (`app/actions.rs`): Reinforcement (Reinforce, Detail, Materials, Steel List, Cut Plan, Frame, Remove Framing) and Circuits (Create Circuit, Panel Schedule, Load IEC 60617 Symbols). A button opens the dialog, runs Frame or
 Remove Framing on the selected walls, floors and roofs (one step, the core's words when it cannot), or opens the command's form.
 
@@ -325,7 +325,7 @@ Remove Framing on the selected walls, floors and roofs (one step, the core's wor
 2. Structure: the Options Bar of an isolated footing (thickness, top offset) and the chain check of a run's tools; a run's contextual tab title and the status line's hint of the next click.
 3. Reinforce does not keep what was typed for the next host of the same kind; Quantities' Create Schedules does not open the schedule it made (`Host::show_made` is there for it).
 4. Create Circuit, Panel Schedule and Load IEC 60617 Symbols open the command's generic form, where egui's buttons act on the selected devices and board and on the library at once.
-5. Fixture tools place the first family of the kind where the click is: no Space to turn it, no ghost before the click (only a structural column and a footing have one), no hosting on a wall (devices, boards, panels), a roof (air terminal), a pipe's height (fittings, accessories) or the level's depth (electrode, inspection box).
+5. Fixture tools place the first object of the kind where the click is: no Space to turn it, no ghost before the click (only a structural column and a footing have one), no hosting on a wall (devices, boards, panels), a roof (air terminal), a pipe's height (fittings, accessories) or the level's depth (electrode, inspection box).
 6. Runs have no ghost before the second click (`render::sketch` draws no run), Down Conductor's upright form (the same point twice with two heights) and Earthing Conductor's depth under the level are the command's defaults, and a run's ends cannot be lifted in a 3D view.
 7. Cable Tray is in the Electrical tab only (egui has it in Data as well).
 8. The fixture tools' shortcuts (PX, PF, PA, EE, DV, LF, AT, EG, IB, DT, VO, RK, PB) are not commands of the core, so they wait for the shared registry.
@@ -335,8 +335,8 @@ and other runs, and of components.
 
 ## Round 6: the palette's data rows, the curtain picture, previews of runs and components
 
-- **The palette's rows from the project's data** (`props/extras.rs`, merged into `Panel::fill`): a component's (or a door's, or a window's) instance family parameters under Revit's headings
-  (a heading the family made up is Other; a parameter a formula works out, or that only reports, is read-only, a material a list, a yes or no a check box), the project's parameters of the
+- **The palette's rows from the project's data** (`props/extras.rs`, merged into `Panel::fill`): a component's (or a door's, or a window's) instance object parameters under Revit's headings
+  (a heading the object made up is Other; a parameter a formula works out, or that only reports, is read-only, a material a list, a yes or no a check box), the project's parameters of the
   category (`Project Parameters`: a field, a check box for a yes or no, read-only ones shown; an area is shown and not typed), and Phasing (Phase Created, Phase Demolished and the design option as lists, blank
   where the elements differ). An edit is a `modify` with `params`. A row's key is `&'static str`, so each parameter's key is made once and kept (`interned`,
   at most 4,096 names in a session; past that a parameter has no row). Not here: the layers picture, floor slope presets, the opening picker, a sketch's rows, Tied To, stair and ramp flights, the
@@ -344,8 +344,8 @@ and other runs, and of components.
 - **The curtain module, drawn** (`Discipline::picture`, `Picture` and `Patch` in `discipline.rs`, `ui/discipline.rs`): Edit Pattern shows one module to scale, each panel in its material's colour and each
   mullion a bar over its line (a line with none a faint one); a press picks a piece, Shift adds it, and the lists of ticks below show the same picks. A pattern of more than 400 pieces has no picture and keeps
   the lists. Not here: the curtain tools and panel pickers on the plan, the grid lines and segments.
-- **Previews** (`stand.rs`): a run (beam, pipe, conduit, cable tray, wire, cabling, the conductors, a wall footing) is drawn from its start to the pointer before the second click, as `runs_of` makes it, and a family tool's
-  component (the first family of its kind, or the type picked) stands at the pointer.
+- **Previews** (`stand.rs`): a run (beam, pipe, conduit, cable tray, wire, cabling, the conductors, a wall footing) is drawn from its start to the pointer before the second click, as `runs_of` makes it, and an object tool's
+  component (the first object of its kind, or the type picked) stands at the pointer.
 - **Reinforce keeps what was typed** for the next host of the same kind (`Host::kept_texts` and `keep_texts`, defaulted; `App::dialog_memory`, bounded). Create Schedules shows the first schedule it made. The isolated footing's Options
   Bar has its thickness and top offset.
 - **A dialog does not outlive its project** (`forget_old_project` closes the discipline dialog, and one out working when its own command replaces the project is not put back): ids begin at the same number in every project,
@@ -368,6 +368,6 @@ shared registry.
   of order, and shown without Apply where a view template controls the range. Not here: several plans at once (measured from each one's level), and egui's picture of the planes in a section.
 - **Seams that remain** (`Editor::Seam`, which says "is not in this window yet"): Visibility/Graphics (egui's dialog is large; the `graphics` command has `hide`, `show`, `categories` and `filters` for it) and Background
   Grids (`graphics` takes `background_grid` with `visible`, `spacing`, `divisions` and `rotation`; egui also draws the grid on the canvas).
-- **Not built this round:** the family document's adaptive-point rows (Constraints, Adaptive Component, Graphics and Associate): a point is a node of the family's `Definition`, so they need a `Panel::of` over
+- **Not built this round:** the object document's adaptive-point rows (Constraints, Adaptive Component, Graphics and Associate): a point is a node of the object's `Definition`, so they need a `Panel::of` over
   `doc.adaptive.modeller.selection`, an edit through `ObjectDoc::set_adaptive` and the "=" dialog over a node's fields, a slice of its own; and the palette's opening picker for windows, the sketch rows, stair and
   ramp flights, the curtain part panel, a board's Electrical group, a sheet's Title Block, a view's Phasing, Underlay and Camera rows.

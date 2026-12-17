@@ -1,7 +1,7 @@
 //! F7b: a form's sketch lines locked. Align and its padlock on a line of a form being sketched (kept through Finish, dropped
 //! by Cancel, and dropped with a line deleted), on a finished form in plan and on an extrusion's face in an elevation; Aligned
 //! Dimension to a sketch line; Radial Dimension labelled; and the locked form flexing through its types.
-use super::object_views::{click_family, editor, open, view};
+use super::object_views::{click_object, editor, open, view};
 use super::*;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::object::views::{Side, Which};
@@ -17,10 +17,10 @@ const WEST: &str = "33333333-3333-4333-8333-000000000005";
 const DISC: &str = "33333333-3333-4333-8333-000000000006";
 const RING: &str = "33333333-3333-4333-8333-000000000007";
 
-/// A box family: Width 1000 (Small 600, Large 1400), Left and Right at ±500 labelled Width, EQ about Center (Left/Right). A
+/// A box object: Width 1000 (Small 600, Large 1400), Left and Right at ±500 labelled Width, EQ about Center (Left/Right). A
 /// slab on Ref. Level sketched as a rectangle at ±300 by ±200, 100 thick, and a disc of radius 80 at (0, 600); `dims`, more
 /// dimensions as JSON.
-fn family(dims: &str) -> String {
+fn object(dims: &str) -> String {
     format!(
         r#"object {{"name": "Box", "category": "generic", "parameters": [{{"name": "Width", "value": 1000}}, {{"name": "R", "value": 80}}], "types": {{"Small": {{"Width": 600, "R": 50}}, "Large": {{"Width": 1400, "R": 120}}}}, "ref_planes": [{{"guid": "{LEFT}", "name": "Left", "start": [-500, -2000, 0], "end": [-500, 2000, 0], "up": [0, 0, 1]}}, {{"guid": "{RIGHT}", "name": "Right", "start": [500, -2000, 0], "end": [500, 2000, 0], "up": [0, 0, 1]}}], "forms": [{{"guid": "{SLAB}", "sketch": [{{"guid": "{SOUTH}", "start": [-300, -200], "end": [300, -200]}}, {{"guid": "{EAST}", "start": [300, -200], "end": [300, 200]}}, {{"guid": "33333333-3333-4333-8333-000000000004", "start": [300, 200], "end": [-300, 200]}}, {{"guid": "{WEST}", "start": [-300, 200], "end": [-300, -200]}}], "from": 0, "to": 100}}, {{"guid": "{DISC}", "sketch": [{{"guid": "{RING}", "centre": [0, 600], "radius": 80}}], "from": 0, "to": 50}}], "dimensions": [{{"refs": [{{"plane": "{LEFT}"}}, {{"plane": "{RIGHT}"}}], "at": [0, -900, 0], "label": "Width"}}, {{"refs": [{{"plane": "{LEFT}"}}, {{"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}}, {{"plane": "{RIGHT}"}}], "at": [0, -1100, 0], "equal": true}}{dims}]}}"#
     )
@@ -31,13 +31,13 @@ fn g(s: &str) -> Guid {
 }
 
 fn in_plan(dims: &str) -> Harness<'static, BimApp> {
-    let (mut h, _) = open(&family(dims), "Box");
+    let (mut h, _) = open(&object(dims), "Box");
     view(&mut h, Some(Which::Plan));
     h
 }
 
 fn ed_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().unwrap()
+    h.state_mut().active_object_mut().unwrap()
 }
 
 fn status(h: &Harness<BimApp>) -> String {
@@ -46,7 +46,7 @@ fn status(h: &Harness<BimApp>) -> String {
 
 /// Line `line` of the slab as type `t` flexes the draft: its start and end.
 fn flexed_line(h: &Harness<BimApp>, t: &str, line: &str) -> ([f64; 2], [f64; 2]) {
-    let f = editor(h).draft_family().unwrap();
+    let f = editor(h).draft_object().unwrap();
     let v = f.values(t, &BTreeMap::new()).unwrap();
     let flexed: ObjectDefinition = f.flexed(&v).unwrap().into_owned();
     let l = flexed.forms[0].sketch.iter().find(|l| l.guid == g(line)).expect("the line");
@@ -94,8 +94,8 @@ fn align_in_sketch_mode_moves_a_line_onto_a_plane_and_its_padlock_locks_it_at_fi
     assert!(editor(&h).views.aligning.is_some(), "Align, while sketching");
     // Left (at -700, as Large, the type shown, has it), then the west line: it moves onto Left, the lines joined to it
     // stretching.
-    click_family(&mut h, [-700.0, 900.0, 0.0]);
-    click_family(&mut h, [-300.0, 0.0, 0.0]);
+    click_object(&mut h, [-700.0, 900.0, 0.0]);
+    click_object(&mut h, [-300.0, 0.0, 0.0]);
     let s = editor(&h).sketch.as_ref().unwrap();
     let west = s.sketch.lines.iter().find(|l| l.guid == g(WEST)).unwrap();
     assert!((west.start().0 + 700.0).abs() < 1e-6 && (west.end().0 + 700.0).abs() < 1e-6, "{:?}", west.curve);
@@ -124,8 +124,8 @@ fn align_in_sketch_mode_moves_a_line_onto_a_plane_and_its_padlock_locks_it_at_fi
         "its padlock shows"
     );
     shortcut(&mut h, "AL");
-    click_family(&mut h, [700.0, 900.0, 0.0]);
-    click_family(&mut h, [300.0, 0.0, 0.0]);
+    click_object(&mut h, [700.0, 900.0, 0.0]);
+    click_object(&mut h, [300.0, 0.0, 0.0]);
     let spots: Vec<egui::Pos2> = editor(&h).sketch_padlocks_shown().into_iter().map(|(p, _)| p).collect();
     assert_eq!(spots.len(), 2);
     assert!(padlocks_clear(&spots, &editor(&h).sketch_lines_shown()), "two padlocks, each clear: {spots:?}");
@@ -153,7 +153,7 @@ fn align_in_sketch_mode_moves_a_line_onto_a_plane_and_its_padlock_locks_it_at_fi
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
     assert!(editor(&h).dimensions.iter().all(|d| !d.alignment), "the lock went with its line");
-    assert!(editor(&h).draft_family().unwrap().forms[0].sketch.iter().all(|l| !l.guid.is_nil()), "each line a GUID");
+    assert!(editor(&h).draft_object().unwrap().forms[0].sketch.iter().all(|l| !l.guid.is_nil()), "each line a GUID");
 }
 
 #[test]
@@ -161,8 +161,8 @@ fn align_on_a_finished_form_in_plan_and_on_its_face_in_an_elevation_locks_its_li
     let mut h = in_plan("");
     shortcut(&mut h, "AL");
     // In plan: Right (at 700, as Large has it), then the slab's east line, seen flat.
-    click_family(&mut h, [700.0, 900.0, 0.0]);
-    click_family(&mut h, [300.0, 0.0, 0.0]);
+    click_object(&mut h, [700.0, 900.0, 0.0]);
+    click_object(&mut h, [300.0, 0.0, 0.0]);
     assert_eq!(flexed_line(&h, "Large", EAST).0[0], 700.0, "moved onto Right where the type shows it: {}", status(&h));
     assert!(editor(&h).views.align_lock.is_some(), "its padlock, open");
     // Its padlock, beside the line: clicked where it shows.
@@ -174,8 +174,8 @@ fn align_on_a_finished_form_in_plan_and_on_its_face_in_an_elevation_locks_its_li
     key(&mut h, Key::Escape);
     view(&mut h, Some(Which::Elevation(Side::Front)));
     shortcut(&mut h, "AL");
-    click_family(&mut h, [-700.0, 0.0, 900.0]);
-    click_family(&mut h, [-300.0, 0.0, 50.0]);
+    click_object(&mut h, [-700.0, 0.0, 900.0]);
+    click_object(&mut h, [-300.0, 0.0, 50.0]);
     assert_eq!(flexed_line(&h, "Large", WEST).0[0], -700.0, "{}", status(&h));
     let at = editor(&h).views.offer_shown.expect("shown");
     click_at(&mut h, at);
@@ -192,8 +192,8 @@ fn align_on_a_finished_form_in_plan_and_on_its_face_in_an_elevation_locks_its_li
     key(&mut h, Key::Escape);
     view(&mut h, Some(Which::Plan));
     shortcut(&mut h, "AL");
-    click_family(&mut h, [0.0, 900.0, 0.0]);
-    click_family(&mut h, [-700.0, 0.0, 0.0]);
+    click_object(&mut h, [0.0, 900.0, 0.0]);
+    click_object(&mut h, [-700.0, 0.0, 0.0]);
     assert!(h.query_by_label("Constraints are not satisfied").is_some(), "{}", status(&h));
     press(&mut h, "Cancel");
 }
@@ -202,14 +202,14 @@ fn align_on_a_finished_form_in_plan_and_on_its_face_in_an_elevation_locks_its_li
 fn aligned_dimension_measures_to_a_sketch_line_and_radial_dimension_labels_a_circle() {
     let mut h = in_plan("");
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [-700.0, 900.0, 0.0]);
-    click_family(&mut h, [-300.0, 0.0, 0.0]);
-    click_family(&mut h, [-400.0, -600.0, 0.0]);
+    click_object(&mut h, [-700.0, 900.0, 0.0]);
+    click_object(&mut h, [-300.0, 0.0, 0.0]);
+    click_object(&mut h, [-400.0, -600.0, 0.0]);
     let d = editor(&h).dimensions.last().cloned().unwrap();
     assert_eq!(d.refs, vec![DimRef::Plane(g(LEFT)), DimRef::Sketch(g(SLAB), g(WEST))], "{}", status(&h));
     // Locked at its length by its padlock: the west line keeps 400 from Left as Width flexes.
     key(&mut h, Key::Escape);
-    click_family(&mut h, [-400.0, -600.0, 0.0]);
+    click_object(&mut h, [-400.0, -600.0, 0.0]);
     assert_eq!(editor(&h).selected_dimension(), Some(d.guid));
     let at = editor(&h).views.screen_of([-500.0, -600.0, 0.0]).unwrap() + vec2(0.0, 16.0);
     click_at(&mut h, at);
@@ -218,8 +218,8 @@ fn aligned_dimension_measures_to_a_sketch_line_and_radial_dimension_labels_a_cir
     // Radial Dimension: the disc's edge, then where it goes; labelled R from the Options Bar.
     key(&mut h, Key::Escape);
     press(&mut h, "Radial");
-    click_family(&mut h, [80.0, 600.0, 0.0]);
-    click_family(&mut h, [300.0, 700.0, 0.0]);
+    click_object(&mut h, [80.0, 600.0, 0.0]);
+    click_object(&mut h, [300.0, 700.0, 0.0]);
     let r = editor(&h).dimensions.last().cloned().unwrap();
     assert_eq!((r.kind, r.refs.clone()), (DimKind::Radial, vec![DimRef::Sketch(g(DISC), g(RING))]), "{}", status(&h));
     key(&mut h, Key::Escape);
@@ -231,7 +231,7 @@ fn aligned_dimension_measures_to_a_sketch_line_and_radial_dimension_labels_a_cir
     h.run();
     press_near(&mut h, "R", "Label");
     assert_eq!(editor(&h).dimensions.last().unwrap().label.as_deref(), Some("R"));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let v = f.values("Large", &BTreeMap::new()).unwrap();
     assert_eq!(f.measured(&v).unwrap().last(), Some(&vec![120.0]), "the radius flexes with R");
 }
@@ -253,14 +253,14 @@ fn object_sketch_locks_screenshots() {
         lock(LEFT, WEST, "[-300, 0, 0]", "plan"),
         lock(RIGHT, EAST, "[300, 0, 50]", "front")
     );
-    let mut h = app(&family(&dims));
+    let mut h = app(&object(&dims));
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     view(&mut h, Some(Which::Plan));
     h.run();
     // The radial dimension selected, by its leader: its padlock shows.
-    click_family(&mut h, [53.7, 626.8, 0.0]);
+    click_object(&mut h, [53.7, 626.8, 0.0]);
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join("f7b-plan-large.png")).unwrap();
     ed_mut(&mut h).preview_type("Small");
@@ -278,8 +278,8 @@ fn object_sketch_locks_screenshots() {
     ed_mut(&mut h).edit_form_sketch(0).unwrap();
     h.run();
     shortcut(&mut h, "AL");
-    click_family(&mut h, [900.0, 0.0, 0.0]);
-    click_family(&mut h, [0.0, -200.0, 0.0]);
+    click_object(&mut h, [900.0, 0.0, 0.0]);
+    click_object(&mut h, [0.0, -200.0, 0.0]);
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join("f7b-sketch-align.png")).unwrap();
 }
@@ -300,8 +300,8 @@ fn pick_lines_with_lock_locks_each_line_to_the_plane_it_was_picked_from() {
     h.run();
     assert!(editor(&h).sketch.as_ref().unwrap().lock, "Lock on");
     // Left and Right (at ±700, as Large, the type shown, has them), each a line along it, locked to it.
-    click_family(&mut h, [-700.0, 900.0, 0.0]);
-    click_family(&mut h, [700.0, 900.0, 0.0]);
+    click_object(&mut h, [-700.0, 900.0, 0.0]);
+    click_object(&mut h, [700.0, 900.0, 0.0]);
     let s = editor(&h).sketch.as_ref().unwrap();
     assert_eq!(s.sketch.lines.len(), 2, "{}", status(&h));
     let refs: Vec<DimRef> = s.locks.iter().map(|d| d.refs[0]).collect();
@@ -311,19 +311,19 @@ fn pick_lines_with_lock_locks_each_line_to_the_plane_it_was_picked_from() {
     // A line across below and above, then each corner trimmed: the lines picked are long, as the planes' traces are.
     button(&mut h, "Line");
     for (a, b) in [([-900.0, -300.0], [900.0, -300.0]), ([-900.0, 300.0], [900.0, 300.0])] {
-        click_family(&mut h, [a[0], a[1], 0.0]);
-        click_family(&mut h, [b[0], b[1], 0.0]);
+        click_object(&mut h, [a[0], a[1], 0.0]);
+        click_object(&mut h, [b[0], b[1], 0.0]);
         key(&mut h, Key::Escape);
     }
     shortcut(&mut h, "TR");
     assert!(editor(&h).sketch.as_ref().unwrap().trim.is_some(), "Trim/Extend to Corner");
     for (side, across) in [(-700.0, -300.0), (700.0, -300.0), (-700.0, 300.0), (700.0, 300.0)] {
-        click_family(&mut h, [side, 0.0, 0.0]);
-        click_family(&mut h, [0.0, across, 0.0]);
+        click_object(&mut h, [side, 0.0, 0.0]);
+        click_object(&mut h, [0.0, across, 0.0]);
     }
     press(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", status(&h));
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let form = f.forms.last().unwrap().guid;
     let locks: Vec<&DimRef> =
         f.dimensions.iter().filter(|d| d.alignment && d.refs.iter().any(|r| r.names(form))).map(|d| &d.refs[0]).collect();
@@ -345,13 +345,13 @@ fn pick_lines_locks_nothing_with_lock_off_or_an_offset() {
     h.run();
     h.get_by_role_and_label(Role::Button, "Pick Lines").click();
     h.run();
-    click_family(&mut h, [-700.0, 900.0, 0.0]);
+    click_object(&mut h, [-700.0, 900.0, 0.0]);
     assert!(editor(&h).sketch.as_ref().unwrap().locks.is_empty(), "Lock off");
     h.get_by_label("Lock").click();
     h.run();
     ed_mut(&mut h).sketch.as_mut().unwrap().offset = "50".into();
     h.run();
-    click_family(&mut h, [700.0, 900.0, 0.0]);
+    click_object(&mut h, [700.0, 900.0, 0.0]);
     let s = editor(&h).sketch.as_ref().unwrap();
     assert_eq!(s.sketch.lines.len(), 2);
     assert!(s.locks.is_empty(), "an Offset: no lock");

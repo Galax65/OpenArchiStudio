@@ -320,7 +320,7 @@ fn an_import_says_one_pattern_in_the_singular_and_keeps_the_reason_a_pattern_was
     h.run();
     assert!(said(&h, "1 pattern imported."), "one pattern, in the singular");
     assert!(!said(&h, "1 patterns"));
-    // A pattern whose reason is longer than the cut used to lose it ("a family's lines lie on each other: its…"), and a long name
+    // A pattern whose reason is longer than the cut used to lose it ("an object's lines lie on each other: its…"), and a long name
     // is cut at a word, not in the middle of one.
     let name = "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota";
     std::fs::write(&file, format!("*Basket\n0,0,0,0,5\n*{name}\n0,0,0,0,0\n*{}\n0,0,0,0,0\n", "x".repeat(60))).unwrap();

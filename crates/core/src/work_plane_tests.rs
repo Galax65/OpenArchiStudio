@@ -1,7 +1,7 @@
-//! Work planes for families and their components (T4, T13): Edit Work Plane on a family's forms and reference lines, the
+//! Work planes for objects and their components (T4, T13): Edit Work Plane on an object's forms and reference lines, the
 //! project's reference planes, work plane-based components hosted on them (tilted with the plane or kept upright by Always
 //! Vertical), following the plane when it moves, their Schedule Level, Elevation from Level, Work Plane and Offset from Host,
-//! a family's Default Elevation, and files of 17 read by 18.
+//! an object's Default Elevation, and files of 17 read by 18.
 
 use std::collections::BTreeMap;
 
@@ -228,7 +228,7 @@ fn schedule_level_moves_nothing_and_a_level_moved_under_it_changes_its_elevation
 }
 
 #[test]
-fn only_a_work_plane_based_family_is_hosted_and_it_stays_so_while_hosted() {
+fn only_a_work_plane_based_object_is_hosted_and_it_stays_so_while_hosted() {
     let mut s = Session::new();
     sign(&mut s, true);
     let r = ramp(&mut s);
@@ -242,7 +242,7 @@ fn only_a_work_plane_based_family_is_hosted_and_it_stays_so_while_hosted() {
     run(&mut s, "edit_work_plane", json!({"ids": [c], "host": {"level": "Level 1"}}));
     assert_eq!(component(&s, c).host, None);
     run(&mut s, "object", json!({"name": "Sign", "options": {"work_plane_based": false}}));
-    // A door's or a window's family is never work plane-based.
+    // A door's or a window's object is never work plane-based.
     let e = err(&mut s, "object", json!({"name": "Single Door", "options": {"work_plane_based": true}}));
     assert!(e.contains("work plane-based") || e.contains("work_plane_based"), "{e}");
     // A plane that isn't one.
@@ -297,7 +297,7 @@ fn default_elevation_places_a_level_based_component_at_it() {
     assert_eq!(component(&s, c).offset, 0.0);
     assert_eq!(run(&mut s, "object", json!({"name": "Shelf"}))["options"]["default_elevation"], 900.0);
     assert!(err(&mut s, "object", json!({"name": "Shelf", "options": {"default_elevation": 1e300}})).contains("default_elevation"));
-    // A work plane-based family is placed on its plane: its Default Elevation isn't read.
+    // A work plane-based object is placed on its plane: its Default Elevation isn't read.
     sign(&mut s, true);
     run(&mut s, "object", json!({"name": "Sign", "options": {"default_elevation": 900}}));
     let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [0, 0]})));
@@ -322,7 +322,7 @@ fn edit_work_plane_rehosts_components_between_levels_and_planes() {
     assert!(err(&mut s, "edit_work_plane", json!({"ids": [r], "host": {"level": "Level 1"}})).contains("component"));
 }
 
-/// The family `P`: a box on Ref. Level, and a plane `Up` 300 above it.
+/// The object `P`: a box on Ref. Level, and a plane `Up` 300 above it.
 fn object_with_plane(s: &mut Session) {
     run(
         s,
@@ -382,7 +382,7 @@ fn a_forms_work_plane_changed_moves_it_with_the_plane_or_keeps_it_where_it_is() 
 /// Revit's Solid/Void on a selected form: the `object` command's `form` patch switches it, and back, the form keeping its place
 /// and identity; a void cuts the solids listed before it.
 #[test]
-fn a_form_switches_between_solid_and_void_through_the_family_command() {
+fn a_form_switches_between_solid_and_void_through_the_object_command() {
     let mut s = Session::new();
     object_with_plane(&mut s);
     run(
@@ -451,7 +451,7 @@ fn a_hosted_component_goes_through_a_file_and_ifc_tilted() {
 }
 
 /// For the hostile sweep (`tests::hostile_params_never_panic_or_break_the_model`): a sloped plane `Ramp`, a work plane-based
-/// family `Sign` tilted with it and one on it, made in `base`; and payloads for the work plane commands that name them.
+/// object `Sign` tilted with it and one on it, made in `base`; and payloads for the work plane commands that name them.
 pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
     sign(base, false);
     let plane = ramp(base);

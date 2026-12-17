@@ -1,4 +1,4 @@
-//! A family's clipboard (`family/clipboard.rs`): what Copy holds, what each Paste adds, what neither does, and its text.
+//! An object's clipboard (`object/clipboard.rs`): what Copy holds, what each Paste adds, what neither does, and its text.
 
 use std::collections::BTreeSet;
 
@@ -29,7 +29,7 @@ fn g(s: &str) -> Guid {
 
 /// Planes Left and Right (x ±500) labelled Width, Right locked 500 from Edge (x 1000), a plain dimension from Center
 /// (Left/Right) to Edge; a box on Ref. Level and a wing drawn on Right.
-fn family() -> ObjectDefinition {
+fn object() -> ObjectDefinition {
     let plane =
         |guid: &str, name: &str, x: f64| json!({"guid": guid, "name": name, "start": [x, -1500, 0], "end": [x, 1500, 0], "up": [0, 0, 1]});
     let f = json!({
@@ -59,7 +59,7 @@ fn planes(gs: &[&str]) -> Copying {
 
 #[test]
 fn a_clip_keeps_the_constraints_among_the_copies_and_counts_those_it_leaves() {
-    let f = family();
+    let f = object();
     let clip = f.clip(&planes(&[LEFT, RIGHT])).unwrap();
     assert!(clip.model() && !clip.view_specific());
     assert_eq!(clip.count(), 2);
@@ -79,7 +79,7 @@ fn a_clip_keeps_the_constraints_among_the_copies_and_counts_those_it_leaves() {
     assert_eq!(all.len(), 4);
     assert!(!all.contains(&g(LEFT)) && !all.contains(&g(RIGHT)));
     assert_ne!(pasted.dimensions[0].guid, again.dimensions[0].guid);
-    // Pasted into the family, every type solves and builds with them.
+    // Pasted into the object, every type solves and builds with them.
     let mut with = f.clone();
     with.planes.extend(pasted.planes);
     with.dimensions.extend(pasted.dimensions);
@@ -90,7 +90,7 @@ fn a_clip_keeps_the_constraints_among_the_copies_and_counts_those_it_leaves() {
 
 #[test]
 fn a_dimension_selected_with_what_it_measures_is_selected_in_the_paste() {
-    let f = family();
+    let f = object();
     let mut c = planes(&[RIGHT, EDGE]);
     c.dimensions.push(g(LOCK));
     let clip = f.clip(&c).unwrap();
@@ -105,7 +105,7 @@ fn a_dimension_selected_with_what_it_measures_is_selected_in_the_paste() {
 
 #[test]
 fn a_copy_drawn_on_what_isnt_copied_needs_it_where_it_is_pasted() {
-    let f = family();
+    let f = object();
     let wing = f.forms.iter().position(|x| x.guid == g(WING)).unwrap();
     let clip = f.clip(&Copying { forms: vec![wing], ..Copying::default() }).unwrap();
     let pasted = f.paste(&clip).unwrap();
@@ -115,21 +115,21 @@ fn a_copy_drawn_on_what_isnt_copied_needs_it_where_it_is_pasted() {
     let mut gone = f.clone();
     gone.planes.retain(|p| p.guid != g(RIGHT));
     assert_eq!(gone.paste(&clip).unwrap_err(), PasteRefused::Host(g(RIGHT)));
-    // The box, on Ref. Level, pastes anywhere: a datum is every family's.
+    // The box, on Ref. Level, pastes anywhere: a datum is every object's.
     let boxed = f.clip(&Copying { forms: vec![0], ..Copying::default() }).unwrap();
     assert!(ObjectDefinition::default().paste(&boxed).is_ok());
 }
 
 #[test]
 fn what_a_copy_refuses_the_clipboard_refuses() {
-    let f = family();
+    let f = object();
     assert!(matches!(f.clip(&Copying { planes: vec![CENTER_LEFT_RIGHT], ..Copying::default() }), Err(CopyRefused::Datum(_))));
     assert!(f.clip(&Copying::default()).unwrap().is_empty());
 }
 
 #[test]
 fn dimensions_copied_alone_are_pasted_into_views_measuring_the_same_references() {
-    let f = family();
+    let f = object();
     let clip = f.clip(&Copying { dimensions: vec![g(PLAIN), g(WIDTH)], ..Copying::default() }).unwrap();
     assert!(clip.view_specific() && !clip.model());
     assert_eq!(clip.loose.len(), 2);
@@ -207,12 +207,12 @@ fn a_sketchs_lines_paste_with_new_guids_and_the_locks_among_them() {
 }
 
 #[test]
-fn the_text_is_marked_a_familys_and_its_source_reads_back_alone() {
-    let f = family();
+fn the_text_is_marked_an_objects_and_its_source_reads_back_alone() {
+    let f = object();
     let clip = f.clip(&planes(&[LEFT, RIGHT])).unwrap();
-    let source = Source { family: "Clip".into(), copy: Guid::new() };
+    let source = Source { object: "Clip".into(), copy: Guid::new() };
     let text = clipboard::text(&source, Copied::Elements(&clip)).unwrap();
-    assert!(clipboard::is_family_clipboard(&text));
+    assert!(clipboard::is_object_clipboard(&text));
     assert!(!crate::clipboard::is_clipboard(&text), "a project's paste doesn't take it for its own");
     assert_eq!(clipboard::source(&text).unwrap(), source);
     assert!(text.contains("\"planes\"") && text.contains("\"label\":\"Width\""), "the text holds the copy: {text}");
@@ -220,8 +220,8 @@ fn the_text_is_marked_a_familys_and_its_source_reads_back_alone() {
     let line = SketchLine::new(P2(0.0, 0.0), P2(100.0, 0.0));
     let lines = SketchClip::of(Guid::new(), 0, &[line], &[], &|_| false);
     assert_eq!(clipboard::source(&clipboard::text(&source, Copied::Lines(&lines)).unwrap()).unwrap(), source);
-    // Not a family's, or a newer one's: refused, saying why.
-    assert!(!clipboard::is_family_clipboard("some text"));
+    // Not an object's, or a newer one's: refused, saying why.
+    assert!(!clipboard::is_object_clipboard("some text"));
     assert!(clipboard::source(r#"{"openarchistudio":"openarchistudio clipboard","version":1}"#).is_err());
     let newer = text.replacen(&format!("\"version\":{}", clipboard::VERSION), "\"version\":99", 1);
     assert!(clipboard::source(&newer).unwrap_err().contains("newer OpenArchiStudio"));

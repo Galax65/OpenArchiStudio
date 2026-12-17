@@ -1,4 +1,4 @@
-//! The family window's tools in the app with no window: a plan of a table of two boxes made on its thread, then the clicks, presses and drags
+//! The object window's tools in the app with no window: a plan of a table of two boxes made on its thread, then the clicks, presses and drags
 //! the canvas hands to the tool in hand or to the drag from an element, the clipboard, the shortcuts that start a tool, and Escape.
 
 use std::time::Duration;
@@ -16,7 +16,7 @@ use crate::object::tools::{Hand, marks};
 /// Waits for the thread's answer to what was asked last, taken in.
 fn wait(app: &mut App) {
     for _ in 0..1000 {
-        app.ask_family_view();
+        app.ask_object_view();
         if app.objects.active_doc_mut().is_some_and(|d| d.views.poll() && d.views.current().is_some()) {
             while app.objects.active_doc_mut().is_some_and(|d| d.views.busy()) {
                 std::thread::sleep(Duration::from_millis(1));
@@ -28,10 +28,10 @@ fn wait(app: &mut App) {
     panic!("no view was made");
 }
 
-/// A new family shown in plan on a canvas of 640 x 480: two boxes of numbers, 100 to 500 and 600 to 800 across.
+/// A new object shown in plan on a canvas of 640 x 480: two boxes of numbers, 100 to 500 and 600 to 800 across.
 fn shown() -> App {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Furniture));
+    assert!(app.new_object(Category::Furniture));
     let boxes = json!({"forms": [
         {"profile": [[100, 100], [500, 100], [500, 500], [100, 500]], "from": 0, "to": 750},
         {"profile": [[600, 100], [800, 100], [800, 300], [600, 300]], "from": 0, "to": 750},
@@ -43,20 +43,20 @@ fn shown() -> App {
     app
 }
 
-/// Point (`x`, `y`) of the family on the canvas.
+/// Point (`x`, `y`) of the object on the canvas.
 fn at(app: &App, x: f64, y: f64) -> Pt {
     let m = app.objects.active_doc().and_then(|d| d.views.current()).expect("a view");
     m.lines.view.px(m.staged.to_view(m.which, [x, y, 0.0]))
 }
 
-fn family(app: &App) -> ObjectDefinition {
-    app.objects.active_doc().and_then(|d| d.object_definition().cloned()).expect("a family")
+fn object(app: &App) -> ObjectDefinition {
+    app.objects.active_doc().and_then(|d| d.object_definition().cloned()).expect("an object")
 }
 
 /// Where each line of form `i` starts.
 fn corners(app: &App, i: usize) -> Vec<[f64; 2]> {
     let num = |e: &Expr| if let Expr::Number(x) = e { *x } else { f64::NAN };
-    family(app).forms[i]
+    object(app).forms[i]
         .sketch
         .iter()
         .filter_map(|l| match &l.curve {
@@ -82,7 +82,7 @@ fn hand(app: &App) -> Option<Hand> {
     app.objects.active_doc().and_then(|d| d.tools.hand.clone())
 }
 
-/// A click at point (`x`, `y`) of the family: a press and its release in one place.
+/// A click at point (`x`, `y`) of the object: a press and its release in one place.
 fn click(app: &mut App, x: f64, y: f64) -> bool {
     let p = at(app, x, y);
     app.object_tool_press(p, How::Replace);
@@ -114,7 +114,7 @@ fn a_tool_that_cant_be_used_says_why_in_the_strip() {
     select(&mut app, &[Picked::Form(0)]);
     assert!(!app.object_modify_tool(modify::ALL[5]), "Scale takes no form");
     assert!(app.message.as_deref().is_some_and(|why| why.contains("Scale takes")));
-    assert!(!app.object_component_tool(), "no family is nested yet");
+    assert!(!app.object_component_tool(), "no object is nested yet");
     assert!(app.message.is_some());
 }
 
@@ -161,18 +161,18 @@ fn a_drag_from_a_selected_element_moves_it_and_with_ctrl_copies_it() {
     assert_eq!(selected(&app), [Picked::Form(1)]);
     assert!(app.object_tool_sweep(from, to));
     assert!(app.object_tool_release(from, to, How::Add));
-    assert_eq!(family(&app).forms.len(), 3, "{:?}", app.message);
+    assert_eq!(object(&app).forms.len(), 3, "{:?}", app.message);
     assert!(near(corners(&app, 1)[0], [600.0, 100.0]), "the original stays");
     assert!(near(corners(&app, 2)[0], [600.0, 600.0]), "{:?}", corners(&app, 2));
     wait(&mut app);
     // A drag given up leaves everything as it was.
     let (from, to) = (at(&app, 500.0, 400.0), at(&app, 100.0, 100.0));
-    let before = family(&app);
+    let before = object(&app);
     app.object_tool_press(from, How::Replace);
     assert!(app.object_tool_sweep(from, to));
     app.object_tool_cancel();
     assert!(!app.object_tool_release(from, to, How::Replace), "nothing is held now: the box's release goes on");
-    assert_eq!(family(&app), before);
+    assert_eq!(object(&app), before);
     // The same by Escape.
     app.object_tool_press(from, How::Replace);
     assert!(app.object_tool_sweep(from, to));
@@ -188,14 +188,14 @@ fn a_drag_from_a_selected_element_moves_it_and_with_ctrl_copies_it() {
 #[test]
 fn reference_plane_is_drawn_by_two_clicks_and_goes_on_until_escape() {
     let mut app = shown();
-    let planes = family(&app).planes.len();
+    let planes = object(&app).planes.len();
     assert!(app.object_datum_tool(false));
     assert!(matches!(hand(&app), Some(Hand::Datum { line: false, first: None })));
     click(&mut app, 0.0, 900.0);
     assert!(matches!(hand(&app), Some(Hand::Datum { first: Some(_), .. })));
     click(&mut app, 1000.0, 900.0);
     assert!(app.message.is_none(), "{:?}", app.message);
-    let f = family(&app);
+    let f = object(&app);
     assert_eq!(f.planes.len(), planes + 1);
     let plane = f.planes.last().expect("the plane");
     assert!((plane.start[1] - 900.0).abs() < 0.5 && (plane.end[0] - 1000.0).abs() < 0.5, "{:?} {:?}", plane.start, plane.end);
@@ -207,7 +207,7 @@ fn reference_plane_is_drawn_by_two_clicks_and_goes_on_until_escape() {
     click(&mut app, 0.0, 1000.0);
     click(&mut app, 1000.0, 1000.0);
     assert!(app.message.is_none(), "{:?}", app.message);
-    assert_eq!(family(&app).lines.len(), 1);
+    assert_eq!(object(&app).lines.len(), 1);
     assert!(app.object_key(&KeyEvent { key: Key::Escape, mods: Mods::default() }));
     assert!(hand(&app).is_none());
 }
@@ -215,7 +215,7 @@ fn reference_plane_is_drawn_by_two_clicks_and_goes_on_until_escape() {
 #[test]
 fn measure_reads_a_ruler_and_changes_nothing() {
     let mut app = shown();
-    let before = family(&app);
+    let before = object(&app);
     assert!(app.object_measure_tool());
     click(&mut app, 200.0, 100.0);
     assert!(app.message.is_none());
@@ -223,7 +223,7 @@ fn measure_reads_a_ruler_and_changes_nothing() {
     assert!(app.message.as_deref().is_some_and(|said| said.contains("53.13")), "{:?}", app.message);
     let m = app.objects.active_doc().map(|d| marks(d, app.session.model.units)).expect("marks");
     assert_eq!((m.squares.len(), m.label.is_some()), (2, true), "the ruler stays on show, read beside it");
-    assert_eq!(family(&app), before);
+    assert_eq!(object(&app), before);
     assert!(app.object_key(&KeyEvent { key: Key::Escape, mods: Mods::default() }));
     assert!(hand(&app).is_none());
 }
@@ -235,29 +235,29 @@ fn copy_and_paste_follow_the_pointer_and_the_clipboard_is_queued_for_the_system(
     select(&mut app, &[Picked::Form(0)]);
     assert!(app.object_copy(false), "{:?}", app.message);
     assert!(app.message.as_deref().is_some_and(|said| said.contains('1')));
-    let text = app.take_family_clip_out().expect("its text");
-    assert!(openarchistudio_core::object::clipboard::is_family_clipboard(&text));
-    assert!(app.take_family_clip_out().is_none(), "queued once");
+    let text = app.take_object_clip_out().expect("its text");
+    assert!(openarchistudio_core::object::clipboard::is_object_clipboard(&text));
+    assert!(app.take_object_clip_out().is_none(), "queued once");
     // Paste by hand: the copies' middle goes where the click is, (300, 300) to (700, 700).
     assert!(app.object_pasted(Some(text.clone()), Paste::Manual));
     assert!(app.objects.active_doc().is_some_and(|d| d.tool_pasting()));
     assert!(click(&mut app, 700.0, 700.0));
-    assert_eq!(family(&app).forms.len(), 3, "{:?}", app.message);
+    assert_eq!(object(&app).forms.len(), 3, "{:?}", app.message);
     assert!(near(corners(&app, 2)[0], [500.0, 500.0]), "{:?}", corners(&app, 2));
     assert_eq!(selected(&app), [Picked::Form(2)]);
     assert!(hand(&app).is_none());
     // Cut takes it away as one step, and Aligned to Same Place puts it back.
-    assert!(app.object_copy(true) && family(&app).forms.len() == 2);
-    assert!(app.object_pasted(None, Paste::SamePlace) && family(&app).forms.len() == 3);
+    assert!(app.object_copy(true) && object(&app).forms.len() == 2);
+    assert!(app.object_pasted(None, Paste::SamePlace) && object(&app).forms.len() == 3);
     // The first copy is not what the clipboard holds now (a cut was made since): it is another window's, and refused.
     assert!(!app.object_pasted(Some(text), Paste::Manual));
     assert!(app.message.as_deref().is_some_and(|why| why.contains("another window")), "{:?}", app.message);
 }
 
 #[test]
-fn a_family_file_loaded_into_the_document_is_placed_with_component() {
+fn an_object_file_loaded_into_the_document_is_placed_with_component() {
     let mut app = shown();
-    let dir = std::env::temp_dir().join(format!("rune-family-app-tools-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rune-object-app-tools-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let path = dir.join("Chair.oas");
     let chair = crate::object::ObjectDoc::blank(crate::object::DocId(99), &app.session.model, Category::Furniture, "Chair");
@@ -268,7 +268,7 @@ fn a_family_file_loaded_into_the_document_is_placed_with_component() {
     assert!(app.object_component_tool(), "{:?}", app.message);
     assert!(matches!(hand(&app), Some(Hand::Component { .. })));
     assert!(click(&mut app, 250.0, 125.0));
-    let f = family(&app);
+    let f = object(&app);
     assert_eq!(f.nested_instances.len(), 1, "{:?}", app.message);
     assert!(matches!(f.nested_instances[0].at, [Expr::Number(x), Expr::Number(y)] if (x - 250.0).abs() < 0.5 && (y - 125.0).abs() < 0.5));
     assert_eq!(selected(&app), [Picked::Nested(0)]);
@@ -283,23 +283,23 @@ fn symbols_and_connectors_are_made_selected_and_shortcuts_start_the_tools() {
     // Delete takes the connector and the symbol, one step.
     select(&mut app, &[Picked::Symbol(0), Picked::Connector(0)]);
     assert!(app.object_delete());
-    assert!(family(&app).symbols.is_empty() && family(&app).connectors.is_empty());
+    assert!(object(&app).symbols.is_empty() && object(&app).connectors.is_empty());
     // RP, ME and MV are the core commands' shortcuts; MM a desktop action's.
     for c in ['R', 'P'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(matches!(hand(&app), Some(Hand::Datum { line: false, .. })));
     for c in ['M', 'E'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(matches!(hand(&app), Some(Hand::Measure(_))));
     select(&mut app, &[Picked::Form(0)]);
     for c in ['M', 'V'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(matches!(hand(&app), Some(Hand::Modify(Tool::Move { copy: false, .. }))), "{:?}", app.message);
     for c in ['M', 'M'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(matches!(hand(&app), Some(Hand::Modify(Tool::Mirror { draw: false, .. }))));
 }
@@ -313,20 +313,20 @@ fn md_and_pp_are_the_modify_and_properties_buttons_and_every_hint_is_the_code_of
     use crate::object::ribbon::{self, Act, Tab};
     let mut app = shown();
     for c in ['R', 'P'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(hand(&app).is_some());
     for c in ['M', 'D'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(hand(&app).is_none(), "MD is the Modify button: the tool in hand is put down");
     assert!(properties_shown(&app));
     for c in ['P', 'P'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(!properties_shown(&app), "PP is the Properties button: it hides the palette");
     for c in ['P', 'P'] {
-        assert!(app.family_type(c));
+        assert!(app.object_type(c));
     }
     assert!(properties_shown(&app));
     // For each tool with a hint: the button and its code leave the same tool in hand.
@@ -334,7 +334,7 @@ fn md_and_pp_are_the_modify_and_properties_buttons_and_every_hint_is_the_code_of
         let doc = app.objects.active_doc().expect("a document");
         [Tab::Create, Tab::Modify].into_iter().flat_map(|t| ribbon::panels(t, doc)).flat_map(|p| p.buttons).collect()
     };
-    // Component needs a family to nest and Scale takes no form: their hints are checked, their tools are other tests'.
+    // Component needs an object to nest and Scale takes no form: their hints are checked, their tools are other tests'.
     for (id, code) in [("component", "CM"), ("scale", "RE")] {
         let b = buttons.iter().find(|b| b.act == Act::Tool(id)).unwrap_or_else(|| panic!("a button for {id}"));
         assert_eq!(ribbon::shortcut(b), Some(code), "{id}");
@@ -359,7 +359,7 @@ fn md_and_pp_are_the_modify_and_properties_buttons_and_every_hint_is_the_code_of
         put_down(&mut app);
         select(&mut app, &[Picked::Form(0)]);
         for c in code.chars() {
-            app.family_type(c);
+            app.object_type(c);
         }
         assert_eq!(format!("{:?}", hand(&app)), by_button, "{id} typed as {code}");
         put_down(&mut app);
@@ -402,5 +402,5 @@ fn with_no_document_shown_the_tools_do_nothing() {
     app.object_tool_press((1.0, 1.0), How::Replace);
     app.object_tool_hover(1.0, 1.0);
     app.object_tool_cancel();
-    assert!(app.take_family_clip_out().is_none() && !app.object_tool_command("move", "MV") && !app.object_tool_label("Mirror Pick Axis"));
+    assert!(app.take_object_clip_out().is_none() && !app.object_tool_command("move", "MV") && !app.object_tool_label("Mirror Pick Axis"));
 }

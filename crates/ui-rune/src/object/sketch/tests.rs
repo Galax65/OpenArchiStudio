@@ -1,4 +1,4 @@
-//! Sketch mode with no window (egui's `family_sketch`, `family_blend` and `family_sketch_dimensions`, the parts that need no canvas): the
+//! Sketch mode with no window (egui's `object_sketch`, `object_blend` and `object_sketch_dimensions`, the parts that need no canvas): the
 //! shapes' clicks make lines, Finish refuses what does not close (naming the lines, the draft as it was) and otherwise makes the form as one
 //! step of the history, Cancel changes nothing, Edit keeps a form's ids, GUIDs and formulas, a Blend, a Sweep and a Swept Blend take their
 //! parts, and a dimension made while sketching goes with the form.
@@ -22,7 +22,7 @@ use crate::object::{DocId, ObjectDoc};
 /// A new piece of furniture: one box of 1000 x 600 x 750, its corners formulas of `Width` and `Depth`.
 fn blank() -> ObjectDoc {
     let base = Session::new();
-    ObjectDoc::blank(DocId(1), &base.model, Category::Furniture, "Object 1").expect("a blank family")
+    ObjectDoc::blank(DocId(1), &base.model, Category::Furniture, "Object 1").expect("a blank object")
 }
 
 /// A sketch of `kind` begun on Ref. Level.
@@ -60,7 +60,7 @@ fn forms(doc: &ObjectDoc) -> usize {
 
 /// Form `i`'s solid, built for the type previewed: its least and greatest corners.
 fn bounds(doc: &ObjectDoc, i: usize) -> ([f64; 3], [f64; 3]) {
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     let values = f.values(&doc.preview_type(), &BTreeMap::new()).expect("the type's values");
     let shape = f.shapes(&values).into_iter().find(|x| x.index == i).expect("the form builds");
     (shape.min, shape.max)
@@ -230,7 +230,7 @@ fn a_revolve_needs_its_axis_and_a_profile_on_one_side_of_it() {
     click(&mut doc, 100.0, 700.0);
     assert_eq!(s(&mut doc).lines.lines.iter().filter(|l| is_axis(l)).count(), 1, "the axis drawn again is the one axis");
     finish(&mut doc).expect("the revolve closes");
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     assert!(f.forms[1].revolves() && f.forms[1].sketch.iter().filter(|l| l.axis).count() == 1);
 }
 
@@ -255,7 +255,7 @@ fn cancel_leaves_the_draft_and_its_unsaved_mark_as_they_were() {
 #[test]
 fn edit_keeps_the_forms_guid_and_its_lines_ids_guids_and_formulas() {
     let mut doc = blank();
-    let before = doc.object_definition().cloned().expect("a family");
+    let before = doc.object_definition().cloned().expect("an object");
     let (guid, lines) = (before.forms[0].guid, before.forms[0].sketch.clone());
     assert!(lines.iter().all(|l| l.id != 0));
     doc.edit_sketch(0).expect("edit the box");
@@ -265,7 +265,7 @@ fn edit_keeps_the_forms_guid_and_its_lines_ids_guids_and_formulas() {
     s(&mut doc).lines.move_end(P2(500.0, 300.0), P2(500.0, 400.0));
     s(&mut doc).lines.move_end(P2(-500.0, 300.0), P2(-500.0, 400.0));
     finish(&mut doc).expect("the box closes");
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     assert_eq!(f.forms[0].guid, guid);
     let now = &f.forms[0].sketch;
     assert_eq!(now.iter().map(|l| l.guid).collect::<Vec<_>>(), lines.iter().map(|l| l.guid).collect::<Vec<_>>());
@@ -288,7 +288,7 @@ fn a_blend_is_sketched_base_then_top_and_made_in_one_step() {
     rectangle(&mut doc, (-200.0, -200.0), (200.0, 200.0));
     s(&mut doc).set_depth(800.0).expect("a depth");
     finish(&mut doc).expect("both close");
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     assert_eq!(f.forms.len(), 2);
     assert_eq!(f.forms[1].kind(), FormKind::Blend);
     assert_eq!((f.forms[1].sketch.len(), f.forms[1].top.len()), (4, 4));
@@ -323,7 +323,7 @@ fn a_sweep_is_a_path_and_a_profile_square_to_it() {
     assert_eq!(s(&mut doc).title(), "Modify | Sweep > Edit Profile");
     rectangle(&mut doc, (-100.0, 0.0), (100.0, 200.0));
     finish(&mut doc).expect("the path chains and the profile closes");
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     assert_eq!(f.forms[1].kind(), FormKind::Sweep);
     let (lo, hi) = bounds(&doc, 1);
     assert!(near(lo, [0.0, -100.0, 0.0], 15.0) && near(hi, [1100.0, 800.0, 200.0], 15.0), "{lo:?} {hi:?}");
@@ -349,7 +349,7 @@ fn a_swept_blend_takes_one_line_and_two_profiles() {
     assert_eq!(s(&mut doc).title(), "Modify | Swept Blend > Edit Profile 2");
     rectangle(&mut doc, (-50.0, 0.0), (50.0, 100.0));
     finish(&mut doc).expect("one line and two profiles");
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     assert_eq!(f.forms[1].kind(), FormKind::SweptBlend);
     let (lo, hi) = bounds(&doc, 1);
     assert!(near(lo, [-100.0, 0.0, 0.0], 15.0) && near(hi, [100.0, 1000.0, 200.0], 15.0), "{lo:?} {hi:?}");
@@ -367,7 +367,7 @@ fn a_dimension_made_while_sketching_is_written_at_finish_and_undone_with_the_for
     doc.add_sketch_dimension(made).expect("the constraints hold");
     assert_eq!(s(&mut doc).dims.len(), 1);
     finish(&mut doc).expect("the rectangle closes");
-    let f = doc.object_definition().expect("a family");
+    let f = doc.object_definition().expect("an object");
     assert_eq!(f.dimensions.len(), 1);
     let form = f.forms[1].guid;
     assert!(f.dimensions[0].refs.iter().all(|r| matches!(r, DimRef::Sketch(g, _) if *g == form)), "{:?}", f.dimensions[0].refs);
@@ -426,10 +426,10 @@ fn a_part_not_on_screen_waits_and_comes_back_with_its_lines() {
     s(&mut doc).set_part(Part::Top);
     assert!(s(&mut doc).lines.lines.is_empty());
     assert_eq!(s(&mut doc).parts[Part::Main as usize].len(), 4);
-    let (family, values) = (doc.object_definition().cloned().expect("a family"), doc.sketch_values());
+    let (object, values) = (doc.object_definition().cloned().expect("an object"), doc.sketch_values());
     let sk = s(&mut doc);
-    assert_eq!(sk.other_parts(&family, &values).len(), 1, "the base is drawn grey under the top");
-    let top = sk.frame(&family, &values).expect("the top's plane");
+    assert_eq!(sk.other_parts(&object, &values).len(), 1, "the base is drawn grey under the top");
+    let top = sk.frame(&object, &values).expect("the top's plane");
     assert!((top.origin[2] - 1000.0).abs() < 1e-9, "at the Second End: {:?}", top.origin);
     sk.set_part(Part::Main);
     assert_eq!(sk.lines.lines.len(), 4);

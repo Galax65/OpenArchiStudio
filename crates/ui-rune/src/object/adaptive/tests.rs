@@ -70,7 +70,7 @@ fn close(p: P3, q: P3) -> bool {
 
 fn blank() -> ObjectDoc {
     let base = Session::new();
-    ObjectDoc::blank(DocId(1), &base.model, Category::Generic, "Object 1").expect("a blank family")
+    ObjectDoc::blank(DocId(1), &base.model, Category::Generic, "Object 1").expect("a blank object")
 }
 
 #[test]
@@ -451,19 +451,19 @@ fn hostile_pointers_and_sizes_change_nothing() {
 }
 
 #[test]
-fn the_camera_frames_the_family_and_its_datums() {
+fn the_camera_frames_the_object_and_its_datums() {
     let empty = Definition::default().evaluate(&BTreeMap::new(), &Default::default());
     let cam = fit(&empty, 900.0, 600.0);
     assert!(cam.scale.is_finite() && cam.scale > 0.0);
     let (lo, hi) = room(&empty);
     assert!(lo[0] <= -1500.0 && hi[0] >= 1500.0, "at least 1.5 m from the origin: {lo:?} {hi:?}");
-    assert!(lo[2] <= 0.0, "the planes stand on the level and reach below it only as far as the family does");
+    assert!(lo[2] <= 0.0, "the planes stand on the level and reach below it only as far as the object does");
     let mut d = Definition::default();
     d.add_point([5000.0, 0.0, 0.0]);
     let r = d.evaluate(&BTreeMap::new(), &Default::default());
     let (_, hi) = extent(&r).expect("an extent");
     assert_eq!(hi[0], 5000.0);
-    assert!(fit(&r, 900.0, 600.0).scale < cam.scale, "a wider family is framed smaller");
+    assert!(fit(&r, 900.0, 600.0).scale < cam.scale, "a wider object is framed smaller");
 }
 
 #[test]
@@ -481,7 +481,7 @@ fn an_edit_is_one_command_that_undo_takes_back_and_the_view_follows_the_draft() 
     let mut doc = blank();
     assert!(!doc.is_adaptive() && !doc.modelling());
     doc.refresh_adaptive();
-    assert!(doc.adaptive.seen.is_none(), "a family that is not adaptive has nothing to draw");
+    assert!(doc.adaptive.seen.is_none(), "an object that is not adaptive has nothing to draw");
     doc.set_adaptive(&Definition::default()).expect("made adaptive");
     assert!(doc.is_adaptive() && doc.unsaved());
     assert!(!doc.modelling(), "{{3D}} is not the view chosen yet");
@@ -501,7 +501,7 @@ fn an_edit_is_one_command_that_undo_takes_back_and_the_view_follows_the_draft() 
     doc.refresh_adaptive();
     assert_eq!(doc.adaptive.seen.as_ref().map(|s| s.basis.d.nodes.len()), Some(0), "Undo took the point back");
     assert!(doc.adaptive.modeller.selection.is_empty(), "and what was selected of it goes");
-    assert!(doc.undo() && !doc.is_adaptive(), "one more and the family is not adaptive");
+    assert!(doc.undo() && !doc.is_adaptive(), "one more and the object is not adaptive");
 }
 
 #[test]

@@ -442,7 +442,7 @@ impl BimApp {
                                     self.open_display();
                                 }
                             });
-                            // F8: a 3D view's Detail Level, which a family's forms with Visibility Settings read.
+                            // F8: a 3D view's Detail Level, which an object's forms with Visibility Settings read.
                             let detail = self.graphics_shown().detail;
                             let tip = msg!("Choose the detail level for the 3D preview");
                             let r = menu_button(ui, "Detail Level", detail.name(), tip, self.controlled_by(Group::Detail).as_deref());

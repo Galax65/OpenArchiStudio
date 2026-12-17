@@ -1,7 +1,7 @@
 //! Dimensions while a form is sketched (the part of egui's `editor/sketch_dims.rs` that needs no dimension tool of its own): a dimension
 //! made in a plan or an elevation that sees the sketch's plane flat names the sketch's lines (`DimRef::Sketch`: the form's GUID and the
 //! line's, each line having its GUID as it is drawn), is held with the sketch (`FormSketch::dims`), is tried against the constraints
-//! when it is made (the sketch's family must still flex for the type previewed), is written with the form at Finish and dropped by
+//! when it is made (the sketch's object must still flex for the type previewed), is written with the form at Finish and dropped by
 //! Cancel, and goes with Ctrl+Z as the lines do. A line the sketch no longer has takes its dimensions with it, as at Finish.
 //!
 //! Here: Aligned (two straight lines) and Radial or Diameter (a circle). Angular dimensions, a label that drives the lines, locks and
@@ -95,7 +95,7 @@ impl FormSketch {
             }
             (DimKind::Aligned, Some(first)) if first == g => Ok(None),
             (DimKind::Aligned, Some(first)) => {
-                // Flexing says nothing of it (a family nothing constrains is not flexed), and Finish would refuse it, the sketch left open.
+                // Flexing says nothing of it (an object nothing constrains is not flexed), and Finish would refuse it, the sketch left open.
                 let there = self.lines.lines.iter().find(|l| l.guid == first).and_then(way);
                 if there.zip(here).is_some_and(|(a, b)| a.cross(b).abs() > PARALLEL) {
                     return Err(t("The two lines aren't parallel; a dimension measures between parallel ones.").to_string());
@@ -109,15 +109,15 @@ impl FormSketch {
 }
 
 impl ObjectDoc {
-    /// A dimension made while sketching, held with the sketch once the sketch's family (the draft with the form as drawn, and every
+    /// A dimension made while sketching, held with the sketch once the sketch's object (the draft with the form as drawn, and every
     /// dimension in effect with this one) still flexes for the type previewed. Else why not, nothing held.
     pub fn add_sketch_dimension(&mut self, d: ObjectDimension) -> Result<(), String> {
-        let (family, _) = self.sketch_family(Some(&d))?;
-        if family.dimensions.len() > MAX_DIMENSIONS {
+        let (object, _) = self.sketch_object(Some(&d))?;
+        if object.dimensions.len() > MAX_DIMENSIONS {
             return Err(t("There are too many dimensions.").to_string());
         }
-        let values = family.values(&self.preview_type(), &BTreeMap::new())?;
-        family.flexed(&values).map_err(|e| e.to_string())?;
+        let values = object.values(&self.preview_type(), &BTreeMap::new())?;
+        object.flexed(&values).map_err(|e| e.to_string())?;
         if let Some(s) = self.sketch.form.as_mut() {
             s.dims.push(d);
         }

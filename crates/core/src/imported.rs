@@ -31,7 +31,7 @@ fn geometry(e: &Element) -> Vec<u8> {
     if let Some(slot) = e.imported_mut() {
         *slot = None;
     }
-    // A door's, a window's or a component's values may be its family's sizes; anything else's are values said of it.
+    // A door's, a window's or a component's values may be its object's sizes; anything else's are values said of it.
     if !matches!(e, Element::Door(_) | Element::Window(_) | Element::Component(_))
         && let Some(params) = e.params_mut()
     {
@@ -40,11 +40,11 @@ fn geometry(e: &Element) -> Vec<u8> {
     serde_json::to_vec(&e).unwrap_or_default()
 }
 
-/// The type `e` is of, as JSON: a system type's, or its family type's values. Empty for what has none.
+/// The type `e` is of, as JSON: a system type's, or its object type's values. Empty for what has none.
 fn type_of(m: &Model, e: &Element) -> Vec<u8> {
     let json = |v: Option<serde_json::Result<Vec<u8>>>| v.and_then(Result::ok).unwrap_or_default();
-    if let Some((family, ty)) = e.object_ref() {
-        return json(m.objects.get(family).and_then(|f| f.types.get(ty)).map(serde_json::to_vec));
+    if let Some((object, ty)) = e.object_ref() {
+        return json(m.objects.get(object).and_then(|f| f.types.get(ty)).map(serde_json::to_vec));
     }
     let t = &m.types;
     match e {

@@ -1,5 +1,5 @@
-//! A family's reference planes and reference lines, as Revit's Object Editor has them (F2, T1, T18): the three datums every
-//! family holds (Ref. Level, Center (Front/Back), Center (Left/Right)), the planes and lines a family adds, and the frame
+//! An object's reference planes and reference lines, as Revit's Object Editor has them (F2, T1, T18): the three datums every
+//! object holds (Ref. Level, Center (Front/Back), Center (Left/Right)), the planes and lines an object adds, and the frame
 //! of whichever of them a form is drawn on (`Form::host`): its profile in the frame's x and y, swept along its z.
 
 use super::*;
@@ -7,21 +7,21 @@ use crate::ids::{Guid, Id};
 use crate::view3d::{dot, sub};
 use serde_json::json;
 
-/// Ref. Level's GUID, the same in every family: the family's xy, where its base stands.
+/// Ref. Level's GUID, the same in every object: the object's xy, where its base stands.
 pub const REF_LEVEL: Guid = Guid::from_u128(0x9e3c_0a10_1f0b_4d8c_8a5e_0000_0000_00a1);
-/// Center (Front/Back)'s GUID, the same in every family: the family's xz, its normal toward -y.
+/// Center (Front/Back)'s GUID, the same in every object: the object's xz, its normal toward -y.
 pub const CENTER_FRONT_BACK: Guid = Guid::from_u128(0x9e3c_0a10_1f0b_4d8c_8a5e_0000_0000_00a2);
-/// Center (Left/Right)'s GUID, the same in every family: the family's yz, its normal toward +x.
+/// Center (Left/Right)'s GUID, the same in every object: the object's yz, its normal toward +x.
 pub const CENTER_LEFT_RIGHT: Guid = Guid::from_u128(0x9e3c_0a10_1f0b_4d8c_8a5e_0000_0000_00a3);
-/// The datums, in the order a family's `planes` starts with them.
+/// The datums, in the order an object's `planes` starts with them.
 pub const DATUMS: [Guid; 3] = [REF_LEVEL, CENTER_FRONT_BACK, CENTER_LEFT_RIGHT];
-/// Reference planes and reference lines one family may have (its datums among the planes).
+/// Reference planes and reference lines one object may have (its datums among the planes).
 pub const MAX_PLANES: usize = 256;
 pub const MAX_LINES: usize = 256;
 /// How far a reference line's end may be off its host plane, mm, before it is said not to lie on it.
 const ON_PLANE: f64 = 1e-3;
 
-/// What a reference plane or line is to the component placed from the family (Revit's Is Reference): a dimension or an
+/// What a reference plane or line is to the component placed from the object (Revit's Is Reference): a dimension or an
 /// alignment may pick a reference, a strong one first; the named ones (Left through Top) are each at most one plane or line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,19 +42,19 @@ pub enum Reference {
 }
 
 impl Reference {
-    /// Whether it names one side or middle of the family (Left through Top), which only one plane or line may.
+    /// Whether it names one side or middle of the object (Left through Top), which only one plane or line may.
     pub fn named(self) -> bool {
         !matches!(self, Reference::NotAReference | Reference::Strong | Reference::Weak)
     }
 }
 
-/// A reference plane of a family, as it was drawn: the line from `start` to `end` (the family's axes, mm) and `up`, the
+/// A reference plane of an object, as it was drawn: the line from `start` to `end` (the object's axes, mm) and `up`, the
 /// plane's other direction. Its own axes: x along `end - start`, y `up` made square to x, z (its normal) `x × y`; its
-/// origin is the point of the plane nearest the family's origin, so a profile drawn on a plane parallel to a datum sits
+/// origin is the point of the plane nearest the object's origin, so a profile drawn on a plane parallel to a datum sits
 /// where it would on the datum, moved along the normal.
 ///
 /// `defines_origin`: at most one plane for each of x, y and z, and only a plane square to one of them; where those planes
-/// cross is the family's insertion point (O1, [`Family::origin`]), a datum's where no plane of its own takes it over.
+/// cross is the object's insertion point (O1, [`ObjectDefinition::origin`]), a datum's where no plane of its own takes it over.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RefPlane {
@@ -64,7 +64,7 @@ pub struct RefPlane {
     pub id: Id,
     #[serde(default, skip_serializing_if = "Guid::is_nil")]
     pub guid: Guid,
-    /// Unique in the family where it has one; Revit's planes may have none.
+    /// Unique in the object where it has one; Revit's planes may have none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     pub start: [f64; 3],
@@ -101,7 +101,7 @@ pub enum Face {
     End,
 }
 
-/// The plane something is drawn on: a reference plane of the family (a datum or not), or one of a reference line's four.
+/// The plane something is drawn on: a reference plane of the object (a datum or not), or one of a reference line's four.
 /// In JSON `{"plane": guid}` or `{"line": guid, "face": horizontal|vertical|start|end}`; an id reads as the one it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawRef", into = "RawRef")]
@@ -171,7 +171,7 @@ impl From<PlaneRef> for RawRef {
     }
 }
 
-/// A reference line of a family: from `start` to `end` (the family's axes, mm), drawn on `host`, which it lies on. Its four
+/// A reference line of an object: from `start` to `end` (the object's axes, mm), drawn on `host`, which it lies on. Its four
 /// planes are [`Face`]'s; each has its origin at the line's start (`end`'s at its end), so what is drawn on one turns with
 /// the line about its start. A line hosted on another line's plane names a line listed before it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -194,7 +194,7 @@ pub struct RefLine {
     pub pivot: Option<super::Pivot>,
 }
 
-/// A plane's own axes in the family's: a point `p` of a profile drawn on it, `t` along its normal, is
+/// A plane's own axes in the object's: a point `p` of a profile drawn on it, `t` along its normal, is
 /// `origin + x p.0 + y p.1 + z t`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -205,11 +205,11 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// The family's xy, as Ref. Level is.
+    /// The object's xy, as Ref. Level is.
     pub const LEVEL: Frame = Frame { origin: [0.0; 3], x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0], z: [0.0, 0.0, 1.0] };
-    /// The family's xz, its normal -y, as Center (Front/Back) is.
+    /// The object's xz, its normal -y, as Center (Front/Back) is.
     pub const FRONT_BACK: Frame = Frame { origin: [0.0; 3], x: [1.0, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, -1.0, 0.0] };
-    /// The family's yz, its normal +x, as Center (Left/Right) is.
+    /// The object's yz, its normal +x, as Center (Left/Right) is.
     pub const LEFT_RIGHT: Frame = Frame { origin: [0.0; 3], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0], z: [1.0, 0.0, 0.0] };
 
     /// The point of the profile at `p`, `t` along the normal.
@@ -217,18 +217,18 @@ impl Frame {
         std::array::from_fn(|k| self.origin[k] + self.x[k] * p.0 + self.y[k] * p.1 + self.z[k] * t)
     }
 
-    /// The direction `p` of the profile's plane, in the family's axes.
+    /// The direction `p` of the profile's plane, in the object's axes.
     pub fn dir(&self, p: P2) -> P3 {
         std::array::from_fn(|k| self.x[k] * p.0 + self.y[k] * p.1)
     }
 
-    /// Where point `p` of the family is in its own axes: along x and y, and how far along its normal.
+    /// Where point `p` of the object is in its own axes: along x and y, and how far along its normal.
     pub fn local(&self, p: P3) -> (P2, f64) {
         let d = sub(p, self.origin);
         (P2(dot(d, self.x), dot(d, self.y)), dot(d, self.z))
     }
 
-    /// Whether x, y and the normal turn as the family's x, y and z do: a mirrored frame's triangles turn the other way.
+    /// Whether x, y and the normal turn as the object's x, y and z do: a mirrored frame's triangles turn the other way.
     pub fn right_handed(&self) -> bool {
         dot(cross(self.x, self.y), self.z) > 0.0
     }
@@ -245,7 +245,7 @@ fn usable(p: &P3) -> bool {
     p.iter().all(|x| x.is_finite() && x.abs() <= MAX_COORD)
 }
 
-/// The three datums every family holds, first in its `planes`, as their GUIDs say: pinned, never moved or taken away.
+/// The three datums every object holds, first in its `planes`, as their GUIDs say: pinned, never moved or taken away.
 pub fn datums() -> Vec<RefPlane> {
     let datum = |guid, name: &str, end: P3, up: P3, reference, level| RefPlane {
         id: 0,
@@ -268,15 +268,15 @@ pub fn datums() -> Vec<RefPlane> {
     ]
 }
 
-/// `planes` with the datums any of them leaves out, as every family holds them: a draft's planes may hold none.
+/// `planes` with the datums any of them leaves out, as every object holds them: a draft's planes may hold none.
 pub(crate) fn with_the_datums(planes: &[RefPlane]) -> Vec<RefPlane> {
     let mut out: Vec<RefPlane> = datums().into_iter().filter(|d| !planes.iter().any(|p| p.guid == d.guid)).collect();
     out.extend(planes.iter().cloned());
     out
 }
 
-/// A family's planes as a file or a command gives them, its datums put first as they are (what the file says of them is not
-/// its to say), and which plane defines the origin in each direction settled ([`Family::settle_planes`]).
+/// An object's planes as a file or a command gives them, its datums put first as they are (what the file says of them is not
+/// its to say), and which plane defines the origin in each direction settled ([`ObjectDefinition::settle_planes`]).
 pub(super) fn with_datums<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<RefPlane>, D::Error> {
     let given = Vec::<RefPlane>::deserialize(d)?;
     let mut planes = datums();
@@ -295,17 +295,17 @@ fn settle_origin(planes: &mut [RefPlane]) {
 }
 
 impl RefPlane {
-    /// Whether it is one of the three datums every family holds.
+    /// Whether it is one of the three datums every object holds.
     pub fn datum(&self) -> bool {
         DATUMS.contains(&self.guid)
     }
 
-    /// Whether it is the datum its GUID names, as every family holds it (whichever plane defines the origin).
+    /// Whether it is the datum its GUID names, as every object holds it (whichever plane defines the origin).
     pub fn as_datum(&self) -> bool {
         datums().into_iter().any(|d| d.guid == self.guid && RefPlane { defines_origin: d.defines_origin, id: 0, ..self.clone() } == d)
     }
 
-    /// Its own axes in the family's.
+    /// Its own axes in the object's.
     pub fn frame(&self) -> Frame {
         match self.guid {
             REF_LEVEL => return Frame::LEVEL,
@@ -322,7 +322,7 @@ impl RefPlane {
         Frame { origin: mul(z, dot(self.start, z)), x, y, z }
     }
 
-    /// Which of the family's axes its normal lies along (0, 1, 2 for x, y, z), if one: the direction it may define the origin in.
+    /// Which of the object's axes its normal lies along (0, 1, 2 for x, y, z), if one: the direction it may define the origin in.
     pub fn direction(&self) -> Option<usize> {
         let z = self.frame().z;
         (0..3).find(|&k| z[k].abs() > 1.0 - 1e-9)
@@ -371,8 +371,8 @@ impl RefLine {
     }
 }
 
-/// A family's reference planes and lines, borrowed: what the plane a [`PlaneRef`] names is worked out from, apart from the
-/// family (the Object Editor keeps them beside the adaptive definition it edits). The datums are in every family, so planes
+/// An object's reference planes and lines, borrowed: what the plane a [`PlaneRef`] names is worked out from, apart from the
+/// object (the Object Editor keeps them beside the adaptive definition it edits). The datums are in every object, so planes
 /// that list none still know them: `Planes::default()` has the three datums and nothing else.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Planes<'a> {
@@ -391,7 +391,7 @@ fn datum_label(guid: Guid) -> Option<&'static str> {
 }
 
 impl<'a> Planes<'a> {
-    /// The axes of the plane `host` names: a plane of the family's (a datum whether listed or not), or a face of one of its
+    /// The axes of the plane `host` names: a plane of the object's (a datum whether listed or not), or a face of one of its
     /// reference lines.
     pub fn frame(&self, host: &PlaneRef) -> Result<Frame, String> {
         match *host {
@@ -431,7 +431,7 @@ impl<'a> Planes<'a> {
 
     /// The planes something may be drawn on, as Revit's Work Plane and Placement Plane list them: the datums first, named as
     /// Revit names them (`Level : Ref. Level`, `Reference Plane : Center (Front/Back)`, …), then each named plane of the
-    /// family's own (`Reference Plane : name`; an unnamed one is not listed, as in Revit), then each reference line's four
+    /// object's own (`Reference Plane : name`; an unnamed one is not listed, as in Revit), then each reference line's four
     /// planes (`Reference Line 1 : Horizontal`). English: a front end translates them.
     pub fn listed(&self) -> Vec<(PlaneRef, String)> {
         let mut out: Vec<(PlaneRef, String)> =
@@ -610,11 +610,11 @@ impl ObjectDefinition {
                 return Err(format!("{who}: it doesn't lie on {}, which it is drawn on", l.host));
             }
         }
-        // An adaptive point keeps the plane it was drawn on as its Work Plane: one of the family's.
+        // An adaptive point keeps the plane it was drawn on as its Work Plane: one of the object's.
         if let Some(d) = &self.adaptive {
             for (id, plane) in d.work_plane_refs() {
                 self.frame(&plane)
-                    .map_err(|e| format!("adaptive point `{id}`: its work plane, {e}; draw it on one of the family's planes"))?;
+                    .map_err(|e| format!("adaptive point `{id}`: its work plane, {e}; draw it on one of the object's planes"))?;
             }
         }
         Ok(())

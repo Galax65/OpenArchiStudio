@@ -1,7 +1,7 @@
 //! What the Create tools make (slice 6, egui's `views.rs` reference plane and line tools, `add_symbol`, `add_connector` and `nested.rs`
 //! Component): a reference plane or a reference line by two clicks in a plan or an elevation, a symbolic line, arc, text or dot and a
 //! connector of each kind with what it needs to be whole (made where egui's buttons make them, for Properties to give their numbers), and
-//! an instance of a nested family put on a work plane by a click. Pure: each makes the part, and `edit::put` makes the draft hold it.
+//! an instance of a nested object put on a work plane by a click. Pure: each makes the part, and `edit::put` makes the draft hold it.
 
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
@@ -77,7 +77,7 @@ pub const PARTS: [(Part, &str, &str); 4] = [
 ];
 
 /// A symbol of `part` as Detail draws a new one: a line up 900 mm from the origin, a quarter of a circle of 900 mm, the text A, a dot of
-/// 20 mm, each at the family's origin.
+/// 20 mm, each at the object's origin.
 pub fn symbol(part: Part) -> Result<Symbol, String> {
     let made = match part {
         Part::Line => json!({"line": [[0, 0], [0, 900]]}),
@@ -97,7 +97,7 @@ pub const KINDS: [(ConnectorKind, &str, &str); 5] = [
     (ConnectorKind::Earthing, "connector-earthing", "Earthing Connector"),
 ];
 
-/// A new connector of `kind` for a family of `category`, placed at the family's origin with what its kind needs to be whole: a pipe's
+/// A new connector of `kind` for an object of `category`, placed at the object's origin with what its kind needs to be whole: a pipe's
 /// facing down, 15 mm, cold water (a fitting's or accessory's takes its pipe's); a device's balanced, 220 V.
 pub fn connector(kind: ConnectorKind, category: Category) -> Connector {
     let fitting = matches!(category, Category::PipeFitting | Category::PipeAccessory);
@@ -125,18 +125,18 @@ pub fn connector(kind: ConnectorKind, category: Category) -> Connector {
     }
 }
 
-/// Every type of every family nested in `f`, as (family, type): what Component places.
+/// Every type of every object nested in `f`, as (object, type): what Component places.
 pub fn nested_types(f: &ObjectDefinition) -> Vec<(String, String)> {
-    f.nested.iter().flat_map(|n| n.family.types.keys().map(|ty| (n.name.clone(), ty.clone()))).collect()
+    f.nested.iter().flat_map(|n| n.object.types.keys().map(|ty| (n.name.clone(), ty.clone()))).collect()
 }
 
-/// An instance of `family`'s type `type_name` on work plane `host` where point `p` of the family is on it (its place on the plane, and how
-/// far off it along its normal, to the micron). None where the plane is not the family's.
-pub fn nested_instance(f: &ObjectDefinition, family: &str, type_name: &str, host: PlaneRef, p: [f64; 3]) -> Option<PartPlacement> {
+/// An instance of `object`'s type `type_name` on work plane `host` where point `p` of the object is on it (its place on the plane, and how
+/// far off it along its normal, to the micron). None where the plane is not the object's.
+pub fn nested_instance(f: &ObjectDefinition, object: &str, type_name: &str, host: PlaneRef, p: [f64; 3]) -> Option<PartPlacement> {
     let (at, offset) = nested::on_plane(f, &host, p)?;
     let round = |x: f64| (x * 1000.0).round() / 1000.0;
     Some(PartPlacement {
-        family: family.to_string(),
+        object: object.to_string(),
         type_name: type_name.to_string(),
         host,
         at: [Expr::Number(round(at.0)), Expr::Number(round(at.1))],

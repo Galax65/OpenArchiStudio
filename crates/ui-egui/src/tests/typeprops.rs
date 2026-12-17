@@ -1,5 +1,5 @@
-//! Type Properties, one look for every kind of type: Family and Type with Duplicate and Rename, the parameters in a table
-//! under the bars of their groups, OK, Cancel and Apply; the same size for a wall's type, a family's, a text type and a filled
+//! Type Properties, one look for every kind of type: Object and Type with Duplicate and Rename, the parameters in a table
+//! under the bars of their groups, OK, Cancel and Apply; the same size for a wall's type, an object's, a text type and a filled
 //! region type.
 
 use super::*;
@@ -15,12 +15,12 @@ fn area(h: &Harness<BimApp>, id: &str) -> egui::Rect {
 }
 
 #[test]
-fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_family_type_duplicate_and_rename() {
+fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_object_type_duplicate_and_rename() {
     let mut h = app(&format!("{BOX}\n{CHAIR}"));
     let m = h.state().session.model.clone();
     let opened = [
         ("type-properties", "wall"),
-        ("family-type-properties", "component"),
+        ("object-type-properties", "component"),
         ("text-type-properties", "text"),
         ("fill-patterns", "region"),
     ];
@@ -47,7 +47,7 @@ fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_family_type_duplicate
 }
 
 #[test]
-fn rename_in_type_properties_renames_a_wall_type_and_a_family_type_and_what_is_of_them_follows() {
+fn rename_in_type_properties_renames_a_wall_type_and_an_object_type_and_what_is_of_them_follows() {
     let mut h = app(&format!("{BOX}\n{CHAIR}"));
     let wall = ids(&h, "wall")[0];
     h.state_mut().select_and_edit_type(wall);
@@ -65,7 +65,7 @@ fn rename_in_type_properties_renames_a_wall_type_and_a_family_type_and_what_is_o
     press(&mut h, "OK");
     assert!(h.state().type_dialog.is_none(), "{}", h.state().status.text);
     assert_eq!(field(&h, wall, "type"), json!("Party Wall"));
-    // A family's type: the component follows.
+    // An object's variant: the component follows.
     let chair = ids(&h, "component")[0];
     h.state_mut().select_and_edit_type(chair);
     h.run();

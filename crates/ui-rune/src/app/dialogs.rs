@@ -251,9 +251,9 @@ impl App {
             Found::Plugin(id) => {
                 self.press_plugin_button(&id, &hit.label);
             }
-            Found::NewObject => self.open_start_families(),
+            Found::NewObject => self.open_start_objects(),
             Found::Object(id) => {
-                self.show_family(id);
+                self.show_object(id);
             }
         }
     }

@@ -40,7 +40,7 @@ fn a_wall_is_outlined_by_the_thickness_of_its_type_on_the_side_the_location_line
         .expect("another type");
     let thick = m.types.wall.get(other).expect("the type").thickness;
     s.location = Location::Centre;
-    s.picks.insert("wall", TypePick { name: other.to_string(), family: None });
+    s.picks.insert("wall", TypePick { name: other.to_string(), object: None });
     let r = ring(m, &s);
     assert!((r[0].1 - r[2].1 - thick).abs() < 1e-6, "the type picked sets the thickness: {r:?}");
     assert!(wall(m, &s, P2(0.0, 0.0), P2(0.0, 0.0)).is_none() && wall(m, &s, P2(f64::NAN, 0.0), P2(1.0, 0.0)).is_none());
@@ -61,7 +61,7 @@ fn a_door_stands_in_the_wall_under_the_pointer_and_nowhere_else_and_a_column_tak
     let column = element(m, &s, "column", level, far, near);
     assert!(matches!(column, Some(Element::Column(_))), "a column stands anywhere: {column:?}");
     let other = m.type_names("column").into_iter().last().expect("a column type").to_string();
-    s.picks.insert("column", TypePick { name: other.clone(), family: None });
+    s.picks.insert("column", TypePick { name: other.clone(), object: None });
     assert!(matches!(element(m, &s, "column", level, far, near), Some(Element::Column(c)) if c.type_name == other), "the type picked");
     assert!(element(m, &s, "beam", level, far, near).is_none(), "another tool stands as a line, not here");
     assert!(element(m, &s, "column", level, P2(f64::NAN, 0.0), near).is_none());
@@ -104,7 +104,7 @@ fn a_run_stands_from_its_start_to_the_pointer_where_its_command_can_lay_it() {
 }
 
 #[test]
-fn a_family_tool_stands_the_first_family_of_its_kind_at_the_point_and_none_where_there_is_none() {
+fn an_object_tool_stands_the_first_object_of_its_kind_at_the_point_and_none_where_there_is_none() {
     let app = App::sample();
     let level = app.level.expect("a level");
     let s = Settings::default();
@@ -119,14 +119,14 @@ fn a_family_tool_stands_the_first_family_of_its_kind_at_the_point_and_none_where
         if let Some(Element::Component(c)) = shown {
             assert_eq!(c.at, at, "{tool}");
             assert!(
-                app.session.model.objects.get(&c.family).is_some_and(|f| f.types.contains_key(&c.type_name)),
-                "{tool}: a family and type the project has"
+                app.session.model.objects.get(&c.object).is_some_and(|f| f.types.contains_key(&c.type_name)),
+                "{tool}: an object and type the project has"
             );
         }
     }
     let mut none: Model = (*app.session.model).clone();
     none.objects = std::collections::BTreeMap::<String, openarchistudio_core::object::ObjectDefinition>::new().into();
     for tool in ["component", "plumbing_fixture", "outlet"] {
-        assert!(element(&none, &s, tool, level, at, 100.0).is_none(), "{tool}: no family, no ghost");
+        assert!(element(&none, &s, tool, level, at, 100.0).is_none(), "{tool}: no object, no ghost");
     }
 }

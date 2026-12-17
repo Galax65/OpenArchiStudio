@@ -19,7 +19,7 @@ fn fails(s: &mut Session, id: &str, p: Value) -> String {
     e
 }
 
-/// A distribution board of the starter family, placed.
+/// A distribution board of the starter object, placed.
 fn board(s: &mut Session, at: [i32; 2]) -> u64 {
     run(s, "component", json!({"object": "Distribution Board", "variant": "12 circuits", "at": at}))["id"].as_u64().unwrap()
 }

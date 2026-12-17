@@ -1,8 +1,8 @@
-//! T12: Revit's Work Plane dialog in the family document, for the view's work plane (Create > Work Plane > Set), for a
+//! T12: Revit's Work Plane dialog in the object document, for the view's work plane (Create > Work Plane > Set), for a
 //! selected form's (its contextual tab's Edit Work Plane) and for the form being sketched (sketch mode's Work Plane > Set,
 //! its lines going with the plane). Current Work Plane names it, with Show (the same toggle as the
-//! ribbon's) and Dissociate (greyed: a family's work plane is always one of its planes or lines, which forms are drawn on).
-//! Specify a new Work Plane: Name, from the family's planes as `Planes::listed` names them; Pick a plane, a reference plane's
+//! ribbon's) and Dissociate (greyed: an object's work plane is always one of its planes or lines, which forms are drawn on).
+//! Specify a new Work Plane: Name, from the object's planes as `Planes::listed` names them; Pick a plane, a reference plane's
 //! or a datum's trace clicked in a plan or an elevation; Pick a line, a reference line clicked there, whose own plane is
 //! used. OK closes the dialog and the click picks; Escape while picking brings the dialog back. A view's work plane that the
 //! view doesn't show flat asks Go To View: the views that do (`views::flat_views`), and {3D}, which takes any; Open View
@@ -64,7 +64,7 @@ pub(crate) struct Picking {
 }
 
 /// Go To View, asked for `plane`: the views that show it flat, then {3D} (none), the one chosen, and what follows there.
-/// The one Go To View of the family document: the Work Plane dialog's and sketch mode's.
+/// The one Go To View of the object document: the Work Plane dialog's and sketch mode's.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GoTo {
     pub(crate) plane: PlaneRef,
@@ -74,7 +74,7 @@ pub(crate) struct GoTo {
 }
 
 impl ObjectEditor {
-    /// The name the dialog gives plane `r`, as `Planes::listed` does, translated; a plane of the family's own with no name,
+    /// The name the dialog gives plane `r`, as `Planes::listed` does, translated; a plane of the object's own with no name,
     /// `Reference Plane`.
     pub(crate) fn plane_label(&self, r: PlaneRef) -> String {
         self.plane_set()
@@ -166,7 +166,7 @@ impl ObjectEditor {
     }
 
     /// A click while Pick a plane or Pick a line waits: the plane under it (`plane`), or the plane the reference line under
-    /// it (`line`, its place in the family's lines) is drawn on, taken for what the dialog was opened for. What it says when
+    /// it (`line`, its place in the object's lines) is drawn on, taken for what the dialog was opened for. What it says when
     /// nothing fit is for the status bar.
     pub(super) fn picked(&mut self, base: &Arc<Model>, plane: Option<Guid>, line: Option<usize>) -> Option<String> {
         let pk = self.views.picking?;
@@ -204,7 +204,7 @@ impl ObjectEditor {
         let pickable = self.views.shown.is_some();
         let (mut ok, mut cancel, mut show) = (false, false, false);
         let title = if matches!(d.target, Target::Form(_)) { t("Edit Work Plane") } else { t("Work Plane") };
-        let r = Modal::new(UiId::new("family-work-plane"), title).width(460.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-work-plane"), title).width(460.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.label(RichText::new(t("Current Work Plane")).strong());
                 ui.horizontal(|ui| {
@@ -227,7 +227,7 @@ impl ObjectEditor {
                     ui.radio_value(&mut d.by, By::Name, t("Name"));
                     let shown = listed.iter().find(|(p, _)| *p == d.chosen).map(|(_, l)| t(l).to_string()).unwrap_or_default();
                     let mut picked = None;
-                    egui::ComboBox::from_id_salt("family-work-plane-name").selected_text(shown).width(300.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("object-work-plane-name").selected_text(shown).width(300.0).show_ui(ui, |ui| {
                         for (p, label) in &listed {
                             if ui.selectable_label(d.chosen == *p, t(label)).clicked() {
                                 picked = Some(*p);
@@ -289,7 +289,7 @@ impl ObjectEditor {
             _ => self.plane_label(g.plane),
         };
         let (mut open, mut cancel) = (false, false);
-        let r = Modal::new(UiId::new("family-go-to-view"), t("Go To View")).width(420.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-go-to-view"), t("Go To View")).width(420.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 // No view sees it flat (a sweep's profile on a path askew to them all): {3D} alone, which sketches on any.
                 if g.views == [None] {

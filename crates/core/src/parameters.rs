@@ -1,5 +1,5 @@
 //! Everything done with project parameters as a set: dictionaries, import and export, batch changes, merging, what uses
-//! each, and moving family parameters between families. The one parameter's own edit is the `parameter` command.
+//! each, and moving object parameters between objects. The one parameter's own edit is the `parameter` command.
 //!
 //! A parameter's identity is its library GUID, whatever it is called here. A *dictionary* is a plain file of definitions
 //! (`.bimparams`) a team keeps wherever it likes; a project holds a copy of the definitions it uses and which dictionary
@@ -99,7 +99,7 @@ pub struct DictionaryRef {
 /// The categories whose elements have no type: a type parameter can't be for them. A room's type is its room type.
 pub const TYPELESS: [&str; 5] = ["stair", "ramp", "mass", "project", "material"];
 
-/// The category of project parameters a family's elements are.
+/// The category of project parameters an object's elements are.
 pub fn object_category(c: Category) -> &'static str {
     match c {
         Category::Door => "door",
@@ -108,7 +108,7 @@ pub fn object_category(c: Category) -> &'static str {
     }
 }
 
-/// The library entry of the type `e` is of: a system type's, or its family's. None for what has no type.
+/// The library entry of the type `e` is of: a system type's, or its object's. None for what has no type.
 pub fn type_entry(e: &Element) -> Option<(LibKind, String)> {
     use crate::model::run_arm;
     if let Some((f, t)) = e.object_ref() {
@@ -148,21 +148,21 @@ pub(crate) fn category_of_type(m: &Model, kind: &LibKind, name: &str) -> Option<
     match kind {
         LibKind::Type(c) => Some(c.clone()),
         LibKind::ObjectVariant => {
-            let (family, _) = name.split_once(": ")?;
-            Some(object_category(m.objects.get(family)?.category).to_string())
+            let (object, _) = name.split_once(": ")?;
+            Some(object_category(m.objects.get(object)?.category).to_string())
         }
         _ => None,
     }
 }
 
-/// A family with a parameter of `name` that isn't tied to `p`, the project's of that name.
+/// An object with a parameter of `name` that isn't tied to `p`, the project's of that name.
 pub(crate) fn object_clash<'a>(m: &'a Model, name: &str, p: &ProjectParameter) -> Option<&'a str> {
     let own = m.library.guid(&LibKind::Parameter, name);
     let ours = |g: Guid| Some(g) == own || p.same_as.contains(&g);
     m.objects.iter().find(|(_, f)| f.parameters.iter().any(|q| q.name == name && !q.shared.is_some_and(ours))).map(|(n, _)| n.as_str())
 }
 
-/// A family with a parameter tied to the project's `name`.
+/// An object with a parameter tied to the project's `name`.
 pub(crate) fn object_tied<'a>(m: &'a Model, name: &str) -> Option<&'a str> {
     let own = m.library.guid(&LibKind::Parameter, name)?;
     m.objects.iter().find(|(_, f)| f.parameters.iter().any(|q| q.shared == Some(own))).map(|(n, _)| n.as_str())
@@ -182,9 +182,9 @@ pub(crate) fn keep_type_values_of_categories(m: &Model, p: &mut ProjectParameter
 /// `p`, the parameter `name`, made `scope`: to a type's, its elements' values are wiped; to an instance's, each type's value is
 /// copied onto its elements. What happened and to how many.
 pub(crate) fn switch_scope(m: &mut Model, name: &str, p: &mut ProjectParameter, scope: Scope) -> (&'static str, usize) {
-    let families = m.objects.clone();
+    let objects = m.objects.clone();
     let theirs =
-        |e: &Element| e.object_ref().and_then(|(f, _)| families.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == name));
+        |e: &Element| e.object_ref().and_then(|(f, _)| objects.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == name));
     let mut n = 0;
     p.scope = scope;
     if scope == Scope::Type {
@@ -237,7 +237,7 @@ pub(crate) fn switch_scope(m: &mut Model, name: &str, p: &mut ProjectParameter, 
     ("copied", n)
 }
 
-/// A parameter's kind, as a family's parameter holds it: an integer, an area and a volume go in a family as numbers.
+/// A parameter's kind, as an object's parameter holds it: an integer, an area and a volume go in an object as numbers.
 pub fn object_kind(k: ParameterKind) -> object::Kind {
     match k {
         ParameterKind::Text => object::Kind::Text,
@@ -248,7 +248,7 @@ pub fn object_kind(k: ParameterKind) -> object::Kind {
     }
 }
 
-/// A family's parameter's kind, as a definition holds it: a material's name as text.
+/// An object's parameter's kind, as a definition holds it: a material's name as text.
 pub fn definition_kind(k: object::Kind) -> ParameterKind {
     match k {
         object::Kind::Text | object::Kind::Material | object::Kind::Url | object::Kind::ObjectVariant => ParameterKind::Text,
@@ -654,7 +654,7 @@ pub fn plan(m: &Model, rows: &[Definition], choices: &Choices) -> Vec<Planned> {
                 f.parameters.iter().any(|q| q.name == one.here && !q.shared.is_some_and(tied)).then_some(n)
             })
         {
-            let note = format!("family `{f}` already has a parameter called `{}`: rename it in the file", one.here);
+            let note = format!("object `{f}` already has a parameter called `{}`: rename it in the file", one.here);
             one.status = "conflict";
             one.notes.push(note);
         }
@@ -676,7 +676,7 @@ fn has_values(m: &Model, name: &str) -> bool {
         || m.materials.values().any(|x| x.parameters.contains_key(name))
 }
 
-/// Whether `e` holds a value of `name` that's the project parameter's, not its family's parameter of that name.
+/// Whether `e` holds a value of `name` that's the project parameter's, not its object's parameter of that name.
 fn holds_value(m: &Model, e: &Element, name: &str) -> bool {
     let theirs = e.object_ref().and_then(|(f, _)| m.objects.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == name));
     !theirs && e.params().is_some_and(|ps| ps.contains_key(name))
@@ -1229,11 +1229,11 @@ pub(crate) fn merge(s: &mut Session, p: &Value) -> R {
             format!("{differ} elements hold both, with different values; `overwrite` takes `{from}`'s, or change them first"),
         ));
     }
-    let families = model.objects.clone();
+    let objects = model.objects.clone();
     let m = s.model_mut();
     let mut moved = 0;
     for e in m.elements.values_mut() {
-        let theirs = e.object_ref().and_then(|(f, _)| families.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == from));
+        let theirs = e.object_ref().and_then(|(f, _)| objects.get(f)).is_some_and(|f| f.parameters.iter().any(|q| q.name == from));
         match e {
             Element::Schedule(sc) => {
                 for f in &mut sc.fields {
@@ -1292,7 +1292,7 @@ pub(crate) fn merge(s: &mut Session, p: &Value) -> R {
     Ok(json!({"into": into, "values": moved, "overwritten": if overwrite { differ } else { 0 }}))
 }
 
-/// The `object_parameter_transfer` command: parameters copied from one family to others, with what their formulas read.
+/// The `object_parameter_transfer` command: parameters copied from one object to others, with what their formulas read.
 pub(crate) fn object_transfer(s: &mut Session, p: &Value) -> R {
     let c = "object_parameter_transfer";
     only(c, p, &["from", "to", "names", "prefix", "suffix", "find", "replace"])?;
@@ -1302,19 +1302,19 @@ pub(crate) fn object_transfer(s: &mut Session, p: &Value) -> R {
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
         .filter(|l: &Vec<String>| !l.is_empty())
-        .ok_or_else(|| bad(c, "`to` is a list of families"))?;
+        .ok_or_else(|| bad(c, "`to` is a list of objects"))?;
     let names: Vec<String> = p
         .get("names")
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
         .filter(|l: &Vec<String>| !l.is_empty())
         .ok_or_else(|| bad(c, "`names` is a list of its parameters"))?;
-    let source = s.model.objects.get(&from).cloned().ok_or_else(|| bad(c, format!("there's no family `{from}`")))?;
+    let source = s.model.objects.get(&from).cloned().ok_or_else(|| bad(c, format!("there's no object `{from}`")))?;
     if let Some(n) = names.iter().find(|n| !source.parameters.iter().any(|q| q.name == **n)) {
         return Err(bad(c, format!("`{from}` has no parameter `{n}`")));
     }
     if let Some(f) = to.iter().find(|f| !s.model.objects.contains_key(*f)) {
-        return Err(bad(c, format!("there's no family `{f}`")));
+        return Err(bad(c, format!("there's no object `{f}`")));
     }
     // What's asked, and what its formulas read.
     let mut take: Vec<String> = names.clone();
@@ -1337,11 +1337,11 @@ pub(crate) fn object_transfer(s: &mut Session, p: &Value) -> R {
     };
     let mut report = Vec::new();
     let m = s.model_mut();
-    for family in &to {
-        if *family == from && prefix.is_empty() && suffix.is_empty() && find.is_empty() {
+    for object in &to {
+        if *object == from && prefix.is_empty() && suffix.is_empty() && find.is_empty() {
             continue;
         }
-        let Some(target) = m.objects.get_mut(family) else { continue };
+        let Some(target) = m.objects.get_mut(object) else { continue };
         let (mut added, mut skipped) = (Vec::new(), Vec::new());
         for n in &take {
             let Some(q) = source.parameters.iter().find(|q| q.name == *n) else { continue };
@@ -1360,7 +1360,7 @@ pub(crate) fn object_transfer(s: &mut Session, p: &Value) -> R {
             target.parameters.push(copy);
             added.push(name);
         }
-        report.push(json!({"object": family, "added": added, "skipped": skipped}));
+        report.push(json!({"object": object, "added": added, "skipped": skipped}));
     }
     Ok(json!({"objects": report}))
 }
@@ -1463,7 +1463,7 @@ pub(crate) fn type_parameter(s: &mut Session, p: &Value) -> R {
     Ok(result(m))
 }
 
-/// A parameter a family is to have, as `object_parameter_add` takes it.
+/// A parameter an object is to have, as `object_parameter_add` takes it.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewObjectInput {
@@ -1482,12 +1482,12 @@ struct NewObjectInput {
     definition: Option<Guid>,
 }
 
-/// The `object_parameter_add` command: new parameters for several families at once. All or none: [`Model::check`] goes over each
-/// family after, and the engine takes the lot back when one can't hold them.
+/// The `object_parameter_add` command: new parameters for several objects at once. All or none: [`Model::check`] goes over each
+/// object after, and the engine takes the lot back when one can't hold them.
 pub(crate) fn object_add(s: &mut Session, p: &Value) -> R {
     let c = "object_parameter_add";
     only(c, p, &["objects", "inputs"])?;
-    let families: Vec<String> = p
+    let objects: Vec<String> = p
         .get("objects")
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
@@ -1501,8 +1501,8 @@ pub(crate) fn object_add(s: &mut Session, p: &Value) -> R {
     if new.len() > MAX_OPS {
         return Err(bad(c, format!("up to {MAX_OPS} parameters at once")));
     }
-    if let Some(f) = families.iter().find(|f| !s.model.objects.contains_key(*f)) {
-        return Err(bad(c, format!("there's no family `{f}`")));
+    if let Some(f) = objects.iter().find(|f| !s.model.objects.contains_key(*f)) {
+        return Err(bad(c, format!("there's no object `{f}`")));
     }
     for q in &new {
         if !object::nameable(&q.name) {
@@ -1511,7 +1511,7 @@ pub(crate) fn object_add(s: &mut Session, p: &Value) -> R {
     }
     let m = s.model_mut();
     let mut report = Vec::new();
-    for name in &families {
+    for name in &objects {
         let Some(f) = m.objects.get_mut(name) else { continue };
         let (mut added, mut skipped) = (Vec::new(), Vec::new());
         for q in &new {

@@ -364,7 +364,7 @@ pub fn category(category: &str, several: bool) -> String {
         "toposolid" => (msg!("category", "Toposolid"), msg!("category-plural", "Toposolids")),
         "region" => (msg!("category", "Filled Region"), msg!("category-plural", "Filled Regions")),
         "massfloor" => (msg!("category", "Mass Floor"), msg!("category-plural", "Mass Floors")),
-        // A type category, not an element's: its types under Families, Type Properties' system family.
+        // A type category, not an element's: its types under Objects, Type Properties' system object.
         "framing" => (msg!("category", "Framing"), msg!("category-plural", "Framing Types")),
         "framingmember" => (msg!("category", "Framing Member"), msg!("category-plural", "Framing Members")),
         "structuralframing" => (msg!("category", "Structural Framing"), msg!("category-plural", "Structural Framing")),
@@ -409,7 +409,7 @@ pub fn category(category: &str, several: bool) -> String {
         other => return other.to_string(),
     };
     let (context, english) = if several { ("category-plural", many) } else { ("category", one) };
-    // A category the family editor already names (Casework, Outlets…) is named as it does where the catalogs have no word for it
+    // A category the object editor already names (Casework, Outlets…) is named as it does where the catalogs have no word for it
     // as a category.
     openarchistudio_i18n::translated(CATALOGS, get().code(), context, english).map_or_else(|| t(english), |named| named).to_string()
 }

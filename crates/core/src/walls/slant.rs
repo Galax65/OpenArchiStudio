@@ -34,7 +34,7 @@ pub(crate) fn lofted(m: &Model, id: Id, index: Option<&Index>) -> bool {
     [false, true].into_iter().any(|at_end| arms(m, id, at_end, index, &|_| true, true, None).0.iter().any(|a| a.id != id && a.leans))
 }
 
-/// Wall `id`'s solid, lofted: closed pieces, round its doors and windows (with `openings`), but those whose families cut it with
+/// Wall `id`'s solid, lofted: closed pieces, round its doors and windows (with `openings`), but those whose objects cut it with
 /// voids of their own, which the voids cut (as [`super::prisms`] leaves them). Nothing for a wall that isn't ([`lofted`]): its
 /// prisms are its solid.
 pub(crate) fn pieces(m: &Model, id: Id, openings: bool, index: Option<&Index>) -> Vec<Piece> {

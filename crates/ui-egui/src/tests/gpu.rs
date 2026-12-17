@@ -407,7 +407,7 @@ component {"object":"Prism","variant":"A","at":[5000,0]}"#,
     });
     h.run();
     assert!(h.state().orbit.on_card, "the card drew it: {:?}", h.state().card.note);
-    let prism = find(&h, |e| matches!(e, Element::Component(c) if c.family == "Prism"));
+    let prism = find(&h, |e| matches!(e, Element::Component(c) if c.object == "Prism"));
     let caps = h.state().orbit.caps_shown().0.unwrap();
     assert!(caps.tris.iter().any(|t| t.owner == prism && t.p.iter().all(|p| (p[1] + 300.).abs() < 1e-6)));
     let at = h.state().screen3([5140., -300., 580.]);

@@ -30,7 +30,7 @@ use crate::triangulation;
 use crate::view3d::{P3, add, cross, dot, mul, sub, unit};
 use crate::walls;
 
-/// The most faces one representation item builds: as many as a family's mesh holds triangles.
+/// The most faces one representation item builds: as many as an object's mesh holds triangles.
 pub(super) const MAX_FACES: usize = MAX_TRIANGLES;
 /// Why an item past them is left out.
 pub(super) const TOO_MANY: &str = "it would take more than 100000 faces";
@@ -41,7 +41,7 @@ const UNTRIANGULATED: &str = "a B-rep with a face OpenArchiStudio couldn't trian
 const NOT_PLANE: &str = "a profile swept along a curve on a surface other than a plane";
 const PARAMETERS: &str = "a profile swept along part of a curve OpenArchiStudio can't measure by its parameters";
 
-/// Steps of a whole turn, as a family's revolved form takes.
+/// Steps of a whole turn, as an object's revolved form takes.
 const TURN: f64 = 32.0;
 /// Chords of a whole circle on an edge, as `Reader::curve` draws one.
 const CIRCLE: f64 = 24.0;

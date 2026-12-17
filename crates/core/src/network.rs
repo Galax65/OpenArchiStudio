@@ -40,7 +40,7 @@ pub enum Joint {
     RunEnd { run: Id, end: bool },
     /// A pipe passing through: the node lies on its length.
     RunSide { run: Id },
-    /// A component's pipe connector, by its place in the family's list.
+    /// A component's pipe connector, by its place in the object's list.
     Connector { element: Id, index: usize, domain: Option<Domain> },
 }
 
@@ -183,7 +183,7 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
                     continue;
                 }
                 let fitting =
-                    m.objects.get(&c.family).is_some_and(|f| matches!(f.category, Category::PipeFitting | Category::PipeAccessory));
+                    m.objects.get(&c.object).is_some_and(|f| matches!(f.category, Category::PipeFitting | Category::PipeAccessory));
                 let mut mine = Vec::new();
                 for (index, (k, at, _)) in m.component_connectors(c).into_iter().enumerate() {
                     if k.kind != ConnectorKind::Pipe {

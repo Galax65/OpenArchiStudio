@@ -138,11 +138,11 @@ pub fn category_of(id: &str) -> Option<&'static str> {
     })
 }
 
-/// The type the Type Selector picked for a category: its name, and the family of a type of a family.
+/// The type the Type Selector picked for a category: its name, and the object of a type of an object.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypePick {
     pub name: String,
-    pub family: Option<String>,
+    pub object: Option<String>,
 }
 
 /// What the Options Bar has set, and the types picked: everything a tool reads besides its points.
@@ -239,7 +239,7 @@ impl Settings {
 
     /// The pick for `category`, if the project still has that type.
     pub fn pick(&self, m: &Model, category: &str) -> Option<&TypePick> {
-        self.picks.get(category).filter(|p| match &p.family {
+        self.picks.get(category).filter(|p| match &p.object {
             Some(f) => m.objects.get(f).is_some_and(|x| x.types.contains_key(&p.name)),
             None => m.type_names(category).contains(&p.name.as_str()),
         })
@@ -253,7 +253,7 @@ impl Settings {
         }
     }
 
-    /// The type picked for the tool's category joins `params`: a family's type for a family tool (of one of its kinds) or a door or a
+    /// The type picked for the tool's category joins `params`: an object's variant for an object tool (of one of its kinds) or a door or a
     /// window, else the project's own unless the machine named one.
     pub fn feed_type(&self, tool: &str, m: &Model, params: &mut Value) {
         let Some(object) = params.as_object_mut() else { return };
@@ -262,15 +262,15 @@ impl Settings {
             _ => None,
         };
         let of_kind = |p: &TypePick| {
-            kinds.is_none_or(|k| k.is_empty() || p.family.as_ref().and_then(|f| m.objects.get(f)).is_some_and(|x| k.contains(&x.category)))
+            kinds.is_none_or(|k| k.is_empty() || p.object.as_ref().and_then(|f| m.objects.get(f)).is_some_and(|x| k.contains(&x.category)))
         };
         if let Some(pick) = category_of(tool).and_then(|c| self.pick(m, c)).filter(|p| of_kind(p)) {
             let object_tool = kinds.is_some();
-            if object_tool || pick.family.is_some() || !object.contains_key("type") {
-                let key = if pick.family.is_some() { "variant" } else { "type" };
+            if object_tool || pick.object.is_some() || !object.contains_key("type") {
+                let key = if pick.object.is_some() { "variant" } else { "type" };
                 object.insert(key.into(), json!(pick.name));
             }
-            if let Some(f) = &pick.family {
+            if let Some(f) = &pick.object {
                 object.insert("object".into(), json!(f));
             }
         }
@@ -290,7 +290,7 @@ impl Settings {
             let side = Axis::of(w).project(cursor).1 < walls::centre(m, w);
             if !door {
                 object.insert("flip_facing".into(), json!(side ^ self.flip));
-            } else if m.door_flips(o.family.as_deref(), &o.type_name).hand {
+            } else if m.door_flips(o.object.as_deref(), &o.type_name).hand {
                 object.insert("flip_hand".into(), json!(self.flip));
                 object.insert("flip_facing".into(), json!(side));
             }

@@ -545,7 +545,7 @@ fn doors_and_windows_stand_upright_in_a_slanted_wall_unless_slanted_and_cut_it_t
 }
 
 #[test]
-fn a_window_family_cuts_a_slanted_wall_with_its_own_void_leaning_with_it() {
+fn a_window_object_cuts_a_slanted_wall_with_its_own_void_leaning_with_it() {
     // An arched window whose void, 400 deep, cuts its host: in a wall leaning 30°, it leans with the wall, so it cuts through
     // the wall all the way up, though the wall has moved 1.4 m across at its head.
     let mut s = session(r#"wall {"points": [[0, 0], [6000, 0]], "height": 3000, "slant": 30}"#);

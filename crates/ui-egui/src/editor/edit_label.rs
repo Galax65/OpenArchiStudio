@@ -1,8 +1,8 @@
 //! Edit Label, as Revit's: parameters on the left (Category Parameters), the label's parts on the right (Label Parameters),
 //! each with its Prefix, Sample Value, Suffix and Break; Add and Remove between them, Move Up and Move Down, and New
-//! Parameter, which makes a parameter of the family's to show. The left lists the family's own parameters, the open
+//! Parameter, which makes a parameter of the object's to show. The left lists the object's own parameters, the open
 //! project's (made in Project Parameters, no dictionary needed), or a dictionary's (one the project has loaded, or a
-//! `.bimparams`, table or shared parameters file): one taken from the project or a dictionary comes into the family as a
+//! `.bimparams`, table or shared parameters file): one taken from the project or a dictionary comes into the object as a
 //! shared parameter of the same GUID, so the project fills it in. It opens when the Label tool places a label and on a
 //! double click of one, and Properties' Edit opens it too; OK gives the label its parts, and Cancel takes a new one away. The
 //! whole visit is one step of the document's Undo.
@@ -26,7 +26,7 @@ use openarchistudio_core::object::Kind as Holds;
 /// Where Category Parameters lists its parameters from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Source {
-    /// The family's own.
+    /// The object's own.
     Object,
     /// The open project's, its Project Parameters.
     Project,
@@ -35,7 +35,7 @@ pub(crate) enum Source {
 }
 
 /// A parameter Category Parameters lists: its name, kind, and, from the project or a dictionary, its GUID, the category of a
-/// family type parameter and whether it is an instance's.
+/// object type parameter and whether it is an instance's.
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
     name: String,
@@ -45,10 +45,10 @@ struct Row {
     instance: Option<bool>,
 }
 
-/// Edit Label open on one of the family's labels.
+/// Edit Label open on one of the object's labels.
 #[derive(Clone, Debug)]
 pub(crate) struct EditLabel {
-    /// The label's place among the family's symbols.
+    /// The label's place among the object's symbols.
     pub(crate) symbol: usize,
     /// Its parts as they are being edited.
     pub(crate) parts: Vec<LabelPart>,
@@ -60,7 +60,7 @@ pub(crate) struct EditLabel {
     pub(crate) browse: bool,
     /// The parameter picked among Category Parameters.
     picked: Option<Row>,
-    /// Add pressed (or a parameter double clicked), answered once the dialog is drawn, where the family's parameters can change.
+    /// Add pressed (or a parameter double clicked), answered once the dialog is drawn, where the object's parameters can change.
     adding: Option<Row>,
     /// The part picked among Label Parameters.
     part: Option<usize>,
@@ -108,7 +108,7 @@ impl EditLabel {
         None
     }
 
-    /// The parameters Category Parameters lists from its source: the family's `own`, the project `base`'s, or a dictionary's.
+    /// The parameters Category Parameters lists from its source: the object's `own`, the project `base`'s, or a dictionary's.
     fn rows(&mut self, own: &[Row], base: &Model) -> Result<Vec<Row>, String> {
         match &self.source {
             Source::Object => Ok(own.to_vec()),
@@ -156,7 +156,7 @@ impl ObjectEditor {
         self.label_dialog = Some(EditLabel::of(i, parts, new));
     }
 
-    /// The parameter `row` names, in the family: its own, or one from the project or a dictionary brought in as a shared
+    /// The parameter `row` names, in the object: its own, or one from the project or a dictionary brought in as a shared
     /// parameter of the same GUID (or the one of that GUID it has already). Its name, or why not.
     fn take_parameter(&mut self, row: &Row) -> Result<String, String> {
         let Some(g) = row.shared else { return Ok(row.name.clone()) };
@@ -180,7 +180,7 @@ impl ObjectEditor {
     }
 
     /// Edit Label, while it is open: its two lists, the buttons between and under them, and OK and Cancel. `base` is the
-    /// project the family is edited beside, whose parameters it may show.
+    /// project the object is edited beside, whose parameters it may show.
     pub(crate) fn edit_label_dialog(&mut self, ctx: &Context, base: &Model) {
         let Some(mut d) = self.label_dialog.take() else { return };
         let own: Vec<Row> = self
@@ -202,7 +202,7 @@ impl ObjectEditor {
         let rows = d.rows(&own, base);
         let dictionaries: Vec<(String, String)> = base.dictionaries.iter().map(|(n, r)| (n.clone(), r.path.clone())).collect();
         let (mut ok, mut cancel) = (false, false);
-        let r = Modal::new(UiId::new("family-edit-label"), t("Edit Label")).width(980.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-edit-label"), t("Edit Label")).width(980.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
@@ -242,7 +242,7 @@ impl ObjectEditor {
                 });
             });
         });
-        // Add: the parameter in the family (brought in when it is the project's or a dictionary's), then a part of it after
+        // Add: the parameter in the object (brought in when it is the project's or a dictionary's), then a part of it after
         // the one picked.
         if let Some(row) = d.adding.take() {
             match self.take_parameter(&row) {
@@ -255,7 +255,7 @@ impl ObjectEditor {
                 Err(why) => d.error = Some(why),
             }
         }
-        // New Parameter's Create: a parameter of the family's, picked to be added.
+        // New Parameter's Create: a parameter of the object's, picked to be added.
         if let Some((name, kind, instance)) = d.making.clone().filter(|_| std::mem::take(&mut d.create)) {
             d.error = None;
             let name = name.trim().to_string();
@@ -346,7 +346,7 @@ fn category_parameters(ui: &mut Ui, d: &mut EditLabel, rows: &Result<Vec<Row>, S
             }
         });
     });
-    // New Parameter makes one of the family's own, so it is offered only while the family's are listed.
+    // New Parameter makes one of the object's own, so it is offered only while the object's are listed.
     if d.source == Source::Object {
         ui.add_space(4.0);
         new_parameter(ui, d);
@@ -355,7 +355,7 @@ fn category_parameters(ui: &mut Ui, d: &mut EditLabel, rows: &Result<Vec<Row>, S
     }
 }
 
-/// The drop-down that says where Category Parameters lists from: the family, the project, a dictionary the project has
+/// The drop-down that says where Category Parameters lists from: the object, the project, a dictionary the project has
 /// loaded, or a file (its path typed or browsed for).
 fn source_picker(ui: &mut Ui, d: &mut EditLabel, dictionaries: &[(String, String)]) {
     let wide = ui.available_width();

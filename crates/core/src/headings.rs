@@ -1,5 +1,5 @@
 //! Section and elevation types: the marker a view draws and the heading that names it. A heading
-//! may be a built-in mark or, once annotation families exist, a two-dimensional family; its text
+//! may be a built-in mark or, once annotation objects exist, a two-dimensional object; its text
 //! may be a template over the view's own values (`{number}`, `{name}`, `{type}`, `{scale}`).
 
 use std::collections::BTreeMap;
@@ -27,8 +27,9 @@ pub enum SectionMarker {
     Flag,
     /// A short tick square to the line; its end by default.
     Tick,
-    /// The end's annotation family, in `start_family`/`end_family`.
-    AnnotationFamily,
+    /// The end's annotation object, in `start_object`/`end_object`.
+    #[serde(alias = "annotation_family")]
+    AnnotationObject,
     /// Nothing at this end.
     None,
 }
@@ -42,8 +43,9 @@ pub enum ElevationMarker {
     CircleFlag,
     /// An arrow pointing the way it looks.
     Arrow,
-    /// The elevation's annotation family, in `heading.family`.
-    AnnotationFamily,
+    /// The elevation's annotation object, in `heading.object`.
+    #[serde(alias = "annotation_family")]
+    AnnotationObject,
     /// Nothing; the name alone.
     None,
 }
@@ -125,44 +127,47 @@ impl Numbering {
     }
 }
 
-/// A two-dimensional annotation family used as a heading.
+/// A two-dimensional annotation object used as a heading.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HeadingFamily {
-    /// The family's name in the project.
-    pub family: String,
-    /// The family type; none, its first.
-    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
-    pub type_name: Option<String>,
-    /// How far the family stands from the heading's anchor, mm on paper.
+pub struct HeadingObject {
+    /// The object's name in the project.
+    #[serde(alias = "family")]
+    pub name: String,
+    /// If omitted, use the first variant.
+    #[serde(default, alias = "type", skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// How far the object stands from the heading's anchor, mm on paper.
     #[serde(default)]
     pub offset: [f64; 2],
-    /// Constant values of the family's instance parameters.
+    /// Constant values of the object's instance parameters.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub params: BTreeMap<String, String>,
-    /// Owner values a family parameter reads: parameter name -> template such as `{name}`.
+    #[serde(alias = "params")]
+    pub values: BTreeMap<String, String>,
+    /// Owner values an object parameter reads: parameter name -> template such as `{name}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<String, String>,
 }
 
-impl HeadingFamily {
-    /// The family type it names, or the family's first when it names none; a named type the family
+impl HeadingObject {
+    /// The object type it names, or the object's first when it names none; a named type the object
     /// hasn't stays named, so `check` can refuse it.
-    pub fn type_name<'a>(&'a self, family: &'a crate::object::ObjectDefinition) -> &'a str {
-        self.type_name
+    pub fn variant_name<'a>(&'a self, object: &'a crate::object::ObjectDefinition) -> &'a str {
+        self.variant
             .as_deref()
             .filter(|n| !n.trim().is_empty())
-            .unwrap_or_else(|| family.types.keys().next().map(String::as_str).unwrap_or(""))
+            .unwrap_or_else(|| object.types.keys().next().map(String::as_str).unwrap_or(""))
     }
 }
 
-/// A heading: an optional family, the offset of the built-in text, and its label.
+/// A heading: an optional object, the offset of the built-in text, and its label.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Heading {
-    /// The family that draws this heading; none, the built-in mark.
+    /// The object that draws this heading; none, the built-in mark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub family: Option<HeadingFamily>,
+    #[serde(alias = "family")]
+    pub object: Option<HeadingObject>,
     /// How far the built-in text stands from its anchor, mm on paper.
     #[serde(default)]
     pub text_offset: [f64; 2],
@@ -178,19 +183,19 @@ impl Heading {
         if !self.text_offset.iter().all(|x| x.is_finite() && x.abs() <= MAX_OFFSET) {
             return Err(format!("{who}: its text offset is not two finite millimetres within {MAX_OFFSET}"));
         }
-        if let Some(family) = &self.family {
-            if family.family.trim().is_empty() || family.family.chars().count() > MAX_TEXT {
-                return Err(format!("{who}: a heading family is named by up to {MAX_TEXT} characters"));
+        if let Some(object) = &self.object {
+            if object.name.trim().is_empty() || object.name.chars().count() > MAX_TEXT {
+                return Err(format!("{who}: a heading object is named by up to {MAX_TEXT} characters"));
             }
-            if !family.offset.iter().all(|x| x.is_finite() && x.abs() <= MAX_OFFSET) {
-                return Err(format!("{who}: its family offset is not two finite millimetres within {MAX_OFFSET}"));
+            if !object.offset.iter().all(|x| x.is_finite() && x.abs() <= MAX_OFFSET) {
+                return Err(format!("{who}: its object offset is not two finite millimetres within {MAX_OFFSET}"));
             }
-            for key in family.params.keys().chain(family.bindings.keys()) {
+            for key in object.values.keys().chain(object.bindings.keys()) {
                 if key.trim().is_empty() || key.chars().count() > MAX_TEXT {
-                    return Err(format!("{who}: a family parameter is named by up to {MAX_TEXT} characters"));
+                    return Err(format!("{who}: an object parameter is named by up to {MAX_TEXT} characters"));
                 }
             }
-            for template in family.bindings.values() {
+            for template in object.bindings.values() {
                 for name in fields(template) {
                     if name != "heading_text" && !allowed.contains(&name.as_str()) {
                         return Err(format!(
@@ -272,12 +277,14 @@ pub struct SectionType {
     pub end_marker: SectionMarker,
     #[serde(default)]
     pub heading: Heading,
-    /// The family at the start, when `start_marker` is `annotation_family`.
+    /// The object at the start, when `start_marker` is `annotation_object`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_family: Option<HeadingFamily>,
-    /// The family at the end, when `end_marker` is `annotation_family`.
+    #[serde(alias = "start_family")]
+    pub start_object: Option<HeadingObject>,
+    /// The object at the end, when `end_marker` is `annotation_object`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end_family: Option<HeadingFamily>,
+    #[serde(alias = "end_family")]
+    pub end_object: Option<HeadingObject>,
     #[serde(default)]
     pub numbering: Numbering,
     #[serde(default = "font")]
@@ -302,8 +309,8 @@ impl Default for SectionType {
             start_marker: SectionMarker::Flag,
             end_marker: SectionMarker::Tick,
             heading: Heading::default(),
-            start_family: None,
-            end_family: None,
+            start_object: None,
+            end_object: None,
             numbering: Numbering::default(),
             font: font(),
             text_size: section_text_size(),
@@ -321,9 +328,9 @@ impl SectionType {
         let who = format!("section type `{name}`");
         self.check_text(&who)?;
         self.heading.check(&who, &["number", "name", "type", "scale"])?;
-        for (what, family) in [("start", &self.start_family), ("end", &self.end_family)] {
-            if let Some(family) = family {
-                let h = Heading { family: Some(family.clone()), ..Heading::default() };
+        for (what, object) in [("start", &self.start_object), ("end", &self.end_object)] {
+            if let Some(object) = object {
+                let h = Heading { object: Some(object.clone()), ..Heading::default() };
                 h.check(&format!("{who}: its {what} heading"), &["number", "name", "type", "scale"])?;
             }
         }

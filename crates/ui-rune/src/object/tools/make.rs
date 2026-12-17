@@ -1,5 +1,5 @@
 //! What the Create panel's buttons and the Clipboard's make of the document that no click is for (slice 6): a symbolic line, arc, text or dot
-//! and a connector of each kind (made where egui's buttons make them, selected, their numbers for Properties), a family file loaded into
+//! and a connector of each kind (made where egui's buttons make them, selected, their numbers for Properties), an object file loaded into
 //! this one to place with Component (`object {nest}`), and Copy, Cut and Paste.
 
 use std::fs::File;
@@ -18,16 +18,16 @@ use crate::lang::{t, tf};
 use crate::object::ObjectDoc;
 use crate::object::select::{How, Picked};
 
-fn no_family() -> String {
+fn no_object() -> String {
     t("There is no object in this document.").to_string()
 }
 
-/// The size from which the core refuses a family file (its own cap): no more than this is read here.
+/// The size from which the core refuses an object file (its own cap): no more than this is read here.
 const MAX_FILE: u64 = 1 << 30;
 
-/// Whether the family file at `path` is Shared, or nests a Shared family. The core keeps a Shared family nested in a family as a family of
-/// the project too, so the draft would hold two, and `ObjectDoc::name` and `family` read the first of them. A file that can't be read or
-/// isn't a family says no here: the core says why when it loads it.
+/// Whether the object file at `path` is Shared, or nests a Shared object. The core keeps a Shared object nested in an object as an object of
+/// the project too, so the draft would hold two, and `ObjectDoc::name` and `object` read the first of them. A file that can't be read or
+/// isn't an object says no here: the core says why when it loads it.
 fn brings_shared(path: &Path) -> bool {
     let Ok(file) = File::open(path) else { return false };
     let mut text = String::new();
@@ -41,27 +41,27 @@ fn brings_shared(path: &Path) -> bool {
 }
 
 impl ObjectDoc {
-    /// A symbol of `part` made at the family's origin and selected.
+    /// A symbol of `part` made at the object's origin and selected.
     pub fn tool_add_symbol(&mut self, part: Part) -> Result<(), String> {
-        let mut f = self.object_definition().cloned().ok_or_else(no_family)?;
+        let mut f = self.object_definition().cloned().ok_or_else(no_object)?;
         f.symbols.push(create::symbol(part)?);
         edit::put(self, &f)?;
         self.selection.apply(&[Picked::Symbol(f.symbols.len() - 1)], How::Replace);
         Ok(())
     }
 
-    /// A connector of `kind` made at the family's origin and selected.
+    /// A connector of `kind` made at the object's origin and selected.
     pub fn tool_add_connector(&mut self, kind: ConnectorKind) -> Result<(), String> {
-        let mut f = self.object_definition().cloned().ok_or_else(no_family)?;
+        let mut f = self.object_definition().cloned().ok_or_else(no_object)?;
         f.connectors.push(create::connector(kind, f.category));
         edit::put(self, &f)?;
         self.selection.apply(&[Picked::Connector(f.connectors.len() - 1)], How::Replace);
         Ok(())
     }
 
-    /// The family in the file at `path` loaded into this one as a nested family, to place with Component: one step. The core says why it
-    /// can't (a family can't nest itself, nor one it nests; one it nests already defined otherwise is refused). A Shared family, or one
-    /// that nests a Shared family, is refused here until the document keeps its own name (see `brings_shared`).
+    /// The object in the file at `path` loaded into this one as a nested object, to place with Component: one step. The core says why it
+    /// can't (an object can't nest itself, nor one it nests; one it nests already defined otherwise is refused). A Shared object, or one
+    /// that nests a Shared object, is refused here until the document keeps its own name (see `brings_shared`).
     pub fn tool_nest_file(&mut self, path: &Path) -> Result<String, String> {
         if brings_shared(path) {
             return Err(t("This draft cannot contain a shared object or a part that uses one.").to_string());
@@ -78,9 +78,9 @@ impl ObjectDoc {
         if items.is_empty() {
             return Err(t("Select what to copy first.").to_string());
         }
-        let clip = clip::take(self.object_definition().ok_or_else(no_family)?, &items)?;
+        let clip = clip::take(self.object_definition().ok_or_else(no_object)?, &items)?;
         let said = tf("{} element(s) on the clipboard.", &[&clip.count().to_string()]);
-        let held = Held { family: self.name(), copy: Guid::new(), clip };
+        let held = Held { object: self.name(), copy: Guid::new(), clip };
         let text = held.text()?;
         if cut {
             self.delete_selection()?;
@@ -90,9 +90,9 @@ impl ObjectDoc {
         Ok(said)
     }
 
-    /// The family `moved` makes the draft's, as one step, and its copies selected: what to say.
+    /// The object `moved` makes the draft's, as one step, and its copies selected: what to say.
     fn tool_pasted_now(&mut self, moved: Moved) -> Result<Option<String>, String> {
-        edit::put(self, &moved.family)?;
+        edit::put(self, &moved.object)?;
         self.selection.apply(&moved.selected, How::Replace);
         Ok(moved.said)
     }
@@ -119,7 +119,7 @@ impl ObjectDoc {
             }
             Paste::SamePlace => {
                 let values = self.tool_values()?;
-                let moved = edit::paste(self.object_definition().ok_or_else(no_family)?, &values, &held.clip, None)?;
+                let moved = edit::paste(self.object_definition().ok_or_else(no_object)?, &values, &held.clip, None)?;
                 self.tool_pasted_now(moved)
             }
             Paste::CurrentView if !alone => Err(t(
@@ -128,14 +128,14 @@ impl ObjectDoc {
             .to_string()),
             Paste::CurrentView if self.scene.on => Err(t("Dimensions are drawn in a plan or an elevation, not in {3D}.").to_string()),
             Paste::CurrentView => {
-                let moved = edit::paste_into_view(self.object_definition().ok_or_else(no_family)?, &held.clip, self.views.shown)?;
+                let moved = edit::paste_into_view(self.object_definition().ok_or_else(no_object)?, &held.clip, self.views.shown)?;
                 self.tool_pasted_now(moved)
             }
         }
     }
 
     /// A paste of `text` (the system clipboard's, where it gave any), placed as `how` says: this document's own copy where the text is it or
-    /// isn't OpenArchiStudio's at all; refused, naming the family, where it is a copy made in another window.
+    /// isn't OpenArchiStudio's at all; refused, naming the object, where it is a copy made in another window.
     pub fn tool_pasted(&mut self, text: Option<&str>, how: Paste) -> Result<Option<String>, String> {
         if self.sketching() {
             return Err(t("Finish or cancel the sketch first.").to_string());

@@ -1,4 +1,4 @@
-//! Opening a family document: Edit Family on a family of the project, New Family of a category, Open Family from a file. A family is
+//! Opening an object document: Edit Object on an object of the project, New Object of a category, Open Object from a file. An object is
 //! never open twice: asking for one that is open brings its document forward.
 
 use std::path::Path;
@@ -11,7 +11,7 @@ use crate::object::{DocId, ObjectDoc};
 
 impl App {
     /// Makes a document, shows it and closes the dialogs; a refusal is kept for the status bar.
-    fn open_family_doc(&mut self, make: impl FnOnce(DocId) -> Result<ObjectDoc, String>) -> bool {
+    fn open_object_doc(&mut self, make: impl FnOnce(DocId) -> Result<ObjectDoc, String>) -> bool {
         match self.objects.open(make) {
             Ok(_) => {
                 self.message = None;
@@ -25,28 +25,28 @@ impl App {
         }
     }
 
-    /// Edit Family on the project's family `name`: its document, the one open brought forward if it is.
-    pub fn edit_family(&mut self, name: &str) -> bool {
-        if let Some(id) = self.objects.of_family(name) {
-            return self.show_family(id);
+    /// Edit Object on the project's object `name`: its document, the one open brought forward if it is.
+    pub fn edit_object(&mut self, name: &str) -> bool {
+        if let Some(id) = self.objects.of_object(name) {
+            return self.show_object(id);
         }
         let base = Arc::clone(&self.session.model);
-        self.open_family_doc(|id| ObjectDoc::from_project(id, &base, name))
+        self.open_object_doc(|id| ObjectDoc::from_project(id, &base, name))
     }
 
-    /// Edit Family on the family of what is selected (the first that is of a family the project has).
-    pub fn edit_selected_family(&mut self) -> bool {
+    /// Edit Object on the object of what is selected (the first that is of an object the project has).
+    pub fn edit_selected_object(&mut self) -> bool {
         let m = &self.session.model;
         let name = self
             .selection
             .iter()
             .filter_map(|id| m.elements.get(*id)?.object_ref())
-            .map(|(family, _)| family.to_string())
-            .find(|family| m.objects.contains_key(family.as_str()));
+            .map(|(object, _)| object.to_string())
+            .find(|object| m.objects.contains_key(object.as_str()));
         match name {
             Some(name) => {
-                let opened = self.edit_family(&name);
-                // An adaptive family's document remembers the instance it was opened on, for Replay Instance (slice 9).
+                let opened = self.edit_object(&name);
+                // An adaptive object's document remembers the instance it was opened on, for Replay Instance (slice 9).
                 if opened {
                     self.object_remember_instance();
                 }
@@ -56,24 +56,24 @@ impl App {
         }
     }
 
-    /// New Family of `category`: a blank one named "Family1", "Family2" and so on.
-    pub fn new_family(&mut self, category: Category) -> bool {
+    /// New Object of `category`: a blank one named "Object1", "Object2" and so on.
+    pub fn new_object(&mut self, category: Category) -> bool {
         let base = Arc::clone(&self.session.model);
         let name = self.objects.next_name(&base);
-        self.open_family_doc(|id| ObjectDoc::blank(id, &base, category, &name))
+        self.open_object_doc(|id| ObjectDoc::blank(id, &base, category, &name))
     }
 
-    /// Open Family: the family in the file at `path`, in a document; the project is left as it is. A file that is not a family says why.
-    pub fn open_family_file(&mut self, path: &Path) -> bool {
+    /// Open Object: the object in the file at `path`, in a document; the project is left as it is. A file that is not an object says why.
+    pub fn open_object_file(&mut self, path: &Path) -> bool {
         if let Some(id) = self.objects.of_file(path) {
-            return self.show_family(id);
+            return self.show_object(id);
         }
         let base = Arc::clone(&self.session.model);
-        self.open_family_doc(|id| ObjectDoc::from_file(id, &base, path))
+        self.open_object_doc(|id| ObjectDoc::from_file(id, &base, path))
     }
 
     /// Shows document `id` (Find, the strip): false when it is not open.
-    pub fn show_family(&mut self, id: DocId) -> bool {
+    pub fn show_object(&mut self, id: DocId) -> bool {
         self.dialogs.clear();
         self.objects.activate(id)
     }

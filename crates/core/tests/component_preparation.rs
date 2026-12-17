@@ -84,7 +84,7 @@ section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
     }
 
     #[test]
-    fn unsupported_family_forms_keep_full_preparation_and_cancellation_returns_no_work() {
+    fn unsupported_object_forms_keep_full_preparation_and_cancellation_returns_no_work() {
         let (mut s, section) = fixture();
         s.execute(
             "object",

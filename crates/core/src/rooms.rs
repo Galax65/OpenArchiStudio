@@ -180,8 +180,8 @@ impl<'a> Rooms<'a> {
         rooms.iter().find(|(id, r)| within(r) && self.cached_region(*id, r).is_some_and(|g| region_holds(&g, P2(x, y)))).map(|(id, _)| *id)
     }
 
-    /// The room component `c` is in: the one on its level whose volume holds its family's room calculation point, placed
-    /// where it stands ([`Model::component_room_point`]); its insertion point's where its family has none. A point over a
+    /// The room component `c` is in: the one on its level whose volume holds its object's room calculation point, placed
+    /// where it stands ([`Model::component_room_point`]); its insertion point's where its object has none. A point over a
     /// room's top or under its bottom (a ceiling luminaire hung above it, a component raised to a mezzanine) is not in it.
     pub fn component(&self, c: &crate::model::Component) -> Option<Id> {
         self.room_holding(c.level, self.m.component_room_point(c))

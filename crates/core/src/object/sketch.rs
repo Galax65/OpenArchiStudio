@@ -1,6 +1,6 @@
 //! A form's sketch (F5): the lines and arcs a form's profile is drawn with, on its host plane, in that plane's own axes, as
-//! Revit's Create Extrusion and Create Revolve sketch them. Each line is a part of its family, with an id and a GUID of its
-//! own, so a dimension or a lock (F7) can name it. Its numbers are numbers or formulas over the family's parameters, as a
+//! Revit's Create Extrusion and Create Revolve sketch them. Each line is a part of its object, with an id and a GUID of its
+//! own, so a dimension or a lock (F7) can name it. Its numbers are numbers or formulas over the object's parameters, as a
 //! form's other numbers are: what a sketch is drawn with on screen is numbers, and a profile from before sketches (its
 //! corners) keeps its formulas as lines.
 //!
@@ -544,13 +544,13 @@ pub(crate) fn chorded(l: &SketchLine) -> SketchLine {
 
 /// The most edges of other forms a sketch snaps to and picks.
 pub const MAX_EDGES: usize = 20_000;
-/// How far a reference plane's trace runs either way across a sketch's plane, mm: past anything a family holds.
+/// How far a reference plane's trace runs either way across a sketch's plane, mm: past anything an object holds.
 const TRACE: f64 = 100_000.0;
 /// How far apart, degrees, two faces of a solid turn at an edge for it to be one of its edges as drawn: less, and it is a
 /// facet of a curved surface or a cap's diagonal.
 const CREASE: f64 = 20.0;
 
-/// What a sketch on a plane snaps to and picks (F5), in that plane's own axes: the traces of the family's reference planes
+/// What a sketch on a plane snaps to and picks (F5), in that plane's own axes: the traces of the object's reference planes
 /// across it (lines with no ends), and the edges of its other forms and its reference lines, as seen square on to it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Targets {
@@ -652,7 +652,7 @@ pub fn trace_across(f: &super::Frame, g: &super::Frame) -> Option<(P2, P2)> {
     if dd < 1e-12 {
         return None;
     }
-    // The point of both planes nearest the family's origin, and the way their crossing runs.
+    // The point of both planes nearest the object's origin, and the way their crossing runs.
     let (h1, h2) = (dot(f.z, f.origin), dot(g.z, g.origin));
     let (a, b) = (cross(g.z, d), cross(d, f.z));
     let p0: crate::view3d::P3 = std::array::from_fn(|i| (h1 * a[i] + h2 * b[i]) / dd);
@@ -661,7 +661,7 @@ pub fn trace_across(f: &super::Frame, g: &super::Frame) -> Option<(P2, P2)> {
     Some((q - u * TRACE, q + u * TRACE))
 }
 
-/// Edge `(a, b)` of the family seen square on to plane `f`: its ends in the plane's axes, or why it has no line there.
+/// Edge `(a, b)` of the object seen square on to plane `f`: its ends in the plane's axes, or why it has no line there.
 pub fn on_plane(f: &super::Frame, (a, b): (crate::view3d::P3, crate::view3d::P3)) -> Result<(P2, P2), String> {
     let ((p, _), (q, _)) = (f.local(a), f.local(b));
     // Square to the plane as a way, however long: a line along what it faces, or of no length.

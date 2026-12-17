@@ -1,7 +1,7 @@
 //! Scale (RE): annotation, CAD drawings, images and PDFs made `k` times their size about a point that stays, as Revit's
 //! Scale makes them; and a plan's model elements laid out `k` times as far apart, so a floor plan grows or shrinks whole.
 //! What's drawn by lines or a sketch in plan (walls, grids, runs, floors, ceilings, roofs, …) is scaled in plan; what's
-//! placed by a point (families, columns, doors and windows along their walls) goes where its point goes and keeps its
+//! placed by a point (objects, columns, doors and windows along their walls) goes where its point goes and keeps its
 //! size; a stair or a ramp is moved whole. Heights never change. Text, tags, spot dimensions and groups keep their size.
 //! The `scale_elements` command (`commands.rs`) takes what this scales and lists what it leaves out, and why.
 
@@ -53,7 +53,7 @@ pub fn scaled(e: &Element, about: P2, k: f64) -> Result<Element, &'static str> {
         Element::DetailGroup(_) | Element::ModelGroup(_) => {
             return Err("a group keeps its type's size: scale what's in it in Edit Group");
         }
-        Element::Component(_) => return Err("a family keeps its size: its type says how big it is"),
+        Element::Component(_) => return Err("an object keeps its size: its type says how big it is"),
         Element::Link(_) => return Err("a linked model is the size its file says"),
         Element::PointCloud(_) => return Err("a point cloud is the size it was measured"),
         Element::Section(_) | Element::Elevation(_) => {
@@ -71,7 +71,7 @@ pub fn scaled(e: &Element, about: P2, k: f64) -> Result<Element, &'static str> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
     /// Each of its points goes `k` times as far from the point that stays: what's drawn by lines or a sketch is `k` times
-    /// as big; what's placed by a point (a family, a column, a door along its wall) goes there and keeps its size.
+    /// as big; what's placed by a point (an object, a column, a door along its wall) goes there and keeps its size.
     Scaled,
     /// Moved whole, as far as its start goes: a stair or a ramp keeps its risers, its treads and its run.
     Moved,

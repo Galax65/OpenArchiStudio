@@ -1,5 +1,5 @@
-//! The family dialogs through `App`, with no window: opened on the document shown, the keys that are theirs while one is open, what a press
-//! does to the draft and never to the project, and the type Family Types picks being the one the views preview.
+//! The object dialogs through `App`, with no window: opened on the document shown, the keys that are theirs while one is open, what a press
+//! does to the draft and never to the project, and the type Object Types picks being the one the views preview.
 
 use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
@@ -14,7 +14,7 @@ fn cabinet() -> App {
     let definition: Value = serde_json::from_str(CABINET).expect("JSON");
     let loaded = app.session.execute("object", &definition);
     assert!(loaded.is_ok(), "{loaded:?}");
-    assert!(app.edit_family("Cabinet"), "{:?}", app.message);
+    assert!(app.edit_object("Cabinet"), "{:?}", app.message);
     app
 }
 
@@ -26,7 +26,7 @@ fn key(key: Key) -> KeyEvent {
 fn the_dialogs_keys_are_its_own_and_escape_says_no() {
     let mut app = cabinet();
     assert!(!app.object_dialog_open());
-    assert!(app.open_family_dialog(Kind::Types) && app.object_dialog_open());
+    assert!(app.open_object_dialog(Kind::Types) && app.object_dialog_open());
     // The document's Delete and Ctrl+Z are not the dialog's: the box with the focus takes what it is typed.
     assert!(!app.object_key(&key(Key::Delete)), "a key goes on to the box that has the focus");
     assert!(!app.object_key(&key(Key::Command('z'))));
@@ -40,7 +40,7 @@ fn the_dialogs_keys_are_its_own_and_escape_says_no() {
 #[test]
 fn escape_inside_a_page_goes_back_to_the_table_not_out_of_the_dialog() {
     let mut app = cabinet();
-    app.open_family_dialog(Kind::Types);
+    app.open_object_dialog(Kind::Types);
     assert!(app.object_dialog_press("new_type", 0));
     assert!(app.object_key(&key(Key::Escape)));
     assert!(app.object_dialog_open(), "the Name page closed, the table is back");
@@ -53,7 +53,7 @@ fn a_press_changes_the_draft_and_never_the_project() {
     let mut app = cabinet();
     let project = app.session.model.objects.get("Cabinet").cloned();
     let before = std::sync::Arc::clone(&app.session.model);
-    app.open_family_dialog(Kind::Category);
+    app.open_object_dialog(Kind::Category);
     let i = (0..8).find(|i| app.object_dialog_edit(*i).text == "Cabinet").expect("the name box");
     app.object_dialog_edit(i).replace_text("Chest".to_string());
     assert!(!app.object_dialog_press("ok", 0), "{:?}", app.message);
@@ -65,16 +65,16 @@ fn a_press_changes_the_draft_and_never_the_project() {
 }
 
 #[test]
-fn the_type_family_types_picks_is_the_one_the_views_preview() {
+fn the_type_object_types_picks_is_the_one_the_views_preview() {
     let mut app = cabinet();
     assert_eq!(app.objects.active_doc().map(|d| d.preview_type()).as_deref(), Some("A"));
-    app.open_family_dialog(Kind::Types);
+    app.open_object_dialog(Kind::Types);
     app.object_dialog_choose(0, 1);
     assert_eq!(app.objects.active_doc().and_then(|d| d.views.type_name.clone()).as_deref(), Some("B"));
     assert_eq!(app.objects.active_doc().map(|d| d.preview_type()).as_deref(), Some("B"));
     // Opened again, it starts on the type previewed.
     app.object_dialog_press("cancel", 0);
-    app.open_family_dialog(Kind::Types);
+    app.open_object_dialog(Kind::Types);
     let on = app.objects.active_doc().and_then(|d| d.dialogs.open.as_ref()).and_then(|o| o.dialog.choice(0)).and_then(|c| c.current);
     assert_eq!(on, Some(1));
 }
@@ -83,21 +83,21 @@ fn the_type_family_types_picks_is_the_one_the_views_preview() {
 fn a_dialog_goes_with_its_document_and_a_stale_press_does_nothing() {
     let mut app = cabinet();
     let id = app.objects.active.expect("the document");
-    app.open_family_dialog(Kind::Types);
+    app.open_object_dialog(Kind::Types);
     assert!(app.object_dialog_open());
     app.objects.remove(id);
     assert!(!app.object_dialog_open() && !app.object_dialog_press("ok", 0));
     app.object_dialog_choose(0, 0);
     assert_eq!(app.object_dialog_edit(0).text, "", "a stale handler's box is nobody's");
     // No document, no dialog to open.
-    assert!(!app.open_family_dialog(Kind::Category));
+    assert!(!app.open_object_dialog(Kind::Category));
 }
 
 #[test]
 fn a_refused_command_leaves_the_dialog_open_with_the_cores_words_and_the_draft_as_it_was() {
     let mut app = cabinet();
     let was = app.objects.active_doc().and_then(|d| d.object_definition().cloned());
-    app.open_family_dialog(Kind::Types);
+    app.open_object_dialog(Kind::Types);
     let host_refusal = {
         let id = app.objects.active.expect("the document");
         let mut host = DocHost { app: &mut app, doc: id };
@@ -113,20 +113,20 @@ fn manage_opens_the_projects_own_dialog_over_the_document_with_its_note_and_esca
     use crate::object::dialogs::Manage;
     let mut app = cabinet();
     assert!(app.object_manage_note().is_none());
-    app.open_family_manage(Manage::Materials);
+    app.open_object_manage(Manage::Materials);
     assert!(app.dialogs.library.is_some());
     let note = app.object_manage_note().expect("a note");
     assert!(note.contains("Materials") && note.contains("changes the project now"), "{note}");
     assert!(!app.object_key(&key(Key::Delete)), "the keys go on to the dialog's boxes");
     assert!(app.object_key(&key(Key::Escape)) && !app.dialogs.any() && app.object_manage_note().is_none());
-    app.open_family_manage(Manage::ProjectUnits);
+    app.open_object_manage(Manage::ProjectUnits);
     assert!(app.dialogs.settings.is_some());
     assert!(app.object_manage_note().is_some_and(|n| n.contains("Project Units")));
     // Asking twice does not close it.
-    app.open_family_manage(Manage::ProjectUnits);
+    app.open_object_manage(Manage::ProjectUnits);
     assert!(app.dialogs.settings.is_some());
     app.close_dialogs();
-    app.open_family_manage(Manage::ObjectStyles);
+    app.open_object_manage(Manage::ObjectStyles);
     assert!(app.dialogs.library.as_ref().is_some_and(|d| d.info.title == "Object Styles"), "the project's pens");
 }
 
@@ -145,7 +145,7 @@ fn a_selection_a_dialog_made_is_the_documents_and_a_work_plane_set_is_kept() {
 #[test]
 fn escape_closes_a_list_that_is_open_before_it_closes_the_dialog() {
     let mut app = cabinet();
-    app.open_family_dialog(Kind::Types);
+    app.open_object_dialog(Kind::Types);
     app.object_dialog_toggle(0);
     let list = |app: &App| app.objects.active_doc().and_then(|d| d.dialogs.open.as_ref()).and_then(|o| o.list);
     assert_eq!(list(&app), Some(0));

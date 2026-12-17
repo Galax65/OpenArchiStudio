@@ -57,7 +57,7 @@ pub fn selection_centre(r: &Evaluation, selection: &[String]) -> Option<P3> {
     })
 }
 
-/// The work planes a family offers, as Placement Plane lists them (English, which the window translates): the family's planes (its datums,
+/// The work planes an object offers, as Placement Plane lists them (English, which the window translates): the object's planes (its datums,
 /// its named planes, its reference lines' faces: `Planes::listed`), then each point's three planes.
 pub fn work_planes(d: &Definition, planes: Planes) -> Vec<(WorkPlane, String)> {
     let mut out: Vec<(WorkPlane, String)> = planes.listed().into_iter().map(|(r, label)| (WorkPlane::Plane(r), label)).collect();

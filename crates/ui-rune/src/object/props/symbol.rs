@@ -1,5 +1,5 @@
 //! A plan symbol selected (egui's `symbol_properties`): what it is drawn from, each number with "=" (Constraints), Visible with "=", the
-//! subcategory it is drawn in and its Detail Levels (Graphics). Symbols are drawn in plan only, so they have no shape in the family's
+//! subcategory it is drawn in and its Detail Levels (Graphics). Symbols are drawn in plan only, so they have no shape in the object's
 //! views to drag: their numbers are typed here. An edit is one `symbol` patch.
 
 use openarchistudio_core::object::{Align, Expr, Kind as Holds, Symbol};
@@ -82,7 +82,7 @@ fn size_of(y: &Symbol) -> Option<Expr> {
 }
 
 pub fn panel(ctx: &Ctx, i: usize) -> Option<Panel> {
-    let y = ctx.family.symbols.get(i)?;
+    let y = ctx.object.symbols.get(i)?;
     let kind = kind_of(y);
     let mut constraints = Vec::new();
     if let (Some(centre), Some(size)) = (centre_of(y), size_of(y)) {
@@ -169,7 +169,7 @@ pub fn expr_patch(y: &Symbol, field: &Field, e: Expr) -> Result<Value, String> {
 
 /// The patch an edit of a symbol's row makes.
 pub fn patch(ctx: &Ctx, i: usize, field: &Field, edit: Edit) -> Result<Value, String> {
-    let y = ctx.family.symbols.get(i).ok_or_else(stale)?;
+    let y = ctx.object.symbols.get(i).ok_or_else(stale)?;
     let set = |fields: Value| -> Result<Value, String> { Ok(json!({"symbol": part(y.id, y.guid, fields)?})) };
     match (field, edit) {
         (Field::SymbolPoints, Edit::Text(s)) => set(json!({"line": points(s)?})),

@@ -51,7 +51,7 @@ mod workplane;
 pub const PANEL_WIDTH: f32 = 300.0;
 
 pub fn view(s: &App, _: &mut Cx<App>) -> El {
-    // A family document takes the whole window, as egui's does.
+    // An object document takes the whole window, as egui's does.
     if s.objects.active.is_some() {
         return object::view(s);
     }
@@ -176,9 +176,9 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     }
     // What a menu item asked of the clipboard (a copy to put on it, a paste to read from it).
     clipboard_io(s, tx);
-    // The family documents' own: nothing yet (the plans' and the {3D} view's workers will be polled here).
-    let designed = s.poll_families(tx) | revit::poll(s, tx);
-    // The recovery copies' worker and timer, the swap warning, and a close that waited for a family document's answer.
+    // The object documents' own: nothing yet (the plans' and the {3D} view's workers will be polled here).
+    let designed = s.poll_objects(tx) | revit::poll(s, tx);
+    // The recovery copies' worker and timer, the swap warning, and a close that waited for an object document's answer.
     let guarded = guard::poll(s, tx);
     drawn || made || typed || ran || plugged || updated || flew || kept || talked || chatted || designed || guarded || agents || zoomed
 }
@@ -194,7 +194,7 @@ pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     if s.importing() {
         return false;
     }
-    // While a family document is shown its keys are its own (a project dialog Manage opened over it is `family_key`'s too).
+    // While an object document is shown its keys are its own (a project dialog Manage opened over it is `object_key`'s too).
     if s.objects.active.is_some() {
         return object::on_key(s, key, tx);
     }

@@ -1,12 +1,12 @@
 //! A shape handle tied to a parameter drags it (egui's `editor/handle_params.rs`). A side or an end whose place a labelled dimension sets, or
 //! an end whose number is a formula of parameters (an End associated with `Height`), is dragged by changing that parameter for the type
-//! previewed (an instance parameter's own value, its default in the family): the value that puts the side or end where the hand is is found
-//! on the flexed family and written as a dimension's drag through its label writes it (`Edit::Parameter`), one step of the history. A side
+//! previewed (an instance parameter's own value, its default in the object): the value that puts the side or end where the hand is is found
+//! on the flexed object and written as a dimension's drag through its label writes it (`Edit::Parameter`), one step of the history. A side
 //! whose numbers are formulas and that no label sets has no parameter dragged: it moves alone, its formulas kept with the move added.
 //!
 //! Which parameter is found by moving each (`drive`): of those the side's or end's formulas name (or the label on it), the ones that move
 //! it, a label's first, then a size (one that leaves the far side where it is or moves it the other way) before a position (one that moves
-//! both one way), then as the family lists them. None that moves it, or no type to set it for, and the handle is greyed saying why; so is
+//! both one way), then as the object lists them. None that moves it, or no type to set it for, and the handle is greyed saying why; so is
 //! one whose parameter is worked out by a formula or is a reporting one. The value is searched for (`solve`): secant steps from where the
 //! last frame left it, then, where they do not land, a bracket widened outward from the value it began at and halved, so a nonlinear
 //! formula, an `if()` and one flat where it starts are reached; an Integer takes the nearest whole number, the rest a hundredth of a
@@ -49,12 +49,12 @@ struct Probe {
     body: f64,
 }
 
-/// A parameter being dragged by a handle: the family as the drag began, the type, which types built then, the form's GUID and place, what
+/// A parameter being dragged by a handle: the object as the drag began, the type, which types built then, the form's GUID and place, what
 /// moves, the parameter, its kind, its value and where the side or end stood, a value it moves it at, the last value found, and the value
 /// found for the hand's place now (what is written once the button is up).
 #[derive(Clone)]
 pub struct ParamDrag {
-    family: ObjectDefinition,
+    object: ObjectDefinition,
     ty: String,
     built: Vec<(String, bool)>,
     form: (Guid, usize),
@@ -212,7 +212,7 @@ fn moves(f: &ObjectDefinition, ty: &str, form: (Guid, usize), target: Target, na
     None
 }
 
-/// How a drag of form `i`'s `target` works in the family `drawn` for type `ty`: on the numbers (a side with no label, lock or EQ on it, an
+/// How a drag of form `i`'s `target` works in the object `drawn` for type `ty`: on the numbers (a side with no label, lock or EQ on it, an
 /// end that is a number), through parameters, refused saying why, or no handle at all (a lock or EQ holds it with no label).
 pub fn drive(drawn: &ObjectDefinition, ty: &str, i: usize, target: Target) -> Drive {
     let Some(form) = drawn.forms.get(i) else { return Drive::Hidden };
@@ -248,7 +248,7 @@ pub fn drive(drawn: &ObjectDefinition, ty: &str, i: usize, target: Target) -> Dr
     if !drawn.types.contains_key(ty) {
         return Drive::Refused(no_type());
     }
-    // Each settable one moved: those that move it, a label's first, then sizes, then positions, as the family lists them.
+    // Each settable one moved: those that move it, a label's first, then sizes, then positions, as the object lists them.
     let form_id = (form.guid, i);
     let Some(start) = probe(drawn, ty, form_id, target) else { return Drive::Hidden };
     let order = |n: &str| drawn.parameters.iter().position(|p| p.name == n).unwrap_or(usize::MAX);
@@ -296,7 +296,7 @@ impl ParamDrag {
             let integer = drawn.parameters.iter().any(|x| x.name == *name && x.kind == Kind::Integer);
             let built = drawn.types.keys().map(|n| (n.clone(), built(drawn, n))).collect();
             return Ok(ParamDrag {
-                family: drawn.clone(),
+                object: drawn.clone(),
                 ty: ty.to_string(),
                 built,
                 form,
@@ -319,7 +319,7 @@ impl ParamDrag {
     }
 
     fn at(&self, v: f64) -> Option<Probe> {
-        probe(&with_param(&self.family, &self.ty, &self.name, v), &self.ty, self.form, self.target)
+        probe(&with_param(&self.object, &self.ty, &self.name, v), &self.ty, self.form, self.target)
     }
 
     /// The value of the dragged parameter that puts its side or end at `want` along the handle's way: secant steps from the last two places
@@ -426,7 +426,7 @@ impl ParamDrag {
         } else {
             (v * 100.0).round() / 100.0
         };
-        let g = with_param(&self.family, &self.ty, &name, v);
+        let g = with_param(&self.object, &self.ty, &name, v);
         // The profile not turned inside out nor left nothing, the form not left without depth.
         let at = match probe(&g, &self.ty, self.form, self.target) {
             Some(x) if x.body.signum() == self.start.body.signum() && x.body.abs() > 1e-6 => x.m,
@@ -461,7 +461,7 @@ mod tests {
             "parameters": [{"name": "a", "value": 1}, {"name": "b", "value": 2}, {"name": "ab", "value": 3},
                 {"name": "Width", "value": 4}, {"name": "Width2", "value": 5}]
         }))
-        .expect("a family");
+        .expect("an object");
         assert_eq!(named(&f, &["abs(b)"]), ["b"]);
         assert_eq!(named(&f, &["ab + 1"]), ["ab"]);
         assert_eq!(named(&f, &["Width2 / 2", "a * 2"]), ["a", "Width2"]);

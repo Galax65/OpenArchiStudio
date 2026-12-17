@@ -1,12 +1,12 @@
-//! A family's dimensions and the constraints they hold (F7a), as Revit's family editor has them: an aligned dimension between
-//! two or more parallel references (reference planes, an extrusion's start or end face) drawn in one of the family's views,
+//! An object's dimensions and the constraints they hold (F7a), as Revit's object editor has them: an aligned dimension between
+//! two or more parallel references (reference planes, an extrusion's start or end face) drawn in one of the object's views,
 //! its segments labelled with a length parameter, locked (Revit's padlock) or kept equal (EQ); and the lock Align leaves, a
-//! dimension of one segment locked at 0. Flexing a type solves them ([`Family::solve`]): each plane a constraint touches may
+//! dimension of one segment locked at 0. Flexing a type solves them ([`ObjectDefinition::solve`]): each plane a constraint touches may
 //! move along its own normal, each extrusion end one touches may move along its host's, and they take the least change from
 //! where they are drawn that holds every constraint. The rows are linear with coefficients that never depend on the values,
-//! so a constraint that adds nothing to those before it is refused for every type alike (over-constrained), and a family
+//! so a constraint that adds nothing to those before it is refused for every type alike (over-constrained), and an object
 //! that is accepted solves for any values but those that can't stand (a labelled length of 0 or less). Nothing solved is
-//! stored: [`Family::flexed`] works it out from the values each time the family is built, so a type's geometry depends on
+//! stored: [`ObjectDefinition::flexed`] works it out from the values each time the object is built, so a type's geometry depends on
 //! its values alone, never on the type flexed before it.
 
 use super::sketch::{FormCurve, FormLine};
@@ -25,7 +25,7 @@ pub use moving::{MoveRefused, Moving, Named, Stays};
 pub use pivot::{MAX_SWING, Pivot, PivotAt, PivotFrom, PivotMark, PivotPoint, Pivoted, Rotation, pivot_marks, pivot_targets};
 pub use transform::{MAX_FACTOR, Transform, TransformRefused, Transformed, Transforming};
 
-/// Dimensions one family may hold, and references one dimension may measure between.
+/// Dimensions one object may hold, and references one dimension may measure between.
 pub const MAX_DIMENSIONS: usize = 1000;
 pub const MAX_DIM_REFS: usize = 64;
 /// Unknowns one connected group of constraints may hold.
@@ -43,11 +43,11 @@ const MAX_HALVINGS: usize = 20;
 pub const MAX_ANGLE: f64 = 180.0;
 /// What Revit says when constraints can't hold: the desktop's dialog title, and the start of the core's messages for it.
 pub const NOT_SATISFIED: &str = "Constraints are not satisfied";
-/// What the `object` command says of dimensions that measure to what the family hasn't: the desktop asks Delete
+/// What the `object` command says of dimensions that measure to what the object hasn't: the desktop asks Delete
 /// Dimension(s) or Cancel on seeing it (T14).
-pub const INVALID_DIMENSIONS: &str = "measure to references the family no longer has";
+pub const INVALID_DIMENSIONS: &str = "measure to references the object no longer has";
 
-/// The family view a dimension is drawn in, as [`views::Which`] names them.
+/// The object view a dimension is drawn in, as [`views::Which`] names them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DimView {
@@ -85,7 +85,7 @@ impl DimView {
         }
     }
 
-    /// The way the view looks, in the family's axes: what a dimension drawn in it may not measure along.
+    /// The way the view looks, in the object's axes: what a dimension drawn in it may not measure along.
     pub fn eye(self) -> P3 {
         match self.which() {
             views::Which::Plan | views::Which::Ceiling => [0.0, 0.0, 1.0],
@@ -124,7 +124,7 @@ impl Spot {
     }
 }
 
-/// What a dimension measures to: a reference plane (a datum or one of the family's own), an extrusion's start or end face, a
+/// What a dimension measures to: a reference plane (a datum or one of the object's own), an extrusion's start or end face, a
 /// straight line of a form's sketch (the plane through it square to the form's host, as Revit's sketch line seen edge on;
 /// a circle, for a radial or diameter dimension), a point of a form's sketch (along the way the dimension's other references
 /// measure), or a face of a reference line. In JSON `{"plane": guid}`, `{"form": guid, "end": "start" | "end"}`,
@@ -267,10 +267,10 @@ impl DimKind {
     }
 }
 
-/// A dimension of the family's, as Revit's aligned dimension in the family editor: between `refs` (parallel, in order along
-/// the way it measures), drawn in `view` with its line through `at` (the family's axes, mm). `label` names the length
+/// A dimension of the object's, as Revit's aligned dimension in the object editor: between `refs` (parallel, in order along
+/// the way it measures), drawn in `view` with its line through `at` (the object's axes, mm). `label` names the length
 /// parameter its one segment is (a reporting parameter is measured, not imposed); `locked` keeps segments at a length (a
-/// labelled one's lock keeps its parameter from being changed by dragging, Family Types' Lock); `equal` keeps every segment
+/// labelled one's lock keeps its parameter from being changed by dragging, Object Types' Lock); `equal` keeps every segment
 /// one length (EQ); `alignment` marks the lock Align leaves, one segment locked at 0, drawn as a padlock and never printed.
 /// A radial or diameter one (`kind`) measures a circle of a form's sketch, its one reference, and takes a label or a lock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -315,7 +315,7 @@ impl ObjectDimension {
     }
 }
 
-/// Why constraints can't hold: what to say, and the dimensions (by their place in the family's list) that are in it.
+/// Why constraints can't hold: what to say, and the dimensions (by their place in the object's list) that are in it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Unsat {
     pub message: String,
@@ -381,7 +381,7 @@ impl From<String> for Unsat {
     }
 }
 
-/// What can move: a plane of the family's own (its place in `planes`) along its normal, an extrusion's end, a vertex of a
+/// What can move: a plane of the object's own (its place in `planes`) along its normal, an extrusion's end, a vertex of a
 /// form's sketch along its host's x or y (the form's place, the vertex's, 0 or 1), a circle's radius (the form's place,
 /// the line's); and (F7c) a reference line's start along x or y of what it is drawn on, its angle there (radians) and its
 /// length (its place in `lines`), and an arc's turn (radians; the form's place, the line's).
@@ -500,7 +500,7 @@ impl Ad {
 /// A point or a way in a view's own axes whose parts are [`Ad`]s.
 type Ad2 = (Ad, Ad);
 
-/// A point or a direction in the family's axes whose parts are [`Ad`]s.
+/// A point or a direction in the object's axes whose parts are [`Ad`]s.
 type V3 = [Ad; 3];
 
 fn v3(p: P3) -> V3 {
@@ -652,7 +652,7 @@ impl Memo {
 /// What one solve came to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Solution {
-    /// Each plane of the family's own that moved: its place in `planes` and its new offset along its normal.
+    /// Each plane of the object's own that moved: its place in `planes` and its new offset along its normal.
     pub planes: Vec<(usize, f64)>,
     /// Each extrusion end the constraints set: the form's place, which end, and its value along its host's normal.
     pub ends: Vec<(usize, Extent, f64)>,
@@ -672,7 +672,7 @@ pub struct Solution {
 
 /// A change a drag or Align asks of the draft: a plane's offset along its normal, an extrusion end's value, a parameter's, a
 /// point of a form's sketch (the form's place, the line's, which point, where in its host's axes), a reference line moved
-/// by so much (in the family's axes, what is drawn on it with it), a reference line put at a start and an end (F7c: one the
+/// by so much (in the object's axes, what is drawn on it with it), a reference line put at a start and an end (F7c: one the
 /// constraints moved or turned, or one drawn on such a line), or an arc's turn (degrees).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
@@ -685,7 +685,7 @@ pub enum Edit {
     Turn(usize, usize, f64),
     /// A pivot's own angle (degrees), where no parameter labels it (F7d): the line's or the plane's GUID.
     PivotAngle(Guid, f64),
-    /// A plane of the family's own turned by Align (FE-10): its new start, end and up.
+    /// A plane of the object's own turned by Align (FE-10): its new start, end and up.
     PlaneTurn(Guid, [P3; 3]),
     /// Form `i`'s sketch on a turned plane slid along that plane's axes (x, y), so it keeps its place on it.
     FormShift(usize, [f64; 2]),
@@ -887,7 +887,7 @@ struct Seen {
 /// The working of one solve: what may move, where it is drawn, where the solve has got to (`at`, what non-linear rows are
 /// linearised about), and the sketches its references name, read for the type.
 struct Problem<'f> {
-    family: &'f ObjectDefinition,
+    object: &'f ObjectDefinition,
     unknowns: Vec<Unknown>,
     x0: Vec<f64>,
     at: Vec<f64>,
@@ -903,13 +903,13 @@ const ANGULAR_REFS: &str =
 
 impl<'f> Problem<'f> {
     /// Nothing to move yet, and nothing read: what only reads where things are drawn works from it.
-    fn bare(family: &'f ObjectDefinition) -> Problem<'f> {
-        Problem { family, unknowns: Vec::new(), x0: Vec::new(), at: Vec::new(), layouts: BTreeMap::new() }
+    fn bare(object: &'f ObjectDefinition) -> Problem<'f> {
+        Problem { object, unknowns: Vec::new(), x0: Vec::new(), at: Vec::new(), layouts: BTreeMap::new() }
     }
 
     /// Nothing to move yet; the sketches `refs` name read for `values`.
     fn new<'a>(
-        family: &'f ObjectDefinition,
+        object: &'f ObjectDefinition,
         refs: impl IntoIterator<Item = DimRef>,
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
@@ -921,15 +921,15 @@ impl<'f> Problem<'f> {
         let mut layouts = BTreeMap::new();
         for r in refs {
             if let DimRef::Sketch(g, _) | DimRef::Point(g, _, _) = r
-                && let Some(i) = family.forms.iter().position(|f| f.guid == g)
+                && let Some(i) = object.forms.iter().position(|f| f.guid == g)
                 && !layouts.contains_key(&i)
             {
-                let form: &'f Form = &family.forms[i];
-                let host = family.frame(&form.host).ok();
+                let form: &'f Form = &object.forms[i];
+                let host = object.frame(&form.host).ok();
                 layouts.insert(i, layout(form, host.as_ref(), values, read, meter).map_err(|e| format!("form {}: {e}", i + 1))?);
             }
         }
-        Ok(Problem { layouts, ..Problem::bare(family) })
+        Ok(Problem { layouts, ..Problem::bare(object) })
     }
 
     fn unknown(&self, u: Unknown) -> Option<usize> {
@@ -948,9 +948,9 @@ impl<'f> Problem<'f> {
 
     /// Plane `g`'s place in `planes`, and its normal and offset as drawn (a datum's are its own, whether listed or not).
     fn plane(&self, g: Guid) -> Result<(Option<usize>, P3, f64), String> {
-        match self.family.planes.iter().position(|p| p.guid == g) {
+        match self.object.planes.iter().position(|p| p.guid == g) {
             Some(i) => {
-                let p = &self.family.planes[i];
+                let p = &self.object.planes[i];
                 let z = p.frame().z;
                 Ok((Some(i), z, if p.datum() { 0.0 } else { dot(p.start, z) }))
             }
@@ -979,7 +979,7 @@ impl<'f> Problem<'f> {
                 if let Some(i) = self.turning_plane(g) {
                     return self.plane_frame_ad(i, depth);
                 }
-                let fr = self.family.frame(host)?;
+                let fr = self.object.frame(host)?;
                 let (z, lin) = self.plane_pos(g)?;
                 Ok(AdFrame { origin: vmul(&v3(z), &lin.ad(&self.at)), x: v3(fr.x), y: v3(fr.y), z: v3(fr.z) })
             }
@@ -990,19 +990,19 @@ impl<'f> Problem<'f> {
     /// Reference line `i` as drawn in the axes of what it is drawn on: its start (x, y and off the plane), its end off the
     /// plane, its angle and its length.
     fn line_drawn(&self, i: usize) -> Result<[f64; 6], String> {
-        let l = self.family.lines.get(i).ok_or("no such line")?;
-        let fr = self.family.frame(&l.host)?;
+        let l = self.object.lines.get(i).ok_or("no such line")?;
+        let fr = self.object.frame(&l.host)?;
         let ((a, h0), (b, h1)) = (fr.local(l.start), fr.local(l.end));
         Ok([a.0, a.1, h0, h1, (b.1 - a.1).atan2(b.0 - a.0), a.dist(b)])
     }
 
     /// Reference line `g`'s place, its start and end, and the normal of what it is drawn on, moving with the unknowns.
     fn line_ends(&self, g: Guid, depth: usize) -> Result<(usize, V3, V3, V3), String> {
-        let i = self.family.lines.iter().position(|l| l.guid == g).ok_or_else(|| format!("line {g} isn't one of its lines"))?;
+        let i = self.object.lines.iter().position(|l| l.guid == g).ok_or_else(|| format!("line {g} isn't one of its lines"))?;
         if depth == 0 {
             return Err(format!("line {}: it is drawn on lines too deep to follow", i + 1));
         }
-        let l = &self.family.lines[i];
+        let l = &self.object.lines[i];
         let h = self.host_ad(&l.host, depth - 1)?;
         let [su, sv, h0, h1, th, len] = self.line_drawn(i)?;
         let (su, sv) = (self.value(Unknown::LineStart(i, 0), su), self.value(Unknown::LineStart(i, 1), sv));
@@ -1031,8 +1031,8 @@ impl<'f> Problem<'f> {
     /// Whether reference line `g`, or one it is drawn on, may turn or move: one of the unknowns is its.
     fn line_moves(&self, g: Guid) -> bool {
         let mut at = g;
-        for _ in 0..=self.family.lines.len() {
-            let Some(i) = self.family.lines.iter().position(|l| l.guid == at) else { return false };
+        for _ in 0..=self.object.lines.len() {
+            let Some(i) = self.object.lines.iter().position(|l| l.guid == at) else { return false };
             if self
                 .unknowns
                 .iter()
@@ -1040,7 +1040,7 @@ impl<'f> Problem<'f> {
             {
                 return true;
             }
-            match self.family.lines[i].host {
+            match self.object.lines[i].host {
                 PlaneRef::Plane(h) => return self.turning_plane(h).is_some(),
                 PlaneRef::Line(h, _) => at = h,
             }
@@ -1050,7 +1050,7 @@ impl<'f> Problem<'f> {
 
     /// Line `l` of form `g`'s sketch, as the solve reads it.
     fn seen(&self, g: Guid, l: Guid) -> Result<Seen, String> {
-        let (i, form, host, frame) = sketched(self.family, g)?;
+        let (i, form, host, frame) = sketched(self.object, g)?;
         let (k, _) = sketch_line(form, i, l)?;
         let lay = self.layouts.get(&i).ok_or_else(|| format!("form {}: its sketch isn't read", i + 1))?;
         let (Some(ends), Some(shape)) = (lay.ends.get(k).copied(), lay.shape.get(k).copied()) else {
@@ -1108,7 +1108,7 @@ impl<'f> Problem<'f> {
         (c, r)
     }
 
-    /// A point of sketch `s` at `p` (its host's axes) in the family's axes, moving with the unknowns.
+    /// A point of sketch `s` at `p` (its host's axes) in the object's axes, moving with the unknowns.
     fn sketch_point(&self, s: &Seen, p: &(Ad, Ad)) -> Result<V3, String> {
         if s.profile {
             let f = s.frame;
@@ -1141,7 +1141,7 @@ impl<'f> Problem<'f> {
             .tidy())
     }
 
-    /// The way across straight line `s`, in the family's axes, as drawn for the type.
+    /// The way across straight line `s`, in the object's axes, as drawn for the type.
     fn across(&self, s: &Seen) -> Result<P3, String> {
         let who = || format!("form {}: line {}", s.form + 1, s.line + 1);
         match s.shape {
@@ -1166,12 +1166,12 @@ impl<'f> Problem<'f> {
         Ok(match *r {
             DimRef::Plane(g) => Some(self.plane(g)?.1),
             DimRef::Form(g, _) => {
-                let (_, form) = end_form(self.family, g)?;
-                Some(self.family.frame(&form.host)?.z)
+                let (_, form) = end_form(self.object, g)?;
+                Some(self.object.frame(&form.host)?.z)
             }
             DimRef::Sketch(g, l) => Some(self.across(&self.seen(g, l)?)?),
             DimRef::Point(..) | DimRef::LinePoint(..) => None,
-            DimRef::Line(g, face) => Some(self.family.frame(&PlaneRef::Line(g, face))?.z),
+            DimRef::Line(g, face) => Some(self.object.frame(&PlaneRef::Line(g, face))?.z),
         })
     }
 
@@ -1212,7 +1212,7 @@ impl<'f> Problem<'f> {
                 Ok(signed(z, lin))
             }
             DimRef::Form(g, end) => {
-                let (i, form) = end_form(self.family, g)?;
+                let (i, form) = end_form(self.object, g)?;
                 let value = match self.unknown(Unknown::End(i, end)) {
                     Some(u) => Lin::of(u, 1.0),
                     None => Lin::number(number(end_expr(form, end), values, read)?),
@@ -1242,10 +1242,10 @@ impl<'f> Problem<'f> {
             }
             DimRef::Line(g, face) if self.line_moves(g) => Ok(vdotk(&self.line_face(g, face, DEPTH)?.origin, m).lin(&self.at)),
             DimRef::Line(g, face) => {
-                let fr = self.family.frame(&PlaneRef::Line(g, face))?;
+                let fr = self.object.frame(&PlaneRef::Line(g, face))?;
                 let mut lin = Lin::number(dot(fr.origin, fr.z));
                 // It moves with the plane it is drawn on, as far as that plane moves along its normal.
-                if let Some(root) = line_root(self.family, g)
+                if let Some(root) = line_root(self.object, g)
                     && let (Some(i), z, drawn) = self.plane(root)?
                     && let Some(u) = self.unknown(Unknown::Plane(i))
                 {
@@ -1266,7 +1266,7 @@ impl<'f> Problem<'f> {
     /// a point's host), its circle's radius or its arc's turn, the plane its reference line is drawn on, the reference line
     /// itself (F7c).
     fn unknowns_of(&self, r: &DimRef, kind: DimKind, add: &mut dyn FnMut(Unknown)) {
-        let f = self.family;
+        let f = self.object;
         let own = |g: Guid| f.planes.iter().position(|p| p.guid == g && !p.datum() && !p.defines_origin && p.pivot.is_none());
         // A plane a pivot turns: its turn, whatever measures it (F7d).
         let pivoted = |g: Guid| f.planes.iter().position(|p| p.guid == g && p.pivot.is_some() && !p.datum());
@@ -1344,7 +1344,7 @@ impl<'f> Problem<'f> {
         Err("it measures between points alone: give it a plane or a line to measure along".into())
     }
 
-    /// Where each reference of aligned dimension `d` is along the way it measures, as the family stands: the way, and each
+    /// Where each reference of aligned dimension `d` is along the way it measures, as the object stands: the way, and each
     /// one's place along it.
     fn stations<'a>(
         &self,
@@ -1363,7 +1363,7 @@ impl<'f> Problem<'f> {
         Ok((m, out))
     }
 
-    /// The circle or arc radial or diameter dimension `d` measures: its centre (the family's axes), its radius and its host's
+    /// The circle or arc radial or diameter dimension `d` measures: its centre (the object's axes), its radius and its host's
     /// axes.
     fn circle(&self, d: &ObjectDimension) -> Result<(P3, f64, Frame), String> {
         let Some(DimRef::Sketch(g, l)) = d.refs.first() else {
@@ -1430,7 +1430,7 @@ impl<'f> Problem<'f> {
     }
 
     /// The angles of angular dimension `d` where the solve has got to, each signed so that it is the angle as drawn when
-    /// `signs` (each reference's ray and each segment's turn, from [`ray_signs`] on the family as drawn) are the drawn ones.
+    /// `signs` (each reference's ray and each segment's turn, from [`ray_signs`] on the object as drawn) are the drawn ones.
     fn angles(&self, d: &ObjectDimension, signs: &AngleSigns) -> Result<Vec<Ad>, String> {
         let mut ways: Vec<(Ad, Ad)> = Vec::with_capacity(d.refs.len());
         for (r, s) in d.refs.iter().zip(&signs.rays) {
@@ -1449,7 +1449,7 @@ impl<'f> Problem<'f> {
             .collect())
     }
 
-    /// The rays and turns of angular dimension `d` as the family stands: the sector each angle is, the one `at` lies in.
+    /// The rays and turns of angular dimension `d` as the object stands: the sector each angle is, the one `at` lies in.
     fn angle_signs(&self, d: &ObjectDimension) -> Result<AngleSigns, String> {
         let mut seen = Vec::with_capacity(d.refs.len());
         for r in &d.refs {
@@ -1815,7 +1815,7 @@ impl ObjectDefinition {
         self.solve_with(values, &[], &[], &mut Meter::default())
     }
 
-    /// [`Family::solve`], `pins` held where they are said to be as well, the labels of the dimensions `free` (by place) not
+    /// [`ObjectDefinition::solve`], `pins` held where they are said to be as well, the labels of the dimensions `free` (by place) not
     /// held, and the work counted on `meter`.
     fn solve_with(&self, values: &BTreeMap<String, Val>, pins: &[Pin], free: &[usize], meter: &mut Meter) -> Result<Solution, Unsat> {
         let reporting = |l: &str| self.reporting(l);
@@ -2342,7 +2342,7 @@ impl ObjectDefinition {
         Ok(rows)
     }
 
-    /// The family flexed for `values`: its planes where its dimensions put them (and the lines and forms drawn on them with
+    /// The object flexed for `values`: its planes where its dimensions put them (and the lines and forms drawn on them with
     /// them), its extrusions' ends and its sketches' points the constraints set given as numbers. Itself, borrowed, when it
     /// holds no constraint.
     pub fn flexed(&self, values: &BTreeMap<String, Val>) -> Result<Cow<'_, ObjectDefinition>, Unsat> {
@@ -2464,7 +2464,7 @@ impl ObjectDefinition {
         f
     }
 
-    /// Where each reference of aligned dimension `d` is along the way it measures, for `values`, as the family stands
+    /// Where each reference of aligned dimension `d` is along the way it measures, for `values`, as the object stands
     /// (flexed or not): the direction (that of its first reference with one) and each one's place along it.
     pub fn stations(&self, d: &ObjectDimension, values: &BTreeMap<String, Val>) -> Result<(P3, Vec<f64>), String> {
         let mut read = HashMap::new();
@@ -2504,8 +2504,8 @@ impl ObjectDefinition {
     }
 
     /// Each reporting parameter more than one dimension is labelled with, and those dimensions (by place): a file from
-    /// from before this rule may hold one, and still opens; it reads the last ([`Family::reported`]). Setting such a label
-    /// anew is refused (`family`'s `dimension` and `dimensions`, the family document's Label).
+    /// from before this rule may hold one, and still opens; it reads the last ([`ObjectDefinition::reported`]). Setting such a label
+    /// anew is refused (`object`'s `dimension` and `dimensions`, the object document's Label).
     pub fn reported_twice(&self) -> Vec<(String, Vec<usize>)> {
         let mut by: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for (i, d) in self.dimensions.iter().enumerate() {
@@ -2601,7 +2601,7 @@ impl ObjectDefinition {
         }
     }
 
-    /// The edits that make the draft what solution `s` of this family (flexed for the type) says: every plane it solved, and
+    /// The edits that make the draft what solution `s` of this object (flexed for the type) says: every plane it solved, and
     /// the sketch points it moved.
     fn edits(&self, s: &Solution, values: &BTreeMap<String, Val>) -> Vec<Edit> {
         let mut out: Vec<Edit> = s.planes.iter().filter_map(|(i, v)| Some(Edit::Plane(self.planes.get(*i)?.guid, *v))).collect();
@@ -2709,7 +2709,7 @@ impl ObjectDefinition {
     }
 
     /// The sketch lines `before` (its forms as they were) had that its forms no longer have, taken from its dimensions
-    /// ([`Family::forget_reference`]): a form drawn again keeps the dimensions of the lines that keep their GUIDs. How many
+    /// ([`ObjectDefinition::forget_reference`]): a form drawn again keeps the dimensions of the lines that keep their GUIDs. How many
     /// dimensions went.
     pub fn forget_lines_gone(&mut self, before: &[Form]) -> usize {
         let now: BTreeSet<Guid> = self.forms.iter().flat_map(|f| f.all_lines().map(|l| l.guid)).collect();
@@ -2957,14 +2957,14 @@ fn over(rows: &[Row], k: usize, with: &[usize]) -> Unsat {
     Unsat { message, dims: all, over: true }
 }
 
-/// A dimension as a family's view draws it: its references' places on its line (the view's mm), the way along it and
+/// A dimension as an object's view draws it: its references' places on its line (the view's mm), the way along it and
 /// across it there, each segment's length, its label and which segments are locked. A radial one's points are the
 /// circle's centre and a point of it, a diameter one's two points of it across the centre. An angular one's are where its
 /// lines cross, then a point on each line's ray as far from there as `at` is (its arc's radius), its lengths the angles in
 /// degrees.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DimMark {
-    /// Its place in the family's dimensions.
+    /// Its place in the object's dimensions.
     pub index: usize,
     pub points: Vec<P2>,
     pub along: P2,
@@ -2977,7 +2977,7 @@ pub struct DimMark {
     pub kind: DimKind,
 }
 
-/// The dimensions of `flexed` (`drawn`, the family as drawn, flexed for `values`) drawn in view `which` of `st`. An angular
+/// The dimensions of `flexed` (`drawn`, the object as drawn, flexed for `values`) drawn in view `which` of `st`. An angular
 /// one measures the sector it was drawn in, whichever way its lines have turned since.
 pub fn marks(
     drawn: &ObjectDefinition,
@@ -2996,7 +2996,7 @@ pub fn marks(
     let as_drawn = Problem::new(drawn, angular, values, &mut drawn_read, &mut Meter::default()).ok();
     for (index, d) in flexed.dimensions.iter().enumerate().filter(|(_, d)| d.view == view) {
         let (points, lengths) = if d.kind == DimKind::Angular {
-            // The sector as drawn (a dimension being placed, which the drawn family hasn't, as it is now).
+            // The sector as drawn (a dimension being placed, which the drawn object hasn't, as it is now).
             let signs = match drawn.dimensions.get(index).filter(|x| x.guid == d.guid && x.refs == d.refs) {
                 Some(x) => as_drawn.as_ref().and_then(|p| p.angle_signs(x).ok()),
                 None => problem.angle_signs(d).ok(),
@@ -3327,8 +3327,8 @@ pub fn align_ref_3d(
     align_ref_3d_flexed(&flexed, values, frame, r, e)
 }
 
-/// [`align_ref_3d`] on a family `flexed` for `values` already: what a front end that keeps the flexed draft calls, so a pick
-/// doesn't flex the family again.
+/// [`align_ref_3d`] on an object `flexed` for `values` already: what a front end that keeps the flexed draft calls, so a pick
+/// doesn't flex the object again.
 pub fn align_ref_3d_flexed(
     flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
@@ -3364,7 +3364,7 @@ pub fn align_ref_3d_flexed(
 }
 
 /// Align (AL): `target` moved onto `reference` (parallel to it), as Revit's Align moves it, for `values`: the edits that
-/// do it. A plane is dragged ([`Family::drag_plane`]); an extrusion end the constraints don't set takes the new value; a
+/// do it. A plane is dragged ([`ObjectDefinition::drag_plane`]); an extrusion end the constraints don't set takes the new value; a
 /// sketch's line or circle centre moves there and the lines joined to it follow, through the constraints (refused where they
 /// hold it); a reference line moves, and what is drawn on it with it. A reference that isn't parallel turns a plane or a line
 /// onto it (`turn.rs`).

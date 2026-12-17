@@ -1365,7 +1365,7 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             g.closed(&[(17.0, 3.0), (21.0, 3.0), (21.0, 7.0), (17.0, 7.0)]);
         }
         Icon::ReferenceLine => {
-            // A segment between round endpoints, crossed at its middle by the plane it carries: the family's Reference
+            // A segment between round endpoints, crossed at its middle by the plane it carries: the object's Reference
             // Line, told apart from Reference Plane's segment between square handles.
             g.line(&[(6.4, 17.6), (17.6, 6.4)]);
             g.circle((5.0, 19.0), 2.0);
@@ -1838,7 +1838,7 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             g.line(&[(11.0, 20.5), (15.5, 17.5), (15.5, 10.2)]);
         }
         Icon::Connector => {
-            // A round port with its point at the middle, and the way out of it: where a family joins a system.
+            // A round port with its point at the middle, and the way out of it: where an object joins a system.
             g.circle((8.5, 12.0), 5.5);
             g.circle((8.5, 12.0), 1.8);
             g.line(&[(16.0, 12.0), (21.5, 12.0)]);
@@ -1858,7 +1858,7 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             }
         }
         Icon::ObjectVariants => {
-            // A sheet of a family's types: a table of their values.
+            // A sheet of an object's variants: a table of their values.
             g.closed(&[(4.0, 3.0), (20.0, 3.0), (20.0, 21.0), (4.0, 21.0)]);
             g.line(&[(4.0, 8.0), (20.0, 8.0)]);
             g.line(&[(4.0, 13.0), (20.0, 13.0)]);
@@ -1866,14 +1866,14 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             g.line(&[(10.0, 8.0), (10.0, 21.0)]);
         }
         Icon::LoadIntoProject => {
-            // The family, a small volume, going down into the project below it.
+            // The object, a small volume, going down into the project below it.
             g.closed(&[(3.0, 13.0), (21.0, 13.0), (21.0, 21.0), (3.0, 21.0)]);
             g.closed(&[(8.0, 3.0), (16.0, 3.0), (16.0, 8.0), (8.0, 8.0)]);
             g.line(&[(12.0, 8.0), (12.0, 18.0)]);
             g.line(&[(9.0, 15.0), (12.0, 18.0), (15.0, 15.0)]);
         }
         Icon::LoadIntoProjectClose => {
-            // The same, with the family's window closed after: a cross where its volume was.
+            // The same, with the object's window closed after: a cross where its volume was.
             g.closed(&[(3.0, 13.0), (21.0, 13.0), (21.0, 21.0), (3.0, 21.0)]);
             g.line(&[(12.0, 4.0), (12.0, 18.0)]);
             g.line(&[(9.0, 15.0), (12.0, 18.0), (15.0, 15.0)]);
@@ -2432,7 +2432,7 @@ mod tests {
     }
 
     #[test]
-    fn the_family_editors_forms_each_have_their_own_drawing() {
+    fn the_object_editors_forms_each_have_their_own_drawing() {
         // Create > Forms had one icon for all six, Create Form's: each is its own now, and none is Create Form's or the
         // box a component is.
         let forms = [

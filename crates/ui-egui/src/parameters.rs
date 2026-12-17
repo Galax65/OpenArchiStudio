@@ -1,6 +1,6 @@
 //! Options > Project Parameters: the one place for everything about parameters. Project and shared parameters in one table,
-//! edited in bulk and applied at once (`parameter_batch`, one undo step), their categories, new parameters for families in bulk,
-//! transfer between families, dictionaries, and import and export with category mapping. The logic is the core's
+//! edited in bulk and applied at once (`parameter_batch`, one undo step), their categories, new parameters for objects in bulk,
+//! transfer between objects, dictionaries, and import and export with category mapping. The logic is the core's
 //! (`openarchistudio_core::parameters`): this holds what's typed until Apply and shows what a dry run says.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,8 +39,8 @@ fn kind_name(k: ParameterKind) -> &'static str {
     KINDS.iter().find(|(q, _)| *q == k).map_or("Text", |(_, n)| n)
 }
 
-/// What a family's parameter holds, as the window names it.
-const FAMILY_KINDS: [(Holds, &str); 6] = [
+/// What an object's parameter holds, as the window names it.
+const OBJECT_KINDS: [(Holds, &str); 6] = [
     (Holds::Text, msg!("Text")),
     (Holds::Length, msg!("Length")),
     (Holds::Number, msg!("Number")),
@@ -50,7 +50,7 @@ const FAMILY_KINDS: [(Holds, &str); 6] = [
 ];
 
 fn object_kind_name(k: Holds) -> &'static str {
-    FAMILY_KINDS.iter().find(|(q, _)| *q == k).map_or("Text", |(_, n)| n)
+    OBJECT_KINDS.iter().find(|(q, _)| *q == k).map_or("Text", |(_, n)| n)
 }
 
 fn scope_name(s: Scope) -> &'static str {
@@ -441,7 +441,7 @@ impl Open {
     }
 }
 
-/// A parameter to be added to the families checked.
+/// A parameter to be added to the objects checked.
 #[derive(Clone, Debug, PartialEq)]
 struct ObjectRow {
     checked: bool,
@@ -488,7 +488,7 @@ impl ObjectRow {
         let value = match self.kind {
             _ if typed.is_empty() => Value::Null,
             Holds::Length => json!(m.units.parse(typed).ok_or_else(|| tf("{}: `{}` is not a length", &[&self.name, typed]))?),
-            // The core says whether a whole number is whole, and an area or a volume is in the family's mm² or mm³.
+            // The core says whether a whole number is whole, and an area or a volume is in the object's mm² or mm³.
             Holds::Number | Holds::Angle | Holds::Integer | Holds::Area | Holds::Volume => {
                 json!(
                     typed
@@ -500,7 +500,7 @@ impl ObjectRow {
             }
             Holds::YesNo => json!(typed == "1"),
             Holds::Material | Holds::Text | Holds::Url => json!(typed),
-            // A family type parameter holds no value.
+            // A variant parameter holds no value.
             Holds::ObjectVariant => Value::Null,
         };
         Ok(json!({
@@ -544,13 +544,13 @@ pub(crate) struct ParameterManager {
     // Categories.
     category_filter: String,
     hide_unselected: bool,
-    // Families.
-    families_checked: BTreeSet<String>,
+    // Objects.
+    objects_checked: BTreeSet<String>,
     object_rows: Vec<ObjectRow>,
     hide_unchecked: bool,
     object_search: String,
     // Transfer.
-    family: String,
+    object: String,
     object_checked: BTreeSet<String>,
     object_to: BTreeSet<String>,
     // Dictionaries.
@@ -577,11 +577,11 @@ impl ParameterManager {
             merge_into: String::new(),
             category_filter: String::new(),
             hide_unselected: false,
-            families_checked: BTreeSet::new(),
+            objects_checked: BTreeSet::new(),
             object_rows: Vec::new(),
             hide_unchecked: false,
             object_search: String::new(),
-            family: m.objects.keys().next().cloned().unwrap_or_default(),
+            object: m.objects.keys().next().cloned().unwrap_or_default(),
             object_checked: BTreeSet::new(),
             object_to: BTreeSet::new(),
             open: None,
@@ -643,12 +643,11 @@ impl ParameterManager {
         self.rows.iter().filter(|r| r.checked && !r.deleted).filter_map(|r| r.original.clone()).collect()
     }
 
-    /// How many new parameters Apply makes on the Families tab, over how many families: a name a family has isn't one.
+    /// How many new parameters Apply makes on the Objects tab, over how many objects: a name an object has isn't one.
     fn object_counts(&self, m: &Model) -> (usize, usize) {
-        let families = self.families_checked.iter().filter_map(|n| m.objects.get(n));
-        let made =
-            families.map(|f| self.object_rows.iter().filter(|r| !f.parameters.iter().any(|q| q.name == r.name.trim())).count()).sum();
-        (made, self.families_checked.len())
+        let objects = self.objects_checked.iter().filter_map(|n| m.objects.get(n));
+        let made = objects.map(|f| self.object_rows.iter().filter(|r| !f.parameters.iter().any(|q| q.name == r.name.trim())).count()).sum();
+        (made, self.objects_checked.len())
     }
 
     /// What will happen to values on Apply, for each switch between instance and type.
@@ -767,8 +766,8 @@ impl BimApp {
         self.parameter_manager = Some(d);
     }
 
-    /// Parameters read from a file, added to the Families tab's table, tied to their definitions.
-    pub(crate) fn parameters_family_import(&mut self, path: &str) {
+    /// Parameters read from a file, added to the Objects tab's table, tied to their definitions.
+    pub(crate) fn parameters_object_import(&mut self, path: &str) {
         let Some(mut d) = self.parameter_manager.take() else { return };
         match table::read_file(path) {
             Ok(read) => {
@@ -783,8 +782,8 @@ impl BimApp {
         self.parameter_manager = Some(d);
     }
 
-    /// The Families tab's table, to a file.
-    pub(crate) fn parameters_family_export(&mut self, path: &str) {
+    /// The Objects tab's table, to a file.
+    pub(crate) fn parameters_object_export(&mut self, path: &str) {
         let Some(mut d) = self.parameter_manager.take() else { return };
         let definitions: Vec<Definition> = d.object_rows.iter().map(ObjectRow::definition_of).collect();
         if let Some(r) = self.manage(&mut d, "parameter_export", json!({"path": path, "definitions": definitions})) {
@@ -863,7 +862,7 @@ impl BimApp {
                     tab_area(ui, |ui| match d.tab {
                         Tab::Parameters => self.parameters_tab(ui, ctx, &mut d, &model),
                         Tab::Categories => categories_tab(ui, &mut d, &model),
-                        Tab::Objects => self.families_tab(ui, ctx, &mut d, &model),
+                        Tab::Objects => self.objects_tab(ui, ctx, &mut d, &model),
                         Tab::Transfer => self.transfer_tab(ui, &mut d, &model),
                         Tab::Dictionaries => self.dictionaries_tab(ui, ctx, &mut d, &model),
                     });
@@ -903,16 +902,16 @@ impl BimApp {
                         return;
                     }
                     if d.tab == Tab::Objects {
-                        let (made, families) = d.object_counts(&model);
-                        ui.label(tf("Objects checked · {}   New parameters · {}", &[&families.to_string(), &made.to_string()]));
+                        let (made, objects) = d.object_counts(&model);
+                        ui.label(tf("Objects checked · {}   New parameters · {}", &[&objects.to_string(), &made.to_string()]));
                         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                             close = ui.button(t("Close")).clicked();
                             if ui.add_enabled(made > 0, Button::new(t("Apply"))).clicked() {
-                                self.apply_family_rows(&mut d);
+                                self.apply_object_rows(&mut d);
                             }
                             if ui.button(t("Clear")).clicked() {
                                 d.object_rows.clear();
-                                d.families_checked.clear();
+                                d.objects_checked.clear();
                                 d.message = None;
                             }
                         });
@@ -1496,8 +1495,8 @@ impl BimApp {
         d.review = Some(review);
     }
 
-    /// The Families tab's Apply: the table's parameters added to the families checked, at once.
-    fn apply_family_rows(&mut self, d: &mut ParameterManager) {
+    /// The Objects tab's Apply: the table's parameters added to the objects checked, at once.
+    fn apply_object_rows(&mut self, d: &mut ParameterManager) {
         let model = Arc::clone(&self.session.model);
         let parameters: Result<Vec<Value>, String> = d.object_rows.iter().map(|r| r.param(&model)).collect();
         let parameters = match parameters {
@@ -1507,7 +1506,7 @@ impl BimApp {
                 return;
             }
         };
-        if let Some(r) = self.manage(d, "object_parameter_add", json!({"objects": d.families_checked, "inputs": parameters})) {
+        if let Some(r) = self.manage(d, "object_parameter_add", json!({"objects": d.objects_checked, "inputs": parameters})) {
             let of = |k: &str| r["objects"].as_array().map_or(0, |a| a.iter().map(|f| f[k].as_array().map_or(0, Vec::len)).sum::<usize>());
             d.message = Some((
                 tf("Added: {}. Skipped because the name is already taken: {}.", &[&of("added").to_string(), &of("skipped").to_string()]),
@@ -1517,8 +1516,8 @@ impl BimApp {
         }
     }
 
-    /// The Families tab: new parameters for many families at once. The families on the left, what they get on the right.
-    fn families_tab(&mut self, ui: &mut Ui, ctx: &Context, d: &mut ParameterManager, model: &Arc<Model>) {
+    /// The Objects tab: new parameters for many objects at once. The objects on the left, what they get on the right.
+    fn objects_tab(&mut self, ui: &mut Ui, ctx: &Context, d: &mut ParameterManager, model: &Arc<Model>) {
         if model.objects.is_empty() {
             ui.label(RichText::new(t("This project has no objects.")).color(pal().muted));
             return;
@@ -1567,7 +1566,7 @@ impl BimApp {
                 if ui.button(t("Import...")).clicked() {
                     ui.close();
                     let dialog = rfd::AsyncFileDialog::new().add_filter(t("Parameters"), &["xlsx", "csv", "bimparams", "txt"]);
-                    self.ask_file(ctx, dialog, false, |app, path| app.parameters_family_import(&path.to_string_lossy()));
+                    self.ask_file(ctx, dialog, false, |app, path| app.parameters_object_import(&path.to_string_lossy()));
                 }
                 if ui.add_enabled(!d.object_rows.is_empty(), Button::new(t("Export..."))).clicked() {
                     ui.close();
@@ -1576,7 +1575,7 @@ impl BimApp {
                         .add_filter(t("CSV table"), &["csv"])
                         .add_filter(t("Dictionary"), &[parameters::DICTIONARY_EXTENSION])
                         .set_file_name("object parameters.xlsx");
-                    self.ask_file(ctx, dialog, true, |app, path| app.parameters_family_export(&path.to_string_lossy()));
+                    self.ask_file(ctx, dialog, true, |app, path| app.parameters_object_export(&path.to_string_lossy()));
                 }
             });
             ui.menu_button(t("Batch Actions"), |ui| {
@@ -1618,25 +1617,25 @@ impl BimApp {
         sides(ui, |ui| {
             ui.allocate_ui_with_layout(vec2(280.0, SIDES), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(280.0);
-                ScrollArea::vertical().id_salt("family-list").max_height(SIDES).auto_shrink([false, false]).show(ui, |ui| {
-                    Grid::new("family-table").striped(true).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-                        let mut every = model.objects.keys().all(|n| d.families_checked.contains(n));
+                ScrollArea::vertical().id_salt("object-list").max_height(SIDES).auto_shrink([false, false]).show(ui, |ui| {
+                    Grid::new("object-table").striped(true).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
+                        let mut every = model.objects.keys().all(|n| d.objects_checked.contains(n));
                         if tick(ui, &mut every, t("Select All Objects")) {
-                            d.families_checked = if every { model.objects.keys().cloned().collect() } else { BTreeSet::new() };
+                            d.objects_checked = if every { model.objects.keys().cloned().collect() } else { BTreeSet::new() };
                         }
                         ui.label(RichText::new(t("Object Name")).strong());
                         ui.label(RichText::new(t("Category Name")).strong());
                         ui.end_row();
                         for (name, f) in &model.objects {
-                            let mut on = d.families_checked.contains(name);
+                            let mut on = d.objects_checked.contains(name);
                             if d.hide_unchecked && !on {
                                 continue;
                             }
                             if tick(ui, &mut on, &tf("Check object {}", &[name])) {
                                 if on {
-                                    d.families_checked.insert(name.clone());
+                                    d.objects_checked.insert(name.clone());
                                 } else {
-                                    d.families_checked.remove(name);
+                                    d.objects_checked.remove(name);
                                 }
                             }
                             wrapped(ui, name.as_str(), 130.0);
@@ -1650,8 +1649,8 @@ impl BimApp {
             let needle = d.object_search.trim().to_lowercase();
             let width = ui.available_width();
             ui.allocate_ui_with_layout(vec2(width, SIDES), Layout::top_down(Align::Min), |ui| {
-                ScrollArea::both().id_salt("family-new").max_height(SIDES).auto_shrink([false, false]).show(ui, |ui| {
-                    Grid::new("family-new-table").striped(true).num_columns(8).spacing([8.0, 4.0]).show(ui, |ui| {
+                ScrollArea::both().id_salt("object-new").max_height(SIDES).auto_shrink([false, false]).show(ui, |ui| {
+                    Grid::new("object-new-table").striped(true).num_columns(8).spacing([8.0, 4.0]).show(ui, |ui| {
                         let mut every = !d.object_rows.is_empty() && d.object_rows.iter().all(|r| r.checked);
                         if tick(ui, &mut every, t("Check All Parameters")) {
                             d.object_rows.iter_mut().for_each(|r| r.checked = every);
@@ -1689,11 +1688,11 @@ impl BimApp {
                             if tied {
                                 ui.label(t(object_kind_name(r.kind)));
                             } else {
-                                let kinds = ComboBox::from_id_salt(("family-kind", i))
+                                let kinds = ComboBox::from_id_salt(("object-kind", i))
                                     .selected_text(t(object_kind_name(r.kind)))
                                     .width(84.0)
                                     .show_ui(ui, |ui| {
-                                        for (k, name) in FAMILY_KINDS {
+                                        for (k, name) in OBJECT_KINDS {
                                             ui.selectable_value(&mut r.kind, k, t(name));
                                         }
                                     });
@@ -1702,7 +1701,7 @@ impl BimApp {
                             }
                             field(ui, &mut r.group, 80.0, &tf("Group of {}", &[&label]));
                             let mut scope = if r.instance { Scope::Instance } else { Scope::Type };
-                            if scope_combo(ui, ("family-scope", i), &mut scope, &tf("Instance or Type of {}", &[&label])) {
+                            if scope_combo(ui, ("object-scope", i), &mut scope, &tf("Instance or Type of {}", &[&label])) {
                                 r.instance = scope == Scope::Instance;
                             }
                             if r.kind == Holds::YesNo {
@@ -1730,7 +1729,7 @@ impl BimApp {
         });
     }
 
-    /// The Transfer tab: parameters a family has, copied to other families.
+    /// The Transfer tab: parameters an object has, copied to other objects.
     fn transfer_tab(&mut self, ui: &mut Ui, d: &mut ParameterManager, model: &Arc<Model>) {
         if model.objects.is_empty() {
             ui.label(RichText::new(t("This project has no objects.")).color(pal().muted));
@@ -1740,23 +1739,23 @@ impl BimApp {
             let [left, right] = cols else { return };
             left.horizontal(|ui| {
                 ui.label(t("Object"));
-                let combo = ComboBox::from_id_salt("family-source").selected_text(d.family.clone()).width(240.0).show_ui(ui, |ui| {
+                let combo = ComboBox::from_id_salt("object-source").selected_text(d.object.clone()).width(240.0).show_ui(ui, |ui| {
                     for name in model.objects.keys() {
-                        if ui.selectable_label(d.family == *name, name).clicked() {
-                            d.family = name.clone();
+                        if ui.selectable_label(d.object == *name, name).clicked() {
+                            d.object = name.clone();
                             d.object_checked.clear();
                         }
                     }
                 });
                 combo.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t("Object")));
             });
-            ScrollArea::vertical().id_salt("family-parameters").max_height(SIDES).show(left, |ui| {
-                Grid::new("family-parameter-table").striped(true).num_columns(5).spacing([8.0, 3.0]).show(ui, |ui| {
+            ScrollArea::vertical().id_salt("object-parameters").max_height(SIDES).show(left, |ui| {
+                Grid::new("object-parameter-table").striped(true).num_columns(5).spacing([8.0, 3.0]).show(ui, |ui| {
                     for head in ["", msg!("Name"), msg!("Type of Parameter"), msg!("Instance/Type"), msg!("Formula")] {
                         ui.label(RichText::new(if head.is_empty() { "" } else { t(head) }).strong());
                     }
                     ui.end_row();
-                    for q in model.objects.get(&d.family).map_or(&[][..], |f| f.parameters.as_slice()) {
+                    for q in model.objects.get(&d.object).map_or(&[][..], |f| f.parameters.as_slice()) {
                         let mut on = d.object_checked.contains(&q.name);
                         if tick(ui, &mut on, &tf("Check {}", &[&q.name])) {
                             if on {
@@ -1774,13 +1773,13 @@ impl BimApp {
                 });
             });
             right.label(RichText::new(t("Transfer To")).strong());
-            ScrollArea::vertical().id_salt("family-targets").max_height(250.0).auto_shrink([false, false]).show(right, |ui| {
-                Grid::new("family-target-table").striped(true).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
+            ScrollArea::vertical().id_salt("object-targets").max_height(250.0).auto_shrink([false, false]).show(right, |ui| {
+                Grid::new("object-target-table").striped(true).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
                     ui.label("");
                     ui.label(RichText::new(t("Object Name")).strong());
                     ui.label(RichText::new(t("Category Name")).strong());
                     ui.end_row();
-                    for (name, f) in model.objects.iter().filter(|(n, _)| **n != d.family) {
+                    for (name, f) in model.objects.iter().filter(|(n, _)| **n != d.object) {
                         let mut on = d.object_to.contains(name);
                         if tick(ui, &mut on, &tf("Transfer to {}", &[name])) {
                             if on {
@@ -1809,7 +1808,7 @@ impl BimApp {
             let transfer = right.horizontal(|ui| ui.add_enabled(ready, Button::new(t("Transfer Checked"))).clicked()).inner;
             if transfer {
                 let p = json!({
-                    "from": d.family,
+                    "from": d.object,
                     "to": d.object_to,
                     "names": d.object_checked,
                     "prefix": d.prefix,

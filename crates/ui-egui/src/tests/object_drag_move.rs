@@ -1,4 +1,4 @@
-//! A drag on a selected element in a family's plan or elevation moves the whole selection: forms
+//! A drag on a selected element in an object's plan or elevation moves the whole selection: forms
 //! (their sketch where the view sees their plane flat, their Start and End where it sees it edge-on), planes, symbols and a
 //! dimension's line, live and as one step of the history. A press on an element not selected selects it first (with Ctrl,
 //! adds it). What a lock or a label holds, and a number that is a formula, refuse the whole move, nothing changed; so does a
@@ -57,7 +57,7 @@ pub(super) fn plan() -> Harness<'static, BimApp> {
 }
 
 pub(super) fn ed<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().expect("a family open")
+    h.state_mut().active_object_mut().expect("an object open")
 }
 
 pub(super) fn pick(h: &mut Harness<BimApp>, items: &[Picked]) {
@@ -65,8 +65,8 @@ pub(super) fn pick(h: &mut Harness<BimApp>, items: &[Picked]) {
     h.run();
 }
 
-pub(super) fn family(h: &Harness<BimApp>) -> ObjectDefinition {
-    editor(h).draft_family().unwrap()
+pub(super) fn object(h: &Harness<BimApp>) -> ObjectDefinition {
+    editor(h).draft_object().unwrap()
 }
 
 /// Form `i`'s sketch's points as numbers (a formula infinite).
@@ -75,7 +75,7 @@ pub(super) fn points(h: &Harness<BimApp>, i: usize) -> Vec<[f64; 2]> {
         Expr::Number(x) => *x,
         _ => f64::INFINITY,
     };
-    family(h).forms[i]
+    object(h).forms[i]
         .sketch
         .iter()
         .flat_map(|l| match &l.curve {
@@ -106,13 +106,13 @@ pub(super) fn untouched(h: &Harness<BimApp>) -> bool {
     editor(h).steps() == 0 && !editor(h).unsaved()
 }
 
-/// Screen points of family points `p` and `p + by`.
+/// Screen points of object points `p` and `p + by`.
 pub(super) fn ends(h: &Harness<BimApp>, p: [f64; 3], by: [f64; 3]) -> (egui::Pos2, egui::Pos2) {
     let v = &editor(h).views;
     (v.screen_of(p).expect("a view shown"), v.screen_of([p[0] + by[0], p[1] + by[1], p[2] + by[2]]).expect("a view shown"))
 }
 
-/// A press at family point `p`, `mods` held, moved by `by` (mm) in steps, the button still held: where the pointer is.
+/// A press at object point `p`, `mods` held, moved by `by` (mm) in steps, the button still held: where the pointer is.
 pub(super) fn press_and_move(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3], mods: Modifiers) -> egui::Pos2 {
     let (a, b) = ends(h, p, by);
     h.event(Event::ModifiersChanged(mods));
@@ -134,7 +134,7 @@ pub(super) fn release(h: &mut Harness<BimApp>, at: egui::Pos2) {
     h.run();
 }
 
-/// A drag from family point `p` by `by` (mm), `mods` held.
+/// A drag from object point `p` by `by` (mm), `mods` held.
 pub(super) fn drag(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3], mods: Modifiers) {
     let at = press_and_move(h, p, by, mods);
     release(h, at);
@@ -158,7 +158,7 @@ fn a_selected_form_dragged_in_plan_moves_as_one_step() {
     assert!(editor(&h).unsaved());
     assert_eq!(editor(&h).selection.items(), &[Picked::Form(0)], "still selected");
     // Its height is as it was; Undo puts it back, Redo moves it again.
-    assert_eq!(family(&h).forms[0].to, Expr::Number(300.0));
+    assert_eq!(object(&h).forms[0].to, Expr::Number(300.0));
     h.state_mut().object_undo();
     h.run();
     assert_eq!(points(&h, 0), before);
@@ -226,11 +226,11 @@ fn a_form_a_plane_and_a_symbol_move_together() {
     let mut h = plan();
     pick(&mut h, &[Picked::Form(0), Picked::Plane(g(EDGE)), Picked::Symbol(0)]);
     let before = points(&h, 0);
-    let plane = family(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
+    let plane = object(&h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().clone();
     drag(&mut h, [300.0, 300.0, 0.0], [-200.0, 100.0, 0.0], Modifiers::NONE);
     let d = shift(&before, &points(&h, 0));
     assert!(near(d[0], -200.0) && near(d[1], 100.0), "{d:?} {}", status(&h));
-    let f = family(&h);
+    let f = object(&h);
     let moved = f.planes.iter().find(|p| p.guid == g(EDGE)).unwrap();
     for (k, d) in d.iter().enumerate() {
         assert!((moved.start[k] - plane.start[k] - d).abs() < 1e-6 && (moved.end[k] - plane.end[k] - d).abs() < 1e-6, "{moved:?}");
@@ -249,7 +249,7 @@ fn a_form_a_plane_and_a_symbol_move_together() {
 
 fn object_of_script() -> ObjectDefinition {
     let h = plan();
-    family(&h)
+    object(&h)
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn an_extrusion_seen_edge_on_moves_its_start_and_end() {
         h.run();
     }
     release(&mut h, b);
-    let f = family(&h);
+    let f = object(&h);
     let num = |e: &Expr| match e {
         Expr::Number(x) => *x,
         _ => f64::NAN,
@@ -282,7 +282,7 @@ fn an_extrusion_seen_edge_on_moves_its_start_and_end() {
     drag(&mut h, [300.0, 0.0, 300.0], [100.0, 0.0, 0.0], Modifiers::NONE);
     let d = shift(&before, &points(&h, 0));
     assert!(near(d[0], 100.0) && d[1] == 0.0, "{d:?} {}", status(&h));
-    assert_eq!(num(&family(&h).forms[0].from), from);
+    assert_eq!(num(&object(&h).forms[0].from), from);
 }
 
 #[test]
@@ -313,11 +313,11 @@ fn a_lock_or_a_label_refuses_the_whole_move_and_what_is_locked_to_a_moved_plane_
     );
     let mut h = plan_of(&object_with(&label));
     pick(&mut h, &[Picked::Form(0), Picked::Symbol(0)]);
-    let (before, symbol) = (points(&h, 0), family(&h).symbols.clone());
+    let (before, symbol) = (points(&h, 0), object(&h).symbols.clone());
     drag(&mut h, [300.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::NONE);
     assert!(status(&h).contains("dimension 2"), "{}", status(&h));
     assert_eq!(points(&h, 0), before);
-    assert_eq!(family(&h).symbols, symbol, "the symbol stays too");
+    assert_eq!(object(&h).symbols, symbol, "the symbol stays too");
     assert!(untouched(&h), "no step, nothing unsaved");
     // Along the label's line it is free: north 200 moves it.
     drag(&mut h, [300.0, 300.0, 0.0], [0.0, 200.0, 0.0], Modifiers::NONE);
@@ -330,7 +330,7 @@ fn a_lock_or_a_label_refuses_the_whole_move_and_what_is_locked_to_a_moved_plane_
     let script = object_with(&lock).replace("[1000, -1500, 0], \"end\": [1000, 1500, 0]", "[500, -1500, 0], \"end\": [500, 1500, 0]");
     let mut h = plan_of(&script);
     let east = |h: &Harness<BimApp>| points(h, 0)[2][0];
-    let edge = |h: &Harness<BimApp>| family(h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().start[0];
+    let edge = |h: &Harness<BimApp>| object(h).planes.iter().find(|p| p.guid == g(EDGE)).unwrap().start[0];
     let was = (east(&h), edge(&h));
     pick(&mut h, &[Picked::Plane(g(EDGE)), Picked::Symbol(0)]);
     assert_eq!(was, (500.0, 500.0));
@@ -353,13 +353,13 @@ fn a_datum_and_a_formula_refuse_the_move() {
     let script = object_with("").replace(&square(-1000, 100, -600, 500, None), r#"[{"start": ["-W", 100], "end": ["-W / 2", 100]}, {"start": ["-W / 2", 100], "end": ["-W / 2", 500]}, {"start": ["-W / 2", 500], "end": ["-W", 500]}, {"start": ["-W", 500], "end": ["-W", 100]}]"#).replace(r#""parameters": ["#, r#""parameters": [{"name": "W", "value": 1000}, "#);
     let mut h = plan_of(&script);
     pick(&mut h, &[Picked::Form(1)]);
-    let f = family(&h).forms[1].clone();
+    let f = object(&h).forms[1].clone();
     drag(&mut h, [-750.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::NONE);
     assert!(status(&h).contains("formula"), "{}", status(&h));
-    assert_eq!(family(&h).forms[1], f);
+    assert_eq!(object(&h).forms[1], f);
     assert!(untouched(&h));
     drag(&mut h, [-750.0, 300.0, 0.0], [0.0, 200.0, 0.0], Modifiers::NONE);
-    match &family(&h).forms[1].sketch[0].curve {
+    match &object(&h).forms[1].sketch[0].curve {
         FormCurve::Line { start, .. } => {
             assert_eq!(start[0], Expr::Formula("-W".into()), "its x keeps its formula");
             assert!(matches!(start[1], Expr::Number(y) if near(y, 300.0)), "{start:?} {}", status(&h));
@@ -417,7 +417,7 @@ fn a_move_another_type_cant_build_is_refused_naming_it() {
 fn escape_undo_and_another_view_give_the_move_up_and_a_drag_back_leaves_nothing() {
     let mut h = plan();
     pick(&mut h, &[Picked::Form(0), Picked::Symbol(0)]);
-    let (before, symbols) = (points(&h, 0), family(&h).symbols.clone());
+    let (before, symbols) = (points(&h, 0), object(&h).symbols.clone());
     let at = press_and_move(&mut h, [300.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::NONE);
     assert_ne!(points(&h, 0), before, "live");
     assert!(h.state().prompt().contains("Esc"), "{}", h.state().prompt());
@@ -426,7 +426,7 @@ fn escape_undo_and_another_view_give_the_move_up_and_a_drag_back_leaves_nothing(
     h.hover_at(at + vec2(30.0, 0.0));
     h.run();
     release(&mut h, at + vec2(30.0, 0.0));
-    assert_eq!((points(&h, 0), family(&h).symbols.clone()), (before.clone(), symbols.clone()));
+    assert_eq!((points(&h, 0), object(&h).symbols.clone()), (before.clone(), symbols.clone()));
     assert!(untouched(&h));
     // Undo mid-drag.
     let at = press_and_move(&mut h, [300.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::NONE);
@@ -474,7 +474,7 @@ fn handles_and_grips_still_shape_and_a_drag_from_nothing_still_boxes() {
     assert_eq!(after[0][0], before[0][0], "its west side stays: {after:?}");
     assert!(after[2][0] > 520.0, "{after:?}");
     // A reference line's end grip stretches it.
-    let line = |h: &Harness<BimApp>| family(h).lines[0].clone();
+    let line = |h: &Harness<BimApp>| object(h).lines[0].clone();
     let l0 = line(&h);
     pick(&mut h, &[Picked::Line(g(LINE))]);
     let grip = editor(&h).views.grips_shown.iter().map(|(_, p)| *p).find(|p| {
@@ -498,12 +498,12 @@ fn handles_and_grips_still_shape_and_a_drag_from_nothing_still_boxes() {
 #[test]
 fn a_selected_dimensions_line_moves_and_what_it_measures_stays() {
     let mut h = plan();
-    let planes = family(&h).planes.clone();
+    let planes = object(&h).planes.clone();
     drag(&mut h, [500.0, -1200.0, 0.0], [0.0, -300.0, 0.0], Modifiers::NONE);
     assert_eq!(editor(&h).selection.items(), &[Picked::Dimension(g(DIM))]);
-    let at = family(&h).dimensions[0].at;
+    let at = object(&h).dimensions[0].at;
     assert!(near(at[1], -1500.0) && near(at[0], 500.0), "{at:?} {}", status(&h));
-    assert_eq!(family(&h).planes, planes);
+    assert_eq!(object(&h).planes, planes);
     assert_eq!(editor(&h).steps(), 1);
 }
 
@@ -515,7 +515,7 @@ fn object_drag_move_screenshots() {
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(&object_with(""));
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Movers");
+    h.state_mut().edit_object("Movers");
     h.run();
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.run();
@@ -542,7 +542,7 @@ fn object_drag_move_screenshots() {
 const WALL: &str = "fe700000-0000-4000-8000-000000000005";
 const ON_WALL: &str = "fe700000-0000-4000-8000-000000000006";
 
-/// [`family_with`] and a plane Wall at y 1800 (upright, along x) with a reference line drawn on it, 500 up.
+/// [`object_with`] and a plane Wall at y 1800 (upright, along x) with a reference line drawn on it, 500 up.
 fn with_wall() -> String {
     object_with("").replace(
         r#""ref_planes": ["#,
@@ -555,17 +555,17 @@ fn with_wall() -> String {
 }
 
 fn wall_y(h: &Harness<BimApp>) -> f64 {
-    family(h).planes.iter().find(|p| p.guid == g(WALL)).unwrap().start[1]
+    object(h).planes.iter().find(|p| p.guid == g(WALL)).unwrap().start[1]
 }
 
 fn line_on_wall(h: &Harness<BimApp>) -> openarchistudio_core::object::RefLine {
-    family(h).lines.iter().find(|l| l.guid == g(ON_WALL)).unwrap().clone()
+    object(h).lines.iter().find(|l| l.guid == g(ON_WALL)).unwrap().clone()
 }
 
 #[test]
-fn a_reference_line_drawn_on_a_moved_plane_goes_with_it_and_the_family_stays_sound() {
+fn a_reference_line_drawn_on_a_moved_plane_goes_with_it_and_the_object_stays_sound() {
     let mut h = plan_of(&with_wall());
-    assert!(family(&h).check(&|_| true).is_ok(), "{:?}", family(&h).check(&|_| true));
+    assert!(object(&h).check(&|_| true).is_ok(), "{:?}", object(&h).check(&|_| true));
     // Wall and A together, north 200.
     pick(&mut h, &[Picked::Plane(g(WALL)), Picked::Form(0)]);
     drag(&mut h, [300.0, 300.0, 0.0], [0.0, 200.0, 0.0], Modifiers::NONE);
@@ -573,14 +573,14 @@ fn a_reference_line_drawn_on_a_moved_plane_goes_with_it_and_the_family_stays_sou
     let l = line_on_wall(&h);
     assert!((l.start[1] - wall_y(&h)).abs() < 1e-6 && (l.end[1] - wall_y(&h)).abs() < 1e-6, "{l:?}");
     assert_eq!((l.start[0], l.end[0], l.start[2]), (-300.0, 300.0, 500.0), "it moves with the plane alone");
-    assert!(family(&h).check(&|_| true).is_ok(), "{:?}", family(&h).check(&|_| true));
+    assert!(object(&h).check(&|_| true).is_ok(), "{:?}", object(&h).check(&|_| true));
     // Wall alone, by its own drag: the line goes with it too.
     pick(&mut h, &[Picked::Plane(g(WALL))]);
     let was = wall_y(&h);
     drag(&mut h, [1500.0, was, 0.0], [0.0, 300.0, 0.0], Modifiers::NONE);
     assert!(near(wall_y(&h), was + 300.0), "{} {}", wall_y(&h), status(&h));
     assert!((line_on_wall(&h).start[1] - wall_y(&h)).abs() < 1e-6, "{:?}", line_on_wall(&h));
-    assert!(family(&h).check(&|_| true).is_ok(), "{:?}", family(&h).check(&|_| true));
+    assert!(object(&h).check(&|_| true).is_ok(), "{:?}", object(&h).check(&|_| true));
 }
 
 #[test]
@@ -588,12 +588,12 @@ fn what_the_view_doesnt_show_stays_where_it_is() {
     let mut h = plan();
     pick(&mut h, &[Picked::Form(0), Picked::Symbol(0), Picked::Dimension(g(DIM))]);
     view(&mut h, Some(Which::Elevation(Side::Front)));
-    let (symbols, dims) = (family(&h).symbols.clone(), family(&h).dimensions.clone());
+    let (symbols, dims) = (object(&h).symbols.clone(), object(&h).dimensions.clone());
     let before = points(&h, 0);
     drag(&mut h, [300.0, 0.0, 150.0], [100.0, 0.0, 0.0], Modifiers::NONE);
     assert!(near(shift(&before, &points(&h, 0))[0], 100.0), "{}", status(&h));
-    assert_eq!(family(&h).symbols, symbols, "a plan's symbol isn't in Front");
-    assert_eq!(family(&h).dimensions, dims, "nor a plan's dimension");
+    assert_eq!(object(&h).symbols, symbols, "a plan's symbol isn't in Front");
+    assert_eq!(object(&h).dimensions, dims, "nor a plan's dimension");
 }
 
 #[test]
@@ -604,7 +604,7 @@ fn a_selected_dimension_dragged_by_its_text_moves_its_line() {
     let (line, _) = ends(&h, [500.0, -1200.0, 0.0], [0.0; 3]);
     let text = line - vec2(0.0, 12.0);
     drag_screen(&mut h, text, text + vec2(0.0, 40.0), PointerButton::Primary);
-    let at = family(&h).dimensions[0].at;
+    let at = object(&h).dimensions[0].at;
     assert!(at[1] < -1250.0 && at[0] == 500.0, "{at:?} {}", status(&h));
     assert_eq!(editor(&h).selection.items(), &[Picked::Dimension(g(DIM))]);
 }
@@ -706,19 +706,19 @@ fn a_connector_with_no_place_stays_and_the_status_bar_says_so() {
         r#""connectors": [{"kind": "power", "system": "power-balanced", "voltage": 230, "load_va": 10}], "forms": ["#,
     );
     let mut h = plan_of(&script);
-    assert_eq!(family(&h).connectors.len(), 1);
+    assert_eq!(object(&h).connectors.len(), 1);
     pick(&mut h, &[Picked::Form(0), Picked::Connector(0)]);
     let before = points(&h, 0);
     drag(&mut h, [300.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::NONE);
     let d = shift(&before, &points(&h, 0));
     assert!(near(d[0], 200.0) && near(d[1], 0.0), "the form moves: {d:?} {}", status(&h));
-    assert!(family(&h).connectors[0].at.is_none(), "the connector has no place to move");
+    assert!(object(&h).connectors[0].at.is_none(), "the connector has no place to move");
     let s = h.state().status.clone();
     assert!(s.text.contains("no place of its own") && !s.error, "{s:?}");
     assert_eq!(editor(&h).steps(), 1);
 }
 
-/// [`plan`]'s family with box B far west, at x -6000: the room the plan is fitted to reaches out to it.
+/// [`plan`]'s object with box B far west, at x -6000: the room the plan is fitted to reaches out to it.
 fn far_b() -> Harness<'static, BimApp> {
     let near = square(-1000, 100, -600, 500, None);
     let script = object_with("").replace(&near, &square(-6000, 100, -5600, 500, None));
@@ -726,8 +726,8 @@ fn far_b() -> Harness<'static, BimApp> {
     plan_of(&script)
 }
 
-/// Each view keeps its own frame: the plan, its family shrunk (far box B deleted), keeps the frame it was fitted to, and so
-/// it does after the Front elevation was shown and the plan shown again; Zoom to Fit fits it to the smaller family.
+/// Each view keeps its own frame: the plan, its object shrunk (far box B deleted), keeps the frame it was fitted to, and so
+/// it does after the Front elevation was shown and the plan shown again; Zoom to Fit fits it to the smaller object.
 #[test]
 fn each_view_keeps_its_frame_while_another_is_shown() {
     let mut h = far_b();
@@ -737,21 +737,21 @@ fn each_view_keeps_its_frame_while_another_is_shown() {
     assert!(h.state_mut().object_find_action("Delete"));
     h.run();
     h.run();
-    assert_eq!(family(&h).forms.len(), 1, "{}", status(&h));
-    assert_eq!(at(&h), before, "the plan keeps its frame as the family shrinks");
+    assert_eq!(object(&h).forms.len(), 1, "{}", status(&h));
+    assert_eq!(at(&h), before, "the plan keeps its frame as the object shrinks");
     view(&mut h, Some(Which::Elevation(Side::Front)));
     view(&mut h, Some(Which::Plan));
     assert_eq!(at(&h), before, "and keeps it after another view was shown");
     ed(&mut h).zoom_to_fit();
     h.run();
     h.run();
-    assert_ne!(at(&h), before, "Zoom to Fit fits it to the family as it is now");
+    assert_ne!(at(&h), before, "Zoom to Fit fits it to the object as it is now");
 }
 
-/// A family grown past the frame while nothing is dragged (here far box B brought back by Undo, as a file reloaded or a form
-/// sketched far off in a family that began empty would) is fitted again, so what it takes up is in sight.
+/// An object grown past the frame while nothing is dragged (here far box B brought back by Undo, as a file reloaded or a form
+/// sketched far off in an object that began empty would) is fitted again, so what it takes up is in sight.
 #[test]
-fn a_family_grown_past_the_frame_is_fitted_again() {
+fn an_object_grown_past_the_frame_is_fitted_again() {
     let mut h = far_b();
     pick(&mut h, &[Picked::Form(1)]);
     assert!(h.state_mut().object_find_action("Delete"));
@@ -765,6 +765,6 @@ fn a_family_grown_past_the_frame_is_fitted_again() {
     h.state_mut().object_undo();
     h.run();
     h.run();
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     assert!(pane.contains(b(&h)), "B back, the view takes it in: {:?} in {pane:?}", b(&h));
 }

@@ -1,4 +1,4 @@
-//! {3D} with no window: the family staged part by part, what Preview Visibility and a void selected and Temporary Hide/Isolate change in it,
+//! {3D} with no window: the object staged part by part, what Preview Visibility and a void selected and Temporary Hide/Isolate change in it,
 //! the marks laid over it, and the document's looks. The thread's job is run here in one go (it is only handed a request).
 
 use openarchistudio_core::engine::Session;
@@ -60,17 +60,17 @@ fn each_solid_form_is_a_part_of_its_own_and_a_void_only_while_it_is_selected() {
         assert!(s.id_of(p).is_some_and(|id| s.model.elements.get(id).is_some()), "{p:?} stands as an element of the scratch model");
     }
     assert!(s.model.default_3d().is_some(), "the view {{3D}} is looked at through is in the model");
-    let void = void_of(&select(&[Picked::Form(2)]), doc.object_definition().expect("a family"));
+    let void = void_of(&select(&[Picked::Form(2)]), doc.object_definition().expect("an object"));
     assert_eq!(void, Some(2));
-    assert_eq!(void_of(&select(&[Picked::Form(0)]), doc.object_definition().expect("a family")), None);
+    assert_eq!(void_of(&select(&[Picked::Form(0)]), doc.object_definition().expect("an object")), None);
     assert_eq!(
-        void_of(&select(&[Picked::Form(2), Picked::Form(0)]), doc.object_definition().expect("a family")),
+        void_of(&select(&[Picked::Form(2), Picked::Form(0)]), doc.object_definition().expect("an object")),
         None,
         "one thing selected alone"
     );
     let s = staged(&doc, "A", Display::default(), void);
     assert_eq!(parts(&s), [Part::Form(0), Part::Form(1), Part::Form(2)]);
-    let own = s.model.objects.get("Cabinet (part 3)").expect("the void's family");
+    let own = s.model.objects.get("Cabinet (part 3)").expect("the void's object");
     assert!(!own.forms[2].void && own.forms[2].material == "(selected void)", "seen through, as a solid in a see-through material");
     assert_eq!(s.model.materials.get("(selected void)").map(|m| m.transparency), Some(55));
 }
@@ -80,7 +80,7 @@ fn a_form_the_type_hides_is_drawn_ghosted_unless_preview_visibility_is_on() {
     let doc = cabinet();
     let ghosted = staged(&doc, "B", Display::default(), None);
     assert_eq!(parts(&ghosted), [Part::Form(0), Part::Form(1)], "the form type B hides is still a part, so it can be picked");
-    let own = ghosted.model.objects.get("Cabinet (part 2)").expect("its family");
+    let own = ghosted.model.objects.get("Cabinet (part 2)").expect("its object");
     assert_eq!(own.forms[1].material, GHOST);
     assert!(ghosted.model.materials.contains_key(GHOST), "the ghost's material is the scratch project's own");
     let as_placed = staged(&doc, "B", Display { preview: true, ..Display::default() }, None);
@@ -91,31 +91,31 @@ fn a_form_the_type_hides_is_drawn_ghosted_unless_preview_visibility_is_on() {
 #[test]
 fn temporary_hide_leaves_a_part_out_and_isolate_leaves_the_others_out() {
     let doc = cabinet();
-    let family = doc.object_definition().expect("a family").clone();
+    let object = doc.object_definition().expect("an object").clone();
     let mut display = Display::default();
     assert!(!display.temp.hides());
     assert_eq!(
-        display.temp.apply(Asked::Hide { category: false }, &family, &Selection::default()),
+        display.temp.apply(Asked::Hide { category: false }, &object, &Selection::default()),
         Err("select what to hide or isolate first")
     );
-    display.temp.apply(Asked::Hide { category: false }, &family, &select(&[Picked::Form(0)])).expect("hidden");
-    assert!(display.temp.hides() && display.temp.form(&family, 0) && !display.temp.form(&family, 1));
+    display.temp.apply(Asked::Hide { category: false }, &object, &select(&[Picked::Form(0)])).expect("hidden");
+    assert!(display.temp.hides() && display.temp.form(&object, 0) && !display.temp.form(&object, 1));
     assert_eq!(parts(&staged(&doc, "A", display.clone(), None)), [Part::Form(1)], "HH on the first form");
-    display.temp.apply(Asked::Reset, &family, &Selection::default()).expect("reset");
+    display.temp.apply(Asked::Reset, &object, &Selection::default()).expect("reset");
     assert!(!display.temp.hides());
-    display.temp.apply(Asked::Isolate { category: false }, &family, &select(&[Picked::Form(1)])).expect("isolated");
+    display.temp.apply(Asked::Isolate { category: false }, &object, &select(&[Picked::Form(1)])).expect("isolated");
     assert_eq!(parts(&staged(&doc, "A", display.clone(), None)), [Part::Form(1)], "HI on the second form: it alone");
-    display.temp.apply(Asked::Reset, &family, &Selection::default()).expect("reset");
-    display.temp.apply(Asked::Hide { category: true }, &family, &select(&[Picked::Form(0)])).expect("hidden");
+    display.temp.apply(Asked::Reset, &object, &Selection::default()).expect("reset");
+    display.temp.apply(Asked::Hide { category: true }, &object, &select(&[Picked::Form(0)])).expect("hidden");
     assert!(parts(&staged(&doc, "A", display.clone(), None)).is_empty(), "forms are the category: HC takes every form");
-    display.temp.apply(Asked::Reset, &family, &Selection::default()).expect("reset");
+    display.temp.apply(Asked::Reset, &object, &Selection::default()).expect("reset");
     assert_eq!(parts(&staged(&doc, "A", display, None)).len(), 2, "HR: as it was");
 }
 
 #[test]
 fn a_doors_wall_is_a_category_of_its_own() {
     let doc = door();
-    let family = doc.object_definition().expect("a family").clone();
+    let object = doc.object_definition().expect("an object").clone();
     let wall_hidden = |s: &Staged3| {
         let view = s.model.default_3d().expect("the view");
         graphics_of(&s.model, view).is_some_and(|g| g.categories.get("wall").is_some_and(|o| o.hidden))
@@ -125,13 +125,13 @@ fn a_doors_wall_is_a_category_of_its_own() {
     assert!(!wall_hidden(&seen) && seen.model.elements.values().any(|e| matches!(e, Element::Wall(_))), "the wall is there");
     // IC on a form: the forms stay, the wall goes.
     let mut display = Display::default();
-    display.temp.apply(Asked::Isolate { category: true }, &family, &select(&[Picked::Form(0)])).expect("isolated");
+    display.temp.apply(Asked::Isolate { category: true }, &object, &select(&[Picked::Form(0)])).expect("isolated");
     let forms = staged(&doc, "900", display, None);
     assert_eq!(forms.part.len(), 3);
     assert!(wall_hidden(&forms), "Isolate Category hides the wall");
     // HC on a form: every form goes, the wall stays.
     let mut display = Display::default();
-    display.temp.apply(Asked::Hide { category: true }, &family, &select(&[Picked::Form(0)])).expect("hidden");
+    display.temp.apply(Asked::Hide { category: true }, &object, &select(&[Picked::Form(0)])).expect("hidden");
     let walls = staged(&doc, "900", display, None);
     assert!(walls.part.is_empty() && !wall_hidden(&walls), "Hide Category leaves the wall");
 }
@@ -159,13 +159,13 @@ fn what_is_selected_is_lit_by_its_parts_element_and_the_pointer_tints_the_part_i
 }
 
 #[test]
-fn a_reference_plane_selected_is_a_patch_laid_on_it_round_what_the_family_takes_up() {
+fn a_reference_plane_selected_is_a_patch_laid_on_it_round_what_the_object_takes_up() {
     let doc = door();
     let s = staged(&doc, "900", Display::default(), None);
     let marks =
         datums(&s, &select(&[Picked::Plane(CENTER_FRONT_BACK), Picked::Form(0), Picked::Plane(openarchistudio_core::ids::Guid::new())]));
-    let [Mark::Patch(corners)] = marks.as_slice() else { panic!("one patch for the one plane the family has: {marks:?}") };
-    // Center (Front/Back) is the family's xz plane: every corner stands on y = 0, and the four are the corners of a rectangle.
+    let [Mark::Patch(corners)] = marks.as_slice() else { panic!("one patch for the one plane the object has: {marks:?}") };
+    // Center (Front/Back) is the object's xz plane: every corner stands on y = 0, and the four are the corners of a rectangle.
     assert!(corners.iter().all(|c| c[1].abs() < 1e-6 && c.iter().all(|v| v.is_finite())), "{corners:?}");
     let (xs, zs): (Vec<f64>, Vec<f64>) = corners.iter().map(|c| (c[0], c[2])).unzip();
     let (lo, hi) = s.extents;
@@ -176,18 +176,18 @@ fn a_reference_plane_selected_is_a_patch_laid_on_it_round_what_the_family_takes_
     assert!(zs.iter().any(|z| *z <= lo[2] - MARGIN + 1e-6) && zs.iter().any(|z| *z >= hi[2] + MARGIN - 1e-6), "and the height: {zs:?}");
     assert!(
         datums(&s, &select(&[Picked::Line(openarchistudio_core::ids::Guid::new())])).is_empty(),
-        "a line the family does not have has no strip"
+        "a line the object does not have has no strip"
     );
 }
 
 #[test]
 fn the_insertion_point_is_where_the_planes_that_define_the_origin_cross() {
-    assert_eq!(origin(door().object_definition().expect("a family")), Some([0.0; 3]));
-    assert_eq!(origin(cabinet().object_definition().expect("a family")), Some([0.0; 3]));
+    assert_eq!(origin(door().object_definition().expect("an object")), Some([0.0; 3]));
+    assert_eq!(origin(cabinet().object_definition().expect("an object")), Some([0.0; 3]));
 }
 
 #[test]
-fn the_same_ask_is_not_made_twice_and_a_cancelled_job_and_a_missing_family_say_why() {
+fn the_same_ask_is_not_made_twice_and_a_cancelled_job_and_a_missing_object_say_why() {
     let doc = cabinet();
     let asked = request(&doc, "A", Display::default(), None);
     assert!(asked.same(&request(&doc, "A", Display::default(), None)));
@@ -205,7 +205,7 @@ fn the_same_ask_is_not_made_twice_and_a_cancelled_job_and_a_missing_family_say_w
 }
 
 #[test]
-fn every_kind_of_family_is_staged() {
+fn every_kind_of_object_is_staged() {
     let base = Session::new();
     for category in crate::object::category::CATEGORIES {
         let doc = ObjectDoc::blank(DocId(1), &base.model, category, "Object 1").expect("a document");

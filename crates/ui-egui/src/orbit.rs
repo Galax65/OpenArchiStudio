@@ -548,7 +548,7 @@ pub struct Orbit {
     /// The view and the camera its model held when the picture on screen was built from it or written back as: a difference
     /// means the camera changed elsewhere (dragged on a plan, a command, undo), so the picture stands from the model anew.
     pub(crate) built: Option<(Id, ViewCamera, Option<f64>)>,
-    /// The 3D view it shows (none: the default `{3D}`, as a family's view does): what it hides, its filters and template,
+    /// The 3D view it shows (none: the default `{3D}`, as an object's view does): what it hides, its filters and template,
     /// its section box. Set by [`Orbit::show_view`].
     pub(crate) view: Option<Id>,
     /// Each room's solid as the model shown last has it: its outline, bottom and top. Found once for each model.
@@ -579,13 +579,13 @@ pub struct Orbit {
     /// Move's or Copy's base point, as clicked in the 3D view: where a move on a plane facing the camera goes up from.
     base3: Option<P3>,
     /// The picture's size the camera was fitted to, while nothing has moved it since: a view that fits itself again as it is
-    /// resized (a family's {3D}) looks at it.
+    /// resized (an object's {3D}) looks at it.
     pub(crate) fitted: Option<(u32, u32)>,
     /// Which view this is to the card, which keeps one mesh of another view's beside its own (`Gpu::hold_for`).
     slot: u64,
     /// What its processor picture's texture is called.
     pub(crate) name: &'static str,
-    /// Whether a drag with the primary button orbits (a hand without a middle button), where it has nothing else to do: the family
+    /// Whether a drag with the primary button orbits (a hand without a middle button), where it has nothing else to do: the object
     /// views', which have no selection box to give it. The project's 3D view's primary button boxes, and never moves the camera.
     pub(crate) hand_orbits: bool,
     /// The user's orbit key (Settings > Graphics): held with the primary button it orbits this view, for a hand with no middle
@@ -957,7 +957,7 @@ impl Orbit {
 }
 
 impl Orbit {
-    /// A family's view, whose processor picture's texture is called `name`, and whose primary button orbits ([`hand_orbits`](Self::hand_orbits)).
+    /// An object's view, whose processor picture's texture is called `name`, and whose primary button orbits ([`hand_orbits`](Self::hand_orbits)).
     pub(crate) fn named(name: &'static str) -> Orbit {
         Orbit { name, hand_orbits: true, ..Orbit::default() }
     }
@@ -1816,9 +1816,9 @@ impl BimApp {
         }
     }
 
-    /// Where point `p` of the family open shows on screen, in its {3D} as last shown (its axes are the scratch model's).
+    /// Where point `p` of the object open shows on screen, in its {3D} as last shown (its axes are the scratch model's).
     pub fn object_screen3(&self, p: P3) -> Option<Pos2> {
-        let o = &self.active_family()?.orbit;
+        let o = &self.active_object()?.orbit;
         o.camera.map(|c| on_screen(&c, o.rect, o.ppp, p))
     }
 
@@ -1868,8 +1868,8 @@ impl BimApp {
                         text: t("Annotation symbols go on a sheet or a flat view: open one from the Project Browser.").into(),
                         error: true,
                     };
-                } else if let Some((family, ty)) = self.placing() {
-                    let p = json!({"object": family, "variant": ty, "at": [at.0, at.1], "level": plane.level, "offset": plane.offset,
+                } else if let Some((object, ty)) = self.placing() {
+                    let p = json!({"object": object, "variant": ty, "at": [at.0, at.1], "level": plane.level, "offset": plane.offset,
                                    "angle": self.component_angle});
                     self.place_component(p, plane.z);
                 }
@@ -2072,7 +2072,7 @@ impl BimApp {
             (Tool::Run(_, start), _) => start.iter().copied().collect(),
             _ => Vec::new(),
         };
-        // Place on Face: the Component tool placing a work plane-based family on the face clicked.
+        // Place on Face: the Component tool placing a work plane-based object on the face clicked.
         let placing_on_face = matches!(self.tool, Tool::Component) && self.place_on_face && self.placing_on_work_plane();
         // Site's points the view shows, and which is selected: read before the view's state is borrowed.
         let shown_points = self.points_in_3d();

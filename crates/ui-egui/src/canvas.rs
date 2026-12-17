@@ -45,7 +45,7 @@ const SCALE: (f64, f64) = (1e-6, 50.0);
 // ponytail: one number for every hand; make it a setting if it needs tuning.
 const QUICK: f64 = 0.2;
 /// How far a box may be dragged, px each way, and still be the click where it began, however long the press: a slow click
-/// or a shaky one, which egui calls a drag once it is held past its click's time. Sketch mode's box and a family's (FE-20).
+/// or a shaky one, which egui calls a drag once it is held past its click's time. Sketch mode's box and an object's (FE-20).
 pub(crate) const STILL: f32 = 6.0;
 
 /// A level's view: px per mm and the model point at the canvas centre.
@@ -3994,16 +3994,16 @@ impl BimApp {
         }
     }
 
-    /// The parameters a click puts down for `cat`, with the type (and a door's or window's family) picked for the tool.
+    /// The parameters a click puts down for `cat`, with the type (and a door's or window's object) picked for the tool.
     pub(crate) fn typed(&self, cat: &str, mut p: Value) -> Value {
         if matches!(cat, "door" | "window") {
-            // Of a family, by default the project's usual door or window of one; else one of the project's own types.
-            let (family, ty) = self.opening_pick(cat);
-            if let Some(f) = &family {
+            // Of an object, by default the project's usual door or window of one; else one of the project's own types.
+            let (object, ty) = self.opening_pick(cat);
+            if let Some(f) = &object {
                 p["object"] = json!(f);
             }
             if let Some(t) = ty {
-                p[if family.is_some() { "variant" } else { "type" }] = json!(t);
+                p[if object.is_some() { "variant" } else { "type" }] = json!(t);
             }
             self.object_defaults(cat, &mut p);
         } else if let Some(t) = self.types.get(cat) {
@@ -4024,7 +4024,7 @@ impl BimApp {
             if let Some(w) = m.wall(o.host) {
                 let side = Axis::of(w).project(cursor).1 < walls::centre(m, w);
                 if door {
-                    if m.door_flips(o.family.as_deref(), &o.type_name).hand {
+                    if m.door_flips(o.object.as_deref(), &o.type_name).hand {
                         params["flip_hand"] = json!(self.door_flip_hand);
                         params["flip_facing"] = json!(side);
                     }
@@ -4493,11 +4493,11 @@ impl BimApp {
             Tool::Component | Tool::Fixture(_) => {
                 if self.adaptive_count().is_some() {
                     self.adaptive_click(m, level, v, at);
-                } else if let Some((family, ty)) = self.placing_annotation() {
+                } else if let Some((object, ty)) = self.placing_annotation() {
                     let at = self.snap_point(m, level, v, at, &[], false);
                     if let Some(made) = self.run(
                         "annotation",
-                        json!({"object": family, "variant": ty, "view": key, "at": point(at), "angle": self.component_angle}),
+                        json!({"object": object, "variant": ty, "view": key, "at": point(at), "angle": self.component_angle}),
                     ) {
                         // It is placed: show it selected, as a component placed is, and leave the tool.
                         if let Some(id) = made["id"].as_u64() {
@@ -4505,10 +4505,10 @@ impl BimApp {
                         }
                         self.set_tool(Tool::Modify);
                     }
-                } else if let Some((family, ty)) = self.placing() {
+                } else if let Some((object, ty)) = self.placing() {
                     let at = self.snap_point(m, level, v, at, &[], false);
-                    let c = self.object_at(m, family, ty, level, at);
-                    let mut params = json!({"object": c.family, "variant": c.type_name, "at": point(c.at),
+                    let c = self.object_at(m, object, ty, level, at);
+                    let mut params = json!({"object": c.object, "variant": c.type_name, "at": point(c.at),
                         "level":level, "angle": c.angle, "mirrored":c.mirrored});
                     if self.tool == Tool::Component
                         && let Some(z) = self.ac.objects.offset
@@ -7371,10 +7371,10 @@ impl BimApp {
             Tool::Component | Tool::Fixture(_) => {
                 // An adaptive instance shows only the points clicked for it (`adaptive_overlay`), until its last places it.
                 if self.adaptive_count().is_none()
-                    && let Some((family, type_name)) = self.placing()
+                    && let Some((object, type_name)) = self.placing()
                 {
                     let at = self.found(sc, q, &[], false);
-                    let c = self.object_at(m, family, type_name, level, at);
+                    let c = self.object_at(m, object, type_name, level, at);
                     let e = Element::Component(c);
                     sketched(&e);
                     for (_, at, text, _) in standing_dimensions(p, m, v, &e) {
@@ -7891,7 +7891,7 @@ pub(crate) fn snap_name(m: &Model, f: &Found) -> String {
 }
 
 /// A snap's marker at `at` on screen, by what it snapped to (`kind`), its guide dashed from `from` (the point it runs from,
-/// on screen) on past it, and `name` beside it: the plan's and a family's sketch's alike. `lock` says what holds a free
+/// on screen) on past it, and `name` beside it: the plan's and an object's sketch's alike. `lock` says what holds a free
 /// point, which changes its marker; `look` is the frame's ink, refined or classic as Manage > Snaps chose.
 pub(crate) fn snap_mark(p: &Painter, at: Pos2, from: Option<Pos2>, kind: Kind, lock: Lock, look: GuideLook, name: String) {
     let (ink, hair) = (look.ink, look.hair);

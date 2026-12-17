@@ -52,10 +52,10 @@ fn the_search_keeps_the_tree_to_what_matches_as_it_is_typed() {
 fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     let mut h = app(BOX);
     assert!(h.query_by_label("Stories").is_some(), "everything, at first");
-    press(&mut h, "List Families");
+    press(&mut h, "List Objects");
     assert_eq!(h.state().browser_tab, crate::browser::Tab::Objects);
     assert!(h.query_by_label("Stories").is_none() && h.query_by_label("Schedules/Quantities (all)").is_none());
-    // The family is at the top, its group's title gone, and its types under it.
+    // The object is at the top, its group's title gone, and its types under it.
     h.get_by_label("Table").click_accesskit();
     h.run();
     h.get_by_label("2000 x 1000").click_accesskit();
@@ -79,9 +79,9 @@ fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
 }
 
 #[test]
-fn the_families_list_curtain_panels_and_mullions_under_their_system_families() {
+fn the_objects_list_curtain_panels_and_mullions_under_their_system_objects() {
     let mut h = app(BOX);
-    press(&mut h, "List Families");
+    press(&mut h, "List Objects");
     for label in ["Curtain Panels", "Generic Panel", "Spandrel"] {
         h.get_by_label(label).click_accesskit();
         h.run();
@@ -266,10 +266,10 @@ fn a_ctrl_click_picks_a_second_view_without_opening_it() {
 }
 
 #[test]
-fn the_families_categories_are_listed_alphabetically_by_their_names() {
+fn the_objects_categories_are_listed_alphabetically_by_their_names() {
     use egui_kittest::kittest::NodeT;
     let mut h = app(&format!("{BOX}\nfloor {{\"boundary\": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]]}}\ndoor {{\"at\": [2000, 0]}}"));
-    press(&mut h, "List Families");
+    press(&mut h, "List Objects");
     let find = h.get_by_label(FIND).rect();
     // The categories' headers (buttons) under the search field, top to bottom; some nodes have no bounds at all.
     let mut headers: Vec<(f32, String)> = h
@@ -281,8 +281,8 @@ fn the_families_categories_are_listed_alphabetically_by_their_names() {
         .collect();
     headers.sort_by(|a, b| a.0.total_cmp(&b.0));
     let names: Vec<String> = headers.into_iter().map(|(_, l)| l).collect();
-    // The system's categories come first, then the component families, each group by the name shown, case aside; the
-    // Properties palette's buttons share the column, so look at the names the families list is known to hold.
+    // The system's categories come first, then the component objects, each group by the name shown, case aside; the
+    // Properties palette's buttons share the column, so look at the names the objects list is known to hold.
     let system = ["Beams", "Ceilings", "Columns", "Doors", "Floors", "Roofs", "Stairs", "Walls"];
     let shown: Vec<&str> = names.iter().map(String::as_str).filter(|n| system.contains(n)).collect();
     assert_eq!(shown, system, "{names:?}");

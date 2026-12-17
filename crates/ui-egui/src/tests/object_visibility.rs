@@ -1,4 +1,4 @@
-//! F8: Family Element Visibility Settings in the family document (from a form's contextual tab and from its Properties'
+//! F8: Object Element Visibility Settings in the object document (from a form's contextual tab and from its Properties'
 //! Visibility/Graphics Overrides Edit…), a form its settings hide in a view drawn halftone there, the document's Detail
 //! Level, and the project's views' Detail Level changing what a placed door draws, in a plan and in the 3D view.
 use super::object_views::{around, darkest, editor, open, select_form, view};
@@ -27,7 +27,7 @@ pub(super) fn door(leaf: &str) -> String {
 
 /// The draft's leaf (form 4) settings.
 fn leaf(h: &Harness<BimApp>) -> Option<Visibility> {
-    editor(h).draft_family().ok().and_then(|f| f.forms.get(3).and_then(|x| x.visibility))
+    editor(h).draft_object().ok().and_then(|f| f.forms.get(3).and_then(|x| x.visibility))
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn visibility_settings_from_the_contextual_tab_and_from_properties_set_the_forms
     assert_eq!(leaf(&h), Some(Visibility { plan: false, coarse: false, ..Default::default() }), "a step of the history");
 }
 
-/// Ctrl+Z in the family document.
+/// Ctrl+Z in the object document.
 fn shortcut_undo(h: &mut Harness<BimApp>) {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run();
@@ -164,7 +164,7 @@ fn the_view_control_bars_detail_level_changes_what_a_placed_door_draws_in_plan_a
     assert_eq!(look.forms().detail, openarchistudio_core::graphics::Detail::Coarse, "what the 3D view draws the leaf by");
 }
 
-/// What the dialog and the door family's plan look like, in the three looks, when `OPENARCHISTUDIO_F8_DUMP` names a folder.
+/// What the dialog and the door object's plan look like, in the three looks, when `OPENARCHISTUDIO_F8_DUMP` names a folder.
 #[test]
 fn visibility_settings_in_three_looks() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_F8_DUMP") else { return };
@@ -174,10 +174,10 @@ fn visibility_settings_in_three_looks() {
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
         h.set_size(vec2(1600., 1000.));
-        h.state_mut().edit_family("Test Door");
+        h.state_mut().edit_object("Test Door");
         h.run();
         view(&mut h, Some(Which::Plan));
-        h.render().unwrap().save(std::path::Path::new(&folder).join(format!("f8-family-plan-{name}.png"))).unwrap();
+        h.render().unwrap().save(std::path::Path::new(&folder).join(format!("f8-object-plan-{name}.png"))).unwrap();
         select_form(&mut h, 4);
         press(&mut h, "Visibility Settings");
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("f8-dialog-{name}.png"))).unwrap();

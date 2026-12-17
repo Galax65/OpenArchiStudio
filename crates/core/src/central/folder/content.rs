@@ -291,7 +291,7 @@ mod tests {
         let (root, share) = share();
         let item = json!({"data": [1, 2, 3]});
         let original = delta(
-            json!({"images":{"i":item},"pdfs":{"p":item},"clouds":{"c":item},"cads":{"d":item},"families":{"f":item}}),
+            json!({"images":{"i":item},"pdfs":{"p":item},"clouds":{"c":item},"cads":{"d":item},"objects":{"f":item}}),
             json!({"missing-link.arch":null,"linked.arch":"{\"name\":\"A linked model\"}"}),
         );
         let mut packed = original.clone();
@@ -302,6 +302,7 @@ mod tests {
         assert_eq!(fs::read_dir(root.path().join("files")).unwrap().count(), 2);
         if let Delta::Settings { entries, links, .. } = &packed {
             assert!(entries["images"]["i"]["content"].as_str().unwrap().starts_with("files/"));
+            assert_eq!(entries["objects"]["f"]["content"], entries["images"]["i"]["content"]);
             assert!(links["linked.arch"].as_deref().unwrap().starts_with("files/"));
             assert_eq!(links["missing-link.arch"], None);
         } else {

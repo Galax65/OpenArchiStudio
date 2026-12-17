@@ -1,31 +1,31 @@
-//! Nested families (T6a): families loaded into a family, and their instances placed in it, as Revit's Insert > Load Family and
-//! Component do inside the Object Editor. A host carries each nested family's whole definition (`ObjectPart`), so a family
+//! Nested objects (T6a): objects loaded into an object, and their instances placed in it, as Revit's Insert > Load Object and
+//! Component do inside the Object Editor. A host carries each nested object's whole definition (`ObjectPart`), so an object
 //! file holds what it nests; an instance (`PartPlacement`) places one of its types on a plane of the host, at a point of that
 //! plane, an offset along its normal and a turn about it, its parameters set by numbers or formulas over the host's (Revit's
-//! "=", Associate Family Parameter). The host's pieces and marks take the instances' own, so everything that reads
+//! "=", Associate Object Parameter). The host's pieces and marks take the instances' own, so everything that reads
 //! [`ObjectDefinition::pieces_at`] (plans, sections, the 3D view, IFC, `render`) shows them.
 //!
-//! A nested family's own `shared` option makes it shared: loading the host into a project (or into another family) loads its
-//! shared nested families there too, asking about the ones the target has defined otherwise ("Shared Family Already Loaded"),
-//! and one definition of a shared family is kept across the target. The instances are built into the host either way: a
+//! A nested object's own `shared` option makes it shared: loading the host into a project (or into another object) loads its
+//! shared nested objects there too, asking about the ones the target has defined otherwise ("Shared Object Already Loaded"),
+//! and one definition of a shared object is kept across the target. The instances are built into the host either way: a
 //! shared instance as an element of its own in the project (scheduled, tagged, selected apart) is T6b's.
 use super::*;
 use crate::ids::{Guid, Id};
 use crate::view3d::{dot, sub};
 
-/// How many levels of nested families a project's family may hold under it.
+/// How many levels of nested objects a project's object may hold under it.
 pub const MAX_NESTING: usize = 5;
-/// How many families one family may nest.
+/// How many objects one object may nest.
 pub const MAX_NESTED: usize = 32;
-/// How many nested instances one family may place.
+/// How many nested instances one object may place.
 pub const MAX_NESTED_INSTANCES: usize = 256;
-/// How many nested definitions one family's tree may hold, at every depth.
+/// How many nested definitions one object's tree may hold, at every depth.
 pub const MAX_NESTED_TOTAL: usize = 128;
-/// How many nested instances one build of a family may build, at every depth: what a hostile tree (a thousand instances of a
+/// How many nested instances one build of an object may build, at every depth: what a hostile tree (a thousand instances of a
 /// thousand instances) is stopped by.
 pub const MAX_NESTED_BUILDS: usize = 2048;
 
-/// A family loaded into another: its name there and its whole definition, carried inside the host.
+/// An object loaded into another: its name there and its whole definition, carried inside the host.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectPart {
@@ -34,13 +34,13 @@ pub struct ObjectPart {
     #[serde(default, skip_serializing_if = "Guid::is_nil")]
     pub guid: Guid,
     pub name: String,
-    #[serde(alias = "object")]
-    pub family: ObjectDefinition,
+    #[serde(alias = "family")]
+    pub object: ObjectDefinition,
 }
 
-/// An instance of a nested family placed in its host: a type of `family`, on the host's plane `host` (Ref. Level when none) at
+/// An instance of a nested object placed in its host: a type of `object`, on the host's plane `host` (Ref. Level when none) at
 /// `at` in that plane's axes, `offset` along its normal and turned `angle` degrees about it; `visible` whether it is there.
-/// `params` sets the nested family's parameters: a number, or a formula over the host's parameters (`Width / 2`); a material,
+/// `params` sets the nested object's parameters: a number, or a formula over the host's parameters (`Width / 2`); a material,
 /// a text or a URL parameter names a host parameter of its kind, or holds the material's name or the words.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,10 +49,9 @@ pub struct PartPlacement {
     pub id: Id,
     #[serde(default, skip_serializing_if = "Guid::is_nil")]
     pub guid: Guid,
-    #[serde(alias = "object")]
-    pub family: String,
-    #[serde(rename = "type")]
-    #[serde(alias = "variant")]
+    #[serde(alias = "family")]
+    pub object: String,
+    #[serde(rename = "variant", alias = "type")]
     pub type_name: String,
     #[serde(default)]
     pub host: PlaneRef,
@@ -65,28 +64,28 @@ pub struct PartPlacement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<Expr>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(alias = "values")]
+    #[serde(rename = "values", alias = "params")]
     pub params: BTreeMap<String, Expr>,
-    /// Its Visibility Settings (F8), over those of each of its family's forms and symbols.
+    /// Its Visibility Settings (F8), over those of each of its object's forms and symbols.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<super::Visibility>,
 }
 
 impl PartPlacement {
-    /// Every formula of its own place: `at`, `offset`, `angle` and `visible` (its parameters' are [`Family::instance_exprs`]').
+    /// Every formula of its own place: `at`, `offset`, `angle` and `visible` (its parameters' are [`ObjectDefinition::instance_exprs`]').
     pub fn place_exprs(&self) -> impl Iterator<Item = &Expr> {
         self.at.iter().chain([&self.offset, &self.angle]).chain(&self.visible)
     }
 }
 
-/// Which version of a shared nested family a target keeps when the family loaded has it otherwise.
+/// Which version of a shared nested object a target keeps when the object loaded has it otherwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Keep {
-    /// The target's own, as it is: the family loaded takes it.
+    /// The target's own, as it is: the object loaded takes it.
     #[default]
     Project,
-    /// The one in the family loaded, overwriting the target's.
+    /// The one in the object loaded, overwriting the target's.
     Object,
 }
 
@@ -131,21 +130,21 @@ impl Placed {
     }
 }
 
-/// A nested instance worked out: its family, that family's values, and where it stands.
+/// A nested instance worked out: its object, that object's values, and where it stands.
 type Instanced<'a> = (&'a ObjectDefinition, BTreeMap<String, Val>, Placed);
 
-/// The nested family named `name` in `list`.
+/// The nested object named `name` in `list`.
 pub fn find<'a>(list: &'a [ObjectPart], name: &str) -> Option<&'a ObjectPart> {
     list.iter().find(|n| n.name == name)
 }
 
 impl ObjectDefinition {
-    /// The family it nests under `name`.
-    pub fn nested_family(&self, name: &str) -> Option<&ObjectPart> {
+    /// The object it nests under `name`.
+    pub fn nested_object(&self, name: &str) -> Option<&ObjectPart> {
         find(&self.nested, name)
     }
 
-    /// Instance `inst`'s parameter values worked out over the host's `values`: the nested family's parameter, its kind, and
+    /// Instance `inst`'s parameter values worked out over the host's `values`: the nested object's parameter, its kind, and
     /// what it comes to. A text-like parameter takes a host parameter's words where it names one, else its own.
     fn instance_seeds(
         &self,
@@ -160,7 +159,7 @@ impl ObjectDefinition {
                 .parameters
                 .iter()
                 .find(|p| p.name == *name)
-                .ok_or_else(|| format!("`{name}` isn't a parameter of nested family `{}`", inst.family))?;
+                .ok_or_else(|| format!("`{name}` isn't a parameter of nested object `{}`", inst.object))?;
             let v = if p.kind.text() {
                 match e {
                     Expr::Formula(s) => match values.get(s.as_str()) {
@@ -178,7 +177,7 @@ impl ObjectDefinition {
         Ok(out)
     }
 
-    /// Nested instance `i`, worked out for the host's `values`: its family, that family's values for its type and its
+    /// Nested instance `i`, worked out for the host's `values`: its object, that object's values for its type and its
     /// parameters, and where it stands; none where `visible` says it isn't there.
     fn placed_instance(&self, i: usize, values: &BTreeMap<String, Val>) -> Result<Option<Instanced<'_>>, String> {
         let inst = &self.nested_instances[i];
@@ -188,25 +187,25 @@ impl ObjectDefinition {
         {
             return Ok(None);
         }
-        let nested = self.nested_family(&inst.family).ok_or_else(|| format!("it places `{}`, which it doesn't nest", inst.family))?;
-        let seeds = self.instance_seeds(inst, &nested.family, values)?;
+        let nested = self.nested_object(&inst.object).ok_or_else(|| format!("it places `{}`, which it doesn't nest", inst.object))?;
+        let seeds = self.instance_seeds(inst, &nested.object, values)?;
         let wall = match values.get(WALL) {
             Some(Val::Number(t)) => *t,
             _ => DEFAULT_WALL,
         };
         let own =
-            nested.family.values_seeded(&inst.type_name, &BTreeMap::new(), wall, &seeds).map_err(|e| format!("`{}`: {e}", inst.family))?;
+            nested.object.values_seeded(&inst.type_name, &BTreeMap::new(), wall, &seeds).map_err(|e| format!("`{}`: {e}", inst.object))?;
         let frame = self.frame(&inst.host).map_err(|e| format!("its host: {e}"))?;
         let (x_at, y_at) = (number(&inst.at[0], values, &mut read)?, number(&inst.at[1], values, &mut read)?);
         let offset = number(&inst.offset, values, &mut read)?;
         let angle = number(&inst.angle, values, &mut read)?;
         let (s, c) = angle.to_radians().sin_cos();
         let (x, y, z) = (add(mul(frame.x, c), mul(frame.y, s)), add(mul(frame.x, -s), mul(frame.y, c)), frame.z);
-        // Its family stands by its origin at the point it is placed at (O1), as a component does.
+        // Its object stands by its origin at the point it is placed at (O1), as a component does.
         let origin =
-            crate::hosting::Placement::by_origin(frame.point(P2(x_at, y_at), offset), [x, y, z], false, nested.family.origin()).origin;
+            crate::hosting::Placement::by_origin(frame.point(P2(x_at, y_at), offset), [x, y, z], false, nested.object.origin()).origin;
         let placed = Placed { origin, x, y, z };
-        Ok(Some((&nested.family, own, placed)))
+        Ok(Some((&nested.object, own, placed)))
     }
 
     /// Its nested instances' pieces, sized by `values` (the host's), where each stands in it.
@@ -282,12 +281,12 @@ impl ObjectDefinition {
         Ok(out)
     }
 
-    /// Whether it nests a family named `name`, at any depth.
+    /// Whether it nests an object named `name`, at any depth.
     pub fn nests(&self, name: &str) -> bool {
-        self.nested.iter().any(|n| n.name == name || n.family.nests(name))
+        self.nested.iter().any(|n| n.name == name || n.object.nests(name))
     }
 
-    /// The shared families nested in it, each once (the first met), reached through shared ones only: a family that isn't
+    /// The shared objects nested in it, each once (the first met), reached through shared ones only: an object that isn't
     /// shared keeps what it nests to itself.
     pub fn shared_within(&self) -> Vec<(String, ObjectDefinition)> {
         let mut out: Vec<(String, ObjectDefinition)> = Vec::new();
@@ -298,20 +297,20 @@ impl ObjectDefinition {
             if seen > MAX_NESTED_TOTAL * 4 {
                 break;
             }
-            if !n.family.shared {
+            if !n.object.shared {
                 continue;
             }
             if !out.iter().any(|(name, _)| *name == n.name) {
-                out.push((n.name.clone(), n.family.clone()));
+                out.push((n.name.clone(), n.object.clone()));
             }
-            stack.extend(n.family.nested.iter().rev());
+            stack.extend(n.object.nested.iter().rev());
         }
         out
     }
 
-    /// Each shared family nested in it, at any depth, made one definition: the first copy met, going down its nested
-    /// families in their order (each family before what it nests: the one [`Family::shared_within`] reports), every other
-    /// copy rewritten to it, as Revit holds one definition of a shared family. Rewriting a copy may change a family that
+    /// Each shared object nested in it, at any depth, made one definition: the first copy met, going down its nested
+    /// objects in their order (each object before what it nests: the one [`ObjectDefinition::shared_within`] reports), every other
+    /// copy rewritten to it, as Revit holds one definition of a shared object. Rewriting a copy may change an object that
     /// nests it, so the walk is repeated until nothing changes, at most as deep as nesting goes. Whether anything changed.
     pub fn unify_shared(&mut self) -> bool {
         let mut work = self.clone();
@@ -339,7 +338,7 @@ impl ObjectDefinition {
         Ok(any)
     }
 
-    /// Every shared family nested in it named `name`, at any depth, made `definition`. A conflicting binding leaves it as it was.
+    /// Every shared object nested in it named `name`, at any depth, made `definition`. A conflicting binding leaves it as it was.
     pub fn replace_shared(&mut self, name: &str, definition: &ObjectDefinition) -> bool {
         let mut work = self.clone();
         if work.try_replace_shared(name, definition) == Ok(true) {
@@ -355,8 +354,8 @@ impl ObjectDefinition {
 
     /// Its parameters an instance's `params` name that hold words (a material, text, a URL): what is no formula there.
     pub fn instance_words<'a>(&self, inst: &'a PartPlacement) -> Vec<&'a str> {
-        let Some(n) = self.nested_family(&inst.family) else { return Vec::new() };
-        inst.params.keys().filter(|k| n.family.parameters.iter().any(|p| p.name == **k && p.kind.text())).map(String::as_str).collect()
+        let Some(n) = self.nested_object(&inst.object) else { return Vec::new() };
+        inst.params.keys().filter(|k| n.object.parameters.iter().any(|p| p.name == **k && p.kind.text())).map(String::as_str).collect()
     }
 
     /// Each formula instance `inst`'s parameters hold over the host's, but the words (a material, text, a URL), which name a
@@ -366,10 +365,10 @@ impl ObjectDefinition {
         inst.params.iter().filter(|(k, _)| !words.contains(&k.as_str())).map(|(k, e)| (k.as_str(), e)).collect()
     }
 
-    /// Whether its nested families and instances are sound, `chain` the names of the families it is nested in (its own
+    /// Whether its nested objects and instances are sound, `chain` the names of the objects it is nested in (its own
     /// first, where known) and `total` the definitions counted so far in the tree: names unique and none of the chain's (no
-    /// family is loaded into itself), within the caps, each definition sound in turn; each instance of a family it nests and
-    /// one of its types, on one of its planes, setting parameters that family has and may be set.
+    /// object is loaded into itself), within the caps, each definition sound in turn; each instance of an object it nests and
+    /// one of its types, on one of its planes, setting parameters that object has and may be set.
     pub(super) fn check_nested(
         &self,
         has_material: &dyn Fn(&str) -> bool,
@@ -377,49 +376,49 @@ impl ObjectDefinition {
         total: &mut usize,
     ) -> Result<(), String> {
         if self.nested.len() > MAX_NESTED {
-            return Err(format!("it nests more than {MAX_NESTED} families"));
+            return Err(format!("it nests more than {MAX_NESTED} objects"));
         }
         if self.nested_instances.len() > MAX_NESTED_INSTANCES {
             return Err(format!("it places more than {MAX_NESTED_INSTANCES} nested instances"));
         }
         if !self.nested.is_empty() && chain.len() > MAX_NESTING {
-            return Err(format!("its families are nested more than {MAX_NESTING} deep"));
+            return Err(format!("its objects are nested more than {MAX_NESTING} deep"));
         }
         for (i, n) in self.nested.iter().enumerate() {
-            let who = format!("nested family `{}`", n.name.chars().take(40).collect::<String>());
+            let who = format!("nested object `{}`", n.name.chars().take(40).collect::<String>());
             if n.name.trim().is_empty()
                 || n.name.trim() != n.name
                 || n.name.chars().count() > MAX_TEXT
                 || n.name.chars().any(char::is_control)
             {
-                return Err(format!("nested family {}: a name of 1 to {MAX_TEXT} characters on one line, no spaces round it", i + 1));
+                return Err(format!("nested object {}: a name of 1 to {MAX_TEXT} characters on one line, no spaces round it", i + 1));
             }
             if self.nested[..i].iter().any(|m| m.name == n.name) {
-                return Err(format!("{who}: two nested families have that name"));
+                return Err(format!("{who}: two nested objects have that name"));
             }
             if chain.contains(&n.name) {
-                return Err(format!("{who}: a family can't be loaded into itself, nor into a family it nests"));
+                return Err(format!("{who}: an object can't be loaded into itself, nor into an object it nests"));
             }
             *total += 1;
             if *total > MAX_NESTED_TOTAL {
-                return Err(format!("its tree holds more than {MAX_NESTED_TOTAL} nested families"));
+                return Err(format!("its tree holds more than {MAX_NESTED_TOTAL} nested objects"));
             }
             chain.push(n.name.clone());
-            let checked = n.family.check_in(has_material, chain, total);
+            let checked = n.object.check_in(has_material, chain, total);
             chain.pop();
             checked.map_err(|e| format!("{who}: {e}"))?;
         }
         let long = |e: &Expr| matches!(e, Expr::Formula(f) if f.chars().count() > MAX_FORMULA);
         for (i, inst) in self.nested_instances.iter().enumerate() {
             let who = format!("nested instance {}", i + 1);
-            let n = self.nested_family(&inst.family).ok_or_else(|| {
-                format!("{who}: it places `{}`, which the family doesn't nest", inst.family.chars().take(40).collect::<String>())
+            let n = self.nested_object(&inst.object).ok_or_else(|| {
+                format!("{who}: it places `{}`, which the object doesn't nest", inst.object.chars().take(40).collect::<String>())
             })?;
-            if !n.family.types.contains_key(&inst.type_name) {
-                let names: Vec<&str> = n.family.types.keys().map(String::as_str).collect();
+            if !n.object.types.contains_key(&inst.type_name) {
+                let names: Vec<&str> = n.object.types.keys().map(String::as_str).collect();
                 return Err(format!(
                     "{who}: `{}` has no type `{}` (it has {})",
-                    inst.family,
+                    inst.object,
                     inst.type_name.chars().take(40).collect::<String>(),
                     names.join(", ")
                 ));
@@ -429,17 +428,17 @@ impl ObjectDefinition {
                 return Err(format!("{who}: a formula of it is longer than {MAX_FORMULA} characters"));
             }
             for (name, e) in &inst.params {
-                let p = n.family.parameters.iter().find(|p| p.name == *name).ok_or_else(|| {
-                    format!("{who}: `{}` isn't a parameter of `{}`", name.chars().take(40).collect::<String>(), inst.family)
+                let p = n.object.parameters.iter().find(|p| p.name == *name).ok_or_else(|| {
+                    format!("{who}: `{}` isn't a parameter of `{}`", name.chars().take(40).collect::<String>(), inst.object)
                 })?;
                 if p.formula.is_some() {
-                    return Err(format!("{who}: `{name}` is worked out by a formula of `{}`: it can't be set from here", inst.family));
+                    return Err(format!("{who}: `{name}` is worked out by a formula of `{}`: it can't be set from here", inst.object));
                 }
                 if p.reporting {
                     return Err(format!("{who}: `{name}` is a reporting parameter: it reads a dimension and is set by none"));
                 }
                 if p.kind == Kind::ObjectVariant {
-                    return Err(format!("{who}: `{name}` is a family type: setting one from its host is T24's"));
+                    return Err(format!("{who}: `{name}` is an object type: setting one from its host is T24's"));
                 }
                 if p.kind.text() {
                     let Expr::Formula(s) = e else {
@@ -472,7 +471,7 @@ impl ObjectDefinition {
         Ok(())
     }
 
-    /// Its nested families and instances drawn on the plane or line `guid`: `nested instance 2`.
+    /// Its nested objects and instances drawn on the plane or line `guid`: `nested instance 2`.
     pub(super) fn nested_on(&self, guid: Guid) -> impl Iterator<Item = String> + '_ {
         self.nested_instances
             .iter()
@@ -486,14 +485,14 @@ impl ObjectDefinition {
 fn reload_bindings(instances: &mut [PartPlacement], name: &str, old: &ObjectDefinition, incoming: &ObjectDefinition) -> Result<(), String> {
     let names = super::reload::ReloadNames::between(old, incoming);
     if names.checks_values() {
-        for inst in instances.iter_mut().filter(|i| i.family == name) {
-            names.move_values(&mut inst.params).map_err(|e| format!("nested family `{name}`: {e}"))?;
+        for inst in instances.iter_mut().filter(|i| i.object == name) {
+            names.move_values(&mut inst.params).map_err(|e| format!("nested object `{name}`: {e}"))?;
         }
     }
     Ok(())
 }
 
-/// Every shared family in `list` named `name`, at most `depth` deep, made `definition`; whether any was.
+/// Every shared object in `list` named `name`, at most `depth` deep, made `definition`; whether any was.
 fn replace_shared(
     list: &mut [ObjectPart],
     instances: &mut [PartPlacement],
@@ -506,24 +505,24 @@ fn replace_shared(
     }
     let mut any = false;
     for n in list.iter_mut() {
-        if n.name == name && n.family.shared {
-            if n.family != *definition {
-                // Its instances in this family were placed against its origin as it was: kept, so they stay put (O1).
-                reload_bindings(instances, name, &n.family, definition)?;
-                let placed = n.family.placed_origin;
-                n.family = definition.clone();
-                n.family.placed_origin = placed;
+        if n.name == name && n.object.shared {
+            if n.object != *definition {
+                // Its instances in this object were placed against its origin as it was: kept, so they stay put (O1).
+                reload_bindings(instances, name, &n.object, definition)?;
+                let placed = n.object.placed_origin;
+                n.object = definition.clone();
+                n.object.placed_origin = placed;
                 any = true;
             }
         } else {
-            any |= replace_shared(&mut n.family.nested, &mut n.family.nested_instances, name, definition, depth - 1)?;
+            any |= replace_shared(&mut n.object.nested, &mut n.object.nested_instances, name, definition, depth - 1)?;
         }
     }
     Ok(any)
 }
 
-/// What loading family `incoming`, named `name`, into a target holding `has` asks: whether the target has `name` defined
-/// otherwise (Family Already Exists), and the shared families nested in it that the target has otherwise (Shared Family
+/// What loading object `incoming`, named `name`, into a target holding `has` asks: whether the target has `name` defined
+/// otherwise (Object Already Exists), and the shared objects nested in it that the target has otherwise (Shared Object
 /// Already Loaded).
 pub fn conflicts(incoming: &ObjectDefinition, name: &str, has: &dyn Fn(&str) -> Option<ObjectDefinition>) -> (bool, Vec<String>) {
     let exists = has(name).is_some_and(|f| f != *incoming);
@@ -532,12 +531,12 @@ pub fn conflicts(incoming: &ObjectDefinition, name: &str, has: &dyn Fn(&str) -> 
     (exists, shared)
 }
 
-/// The shared families nested in `incoming` (a family loaded into a target holding `has`) made one definition each within it
-/// ([`Family::unify_shared`]), then reconciled with the target's, as `answers` say for each the target has otherwise (none:
+/// The shared objects nested in `incoming` (an object loaded into a target holding `has`) made one definition each within it
+/// ([`ObjectDefinition::unify_shared`]), then reconciled with the target's, as `answers` say for each the target has otherwise (none:
 /// the target's own): `Keep::Project` gives `incoming` the target's,
-/// `Keep::Family` overwrites the target's with `incoming`'s, its values too (as `version_and_values` does, keeping the
+/// `Keep::Object` overwrites the target's with `incoming`'s, its values too (as `version_and_values` does, keeping the
 /// target's own types and part identities). What the target
-/// takes: each shared family it gains or has overwritten, by name; and the names it was asked about.
+/// takes: each shared object it gains or has overwritten, by name; and the names it was asked about.
 pub fn reconcile_shared(
     incoming: &mut ObjectDefinition,
     name: &str,
@@ -563,7 +562,7 @@ pub(crate) fn try_reconcile_shared(
     answers: &BTreeMap<String, Keep>,
 ) -> Result<SharedLoad, String> {
     let (mut takes, mut asked): (Vec<(String, ObjectDefinition)>, Vec<String>) = (Vec::new(), Vec::new());
-    // Its copies of each shared family made one first (the first met), so what the target takes of one never brings back
+    // Its copies of each shared object made one first (the first met), so what the target takes of one never brings back
     // another's copy that differs.
     incoming.try_unify_shared()?;
     for (s, def) in incoming.shared_within() {
@@ -588,7 +587,7 @@ pub(crate) fn try_reconcile_shared(
             None => takes.push((s, def)),
         }
     }
-    // A shared family taken from the target (Keep::Project) or overwritten may be nested in another taken before it, whose
+    // A shared object taken from the target (Keep::Project) or overwritten may be nested in another taken before it, whose
     // definition was read before the change: each taken as `incoming` holds it once all are made, so every definition the
     // target takes holds the same copies, in whatever order they are applied.
     incoming.try_unify_shared()?;
@@ -601,24 +600,24 @@ pub(crate) fn try_reconcile_shared(
     Ok((takes, asked))
 }
 
-/// What loading a family into a family did.
+/// What loading an object into an object did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Nesting {
     /// It was there already, defined the same: nothing changed.
     pub unchanged: bool,
     /// It was there already, defined otherwise, and overwritten.
     pub overwritten: bool,
-    /// The shared families nested in it the host had otherwise, which were asked about.
+    /// The shared objects nested in it the host had otherwise, which were asked about.
     pub shared_asked: Vec<String>,
-    /// The shared families nested in it the host gained.
+    /// The shared objects nested in it the host gained.
     pub shared_added: Vec<String>,
 }
 
-/// Family `incoming` loaded into the nested families `list` under `name`, as Revit's Insert > Load Family in a family does:
-/// the shared families nested in it reconciled with `list`'s as `answers` say ([`reconcile_shared`]) and the ones `list`
+/// Object `incoming` loaded into the nested objects `list` under `name`, as Revit's Insert > Load Object in an object does:
+/// the shared objects nested in it reconciled with `list`'s as `answers` say ([`reconcile_shared`]) and the ones `list`
 /// hasn't added to it; then `incoming` itself, added, or over one of that name defined otherwise as `overwrite` says (`Some(true)`:
 /// `version`, keeping `list`'s values where they fit; `Some(false)`: `version_and_values`), refused when it doesn't say. A
-/// shared family is one definition across `list`, at every depth. `list` is unchanged on a refusal.
+/// shared object is one definition across `list`, at every depth. `list` is unchanged on a refusal.
 pub fn nest_into(
     list: &mut Vec<ObjectPart>,
     name: &str,
@@ -640,54 +639,54 @@ pub fn nest_with_instances(
 ) -> Result<Nesting, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("a nested family needs a name".into());
+        return Err("a nested object needs a name".into());
     }
     if incoming.nests(name) {
-        return Err(format!("`{name}` nests a family of its own name: a family can't be loaded into itself"));
+        return Err(format!("`{name}` nests an object of its own name: an object can't be loaded into itself"));
     }
     let mut report = Nesting::default();
     let at = list.iter().position(|n| n.name == name);
     if let Some(i) = at
-        && list[i].family != incoming
+        && list[i].object != incoming
         && overwrite.is_none()
     {
         return Err(format!(
-            "it nests a family `{name}` already, defined otherwise: load it with `overwrite` `version` or `version_and_values`"
+            "it nests an object `{name}` already, defined otherwise: load it with `overwrite` `version` or `version_and_values`"
         ));
     }
     let mut work = list.clone();
     let mut bindings = instances.to_vec();
-    let has = |n: &str| find(&work, n).map(|f| f.family.clone());
+    let has = |n: &str| find(&work, n).map(|f| f.object.clone());
     let (takes, asked) = try_reconcile_shared(&mut incoming, name, &has, answers)?;
     report.shared_asked = asked;
     for (s, def) in takes {
         match work.iter().position(|n| n.name == s) {
             Some(j) => {
-                reload_bindings(&mut bindings, &s, &work[j].family, &def)?;
-                work[j].family = ObjectDefinition { placed_origin: work[j].family.placed_origin, ..def.clone() };
+                reload_bindings(&mut bindings, &s, &work[j].object, &def)?;
+                work[j].object = ObjectDefinition { placed_origin: work[j].object.placed_origin, ..def.clone() };
             }
             None => {
                 report.shared_added.push(s.clone());
-                work.push(ObjectPart { name: s.clone(), family: def.clone(), ..Default::default() });
+                work.push(ObjectPart { name: s.clone(), object: def.clone(), ..Default::default() });
             }
         }
         replace_shared(&mut work, &mut bindings, &s, &def, MAX_NESTING + 1)?;
     }
     let now = match at {
-        Some(i) if work[i].family == incoming => {
+        Some(i) if work[i].object == incoming => {
             report.unchanged = true;
             incoming
         }
         Some(i) => {
             let keep = overwrite.unwrap_or(true);
-            let now = crate::commands::object_reload(incoming, &work[i].family, keep);
-            reload_bindings(&mut bindings, name, &work[i].family, &now)?;
-            work[i].family = now.clone();
+            let now = crate::commands::object_reload(incoming, &work[i].object, keep);
+            reload_bindings(&mut bindings, name, &work[i].object, &now)?;
+            work[i].object = now.clone();
             report.overwritten = true;
             now
         }
         None => {
-            work.push(ObjectPart { name: name.to_string(), family: incoming.clone(), ..Default::default() });
+            work.push(ObjectPart { name: name.to_string(), object: incoming.clone(), ..Default::default() });
             incoming
         }
     };
@@ -699,7 +698,7 @@ pub fn nest_with_instances(
     Ok(report)
 }
 
-/// `p`, a point of family `f`, in the axes of its plane `host`: where on the plane it lies (x, y) and how far along its
+/// `p`, a point of object `f`, in the axes of its plane `host`: where on the plane it lies (x, y) and how far along its
 /// normal, for placing an instance at a point picked in a view.
 pub fn on_plane(f: &ObjectDefinition, host: &PlaneRef, p: P3) -> Option<(P2, f64)> {
     let frame = f.frame(host).ok()?;

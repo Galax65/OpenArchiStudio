@@ -23,7 +23,7 @@ mod wgpu_log;
 
 const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
        OpenArchiStudio [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
-  FILE       an .arch project or a .bimt template, a .bimf family, or an .ifc, .pln (Archicad) or .rvt (Revit) file
+  FILE       an .arch project or a .bimt template, a .bimf object, or an .ifc, .pln (Archicad) or .rvt (Revit) file
   --sample   start on the sample house
   --highrise start on the original 20-storey performance sample
   --tower    start on the 100-storey reference tower with its annotation (1.2 million elements)
@@ -161,10 +161,10 @@ fn main() -> ExitCode {
                 eprintln!("OpenArchiStudio: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::FAILURE;
             }
-            // A family opens in its own document, as a Revit file is read, once the window is up.
+            // An object opens in its own document, as a Revit file is read, once the window is up.
             file if is_revit(Path::new(file))
                 || openarchistudio_ui_egui::pln::is_pln(Path::new(file))
-                || openarchistudio_core::files::is_family(Path::new(file)) =>
+                || openarchistudio_core::files::is_object_source(Path::new(file)) =>
             {
                 later = Some(PathBuf::from(file));
                 Ok(())
@@ -530,7 +530,7 @@ mod tests {
     fn what_the_reader_leaves_out_is_what_the_window_counts_as_left_out() {
         use openarchistudio_rvt::project_fixture::{Lev, Project};
         let mut p = Project::new(2024);
-        // One level the reader keeps, one inside a family and one with no name: two left out.
+        // One level the reader keeps, one inside an object and one with no name: two left out.
         p.levels = vec![
             Lev::new(10, "Level 1", 0.0),
             Lev { owner: Some(4321), ..Lev::new(11, "Inside", 5.0) },

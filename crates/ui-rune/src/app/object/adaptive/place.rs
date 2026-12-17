@@ -1,9 +1,9 @@
-//! The Test Placement of an adaptive family's document (egui's panel of that name in `editor/document.rs`): the family tried on a
+//! The Test Placement of an adaptive object's document (egui's panel of that name in `editor/document.rs`): the object tried on a
 //! placement of its own, `Definition::preview`. Replay Instance takes the placement, type and parameters of the instance the document was
-//! opened from (Edit Family on a selected instance), Capture Placement the points of the adaptive instances selected in the project,
-//! Apply to Instance gives the placement back to that instance, and Place Instance puts a new instance of the family on it. The last two
-//! load the family into the project first, as Load into Project does, so they ask "Object Already Exists" when the project has another
-//! version: answer it, then press again (the family is then in, and nothing is asked).
+//! opened from (Edit Object on a selected instance), Capture Placement the points of the adaptive instances selected in the project,
+//! Apply to Instance gives the placement back to that instance, and Place Instance puts a new instance of the object on it. The last two
+//! load the object into the project first, as Load into Project does, so they ask "Object Already Exists" when the project has another
+//! version: answer it, then press again (the object is then in, and nothing is asked).
 
 use openarchistudio_core::adaptive::{Host, Operation, Placement};
 use openarchistudio_core::model::Element;
@@ -20,7 +20,7 @@ impl App {
             .iter()
             .flat_map(|id| {
                 let Some(Element::Component(c)) = base.elements.get(*id) else { return Vec::new() };
-                let Some(d) = base.objects.get(&c.family).and_then(|f| f.adaptive.as_ref()) else { return Vec::new() };
+                let Some(d) = base.objects.get(&c.object).and_then(|f| f.adaptive.as_ref()) else { return Vec::new() };
                 let mut points: Vec<(u32, String)> = d
                     .nodes
                     .iter()
@@ -35,7 +35,7 @@ impl App {
             .collect()
     }
 
-    /// Edit Family on a selected instance: the document remembers it, for Replay Instance.
+    /// Edit Object on a selected instance: the document remembers it, for Replay Instance.
     pub(in crate::app) fn object_remember_instance(&mut self) {
         let Some(name) = self.objects.active_doc().and_then(|d| d.original.clone()) else { return };
         let m = &self.session.model;
@@ -43,7 +43,7 @@ impl App {
             .selection
             .iter()
             .copied()
-            .find(|id| m.elements.get(*id).and_then(|e| e.object_ref()).is_some_and(|(family, _)| family == name));
+            .find(|id| m.elements.get(*id).and_then(|e| e.object_ref()).is_some_and(|(object, _)| object == name));
         if let Some(doc) = self.objects.active_doc_mut() {
             doc.adaptive.source = instance;
         }
@@ -99,7 +99,7 @@ impl App {
         self.said(result)
     }
 
-    /// Reset test placement to definition frames: each adaptive point is where the family has it.
+    /// Reset test placement to definition frames: each adaptive point is where the object has it.
     pub fn object_reset_placement(&mut self) -> bool {
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         let Some(mut d) = doc.object_definition().and_then(|f| f.adaptive.clone()) else { return false };
@@ -109,7 +109,7 @@ impl App {
         self.said(result)
     }
 
-    /// Place Instance: a new instance of the family on the test placement, in the project.
+    /// Place Instance: a new instance of the object on the test placement, in the project.
     pub fn object_place_instance(&mut self) -> bool {
         self.place_or_apply(false)
     }
@@ -119,7 +119,7 @@ impl App {
         self.place_or_apply(true)
     }
 
-    /// The family loaded into the project (which asks first when the project has another version), then the instance placed or changed.
+    /// The object loaded into the project (which asks first when the project has another version), then the instance placed or changed.
     fn place_or_apply(&mut self, apply: bool) -> bool {
         let Some(id) = self.objects.active else { return false };
         let (name, type_name, params, preview, whole, replay) = {
@@ -130,7 +130,7 @@ impl App {
         if apply && replay.is_none() {
             return false;
         }
-        if !self.load_family(id, false) {
+        if !self.load_object(id, false) {
             return false;
         }
         if self.objects.asking.is_some() {

@@ -59,26 +59,26 @@ fn add_template(k: &Kit) -> El {
     })
 }
 
-/// New Family and Open Family, a row of their own under the project's: New Family lists the categories (`listing`: they are listed now),
-/// and Open Family asks the system's dialog for a family file.
+/// New Object and Open Object, a row of their own under the project's: New Object lists the categories (`listing`: they are listed now),
+/// and Open Object asks the system's dialog for an object file.
 fn object_actions(k: &Kit, listing: bool) -> El {
     let new =
-        Button::new(t("New Object").to_string()).on_press(move |s: &mut App| s.start_categories(!listing)).build(k).key("start-new-family");
-    let open = Button::new(t("Open Object").to_string()).build(k).key("start-open-family").on_press_tx(|_: &mut App, tx: &mut Tx| {
+        Button::new(t("New Object").to_string()).on_press(move |s: &mut App| s.start_categories(!listing)).build(k).key("start-new-object");
+    let open = Button::new(t("Open Object").to_string()).build(k).key("start-open-object").on_press_tx(|_: &mut App, tx: &mut Tx| {
         let options = FileDialogOptions { title: t("Open Object").to_string(), ..Default::default() }
-            .filter(t("OpenArchiStudio object"), &openarchistudio_core::files::FAMILIES);
+            .filter(t("OpenArchiStudio object"), &openarchistudio_core::files::OBJECT_SOURCES);
         tx.open_file(options, |s: &mut App, answer, _| match answer {
             Ok(Some(path)) => {
-                s.start_open_family(&path);
+                s.start_open_object(&path);
             }
             Ok(None) => {}
             Err(why) => s.message = Some(why.to_string()),
         });
     });
-    row().key("start-family-actions").w_full().gap(8.0).child(new).child(open)
+    row().key("start-object-actions").w_full().gap(8.0).child(new).child(open)
 }
 
-/// One button for each category a New Family may be of.
+/// One button for each category a New Object may be of.
 fn categories(k: &Kit) -> El {
     let mut list =
         col().key("start-categories").w_full().gap(6.0).child(text(t("Category").to_string()).font(k.ty.caption()).color(k.c.text_muted));
@@ -86,7 +86,7 @@ fn categories(k: &Kit) -> El {
         list = list.child(
             Button::new(t(crate::object::category::label(category)).to_string())
                 .on_press(move |s: &mut App| {
-                    s.start_new_family(category);
+                    s.start_new_object(category);
                 })
                 .build(k)
                 .key(format!("start-category-{i}"))

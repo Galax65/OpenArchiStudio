@@ -172,7 +172,7 @@ fn pick_new_host_keeps_face_relative_orientation_on_rotated_hosts() {
 }
 
 #[test]
-fn pick_new_host_retains_family_values_and_rebuilds_for_wall_thickness() {
+fn pick_new_host_retains_object_values_and_rebuilds_for_wall_thickness() {
     let (mut s, a, b, old) = fixture();
     run(&mut s, "delete", json!({"ids": [old]}));
     run(
@@ -194,7 +194,7 @@ fn pick_new_host_retains_family_values_and_rebuilds_for_wall_thickness() {
     run(&mut s, "pick_new_host", json!({"id": id, "wall": b, "offset": 3000}));
     let e = s.model.elements.get(id).unwrap();
     let (Element::Window(o), Element::Window(was)) = (e, &before) else { panic!("expected the original opening category") };
-    assert_eq!((&o.family, &o.type_name, &o.params, &o.mark, o.sill), (&was.family, &was.type_name, &was.params, &was.mark, was.sill));
+    assert_eq!((&o.object, &o.type_name, &o.params, &o.mark, o.sill), (&was.object, &was.type_name, &was.params, &was.mark, was.sill));
     let pieces = s.model.opening_local(e).unwrap().0;
     let ys: Vec<_> = pieces.iter().flat_map(|p| p.tris.iter().flatten().map(|p| p[1])).collect();
     assert_eq!(ys.iter().copied().fold(f64::NEG_INFINITY, f64::max), 250.0);

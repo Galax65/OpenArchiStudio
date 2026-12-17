@@ -219,7 +219,7 @@ fn a_dictionary_is_made_filled_and_taken_from_in_the_window() {
 }
 
 #[test]
-fn a_table_is_exported_and_a_familys_parameters_are_transferred() {
+fn a_table_is_exported_and_an_objects_parameters_are_transferred() {
     let mut h = app(BOX);
     h.state_mut().run("parameter", json!({"name": "Fire Rating", "categories": ["wall"]}));
     h.state_mut().run("parameter", json!({"name": "Other", "categories": ["wall"]}));
@@ -311,7 +311,7 @@ fn many_categories_break_onto_new_lines_and_the_window_stays_its_width() {
     assert!(h.query_by_label("Name").is_some() && h.query_by_label("Type of Parameter").is_some(), "a table, with headers");
 }
 
-fn two_families(h: &mut Harness<BimApp>) {
+fn two_objects(h: &mut Harness<BimApp>) {
     for name in ["Aaa", "Bbb"] {
         h.state_mut().run(
             "object",
@@ -322,10 +322,10 @@ fn two_families(h: &mut Harness<BimApp>) {
 }
 
 #[test]
-fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
+fn the_objects_tab_adds_parameters_to_the_objects_checked_in_bulk() {
     use openarchistudio_core::object::Val;
     let mut h = app(BOX);
-    two_families(&mut h);
+    two_objects(&mut h);
     h.state_mut().run("parameter", json!({"name": "Code", "kind": "text", "categories": ["component"]}));
     open(&mut h);
     press(&mut h, "Objects");
@@ -345,10 +345,10 @@ fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
     assert!(h.query_by_label("Objects checked · 2   New parameters · 4").is_some());
     press(&mut h, "Apply");
     let m = &h.state().session.model;
-    for family in ["Aaa", "Bbb"] {
-        let f = &m.objects[family];
+    for object in ["Aaa", "Bbb"] {
+        let f = &m.objects[object];
         for ty in ["Small", "Big"] {
-            assert_eq!(f.values(ty, &Default::default()).unwrap()["Mark"], Val::Text("M1".into()), "{family} {ty}: on every type");
+            assert_eq!(f.values(ty, &Default::default()).unwrap()["Mark"], Val::Text("M1".into()), "{object} {ty}: on every type");
         }
         let code = f.parameters.iter().find(|q| q.name == "Code").unwrap();
         assert_eq!(code.shared, m.library.guid(&openarchistudio_core::library::Kind::Parameter, "Code"));
@@ -492,7 +492,7 @@ fn a_dictionary_s_group_values_are_picked_in_its_table_and_greyed_for_a_type_par
 #[test]
 fn the_window_keeps_its_size_from_tab_to_tab_and_on_the_import_page() {
     let mut h = app(BOX);
-    two_families(&mut h);
+    two_objects(&mut h);
     h.state_mut().run("parameter", json!({"name": "Rating", "categories": ["wall"]}));
     open(&mut h);
     let close = |h: &Harness<BimApp>| h.get_by_role_and_label(Role::Button, "Close").rect();
@@ -587,7 +587,7 @@ fn project_parameters_pages_in_three_looks() {
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
         h.set_size(vec2(1400., 900.));
-        two_families(&mut h);
+        two_objects(&mut h);
         for (n, c) in [("Fire Rating", "wall"), ("Finish", "floor"), ("Cleaning", "room")] {
             h.state_mut().run("parameter", json!({"name": n, "categories": [c]}));
         }

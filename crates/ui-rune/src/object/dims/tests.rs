@@ -1,4 +1,4 @@
-//! Dimensions with no window: egui's `family_dimensions` replayed on a document (a dimension added, labelled and flexing every type, Create
+//! Dimensions with no window: egui's `object_dimensions` replayed on a document (a dimension added, labelled and flexing every type, Create
 //! Parameter and the over-constrained refusal, the padlocks and EQ, Align and its padlock, a labelled plane dragged, Remove Constraints) and
 //! the screen geometry on a mark made by hand.
 
@@ -25,7 +25,7 @@ fn g(s: &str) -> Guid {
     serde_json::from_value(json!(s)).expect("a guid")
 }
 
-/// A box family: Width 1000 (Large 1400, Small 600), Left and Right planes at 500 either side, and a bar along x on Center (Left/Right)
+/// A box object: Width 1000 (Large 1400, Small 600), Left and Right planes at 500 either side, and a bar along x on Center (Left/Right)
 /// from -400 to 400, 200 deep; `dims`, its dimensions as JSON. Large is the type previewed (the types' order).
 fn boxed(dims: Value) -> ObjectDoc {
     let mut base = Session::new();
@@ -67,13 +67,13 @@ fn between(a: &str, b: &str, at: [f64; 3]) -> ObjectDimension {
     }
 }
 
-fn family(doc: &ObjectDoc) -> &ObjectDefinition {
-    doc.object_definition().expect("the family")
+fn object(doc: &ObjectDoc) -> &ObjectDefinition {
+    doc.object_definition().expect("the object")
 }
 
 /// Where plane `guid` is along its normal, as the type `ty` flexes the draft.
 fn offset(doc: &ObjectDoc, ty: &str, guid: &str) -> f64 {
-    let f = family(doc);
+    let f = object(doc);
     let values = f.values(ty, &BTreeMap::new()).expect("values");
     let flexed = f.flexed(&values).expect("flexed");
     let p = flexed.planes.iter().find(|p| p.guid == g(guid)).expect("the plane");
@@ -86,17 +86,17 @@ fn a_dimension_is_added_and_labelled_and_the_label_flexes_every_type_each_a_step
     let mut doc = boxed(json!([]));
     let d = between(LEFT, RIGHT, [0.0, -700.0, 0.0]);
     doc.add_dimension(d.clone()).expect("added");
-    assert_eq!(family(&doc).dimensions.len(), 1);
-    assert_eq!(family(&doc).dimensions[0].refs, d.refs);
+    assert_eq!(object(&doc).dimensions.len(), 1);
+    assert_eq!(object(&doc).dimensions[0].refs, d.refs);
     doc.set_label(d.guid, Some("Width".into())).expect("labelled");
     for (ty, width) in [("Large", 1400.0), ("Small", 600.0)] {
         assert!((offset(&doc, ty, RIGHT) - offset(&doc, ty, LEFT) - width).abs() < 1e-6, "{ty}");
     }
     // The label was a step of its own, and so was the dimension.
     assert!(doc.undo());
-    assert!(family(&doc).dimensions[0].label.is_none());
+    assert!(object(&doc).dimensions[0].label.is_none());
     assert!(doc.undo());
-    assert!(family(&doc).dimensions.is_empty());
+    assert!(object(&doc).dimensions.is_empty());
     assert!(!doc.unsaved(), "back to what it was opened as");
 }
 
@@ -108,35 +108,35 @@ fn create_parameter_labels_a_dimension_and_a_label_that_adds_nothing_is_over_con
     doc.add_dimension(second.clone()).expect("added");
     let refused = doc.create_label(second.guid, "Span", false, false).expect_err("over-constrained");
     assert!(refused.contains("over-constrained"), "{refused}");
-    assert!(family(&doc).dimensions[1].label.is_none() && !family(&doc).parameters.iter().any(|p| p.name == "Span"), "as it was");
+    assert!(object(&doc).dimensions[1].label.is_none() && !object(&doc).parameters.iter().any(|p| p.name == "Span"), "as it was");
     assert!(doc.create_label(second.guid, "  ", false, false).is_err(), "a parameter needs a name");
     assert!(doc.create_label(second.guid, "Width", false, false).is_err(), "the name is taken");
     // As a reporting parameter it measures and holds nothing: made, and given to the dimension, in one step.
     doc.create_label(second.guid, "Span", false, true).expect("a reporting parameter");
-    assert_eq!(family(&doc).dimensions[1].label.as_deref(), Some("Span"));
-    assert!(family(&doc).parameters.iter().any(|p| p.name == "Span" && p.reporting));
+    assert_eq!(object(&doc).dimensions[1].label.as_deref(), Some("Span"));
+    assert!(object(&doc).parameters.iter().any(|p| p.name == "Span" && p.reporting));
     assert!(doc.undo());
-    assert!(family(&doc).dimensions[1].label.is_none() && !family(&doc).parameters.iter().any(|p| p.name == "Span"));
+    assert!(object(&doc).dimensions[1].label.is_none() && !object(&doc).parameters.iter().any(|p| p.name == "Span"));
 }
 
 #[test]
 fn a_strings_padlocks_and_eq_constrain_it_and_one_too_many_is_refused() {
     let mut doc = boxed(json!([equal_string()]));
-    let d = family(&doc).dimensions[0].guid;
+    let d = object(&doc).dimensions[0].guid;
     // EQ, over the string: Left and Right go to 500 about the centre (they are already).
     doc.toggle_equal(d).expect("EQ on");
-    assert!(family(&doc).dimensions[0].equal);
+    assert!(object(&doc).dimensions[0].equal);
     // The first segment's padlock: locked at its length.
     doc.toggle_lock(d, 0, 500.0).expect("locked");
-    assert_eq!(family(&doc).dimensions[0].locked, vec![Lock { segment: 0, length: 500.0 }]);
+    assert_eq!(object(&doc).dimensions[0].locked, vec![Lock { segment: 0, length: 500.0 }]);
     // The second's too would say again what EQ and the first say: refused.
     let refused = doc.toggle_lock(d, 1, 500.0).expect_err("one too many");
     assert!(refused.contains("over-constrained"), "{refused}");
-    assert_eq!(family(&doc).dimensions[0].locked.len(), 1);
+    assert_eq!(object(&doc).dimensions[0].locked.len(), 1);
     // Unlocked again, and EQ off.
     doc.toggle_lock(d, 0, 500.0).expect("unlocked");
     doc.toggle_equal(d).expect("EQ off");
-    assert!(family(&doc).dimensions[0].locked.is_empty() && !family(&doc).dimensions[0].equal);
+    assert!(object(&doc).dimensions[0].locked.is_empty() && !object(&doc).dimensions[0].equal);
 }
 
 #[test]
@@ -149,16 +149,16 @@ fn align_moves_an_extrusions_end_onto_a_plane_its_padlock_locks_them_and_the_end
         which: Which::Plan,
     };
     assert!(doc.align_or_ask(lock).is_none());
-    assert_eq!(family(&doc).forms[0].to, Expr::Number(500.0), "the bar's end onto Right");
+    assert_eq!(object(&doc).forms[0].to, Expr::Number(500.0), "the bar's end onto Right");
     assert_eq!(doc.dims.align_lock, Some(lock), "its padlock, open");
     doc.lock_alignment(lock).expect("locked");
-    let last = family(&doc).dimensions.last().cloned().expect("the lock");
+    let last = object(&doc).dimensions.last().cloned().expect("the lock");
     assert!(last.alignment && last.refs == vec![DimRef::Plane(g(RIGHT)), DimRef::Form(g(BAR), Extent::End)]);
     // Locked, the bar's end follows Right when Width flexes it.
     let d = between(LEFT, RIGHT, [0.0, -700.0, 0.0]);
     doc.add_dimension(d.clone()).expect("added");
     doc.set_label(d.guid, Some("Width".into())).expect("labelled");
-    let f = family(&doc);
+    let f = object(&doc);
     let values = f.values("Large", &BTreeMap::new()).expect("values");
     let flexed = f.flexed(&values).expect("flexed");
     let Expr::Number(to) = flexed.forms[0].to else { panic!("a number") };
@@ -171,7 +171,7 @@ fn a_labelled_plane_dragged_changes_its_parameter_about_the_centre_and_a_refusal
     // Large: Right at 700 (Left at -700: the least change from 500).
     assert!((offset(&doc, "Large", RIGHT) - 700.0).abs() < 1e-6);
     assert!(doc.drag_plane_or_ask(g(RIGHT), 900.0).is_none());
-    let large = family(&doc).types["Large"]["Width"].as_f64().expect("a number");
+    let large = object(&doc).types["Large"]["Width"].as_f64().expect("a number");
     assert!((large - 1800.0).abs() < 1.0, "Width follows the drag, EQ about the centre: {large}");
     assert!((offset(&doc, "Large", LEFT) + 900.0).abs() < 1.0, "Left goes out as far, EQ");
     assert!(doc.undo(), "one step");
@@ -193,18 +193,18 @@ fn remove_constraints_takes_a_dimensions_label_off_and_does_what_was_being_done_
     };
     ask(&mut doc);
     let open = doc.dims.unsatisfied.clone().expect("asked");
-    assert_eq!(open.dims, vec![family(&doc).dimensions[0].guid], "the dimension in it, by GUID");
+    assert_eq!(open.dims, vec![object(&doc).dimensions[0].guid], "the dimension in it, by GUID");
     assert!(doc.answer_unsatisfied(false).is_none() && doc.dims.unsatisfied.is_none());
-    assert!(family(&doc).dimensions[0].label.is_some(), "Cancel leaves it");
+    assert!(object(&doc).dimensions[0].label.is_some(), "Cancel leaves it");
     ask(&mut doc);
     assert!(doc.answer_unsatisfied(true).is_none() && doc.dims.unsatisfied.is_none());
-    assert!(family(&doc).dimensions[0].label.is_none(), "unlabelled");
+    assert!(object(&doc).dimensions[0].label.is_none(), "unlabelled");
 }
 
 #[test]
 fn what_a_solve_answers_with_is_written_to_a_copy_and_only_what_differs_is_sent() {
     let doc = boxed(json!([]));
-    let before = family(&doc).clone();
+    let before = object(&doc).clone();
     assert_eq!(patch_between(&before, &before), json!({}), "nothing differs, nothing is sent");
     let mut after = before.clone();
     let values = before.values("Large", &BTreeMap::new()).expect("values");

@@ -1,5 +1,5 @@
-//! Adaptive work planes as the family's reference planes: the three datums an adaptive family had of its own before it had
-//! reference planes are the family's datum planes, a point drawn on one names it by GUID, a point that names a datum reads
+//! Adaptive work planes as the object's reference planes: the three datums an adaptive object had of its own before it had
+//! reference planes are the object's datum planes, a point drawn on one names it by GUID, a point that names a datum reads
 //! as that plane, and nothing moves.
 use super::*;
 use crate::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Face, ObjectDefinition, PlaneRef, Planes, REF_LEVEL};
@@ -22,15 +22,15 @@ type Guid = crate::ids::Guid;
 
 #[test]
 fn each_old_datums_frame_is_its_planes_frame_exactly() {
-    let family = ObjectDefinition::default();
+    let object = ObjectDefinition::default();
     for (name, guid, old) in old_datums() {
         let plane = PlaneRef::Plane(guid);
-        // Through the family's own planes, and through planes that list none (every family holds the datums).
-        for planes in [family.plane_set(), Planes::default()] {
+        // Through the object's own planes, and through planes that list none (every object holds the datums).
+        for planes in [object.plane_set(), Planes::default()] {
             let f = Frame::from(planes.frame(&plane).expect("a datum has a frame"));
             assert_eq!(f, old, "{name}: its plane's frame is the one the datum had");
         }
-        let on = WorkPlane::Plane(plane).frame(&Evaluation::default(), family.plane_set());
+        let on = WorkPlane::Plane(plane).frame(&Evaluation::default(), object.plane_set());
         assert_eq!(on, Some(old), "{name}: as a work plane too");
     }
 }
@@ -75,7 +75,7 @@ fn old_datum_keys_read_as_the_datum_planes_and_no_datum_stays_none() {
     );
 }
 
-/// The points of an adaptive family from before reference planes: one on each datum, as the old Definition::add_point_on put them, one with no datum, and one
+/// The points of an adaptive object from before reference planes: one on each datum, as the old Definition::add_point_on put them, one with no datum, and one
 /// hosted on the Front/Back point's XZ plane at an offset.
 fn old_nodes() -> Vec<Value> {
     let [(l, _, level), (fb, _, front), (lr, _, side)] = old_datums();
@@ -91,17 +91,17 @@ fn old_nodes() -> Vec<Value> {
 }
 
 #[test]
-fn an_adaptive_family_from_before_planes_evaluates_its_points_where_it_did() {
-    // A project saved now, made a file of 17 so the one step runs: its family without planes, its points naming datums
+fn an_adaptive_object_from_before_planes_evaluates_its_points_where_it_did() {
+    // A project saved now, made a file of 17 so the one step runs: its object without planes, its points naming datums
     // (read whatever the file's format).
     let mut s = crate::engine::Session::new();
     s.execute("object", &json!({"name": "Old", "types": {"A": {}}, "adaptive": {"nodes": []}})).unwrap();
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     file["format"] = json!(17);
-    let families = file["objects"].as_object_mut().expect("families by name");
-    let family = families.values_mut().find(|f| f.get("adaptive").is_some()).expect("the adaptive family");
-    family.as_object_mut().unwrap().remove("planes");
-    family["adaptive"]["nodes"] = Value::Array(old_nodes());
+    let objects = file["objects"].as_object_mut().expect("objects by name");
+    let object = objects.values_mut().find(|f| f.get("adaptive").is_some()).expect("the adaptive object");
+    object.as_object_mut().unwrap().remove("planes");
+    object["adaptive"]["nodes"] = Value::Array(old_nodes());
     let (model, left_out) = crate::model::Model::read(&file.to_string()).expect("a file of 17 opens");
     assert!(left_out.is_empty(), "{left_out:?}");
     model.check().expect("and is sound");
@@ -140,7 +140,7 @@ fn an_adaptive_family_from_before_planes_evaluates_its_points_where_it_did() {
     assert_eq!(again.objects["Old"].adaptive, f.adaptive);
 }
 
-/// A family with a named plane of its own 500 mm in front of Center (Front/Back), an unnamed one, and a reference line on
+/// An object with a named plane of its own 500 mm in front of Center (Front/Back), an unnamed one, and a reference line on
 /// Ref. Level.
 fn with_planes() -> ObjectDefinition {
     serde_json::from_value(json!({
@@ -152,7 +152,7 @@ fn with_planes() -> ObjectDefinition {
         "lines": [{"guid": "2c3d4e5f-6071-4b82-9ca3-b4c5d6e7f809", "start": [0, 0, 0], "end": [1000, 1000, 0]}],
         "adaptive": {"nodes": []}
     }))
-    .expect("a family")
+    .expect("an object")
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn placement_plane_lists_the_datums_then_the_named_planes_then_each_lines_faces(
 }
 
 #[test]
-fn pick_finds_a_named_plane_of_the_familys_own() {
+fn pick_finds_a_named_plane_of_the_objects_own() {
     let f = with_planes();
     let d = f.adaptive.clone().unwrap();
     let r = d.evaluate(&BTreeMap::new(), &d.preview);
@@ -214,7 +214,7 @@ fn a_plane_a_point_is_drawn_on_cannot_be_deleted_and_follows_a_new_guid() {
     let fresh = crate::ids::Guid::from_u128(99);
     f.rehost(&[(front, fresh)], &[]);
     assert_eq!(f.adaptive.as_ref().unwrap().work_plane(&id), Some(WorkPlane::Plane(PlaneRef::Plane(fresh))));
-    // A work plane that isn't one of the family's is refused.
+    // A work plane that isn't one of the object's is refused.
     assert!(f.check(&|_| true).is_err_and(|e| e.contains("work plane")), "{:?}", f.check(&|_| true));
 }
 
@@ -235,7 +235,7 @@ fn renaming_a_parameter_renames_it_where_the_adaptive_definition_names_it() {
             {"id": "form", "operation": {"kind": "extrude", "chain": "profile", "distance": "Width"}, "appearance": {"material": "Finish", "visible": "Show"}}
         ]}
     }))
-    .expect("a family");
+    .expect("an object");
     f.rename_parameter("Width", "Span");
     f.rename_parameter("Show", "Shown");
     f.rename_parameter("Finish", "Skin");

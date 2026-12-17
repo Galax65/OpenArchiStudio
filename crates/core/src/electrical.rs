@@ -779,9 +779,9 @@ impl Panel {
     }
 }
 
-/// Whether `c` is electrical equipment: a component of a family of the equipment category.
+/// Whether `c` is electrical equipment: a component of an object of the equipment category.
 fn equipment(m: &Model, c: &Component) -> bool {
-    m.objects.get(&c.family).is_some_and(|f| f.category == Category::Equipment)
+    m.objects.get(&c.object).is_some_and(|f| f.category == Category::Equipment)
 }
 
 /// The id and component of `id` when it is electrical equipment.
@@ -817,7 +817,7 @@ pub fn supply_loop(m: &Model, id: Id) -> Option<Vec<Id>> {
 pub(crate) fn check_panel(m: &Model, id: Id, c: &Component) -> Result<(), String> {
     {
         let Some(p) = &c.panel else { return Ok(()) };
-        let who = format!("board {id} ({})", shown(&c.family));
+        let who = format!("board {id} ({})", shown(&c.object));
         if !equipment(m, c) {
             return Err(format!("{who} is not electrical equipment: only a distribution board has panel data; take it off with `panel`"));
         }
@@ -906,7 +906,7 @@ impl Wires {
 }
 
 /// An electrical circuit: devices assigned to a distribution board, behind one breaker. The devices' voltage, poles and load are
-/// their families' connectors'; what it loads is worked out from them ([`circuit_totals`]) and never saved.
+/// their objects' connectors'; what it loads is worked out from them ([`circuit_totals`]) and never saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Circuit {
@@ -989,14 +989,14 @@ pub fn circuit_voltage(m: &Model, c: &Circuit) -> Result<(String, Voltage), Stri
     Ok((name, v))
 }
 
-/// What the device `id` draws, as its family's power connector says for its type: a component of a family that has one.
+/// What the device `id` draws, as its object's power connector says for its type: a component of an object that has one.
 pub fn device_power(m: &Model, id: Id) -> Result<ConnectorValues, String> {
     let Some(Element::Component(c)) = m.elements.get(id) else {
-        return Err(format!("element {id} is not a device: a circuit takes components of a family with a power connector"));
+        return Err(format!("element {id} is not a device: a circuit takes components of an object with a power connector"));
     };
-    let none = || format!("device {id} ({}) has no power connector: give its family one with `family` `connectors`", shown(&c.family));
-    let family = m.objects.get(&c.family).ok_or_else(none)?;
-    let values = family.connector_values(&c.type_name, &c.params).map_err(|e| format!("device {id}: {e}"))?;
+    let none = || format!("device {id} ({}) has no power connector: give its object one with `object` `connectors`", shown(&c.object));
+    let object = m.objects.get(&c.object).ok_or_else(none)?;
+    let values = object.connector_values(&c.type_name, &c.params).map_err(|e| format!("device {id}: {e}"))?;
     values.into_iter().find(|v| v.kind == ConnectorKind::Power).ok_or_else(none)
 }
 
@@ -1236,14 +1236,14 @@ pub(crate) fn check_circuits(m: &Model) -> Result<(), String> {
                 return Err(format!("{who}: device {did} is in circuit {other} already: a device is in one circuit"));
             }
             let draws = device_power(m, did).map_err(|e| format!("{who}: {e}"))?;
-            let family = match m.elements.get(did) {
-                Some(Element::Component(d)) => d.family.as_str(),
+            let object = match m.elements.get(did) {
+                Some(Element::Component(d)) => d.object.as_str(),
                 _ => "",
             };
             if draws.poles != c.poles {
                 return Err(format!(
                     "{who}: device {did} ({}) has {} pole(s) and the circuit {}: they go on a circuit of as many",
-                    shown(family),
+                    shown(object),
                     draws.poles,
                     c.poles
                 ));
@@ -1251,7 +1251,7 @@ pub(crate) fn check_circuits(m: &Model) -> Result<(), String> {
             if draws.voltage < volts.min || draws.voltage > volts.max {
                 return Err(format!(
                     "{who}: device {did} ({}) draws {} V, but the circuit is at {vname} ({} V, {} to {} V) on system `{sname}` of board {pid}",
-                    shown(family),
+                    shown(object),
                     draws.voltage,
                     volts.nominal,
                     volts.min,

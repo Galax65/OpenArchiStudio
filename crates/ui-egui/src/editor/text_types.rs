@@ -1,7 +1,7 @@
-//! An annotation family's own text types in its document, as the project's are in a project: its texts and labels name one,
-//! their Type Selector picks it, and Edit Type opens Text Type Properties on it (`notes::TextTypeDialog::family`). What the
+//! An annotation object's own text types in its document, as the project's are in a project: its texts and labels name one,
+//! their Type Selector picks it, and Edit Type opens Text Type Properties on it (`notes::TextTypeDialog::object`). What the
 //! type says (font, size, bold, italic, underline, width factor, colour, border) is the type's; where a text stands, what it
-//! says, its alignment, wrap, Rotation and Visible are each text's own. A family opened takes in the project's text types
+//! says, its alignment, wrap, Rotation and Visible are each text's own. An object opened takes in the project's text types
 //! its texts name, so it letters the same in any project it goes to.
 
 use egui::{Align2, Button, FontId, Popup, Rect, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, vec2};
@@ -13,7 +13,7 @@ use crate::BimApp;
 use crate::lang::t;
 use crate::style::pal;
 
-/// A family's text type's name where it has none and neither has the project the one it names: its size and its font.
+/// An object's text type's name where it has none and neither has the project the one it names: its size and its font.
 fn starter_name(t: &TextType) -> String {
     format!("{}mm {}", number(t.size), t.font)
 }
@@ -25,7 +25,7 @@ fn number(x: f64) -> String {
 }
 
 impl ObjectEditor {
-    /// Opened, an annotation family takes in as its own the project's text types its texts name that it hasn't, and one with
+    /// Opened, an annotation object takes in as its own the project's text types its texts name that it hasn't, and one with
     /// none at all the project's `default` (or a starter, where the project hasn't it), which new texts are placed in.
     pub(crate) fn adopt_text_types(&mut self, project: &Model, default: &str) {
         if !self.category.is_paper() {
@@ -83,7 +83,7 @@ impl ObjectEditor {
         self.sized_by_text_types();
     }
 
-    /// Each text in one of its text types as tall as the type says: the height a build without the family's types, and the
+    /// Each text in one of its text types as tall as the type says: the height a build without the object's types, and the
     /// editor's own picking, read.
     pub(crate) fn sized_by_text_types(&mut self) {
         for y in self.symbols.iter_mut().filter(|y| y.part == Part::Text) {
@@ -109,7 +109,7 @@ impl ObjectEditor {
 }
 
 /// A text's or a label's Type Selector, as the project's Properties has one: what it is (Text, Label) over its type, a
-/// click listing the family's text types; the one picked, if one was.
+/// click listing the object's text types; the one picked, if one was.
 fn type_selector(ui: &mut Ui, what: &str, current: &str, names: &[String]) -> Option<String> {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t("Type Selector")));
@@ -142,8 +142,8 @@ fn type_selector(ui: &mut Ui, what: &str, current: &str, names: &[String]) -> Op
 }
 
 impl BimApp {
-    /// The head of a selected text's or label's Properties in an annotation family's document: its Type Selector, and Edit
-    /// Type, which opens Text Type Properties on the family's own type it is in.
+    /// The head of a selected text's or label's Properties in an annotation object's document: its Type Selector, and Edit
+    /// Type, which opens Text Type Properties on the object's own type it is in.
     pub(super) fn text_type_head(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let Some(y) = ed.symbols.get(i) else { return };
         let what = if ed.is_label(i) || y.value.contains('{') { t("Label") } else { t("Text") };
@@ -160,13 +160,13 @@ impl BimApp {
         if edit && let Some(doc) = self.active_doc() {
             let shown = ed.symbols.get(i).map(|y| y.text_type.clone()).filter(|n| ed.text_types.contains_key(n));
             let name = shown.or_else(|| names.first().cloned()).unwrap_or_default();
-            self.text_type_dialog = Some(crate::notes::TextTypeDialog::family(doc, &ed.text_types, name, vec![i]));
+            self.text_type_dialog = Some(crate::notes::TextTypeDialog::object(doc, &ed.text_types, name, vec![i]));
             ed.text_type_open = true;
         }
     }
 }
 
-/// The text types a family's texts name, for a test: each symbol's, blank where it has none.
+/// The text types an object's texts name, for a test: each symbol's, blank where it has none.
 #[cfg(test)]
 pub(crate) fn named(ed: &ObjectEditor) -> Vec<String> {
     ed.symbols.iter().filter(|y| y.part == Part::Text).map(|y| y.text_type.clone()).collect()

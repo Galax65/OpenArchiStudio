@@ -51,7 +51,7 @@ pub struct Lookup {
     /// The levels: walls' heights are of them, so when one changes the lookup is made again.
     levels: Arc<BTreeSet<Id>>,
     /// Components and runs by [`Group`], each group by band of the heights the elements' own values give: a component's
-    /// base, a run's ends. What the library adds (a family's geometry, a run type's depth) a plan adds as it asks.
+    /// base, a run's ends. What the library adds (an object's geometry, a run type's depth) a plan adds as it asks.
     heights: BTreeMap<Arc<Group>, Arc<Bands>>,
     /// Each banded element's group and bands, by chunk of ids.
     banded: BTreeMap<Id, Arc<Banded>>,
@@ -65,12 +65,12 @@ pub struct Lookup {
     placed_at: BTreeMap<Id, Arc<BTreeMap<Id, Placed>>>,
 }
 
-/// What a banded element's heights share with the others of its group beside its own values: a component's family, type,
+/// What a banded element's heights share with the others of its group beside its own values: a component's object, type,
 /// mirroring and values (its geometry), a run's category and type (its depth).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
     Component {
-        family: String,
+        object: String,
         type_name: String,
         mirrored: bool,
         params: String,
@@ -147,12 +147,12 @@ fn banding(elements: &Elements, e: &Element) -> Option<(Group, f64, f64)> {
         return Some((Group::Run { category: "structuralframing", type_name: String::new() }, lo, hi));
     }
     if let Element::Component(c) = e {
-        // On a plane, it may tilt, and its family says whether it does: not banded, looked at wherever heights are asked.
+        // On a plane, it may tilt, and its object says whether it does: not banded, looked at wherever heights are asked.
         if c.host.is_some() {
             return None;
         }
         let params = serde_json::to_string(&(&c.params, &c.adaptive)).unwrap_or_default();
-        let group = Group::Component { family: c.family.clone(), type_name: c.type_name.clone(), mirrored: c.mirrored, params };
+        let group = Group::Component { object: c.object.clone(), type_name: c.type_name.clone(), mirrored: c.mirrored, params };
         let base = elevation_in(elements, c.level) + c.offset;
         return Some((group, base, base));
     }
@@ -715,15 +715,15 @@ pub struct Derived {
     looks: Mutex<Vec<KeptLook>>,
     /// Those of the model this was copied from, brought up to date by what changed when one is first asked for.
     parent_looks: Vec<KeptLook>,
-    /// Each component shape's pieces in its own axes, with the families they were made of: shared by the model's copies, so a
-    /// plan drawn again (a pan, an edit) makes no family's geometry again.
+    /// Each component shape's pieces in its own axes, with the objects they were made of: shared by the model's copies, so a
+    /// plan drawn again (a pan, an edit) makes no object's geometry again.
     shapes: Arc<Mutex<KeptShapes>>,
     /// Each framed wall's members ([`crate::framing::wall`]), with the token and version of the elements and the types they were
     /// worked out from: a plan redrawn as it pans asks every framed wall on its level again.
     framing: Mutex<Option<KeptFraming>>,
 }
 
-/// Component shapes' pieces kept ([`Derived::shape`]), of one state of the families, within [`SHAPES_BYTES`].
+/// Component shapes' pieces kept ([`Derived::shape`]), of one state of the objects, within [`SHAPES_BYTES`].
 #[derive(Default)]
 struct KeptShapes {
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
@@ -746,7 +746,7 @@ thread_local! {
     pub(crate) static LOOKS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// A model's box, with the token and version of its elements and the types, families and materials it was made of.
+/// A model's box, with the token and version of its elements and the types, objects and materials it was made of.
 type KeptBox = (
     u64,
     u64,
@@ -772,7 +772,7 @@ type KeptAnchors = (
 type KeptLevelTags = (u64, u64, HashMap<Guid, Arc<BTreeSet<Id>>>);
 
 /// The views' [`crate::snap::Far`], by view and whether a stair lends only its line's corners, with the token and version of
-/// the elements and the types and families they were made with.
+/// the elements and the types and objects they were made with.
 /// The most states of the elements [`Derived`]'s snap candidates are kept for, among a model's copies.
 const FARS: usize = 4;
 
@@ -881,10 +881,10 @@ impl Derived {
     ) -> Option<([f64; 3], [f64; 3])> {
         let (token, version) = m.elements.state();
         if let Ok(now) = self.model_box.lock()
-            && let Some((t, v, types, families, materials, b)) = now.as_ref()
+            && let Some((t, v, types, objects, materials, b)) = now.as_ref()
             && (*t, *v) == (token, version)
             && types.is_of(&m.types)
-            && families.is_of(&m.objects)
+            && objects.is_of(&m.objects)
             && materials.is_of(&m.materials)
         {
             return *b;
@@ -924,22 +924,22 @@ impl Derived {
     }
 
     /// Dimension `id`'s direction and its references' places along it in `m`, found by `make` and kept until the elements,
-    /// the types or the families change (a reference's line may be a wall's face or a family's plane).
+    /// the types or the objects change (a reference's line may be a wall's face or an object's plane).
     pub(crate) fn anchors(&self, m: &crate::model::Model, id: Id, make: impl FnOnce() -> (crate::geom::P2, Vec<f64>)) -> Anchors {
         let (token, version) = m.elements.state();
-        let kept = |t: &u64, v: &u64, types: &crate::shared::Identity<_>, families: &crate::shared::Identity<_>| {
-            (*t, *v) == (token, version) && types.is_of(&m.types) && families.is_of(&m.objects)
+        let kept = |t: &u64, v: &u64, types: &crate::shared::Identity<_>, objects: &crate::shared::Identity<_>| {
+            (*t, *v) == (token, version) && types.is_of(&m.types) && objects.is_of(&m.objects)
         };
         if let Ok(now) = self.anchors.lock()
-            && let Some((t, v, types, families, all)) = now.as_ref()
-            && kept(t, v, types, families)
+            && let Some((t, v, types, objects, all)) = now.as_ref()
+            && kept(t, v, types, objects)
             && let Some(a) = all.get(&id)
         {
             return Arc::clone(a);
         }
         let made = Arc::new(make());
         if let Ok(mut now) = self.anchors.lock() {
-            if now.as_ref().is_none_or(|(t, v, types, families, _)| !kept(t, v, types, families)) {
+            if now.as_ref().is_none_or(|(t, v, types, objects, _)| !kept(t, v, types, objects)) {
                 *now = Some((token, version, m.types.identity(), m.objects.identity(), HashMap::new()));
             }
             if let Some((.., all)) = now.as_mut() {
@@ -972,18 +972,18 @@ impl Derived {
     }
 
     /// What `make` finds of the snap candidates of view `key.0` outside the tiles, kept until the elements, the types or the
-    /// families change.
+    /// objects change.
     pub(crate) fn snap_far(
         &self,
         elements: &Elements,
         types: &crate::shared::Shared<crate::model::Types>,
-        families: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
+        objects: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
         key: (Id, bool),
         make: impl FnOnce() -> crate::snap::Far,
         update: impl FnOnce(&crate::snap::Far, &BTreeSet<Id>) -> Option<crate::snap::Far>,
     ) -> Arc<crate::snap::Far> {
         let (token, version) = elements.state();
-        let of = |k: &KeptFar, state: (u64, u64)| (k.0, k.1) == state && k.2.is_of(types) && k.3.is_of(families);
+        let of = |k: &KeptFar, state: (u64, u64)| (k.0, k.1) == state && k.2.is_of(types) && k.3.is_of(objects);
         let (kept, parent) = match self.snap_far.lock() {
             Ok(all) => (
                 all.iter().find(|k| of(k, (token, version))).and_then(|k| k.4.get(&key)).cloned(),
@@ -1005,7 +1005,7 @@ impl Derived {
                     if all.len() >= FARS {
                         all.remove(0);
                     }
-                    all.push((token, version, types.identity(), families.identity(), HashMap::from([(key, Arc::clone(&made))])));
+                    all.push((token, version, types.identity(), objects.identity(), HashMap::from([(key, Arc::clone(&made))])));
                 }
             }
         }
@@ -1062,23 +1062,23 @@ impl Derived {
         }
     }
 
-    /// The pieces of component shape `key` in its own axes, of families `families`: kept, or made by `make` and kept.
+    /// The pieces of component shape `key` in its own axes, of objects `objects`: kept, or made by `make` and kept.
     pub(crate) fn shape(
         &self,
-        families: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
+        objects: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
         key: &crate::component_geometry::Key,
         make: impl FnOnce() -> Vec<crate::object::Piece>,
     ) -> Arc<Vec<crate::object::Piece>> {
         if let Ok(kept) = self.shapes.lock()
-            && kept.objects.as_ref().is_some_and(|f| f.is_of(families))
+            && kept.objects.as_ref().is_some_and(|f| f.is_of(objects))
             && let Some(pieces) = kept.pieces.get(key)
         {
             return Arc::clone(pieces);
         }
         let made = Arc::new(make());
         if let Ok(mut kept) = self.shapes.lock() {
-            if !kept.objects.as_ref().is_some_and(|f| f.is_of(families)) {
-                *kept = KeptShapes { objects: Some(families.identity()), ..KeptShapes::default() };
+            if !kept.objects.as_ref().is_some_and(|f| f.is_of(objects)) {
+                *kept = KeptShapes { objects: Some(objects.identity()), ..KeptShapes::default() };
             }
             let bytes = made
                 .iter()

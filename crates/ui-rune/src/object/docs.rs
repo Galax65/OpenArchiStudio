@@ -1,5 +1,5 @@
-//! The family documents open at once, as egui's tabs have them: any number, each with its own draft and history, one of them (or none:
-//! the project) the window's. A document is never open twice (`of_family`, `of_file` find the one to bring forward). What finishes later
+//! The object documents open at once, as egui's tabs have them: any number, each with its own draft and history, one of them (or none:
+//! the project) the window's. A document is never open twice (`of_object`, `of_file` find the one to bring forward). What finishes later
 //! than it started (a file dialog answered, "Object Already Exists" answered) holds the `DocId` of the document that started it, and
 //! does nothing if that one is closed meanwhile.
 
@@ -10,7 +10,7 @@ use openarchistudio_core::model::Model;
 use super::doc::ObjectDoc;
 use super::exists::Asking;
 
-/// Which family document.
+/// Which object document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DocId(pub u32);
 
@@ -22,7 +22,7 @@ pub struct ObjectDocuments {
     next: u32,
     /// "Object Already Exists", waiting for its answer.
     pub asking: Option<Asking>,
-    /// "Save changes to {family}?", waiting for its answer: the document being closed.
+    /// "Save changes to {object}?", waiting for its answer: the document being closed.
     pub closing: Option<DocId>,
     /// Where Add to Favorites writes; none: the user's own file (`favorites::default_path`). A test gives it a folder of its own.
     pub favorites: Option<PathBuf>,
@@ -70,8 +70,8 @@ impl ObjectDocuments {
         Ok(id)
     }
 
-    /// The document of the project's family `name`, if it is open.
-    pub fn of_family(&self, name: &str) -> Option<DocId> {
+    /// The document of the project's object `name`, if it is open.
+    pub fn of_object(&self, name: &str) -> Option<DocId> {
         self.docs.iter().find(|d| d.original.as_deref() == Some(name)).map(|d| d.id)
     }
 

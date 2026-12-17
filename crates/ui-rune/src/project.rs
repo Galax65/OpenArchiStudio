@@ -46,10 +46,10 @@ pub fn parse(args: &[OsString]) -> Start {
     start
 }
 
-/// Whether the window opens the file once it is up, not the core's `open` at the start: a Revit file takes minutes to read, and a family
+/// Whether the window opens the file once it is up, not the core's `open` at the start: a Revit file takes minutes to read, and an object
 /// opens in a document of its own over a project left as it is (egui's `open_later`). The start is then an empty project.
 pub fn opens_later(path: &Path) -> bool {
-    crate::revit::is_revit(path) || openarchistudio_core::files::is_family(path)
+    crate::revit::is_revit(path) || openarchistudio_core::files::is_object_source(path)
 }
 
 /// A session as a window starts one: the DWG reader and writer of `openarchistudio-dwg` handed to it (`dwg.rs`).
@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn a_revit_file_or_a_family_is_left_for_the_window_to_open_once_it_is_up() {
+    fn a_revit_file_or_an_object_is_left_for_the_window_to_open_once_it_is_up() {
         for name in ["house.rvt", "HOUSE.RVT", "chair.rfa", "chair.bimf"] {
             let path = std::path::Path::new(name);
             assert!(opens_later(path), "{name}");
@@ -111,7 +111,7 @@ mod tests {
             let (session, why) = load(&Source::File(path.into()));
             assert!(why.is_none() && session.path.is_none(), "{name}: {why:?}");
         }
-        for name in ["house.arch", "house.bimc", "house.ifc", "family.json", "house"] {
+        for name in ["house.arch", "house.bimc", "house.ifc", "object.json", "house"] {
             assert!(!opens_later(std::path::Path::new(name)), "{name}");
         }
         assert!(load(&Source::File("/no/such/project.arch".into())).1.is_some(), "a project is still the core's to open");

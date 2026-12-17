@@ -1,6 +1,6 @@
-//! F10, the Object Editor's exit test: a parametric window drawn from blank in the family document, as a user draws it, then
+//! F10, the Object Editor's exit test: a parametric window drawn from blank in the object document, as a user draws it, then
 //! placed in a project's wall, flexed through its types, scheduled and exported to IFC. Every step goes through the window:
-//! the ribbon, the Project Browser, Properties, the Options Bar, Family Types, clicks in the views and keys.
+//! the ribbon, the Project Browser, Properties, the Options Bar, Object Types, clicks in the views and keys.
 //!
 //! The window: reference planes Left and Right of the opening (plan) and Head (Front elevation), and the blank's Sill, on Ref.
 //! Level and locked to it (a window's axes rise from its sill); Aligned Dimensions Left to Right labelled Width and Sill (Tab
@@ -8,7 +8,7 @@
 //! whose outer lines are picked from the planes with Pick Lines' Lock and trimmed to corners, and whose inner lines are
 //! dimensioned and locked 50 mm inside them; a void extrusion, its outline Align-locked to the planes, through the wall: the
 //! opening, listed after the frame and cutting the wall alone (Cuts: Host).
-use super::object_views::{click_family, editor};
+use super::object_views::{click_object, editor};
 use super::*;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::object::views::{Side, Which};
@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 const PROJECT: &str = r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
 elevation {}"#;
 
-/// The family's name.
+/// The object's name.
 const NAME: &str = "Exit Window";
 
 /// The types: name, Width, Height.
@@ -47,7 +47,7 @@ fn status(h: &Harness<BimApp>) -> String {
     h.state().status.text.clone()
 }
 
-/// The family document's view `which`, from its Project Browser.
+/// The object document's view `which`, from its Project Browser.
 fn view(h: &mut Harness<BimApp>, which: Option<Which>) {
     super::object_views::view(h, which);
 }
@@ -60,22 +60,22 @@ fn button(h: &mut Harness<BimApp>, label: &str) {
 
 /// The draft as it stands.
 fn draft(h: &Harness<BimApp>) -> ObjectDefinition {
-    editor(h).draft_family().unwrap()
+    editor(h).draft_object().unwrap()
 }
 
-/// A reference plane drawn by two clicks at family points `a` and `b` in the view shown, then named `name` in Properties.
+/// A reference plane drawn by two clicks at object points `a` and `b` in the view shown, then named `name` in Properties.
 fn reference_plane(h: &mut Harness<BimApp>, a: [f64; 3], b: [f64; 3], name: &str) -> Guid {
     shortcut(h, "RP");
     assert!(editor(h).views.drawing.is_some(), "Reference Plane is on");
-    click_family(h, a);
-    click_family(h, b);
+    click_object(h, a);
+    click_object(h, b);
     let g = editor(h).planes.last().unwrap().guid;
     assert_eq!(editor(h).selected_plane(), Some(g), "selected once drawn");
     key(h, Key::Escape);
     // Selected again, and named in Properties.
     let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
     key(h, Key::Escape);
-    click_family(h, mid);
+    click_object(h, mid);
     assert_eq!(editor(h).selected_plane(), Some(g), "picked again at {mid:?}: {}", status(h));
     type_into(h, "Name", name);
     key(h, Key::Enter);
@@ -94,14 +94,14 @@ fn offset_in(h: &Harness<BimApp>, t: &str, g: Guid) -> f64 {
     p.start[0] * z[0] + p.start[1] * z[1] + p.start[2] * z[2]
 }
 
-/// An Aligned Dimension picked through references at `refs` (family points), placed at `at`, then selected: its index.
+/// An Aligned Dimension picked through references at `refs` (object points), placed at `at`, then selected: its index.
 fn aligned_dimension(h: &mut Harness<BimApp>, refs: &[[f64; 3]], at: [f64; 3]) -> usize {
     let before = editor(h).dimensions.len();
     button(h, "Aligned Dimension");
     for r in refs {
-        click_family(h, *r);
+        click_object(h, *r);
     }
-    click_family(h, at);
+    click_object(h, at);
     assert_eq!(editor(h).dimensions.len(), before + 1, "placed: {}", status(h));
     key(h, Key::Escape);
     before
@@ -110,9 +110,9 @@ fn aligned_dimension(h: &mut Harness<BimApp>, refs: &[[f64; 3]], at: [f64; 3]) -
 #[test]
 fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported() {
     let mut h = project();
-    // New family: a Window, from File > New > Family…, as Revit's.
-    new_family_of(&mut h, "Window");
-    assert!(h.state().active_family().is_some(), "the family document is open");
+    // New object: a Window, from File > New > Object…, as Revit's.
+    new_object_of(&mut h, "Window");
+    assert!(h.state().active_object().is_some(), "the object document is open");
     type_into(&mut h, "Object name", NAME);
     key(&mut h, Key::Enter);
     // The blank window's starter frame (three boxes) goes: this one is drawn.
@@ -126,13 +126,13 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     view(&mut h, Some(Which::Plan));
     let left = reference_plane(&mut h, [-450.0, -1500.0, 0.0], [-450.0, 1500.0, 0.0], "Left");
     let right = reference_plane(&mut h, [450.0, -1500.0, 0.0], [450.0, 1500.0, 0.0], "Right");
-    // In plan, Left to Right labelled Width, and EQ about Center (Left/Right). A window family has Width and Height always
-    // (the opening's size: Family Types refuses deleting them), so the dimensions are labelled with them.
+    // In plan, Left to Right labelled Width, and EQ about Center (Left/Right). A window object has Width and Height always
+    // (the opening's size: Object Types refuses deleting them), so the dimensions are labelled with them.
     let width = aligned_dimension(&mut h, &[[-450.0, -1000.0, 0.0], [450.0, -1000.0, 0.0]], [200.0, -1300.0, 0.0]);
     label(&mut h, [200.0, -1300.0, 0.0], width, "Width");
     // Placed clear of the Front elevation's mark, which the plan shows now.
     let eq = aligned_dimension(&mut h, &[[-450.0, -1000.0, 0.0], [0.0, -1000.0, 0.0], [450.0, -1000.0, 0.0]], [300.0, -1450.0, 0.0]);
-    click_family(&mut h, [-225.0, -1450.0, 0.0]);
+    click_object(&mut h, [-225.0, -1450.0, 0.0]);
     assert_eq!(editor(&h).selected_dimension(), Some(editor(&h).dimensions[eq].guid));
     click_off(&mut h, [0.0, -1450.0, 0.0], vec2(0.0, -30.0));
     assert!(editor(&h).dimensions[eq].equal, "EQ on: {}", status(&h));
@@ -146,9 +146,9 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     button(&mut h, "Aligned Dimension");
     tab_to(&mut h, [-1300.0, 0.0, 0.0], sill);
     dump(&mut h, "sill-tab");
-    click_family(&mut h, [-1300.0, 0.0, 0.0]);
-    click_family(&mut h, [-1300.0, 0.0, 1200.0]);
-    click_family(&mut h, [-1700.0, 0.0, 600.0]);
+    click_object(&mut h, [-1300.0, 0.0, 0.0]);
+    click_object(&mut h, [-1300.0, 0.0, 1200.0]);
+    click_object(&mut h, [-1700.0, 0.0, 600.0]);
     assert_eq!(editor(&h).dimensions.len(), before + 1, "placed: {}", status(&h));
     key(&mut h, Key::Escape);
     let height = before;
@@ -172,15 +172,15 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
         [([-450.0, 0.0, 1700.0], left), ([450.0, 0.0, 1700.0], right), ([1000.0, 0.0, 1200.0], head), ([1000.0, 0.0, 0.0], sill)]
     {
         tab_to(&mut h, at, plane);
-        click_family(&mut h, at);
+        click_object(&mut h, at);
     }
     let locked: Vec<DimRef> = editor(&h).sketch.as_ref().unwrap().locks.iter().map(|d| d.refs[0]).collect();
     assert_eq!(locked, [DimRef::Plane(left), DimRef::Plane(right), DimRef::Plane(head), DimRef::Plane(sill)], "{}", status(&h));
     dump(&mut h, "pick-lines-lock");
     shortcut(&mut h, "TR");
     for (side, across) in [(-450.0, 0.0), (450.0, 0.0), (-450.0, 1200.0), (450.0, 1200.0)] {
-        click_family(&mut h, [side, 0.0, 600.0]);
-        click_family(&mut h, [0.0, 0.0, across]);
+        click_object(&mut h, [side, 0.0, 600.0]);
+        click_object(&mut h, [0.0, 0.0, across]);
     }
     // Zoomed in, as a user does to draw 50 mm inside a line without snapping onto it, then out again.
     zoom(&mut h, [0.0, 0.0, 600.0], 240.0);
@@ -212,7 +212,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
         assert!(d.refs.iter().any(|r| matches!(r, DimRef::Plane(_))), "{:?}", d.refs);
         let mid = [(reference[0] + line[0]) / 2.0, 0.0, (reference[2] + line[2]) / 2.0];
         let mid = if by.x == 0.0 { [mid[0], 0.0, at[2]] } else { [at[0], 0.0, mid[2]] };
-        click_family(&mut h, mid);
+        click_object(&mut h, mid);
         assert_eq!(editor(&h).selected_dimension(), Some(d.guid), "{}", status(&h));
         click_off(&mut h, mid, by);
         assert_eq!(editor(&h).dimensions[i].locked.len(), 1, "locked at {MEMBER}: {}", status(&h));
@@ -254,7 +254,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert_eq!(draft(&h).host_voids(&values).unwrap().len(), 1, "the void cuts the wall");
     assert_eq!(draft(&h).pieces(&values).unwrap().len(), 1, "and leaves the frame");
     key(&mut h, Key::Escape);
-    // Types, in Family Types: the blank's one renamed, two more made, each its Width and Height.
+    // Types, in Object Types: the blank's one renamed, two more made, each its Width and Height.
     press(&mut h, "Object Variants");
     press(&mut h, "Rename Type");
     type_into(&mut h, "Name:", TYPES[0].0);
@@ -271,12 +271,12 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     // The type shown, as the document's views flex it: the middle one.
     press(&mut h, "Type Name");
     press_near(&mut h, TYPES[1].0, "Type Name");
-    dump(&mut h, "family-types");
+    dump(&mut h, "object-types");
     press(&mut h, "OK");
     let f = draft(&h);
     assert_eq!(f.types.len(), 3, "{:?}", f.types.keys().collect::<Vec<_>>());
     let frame = f.forms.iter().position(|x| x.guid == frame_guid).unwrap();
-    // Flexed in the family: the planes and the frame follow Width and Height, Center (Left/Right) between Left and Right.
+    // Flexed in the object: the planes and the frame follow Width and Height, Center (Left/Right) between Left and Right.
     for (name, w, ht) in TYPES {
         assert!((offset_in(&h, name, right) - offset_in(&h, name, left) - w).abs() < 1e-6, "{name}: Left to Right");
         assert!((offset_in(&h, name, right) + offset_in(&h, name, left)).abs() < 1e-6, "{name}: EQ about the centre");
@@ -307,7 +307,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     assert_eq!(numbers(&f), [[-450.0, 0.0], [450.0, 0.0], [450.0, 1200.0], [-450.0, 1200.0]], "as drawn");
     h.get_by_label_contains("Set by its dimensions and locks for the type 1200 x 1500").scroll_to_me();
     h.run();
-    // A round trip to the project mid-way: its floor plan's tab shows the project's ribbon, and the family's tab comes back
+    // A round trip to the project mid-way: its floor plan's tab shows the project's ribbon, and the object's tab comes back
     // with the draft as it was.
     let (before, back) = (draft(&h), h.state().sheet);
     let tab = |h: &Harness<BimApp>, sheet: &dyn Fn(&Sheet) -> bool| {
@@ -315,21 +315,21 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     };
     let at = tab(&h, &|s| matches!(s, Sheet::Plan(_)));
     click_at(&mut h, at);
-    assert!(h.state().active_family().is_none() && matches!(h.state().sheet, Sheet::Plan(_)), "the project's floor plan");
+    assert!(h.state().active_object().is_none() && matches!(h.state().sheet, Sheet::Plan(_)), "the project's floor plan");
     assert!(h.query_by_label("Collaborate").is_some() && h.query_by_label("Load into Project").is_none(), "the project's menu");
     let at = tab(&h, &|s| *s == back);
     click_at(&mut h, at);
     assert_eq!(h.state().sheet, back, "back on {}", h.state().view_name(back));
     assert_eq!(draft(&h), before, "the draft as it was");
-    // The family's views, its dimensions labelled, as the window shows them.
+    // The object's views, its dimensions labelled, as the window shows them.
     view(&mut h, Some(Which::Plan));
-    dump(&mut h, "family-plan");
+    dump(&mut h, "object-plan");
     view(&mut h, Some(Which::Elevation(Side::Front)));
-    dump(&mut h, "family-front");
-    // Load into Project and Close: the project's family is the draft, every dimension and lock with it.
+    dump(&mut h, "object-front");
+    // Load into Project and Close: the project's object is the draft, every dimension and lock with it.
     let drawn = draft(&h);
     press(&mut h, "Load into Project and Close");
-    assert!(h.state().active_family().is_none(), "{}", status(&h));
+    assert!(h.state().active_object().is_none(), "{}", status(&h));
     assert!(matches!(h.state().sheet, Sheet::Plan(_)), "back on the project's floor plan tab it was opened from");
     let loaded = h.state().session.model.objects.get(NAME).cloned().expect("loaded");
     assert_eq!((loaded.dimensions.len(), loaded.forms.len(), loaded.types.len()), (drawn.dimensions.len(), 2, 3));
@@ -378,7 +378,7 @@ fn a_parametric_window_drawn_from_blank_is_placed_flexed_scheduled_and_exported(
     h.hover_at(schedules);
     h.run();
     press(&mut h, "Schedule/Quantities…");
-    // The Project Browser stays on Families after the load and shows its Windows group too; the dialog's is drawn last.
+    // The Project Browser stays on Objects after the load and shows its Windows group too; the dialog's is drawn last.
     // The categories are listed by name, so Windows is down the dialog's list.
     h.get_all_by_role_and_label(Role::Button, "Windows").last().expect("the Windows category").scroll_to_me();
     h.run();
@@ -469,7 +469,7 @@ fn check_ifc(ifc: &str, sizes: &[(f64, f64)]) {
     for (w, ht) in sizes {
         let (id, args) =
             windows.iter().find(|(_, a)| num(&a[8]) == *ht && num(&a[9]) == *w).unwrap_or_else(|| panic!("no IfcWindow {w} x {ht}"));
-        assert!(args[2].contains(NAME), "named after its family: {}", args[2]);
+        assert!(args[2].contains(NAME), "named after its object: {}", args[2]);
         // Its opening, and the wall it voids.
         let fills = of("IFCRELFILLSELEMENT");
         let (_, fill) = fills.iter().find(|(_, a)| refn(&a[5]) == Some(*id)).expect("an IfcRelFillsElement");
@@ -478,7 +478,7 @@ fn check_ifc(ifc: &str, sizes: &[(f64, f64)]) {
         let voids = of("IFCRELVOIDSELEMENT");
         let (_, void) = voids.iter().find(|(_, a)| refn(&a[5]) == Some(opening)).expect("an IfcRelVoidsElement");
         assert_eq!(e[&refn(&void[4]).unwrap()].0, "IFCWALL", "the opening voids a wall");
-        // The opening's body: the family's void, a tessellated body.
+        // The opening's body: the object's void, a tessellated body.
         let shape = refn(&e[&opening].1[6]).unwrap();
         assert!(e[&shape].1[2].contains('#'), "the opening has a body");
         // Its size, in its quantities.
@@ -631,7 +631,7 @@ fn away(h: &mut Harness<BimApp>) {
     h.run();
 }
 
-/// The wheel turned by `delta` points over family point `p`: in (up) or out.
+/// The wheel turned by `delta` points over object point `p`: in (up) or out.
 fn zoom(h: &mut Harness<BimApp>, p: [f64; 3], delta: f32) {
     let at = editor(h).views.screen_of(p).expect("a view shown");
     h.hover_at(at);
@@ -660,7 +660,7 @@ fn click_plane(h: &mut Harness<BimApp>, q: P2) {
     click_at(h, at);
 }
 
-/// The pointer over family point `p`, and Tab pressed until the plane a click there takes is `g` (F10c).
+/// The pointer over object point `p`, and Tab pressed until the plane a click there takes is `g` (F10c).
 fn tab_to(h: &mut Harness<BimApp>, p: [f64; 3], g: Guid) {
     let at = editor(h).views.screen_of(p).expect("a view shown");
     h.hover_at(at);
@@ -674,12 +674,12 @@ fn tab_to(h: &mut Harness<BimApp>, p: [f64; 3], g: Guid) {
     }
 }
 
-/// Align while sketching: the reference at `reference`, then the sketch's line at `line` (family points), and its padlock.
+/// Align while sketching: the reference at `reference`, then the sketch's line at `line` (object points), and its padlock.
 fn lock_line(h: &mut Harness<BimApp>, reference: [f64; 3], line: [f64; 3]) {
     shortcut(h, "AL");
     assert!(editor(h).views.aligning.is_some(), "Align, while sketching");
-    click_family(h, reference);
-    click_family(h, line);
+    click_object(h, reference);
+    click_object(h, line);
     let offer = editor(h).sketch_padlocks_shown().into_iter().find(|(_, w)| *w == crate::editor::sketch::Padlock::Offer);
     let (at, _) = offer.unwrap_or_else(|| panic!("a padlock offered for {line:?}: {}", status(h)));
     click_at(h, at);
@@ -688,7 +688,7 @@ fn lock_line(h: &mut Harness<BimApp>, reference: [f64; 3], line: [f64; 3]) {
 
 /// The dimension `i`, selected by a click at `on`, labelled with the type parameter `name` from the Options Bar's Label.
 fn label(h: &mut Harness<BimApp>, on: [f64; 3], i: usize, name: &str) {
-    click_family(h, on);
+    click_object(h, on);
     assert_eq!(editor(h).selected_dimension(), Some(editor(h).dimensions[i].guid), "selected: {}", status(h));
     h.get_by_label("Label").click();
     h.run();
@@ -699,7 +699,7 @@ fn label(h: &mut Harness<BimApp>, on: [f64; 3], i: usize, name: &str) {
     key(h, Key::Escape);
 }
 
-/// A click `by` pixels from family point `p` on screen.
+/// A click `by` pixels from object point `p` on screen.
 fn click_off(h: &mut Harness<BimApp>, p: [f64; 3], by: egui::Vec2) {
     let at = editor(h).views.screen_of(p).expect("a view shown") + by;
     click_at(h, at);

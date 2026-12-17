@@ -1,7 +1,7 @@
-//! The selection's dialogs of a family document (egui's `selection.rs`), over the document's one selection set: Filter (the kinds the
+//! The selection's dialogs of an object document (egui's `selection.rs`), over the document's one selection set: Filter (the kinds the
 //! selection holds, each with how many of it, ticked to keep; OK keeps what is ticked), Select by ID (the parts a list of ids and GUIDs
 //! names, selected or added to the selection; what names nothing is said as it is typed) and IDs of Selection (what names each thing
-//! selected, to read or copy: the only place a family document shows an id). None is a step of the document's history: the selection
+//! selected, to read or copy: the only place an object document shows an id). None is a step of the document's history: the selection
 //! is the window's, so a dialog says what it chose through the `select` pseudo-command of its host (`DocHost`).
 
 use openarchistudio_core::ids::{Guid, Id, unset};
@@ -28,7 +28,7 @@ fn object_of(doc: &ObjectDoc) -> Result<ObjectDefinition, String> {
 
 /// Filter on the selection.
 pub struct Filter {
-    family: ObjectDefinition,
+    object: ObjectDefinition,
     items: Vec<Picked>,
     groups: Vec<Group>,
     on: Vec<bool>,
@@ -37,14 +37,14 @@ pub struct Filter {
 impl Filter {
     /// Opened on what is selected, every kind ticked.
     pub fn open(doc: &ObjectDoc) -> Result<Filter, String> {
-        let family = object_of(doc)?;
+        let object = object_of(doc)?;
         let items = doc.selection.items().to_vec();
         if items.is_empty() {
             return Err(t("Select something to filter.").to_string());
         }
-        let groups = select::groups(&family, &items);
+        let groups = select::groups(&object, &items);
         let on = vec![true; groups.len()];
-        Ok(Filter { family, items, groups, on })
+        Ok(Filter { object, items, groups, on })
     }
 }
 
@@ -91,7 +91,7 @@ impl Discipline for Filter {
             "none" => self.on.iter_mut().for_each(|on| *on = false),
             "ok" => {
                 let keep: Vec<Kind> = self.groups.iter().zip(&self.on).filter(|(_, on)| **on).map(|(g, _)| g.kind).collect();
-                let kept = select::kept(&self.family, &self.items, &keep);
+                let kept = select::kept(&self.object, &self.items, &keep);
                 // The selection the dialog opened on stays when the document refuses (it never does, but a stale host says so).
                 match select_parts(host, &kept, "replace") {
                     Ok(()) => return Outcome::Close,
@@ -111,7 +111,7 @@ impl Discipline for Filter {
 
 /// Select by ID.
 pub struct ById {
-    family: ObjectDefinition,
+    object: ObjectDefinition,
     edit: TextEdit,
     add: bool,
 }
@@ -121,11 +121,11 @@ impl ById {
         let mut edit = TextEdit::new("");
         // The box takes the keys when the dialog opens.
         edit.focused = true;
-        Ok(ById { family: object_of(doc)?, edit, add: false })
+        Ok(ById { object: object_of(doc)?, edit, add: false })
     }
 
     fn found(&self) -> select::Found {
-        select::find(&self.family, &self.edit.text)
+        select::find(&self.object, &self.edit.text)
     }
 }
 
@@ -216,14 +216,14 @@ pub struct Ids {
 
 impl Ids {
     pub fn open(doc: &ObjectDoc) -> Result<Ids, String> {
-        let family = object_of(doc)?;
+        let object = object_of(doc)?;
         if doc.selection.is_empty() {
             return Err(t("Select something to see its IDs.").to_string());
         }
         let name = |names: &select::Names, i: Option<usize>| -> String {
             let kind = t(names.kind.name());
             match (names.picked, i) {
-                (Picked::Plane(g), _) => match family.planes.iter().find(|q| q.guid == g) {
+                (Picked::Plane(g), _) => match object.planes.iter().find(|q| q.guid == g) {
                     Some(q) if !q.name.trim().is_empty() => t(&q.name).to_string(),
                     _ => t("Reference Plane").to_string(),
                 },
@@ -237,7 +237,7 @@ impl Ids {
             .selection
             .items()
             .iter()
-            .filter_map(|p| select::names(&family, *p))
+            .filter_map(|p| select::names(&object, *p))
             .map(|n| {
                 let place = match n.picked {
                     Picked::Form(i) | Picked::Symbol(i) | Picked::Connector(i) | Picked::Nested(i) => Some(i),

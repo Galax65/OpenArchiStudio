@@ -258,7 +258,7 @@ fn model(dir: &std::path::Path, file: &str, name: &str, size: f64) -> String {
 }
 
 #[test]
-fn a_3d_model_is_listed_with_its_families_and_reloaded() {
+fn a_3d_model_is_listed_with_its_objects_and_reloaded() {
     let dir = dir("models");
     let path = model(&dir, "Bench.obj", "Bench", 1.0);
     let mut s = Session::new();
@@ -274,7 +274,7 @@ fn a_3d_model_is_listed_with_its_families_and_reloaded() {
     );
     assert_eq!((row["instances"].clone(), ids(row)), (json!(1), vec![component]));
     let before = s.model.objects["Bench (2)"].forms[0].mesh.clone();
-    // The file changes: the triangle is twice as wide. Reload rebuilds the family about where it stood.
+    // The file changes: the triangle is twice as wide. Reload rebuilds the object about where it stood.
     model(&dir, "Bench.obj", "Bench", 2.0);
     let v = run(&mut s, "reload_mesh", json!({"path": path}));
     assert_eq!((v["reloaded"].clone(), v["missing"].clone()), (json!(["Bench (2)"]), json!([])), "{v}");
@@ -286,12 +286,12 @@ fn a_3d_model_is_listed_with_its_families_and_reloaded() {
     let v = run(&mut s, "reload_mesh", json!({"path": path, "from": other}));
     assert_eq!(v["path"], other, "{v}");
     assert_eq!(run(&mut s, "links", json!({"kind": "models"}))["models"][0]["path"], other);
-    // A file without the object leaves the family as it was.
+    // A file without the object leaves the object as it was.
     let empty = model(&dir, "Chair.obj", "Chair", 1.0);
     let v = run(&mut s, "reload_mesh", json!({"path": other, "from": empty}));
     assert_eq!(v["missing"], json!(["Bench (2)"]), "{v}");
     assert_eq!(s.model.objects["Bench"], built_in);
     std::fs::remove_file(&empty).unwrap();
     let e = s.execute("reload_mesh", &json!({"path": "nowhere.obj"})).unwrap_err();
-    assert!(e.contains("no family"), "{e}");
+    assert!(e.contains("no object"), "{e}");
 }

@@ -28,7 +28,7 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
         let mut h = if own { openarchistudio("") } else { app("") };
         h.set_size(egui::vec2(size.0, size.1));
         h.run();
-        new_family_of(&mut h, "Generic");
+        new_object_of(&mut h, "Generic");
         for which in [Some(Which::Plan), None] {
             view(&mut h, which);
             h.run();
@@ -39,7 +39,7 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
             assert!(h.state().status.error, "a refusal");
             let card = h.get_by_label("Dismiss").rect();
             let said = h.get_by_label(&h.state().status.text.clone()).rect();
-            // The family's view-control bar's card, over the view's foot.
+            // The object's view-control bar's card, over the view's foot.
             let bar = h.state().object_bar_top;
             assert!(bar.is_finite(), "the view-control bar drawn");
             assert!(
@@ -53,13 +53,13 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
 }
 
 #[test]
-fn a_family_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_and_stays_put() {
+fn an_object_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_and_stays_put() {
     use super::object_views::{editor, view};
     for (own, size) in [(true, (1400.0, 900.0)), (false, (1600.0, 1000.0))] {
         let mut h = if own { openarchistudio("") } else { app("") };
         h.set_size(egui::vec2(size.0, size.1));
         h.run();
-        new_family_of(&mut h, "Generic");
+        new_object_of(&mut h, "Generic");
         for which in [Some(Which::Plan), Some(Which::Elevation(Side::Front)), None] {
             view(&mut h, which);
             for _ in 0..3 {
@@ -92,12 +92,12 @@ fn a_family_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_a
 }
 
 #[test]
-fn a_family_view_in_a_window_too_small_for_it_draws_without_a_panic() {
+fn an_object_view_in_a_window_too_small_for_it_draws_without_a_panic() {
     use super::object_views::view;
     let mut h = app("");
     h.set_size(egui::vec2(1400.0, 900.0));
     h.run();
-    new_family_of(&mut h, "Generic");
+    new_object_of(&mut h, "Generic");
     for which in [Some(Which::Plan), None] {
         view(&mut h, which);
         for (w, ht) in [(300.0, 50.0), (300.0, 200.0), (420.0, 280.0), (1400.0, 900.0)] {
@@ -109,7 +109,7 @@ fn a_family_view_in_a_window_too_small_for_it_draws_without_a_panic() {
     }
 }
 
-/// The new Generic family's views, a tool's Options Bar and a refusal (Move with nothing selected), when
+/// The new Generic object's views, a tool's Options Bar and a refusal (Move with nothing selected), when
 /// `OPENARCHISTUDIO_CANVAS_OVERLAPS_DUMP` names a folder.
 #[test]
 fn canvas_overlaps_screenshots() {
@@ -120,7 +120,7 @@ fn canvas_overlaps_screenshots() {
             let mut h = if own { openarchistudio("") } else { app("") };
             h.set_size(egui::vec2(w, hgt));
             h.run();
-            new_family_of(&mut h, "Generic");
+            new_object_of(&mut h, "Generic");
             for _ in 0..3 {
                 h.run();
             }

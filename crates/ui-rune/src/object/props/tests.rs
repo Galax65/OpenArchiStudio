@@ -1,5 +1,5 @@
-//! The Properties rows of a family document with no window (egui's `family_properties`, `family_formulas` and the rows of its connector,
-//! symbol and nested tests): what each selection shows, what an edit of a row comes to, Associate Family Parameter, the browser's moves,
+//! The Properties rows of an object document with no window (egui's `object_properties`, `object_formulas` and the rows of its connector,
+//! symbol and nested tests): what each selection shows, what an edit of a row comes to, Associate Object Parameter, the browser's moves,
 //! and that hostile text is refused with the draft left as it was.
 
 use openarchistudio_core::engine::Session;
@@ -18,7 +18,7 @@ fn project() -> Arc<Model> {
 }
 
 fn doc(category: Category) -> ObjectDoc {
-    ObjectDoc::blank(DocId(1), &project(), category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    ObjectDoc::blank(DocId(1), &project(), category, "Object 1").unwrap_or_else(|e| panic!("a blank {category:?} object: {e}"))
 }
 
 fn panel(d: &ObjectDoc) -> Panel {
@@ -48,10 +48,10 @@ fn shown<'a>(p: &'a Panel, key: &str) -> Option<&'a str> {
 }
 
 #[test]
-fn nothing_selected_shows_the_familys_own_rows() {
+fn nothing_selected_shows_the_objects_own_rows() {
     let d = doc(Category::Furniture);
     let p = panel(&d);
-    assert_eq!(p.heading, "Family: Furniture");
+    assert_eq!(p.heading, "Object: Furniture");
     assert_eq!(keys(&p), ["Identity Data", "Other"]);
     assert_eq!(shown(&p, "name"), Some("Object 1"));
     assert!(matches!(p.row("name").map(|r| &r.editor), Some(Editor::Text(Field::Name))));
@@ -73,12 +73,12 @@ fn nothing_selected_shows_the_familys_own_rows() {
 }
 
 #[test]
-fn the_name_typed_renames_the_family_and_undo_takes_it_back() {
+fn the_name_typed_renames_the_object_and_undo_takes_it_back() {
     let mut d = doc(Category::Furniture);
     edit(&mut d, Field::Name, Edit::Text("  Table ")).expect("renamed");
     assert_eq!(d.name(), "Table");
     assert_eq!(shown(&panel(&d), "name"), Some("Table"));
-    assert!(edit(&mut d, Field::Name, Edit::Text("   ")).is_err(), "a family needs a name");
+    assert!(edit(&mut d, Field::Name, Edit::Text("   ")).is_err(), "an object needs a name");
     assert!(d.undo());
     assert_eq!(d.name(), "Object 1");
 }
@@ -88,10 +88,10 @@ fn an_option_is_one_options_patch_and_what_the_core_refuses_changes_nothing() {
     let mut d = doc(Category::Furniture);
     edit(&mut d, Field::Shared, Edit::Check(true)).expect("shared");
     assert!(d.object_definition().is_some_and(|f| f.shared));
-    // By Category off: the family's own rule, as the category's has it now; on, the category's again.
+    // By Category off: the object's own rule, as the category's has it now; on, the category's again.
     edit(&mut d, Field::ByCategory, Edit::Check(false)).expect("its own rule");
     assert_eq!(d.object_definition().and_then(|f| f.cut_in_views), Some(Category::Furniture.cut()));
-    assert!(panel(&d).row("cutinviews").is_some_and(|r| matches!(r.editor, Editor::Check(..))), "now the family's own tick");
+    assert!(panel(&d).row("cutinviews").is_some_and(|r| matches!(r.editor, Editor::Check(..))), "now the object's own tick");
     edit(&mut d, Field::ByCategory, Edit::Check(true)).expect("the category's rule");
     assert_eq!(d.object_definition().and_then(|f| f.cut_in_views), None);
     // A Room Calculation Point: its three numbers, typed in the project's units.
@@ -237,8 +237,8 @@ fn a_material_is_picked_from_the_projects_and_a_tie_to_a_material_parameter_show
     d.edit(json!({"parameter": {"name": "Top", "kind": "material", "value": "Oak"}})).expect("a parameter");
     let open = |d: &ObjectDoc| {
         let tie = Tie { field: Field::FormMaterial, holds: Holds::Material, bound: false };
-        let family = d.object_definition().expect("the family");
-        Associating::open(&Ctx::new(d, family, &project()), d.selection.only().expect("one"), &tie, "Material")
+        let object = d.object_definition().expect("the object");
+        Associating::open(&Ctx::new(d, object, &project()), d.selection.only().expect("one"), &tie, "Material")
     };
     let mut a = open(&d);
     a.chosen = Some("Top".to_string());
@@ -262,13 +262,13 @@ fn equals_ties_a_row_to_a_parameter_and_a_new_parameter_and_the_tie_are_one_step
     pick(&mut d, Picked::Form(0));
     let open = |d: &ObjectDoc| {
         let tie = Tie { field: Field::FormTo, holds: Holds::Length, bound: false };
-        let family = d.object_definition().expect("the family");
-        Associating::open(&Ctx::new(d, family, &project()), d.selection.only().expect("one"), &tie, "Extrusion End")
+        let object = d.object_definition().expect("the object");
+        Associating::open(&Ctx::new(d, object, &project()), d.selection.only().expect("one"), &tie, "Extrusion End")
     };
-    // End is tied to Height already: that one is chosen, and the list holds the family's lengths.
+    // End is tied to Height already: that one is chosen, and the list holds the object's lengths.
     let a = open(&d);
     assert_eq!(a.chosen.as_deref(), Some("Height"));
-    assert_eq!(associate::choices(d.object_definition().expect("the family"), Holds::Length), ["Width", "Depth", "Height"]);
+    assert_eq!(associate::choices(d.object_definition().expect("the object"), Holds::Length), ["Width", "Depth", "Height"]);
     // <None>: untied, it keeps what it came to.
     let mut a = open(&d);
     a.chosen = None;
@@ -286,13 +286,13 @@ fn equals_ties_a_row_to_a_parameter_and_a_new_parameter_and_the_tie_are_one_step
     a.new = Some(true);
     a.name = TextEdit::new("Lift");
     d.edit(associate::ok(&d, &project(), &a).expect("a patch")).expect("a new parameter");
-    let family = d.object_definition().expect("the family");
-    assert!(family.parameters.iter().any(|p| p.name == "Lift" && p.instance && p.kind == Holds::Length));
+    let object = d.object_definition().expect("the object");
+    assert!(object.parameters.iter().any(|p| p.name == "Lift" && p.instance && p.kind == Holds::Length));
     assert_eq!(form(&d, 0).to, Expr::Formula("Lift".to_string()));
     assert!(d.undo());
     assert!(!d.object_definition().is_some_and(|f| f.parameters.iter().any(|p| p.name == "Lift")), "the parameter went with the tie");
     assert_eq!(form(&d, 0).to, Expr::Formula("Depth".to_string()));
-    // A name the family has, or one no formula can say, or none, is refused.
+    // A name the object has, or one no formula can say, or none, is refused.
     for bad in ["Width", "", "2 x"] {
         let mut a = open(&d);
         a.new = Some(false);
@@ -401,7 +401,7 @@ fn a_connectors_rows_are_what_it_carries_where_it_is_and_what_it_draws() {
     assert_eq!((c.kind, c.domain, c.flow, c.name.as_str()), (ConnectorKind::Pipe, Some(Domain::Waste), Flow::Out, "Waste"));
     assert_eq!((c.size, c.at.map(|p| p[2].clone())), (Some(Expr::Number(50.0)), Some(Expr::Number(400.0))));
     // The browser names it by what it is.
-    let line = browser::lists(d.object_definition().expect("the family")).connectors.remove(0).label;
+    let line = browser::lists(d.object_definition().expect("the object")).connectors.remove(0).label;
     assert!(line.starts_with("1. Waste · pipe · waste · out"), "{line}");
     assert!(edit(&mut d, Field::ConnectorSize, Edit::Text("1e999")).is_err());
 }
@@ -427,17 +427,17 @@ fn an_electrical_connector_has_poles_voltage_and_load() {
 }
 
 #[test]
-fn a_nested_instance_has_its_place_and_its_familys_parameters() {
+fn a_nested_instance_has_its_place_and_its_objects_parameters() {
     let mut d = doc(Category::Furniture);
     let leg = doc(Category::Furniture).definition().expect("a definition");
-    d.edit(json!({"nest": {"definition": leg, "name": "Leg"}})).expect("a nested family");
-    d.edit(json!({"nested_instance": {"family": "Leg", "type": "1000 x 600"}})).expect("an instance");
+    d.edit(json!({"nest": {"definition": leg, "name": "Leg"}})).expect("a nested object");
+    d.edit(json!({"nested_instance": {"object": "Leg", "variant": "1000 x 600"}})).expect("an instance");
     pick(&mut d, Picked::Nested(0));
     let p = panel(&d);
     assert_eq!(p.heading, "Leg : 1000 x 600");
     assert_eq!(keys(&p)[..2], ["Constraints", "Graphics"]);
     let width = Field::NestedParam("Width".to_string());
-    assert!(p.row(&width.key()).is_some(), "its family's own Width");
+    assert!(p.row(&width.key()).is_some(), "its object's own Width");
     edit(&mut d, Field::NestedX, Edit::Text("100")).expect("x");
     edit(&mut d, Field::NestedAngle, Edit::Text("45")).expect("an angle");
     edit(&mut d, width.clone(), Edit::Text("800")).expect("a parameter");
@@ -450,8 +450,8 @@ fn a_nested_instance_has_its_place_and_its_familys_parameters() {
     assert_eq!(inst.params.get("Width"), Some(&Expr::Number(800.0)));
     // X tied to one of the host's lengths.
     let tie = Tie { field: Field::NestedX, holds: Holds::Length, bound: false };
-    let family = d.object_definition().expect("the family");
-    let mut a = Associating::open(&Ctx::new(&d, family, &project()), d.selection.only().expect("one"), &tie, "X");
+    let object = d.object_definition().expect("the object");
+    let mut a = Associating::open(&Ctx::new(&d, object, &project()), d.selection.only().expect("one"), &tie, "X");
     a.chosen = Some("Width".to_string());
     d.edit(associate::ok(&d, &project(), &a).expect("a patch")).expect("tied");
     assert_eq!(
@@ -476,7 +476,7 @@ fn the_browser_lists_the_parts_as_properties_name_them() {
     d.edit(json!({"symbols": [{"dot": {"centre": [0, 0], "radius": 20}}]})).expect("a symbol");
     let g = form(&d, 1).guid;
     d.edit(json!({"form": {"guid": g, "void": true}})).expect("a void");
-    let lists = browser::lists(d.object_definition().expect("the family"));
+    let lists = browser::lists(d.object_definition().expect("the object"));
     let labels = |entries: &[browser::Entry]| entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
     assert_eq!(labels(&lists.forms), ["1. Extrusion", "2. Extrusion (void)", "3. Extrusion"]);
     assert_eq!(labels(&lists.symbols), ["1. Dot"]);
@@ -529,7 +529,7 @@ fn the_browser_deletes_a_form_a_symbol_and_a_connector_and_the_selection_follows
     assert_eq!(d.selection.only(), Some(Picked::Form(0)), "what is selected after it moves up");
     assert_eq!(browser::delete(&mut d, Picked::Symbol(0)), Ok(true));
     assert_eq!(browser::delete(&mut d, Picked::Connector(0)), Ok(true));
-    let f = d.object_definition().expect("the family");
+    let f = d.object_definition().expect("the object");
     assert!((f.symbols.len(), f.connectors.len()) == (0, 0));
     assert_eq!(browser::delete(&mut d, Picked::Connector(0)), Ok(false), "nothing there");
     assert_eq!(browser::delete(&mut d, Picked::Plane(REF_LEVEL)), Ok(false), "the browser lists no planes");
@@ -541,7 +541,7 @@ fn the_panel_is_made_again_only_when_something_changed_and_a_typed_box_survives_
     let project = project();
     assert!(Props::sync(&mut d, &project), "the first time");
     assert!(!Props::sync(&mut d, &project), "nothing changed");
-    assert_eq!(d.props.panel.heading, "Family: Furniture");
+    assert_eq!(d.props.panel.heading, "Object: Furniture");
     let name = d.props.field("name").expect("the name's box");
     d.props.fields[name].edit = TextEdit::new("Tab");
     // Another row changes: the panel is made again, and what was typed in the name's box stays.
@@ -591,7 +591,7 @@ fn text_in_every_kind_of_box_is_refused_or_taken_and_never_breaks_the_draft() {
             }
         }
     }
-    // A number that is no row's: a lone family with nothing selected takes only what its own rows are.
+    // A number that is no row's: a lone object with nothing selected takes only what its own rows are.
     d.selection.clear();
     for text in hostile {
         let _ = edit(&mut d, Field::DefaultElevation, Edit::Text(text));

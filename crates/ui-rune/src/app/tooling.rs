@@ -96,7 +96,7 @@ impl App {
     }
 
     /// What a click of the tool in hand would put at the pointer, drawn as the plan draws it, and the id its strokes are owned by: a door or
-    /// a window in the wall under the pointer, a column, a family tool's component, and a run from its start to the pointer (`stand.rs`). None with another tool, or over no wall for a door.
+    /// a window in the wall under the pointer, a column, an object tool's component, and a run from its start to the pointer (`stand.rs`). None with another tool, or over no wall for a door.
     pub fn stands(&self) -> Option<(Drawing, Id)> {
         let (tool, level, landing) = (self.tool?, self.level?, self.landing.as_ref()?);
         let m = &self.session.model;
@@ -114,7 +114,7 @@ impl App {
     fn drive(&mut self, clicked: bool) -> bool {
         let (Some(id), Some(level)) = (self.tool, self.level) else { return false };
         let Some(spec) = tooling::spec_of(id) else { return false };
-        // An adaptive family is placed by clicking its points, one after the other (slice 9).
+        // An adaptive object is placed by clicking its points, one after the other (slice 9).
         if clicked && self.adaptive_click(spec, level) {
             return true;
         }

@@ -1,7 +1,7 @@
-//! FE-11: Create > Datum > Reference Line in a family of any category that isn't adaptive (an adaptive family draws its own in
+//! FE-11: Create > Datum > Reference Line in an object of any category that isn't adaptive (an adaptive object draws its own in
 //! {3D}): two clicks in a plan or an elevation, a line on the view's work plane, selected once drawn; refused, saying why,
 //! where the view sees the work plane edge on. Find lists it where its button is enabled.
-use super::object_views::{click_family, editor, open, view};
+use super::object_views::{click_object, editor, open, view};
 use super::*;
 use crate::editor::select_box::Picked;
 use openarchistudio_core::object::views::{Side, Which};
@@ -30,12 +30,12 @@ fn reference_line(h: &mut Harness<BimApp>) {
 }
 
 #[test]
-fn a_reference_line_drawn_in_plan_lies_on_ref_level_and_loads_with_the_family() {
+fn a_reference_line_drawn_in_plan_lies_on_ref_level_and_loads_with_the_object() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
     reference_line(&mut h);
-    click_family(&mut h, [-1000.0, -800.0, 0.0]);
-    click_family(&mut h, [1000.0, -800.0, 0.0]);
+    click_object(&mut h, [-1000.0, -800.0, 0.0]);
+    click_object(&mut h, [1000.0, -800.0, 0.0]);
     assert!(h.query_all_by_label("Modify | Place Reference Line").count() > 0, "the contextual tab names the tool");
     assert_eq!(h.query_all_by_label("Modify | Place Reference Plane").count(), 0);
     let lines = &editor(&h).lines;
@@ -45,8 +45,8 @@ fn a_reference_line_drawn_in_plan_lies_on_ref_level_and_loads_with_the_family() 
     assert_eq!(l.host, PlaneRef::Plane(REF_LEVEL), "on the plan's work plane");
     assert_eq!(editor(&h).only_selected(), Some(Picked::Line(l.guid)), "selected once drawn");
     // The tool stays on for the next one, as Reference Plane's does.
-    click_family(&mut h, [-1000.0, 800.0, 0.0]);
-    click_family(&mut h, [-1000.0, 1600.0, 0.0]);
+    click_object(&mut h, [-1000.0, 800.0, 0.0]);
+    click_object(&mut h, [-1000.0, 1600.0, 0.0]);
     assert_eq!(editor(&h).lines.len(), 2, "a second line");
     key(&mut h, Key::Escape);
     key(&mut h, Key::Escape);
@@ -54,7 +54,7 @@ fn a_reference_line_drawn_in_plan_lies_on_ref_level_and_loads_with_the_family() 
     if h.query_by_label("Overwrite the existing version").is_some() {
         press(&mut h, "Overwrite the existing version");
     }
-    assert_eq!(h.state().session.model.objects["Box"].lines.len(), 2, "the lines in the family loaded");
+    assert_eq!(h.state().session.model.objects["Box"].lines.len(), 2, "the lines in the object loaded");
 }
 
 #[test]
@@ -62,8 +62,8 @@ fn a_reference_line_drawn_in_a_windows_front_elevation_lies_on_center_front_back
     let (mut h, _) = open(WINDOW, "Pane");
     view(&mut h, Some(Which::Elevation(Side::Front)));
     reference_line(&mut h);
-    click_family(&mut h, [-300.0, 0.0, 200.0]);
-    click_family(&mut h, [300.0, 0.0, 900.0]);
+    click_object(&mut h, [-300.0, 0.0, 200.0]);
+    click_object(&mut h, [300.0, 0.0, 900.0]);
     let lines = &editor(&h).lines;
     assert_eq!(lines.len(), 1, "one line drawn: {}", status(&h));
     let l = &lines[0];
@@ -75,20 +75,20 @@ fn a_reference_line_drawn_in_a_windows_front_elevation_lies_on_center_front_back
 fn a_work_plane_the_view_sees_edge_on_takes_no_reference_line_and_says_why() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
-    h.state_mut().active_family_mut().unwrap().views.set_work_plane(PlaneRef::Plane(CENTER_FRONT_BACK));
+    h.state_mut().active_object_mut().unwrap().views.set_work_plane(PlaneRef::Plane(CENTER_FRONT_BACK));
     reference_line(&mut h);
-    click_family(&mut h, [-1000.0, -800.0, 0.0]);
-    click_family(&mut h, [1000.0, -800.0, 0.0]);
+    click_object(&mut h, [-1000.0, -800.0, 0.0]);
+    click_object(&mut h, [1000.0, -800.0, 0.0]);
     assert!(editor(&h).lines.is_empty(), "no line");
     assert!(status(&h).contains("edge on"), "{}", status(&h));
 }
 
 #[test]
-fn an_adaptive_family_has_no_reference_line_tool_in_its_plans() {
+fn an_adaptive_object_has_no_reference_line_tool_in_its_plans() {
     let (mut h, ..) = super::object_temporary_hide::adaptive();
     view(&mut h, Some(Which::Plan));
     reference_line(&mut h);
-    assert!(editor(&h).views.drawing.is_none(), "no Reference Line in an adaptive family's views");
+    assert!(editor(&h).views.drawing.is_none(), "no Reference Line in an adaptive object's views");
 }
 
 #[test]
@@ -108,8 +108,8 @@ fn undo_takes_a_drawn_reference_line_away_and_redo_puts_it_back() {
     let (mut h, _) = open(BOX, "Box");
     view(&mut h, Some(Which::Plan));
     reference_line(&mut h);
-    click_family(&mut h, [-1000.0, -800.0, 0.0]);
-    click_family(&mut h, [1000.0, -800.0, 0.0]);
+    click_object(&mut h, [-1000.0, -800.0, 0.0]);
+    click_object(&mut h, [1000.0, -800.0, 0.0]);
     key(&mut h, Key::Escape);
     let drawn = editor(&h).lines.clone();
     assert_eq!(drawn.len(), 1, "drawn");
@@ -136,7 +136,7 @@ fn object_reference_line_screenshots() {
     for (w, name) in [(1920.0, "wide"), (1280.0, "narrow")] {
         let mut h = app(BOX);
         h.set_size(egui::vec2(w, 1000.0));
-        h.state_mut().edit_family("Box");
+        h.state_mut().edit_object("Box");
         h.run();
         view(&mut h, Some(Which::Plan));
         save(&mut h, &format!("ribbon-{name}"));
@@ -145,8 +145,8 @@ fn object_reference_line_screenshots() {
             save(&mut h, &format!("ribbon-{name}-list"));
         }
         press(&mut h, "Reference Line");
-        click_family(&mut h, [-1000.0, -800.0, 0.0]);
-        click_family(&mut h, [1000.0, -800.0, 0.0]);
+        click_object(&mut h, [-1000.0, -800.0, 0.0]);
+        click_object(&mut h, [1000.0, -800.0, 0.0]);
         save(&mut h, &format!("drawn-{name}"));
     }
 }

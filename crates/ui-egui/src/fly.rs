@@ -171,7 +171,7 @@ impl BimApp {
         if self.orbit.fly.is_some() {
             let focused = ctx.input(|i| i.focused);
             let escape = !ctx.egui_wants_keyboard_input() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
-            if escape || self.sheet != Sheet::View3D || !focused || self.active_family().is_some() || self.keys_taken(ctx) {
+            if escape || self.sheet != Sheet::View3D || !focused || self.active_object().is_some() || self.keys_taken(ctx) {
                 self.land();
                 self.status = Status { text: t("Fly mode off").into(), error: false };
             }

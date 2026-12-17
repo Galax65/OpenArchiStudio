@@ -79,14 +79,14 @@ struct Entry {
     key: Key,
     value: Bounds,
     used: u64,
-    family: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
+    object: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
 }
 
 /// Lazy per-id bounds with explicit byte-budgeted least-recently-used eviction.
 /// A query validates only its own element, up to two levels, and its used type's
 /// dimensions. Material colours do not invalidate boxes. Covers columns/footings,
 /// straight runs and supported component envelopes. Component bounds conservatively
-/// invalidate on any family-map edit without retaining its data. Unsupported
+/// invalidate on any object-map edit without retaining its data. Unsupported
 /// categories/forms return [`Bounds::Unknown`].
 pub struct BoundsCache {
     budget: usize,
@@ -156,7 +156,7 @@ impl BoundsCache {
         self.clock += 1;
         if let Some(entry) = self.entries.get_mut(&id) {
             self.order.remove(&(entry.used, id));
-            let object_matches = match &entry.family {
+            let object_matches = match &entry.object {
                 Some(identity) => component && identity.is_of(&m.objects),
                 None => !component,
             };
@@ -170,8 +170,8 @@ impl BoundsCache {
         self.stats.built += 1;
         let value = primitive(m, id);
         if self.budget >= ROOT_BYTES + ENTRY_BYTES {
-            let family = component.then(|| m.objects.identity());
-            if self.entries.insert(id, Entry { key, value, used: self.clock, family }).is_none() {
+            let object = component.then(|| m.objects.identity());
+            if self.entries.insert(id, Entry { key, value, used: self.clock, object }).is_none() {
                 if self.stats.entries == 0 {
                     self.stats.retained_bytes += ROOT_BYTES;
                 }
@@ -221,17 +221,17 @@ pub(crate) fn primitive(m: &Model, id: Id) -> Bounds {
         return padded(ring.into_iter().flat_map(|p| [[p.0, p.1, bottom.at(p)], [p.0, p.1, top.at(p)]]));
     }
     if let crate::model::Element::Component(c) = e {
-        let Some(family) = m.objects.get(&c.family) else { return Bounds::Unknown };
-        let Ok(values) = family.values(&c.type_name, &c.params) else { return Bounds::Unknown };
-        // An adaptive family's geometry is where its instance's points put it: the box of what it builds there.
-        let local = match family.adaptive {
-            Some(_) => family.pieces_at(&values, c.adaptive.as_ref()).ok().and_then(|pieces| {
+        let Some(object) = m.objects.get(&c.object) else { return Bounds::Unknown };
+        let Ok(values) = object.values(&c.type_name, &c.params) else { return Bounds::Unknown };
+        // An adaptive object's geometry is where its instance's points put it: the box of what it builds there.
+        let local = match object.adaptive {
+            Some(_) => object.pieces_at(&values, c.adaptive.as_ref()).ok().and_then(|pieces| {
                 match padded(pieces.iter().flat_map(|p| p.tris.iter().flatten().copied())) {
                     Bounds::Box(b) => Some(b),
                     _ => None,
                 }
             }),
-            None => family.conservative_bounds(&values),
+            None => object.conservative_bounds(&values),
         };
         let Some(bounds) = local else { return Bounds::Unknown };
         return place_component(m, c, bounds);

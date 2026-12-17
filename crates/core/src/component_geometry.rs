@@ -1,14 +1,14 @@
-//! Per-operation reuse of family geometry, bound to an immutable model snapshot.
+//! Per-operation reuse of object geometry, bound to an immutable model snapshot.
 use std::collections::BTreeMap;
 
 use crate::geom::P2;
 use crate::model::{Component, Id, Model};
 use crate::object::Piece;
 
-/// What a shape is the shape of: its family, its type, whether it is mirrored, and the values its family evaluates.
+/// What a shape is the shape of: its object, its type, whether it is mirrored, and the values its object evaluates.
 pub(crate) type Key = (String, String, bool, String);
 
-/// One local family shape and every component that places it. Mirroring and instance parameters
+/// One local object shape and every component that places it. Mirroring and instance parameters
 /// are part of the shape key; rotation and translation belong to the placement. The scene finds its copies an element at a
 /// time ([`SharedComponents::key`]); the whole set is what the tests hold that to.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -121,7 +121,7 @@ impl SharedComponents {
     }
 }
 
-/// The local form envelope of each family and type that components with no values of their own use, found once for a whole
+/// The local form envelope of each object and type that components with no values of their own use, found once for a whole
 /// pass over the model: most of a project's, each found without a key made for it, and no chunk of the pass finding it again.
 pub(crate) type PlainEnvelopes<'a> = std::collections::HashMap<(&'a str, &'a str), Option<[[f64; 3]; 2]>>;
 
@@ -136,21 +136,21 @@ pub(crate) fn plain_envelopes<'a>(
         if i % 256 == 0 && cancelled() {
             return None;
         }
-        plain.entry((c.family.as_str(), c.type_name.as_str())).or_insert_with(|| local_envelope(m, c));
+        plain.entry((c.object.as_str(), c.type_name.as_str())).or_insert_with(|| local_envelope(m, c));
     }
     Some(plain)
 }
 
 fn local_envelope(m: &Model, c: &Component) -> Option<[[f64; 3]; 2]> {
-    let family = m.objects.get(&c.family)?;
-    let values = family.values(&c.type_name, &c.params).ok()?;
-    family.conservative_bounds(&values)
+    let object = m.objects.get(&c.object)?;
+    let values = object.values(&c.type_name, &c.params).ok()?;
+    object.conservative_bounds(&values)
 }
 
 pub(crate) struct Components<'a> {
     model: &'a Model,
     local: BTreeMap<Key, std::sync::Arc<Vec<Piece>>>,
-    /// The heights of the model's components with no values of their own, over their base, by family, type and mirroring:
+    /// The heights of the model's components with no values of their own, over their base, by object, type and mirroring:
     /// most of a project's, found without a key made for each.
     plain: std::collections::HashMap<(&'a str, &'a str, bool), (f64, f64)>,
     /// The points of each geometry's triangles that may be its farthest any way across or up ([`Components::extremes`]).
@@ -175,7 +175,7 @@ impl<'a> Components<'a> {
     /// Supported local form envelopes, placed without building any triangles.
     pub(crate) fn envelope(&mut self, c: &Component, plain: &PlainEnvelopes) -> Option<[[f64; 3]; 2]> {
         let model = self.model;
-        let local = match plain.get(&(c.family.as_str(), c.type_name.as_str())).filter(|_| c.params.is_empty()) {
+        let local = match plain.get(&(c.object.as_str(), c.type_name.as_str())).filter(|_| c.params.is_empty()) {
             Some(local) => *local,
             None => *self.envelopes.entry(self.key(c)).or_insert_with(|| local_envelope(model, c)),
         };
@@ -191,7 +191,7 @@ impl<'a> Components<'a> {
             return self.heights(c);
         }
         let base = self.model.elevation(c.level) + c.offset;
-        let key = (c.family.as_str(), c.type_name.as_str(), c.mirrored);
+        let key = (c.object.as_str(), c.type_name.as_str(), c.mirrored);
         let (lo, hi) = match self.plain.get(&key) {
             Some(span) => *span,
             None => {
@@ -317,7 +317,7 @@ impl<'a> Components<'a> {
 
     /// Its pieces' plan rings where it is placed: each outline and each hole, without triangles. A tilted component gives
     /// each piece's hull in plan; its holes, which no single projection can be trusted for, are left out. What a plan's
-    /// snap is built from, so a family's corners and edges are where the plan draws them.
+    /// snap is built from, so an object's corners and edges are where the plan draws them.
     pub(crate) fn plan_rings(&mut self, c: &Component) -> Vec<Vec<P2>> {
         let placed = self.model.component_placement(c);
         if !placed.upright {
@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn copies_differing_only_in_values_their_family_doesnt_read_share_one_shape_in_the_plan_and_the_check() {
+    fn copies_differing_only_in_values_their_object_doesnt_read_share_one_shape_in_the_plan_and_the_check() {
         let mut s = Session::new();
         s.execute(
             "object",

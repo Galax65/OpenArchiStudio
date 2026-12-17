@@ -1,5 +1,5 @@
 //! P1 and T11 in 3D: the project's work plane drawn into the 3D view's picture, hidden by what stands in front of it and seen
-//! on a face it lies on; and in a family's {3D}, what is selected and what is under the pointer drawn in the project's
+//! on a face it lies on; and in an object's {3D}, what is selected and what is under the pointer drawn in the project's
 //! selection and hover colours.
 use super::object_views::{editor, view};
 use super::preview_visibility::Pictures;
@@ -11,20 +11,20 @@ use openarchistudio_core::object::views::{Part, Which};
 /// of its own, Edge, upright at x = -450; and a reference line on Ref. Level in front of it.
 const CABINET: &str = r#"object {"name": "Cabinet", "category": "furniture", "types": {"T": {}}, "forms": [{"profile": [[-300, -200], [300, -200], [300, 200], [-300, 200]], "to": 300}, {"profile": [[-300, -200], [300, -200], [300, 200], [-300, 200]], "from": 700, "to": 800}, {"profile": [[150, -100], [250, -100], [250, 100], [150, 100]], "from": 650, "to": 850, "void": true}], "ref_planes": [{"name": "Edge", "start": [-450, -2000, 0], "end": [-450, 2000, 0], "up": [0, 0, 1]}], "ref_lines": [{"start": [-300, -350, 0], "end": [300, -350, 0]}]}"#;
 
-/// A box family's file, 300 by 200 by 400, in `dir`.
+/// A box object's file, 300 by 200 by 400, in `dir`.
 fn box_file(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("Box.json");
-    let family = json!({"name": "Box", "category": "generic", "types": {"B": {}},
+    let object = json!({"name": "Box", "category": "generic", "types": {"B": {}},
         "forms": [{"profile": [[0, 0], [300, 0], [300, 200], [0, 200]], "to": 400}]});
-    std::fs::write(&path, family.to_string()).unwrap();
+    std::fs::write(&path, object.to_string()).unwrap();
     path
 }
 
 /// The cabinet open in its document in {3D} (in `h`), the box loaded into it and placed at (-150, -100) on Ref. Level, 300
 /// above it (by Offset): on the plinth, under the top.
 fn nest_box(h: &mut Harness<BimApp>, dir: &std::path::Path) {
-    let doc = h.state().active_doc().expect("a family document");
-    h.state_mut().nest_family_file(doc, &box_file(dir));
+    let doc = h.state().active_doc().expect("an object document");
+    h.state_mut().nest_object_file(doc, &box_file(dir));
     h.run();
     view(h, Some(Which::Plan));
     ed_mut(h).component_tool();
@@ -32,7 +32,7 @@ fn nest_box(h: &mut Harness<BimApp>, dir: &std::path::Path) {
     let at = editor(h).views.screen_of([-150.0, -100.0, 0.0]).expect("the floor plan shows");
     click_at(h, at);
     h.run();
-    if let Some(ed) = h.state_mut().active_family_mut() {
+    if let Some(ed) = h.state_mut().active_object_mut() {
         ed.nested_instances[0].offset = openarchistudio_core::object::Expr::Number(300.0);
     }
     key(h, Key::Escape);
@@ -44,7 +44,7 @@ fn nest_box(h: &mut Harness<BimApp>, dir: &std::path::Path) {
 fn cabinet(dir: &std::path::Path) -> Harness<'static, BimApp> {
     let mut h = app(CABINET);
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     nest_box(&mut h, dir);
     h
@@ -58,19 +58,19 @@ fn cabinet_kept(dir: &std::path::Path) -> (Harness<'static, BimApp>, Pictures) {
 }
 
 fn ed_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().expect("a family open")
+    h.state_mut().active_object_mut().expect("an object open")
 }
 
-/// The last picture kept of the texture named `name` (`family-preview`, `view3d`).
+/// The last picture kept of the texture named `name` (`object-preview`, `view3d`).
 fn kept(h: &Harness<BimApp>, pictures: &Pictures, name: &str) -> egui::ColorImage {
     let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == name);
     let kept = pictures.0.lock().unwrap();
     kept.iter().rev().find(|(id, _)| named(id)).map(|(_, p)| p.clone()).expect("a picture drawn")
 }
 
-/// {3D}'s colour at family point `p`, and where it is on screen.
+/// {3D}'s colour at object point `p`, and where it is on screen.
 fn in_3d(h: &Harness<BimApp>, pictures: &Pictures, p: [f64; 3]) -> (Color32, egui::Pos2) {
-    let img = kept(h, pictures, "family-preview");
+    let img = kept(h, pictures, "object-preview");
     let preview = editor(h).drawn_3d().expect("drawn");
     let (x, y, _) = preview.cam.project(p);
     (img.pixels[y as usize * img.size[0] + x as usize], preview.screen(h.state().view_rect, p))
@@ -132,7 +132,7 @@ fn the_pointer_over_a_form_or_a_nested_instance_lights_it_and_a_click_selects_it
     // Under the pointer, as {3D} finds it.
     let ed = editor(&h);
     let cam = ed.drawn_3d().unwrap().cam;
-    let f = ed.draft_family().unwrap();
+    let f = ed.draft_object().unwrap();
     let (x, y, _) = cam.project(NESTED);
     assert_eq!(openarchistudio_core::object::views::part_at_3d(&f, &ed.values(), &cam, (x, y)), Some(Part::Nested(0)));
 }
@@ -203,7 +203,7 @@ fn the_project_s_work_plane_is_drawn_into_its_3d_picture_where_it_is_seen_and_no
     assert_ne!(in_project(&h, &pictures, middle), floor, "on the floor it lies on");
 }
 
-/// The project's 3D view and the family's {3D}, saved where `OPENARCHISTUDIO_P1_DUMP` says (only then); with `OPENARCHISTUDIO_P1_CROPS`
+/// The project's 3D view and the object's {3D}, saved where `OPENARCHISTUDIO_P1_DUMP` says (only then); with `OPENARCHISTUDIO_P1_CROPS`
 /// (x, y, w, h; ';' between), those parts of each three times as big.
 #[test]
 fn p1_pictures() {
@@ -249,33 +249,33 @@ fn p1_pictures() {
     save(&mut h, "project-coplanar");
     dark(&mut h);
     save(&mut h, "project-coplanar-dark");
-    // The family: nothing selected, the top selected, the nested box selected, the void, the plinth under the pointer, and
+    // The object: nothing selected, the top selected, the nested box selected, the void, the plinth under the pointer, and
     // the reference plane and line selected.
     let dir = tempfile::tempdir().unwrap();
     let mut h = cabinet(dir.path());
-    save(&mut h, "family-none");
+    save(&mut h, "object-none");
     ed_mut(&mut h).select_form(1);
-    save(&mut h, "family-form");
+    save(&mut h, "object-form");
     ed_mut(&mut h).select_nested(Some(0));
-    save(&mut h, "family-nested");
+    save(&mut h, "object-nested");
     ed_mut(&mut h).select_nested(None);
     ed_mut(&mut h).select_form(2);
-    save(&mut h, "family-void");
+    save(&mut h, "object-void");
     ed_mut(&mut h).let_form_go();
     let at = editor(&h).drawn_3d().unwrap().screen(h.state().view_rect, PLINTH);
     h.hover_at(at);
-    save(&mut h, "family-hover");
+    save(&mut h, "object-hover");
     h.hover_at(h.state().view_rect.min + vec2(5.0, 300.0));
     let edge = editor(&h).planes.iter().find(|p| p.name == "Edge").unwrap().guid;
     ed_mut(&mut h).select_only(crate::editor::select_box::Picked::Plane(edge));
-    save(&mut h, "family-plane");
+    save(&mut h, "object-plane");
     let line = editor(&h).lines[0].guid;
     ed_mut(&mut h).select_only(crate::editor::select_box::Picked::Line(line));
-    save(&mut h, "family-line");
+    save(&mut h, "object-line");
     ed_mut(&mut h).let_everything_go();
     ed_mut(&mut h).select_nested(Some(0));
     dark(&mut h);
-    save(&mut h, "family-nested-dark");
+    save(&mut h, "object-nested-dark");
 }
 
 /// The project's 3D view of the box turned to look from the north-east, low: the work plane's patch, by the south-west corner,
@@ -313,12 +313,12 @@ fn a_door_s_form_selected_in_3d_is_tinted_where_it_stands_in_the_wall_and_nothin
         .renderer(pictures.clone())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(Session::new()));
     h.run();
-    h.state_mut().new_family(openarchistudio_core::object::Category::Door);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Door);
     h.run();
-    let before = kept(&h, &pictures, "family-preview");
+    let before = kept(&h, &pictures, "object-preview");
     ed_mut(&mut h).select_form(1);
     h.run();
-    let after = kept(&h, &pictures, "family-preview");
+    let after = kept(&h, &pictures, "object-preview");
     let changed: Vec<usize> = (0..before.pixels.len()).filter(|&i| before.pixels[i] != after.pixels[i]).collect();
     assert!(changed.len() > 200, "the form tinted: {} pixels", changed.len());
     let bluer = changed.iter().filter(|&&i| blue(after.pixels[i]) > blue(before.pixels[i])).count();

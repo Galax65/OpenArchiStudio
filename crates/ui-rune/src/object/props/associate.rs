@@ -1,5 +1,5 @@
-//! Revit's "=" on a row: Associate Family Parameter (egui's `editor/association.rs` and `adaptive_editor::associate`). The dialog lists the
-//! family's parameters that hold what the row does, `<None>`, and New Parameter, which asks a name and whether the type or each instance has
+//! Revit's "=" on a row: Associate Object Parameter (egui's `editor/association.rs` and `adaptive_editor::associate`). The dialog lists the
+//! object's parameters that hold what the row does, `<None>`, and New Parameter, which asks a name and whether the type or each instance has
 //! its own. OK ties the row to the one chosen, or with `<None>` unties it, keeping what it came to. Tying is one `object` command, a new
 //! parameter in the same one, so a single Undo takes both back.
 
@@ -14,7 +14,7 @@ use crate::lang::tf;
 use crate::object::ObjectDoc;
 use crate::object::select::Picked;
 
-/// Associate Family Parameter, open on `field` (its row is `label`, holding a `holds`): the parameter chosen (none: `<None>`) and, while
+/// Associate Object Parameter, open on `field` (its row is `label`, holding a `holds`): the parameter chosen (none: `<None>`) and, while
 /// New Parameter's page is up, whether the new parameter is each instance's, and its name.
 pub struct Associating {
     pub field: Field,
@@ -28,9 +28,9 @@ pub struct Associating {
     pub error: Option<String>,
 }
 
-/// The family's parameters that hold what a row of `holds` does: what it may be tied to.
-pub fn choices(family: &ObjectDefinition, holds: Holds) -> Vec<String> {
-    family.parameters.iter().filter(|p| p.kind == holds).map(|p| p.name.trim().to_string()).collect()
+/// The object's parameters that hold what a row of `holds` does: what it may be tied to.
+pub fn choices(object: &ObjectDefinition, holds: Holds) -> Vec<String> {
+    object.parameters.iter().filter(|p| p.kind == holds).map(|p| p.name.trim().to_string()).collect()
 }
 
 /// What a parameter holds, as Revit's Parameter type says it.
@@ -69,7 +69,7 @@ fn expr_words(ctx: &Ctx, e: &Expr) -> String {
 /// The form selected's material, as typed: a material's name or a parameter's.
 fn material_of(ctx: &Ctx, one: Picked) -> Option<String> {
     match one {
-        Picked::Form(i) => ctx.family.forms.get(i).map(|f| f.material.trim().to_string()),
+        Picked::Form(i) => ctx.object.forms.get(i).map(|f| f.material.trim().to_string()),
         _ => None,
     }
 }
@@ -118,7 +118,7 @@ fn value_now(ctx: &Ctx, one: Picked, field: &Field, holds: Holds) -> Value {
 fn tie_patch(ctx: &Ctx, one: Picked, field: &Field, holds: Holds, chosen: Option<&str>) -> Result<Value, String> {
     if *field == Field::FormMaterial {
         let Picked::Form(i) = one else { return Err(stale()) };
-        let f = ctx.family.forms.get(i).ok_or_else(stale)?;
+        let f = ctx.object.forms.get(i).ok_or_else(stale)?;
         let material = match chosen {
             Some(name) => name.to_string(),
             None => words(ctx, &f.material),
@@ -132,21 +132,21 @@ fn tie_patch(ctx: &Ctx, one: Picked, field: &Field, holds: Holds, chosen: Option
         (None, Holds::YesNo) => Expr::Number(f64::from(u8::from(shows(Some(&now), &ctx.values)))),
         (None, _) => Expr::Number(worth(&now, &ctx.values).unwrap_or(0.0)),
     };
-    expr_patch(ctx.family, one, field, e)
+    expr_patch(ctx.object, one, field, e)
 }
 
 /// OK: the patch that ties the row, or on New Parameter's page adds the parameter (starting from what the row comes to) and ties the row
 /// to it. Why not, in words, which the dialog says.
 pub fn ok(doc: &ObjectDoc, project: &Model, a: &Associating) -> Result<Value, String> {
-    let family = doc.object_definition().ok_or_else(stale)?;
-    let ctx = Ctx::new(doc, family, project);
+    let object = doc.object_definition().ok_or_else(stale)?;
+    let ctx = Ctx::new(doc, object, project);
     let one = doc.selection.only().ok_or_else(stale)?;
     let Some(instance) = a.new else { return tie_patch(&ctx, one, &a.field, a.holds, a.chosen.as_deref()) };
     let name = a.name.text.trim().to_string();
     if !openarchistudio_core::object::nameable(&name) {
         return Err(tf("`{}` is not a name a parameter can have", &[&name]));
     }
-    if family.parameters.iter().any(|p| p.name.trim() == name) {
+    if object.parameters.iter().any(|p| p.name.trim() == name) {
         return Err(tf("This object already has a parameter named {}.", &[&name]));
     }
     let value = value_now(&ctx, one, &a.field, a.holds);

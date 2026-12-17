@@ -1,4 +1,4 @@
-//! What is selected in a family's plan or elevation copied by a Ctrl+drag. Each copy is a new
+//! What is selected in an object's plan or elevation copied by a Ctrl+drag. Each copy is a new
 //! element: a form with a new GUID and a new GUID for every line of its sketch, top and profiles (its formulas as they are),
 //! a reference plane or line, a symbol, a connector and a nested instance (the same type) each with a new GUID, ids left
 //! to be given. What a copy is drawn on is the copy of it where that is copied too, else what the original is drawn on. A
@@ -7,12 +7,12 @@
 //! label isn't one, and a selected dimension's copy measures without it); one that reaches past the
 //! copies isn't, so a lock to what isn't copied is dropped. Parameters aren't copied. A datum and a plane
 //! that defines the origin, and what a pivot turns or is drawn on what it turns, aren't copied ([`CopyRefused`]). The copies are made where the originals are: a move
-//! ([`Family::move_by`]) then puts them where they go.
+//! ([`ObjectDefinition::move_by`]) then puts them where they go.
 
 use super::*;
 use crate::object::nested::PartPlacement;
 
-/// What a copy takes: the family's own reference planes and its reference lines by GUID, its forms, symbols, connectors and
+/// What a copy takes: the object's own reference planes and its reference lines by GUID, its forms, symbols, connectors and
 /// nested instances by place, its dimensions selected by GUID.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Copying {
@@ -25,10 +25,10 @@ pub struct Copying {
     pub dimensions: Vec<Guid>,
 }
 
-/// Why a copy is refused, naming what isn't copied ([`Family::said`]).
+/// Why a copy is refused, naming what isn't copied ([`ObjectDefinition::said`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum CopyRefused {
-    /// A datum: Ref. Level and the two Center planes are the family's own, one each.
+    /// A datum: Ref. Level and the two Center planes are the object's own, one each.
     Datum(Named),
     /// A plane that defines the origin, which one plane does in its direction.
     Origin(Named),
@@ -37,7 +37,7 @@ pub enum CopyRefused {
     Pivot(Named),
 }
 
-/// The copies, made where the originals are, each list in the order of what it copies: to be added after the family's own.
+/// The copies, made where the originals are, each list in the order of what it copies: to be added after the object's own.
 /// `selected`, the dimensions among them copied because they were selected (the rest hold constraints among the copies);
 /// `guids`, each original's GUID (an element's or a sketch line's) and its copy's.
 #[derive(Clone, Debug, Default)]
@@ -49,7 +49,7 @@ pub struct Copies {
     pub connectors: Vec<Connector>,
     pub nested: Vec<PartPlacement>,
     pub dimensions: Vec<ObjectDimension>,
-    /// The place in the family's dimensions of what each of `dimensions` copies.
+    /// The place in the object's dimensions of what each of `dimensions` copies.
     pub dimensions_of: Vec<usize>,
     pub selected: Vec<Guid>,
     pub guids: BTreeMap<Guid, Guid>,
@@ -92,7 +92,7 @@ impl ObjectDefinition {
     /// The copies of what `copying` takes, made where the originals are; or why not.
     pub fn copies(&self, copying: &Copying) -> Result<Copies, CopyRefused> {
         let mut out = Copies::default();
-        // In the family's order, so a line drawn on a line copied finds its host's copy made already.
+        // In the object's order, so a line drawn on a line copied finds its host's copy made already.
         for p in self.planes.iter().filter(|p| copying.planes.contains(&p.guid)) {
             let said = Named::Plane(p.guid);
             if p.datum() {
@@ -106,7 +106,7 @@ impl ObjectDefinition {
             }
         }
         if let Some(g) = copying.planes.iter().find(|g| !self.planes.iter().any(|p| p.guid == **g)) {
-            // A datum the family doesn't list (a file of 17's): still a datum.
+            // A datum the object doesn't list (a file of 17's): still a datum.
             return Err(CopyRefused::Datum(Named::Plane(*g)));
         }
         // What a pivot turns, and what is drawn on it, turns with it: its copy would turn about the same point.

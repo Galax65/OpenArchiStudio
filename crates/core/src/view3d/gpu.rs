@@ -115,7 +115,7 @@ pub struct Instance {
     pub planes: u32,
 }
 
-/// A shape the card holds once: its vertices in [`Mesh::shape_vertices`] (in its family's axes, each vertex's owner and plane
+/// A shape the card holds once: its vertices in [`Mesh::shape_vertices`] (in its object's axes, each vertex's owner and plane
 /// 0, as each copy has its own), those that are opaque first and from `clear_from` those seen through, and its copies in
 /// [`Mesh::instances`].
 #[derive(Clone, Debug, PartialEq)]
@@ -254,7 +254,7 @@ struct Copy {
     key: usize,
 }
 
-/// A shape, as a pick reads it: its triangles in its family's axes, the face each is on, and a hierarchy over them.
+/// A shape, as a pick reads it: its triangles in its object's axes, the face each is on, and a hierarchy over them.
 struct Local {
     tris: Vec<[P3; 3]>,
     faces: Vec<&'static str>,
@@ -828,7 +828,7 @@ impl Mesh {
         if cancelled() {
             return Ok(None);
         }
-        // Each shape once, in its family's axes, and its copies, in the order of the scene.
+        // Each shape once, in its object's axes, and its copies, in the order of the scene.
         let too_many = || "more copies' triangles than the card counts".to_string();
         let mut by_shape: Vec<Vec<&(usize, ComponentInstance)>> = vec![Vec::new(); templates.len()];
         for copy in &chosen {
@@ -1941,7 +1941,7 @@ mod tests {
             .unwrap();
         }
         let mut place =
-            |family| s.execute("component", &json!({"object":family,"variant":"A","at":[0,0]})).unwrap()["id"].as_u64().unwrap();
+            |object| s.execute("component", &json!({"object":object,"variant":"A","at":[0,0]})).unwrap()["id"].as_u64().unwrap();
         let enclosing = place("Enclosing prism");
         let inner = place("Inner prism");
         let cut = Some(([-400., -300., 100.], [400., 300., 900.]));
@@ -2175,7 +2175,7 @@ mod tests {
             .model
             .elements
             .iter()
-            .filter(|(_, e)| matches!(e, crate::model::Element::Component(c) if c.family == "Chair"))
+            .filter(|(_, e)| matches!(e, crate::model::Element::Component(c) if c.object == "Chair"))
             .map(|(id, _)| *id)
             .collect();
         s.execute("material", &json!({"name": "Test paint", "color": [90, 120, 150]})).unwrap();

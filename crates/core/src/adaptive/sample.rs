@@ -1,4 +1,4 @@
-//! A reusable four-point panel, as one is made in Revit: four reference points on the family's axes (one of them raised, so the
+//! A reusable four-point panel, as one is made in Revit: four reference points on the object's axes (one of them raised, so the
 //! panel is warped), made adaptive and oriented to the instance, a closed profile through them extruded, and a point hosted
 //! halfway along a reference line.
 use super::*;

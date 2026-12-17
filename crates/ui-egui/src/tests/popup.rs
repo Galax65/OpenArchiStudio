@@ -112,13 +112,13 @@ fn a_click_beside_an_open_dialog_leaves_it_open_and_only_its_buttons_and_corner_
     assert!(h.state().vg_dialog.is_none());
 }
 
-/// The family `Box` open as a document, `w` by `h`.
+/// The object `Box` open as a document, `w` by `h`.
 fn object_box(w: f32, height: f32) -> Harness<'static, BimApp> {
     let mut h = app(
         r#"object {"name": "Box", "category": "furniture", "parameters": [{"name": "Width", "value": 1000}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", 1000], [0, 1000]], "to": 500}]}"#,
     );
     h.set_size(vec2(w, height));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     h
 }
@@ -134,8 +134,8 @@ fn heights(h: &mut Harness<BimApp>, id: egui::Id, frames: usize) -> Vec<f32> {
 }
 
 fn object_dialog(h: &mut Harness<BimApp>, which: crate::editor::DocDialog) -> egui::Id {
-    h.state_mut().active_family_mut().unwrap().dialog = Some(which);
-    egui::Id::new(("family-dialog", which as u8))
+    h.state_mut().active_object_mut().unwrap().dialog = Some(which);
+    egui::Id::new(("object-dialog", which as u8))
 }
 
 /// The widget named `label` furthest right: the dialog's, over the Properties palette's on the left.

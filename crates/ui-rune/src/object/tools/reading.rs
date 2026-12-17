@@ -1,4 +1,4 @@
-//! What a tool reads of the view shown (slice 6): the made view and the family it was made of, with the points a click lands on, the axis
+//! What a tool reads of the view shown (slice 6): the made view and the object it was made of, with the points a click lands on, the axis
 //! Mirror - Pick Axis takes under the pointer, what Offset takes there, what of the selection the view shows, and the marks a tool lays over
 //! the view (`marks`, in the canvas's points: what the window draws, so it is tested with no window). Egui's `views.rs` does the same inside
 //! its painting; here the read is a function of the document.
@@ -21,11 +21,11 @@ use crate::object::views::Made;
 /// How far a click reaches, in points.
 const REACH: f64 = 6.0;
 
-/// The view shown as a tool reads it: the made view, the family the document holds (what an edit changes), its values for the type
-/// previewed, and the view's way into the family's axes.
+/// The view shown as a tool reads it: the made view, the object the document holds (what an edit changes), its values for the type
+/// previewed, and the view's way into the object's axes.
 pub struct Reading<'a> {
     pub made: &'a Made,
-    pub family: &'a ObjectDefinition,
+    pub object: &'a ObjectDefinition,
     pub values: BTreeMap<String, Val>,
     pub which: Which,
     pub view: View,
@@ -33,12 +33,12 @@ pub struct Reading<'a> {
 }
 
 impl<'a> Reading<'a> {
-    /// None until the view is made, or when the family has no values for the type previewed.
+    /// None until the view is made, or when the object has no values for the type previewed.
     pub fn of(doc: &'a ObjectDoc) -> Option<Reading<'a>> {
         let made = doc.views.current()?;
-        let family = doc.object_definition()?;
-        let values = family.values(&doc.preview_type(), &BTreeMap::new()).ok()?;
-        Some(Reading { made, family, values, which: made.which, view: made.lines.view, space: Space::of(&made.staged, made.which) })
+        let object = doc.object_definition()?;
+        let values = object.values(&doc.preview_type(), &BTreeMap::new()).ok()?;
+        Some(Reading { made, object, values, which: made.which, view: made.lines.view, space: Space::of(&made.staged, made.which) })
     }
 
     /// The point `p` of the canvas as the view's millimetres.
@@ -65,8 +65,8 @@ impl<'a> Reading<'a> {
     /// The planes' and lines' traces a Modify tool's points and Measure's snap to, in view mm: where they are, not their names.
     fn traces(&self) -> Vec<(P2, P2)> {
         let st = &self.made.staged;
-        let planes = self.made.family.planes.iter().filter_map(|p| plane_trace(st, self.which, &p.frame()));
-        let lines = self.made.family.lines.iter().map(|l| (st.to_view(self.which, l.start), st.to_view(self.which, l.end)));
+        let planes = self.made.object.planes.iter().filter_map(|p| plane_trace(st, self.which, &p.frame()));
+        let lines = self.made.object.lines.iter().map(|l| (st.to_view(self.which, l.start), st.to_view(self.which, l.end)));
         planes.chain(lines).collect()
     }
 
@@ -83,13 +83,13 @@ impl<'a> Reading<'a> {
         }
         let (q, reach) = (self.mm(p), self.reach());
         let st = &self.made.staged;
-        if let Some(l) = st.line_at(self.which, q, reach).and_then(|i| self.made.family.lines.get(i)) {
+        if let Some(l) = st.line_at(self.which, q, reach).and_then(|i| self.made.object.lines.get(i)) {
             let (a, b) = (st.to_view(self.which, l.start), st.to_view(self.which, l.end));
             return (a.dist(b) > 1e-6).then_some((a, b));
         }
         let mut best: Option<(f64, (P2, P2))> = None;
-        for i in 0..self.made.family.forms.len() {
-            for (a, b) in fv::outline_edges(&self.made.family, &self.made.values, st, self.which, i) {
+        for i in 0..self.made.object.forms.len() {
+            for (a, b) in fv::outline_edges(&self.made.object, &self.made.values, st, self.which, i) {
                 let d = dist_to_segment(q, a, b);
                 if d <= reach && a.dist(b) > 1e-6 && best.is_none_or(|(e, _)| d < e) {
                     best = Some((d, (a, b)));
@@ -99,21 +99,21 @@ impl<'a> Reading<'a> {
         best.map(|(_, edge)| edge)
     }
 
-    /// What Offset takes under `p`: a reference line, or a plane of the family's own, with its trace; or why not.
+    /// What Offset takes under `p`: a reference line, or a plane of the object's own, with its trace; or why not.
     pub fn offset_at(&self, p: Pt) -> OffsetHit {
         let scene = self.made.scene();
         let (q, reach) = (self.mm(p), self.reach());
         let st = &self.made.staged;
-        if let Some(l) = st.line_at(self.which, q, reach).and_then(|i| self.made.family.lines.get(i)) {
+        if let Some(l) = st.line_at(self.which, q, reach).and_then(|i| self.made.object.lines.get(i)) {
             return Some(Ok((Picked::Line(l.guid), (st.to_view(self.which, l.start), st.to_view(self.which, l.end)))));
         }
         if let Some(g) = scene.planes_under(p).first() {
-            if !self.made.family.planes.iter().any(|x| x.guid == *g && !x.datum()) {
+            if !self.made.object.planes.iter().any(|x| x.guid == *g && !x.datum()) {
                 return Some(Err(t("Offset one of the object's reference planes. The datum stays fixed.").to_string()));
             }
             return self.first_line(Picked::Plane(*g)).map(|trace| Ok((Picked::Plane(*g), trace)));
         }
-        fv::form_at(&self.made.family, &self.made.values, st, self.which, q)
+        fv::form_at(&self.made.object, &self.made.values, st, self.which, q)
             .map(|_| Err(t("Offset takes reference planes and reference lines: edit a form's sketch to offset its lines.").to_string()))
     }
 

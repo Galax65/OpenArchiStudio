@@ -5,13 +5,13 @@ fn press(h: &mut Harness<BimApp>, label: &str) {
     h.run();
 }
 
-const FAMILY: &str = r#"
+const OBJECT: &str = r#"
 object {"name":"Precision Block","category":"generic","parameters":[{"name":"Gap","value":3},{"name":"Width","value":55},{"name":"Height","value":500,"instance":true}],"types":{"A":{}},"forms":[{"profile":[[0,0],["Width",0],["Width",500],[0,500]],"to":"Height"}]}
 component {"object":"Precision Block","at":[3000,2000]}
 "#;
 
 fn object_dialog(units: &str) -> Harness<'static, BimApp> {
-    let mut h = app(&format!("{FAMILY}\nunits {{\"length\":\"{units}\"}}"));
+    let mut h = app(&format!("{OBJECT}\nunits {{\"length\":\"{units}\"}}"));
     let id = ids(&h, "component")[0];
     h.state_mut().selection = vec![id];
     h.run();
@@ -27,7 +27,7 @@ fn object_value(h: &Harness<BimApp>, name: &str) -> f64 {
 }
 
 #[test]
-fn precision_family_noop_apply_keeps_stored_lengths() {
+fn precision_object_noop_apply_keeps_stored_lengths() {
     for units in ["m", "mm", "ft", "ft-in", "in"] {
         let mut h = object_dialog(units);
         press(&mut h, "Apply");
@@ -39,7 +39,7 @@ fn precision_family_noop_apply_keeps_stored_lengths() {
 #[test]
 fn precision_fractional_lengths_survive_unit_changes_noop_history_and_reopen() {
     let original = 3.000123456789;
-    let mut h = app(&FAMILY.replace("\"value\":3}", "\"value\":3.000123456789}"));
+    let mut h = app(&OBJECT.replace("\"value\":3}", "\"value\":3.000123456789}"));
     h.state_mut().selection = ids(&h, "component");
     for unit in ["ft-in", "m", "in", "mm"] {
         h.state_mut().session.execute("units", &json!({"length":unit})).unwrap();
@@ -76,7 +76,7 @@ fn precision_fractional_lengths_survive_unit_changes_noop_history_and_reopen() {
 #[test]
 fn precision_instance_units_and_angle_keep_upstream_display_and_parsing() {
     use egui_kittest::kittest::NodeT;
-    let mut h = app(&format!("{FAMILY}\nunits {{\"length\":\"m\"}}"));
+    let mut h = app(&format!("{OBJECT}\nunits {{\"length\":\"m\"}}"));
     let id = ids(&h, "component")[0];
     h.state_mut().selection = vec![id];
     h.run();
@@ -100,7 +100,7 @@ fn precision_instance_units_and_angle_keep_upstream_display_and_parsing() {
 }
 
 #[test]
-fn precision_family_typed_value_survives_repeat_apply() {
+fn precision_object_typed_value_survives_repeat_apply() {
     let mut h = object_dialog("m");
     type_into(&mut h, "Gap", "0.003");
     press(&mut h, "Apply");
@@ -133,7 +133,7 @@ fn precision_screenshots() {
         for (theme, light_canvas, look) in
             [(egui::Theme::Light, false, "light"), (egui::Theme::Dark, false, "dark"), (egui::Theme::Dark, true, "light-canvas")]
         {
-            let mut h = harness(&format!("{FAMILY}\nunits {{\"length\":\"m\"}}"), 0.25, profile);
+            let mut h = harness(&format!("{OBJECT}\nunits {{\"length\":\"m\"}}"), 0.25, profile);
             h.state_mut().selection = ids(&h, "component");
             h.set_size(vec2(1600.0, 1000.0));
             h.ctx.set_theme(theme);
@@ -148,7 +148,7 @@ fn precision_screenshots() {
 }
 
 #[test]
-fn precision_family_other_field_cancel_history_and_reopen() {
+fn precision_object_other_field_cancel_history_and_reopen() {
     let mut h = object_dialog("m");
     type_into(&mut h, "Width", "0.125");
     press(&mut h, "Cancel");
@@ -174,8 +174,8 @@ fn precision_family_other_field_cancel_history_and_reopen() {
 }
 
 #[test]
-fn precision_untouched_family_value_keeps_submicron_source_precision() {
-    let mut h = app(&format!("{}\nunits {{\"length\":\"m\"}}", FAMILY.replace("\"value\":3}", "\"value\":3.000123456789}")));
+fn precision_untouched_object_value_keeps_submicron_source_precision() {
+    let mut h = app(&format!("{}\nunits {{\"length\":\"m\"}}", OBJECT.replace("\"value\":3}", "\"value\":3.000123456789}")));
     h.state_mut().selection = ids(&h, "component");
     h.run();
     press(&mut h, "Edit Type");
@@ -345,7 +345,7 @@ units {"length":"m"}"#);
 fn precision_project_decimals_keep_their_display_and_untouched_values() {
     use egui_kittest::kittest::NodeT;
     for decimals in [2, 3, 4, 5] {
-        let mut h = app(&format!("{FAMILY}\nunits {{\"length\":\"m\",\"decimals\":{decimals}}}"));
+        let mut h = app(&format!("{OBJECT}\nunits {{\"length\":\"m\",\"decimals\":{decimals}}}"));
         h.state_mut().selection = ids(&h, "component");
         h.run();
         press(&mut h, "Edit Type");

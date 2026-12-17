@@ -34,7 +34,7 @@ A key the tool has no use for (Enter or Backspace with nothing picked) goes on, 
 | `Span { from, to }` | stair, ramp | `{start, end, level}` on the second click; the same place twice is ignored |
 | `Run { chain, shapes, curtain }` | wall, curtain wall (chain kept whole, closes on its first point), beam, strip footing, pipe, conduit, cable tray (chain from the last point) | `{points: [prev, last], level}` for each click after the first, as egui makes a wall per click |
 | `Path { key, min, host }` | railing | points until Enter or the last point again: `{path, level}`; a first click on a stair or a ramp makes `{host}` instead |
-| `Family { kinds }` | component, plumbing fixture, drain, outlet, switch, lighting fixture | `component {family, type, at, level}` of the first family (by name) of those kinds that has a type |
+| `Object { kinds }` | component, plumbing fixture, drain, outlet, switch, lighting fixture | `component {object, type, at, level}` of the first object (by name) of those kinds that has a type |
 
 The Wall tool takes the Draw panel's shapes (`draw::Shape`): a row of buttons over the plan's top left (`ui/draw_bar.rs`, there only
 while the tool takes a shape) picks Line, Rectangle, Inscribed and Circumscribed Polygon, Circle, Start-End-Radius Arc or Center-ends
@@ -80,7 +80,7 @@ Finish Drawing (a tool with points picked) and Cancel; Delete; Pin and Unpin; Di
 selected wall or run would change); Zoom to Fit, In and Out. `App::act` does the item and closes the menu (Cancel is `escape`, Finish is
 `finish_tool`, Pin and the joins are `pin`, `unpin` and `modify`), and Escape or a press outside closes it without doing anything.
 `context.rs` is a copy of the part of the egui window's `context_items` and `Action` that is about the plan and the selection, **a
-duplicate to fold into the core when egui adopts it**. Not in it from there: Edit Family and Type, Select All Instances, the groups'
+duplicate to fold into the core when egui adopts it**. Not in it from there: Edit Object and Type, Select All Instances, the groups'
 items, Hide Element, Hide Category and Override Graphics (a view's), Reload CAD, Create Circuit, Edit Dimension References and the
 clipboard's Cut, Copy and Paste. The Revit shortcuts the egui menu shows beside an item wait for the shared registry; Esc, Enter and Del
 are shown.
@@ -117,8 +117,8 @@ of the view there), and a dimension's locks and equality.
 - **The Options Bar** is built (`options.rs`, [the palette doc](rune-ui-properties.md#round-2-the-options-bar)) for the Wall (height, location
   line, Chain), the runs (justification, offset, Chain), the columns (height), a strip footing (top offset), the ceiling (height offset), the
   roof (slope, overhang, gable) and the stair (height, location line, offset, width), with the type the Type Selector picks for the tool.
-  Not on it yet: a ramp's, a footing's and a dormer's options, a stair's riser, tread and winders, the curtain wall's type, and a family tool
-  still places the first type of the first family unless one is picked.
+  Not on it yet: a ramp's, a footing's and a dormer's options, a stair's riser, tread and winders, the curtain wall's type, and an object tool
+  still places the first type of the first object unless one is picked.
 - **What egui adds to a click**, built: a door's or window's centring on its stretch of wall when the click is near its middle, the hinge of
   a door that swings and the face of a door or window (the pointer's side of the wall, turned by Space for the next one), and the roof or floor a
   click made selected with the tool put down (`options.rs`, `Settings::feed`; `app/tooling.rs`). Still egui's alone: a wall's fixed-grid ends, a stair's

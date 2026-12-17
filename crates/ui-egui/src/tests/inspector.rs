@@ -174,7 +174,7 @@ fn a_walls_top_offset_is_a_row_under_its_top_constraint_in_both_profiles() {
     }
 }
 
-/// The 900 mm Single Door family draws its open leaf between the two jambs' inner faces (800 mm).
+/// The 900 mm Single Door object draws its open leaf between the two jambs' inner faces (800 mm).
 fn preview_leaf(h: &Harness<BimApp>, hinge: P2, tip: P2) -> bool {
     let (a, b) = (h.state().screen(hinge), h.state().screen(tip));
     h.output().shapes.iter().any(|s| {

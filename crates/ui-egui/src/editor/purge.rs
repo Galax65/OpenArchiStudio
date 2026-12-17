@@ -1,5 +1,5 @@
-//! Manage > Purge Unused in a family document (FE-19): what nothing in the family uses (`Family::unused`), its parameters and
-//! the families nested in it, offered unticked; OK takes the ticked ones out of the draft, one step of the family's history.
+//! Manage > Purge Unused in an object document (FE-19): what nothing in the object uses (`ObjectDefinition::unused`), its parameters and
+//! the objects nested in it, offered unticked; OK takes the ticked ones out of the draft, one step of the object's history.
 
 use egui::{Align, Context, Id as UiId, Layout, RichText};
 
@@ -9,7 +9,7 @@ use crate::popup::Modal;
 use crate::style::pal;
 use openarchistudio_core::object::purge::Unused;
 
-/// Purge Unused, open: each parameter and nested family offered, and whether it is ticked.
+/// Purge Unused, open: each parameter and nested object offered, and whether it is ticked.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Purging {
     parameters: Vec<(String, bool)>,
@@ -43,7 +43,7 @@ impl ObjectEditor {
     pub(crate) fn purge_dialog(&mut self, ctx: &Context) {
         let Some(mut d) = self.purging.take() else { return };
         let (mut ok, mut cancel) = (false, false);
-        let r = Modal::new(UiId::new("family-purge"), t("Purge Unused")).width(380.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-purge"), t("Purge Unused")).width(380.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 if d.parameters.is_empty() && d.nested.is_empty() {
                     ui.label(t("This object uses all its parameters and details."));
@@ -81,7 +81,7 @@ impl ObjectEditor {
         }
     }
 
-    /// Parameters `parameters` and nested families `nested` taken out of the draft, a parameter's values in each type with it.
+    /// Parameters `parameters` and nested objects `nested` taken out of the draft, a parameter's values in each type with it.
     fn purge_draft(&mut self, parameters: &[String], nested: &[String]) {
         self.params.retain(|p| !parameters.contains(&p.name));
         for (_, values) in self.types.iter_mut() {

@@ -69,7 +69,7 @@ greys a file with no colours among ones with. The `Cloud` keeps a `Station` for 
 in order, so a view may one day show or hide a station; it is known by the first file's name, and the element's JSON lists the
 stations. A list of one is that file alone.
 
-A `PointCloud` element places a scan, as a component places a family: its `cloud` (a library name, a GUID in a file), its `level`,
+A `PointCloud` element places a scan, as a component places an object: its `cloud` (a library name, a GUID in a file), its `level`,
 its middle at `at` and `offset` over the level, turned `angle` degrees about it; `Model::cloud_place` is that transform and
 `Model::cloud_box` the box round what it places. It holds no `params`, so phases, design options and paint don't reach it. It moves,
 turns and copies as any element; it doesn't mirror, since a scan is what was measured. The `point_cloud` command brings a file in

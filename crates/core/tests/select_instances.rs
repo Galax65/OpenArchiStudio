@@ -28,14 +28,14 @@ fn select_instances_matches_types_with_optional_candidate_scope_without_editing(
 }
 
 #[test]
-fn select_instances_keeps_same_named_types_in_other_families_separate_and_accepts_guids() {
+fn select_instances_keeps_same_named_types_in_other_objects_separate_and_accepts_guids() {
     let mut s = Session::new();
     let mut placed = Vec::new();
-    for family in ["First", "Second"] {
-        s.execute("object", &json!({"name":family,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
+    for object in ["First", "Second"] {
+        s.execute("object", &json!({"name":object,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
             .unwrap();
         for x in [0, 200] {
-            placed.push(s.execute("component", &json!({"object":family,"variant":"A","at":[x,0]})).unwrap()["id"].as_u64().unwrap());
+            placed.push(s.execute("component", &json!({"object":object,"variant":"A","at":[x,0]})).unwrap()["id"].as_u64().unwrap());
         }
     }
     let guid = s.model.guid(placed[0]);

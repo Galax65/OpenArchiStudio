@@ -187,7 +187,7 @@ impl Section for DoorRules {
 /// Where door `e` is outside the project's rules.
 pub fn door_findings(m: &Model, e: &crate::model::Element, o: &Opening) -> Vec<Finding> {
     let rules = m.rules::<DoorRules>();
-    let name = o.family.as_deref().unwrap_or(&o.type_name).to_lowercase();
+    let name = o.object.as_deref().unwrap_or(&o.type_name).to_lowercase();
     if rules.exempt.iter().any(|x| name.contains(&x.to_lowercase())) {
         return Vec::new();
     }

@@ -1,6 +1,6 @@
 //! Revit files in the window's state, with no window: a file read on a thread of its own and coming in as a new unsaved project, what a
 //! refusal, a panic or a missing reader leaves (the project, and a message), the report that opens by itself, one file at a time, the file
-//! named at the start, and the family that opens the way egui opens one. A fake reader stands in for the real one, which the last tests
+//! named at the start, and the object that opens the way egui opens one. A fake reader stands in for the real one, which the last tests
 //! (with the `rvt` feature) give the synthetic project of `openarchistudio-rvt`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -73,7 +73,7 @@ fn a_window_with_no_reader_says_why_a_revit_file_is_not_opened_and_nothing_chang
 }
 
 #[test]
-fn a_revit_family_or_template_is_refused_in_words_and_never_reaches_the_reader() {
+fn a_revit_object_or_template_is_refused_in_words_and_never_reaches_the_reader() {
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&calls);
     let mut app = App::sample();
@@ -229,19 +229,19 @@ fn a_revit_file_named_at_the_start_of_a_build_with_no_reader_says_why() {
     assert!(!app.importing());
 }
 
-/// A family saved in a folder of the test's own, as a file a person could open.
+/// An object saved in a folder of the test's own, as a file a person could open.
 fn object_file(name: &str) -> PathBuf {
     let dir = folder(name);
     let mut maker = App::sample();
-    assert!(maker.new_family(Category::Furniture));
+    assert!(maker.new_object(Category::Furniture));
     let id = maker.objects.active.expect("a document");
     let path = dir.join("Table.oas");
-    assert!(maker.save_family_to(id, path.clone()), "{:?}", maker.message);
+    assert!(maker.save_object_to(id, path.clone()), "{:?}", maker.message);
     path
 }
 
 #[test]
-fn a_family_named_at_the_start_opens_in_a_document_of_its_own_once_the_window_is_up() {
+fn an_object_named_at_the_start_opens_in_a_document_of_its_own_once_the_window_is_up() {
     let path = object_file("start");
     let mut app = App::start(&Start { source: Source::File(path.clone()), profile: Profile::OpenArchiStudio });
     assert!(app.message.is_none(), "the core's open did not refuse it: {:?}", app.message);
@@ -258,7 +258,7 @@ fn a_family_named_at_the_start_opens_in_a_document_of_its_own_once_the_window_is
 }
 
 #[test]
-fn a_family_chosen_in_open_opens_in_its_own_document_and_a_file_that_is_not_one_says_why() {
+fn an_object_chosen_in_open_opens_in_its_own_document_and_a_file_that_is_not_one_says_why() {
     let path = object_file("open");
     let mut app = App::sample();
     let project = Arc::clone(&app.session.model);
@@ -268,7 +268,7 @@ fn a_family_chosen_in_open_opens_in_its_own_document_and_a_file_that_is_not_one_
     // Opened again, it is brought forward, not made twice.
     assert!(app.open_path(path.clone()) && app.objects.docs().len() == 1);
     let junk = path.with_file_name("junk.bimf");
-    std::fs::write(&junk, "not a family").expect("a file");
+    std::fs::write(&junk, "not an object").expect("a file");
     app.message = None;
     assert!(!app.open_path(junk));
     assert!(app.message.is_some() && app.objects.docs().len() == 1);
@@ -278,7 +278,7 @@ fn a_family_chosen_in_open_opens_in_its_own_document_and_a_file_that_is_not_one_
 }
 
 #[test]
-fn the_start_dialogs_open_takes_a_revit_file_and_a_family_as_the_window_does() {
+fn the_start_dialogs_open_takes_a_revit_file_and_an_object_as_the_window_does() {
     let mut app = App::sample();
     app.use_revit(reader(|_| Ok(imported(&[]))));
     app.open_start();
@@ -292,7 +292,7 @@ fn the_start_dialogs_open_takes_a_revit_file_and_a_family_as_the_window_does() {
     assert!(!bare.start_open(Path::new("/a/House.rvt")));
     assert!(bare.dialogs.start.as_ref().and_then(|d| d.error.as_deref()).is_some_and(|e| e.contains("with RVT support (--features rvt)")));
     assert!(bare.message.is_none(), "said in the dialog, not the status bar");
-    // A family opens in its document and the dialog closes.
+    // An object opens in its document and the dialog closes.
     let path = object_file("start-dialog");
     let mut app = App::sample();
     app.open_start();

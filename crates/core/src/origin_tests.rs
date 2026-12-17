@@ -1,6 +1,6 @@
-//! A family's origin (O1): placed by where the planes that define its origin cross, every way of putting its axes in the
+//! An object's origin (O1): placed by where the planes that define its origin cross, every way of putting its axes in the
 //! project agreeing, and its instances staying where they stand when the origin moves, whether by an edit, a reload, a
-//! nested or shared family's reload or a file of a build that placed by the datums alone.
+//! nested or shared object's reload or a file of a build that placed by the datums alone.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ fn id_of(v: &Value) -> Id {
 }
 
 /// Planes square to x, y and z through `o`, each defining the origin in its direction (none where `o` is 0 there), as
-/// `ref_planes` and a family file take them.
+/// `ref_planes` and an object file take them.
 fn origin_planes(o: [f64; 3]) -> Vec<Value> {
     let mut out = Vec::new();
     if o[0] != 0.0 {
@@ -33,7 +33,7 @@ fn origin_planes(o: [f64; 3]) -> Vec<Value> {
     out
 }
 
-/// Family `name` as the project holds it, as a family file would, its origin moved to `o`: what a reload brings.
+/// Object `name` as the project holds it, as an object file would, its origin moved to `o`: what a reload brings.
 fn moved_definition(m: &Model, name: &str, o: [f64; 3]) -> Value {
     let mut d = serde_json::to_value(&m.objects[name]).unwrap();
     let planes = d["planes"].as_array_mut().unwrap();
@@ -111,7 +111,7 @@ fn numbers_rounded(text: &str) -> String {
     out
 }
 
-/// What each path from the family's axes into the project makes of component `id`: its triangles, plan outline and marks, its
+/// What each path from the object's axes into the project makes of component `id`: its triangles, plan outline and marks, its
 /// connectors' places and ways, its room calculation point and room, and its box.
 fn placed(m: &Model, id: Id) -> Value {
     let Some(Element::Component(c)) = m.elements.get(id) else { panic!("{id} is a component") };
@@ -128,7 +128,7 @@ fn placed(m: &Model, id: Id) -> Value {
         .collect();
     let connectors: Vec<Value> =
         m.component_connectors(c).iter().map(|(_, at, dir)| json!([at.map(r3), dir.map(|d| r3(d.map(|x| x * 1000.0)))])).collect();
-    let f = &m.objects[&c.family];
+    let f = &m.objects[&c.object];
     let bounds = match f.conservative_bounds(&f.values(&c.type_name, &c.params).unwrap()) {
         Some(b) => match crate::bounds::place_component(m, c, b) {
             crate::bounds::Bounds::Box([lo, hi]) => json!([r3(lo), r3(hi)]),
@@ -137,7 +137,7 @@ fn placed(m: &Model, id: Id) -> Value {
         None => json!(null),
     };
     let room = crate::rooms::Rooms::new(m).component(c);
-    // A family without a room calculation point is found by its insertion point, which is its origin: that moves with it.
+    // An object without a room calculation point is found by its insertion point, which is its origin: that moves with it.
     let room_point = f.room_calculation_point.as_ref().map(|_| r3(m.component_room_point(c)));
     json!({"tris": tris, "outline": outline, "marks": marks, "connectors": connectors, "room_point": room_point, "room": room,
            "bounds": bounds})
@@ -158,23 +158,23 @@ fn component(m: &Model, id: Id) -> &crate::model::Component {
 }
 
 #[test]
-fn a_family_is_placed_by_where_the_planes_that_define_its_origin_cross() {
+fn an_object_is_placed_by_where_the_planes_that_define_its_origin_cross() {
     let mut s = Session::new();
     boxes(&mut s);
     assert_eq!(s.model.objects["Box"].origin(), [0.0; 3], "the datums, until a plane of its own takes the origin");
     let o = [120.0, 40.0, 30.0];
     run(&mut s, "object", json!({"name": "Box", "ref_planes": origin_planes(o)}));
     assert_eq!(s.model.objects["Box"].origin(), o);
-    // Placed at a point, turned 90° and mirrored: the family's point o is there, and its own zero o back from it, turned and
+    // Placed at a point, turned 90° and mirrored: the object's point o is there, and its own zero o back from it, turned and
     // mirrored with it.
     let id = id_of(&run(&mut s, "component", json!({"object": "Box", "at": [1000, 2000], "angle": 90, "mirrored": true, "offset": 500})));
     let c = component(&s.model, id);
     let p = s.model.component_placement(c);
     assert_eq!(r3(p.insertion), r3([1000.0, 2000.0, 500.0]));
-    // Turned 90°, the family's x is the project's y; mirrored, its y is the project's x.
+    // Turned 90°, the object's x is the project's y; mirrored, its y is the project's x.
     assert_eq!(r3(p.origin), r3([1000.0 - 40.0, 2000.0 - 120.0, 500.0 - 30.0]));
     assert_eq!(r3(p.place([120.0, -40.0, 30.0])), r3(p.insertion), "the origin, mirrored as the pieces are, is the insertion point");
-    // A component's pieces sit about the insertion point as the family's sit about its origin.
+    // A component's pieces sit about the insertion point as the object's sit about its origin.
     let lo = s
         .model
         .component_pieces(c)
@@ -182,12 +182,12 @@ fn a_family_is_placed_by_where_the_planes_that_define_its_origin_cross() {
         .flat_map(|pc| pc.tris.iter().flatten())
         .fold([f64::INFINITY; 3], |a, q| std::array::from_fn(|k| a[k].min(q[k])));
     assert_eq!(r3(lo), r3([1000.0 - 40.0, 2000.0 - 120.0, 470.0]));
-    // Its room calculation point is the family's; a family without one is found by its insertion point.
+    // Its room calculation point is the object's; an object without one is found by its insertion point.
     assert_eq!(r3(s.model.component_room_point(c)), r3(p.place([150.0, -100.0, 10.0])));
 }
 
 #[test]
-fn an_adaptive_family_has_no_insertion_point_to_move() {
+fn an_adaptive_object_has_no_insertion_point_to_move() {
     let mut f = crate::object::ObjectDefinition { adaptive: Some(crate::adaptive::four_point_panel()), ..Default::default() };
     f.planes.extend(origin_planes([100.0, 0.0, 0.0]).into_iter().map(|p| serde_json::from_value::<crate::object::RefPlane>(p).unwrap()));
     f.settle_planes();
@@ -204,7 +204,7 @@ fn moving_the_origin_keeps_every_instance_where_it_stands_turned_and_mirrored_wi
     assert_eq!(s.model.objects["Box"].origin(), o);
     for &id in &ids {
         assert_eq!(placed(&s.model, id), placed(&before, id), "component {id}");
-        // Its insertion point is where the family's origin now is: its zero as before, moved by the origin turned with it.
+        // Its insertion point is where the object's origin now is: its zero as before, moved by the origin turned with it.
         let (was, now) = (before.component_placement(component(&before, id)), s.model.component_placement(component(&s.model, id)));
         assert_eq!(r3(now.origin), r3(was.origin));
         let c = component(&before, id);
@@ -259,7 +259,7 @@ fn a_component_on_a_face_keeps_its_place_along_it_and_follows_the_origin_across_
     run(&mut s, "object", json!({"name": "Box", "ref_planes": origin_planes(o)}));
     let (was, now) = (before.component_placement(component(&before, id)), s.model.component_placement(component(&s.model, id)));
     let n = s.model.host_at(&component(&s.model, id).host.unwrap()).unwrap().normal;
-    // Its family's zero moved only across the face: by the origin's part along the face's normal, back.
+    // Its object's zero moved only across the face: by the origin's part along the face's normal, back.
     let shift: [f64; 3] = std::array::from_fn(|k| now.origin[k] - was.origin[k]);
     let along_normal = crate::view3d::dot(shift, n);
     assert_eq!(r3(shift), r3(n.map(|v| v * along_normal)), "moved across the face only");
@@ -269,9 +269,9 @@ fn a_component_on_a_face_keeps_its_place_along_it_and_follows_the_origin_across_
     assert_eq!(component(&s.model, id).host.unwrap().offset, component(&before, id).host.unwrap().offset, "its Offset from Host stays");
 }
 
-/// A door family 900 wide, 2100 tall: a frame round its opening, off-centre through the wall so its flips show, and a void
+/// A door object 900 wide, 2100 tall: a frame round its opening, off-centre through the wall so its flips show, and a void
 /// through the wall.
-fn door_family(s: &mut Session) {
+fn door_object(s: &mut Session) {
     run(
         s,
         "object",
@@ -285,7 +285,7 @@ fn door_family(s: &mut Session) {
 fn a_door_keeps_its_place_along_its_wall_and_follows_the_origin_across_it() {
     let mut s = Session::new();
     let wall = id_of(&run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]})));
-    door_family(&mut s);
+    door_object(&mut s);
     let plain = id_of(&run(&mut s, "door", json!({"wall": wall, "offset": 2000, "object": "Door"})));
     let flipped =
         id_of(&run(&mut s, "door", json!({"wall": wall, "offset": 4000, "object": "Door", "flip_hand": true, "flip_facing": true})));
@@ -308,7 +308,7 @@ fn a_door_keeps_its_place_along_its_wall_and_follows_the_origin_across_it() {
     assert_eq!(rounded(o.offset), rounded(4000.0 + 450.0), "its insertion point at the jamb, its hinge on the other side");
     assert_eq!(plan(&s.model), plan(&before));
     assert_eq!(numbers_rounded(&crate::ifc::export(&s.model)), numbers_rounded(&crate::ifc::export(&before)));
-    // Across, the wall's middle fixes it: the family's origin is there now, its pieces moved, its hole not.
+    // Across, the wall's middle fixes it: the object's origin is there now, its pieces moved, its hole not.
     run(&mut s, "object", json!({"name": "Door", "ref_planes": origin_planes([-450.0, 60.0, 0.0])}));
     for (id, way) in [(plain, -1.0), (flipped, 1.0)] {
         let moved: Vec<[[i64; 3]; 3]> = pieces(&before, id).iter().map(|t| t.map(|p| [p[0], p[1] + rounded(way * 60.0), p[2]])).collect();
@@ -321,7 +321,7 @@ fn a_door_keeps_its_place_along_its_wall_and_follows_the_origin_across_it() {
 fn a_door_whose_origin_moves_below_its_sill_reloads_and_stays_where_it_is() {
     let mut s = Session::new();
     let wall = id_of(&run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]})));
-    door_family(&mut s);
+    door_object(&mut s);
     let door = id_of(&run(&mut s, "door", json!({"wall": wall, "offset": 2000, "object": "Door"})));
     let before = s.model.clone();
     let pieces = |m: &Model| -> Vec<[[i64; 3]; 3]> {
@@ -332,7 +332,7 @@ fn a_door_whose_origin_moves_below_its_sill_reloads_and_stays_where_it_is() {
         let h = crate::walls::hole(m, m.wall(o.host).unwrap(), &m.elements[door], o).unwrap();
         [h.s0, h.s1, h.bottom, h.top].map(rounded)
     };
-    // Its family reloaded with a Shelf 100 mm under Ref. Level defining the origin in z: the door at sill 0 stays put, its
+    // Its object reloaded with a Shelf 100 mm under Ref. Level defining the origin in z: the door at sill 0 stays put, its
     // insertion point now 100 under the wall's base.
     let mut definition = moved_definition(&s.model, "Door", [0.0; 3]);
     definition["planes"]
@@ -353,11 +353,11 @@ fn a_door_whose_origin_moves_below_its_sill_reloads_and_stays_where_it_is() {
 }
 
 #[test]
-fn a_component_inserted_from_a_file_keeps_its_place_by_this_projects_family_of_its_name() {
+fn a_component_inserted_from_a_file_keeps_its_place_by_this_projects_object_of_its_name() {
     // The other project: a Box by its datums, turned and mirrored, and a door off its datums.
     let (mut other, ids) = project();
     let wall = id_of(&run(&mut other, "wall", json!({"points": [[0, 8000], [6000, 8000]]})));
-    door_family(&mut other);
+    door_object(&mut other);
     let door = id_of(&run(&mut other, "door", json!({"wall": wall, "offset": 2000, "object": "Door", "flip_hand": true})));
     let dir = std::env::temp_dir().join(format!("openarchistudio-origin-insert-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -367,7 +367,7 @@ fn a_component_inserted_from_a_file_keeps_its_place_by_this_projects_family_of_i
     let mut s = Session::new();
     boxes(&mut s);
     run(&mut s, "object", json!({"name": "Box", "ref_planes": origin_planes([120.0, -40.0, 30.0])}));
-    door_family(&mut s);
+    door_object(&mut s);
     run(&mut s, "object", json!({"name": "Door", "ref_planes": origin_planes([-450.0, 0.0, -100.0])}));
     let r = run(&mut s, "insert", json!({"path": path, "ids": [ids[1], door]}));
     let here = |id: Id| r["ids"][id.to_string()].as_u64().unwrap_or_else(|| panic!("{r}"));
@@ -424,9 +424,9 @@ fn a_reload_with_a_new_origin_keeps_a_fittings_connectors_and_pipes_joined() {
 }
 
 #[test]
-fn a_file_whose_family_already_had_a_plane_marked_opens_as_it_was_drawn() {
+fn a_file_whose_object_already_had_a_plane_marked_opens_as_it_was_drawn() {
     let (s, ids) = project();
-    // A build that placed by the datums alone saved its family with a plane marked, and no record of an origin.
+    // A build that placed by the datums alone saved its object with a plane marked, and no record of an origin.
     let mut old = (*s.model).clone();
     let f = old.objects.get_mut("Box").unwrap();
     f.planes.extend(origin_planes([120.0, -40.0, 30.0]).into_iter().map(|p| serde_json::from_value(p).unwrap()));
@@ -447,13 +447,13 @@ fn a_file_whose_family_already_had_a_plane_marked_opens_as_it_was_drawn() {
     }
 }
 
-/// A box `w` wide from its datums, shared if asked, as a family file holds it.
+/// A box `w` wide from its datums, shared if asked, as an object file holds it.
 fn box_definition(w: f64, shared: bool) -> Value {
     json!({"category": "generic", "shared": shared, "parameters": [{"name": "W", "value": w}], "types": {"B": {}},
            "forms": [{"profile": [[0, 0], ["W", 0], ["W", 100], [0, 100]], "to": 100}]})
 }
 
-/// The triangles of family `name` for type `t`, its nested instances' among them.
+/// The triangles of object `name` for type `t`, its nested instances' among them.
 fn object_tris(m: &Model, name: &str, t: &str) -> Vec<[[i64; 3]; 3]> {
     let f = &m.objects[name];
     let v = f.values(t, &BTreeMap::new()).unwrap();
@@ -461,7 +461,7 @@ fn object_tris(m: &Model, name: &str, t: &str) -> Vec<[[i64; 3]; 3]> {
 }
 
 #[test]
-fn nested_and_shared_instances_stay_where_they_stand_when_their_familys_origin_moves() {
+fn nested_and_shared_instances_stay_where_they_stand_when_their_objects_origin_moves() {
     let mut s = Session::new();
     run(&mut s, "object", json!({"name": "Box", "definition": box_definition(300.0, true)}));
     run(
@@ -472,7 +472,7 @@ fn nested_and_shared_instances_stay_where_they_stand_when_their_familys_origin_m
     );
     run(&mut s, "object", json!({"name": "Cabinet", "nest": {"definition": box_definition(300.0, true), "name": "Box"}}));
     for (at, angle) in [(json!([100, 50]), json!(35)), (json!([400, -200]), json!("Turn * 2"))] {
-        run(&mut s, "object", json!({"name": "Cabinet", "nested_instance": {"family": "Box", "type": "B", "at": at, "angle": angle}}));
+        run(&mut s, "object", json!({"name": "Cabinet", "nested_instance": {"object": "Box", "variant": "B", "at": at, "angle": angle}}));
     }
     let cabinet = id_of(&run(&mut s, "component", json!({"object": "Cabinet", "at": [2000, 1000], "angle": 45})));
     let boxed = id_of(&run(&mut s, "component", json!({"object": "Box", "at": [5000, 1000], "angle": 10})));
@@ -482,7 +482,7 @@ fn nested_and_shared_instances_stay_where_they_stand_when_their_familys_origin_m
     // Cabinet corrected as the project's are.
     let definition = moved_definition(&s.model, "Box", [150.0, 50.0, 20.0]);
     run(&mut s, "object", json!({"name": "Box", "definition": definition, "overwrite": "version"}));
-    let nested = &s.model.objects["Cabinet"].nested[0].family;
+    let nested = &s.model.objects["Cabinet"].nested[0].object;
     assert_eq!(nested.origin(), [150.0, 50.0, 20.0], "the shared copy is the project's");
     assert_eq!(object_tris(&s.model, "Cabinet", "T"), cabinet_tris);
     assert_eq!(placed(&s.model, cabinet), cabinet_pieces);
@@ -490,17 +490,17 @@ fn nested_and_shared_instances_stay_where_they_stand_when_their_familys_origin_m
     // A turn by a formula is still one, and its place too.
     let inst = &s.model.objects["Cabinet"].nested_instances[1];
     assert!(matches!(inst.at[0], crate::object::Expr::Formula(_)), "{:?}", inst.at);
-    // Loaded into the Cabinet again with its origin elsewhere (Load into Project from the nested family's document), no longer
+    // Loaded into the Cabinet again with its origin elsewhere (Load into Project from the nested object's document), no longer
     // shared, so the Cabinet takes it as it is.
     let mut definition = moved_definition(&s.model, "Box", [-60.0, 0.0, 0.0]);
     definition["shared"] = json!(false);
     run(&mut s, "object", json!({"name": "Cabinet", "nest": {"definition": definition, "name": "Box", "overwrite": "version"}}));
-    assert_eq!(s.model.objects["Cabinet"].nested[0].family.origin(), [-60.0, 0.0, 0.0]);
+    assert_eq!(s.model.objects["Cabinet"].nested[0].object.origin(), [-60.0, 0.0, 0.0]);
     assert_eq!(object_tris(&s.model, "Cabinet", "T"), cabinet_tris);
-    // And a family file of a build that placed nested families by their datums: its nested instances where they were drawn.
+    // And an object file of a build that placed nested objects by their datums: its nested instances where they were drawn.
     let mut old = s.model.objects["Cabinet"].clone();
-    old.nested[0].family.placed_origin = crate::object::PlacedOrigin::default();
-    let shift = old.nested[0].family.origin();
+    old.nested[0].object.placed_origin = crate::object::PlacedOrigin::default();
+    let shift = old.nested[0].object.origin();
     for inst in &mut old.nested_instances {
         // As the old build saved it: placed against the datums, so as far off as the origin is.
         let undo = |e: &crate::object::Expr, by: f64| match e {
@@ -520,7 +520,7 @@ fn nested_and_shared_instances_stay_where_they_stand_when_their_familys_origin_m
 }
 
 #[test]
-fn an_imported_3d_models_family_keeps_its_origin_at_its_base() {
+fn an_imported_3d_models_object_keeps_its_origin_at_its_base() {
     let dir = std::env::temp_dir().join(format!("openarchistudio-origin-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // A box 2 by 1 by 1 m, its corner at (3, 0, -1) in the file (y up).

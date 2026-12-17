@@ -1049,8 +1049,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "exports family document pixels for visual inspection"]
-    fn export_family_document_looks() {
+    #[ignore = "exports object document pixels for visual inspection"]
+    fn export_object_document_looks() {
         let card = card().expect("a graphics adapter for visual inspection");
         let dir = std::path::Path::new("target/a3-verification/looks");
         std::fs::create_dir_all(dir).unwrap();
@@ -1061,7 +1061,7 @@ mod tests {
                 app.compact = profile;
                 app.light_canvas = light_canvas;
                 app.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
-                app.new_family(openarchistudio_core::object::Category::Generic);
+                app.new_object(openarchistudio_core::object::Category::Generic);
                 let ctx = Context::default();
                 let side = Rect::from_min_size(Pos2::ZERO, vec2(SIDE[0] as f32, SIDE[1] as f32));
                 let mut outputs = Vec::new();

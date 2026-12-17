@@ -1,4 +1,4 @@
-//! What the views' job makes, run here in one go (the thread only hands it a request): every view of every kind of family, and what a
+//! What the views' job makes, run here in one go (the thread only hands it a request): every view of every kind of object, and what a
 //! click, a hover and a box find in the Front elevation of a blank piece of furniture.
 
 use openarchistudio_core::engine::Session;
@@ -33,7 +33,7 @@ fn made(category: Category, which: Which) -> Made {
 }
 
 #[test]
-fn every_view_of_every_kind_of_family_is_made_at_the_size_asked() {
+fn every_view_of_every_kind_of_object_is_made_at_the_size_asked() {
     for category in CATEGORIES {
         for which in Which::ALL {
             let m = made(category, which);
@@ -45,7 +45,7 @@ fn every_view_of_every_kind_of_family_is_made_at_the_size_asked() {
 }
 
 #[test]
-fn a_cancelled_job_says_nothing_and_a_missing_family_or_type_says_why() {
+fn a_cancelled_job_says_nothing_and_a_missing_object_or_type_says_why() {
     assert!(make(request(Category::Furniture, Which::Plan), &|| true).is_none());
     let mut asked = request(Category::Furniture, Which::Plan);
     asked.name = "Nothing".into();
@@ -128,7 +128,7 @@ fn a_form_the_type_hides_is_a_component_of_its_own_unless_preview_visibility_is_
         let m = make(ask(type_name, display), &|| false).expect("not cancelled").unwrap_or_else(|e| panic!("{type_name}: {e}"));
         m.staged.model.objects.contains_key("Cabinet (hidden in type)")
     };
-    assert!(has_ghost("B", Display::default()), "the form type B hides is drawn halftone, a component beside the family");
+    assert!(has_ghost("B", Display::default()), "the form type B hides is drawn halftone, a component beside the object");
     assert!(!has_ghost("B", Display { preview: true, ..Display::default() }), "as placed, it is left out");
     assert!(!has_ghost("A", Display::default()), "type A hides nothing");
 }
@@ -137,11 +137,11 @@ fn a_form_the_type_hides_is_a_component_of_its_own_unless_preview_visibility_is_
 fn a_form_hidden_for_now_is_left_out_of_the_view_and_of_what_a_click_finds() {
     let which = Which::Elevation(Side::Front);
     let shown = request(Category::Furniture, which);
-    let family = shown.model.objects.get(shown.name.as_str()).expect("the family").clone();
+    let object = shown.model.objects.get(shown.name.as_str()).expect("the object").clone();
     let mut selection = Selection::default();
     selection.apply(&[Picked::Form(0)], How::Replace);
     let mut hiding = shown.clone();
-    hiding.display.temp.apply(Asked::Hide { category: false }, &family, &selection).expect("hidden");
+    hiding.display.temp.apply(Asked::Hide { category: false }, &object, &selection).expect("hidden");
     let (shown, hidden) = (made_of(shown), made_of(hiding));
     // Off the Center (Left/Right) plane the elevation draws through x = 0, so only the piece is there to find.
     let at = |m: &Made| m.lines.view.px(m.staged.to_view(m.which, [250.0, 0.0, 375.0]));

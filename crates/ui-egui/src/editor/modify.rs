@@ -1,11 +1,11 @@
-//! The Modify panel's tools in a family that isn't adaptive: Move, Copy, Rotate, Mirror - Pick Axis, Mirror - Draw Axis,
+//! The Modify panel's tools in an object that isn't adaptive: Move, Copy, Rotate, Mirror - Pick Axis, Mirror - Draw Axis,
 //! Scale and Offset on what is selected in a plan or an elevation, and while a form is sketched the same on the lines picked,
 //! with Trim/Extend Single and Multiple Elements and Split Element besides Trim/Extend to Corner (`sketch.rs`).
 //!
 //! Outside sketch mode Move and Copy are the drag's (`drag_move.rs`) by two clicks, so what a constraint, a
 //! formula, a datum or a pivot holds refuses them alike; Offset moves or copies the plane or reference line clicked by the
 //! Options Bar's distance, square to its trace, toward the side clicked. Rotate, Mirror and Scale are the core's
-//! (`Family::transformed`): what is drawn on what they take goes with it; a constraint they would break asks "Constraints
+//! (`ObjectDefinition::transformed`): what is drawn on what they take goes with it; a constraint they would break asks "Constraints
 //! are not satisfied", whose Remove Constraints does it again without them. Each is one step of the history; a refusal
 //! leaves everything as it was and says why. Only what the view shows is taken (a form Temporary Hide hides stays).
 //!
@@ -61,7 +61,7 @@ pub(crate) enum Tool {
     Split,
 }
 
-/// The tools as Find lists them on a family tab, by their names on the ribbon.
+/// The tools as Find lists them on an object tab, by their names on the ribbon.
 pub(crate) const FIND: [(&str, Tool); 10] = [
     ("Move", Tool::Move { copy: false, from: None }),
     ("Copy", Tool::Move { copy: true, from: None }),
@@ -232,8 +232,8 @@ pub(crate) type OffsetHit = Option<Result<(Picked, (P2, P2)), String>>;
 /// what Offset takes.
 pub(crate) type Click = (P2, Option<(P2, P2)>, OffsetHit);
 
-/// The view's way into the family's space: where its origin is and its two ways, so a point of it (mm) is a point of the
-/// family's.
+/// The view's way into the object's space: where its origin is and its two ways, so a point of it (mm) is a point of the
+/// object's.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Space {
     pub(crate) origin: [f64; 3],
@@ -255,14 +255,14 @@ impl Space {
         std::array::from_fn(|k| self.origin[k] + self.across[k] * q.0 + self.up[k] * q.1)
     }
 
-    /// Where a point of the family's stands on the plane, and how far off it, along what the plane faces.
+    /// Where a point of the object's stands on the plane, and how far off it, along what the plane faces.
     fn coords(&self, p: [f64; 3]) -> (P2, f64) {
         let d: [f64; 3] = std::array::from_fn(|k| p[k] - self.origin[k]);
         let dot = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
         (P2(dot(self.across), dot(self.up)), dot(self.toward()))
     }
 
-    /// The point of the family's at `q` on the plane and `off` it.
+    /// The point of the object's at `q` on the plane and `off` it.
     fn lifted(&self, q: P2, off: f64) -> [f64; 3] {
         let (p, n) = (self.point(q), self.toward());
         std::array::from_fn(|k| p[k] + n[k] * off)
@@ -319,7 +319,7 @@ fn box_marks(at: &[[f64; 3]; 8], ink: egui::Color32) -> Vec<openarchistudio_core
     FACES.into_iter().filter_map(face).collect()
 }
 
-/// The box of `points` (the family's) in `space`'s plane: its eight corners, each where it stands on the plane and how far
+/// The box of `points` (the object's) in `space`'s plane: its eight corners, each where it stands on the plane and how far
 /// off it; none of no points.
 fn boxed(space: &Space, points: &[[f64; 3]]) -> Option<[(P2, f64); 8]> {
     let at: Vec<(P2, f64)> = points.iter().map(|p| space.coords(*p)).collect();
@@ -545,7 +545,7 @@ pub(crate) fn options_bar(ui: &mut Ui, o: &mut Options, tool: &mut Tool, units: 
 /// What a refusal of a rotation, a mirror or a scale says, naming what it is about as `names` does.
 /// The datum `n` (a form or a reference line, as `names` names it) is drawn on, by its name, if it is drawn on one.
 fn datum_host(names: &Names, n: Named) -> Option<String> {
-    let f = names.family;
+    let f = names.object;
     let host = match names.origin.named(n) {
         Named::Form(i) => f.forms.get(i)?.host,
         Named::Line(g) => f.lines.iter().find(|l| l.guid == g)?.host,
@@ -944,7 +944,7 @@ impl ObjectEditor {
         said
     }
 
-    /// Whether Align works in {3D} now: it is shown, in a family that isn't adaptive, no form sketched.
+    /// Whether Align works in {3D} now: it is shown, in an object that isn't adaptive, no form sketched.
     pub(crate) fn aligns_in_3d(&self) -> bool {
         self.views.shown.is_none() && self.adaptive.is_none() && self.sketch.is_none()
     }
@@ -1078,7 +1078,7 @@ impl ObjectEditor {
         (hidden, (0..f.forms.len()).map(|i| self.temp_hidden_form(i)).collect())
     }
 
-    /// What the draft {3D} shows is, for a cache: the staged scene's key (the family, its values, what Temporary
+    /// What the draft {3D} shows is, for a cache: the staged scene's key (the object, its values, what Temporary
     /// Hide/Isolate and the view hide) with what `more` adds; none while there is no scene, so nothing is kept.
     fn key_3d(&self, more: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)) -> Option<u64> {
         use std::hash::{Hash, Hasher};
@@ -1098,7 +1098,7 @@ impl ObjectEditor {
     /// {3D} shows is the same.
     fn references_3d(&mut self) -> (Refs3d, Flexed3d) {
         // Keyed on what decides what is hidden (Temporary Hide/Isolate, the view shown and what it keeps), not on the hidden
-        // themselves, so a frame the key holds builds no family.
+        // themselves, so a frame the key holds builds no object.
         let key = self.key_3d(&|h| {
             use std::hash::Hash;
             (self.temporary(), self.views.shown, self.views.kept.key(self.views.shown)).hash(h);
@@ -1210,7 +1210,7 @@ impl ObjectEditor {
         self.selection.items().iter().copied().filter(|p| self.holds(*p) && shown.contains(p)).collect()
     }
 
-    /// Move or Copy by two clicks (`d`, the family's axes), as the drag moves or copies (`drag_move.rs`); `seen`, the pass the
+    /// Move or Copy by two clicks (`d`, the object's axes), as the drag moves or copies (`drag_move.rs`); `seen`, the pass the
     /// view was drawn in.
     fn shift_taken(
         &mut self,
@@ -1256,7 +1256,7 @@ impl ObjectEditor {
         } else {
             (items.to_vec(), None, Origin::default())
         };
-        let names = Names { family: as_it_was, origin: &origin };
+        let names = Names { object: as_it_was, origin: &origin };
         let mut taking = Transforming::default();
         for p in &moved {
             match *p {
@@ -1285,24 +1285,24 @@ impl ObjectEditor {
             Err(r) => return Err(Refused::Said(refused_said(&r, &t, &names))),
         };
         for g in &done.planes {
-            if let (Some(p), Some(q)) = (self.planes.iter_mut().find(|p| p.guid == *g), done.family.planes.iter().find(|p| p.guid == *g)) {
+            if let (Some(p), Some(q)) = (self.planes.iter_mut().find(|p| p.guid == *g), done.object.planes.iter().find(|p| p.guid == *g)) {
                 *p = q.clone();
             }
         }
         for g in &done.lines {
-            if let (Some(l), Some(m)) = (self.lines.iter_mut().find(|l| l.guid == *g), done.family.lines.iter().find(|l| l.guid == *g)) {
+            if let (Some(l), Some(m)) = (self.lines.iter_mut().find(|l| l.guid == *g), done.object.lines.iter().find(|l| l.guid == *g)) {
                 *l = m.clone();
             }
         }
         for &i in &done.forms {
-            if let (Some(ft), Some(form)) = (self.forms.get(i), done.family.forms.get(i)) {
+            if let (Some(ft), Some(form)) = (self.forms.get(i), done.object.forms.get(i)) {
                 let tag = ft.tag;
                 self.forms[i] = FormText::again(form, tag);
             }
         }
         for g in &done.dimensions {
             if let (Some(d), Some(e)) =
-                (self.dimensions.iter_mut().find(|d| d.guid == *g), done.family.dimensions.iter().find(|d| d.guid == *g))
+                (self.dimensions.iter_mut().find(|d| d.guid == *g), done.object.dimensions.iter().find(|d| d.guid == *g))
             {
                 d.at = e.at;
             }
@@ -1356,7 +1356,7 @@ impl ObjectEditor {
         }
     }
 
-    /// A click at `q` (the view's mm) with a Modify tool in hand in view `which` (`space` its way into the family), `shown` what
+    /// A click at `q` (the view's mm) with a Modify tool in hand in view `which` (`space` its way into the object), `shown` what
     /// of the selection the view shows, `axis` the line a click there picks as a mirror's axis, `offset` what Offset takes
     /// there (a plane or a reference line, and its trace), `shift` Shift held. What went wrong, if anything.
     #[allow(clippy::too_many_arguments)]

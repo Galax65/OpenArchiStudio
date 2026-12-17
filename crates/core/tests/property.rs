@@ -925,7 +925,7 @@ fn said(op: &Op) -> String {
         Op::Import(slot, set) => format!("building_code_import {{path: f{slot}.xml, set: {set}}}"),
         Op::ImportOther(i, set) => format!("building_code_import {{path: other{i}.xml (another discipline), set: {set}}}"),
         Op::RoundTrip(k) => format!("(round trip check {k})"),
-        Op::Board(sys) => format!("component {{family: Distribution Board}} + panel {{distribution: {sys}}}"),
+        Op::Board(sys) => format!("component {{object: Distribution Board}} + panel {{distribution: {sys}}}"),
     }
 }
 

@@ -1,6 +1,6 @@
-//! A family's own line styles, line patterns, fill patterns and filled region types (`family/styles.rs`), as Revit's family
+//! An object's own line styles, line patterns, fill patterns and filled region types (`object/styles.rs`), as Revit's object
 //! carries its own: kept in it, the ones its symbols use brought into the project when it is loaded, and a name the project
-//! has already kept the project's, with a warning where the family's differs.
+//! has already kept the project's, with a warning where the object's differs.
 
 use serde_json::{Value, json};
 
@@ -10,7 +10,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-/// An annotation family `Tag` drawn in its own `Red Dash` (on its pattern `Tick`) and filled with its own `Hatched` (its
+/// An annotation object `Tag` drawn in its own `Red Dash` (on its pattern `Tick`) and filled with its own `Hatched` (its
 /// pattern `Stripes`); carrying `Spare`, which nothing of it uses.
 fn tag() -> Value {
     json!({
@@ -27,17 +27,17 @@ fn tag() -> Value {
 }
 
 #[test]
-fn a_family_carries_its_own_styles_and_loading_it_brings_the_ones_it_uses_into_the_project() {
+fn an_object_carries_its_own_styles_and_loading_it_brings_the_ones_it_uses_into_the_project() {
     let mut s = Session::new();
     let r = run(&mut s, "object", tag());
     let m = &s.model;
     let f = &m.objects["Tag"];
-    assert_eq!(f.line_styles["Red Dash"].color, [200, 0, 0], "kept in the family");
+    assert_eq!(f.line_styles["Red Dash"].color, [200, 0, 0], "kept in the object");
     assert_eq!(m.line_styles["Red Dash"].pattern.as_deref(), Some("Tick"), "its line style came in");
     assert!(m.line_patterns.contains_key("Tick"), "and the pattern it names");
     assert_eq!(m.region_types["Hatched"].foreground.as_deref(), Some("Stripes"), "its region type came in");
     assert!(m.fill_patterns.contains_key("Stripes"), "and the pattern that names");
-    assert!(!m.line_styles.contains_key("Spare"), "what nothing of it uses stays in the family");
+    assert!(!m.line_styles.contains_key("Spare"), "what nothing of it uses stays in the object");
     assert_eq!(r["warnings"], json!([]), "nothing the project had: nothing to say");
     // It is kept in a file.
     let back = crate::model::Model::read(&s.model.to_json().unwrap()).unwrap().0;
@@ -61,7 +61,7 @@ fn a_style_the_project_has_already_stays_the_projects_and_a_different_one_is_war
 }
 
 #[test]
-fn what_a_family_carries_is_checked_as_a_projects_is() {
+fn what_an_object_carries_is_checked_as_a_projects_is() {
     let mut s = Session::new();
     let refused = |s: &mut Session, patch: Value| {
         let mut p = tag();
@@ -76,14 +76,14 @@ fn what_a_family_carries_is_checked_as_a_projects_is() {
     assert!(e.contains("Tick"), "{e}");
     let e = refused(&mut s, json!({"line_styles": {" ": {"pen": 1}}}));
     assert!(e.contains("name"), "{e}");
-    // A style naming a pattern neither the family nor the project has: the project's check says so.
+    // A style naming a pattern neither the object nor the project has: the project's check says so.
     let e = refused(&mut s, json!({"line_patterns": {}}));
     assert!(e.contains("Tick"), "{e}");
     assert!(!s.model.objects.contains_key("Tag"));
 }
 
 #[test]
-fn a_family_keeps_a_copy_of_the_projects_styles_it_uses_and_its_own_are_drawn_over_the_projects() {
+fn an_object_keeps_a_copy_of_the_projects_styles_it_uses_and_its_own_are_drawn_over_the_projects() {
     let mut s = Session::new();
     run(&mut s, "line_style", json!({"name": "Blue", "pen": 2, "color": [0, 0, 255], "pattern": "Dash"}));
     let mut f: crate::object::ObjectDefinition = serde_json::from_value(json!({

@@ -54,7 +54,7 @@ pub enum Kind {
     LengthIf,
     /// An area in m², read only: shown in m² or ft².
     AreaShown,
-    /// A family's area in mm², read only: shown in m² or ft².
+    /// An object's area in mm², read only: shown in m² or ft².
     Mm2Shown,
     /// A volume in m³, read only: shown in m³ or ft³.
     VolumeShown,
@@ -110,7 +110,7 @@ pub fn relevant(e: &Value, key: &str) -> bool {
         (Some(_), "revision") => !e["cloud"].is_null(),
         // A wall's Top Offset is from its top constraint: an unconnected wall stands `height` tall and has none.
         (_, "top_offset") => !e["top_level"].is_null(),
-        // Opening Area is for a family that cuts its host, or a door's or a window's rectangle.
+        // Opening Area is for an object that cuts its host, or a door's or a window's rectangle.
         (_, "values.Opening Area") => !e["values"]["Opening Area"].is_null(),
         // An extrusion roof takes its pitch from its profile, not the footprint's slope.
         (_, "slope") => e["extrusion"].is_null(),

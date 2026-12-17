@@ -13,7 +13,7 @@ fn other_after_tab(h: &mut Harness<BimApp>, at: Pos2, view: &str) {
     assert_eq!(h.state().selection.len(), 1, "{view} has an ordinary first pick");
     let first = h.state().selection[0];
     if view != "3d" {
-        assert_eq!(first, find(h, |e| matches!(e, Element::Component(c) if c.family == "Front Box")), "the nearer instance comes first");
+        assert_eq!(first, find(h, |e| matches!(e, Element::Component(c) if c.object == "Front Box")), "the nearer instance comes first");
     }
     assert!(boxes.contains(&first), "{view} clicked {first}");
     let other = *boxes.iter().find(|id| **id != first).unwrap();
@@ -27,7 +27,7 @@ fn other_after_tab(h: &mut Harness<BimApp>, at: Pos2, view: &str) {
     let label = format!(
         "{} · {} / {}",
         format_args!("{} {other}", crate::lang::category(model.elements.get(other).unwrap().category(), false)),
-        component.family,
+        component.object,
         component.type_name
     );
     assert!(h.query_by_label(label.as_str()).is_some(), "the status bar names the candidate");
@@ -47,7 +47,7 @@ fn other_after_tab(h: &mut Harness<BimApp>, at: Pos2, view: &str) {
 #[test]
 fn tab_reaches_a_second_overlapping_project_instance_in_3d() {
     let mut h = app(&format!("{BOXES}\n{}", r#"component {"object":"Rear Box","variant":"Standard","at":[5000,0]}"#));
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     h.run();
     let at = h.state().screen3([5300.0, 200.0, 400.0]);
     other_after_tab(&mut h, at, "3d");
@@ -56,7 +56,7 @@ fn tab_reaches_a_second_overlapping_project_instance_in_3d() {
 #[test]
 fn tab_waits_for_the_pick_buffer_when_the_3d_camera_changes() {
     let mut h = app(&format!("{BOXES}\n{}", r#"component {"object":"Rear Box","variant":"Standard","at":[5000,0]}"#));
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let camera =
         openarchistudio_core::view3d::Camera { target: [20_000., 200., 5_000.], scale: 0.2, lens: None, ..h.state().orbit.camera.unwrap() };
     h.state_mut().orbit.camera = Some(camera);
@@ -109,7 +109,7 @@ fn tab_follows_the_rear_face_of_a_section_box_during_a_drag() {
     let mut h = app(&format!("{BOXES}\n{}", r#"component {"object":"Rear Box","variant":"Standard","at":[5000,700]}"#));
     h.state_mut().run("section_box", json!({"min":[4800,-200,-200],"max":[5800,1150,1100]}));
     h.state_mut().cut_fills_3d = false;
-    press(&mut h, "Default 3D View");
+    press(&mut h, "3D View");
     let cam = h.state().orbit.camera.unwrap();
     h.state_mut().orbit.camera = Some(openarchistudio_core::view3d::Camera {
         azimuth: -90.,
@@ -120,8 +120,8 @@ fn tab_follows_the_rear_face_of_a_section_box_during_a_drag() {
         ..cam
     });
     h.run();
-    let front = find(&h, |e| matches!(e, Element::Component(c) if c.family == "Front Box"));
-    let rear = find(&h, |e| matches!(e, Element::Component(c) if c.family == "Rear Box"));
+    let front = find(&h, |e| matches!(e, Element::Component(c) if c.object == "Front Box"));
+    let rear = find(&h, |e| matches!(e, Element::Component(c) if c.object == "Rear Box"));
     let back = |h: &Harness<BimApp>| {
         let m = &h.state().session.model;
         m.default_3d().and_then(|id| m.section_box(id)).unwrap().1[1]

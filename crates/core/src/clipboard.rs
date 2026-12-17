@@ -4,7 +4,7 @@
 //! wall a door is in, the view a note is drawn in), with where it was copied from. Text goes on the system clipboard, so
 //! another OpenArchiStudio window pastes it as this one does. A paste takes the copied elements of it (never what they only
 //! pointed at): onto the levels and into the views the mode says, moved as it says, and brings them in through
-//! [`crate::insert`], Insert from File's engine, which brings the types, families and materials they use that the project
+//! [`crate::insert`], Insert from File's engine, which brings the types, objects and materials they use that the project
 //! hasn't and gives a copy of an element the project has its own id and GUID.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -336,7 +336,7 @@ pub fn is_clipboard(text: &str) -> bool {
     marked(text, KIND)
 }
 
-/// Whether `text` is a JSON object that says early on it is a clipboard of `kind`: a project's ([`KIND`]) or a family's
+/// Whether `text` is a JSON object that says early on it is a clipboard of `kind`: a project's ([`KIND`]) or an object's
 /// ([`crate::object::clipboard::KIND`]).
 pub(crate) fn marked(text: &str, kind: &str) -> bool {
     let t = text.trim_start();

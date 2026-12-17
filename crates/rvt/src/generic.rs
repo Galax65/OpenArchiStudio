@@ -865,7 +865,7 @@ fn boxes(
             }
             Ok(Component {
                 tilt,
-                family: family.clone(),
+                object: family.clone(),
                 type_name: type_name.clone(),
                 level,
                 at: point(at[0], at[1]),

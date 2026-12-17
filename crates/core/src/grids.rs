@@ -37,8 +37,9 @@ pub enum GridSymbol {
     /// A circle holding the grid's name.
     #[default]
     Bubble,
-    /// The grid's annotation family, in `heading.family`.
-    AnnotationFamily,
+    /// The grid's annotation object, in `heading.object`.
+    #[serde(alias = "annotation_family")]
+    AnnotationObject,
     /// Nothing.
     None,
 }
@@ -48,7 +49,7 @@ pub enum GridSymbol {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GridType {
-    /// What each end draws: a bubble with the name, an annotation family, or nothing.
+    /// What each end draws: a bubble with the name, an annotation object, or nothing.
     #[serde(default)]
     pub symbol: GridSymbol,
     #[serde(default)]

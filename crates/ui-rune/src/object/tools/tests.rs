@@ -1,5 +1,5 @@
-//! The tools with no window: a move, a copy, a rotation, a mirror, a scale, an offset and a paste make the family they should (as egui's
-//! `family_modify`, `family_drag_move`, `family_drag_copy` and `family_clipboard` read it back), each one step of the document's history; the
+//! The tools with no window: a move, a copy, a rotation, a mirror, a scale, an offset and a paste make the object they should (as egui's
+//! `object_modify`, `object_drag_move`, `object_drag_copy` and `object_clipboard` read it back), each one step of the document's history; the
 //! tools' state machines, Measure, what Create makes, and what each refusal says.
 
 use openarchistudio_core::engine::Session;
@@ -22,7 +22,7 @@ use crate::object::{DocId, ObjectDoc};
 
 fn blank(category: Category, name: &str) -> ObjectDoc {
     let base = Session::new();
-    ObjectDoc::blank(DocId(1), &base.model, category, name).unwrap_or_else(|e| panic!("a blank {category:?} family: {e}"))
+    ObjectDoc::blank(DocId(1), &base.model, category, name).unwrap_or_else(|e| panic!("a blank {category:?} object: {e}"))
 }
 
 /// A table of two boxes of numbers (no formula), so a move may change them: 100 to 500 and 600 to 800 across, 750 high.
@@ -36,8 +36,8 @@ fn doc() -> ObjectDoc {
     d
 }
 
-fn family(d: &ObjectDoc) -> ObjectDefinition {
-    d.object_definition().cloned().expect("a family")
+fn object(d: &ObjectDoc) -> ObjectDefinition {
+    d.object_definition().cloned().expect("an object")
 }
 
 fn num(e: &Expr) -> f64 {
@@ -66,48 +66,48 @@ fn near(a: [f64; 2], b: [f64; 2]) -> bool {
 /// A reference plane drawn along y = 100 from x = 0 to 1000, standing up: the table's second plane, which is not a datum.
 fn with_plane(d: &mut ObjectDoc) -> openarchistudio_core::ids::Guid {
     d.edit(json!({"ref_planes": [{"start": [0, 100, 0], "end": [1000, 100, 0], "up": [0, 0, 1]}]})).expect("a plane");
-    family(d).planes.last().map(|p| p.guid).expect("the plane")
+    object(d).planes.last().map(|p| p.guid).expect("the plane")
 }
 
 #[test]
 fn a_move_shifts_what_is_selected_and_is_one_step_that_undo_takes_back() {
     let mut d = doc();
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let moved = edit::shift(&f, &values, &[Picked::Form(0)], [300.0, 200.0, 0.0], false).expect("a move");
     assert_eq!(moved.selected, [Picked::Form(0)]);
-    edit::put(&mut d, &moved.family).expect("put");
-    let now = family(&d);
+    edit::put(&mut d, &moved.object).expect("put");
+    let now = object(&d);
     assert!(near(corners(&now, 0)[0], [400.0, 300.0]) && near(corners(&now, 0)[2], [800.0, 700.0]), "{:?}", corners(&now, 0));
     assert!(near(corners(&now, 1)[0], [600.0, 100.0]), "the other box stays");
     assert!(d.undo());
-    assert!(near(corners(&family(&d), 0)[0], [100.0, 100.0]), "one undo is the whole move");
-    // A move that goes nowhere leaves the family as it is.
+    assert!(near(corners(&object(&d), 0)[0], [100.0, 100.0]), "one undo is the whole move");
+    // A move that goes nowhere leaves the object as it is.
     let same = edit::shift(&f, &values, &[Picked::Form(0)], [0.0, 0.0, 0.0], false).expect("no move");
-    assert!(near(corners(&same.family, 0)[0], [100.0, 100.0]));
+    assert!(near(corners(&same.object, 0)[0], [100.0, 100.0]));
     assert!(edit::shift(&f, &values, &[Picked::Form(0)], [f64::NAN, 0.0, 0.0], false).is_err());
 }
 
 #[test]
 fn a_copy_goes_right_after_its_original_and_is_what_is_selected() {
     let mut d = doc();
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let made = edit::shift(&f, &values, &[Picked::Form(0)], [0.0, 500.0, 0.0], true).expect("a copy");
     assert_eq!(made.selected, [Picked::Form(1)], "the copy is selected in place of what it copies");
-    edit::put(&mut d, &made.family).expect("put");
-    let now = family(&d);
+    edit::put(&mut d, &made.object).expect("put");
+    let now = object(&d);
     assert_eq!(now.forms.len(), 3);
     assert!(near(corners(&now, 0)[0], [100.0, 100.0]), "the original stays");
     assert!(near(corners(&now, 1)[0], [100.0, 600.0]), "the copy is a step further, right after it");
     assert!(near(corners(&now, 2)[0], [600.0, 100.0]), "the other box is the next");
     assert_ne!(now.forms[0].guid, now.forms[1].guid, "a copy is a new part");
     assert!(d.undo());
-    assert_eq!(family(&d).forms.len(), 2, "a copy is one step too");
+    assert_eq!(object(&d).forms.len(), 2, "a copy is one step too");
 }
 
 #[test]
 fn a_number_that_is_a_formula_refuses_a_move_and_says_so() {
     let d = blank(Category::Furniture, "Table");
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let why = edit::shift(&f, &values, &[Picked::Form(0)], [300.0, 0.0, 0.0], false).err().expect("refused");
     assert!(why.contains("formula"), "{why}");
 }
@@ -115,7 +115,7 @@ fn a_number_that_is_a_formula_refuses_a_move_and_says_so() {
 #[test]
 fn a_datum_stays_where_it_is() {
     let d = doc();
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let datum = f.planes.first().map(|p| p.guid).expect("a datum");
     let why = edit::shift(&f, &values, &[Picked::Plane(datum)], [0.0, 100.0, 0.0], false).err().expect("refused");
     assert!(why.contains("datum"), "{why}");
@@ -126,11 +126,11 @@ fn a_datum_stays_where_it_is() {
 #[test]
 fn rotate_turns_a_form_about_a_centre_and_mirror_turns_it_over() {
     let mut d = doc();
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let quarter = Transform::Rotate { centre: [300.0, 300.0, 0.0], axis: [0.0, 0.0, 1.0], degrees: 90.0 };
     let turned = edit::transform(&f, &values, &[Picked::Form(0)], quarter, false).map_err(edit::Refusal::message).expect("a turn");
-    edit::put(&mut d, &turned.family).expect("put");
-    let now = family(&d);
+    edit::put(&mut d, &turned.object).expect("put");
+    let now = object(&d);
     // A quarter turn counter-clockwise about (300, 300): (x, y) to (600 - y, x).
     for (a, b) in corners(&f, 0).iter().zip(corners(&now, 0)) {
         assert!(near(b, [600.0 - a[1], a[0]]), "{a:?} to {b:?}");
@@ -139,12 +139,12 @@ fn rotate_turns_a_form_about_a_centre_and_mirror_turns_it_over() {
     // Across the line x = 300 the second box goes to the other side of it: x to 600 - x.
     let across = Transform::Mirror { point: [300.0, 0.0, 0.0], normal: [1.0, 0.0, 0.0] };
     let mirrored = edit::transform(&f, &values, &[Picked::Form(1)], across, false).map_err(edit::Refusal::message).expect("a mirror");
-    let xs: Vec<f64> = corners(&mirrored.family, 1).iter().map(|c| c[0]).collect();
+    let xs: Vec<f64> = corners(&mirrored.object, 1).iter().map(|c| c[0]).collect();
     let (lo, hi) = (xs.iter().copied().fold(f64::INFINITY, f64::min), xs.iter().copied().fold(f64::NEG_INFINITY, f64::max));
     assert!((lo + 200.0).abs() < 1e-6 && hi.abs() < 1e-6, "{xs:?}");
     // Copies of the form, mirrored: both stay.
     let both = edit::transform(&f, &values, &[Picked::Form(1)], across, true).map_err(edit::Refusal::message).expect("a mirrored copy");
-    assert_eq!(both.family.forms.len(), 3);
+    assert_eq!(both.object.forms.len(), 3);
     assert_eq!(both.selected, [Picked::Form(2)]);
 }
 
@@ -152,18 +152,18 @@ fn rotate_turns_a_form_about_a_centre_and_mirror_turns_it_over() {
 fn scale_takes_a_plane_and_not_a_form_and_offset_copies_a_plane_toward_the_side() {
     let mut d = doc();
     let g = with_plane(&mut d);
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let plane = |f: &ObjectDefinition, g| f.planes.iter().find(|p| p.guid == g).map(|p| (p.start, p.end)).expect("the plane");
     let twice = Transform::Scale { centre: [0.0, 0.0, 0.0], factor: 2.0, normal: [0.0, 0.0, 1.0] };
     let scaled = edit::transform(&f, &values, &[Picked::Plane(g)], twice, false).map_err(edit::Refusal::message).expect("a scale");
-    let (start, end) = plane(&scaled.family, g);
+    let (start, end) = plane(&scaled.object, g);
     assert!((start[1] - 200.0).abs() < 1e-6 && (end[0] - 2000.0).abs() < 1e-6, "{start:?} {end:?}");
     let why = edit::transform(&f, &values, &[Picked::Form(0)], twice, false).map_err(edit::Refusal::message).err().expect("refused");
     assert!(why.contains("isn't scaled"), "{why}");
     // Offset is a copy moved 300 mm toward +y: the plane's own normal points the other way, which the move takes along.
     let offset = edit::shift(&f, &values, &[Picked::Plane(g)], [0.0, 300.0, 0.0], true).expect("an offset");
-    assert_eq!(offset.family.planes.len(), f.planes.len() + 1);
-    let copy = offset.family.planes.last().expect("the copy");
+    assert_eq!(offset.object.planes.len(), f.planes.len() + 1);
+    let copy = offset.object.planes.last().expect("the copy");
     assert!((copy.start[1] - 400.0).abs() < 1e-6, "{:?}", copy.start);
     assert_eq!(offset.selected, [Picked::Plane(copy.guid)]);
 }
@@ -171,24 +171,24 @@ fn scale_takes_a_plane_and_not_a_form_and_offset_copies_a_plane_toward_the_side(
 #[test]
 fn a_paste_puts_the_copies_at_the_end_moved_by_the_click() {
     let mut d = doc();
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let taken = clip::take(&f, &[Picked::Form(0)]).expect("a copy");
     let pasted = edit::paste(&f, &values, &taken, Some([0.0, 500.0, 0.0])).expect("a paste");
-    assert_eq!((pasted.family.forms.len(), pasted.selected.as_slice()), (3, [Picked::Form(2)].as_slice()));
-    edit::put(&mut d, &pasted.family).expect("put");
-    assert!(near(corners(&family(&d), 2)[0], [100.0, 600.0]));
+    assert_eq!((pasted.object.forms.len(), pasted.selected.as_slice()), (3, [Picked::Form(2)].as_slice()));
+    edit::put(&mut d, &pasted.object).expect("put");
+    assert!(near(corners(&object(&d), 2)[0], [100.0, 600.0]));
     // Again: the clipboard pastes again and again, each with new GUIDs.
-    let more = edit::paste(&family(&d), &values, &taken, None).expect("another paste");
-    assert_eq!(more.family.forms.len(), 4);
-    assert_ne!(more.family.forms[2].guid, more.family.forms[3].guid);
-    // Its text on the system clipboard is a family's, and this document's own copy knows itself by it.
-    let held = Held { family: "Table".into(), copy: openarchistudio_core::ids::Guid::new(), clip: taken };
+    let more = edit::paste(&object(&d), &values, &taken, None).expect("another paste");
+    assert_eq!(more.object.forms.len(), 4);
+    assert_ne!(more.object.forms[2].guid, more.object.forms[3].guid);
+    // Its text on the system clipboard is an object's, and this document's own copy knows itself by it.
+    let held = Held { object: "Table".into(), copy: openarchistudio_core::ids::Guid::new(), clip: taken };
     let text = held.text().expect("a text");
-    assert!(openarchistudio_core::object::clipboard::is_family_clipboard(&text));
+    assert!(openarchistudio_core::object::clipboard::is_object_clipboard(&text));
     assert_eq!(clip::foreign(&text, Some(&held)), None);
     let other = Held { copy: openarchistudio_core::ids::Guid::new(), ..held.clone() };
     assert!(clip::foreign(&text, Some(&other)).is_some_and(|why| why.contains("another window")));
-    assert_eq!(clip::foreign("plain words", Some(&held)), None, "no family's text: this document's copy is pasted");
+    assert_eq!(clip::foreign("plain words", Some(&held)), None, "no object's text: this document's copy is pasted");
     assert!(clip::blocked(Some(&held), "Chair").is_some_and(|why| why.contains("Table")));
     assert!(clip::blocked(None, "Table").is_some());
 }
@@ -200,18 +200,18 @@ fn copy_cut_and_paste_through_the_document() {
     d.selection.apply(&[Picked::Form(0)], How::Replace);
     let said = d.tool_copy(false).expect("a copy");
     assert!(said.contains('1'), "{said}");
-    assert!(d.tools.clip_out.take().is_some_and(|text| openarchistudio_core::object::clipboard::is_family_clipboard(&text)));
-    assert_eq!(family(&d).forms.len(), 2, "a copy changes nothing");
+    assert!(d.tools.clip_out.take().is_some_and(|text| openarchistudio_core::object::clipboard::is_object_clipboard(&text)));
+    assert_eq!(object(&d).forms.len(), 2, "a copy changes nothing");
     d.tool_paste(Paste::SamePlace).expect("a paste");
-    assert_eq!((family(&d).forms.len(), d.selection.items()), (3, [Picked::Form(2)].as_slice()));
+    assert_eq!((object(&d).forms.len(), d.selection.items()), (3, [Picked::Form(2)].as_slice()));
     d.tool_copy(true).expect("a cut");
-    assert_eq!(family(&d).forms.len(), 2, "a cut takes it away as Delete does");
+    assert_eq!(object(&d).forms.len(), 2, "a cut takes it away as Delete does");
     assert!(d.tools.held.is_some() && d.tools.clip_out.is_some());
     // Paste by hand follows the pointer; Escape gives it up.
     d.tool_paste(Paste::Manual).expect("begun");
     assert!(d.tool_pasting() && matches!(d.tools.hand, Some(Hand::Paste(_))));
     assert!(d.tools_escape() && d.tools.hand.is_none());
-    // The text of a copy made in another window is refused, naming its family.
+    // The text of a copy made in another window is refused, naming its object.
     let text = {
         let mut other = blank(Category::Furniture, "Chair");
         other.selection.apply(&[Picked::Form(0)], How::Replace);
@@ -225,55 +225,55 @@ fn copy_cut_and_paste_through_the_document() {
 }
 
 #[test]
-fn symbols_connectors_and_nested_families_are_made_selected_one_step_each() {
+fn symbols_connectors_and_nested_objects_are_made_selected_one_step_each() {
     let mut d = blank(Category::Plumbing, "Basin");
     d.tool_add_symbol(Part::Line).expect("a symbolic line");
     d.tool_add_symbol(Part::Arc).expect("an arc");
     d.tool_add_symbol(Part::Text).expect("a text");
     d.tool_add_symbol(Part::Dot).expect("a dot");
-    assert_eq!((family(&d).symbols.len(), d.selection.items()), (4, [Picked::Symbol(3)].as_slice()));
+    assert_eq!((object(&d).symbols.len(), d.selection.items()), (4, [Picked::Symbol(3)].as_slice()));
     d.tool_add_connector(ConnectorKind::Pipe).expect("a pipe connector");
     d.tool_add_connector(ConnectorKind::Data).expect("a data connector");
-    assert_eq!((family(&d).connectors.len(), d.selection.items()), (2, [Picked::Connector(1)].as_slice()));
-    assert!(d.undo() && family(&d).connectors.len() == 1, "each is a step");
+    assert_eq!((object(&d).connectors.len(), d.selection.items()), (2, [Picked::Connector(1)].as_slice()));
+    assert!(d.undo() && object(&d).connectors.len() == 1, "each is a step");
     // A symbol moves with a drag; a connector with a place of its own does.
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let moved = edit::shift(&f, &values, &[Picked::Symbol(0), Picked::Connector(0)], [10.0, 20.0, 0.0], false).expect("moved");
-    assert_eq!(moved.family.symbols[0].line[1].clone().map(|e| num(&e)), [10.0, 920.0]);
-    assert_eq!(moved.family.connectors[0].at.clone().map(|a| a.map(|e| num(&e))), Some([10.0, 20.0, 0.0]));
-    // A family file loaded into this one is nested, to place with Component.
-    let dir = std::env::temp_dir().join(format!("rune-family-tools-{}", std::process::id()));
+    assert_eq!(moved.object.symbols[0].line[1].clone().map(|e| num(&e)), [10.0, 920.0]);
+    assert_eq!(moved.object.connectors[0].at.clone().map(|a| a.map(|e| num(&e))), Some([10.0, 20.0, 0.0]));
+    // An object file loaded into this one is nested, to place with Component.
+    let dir = std::env::temp_dir().join(format!("rune-object-tools-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let path = dir.join("Chair.oas");
     blank(Category::Furniture, "Chair").save_to(&path).expect("saved");
     let said = d.tool_nest_file(&path).expect("nested");
     assert!(said.contains("Chair"), "{said}");
-    let nested = create::nested_types(&family(&d));
+    let nested = create::nested_types(&object(&d));
     assert_eq!(nested.len(), 1);
     assert_eq!(nested[0].0, "Chair");
     d.tool_component_on().expect("Component in hand");
-    assert!(matches!(&d.tools.hand, Some(Hand::Component { family, .. }) if family == "Chair"));
+    assert!(matches!(&d.tools.hand, Some(Hand::Component { object, .. }) if object == "Chair"));
     let (name, ty) = nested[0].clone();
     assert!(d.tool_component_is(&name, &ty));
     // One instance placed where a click on the work plane is.
-    let f = family(&d);
+    let f = object(&d);
     let host = create::default_work_plane(Which::Plan);
     let made = create::nested_instance(&f, &name, &ty, host, [250.0, 125.0, 0.0]).expect("an instance");
     assert!(matches!(made.at, [Expr::Number(x), Expr::Number(y)] if (x - 250.0).abs() < 1e-9 && (y - 125.0).abs() < 1e-9));
     let mut g = f.clone();
     g.nested_instances.push(made);
     edit::put(&mut d, &g).expect("put");
-    assert_eq!(family(&d).nested_instances.len(), 1);
-    // A family can't be loaded into itself.
+    assert_eq!(object(&d).nested_instances.len(), 1);
+    // An object can't be loaded into itself.
     let again = dir.join("Basin.bimf");
     d.save_to(&again).expect("saved");
     assert!(d.tool_nest_file(&again).is_err());
 }
 
 #[test]
-fn a_shared_family_is_refused_because_the_draft_would_hold_two_families() {
+fn a_shared_object_is_refused_because_the_draft_would_hold_two_objects() {
     let mut d = blank(Category::Furniture, "Table");
-    let dir = std::env::temp_dir().join(format!("rune-family-tools-shared-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rune-object-tools-shared-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let mut chair = blank(Category::Furniture, "Chair");
     chair.edit(json!({"options": {"shared": true}})).expect("flagged Shared");
@@ -281,41 +281,41 @@ fn a_shared_family_is_refused_because_the_draft_would_hold_two_families() {
     chair.save_to(&path).expect("saved");
     let why = d.tool_nest_file(&path).expect_err("refused");
     assert!(why.contains("Shared"), "{why}");
-    // A family that isn't Shared but nests one brings it into the draft as well.
-    let mut leg = serde_json::to_value(family(&blank(Category::Furniture, "Leg"))).expect("json");
+    // An object that isn't Shared but nests one brings it into the draft as well.
+    let mut leg = serde_json::to_value(object(&blank(Category::Furniture, "Leg"))).expect("json");
     leg["name"] = json!("Leg");
     leg["nested"] =
-        serde_json::to_value(vec![ObjectPart { name: "Chair".into(), family: family(&chair), ..Default::default() }]).expect("json");
+        serde_json::to_value(vec![ObjectPart { name: "Chair".into(), object: object(&chair), ..Default::default() }]).expect("json");
     let holder = dir.join("Leg.oas");
     std::fs::write(&holder, leg.to_string()).expect("written");
     assert!(d.tool_nest_file(&holder).is_err());
-    assert!(d.model().objects.len() == 1 && create::nested_types(&family(&d)).is_empty(), "the draft is as it was");
+    assert!(d.model().objects.len() == 1 && create::nested_types(&object(&d)).is_empty(), "the draft is as it was");
 }
 
 #[test]
 fn what_a_nested_instance_is_moved_with_and_a_formula_refuses() {
     let mut d = blank(Category::Furniture, "Table");
-    let dir = std::env::temp_dir().join(format!("rune-family-tools-nested-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rune-object-tools-nested-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let path = dir.join("Leg.oas");
     blank(Category::Furniture, "Leg").save_to(&path).expect("saved");
     d.tool_nest_file(&path).expect("nested");
-    let (name, ty) = create::nested_types(&family(&d)).remove(0);
-    let mut f = family(&d);
+    let (name, ty) = create::nested_types(&object(&d)).remove(0);
+    let mut f = object(&d);
     f.nested_instances
         .push(create::nested_instance(&f, &name, &ty, create::default_work_plane(Which::Plan), [50.0, 60.0, 0.0]).expect("one"));
     edit::put(&mut d, &f).expect("put");
-    let (f, values) = (family(&d), d.tool_values().expect("values"));
+    let (f, values) = (object(&d), d.tool_values().expect("values"));
     let moved = edit::shift(&f, &values, &[Picked::Nested(0)], [100.0, 0.0, 0.0], false).expect("moved");
     assert!(
-        matches!(moved.family.nested_instances[0].at, [Expr::Number(x), Expr::Number(y)] if (x - 150.0).abs() < 1e-6 && (y - 60.0).abs() < 1e-6)
+        matches!(moved.object.nested_instances[0].at, [Expr::Number(x), Expr::Number(y)] if (x - 150.0).abs() < 1e-6 && (y - 60.0).abs() < 1e-6)
     );
     // Turned about a point, a nested instance is no part of what Rotate takes.
     let quarter = Transform::Rotate { centre: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], degrees: 90.0 };
     assert!(edit::transform(&f, &values, &[Picked::Nested(0)], quarter, false).is_err());
     // The same copied: a nested instance of its own.
     let copied = edit::shift(&f, &values, &[Picked::Nested(0)], [0.0, 100.0, 0.0], true).expect("copied");
-    assert_eq!((copied.family.nested_instances.len(), copied.selected.as_slice()), (2, [Picked::Nested(1)].as_slice()));
+    assert_eq!((copied.object.nested_instances.len(), copied.selected.as_slice()), (2, [Picked::Nested(1)].as_slice()));
 }
 
 fn click_with<'a>(q: P2, o: &'a Options, offset: modify::OffsetHit) -> Click<'a> {
@@ -447,7 +447,7 @@ fn a_tool_is_put_in_hand_and_put_down_a_step_at_a_time() {
     assert!(!d.tools_escape(), "nothing left to put down");
     d.tool_measure_on().expect("Measure");
     assert!(matches!(d.tools.hand, Some(Hand::Measure(_))));
-    assert!(d.tool_component_on().is_err(), "no family is nested yet");
+    assert!(d.tool_component_on().is_err(), "no object is nested yet");
     // A tool in {3D} has no plan to click in.
     d.scene.on = true;
     assert!(d.tool_datum_on(true).is_err() && d.tool_modify_on(modify::ALL[6]).is_err());
@@ -478,7 +478,7 @@ fn what_create_draws_is_the_views_and_the_work_planes() {
     for (_, key, label) in create::PARTS {
         assert!(!key.is_empty() && !label.is_empty());
     }
-    // Each kind of connector is whole as made: the family takes it.
+    // Each kind of connector is whole as made: the object takes it.
     for (kind, ..) in create::KINDS {
         let c = create::connector(kind, Category::Plumbing);
         assert_eq!(c.kind, kind);

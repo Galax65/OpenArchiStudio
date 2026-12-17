@@ -1,4 +1,4 @@
-//! The family window's tools driven as a person drives them, headless: Rune's `Runtime` on the app's real state and view. The ribbon's buttons
+//! The object window's tools driven as a person drives them, headless: Rune's `Runtime` on the app's real state and view. The ribbon's buttons
 //! put a tool in hand and show its Options Bar, a drag from the piece moves it, Ctrl+C and Ctrl+V go through the system clipboard (Rune's
 //! memory clipboard stands for it), and a press on nothing is still a box's.
 
@@ -24,7 +24,7 @@ fn window(mem: &rune::clipboard::MemoryClipboard) -> Runtime<App> {
         rt.frame(0.0);
     }
     rt.update(|s, _| {
-        assert!(s.new_family(Category::Furniture));
+        assert!(s.new_object(Category::Furniture));
         let boxes = json!({"forms": [
             {"profile": [[100, 100], [500, 100], [500, 500], [100, 500]], "from": 0, "to": 750},
             {"profile": [[600, 100], [800, 100], [800, 300], [600, 300]], "from": 0, "to": 750},
@@ -70,9 +70,9 @@ fn hand(rt: &Runtime<App>) -> Option<Hand> {
     rt.state.objects.active_doc().and_then(|d| d.tools.hand.clone())
 }
 
-/// Point (`x`, `y`) of the family as a window point.
+/// Point (`x`, `y`) of the object as a window point.
 fn at(rt: &Runtime<App>, x: f64, y: f64) -> (f32, f32) {
-    let (cx, cy) = rt.find("family-canvas").expect("the canvas");
+    let (cx, cy) = rt.find("object-canvas").expect("the canvas");
     let doc = rt.state.objects.active_doc().expect("a document");
     let (w, h) = doc.views.size;
     let m = doc.views.current().expect("a view");
@@ -83,8 +83,8 @@ fn at(rt: &Runtime<App>, x: f64, y: f64) -> (f32, f32) {
 fn first_corner(rt: &Runtime<App>, i: usize) -> [f64; 2] {
     use openarchistudio_core::object::Expr;
     use openarchistudio_core::object::sketch::FormCurve;
-    let family = rt.state.objects.active_doc().and_then(|d| d.object_definition()).expect("a family");
-    match &family.forms[i].sketch[0].curve {
+    let object = rt.state.objects.active_doc().and_then(|d| d.object_definition()).expect("an object");
+    match &object.forms[i].sketch[0].curve {
         FormCurve::Line { start: [Expr::Number(x), Expr::Number(y)], .. } => [*x, *y],
         other => panic!("{other:?}"),
     }
@@ -102,44 +102,44 @@ fn the_rows_of_buttons_put_a_tool_in_hand_and_show_its_options() {
     let mem = rune::clipboard::memory();
     let mut rt = window(&mem);
     for key in [
-        "family-tool-plane",
-        "family-tool-ref-line",
-        "family-tool-symbol-line",
-        "family-tool-connector-pipe",
-        "family-tool-component",
-        "family-tool-load",
-        "family-tool-move",
-        "family-tool-rotate",
-        "family-tool-mirror-draw",
-        "family-tool-scale",
-        "family-tool-offset",
-        "family-tool-measure",
-        "family-clip-copy",
-        "family-clip-paste",
+        "object-tool-plane",
+        "object-tool-ref-line",
+        "object-tool-symbol-line",
+        "object-tool-connector-pipe",
+        "object-tool-component",
+        "object-tool-load",
+        "object-tool-move",
+        "object-tool-rotate",
+        "object-tool-mirror-draw",
+        "object-tool-scale",
+        "object-tool-offset",
+        "object-tool-measure",
+        "object-clip-copy",
+        "object-clip-paste",
     ] {
         assert!(find_on_ribbon(&mut rt, key).is_some(), "a button keyed {key}");
     }
-    assert!(rt.find("family-prompt").is_none(), "no tool, no Options Bar");
-    tap(&mut rt, "family-tool-plane");
+    assert!(rt.find("object-prompt").is_none(), "no tool, no Options Bar");
+    tap(&mut rt, "object-tool-plane");
     assert!(matches!(hand(&rt), Some(Hand::Datum { line: false, .. })));
-    assert!(text_of(&rt, "family-prompt").is_some_and(|p| p.contains("Reference Plane")));
-    tap(&mut rt, "family-tool-offset");
-    assert!(rt.find("family-opt-offset").is_some() && rt.find("family-opt-offset-copy").is_some(), "Offset's distance and Copy");
+    assert!(text_of(&rt, "object-prompt").is_some_and(|p| p.contains("Reference Plane")));
+    tap(&mut rt, "object-tool-offset");
+    assert!(rt.find("object-opt-offset").is_some() && rt.find("object-opt-offset-copy").is_some(), "Offset's distance and Copy");
     // Move wants something selected: the strip says so.
-    tap(&mut rt, "family-tool-move");
-    assert!(text_of(&rt, "family-message").is_some_and(|m| m.contains("Select what Move takes first")), "{:?}", rt.state.message);
+    tap(&mut rt, "object-tool-move");
+    assert!(text_of(&rt, "object-message").is_some_and(|m| m.contains("Select what Move takes first")), "{:?}", rt.state.message);
     rt.update(|s, _| {
         s.objects.active_doc_mut().expect("a document").selection.apply(&[Picked::Form(0)], crate::object::select::How::Replace);
     });
-    tap(&mut rt, "family-tool-rotate");
-    assert!(rt.find("family-opt-angle").is_some() && rt.find("family-opt-place").is_some() && rt.find("family-opt-rotate-copy").is_some());
-    tap(&mut rt, "family-opt-place");
+    tap(&mut rt, "object-tool-rotate");
+    assert!(rt.find("object-opt-angle").is_some() && rt.find("object-opt-place").is_some() && rt.find("object-opt-rotate-copy").is_some());
+    tap(&mut rt, "object-opt-place");
     assert!(matches!(hand(&rt), Some(Hand::Modify(crate::object::tools::Tool::Rotate { placing: true, .. }))));
-    tap(&mut rt, "family-tool-copy");
-    tap(&mut rt, "family-opt-multiple");
+    tap(&mut rt, "object-tool-copy");
+    tap(&mut rt, "object-opt-multiple");
     assert!(rt.state.objects.active_doc().is_some_and(|d| d.tools.options.multiple));
     // A symbolic line is made, selected, at once.
-    tap(&mut rt, "family-tool-symbol-line");
+    tap(&mut rt, "object-tool-symbol-line");
     assert_eq!(rt.state.objects.active_doc().map(|d| d.selection.items().to_vec()), Some(vec![Picked::Symbol(0)]));
     press(&mut rt, Key::Escape, Mods::default());
 }
@@ -167,7 +167,7 @@ fn a_drag_from_the_piece_moves_it_and_a_drag_from_nothing_is_still_a_box() {
     assert_eq!(first_corner(&rt, 0), [100.0, 100.0]);
     made(&mut rt);
     // From nothing, the press drags a box out and moves nothing.
-    let (cx, cy) = rt.find("family-canvas").expect("the canvas");
+    let (cx, cy) = rt.find("object-canvas").expect("the canvas");
     let (w, h) = rt.state.objects.active_doc().map_or((0.0, 0.0), |d| d.views.size);
     let nothing = (cx - w / 2.0 + 8.0, cy - h / 2.0 + 8.0);
     rt.pointer_move(nothing.0, nothing.1);
@@ -192,7 +192,7 @@ fn ctrl_c_and_ctrl_v_go_through_the_system_clipboard_and_a_click_puts_the_copy_d
     });
     press(&mut rt, Key::Command('c'), ctrl);
     let text = mem.text().map(|t| t.to_string()).expect("the system clipboard holds the copy");
-    assert!(openarchistudio_core::object::clipboard::is_family_clipboard(&text), "{text:.40}");
+    assert!(openarchistudio_core::object::clipboard::is_object_clipboard(&text), "{text:.40}");
     press(&mut rt, Key::Command('v'), ctrl);
     assert!(matches!(hand(&rt), Some(Hand::Paste(_))), "the paste follows the pointer: {:?}", rt.state.message);
     let to = at(&rt, 500.0, 300.0);

@@ -1403,7 +1403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_family_cant_have_an_instance_parameter_a_phase_or_an_option_lives_in() {
+    fn an_object_cant_have_an_instance_parameter_a_phase_or_an_option_lives_in() {
         let mut s = Session::new();
         for name in ["Phase Created", "Phase Demolished", "Design Option"] {
             let p = json!({"name": "Box", "parameters": [{"name": name, "instance": true, "value": 100}]});

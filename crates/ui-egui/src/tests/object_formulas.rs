@@ -1,4 +1,4 @@
-//! The Object Editor's Family Types greys what a formula works out, showing what the type previewed comes to, and a form's
+//! The Object Editor's Object Types greys what a formula works out, showing what the type previewed comes to, and a form's
 //! Visible is a tick with Revit's "=" at its end: tied to a yes/no parameter, the tick is greyed, showing the association.
 
 use super::*;
@@ -23,7 +23,7 @@ fn ticked(h: &Harness<BimApp>, label: &str) -> bool {
 fn object_types_greys_a_value_a_formula_works_out_showing_what_the_type_comes_to() {
     let mut h = app(&format!("{BOX}\n{CABINET}"));
     h.set_size(vec2(1800.0, 900.0));
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     press(&mut h, "Object Variants");
     // Height is worked out, so its value is shown, greyed, as type A comes to; Width is typed, and so is the type's own tick.
@@ -36,7 +36,7 @@ fn object_types_greys_a_value_a_formula_works_out_showing_what_the_type_comes_to
     press_near(&mut h, "B", "Type Name");
     h.run();
     assert_eq!(value(&h, "Parameter Value Height").as_deref(), Some("300 mm"), "type B: 600 / 2");
-    // Loaded into the project, the family is as it was: no type sets Height.
+    // Loaded into the project, the object is as it was: no type sets Height.
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
     let f = &h.state().session.model.objects["Cabinet"];
@@ -48,7 +48,7 @@ fn object_types_greys_a_value_a_formula_works_out_showing_what_the_type_comes_to
 fn a_forms_visible_tied_to_a_yes_no_parameter_through_equals_greys_its_tick() {
     let mut h = app(&format!("{BOX}\n{CABINET}"));
     h.set_size(vec2(1800.0, 900.0));
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     // The second form, picked in the Project Browser, is selected: Properties show its own rows (T11).
     h.get_by_label("2. Extrusion").scroll_to_me();
@@ -82,7 +82,7 @@ fn a_forms_visible_tied_to_a_yes_no_parameter_through_equals_greys_its_tick() {
     press(&mut h, "Load into Project");
     let f = &h.state().session.model.objects["Cabinet"];
     assert_eq!(f.forms[1].visible, Some(openarchistudio_core::object::Expr::Formula("Show Top".into())));
-    // Each type's tick: B's is clear, so the family worked out for B leaves the top out.
+    // Each type's tick: B's is clear, so the object worked out for B leaves the top out.
     let values = h.state().session.model.objects["Cabinet"].values("B", &Default::default()).unwrap();
     assert_eq!(values.get("Show Top"), Some(&openarchistudio_core::object::Val::Number(0.0)));
 }

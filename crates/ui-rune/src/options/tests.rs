@@ -76,9 +76,9 @@ fn a_walls_params_take_the_bars_height_location_line_and_type() {
 
     let own = m.type_names("wall").into_iter().next().unwrap_or_default().to_string();
     s.texts.remove("wall.height");
-    s.picks.insert("wall", TypePick { name: own.clone(), family: None });
+    s.picks.insert("wall", TypePick { name: own.clone(), object: None });
     assert_eq!(fed(&s, "wall", m, points.clone()).unwrap_or_default()["type"], json!(own));
-    s.picks.insert("wall", TypePick { name: "No Such Wall".into(), family: None });
+    s.picks.insert("wall", TypePick { name: "No Such Wall".into(), object: None });
     assert!(fed(&s, "wall", m, points).unwrap_or_default().get("type").is_none(), "a type the project has not is no pick");
 }
 
@@ -139,18 +139,18 @@ fn the_wall_bars_height_is_a_list_of_the_levels_above_and_unconnected_with_a_fie
 }
 
 #[test]
-fn a_door_takes_the_type_picked_and_the_family_of_a_family_type_and_a_family_tool_only_its_own_kind() {
+fn a_door_takes_the_type_picked_and_the_object_of_an_object_type_and_an_object_tool_only_its_own_kind() {
     let session = house();
     let m = &*session.model;
     let mut s = Settings::default();
-    s.picks.insert("door", TypePick { name: "Single 800 x 2100".into(), family: None });
+    s.picks.insert("door", TypePick { name: "Single 800 x 2100".into(), object: None });
     let own = fed(&s, "door", m, json!({"at": [0, 0]})).unwrap_or_default();
-    assert_eq!((own["type"].clone(), own.get("family").is_none()), (json!("Single 800 x 2100"), true));
-    s.picks.insert("door", TypePick { name: "900 x 2100".into(), family: Some("Single Door".into()) });
-    let family = fed(&s, "door", m, json!({"at": [0, 0]})).unwrap_or_default();
-    assert_eq!((family["variant"].clone(), family["object"].clone()), (json!("900 x 2100"), json!("Single Door")));
-    // A door's family is not a plumbing fixture: that tool keeps what its machine chose.
-    s.picks.insert("component", TypePick { name: "900 x 2100".into(), family: Some("Single Door".into()) });
+    assert_eq!((own["type"].clone(), own.get("object").is_none()), (json!("Single 800 x 2100"), true));
+    s.picks.insert("door", TypePick { name: "900 x 2100".into(), object: Some("Single Door".into()) });
+    let object = fed(&s, "door", m, json!({"at": [0, 0]})).unwrap_or_default();
+    assert_eq!((object["variant"].clone(), object["object"].clone()), (json!("900 x 2100"), json!("Single Door")));
+    // A door's object is not a plumbing fixture: that tool keeps what its machine chose.
+    s.picks.insert("component", TypePick { name: "900 x 2100".into(), object: Some("Single Door".into()) });
     let fixture = fed(&s, "plumbing_fixture", m, json!({"object": "Basin", "variant": "Wall", "at": [0, 0]})).unwrap_or_default();
     assert_eq!(fixture["object"], json!("Basin"));
 }

@@ -1,4 +1,4 @@
-//! F5: sketch mode in the family document, as Revit's Create Extrusion and Create Revolve. Create > Extrusion or Revolve (or
+//! F5: sketch mode in the object document, as Revit's Create Extrusion and Create Revolve. Create > Extrusion or Revolve (or
 //! Void Forms') sketches on the view's work plane, in a plan or an elevation that sees the plane flat, or in {3D}; Edit
 //! Extrusion and Edit Revolve sketch a selected form's lines again. The lines are the project's sketch's (`crate::sketch::Sketch`:
 //! its lines, picks, grips, local undo and paint), in the host plane's own axes, drawn with the Draw panel's shapes
@@ -25,7 +25,7 @@ use crate::sketch::{Drag, Of, Sketch};
 /// What marks a sketch line as a revolve's Axis Line while it is drawn: never kept, the form's axis line is marked its own way.
 pub(crate) const AXIS: &str = "\u{0}axis";
 
-/// The green the family's views draw reference planes and lines in (the core's `render::REFERENCE_PLANE`).
+/// The green the object's views draw reference planes and lines in (the core's `render::REFERENCE_PLANE`).
 pub(super) const REFERENCE: Color32 = Color32::from_rgb(70, 140, 90);
 
 /// Revit's green, a revolve's Axis Line.
@@ -101,7 +101,7 @@ pub(crate) struct FormSketch {
     found: Option<openarchistudio_core::snap::Found>,
     /// Chain: a line or an arc drawn starts the next where it ends (the Options Bar's, for the session).
     pub(crate) chain: bool,
-    /// What the sketch snaps to (`Family::sketch_targets`), and the draft it was found for.
+    /// What the sketch snaps to (`ObjectDefinition::sketch_targets`), and the draft it was found for.
     targets: Option<(u64, fs::Targets)>,
     /// The form's GUID: its own when edited, a new one for a new form, so its lines can be locked before it is made (F7b).
     pub(crate) guid: Guid,
@@ -163,7 +163,7 @@ pub(crate) struct Nested {
 }
 
 /// Where a sweep's profile is drawn, before the profile itself: a profile sketched (<By Sketch>) or, once profile
-/// families come, one loaded. Only the sketch is made today.
+/// objects come, one loaded. Only the sketch is made today.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ProfileSource {
     #[default]
@@ -578,7 +578,7 @@ fn square_to_plane() -> String {
 }
 
 /// Where Chain is kept for the session: on, unless the Options Bar turned it off.
-const CHAIN: &str = "family-sketch-chain";
+const CHAIN: &str = "object-sketch-chain";
 
 /// Chain, as the Options Bar last left it this session.
 pub(crate) fn chain(ctx: &Context) -> bool {
@@ -586,7 +586,7 @@ pub(crate) fn chain(ctx: &Context) -> bool {
 }
 
 /// Where Pick Lines' Lock is kept for the session: off, unless the Options Bar turned it on (as Revit's starts).
-const LOCK: &str = "family-sketch-lock";
+const LOCK: &str = "object-sketch-lock";
 
 /// Pick Lines' Lock, as the Options Bar last left it this session.
 pub(crate) fn lock(ctx: &Context) -> bool {
@@ -957,7 +957,7 @@ impl ObjectEditor {
         self.views.witnessing = None;
     }
 
-    /// Finish Edit Mode: the lines checked as the core checks a sketch, and the form they make built with the family; then
+    /// Finish Edit Mode: the lines checked as the core checks a sketch, and the form they make built with the object; then
     /// put in the draft (a new one last, an edited one where it was, keeping its id and GUID) and selected. Refused, saying
     /// what to fix (the lines it is about shown in red, the part they are in put on screen), the draft left as it was.
     pub(crate) fn finish_form_sketch(&mut self, units: openarchistudio_core::units::Units) -> Result<(), String> {
@@ -1212,7 +1212,7 @@ impl ObjectEditor {
         let dims = gone.dimensions;
         let made = FormText { tag: index.and_then(|i| self.forms.get(i)).map_or(0, |f| f.tag), ..FormText::of(&form) };
         let made = if made.tag == 0 { FormText::of(&form) } else { made };
-        // Built with the family, as the draft would be: refused, the draft untouched.
+        // Built with the object, as the draft would be: refused, the draft untouched.
         let mut forms = self.forms.clone();
         let at = match index {
             Some(i) if i < forms.len() => {
@@ -1370,8 +1370,8 @@ impl ObjectEditor {
             mark_profile_plane(painter, &at, scale);
         }
         // The reference lines and planes, drawn over the picture while sketching, so they can be seen and picked.
-        let family = self.object_definition().ok();
-        for (a, b, plane) in family.iter().flat_map(|f| {
+        let object = self.object_definition().ok();
+        for (a, b, plane) in object.iter().flat_map(|f| {
             f.lines.iter().map(|l| (l.start, l.end, false)).chain(f.planes.iter().filter(|p| !p.datum()).map(|p| (p.start, p.end, true)))
         }) {
             if let (Some(p), Some(q)) = (shown(a), shown(b)) {
@@ -1717,13 +1717,13 @@ impl ObjectEditor {
         let Ok(loops) = f.loops(&mut reader(&values)) else { return Vec::new() };
         let Some(first) = loops.first() else { return Vec::new() };
         let c = openarchistudio_core::geom::centroid(&first.outer);
-        let Ok(family) = self.object_definition() else { return Vec::new() };
-        let key = self.drive_key(&family);
+        let Ok(object) = self.object_definition() else { return Vec::new() };
+        let key = self.drive_key(&object);
         let mut out = Vec::new();
         for (text, end) in [(&ft.from, false), (&ft.to, true)] {
             if let Some(d) = crate::adaptive_editor::worth(&text_expr(text), &values) {
                 // Tied to a parameter, its drag goes through it; a lock or EQ holding it, no handle.
-                let (blocked, param) = match self.drive(key, &family, i, super::handle_params::Target::End(end)) {
+                let (blocked, param) = match self.drive(key, &object, i, super::handle_params::Target::End(end)) {
                     super::handle_params::Drive::Free => (None, None),
                     super::handle_params::Drive::Param(names) => (None, Some(names)),
                     super::handle_params::Drive::Refused(why) => (Some(why), None),
@@ -1737,8 +1737,8 @@ impl ObjectEditor {
 
     /// Why form `form`'s end `extent` (typed `text`) can't be dragged, if it can't: a dimension's label, lock or EQ holds it, or
     /// it is a parameter's or a formula's.
-    pub(super) fn end_blocked(&self, family: Option<&ObjectDefinition>, form: Guid, text: &str, extent: Extent) -> Option<String> {
-        if let Some(held) = family.filter(|_| !form.is_nil()).and_then(|f| f.end_held(form, extent)) {
+    pub(super) fn end_blocked(&self, object: Option<&ObjectDefinition>, form: Guid, text: &str, extent: Extent) -> Option<String> {
+        if let Some(held) = object.filter(|_| !form.is_nil()).and_then(|f| f.end_held(form, extent)) {
             return Some(super::shape_handles::held_said(&held, true));
         }
         let free = text.trim().parse::<f64>().is_ok_and(f64::is_finite);
@@ -1751,10 +1751,10 @@ impl ObjectEditor {
         let i = self.selected_form().ok_or_else(String::new)?;
         let guid = self.forms[i].original.guid;
         let extent = if end { Extent::End } else { Extent::Start };
-        let family = self.object_definition().ok();
+        let object = self.object_definition().ok();
         let ft = &self.forms[i];
         let text = if end { &ft.to } else { &ft.from };
-        if let Some(why) = self.end_blocked(family.as_ref(), guid, text, extent) {
+        if let Some(why) = self.end_blocked(object.as_ref(), guid, text, extent) {
             return Err(why);
         }
         let ft = &mut self.forms[i];
@@ -1844,7 +1844,7 @@ pub(crate) fn options_bar(ui: &mut Ui, ed: &mut ObjectEditor, units: openarchist
             (crate::adaptive_editor::worth(&text_expr(&s.from), &values), crate::adaptive_editor::worth(&text_expr(&s.to), &values));
         let shown = from.zip(to).map(|(a, b)| units.length(b - a)).unwrap_or_else(|| "?".into());
         let free = s.to.trim().parse::<f64>().is_ok_and(f64::is_finite);
-        let key = UiId::new("family-sketch-depth");
+        let key = UiId::new("object-sketch-depth");
         let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or(shown);
         let r = ui.add_enabled(free, TextEdit::singleline(&mut text).desired_width(90.0)).labelled_by(l.id);
         if r.changed()
@@ -2028,7 +2028,7 @@ impl BimApp {
                                     part = Some(*p);
                                 }
                             }
-                            // Revit's Select Profile: a sketched profile; profile families are not here yet (F6c).
+                            // Revit's Select Profile: a sketched profile; profile objects are not here yet (F6c).
                             let source = ProfileSource::Sketch;
                             let shown = match source {
                                 ProfileSource::Sketch => t("<By Sketch>"),

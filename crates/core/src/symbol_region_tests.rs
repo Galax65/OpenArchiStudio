@@ -1,4 +1,4 @@
-//! A component family's `fill` symbol, a filled area its plan draws under its lines, and a symbol's own `color`: read and written,
+//! A component object's `fill` symbol, a filled area its plan draws under its lines, and a symbol's own `color`: read and written,
 //! worked out for a type, drawn (on screen, in SVG and in DXF) and overridden by a view.
 
 use serde_json::{Value, json};
@@ -65,8 +65,8 @@ fn luminaire() -> Value {
     ]})
 }
 
-fn place(s: &mut Session, family: &str) -> Id {
-    run(s, "component", json!({"object": family, "at": [1000, 1000]}))["id"].as_u64().unwrap()
+fn place(s: &mut Session, object: &str) -> Id {
+    run(s, "component", json!({"object": object, "at": [1000, 1000]}))["id"].as_u64().unwrap()
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn a_region_and_a_colour_are_read_and_written_and_left_out_when_unset() {
     assert!(v.get("color").is_none() && v["fill"].get("pattern").is_none(), "{v}");
     let line = serde_json::to_value(Symbol { line: vec![[Expr::Number(0.0), Expr::Number(0.0)]], ..Symbol::default() }).unwrap();
     assert_eq!(line, json!({"line": [[0.0, 0.0]]}));
-    // A family with them goes through a project file and back.
+    // An object with them goes through a project file and back.
     let mut s = Session::new();
     run(&mut s, "object", luminaire());
     let text = serde_json::to_string(&s.model).unwrap();
@@ -179,12 +179,12 @@ fn a_region_nests_its_loops_as_a_filled_regions_sketch_does() {
 #[test]
 fn a_region_that_crosses_itself_or_has_too_few_points_is_refused() {
     let mut s = Session::new();
-    let family = |rings: Value| json!({"name": "Bad", "category": "generic", "types": {"A": {}}, "symbols": [{"fill": {"rings": rings}}]});
-    let e = s.execute("object", &family(json!([[[0, 0], [100, 100], [100, 0], [0, 100]]]))).unwrap_err();
+    let object = |rings: Value| json!({"name": "Bad", "category": "generic", "types": {"A": {}}, "symbols": [{"fill": {"rings": rings}}]});
+    let e = s.execute("object", &object(json!([[[0, 0], [100, 100], [100, 0], [0, 100]]]))).unwrap_err();
     assert!(e.contains("symbol 1") && e.contains("fill"), "{e}");
-    let e = s.execute("object", &family(json!([[[0, 0], [100, 0]]]))).unwrap_err();
+    let e = s.execute("object", &object(json!([[[0, 0], [100, 0]]]))).unwrap_err();
     assert!(e.contains("3 to"), "{e}");
-    let e = s.execute("object", &family(json!([]))).unwrap_err();
+    let e = s.execute("object", &object(json!([]))).unwrap_err();
     assert!(e.contains("1 to"), "{e}");
     // A region and a line together are two parts of one symbol.
     let both = json!({"name": "Bad", "category": "generic", "types": {"A": {}},
@@ -323,20 +323,20 @@ fn a_doors_region_in_opening_goes_with_doors_opening() {
     assert_eq!(fills(&s), 0, "hidden with Doors > Opening");
 }
 
-/// One `fill` for both kinds of family: an annotation's takes a filled region `type`, a component's a fill `pattern`, and a
+/// One `fill` for both kinds of object: an annotation's takes a filled region `type`, a component's a fill `pattern`, and a
 /// symbol's `color` draws either.
 #[test]
-fn an_annotations_fill_draws_in_its_colour_and_each_family_takes_its_own_key() {
+fn an_annotations_fill_draws_in_its_colour_and_each_object_takes_its_own_key() {
     let mut s = Session::new();
     let ring = json!([[[-2, -2], [2, -2], [2, 2], [-2, 2]]]);
-    let family = |category: &str, fill: Value| json!({"name": category, "category": category, "types": {"A": {}}, "symbols": [{"fill": fill, "color": YELLOW}]});
-    run(&mut s, "object", family("annotation", json!({"rings": ring})));
+    let object = |category: &str, fill: Value| json!({"name": category, "category": category, "types": {"A": {}}, "symbols": [{"fill": fill, "color": YELLOW}]});
+    run(&mut s, "object", object("annotation", json!({"rings": ring})));
     let placed = run(&mut s, "annotation", json!({"object": "annotation", "view": "Level 1", "at": [1000, 1000]}));
     let id = placed["id"].as_u64().unwrap();
     assert!(owned(&plan(&s), id).iter().any(|p| matches!(p, Prim::Fill { color, .. } if is_yellow(*color))));
-    let e = s.execute("object", &family("annotation", json!({"rings": ring, "pattern": "Diagonal Up"}))).unwrap_err();
+    let e = s.execute("object", &object("annotation", json!({"rings": ring, "pattern": "Diagonal Up"}))).unwrap_err();
     assert!(e.contains("pattern"), "{e}");
-    let e = s.execute("object", &family("generic", json!({"rings": ring, "type": "Masking"}))).unwrap_err();
+    let e = s.execute("object", &object("generic", json!({"rings": ring, "type": "Masking"}))).unwrap_err();
     assert!(e.contains("`type`"), "{e}");
 }
 

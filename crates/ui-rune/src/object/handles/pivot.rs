@@ -1,7 +1,7 @@
 //! Pivots in the document (egui's `editor/pivot.rs`): a reference line selected in a plan or an elevation, Pivot on it or on a selected plane
 //! and the click that pins it (a crossing of planes, a line's end, a sketch's point, else where the click is), the pivot's marker, its swing
 //! range and its rotate grip, a line's end grips, and what the Properties rows of a pivot (slice 4's palette) change: its Swing Angle, its
-//! limits, Remove Pivot (`change_pivot`). Every change is worked out on a copy of the family, checked (`check_pivots`) and sent as one command.
+//! limits, Remove Pivot (`change_pivot`). Every change is worked out on a copy of the object, checked (`check_pivots`) and sent as one command.
 
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
@@ -20,7 +20,7 @@ use crate::object::select::Picked;
 /// How near a grip or a pivot's point a click or a press is, in points.
 pub const REACH: f32 = 9.0;
 
-/// What a grip dragged asks: a pivot turned toward a point, or a line's end moved by so much (the family's axes).
+/// What a grip dragged asks: a pivot turned toward a point, or a line's end moved by so much (the object's axes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GripMove {
     Rotate(Guid, [f64; 3]),
@@ -98,7 +98,7 @@ impl ObjectDoc {
         }
     }
 
-    /// What Pivot takes: the reference line selected, or a plane of the family's own.
+    /// What Pivot takes: the reference line selected, or a plane of the object's own.
     pub fn pivot_candidate(&self) -> Option<Guid> {
         let f = self.object_definition()?;
         self.selected_line().or_else(|| self.selected_plane().filter(|g| f.planes.iter().any(|p| p.guid == *g && !p.datum())))
@@ -113,7 +113,7 @@ impl ObjectDoc {
         }
     }
 
-    /// The pivot of line or plane `g` changed by `change`, if the family takes it: else why not, nothing changed.
+    /// The pivot of line or plane `g` changed by `change`, if the object takes it: else why not, nothing changed.
     pub fn change_pivot(&mut self, g: Guid, change: impl FnOnce(&mut Option<Pivot>)) -> Result<(), String> {
         let mut f = self.object_definition().cloned().ok_or_else(|| "the document has no object".to_string())?;
         let slot = match f.lines.iter_mut().find(|l| l.guid == g) {

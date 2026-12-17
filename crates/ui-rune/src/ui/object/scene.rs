@@ -1,5 +1,5 @@
 //! The document's {3D} canvas (slice 3), as the project's 3D view's is made (`ui/view3d.rs`): the software picture the document's `Orbit`
-//! had made of the staged family, moved through Rune's live offset and scale while the camera pans or zooms and the next is made, and over
+//! had made of the staged object, moved through Rune's live offset and scale while the camera pans or zooms and the next is made, and over
 //! it, through the camera the picture was taken with, the reference plane or line selected and the insertion point. The wheel zooms about
 //! the pointer, the middle button pans, Shift with it orbits; the primary button orbits too (nothing in {3D} is boxed), and a click
 //! selects the part under it. The parts selected and under the pointer are tinted in the picture itself.
@@ -49,7 +49,7 @@ fn at(cam: &Camera, p: P3) -> Option<[f32; 2]> {
     (x.is_finite() && y.is_finite()).then_some([x as f32, y as f32])
 }
 
-/// The insertion point `p` in {3D}, as a point in space: three short axes along the family's x, y and z (red, green, blue), so the view's
+/// The insertion point `p` in {3D}, as a point in space: three short axes along the object's x, y and z (red, green, blue), so the view's
 /// turn shows in them.
 fn tripod(mut shape: Shape, cam: &Camera, p: P3) -> Shape {
     let Some(c) = at(cam, p) else { return shape };
@@ -88,7 +88,7 @@ fn overlay(doc: &ObjectDoc, pal: &Palette) -> Shape {
     }
     // The selected form's handles (slice 7), over the marks and under the tripod.
     let shape = super::handles::scene_shape(doc, &cam, shape);
-    match origin(&staged.family) {
+    match origin(&staged.object) {
         Some(p) => tripod(shape, &cam, p),
         None => shape,
     }
@@ -101,22 +101,22 @@ fn layer(key: &'static str, shape: Shape) -> El {
 pub fn canvas(doc: &ObjectDoc, _th: &Theme) -> El {
     let pal = Palette::dark();
     let o = &doc.scene.orbit;
-    let picture = el().key("family3d-picture").inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels(&o.pixels);
+    let picture = el().key("object3d-picture").inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels(&o.pixels);
     // The picture and what is laid over it move together while the camera pans or zooms.
     let world = el()
-        .key("family3d-world")
+        .key("object3d-world")
         .inert()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .live_offset(&o.live_offset)
         .live_scale(&o.live_scale)
         .child(picture)
-        .child(layer("family3d-marks", overlay(doc, &pal)));
+        .child(layer("object3d-marks", overlay(doc, &pal)));
     let note = match (&doc.scene.error, &o.error, &o.frame) {
         (Some(why), _, _) | (None, Some(why), _) => Some(why.clone()),
         (None, None, None) => Some(t("Making the view...").to_string()),
         _ => None,
     };
-    el().key("family3d")
+    el().key("object3d")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
@@ -159,7 +159,7 @@ pub fn canvas(doc: &ObjectDoc, _th: &Theme) -> El {
         })
         .child(world)
         .children(note.map(|n| {
-            text(n).key("family3d-note").font(type_::BODY).color(paint::ink(Rgb(70, 70, 70), false)).inert().pin(
+            text(n).key("object3d-note").font(type_::BODY).color(paint::ink(Rgb(70, 70, 70), false)).inert().pin(
                 Some(12.0),
                 Some(12.0),
                 None,

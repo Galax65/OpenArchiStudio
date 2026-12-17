@@ -63,17 +63,17 @@ pub fn element(m: &Model, s: &Settings, tool: &str, level: Id, at: P2, near: f64
                 imported: None,
             }))
         }
-        // A family tool: the first family of its kinds, or the type picked, standing at the point as the `component` command would put it.
+        // An object tool: the first object of its kinds, or the type picked, standing at the point as the `component` command would put it.
         _ => {
             let Some(Kind::Object { kinds }) = tooling::spec_of(tool).map(|s| s.kind) else { return None };
             let mut params = json!({"at": [at.0, at.1], "level": level});
             s.feed(tool, m, level, &mut params, near).ok()?;
             let picked = params["object"].as_str().zip(params["variant"].as_str()).map(|(f, t)| (f.to_string(), t.to_string()));
-            let (family, type_name) = picked.or_else(|| tooling::object_of(m, kinds))?;
+            let (object, type_name) = picked.or_else(|| tooling::object_of(m, kinds))?;
             Some(Element::Component(Component {
                 tilt: None,
                 adaptive: None,
-                family,
+                object,
                 type_name,
                 level: m.guid(level),
                 at,

@@ -1,6 +1,6 @@
-//! Favorites: materials and families kept for every project, in a file of the user's own, so a
+//! Favorites: materials and objects kept for every project, in a file of the user's own, so a
 //! texture made once is at hand in the next project. A material is kept with the pictures its
-//! texture is made of, a family with the materials it's made of, so each comes into a project whole.
+//! texture is made of, an object with the materials it's made of, so each comes into a project whole.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,12 +25,12 @@ pub struct MaterialEntry {
     pub images: BTreeMap<String, Picture>,
 }
 
-/// A favorite family: itself, and the materials it's made of that the project it came from had.
+/// A favorite object: itself, and the materials it's made of that the project it came from had.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectEntry {
-    #[serde(rename = "object", alias = "family", serialize_with = "write_object")]
-    pub family: ObjectDefinition,
+    #[serde(alias = "family", serialize_with = "write_object")]
+    pub object: ObjectDefinition,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, MaterialEntry>,
 }
@@ -59,10 +59,10 @@ pub struct Favorites {
     pub version: u32,
     #[serde(default)]
     pub materials: BTreeMap<String, MaterialEntry>,
-    #[serde(default, rename = "objects", alias = "families")]
+    #[serde(default, alias = "families")]
     pub objects: BTreeMap<String, ObjectEntry>,
-    /// Title blocks an older version kept, from before title blocks were families: each loads as a title block family, and
-    /// one saved again is kept as a family. Left out of a file that has none, so a file of materials and families is still one
+    /// Title blocks an older version kept, from before title blocks were objects: each loads as a title block object, and
+    /// one saved again is kept as an object. Left out of a file that has none, so a file of materials and objects is still one
     /// an older version reads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub title_blocks: BTreeMap<String, TitleBlockEntry>,
@@ -133,9 +133,9 @@ impl Favorites {
         }
         for (name, f) in &self.objects {
             if name.trim().is_empty() || name.chars().count() > MAX_TEXT {
-                return Err(format!("family `{name}`: a name is up to {MAX_TEXT} characters, and not empty"));
+                return Err(format!("object `{name}`: a name is up to {MAX_TEXT} characters, and not empty"));
             }
-            f.family.check(&|m| f.materials.contains_key(m) || !m.is_empty()).map_err(|e| format!("family `{name}`: {e}"))?;
+            f.object.check(&|m| f.materials.contains_key(m) || !m.is_empty()).map_err(|e| format!("object `{name}`: {e}"))?;
             for (n, m) in &f.materials {
                 entry("material", n, m)?;
             }
@@ -197,11 +197,11 @@ fn bring_pictures(images: &BTreeMap<String, Picture>, m: &mut Model) -> Result<(
 }
 
 impl ObjectEntry {
-    /// Family `name` of `m`, with the materials it's made of that `m`'s library has.
+    /// Object `name` of `m`, with the materials it's made of that `m`'s library has.
     pub fn of(m: &Model, name: &str) -> Option<ObjectEntry> {
-        let family = m.objects.get(name)?.clone();
-        let materials = family.materials().into_iter().filter_map(|n| Some((n.to_string(), MaterialEntry::of(m, n)?))).collect();
-        Some(ObjectEntry { family, materials })
+        let object = m.objects.get(name)?.clone();
+        let materials = object.materials().into_iter().filter_map(|n| Some((n.to_string(), MaterialEntry::of(m, n)?))).collect();
+        Some(ObjectEntry { object, materials })
     }
 }
 
@@ -227,7 +227,7 @@ mod tests {
         assert!(data.get("families").is_none());
         assert!(!path.with_extension("json.part").exists(), "no part of it left behind");
         assert_eq!(Favorites::read(&path).unwrap(), f);
-        // A family brings the materials it's made of; a material of a pattern, no pictures.
+        // An object brings the materials it's made of; a material of a pattern, no pictures.
         assert!(f.objects["Table"].materials.contains_key("Timber") && f.materials["Mine"].images.is_empty());
         std::fs::remove_dir_all(scratch("rw")).unwrap();
     }

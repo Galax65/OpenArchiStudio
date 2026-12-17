@@ -1,5 +1,5 @@
-//! Generated closed equipment for project-owned industrial door types. Authored families keep their own geometry.
-//! Pieces are the existing family representation, shared by plans, sections, 3D and IFC; Operation remains in the model.
+//! Generated closed equipment for project-owned industrial door types. Authored objects keep their own geometry.
+//! Pieces are the existing object representation, shared by plans, sections, 3D and IFC; Operation remains in the model.
 use crate::geom::P2;
 use crate::geom::Region;
 use crate::model::Operation;

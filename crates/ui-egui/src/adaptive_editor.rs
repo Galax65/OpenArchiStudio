@@ -154,7 +154,7 @@ fn host(kind: &str) -> Value {
         _ => json!({"type":"frame","point":"p1"}),
     }
 }
-/// Every element of the family, with its properties, and the test placement; Associate Family Parameter, when an "=" of one
+/// Every element of the object, with its properties, and the test placement; Associate Object Parameter, when an "=" of one
 /// of them was pressed.
 pub(crate) fn show(
     ui: &mut Ui,
@@ -285,7 +285,7 @@ fn pick<T: Copy + PartialEq>(ui: &mut Ui, label: &str, value: &mut T, options: &
     let name = ui.label(t(label));
     let shown = options.iter().find(|(v, _)| v == value).map(|(_, l)| t(l)).unwrap_or_default();
     // As wide as the group's value column.
-    let column = ui.ctx().data(|w| w.get_temp::<f32>(egui::Id::new("family-group-column"))).unwrap_or(160.0);
+    let column = ui.ctx().data(|w| w.get_temp::<f32>(egui::Id::new("object-group-column"))).unwrap_or(160.0);
     let list = ComboBox::from_id_salt(label).selected_text(shown).width(column - 8.0).truncate().show_ui(ui, |ui| {
         for (v, l) in options {
             ui.selectable_value(value, *v, t(l));
@@ -297,7 +297,7 @@ fn pick<T: Copy + PartialEq>(ui: &mut Ui, label: &str, value: &mut T, options: &
     *value != before
 }
 
-/// A value in an element's Properties that Revit's "=" ties to a family parameter.
+/// A value in an element's Properties that Revit's "=" ties to an object parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
     /// A point's offset from its host along x, y or z, mm (z: off its work plane, along the normal, Revit's Offset).
@@ -306,22 +306,22 @@ pub(crate) enum Field {
     Rotation(usize),
     /// Where a point is along the line or the edge it is on, as its measurement says.
     Along,
-    /// Whether it shows when the family is in a project.
+    /// Whether it shows when the object is in a project.
     Visible,
     /// What a form is made of.
     Material,
-    /// A row of a form of a family's own (one that isn't adaptive), its place among the family's forms the `id`.
+    /// A row of a form of an object's own (one that isn't adaptive), its place among the object's forms the `id`.
     Form(Slot),
-    /// A row of a symbol of a family's own, its place among the family's symbols the `id`.
+    /// A row of a symbol of an object's own, its place among the object's symbols the `id`.
     Symbol(Slot),
-    /// A row of a nested instance (T6a): its place among the family's nested instances the `id`, a parameter's name after a
-    /// `/` for a row of its nested family's parameters.
+    /// A row of a nested instance (T6a): its place among the object's nested instances the `id`, a parameter's name after a
+    /// `/` for a row of its nested object's parameters.
     Nested(NestedSlot),
     /// A pivot's Swing Angle (F7d), its line's or plane's GUID the `id`.
     Pivot,
 }
 
-/// Which row of a nested instance "=" ties: where it stands, whether it shows, one of its family's parameters.
+/// Which row of a nested instance "=" ties: where it stands, whether it shows, one of its object's parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NestedSlot {
     X,
@@ -332,7 +332,7 @@ pub(crate) enum NestedSlot {
     Param,
 }
 
-/// Which row of a family's own form or symbol "=" ties: its numbers, whether it shows, what it is made of.
+/// Which row of an object's own form or symbol "=" ties: its numbers, whether it shows, what it is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Slot {
     From,
@@ -347,11 +347,11 @@ pub(crate) enum Slot {
     Rotation,
 }
 
-/// What Associate Family Parameter ties a row of: an adaptive definition's element, or a family's own forms.
+/// What Associate Object Parameter ties a row of: an adaptive definition's element, or an object's own forms.
 pub(crate) trait Tied {
     /// `a`'s choice made: the row tied to the parameter chosen or, with <None>, untied, keeping what it came to.
     fn tie(&mut self, a: &Associating, values: &BTreeMap<String, Val>);
-    /// What the row `a` is open on holds now, as the Family Types dialog types a value: a new parameter starts from it.
+    /// What the row `a` is open on holds now, as the Object Types dialog types a value: a new parameter starts from it.
     fn value_now(&mut self, a: &Associating, values: &BTreeMap<String, Val>) -> String;
 }
 
@@ -365,7 +365,7 @@ impl Tied for Definition {
     }
 }
 
-/// Associate Family Parameter, open on `field` of element `id` (its row is `label`, holding a `kind`): the parameter chosen
+/// Associate Object Parameter, open on `field` of element `id` (its row is `label`, holding a `kind`): the parameter chosen
 /// (none: <None>) and, while New Parameter's Parameter Properties are filled in, the new one's name and whether each instance
 /// has its own.
 #[derive(Clone, Debug)]
@@ -378,8 +378,8 @@ pub(crate) struct Associating {
     pub(crate) new: Option<(String, bool)>,
 }
 
-/// A parameter New Parameter adds to the family: its name, what it holds, whether each instance has its own, and its value
-/// as the Family Types dialog types it.
+/// A parameter New Parameter adds to the object: its name, what it holds, whether each instance has its own, and its value
+/// as the Object Types dialog types it.
 pub(crate) struct NewParameter {
     pub(crate) name: String,
     pub(crate) kind: Holds,
@@ -421,7 +421,7 @@ fn expr_mut(node: &mut adaptive::Node, field: Field) -> Option<&mut Expr> {
     }
 }
 
-/// Revit's "=" at the end of a row: Associate Family Parameter for `label`, lit while the row is tied. Whether it was pressed.
+/// Revit's "=" at the end of a row: Associate Object Parameter for `label`, lit while the row is tied. Whether it was pressed.
 pub(crate) fn equals(ui: &mut Ui, label: &str, tied: bool) -> bool {
     let name = tf("Link Object Parameter · {}", &[t(label)]);
     let size = [EQUALS_WIDTH, ui.spacing().interact_size.y];
@@ -436,7 +436,7 @@ pub(crate) const EQUALS_WIDTH: f32 = 22.0;
 /// The width of a row's field, the same in every row of a group: its value column less the "=" after it, whether the row
 /// has one or not, so the fields line up and the "="s stand in a column of their own at the right.
 pub(crate) fn field_width(ui: &Ui) -> f32 {
-    let column = ui.ctx().data(|w| w.get_temp::<f32>(egui::Id::new("family-group-column"))).unwrap_or(160.0);
+    let column = ui.ctx().data(|w| w.get_temp::<f32>(egui::Id::new("object-group-column"))).unwrap_or(160.0);
     (column - EQUALS_WIDTH - ui.spacing().item_spacing.x).max(40.0)
 }
 
@@ -522,7 +522,7 @@ fn material_row(ui: &mut Ui, material: &mut String, values: &BTreeMap<String, Va
     pressed
 }
 
-/// Associate Family Parameter, opening on `field` of `id`: tied already to one of `params`, that one is chosen.
+/// Associate Object Parameter, opening on `field` of `id`: tied already to one of `params`, that one is chosen.
 pub(crate) fn associating(id: &str, field: Field, kind: Holds, label: &str, now: Option<&str>, params: &[(String, Holds)]) -> Associating {
     let chosen = now.filter(|n| params.iter().any(|(p, k)| p == n && *k == kind)).map(String::from);
     Associating { id: id.to_string(), field, kind, label: label.to_string(), chosen, new: None }
@@ -542,10 +542,10 @@ fn measured(m: adaptive::Measurement) -> (&'static str, Holds) {
 }
 
 /// An element's properties as Revit's palette groups them, each number, Yes/No and material with Revit's "=" to tie it to one
-/// of the family's `params`. A point: Constraints (its Work Plane, where it is along its line, and how it is turned as `values`
+/// of the object's `params`. A point: Constraints (its Work Plane, where it is along its line, and how it is turned as `values`
 /// evaluate it; its offsets and rotations are in its relationship, `node_properties`), Adaptive Component (Point, Number, Show Placement Number, Orients to, Constrained),
 /// Graphics (Show Reference Planes, Visible) and Identity Data (Name). A form: Materials and Finishes, Graphics, Identity Data.
-/// Associate Family Parameter, when an "=" was pressed.
+/// Associate Object Parameter, when an "=" was pressed.
 pub(crate) fn point_properties(
     ui: &mut Ui,
     d: &mut Definition,
@@ -582,7 +582,7 @@ pub(crate) fn point_properties(
         return asked;
     }
     let kind = d.point_type(id)?;
-    // Its axes where it is now (an instance replayed may turn them): the angles about X, then Y, then Z from the family's.
+    // Its axes where it is now (an instance replayed may turn them): the angles about X, then Y, then Z from the object's.
     let angles = match d.evaluate(values, &d.preview).values.get(id) {
         Some(Evaluated::Point { frame }) => Some(frame.rotations()),
         _ => None,
@@ -700,7 +700,7 @@ fn tie(d: &mut Definition, a: &Associating, values: &BTreeMap<String, Val>) {
     };
 }
 
-/// What the row `a` is open on holds now, as the Family Types dialog types a value: a new parameter starts from it.
+/// What the row `a` is open on holds now, as the Object Types dialog types a value: a new parameter starts from it.
 fn value_now(d: &mut Definition, a: &Associating, values: &BTreeMap<String, Val>) -> String {
     let Some(node) = d.nodes.iter_mut().find(|n| n.id == a.id) else { return String::new() };
     if a.field == Field::Material {
@@ -709,7 +709,7 @@ fn value_now(d: &mut Definition, a: &Associating, values: &BTreeMap<String, Val>
     expr_mut(node, a.field).and_then(|e| worth(e, values)).map(crate::editor::number_text).unwrap_or_default()
 }
 
-/// Revit's Associate Family Parameter for `a`: the family's parameters holding what its row does (of `params`), <None>, and New
+/// Revit's Associate Object Parameter for `a`: the object's parameters holding what its row does (of `params`), <None>, and New
 /// Parameter, which asks a name and whether it is a type's or each instance's (Parameter Properties) and adds it. OK ties the
 /// row to the one chosen, or with <None> unties it. Whether it is done, and a parameter to add.
 pub(crate) fn associate(
@@ -721,7 +721,7 @@ pub(crate) fn associate(
 ) -> (bool, Option<NewParameter>) {
     let (mut done, mut add, mut ok, mut cancel) = (false, None, false, false);
     let title = if a.new.is_some() { t("Parameter Properties") } else { t("Link Object Parameter") };
-    let r = crate::popup::Modal::new(egui::Id::new("associate-family-parameter"), title).width(380.0).show(ctx, |ui| {
+    let r = crate::popup::Modal::new(egui::Id::new("associate-object-parameter"), title).width(380.0).show(ctx, |ui| {
         crate::popup::body(ui, |ui| {
             if let Some((name, instance)) = &mut a.new {
                 egui::Grid::new("parameter-properties").num_columns(2).spacing(egui::vec2(12.0, 6.0)).show(ui, |ui| {
@@ -799,7 +799,7 @@ fn formula(e: &Expr) -> Option<&str> {
 }
 
 /// One element's properties: its name, its relationship and what that takes (a point's offsets and rotations each with Revit's
-/// "=" to tie it to one of `params`), and a form's appearance. Whether Delete was pressed, and Associate Family Parameter when
+/// "=" to tie it to one of `params`), and a form's appearance. Whether Delete was pressed, and Associate Object Parameter when
 /// an "=" was.
 pub(crate) fn node_properties(
     ui: &mut Ui,
@@ -839,7 +839,7 @@ pub(crate) fn node_properties(
     if kind == "point" {
         if let Ok(mut typed) = serde_json::from_value::<Operation>(v.clone()) {
             if let Operation::Point { host, transform: t } = &mut typed {
-                // A point on the work plane, adaptive or not, has the family's axes, as in Revit: only where it is.
+                // A point on the work plane, adaptive or not, has the object's axes, as in Revit: only where it is.
                 if let Host::Adaptive { frame: f, .. } | Host::Handle { frame: f, .. } | Host::World { frame: f, .. } = host {
                     position(ui, f);
                 }

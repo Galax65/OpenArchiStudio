@@ -25,7 +25,7 @@ fn err(s: &mut Session, id: &str, p: Value) -> String {
     }
 }
 
-/// The forms of the families the golden file was written from, as a file of 17 holds them.
+/// The forms of the objects the golden file was written from, as a file of 17 holds them.
 fn legacy_forms() -> Value {
     json!([
         {"profile": [[0, 0], ["Width", 0], ["Width", "Width / 2"], [0, "Width / 2"]], "to": 300, "material": "Concrete"},
@@ -44,7 +44,7 @@ fn turned_forms() -> Value {
     ])
 }
 
-/// The project the golden file was written from: two families, three components.
+/// The project the golden file was written from: two objects, three components.
 fn legacy_project() -> Session {
     let mut s = Session::new();
     run(
@@ -66,7 +66,7 @@ fn legacy_project() -> Session {
     s
 }
 
-/// What the golden file holds of a model: each family's pieces for each type, and the IFC's geometry.
+/// What the golden file holds of a model: each object's pieces for each type, and the IFC's geometry.
 fn built(m: &Model) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
     for name in ["Legacy", "Turned"] {
@@ -156,9 +156,9 @@ fn a_file_of_17_reads_as_sketches_and_builds_the_same_triangles_and_ifc() {
 fn a_sketch_saved_and_read_again_is_the_same_each_line_keeping_its_id_and_guid() {
     let (m, _) = Model::read(&file_of_17()).unwrap();
     let text = m.to_json().unwrap();
-    // The families' forms, that is: a mullion type has a profile of its own.
-    let families = serde_json::from_str::<Value>(&text).unwrap()["objects"].to_string();
-    assert!(!families.contains("\"profile\"") && !families.contains("\"circle\"") && families.contains("\"sketch\""));
+    // The objects' forms, that is: a mullion type has a profile of its own.
+    let objects = serde_json::from_str::<Value>(&text).unwrap()["objects"].to_string();
+    assert!(!objects.contains("\"profile\"") && !objects.contains("\"circle\"") && objects.contains("\"sketch\""));
     let (again, left_out) = Model::read(&text).unwrap();
     assert!(left_out.is_empty());
     assert_eq!(again.objects["Legacy"], m.objects["Legacy"]);
@@ -183,7 +183,7 @@ fn a_sketch_saved_and_read_again_is_the_same_each_line_keeping_its_id_and_guid()
     assert_eq!(now, before);
 }
 
-/// The family `S` with `forms`, and its first type's values.
+/// The object `S` with `forms`, and its first type's values.
 fn sketched(forms: Value) -> (Session, Result<Value, String>) {
     let mut s = Session::new();
     let r = s.execute(
@@ -193,7 +193,7 @@ fn sketched(forms: Value) -> (Session, Result<Value, String>) {
     (s, r)
 }
 
-fn family(s: &Session) -> &ObjectDefinition {
+fn object(s: &Session) -> &ObjectDefinition {
     &s.model.objects["S"]
 }
 
@@ -222,7 +222,7 @@ fn a_sketch_with_a_hole_and_another_loop_builds_one_form_of_two_solids() {
     lines.swap(1, 6);
     let (s, r) = sketched(json!([{"sketch": lines, "to": 100}]));
     r.unwrap();
-    let (tris, volume) = solid(family(&s), 0);
+    let (tris, volume) = solid(object(&s), 0);
     let want = (1000.0 * 600.0 - 200.0 * 200.0 + 100.0 * 100.0) * 100.0;
     assert!((volume - want).abs() < 1e-3, "{volume} against {want}");
     // No cap covers the hole.
@@ -237,7 +237,7 @@ fn a_sketch_with_a_hole_and_another_loop_builds_one_form_of_two_solids() {
     with_island.extend(rect(350.0, 250.0, 450.0, 350.0));
     let (s, r) = sketched(json!([{"sketch": with_island, "to": 10}]));
     r.unwrap();
-    let (_, volume) = solid(family(&s), 0);
+    let (_, volume) = solid(object(&s), 0);
     assert!((volume - (600_000.0 - 40_000.0 + 10_000.0) * 10.0).abs() < 1e-3, "{volume}");
 }
 
@@ -249,7 +249,7 @@ fn an_arc_and_a_circle_hole_are_cut_into_chords_as_built() {
     holed.push(json!({"centre": [2500, 0], "radius": "W / 5"}));
     let (s, r) = sketched(json!([{"sketch": half, "to": 50}, {"sketch": holed, "to": 20}]));
     r.unwrap();
-    let f = family(&s);
+    let f = object(&s);
     let (tris, volume) = solid(f, 0);
     // 16 chords of a half turn (32 to a whole one): the chorded half disc's area.
     let chorded = 0.5 * 16.0 * 500.0 * 500.0 * (std::f64::consts::PI / 16.0).sin();
@@ -310,7 +310,7 @@ fn a_revolve_turns_about_its_axis_line_and_takes_one() {
     lines.push(json!({"start": [0, 0], "end": [0, 1], "axis": true}));
     let (s, r) = sketched(json!([{"host": {"plane": crate::object::CENTER_FRONT_BACK}, "sketch": lines.clone(), "to": 360}]));
     r.unwrap();
-    let f = family(&s);
+    let f = object(&s);
     assert!(f.forms[0].revolves());
     let (_, volume) = solid(f, 0);
     // A ring of 32 sides, 300 out and 100 in, 500 high.
@@ -331,7 +331,7 @@ fn a_revolve_turns_about_its_axis_line_and_takes_one() {
     holed.push(json!({"start": [0, 0], "end": [0, 1], "axis": true}));
     let (s, r) = sketched(json!([{"sketch": holed, "to": 360}]));
     r.unwrap();
-    let (_, hollow) = solid(family(&s), 0);
+    let (_, hollow) = solid(object(&s), 0);
     let want = (polygon(300.0) - polygon(100.0)) * 500.0 - (polygon(250.0) - polygon(150.0)) * 300.0;
     assert!((hollow - want).abs() < 1e-2, "{hollow} against {want}");
 }
@@ -343,7 +343,7 @@ fn formulas_in_a_sketch_are_renamed_and_kept_on_its_plane_moved() {
     let (mut s, r) = sketched(json!([{"sketch": lines, "from": 10, "to": 60}]));
     r.unwrap();
     run(&mut s, "object", json!({"name": "S", "parameter": {"name": "W", "rename": "Wide"}}));
-    let f = family(&s);
+    let f = object(&s);
     assert!(f.forms[0].sketch_exprs().any(|e| *e == Expr::Formula("Wide".into())));
     assert!(f.forms[0].sketch_exprs().any(|e| *e == Expr::Formula("Wide / 100".into())));
     let before = solid(f, 0).1;
@@ -353,9 +353,9 @@ fn formulas_in_a_sketch_are_renamed_and_kept_on_its_plane_moved() {
         "object",
         json!({"name": "S", "ref_planes": [{"name": "Down", "start": [0, 0, 300], "end": [-1000, 0, 300], "up": [0, 1, 0]}]}),
     );
-    let form = json!(family(&s).forms[0].guid);
+    let form = json!(object(&s).forms[0].guid);
     run(&mut s, "edit_work_plane", json!({"object": "S", "form": form, "host": {"plane": "Down"}, "keep": true}));
-    let f = family(&s);
+    let f = object(&s);
     let after = solid(f, 0).1;
     assert!((after - before).abs() < 1e-3, "{after} against {before}");
     assert!(f.forms[0].sketch_exprs().any(|e| matches!(e, Expr::Formula(x) if x.contains("Wide"))));
@@ -414,7 +414,7 @@ fn finish_checks_lines_as_sketch_mode_draws_them_and_keeps_unmoved_formulas() {
         json!([{"sketch": [{"start": [0, 0], "end": ["W", 0]}, {"start": ["W", 0], "end": [0, 100]}, {"start": [0, 100], "end": [0, 0]}], "to": 10}]),
     );
     r.unwrap();
-    let old = family(&s).forms[0].sketch.clone();
+    let old = object(&s).forms[0].sketch.clone();
     let mut num = |e: &Expr| match e {
         Expr::Number(x) => Ok(*x),
         Expr::Formula(f) if f == "W" => Ok(1000.0),
@@ -442,7 +442,7 @@ fn a_sketch_snaps_to_the_planes_traces_and_the_other_forms_edges_on_its_plane() 
         "object",
         json!({"name": "S", "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}]}),
     );
-    let f = family(&s);
+    let f = object(&s);
     let values = f.values("A", &BTreeMap::new()).unwrap();
     // A box has twelve edges as drawn; its caps' diagonals are none of them.
     let (tris, _) = solid(f, 0);
@@ -475,7 +475,7 @@ fn a_form_is_picked_in_3d_where_it_shows_nearest_the_eye() {
         json!([{"sketch": rect(0.0, 0.0, 100.0, 100.0), "to": 100}, {"sketch": rect(0.0, 0.0, 100.0, 100.0), "from": 300, "to": 400}]),
     );
     r.unwrap();
-    let f = family(&s);
+    let f = object(&s);
     let values = f.values("A", &BTreeMap::new()).unwrap();
     let cam = crate::view3d::Camera::at([50.0, 50.0, 2000.0], [50.0, 50.0, 0.0], 50.0, 400, 400);
     let (x, y, _) = cam.project([50.0, 50.0, 400.0]);
@@ -497,7 +497,7 @@ fn a_reference_is_picked_in_3d_where_it_shows_and_never_behind_a_solid() {
         json!({"name": "S", "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}],
                "ref_lines": [{"start": [-200, 1200, 0], "end": [200, 1200, 0]}, {"start": [600, 450, 0], "end": [900, 450, 0]}]}),
     );
-    let mut f = family(&s).clone();
+    let mut f = object(&s).clone();
     let ml = Guid::new();
     f.lines.push(RefLine { guid: ml, start: [1500.0, -300.0, 0.0], end: [1500.0, 300.0, 0.0], ..Default::default() });
     let values = f.values("A", &BTreeMap::new()).unwrap();
@@ -535,7 +535,7 @@ fn what_align_takes_of_a_reference_picked_in_3d_is_its_face_square_to_the_work_p
     let (mut s, r) = sketched(json!([{"sketch": rect(500.0, 300.0, 1000.0, 600.0), "to": 200}]));
     r.unwrap();
     run(&mut s, "object", json!({"name": "S", "ref_lines": [{"start": [-200, 1200, 0], "end": [200, 1200, 0]}]}));
-    let f = family(&s).clone();
+    let f = object(&s).clone();
     let values = f.values("A", &BTreeMap::new()).unwrap();
     let frame = f.frame(&PlaneRef::Plane(REF_LEVEL)).unwrap();
     let take = |r: Reference3d, e: (P3, P3)| crate::object::constraints::align_ref_3d(&f, &values, &frame, r, e);
@@ -590,7 +590,7 @@ fn in_3d_a_datum_is_picked_a_line_partly_behind_the_eye_too_and_ties_come_neares
     use crate::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, REF_LEVEL};
     let (s, r) = sketched(json!([{"sketch": rect(500.0, 300.0, 1000.0, 600.0), "to": 200}]));
     r.unwrap();
-    let mut f = family(&s).clone();
+    let mut f = object(&s).clone();
     let ml = Guid::new();
     f.lines.push(RefLine { guid: ml, start: [300.0, -3000.0, 0.0], end: [300.0, 3000.0, 0.0], ..Default::default() });
     let values = f.values("A", &BTreeMap::new()).unwrap();
@@ -607,7 +607,7 @@ fn in_3d_a_datum_is_picked_a_line_partly_behind_the_eye_too_and_ties_come_neares
     let picks = refs.within(&cam, px(&cam, [-600.0, 0.0, 0.0]), 6.0);
     let found: Vec<Reference3d> = picks.iter().map(|p| p.reference).collect();
     assert!(found.contains(&Reference3d::Plane(REF_LEVEL)) && found.contains(&Reference3d::Plane(CENTER_FRONT_BACK)), "{found:?}");
-    // Where on it the pick was, in the family's axes.
+    // Where on it the pick was, in the object's axes.
     assert!((picks[0].at[0] + 600.0).abs() < 20.0 && picks[0].at[1].abs() < 1e-6, "{:?}", picks[0].at);
     // In perspective from inside, 2 m south of the origin: the line along x 300 runs behind the eye, and is picked where it shows.
     let cam = crate::view3d::Camera::at([300.0, -2000.0, 300.0], [300.0, 0.0, 300.0], 30.0, 800, 800);
@@ -621,7 +621,7 @@ fn a_short_line_lying_on_a_plane_is_a_line_on_it() {
     use crate::object::{PlaneRef, REF_LEVEL};
     let (s, r) = sketched(json!([{"sketch": rect(0.0, 0.0, 100.0, 100.0), "to": 100}]));
     r.unwrap();
-    let frame = family(&s).frame(&PlaneRef::Plane(REF_LEVEL)).unwrap();
+    let frame = object(&s).frame(&PlaneRef::Plane(REF_LEVEL)).unwrap();
     assert!(on_plane(&frame, ([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])).is_ok(), "half a millimetre along the plane");
     assert!(on_plane(&frame, ([0.0, 0.0, 0.0], [0.0, 0.0, 0.5])).is_err(), "along what it faces");
     assert!(on_plane(&frame, ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0])).is_err(), "no length");

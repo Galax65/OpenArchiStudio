@@ -926,7 +926,7 @@ impl Session {
                 if unsettled {
                     self.model_mut().keep_rooms();
                 }
-                // A family whose origin the command moved (a reload, an edit of its planes) moves its instances by as much, so
+                // An object whose origin the command moved (a reload, an edit of its planes) moves its instances by as much, so
                 // they stay where they stand (O1); a project the command replaced was settled as it was read.
                 if !REPLACES.contains(&cmd.id) {
                     let settled = !self.model.origins_unsettled(&before);
@@ -976,7 +976,7 @@ impl Session {
                 // What was made or changed must be as a sketch of it solves too (an outline that is simple), which a file
                 // from before may break; Insert from File brings in what it finds.
                 // (Before the check, which would name a bow tie of no area by that, not by what to redraw.)
-                // A family made or changed says only names it has in its formulas, which a file from before may break.
+                // An object made or changed says only names it has in its formulas, which a file from before may break.
                 if cmd.undoable && !REPLACES.contains(&cmd.id) {
                     crate::project_layers::keep(self, &before, first_new, cmd.id)?;
                 }
@@ -2337,7 +2337,7 @@ fn named(m: &Model, id: &str, params: &Value) -> Option<Value> {
             _ => {}
         }
     }
-    // A `guid` field says which thing it is, as a definition for a dictionary does, and `definition` which one a family's parameter is tied to: they stay GUIDs.
+    // A `guid` field says which thing it is, as a definition for a dictionary does, and `definition` which one an object's parameter is tied to: they stay GUIDs.
     // So do `classify`'s `target` and an answer's `key`, which may be a type's; other commands' fields of those names are named as before.
     let kept: &[&str] = match id {
         "classify" | "classification_answer" => &["guid", "definition", "target", "key"],

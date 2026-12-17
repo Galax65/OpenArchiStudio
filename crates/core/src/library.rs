@@ -1,4 +1,4 @@
-//! The project's library, as elements are, has ids and GUIDs: each type, material, picture, family, project parameter, view
+//! The project's library, as elements are, has ids and GUIDs: each type, material, picture, object, project parameter, view
 //! filter, view template, phase, phase filter, design option set and design option. Its id comes from the same count as the
 //! elements' (an id names one thing in the whole project); its GUID is made once and never changes, and survives renames.
 //!
@@ -98,9 +98,9 @@ pub enum Kind {
     OptionSet,
     /// A design option, named `set: option`.
     DesignOption,
-    /// A family's type, named `family: type`.
+    /// An object's variant, named `object: type`.
     ObjectVariant,
-    /// A family's parameter, named `family: parameter`.
+    /// An object's parameter, named `object: parameter`.
     ObjectInput,
     LinePattern,
     LineStyle,
@@ -334,12 +334,12 @@ pub struct Entry {
 }
 
 /// A part of a library entry, with an id and a GUID of its own that it holds itself, kept while it stays where it is
-/// in its list: a type's layer, a family's form, plan symbol or connector. `what` it is, what it's `of` and its place there.
+/// in its list: a type's layer, an object's form, plan symbol or connector. `what` it is, what it's `of` and its place there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub what: &'static str,
     pub of: String,
-    /// The name of the type or family it's of.
+    /// The name of the type or object it's of.
     pub owner: String,
     pub index: usize,
     pub guid: Guid,
@@ -429,7 +429,7 @@ impl HasPart for crate::object::Symbol {
     }
 }
 
-/// `new`, the list that replaces `old` (a type's layers, a family's forms), each without an id of its own taking the id
+/// `new`, the list that replaces `old` (a type's layers, an object's forms), each without an id of its own taking the id
 /// and the GUID of the one at its place in `old`: what stays where it was keeps them.
 pub fn keep_parts<T: HasPart>(old: &mut [T], new: &mut [T]) {
     for (o, n) in old.iter_mut().zip(new.iter_mut()) {
@@ -726,17 +726,17 @@ impl Library {
     }
 
     /// Move the entries together so two shared parameters may exchange names on reload.
-    pub(crate) fn rename_object_inputs(&mut self, family: &str, names: &crate::object::reload::ReloadNames) {
+    pub(crate) fn rename_object_inputs(&mut self, object: &str, names: &crate::object::reload::ReloadNames) {
         let kind = Kind::ObjectInput;
         let mut moved = Vec::new();
         for old in &names.replaced {
-            if let Some(id) = self.id(&kind, &format!("{family}: {old}")) {
+            if let Some(id) = self.id(&kind, &format!("{object}: {old}")) {
                 self.remove(id);
             }
         }
         for (from, to) in &names.renamed {
-            if let Some(id) = self.by_name.remove(&(kind.clone(), format!("{family}: {from}"))) {
-                moved.push((id, format!("{family}: {to}")));
+            if let Some(id) = self.by_name.remove(&(kind.clone(), format!("{object}: {from}"))) {
+                moved.push((id, format!("{object}: {to}")));
             }
         }
         for (id, name) in moved {
@@ -757,7 +757,7 @@ impl Library {
         self.renamed(&Kind::OptionSet, old, new);
     }
 
-    /// The types and parameters of family `old` are of family `new` now.
+    /// The types and parameters of object `old` are of object `new` now.
     pub fn object_renamed(&mut self, old: &str, new: &str) {
         self.owner_renamed(&Kind::ObjectVariant, old, new);
         self.owner_renamed(&Kind::ObjectInput, old, new);
@@ -796,12 +796,12 @@ impl<'de> Deserialize<'de> for Library {
     }
 }
 
-/// What Purge Unused may take out, as a command names it: `type` (every kind of type, and a family's types), `family`, `material`,
-/// `picture`, `filter` and `template`. A title block is a family, purged as one.
+/// What Purge Unused may take out, as a command names it: `type` (every kind of type, and an object's variants), `object`, `material`,
+/// `picture`, `filter` and `template`. A title block is an object, purged as one.
 pub const PURGE_KINDS: [&str; 6] = ["type", "object", "material", "picture", "filter", "template"];
 
 impl Model {
-    /// How many times something names each library entry: an element its type or family, a type's layer its material, a material
+    /// How many times something names each library entry: an element its type or object, a type's layer its material, a material
     /// its picture, a view its template and filters. An entry nothing names is unused.
     /// ponytail: counted on a copy of the model (the visitor takes `&mut`); a read-only visitor if purging a huge project is slow.
     pub fn library_uses(&self) -> BTreeMap<(Kind, String), usize> {
@@ -855,7 +855,7 @@ impl Model {
         }
     }
 
-    /// Entry `from` of `kind` held as `to` now, for a rename: a type of a category or a family's (`family: type`). Whether there
+    /// Entry `from` of `kind` held as `to` now, for a rename: a type of a category or an object's (`object: type`). Whether there
     /// was one to move; what names it is left to the caller.
     pub fn move_entry(&mut self, kind: &Kind, from: &str, to: &str) -> bool {
         use crate::model::RUN_CATEGORIES;
@@ -902,8 +902,8 @@ impl Model {
     }
 
     /// The entries of `kinds` (see [`PURGE_KINDS`]) nothing names, as one pass of Purge Unused would take them out. Each
-    /// category keeps a type (its default's, else its first) and each family a type, so that a tool still has one to place; a
-    /// family that goes takes its types with it. What a pass takes out may leave more unused, which the next pass finds.
+    /// category keeps a type (its default's, else its first) and each object a type, so that a tool still has one to place; a
+    /// object that goes takes its types with it. What a pass takes out may leave more unused, which the next pass finds.
     pub fn unused_entries(&self, kinds: &[&str]) -> Vec<(Kind, String)> {
         let uses = self.library_uses();
         let has = |kind: &str| kinds.contains(&kind);
@@ -932,8 +932,8 @@ impl Model {
             if has("object") { self.objects.keys().map(String::as_str).filter(|f| unused(&Kind::Object, f)).collect() } else { Vec::new() };
         out.extend(removed_objects.iter().map(|f| (Kind::Object, f.to_string())));
         if has("type") {
-            for (family, fam) in self.objects.iter().filter(|(f, _)| !removed_objects.contains(&f.as_str())) {
-                let full = |t: &str| format!("{family}: {t}");
+            for (object, fam) in self.objects.iter().filter(|(f, _)| !removed_objects.contains(&f.as_str())) {
+                let full = |t: &str| format!("{object}: {t}");
                 let mut gone: Vec<&str> = fam.types.keys().map(String::as_str).filter(|t| unused(&Kind::ObjectVariant, &full(t))).collect();
                 if gone.len() == fam.types.len() {
                     gone.pop();
@@ -1615,24 +1615,24 @@ pub(crate) fn graphics_refs(g: &mut crate::graphics::Graphics, f: &mut dyn FnMut
         .collect();
 }
 
-/// A component's (or a family door's) family and its type of it, each given to `f`: the type as `family: type`, or as the
-/// GUID it is in a file. The family is given first when it is a GUID (a file read: its name, then the type's), else last
+/// A component's (or an object door's) object and its type of it, each given to `f`: the type as `object: type`, or as the
+/// GUID it is in a file. The object is given first when it is a GUID (a file read: its name, then the type's), else last
 /// (its name, while the type is looked up by it).
-fn object_and_type(family: &mut String, type_name: &mut String, f: &mut dyn FnMut(&Kind, &mut String)) {
+fn object_and_type(object: &mut String, type_name: &mut String, f: &mut dyn FnMut(&Kind, &mut String)) {
     let is_guid = |t: &str| Guid::parse(t).is_some_and(|g| g.pending().is_none());
-    if is_guid(family) {
-        f(&Kind::Object, family);
+    if is_guid(object) {
+        f(&Kind::Object, object);
     }
-    let mut full = if is_guid(type_name) { type_name.clone() } else { format!("{family}: {type_name}") };
+    let mut full = if is_guid(type_name) { type_name.clone() } else { format!("{object}: {type_name}") };
     f(&Kind::ObjectVariant, &mut full);
-    if !is_guid(family) {
-        f(&Kind::Object, family);
+    if !is_guid(object) {
+        f(&Kind::Object, object);
     }
-    // `family: type` back to the type, under the family's name as it is now; a GUID stays one.
-    *type_name = match full.strip_prefix(&format!("{family}: ")) {
+    // `object: type` back to the type, under the object's name as it is now; a GUID stays one.
+    *type_name = match full.strip_prefix(&format!("{object}: ")) {
         Some(t) => t.to_string(),
         None if is_guid(&full) => full,
-        // Renamed with its family (Insert from File): the type's part, after the family's old name.
+        // Renamed with its object (Insert from File): the type's part, after the object's old name.
         None => full.split_once(": ").map_or(full.clone(), |(_, t)| t.to_string()),
     };
 }
@@ -1665,10 +1665,10 @@ fn rules_refs(fields: &mut [&mut String], rules: &mut [crate::schedule::Filter],
 
 impl crate::model::Element {
     /// Each name it holds of a library entry, given to `f` with what it names, which may put another in its place: its
-    /// type, its family, the phases, the design option and the materials painted its `params` hold, a view's template,
+    /// type, its object, the phases, the design option and the materials painted its `params` hold, a view's template,
     /// filters, phases and options, a schedule's parameter fields and the phases its filters compare, and the materials its imported
-    /// shape is drawn in. (A family's types
-    /// are its own: a component's or a family door's type is the family's.)
+    /// shape is drawn in. (An object's variants
+    /// are its own: a component's or an object door's type is the object's.)
     pub fn lib_refs_mut(&mut self, f: &mut dyn FnMut(&Kind, &mut String)) {
         use crate::model::{Element, run_arm};
         let category = self.category().to_string();
@@ -1709,8 +1709,8 @@ impl crate::model::Element {
             Element::Ramp(x) if !x.type_name.is_empty() => f(&Kind::Type(category), &mut x.type_name),
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => f(&Kind::Type(category), &mut c.type_name),
             run_arm!(r) => f(&Kind::Type(category), &mut r.type_name),
-            Element::Door(o) | Element::Window(o) => match &mut o.family {
-                Some(family) => object_and_type(family, &mut o.type_name, f),
+            Element::Door(o) | Element::Window(o) => match &mut o.object {
+                Some(object) => object_and_type(object, &mut o.type_name, f),
                 None => f(&Kind::Type(category), &mut o.type_name),
             },
             Element::Circuit(c) => {
@@ -1724,12 +1724,12 @@ impl crate::model::Element {
                 }
             }
             Element::Component(c) => {
-                object_and_type(&mut c.family, &mut c.type_name, f);
+                object_and_type(&mut c.object, &mut c.type_name, f);
                 if let Some(d) = c.panel.as_mut().and_then(|p| p.distribution.as_mut()) {
                     f(&Kind::DistributionSystem, d);
                 }
             }
-            Element::Annotation(a) => object_and_type(&mut a.family, &mut a.type_name, f),
+            Element::Annotation(a) => object_and_type(&mut a.object, &mut a.type_name, f),
             Element::PointCloud(pc) => f(&Kind::Cloud, &mut pc.cloud),
             Element::FramingSystem(sys) if !sys.type_name.is_empty() => f(&Kind::Type("framingsystem".into()), &mut sys.type_name),
             // A framing member's material is the library's, as a run's type's is.
@@ -1838,7 +1838,7 @@ impl Model {
     /// Each name the model holds of a library entry, given to `f` with what it names, which may put another in its place:
     /// its elements' ([`Element::lib_refs_mut`](crate::model::Element::lib_refs_mut)), its types' layers' and runs'
     /// materials, its materials' pictures, its view filters' rules, its view templates' graphics, its option sets'
-    /// primaries, its distribution systems' voltages. (A family's forms name their materials themselves.)
+    /// primaries, its distribution systems' voltages. (An object's forms name their materials themselves.)
     pub fn lib_refs_mut(&mut self, f: &mut dyn FnMut(&Kind, &mut String)) {
         for e in self.elements.values_mut() {
             e.lib_refs_mut(f);
@@ -1852,11 +1852,11 @@ impl Model {
                 && !block.is_empty()
             {
                 let (name, ty) = block.split_once(": ").map_or((block.as_str(), None), |(n, t)| (n, Some(t)));
-                let mut family = name.to_owned();
-                f(&Kind::Object, &mut family);
+                let mut object = name.to_owned();
+                f(&Kind::Object, &mut object);
                 *block = match ty {
-                    Some(t) => format!("{family}: {t}"),
-                    None => family,
+                    Some(t) => format!("{object}: {t}"),
+                    None => object,
                 };
             }
         }
@@ -1934,31 +1934,31 @@ impl Model {
             }
         }
         for t in self.section_types.values_mut() {
-            if let Some(h) = &mut t.heading.family {
-                f(&Kind::Object, &mut h.family);
+            if let Some(h) = &mut t.heading.object {
+                f(&Kind::Object, &mut h.name);
             }
-            for family in [&mut t.start_family, &mut t.end_family].into_iter().flatten() {
-                f(&Kind::Object, &mut family.family);
+            for object in [&mut t.start_object, &mut t.end_object].into_iter().flatten() {
+                f(&Kind::Object, &mut object.name);
             }
         }
         for t in self.elevation_types.values_mut() {
-            if let Some(h) = &mut t.heading.family {
-                f(&Kind::Object, &mut h.family);
+            if let Some(h) = &mut t.heading.object {
+                f(&Kind::Object, &mut h.name);
             }
         }
         for t in self.level_types.values_mut() {
-            if let Some(h) = &mut t.heading.family {
-                f(&Kind::Object, &mut h.family);
+            if let Some(h) = &mut t.heading.object {
+                f(&Kind::Object, &mut h.name);
             }
         }
         for t in self.spot_elevation_types.values_mut() {
-            if let Some(h) = &mut t.heading.family {
-                f(&Kind::Object, &mut h.family);
+            if let Some(h) = &mut t.heading.object {
+                f(&Kind::Object, &mut h.name);
             }
         }
         for t in self.grid_types.values_mut() {
-            if let Some(h) = &mut t.heading.family {
-                f(&Kind::Object, &mut h.family);
+            if let Some(h) = &mut t.heading.object {
+                f(&Kind::Object, &mut h.name);
             }
         }
         for m in self.materials.values_mut() {
@@ -2026,7 +2026,7 @@ impl Model {
             rekey_names(&mut definition.section_types, &Kind::SectionType, f);
             rekey_names(&mut definition.elevation_types, &Kind::ElevationType, f);
             rekey_names(&mut definition.text_types, &Kind::TextType, f);
-            rekey_names(&mut definition.annotation_families, &Kind::Object, f);
+            rekey_names(&mut definition.annotation_objects, &Kind::Object, f);
             for heading in definition
                 .section_types
                 .values_mut()
@@ -2035,8 +2035,8 @@ impl Model {
                 .chain(definition.level_heads.values_mut().map(|t| &mut t.heading))
                 .chain(definition.spot_elevations.values_mut().map(|t| &mut t.heading))
             {
-                if let Some(family) = &mut heading.family {
-                    f(&Kind::Object, &mut family.family);
+                if let Some(object) = &mut heading.object {
+                    f(&Kind::Object, &mut object.name);
                 }
             }
             if let Some(block) = &mut definition.title_block {
@@ -2047,18 +2047,18 @@ impl Model {
         }
     }
 
-    /// Each component's and family door's or window's values of its family's instance parameters, keyed by what `key`
-    /// makes of `family: parameter` (a GUID in a file); a material parameter's value, by what `material` makes of it.
+    /// Each component's and object door's or window's values of its object's instance parameters, keyed by what `key`
+    /// makes of `object: parameter` (a GUID in a file); a material parameter's value, by what `material` makes of it.
     fn rekey_object_values(&mut self, key: &dyn Fn(&str, &str) -> Option<String>, material: &dyn Fn(&str) -> Option<String>) {
-        let families = &self.objects;
+        let objects = &self.objects;
         for e in self.elements.values_mut() {
-            let Some((family, _)) = e.object_ref() else { continue };
-            let Some(fam) = families.get(family) else { continue };
-            let family = family.to_string();
+            let Some((object, _)) = e.object_ref() else { continue };
+            let Some(fam) = objects.get(object) else { continue };
+            let object = object.to_string();
             let Some(params) = e.params_mut() else { continue };
             let names: Vec<String> = params.keys().cloned().collect();
             for n in names {
-                let Some(k) = key(&family, &n) else { continue };
+                let Some(k) = key(&object, &n) else { continue };
                 let Some(mut v) = params.remove(&n) else { continue };
                 // The parameter, by its name: the one given, or the one the key is.
                 let named = fam.parameters.iter().find(|p| p.name == n || p.name == k);
@@ -2102,8 +2102,8 @@ impl Model {
         let lib = m.library.clone();
         let originals = m.objects.clone();
         let mut used = std::collections::BTreeSet::new();
-        // While the families have their names: their instance parameters' values, by the parameters' GUIDs.
-        m.rekey_object_values(&|family, n| lib.guid(&Kind::ObjectInput, &format!("{family}: {n}")).map(|g| g.to_string()), &|name| {
+        // While the objects have their names: their instance parameters' values, by the parameters' GUIDs.
+        m.rekey_object_values(&|object, n| lib.guid(&Kind::ObjectInput, &format!("{object}: {n}")).map(|g| g.to_string()), &|name| {
             lib.guid(&Kind::Material, name).map(|g| g.to_string())
         });
         m.lib_refs_mut(&mut |kind, name| {
@@ -2177,7 +2177,7 @@ impl Model {
         });
         self.rekey_params(&|k| name(&Kind::Parameter, k));
         self.rekey_object_values(
-            &|family, k| name(&Kind::ObjectInput, k).and_then(|n| n.strip_prefix(&format!("{family}: ")).map(String::from)),
+            &|object, k| name(&Kind::ObjectInput, k).and_then(|n| n.strip_prefix(&format!("{object}: ")).map(String::from)),
             &|m| name(&Kind::Material, m),
         );
         self.sync_library();
@@ -2244,7 +2244,7 @@ impl crate::object::ObjectDefinition {
                 });
             }
             for detail in &mut f.nested {
-                clean(&mut detail.family);
+                clean(&mut detail.object);
             }
         }
         let mut f = self.clone();
@@ -2401,8 +2401,8 @@ mod tests {
     fn parts_registry_omits_a_plane_that_recovers_its_datum_guid() {
         let mut s = Session::new();
         let m = s.model_mut();
-        let family = m.objects.values_mut().find(|f| f.planes.iter().any(|p| p.guid == crate::object::REF_LEVEL)).unwrap();
-        family.planes.iter_mut().find(|p| p.guid == crate::object::REF_LEVEL).unwrap().guid = Guid::default();
+        let object = m.objects.values_mut().find(|f| f.planes.iter().any(|p| p.guid == crate::object::REF_LEVEL)).unwrap();
+        object.planes.iter_mut().find(|p| p.guid == crate::object::REF_LEVEL).unwrap().guid = Guid::default();
         m.sync_library_with(&mut |_, kind, _| {
             assert!(kind.is_none());
             crate::object::REF_LEVEL
@@ -2434,7 +2434,7 @@ mod tests {
     }
 
     #[test]
-    fn parts_sync_for_an_added_family_form_preserves_wall_revision_and_type_storage() {
+    fn parts_sync_for_an_added_object_form_preserves_wall_revision_and_type_storage() {
         fn gstr(n: u32) -> String {
             format!("9e01c000-0000-4000-8000-{n:012}")
         }
@@ -2483,7 +2483,7 @@ mod tests {
         assert!(s.model.library_in_step());
         let locality = (s.model.types.same_allocation(&before.types), s.model.elements.revision(wall), s.model.elements.touched());
         eprintln!(
-            "family edit: wall {wall}, revision {revision:?} -> {:?}, types shared {}, touched {:?}",
+            "object edit: wall {wall}, revision {revision:?} -> {:?}, types shared {}, touched {:?}",
             locality.1, locality.0, locality.2
         );
         let after = s.model.to_json().unwrap();
@@ -2491,7 +2491,7 @@ mod tests {
         assert_eq!(s.model.to_json().unwrap(), before.to_json().unwrap());
         run(&mut s, "redo", json!({}));
         assert_eq!(s.model.to_json().unwrap(), after);
-        assert_eq!(locality, (true, Some(revision), Some(Default::default())), "a family-only edit leaves every project element alone");
+        assert_eq!(locality, (true, Some(revision), Some(Default::default())), "an object-only edit leaves every project element alone");
     }
 
     fn temp(name: &str) -> String {
@@ -2687,8 +2687,8 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
         assert_eq!(m.check(), Ok(()));
     }
 
-    /// A family of a box, a type of it and a component of the type, its instance parameter of a material set, with a
-    /// plan symbol: the parts and the references a family makes.
+    /// An object of a box, a type of it and a component of the type, its instance parameter of a material set, with a
+    /// plan symbol: the parts and the references an object makes.
     fn boxed() -> (Session, Id) {
         let mut s = Session::new();
         run(
@@ -2717,7 +2717,7 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
         let parts: Vec<(Id, Part)> = m.parts_now();
         assert!(parts.iter().any(|(_, p)| p.what == "layer" && p.of == "wall type Exterior - 300mm" && p.index == 3));
         assert!(parts.iter().any(|(_, p)| p.what == "form" && p.of == "object Box" && p.index == 1));
-        assert!(parts.iter().any(|(_, p)| p.what == "symbol"), "the door families' swings");
+        assert!(parts.iter().any(|(_, p)| p.what == "symbol"), "the door objects' swings");
         let mut ids: Vec<Id> = parts.iter().map(|(id, _)| *id).collect();
         ids.extend(m.library.entries().map(|(id, _)| id));
         ids.extend(m.elements.keys());
@@ -2736,7 +2736,7 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
     }
 
     #[test]
-    fn a_file_names_a_family_type_parameter_and_material_by_guid_and_its_parts_hold_theirs() {
+    fn a_file_names_an_object_type_parameter_and_material_by_guid_and_its_parts_hold_theirs() {
         let (s, c) = boxed();
         let m = &s.model;
         let g = |kind: Kind, name: &str| json!(m.library.guid(&kind, name).unwrap().to_string());
@@ -2745,12 +2745,12 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
         assert_eq!((comp["object"].clone(), comp["variant"].clone()), (g(Kind::Object, "Box"), g(Kind::ObjectVariant, "Box: Small")));
         let finish = m.library.guid(&Kind::ObjectInput, "Box: Finish").unwrap().to_string();
         assert_eq!(comp["values"][&finish], g(Kind::Material, "Brick"), "its instance value, keyed by the parameter's GUID: {comp}");
-        let family = &file["objects"]["Box"];
-        assert_eq!(family["body"][1]["material"], g(Kind::Material, "Metal"));
-        assert_eq!(family["body"][0]["material"], "Finish", "a family's own parameter, by name, as its formulas name it");
-        assert_eq!(family["inputs"][1]["value"], g(Kind::Material, "Timber"));
+        let object = &file["objects"]["Box"];
+        assert_eq!(object["body"][1]["material"], g(Kind::Material, "Metal"));
+        assert_eq!(object["body"][0]["material"], "Finish", "an object's own parameter, by name, as its formulas name it");
+        assert_eq!(object["inputs"][1]["value"], g(Kind::Material, "Timber"));
         let form = m.objects["Box"].forms[0].clone();
-        assert_eq!((family["body"][0]["id"].clone(), family["body"][0]["guid"].clone()), (json!(form.id), json!(form.guid.to_string())));
+        assert_eq!((object["body"][0]["id"].clone(), object["body"][0]["guid"].clone()), (json!(form.id), json!(form.guid.to_string())));
         let back = Model::from_json(&m.to_json().unwrap()).unwrap();
         assert_eq!(back, **m);
     }
@@ -2772,7 +2772,7 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
         let after = ident(&s.model);
         assert_eq!(after[..4], before[..], "each at its place keeps them");
         assert!(!before.contains(&after[4]) && after[4].0 >= FIRST_ID);
-        // A family's forms, the same.
+        // An object's forms, the same.
         let forms = |m: &Model| m.objects["Box"].forms.iter().map(|f| (f.id, f.guid)).collect::<Vec<_>>();
         let was = forms(&s.model);
         let mut given = serde_json::to_value(&s.model.objects["Box"].forms).unwrap();
@@ -2823,7 +2823,7 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
     }
 
     #[test]
-    fn a_family_renamed_keeps_its_types_and_parameters_guids_and_what_uses_them_is_unchanged_in_a_file() {
+    fn an_object_renamed_keeps_its_types_and_parameters_guids_and_what_uses_them_is_unchanged_in_a_file() {
         let (mut s, c) = boxed();
         let before: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
         let ty = s.model.library.guid(&Kind::ObjectVariant, "Box: Small");
@@ -2836,9 +2836,9 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
     }
 
     #[test]
-    fn insert_from_file_brings_a_family_with_its_types_parameters_and_forms_guids() {
+    fn insert_from_file_brings_an_object_with_its_types_parameters_and_forms_guids() {
         let (other, c) = boxed();
-        let path = temp("family");
+        let path = temp("object");
         let mut o = Session::new();
         o.reset((*other.model).clone(), None);
         run(&mut o, "save", json!({"path": path}));
@@ -2853,7 +2853,7 @@ type {"category": "wall", "name": "Partition", "thickness": 110}"#,
         assert_eq!(guids(m), guids(from), "the forms keep theirs");
         let id = r["ids"][c.to_string()].as_u64().unwrap();
         let Some(Element::Component(comp)) = m.elements.get(id) else { panic!() };
-        assert_eq!((comp.family.as_str(), comp.type_name.as_str(), comp.params["Finish"].as_str()), ("Box", "Small", Some("Brick")));
+        assert_eq!((comp.object.as_str(), comp.type_name.as_str(), comp.params["Finish"].as_str()), ("Box", "Small", Some("Brick")));
         assert_eq!(m.check(), Ok(()));
     }
 

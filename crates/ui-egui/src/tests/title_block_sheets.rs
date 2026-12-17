@@ -1,6 +1,6 @@
-//! Title blocks on sheets in the desktop (stage 2 of `docs/titleblock-families-plan.md`): New Sheet asks which title block,
+//! Title blocks on sheets in the desktop (stage 2 of `docs/titleblock-objects-plan.md`): New Sheet asks which title block,
 //! as Revit's does; the Title Block tool (TB) puts one on the open sheet, another or none; Properties picks it; and project
-//! parameters for Sheets and Title Blocks, the same parameters in a title block family loaded from its file, take the values
+//! parameters for Sheets and Title Blocks, the same parameters in a title block object loaded from its file, take the values
 //! typed in the sheet's Properties and the title block's, which its labels letter.
 use super::*;
 
@@ -9,9 +9,9 @@ fn lettered(h: &Harness<BimApp>, sheet: Id) -> Vec<String> {
     openarchistudio_core::object::title_block::lettered(&h.state().session.model, sheet).unwrap()
 }
 
-/// The title block on sheet `sheet`, `Family: Type`.
+/// The title block on sheet `sheet`, `Object: Type`.
 fn on(h: &Harness<BimApp>, sheet: Id) -> Option<String> {
-    h.state().session.model.title_block_on(sheet).map(|(_, a)| format!("{}: {}", a.family, a.type_name))
+    h.state().session.model.title_block_on(sheet).map(|(_, a)| format!("{}: {}", a.object, a.type_name))
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn new_sheet_asks_which_title_block_and_the_title_block_tool_changes_it() {
     press(&mut h, "OK");
     assert_eq!(on(&h, made).as_deref(), Some("Default Title Block: A1"));
     assert_eq!(h.state().session.model.sheet_paper(made), Some(P2(841.0, 594.0)));
-    // Selected, its Type Selector shows its family and swaps its type, as Revit's swaps A1 for A3.
+    // Selected, its Type Selector shows its object and swaps its type, as Revit's swaps A1 for A3.
     let tb = h.state().session.model.title_block_on(made).map(|(id, _)| id).unwrap();
     h.state_mut().selection = vec![tb];
     h.run();
@@ -60,7 +60,7 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
     let mut h = app(r#"parameter {"name": "Drawn By", "kind": "text", "categories": ["sheet"]}
            parameter {"name": "Checked By", "kind": "text", "categories": ["titleblock"]}
            parameter {"name": "Contract", "kind": "text", "categories": ["project"]}"#);
-    // The same in a title block family, each in a label, saved to its file.
+    // The same in a title block object, each in a label, saved to its file.
     let mut maker = openarchistudio_core::engine::Session::new();
     let label = |at: f64, name: &str| json!({"text": {"at": [10, at], "height": 3, "value": "", "parts": [{"parameter": name}]}});
     maker
@@ -84,7 +84,7 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
     let path = dir.path().join("Office.oas");
     maker.execute("object_export", &json!({"objects": ["Office"], "path": path.to_string_lossy()})).unwrap();
     // Loaded into the project, and put on a new sheet.
-    h.state_mut().load_family_file(&path);
+    h.state_mut().load_object_file(&path);
     h.run();
     assert!(h.state().session.model.objects["Office"].is_title_block());
     press(&mut h, "View");

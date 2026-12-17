@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::language::Language;
 
-/// The starter fixtures, as family definitions by name, in `language`.
+/// The starter fixtures, as object definitions by name, in `language`.
 pub fn library(language: Language) -> Vec<(String, Value)> {
     let mut out = plumbing(language);
     out.extend(pipework(language));
@@ -58,7 +58,7 @@ fn load(name: &str, value: f64) -> Value {
 /// How far into the room, out from the wall's face, a wall device's room calculation point stands, mm.
 pub const ROOM_POINT_OUT: f64 = 150.0;
 
-/// A wall device's room calculation point, as Revit's wall-mounted families have one: [`ROOM_POINT_OUT`] in front of the
+/// A wall device's room calculation point, as Revit's wall-mounted objects have one: [`ROOM_POINT_OUT`] in front of the
 /// wall's face (its front is toward -y) at `z`, so a device on the face is in the room on its side.
 fn room_point(z: Value) -> Value {
     json!([0, -ROOM_POINT_OUT, z])
@@ -72,7 +72,7 @@ fn power(load_va: Value, power_factor: f64, classification: &str) -> Value {
     })
 }
 
-/// A pipe connector of `domain` (`cold`, `hot`, `waste`…) and `flow`, at `at` in the family's axes, facing `direction` (the way
+/// A pipe connector of `domain` (`cold`, `hot`, `waste`…) and `flow`, at `at` in the object's axes, facing `direction` (the way
 /// its pipe leaves it), of nominal diameter `dn` mm.
 pub(crate) fn pipe(domain: &str, flow: &str, at: [Value; 3], direction: [f64; 3], dn: f64) -> Value {
     json!({"kind": "pipe", "domain": domain, "flow": flow, "at": at, "direction": direction, "size": dn})

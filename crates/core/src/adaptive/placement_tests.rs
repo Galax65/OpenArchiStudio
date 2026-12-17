@@ -32,7 +32,7 @@ fn placed(s: &mut Session) -> Vec<(f64, Vec<[f64; 3]>)> {
     let framed = run(s, "adaptive_place", json!({"object": "Panel", "placements": [{"at": [3000, -500], "adaptive": capture}]}))["ids"][0]
         .as_u64()
         .unwrap();
-    // The family's test placement given as the instance's own frames.
+    // The object's test placement given as the instance's own frames.
     let Some(Element::Component(c)) = s.model.elements.get(plain) else { panic!("component") };
     let own = json!(s.model.adaptive_placement(c));
     let by_hand = run(s, "component", json!({"object": "Panel", "at": [0, 0], "adaptive": own}))["id"].as_u64().unwrap();
@@ -55,7 +55,7 @@ fn default_elevation_never_lifts_an_adaptive_component() {
     let lifted = placed(&mut project(900.0));
     assert!(flat.iter().all(|(_, points)| !points.is_empty()));
     for (n, (got, want)) in lifted.iter().zip(&flat).enumerate() {
-        assert_eq!(got.0, 0.0, "placement {n} stands on its level, not at its family's Default Elevation");
+        assert_eq!(got.0, 0.0, "placement {n} stands on its level, not at its object's Default Elevation");
         assert_eq!(got, want, "placement {n}'s points and geometry are where they are with a Default Elevation of 0");
     }
     // An offset given is still the offset.
@@ -92,17 +92,17 @@ fn cached_bounds_follow_a_moved_adaptive_point() {
         json!({"name": "Kerbed", "types": {"A": {}}, "adaptive": four_point_panel(),
                "forms": [{"profile": [[0, 0], [400, 0], [400, 300], [0, 300]], "to": 100}]}),
     );
-    for family in ["Kerbed", "Panel"] {
-        let id = run(&mut s, "component", json!({"object": family, "at": [100, 200]}))["id"].as_u64().unwrap();
+    for object in ["Kerbed", "Panel"] {
+        let id = run(&mut s, "component", json!({"object": object, "at": [100, 200]}))["id"].as_u64().unwrap();
         let mut cache = BoundsCache::default();
         let first = bounds_of(&mut cache, &s, id);
-        assert!(first[1][0] < 5000.0 && first[1][1] < 5000.0, "{family}: the panel is about 1200 by 900: {first:?}");
-        assert!(built(&s, id).into_iter().all(|p| covers(first, p)), "{family}: the box holds what the component builds");
+        assert!(first[1][0] < 5000.0 && first[1][1] < 5000.0, "{object}: the panel is about 1200 by 900: {first:?}");
+        assert!(built(&s, id).into_iter().all(|p| covers(first, p)), "{object}: the box holds what the component builds");
         let far = [20000.0, 30000.0, 4000.0];
         run(&mut s, "adaptive_move", json!({"id": id, "number": 3, "to": far}));
         let moved = bounds_of(&mut cache, &s, id);
-        assert!(covers(moved, far), "{family}: {far:?} outside {moved:?}");
-        assert!(built(&s, id).into_iter().all(|p| covers(moved, p)), "{family}: the box holds what the component builds now");
+        assert!(covers(moved, far), "{object}: {far:?} outside {moved:?}");
+        assert!(built(&s, id).into_iter().all(|p| covers(moved, p)), "{object}: the box holds what the component builds now");
         // And the box held is the one a fresh cache builds.
         assert_eq!(cache.get(&s.model, id), BoundsCache::default().get(&s.model, id));
     }

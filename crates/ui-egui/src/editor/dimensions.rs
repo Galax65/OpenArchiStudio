@@ -1,4 +1,4 @@
-//! F7a: a family's dimensions in its plans and elevations, as Revit's family editor has them. Aligned Dimension (DI) picks
+//! F7a: an object's dimensions in its plans and elevations, as Revit's object editor has them. Aligned Dimension (DI) picks
 //! reference planes and extrusion ends one after another and a click on nothing places the string; a dimension selected shows
 //! a padlock under each segment and, with two or more, the EQ toggle over it, and the Options Bar's Label gives it a length
 //! parameter (or Create Parameter…). Align (AL) moves what is picked second onto what is picked first and leaves a padlock,
@@ -47,7 +47,7 @@ pub(crate) enum Retry {
     Drag(Guid, f64),
     /// Align, of the second reference onto the first.
     Align(DimRef, DimRef),
-    /// Family Types' Apply (or OK, which closes it).
+    /// Object Types' Apply (or OK, which closes it).
     Types { ok: bool },
     /// A rotation, a mirror or a scale.
     Modify(super::modify::Again),
@@ -627,7 +627,7 @@ pub(super) fn drawn_as(
 }
 
 impl ObjectEditor {
-    /// Aligned Dimension (DI): the tool, in a plan or an elevation of a family that isn't adaptive; the selection goes.
+    /// Aligned Dimension (DI): the tool, in a plan or an elevation of an object that isn't adaptive; the selection goes.
     pub(crate) fn dimension_tool(&mut self) {
         // While a form is sketched, where the view sees its plane flat.
         if self.sketch.is_some() {
@@ -706,7 +706,7 @@ impl ObjectEditor {
         self.let_everything_go();
     }
 
-    /// The dimension selected, while it alone is and the family has it.
+    /// The dimension selected, while it alone is and the object has it.
     pub(crate) fn selected_dimension(&self) -> Option<Guid> {
         match self.only_selected() {
             Some(super::select_box::Picked::Dimension(g)) => Some(g),
@@ -748,7 +748,7 @@ impl ObjectEditor {
         Ok(note)
     }
 
-    /// The draft's family with `change` made to its dimensions, if its constraints still solve for the type previewed: else
+    /// The draft's object with `change` made to its dimensions, if its constraints still solve for the type previewed: else
     /// why not, nothing changed.
     fn try_dimensions(&mut self, change: impl FnOnce(&mut Vec<ObjectDimension>)) -> Result<(), Unsat> {
         // While a form is sketched, the sketch's dimensions, its lines driven by them.
@@ -1001,7 +1001,7 @@ impl ObjectEditor {
         self.lock_aligned(reference, target, at, view);
     }
 
-    /// The two references aligned locked together by a dimension of view `view` through `at` (the family's axes).
+    /// The two references aligned locked together by a dimension of view `view` through `at` (the object's axes).
     fn lock_aligned(&mut self, reference: DimRef, target: DimRef, at: [f64; 3], view: DimView) {
         let lock = ObjectDimension {
             id: 0,
@@ -1019,7 +1019,7 @@ impl ObjectEditor {
         if let Err(e) = self.try_dimensions(|dims| dims.push(lock)) {
             self.views.status = Some(said(e));
         } else if let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true)) {
-            // A lock the family can't keep (references that aren't parallel as drawn) isn't left behind.
+            // A lock the object can't keep (references that aren't parallel as drawn) isn't left behind.
             self.dimensions = before;
             self.views.status = Some(e);
         }
@@ -1039,7 +1039,7 @@ impl ObjectEditor {
         self.dimensions = f.dimensions;
     }
 
-    /// Why Family Types' Apply or OK can't take the draft's values: a type its constraints can't be solved for. Asked as
+    /// Why Object Types' Apply or OK can't take the draft's values: a type its constraints can't be solved for. Asked as
     /// "Constraints are not satisfied"; true when it was.
     pub(super) fn constraints_refusal(&mut self, ok: bool) -> bool {
         let Ok(f) = self.object_definition() else { return false };
@@ -1059,7 +1059,7 @@ impl ObjectEditor {
     pub(crate) fn constraints_dialog(&mut self, ctx: &Context) {
         let Some(u) = self.views.unsatisfied.clone() else { return };
         let (mut remove, mut cancel) = (false, false);
-        let r = Modal::new(UiId::new("family-constraints"), t(UNSATISFIED)).width(480.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-constraints"), t(UNSATISFIED)).width(480.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.label(&u.message);
             });
@@ -1107,9 +1107,9 @@ impl ObjectEditor {
     pub(crate) fn create_parameter_dialog(&mut self, ctx: &Context) {
         let Some(mut c) = self.views.creating.take() else { return };
         let (mut ok, mut cancel) = (false, false);
-        let r = Modal::new(UiId::new("family-dimension-parameter"), t("Parameter Properties")).width(420.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-dimension-parameter"), t("Parameter Properties")).width(420.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                Grid::new("family-dimension-parameter-grid").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+                Grid::new("object-dimension-parameter-grid").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
                     let l = ui.label(t("Name"));
                     ui.add(TextEdit::singleline(&mut c.name).desired_width(220.0)).labelled_by(l.id);
                     ui.end_row();
@@ -1185,7 +1185,7 @@ impl ObjectEditor {
     /// Dimension `g`'s first segment's length, flexed for the type previewed.
     pub(crate) fn dimension_length(&self, g: Guid) -> Option<f64> {
         let (f, values) = if self.sketch.is_some() {
-            let f = self.sketch_family().ok()?;
+            let f = self.sketch_object().ok()?;
             let values = self.sketch_values(&f);
             (f, values)
         } else {
@@ -1195,7 +1195,7 @@ impl ObjectEditor {
         f.measured(&values).ok()?.get(at)?.first().copied()
     }
 
-    /// The Options Bar of a dimension selected: Label, a length parameter of the family's (an angle, for an angular one), none,
+    /// The Options Bar of a dimension selected: Label, a length parameter of the object's (an angle, for an angular one), none,
     /// or Create Parameter….
     pub(crate) fn dimension_options(&mut self, ui: &mut Ui, g: Guid) -> Option<String> {
         let d = self.dimensions_now().into_iter().find(|d| d.guid == g)?;
@@ -1208,7 +1208,7 @@ impl ObjectEditor {
         let mut picked: Option<Option<String>> = None;
         let mut create = false;
         ui.add_enabled_ui(one, |ui| {
-            let list = ComboBox::from_id_salt("family-dimension-label").selected_text(shown).width(200.0).show_ui(ui, |ui| {
+            let list = ComboBox::from_id_salt("object-dimension-label").selected_text(shown).width(200.0).show_ui(ui, |ui| {
                 if ui.selectable_label(d.label.is_none(), t(NONE)).clicked() {
                     picked = Some(None);
                 }

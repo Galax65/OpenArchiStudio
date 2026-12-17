@@ -1,5 +1,5 @@
-//! The questions a family document asks: "Object Already Exists" (a load into a project that has the family, defined otherwise) and "Save
-//! changes to {family}?" (closing a document whose changes were not saved or loaded). Modal dialogs over the family window, mounted as
+//! The questions an object document asks: "Object Already Exists" (a load into a project that has the object, defined otherwise) and "Save
+//! changes to {object}?" (closing a document whose changes were not saved or loaded). Modal dialogs over the object window, mounted as
 //! absolute children of its root, as the project's are.
 
 use rune::{El, row, text};
@@ -30,7 +30,7 @@ fn exists(k: &Kit, asked: &Asking, layer: &mut Vec<El>) {
             .w_full()
     };
     let body = rune::col()
-        .key("family-exists-body")
+        .key("object-exists-body")
         .w_full()
         .padding(16.0)
         .gap(10.0)
@@ -41,17 +41,17 @@ fn exists(k: &Kit, asked: &Asking, layer: &mut Vec<El>) {
                 .wrap()
                 .w_full(),
         )
-        .child(choice("family-overwrite", "Overwrite the existing version", Overwrite::Version))
-        .child(choice("family-overwrite-values", "Overwrite the existing version and its parameter values", Overwrite::VersionAndValues));
-    let footer = row().key("family-exists-footer").w_full().padding(16.0).gap(8.0).justify_end().child(
+        .child(choice("object-overwrite", "Overwrite the existing version", Overwrite::Version))
+        .child(choice("object-overwrite-values", "Overwrite the existing version and its parameter values", Overwrite::VersionAndValues));
+    let footer = row().key("object-exists-footer").w_full().padding(16.0).gap(8.0).justify_end().child(
         Button::new(t("Cancel").to_string())
             .on_press(|s: &mut App| {
                 s.answer_exists(None);
             })
             .build(k)
-            .key("family-exists-cancel"),
+            .key("object-exists-cancel"),
     );
-    Dialog::new("family-exists", t("Object Already Exists").to_string())
+    Dialog::new("object-exists", t("Object Already Exists").to_string())
         .width(520.0)
         .fit()
         .open(true)
@@ -73,7 +73,7 @@ fn closing(k: &Kit, doc: &ObjectDoc, layer: &mut Vec<El>) {
             .build(k)
             .key(key)
     };
-    let body = rune::col().key("family-unsaved-body").w_full().padding(16.0).child(
+    let body = rune::col().key("object-unsaved-body").w_full().padding(16.0).child(
         text(t("Closing this object will discard changes that have not been loaded.").to_string())
             .font(k.ty.ui)
             .color(k.c.text_base)
@@ -81,15 +81,15 @@ fn closing(k: &Kit, doc: &ObjectDoc, layer: &mut Vec<El>) {
             .w_full(),
     );
     let footer = row()
-        .key("family-unsaved-footer")
+        .key("object-unsaved-footer")
         .w_full()
         .padding(16.0)
         .gap(8.0)
         .justify_end()
-        .child(answer("family-unsaved-load", "Load into Project and Close", Choice::Load, ButtonVariant::Submit))
-        .child(answer("family-unsaved-discard", "Close Without Loading", Choice::Discard, ButtonVariant::default()))
-        .child(answer("family-unsaved-cancel", "Cancel", Choice::Cancel, ButtonVariant::default()));
-    Dialog::new("family-unsaved", tf("Save changes to {}?", &[doc.name().as_str()]))
+        .child(answer("object-unsaved-load", "Load into Project and Close", Choice::Load, ButtonVariant::Submit))
+        .child(answer("object-unsaved-discard", "Close Without Loading", Choice::Discard, ButtonVariant::default()))
+        .child(answer("object-unsaved-cancel", "Cancel", Choice::Cancel, ButtonVariant::default()));
+    Dialog::new("object-unsaved", tf("Save changes to {}?", &[doc.name().as_str()]))
         .width(620.0)
         .fit()
         .open(true)

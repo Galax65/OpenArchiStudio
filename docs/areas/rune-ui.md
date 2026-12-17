@@ -344,7 +344,7 @@ Browser's base.
 numbers, quotes, code), inline pills, HTML paste and export, undo with a history across a restart, IME for fields and for an editor an
 app draws itself (`ime_cursor`, `App::on_ime`), and `allow_marks` to keep a field to what its store holds. That covers a dialog's text
 field and the Assistant's composer. The note a person writes on the plan is the core's own layout (`text.rs`: font, size, runs), which
-Rune's marks do not hold (no size or family per run), so notes keep the core's run model and use Rune for the caret, selection and IME
+Rune's marks do not hold (no size or object per run), so notes keep the core's run model and use Rune for the caret, selection and IME
 of an editor drawn on the canvas.
 
 **A ribbon of the density OpenArchiStudio needs.** There is none in the kit. It has `Button` in five `ControlSize`s (Mini to ExtraLarge),
@@ -353,12 +353,12 @@ its row runs out of room better than egui's immediate layout does. The ribbon (`
 table of tabs, panels and buttons that lives in the core and that both UIs draw (see below). Not measured: the density of a full
 Revit-style ribbon at 1x on a small laptop.
 
-**Fonts.** Rune embeds Inter (Regular, Medium, SemiBold, OFL) and takes `AppSpec::fonts` and `AppSpec::families` to replace it, so the
+**Fonts.** Rune embeds Inter (Regular, Medium, SemiBold, OFL) and takes `AppSpec::fonts` and `AppSpec::objects` to replace it, so the
 window can stay in IBM Plex Sans and Mono as the egui app is (the two files are in `assets/fonts`). A character the app's fonts lack is
 asked of the platform's own fallback when it is first laid out (fontconfig in process on Linux, DirectWrite on Windows, CoreText on
 macOS; no folder is walked and no process is started), so Chinese needs no font search of ours (egui's `lang/font.rs`, 228 lines,
 does one). Vietnamese and Polish are Latin Extended: Inter and Plex carry them. A text type that names a system font
-(`TextStyle::family(Family::Named("Arial"))`) loads the installed face on first use and falls back to the sans slot when it is not
+(`TextStyle::object(ObjectDefinition::Named("Arial"))`) loads the installed face on first use and falls back to the sans slot when it is not
 there; OpenArchiStudio's notes on the plan do not depend on it, since the core reads the fonts and draws their outlines itself. (run) On the runner, with `fonts-noto-cjk` installed, `LC_ALL=zh_CN.UTF-8`
 draws 墙, 门, 窗, 属性, 删除, 撤销 and 重做 in the palette and Properties through the system fallback, beside Inter's Latin where the
 catalog has no Chinese ("Curtain Wall"); `vi_VN` draws the stacked Vietnamese marks (Cột kết cấu, Ống luồn dây, Thuộc tính) in Inter;
@@ -387,7 +387,7 @@ tiles whose inputs changed repainted, one comparison of the instance list for a 
 frame before any GPU exists and keeps it live; a GPU that cannot be made leaves the window on the CPU (three tries, 30 seconds apart),
 and `RUNE_CPU_FIRST=only` never starts the GPU. That landed on Windows on 2026-11-12 and on Linux on 2026-11-24, in `dev`, unreleased; since 2026-11-25 an app asks for it (`App::cpu_first`) and a machine whose only adapter is a software one gets it by default ("Choosing the CPU renderer").
 Its README says it is 'not measured on a real GPU or a real desktop'. Accessibility is AccessKit on all three systems (UI Automation,
-NSAccessibility, AT-SPI), the same family egui's `accesskit` feature uses, and `Runtime::accessibility_json` makes the tree testable.
+NSAccessibility, AT-SPI), the same object egui's `accesskit` feature uses, and `Runtime::accessibility_json` makes the tree testable.
 
 ## The modules, and the order
 
@@ -400,7 +400,7 @@ The target layout of `crates/ui-rune/src`, so the next hundred modules have a pl
 ```
 app.rs            the hub, small: App holds one slice per area, no widget, no toolkit
 app/<slice>.rs    a slice owns its state and its handlers: project, canvas, selection, panels, dialogs, docks, settings
-canvas/           camera, paint, pick, grips, tools/<family>.rs (one file per family of tools)
+canvas/           camera, paint, pick, grips, tools/<object>.rs (one file per object of tools)
 ui/shell/         window, dock (SplitView, TabStrip), status bar, ribbon and the Tools palette
 ui/panels/        Properties, Project Browser, palettes        ui/dialogs/   one file per dialog
 ui/forms/         the form widgets the core's schemas are drawn with      ui/tables/   schedules and lists
@@ -423,7 +423,7 @@ against Rune's `Runtime`, scenario by scenario, as each area arrives):
 | the 3D view (`orbit.rs`, `gpu.rs`, `triad.rs`, `fly.rs`, `spacemouse.rs`, `section_box.rs`, `camera.rs`) | 8,900 | `ui/view3d/`: first the core's software picture as `rune::Pixels` (no GPU needed, as today's fallback), then a mesh pass through Rune's `Compositor` |
 | sections, sheets, underlays, view range, schedules on screen, title blocks | 4,200 | `canvas/` and `ui/tables/`; the two workers move to the core |
 | export, print sets, the Publisher | 2,900 | `ui/dialogs/` over the core's export registry |
-| the Object Editor and adaptive families | 23,600 | last: the biggest single area, drawn on the same canvas |
+| the Object Editor and adaptive objects | 23,600 | last: the biggest single area, drawn on the same canvas |
 | the Assistant, Co-Work, the updater banner | 2,400 | `ui/panels/`; the three network crates stay as they are, and this crate depends on them (ruled 2026-11-30) |
 | PyAddins, Plugins, the Markdown subset of a report, Run Script | 3,700 | `ui/dialogs/`; `markdown.rs` is pure and moves to the core |
 
@@ -451,7 +451,7 @@ copy keeps merging until then):
 |---|---|---|
 | 0 and 1 (this branch) | the spike, the measurements, the first window, the layout and its guard | the numbers are in this file and CI is green |
 | 2 (first slice built, see "Where stage 2 stands") | the shell: `settings.json` and the window's geometry, the two profiles as tokens, open and save (`native-file-dialog`, a big file read on a worker with Cancel), docking and tabs, the Project Browser, editable Properties through `modify`, undo and redo, the shared tool registry drawn as the ribbon and the Tools palette | a person can open a project, look at any level, change a parameter and save it |
-| 3 | the plan canvas: selection (box, Tab, filters), grips, snapping and its guides, temporary dimensions, the Draw and Modify tools by family, the context menu, sections and elevations, zoom regions | the tests of `tests/guides.rs` and the tool tests replayed on Rune |
+| 3 | the plan canvas: selection (box, Tab, filters), grips, snapping and its guides, temporary dimensions, the Draw and Modify tools by object, the context menu, sections and elevations, zoom regions | the tests of `tests/guides.rs` and the tool tests replayed on Rune |
 | 4 | the dialogs and managers, most used first: Type Properties, Settings, Materials, Parameters, Visibility/Graphics, Phasing | each from a form schema |
 | 5 | the 3D view, sheets and schedules on screen, export and print | the sample house exports and prints from Rune |
 | 6 | the Object Editor, the MEP and structure tabs, Co-Work, the Assistant, PyAddins, Plugins, Building Codes | parity: the registry test passes with no entry missing |

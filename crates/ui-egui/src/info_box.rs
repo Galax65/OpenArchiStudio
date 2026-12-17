@@ -491,18 +491,15 @@ impl BimApp {
                 if c.host.is_none() {
                     self.home_story(ui, model, id);
                 }
-                if let Some(f) = model.objects.get(&c.family)
+                if let Some(f) = model.objects.get(&c.object)
                     && let Ok(v) = f.values(&c.type_name, &c.params)
                 {
                     let size = |name: &'static str| {
-                        let key = model.language.word(name);
-                        let Some(openarchistudio_core::object::Val::Number(n)) = v.get(key).or_else(|| v.get(name)) else {
+                        let p = crate::objects::dimension_parameter(f, model, name)?;
+                        let openarchistudio_core::object::Val::Number(n) = v.get(&p.name)? else {
                             return None;
                         };
-                        let editable = f
-                            .parameters
-                            .iter()
-                            .any(|p| (p.name == key || p.name == name) && !p.instance && !p.reporting && p.formula.is_none());
+                        let editable = c.host.is_none() && !p.reporting && p.formula.is_none();
                         Some((name, name, *n, editable))
                     };
                     let mut shown = false;
@@ -520,15 +517,24 @@ impl BimApp {
                             self.run("modify", json!({"id":id,"offset":n}));
                         }
                     }
-                    if let (Some(width), Some(depth)) = (size("Width"), size("Depth")) {
-                        let [w, d] = pair(ui, id, Icon::Dimension, [width, depth]);
-                        if let Some(n) = w {
-                            self.resize_in_box("Width", n, 0.);
+                    match (size("Width"), size("Depth")) {
+                        (Some(width), Some(depth)) => {
+                            let [w, d] = pair(ui, id, Icon::Dimension, [width, depth]);
+                            if let Some(n) = w {
+                                self.resize_in_box("Width", n, 0.);
+                            }
+                            if let Some(n) = d {
+                                self.resize_in_box("Depth", n, 0.);
+                            }
+                            shown = true;
                         }
-                        if let Some(n) = d {
-                            self.resize_in_box("Depth", n, 0.);
+                        (Some(field), None) | (None, Some(field)) => {
+                            if let Some(n) = single(ui, id, Icon::Dimension, field) {
+                                self.resize_in_box(field.0, n, 0.);
+                            }
+                            shown = true;
                         }
-                        shown = true;
+                        (None, None) => {}
                     }
                     if !shown && action(ui, Icon::Dimension, 126., msg!("Object Settings"), false) {
                         self.open_element_settings();

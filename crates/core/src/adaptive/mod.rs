@@ -1,4 +1,4 @@
-//! Adaptive family definitions and instance placements. No graph UI: every relationship is explicit data.
+//! Adaptive object definitions and instance placements. No graph UI: every relationship is explicit data.
 //! Frames are right-handed; coordinates are millimetres, rotations degrees. Failed nodes retain valid upstream results.
 mod edit;
 #[cfg(test)]
@@ -66,9 +66,9 @@ pub enum Plane {
     Xz,
     Yz,
 }
-/// Where a point or a line is drawn: one of the family's planes (`Family::planes`, the three datums among them, or a face of one
-/// of its reference lines), or one of a point's three planes (Revit's work plane, its Placement Plane). A family's planes are
-/// the family's, not the definition's, so working out where one is takes them ([`Planes`]).
+/// Where a point or a line is drawn: one of the object's planes (`ObjectDefinition::planes`, the three datums among them, or a face of one
+/// of its reference lines), or one of a point's three planes (Revit's work plane, its Placement Plane). An object's planes are
+/// the object's, not the definition's, so working out where one is takes them ([`Planes`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkPlane {
     Plane(PlaneRef),
@@ -81,8 +81,8 @@ impl Default for WorkPlane {
     }
 }
 impl WorkPlane {
-    /// Its axes, as `evaluation` has the points and `planes` the family's planes, its Z square to it; none for a point that did
-    /// not evaluate, or a plane the family has not.
+    /// Its axes, as `evaluation` has the points and `planes` the object's planes, its Z square to it; none for a point that did
+    /// not evaluate, or a plane the object has not.
     pub fn frame(&self, evaluation: &Evaluation, planes: Planes) -> Option<Frame> {
         match self {
             WorkPlane::Plane(r) => planes.frame(r).ok().map(Frame::from),
@@ -94,7 +94,7 @@ impl WorkPlane {
     }
 }
 impl From<crate::object::Frame> for Frame {
-    /// A family plane's axes as an adaptive frame: the same origin and axes.
+    /// An object plane's axes as an adaptive frame: the same origin and axes.
     fn from(f: crate::object::Frame) -> Frame {
         Frame { origin: f.origin, x: f.x, y: f.y, z: f.z }
     }
@@ -134,10 +134,10 @@ pub enum Measurement {
     NormalizedSegmentLength,
     /// mm in a straight line from the end it is measured from.
     ChordLength,
-    /// Degrees round an arc or a circle; none of this family's lines is one, so it is refused.
+    /// Degrees round an arc or a circle; none of this object's lines is one, so it is refused.
     Angle,
 }
-/// How an adaptive point's axes are taken once the family is placed: Revit's Orients to, as it was measured in Revit 2025
+/// How an adaptive point's axes are taken once the object is placed: Revit's Orients to, as it was measured in Revit 2025
 /// (docs/adaptive-revit-parity.md §1.4). The host is what the point was placed on; with none, the project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -149,7 +149,7 @@ pub enum OrientsTo {
     InstanceZThenHost,
     /// The host's axes at the point.
     Host,
-    /// The host's axes, flipped when the points are placed winding against the family's.
+    /// The host's axes, flipped when the points are placed winding against the object's.
     HostAndLoopSystem,
     /// The project's axes.
     Global,
@@ -160,8 +160,8 @@ pub enum OrientsTo {
 fn host_orients() -> OrientsTo {
     OrientsTo::Host
 }
-/// The datums an adaptive point was drawn on before the family had reference planes, the definition's own then: now the
-/// family's datum planes, whose frames are the ones these had (Ref. Level the family's xy; Center (Front/Back) x along +x,
+/// The datums an adaptive point was drawn on before the object had reference planes, the definition's own then: now the
+/// object's datum planes, whose frames are the ones these had (Ref. Level the object's xy; Center (Front/Back) x along +x,
 /// y up, normal -y; Center (Left/Right) x along +y, y up, normal +x).
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -171,7 +171,7 @@ enum OldDatum {
     LeftRight,
 }
 /// A World point's work plane as a file gives it: a plane (`{"plane": guid}`, `{"line": guid, "face": …}`), or a datum's name
-/// from before the family had planes.
+/// from before the object had planes.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum PlaneIn {
@@ -222,7 +222,7 @@ pub struct PointLook {
     pub number: Show,
     /// Show Reference Planes: Always by default on an adaptive point, Never on a reference point.
     pub planes: Show,
-    /// Visible: whether the point shows when the family is in a project; No by default.
+    /// Visible: whether the point shows when the object is in a project; No by default.
     pub visible: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -240,14 +240,14 @@ pub enum Host {
     World {
         #[serde(default)]
         frame: Frame,
-        /// The family's plane it was drawn on, its Work Plane (none from before work planes): `{"plane": guid}` or
-        /// `{"line": guid, "face": …}`, as a form's `host`. Before the family had reference planes, a point named one of three
-        /// datums of the definition's own, `"datum": "level" | "front_back" | "left_right"`, which reads as the family's datum
+        /// The object's plane it was drawn on, its Work Plane (none from before work planes): `{"plane": guid}` or
+        /// `{"line": guid, "face": …}`, as a form's `host`. Before the object had reference planes, a point named one of three
+        /// datums of the definition's own, `"datum": "level" | "front_back" | "left_right"`, which reads as the object's datum
         /// plane of the same frame (`plane_or_datum`).
         #[serde(default, alias = "datum", deserialize_with = "plane_or_datum", skip_serializing_if = "Option::is_none")]
         plane: Option<PlaneRef>,
     },
-    /// A placement point: clicked `number`th when the family is placed; `frame` is where the family has it.
+    /// A placement point: clicked `number`th when the object is placed; `frame` is where the object has it.
     Adaptive {
         number: u32,
         #[serde(default)]
@@ -255,7 +255,7 @@ pub enum Host {
         #[serde(default = "host_orients")]
         orients: OrientsTo,
     },
-    /// A shape handle point: not clicked when placing, where the family has it in the instance's axes until it is dragged.
+    /// A shape handle point: not clicked when placing, where the object has it in the instance's axes until it is dragged.
     Handle {
         #[serde(default)]
         frame: Frame,
@@ -411,7 +411,7 @@ pub struct Placement {
     /// Persistent source references of a captured context snapshot (not live constraints).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "numbered")]
     pub bindings: BTreeMap<u32, ContextHost>,
-    /// The shape handles dragged in this instance, by the point's id; the others stay where the family has them.
+    /// The shape handles dragged in this instance, by the point's id; the others stay where the object has them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub handles: BTreeMap<String, Frame>,
 }
@@ -617,11 +617,11 @@ pub struct Evaluation {
     pub order: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
     pub placement: Placement,
-    /// The instance's own axes: the rotation that best takes the family's placement points onto the placed ones, and where
-    /// that puts the family's origin. Revit's "instance" in Orients to.
+    /// The instance's own axes: the rotation that best takes the object's placement points onto the placed ones, and where
+    /// that puts the object's origin. Revit's "instance" in Orients to.
     #[serde(default)]
     pub instance: Frame,
-    /// Which way the family's placement points wind and which way the placed ones do (each a Newell normal); none when there
+    /// Which way the object's placement points wind and which way the placed ones do (each a Newell normal); none when there
     /// are fewer than three or they are in a line.
     #[serde(skip)]
     winding: Option<(P3, P3)>,
@@ -713,7 +713,7 @@ fn read3(expr: &[Expr; 3], values: &BTreeMap<String, Val>) -> Result<P3, String>
     Ok([read(&expr[0], values)?, read(&expr[1], values)?, read(&expr[2], values)?])
 }
 impl Definition {
-    /// Each point drawn on one of the family's planes, and that plane: its Work Plane.
+    /// Each point drawn on one of the object's planes, and that plane: its Work Plane.
     pub fn work_plane_refs(&self) -> Vec<(&str, PlaneRef)> {
         self.nodes
             .iter()
@@ -723,11 +723,11 @@ impl Definition {
             })
             .collect()
     }
-    /// The points drawn on the family's plane or reference line `guid`.
+    /// The points drawn on the object's plane or reference line `guid`.
     pub fn drawn_on(&self, guid: crate::ids::Guid) -> Vec<&str> {
         self.work_plane_refs().into_iter().filter(|(_, r)| r.guid() == guid).map(|(id, _)| id).collect()
     }
-    /// Each family plane a point is drawn on, given to `f`, which may name another (a plane given a new GUID).
+    /// Each object plane a point is drawn on, given to `f`, which may name another (a plane given a new GUID).
     pub fn work_planes_mut(&mut self, f: &mut dyn FnMut(&mut PlaneRef)) {
         for n in &mut self.nodes {
             if let Operation::Point { host: Host::World { plane: Some(r), .. }, .. } = &mut n.operation {
@@ -736,8 +736,8 @@ impl Definition {
         }
     }
     /// Each expression of it, given to `f`: a point's offset and rotation, where it is along a line or an edge and on a face,
-    /// an extrusion's distance, and whether an element shows. These are where Associate Family Parameter ties a value to a
-    /// family parameter, by naming it in a formula.
+    /// an extrusion's distance, and whether an element shows. These are where Associate Object Parameter ties a value to a
+    /// object parameter, by naming it in a formula.
     pub fn exprs_mut(&mut self, f: &mut dyn FnMut(&mut Expr)) {
         for n in &mut self.nodes {
             match &mut n.operation {
@@ -778,7 +778,7 @@ impl Definition {
         }
         out
     }
-    /// Family parameter `old` named `new` wherever it names it: its formulas (`renamed` gives a formula's new text) and, when
+    /// Object parameter `old` named `new` wherever it names it: its formulas (`renamed` gives a formula's new text) and, when
     /// `old` is a material parameter (`material`), the forms made of it.
     pub fn rename_parameter(&mut self, old: &str, new: &str, material: bool, renamed: &dyn Fn(&str) -> String) {
         self.exprs_mut(&mut |e| {
@@ -802,7 +802,7 @@ impl Definition {
         }
         out
     }
-    /// The placement points, in number order: where the family has each, and where `placement` puts it.
+    /// The placement points, in number order: where the object has each, and where `placement` puts it.
     fn placed(&self, placement: &Placement) -> Vec<(Frame, Frame)> {
         let mut points: Vec<(u32, Frame)> = self
             .nodes
@@ -817,7 +817,7 @@ impl Definition {
     }
     pub fn check(&self) -> Result<(), String> {
         if self.nodes.len() > MAX_NODES {
-            return Err(format!("Adaptive family exceeds {MAX_NODES} nodes"));
+            return Err(format!("Adaptive object exceeds {MAX_NODES} nodes"));
         }
         self.preview.check()?;
         let mut ids = BTreeSet::new();
@@ -991,23 +991,23 @@ fn warn(report: &mut Evaluation, node: &Node, message: &str) {
         warning: true,
     });
 }
-/// An adaptive point's frame at `at` (where it was placed, with its host's axes), as `orients` takes its axes. `family` is
-/// where the family has it, with its own axes there.
-fn oriented(orients: OrientsTo, family: Frame, at: Frame, report: &Evaluation) -> Result<Frame, String> {
+/// An adaptive point's frame at `at` (where it was placed, with its host's axes), as `orients` takes its axes. `object` is
+/// where the object has it, with its own axes there.
+fn oriented(orients: OrientsTo, object: Frame, at: Frame, report: &Evaluation) -> Result<Frame, String> {
     let i = report.instance;
     let up = [0., 0., 1.];
     let x_of = |z: P3| if norm(frame::project(at.x, z)) < EPS { at.y } else { at.x };
     match orients {
-        OrientsTo::Instance => Ok(Frame { origin: at.origin, x: i.vector(family.x), y: i.vector(family.y), z: i.vector(family.z) }),
+        OrientsTo::Instance => Ok(Frame { origin: at.origin, x: i.vector(object.x), y: i.vector(object.y), z: i.vector(object.z) }),
         OrientsTo::InstanceZThenHost => {
-            let z = i.vector(family.z);
+            let z = i.vector(object.z);
             Frame::from_z(at.origin, z, x_of(z))
         }
         OrientsTo::Host => Ok(at),
         OrientsTo::HostAndLoopSystem => {
             // Flipped (Z reversed, X and Y swapped, still right-handed) when the placed points wind, seen along the host's Z,
-            // the other way from the family's seen along the point's own.
-            let against = report.winding.is_some_and(|(f, p)| dot(f, family.z) * dot(p, at.z) < 0.);
+            // the other way from the object's seen along the point's own.
+            let against = report.winding.is_some_and(|(f, p)| dot(f, object.z) * dot(p, at.z) < 0.);
             Ok(if against { Frame { x: at.y, y: at.x, z: mul(at.z, -1.), ..at } } else { at })
         }
         OrientsTo::Global => Ok(Frame::at(at.origin)),

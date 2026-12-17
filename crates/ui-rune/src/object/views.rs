@@ -1,11 +1,11 @@
 //! The document's plans and elevations (slice 2, egui's `editor/views.rs`, `zoom.rs`): the Ref. Level floor and ceiling plans and the four
-//! elevations of `openarchistudio_core::object::views`, each the project's own drawing of a scratch model the family is placed in. Making one is
+//! elevations of `openarchistudio_core::object::views`, each the project's own drawing of a scratch model the object is placed in. Making one is
 //! a job for a thread (`render.rs`: the scratch model, its staging, the drawing and an elevation's hidden-line picture, on
 //! `worker::Latest`), so the answer (`Made`) comes in a frame or two later, and the last picture stays on screen until it does.
 //!
 //! What this holds is the part of the document's state a view needs and no window does: which view is shown, each view's zoom and pan
-//! (a multiple of the frame that fits the family, and millimetres of the view), the 20 frames Previous Pan/Zoom walks back through, the
-//! frame each view was fitted to (kept while the family changes, so an edit never moves the view under the hand), what the pointer is
+//! (a multiple of the frame that fits the object, and millimetres of the view), the 20 frames Previous Pan/Zoom walks back through, the
+//! frame each view was fitted to (kept while the object changes, so an edit never moves the view under the hand), what the pointer is
 //! over, and the box being dragged.
 
 use std::collections::BTreeMap;
@@ -25,12 +25,12 @@ use crate::worker::Latest;
 
 mod render;
 pub use render::{Made, Request};
-// The {3D} view's staging places the family in a scratch project the same way.
+// The {3D} view's staging places the object in a scratch project the same way.
 pub(super) use render::{at_origin, scratch};
 
 /// The frames Previous Pan/Zoom keeps.
 pub const HISTORY: usize = 20;
-/// The farthest and the closest a view zooms, as multiples of the frame that fits the family (the core's own limits).
+/// The farthest and the closest a view zooms, as multiples of the frame that fits the object (the core's own limits).
 const ZOOM: (f64, f64) = (0.05, 50.0);
 
 /// The name a view goes by on its button, in English.
@@ -77,7 +77,7 @@ pub struct Views {
     pub rubber: Option<Rubber>,
     /// Why the last view could not be made.
     pub error: Option<String>,
-    /// The type previewed; none: the first (slice 5's Family Types picks).
+    /// The type previewed; none: the first (slice 5's Object Types picks).
     pub type_name: Option<String>,
     /// How far the press now dragging has been followed, points: a drag says its travel since the press.
     followed: (f32, f32),
@@ -193,7 +193,7 @@ impl Views {
         }
     }
 
-    /// Zoom to Fit: the view shown fitted afresh to the room the family takes up now.
+    /// Zoom to Fit: the view shown fitted afresh to the room the object takes up now.
     pub fn fit(&mut self) {
         self.remember();
         self.frames.remove(&self.shown);

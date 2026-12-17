@@ -1,4 +1,4 @@
-//! A component's Properties show each parameter group once. The instance parameters of its family a group the element's
+//! A component's Properties show each parameter group once. The instance parameters of its object a group the element's
 //! own fields already head (Other: where it is, its rotation) are listed in that group, not under a second header of the name.
 use super::*;
 use egui::accesskit::Role;

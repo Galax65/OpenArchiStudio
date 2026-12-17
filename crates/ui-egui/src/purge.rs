@@ -26,7 +26,7 @@ pub struct PurgeDialog {
 }
 
 impl BimApp {
-    /// Opens Purge Unused, as Revit's does: types and families checked.
+    /// Opens Purge Unused, as Revit's does: types and objects checked.
     pub(crate) fn open_purge(&mut self) {
         let mut d = PurgeDialog { kinds: [true, true, false, false, false, false], listed: Vec::new(), keep: Vec::new() };
         self.relist_purge(&mut d);

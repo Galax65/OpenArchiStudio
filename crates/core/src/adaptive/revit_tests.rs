@@ -3,7 +3,7 @@
 use super::*;
 use crate::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Expr, PlaneRef, Planes, REF_LEVEL};
 
-/// One of the family's datum planes, as a work plane.
+/// One of the object's datum planes, as a work plane.
 fn datum(guid: crate::ids::Guid) -> WorkPlane {
     WorkPlane::Plane(PlaneRef::Plane(guid))
 }
@@ -19,8 +19,8 @@ fn adaptive(d: &Definition, number: u32) -> &Node {
         .expect("an adaptive point with that number")
 }
 
-/// Four reference points on a 2 m by 1 m rectangle, made adaptive in order: they turn clockwise seen from the family's Z, as the
-/// studio's test family does.
+/// Four reference points on a 2 m by 1 m rectangle, made adaptive in order: they turn clockwise seen from the object's Z, as the
+/// studio's test object does.
 fn panel(orients: OrientsTo) -> Definition {
     let mut d = Definition::default();
     let ids: Vec<String> =
@@ -49,7 +49,7 @@ fn z_of(r: &Evaluation, number: u32, d: &Definition) -> P3 {
     }
 }
 
-/// The same rectangle, tilted 30° about X: placed so it winds as the family does, or the other way round.
+/// The same rectangle, tilted 30° about X: placed so it winds as the object does, or the other way round.
 fn tilted(reversed: bool) -> [P3; 4] {
     let (s, c) = 30f64.to_radians().sin_cos();
     let at = |u: f64, v: f64| [u, v * c, v * s];
@@ -106,7 +106,7 @@ fn the_point_type_is_reference_placement_or_shape_handle_and_a_handle_has_no_num
 }
 
 #[test]
-fn a_shape_handle_stays_where_the_family_has_it_in_the_instances_axes_until_dragged() {
+fn a_shape_handle_stays_where_the_object_has_it_in_the_instances_axes_until_dragged() {
     let mut d = panel(OrientsTo::Instance);
     let handle = d.add_point([1000., 500., 300.]);
     d.set_point_type(&handle, PointType::ShapeHandle).expect("a shape handle");
@@ -122,11 +122,11 @@ fn a_shape_handle_stays_where_the_family_has_it_in_the_instances_axes_until_drag
 }
 
 #[test]
-fn the_instances_axes_take_the_familys_points_onto_the_placed_ones_and_flip_with_the_order() {
+fn the_instances_axes_take_the_objects_points_onto_the_placed_ones_and_flip_with_the_order() {
     let d = panel(OrientsTo::Instance);
     let (s, c) = 30f64.to_radians().sin_cos();
     let r = d.evaluate(&BTreeMap::new(), &placed(tilted(false), |_| Frame::default()));
-    // The tilted rectangle is the family's turned 30° about X: so are the instance's axes.
+    // The tilted rectangle is the object's turned 30° about X: so are the instance's axes.
     assert!(near(r.instance.z, [0., -s, c]), "{:?}", r.instance);
     assert!(near(r.instance.x, [1., 0., 0.]), "{:?}", r.instance);
     let r = d.evaluate(&BTreeMap::new(), &placed(tilted(true), |_| Frame::default()));
@@ -168,7 +168,7 @@ fn orients_to_gives_each_point_its_axes_as_revit_does() {
             assert!(near(p, normals[order[i]]), "{p:?}");
         }
     }
-    // Host and Loop System: the host's normal, flipped for all when the points wind against the family's.
+    // Host and Loop System: the host's normal, flipped for all when the points wind against the object's.
     for (i, p) in z(OrientsTo::HostAndLoopSystem, false).into_iter().enumerate() {
         assert!(near(p, normals[i]), "{p:?}");
     }
@@ -267,7 +267,7 @@ fn frame_of(d: &Definition, id: &str) -> Frame {
 fn a_point_drawn_on_a_work_plane_lies_on_it_hosted_with_the_planes_axes() {
     let mut d = panel(OrientsTo::Instance);
     let r = d.evaluate(&BTreeMap::new(), &d.preview);
-    // Ref. Level, the template's default: on it, the family's own axes.
+    // Ref. Level, the template's default: on it, the object's own axes.
     let on_level = d.add_point_on(&datum(REF_LEVEL), [100., 200., 300.], &r, Planes::default()).expect("placed");
     let f = frame_of(&d, &on_level);
     assert!(near(f.origin, [100., 200., 0.]) && near(f.z, [0., 0., 1.]), "{f:?}");
@@ -315,7 +315,7 @@ fn the_camera_finds_where_a_pixel_lands_on_any_plane() {
     }
 }
 
-/// A camera looking down the family's Y axis, from the front: what a pixel hits on a plane, and how near the eye that is.
+/// A camera looking down the object's Y axis, from the front: what a pixel hits on a plane, and how near the eye that is.
 fn front_view() -> crate::view3d::Camera {
     crate::view3d::Camera { azimuth: -90., elevation: 10., lens: None, target: [1000., 0., 0.], scale: 0.2, width: 800, height: 600 }
 }

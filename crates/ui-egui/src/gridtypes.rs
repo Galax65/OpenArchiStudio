@@ -77,7 +77,7 @@ impl BimApp {
                     tb.group("Marker");
                     let mut symbol = match d.t.symbol {
                         GridSymbol::Bubble => t("Bubble").to_string(),
-                        GridSymbol::AnnotationFamily => t("Annotation").to_string(),
+                        GridSymbol::AnnotationObject => t("Annotation").to_string(),
                         GridSymbol::None => t("None").to_string(),
                     };
                     let symbols = [t("Bubble").to_string(), t("Annotation").to_string(), t("None").to_string()];
@@ -86,7 +86,7 @@ impl BimApp {
                     d.t.symbol = if symbol == t("Bubble") {
                         GridSymbol::Bubble
                     } else if symbol == t("Annotation") {
-                        GridSymbol::AnnotationFamily
+                        GridSymbol::AnnotationObject
                     } else {
                         GridSymbol::None
                     };
@@ -95,7 +95,7 @@ impl BimApp {
                         &model,
                         openarchistudio_i18n::msg!("Heading Object"),
                         openarchistudio_i18n::msg!("Parameter Links"),
-                        &mut d.t.heading.family,
+                        &mut d.t.heading.object,
                         crate::headingui::HeadingKind::Grid,
                         object_symbol,
                     );

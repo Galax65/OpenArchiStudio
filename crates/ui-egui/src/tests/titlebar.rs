@@ -319,12 +319,12 @@ fn save_as_renames_the_file_in_the_title_at_once() {
 }
 
 #[test]
-fn a_family_document_keeps_its_own_title_and_never_the_projects_file() {
+fn an_object_document_keeps_its_own_title_and_never_the_projects_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = own(BOX);
     h.state_mut().session.path = Some(dir.path().join("Sample House.arch"));
-    h.state_mut().edit_family("Table");
-    let family = h.state().object_title().expect("the family document has the window");
-    assert!(!family.contains("Sample House"), "the project's file is no part of a family's title");
-    assert!(asked(&mut h).contains(&ViewportCommand::Title(format!("{family} · OpenArchiStudio"))));
+    h.state_mut().edit_object("Table");
+    let object = h.state().object_title().expect("the object document has the window");
+    assert!(!object.contains("Sample House"), "the project's file is no part of an object's title");
+    assert!(asked(&mut h).contains(&ViewportCommand::Title(format!("{object} · OpenArchiStudio"))));
 }

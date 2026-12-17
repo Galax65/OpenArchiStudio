@@ -1,5 +1,5 @@
 //! The ribbon, the window's one chrome: a row of tabs (Create, Insert, Annotate, View, Manage, Modify, and the contextual one named for what
-//! is selected), and under it the panels of the tab shown, each its buttons over its name. Every tool and dialog of the family editor is a
+//! is selected), and under it the panels of the tab shown, each its buttons over its name. Every tool and dialog of the object editor is a
 //! button here, keyed as the older row's button was; a button of Revit's that OpenArchiStudio has not is drawn greyed and does nothing. A button
 //! says its name and its typed shortcut when it hovers; a run of buttons that are one list in egui (Void Forms, Connector, Symbolic Line,
 //! Paste's Aligned options) is one button that drops a menu of them down, each row keyed as its button was. While a form is sketched the
@@ -15,18 +15,18 @@ use crate::object::DocId;
 use crate::object::ObjectDoc;
 use crate::object::props::num::slug;
 use crate::object::ribbon::{self, Act, Button, Panel, Slot, Tab};
-use crate::ui::object::tools::load_family;
+use crate::ui::object::tools::load_object;
 use crate::ui::object::window::{HEIGHT, button, save};
 
-/// What a press on a button does: Save asks the system's dialog when the document has no file, Load Family always asks it, Copy and Cut
+/// What a press on a button does: Save asks the system's dialog when the document has no file, Load Object always asks it, Copy and Cut
 /// put their text on the system clipboard, which a handler can reach only through the window's `Tx`; the rest is the method of `App`.
 fn press(s: &mut App, tx: &mut Tx, id: DocId, b: &Button) {
     match b.act {
         Act::Save => save(s, tx, id),
-        Act::Tool("load-family") => load_family(tx),
+        Act::Tool("load-object") => load_object(tx),
         Act::Tool("clip-copy" | "clip-cut") => {
             s.object_act(b.act, b.label);
-            if let Some(text) = s.take_family_clip_out() {
+            if let Some(text) = s.take_object_clip_out() {
                 tx.copy(text);
             }
         }
@@ -77,7 +77,7 @@ fn dropdown(doc: &ObjectDoc, list: &'static str, title: &str, items: &[&Button],
         s.object_ribbon_list(list);
     });
     let mut menu =
-        Menu::new(format!("family-list-{list}")).trigger(trigger).open(open).on_close(|s: &mut App| s.object_ribbon_list_close());
+        Menu::new(format!("object-list-{list}")).trigger(trigger).open(open).on_close(|s: &mut App| s.object_ribbon_list_close());
     for b in items {
         let pressed = (*b).clone();
         let mut row = MenuItem::new(t(b.label).to_string()).key(b.key.clone()).disabled(!ribbon::enabled(&b.act, doc)).on_select_tx(
@@ -103,7 +103,7 @@ fn panel_of(doc: &ObjectDoc, panel: &Panel, th: &Theme, kit: &Kit, layer: &mut V
         });
     }
     col()
-        .key(format!("family-ribbon-panel-{}", slug(panel.name)))
+        .key(format!("object-ribbon-panel-{}", slug(panel.name)))
         .gap(2.0)
         .px(6.0)
         .child(buttons)
@@ -112,10 +112,10 @@ fn panel_of(doc: &ObjectDoc, panel: &Panel, th: &Theme, kit: &Kit, layer: &mut V
 
 /// The row of tabs: the six, and the contextual one named `context` when there is one.
 fn tabs(shown: Tab, context: Option<&'static str>, th: &Theme) -> El {
-    let mut tabs = row().key("family-ribbon-tabs").w_full().h(HEIGHT).px(10.0).gap(6.0).center_y().fill(th.card);
+    let mut tabs = row().key("object-ribbon-tabs").w_full().h(HEIGHT).px(10.0).gap(6.0).center_y().fill(th.card);
     for tab in Tab::PLAIN {
         tabs = tabs.child(button(
-            format!("family-ribbon-tab-{}", tab.key()),
+            format!("object-ribbon-tab-{}", tab.key()),
             t(tab.label()).to_string(),
             shown == tab,
             th,
@@ -124,7 +124,7 @@ fn tabs(shown: Tab, context: Option<&'static str>, th: &Theme) -> El {
     }
     if let Some(name) = context {
         tabs = tabs.child(button(
-            format!("family-ribbon-tab-{}", Tab::Context.key()),
+            format!("object-ribbon-tab-{}", Tab::Context.key()),
             t(name).to_string(),
             shown == Tab::Context,
             th,
@@ -140,14 +140,14 @@ pub fn bar(_s: &App, doc: &ObjectDoc, th: &Theme, kit: &Kit, layer: &mut Vec<El>
     let shown = doc.ribbon.shown(context);
     let sketching = doc.sketching();
     let panels = row()
-        .key("family-ribbon-panels")
+        .key("object-ribbon-panels")
         .w_full()
         .px(10.0)
         .pb(6.0)
         .gap(8.0)
         .flex_wrap()
         .children(ribbon::panels(shown, doc).iter().map(|p| panel_of(doc, p, th, kit, layer)));
-    let chrome = col().key("family-ribbon").w_full().fill(th.card);
+    let chrome = col().key("object-ribbon").w_full().fill(th.card);
     if sketching {
         return chrome.child(panels.pt(4.0));
     }

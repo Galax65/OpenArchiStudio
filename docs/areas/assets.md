@@ -13,7 +13,7 @@ the core's commands answer and runs them.
 - an element (`{kind: element, id, category}`): a detail line its style, a filled region its type, a face painted its material;
 - a type (`{kind: type, category, name, what}`): a wall, floor, roof, ceiling or toposolid type's layer, a run type's material,
   a curtain panel's or mullion's material;
-- a family, a material (its picture and its cut and surface fill patterns), a fill type (its patterns), a line style (its
+- an object, a material (its picture and its cut and surface fill patterns), a fill type (its patterns), a line style (its
   line pattern), a grid type (its line pattern), a view template's overrides, a group type's members, a phase override.
 
 `delete_assets {<kind>: [names], …}` takes assets out (the Asset Manager's Delete, on the checked ones or the one picked): refused,

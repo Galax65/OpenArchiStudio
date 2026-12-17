@@ -1,4 +1,4 @@
-//! What has no element of OpenArchiStudio's comes in from IFC as a component of a generic family that remembers the class it came
+//! What has no element of OpenArchiStudio's comes in from IFC as a component of a generic object that remembers the class it came
 //! from, and goes back out as that class: a covering that is no ceiling, a duct fitting, a curtain wall's panel and mullions
 //! (the curtain wall itself left out, its parts in), terrain, and a member of a type its object type names. Written by hand.
 
@@ -130,15 +130,15 @@ fn building() -> String {
     f.finish()
 }
 
-/// Each component's family: what it remembers of IFC, by the component's family and type.
+/// Each component's object: what it remembers of IFC, by the component's object and type.
 fn generics(s: &mut Session) -> BTreeMap<String, Value> {
     let components = run(s, "elements", json!({"category": "component"}));
     let mut out = BTreeMap::new();
     for e in components["elements"].as_array().into_iter().flatten() {
-        let family = e["object"].as_str().unwrap_or_default().to_string();
-        let f = run(s, "object", json!({"name": family}));
+        let object = e["object"].as_str().unwrap_or_default().to_string();
+        let f = run(s, "object", json!({"name": object}));
         assert_eq!(f["object"]["category"], "generic", "{f}");
-        let key = format!("{family}:{}", e["variant"].as_str().unwrap_or_default());
+        let key = format!("{object}:{}", e["variant"].as_str().unwrap_or_default());
         out.entry(key).or_insert_with(|| f["object"]["ifc"].clone());
     }
     out
@@ -229,7 +229,7 @@ fn what_has_no_element_comes_in_as_a_generic_component_of_its_class_and_goes_bac
     assert_eq!(of("IFCDUCTSEGMENT").len(), 1);
     assert_eq!(of("IFCCURTAINWALL").len(), 0, "the curtain wall was left out; its parts are what stand");
 
-    // Open again: the same elements, the same families remembering the same.
+    // Open again: the same elements, the same objects remembering the same.
     let again = run(&mut s, "open", json!({"path": out}));
     let _ = std::fs::remove_file(&out);
     assert_eq!(again["elements"], r["elements"], "{again}");
@@ -273,7 +273,7 @@ fn a_part_of_what_came_in_stays_its_and_an_assembly_with_a_body_of_its_own_comes
 #[test]
 fn a_class_ifc4_lacks_or_a_type_it_doesnt_take_goes_out_as_a_proxy_or_not_defined() {
     let mut s = Session::new();
-    // As a file of IFC4X3, or one a hand wrote, may leave a family: a kerb IFC4 has no class for, a plate of a type it lacks.
+    // As a file of IFC4X3, or one a hand wrote, may leave an object: a kerb IFC4 has no class for, a plate of a type it lacks.
     let form = json!([{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "from": 0, "to": 100}]);
     run(
         &mut s,
@@ -303,7 +303,7 @@ fn a_class_ifc4_lacks_or_a_type_it_doesnt_take_goes_out_as_a_proxy_or_not_define
 }
 
 #[test]
-fn a_family_remembers_only_an_ifc_class_and_types_it_can_write() {
+fn an_object_remembers_only_an_ifc_class_and_types_it_can_write() {
     let mut s = Session::new();
     let form = json!([{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "from": 0, "to": 100}]);
     for (ifc, says) in [
@@ -321,7 +321,7 @@ fn a_family_remembers_only_an_ifc_class_and_types_it_can_write() {
         assert!(e.contains(says), "{ifc}: {e}");
     }
     assert!(s.model.objects.get("P").is_none());
-    // One it can write is kept, saved to a family's file and loaded back.
+    // One it can write is kept, saved to an object's file and loaded back.
     let ifc = json!({"class": "IFCPLATE", "predefined": "SHEET", "object_type": "Steel sheet"});
     run(&mut s, "object", json!({"name": "P", "category": "generic", "types": {"T": {}}, "forms": form, "ifc": ifc}));
     let file = temp("plate.oas");

@@ -1,4 +1,4 @@
-//! The IEC 60617 / AREI symbol set: every family loads through the real command, in each language, and draws where its data says.
+//! The IEC 60617 / AREI symbol set: every object loads through the real command, in each language, and draws where its data says.
 
 use serde_json::{Value, json};
 
@@ -7,20 +7,20 @@ use crate::engine::Session;
 use crate::geom::P2;
 use crate::object::{MAX_PROFILE, MAX_SYMBOLS};
 
-const EXPECTED_FAMILIES: usize = 54;
+const EXPECTED_OBJECTS: usize = 54;
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
 fn names(n: Names) -> Vec<String> {
-    families("iec60617", n).into_iter().map(|(name, _)| name).collect()
+    objects("iec60617", n).into_iter().map(|(name, _)| name).collect()
 }
 
 #[test]
-fn the_set_has_fifty_four_families_with_3d_forms_where_modeled() {
-    let all = families("iec60617", Names::English);
-    assert_eq!(all.len(), EXPECTED_FAMILIES);
+fn the_set_has_fifty_four_objects_with_3d_forms_where_modeled() {
+    let all = objects("iec60617", Names::English);
+    assert_eq!(all.len(), EXPECTED_OBJECTS);
     let modeled = ["Socket (IEC 60617)", "Dishwasher", "Washing machine", "Tumble dryer", "Refrigerator", "Freezer"];
     for (name, f) in &all {
         if modeled.contains(&name.as_str()) {
@@ -34,12 +34,12 @@ fn the_set_has_fifty_four_families_with_3d_forms_where_modeled() {
         assert!(f.parameters.iter().any(|p| p.name == "Circuit" && p.instance), "{name}: Circuit instance parameter");
         assert!(f.parameters.iter().any(|p| p.name == "Label Position" && p.instance), "{name}: Label Position parameter");
     }
-    assert_eq!(families("arei", Names::English).len(), EXPECTED_FAMILIES, "arei alias");
-    assert!(families("nothing", Names::English).is_empty());
+    assert_eq!(objects("arei", Names::English).len(), EXPECTED_OBJECTS, "arei alias");
+    assert!(objects("nothing", Names::English).is_empty());
 }
 
 #[test]
-fn every_family_loads_through_the_family_command_and_the_model_still_checks() {
+fn every_object_loads_through_the_object_command_and_the_model_still_checks() {
     for n in [Names::English, Names::Dutch, Names::French] {
         let mut s = Session::new();
         let before = s.model.objects.len();
@@ -48,12 +48,12 @@ fn every_family_loads_through_the_family_command_and_the_model_still_checks() {
             "symbol_set",
             json!({"set": "iec60617", "names": match n { Names::English => "en", Names::Dutch => "nl", Names::French => "fr" }}),
         );
-        assert_eq!(r["loaded"].as_array().map(Vec::len), Some(EXPECTED_FAMILIES), "{n:?}");
-        assert_eq!(s.model.objects.len(), before + EXPECTED_FAMILIES, "{n:?}");
+        assert_eq!(r["loaded"].as_array().map(Vec::len), Some(EXPECTED_OBJECTS), "{n:?}");
+        assert_eq!(s.model.objects.len(), before + EXPECTED_OBJECTS, "{n:?}");
         assert_eq!(s.model.check(), Ok(()), "{n:?}");
         // The same through the plain `object` command, one at a time, as a user's file would load.
         let mut t = Session::new();
-        for (name, f) in families("iec60617", n) {
+        for (name, f) in objects("iec60617", n) {
             let mut v = serde_json::to_value(&f).unwrap();
             v["name"] = json!(name);
             run(&mut t, "object", v);
@@ -63,17 +63,17 @@ fn every_family_loads_through_the_family_command_and_the_model_still_checks() {
 }
 
 #[test]
-fn names_exist_in_each_language_and_are_unique_in_it_and_against_the_starter_families() {
+fn names_exist_in_each_language_and_are_unique_in_it_and_against_the_starter_objects() {
     use crate::language::Language;
     for n in [Names::English, Names::Dutch, Names::French] {
         let list = names(n);
         let unique: std::collections::BTreeSet<&String> = list.iter().collect();
-        assert_eq!(unique.len(), EXPECTED_FAMILIES, "{n:?}");
+        assert_eq!(unique.len(), EXPECTED_OBJECTS, "{n:?}");
         assert!(list.iter().all(|x| !x.trim().is_empty()), "{n:?}");
     }
     assert_ne!(names(Names::English), names(Names::Dutch));
     assert_ne!(names(Names::English), names(Names::French));
-    // None collides with a family a new project has, so loading never skips one.
+    // None collides with an object a new project has, so loading never skips one.
     for language in Language::ALL {
         let m = crate::model::Model::new_in("x", language);
         for n in [Names::English, Names::of(language)] {
@@ -85,7 +85,7 @@ fn names_exist_in_each_language_and_are_unique_in_it_and_against_the_starter_fam
 }
 
 #[test]
-fn loading_twice_changes_nothing_and_never_overwrites_an_edited_family() {
+fn loading_twice_changes_nothing_and_never_overwrites_an_edited_object() {
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
     let once = serde_json::to_string(&s.model.objects).unwrap();
@@ -93,7 +93,7 @@ fn loading_twice_changes_nothing_and_never_overwrites_an_edited_family() {
     let edited = serde_json::to_string(&s.model.objects).unwrap();
     let r = run(&mut s, "symbol_set", json!({"set": "iec60617"}));
     assert_eq!(r["loaded"], json!([]));
-    assert_eq!(r["kept"].as_array().map(Vec::len), Some(EXPECTED_FAMILIES));
+    assert_eq!(r["kept"].as_array().map(Vec::len), Some(EXPECTED_OBJECTS));
     assert_eq!(serde_json::to_string(&s.model.objects).unwrap(), edited);
     assert_ne!(once, edited);
     let mut t = Session::new();
@@ -145,7 +145,7 @@ fn bad_asks_are_refused_saying_what_to_ask() {
 
 #[test]
 fn the_categories_follow_the_kind_of_device() {
-    let all: std::collections::BTreeMap<String, ObjectDefinition> = families("iec60617", Names::English).into_iter().collect();
+    let all: std::collections::BTreeMap<String, ObjectDefinition> = objects("iec60617", Names::English).into_iter().collect();
     let cat = |n: &str| all[n].category;
     assert_eq!(cat("Switch (IEC 60617)"), Category::Switch);
     assert_eq!(cat("Push button"), Category::Switch);
@@ -171,8 +171,8 @@ fn ink(s: &Session, id: u64) -> (Vec<Vec<P2>>, Vec<Vec<P2>>) {
     (lines, fills)
 }
 
-fn place(s: &mut Session, family: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"object": family, "at": at}))["id"].as_u64().unwrap()
+fn place(s: &mut Session, object: &str, at: [f64; 2]) -> u64 {
+    run(s, "component", json!({"object": object, "at": at}))["id"].as_u64().unwrap()
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn a_circuit_breaker_draws_its_blades_dot_and_label() {
 fn every_symbol_leaves_ink_on_the_plan_inside_a_metre_of_its_origin() {
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "arei"}));
-    for (name, _) in families("arei", Names::English) {
+    for (name, _) in objects("arei", Names::English) {
         let id = place(&mut s, &name, [1000.0, 1000.0]);
         let (lines, fills) = ink(&s, id);
         let pts: Vec<&P2> = lines.iter().chain(fills.iter()).flatten().collect();
@@ -235,7 +235,7 @@ fn loading_the_set_adds_no_warnings() {
     let mut s = Session::new();
     let before = run(&mut s, "inspect", json!({}))["warnings"].clone();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    for (name, _) in families("iec60617", Names::English) {
+    for (name, _) in objects("iec60617", Names::English) {
         place(&mut s, &name, [1000.0, 1000.0]);
     }
     assert_eq!(s.model.objects["Dishwasher"].default_elevation, 20.0);
@@ -287,16 +287,16 @@ fn switch_types_toggle_poles_and_options_and_circuit_parameter_draws_a_label() {
 fn the_old_name_arei_still_loads_the_same_set() {
     let mut s = Session::new();
     let r = run(&mut s, "symbol_set", json!({"set": "arei"}));
-    assert_eq!(r["loaded"].as_array().map(Vec::len), Some(EXPECTED_FAMILIES));
+    assert_eq!(r["loaded"].as_array().map(Vec::len), Some(EXPECTED_OBJECTS));
     assert!(s.model.objects.contains_key("Switch (IEC 60617)"));
     let r = run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    assert_eq!(r["loaded"], json!([]), "the same families under either name");
+    assert_eq!(r["loaded"], json!([]), "the same objects under either name");
     assert_eq!(SETS, ["iec60617"]);
 }
 
 #[test]
 fn appliances_have_a_form_and_a_power_connector_and_switches_a_second_circuit_label() {
-    let all: std::collections::BTreeMap<String, ObjectDefinition> = families("iec60617", Names::English).into_iter().collect();
+    let all: std::collections::BTreeMap<String, ObjectDefinition> = objects("iec60617", Names::English).into_iter().collect();
     for name in ["Dishwasher", "Washing machine", "Tumble dryer", "Refrigerator", "Freezer"] {
         assert!(!all[name].forms.is_empty(), "{name}");
         assert!(!all[name].connectors.is_empty(), "{name}: a power connector");
@@ -412,7 +412,7 @@ fn a_moved_symbol_is_picked_and_snapped_to_where_it_is_drawn_and_the_component_s
 }
 
 #[test]
-fn a_family_without_the_offset_draws_its_symbol_where_it_did() {
+fn an_object_without_the_offset_draws_its_symbol_where_it_did() {
     let mut s = Session::new();
     run(
         &mut s,
@@ -423,7 +423,7 @@ fn a_family_without_the_offset_draws_its_symbol_where_it_did() {
     let Some(crate::model::Element::Component(c)) = s.model.elements.get(id).cloned() else { panic!() };
     let marks: Vec<_> = s.model.component_marks(&c).into_iter().map(|(m, _)| m).collect();
     assert_eq!(marks, [crate::object::Mark::Line(vec![P2(1000.0, 1000.0), P2(1000.0, 1100.0)])]);
-    // A value by the name means nothing to a family that has no such parameter: it is refused, as any other unknown one.
+    // A value by the name means nothing to an object that has no such parameter: it is refused, as any other unknown one.
     assert!(s.execute("modify", &json!({"id": id, "params": {"Symbol Offset X": 500}})).is_err());
 }
 

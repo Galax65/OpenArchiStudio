@@ -1,7 +1,7 @@
-//! T28: Temporary Hide/Isolate in the family document's view, as the project's view has it: Hide Element (HH), Hide Category
-//! (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), in the 3D preview of a family that isn't adaptive and in an
-//! adaptive family's modelling view. The view's own for now: not saved, no step of the history, no unsaved change, gone when the
-//! family closes; the view wears the project's cyan frame while it hides anything, beside Preview Visibility's orange one.
+//! T28: Temporary Hide/Isolate in the object document's view, as the project's view has it: Hide Element (HH), Hide Category
+//! (HC), Isolate Element (HI), Isolate Category (IC) and Reset (HR), in the 3D preview of an object that isn't adaptive and in an
+//! adaptive object's modelling view. The view's own for now: not saved, no step of the history, no unsaved change, gone when the
+//! object closes; the view wears the project's cyan frame while it hides anything, beside Preview Visibility's orange one.
 use super::preview_visibility::{Pictures, differ, outlines, preview, toggle};
 use super::*;
 use egui::{Color32, Shape};
@@ -25,12 +25,12 @@ fn cabinet() -> (Harness<'static, BimApp>, Pictures) {
     (h, pictures)
 }
 
-/// Whether the family document's view hides anything for now.
+/// Whether the object document's view hides anything for now.
 fn hiding(h: &Harness<BimApp>) -> bool {
-    h.state().active_family().is_some_and(|ed| ed.temporary().hides())
+    h.state().active_object().is_some_and(|ed| ed.temporary().hides())
 }
 
-/// Form `n` (from 1) of a family that isn't adaptive selected from the Project Browser's Forms list, as a user picks it.
+/// Form `n` (from 1) of an object that isn't adaptive selected from the Project Browser's Forms list, as a user picks it.
 fn select_form(h: &mut Harness<BimApp>, n: usize) {
     press(h, &format!("{n}. Extrusion"));
 }
@@ -56,7 +56,7 @@ fn hide_and_isolate_element_and_category_change_what_the_preview_draws_and_reset
     assert!(first.iter().all(|&i| first_hidden.pixels[i] == ground), "where it was is the ground");
     assert!(!bare(&first_hidden, ground), "the second form stays");
     // The form selected was let go; it is still in the Forms list.
-    assert!(h.state().active_family().unwrap().selected_form().is_none());
+    assert!(h.state().active_object().unwrap().selected_form().is_none());
     assert!(h.query_all_by_label("1. Extrusion").count() > 0);
     // HR: as it was.
     shortcut(&mut h, "HR");
@@ -89,7 +89,7 @@ fn the_view_control_bar_has_the_projects_temporary_hide_menu() {
         assert!(is_disabled(&h, Role::Button, item), "{item}");
     }
     assert!(is_disabled(&h, Role::Button, "Reset Temporary Hide/Isolate (HR)"));
-    assert!(is_disabled(&h, Role::Button, "Apply Hide/Isolate to View"), "a family's views keep nothing hidden for good yet");
+    assert!(is_disabled(&h, Role::Button, "Apply Hide/Isolate to View"), "an object's views keep nothing hidden for good yet");
     key(&mut h, Key::Escape);
     // A shortcut with nothing selected says why, and hides nothing.
     shortcut(&mut h, "HH");
@@ -106,7 +106,7 @@ fn the_view_control_bar_has_the_projects_temporary_hide_menu() {
     assert_eq!(differ(&preview(&h, &pictures), &shown), Vec::<usize>::new());
 }
 
-/// A door family new in the document: three forms standing in the preview's wall.
+/// A door object new in the document: three forms standing in the preview's wall.
 fn door() -> (Harness<'static, BimApp>, Pictures) {
     let pictures = Pictures::default();
     let mut h = Harness::builder()
@@ -115,7 +115,7 @@ fn door() -> (Harness<'static, BimApp>, Pictures) {
         .renderer(pictures.clone())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(Session::new()));
     h.run();
-    h.state_mut().new_family(Category::Door);
+    h.state_mut().new_object(Category::Door);
     h.run();
     (h, pictures)
 }
@@ -152,27 +152,27 @@ fn a_door_s_wall_is_a_category_of_its_own_isolate_category_hides_it_and_hide_cat
 }
 
 #[test]
-fn temporary_hide_is_not_saved_no_step_and_no_unsaved_change_and_goes_with_the_family() {
+fn temporary_hide_is_not_saved_no_step_and_no_unsaved_change_and_goes_with_the_object() {
     let (mut h, pictures) = cabinet();
     let shown = preview(&h, &pictures);
     select_form(&mut h, 1);
     shortcut(&mut h, "HH");
     assert!(hiding(&h));
-    let ed = h.state().active_family().unwrap();
-    assert!(!ed.unsaved(), "hiding is no change to the family");
-    assert_eq!(ed.draft_family().unwrap().forms.iter().filter(|f| f.visible.is_some()).count(), 1, "the draft is as it was");
+    let ed = h.state().active_object().unwrap();
+    assert!(!ed.unsaved(), "hiding is no change to the object");
+    assert_eq!(ed.draft_object().unwrap().forms.iter().filter(|f| f.visible.is_some()).count(), 1, "the draft is as it was");
     // Undo: nothing to undo, so the form stays hidden.
     press(&mut h, "Undo");
     assert!(hiding(&h), "hiding is no step of the history");
     assert_ne!(differ(&preview(&h, &pictures), &shown), Vec::<usize>::new());
-    // Loaded into the project, the project's family has both forms, neither hidden.
+    // Loaded into the project, the project's object has both forms, neither hidden.
     press(&mut h, "Load into Project");
     let f = &h.state().session.model.objects["Cabinet"];
     assert_eq!(f.forms.len(), 2);
     assert!(f.forms[0].visible.is_none());
     // Closed and opened again: nothing hidden.
     press(&mut h, "Close Object");
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     assert!(!hiding(&h));
     assert_eq!(differ(&preview(&h, &pictures), &shown), Vec::<usize>::new());
@@ -198,7 +198,7 @@ fn the_view_wears_the_projects_cyan_frame_and_note_beside_preview_visibilitys_or
 
 const CORNERS: [[f64; 3]; 4] = [[0., 0., 0.], [2000., 0., 0.], [2000., 1500., 0.], [0., 1500., 0.]];
 
-/// An adaptive family of four reference points, a closed profile through them and a solid form of it, open in its document;
+/// An adaptive object of four reference points, a closed profile through them and a solid form of it, open in its document;
 /// the points' ids and the form's.
 pub(super) fn adaptive() -> (Harness<'static, BimApp>, Vec<String>, String) {
     let mut d = Definition::default();
@@ -212,8 +212,8 @@ pub(super) fn adaptive() -> (Harness<'static, BimApp>, Vec<String>, String) {
     let form = d.create_form(&[profile], 1000., false).unwrap();
     let mut h = app("");
     h.set_size(vec2(1800., 1000.));
-    h.state_mut().new_family(Category::Generic);
-    if let Some(ed) = h.state_mut().active_family_mut() {
+    h.state_mut().new_object(Category::Generic);
+    if let Some(ed) = h.state_mut().active_object_mut() {
         ed.adaptive = Some(d);
     }
     h.run();
@@ -223,7 +223,7 @@ pub(super) fn adaptive() -> (Harness<'static, BimApp>, Vec<String>, String) {
 
 /// A click in the modelling view at model point `p`.
 fn click_model(h: &mut Harness<BimApp>, p: [f64; 3]) {
-    let pos = h.state().active_family().map(|e| e.modeller.screen(p)).unwrap();
+    let pos = h.state().active_object().map(|e| e.modeller.screen(p)).unwrap();
     h.hover_at(pos);
     h.run();
     for pressed in [true, false] {
@@ -233,14 +233,14 @@ fn click_model(h: &mut Harness<BimApp>, p: [f64; 3]) {
 }
 
 fn select(h: &mut Harness<BimApp>, ids: &[&String]) {
-    if let Some(ed) = h.state_mut().active_family_mut() {
+    if let Some(ed) = h.state_mut().active_object_mut() {
         ed.modeller.selection = ids.iter().map(|s| s.to_string()).collect();
     }
     h.run();
 }
 
 fn selection(h: &Harness<BimApp>) -> Vec<String> {
-    h.state().active_family().unwrap().modeller.selection.clone()
+    h.state().active_object().unwrap().modeller.selection.clone()
 }
 
 /// What the modelling view drew: the forms' triangles, the reference points (filled dots 3.5 across), and whether the datums are.
@@ -302,8 +302,8 @@ fn hide_and_isolate_in_the_adaptive_view_leave_out_points_forms_and_datums_and_h
     shortcut(&mut h, "IC");
     assert_eq!(drawn(&h), (0, 4, false));
     assert!(framed_in(&h, CYAN), "the adaptive view wears the frame too");
-    // No change to the family, no step.
-    assert!(!h.state().active_family().unwrap().unsaved());
+    // No change to the object, no step.
+    assert!(!h.state().active_object().unwrap().unsaved());
     press(&mut h, "Undo");
     assert!(hiding(&h));
     shortcut(&mut h, "HR");

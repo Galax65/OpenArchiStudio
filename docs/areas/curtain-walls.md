@@ -6,7 +6,7 @@ filters treat it as any wall. Its panels and mullions are worked out from that p
 
 ## Types
 
-Panels and mullions are system families: `Types::curtain_panel` (the Generic Panel family: `Glazed` and `Spandrel` to start with;
+Panels and mullions are system objects: `Types::curtain_panel` (the Generic Panel object: `Glazed` and `Spandrel` to start with;
 thickness, material, offset) and `Types::mullion` (Rectangular Mullion, whose starter `50 x 150` stands 50 mm toward the exterior: width, depth, `offset_x`, `offset_y`, material, both offsets
 from its centre). `MullionProfile` holds the section, so a drawn profile can be another kind. They are library entries
 (`Kind::Type("curtainpanel")`, `Kind::Type("mullion")`), and a pattern's names of them are `CurtainLayout::names_mut`. `type` makes and
@@ -46,7 +46,7 @@ which is its name as the wall changes; a part's `Address` is made of those. `lay
 file shows them. Each piece (see What's drawn and what's picked) is one `Solid::Box` round its own centre (`view3d::curtain_solids`), which sections and elevations read.
 
 On the graphics card, a box of one size in one material is one shape, shared by every wall whichever way it runs, and each part a copy
-of it (`view3d::curtain_copies`, `ShapeKey::Part`), as a component is of its family's shape: a wall of 20,000 parts holds 396 vertices
+of it (`view3d::curtain_copies`, `ShapeKey::Part`), as a component is of its object's shape: a wall of 20,000 parts holds 396 vertices
 of shapes, and each copy keeps only its place and its faces' plane numbers. A box round its centre is what makes a copy's triangles its
 shape's placed to the last bit, which `placements` and `Scene::update` hold it to. An element may be many copies, so both walk a wall's
 parts by where each starts among its triangles. A mitred bar, or a part painted or overridden unlike its shape's first, is drawn from
@@ -126,7 +126,7 @@ step (`curtain_part {parts: […]}`).
 
 ## Corner mullions
 
-The Corner Mullion family (`Types::corner_mullion`, `Kind::Type("cornermullion")`) holds a `MullionType` as the plain family does, plus a
+The Corner Mullion object (`Types::corner_mullion`, `Kind::Type("cornermullion")`) holds a `MullionType` as the plain object does, plus a
 `rotation`, which only it may have: `50 x 150 45°` and `150 x 150` to start with. `CurtainLayout.corner` names the type a wall of that
 pattern takes; a project of a file format before 21 gets the starter types, and its patterns name none until told to. `type {curtain: {corner}}`
 fills in the project's first when it isn't given, and null means none.
@@ -212,7 +212,7 @@ be seen. Under the cursor, what Tab would go to next is marked in the darker blu
   sheet of the canvas's own ground with a short hint in it. Click a
   panel or a mullion, Shift to add to the selection, and pick its type, none or how it joins. Each piece is a widget named as tests
   and screen readers find it: `Panel B1`, `Vertical B1`, `Horizontal B1`.
-- **Project Browser:** Families > Curtain Panels > Generic Panel and Mullions > Rectangular Mullion; a type's right-click has Edit Type.
+- **Project Browser:** Objects > Curtain Panels > Generic Panel and Mullions > Rectangular Mullion; a type's right-click has Edit Type.
 - **Shortcuts:** CG and AS start Add Vertical Grid and Add/Remove Segments on the curtain wall alone selected, and PW puts a wall in
   place of the panel Tab picked. They are the aliases of `curtain_grid`, `curtain_segment` and `curtain_panel_wall`.
 - **The message:** `BimApp::curtain_message` looks for walls newly malformed whenever the model changes, so it comes when a change is

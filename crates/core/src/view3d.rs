@@ -870,7 +870,7 @@ impl Solid {
                 }
             }
             // Each surface, and each flat face, keyed by its first triangle's place in `out`, which no other form's shares.
-            // ponytail: worked out again for each component of a family; keep it per form if many big meshes slow a scene.
+            // ponytail: worked out again for each component of an object; keep it per form if many big meshes slow a scene.
             Solid::Mesh { owner, color, tex, tris, caps, round, shared, vis, part, .. } => {
                 // A shared surface's key is past any triangle's place, so no other surface's is the same.
                 let first = if *shared { usize::MAX - *caps } else { out.len() };
@@ -1240,7 +1240,7 @@ fn solids_by_batch(
     use rayon::prelude::*;
     for batch in elements.chunks(SOLID_BATCH) {
         // Collect indexed chunks before flattening: triangle order, depth ties and
-        // picking are identical to the serial path. Each job owns its family cache.
+        // picking are identical to the serial path. Each job owns its object cache.
         let parts = pool
             .install(|| batch.par_chunks(128).map(|chunk| (!cancelled()).then(|| solids_in(m, chunk, Some(&index)))).collect::<Vec<_>>());
         put(parts.into_iter().collect::<Option<Vec<_>>>()?.into_iter().flatten().collect());
@@ -1494,7 +1494,7 @@ pub(crate) fn lazy_points(m: &Model, id: Id, e: &Element, components: &mut crate
     }
 }
 
-/// Wall `id`'s solids: its prisms, round the rectangles of its doors and windows; where the family of one cuts it with voids
+/// Wall `id`'s solids: its prisms, round the rectangles of its doors and windows; where the object of one cuts it with voids
 /// of its own ([`walls::host_voids_in`]), or a component on one of its faces does ([`Model::hosted_voids`]), each prism they
 /// reach as triangles less them, a mesh a section cuts in its own shape. Should cutting fail (too many faces), every opening
 /// cuts its rectangle.
@@ -1609,7 +1609,7 @@ fn framed(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
                     }
                 }
             }
-            // Cut by a family's voids: the band's part of it, as a mesh's layers are found ([`layered_with`]).
+            // Cut by an object's voids: the band's part of it, as a mesh's layers are found ([`layered_with`]).
             Solid::Mesh { owner, color, tex, tris, caps, round, shared, cut, part, .. } => {
                 let (lo3, hi3) = tri_box(&tris);
                 let s = [lo3, hi3, [lo3[0], hi3[1], 0.0], [hi3[0], lo3[1], 0.0]].map(|p| axis.project(P2(p[0], p[1])).0);
@@ -2155,7 +2155,7 @@ fn solids_in(m: &Model, elements: &[(Id, &Element)], index: Option<&walls::Index
     solids_in_with(m, elements, index, &mut crate::component_geometry::Components::new(m))
 }
 
-/// [`solids_in`], its families' geometry from `components`.
+/// [`solids_in`], its objects' geometry from `components`.
 fn solids_in_with(
     m: &Model,
     elements: &[(Id, &Element)],
@@ -2306,7 +2306,7 @@ fn solids_in_with(
             Element::Mass(ms) => out.push(slab(id, MASS, &ms.footprint(), m.span(ms.level, ms.base_offset, ms.top_level, ms.height))),
             // Each form in its material's colour; a curved one's facets one surface, as a curved wall's are.
             Element::Component(c) => {
-                let cut = m.objects.get(&c.family).is_some_and(crate::object::ObjectDefinition::cuts_in_views);
+                let cut = m.objects.get(&c.object).is_some_and(crate::object::ObjectDefinition::cuts_in_views);
                 let x = m.component_placement(c).axes[0];
                 for piece in components.solids(c) {
                     let color = m.materials.get(&piece.material).map_or(COMPONENT, |x| Rgb(x.color[0], x.color[1], x.color[2]));
@@ -2503,12 +2503,12 @@ fn solids_in_with(
                     });
                 }
             }
-            // Of a family: each form in its material's colour, cut where a section's line passes through it. Else a door's leaf or a window's glass: a 50 mm panel in the middle of the wall, square to it.
+            // Of an object: each form in its material's colour, cut where a section's line passes through it. Else a door's leaf or a window's glass: a 50 mm panel in the middle of the wall, square to it.
             Element::Door(o) | Element::Window(o) => {
                 let pieces = m.opening_pieces(e);
-                if o.family.is_some() || !pieces.is_empty() {
+                if o.object.is_some() || !pieces.is_empty() {
                     let fallback = if matches!(e, Element::Door(_)) { DOOR } else { GLASS };
-                    let cut = o.family.as_ref().and_then(|f| m.objects.get(f)).is_none_or(crate::object::ObjectDefinition::cuts_in_views);
+                    let cut = o.object.as_ref().and_then(|f| m.objects.get(f)).is_none_or(crate::object::ObjectDefinition::cuts_in_views);
                     let x = m.opening_frame(o).map_or(P2(1.0, 0.0), |(_, u, _)| u);
                     for piece in pieces {
                         let color = m.materials.get(&piece.material).map_or(fallback, |x| Rgb(x.color[0], x.color[1], x.color[2]));
@@ -3077,7 +3077,7 @@ pub const BYTES_PER_TRIANGLE: u64 = 500;
 /// and the card draws it from its shape.
 pub const BYTES_PER_COPIED_TRIANGLE: u64 = 120;
 
-/// About how many triangles an element of each kind makes: a component (a family's copy) 114 and a run 96 on the tower, a
+/// About how many triangles an element of each kind makes: a component (an object's copy) 114 and a run 96 on the tower, a
 /// wall 161 (a framed one its members' too), the rest a dozen.
 fn triangles_of(m: &Model, e: &Element) -> u64 {
     match e {
@@ -3098,7 +3098,7 @@ pub fn estimate(m: &Model) -> u64 {
     // What a component or a run is a copy of, as near as its element says.
     fn kind(e: &Element) -> Option<(&str, &str)> {
         match e {
-            Element::Component(c) => Some((c.family.as_str(), c.type_name.as_str())),
+            Element::Component(c) => Some((c.object.as_str(), c.type_name.as_str())),
             e => e.run().map(|r| ("", r.type_name.as_str())),
         }
     }
@@ -3309,7 +3309,7 @@ pub struct Scene {
     /// The components whose triangles are a shape of [`Scene::shapes`] placed, exactly: where in `tris` the copy starts, and
     /// how it is placed. A card draws each shape once and places it for each copy.
     placements: Vec<(usize, crate::component_geometry::ComponentInstance)>,
-    /// Each component shape's triangles in its family's own axes, in the order a copy's are in `tris`.
+    /// Each component shape's triangles in its object's own axes, in the order a copy's are in `tris`.
     shapes: Vec<Vec<[P3; 3]>>,
     /// What each shape is the shape of, so a copy an edit makes finds its own.
     shape_keys: HashMap<ShapeKey, usize>,
@@ -3327,7 +3327,7 @@ struct Span {
     bounds: [P3; 2],
 }
 
-/// What a shape of a scene is the shape of: a family's type, mirrored or not, with the values its family evaluates; or the
+/// What a shape of a scene is the shape of: an object's variant, mirrored or not, with the values its object evaluates; or the
 /// tube the round runs of a material are.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ShapeKey {
@@ -3701,7 +3701,7 @@ pub struct Face {
 
 /// Where a level's name goes in a 3D view: a vertical plane, unseen, past the right end of its
 /// plane's far edges and in line with the one that ends there, lettered with the name. It is where an
-/// elevation marker (an annotation family, later) will stand.
+/// elevation marker (an annotation object, later) will stand.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelHead {
     pub level: Id,
@@ -8140,7 +8140,7 @@ mod tests {
     }
 
     #[test]
-    fn a_family_door_and_window_show_their_forms_in_the_wall_and_mirror_with_their_flips() {
+    fn an_object_door_and_window_show_their_forms_in_the_wall_and_mirror_with_their_flips() {
         let mut s = house();
         s.script(
             r#"delete {"ids": [100006, 100007]}

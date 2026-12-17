@@ -89,7 +89,7 @@ fn build(plate: Plate, storeys: u32, drawings: Drawings) -> Result<Model, String
     plate.check()?;
     let mut s = Session::new();
     run(&mut s, "new", json!({"name": "Reference Tower"}))?;
-    families(&mut s)?;
+    objects(&mut s)?;
     structure(&mut s, plate)?;
     facade(&mut s, plate)?;
     partitions(&mut s, plate)?;
@@ -169,8 +169,8 @@ fn line(a: [i64; 2], b: [i64; 2], step: i64) -> Vec<[i64; 2]> {
     (0..=n).map(|k| [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]).collect()
 }
 
-/// The tower's own families, simple original shapes: what the starter library has no family for.
-fn families(s: &mut Session) -> Result<(), String> {
+/// The tower's own objects, simple original shapes: what the starter library has no object for.
+fn objects(s: &mut Session) -> Result<(), String> {
     let block = |x: i64, y: i64, h: i64| json!({"profile": rect(-x / 2, -y / 2, x / 2, y / 2), "from": 0, "to": h});
     for (name, form) in [
         ("Sprinkler", json!({"circle": {"centre": [0, 0], "radius": 30}, "from": 0, "to": 80})),
@@ -272,7 +272,7 @@ fn partitions(s: &mut Session, plate: Plate) -> Result<(), String> {
 enum Item {
     Room(&'static str, i64, i64),
     Ceiling(i64, i64),
-    /// A family at a point, turned degrees, `offset` mm up.
+    /// An object at a point, turned degrees, `offset` mm up.
     Component(&'static str, i64, i64, f64, i64),
     /// A pipe from one point to another, `offset` mm up.
     Pipe(i64, i64, i64, i64, i64),
@@ -299,10 +299,10 @@ impl Row {
             ids.extend(match *item {
                 Item::Room(name, u, v) => make(s, "room", json!({"point": self.at(u, v), "name": name}))?,
                 Item::Ceiling(u, v) => make(s, "ceiling", json!({"point": self.at(u, v), "offset": CEILING}))?,
-                Item::Component(family, u, v, angle, offset) => make(
+                Item::Component(object, u, v, angle, offset) => make(
                     s,
                     "component",
-                    json!({"object": family, "at": self.at(u, v), "angle": (angle + self.turn) % 360.0, "offset": offset}),
+                    json!({"object": object, "at": self.at(u, v), "angle": (angle + self.turn) % 360.0, "offset": offset}),
                 )?,
                 Item::Pipe(u0, v0, u1, v1, offset) => {
                     make(s, "pipe", json!({"points": [self.at(u0, v0), self.at(u1, v1)], "offset": offset}))?
@@ -432,7 +432,7 @@ fn core(s: &mut Session, plate: Plate) -> Result<(), String> {
 /// What runs above the ceilings over the whole plate.
 fn services(s: &mut Session, plate: Plate) -> Result<(), String> {
     let (w, d) = (plate.width, plate.depth);
-    let component = |family: &str, at: [i64; 2], offset: i64| json!({"object": family, "at": at, "offset": offset});
+    let component = |object: &str, at: [i64; 2], offset: i64| json!({"object": object, "at": at, "offset": offset});
     // Luminaires on a 2.4 m grid, each with its junction box; a conduit along each row.
     let (nx, ny) = (w / 2400, d / 2400);
     let mut light = make(s, "component", component("Recessed Luminaire", [1200, 1200], CEILING))?;

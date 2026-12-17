@@ -248,7 +248,7 @@ pub fn rows(category: &str) -> &'static [Def] {
             ("Graphics", "follow_scale", msg!("Follow View Scale"), Flag),
             ("Other", "at", "Location", PaperPoint),
         ],
-        // As Revit's: a work plane-based family's level is its Schedule Level, its height over it its Elevation from Level
+        // As Revit's: a work plane-based object's level is its Schedule Level, its height over it its Elevation from Level
         // (read only on a plane, which it follows), then what it is on and how far off it; another's, its Level and its
         // Elevation from Level (`work_plane_row`).
         "component" => &[

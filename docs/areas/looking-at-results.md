@@ -56,7 +56,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   set, with the cardinal point, and the set's profile is the type's width and depth, or half its width as a radius). Look at the plan, a
   section across a beam, and the 3D view in the three looks.
 - Discipline tabs (Plumbing, Electrical, SPDA, Data): after touching `fixtures.rs`, `runs::IFC`, `Category::ifc` or the run arm of `ifc.rs`, script
-  one of every run category (sloped, upright, each justification, in a system) and one of every starter family, `--save` the IFC, validate it with
+  one of every run category (sloped, upright, each justification, in a system) and one of every starter object, `--save` the IFC, validate it with
   IfcOpenShell (`express_rules=True`: 0 statements), build every product's shape and compare the runs' volumes and boxes with a hand calculation,
   check the `IfcSystem`s with the runs assigned to each and the proxies' object types, then read it back (`run x.ifc --cmd 'elements {"category": "pipe"}'`)
   as written, with its bodies turned into triangle meshes by IfcOpenShell, and with OpenArchiStudio's `OpenArchiStudio_Run` property sets taken out. Look at each

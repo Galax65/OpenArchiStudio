@@ -1,10 +1,10 @@
-//! T11: a form selected in the family document shows its instance Properties as Revit's Extrusion does (Constraints, Graphics,
+//! T11: a form selected in the object document shows its instance Properties as Revit's Extrusion does (Constraints, Graphics,
 //! Materials and Finishes, Identity Data), its Depth in the Options Bar, and Edit Work Plane on its contextual tab.
 use super::*;
 use egui_kittest::kittest::NodeT;
 use openarchistudio_core::object::{Expr, ObjectDefinition, PlaneRef};
 
-/// A family with an extrusion from 10 to 60 on Ref. Level, a plane Up 300 over it, and a length, a material and a yes/no
+/// An object with an extrusion from 10 to 60 on Ref. Level, a plane Up 300 over it, and a length, a material and a yes/no
 /// parameter, opened as a document with the extrusion selected from the Project Browser's Forms list.
 fn selected() -> Harness<'static, BimApp> {
     let mut h = app("");
@@ -19,7 +19,7 @@ fn selected() -> Harness<'static, BimApp> {
                "forms": [{"profile": [[0, 0], [100, 0], [100, 50], [0, 50]], "from": 10, "to": 60, "material": material}]}),
     );
     assert!(made.is_some());
-    h.state_mut().edit_family("Plinth");
+    h.state_mut().edit_object("Plinth");
     h.run();
     press(&mut h, "1. Extrusion");
     h
@@ -27,7 +27,7 @@ fn selected() -> Harness<'static, BimApp> {
 
 /// The draft as it stands, built.
 fn draft(h: &Harness<BimApp>) -> ObjectDefinition {
-    h.state().active_family().unwrap().draft_family().unwrap()
+    h.state().active_object().unwrap().draft_object().unwrap()
 }
 
 /// The draft's built triangles: their lowest and highest z.
@@ -62,7 +62,7 @@ fn a_selected_form_shows_revits_extrusion_properties() {
     // The contextual tab and the Options Bar's Depth come with it.
     assert!(h.query_all_by_label("Modify | Extrusion").count() > 0);
     assert_eq!(h.get_by_label("Depth").value().as_deref(), Some("50"));
-    // The family's own are not shown under it, as Revit's Properties show only what is selected.
+    // The object's own are not shown under it, as Revit's Properties show only what is selected.
     assert!(h.query_by_label("Object name").is_none());
 }
 
@@ -78,7 +78,7 @@ fn editing_extrusion_end_changes_the_form_and_undo_puts_it_back() {
     assert_eq!(h.get_by_label("Extrusion End").value().as_deref(), Some("60"));
     press(&mut h, "Redo");
     assert_eq!(draft(&h).forms[0].to, Expr::Number(200.));
-    assert!(h.state().session.model.objects["Plinth"].forms[0].to == Expr::Number(60.), "the project's family is as it was");
+    assert!(h.state().session.model.objects["Plinth"].forms[0].to == Expr::Number(60.), "the project's object is as it was");
 }
 
 #[test]
@@ -127,12 +127,12 @@ fn edit_work_plane_moves_the_form_onto_another_plane() {
     // The Work Plane dialog (T12), on the form's plane; Name chooses Up.
     assert!(h.query_by_label("Current Work Plane").is_some(), "the dialog");
     let up = draft(&h).planes.iter().find(|p| p.name == "Up").unwrap().guid;
-    if let Some(d) = h.state_mut().active_family_mut().and_then(|ed| ed.views.dialog.as_mut()) {
+    if let Some(d) = h.state_mut().active_object_mut().and_then(|ed| ed.views.dialog.as_mut()) {
         assert_eq!(d.chosen, PlaneRef::default(), "Name starts on the form's own plane");
         d.chosen = PlaneRef::Plane(up);
     }
     press(&mut h, "OK");
-    assert!(h.state().active_family().unwrap().views.dialog.is_none());
+    assert!(h.state().active_object().unwrap().views.dialog.is_none());
     let f = draft(&h);
     let up = f.planes.iter().find(|p| p.name == "Up").unwrap().guid;
     assert_eq!(f.forms[0].host, PlaneRef::Plane(up));
@@ -165,7 +165,7 @@ fn escape_or_a_click_in_the_view_lets_the_form_go() {
     h.key_press(Key::Escape);
     h.run();
     assert!(h.query_by_label("Extrusion End").is_none());
-    assert!(h.query_by_label("Object name").is_some(), "nothing selected, Properties show the family's own");
+    assert!(h.query_by_label("Object name").is_some(), "nothing selected, Properties show the object's own");
     // Selected again, from the browser, and let go by a click in the view on nothing (one on a form selects it, T11).
     press(&mut h, "1. Extrusion");
     assert!(h.query_by_label("Extrusion End").is_some());

@@ -1,4 +1,4 @@
-//! The categories a family may be of, in the order New Family offers them, and their English names (egui's `category_label`): the
+//! The categories an object may be of, in the order New Object offers them, and their English names (egui's `category_label`): the
 //! words go through `lang::t` where they are drawn.
 
 use openarchistudio_core::object::Category;
@@ -49,9 +49,9 @@ pub fn label(c: Category) -> &'static str {
         Category::Generic => "Generic",
         Category::Door => "Door",
         Category::Window => "Window",
-        // Not offered in New Family: Rune has no editor for paper symbols yet (#600 drew it in egui).
+        // Not offered in New Object: Rune has no editor for paper symbols yet (#600 drew it in egui).
         Category::Annotation => "Generic Annotation",
-        // Not offered either: a title block is a paper family too.
+        // Not offered either: a title block is a paper object too.
         Category::TitleBlock => "Title Block",
     }
 }

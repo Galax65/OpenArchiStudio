@@ -1,5 +1,5 @@
-//! FE-3: Revit's zoom commands in the family document's views, through the window's own (`crate::zoom`). Each acts on the view
-//! shown: a plan's or an elevation's frame (`Views::frames`), or {3D}'s camera (an adaptive family's modelling view's, else the
+//! FE-3: Revit's zoom commands in the object document's views, through the window's own (`crate::zoom`). Each acts on the view
+//! shown: a plan's or an elevation's frame (`Views::frames`), or {3D}'s camera (an adaptive object's modelling view's, else the
 //! preview's). Zoom to Fit, Zoom Out (2x) and Zoom In Region each leave a step that Previous Pan/Zoom goes back to, a history of
 //! each view; the wheel and the middle button leave none. Nothing here reaches the project's views.
 use super::ObjectEditor;
@@ -117,7 +117,7 @@ impl ObjectEditor {
         match self.views.shown {
             Some(which) => {
                 self.views.frames.remove(&which);
-                // To the room the family takes up now: an edit never fits the view by itself.
+                // To the room the object takes up now: an edit never fits the view by itself.
                 self.refit();
             }
             None => {
@@ -225,7 +225,7 @@ impl ObjectEditor {
             None => {
                 if let Some(cam) = self.orbit.camera {
                     let (rect, ppp) = (self.orbit.rect, self.orbit.ppp);
-                    // About what the picture shows, while it is of the family as staged now, as the view's own navigation.
+                    // About what the picture shows, while it is of the object as staged now, as the view's own navigation.
                     let scene = self.orbit.scene.as_ref().map(|(_, s)| std::sync::Arc::clone(s));
                     let fresh = self.scene3d.as_ref().is_some_and(|s| self.orbit.shows(&s.model));
                     let moved = self.orbit.wheel_and_middle(ui, rect, ppp, response, cam, scene.as_deref().filter(|_| fresh));

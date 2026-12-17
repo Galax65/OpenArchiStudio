@@ -1,4 +1,4 @@
-//! T8: the family document's Family Types as Revit's: the Type name drop-down with New Type, Rename Type and Delete Type, a
+//! T8: the object document's Object Types as Revit's: the Type name drop-down with New Type, Rename Type and Delete Type, a
 //! search, one table (Parameter, Value, Formula, Lock) under the groups' headings, and New, Edit and Delete Parameter under it.
 //! Everything goes to the draft; Cancel puts back what the dialog began from.
 use super::*;
@@ -7,11 +7,11 @@ use openarchistudio_core::object::{Expr, Group, ObjectDefinition};
 
 const CABINET: &str = r#"object {"name": "Cabinet", "category": "generic", "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "formula": "Width / 2"}, {"name": "Depth", "value": 600}, {"name": "Show Top", "kind": "yesno", "group": "visibility", "value": true}, {"name": "Note", "kind": "text", "instance": true, "value": "dry"}], "types": {"A": {}, "B": {"Width": 600}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]], "to": "Height"}]}"#;
 
-/// Cabinet opened as a document, Family Types open on it.
+/// Cabinet opened as a document, Object Types open on it.
 fn opened() -> Harness<'static, BimApp> {
     let mut h = app(CABINET);
     h.set_size(vec2(1800.0, 1000.0));
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     press(&mut h, "Object Variants");
     h
@@ -19,11 +19,11 @@ fn opened() -> Harness<'static, BimApp> {
 
 /// The draft as it stands, built.
 fn draft(h: &Harness<BimApp>) -> ObjectDefinition {
-    h.state().active_family().unwrap().draft_family().unwrap()
+    h.state().active_object().unwrap().draft_object().unwrap()
 }
 
 fn open(h: &Harness<BimApp>) -> bool {
-    h.state().active_family().is_some_and(|e| e.dialog.is_some())
+    h.state().active_object().is_some_and(|e| e.dialog.is_some())
 }
 
 fn disabled(h: &Harness<BimApp>, label: &str) -> bool {
@@ -38,7 +38,7 @@ fn names(f: &ObjectDefinition) -> Vec<&str> {
     f.parameters.iter().map(|p| p.name.as_str()).collect()
 }
 
-/// The Name or Parameter Properties dialog's OK, over Family Types' own.
+/// The Name or Parameter Properties dialog's OK, over Object Types' own.
 fn ok_over(h: &mut Harness<BimApp>) {
     press_near(h, "OK", "Name:");
 }
@@ -96,7 +96,7 @@ fn search_keeps_the_rows_whose_name_holds_what_is_typed_whatever_its_case() {
 #[test]
 fn rows_go_under_their_groups_headings_in_the_palettes_order_and_a_heading_folds_them() {
     let mut h = opened();
-    // The dialog's heading: Properties' Other group, under it on the left, is the family's options (T5b).
+    // The dialog's heading: Properties' Other group, under it on the left, is the object's options (T5b).
     let y = |h: &Harness<BimApp>, label: &str| {
         h.get_all_by_label(label).map(|n| n.rect()).max_by(|a, b| a.center().x.total_cmp(&b.center().x)).unwrap().top()
     };
@@ -113,7 +113,7 @@ fn rows_go_under_their_groups_headings_in_the_palettes_order_and_a_heading_folds
 }
 
 #[test]
-fn an_instance_parameter_is_marked_default_and_its_value_is_the_familys() {
+fn an_instance_parameter_is_marked_default_and_its_value_is_the_objects() {
     let mut h = opened();
     assert!(h.query_by_label("Note (default)").is_some(), "an instance parameter, as Revit marks it");
     assert!(h.query_by_label("Width (default)").is_none() && h.query_by_label("Width").is_some());
@@ -148,10 +148,10 @@ fn a_good_formula_is_taken_and_a_bad_one_refused_with_t9s_words_in_the_dialog() 
     assert_eq!(draft(&h).parameters[2].formula.as_deref(), Some("Width * 0.5"));
     assert!(disabled(&h, "Parameter Value Depth"), "driven now");
     assert_eq!(value(&h, "Parameter Value Depth").as_deref(), Some("500 mm"));
-    // A name the family hasn't: OK is refused, the dialog stays and says why.
+    // A name the object hasn't: OK is refused, the dialog stays and says why.
     type_into(&mut h, "Parameter Formula Depth", "Nope + 1");
     press(&mut h, "OK");
-    assert!(open(&h), "refused: Family Types stays open");
+    assert!(open(&h), "refused: Object Types stays open");
     assert!(h.query_by_label_contains("the following is not a valid parameter: Nope").is_some());
     // Cancel goes back to what Apply kept.
     press(&mut h, "Cancel");
@@ -231,7 +231,7 @@ fn a_parameter_renamed_in_edit_parameter_loads_into_the_project_renamed() {
 }
 
 #[test]
-fn move_up_and_sort_order_a_groups_rows_and_the_family_keeps_the_order() {
+fn move_up_and_sort_order_a_groups_rows_and_the_object_keeps_the_order() {
     let mut h = opened();
     press(&mut h, "Depth");
     press_near(&mut h, "Move Up", "Delete Parameter");
@@ -240,14 +240,14 @@ fn move_up_and_sort_order_a_groups_rows_and_the_family_keeps_the_order() {
     assert_eq!(names(&draft(&h)), ["Width", "Height", "Depth", "Show Top", "Note"]);
     press(&mut h, "Ascending");
     assert_eq!(names(&draft(&h)), ["Depth", "Height", "Width", "Show Top", "Note"], "each group sorted in its places");
-    // The dialog's heading: Properties' Other group, under it on the left, is the family's options (T5b).
+    // The dialog's heading: Properties' Other group, under it on the left, is the object's options (T5b).
     let y = |h: &Harness<BimApp>, label: &str| {
         h.get_all_by_label(label).map(|n| n.rect()).max_by(|a, b| a.center().x.total_cmp(&b.center().x)).unwrap().top()
     };
     assert!(y(&h, "Parameter Value Depth") < y(&h, "Parameter Value Width"), "shown in that order");
     press(&mut h, "Descending");
     assert_eq!(names(&draft(&h)), ["Width", "Height", "Depth", "Show Top", "Note"]);
-    // Loaded into the project, the family keeps it.
+    // Loaded into the project, the object keeps it.
     press(&mut h, "Ascending");
     press(&mut h, "OK");
     press(&mut h, "Load into Project");
@@ -259,7 +259,7 @@ fn move_up_and_sort_order_a_groups_rows_and_the_family_keeps_the_order() {
 }
 
 #[test]
-fn cancel_puts_back_what_family_types_began_with() {
+fn cancel_puts_back_what_object_types_began_with() {
     let mut h = opened();
     let was = draft(&h);
     type_into(&mut h, "Parameter Value Width", "1234");
@@ -274,7 +274,7 @@ fn cancel_puts_back_what_family_types_began_with() {
 }
 
 #[test]
-fn a_parameter_goes_under_a_heading_of_the_familys_own_listed_after_revits_groups() {
+fn a_parameter_goes_under_a_heading_of_the_objects_own_listed_after_revits_groups() {
     let mut h = opened();
     press(&mut h, "New Parameter");
     type_into(&mut h, "Name:", "Finish Code");
@@ -282,7 +282,7 @@ fn a_parameter_goes_under_a_heading_of_the_familys_own_listed_after_revits_group
     ok_over(&mut h);
     let code = draft(&h).parameters.iter().find(|p| p.name == "Finish Code").cloned().unwrap();
     assert_eq!(code.group(), openarchistudio_core::object::Under::Own("Finishes".into()));
-    // Its heading comes after the groups of Revit's the family uses.
+    // Its heading comes after the groups of Revit's the object uses.
     assert!(h.get_by_label("Finishes").rect().top() > h.get_by_label("Dimensions").rect().top());
 }
 
@@ -300,7 +300,7 @@ fn a_shared_parameter_is_picked_from_a_loaded_dictionary_and_edited_from_it() {
     let read = openarchistudio_core::parameters::table::read_dictionary_file(&path).unwrap();
     let fire = read.parameters.iter().find(|q| q.name == "Fire Rating").and_then(|q| q.guid).unwrap();
     h.set_size(vec2(1800.0, 1000.0));
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     press(&mut h, "Object Variants");
     // New Parameter, shared: the project's dictionary picked by name, then its parameter, which brings its kind and scope.

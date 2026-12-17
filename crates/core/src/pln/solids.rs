@@ -137,7 +137,7 @@ impl Solid {
                 .push(json!({"plane":plane,"profile":profile,"from":coord(w,self.low[w]),"to":coord(w,self.high[w]),"material":"Finish"}));
             return (format!("Профиль {} · {}", plane.to_uppercase(), points.len()), s);
         }
-        // Keep a triangulated form in the family without a temporary OBJ link.
+        // Keep a triangulated form in the object without a temporary OBJ link.
         let local = |i: usize| [0, 1, 2].map(|j| self.vertices[i][j] - origin[j]);
         let mut tris = Vec::new();
         for f in &self.faces {

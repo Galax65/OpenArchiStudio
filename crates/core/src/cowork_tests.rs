@@ -674,7 +674,7 @@ fn noise_png(path: &std::path::Path, w: u32) {
 
 #[test]
 fn a_heavy_setting_travels_by_entry_only_the_ones_that_changed() {
-    // A project's pictures, PDFs, scans, drawings and families went whole when one of them changed: a small picture placed sent
+    // A project's pictures, PDFs, scans, drawings and objects went whole when one of them changed: a small picture placed sent
     // every big one again.
     let dir = tempfile::tempdir().unwrap();
     let (big, small) = (dir.path().join("big.png"), dir.path().join("small.png"));

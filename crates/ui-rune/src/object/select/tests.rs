@@ -43,13 +43,13 @@ fn a_form_taken_out_of_its_list_moves_those_after_it_up_and_a_plane_stays() {
 }
 
 #[test]
-fn prune_lets_go_of_what_the_family_no_longer_holds() {
+fn prune_lets_go_of_what_the_object_no_longer_holds() {
     let base = Session::new();
     let doc = ObjectDoc::blank(DocId(1), &base.model, Category::Door, "Gate").expect("a document");
-    let family = doc.object_definition().expect("the family");
+    let object = doc.object_definition().expect("the object");
     let mut s = Selection::default();
     s.apply(&[Picked::Form(0), Picked::Form(2), Picked::Form(3), Picked::Symbol(0), Picked::Plane(Guid::new())], How::Replace);
-    s.prune(family);
+    s.prune(object);
     assert_eq!(s.items(), forms(&[0, 2]), "a door has three forms and no symbols, and the plane is made up");
     s.retain(|p| *p == Picked::Form(2));
     assert_eq!(s.items(), forms(&[2]));

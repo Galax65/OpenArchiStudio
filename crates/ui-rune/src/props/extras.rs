@@ -1,4 +1,4 @@
-//! The palette's rows that come from the project's own data, not from a table of fields: a component's family parameters (by Revit's headings)
+//! The palette's rows that come from the project's own data, not from a table of fields: a component's object parameters (by Revit's headings)
 //! and the project's parameters of the category (`Manage > Project Parameters`). An edit is a `modify` with `params` (`kind::nested`), as egui's.
 //! The keys of rows are `&'static str`, so each parameter's key is made once and kept (`interned`), which caps how many a session keeps.
 
@@ -60,11 +60,11 @@ pub fn project_group(m: &Model, ids: &[Id]) -> Option<Group> {
         (1, Some(c)) => *c,
         _ => return None,
     };
-    // One a family has tied to it is the family's, shown with the family's own.
+    // One an object has tied to it is the object's, shown with the object's own.
     let object_has = |name: &str| {
         ids.iter().any(|i| {
-            let family = m.elements.get(*i).and_then(Element::object_ref).and_then(|(f, _)| m.objects.get(f));
-            family.is_some_and(|f| f.parameters.iter().any(|q| q.name == name))
+            let object = m.elements.get(*i).and_then(Element::object_ref).and_then(|(f, _)| m.objects.get(f));
+            object.is_some_and(|f| f.parameters.iter().any(|q| q.name == name))
         })
     };
     let mut rows = Vec::new();
@@ -94,20 +94,20 @@ pub fn project_group(m: &Model, ids: &[Id]) -> Option<Group> {
     (!rows.is_empty()).then(|| Group { key: "Project Parameters", name: t("Project Parameters").to_string(), rows })
 }
 
-/// The instance parameters of the family the selected components (or doors, or windows) are of, by Revit's headings and then the family's
-/// own as Other. One family only: another across the selection has none to show. A parameter a formula works out, or that only reports, is
+/// The instance parameters of the object the selected components (or doors, or windows) are of, by Revit's headings and then the object's
+/// own as Other. One object only: another across the selection has none to show. A parameter a formula works out, or that only reports, is
 /// shown and not typed.
 pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
-    let families: BTreeSet<&str> = ids.iter().filter_map(|id| m.elements.get(*id)?.object_ref().map(|(f, _)| f)).collect();
-    let (1, Some(name)) = (families.len(), families.first()) else { return Vec::new() };
+    let objects: BTreeSet<&str> = ids.iter().filter_map(|id| m.elements.get(*id)?.object_ref().map(|(f, _)| f)).collect();
+    let (1, Some(name)) = (objects.len(), objects.first()) else { return Vec::new() };
     if !ids.iter().all(|i| m.elements.get(*i).is_some_and(|e| e.object_ref().is_some())) {
         return Vec::new();
     }
-    let Some(family) = m.objects.get(*name) else { return Vec::new() };
+    let Some(object) = m.objects.get(*name) else { return Vec::new() };
     let materials: Vec<Pick> =
         m.materials.keys().take(MOST_MATERIALS).map(|n| Pick { label: n.clone(), value: json!(n), also: None }).collect();
     let mut groups: Vec<Group> = Vec::new();
-    for p in family.parameters.iter().filter(|p| p.instance).take(MOST_ROWS) {
+    for p in object.parameters.iter().filter(|p| p.instance).take(MOST_ROWS) {
         let val = shared(all.iter().map(|j| j["values"][p.name.as_str()].clone()).collect());
         let Some(key) = interned(format!("params.{}", p.name)) else { continue };
         let (kind, editor) = match p.kind {

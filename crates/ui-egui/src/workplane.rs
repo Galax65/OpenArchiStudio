@@ -8,7 +8,7 @@
 //! closes the dialog and the click (the third, for points) sets the plane; Escape brings the dialog back. The plane may lie
 //! at any angle; the Floor, Ceiling, Roof and Shaft tools picked in the 3D view sketch a new one on it at once
 //! (`sketch3d.rs`) when it lies level, and say it must otherwise. The plane is drawn tinted with a grid while it's being set
-//! or sketched on, or Show is on, as a family's {3D} draws its own. As in ArchiCAD, it has a patch of its own in the view, a
+//! or sketched on, or Show is on, as an object's {3D} draws its own. As in ArchiCAD, it has a patch of its own in the view, a
 //! small square of it (by the model's south-west corner for a level one, where it was set for another), that a click in
 //! Modify opens the dialog from; the right-click menu and the Architecture tab's Datum > Set do too. Both are drawn into the
 //! picture depth tested, as surfaces are (`view3d::PlaneMark`, on the processor and the card alike): what stands in front of
@@ -85,13 +85,13 @@ pub(crate) enum Aim {
 /// How wide the work plane's patch is, in points: the same on screen at any zoom.
 const PATCH: f64 = 30.0;
 
-/// Work Plane > Show's tint, in a project's 3D view, a family's {3D} and the family's plans and elevations.
+/// Work Plane > Show's tint, in a project's 3D view, an object's {3D} and the object's plans and elevations.
 pub(crate) const TINT: Color32 = Color32::from_rgba_premultiplied(30, 70, 140, 60);
 
 /// How much room the project's 3D view leaves round the model on its work plane, mm.
 const ROOM: f64 = 2000.0;
 
-/// Patch `p` of a work plane as a 3D view draws it: tinted, with grid lines `step` apart and its outline (a family's {3D} and
+/// Patch `p` of a work plane as a 3D view draws it: tinted, with grid lines `step` apart and its outline (an object's {3D} and
 /// the project's 3D view alike).
 pub(crate) fn plane_mark(p: Patch, step: f64) -> PlaneMark {
     PlaneMark {
@@ -217,13 +217,13 @@ impl BimApp {
         self.work_plane = Some(Draft { by, name, offset: m.field(wp.offset), picking: None, error: None, components: Vec::new() });
     }
 
-    /// The selection's components that Edit Work Plane can put on another plane: each of a work plane-based family placed by
+    /// The selection's components that Edit Work Plane can put on another plane: each of a work plane-based object placed by
     /// its insertion point (not an adaptive one); none unless the whole selection is.
     pub(crate) fn work_plane_components(&self) -> Vec<openarchistudio_core::model::Id> {
         let m = &self.session.model;
         let ok = |id: &openarchistudio_core::model::Id| match m.elements.get(*id) {
             Some(openarchistudio_core::model::Element::Component(c)) => {
-                m.objects.get(&c.family).is_some_and(|f| f.work_plane_based) && !m.placed_by_points(c)
+                m.objects.get(&c.object).is_some_and(|f| f.work_plane_based) && !m.placed_by_points(c)
             }
             _ => false,
         };

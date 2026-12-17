@@ -22,7 +22,7 @@ project with masses never takes its plain shortcut). Show Mass (`show_mass`, MH)
 `Model::mass_slices` is the levels it crosses, from its base up to, not including, its top, each with how far the mass goes up from
 there: `mass_floors` and the rows of the `massfloor` schedule (`schedule::sources`; a `Row` carries the schedule's category, not its
 element's) come from it.
-What a mass makes remembers it, under reserved names in `params` as phases and paint are held (`massing.rs`; no project or family
+What a mass makes remembers it, under reserved names in `params` as phases and paint are held (`massing.rs`; no project or object
 parameter may take them, `Model::check` holds each to a real mass and a level or a face of the right kind, `delete` takes off the marks
 naming a mass that goes, and a copy or a split piece loses its own). `mass_floors` leaves `Mass Floor`, `{mass, level}`, on its floors,
 so a second run finds them by it, gives them the mass's outline at their level (and the type, if one is given), makes none again, lists
@@ -39,7 +39,7 @@ else ties them to the mass, and IFC carries no mark: what comes back from a file
 `masses` as `mass` (it trims every trailing `s`, which would make `ma`). IFC writes a mass as an `IFCBUILDINGELEMENTPROXY` of object type
 `Mass`, its footprint swept up; a lofted one is a closed `IFCTRIANGULATEDFACESET` with a `OpenArchiStudio_Mass` property set (`ifc::LOFT`) whose
 `Loft` says as JSON how the footprint and the top outline pair up, since a face set doesn't. Import reads those before the proxies that
-become components of families, and takes a lofted one only when that set's outlines are the body's bottom and its top; a mass whose
+become components of objects, and takes a lofted one only when that set's outlines are the body's bottom and its top; a mass whose
 outline changes from base to top with no such set is left out and listed. The desktop's Massing tab has the Mass tool (`Tool::Mass`:
 corners clicked, Enter or the first corner again finishes, `finish_mass`), Show Mass (the button is pressed while the view shows
 masses) and, for each selected mass, the Model by Face buttons, which run the face commands, and Update to Face; a mass's Properties

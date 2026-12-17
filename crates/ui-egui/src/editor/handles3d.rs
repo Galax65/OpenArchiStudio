@@ -31,7 +31,7 @@ pub(crate) enum Grab {
     End(bool),
 }
 
-/// A handle in {3D}: where it is in the family's axes, the way it points (and drags) there, what it drags, and why it can't be
+/// A handle in {3D}: where it is in the object's axes, the way it points (and drags) there, what it drags, and why it can't be
 /// dragged, if it can't (it is drawn greyed).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Handle3d {

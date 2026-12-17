@@ -3,9 +3,9 @@
 //!
 //! - What the standard asks, and this module checks: the volume reserved is at least 24 h of the building's normal consumption (plus
 //!   a fire reserve where one is stored with it); the potable volume is kept to what its quality allows, three days of consumption
-//!   where the project cannot find a limit; an elevated reservoir has two compartments or more, a single-family house excepted, and
+//!   where the project cannot find a limit; an elevated reservoir has two compartments or more, a single-object house excepted, and
 //!   the smallest holds the greatest peak of consumption over a normal maintenance; the supply refills the day's consumption in 6 h,
-//!   or in 3 h for a single-family house; a pump station has two independent pumps or more, one of them a spare where it serves
+//!   or in 3 h for a single-object house; a pump station has two independent pumps or more, one of them a spare where it serves
 //!   several towers.
 //! - What it does not take from the standard, because the standard gives none: the consumption per person (a project's own
 //!   assumption, from a source it names), how the volume divides between the lower and the upper reservoir (the usual share is only
@@ -23,7 +23,7 @@ pub struct ReservoirRules {
     pub min_days: f64,
     /// The potable volume not to pass where the project finds no limit of its own, in days of consumption.
     pub max_days: f64,
-    /// Hours the supply has to refill the day's consumption, and for a single-family house.
+    /// Hours the supply has to refill the day's consumption, and for a single-object house.
     pub refill_hours: f64,
     pub refill_hours_house: f64,
     /// The fewest independent pumps of a pump station, and compartments of an elevated reservoir not a house's.
@@ -203,7 +203,7 @@ pub fn size_by(i: &Input, r: &ReservoirRules) -> Outcome {
                 r,
                 "compartments",
                 verdict(n >= r.min_compartments),
-                format!("{n} compartment(s) in the elevated reservoir; {} at least, but for a single-family house", r.min_compartments),
+                format!("{n} compartment(s) in the elevated reservoir; {} at least, but for a single-object house", r.min_compartments),
             ),
             None => check(
                 r,

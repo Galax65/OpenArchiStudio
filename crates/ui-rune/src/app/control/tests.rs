@@ -393,9 +393,9 @@ fn the_view_on_screen_is_told_by_its_kind_name_and_element() {
 }
 
 #[test]
-fn a_family_document_is_the_view_while_it_has_the_window() {
-    let (mut app, _file) = controlled("family");
-    assert!(app.new_family(Category::Door));
+fn an_object_document_is_the_view_while_it_has_the_window() {
+    let (mut app, _file) = controlled("object");
+    assert!(app.new_object(Category::Door));
     let reply = context(&mut app);
     assert_eq!(reply["ok"]["active_view"], json!({"kind": "object", "name": "Object 1", "id": null, "guid": null}), "{reply}");
 }

@@ -1,5 +1,5 @@
 //! The Type Selector: the types a category's elements can be, and the one the selected elements are. A door or a window may be of a
-//! family (`Family: Type`) as well as of one of the project's own types; a component is always of a family's. Picking one is a
+//! object (`Object: Type`) as well as of one of the project's own types; a component is always of an object's. Picking one is a
 //! `modify` of the shown elements (`apply::set_type`), so it is checked, rolled back when it breaks a rule and undone like any change.
 
 use std::collections::BTreeSet;
@@ -17,24 +17,24 @@ const MAX_TYPES: usize = 500;
 /// One type of the list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Type {
-    /// What the list says: the type's name, or `Family: Type`.
+    /// What the list says: the type's name, or `Object: Type`.
     pub label: String,
     /// The type's own name, which `modify` takes as `type`.
     pub name: String,
-    /// The family of a type of a family.
-    pub family: Option<String>,
+    /// The object of a type of an object.
+    pub object: Option<String>,
     /// The heading it is listed under (a wall's list sets curtain walls apart).
     pub heading: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selector {
-    /// The card's first line: the category, or the family the elements are of.
+    /// The card's first line: the category, or the object the elements are of.
     pub heading: String,
     /// The card's second line: the type the shown elements share, as the list names it.
     pub current: Option<String>,
     pub types: Vec<Type>,
-    /// A door or a window: one of the project's own types takes it off the family it was of.
+    /// A door or a window: one of the project's own types takes it off the object it was of.
     pub hosted: bool,
     /// Whether the list opens: not when the category has no types, nor for a floor or a ceiling that follows a room (its type is the
     /// room type's).
@@ -42,7 +42,7 @@ pub struct Selector {
 }
 
 /// Every type of `category` a list offers: the project's own (a wall's curtain walls under a heading of their own), then each
-/// family's, for a door, a window (those families') or a component (every family not hosted).
+/// object's, for a door, a window (those objects') or a component (every object not hosted).
 fn listed(m: &Model, category: &str) -> (Vec<Type>, Option<Category>, bool) {
     let hosted = match category {
         "door" => Some(Category::Door),
@@ -65,9 +65,9 @@ fn listed(m: &Model, category: &str) -> (Vec<Type>, Option<Category>, bool) {
     let mut types: Vec<Type> = Vec::new();
     for (names, heading) in [(plain, "Walls"), (curtains_of, "Curtain Walls")] {
         let heading = curtains.then_some(heading);
-        types.extend(names.into_iter().map(|n| Type { label: n.to_string(), name: n.to_string(), family: None, heading }));
+        types.extend(names.into_iter().map(|n| Type { label: n.to_string(), name: n.to_string(), object: None, heading }));
     }
-    types.extend(pairs.into_iter().map(|(f, ty)| Type { label: format!("{f}: {ty}"), name: ty, family: Some(f), heading: None }));
+    types.extend(pairs.into_iter().map(|(f, ty)| Type { label: format!("{f}: {ty}"), name: ty, object: Some(f), heading: None }));
     (types, hosted, component)
 }
 
@@ -75,7 +75,7 @@ impl Selector {
     /// The selector for the elements `ids`, which are all of `category` and whose JSON is `all`.
     pub fn of(m: &Model, category: &str, ids: &[Id], all: &[Value]) -> Selector {
         let (types, hosted, component) = listed(m, category);
-        // The family and type the elements share, if they are of one.
+        // The object and type the elements share, if they are of one.
         let of: BTreeSet<Option<(String, String)>> =
             ids.iter().map(|id| m.elements.get(*id).and_then(|e| e.object_ref()).map(|(f, ty)| (f.to_string(), ty.to_string()))).collect();
         let pair = if of.len() == 1 { of.into_iter().next().flatten() } else { None };
@@ -96,11 +96,11 @@ impl Selector {
     }
 
     /// The selector of the tool in hand, for a category: the type it places is the one `pick`ed, else the project's usual one (a door's or
-    /// a window's of a family first), and none for a component until one is picked.
+    /// a window's of an object first), and none for a component until one is picked.
     pub fn for_tool(m: &Model, category: &str, pick: Option<&TypePick>) -> Selector {
         let (types, hosted, component) = listed(m, category);
         let usual: Option<(Option<String>, String)> = match pick {
-            Some(p) => Some((p.family.clone(), p.name.clone())),
+            Some(p) => Some((p.object.clone(), p.name.clone())),
             None if component => None,
             None if hosted.is_some() => match m.default_object(category) {
                 Some((f, ty)) => Some((Some(f.to_string()), ty.to_string())),

@@ -1,4 +1,4 @@
-//! Sections cut family forms (ROADMAP 0.8): where a section's line passes through a form of a family whose category is
+//! Sections cut object forms (ROADMAP 0.8): where a section's line passes through a form of an object whose category is
 //! built into the building (a generic model, casework, a door, a window), the cut is poché in the form's own shape, a hole
 //! in it left open; furniture and fixtures are shown beyond the line and never cut, as before.
 
@@ -106,11 +106,11 @@ fn furniture_is_shown_beyond_a_section_and_never_cut() {
 }
 
 #[test]
-fn a_section_through_a_family_window_cuts_its_frame() {
+fn a_section_through_an_object_window_cuts_its_frame() {
     let mut s = Session::new();
     run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
-    let family = s.model.objects.iter().find(|(_, f)| f.category == crate::object::Category::Window).map(|(n, _)| n.clone()).unwrap();
-    let window = id_of(run(&mut s, "window", json!({"at": [3000, 0], "object": family})));
+    let object = s.model.objects.iter().find(|(_, f)| f.category == crate::object::Category::Window).map(|(n, _)| n.clone()).unwrap();
+    let window = id_of(run(&mut s, "window", json!({"at": [3000, 0], "object": object})));
     // Across the wall through the window's middle, looking east.
     let sec = id_of(run(&mut s, "section", json!({"start": [3000, -1500], "end": [3000, 1500]})));
     let view = render::section_fit(&s.model, sec, 1000, 800);

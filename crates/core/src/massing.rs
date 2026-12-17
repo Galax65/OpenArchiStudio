@@ -33,7 +33,7 @@ pub fn face_at(m: &Model, p: P2, reach: f64) -> Option<(Id, usize)> {
     best.map(|(_, id, i)| (id, i))
 }
 
-/// Whether `name` is one of the parameters a mass's elements hold their mark in: no project or family parameter may take it.
+/// Whether `name` is one of the parameters a mass's elements hold their mark in: no project or object parameter may take it.
 pub fn reserved(name: &str) -> bool {
     matches!(name, FLOOR | FACE)
 }

@@ -1,5 +1,5 @@
-//! A family's options as the family document edits them (T5b): Revit's Family Category and Parameters dialog lists them in its
-//! Family Parameters table, and Properties lists them in its Other group when nothing is selected. Both edit the draft's
+//! An object's options as the object document edits them (T5b): Revit's Object Category and Parameters dialog lists them in its
+//! Object Parameters table, and Properties lists them in its Other group when nothing is selected. Both edit the draft's
 //! [`OptionsText`], so the dialog's Apply, OK and Cancel and the document's history take them with the rest. What the
 //! core's `object {options}` would refuse (an OmniClass number that isn't digits and dots, say) is
 //! [`ObjectEditor::options_refusal`], which the dialog says inside itself and keeps it open for.
@@ -8,7 +8,7 @@ use openarchistudio_core::object::OmniClass;
 use openarchistudio_core::units::Units;
 
 /// Where Room Calculation Point starts when it is turned on: the insertion point, raised 300 mm so it is seen apart from it
-/// in the family's views. Which room a component is in is decided in plan, so the room is the insertion point's until the
+/// in the object's views. Which room a component is in is decided in plan, so the room is the insertion point's until the
 /// point is moved.
 pub(crate) const ROOM_POINT_START: [f64; 3] = [0.0, 0.0, 300.0];
 
@@ -31,11 +31,11 @@ pub(crate) const DRAWING_AREA: &str = msg!("Drawing Area");
 /// default elevation, mm.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OptionsText {
-    /// An annotation family's: its millimetres are paper millimetres and grow with the view.
+    /// An annotation object's: its millimetres are paper millimetres and grow with the view.
     pub(crate) scale_with_view: bool,
-    /// An annotation family's labels stay horizontal when its instance is turned.
+    /// An annotation object's labels stay horizontal when its instance is turned.
     pub(crate) text_upright: bool,
-    /// An annotation family's labels turn with the instance, but a half-turn is flipped back to read.
+    /// An annotation object's labels turn with the instance, but a half-turn is flipped back to read.
     pub(crate) text_rotates: bool,
     pub(crate) work_plane_based: bool,
     pub(crate) always_vertical: bool,
@@ -53,7 +53,7 @@ pub(crate) struct OptionsText {
 }
 
 impl OptionsText {
-    /// The options family `f` has.
+    /// The options object `f` has.
     pub(crate) fn of(f: &ObjectDefinition) -> OptionsText {
         let (omniclass_number, omniclass_title) = f.omniclass.as_ref().map(|o| (o.number.clone(), o.title.clone())).unwrap_or_default();
         OptionsText {
@@ -73,8 +73,8 @@ impl OptionsText {
         }
     }
 
-    /// Family `f` given these options. An OmniClass number and title both blank are none; either typed, they are one, which
-    /// the family's check then reads.
+    /// Object `f` given these options. An OmniClass number and title both blank are none; either typed, they are one, which
+    /// the object's check then reads.
     pub(crate) fn apply(&self, f: &mut ObjectDefinition) {
         f.scale_with_view = self.scale_with_view;
         f.text_upright = self.text_upright;
@@ -127,7 +127,7 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
         }
         return;
     }
-    // An annotation family's own: a paper millimetre at 1:100 is 100 millimetres in the model.
+    // An annotation object's own: a paper millimetre at 1:100 is 100 millimetres in the model.
     if category.is_annotation() {
         tick(ui, SCALE_WITH_VIEW, &mut o.scale_with_view, true)
             .on_hover_text(t("On: 1 × 1 at 1:100 becomes 100 × 100 in the model. Off: it stays 1 × 1 in the model."));
@@ -152,11 +152,11 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
         ui.end_row();
     }
     let hosted = category.hosted();
-    // A door's or a window's family can't be one, though one a file made so can still be turned off.
+    // A door's or a window's object can't be one, though one a file made so can still be turned off.
     let allowed = !hosted || o.work_plane_based;
     tick(ui, WORK_PLANE_BASED, &mut o.work_plane_based, allowed)
         .on_disabled_hover_text(t("A door or a window stands in its wall: it can't be work plane-based."));
-    // Allowed off without Work Plane-Based too, as agreed: a wall-hosted family has it. An annotation family has no
+    // Allowed off without Work Plane-Based too, as agreed: a wall-hosted object has it. An annotation object has no
     // sloped host to stay upright on, so it is shown greyed.
     tick(ui, ALWAYS_VERTICAL, &mut o.always_vertical, !category.is_paper())
         .on_disabled_hover_text(t("An annotation is flat and has no sloped host."));
@@ -209,7 +209,7 @@ fn tick(ui: &mut Ui, label: &str, on: &mut bool, enabled: bool) -> egui::Respons
 }
 
 /// Enable Cutting in Views: Revit's tick, and beside it By Category, ticked while the category's rule decides (the tick then
-/// shows that rule, greyed). Untick By Category and the tick is the family's own.
+/// shows that rule, greyed). Untick By Category and the tick is the object's own.
 fn cut_in_views(ui: &mut Ui, o: &mut OptionsText, category: Category) {
     let l = ui.label(t(CUT_IN_VIEWS));
     ui.horizontal(|ui| {

@@ -35,7 +35,7 @@ fn a_placed_element_of_another_category_comes_in_as_a_box_of_a_family_of_its_cat
         let i = import(&p);
         let (l1, l2) = (level_named(&i, "Level 1"), level_named(&i, "Level 2"));
         let got: Vec<(&str, f64, f64, f64, openarchistudio_core::ids::Guid)> =
-            components(&i).iter().map(|c| (c.family.as_str(), c.at.0, c.at.1, c.offset, c.level)).collect();
+            components(&i).iter().map(|c| (c.object.as_str(), c.at.0, c.at.1, c.offset, c.level)).collect();
         assert_eq!(
             got,
             [
@@ -80,7 +80,7 @@ fn a_placed_element_of_a_category_with_no_name_comes_in_as_a_box_of_a_family_nam
         let i = import(&p);
         let (l1, l2) = (level_named(&i, "Level 1"), level_named(&i, "Level 2"));
         let got: Vec<(&str, f64, f64, f64, openarchistudio_core::ids::Guid)> =
-            components(&i).iter().map(|c| (c.family.as_str(), c.at.0, c.at.1, c.offset, c.level)).collect();
+            components(&i).iter().map(|c| (c.object.as_str(), c.at.0, c.at.1, c.offset, c.level)).collect();
         assert_eq!(
             got,
             [
@@ -121,7 +121,7 @@ fn a_pipe_or_a_duct_accessory_comes_in_in_a_family_of_its_category_and_a_space_i
         p.recs.push(Rec::new(302, -2_003_600).at([0.0, 0.0, 0.0, 30.0, 20.0, 10.0], &[]));
         p.recs.push(Rec::new(303, -2_003_600).at([0.0, 0.0, 10.0, 30.0, 20.0, 20.0], &[]));
         let i = import(&p);
-        let got: Vec<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
+        let got: Vec<&str> = components(&i).iter().map(|c| c.object.as_str()).collect();
         assert_eq!(got, ["Pipe Accessories", "Pipe Accessories", "Duct Accessories"], "Revit {release}: {:?}", i.skipped);
         assert_eq!(i.model.objects["Pipe Accessories"].category, Category::PipeAccessory);
         assert_eq!(i.model.objects["Duct Accessories"].category, Category::Generic);
@@ -144,7 +144,7 @@ fn an_element_of_a_category_with_no_name_that_has_the_box_of_a_named_elements_is
         p.recs.push(Rec::new(301, -2_008_072).at(b.map(|x| x + 1e-10), &[]));
         p.recs.push(Rec::new(302, -2_008_072).at([8.0, 8.0, 0.0, 9.0, 9.0, 1.0 + 1.0 / 304.8], &[]));
         let i = import(&p);
-        let got: Vec<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
+        let got: Vec<&str> = components(&i).iter().map(|c| c.object.as_str()).collect();
         assert_eq!(got, ["Generic Models", "Category -2008072"], "Revit {release}");
         let says = |what: &str| i.skipped.iter().any(|s| s.contains(what));
         assert!(
@@ -187,7 +187,7 @@ fn a_model_group_and_terrain_are_left_out_not_boxed() {
         site.class_tag = SITE_SURFACE;
         p.recs.extend([group, topo, site]);
         let i = import(&p);
-        let got: Vec<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
+        let got: Vec<&str> = components(&i).iter().map(|c| c.object.as_str()).collect();
         assert_eq!(got, ["Generic Models"], "Revit {release}: {:?}", i.skipped);
         let says = |what: &str| i.skipped.iter().any(|s| s.contains(what));
         assert!(says("it is a model group") && says("ids 301)"), "{:?}", i.skipped);
@@ -205,7 +205,7 @@ fn a_family_of_a_category_is_one_family_for_all_its_elements_and_names_a_single_
     }
     let i = import(&p);
     assert_eq!(components(&i).len(), 6);
-    assert!(components(&i).iter().all(|c| c.family == "Mechanical Equipment" && c.type_name == "Imported"));
+    assert!(components(&i).iter().all(|c| c.object == "Mechanical Equipment" && c.type_name == "Imported"));
     assert_eq!(i.model.objects.keys().filter(|n| n.as_str() == "Mechanical Equipment").count(), 1);
     assert!(i.model.check().is_ok());
 }
@@ -285,7 +285,7 @@ fn a_turned_component_comes_in_as_its_types_box_at_its_placement_with_its_types_
         placed(&mut p, 300, 650, local, 30f64.to_radians(), [10.0, 5.0, 0.0]);
         let i = import(&p);
         let [c] = components(&i)[..] else { panic!("Revit {release}: {:?}", i.skipped) };
-        assert_eq!((c.family.as_str(), c.type_name.as_str()), ("Furniture", "Desk 60x30"), "Revit {release}");
+        assert_eq!((c.object.as_str(), c.type_name.as_str()), ("Furniture", "Desk 60x30"), "Revit {release}");
         assert_eq!((c.at.0, c.at.1, c.offset), (3048.0, 1524.0, 0.0), "Revit {release}");
         assert!((c.angle - 30.0).abs() < 1e-3, "Revit {release}: {}", c.angle);
         let got = ["Width", "Depth", "Height", "Offset X", "Offset Y"].map(|n| param(c, n));
@@ -394,7 +394,7 @@ fn a_type_and_a_family_named_only_by_name_entries_make_a_family_of_that_name_wit
         .iter()
         .map(|c| {
             let ps = ["Width", "Depth", "Height", "Offset X", "Offset Y"].map(|n| param(c, n));
-            (c.family.as_str(), c.type_name.as_str(), c.angle, ps)
+            (c.object.as_str(), c.type_name.as_str(), c.angle, ps)
         })
         .collect();
     assert_eq!(
@@ -439,7 +439,7 @@ fn a_type_and_a_family_named_only_by_name_entries_are_read_from_2025_on() {
         instance(&mut p, (302, 710, Some(711)), [-1.0, 0.0, 0.0, 1.0, 1.5, 3.0], 0.0, [30.0, 5.0, 0.0]);
         let i = import(&p);
         let [c] = components(&i)[..] else { panic!("Revit {release}: {:?}", i.skipped) };
-        assert_eq!((c.family.as_str(), c.type_name.as_str()), want, "Revit {release}");
+        assert_eq!((c.object.as_str(), c.type_name.as_str()), want, "Revit {release}");
         assert!(i.model.check().is_ok(), "Revit {release}: {:?}", i.model.check());
     }
 }
@@ -453,7 +453,7 @@ fn a_turned_instance_whose_type_no_square_instance_measures_comes_in_as_its_reco
     instance(&mut p, (303, 710, Some(711)), chair, 30f64.to_radians(), [40.0, 5.0, 0.0]);
     let i = import(&p);
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    assert_eq!((c.family.as_str(), c.type_name.as_str(), c.angle), ("Chair-Breuer", "Seat", 0.0));
+    assert_eq!((c.object.as_str(), c.type_name.as_str(), c.angle), ("Chair-Breuer", "Seat", 0.0));
     assert!(
         i.skipped
             .iter()
@@ -512,7 +512,7 @@ fn a_component_hung_upside_down_or_on_a_wall_comes_in_turned_and_one_on_a_slope_
         p.data.push(crate::project_fixture::Block { id, payload: axes_bytes(axes, origin) });
     }
     let i = import(&p);
-    let got: Vec<(&str, &str, f64)> = components(&i).iter().map(|c| (c.family.as_str(), c.type_name.as_str(), c.angle)).collect();
+    let got: Vec<(&str, &str, f64)> = components(&i).iter().map(|c| (c.object.as_str(), c.type_name.as_str(), c.angle)).collect();
     assert_eq!(got, [("Troffer", "2x2", 0.0), ("Wall Light", "Sconce", 90.0), ("Wall Light", "Sconce", 0.0)], "{:?}", i.skipped);
     // The two that turn stand on their record boxes; the one on a slope is its record box.
     let ids: std::collections::HashSet<_> =
@@ -559,15 +559,15 @@ fn snowdon_2025s_components_come_in_as_their_revit_families_and_types_most_turne
         // A family of the model for each Revit family the components are of, and one numbered on from the railings' for the shapes
         // it has no room left for, with the types they are of (numbers, not the file's names: Autodesk's strings stay out of the
         // tests).
-        let families: std::collections::BTreeSet<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
+        let families: std::collections::BTreeSet<&str> = components(&i).iter().map(|c| c.object.as_str()).collect();
         let types: std::collections::BTreeSet<(&str, &str)> =
-            components(&i).iter().map(|c| (c.family.as_str(), c.type_name.as_str())).collect();
+            components(&i).iter().map(|c| (c.object.as_str(), c.type_name.as_str())).collect();
         // A Revit type is a type for each shape its instances draw (the symbols Revit makes for their instance parameters), and
         // one more for those that come in as boxes beside them.
         assert_eq!((families.len(), types.len()), (137, 1424), "{}", path.display());
         // Every component of a named category is of a Revit type the file names, but those of the system families (stairs' parts,
         // railings, sweeps, slab edges), which are no family instances.
-        let imported = components(&i).iter().filter(|c| c.type_name == "Imported" && !c.family.starts_with("Category ")).count();
+        let imported = components(&i).iter().filter(|c| c.type_name == "Imported" && !c.object.starts_with("Category ")).count();
         assert!(imported < 700, "{imported}");
     }
 }
@@ -705,7 +705,7 @@ fn a_path_whose_own_graphics_draw_its_body_comes_in_with_that_body_whatever_its_
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.objects[&c.family];
+    let family = &i.model.objects[&c.object];
     let shows = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     assert_eq!(family.forms[shows].mesh.len(), 12, "{:?}", i.skipped);
     assert!(i.skipped.iter().any(|s| s.contains("1 wall sweep: comes in with its shape")), "{:?}", i.skipped);
@@ -729,7 +729,7 @@ fn a_component_drawing_one_symbol_and_marks_past_it_comes_in_with_its_shape_wher
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.objects[&c.family];
+    let family = &i.model.objects[&c.object];
     let shows = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     let mesh = &family.forms[shows].mesh;
     assert_eq!(mesh.len(), 12, "{:?}", i.skipped);
@@ -756,7 +756,7 @@ fn a_component_drawing_its_own_solid_and_a_symbol_with_none_comes_in_with_its_so
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.objects[&c.family];
+    let family = &i.model.objects[&c.object];
     let shows = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     assert_eq!(family.forms[shows].mesh.len(), 12, "{:?}", i.skipped);
     assert!(i.skipped.iter().any(|s| s.contains("1 stair run: comes in with its shape")), "{:?}", i.skipped);
@@ -776,10 +776,10 @@ fn a_shape_its_family_has_no_room_for_comes_in_in_a_family_of_the_same_name_numb
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     assert_eq!(components(&i).len(), 260, "{:?}", i.skipped);
     let shown = |c: &&Component| {
-        i.model.objects[&c.family].types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).is_some_and(|k| k > 0)
+        i.model.objects[&c.object].types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).is_some_and(|k| k > 0)
     };
     assert!(components(&i).iter().all(shown), "{:?}", i.skipped);
-    let families: std::collections::BTreeSet<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
+    let families: std::collections::BTreeSet<&str> = components(&i).iter().map(|c| c.object.as_str()).collect();
     assert_eq!(families, ["Railings", "Railings (2)"].into());
     // No family holds a type none of them is of.
     let types: usize = families.iter().map(|f| i.model.objects[*f].types.len()).sum();
@@ -833,7 +833,7 @@ fn a_ramp_comes_in_as_a_component_of_the_family_ramps() {
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    assert_eq!(c.family, "Ramps");
+    assert_eq!(c.object, "Ramps");
     assert!(i.skipped.iter().any(|s| s.starts_with("1 ramp: comes in as a box")), "{:?}", i.skipped);
 }
 
@@ -887,7 +887,7 @@ fn a_shapes_faces_come_in_in_the_materials_they_are_drawn_in() {
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.objects[&c.family];
+    let family = &i.model.objects[&c.object];
     let k = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0);
     let shown: Vec<(&str, usize)> = family
         .forms

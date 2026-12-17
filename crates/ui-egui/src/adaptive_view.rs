@@ -2,8 +2,8 @@
 //! (on a line, hosted on it), Line draws through points (a click on the first closes the profile), Make Adaptive numbers the
 //! points selected in the order it is pressed, and Create Form makes a solid or a void of the profiles selected. A point
 //! selected shows a move gizmo: a drag of an arrow moves it along that axis, a drag of the point parallel to the work plane through its original position. The view
-//! orbits, pans and zooms as the 3D view does. Every edit changes the family's canonical definition (`adaptive::Definition`,
-//! its edits in `adaptive/edit.rs`); Undo here steps back through this editor's edits, and Apply or OK makes the family the
+//! orbits, pans and zooms as the 3D view does. Every edit changes the object's canonical definition (`adaptive::Definition`,
+//! its edits in `adaptive/edit.rs`); Undo here steps back through this editor's edits, and Apply or OK makes the object the
 //! project's.
 use crate::lang::t;
 use crate::orbit::{Input, Orbit};
@@ -137,7 +137,7 @@ impl Default for Modeller {
     }
 }
 
-/// What the view leaves out for now (the family document's Temporary Hide/Isolate, `editor/temp_hide.rs`): elements by id,
+/// What the view leaves out for now (the object document's Temporary Hide/Isolate, `editor/temp_hide.rs`): elements by id,
 /// neither drawn nor picked, and the datums and reference planes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Hidden {
@@ -175,8 +175,8 @@ impl Modeller {
     }
 }
 
-/// How far the datums reach: a box 300 mm beyond what the family takes up, and at least 1.5 m from its origin, each way but
-/// down: the reference planes stand on the level, as Revit's do, reaching below it only as far as the family does.
+/// How far the datums reach: a box 300 mm beyond what the object takes up, and at least 1.5 m from its origin, each way but
+/// down: the reference planes stand on the level, as Revit's do, reaching below it only as far as the object does.
 fn room(r: &Evaluation) -> (P3, P3) {
     let (lo, hi) = extent(r).unwrap_or(([-1000.; 3], [1000.; 3]));
     (
@@ -205,7 +205,7 @@ fn extent(r: &Evaluation) -> Option<(P3, P3)> {
 
 /// A camera from Revit's default 3D orientation that shows all of `r` and its datums in `w` by `h` points.
 fn fit(r: &Evaluation, w: f32, h: f32) -> Camera {
-    // All the datums show, as in Revit's view of a family: what the family takes up and the level and reference planes round it.
+    // All the datums show, as in Revit's view of an object: what the object takes up and the level and reference planes round it.
     let (lo, hi) = room(r);
     let least = 1000.;
     let size = (0..3).map(|i| hi[i] - lo[i]).fold(0., f64::max).max(least);
@@ -545,7 +545,7 @@ pub(crate) fn show(
         r.pick_plane(planes, &|o, n| cam.on(px(at), o, n), &|p| cam.project(p).2, half, room(&r))
     };
     let lit = if m.picking_plane { canvas_hover.and_then(plane_at) } else { None };
-    // The view house: a zone clicked looks at the family from there; Home, Revit's default 3D view.
+    // The view house: a zone clicked looks at the object from there; Home, Revit's default 3D view.
     let corner = crate::view_house::corner(rect);
     let on_cube =
         response.clicked().then(|| response.interact_pointer_pos()).flatten().filter(|at| crate::view_house::on(rect, corner, *at));
@@ -626,7 +626,7 @@ pub(crate) fn show(
         }
     }
     // Finishing a chain open: Enter, Escape or a right click; Escape again back to Modify.
-    // Undo is the family document's, through its history.
+    // Undo is the object document's, through its history.
     let (enter, escape, delete) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Delete)));
     if m.picking_plane && escape {
         m.picking_plane = false;
@@ -678,7 +678,7 @@ fn draw(
     // On the drawing's own ground, as the plans and the 3D view: light in a dark interface when the user keeps the canvas light.
     let cp = crate::style::canvas_pal();
     let (ink, accent, hover_ink) = (cp.text, cp.accent, cp.hover);
-    // The ground, as Revit's 3D view of a family: grey, lighter towards the bottom.
+    // The ground, as Revit's 3D view of an object: grey, lighter towards the bottom.
     let (top, bottom) = if crate::style::canvas_dark() {
         (Color32::from_rgb(40, 43, 49), Color32::from_rgb(70, 74, 82))
     } else {
@@ -705,7 +705,7 @@ fn draw(
         }
     };
     // The work plane Point Element and Line draw on, when Work Plane > Show shows it: a blue tint over it and a grid on it, a
-    // line each metre over what the family takes up there.
+    // line each metre over what the object takes up there.
     let (lo, hi) = extent(all).unwrap_or(([-1000.; 3], [1000.; 3]));
     let plane = m.work_plane.frame(all, planes).unwrap_or_default();
     let corners: Vec<P3> =
@@ -737,7 +737,7 @@ fn draw(
         }
     }
     // The datums, as Revit's template has them and draws them: Ref. Level a dash-dot outline in the ink, the two Center
-    // reference planes dashed green; each 300 mm beyond what the family takes up, named at a corner. The one drawn on is
+    // reference planes dashed green; each 300 mm beyond what the object takes up, named at a corner. The one drawn on is
     // drawn heavier, the one Pick is over in the hover's colour.
     let (a, b) = room(all);
     let green = if crate::style::canvas_dark() { Color32::from_rgb(90, 200, 110) } else { Color32::from_rgb(20, 140, 40) };
@@ -774,7 +774,7 @@ fn draw(
         }
         p.text(at(quad[3]) + vec2(4.0, 2.0), egui::Align2::LEFT_TOP, t(name), egui::FontId::proportional(11.0), ink);
     }
-    // The family's own named reference planes, which Placement Plane lists and Pick picks: dashed green as the Center ones,
+    // The object's own named reference planes, which Placement Plane lists and Pick picks: dashed green as the Center ones,
     // over as much of each as the room's box spans in it, named at a corner.
     for (own, label) in planes.listed().into_iter().skip(3).filter(|(own, _)| !hidden.datums && matches!(own, PlaneRef::Plane(_))) {
         let Ok(f) = planes.frame(&own) else { continue };

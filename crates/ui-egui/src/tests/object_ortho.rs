@@ -1,10 +1,10 @@
-//! FE-2: Shift uses the project's orthogonal constraint in family views.
+//! FE-2: Shift uses the project's orthogonal constraint in object views.
 use super::object_views::{editor, open, view};
 use super::*;
 use openarchistudio_core::object::views::{Side, Which};
 use openarchistudio_core::object::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
 
-const FAMILY: &str = r#"object {"name":"Ortho","types":{"T":{}},"forms":[{"profile":[[400,300],[1400,300],[1400,900],[400,900]],"to":1500}],"ref_planes":[{"name":"Edge","start":[-400,-2000,0],"end":[-400,2000,0],"up":[0,0,1]}]}"#;
+const OBJECT: &str = r#"object {"name":"Ortho","types":{"T":{}},"forms":[{"profile":[[400,300],[1400,300],[1400,900],[400,900]],"to":1500}],"ref_planes":[{"name":"Edge","start":[-400,-2000,0],"end":[-400,2000,0],"up":[0,0,1]}]}"#;
 
 fn button(h: &mut Harness<BimApp>, label: &str) {
     h.get_by_role_and_label(Role::Button, label).click();
@@ -34,10 +34,10 @@ fn sketch_point(h: &Harness<BimApp>, q: P2) -> Pos2 {
 #[test]
 fn object_ortho_shift_constrains_sketch_lines_in_plan_elevation_and_3d() {
     for which in [Some(Which::Plan), Some(Which::Elevation(Side::Front)), None] {
-        let (mut h, _) = open(FAMILY, "Ortho");
+        let (mut h, _) = open(OBJECT, "Ortho");
         view(&mut h, which);
         let host = if matches!(which, Some(Which::Elevation(_))) { CENTER_FRONT_BACK } else { REF_LEVEL };
-        h.state_mut().active_family_mut().unwrap().views.set_work_plane(PlaneRef::Plane(host));
+        h.state_mut().active_object_mut().unwrap().views.set_work_plane(PlaneRef::Plane(host));
         button(&mut h, "Extrusion");
         button(&mut h, "Line");
         for (q, modifiers) in [
@@ -69,10 +69,10 @@ fn object_ortho_shift_leaves_other_shapes_and_an_arcs_third_point_free() {
     for shape in [Shape::Rectangle, Shape::Circle, Shape::Inscribed, Shape::Circumscribed, Shape::Arc, Shape::CentreArc] {
         let mut drawings = Vec::new();
         for shifted in [false, true] {
-            let (mut h, _) = open(FAMILY, "Ortho");
+            let (mut h, _) = open(OBJECT, "Ortho");
             view(&mut h, Some(Which::Plan));
             button(&mut h, "Extrusion");
-            h.state_mut().active_family_mut().unwrap().sketch.as_mut().unwrap().tool = Some(shape);
+            h.state_mut().active_object_mut().unwrap().sketch.as_mut().unwrap().tool = Some(shape);
             h.run();
             for (i, q) in
                 [P2(-900.0, -700.0), P2(-200.0, -450.0), P2(-550.0, -150.0)].into_iter().take(shape.clicks(&Default::default())).enumerate()
@@ -92,7 +92,7 @@ fn object_ortho_shift_leaves_other_shapes_and_an_arcs_third_point_free() {
 #[test]
 fn object_ortho_shift_constrains_reference_planes_in_plan_and_elevation() {
     for which in [Which::Plan, Which::Elevation(Side::Front)] {
-        let (mut h, _) = open(FAMILY, "Ortho");
+        let (mut h, _) = open(OBJECT, "Ortho");
         view(&mut h, Some(which));
         let before = editor(&h).planes.len();
         shortcut(&mut h, "RP");
@@ -113,9 +113,9 @@ fn object_ortho_shift_constrains_reference_planes_in_plan_and_elevation() {
 
 #[test]
 fn object_ortho_shift_constrains_a_reference_plane_drag_from_its_origin() {
-    let (mut h, _) = open(FAMILY, "Ortho");
+    let (mut h, _) = open(OBJECT, "Ortho");
     view(&mut h, Some(Which::Plan));
-    super::object_views::click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    super::object_views::click_object(&mut h, [-400.0, -1000.0, 0.0]);
     let guid = editor(&h).selected_plane().unwrap();
     let a = editor(&h).views.screen_of([-400.0, 0.0, 0.0]).unwrap();
     let b = editor(&h).views.screen_of([-100.0, 600.0, 0.0]).unwrap();
@@ -136,7 +136,7 @@ fn object_ortho_shift_constrains_a_reference_plane_drag_from_its_origin() {
 
 #[test]
 fn object_ortho_screenshots() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_ORTHO_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_ORTHO_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for profile in [true, false] {
         for (name, theme, light_canvas) in [
@@ -144,11 +144,11 @@ fn object_ortho_screenshots() {
             ("dark", egui::ThemePreference::Dark, false),
             ("mixed", egui::ThemePreference::Dark, true),
         ] {
-            let mut h = harness(FAMILY, 0.25, profile);
+            let mut h = harness(OBJECT, 0.25, profile);
             h.set_size(vec2(1600.0, 1000.0));
             h.ctx.options_mut(|o| o.theme_preference = theme);
             h.state_mut().light_canvas = light_canvas;
-            h.state_mut().edit_family("Ortho");
+            h.state_mut().edit_object("Ortho");
             h.run();
             view(&mut h, Some(Which::Plan));
             button(&mut h, "Extrusion");
@@ -171,7 +171,7 @@ fn object_ortho_screenshots() {
                 h.event(Event::ModifiersChanged(Modifiers::NONE));
                 button(&mut h, "Cancel Edit Mode");
                 view(&mut h, Some(Which::Elevation(Side::Front)));
-                h.state_mut().active_family_mut().unwrap().views.set_work_plane(PlaneRef::Plane(CENTER_FRONT_BACK));
+                h.state_mut().active_object_mut().unwrap().views.set_work_plane(PlaneRef::Plane(CENTER_FRONT_BACK));
                 button(&mut h, "Extrusion");
                 button(&mut h, "Line");
                 let pos = sketch_point(&h, P2(630.0, 450.0));

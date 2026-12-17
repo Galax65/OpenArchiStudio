@@ -1,4 +1,4 @@
-//! The Type Selector: a card naming the category (or the family) and the type the selected elements are, which opens, in place, the
+//! The Type Selector: a card naming the category (or the object) and the type the selected elements are, which opens, in place, the
 //! types they can be; and Edit Type under it, which asks for the Type Properties dialog (`App::edit_type`, a seam until the dialogs
 //! session's window has it). Picking a type is a `modify` of the shown elements (`App::pick_type`).
 

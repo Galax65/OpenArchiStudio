@@ -44,7 +44,7 @@ impl Pen {
     pub const BORDER: Pen = Pen(8);
     /// Heavy: columns cut, an opening's jambs, a dimension's ticks, a schedule's frame.
     pub const HEAVY: Pen = Pen(7);
-    /// Medium: a family's forms cut, a door's leaf, railings, stairs above the cut, masses, section and elevation marks,
+    /// Medium: an object's forms cut, a door's leaf, railings, stairs above the cut, masses, section and elevation marks,
     /// the rule under a schedule's headings.
     pub const MEDIUM: Pen = Pen(6);
     /// The bubbles of grids and elevation marks.

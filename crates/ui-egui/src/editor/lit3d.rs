@@ -1,5 +1,5 @@
-//! The family document's {3D}, drawn by the project's 3D view (`orbit.rs`): the family staged in a scratch model, each of its
-//! parts a family of its own, so the project's tints colour each and its pick finds each. Its picture is the card's or the
+//! The object document's {3D}, drawn by the project's 3D view (`orbit.rs`): the object staged in a scratch model, each of its
+//! parts an object of its own, so the project's tints colour each and its pick finds each. Its picture is the card's or the
 //! processor's, as the project's is, and the hand, the wheel, the 3D mouse, the triad and the ViewCube move its camera.
 //!
 //! What it highlights (T11), as the project's 3D view does: the form, void or nested instance selected, in the selection's
@@ -15,7 +15,7 @@ use openarchistudio_core::object::views::Part;
 use openarchistudio_core::render::Rgb;
 use openarchistudio_core::view3d::{Camera, PlaneMark};
 
-/// What {3D} draws highlighted: a part of the family (`Part`), a reference plane or a reference line.
+/// What {3D} draws highlighted: a part of the object (`Part`), a reference plane or a reference line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Lit {
     Part(Part),
@@ -26,7 +26,7 @@ pub(crate) enum Lit {
 /// The material a selected void is drawn in: see-through, the selection's tint over it. The scratch project's own.
 const VOID: &str = "(selected void)";
 
-/// The family's {3D} staged: the scratch model its scene is made of, each part of the family placed in it as a family of its
+/// The object's {3D} staged: the scratch model its scene is made of, each part of the object placed in it as an object of its
 /// own, and which part each element is; built again only when what it shows changes (`key`).
 pub(crate) struct ObjectScene {
     pub(crate) model: Arc<Model>,
@@ -108,7 +108,7 @@ impl ObjectEditor {
         }
     }
 
-    /// The family's {3D} staged anew where what it shows has changed: the draft, the type and its values, Preview Visibility,
+    /// The object's {3D} staged anew where what it shows has changed: the draft, the type and its values, Preview Visibility,
     /// the Detail Level, Temporary Hide/Isolate, or a void selected. Why it can't be, in `problem`.
     pub(crate) fn stage_3d(&mut self, base: &Model) {
         let placed_only = self.document.preview_visibility;
@@ -143,11 +143,11 @@ impl ObjectEditor {
         }
     }
 
-    /// Family `f` staged for {3D}, `void` the void selected: a form the type hides (or its Visibility Settings leave out of {3D}
-    /// at the document's Detail Level) drawn ghosted, as Revit's family editor draws it, unless Preview Visibility is on, and
-    /// what Temporary Hide/Isolate hides left out. The family is placed once with its solids hidden (a door's or a window's
-    /// opening still cuts its wall), and each solid form and nested instance beside it as a family of its own, where the family
-    /// is (a door's or a window's at its opening's frame, a generic family with its wall's thickness, as the views' ghosts are).
+    /// Object `f` staged for {3D}, `void` the void selected: a form the type hides (or its Visibility Settings leave out of {3D}
+    /// at the document's Detail Level) drawn ghosted, as Revit's object editor draws it, unless Preview Visibility is on, and
+    /// what Temporary Hide/Isolate hides left out. The object is placed once with its solids hidden (a door's or a window's
+    /// opening still cuts its wall), and each solid form and nested instance beside it as an object of its own, where the object
+    /// is (a door's or a window's at its opening's frame, a generic object with its wall's thickness, as the views' ghosts are).
     fn staged_3d(&self, base: &Model, f: &ObjectDefinition, void: Option<usize>, key: u64) -> Result<ObjectScene, String> {
         let values = self.values();
         let by_view = openarchistudio_core::object::views::hidden_in(f, &values, None, self.views.detail, 0.0);
@@ -219,7 +219,7 @@ impl ObjectEditor {
         if self.temp_hidden_host() {
             graphics.categories.insert("wall".into(), hidden);
         }
-        // {3D}'s own Visibility/Graphics and visual style. A door's or a window's parts stand as generic families of their
+        // {3D}'s own Visibility/Graphics and visual style. A door's or a window's parts stand as generic objects of their
         // own, so its category's override is theirs.
         let mut own = self.views.kept.drawn_graphics(None);
         if hosted {
@@ -270,7 +270,7 @@ impl ObjectEditor {
     }
 }
 
-/// Family `f` with only part `p` of it seen: a form alone with the voids that cut it (a void, made a see-through solid), a
+/// Object `f` with only part `p` of it seen: a form alone with the voids that cut it (a void, made a see-through solid), a
 /// nested instance alone.
 fn alone(f: &ObjectDefinition, p: Part) -> ObjectDefinition {
     let off = || Some(Expr::Number(0.0));
@@ -295,7 +295,7 @@ fn alone(f: &ObjectDefinition, p: Part) -> ObjectDefinition {
     g
 }
 
-/// A door's or a window's part made a generic family, its wall's thickness a parameter, so it stands as a component at the
+/// A door's or a window's part made a generic object, its wall's thickness a parameter, so it stands as a component at the
 /// opening's frame beside the opening rather than a second opening in the wall.
 fn generic(g: &mut ObjectDefinition, values: &BTreeMap<String, openarchistudio_core::object::Val>) {
     let wall = match values.get(openarchistudio_core::object::WALL) {
@@ -312,8 +312,8 @@ fn generic(g: &mut ObjectDefinition, values: &BTreeMap<String, openarchistudio_c
 }
 
 /// The reference plane or line `lit` names as a mark over {3D}'s picture, seen through `cam`, in colour `c`: the plane as much
-/// of it as the family takes up (`extents`) and a margin round, as Work Plane > Show lays one; the line a strip a few pixels
-/// wide, turned to the eye. `f` is the family as flexed, with its planes and lines where the type puts them.
+/// of it as the object takes up (`extents`) and a margin round, as Work Plane > Show lays one; the line a strip a few pixels
+/// wide, turned to the eye. `f` is the object as flexed, with its planes and lines where the type puts them.
 fn datum_mark(cam: &Camera, f: &ObjectDefinition, lit: Lit, c: Color32, extents: ([f64; 3], [f64; 3])) -> Option<PlaneMark> {
     match lit {
         Lit::Plane(g) => {
@@ -375,7 +375,7 @@ impl BimApp {
     pub(crate) fn object_selection_box(&mut self) {
         let base = Arc::clone(&self.session.model);
         let Some(doc) = self.active_doc() else { return };
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         let chosen = !ed.selection.is_empty();
         ed.stage_3d(&base);
         let parts: Vec<Part> = ed.selected_3d().into_iter().filter_map(|l| if let Lit::Part(p) = l { Some(p) } else { None }).collect();

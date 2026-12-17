@@ -124,7 +124,7 @@ fn clouds(m: &Model) -> Vec<Value> {
         .collect()
 }
 
-/// The 3D models families were made from, one row for each file: its families and the components that place them.
+/// The 3D models objects were made from, one row for each file: its objects and the components that place them.
 fn models(m: &Model) -> Vec<Value> {
     let mut files: Vec<(String, Vec<String>)> = Vec::new();
     for (name, f) in m.objects.iter() {
@@ -136,10 +136,10 @@ fn models(m: &Model) -> Vec<Value> {
     }
     files
         .into_iter()
-        .map(|(path, families)| {
-            let ids = placing(m, |e| matches!(e, Element::Component(c) if families.contains(&c.family)));
+        .map(|(path, objects)| {
+            let ids = placing(m, |e| matches!(e, Element::Component(c) if objects.contains(&c.object)));
             let name = Path::new(&path).file_name().map_or_else(|| path.clone(), |s| s.to_string_lossy().into_owned());
-            let mut row = json!({"name": name, "objects": families, "instances": ids.len(), "ids": ids});
+            let mut row = json!({"name": name, "objects": objects, "instances": ids.len(), "ids": ids});
             let status = if located(&mut row, None, &path).is_file() { "loaded" } else { "not found" };
             row["status"] = json!(status);
             row

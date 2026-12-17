@@ -1,4 +1,4 @@
-//! F6: Blend, Sweep and Swept Blend in the family document. Create > Blend sketches a base, Edit Top its top on the plane at
+//! F6: Blend, Sweep and Swept Blend in the object document. Create > Blend sketches a base, Edit Top its top on the plane at
 //! its Second End; Create > Sweep's Sketch Path sketches a path, Edit Profile its profile on the plane square to it (in a
 //! view that sees that plane flat), each a mode of its own with its own Finish (`object_sweep_modes.rs`); Create >
 //! Swept Blend a one-line path and Profile 1 and 2. Finish makes the form, one step of the
@@ -10,11 +10,11 @@ use egui::accesskit::Role;
 use openarchistudio_core::object::forms::FormKind;
 use openarchistudio_core::object::views::{Side, Which};
 
-const FAMILY: &str = r#"object {"name": "Box", "category": "generic", "parameters": [{"name": "Width", "value": 400}], "types": {"T": {}}, "forms": [{"profile": [[2000, 2000], [2400, 2000], [2400, 2300], [2000, 2300]], "from": 0, "to": 300}]}"#;
+const OBJECT: &str = r#"object {"name": "Box", "category": "generic", "parameters": [{"name": "Width", "value": 400}], "types": {"T": {}}, "forms": [{"profile": [[2000, 2000], [2400, 2000], [2400, 2300], [2000, 2300]], "from": 0, "to": 300}]}"#;
 
 fn open() -> Harness<'static, BimApp> {
     let mut s = Session::new();
-    s.script(FAMILY).unwrap();
+    s.script(OBJECT).unwrap();
     let mut h = Harness::builder()
         .with_size([1600.0, 1200.0])
         .with_max_steps(32)
@@ -22,17 +22,17 @@ fn open() -> Harness<'static, BimApp> {
         .renderer(Pictures::default())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(s));
     h.run();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     h
 }
 
 fn editor<'a>(h: &'a Harness<'_, BimApp>) -> &'a crate::editor::ObjectEditor {
-    h.state().active_family().expect("a family open")
+    h.state().active_object().expect("an object open")
 }
 
 fn editor_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().expect("a family open")
+    h.state_mut().active_object_mut().expect("an object open")
 }
 
 fn view(h: &mut Harness<BimApp>, which: Option<Which>) {
@@ -74,9 +74,9 @@ fn rectangle(h: &mut Harness<BimApp>, a: P2, b: P2) {
     click_plane(h, b);
 }
 
-/// The draft's form `i`'s solid's box for the type, in the family's axes.
+/// The draft's form `i`'s solid's box for the type, in the object's axes.
 fn bounds(h: &Harness<BimApp>, i: usize) -> ([f64; 3], [f64; 3]) {
-    let f = editor(h).draft_family().unwrap();
+    let f = editor(h).draft_object().unwrap();
     let values = f.values("T", &std::collections::BTreeMap::new()).unwrap();
     let s = f.shapes(&values).into_iter().find(|s| s.index == i).expect("the form builds");
     (s.min, s.max)
@@ -107,7 +107,7 @@ fn a_blend_is_sketched_base_then_top_and_made_in_one_step() {
     type_into(&mut h, "Depth", "800");
     button(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", h.state().status.text);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms.len(), 2);
     assert_eq!(f.forms[1].kind(), FormKind::Blend);
     assert_eq!((f.forms[1].sketch.len(), f.forms[1].top.len()), (4, 4));
@@ -123,11 +123,11 @@ fn a_blend_is_sketched_base_then_top_and_made_in_one_step() {
     button(&mut h, "Twist Left");
     button(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", h.state().status.text);
-    assert_eq!(editor(&h).draft_family().unwrap().forms[1].twist, 1);
+    assert_eq!(editor(&h).draft_object().unwrap().forms[1].twist, 1);
     // One Ctrl+Z takes the edit back: the blend as it was made, untwisted.
     h.state_mut().object_undo();
     h.run();
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!((f.forms.len(), f.forms[1].twist), (2, 0));
 }
 
@@ -161,7 +161,7 @@ fn a_sweep_is_a_path_in_plan_and_a_profile_in_the_elevation_square_to_it() {
     button(&mut h, "Finish Edit Mode");
     button(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", h.state().status.text);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms[1].kind(), FormKind::Sweep);
     let b = bounds(&h, 1);
     assert!(near(b.0, [0.0, -100.0, 0.0], 15.0) && near(b.1, [1100.0, 800.0, 200.0], 15.0), "{b:?}");
@@ -204,7 +204,7 @@ fn a_swept_blend_takes_one_line_and_two_profiles_and_a_void_cuts() {
     button(&mut h, "Finish Edit Mode");
     button(&mut h, "Finish Edit Mode");
     assert!(!editor(&h).sketching(), "{}", h.state().status.text);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms[1].kind(), FormKind::SweptBlend);
     let b = bounds(&h, 1);
     assert!(near(b.0, [-100.0, 0.0, 0.0], 15.0) && near(b.1, [100.0, 1000.0, 200.0], 15.0), "{b:?}");
@@ -220,7 +220,7 @@ fn object_blend_screenshots() {
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(SHOWN);
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Forms");
+    h.state_mut().edit_object("Forms");
     h.run();
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.run();

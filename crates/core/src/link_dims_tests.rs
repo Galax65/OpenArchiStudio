@@ -28,7 +28,7 @@ fn architect(name: &str) -> String {
     path
 }
 
-/// A project linking the box at (1000, 2000), with a family of its own and one of it at (3000, 4000): the link and the
+/// A project linking the box at (1000, 2000), with an object of its own and one of it at (3000, 4000): the link and the
 /// component.
 fn linked(s: &mut Session, path: &str) -> (Id, Id) {
     let link = id(&run(s, "link", json!({"path": path, "name": "Architecture", "at": [1000, 2000]})));

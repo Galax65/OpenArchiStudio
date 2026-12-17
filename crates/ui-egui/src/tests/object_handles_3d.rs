@@ -1,5 +1,5 @@
 //! A selected form's shape handles, dragged as a mouse drags them (the button down on the arrow, several frames of
-//! moves with it held, then up) on a form just sketched in a new family: each side in plan, Extrusion End in an elevation, and
+//! moves with it held, then up) on a form just sketched in a new object: each side in plan, Extrusion End in an elevation, and
 //! in {3D} with the default camera its sides and its End and Start, a blend's base. A greyed handle refuses saying why, the view
 //! not turning (`object_handle_params.rs`); Escape mid-drag puts the form back; a drag is one step Undo takes back. A sweep has no handles.
 use super::object_views::{editor, view};
@@ -15,7 +15,7 @@ fn button(h: &mut Harness<BimApp>, label: &str) {
     h.run();
 }
 
-/// A new generic family (its starter box, form 0, tied to Width and Depth), and in Ref. Level `kind` (Extrusion or Blend)
+/// A new generic object (its starter box, form 0, tied to Width and Depth), and in Ref. Level `kind` (Extrusion or Blend)
 /// sketched as a rectangle from (-1000, -800) to (-600, -500), Finish, then clicked on its outline to select it.
 fn sketched(kind: &str) -> Harness<'static, BimApp> {
     let (h, _) = super::object_views::open(r#"object {"name": "Scratch", "category": "generic", "types": {"T": {}}}"#, "Scratch");
@@ -23,7 +23,7 @@ fn sketched(kind: &str) -> Harness<'static, BimApp> {
 }
 
 fn sketched_in(mut h: Harness<'static, BimApp>, kind: &str) -> Harness<'static, BimApp> {
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     view(&mut h, Some(Which::Plan));
     button(&mut h, kind);
@@ -43,7 +43,7 @@ fn sketched_in(mut h: Harness<'static, BimApp>, kind: &str) -> Harness<'static, 
     }
     button(&mut h, "Finish Edit Mode");
     h.run();
-    assert_eq!(editor(&h).draft_family().unwrap().forms.len(), 2, "{}", status(&h));
+    assert_eq!(editor(&h).draft_object().unwrap().forms.len(), 2, "{}", status(&h));
     let at = editor(&h).views.screen_of([-800.0, -800.0, 0.0]).unwrap();
     click_at(&mut h, at);
     assert_eq!(editor(&h).selected_form(), Some(1), "selected by a click: {}", status(&h));
@@ -75,7 +75,7 @@ fn status(h: &Harness<BimApp>) -> String {
 
 /// Form 1's corners' x and y least and greatest, and its Start and End, as numbers.
 fn extent(h: &Harness<BimApp>) -> ([f64; 4], (Expr, Expr)) {
-    let f: ObjectDefinition = editor(h).draft_family().unwrap();
+    let f: ObjectDefinition = editor(h).draft_object().unwrap();
     let form = &f.forms[1];
     let v = |e: &Expr| match e {
         Expr::Number(x) => *x,
@@ -96,7 +96,7 @@ fn near(a: [f64; 4], b: [f64; 4]) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() < 15.0)
 }
 
-/// The 2D view's handle at family point `p`, dragged by `by` mm.
+/// The 2D view's handle at object point `p`, dragged by `by` mm.
 fn drag_2d(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3]) {
     let s = editor(h).views.screen_of(p).unwrap();
     let e = editor(h).views.screen_of([p[0] + by[0], p[1] + by[1], p[2] + by[2]]).unwrap();
@@ -107,12 +107,12 @@ fn drag_2d(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3]) {
     mouse_drag(h, a, a + (e - s));
 }
 
-/// Where family point `p` shows in {3D}.
+/// Where object point `p` shows in {3D}.
 fn screen3(h: &Harness<BimApp>, p: [f64; 3]) -> egui::Pos2 {
     editor(h).drawn_3d().expect("{3D} drawn").screen(h.state().view_rect, p)
 }
 
-/// The {3D} handle nearest family point `p` (within a few points of it): where it shows, and it.
+/// The {3D} handle nearest object point `p` (within a few points of it): where it shows, and it.
 fn handle3(h: &Harness<BimApp>, p: [f64; 3]) -> (egui::Pos2, crate::editor::handles3d::Handle3d) {
     let want = screen3(h, p);
     let best = editor(h)
@@ -127,7 +127,7 @@ fn handle3(h: &Harness<BimApp>, p: [f64; 3]) -> (egui::Pos2, crate::editor::hand
     best
 }
 
-/// The {3D} handle at family point `p` dragged `by` mm along its way, the mouse held at the end when `hold`.
+/// The {3D} handle at object point `p` dragged `by` mm along its way, the mouse held at the end when `hold`.
 fn drag_3d(h: &mut Harness<BimApp>, p: [f64; 3], by: f64, hold: bool) -> egui::Pos2 {
     let (a, hd) = handle3(h, p);
     let to = [p[0] + hd.way[0] * by, p[1] + hd.way[1] * by, p[2] + hd.way[2] * by];
@@ -143,8 +143,8 @@ fn drag_3d(h: &mut Harness<BimApp>, p: [f64; 3], by: f64, hold: bool) -> egui::P
 fn in_3d(kind: &str) -> Harness<'static, BimApp> {
     let mut h = sketched(kind);
     view(&mut h, None);
-    // The default camera, fitted to what the family has now.
-    h.state_mut().active_family_mut().unwrap().orbit.camera = None;
+    // The default camera, fitted to what the object has now.
+    h.state_mut().active_object_mut().unwrap().orbit.camera = None;
     h.run();
     h.run();
     assert_eq!(editor(&h).selected_form(), Some(1));
@@ -212,19 +212,19 @@ fn in_3d_a_selected_extrusion_shows_its_sides_and_ends_and_the_top_arrow_drags_i
 #[test]
 fn in_3d_a_blends_base_side_drags_its_top_staying() {
     let mut h = in_3d("Blend");
-    let top = editor(&h).draft_family().unwrap().forms[1].top.clone();
+    let top = editor(&h).draft_object().unwrap().forms[1].top.clone();
     assert!(!top.is_empty());
     // Its base's sides facing the camera at its base, its Second End.
     assert_eq!(editor(&h).views.handles3d_shown.len(), 3, "{:?}", editor(&h).views.handles3d_shown);
     drag_3d(&mut h, [-600.0, -650.0, 0.0], 200.0, false);
     assert!(near(extent(&h).0, [-1000.0, -800.0, -400.0, -500.0]), "{:?} {}", extent(&h).0, status(&h));
-    assert_eq!(editor(&h).draft_family().unwrap().forms[1].top, top, "the top stays");
+    assert_eq!(editor(&h).draft_object().unwrap().forms[1].top, top, "the top stays");
 }
 
 #[test]
 fn a_sweep_has_no_handles_in_plan_or_3d() {
     let (mut h, _) = super::object_views::open(r#"object {"name": "Scratch", "category": "generic", "types": {"T": {}}}"#, "Scratch");
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
     h.run();
     view(&mut h, Some(Which::Plan));
     button(&mut h, "Sweep");
@@ -249,10 +249,10 @@ fn a_sweep_has_no_handles_in_plan_or_3d() {
     }
     button(&mut h, "Finish Edit Mode");
     button(&mut h, "Finish Edit Mode");
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     assert_eq!(f.forms.len(), 2, "{} {:?}", status(&h), editor(&h).sketch.as_ref().map(|s| s.sketch.lines.len()));
     assert_eq!(f.forms[1].kind(), FormKind::Sweep, "{}", status(&h));
-    h.state_mut().active_family_mut().unwrap().select_form(1);
+    h.state_mut().active_object_mut().unwrap().select_form(1);
     view(&mut h, Some(Which::Plan));
     assert!(editor(&h).views.shapes_shown.is_empty() && editor(&h).views.ends_shown.is_empty());
     view(&mut h, None);
@@ -315,7 +315,7 @@ fn object_handles_3d_screenshots() {
         };
         save(&mut h, "plan");
         view(&mut h, None);
-        h.state_mut().active_family_mut().unwrap().orbit.camera = None;
+        h.state_mut().active_object_mut().unwrap().orbit.camera = None;
         h.run();
         h.run();
         save(&mut h, "3d");

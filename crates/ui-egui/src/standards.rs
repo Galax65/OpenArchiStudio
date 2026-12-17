@@ -343,7 +343,7 @@ fn level_type_fields(ui: &mut Ui, name: &str, t: &mut LevelType, fonts: &[String
             LevelSymbol::None => 0,
             LevelSymbol::Triangle => 1,
             LevelSymbol::Circle => 2,
-            LevelSymbol::AnnotationFamily => 3,
+            LevelSymbol::AnnotationObject => 3,
         };
         let names = [t0("None"), t0("Triangle"), t0("Circle"), t0("Annotation")];
         ComboBox::from_id_salt((name, "level-symbol")).selected_text(&names[symbol]).show_ui(ui, |ui| {
@@ -354,7 +354,7 @@ fn level_type_fields(ui: &mut Ui, name: &str, t: &mut LevelType, fonts: &[String
         t.symbol = match symbol {
             1 => LevelSymbol::Triangle,
             2 => LevelSymbol::Circle,
-            3 => LevelSymbol::AnnotationFamily,
+            3 => LevelSymbol::AnnotationObject,
             _ => LevelSymbol::None,
         };
         ui.end_row();
@@ -387,7 +387,7 @@ fn spot_type_fields(ui: &mut Ui, name: &str, t: &mut SpotElevationType, fonts: &
             SpotElevationSymbol::None => 0,
             SpotElevationSymbol::Triangle => 1,
             SpotElevationSymbol::Rectangle => 2,
-            SpotElevationSymbol::AnnotationFamily => 3,
+            SpotElevationSymbol::AnnotationObject => 3,
         };
         let names = [t0("None"), t0("Triangle"), t0("Rectangle"), t0("Annotation")];
         ComboBox::from_id_salt((name, "spot-symbol")).selected_text(&names[symbol]).show_ui(ui, |ui| {
@@ -398,7 +398,7 @@ fn spot_type_fields(ui: &mut Ui, name: &str, t: &mut SpotElevationType, fonts: &
         t.symbol = match symbol {
             1 => SpotElevationSymbol::Triangle,
             2 => SpotElevationSymbol::Rectangle,
-            3 => SpotElevationSymbol::AnnotationFamily,
+            3 => SpotElevationSymbol::AnnotationObject,
             _ => SpotElevationSymbol::None,
         };
         ui.end_row();
@@ -740,10 +740,10 @@ fn dimensions_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool, m: 
     }
     ui.add_space(6.0);
     ui.label(RichText::new(t("Annotations")).strong());
-    if def.annotation_families.is_empty() {
+    if def.annotation_objects.is_empty() {
         ui.label(t("Built-in heads"));
     }
-    for name in def.annotation_families.keys() {
+    for name in def.annotation_objects.keys() {
         ui.label(name);
     }
 }

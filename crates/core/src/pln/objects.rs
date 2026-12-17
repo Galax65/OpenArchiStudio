@@ -99,7 +99,7 @@ struct Object<'a> {
     surfaces: &'a HashMap<usize, String>,
 }
 
-// Relative coordinates in the family, centred in plan and based at zero in Z.
+// Relative coordinates in the object, centred in plan and based at zero in Z.
 fn coord(axis: &str, x: impl Into<Value>) -> String {
     let value = x.into();
     if let Some(expr) = value.as_str() {

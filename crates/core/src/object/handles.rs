@@ -6,12 +6,12 @@
 //! radius about its centre (its ends go out along their radii and the lines at them follow); a whole circle's, its radius.
 //!
 //! This is the geometry alone, in the host plane's own axes ([`edge_handles`], [`offset_lines`], [`offset_edge`]), and what
-//! constraint holds an edge or an end ([`Family::edge_held`], [`Family::end_held`]); the family document draws the handles and
+//! constraint holds an edge or an end ([`ObjectDefinition::edge_held`], [`ObjectDefinition::end_held`]); the object document draws the handles and
 //! refuses what the constraints won't take. Only the numbers a drag moves are written: a number as a number, a formula as
 //! itself with the move added ([`shifted`]: `Width / 2` dragged 40 out is `(Width / 2) + 40`), so that side alone goes
 //! and its parameter still moves it; every other keeps what it was, its formula too.
 //!
-//! What a dragged side or end lines up with is here too ([`Family::handle_targets`], [`snapped`]): the reference planes
+//! What a dragged side or end lines up with is here too ([`ObjectDefinition::handle_targets`], [`snapped`]): the reference planes
 //! and the other forms' sides and ends that face its way, each with where it is along it.
 
 use std::collections::BTreeMap;
@@ -447,7 +447,7 @@ pub fn offset_edge(
 }
 
 impl ObjectDefinition {
-    /// What a side or an end of form `own`, dragged by its handle along `way` (a unit vector in the family's axes), can line
+    /// What a side or an end of form `own`, dragged by its handle along `way` (a unit vector in the object's axes), can line
     /// up with, for `values`: each reference plane (the datums too) and each other form's straight side, Start and End that
     /// faces that way (`shown`: what the view shows), with where it is along `way`. The form's own sides are none of them.
     pub fn handle_targets(
@@ -484,7 +484,7 @@ impl ObjectDefinition {
     }
 }
 
-/// Of `targets` ([`Family::handle_targets`]), the one nearest `at` along the way and within `reach` mm of it: what a side
+/// Of `targets` ([`ObjectDefinition::handle_targets`]), the one nearest `at` along the way and within `reach` mm of it: what a side
 /// or an end dragged there lines up with, the first listed of two at one place (a plane before a form's side).
 pub fn snapped(targets: &[(DimRef, f64)], at: f64, reach: f64) -> Option<(DimRef, f64)> {
     let mut best: Option<(DimRef, f64)> = None;
@@ -498,7 +498,7 @@ pub fn snapped(targets: &[(DimRef, f64)], at: f64, reach: f64) -> Option<(DimRef
 }
 
 /// Whether sketches `a` and `b`, read by `num`, have the same lines in the same places, within `tol` mm (a radius too, an
-/// arc's turn within a thousandth of a degree): what the family document checks a drag against where constraints flex it.
+/// arc's turn within a thousandth of a degree): what the object document checks a drag against where constraints flex it.
 pub fn same_place(a: &[FormLine], b: &[FormLine], tol: f64, num: &mut dyn FnMut(&Expr) -> Result<f64, String>) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| match (read(x, num), read(y, num)) {
@@ -539,7 +539,7 @@ impl ObjectDefinition {
         }))
     }
 
-    /// What holds form `form`'s Start or End (`end`) where it is, as [`Family::edge_held`] says for a line.
+    /// What holds form `form`'s Start or End (`end`) where it is, as [`ObjectDefinition::edge_held`] says for a line.
     pub fn end_held(&self, form: Guid, end: Extent) -> Option<Held> {
         let reporting = |l: &str| self.parameters.iter().any(|p| p.name == l && p.reporting);
         labelled_first(self.dimensions.iter().filter_map(|d| {

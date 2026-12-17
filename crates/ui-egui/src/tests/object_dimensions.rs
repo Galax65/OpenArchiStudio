@@ -1,8 +1,8 @@
-//! F7a: a family's dimensions in its plans and elevations. Aligned Dimension (DI) between reference planes, the Options Bar's
+//! F7a: an object's dimensions in its plans and elevations. Aligned Dimension (DI) between reference planes, the Options Bar's
 //! Label (T19) with Create Parameter… and the over-constrained refusal, the padlocks and EQ of a selected dimension, Align (AL)
-//! and its padlock, a labelled plane dragged changing its parameter, Family Types' Lock (T21), "Constraints are not
+//! and its padlock, a labelled plane dragged changing its parameter, Object Types' Lock (T21), "Constraints are not
 //! satisfied" with Remove Constraints or Cancel, and a reload whose dimensions measure to nothing (T14).
-use super::object_views::{click_family, editor, open, view};
+use super::object_views::{click_object, editor, open, view};
 use super::*;
 use egui_kittest::kittest::NodeT;
 use openarchistudio_core::object::views::Which;
@@ -13,9 +13,9 @@ const LEFT: &str = "11111111-1111-4111-8111-000000000001";
 const RIGHT: &str = "11111111-1111-4111-8111-000000000002";
 const BAR: &str = "22222222-2222-4222-8222-000000000001";
 
-/// A box family: Width 1000 (Small 600, Large 1400), Left and Right planes at ±500, and a bar along x on Center
+/// A box object: Width 1000 (Small 600, Large 1400), Left and Right planes at ±500, and a bar along x on Center
 /// (Left/Right) from -400 to 400, 200 deep; `dims`, its dimensions as JSON.
-fn family(dims: &str) -> String {
+fn object(dims: &str) -> String {
     format!(
         r#"object {{"name": "Box", "category": "generic", "parameters": [{{"name": "Width", "value": 1000}}], "types": {{"Small": {{"Width": 600}}, "Large": {{"Width": 1400}}}}, "ref_planes": [{{"guid": "{LEFT}", "name": "Left", "start": [-500, -2000, 0], "end": [-500, 2000, 0], "up": [0, 0, 1]}}, {{"guid": "{RIGHT}", "name": "Right", "start": [500, -2000, 0], "end": [500, 2000, 0], "up": [0, 0, 1]}}], "forms": [{{"guid": "{BAR}", "host": {{"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a3"}}, "profile": [[-100, 0], [100, 0], [100, 50], [-100, 50]], "from": -400, "to": 400}}], "dimensions": [{dims}]}}"#
     )
@@ -30,19 +30,19 @@ fn g(s: &str) -> openarchistudio_core::ids::Guid {
 
 /// The box open in its document, its floor plan shown.
 fn in_plan(dims: &str) -> Harness<'static, BimApp> {
-    let (mut h, _) = open(&family(dims), "Box");
+    let (mut h, _) = open(&object(dims), "Box");
     view(&mut h, Some(Which::Plan));
     h
 }
 
 fn ed_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().unwrap()
+    h.state_mut().active_object_mut().unwrap()
 }
 
 /// Where plane `name` is, along its normal, as the type previewed flexes the draft.
 fn offset(h: &Harness<BimApp>, guid: &str) -> f64 {
     let ed = editor(h);
-    let f = ed.draft_family().unwrap();
+    let f = ed.draft_object().unwrap();
     let flexed = f.flexed(&ed.values()).unwrap();
     let p = flexed.planes.iter().find(|p| p.guid == g(guid)).unwrap();
     let z = p.frame().z;
@@ -53,7 +53,7 @@ fn status(h: &Harness<BimApp>) -> String {
     h.state().status.text.clone()
 }
 
-/// A click `by` pixels from family point `p` on screen.
+/// A click `by` pixels from object point `p` on screen.
 fn click_off(h: &mut Harness<BimApp>, p: [f64; 3], by: egui::Vec2) {
     let at = editor(h).views.screen_of(p).expect("a view shown") + by;
     click_at(h, at);
@@ -63,9 +63,9 @@ fn click_off(h: &mut Harness<BimApp>, p: [f64; 3], by: egui::Vec2) {
 fn aligned_dimension_picks_two_planes_and_a_label_from_the_options_bar_flexes_them() {
     let mut h = in_plan("");
     press(&mut h, "Aligned Dimension");
-    click_family(&mut h, [-500.0, 600.0, 0.0]);
-    click_family(&mut h, [500.0, 600.0, 0.0]);
-    click_family(&mut h, [200.0, -700.0, 0.0]);
+    click_object(&mut h, [-500.0, 600.0, 0.0]);
+    click_object(&mut h, [500.0, 600.0, 0.0]);
+    click_object(&mut h, [200.0, -700.0, 0.0]);
     let dims = editor(&h).dimensions.clone();
     assert_eq!(dims.len(), 1, "placed by a click on nothing");
     assert_eq!(dims[0].refs, vec![DimRef::Plane(g(LEFT)), DimRef::Plane(g(RIGHT))]);
@@ -73,7 +73,7 @@ fn aligned_dimension_picks_two_planes_and_a_label_from_the_options_bar_flexes_th
     // Escape leaves the tool; a click on its line selects it, and the Options Bar labels it.
     key(&mut h, Key::Escape);
     assert!(editor(&h).views.dimensioning.is_none());
-    click_family(&mut h, [200.0, -700.0, 0.0]);
+    click_object(&mut h, [200.0, -700.0, 0.0]);
     assert_eq!(editor(&h).selected_dimension(), Some(dims[0].guid));
     assert!(h.query_all_by_label("Modify | Dimensions").count() > 0, "its contextual tab");
     h.get_by_label("Label").click();
@@ -95,7 +95,7 @@ fn aligned_dimension_picks_two_planes_and_a_label_from_the_options_bar_flexes_th
 fn create_parameter_labels_a_dimension_and_a_label_that_adds_nothing_is_over_constrained() {
     let mut h = in_plan(&format!("{WIDTH}, {}", WIDTH.replace("-700", "-1200").replace(r#", "label": "Width""#, "")));
     // The second dimension, Left to Right again: a label on it would say what Width says already.
-    click_family(&mut h, [200.0, -1200.0, 0.0]);
+    click_object(&mut h, [200.0, -1200.0, 0.0]);
     let second = editor(&h).dimensions[1].guid;
     assert_eq!(editor(&h).selected_dimension(), Some(second));
     h.get_by_label("Label").click();
@@ -105,7 +105,7 @@ fn create_parameter_labels_a_dimension_and_a_label_that_adds_nothing_is_over_con
     press_near(&mut h, "OK", "Name");
     assert!(editor(&h).views.creating.is_some(), "refused, its dialog stays: {}", status(&h));
     assert!(h.query_by_label_contains("over-constrained").is_some(), "T19's words");
-    assert!(editor(&h).dimensions[1].label.is_none() && !editor(&h).draft_family().unwrap().parameters.iter().any(|p| p.name == "Span"));
+    assert!(editor(&h).dimensions[1].label.is_none() && !editor(&h).draft_object().unwrap().parameters.iter().any(|p| p.name == "Span"));
     // As a reporting parameter it measures and holds nothing: made, and its value is what it measures.
     pick(&mut h, Role::CheckBox, "Reporting Parameter");
     press_near(&mut h, "OK", "Name");
@@ -118,7 +118,7 @@ fn create_parameter_labels_a_dimension_and_a_label_that_adds_nothing_is_over_con
 #[test]
 fn a_selected_strings_padlocks_and_eq_constrain_it_and_one_too_many_is_refused() {
     let mut h = in_plan(EQ);
-    click_family(&mut h, [-250.0, -1000.0, 0.0]);
+    click_object(&mut h, [-250.0, -1000.0, 0.0]);
     let d = editor(&h).dimensions[0].guid;
     assert_eq!(editor(&h).selected_dimension(), Some(d));
     // EQ, over the string: Left and Right go to ±500 about the centre (they are already).
@@ -144,9 +144,9 @@ fn align_moves_an_extrusions_end_onto_a_plane_and_its_padlock_locks_them() {
     let mut h = in_plan("");
     shortcut(&mut h, "AL");
     assert!(editor(&h).views.aligning.is_some());
-    click_family(&mut h, [500.0, 600.0, 0.0]);
-    click_family(&mut h, [400.0, 0.0, 0.0]);
-    let draft = editor(&h).draft_family().unwrap();
+    click_object(&mut h, [500.0, 600.0, 0.0]);
+    click_object(&mut h, [400.0, 0.0, 0.0]);
+    let draft = editor(&h).draft_object().unwrap();
     assert_eq!(draft.forms[0].to, openarchistudio_core::object::Expr::Number(500.0), "the bar's end onto Right");
     assert!(editor(&h).views.align_lock.is_some(), "its padlock, open");
     // Beside the aligned end, off its line (F7b): clicked where it shows.
@@ -155,7 +155,7 @@ fn align_moves_an_extrusions_end_onto_a_plane_and_its_padlock_locks_them() {
     let lock = editor(&h).dimensions.last().cloned().expect("locked");
     assert!(lock.alignment && lock.refs == vec![DimRef::Plane(g(RIGHT)), DimRef::Form(g(BAR), Extent::End)]);
     // Locked, the bar's end follows Right when Width flexes it.
-    let d = editor(&h).draft_family().unwrap();
+    let d = editor(&h).draft_object().unwrap();
     let mut with_width = d.clone();
     with_width.dimensions.push(serde_json::from_str(WIDTH).unwrap());
     let v = with_width.values("Large", &BTreeMap::new()).unwrap();
@@ -171,14 +171,14 @@ fn dragging_a_labelled_plane_changes_its_parameter_and_a_locked_one_says_the_con
     let mut h = in_plan(&format!("{WIDTH}, {}", EQ.replace("}]", r#"}], "equal": true"#)));
     // Large: Right at 700 (Left at -700: the least change from ±500).
     assert!((offset(&h, RIGHT) - 700.0).abs() < 1e-6);
-    click_family(&mut h, [700.0, 600.0, 0.0]);
+    click_object(&mut h, [700.0, 600.0, 0.0]);
     assert_eq!(editor(&h).selected_plane(), Some(g(RIGHT)));
     let (a, b) = (editor(&h).views.screen_of([700.0, 600.0, 0.0]).unwrap(), editor(&h).views.screen_of([900.0, 600.0, 0.0]).unwrap());
     drag_screen(&mut h, a, b, PointerButton::Primary);
-    let width = editor(&h).draft_family().unwrap().types["Large"]["Width"].as_f64().unwrap();
+    let width = editor(&h).draft_object().unwrap().types["Large"]["Width"].as_f64().unwrap();
     assert!((width - 1800.0).abs() < 1.0, "Width follows the drag, EQ about the centre: {width}");
     assert!((offset(&h, LEFT) + 900.0).abs() < 1.0, "Left goes out as far, EQ");
-    // Family Types' Lock locks it (T21): the drag is refused, "Constraints are not satisfied".
+    // Object Types' Lock locks it (T21): the drag is refused, "Constraints are not satisfied".
     press(&mut h, "Object Variants");
     assert!(!h.get_by_label("Lock Width").accesskit_node().is_disabled());
     h.get_by_label("Lock Width").click();
@@ -206,13 +206,13 @@ fn a_type_its_dimensions_cant_hold_asks_and_remove_constraints_takes_the_label_o
     press(&mut h, "Remove Constraints");
     assert!(h.query_by_label("Constraints are not satisfied").is_none());
     assert!(editor(&h).dimensions[0].label.is_none(), "unlabelled");
-    assert!(editor(&h).dialog.is_some(), "Family Types stays open after Apply");
+    assert!(editor(&h).dialog.is_some(), "Object Types stays open after Apply");
 }
 
 #[test]
 fn a_reload_whose_dimensions_measure_to_nothing_asks_delete_dimensions_or_cancel() {
     let mut s = Session::new();
-    s.script(&family(WIDTH)).unwrap();
+    s.script(&object(WIDTH)).unwrap();
     let mut h = Harness::builder().with_size([1600.0, 1000.0]).build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(s));
     h.run();
     let dir = tempfile::tempdir().unwrap();
@@ -224,13 +224,13 @@ fn a_reload_whose_dimensions_measure_to_nothing_asks_delete_dimensions_or_cancel
     v["variants"]["Medium"] = json!({"Width": 900});
     std::fs::write(&file, v.to_string()).unwrap();
     // Cancel loads nothing.
-    h.state_mut().load_family_file(&file);
+    h.state_mut().load_object_file(&file);
     h.run();
     assert!(h.query_by_label("Invalid Dimensions").is_some());
     press(&mut h, "Cancel");
     assert!(h.state().session.model.objects["Box"].planes.iter().any(|p| p.guid == g(LEFT)));
-    // Delete Dimension(s), then Family Already Exists: loaded without it.
-    h.state_mut().load_family_file(&file);
+    // Delete Dimension(s), then Object Already Exists: loaded without it.
+    h.state_mut().load_object_file(&file);
     h.run();
     press(&mut h, "Delete Dimension(s)");
     press(&mut h, "Overwrite the existing version");
@@ -252,10 +252,10 @@ fn object_dimensions_screenshots() {
     );
     let mut h = app(&script);
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     view(&mut h, Some(Which::Plan));
-    click_family(&mut h, [300.0, -700.0, 0.0]);
+    click_object(&mut h, [300.0, -700.0, 0.0]);
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join("f7a-plan-large.png")).unwrap();
     ed_mut(&mut h).preview_type("Small");

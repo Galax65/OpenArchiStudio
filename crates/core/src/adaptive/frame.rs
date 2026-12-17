@@ -270,7 +270,7 @@ pub fn best_fit(from: &[P3], to: &[P3]) -> Frame {
         let d = mul(longest(&a), 1. / reach);
         let in_line = a.iter().all(|p| norm(project(*p, d)) <= 1e-6 * reach.max(1.));
         if in_line {
-            // Along the line, the placed points' spread weighted by where each family point is on it.
+            // Along the line, the placed points' spread weighted by where each object point is on it.
             let along = b.iter().zip(&a).fold([0.; 3], |s, (q, p)| add(s, mul(*q, dot(*p, d))));
             match unit(along) {
                 Ok(to) => [turned([1., 0., 0.], d, to), turned([0., 1., 0.], d, to), turned([0., 0., 1.], d, to)],

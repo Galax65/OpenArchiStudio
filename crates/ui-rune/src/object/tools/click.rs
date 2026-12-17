@@ -1,6 +1,6 @@
 //! A click, a press and a drag over the view shown, as the document takes them (slice 6): the tool in hand takes the click (Modify,
 //! Reference Plane and Line, Measure, Component, Paste); with none in hand, a press on an element and a drag past a click move the
-//! selection, or with Ctrl copy it. Each edit is a family made by `edit.rs` and put in the draft as one step (`edit::put`); a refusal is
+//! selection, or with Ctrl copy it. Each edit is an object made by `edit.rs` and put in the draft as one step (`edit::put`); a refusal is
 //! the words to say, and leaves the draft as it was.
 
 use openarchistudio_core::geom::P2;
@@ -29,7 +29,7 @@ impl ObjectDoc {
         self.selection.items().iter().copied().filter(|p| items.contains(p)).collect()
     }
 
-    /// `items` moved by `d` (the family's axes), or copies of them put there and selected: one step. Refused, why.
+    /// `items` moved by `d` (the object's axes), or copies of them put there and selected: one step. Refused, why.
     pub(super) fn tool_apply_shift(&mut self, items: &[Picked], d: [f64; 3], copy: bool) -> Result<(), String> {
         let taken = self.tool_taken(items);
         if taken.is_empty() {
@@ -40,7 +40,7 @@ impl ObjectDoc {
             let f = self.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
             edit::shift(f, &values, &taken, d, copy)?
         };
-        edit::put(self, &moved.family)?;
+        edit::put(self, &moved.object)?;
         self.selection.apply(&moved.selected, How::Replace);
         self.tools.seen = self.selection.items().to_vec();
         Ok(())
@@ -63,7 +63,7 @@ impl ObjectDoc {
             let f = self.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
             edit::transform(f, &values, &taken, how, copy).map_err(Refusal::message)?
         };
-        edit::put(self, &moved.family)?;
+        edit::put(self, &moved.object)?;
         self.selection.apply(&moved.selected, How::Replace);
         self.tools.seen = self.selection.items().to_vec();
         Ok(())
@@ -82,7 +82,7 @@ impl ObjectDoc {
             Hand::Modify(tool) => self.tool_modify_click(tool, at, shift, units),
             Hand::Datum { line, first } => self.tool_datum_click(line, first, at, shift),
             Hand::Measure(m) => self.tool_measure_click(m, at, shift, units),
-            Hand::Component { family, type_name } => self.tool_component_click(&family, &type_name, at),
+            Hand::Component { object, type_name } => self.tool_component_click(&object, &type_name, at),
             Hand::Paste(p) => self.tool_paste_click(&p, at),
         }
     }
@@ -207,14 +207,14 @@ impl ObjectDoc {
         Ok(said)
     }
 
-    /// Component's click: an instance of the nested family and type in hand on the view's work plane, where the click is on it, selected;
+    /// Component's click: an instance of the nested object and type in hand on the view's work plane, where the click is on it, selected;
     /// the tool is done (Component again places another).
-    fn tool_component_click(&mut self, family: &str, type_name: &str, at: Pt) -> Result<Option<String>, String> {
+    fn tool_component_click(&mut self, object: &str, type_name: &str, at: Pt) -> Result<Option<String>, String> {
         let mut f = self.object_definition().cloned().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let made = {
             let r = Reading::of(self).ok_or_else(no_view)?;
             let host = create::work_plane(self.dialogs.work_plane, r.which);
-            create::nested_instance(&f, family, type_name, host, r.made.staged.from_view(r.which, r.mm(at)))
+            create::nested_instance(&f, object, type_name, host, r.made.staged.from_view(r.which, r.mm(at)))
         };
         let Some(instance) = made else {
             return Err(t("Choose an object plane under Work Plane > Set.").to_string());
@@ -232,7 +232,7 @@ impl ObjectDoc {
         let values = self.tool_values()?;
         let d = {
             let r = Reading::of(self).ok_or_else(no_view)?;
-            let mid = clip::centre(r.family, &r.values, &p.clip, &r.made.staged, r.which).ok_or_else(|| {
+            let mid = clip::centre(r.object, &r.values, &p.clip, &r.made.staged, r.which).ok_or_else(|| {
                 t("Nothing on the clipboard is drawn in this view: paste it in a view that shows it, or Aligned to Same Place.").to_string()
             })?;
             r.space.vector(r.mm(at) - mid)
@@ -241,7 +241,7 @@ impl ObjectDoc {
             let f = self.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
             edit::paste(f, &values, &p.clip, Some(d))?
         };
-        edit::put(self, &moved.family)?;
+        edit::put(self, &moved.object)?;
         self.selection.apply(&moved.selected, How::Replace);
         self.tools.hand = None;
         Ok(moved.said)

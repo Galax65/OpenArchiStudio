@@ -1,7 +1,7 @@
 //! A shared parameters file, as Revit's Manage > Shared Parameters keeps one: a plain-text file of the user's own, outside any
-//! project or family, that lists groups and, in them, parameters, each with a GUID, a name, a data type, a description, whether
-//! it is shown and whether the user may change it. A family's parameter shared by that GUID (`Parameter::shared`) is the same
-//! parameter in every family and project that holds it.
+//! project or object, that lists groups and, in them, parameters, each with a GUID, a name, a data type, a description, whether
+//! it is shown and whether the user may change it. An object's parameter shared by that GUID (`Parameter::shared`) is the same
+//! parameter in every object and project that holds it.
 //!
 //! The layout is the one such files are commonly seen with: tab-separated lines, `#` a comment, a header line starting with
 //! `*` naming the columns of the lines of its kind after it (`*META`, `*GROUP`, `*PARAM`), and the lines themselves (`META`,
@@ -47,7 +47,7 @@ pub struct Definition {
     pub name: String,
     /// `TEXT`, `LENGTH`, …, or a newer spec id (`autodesk.spec.aec:length-2.0.0`).
     pub datatype: String,
-    /// A family type parameter's category, by Revit's number for it; else empty.
+    /// A variant parameter's category, by Revit's number for it; else empty.
     pub category: String,
     pub group: u32,
     pub visible: bool,
@@ -60,13 +60,13 @@ pub struct Definition {
 }
 
 impl Definition {
-    /// The kind it is, and for a family type the category whose types it picks, if the file says one OpenArchiStudio knows; or why
+    /// The kind it is, and for an object type the category whose types it picks, if the file says one OpenArchiStudio knows; or why
     /// OpenArchiStudio has no kind for it, naming its line.
     pub fn kind(&self) -> Result<(Kind, Option<Category>), String> {
         kind_of(&self.datatype, &self.category).ok_or_else(|| {
             format!(
                 "{}shared parameter `{}`: its data type `{}` is none OpenArchiStudio has (text, integer, number, length, area, volume, \
-                 angle, yes/no, URL, material, family type)",
+                 angle, yes/no, URL, material, object type)",
                 self.at(),
                 self.name,
                 self.datatype
@@ -95,7 +95,7 @@ impl Default for SharedFile {
     }
 }
 
-/// Revit's numbers for the categories a family type parameter may pick from, where OpenArchiStudio has the category: the public
+/// Revit's numbers for the categories a variant parameter may pick from, where OpenArchiStudio has the category: the public
 /// API's built-in category values.
 const CATEGORY_IDS: &[(&str, Category)] = &[
     ("-2000080", Category::Furniture),
@@ -111,7 +111,7 @@ const CATEGORY_IDS: &[(&str, Category)] = &[
     ("-2000014", Category::Window),
 ];
 
-/// The kind a data type is, and a family type's category from its data category; none, a type OpenArchiStudio has no kind for.
+/// The kind a data type is, and an object type's category from its data category; none, a type OpenArchiStudio has no kind for.
 pub fn kind_of(datatype: &str, category: &str) -> Option<(Kind, Option<Category>)> {
     let kind = match datatype {
         "TEXT" => Kind::Text,
@@ -153,7 +153,7 @@ pub fn kind_of(datatype: &str, category: &str) -> Option<(Kind, Option<Category>
     Some((kind, None))
 }
 
-/// The data type and data category a parameter of `kind` is written with (`of`, a family type's category); refused for a family
+/// The data type and data category a parameter of `kind` is written with (`of`, an object type's category); refused for an object
 /// type of a category whose number OpenArchiStudio doesn't know, which a file can't say.
 pub fn datatype(kind: Kind, of: Option<Category>) -> Result<(String, String), String> {
     let name = match kind {
@@ -168,14 +168,14 @@ pub fn datatype(kind: Kind, of: Option<Category>) -> Result<(String, String), St
         Kind::Url => "URL",
         Kind::Material => "MATERIAL",
         Kind::ObjectVariant => {
-            let of = of.ok_or("a family type parameter needs `of`, the category of the families whose types it picks")?;
+            let of = of.ok_or("a variant parameter needs `of`, the category of the objects whose types it picks")?;
             let id = CATEGORY_IDS.iter().find(|(_, c)| *c == of).map(|(id, _)| *id).ok_or_else(|| {
                 let known: Vec<String> = CATEGORY_IDS
                     .iter()
                     .map(|(_, c)| serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
                     .collect();
                 format!(
-                    "a family type parameter of `{}` can't be written: the file names its category by Revit's number, which \
+                    "a variant parameter of `{}` can't be written: the file names its category by Revit's number, which \
                      OpenArchiStudio knows for {} only",
                     category_name(of),
                     known.join(", ")
@@ -451,7 +451,7 @@ impl SharedFile {
         Ok(id)
     }
 
-    /// A new parameter: a name a family parameter can have, one the file hasn't, a GUID it hasn't, in a group it has.
+    /// A new parameter: a name an object parameter can have, one the file hasn't, a GUID it hasn't, in a group it has.
     pub fn add(&mut self, p: Definition) -> Result<(), String> {
         if !nameable(&p.name) {
             return Err(format!(

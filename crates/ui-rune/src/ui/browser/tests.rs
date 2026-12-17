@@ -32,9 +32,9 @@ fn a_tab_keeps_the_browser_to_one_kind_and_shows_its_rows_without_the_groups_nam
     assert_eq!(rt.state.views.tab, Tab::Sheets);
     assert!(rt.find(&sheet).is_some(), "the sheets' rows");
     assert!(rt.find("group-Sheets (all)").is_none() && rt.find("group-Floor Plans").is_none(), "no group's name: it is all there is");
-    tap(&mut rt, "tab-families");
-    let families = rt.state.views.groups.iter().find(|g| g.label == "Objects").map(|g| g.entries[0].key.clone()).expect("a type");
-    // The Families group starts folded, and the tab now lists the framing groups beside it: open it.
+    tap(&mut rt, "tab-objects");
+    let objects = rt.state.views.groups.iter().find(|g| g.label == "Objects").map(|g| g.entries[0].key.clone()).expect("a type");
+    // The Objects group starts folded, and the tab now lists the framing groups beside it: open it.
     rt.update(|s, _| {
         if s.views.folded.contains("Objects") {
             s.views.toggle("Objects");
@@ -43,19 +43,19 @@ fn a_tab_keeps_the_browser_to_one_kind_and_shows_its_rows_without_the_groups_nam
     for _ in 0..3 {
         rt.frame(0.3);
     }
-    assert!(rt.find(&families).is_some(), "the families, once opened in their tab");
+    assert!(rt.find(&objects).is_some(), "the objects, once opened in their tab");
     tap(&mut rt, "tab-all");
-    assert!(rt.find("group-Families").is_some() && rt.find(&families).is_some(), "opened under All too");
+    assert!(rt.find("group-Objects").is_some() && rt.find(&objects).is_some(), "opened under All too");
     rt.update(|s, _| {
         if !s.views.folded.contains("Objects") {
             s.views.toggle("Objects");
         }
     });
     rt.frame(0.3);
-    assert!(rt.find(&families).is_none(), "folded");
+    assert!(rt.find(&objects).is_none(), "folded");
     rt.update(|s, _| s.views.toggle("Objects"));
     rt.frame(0.3);
-    assert!(rt.find(&families).is_some(), "opened");
+    assert!(rt.find(&objects).is_some(), "opened");
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn what_is_typed_in_the_search_keeps_the_list_to_what_it_finds_and_opens_the_gro
     for _ in 0..3 {
         rt.frame(0.3);
     }
-    assert!(rt.find("group-Families").is_some(), "a search opens the group it finds something in, folded or not");
+    assert!(rt.find("group-Objects").is_some(), "a search opens the group it finds something in, folded or not");
     let wall = rt.state.views.rows("fam* wall").into_iter().flat_map(|(_, e)| e).map(|e| e.key.clone()).next().expect("a wall type");
     assert!(rt.find(&wall).is_some());
 }

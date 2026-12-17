@@ -5,7 +5,7 @@
 //! handles in {3D} (`h3d`).
 //!
 //! Nothing is written while the hand moves: a drag keeps what it comes to (`Held`: how far along its way, the value of the parameter found,
-//! what it lines up with), the views draw the handle following the pointer, and once the button is up the family it comes to is made on a
+//! what it lines up with), the views draw the handle following the pointer, and once the button is up the object it comes to is made on a
 //! copy and sent as one `object` command (`finish_held`), so it is one step of the document's history and a refusal leaves the draft as it
 //! was.
 
@@ -167,7 +167,7 @@ struct Key {
 #[derive(Default)]
 pub struct Shown {
     key: Option<Key>,
-    /// The selected form's handles in {3D}, in the family's axes (the window projects them through the camera).
+    /// The selected form's handles in {3D}, in the object's axes (the window projects them through the camera).
     pub three: Vec<h3d::Handle3d>,
     pub shape: Vec<ShapeHandle>,
     pub pivots: Vec<PivotMark>,
@@ -228,13 +228,13 @@ impl Shown {
         let on = enabled(doc);
         let shape = match doc.selection.only() {
             Some(Picked::Form(i)) if on && !made.hidden.get(i).copied().unwrap_or(false) => {
-                shape::shape_handles(drawn, &made.family, &made.staged, made.which, &ty, &made.values, i)
+                shape::shape_handles(drawn, &made.object, &made.staged, made.which, &ty, &made.values, i)
             }
             _ => Vec::new(),
         };
-        let pivots = constraints::pivot_marks(&made.family, &made.values, &made.staged, made.which);
+        let pivots = constraints::pivot_marks(&made.object, &made.values, &made.staged, made.which);
         let selected = doc.selected_line().or_else(|| doc.selected_plane());
-        let grips = if on { pivot::grips(selected, &pivots, &made.family, &made.staged, made.which, &screen) } else { Vec::new() };
+        let grips = if on { pivot::grips(selected, &pivots, &made.object, &made.staged, made.which, &screen) } else { Vec::new() };
         Shown { key: None, three: Vec::new(), shape, pivots, grips }
     }
 
@@ -330,7 +330,7 @@ impl ObjectDoc {
     }
 
     /// The handle held let go: what the drag came to is made and sent as one command. Align's padlock to offer where the side came to rest
-    /// on a reference (`at`: the family's axes where the button was let go, in the view the drag was in). Refused, the draft as it was, saying
+    /// on a reference (`at`: the object's axes where the button was let go, in the view the drag was in). Refused, the draft as it was, saying
     /// why.
     pub fn finish_held(&mut self, at: Option<[f64; 3]>) -> Result<Option<AlignLock>, String> {
         let Some(h) = self.handles.held.take() else { return Ok(None) };

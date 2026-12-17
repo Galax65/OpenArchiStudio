@@ -40,7 +40,7 @@ fn sq(h: f64) -> Vec<Value> {
     rect(-h, -h, h, h)
 }
 
-/// A family "S" of `forms`, its parameter `W` 1000 (type B: 600) and `L` 2000 (type B: 3000).
+/// An object "S" of `forms`, its parameter `W` 1000 (type B: 600) and `L` 2000 (type B: 3000).
 fn made(forms: Value) -> Result<Session, String> {
     let mut s = Session::new();
     s.execute(
@@ -52,7 +52,7 @@ fn made(forms: Value) -> Result<Session, String> {
     Ok(s)
 }
 
-fn family(s: &Session) -> &ObjectDefinition {
+fn object(s: &Session) -> &ObjectDefinition {
     &s.model.objects["S"]
 }
 
@@ -83,7 +83,7 @@ fn frustum(h: f64, a1: f64, a2: f64) -> f64 {
 #[test]
 fn a_blend_of_two_squares_is_the_frustum_made_by_hand() {
     let s = made(json!([{"sketch": sq(500.0), "top": sq(250.0), "from": 0, "to": 1000}])).unwrap();
-    let f = family(&s);
+    let f = object(&s);
     assert_eq!(f.forms[0].kind(), FormKind::Blend);
     let (tris, v) = solid(f, "A", 0);
     assert!((v - frustum(1000.0, 1e6, 2.5e5)).abs() < 1e-3, "volume {v}");
@@ -112,16 +112,16 @@ fn a_blend_flexes_with_its_types_and_twists() {
         json!({"start": [half("-W"), half("W")], "end": [half("-W"), half("-W")]}),
     ];
     let mut s = made(json!([{"sketch": base, "top": sq(100.0), "from": 0, "to": "L"}])).unwrap();
-    let f = family(&s);
+    let f = object(&s);
     for (t, w, l) in [("A", 1000.0, 2000.0), ("B", 600.0, 3000.0)] {
         let (_, v) = solid(f, t, 0);
         assert!((v - frustum(l, w * w, 40_000.0)).abs() < 1e-2, "{t}: {v}");
     }
     // A quarter twist of a square on a square: the same corners, the sides now crossing round, less volume.
-    let straight = solid(family(&s), "A", 0).1;
-    let id = family(&s).forms[0].id;
+    let straight = solid(object(&s), "A", 0).1;
+    let id = object(&s).forms[0].id;
     run(&mut s, "object", json!({"name": "S", "form": {"id": id, "twist": 1}}));
-    let (tris, twisted) = solid(family(&s), "A", 0);
+    let (tris, twisted) = solid(object(&s), "A", 0);
     assert!(watertight(&tris));
     assert!(twisted > 0.0 && twisted < straight - 1.0, "{twisted} against {straight}");
     // Twist is a blend's and a swept blend's alone.
@@ -140,7 +140,7 @@ fn a_blend_of_a_square_and_a_circle_keeps_every_corner_of_each() {
     assert!(a.iter().all(|p| ra.iter().any(|q| q.dist(*p) < 1e-9)));
     assert!(b.iter().all(|p| rb.iter().any(|q| q.dist(*p) < 1e-9)));
     let s = made(json!([{"sketch": sq(500.0), "top": [{"centre": [0, 0], "radius": 300}], "from": 0, "to": 800}])).unwrap();
-    let (tris, v) = solid(family(&s), "A", 0);
+    let (tris, v) = solid(object(&s), "A", 0);
     assert!(watertight(&tris));
     // Between the prism of the square and that of the circle.
     let (small, big) = (std::f64::consts::PI * 300.0 * 300.0 * 800.0 * 0.9, 1e6 * 800.0);
@@ -152,7 +152,7 @@ fn a_sweep_along_a_bent_path_is_its_profile_times_the_path() {
     // An L in plan, 2000 then 1000; a 200 by 200 profile standing on the path (x ±100, y 0 to 200).
     let path = vec![line([0.0, 0.0], [2000.0, 0.0]), line([2000.0, 0.0], [2000.0, 1000.0])];
     let s = made(json!([{"sketch": path, "sweep": {"profile": rect(-100.0, 0.0, 100.0, 200.0)}}])).unwrap();
-    let f = family(&s);
+    let f = object(&s);
     assert_eq!(f.forms[0].kind(), FormKind::Sweep);
     let (tris, v) = solid(f, "A", 0);
     assert!(watertight(&tris));
@@ -169,11 +169,11 @@ fn a_sweep_along_a_bent_path_is_its_profile_times_the_path() {
     };
     let s =
         made(json!([{"sketch": [arc([1000.0, 0.0], [0.0, 1000.0], 90.0)], "sweep": {"profile": rect(-50.0, -50.0, 50.0, 50.0)}}])).unwrap();
-    let (tris, v) = solid(family(&s), "A", 0);
+    let (tris, v) = solid(object(&s), "A", 0);
     assert!(watertight(&tris));
     assert!((v - 10_000.0 * chords(1000.0, 90.0)).abs() < 1.0, "{v}");
     let s = made(json!([{"sketch": [{"centre": [0, 0], "radius": 1000}], "sweep": {"profile": rect(-50.0, -50.0, 50.0, 50.0)}}])).unwrap();
-    let (tris, v) = solid(family(&s), "A", 0);
+    let (tris, v) = solid(object(&s), "A", 0);
     assert!(watertight(&tris));
     assert!((v - 10_000.0 * chords(1000.0, 360.0)).abs() < 1.0, "{v}");
 }
@@ -186,7 +186,7 @@ fn a_sweeps_profile_may_have_a_hole_and_its_path_flexes() {
                           "sweep": {"profile": profile}}]))
     .unwrap();
     for (t, l) in [("A", 2000.0), ("B", 3000.0)] {
-        let (tris, v) = solid(family(&s), t, 0);
+        let (tris, v) = solid(object(&s), t, 0);
         assert!(watertight(&tris), "{t}");
         assert!((v - 30_000.0 * l).abs() < 1.0, "{t}: {v}");
     }
@@ -197,7 +197,7 @@ fn a_swept_blend_on_a_straight_line_is_a_frustum_on_its_side() {
     let s = made(json!([{"sketch": [line([0.0, 0.0], [1000.0, 0.0])],
                           "sweep": {"profile": rect(-100.0, 0.0, 100.0, 200.0), "end": rect(-50.0, 0.0, 50.0, 100.0)}}]))
     .unwrap();
-    let f = family(&s);
+    let f = object(&s);
     assert_eq!(f.forms[0].kind(), FormKind::SweptBlend);
     let (tris, v) = solid(f, "A", 0);
     assert!(watertight(&tris));
@@ -207,7 +207,7 @@ fn a_swept_blend_on_a_straight_line_is_a_frustum_on_its_side() {
     let s = made(json!([{"sketch": [arc([1000.0, 0.0], [0.0, 1000.0], 90.0)],
                           "sweep": {"profile": rect(-100.0, 0.0, 100.0, 200.0), "end": [{"centre": [0, 100], "radius": 50}]}}]))
     .unwrap();
-    let (tris, v) = solid(family(&s), "A", 0);
+    let (tris, v) = solid(object(&s), "A", 0);
     assert!(watertight(&tris));
     assert!(v > 7_000.0 * 1500.0 && v < 40_000.0 * 1600.0, "{v}");
 }
@@ -220,7 +220,7 @@ fn void_blends_and_sweeps_cut_the_solids_before_them() {
         {"sketch": [line([-600.0, 0.0], [600.0, 0.0])], "sweep": {"profile": rect(-50.0, 400.0, 50.0, 500.0)}, "void": true}
     ]))
     .unwrap();
-    let f = family(&s);
+    let f = object(&s);
     let values = f.values("A", &BTreeMap::new()).unwrap();
     let pieces = f.pieces(&values).unwrap();
     assert_eq!(pieces.len(), 1);
@@ -421,14 +421,14 @@ fn a_sweep_on_a_level_plane_shows_in_plan_as_the_band_it_covers() {
     // The L of 2000 and 1000, 200 wide: its band, mitred at the bend, is 200 by the path's length.
     let path = vec![line([0.0, 0.0], [2000.0, 0.0]), line([2000.0, 0.0], [2000.0, 1000.0])];
     let s = made(json!([{"sketch": path, "sweep": {"profile": rect(-100.0, 0.0, 100.0, 200.0)}}])).unwrap();
-    let f = family(&s);
+    let f = object(&s);
     let values = f.values("A", &BTreeMap::new()).unwrap();
     let piece = f.pieces(&values).unwrap().swap_remove(0);
     assert!((crate::geom::area(&piece.outline) - 200.0 * 3000.0).abs() < 1e-6, "{:?}", piece.outline);
     assert!(piece.holes.is_empty());
     // Round a circle: a ring, its hole the inside of the band.
     let s = made(json!([{"sketch": [{"centre": [0, 0], "radius": 1000}], "sweep": {"profile": rect(-50.0, 0.0, 50.0, 100.0)}}])).unwrap();
-    let f = family(&s);
+    let f = object(&s);
     let values = f.values("A", &BTreeMap::new()).unwrap();
     let piece = f.pieces(&values).unwrap().swap_remove(0);
     assert_eq!(piece.holes.len(), 1);
@@ -460,7 +460,7 @@ fn a_square_to_circle_swept_blend_along_an_arc_never_folds() {
         let s = made(json!([{"sketch": [arc([1000.0, 0.0], [0.0, 1000.0], 90.0)], "twist": twist,
                               "sweep": {"profile": rect(-200.0, 0.0, 200.0, 400.0), "end": [{"centre": [0, 100], "radius": 100}]}}]))
         .unwrap();
-        let (tris, v) = solid(family(&s), "A", 0);
+        let (tris, v) = solid(object(&s), "A", 0);
         assert!(watertight(&tris), "twist {twist}");
         let (round, square) = (std::f64::consts::PI * 100.0 * 100.0 * chords, 160_000.0 * chords);
         assert!(v > round && v < square, "twist {twist}: {v} between {round} and {square}");

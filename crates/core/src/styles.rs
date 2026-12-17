@@ -53,13 +53,13 @@ impl ObjectStyle {
 }
 
 /// An error saying what to fix, unless `category` is one Object Styles has: a model category views draw, or `component`, which
-/// stands for every family category that has none of its own.
+/// stands for every object category that has none of its own.
 pub fn known(category: &str) -> Result<(), String> {
     if MODEL.contains(&category) || CURTAIN_PARTS.contains(&category) || category == COMPONENT || model_sub(category).is_some() {
         Ok(())
     } else {
         Err(format!(
-            "`{category}` isn't a model category; Object Styles has: {} (and `{COMPONENT}`, for every family category, and the \
+            "`{category}` isn't a model category; Object Styles has: {} (and `{COMPONENT}`, for every object category, and the \
              subcategories {})",
             MODEL.join(", "),
             model_subs().collect::<Vec<_>>().join(", ")
@@ -73,7 +73,7 @@ pub fn known_standard(category: &str) -> Result<(), String> {
     if crate::graphics::ANNOTATION.contains(&category) { Ok(()) } else { known(category) }
 }
 
-/// What `category` draws in when `styles` hold nothing of its own: for a family category, what `component` says of them all
+/// What `category` draws in when `styles` hold nothing of its own: for an object category, what `component` says of them all
 /// (a project from before the rows were split holds only that), else what a category starts with.
 pub fn inherited(styles: &BTreeMap<String, ObjectStyle>, category: &str) -> ObjectStyle {
     // A subcategory draws in its category's pens until it has its own.
@@ -101,12 +101,12 @@ pub fn model_subs() -> impl Iterator<Item = &'static str> {
 }
 
 impl Model {
-    /// The pens `category` draws in: the project's own, or what it starts with (a family category: what `component` says).
+    /// The pens `category` draws in: the project's own, or what it starts with (an object category: what `component` says).
     pub fn object_style(&self, category: &str) -> ObjectStyle {
         self.object_styles.get(category).copied().unwrap_or_else(|| inherited(&self.object_styles, category))
     }
 
-    /// The pens element `e` draws in: those of its category, a component's those of its family's.
+    /// The pens element `e` draws in: those of its category, a component's those of its object's.
     pub fn object_style_of(&self, e: &Element) -> ObjectStyle {
         self.object_style(crate::graphics::category_of(self, e))
     }

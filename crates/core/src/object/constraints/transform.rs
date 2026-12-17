@@ -1,4 +1,4 @@
-//! What is selected in a family's plan or elevation rotated, mirrored or scaled, as the Modify panel's tools do it. The
+//! What is selected in an object's plan or elevation rotated, mirrored or scaled, as the Modify panel's tools do it. The
 //! planes, reference lines and forms taken are drawn again where the transform puts them, in one go: a plane's ends and its
 //! up (mirrored, its ends swapped, so its normal is the mirror image of what it was and what is drawn on it keeps its side),
 //! a reference line's ends, a form's sketch and top in its host's axes. What is drawn on what is taken goes with it, as on a
@@ -25,7 +25,7 @@ const ON: f64 = 1e-6;
 /// The most a Scale may make bigger or smaller.
 pub const MAX_FACTOR: f64 = 1000.0;
 
-/// A rotation, a mirror or a scale of the family's space.
+/// A rotation, a mirror or a scale of the object's space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Transform {
     /// About the line through `centre` along `axis`, `degrees` right-handed about it.
@@ -37,7 +37,7 @@ pub enum Transform {
     Scale { centre: P3, factor: f64, normal: P3 },
 }
 
-/// What a transform takes: the family's own reference planes and its reference lines by GUID, its forms by place. A
+/// What a transform takes: the object's own reference planes and its reference lines by GUID, its forms by place. A
 /// dimension goes with its references where they are all taken; one that measures to what isn't taken stays and measures
 /// again.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,10 +64,10 @@ pub enum TransformRefused {
     Bad(String),
 }
 
-/// The family as the transform leaves it, and what it took: what was asked and what is drawn on it.
+/// The object as the transform leaves it, and what it took: what was asked and what is drawn on it.
 #[derive(Clone, Debug)]
 pub struct Transformed {
-    pub family: ObjectDefinition,
+    pub object: ObjectDefinition,
     pub planes: Vec<Guid>,
     pub lines: Vec<Guid>,
     pub forms: Vec<usize>,
@@ -92,7 +92,7 @@ fn tidy(v: f64) -> f64 {
 }
 
 impl Transform {
-    /// What it does to a point of the family.
+    /// What it does to a point of the object.
     pub fn point(&self, p: P3) -> P3 {
         match *self {
             Transform::Rotate { centre, .. } => {
@@ -191,7 +191,7 @@ fn put(e: &mut Expr, was: f64, now: f64) -> bool {
 
 impl ObjectDefinition {
     /// What `taking` takes, and what is drawn on it, transformed by `t`, worked out from where they are drawn with the
-    /// formulas worth what `values` make them: the family as it leaves it, or why not.
+    /// formulas worth what `values` make them: the object as it leaves it, or why not.
     pub fn transformed(
         &self,
         values: &BTreeMap<String, Val>,
@@ -212,7 +212,7 @@ impl ObjectDefinition {
             }
         }
         let planes: Vec<Guid> = taking.planes.clone();
-        // The lines asked for and those drawn on what is taken, in the family's order (a line is drawn on one before it).
+        // The lines asked for and those drawn on what is taken, in the object's order (a line is drawn on one before it).
         let mut lines: Vec<Guid> = Vec::new();
         for l in &self.lines {
             let on = match l.host {
@@ -281,7 +281,7 @@ impl ObjectDefinition {
                 return stays(Stays::Hosted(Named::Line(self.lines[k].guid)));
             }
         }
-        // The forms: each point of a sketch on its host, taken through the family's space onto the host as it is left.
+        // The forms: each point of a sketch on its host, taken through the object's space onto the host as it is left.
         for &i in &forms {
             let said = Named::Form(i);
             let host = self.forms[i].host;
@@ -393,6 +393,6 @@ impl ObjectDefinition {
             }
         }
         out.dimensions.retain(|d| !dropped.contains(&d.guid));
-        Ok(Transformed { family: out, planes, lines, forms, dimensions, dropped })
+        Ok(Transformed { object: out, planes, lines, forms, dimensions, dropped })
     }
 }

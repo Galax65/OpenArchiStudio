@@ -1,13 +1,13 @@
-//! Slice 4: the Properties palette of a family document, with no window (egui's `editor/extrusion.rs`, `options.rs`, `association.rs`,
+//! Slice 4: the Properties palette of an object document, with no window (egui's `editor/extrusion.rs`, `options.rs`, `association.rs`,
 //! `connectors.rs`, `nested.rs` and the Properties part of `document.rs`). What is selected alone says which rows it has, as Revit's
-//! palette shows only what is selected: nothing, the family's own (Identity Data, Other); a form (Constraints, Graphics, Materials and
+//! palette shows only what is selected: nothing, the object's own (Identity Data, Other); a form (Constraints, Graphics, Materials and
 //! Finishes, Identity Data); a symbol, a reference plane or line, a dimension, a connector or a nested instance; several, only how many.
-//! A row is data (`Row`: its label, its text and the `Editor` it takes, and the "=" of Associate Family Parameter where it has one), and
+//! A row is data (`Row`: its label, its text and the `Editor` it takes, and the "=" of Associate Object Parameter where it has one), and
 //! an edit of it (`Edit`) is one `object` command's patch (`patch`), which the document runs as one step of its own history. Rune's
 //! fields commit on Enter, so no half-typed number or formula ever reaches the draft: egui's text drafts are not needed.
 //!
-//! - `own.rs`: the family's own rows. `form.rs`, `symbol.rs`, `plane.rs`, `connector.rs`, `nested.rs`: the rows of each part and the patch
-//!   each edit makes. `associate.rs`: Associate Family Parameter. `browser.rs`: the Forms and Symbols browser's lists, and what moves,
+//! - `own.rs`: the object's own rows. `form.rs`, `symbol.rs`, `plane.rs`, `connector.rs`, `nested.rs`: the rows of each part and the patch
+//!   each edit makes. `associate.rs`: Associate Object Parameter. `browser.rs`: the Forms and Symbols browser's lists, and what moves,
 //!   selects and deletes there. `num.rs`: numbers and formulas as a row types them.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,10 +41,10 @@ pub use associate::Associating;
 use num::{shown as show_num, slug, worth};
 
 /// What a row is, so that an edit of it can be applied to what is selected: no index is held, because a row exists only for what is
-/// selected alone (or for the family when nothing is).
+/// selected alone (or for the object when nothing is).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Field {
-    // The family's own: Identity Data and Other.
+    // The object's own: Identity Data and Other.
     Name,
     WorkPlaneBased,
     AlwaysVertical,
@@ -117,7 +117,7 @@ impl Field {
         slug(&format!("{self:?}"))
     }
 
-    /// What it is a field of: the family, or the kind of part that has to be selected for it to mean anything.
+    /// What it is a field of: the object, or the kind of part that has to be selected for it to mean anything.
     pub fn owner(&self) -> Owner {
         use Field::*;
         match self {
@@ -157,7 +157,7 @@ pub enum Edit<'a> {
 /// A button a row holds, which opens a dialog of the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
-    /// Family Element Visibility Settings of the form or symbol selected.
+    /// Object Element Visibility Settings of the form or symbol selected.
     Visibility,
 }
 
@@ -174,7 +174,7 @@ pub enum Editor {
     Press(Press),
 }
 
-/// Revit's "=" at the end of a row: Associate Family Parameter for the row's `field`, which holds a `holds`; `bound` while it is tied to
+/// Revit's "=" at the end of a row: Associate Object Parameter for the row's `field`, which holds a `holds`; `bound` while it is tied to
 /// a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tie {
@@ -229,7 +229,7 @@ impl Row {
         self
     }
 
-    /// The row with the "=" of Associate Family Parameter at its end, keyed by its field.
+    /// The row with the "=" of Associate Object Parameter at its end, keyed by its field.
     pub fn tied(mut self, field: Field, holds: Holds, bound: bool) -> Row {
         self.key = field.key();
         self.tie = Some(Tie { field, holds, bound });
@@ -275,10 +275,10 @@ impl Panel {
         self.groups.iter().flat_map(|g| g.rows.iter())
     }
 
-    /// The palette of the document: what is selected alone says what it shows; several, how many; nothing, the family itself.
+    /// The palette of the document: what is selected alone says what it shows; several, how many; nothing, the object itself.
     pub fn of(doc: &ObjectDoc, project: &Model) -> Panel {
-        let Some(family) = doc.object_definition() else { return Panel::default() };
-        let ctx = Ctx::new(doc, family, project);
+        let Some(object) = doc.object_definition() else { return Panel::default() };
+        let ctx = Ctx::new(doc, object, project);
         let made = match doc.selection.items() {
             [] => Some(own::panel(&ctx, doc)),
             [one] => match *one {
@@ -296,23 +296,23 @@ impl Panel {
     }
 }
 
-/// What the rows of a panel are made from: the family, the values of the type previewed, the project's units and materials.
+/// What the rows of a panel are made from: the object, the values of the type previewed, the project's units and materials.
 pub struct Ctx<'a> {
-    pub family: &'a ObjectDefinition,
+    pub object: &'a ObjectDefinition,
     pub values: BTreeMap<String, Val>,
     pub units: Units,
     pub materials: Vec<String>,
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(doc: &ObjectDoc, family: &'a ObjectDefinition, project: &Model) -> Ctx<'a> {
-        let values = family.values(&doc.preview_type(), &BTreeMap::new()).unwrap_or_default();
-        Ctx { family, values, units: project.units, materials: project.materials.keys().cloned().collect() }
+    pub fn new(doc: &ObjectDoc, object: &'a ObjectDefinition, project: &Model) -> Ctx<'a> {
+        let values = object.values(&doc.preview_type(), &BTreeMap::new()).unwrap_or_default();
+        Ctx { object, values, units: project.units, materials: project.materials.keys().cloned().collect() }
     }
 
-    /// Whether `name` is a parameter of the family that holds a `holds`: what a row may be tied to.
+    /// Whether `name` is a parameter of the object that holds a `holds`: what a row may be tied to.
     pub fn is_param(&self, name: &str, holds: Holds) -> bool {
-        self.family.parameters.iter().any(|p| p.name.trim() == name.trim() && p.kind == holds)
+        self.object.parameters.iter().any(|p| p.name.trim() == name.trim() && p.kind == holds)
     }
 
     /// Whether `e` names a parameter of `holds`: the row is tied to it.
@@ -321,7 +321,7 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn category(&self) -> Category {
-        self.family.category
+        self.object.category
     }
 
     /// A row of a number (`holds` a length, shown in the project's units; else as it is) with Revit's "=" at its end: a number is typed;
@@ -363,7 +363,7 @@ pub fn visible_json(on: bool) -> Value {
     if on { Value::Null } else { json!(0) }
 }
 
-/// `{guid | id, …fields}`: a patch of one part of the family. Why not, for a part that has neither yet.
+/// `{guid | id, …fields}`: a patch of one part of the object. Why not, for a part that has neither yet.
 pub fn part(id: Id, guid: Guid, fields: Value) -> Result<Value, String> {
     let mut map = match fields {
         Value::Object(m) => m,
@@ -384,11 +384,11 @@ pub fn stale() -> String {
     t("That is no longer what is selected").to_string()
 }
 
-/// The `family` patch an edit of `field` comes to, for what the document has selected alone (or for the family, with nothing
+/// The `object` patch an edit of `field` comes to, for what the document has selected alone (or for the object, with nothing
 /// selected); why not, when it comes to none.
 pub fn patch(doc: &ObjectDoc, project: &Model, field: &Field, edit: Edit) -> Result<Value, String> {
-    let family = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
-    let ctx = Ctx::new(doc, family, project);
+    let object = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
+    let ctx = Ctx::new(doc, object, project);
     let one = doc.selection.only();
     match (field.owner(), one) {
         (Owner::Object, None) => own::patch(&ctx, field, edit),
@@ -402,22 +402,22 @@ pub fn patch(doc: &ObjectDoc, project: &Model, field: &Field, edit: Edit) -> Res
 }
 
 /// An expression row's field read: what the form, symbol or nested instance selected holds there; none for a field that is no
-/// expression. Associate Family Parameter reads what a row came to from it.
+/// expression. Associate Object Parameter reads what a row came to from it.
 pub fn expr_of(ctx: &Ctx, one: Picked, field: &Field) -> Option<Expr> {
     match one {
-        Picked::Form(i) => form::expr(ctx.family.forms.get(i)?, field),
-        Picked::Symbol(i) => symbol::expr(ctx.family.symbols.get(i)?, field),
-        Picked::Nested(i) => nested::expr(ctx, ctx.family.nested_instances.get(i)?, field),
+        Picked::Form(i) => form::expr(ctx.object.forms.get(i)?, field),
+        Picked::Symbol(i) => symbol::expr(ctx.object.symbols.get(i)?, field),
+        Picked::Nested(i) => nested::expr(ctx, ctx.object.nested_instances.get(i)?, field),
         _ => None,
     }
 }
 
 /// The patch that gives an expression field its new value `e`, for the part selected.
-pub fn expr_patch(family: &ObjectDefinition, one: Picked, field: &Field, e: Expr) -> Result<Value, String> {
+pub fn expr_patch(object: &ObjectDefinition, one: Picked, field: &Field, e: Expr) -> Result<Value, String> {
     match one {
-        Picked::Form(i) => form::expr_patch(family.forms.get(i).ok_or_else(stale)?, field, e),
-        Picked::Symbol(i) => symbol::expr_patch(family.symbols.get(i).ok_or_else(stale)?, field, e),
-        Picked::Nested(i) => nested::expr_patch(family.nested_instances.get(i).ok_or_else(stale)?, field, e),
+        Picked::Form(i) => form::expr_patch(object.forms.get(i).ok_or_else(stale)?, field, e),
+        Picked::Symbol(i) => symbol::expr_patch(object.symbols.get(i).ok_or_else(stale)?, field, e),
+        Picked::Nested(i) => nested::expr_patch(object.nested_instances.get(i).ok_or_else(stale)?, field, e),
         _ => Err(stale()),
     }
 }
@@ -458,7 +458,7 @@ pub struct Typed {
 }
 
 /// What a document keeps of its Properties palette: the panel, a box for each of its text rows, what is folded and which list is open,
-/// why the last edit was refused, and Associate Family Parameter while it is open.
+/// why the last edit was refused, and Associate Object Parameter while it is open.
 #[derive(Default)]
 pub struct Props {
     pub panel: Panel,

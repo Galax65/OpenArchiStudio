@@ -84,11 +84,11 @@ enum Kind {
     LengthIf,
     /// An area in m², read only: shown in m² or ft².
     AreaShown,
-    /// A family's area in mm², read only: shown in m² or ft².
+    /// An object's area in mm², read only: shown in m² or ft².
     Mm2Shown,
     /// A volume in m³, read only: shown in m³ or ft³.
     VolumeShown,
-    /// A family's volume in mm³: shown in m³ or ft³.
+    /// An object's volume in mm³: shown in m³ or ft³.
     Mm3Shown,
     /// A mass in kg, read only: shown in kg or lb.
     Weight,
@@ -157,7 +157,7 @@ fn relevant(e: &Value, key: &str) -> bool {
         (Some(_), "revision") => !e["cloud"].is_null(),
         // A wall's Top Offset is from its top constraint: an unconnected wall stands `height` tall and has none.
         (_, "top_offset") => !e["top_level"].is_null(),
-        // Opening Area is for a family that cuts its host, or a door's or a window's rectangle.
+        // Opening Area is for an object that cuts its host, or a door's or a window's rectangle.
         (_, "values.Opening Area") => !e["values"]["Opening Area"].is_null(),
         // An extrusion roof takes its pitch from its profile, not the footprint's slope.
         (_, "slope") => e["extrusion"].is_null(),
@@ -175,12 +175,12 @@ fn nested(key: &str, val: Value) -> Value {
     key.rsplit('.').fold(val, |v, k| json!({ k: v }))
 }
 
-/// The rows only a work plane-based family's components show, and the one only the others' do: as Revit's, both show their
+/// The rows only a work plane-based object's components show, and the one only the others' do: as Revit's, both show their
 /// height over their level as Elevation from Level.
 const WORK_PLANE_ROWS: [&str; 3] = ["Schedule Level", "Work Plane", "Offset from Host"];
 const LEVEL_ROWS: [&str; 1] = ["Level"];
 
-/// Whether row `label` shows for components that are (`based`) or aren't of work plane-based families.
+/// Whether row `label` shows for components that are (`based`) or aren't of work plane-based objects.
 fn work_plane_row(label: &str, based: bool) -> bool {
     if based { !LEVEL_ROWS.contains(&label) } else { !WORK_PLANE_ROWS.contains(&label) }
 }
@@ -415,7 +415,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Graphics", "angle", msg!("Rotation"), Angle),
             ("Other", "at", "Location", PaperPoint),
         ],
-        // As Revit's: a work plane-based family's level is its Schedule Level, its height over it its Elevation from Level
+        // As Revit's: a work plane-based object's level is its Schedule Level, its height over it its Elevation from Level
         // (read only on a plane, which it follows), then what it is on and how far off it; another's, its Level and its
         // Elevation from Level (`work_plane_row`).
         "component" => &[
@@ -1000,7 +1000,7 @@ fn area_parsed(s: &str, units: Units) -> Result<Value, String> {
     area_mm2(s, units).map(|mm2| json!(mm2 / 1e6)).ok_or_else(|| tf("`{}` is not an area", &[s.trim()]))
 }
 
-/// An area typed in the project's units, as the mm² a family's value is.
+/// An area typed in the project's units, as the mm² an object's value is.
 fn area_mm2_parsed(s: &str, units: Units) -> Result<Value, String> {
     area_mm2(s, units).map(|mm2| json!(mm2)).ok_or_else(|| tf("`{}` is not an area", &[s.trim()]))
 }
@@ -1020,7 +1020,7 @@ fn volume_parsed(s: &str, units: Units) -> Result<Value, String> {
     volume_mm3(s, units).map(|mm3| json!(mm3 / 1e9)).ok_or_else(|| tf("`{}` is not a volume", &[s.trim()]))
 }
 
-/// A volume typed in the project's units, as the mm³ a family's value is.
+/// A volume typed in the project's units, as the mm³ an object's value is.
 fn volume_mm3_parsed(s: &str, units: Units) -> Result<Value, String> {
     volume_mm3(s, units).map(|mm3| json!(mm3)).ok_or_else(|| tf("`{}` is not a volume", &[s.trim()]))
 }
@@ -1030,7 +1030,7 @@ fn angle_parsed(s: &str) -> Result<Value, String> {
     number(s.trim().trim_end_matches('°').trim()).map(|x| json!(x)).ok_or_else(|| tf("`{}` is not an angle", &[s.trim()]))
 }
 
-/// A number as a family's value is stored, in mm, mm² or mm³: a plain string of it.
+/// A number as an object's value is stored, in mm, mm² or mm³: a plain string of it.
 fn plain(x: f64) -> String {
     format!("{}", (x * 1e6).round() / 1e6 + 0.0)
 }
@@ -1040,7 +1040,7 @@ fn has_length_unit(text: &str) -> bool {
     text.ends_with("mm") || text.ends_with("cm") || text.ends_with('m') || text.contains('\'') || text.ends_with('"')
 }
 
-/// A family's value as Family Types shows it: a length in the project's units, an area in m² or ft², a volume in m³ or ft³.
+/// An object's value as Object Types shows it: a length in the project's units, an area in m² or ft², a volume in m³ or ft³.
 pub(crate) fn object_shown(
     kind: Holds,
     raw: &str,
@@ -1087,7 +1087,7 @@ pub(crate) fn object_shown(
     }
 }
 
-/// What was typed for a family's value of `kind`, as the mm, mm² or mm³ the family stores: a plain number.
+/// What was typed for an object's value of `kind`, as the mm, mm² or mm³ the object stores: a plain number.
 pub(crate) fn object_typed(kind: Holds, text: &str, units: Units) -> Result<String, String> {
     let typed = text.trim();
     if typed.is_empty() {
@@ -1405,7 +1405,7 @@ pub(crate) struct TypeValue {
     typed: String,
 }
 
-/// The palette's groups for what a family's parameter holds, by the names [`BimApp::component_parameters`] lists.
+/// The palette's groups for what an object's parameter holds, by the names [`BimApp::component_parameters`] lists.
 /// A parameter's value as the palette and Type Properties show it.
 fn value_shown(kind: ParameterKind, v: &Value, f: &Format) -> String {
     match kind {
@@ -2456,7 +2456,7 @@ impl BimApp {
             ([], _, Sheet::Plan(level)) => Subject::Plan(self.session.model.primary_plan(level, false).unwrap_or(level)),
             ([], _, Sheet::Ceiling(_)) => Subject::CeilingPlan,
             ([], _, Sheet::View3D) => Subject::View3D,
-            // A family document's Properties are its own (`family_properties`).
+            // An object document's Properties are its own (`object_properties`).
             ([], _, Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..)) => Subject::Schedule,
         }
     }
@@ -2468,7 +2468,7 @@ impl BimApp {
         if names.len() == 1 { names.into_iter().next() } else { None }
     }
 
-    /// The family and type of the components the palette shows, while they share them; with none selected,
+    /// The object and type of the components the palette shows, while they share them; with none selected,
     /// the Component tool's.
     pub(crate) fn component_type(&self) -> Option<(String, String)> {
         let m = &self.session.model;
@@ -2479,8 +2479,8 @@ impl BimApp {
             .palette_ids()
             .iter()
             .map(|id| match m.elements.get(id) {
-                Some(Element::Component(c)) => Some((c.family.clone(), c.type_name.clone())),
-                Some(Element::Annotation(a)) => Some((a.family.clone(), a.type_name.clone())),
+                Some(Element::Component(c)) => Some((c.object.clone(), c.type_name.clone())),
+                Some(Element::Annotation(a)) => Some((a.object.clone(), a.type_name.clone())),
                 _ => None,
             })
             .collect::<Option<_>>()?;
@@ -2510,7 +2510,7 @@ impl BimApp {
         if category == "component" {
             return self.component_type().map(|(_, ty)| (category, ty, ids));
         }
-        // A door or window of a family: that family's type.
+        // A door or window of an object: that object's type.
         if let Some((_, ty)) = self.opening_pair(m, self.subject(), category) {
             return Some((category, ty, ids));
         }
@@ -2521,7 +2521,7 @@ impl BimApp {
         Some((category, name?, ids))
     }
 
-    /// The family and type a door or window is of: the selected ones', while they share them; with none selected, what the tool places.
+    /// The object and type a door or window is of: the selected ones', while they share them; with none selected, what the tool places.
     /// None for one of the project's own types.
     fn opening_pair(&self, m: &Model, subject: Subject, category: &str) -> Option<(String, String)> {
         let of = |id: &Id| {
@@ -2537,19 +2537,19 @@ impl BimApp {
                 if pairs.len() == 1 { pairs.into_iter().next().flatten() } else { None }
             }
             Subject::New(c) if c == category => {
-                let (family, ty) = self.opening_pick(category);
-                family.zip(ty)
+                let (object, ty) = self.opening_pick(category);
+                object.zip(ty)
             }
             _ => None,
         }
     }
 
-    /// The family and type the Door or Window tool places: the ones picked, while the project still has them, else the project's usual
-    /// door or window of a family, else its own default type.
+    /// The object and type the Door or Window tool places: the ones picked, while the project still has them, else the project's usual
+    /// door or window of an object, else its own default type.
     pub(crate) fn opening_pick(&self, category: &str) -> (Option<String>, Option<String>) {
         let m = &self.session.model;
         if let Some(ty) = self.types.get(category) {
-            match self.opening_families.get(category) {
+            match self.opening_objects.get(category) {
                 Some(f) if m.objects.get(f).is_some_and(|x| x.types.contains_key(ty)) => return (Some(f.clone()), Some(ty.clone())),
                 None if m.type_names(category).contains(&ty.as_str()) => return (None, Some(ty.clone())),
                 _ => {}
@@ -2616,8 +2616,8 @@ impl BimApp {
                 self.opening_pair(&self.session.model, self.subject(), category)
             };
             match pair {
-                Some((family, ty)) => {
-                    self.object_dialog = Some(ObjectDialog::new(&self.session.model, family, ty, elements, self.show_units))
+                Some((object, ty)) => {
+                    self.object_dialog = Some(ObjectDialog::new(&self.session.model, object, ty, elements, self.show_units))
                 }
                 None => self.type_dialog = Some(TypeDialog::new(&self.session.model, category, name, elements, self.show_units)),
             }
@@ -3229,18 +3229,18 @@ impl BimApp {
         {
             current = Some(sk.region.0.clone());
         }
-        // A component's: its family over its type; every family's types to pick from. A door's or a window's: the project's own
-        // types, then those of its families, each as `Family: Type`.
+        // A component's: its object over its type; every object's types to pick from. A door's or a window's: the project's own
+        // types, then those of its objects, each as `Object: Type`.
         let hosted = match category {
             "door" => Some(openarchistudio_core::object::Category::Door),
             "window" => Some(openarchistudio_core::object::Category::Window),
             _ => None,
         };
-        // An annotation's: its family over its type. A title block's, each title block family's types to pick from, its sheet's
+        // An annotation's: its object over its type. A title block's, each title block object's types to pick from, its sheet's
         // to change as the Title Block tool does.
         let annotation = match subject {
             Subject::Element(id) => match model.elements.get(id) {
-                Some(Element::Annotation(a)) => Some((a.family.clone(), a.type_name.clone())),
+                Some(Element::Annotation(a)) => Some((a.object.clone(), a.type_name.clone())),
                 _ => None,
             },
             _ => None,
@@ -3314,25 +3314,25 @@ impl BimApp {
             icons::paint(p, icon(category), swatch.shrink(if compact { 2. } else { 8.0 }), pal().icon);
         }
         let x = swatch.right() + 6.0;
-        let family = match subject {
+        let object = match subject {
             Subject::Plan(_) => t("Floor Plan").to_string(),
             Subject::CeilingPlan => t("Ceiling Plan").to_string(),
             Subject::View3D => t("3D View").to_string(),
             Subject::Mixed(_) => t("Multiple Categories").to_string(),
             _ => lang::category(category, false),
         };
-        let (family, below) = match &picked_pair {
+        let (object, below) = match &picked_pair {
             Some((f, t)) => (display(f), Some(t.clone())),
-            None => (family, current.clone()),
+            None => (object, current.clone()),
         };
         if compact {
-            let label = if picked_pair.is_some() { &family } else { below.as_ref().unwrap_or(&family) };
+            let label = if picked_pair.is_some() { &object } else { below.as_ref().unwrap_or(&object) };
             let r_text = Rect::from_min_max(egui::pos2(x, rect.top()), rect.max - vec2(18., 0.));
             crate::attributes::caption(ui, r_text, label, pal().text);
-            r.clone().on_hover_text(if let Some(ty) = &below { format!("{family} · {ty}") } else { family.clone() });
+            r.clone().on_hover_text(if let Some(ty) = &below { format!("{object} · {ty}") } else { object.clone() });
         } else {
             let first = if below.is_some() { rect.top() + 16.0 } else { rect.center().y };
-            p.text(egui::pos2(x, first), Align2::LEFT_CENTER, family, FontId::proportional(13.0), pal().text);
+            p.text(egui::pos2(x, first), Align2::LEFT_CENTER, object, FontId::proportional(13.0), pal().text);
             if let Some(t) = &below {
                 ui.painter_at(Rect::from_min_max(rect.min, rect.max - vec2(20., 0.))).text(
                     egui::pos2(x, rect.top() + 34.0),
@@ -3351,7 +3351,7 @@ impl BimApp {
             p.rect_stroke(rect, 3.0, crate::style::focus_ring(), StrokeKind::Inside);
         }
         let mut picked = None;
-        // A component's list holds every family's types, more than a window has room for (issue 64): it scrolls, as tall as
+        // A component's list holds every object's types, more than a window has room for (issue 64): it scrolls, as tall as
         // the room on the selector's roomier side.
         let window = ui.ctx().content_rect();
         let room = (window.bottom() - rect.bottom()).max(rect.top() - window.top()) - 16.0;
@@ -3404,12 +3404,12 @@ impl BimApp {
             (Some(_), Subject::New("component")) => self.component = pair,
             (Some(_), Subject::New(category @ ("door" | "window"))) if pair.is_some() => {
                 if let Some((f, t)) = pair {
-                    self.opening_families.insert(category, f);
+                    self.opening_objects.insert(category, f);
                     self.types.insert(category, t);
                 }
             }
             (Some(n), Subject::Element(_) | Subject::Elements(_)) if current.as_ref() != Some(&n) => {
-                // One of the project's own types takes a door or window off the family it was of.
+                // One of the project's own types takes a door or window off the object it was of.
                 let mut p = json!({"ids": self.palette_ids(), "type": n});
                 if hosted.is_some() {
                     p["object"] = Value::Null;
@@ -3423,7 +3423,7 @@ impl BimApp {
                 self.types.insert("region", n);
             }
             (Some(n), Subject::New(category)) => {
-                self.opening_families.remove(category);
+                self.opening_objects.remove(category);
                 self.types.insert(category, n);
             }
             _ => {}
@@ -3453,9 +3453,9 @@ impl BimApp {
         // What an element points at is in its JSON as a GUID, or as an id for the one beside it.
         let id_of = |v: &Value| v.as_u64().or_else(|| v.as_str().and_then(Guid::parse).and_then(|g| model.elements.id(g)));
         let level_name = |v: &Value| id_of(v).and_then(|l| model.level(l)).map_or_else(String::new, |l| l.name.clone());
-        // Components all of work plane-based families show where they are on their work planes.
+        // Components all of work plane-based objects show where they are on their work planes.
         let based = ids.iter().all(|id| match model.elements.get(*id) {
-            Some(Element::Component(c)) => model.objects.get(&c.family).is_some_and(|f| f.work_plane_based),
+            Some(Element::Component(c)) => model.objects.get(&c.object).is_some_and(|f| f.work_plane_based),
             _ => false,
         });
         let mut groups: Vec<&'static str> = Vec::new();
@@ -3483,9 +3483,9 @@ impl BimApp {
         let paper = matches!(model.elements.get(id), Some(Element::Text(n)) if model.sheet(n.view).is_some());
         // A floor or a ceiling that follows a room: its level and offset are the room's, shown and not typed.
         let followed = self.follows_a_room(ids);
-        // The selected components' family, and their instance parameters' values: those of the parameter group a row's group
+        // The selected components' object, and their instance parameters' values: those of the parameter group a row's group
         // is listed in that group, so the palette shows each group once.
-        let component = self.one_family(model, ids);
+        let component = self.one_object(model, ids);
         let materials: Vec<String> = model.materials.keys().cloned().collect();
         let mut component_change = None;
         self.headed = groups.clone();
@@ -3942,11 +3942,11 @@ impl BimApp {
                     }
                     ui.end_row();
                 }
-                if let Some((family, values)) = component.as_ref() {
+                if let Some((object, values)) = component.as_ref() {
                     let own = |p: &&openarchistudio_core::object::Parameter| {
                         p.instance && matches!(p.group(), Under::Group(x) if x.label() == group)
                     };
-                    let params: Vec<_> = family.parameters.iter().filter(own).collect();
+                    let params: Vec<_> = object.parameters.iter().filter(own).collect();
                     if let Some(c) = self.component_rows(ui, id, values, &params, &f, &materials) {
                         component_change = Some(c);
                     }
@@ -4498,12 +4498,12 @@ impl BimApp {
         None
     }
 
-    /// The selected components' instance parameters, while they're of one family: as its
+    /// The selected components' instance parameters, while they're of one object: as its
     /// parameters name them, lengths and numbers under Dimensions, materials under Materials and
     /// Finishes, yes or no under Other; what a formula works out, shown. An edit changes them all.
     fn component_parameters(&mut self, ui: &mut Ui, model: &Model, ids: &[Id]) {
         let headed = std::mem::take(&mut self.headed);
-        let (Some(&id), Some((f, values))) = (ids.first(), self.one_family(model, ids)) else { return };
+        let (Some(&id), Some((f, values))) = (ids.first(), self.one_object(model, ids)) else { return };
         let materials: Vec<String> = model.materials.keys().cloned().collect();
         let fmt = Format::of(model, self.show_units);
         let mut change: Option<(String, Result<Value, String>)> = None;
@@ -4514,7 +4514,7 @@ impl BimApp {
                 .any(|i| model.elements.get(i).is_some_and(|e| openarchistudio_core::object::title_block::read_from(model, e, n).is_some()))
         };
         let listed = |p: &&openarchistudio_core::object::Parameter| p.instance && !bound(&p.name);
-        // The parameter groups, then the family's own headings; a parameter group the element's own fields headed already holds its
+        // The parameter groups, then the object's own headings; a parameter group the element's own fields headed already holds its
         // parameters (`parameters`).
         for g in Under::listed(f.parameters.iter().filter(listed).map(|p| p.group())) {
             if matches!(&g, Under::Group(x) if headed.contains(&x.label())) {
@@ -4524,7 +4524,7 @@ impl BimApp {
             if params.is_empty() {
                 continue;
             }
-            // A heading of Revit's folds under its own name; one of the family's under a key kept for it.
+            // A heading of Revit's folds under its own name; one of the object's under a key kept for it.
             let group: &'static str = match &g {
                 Under::Group(x) => x.label(),
                 Under::Own(s) => self.collapse_key(s),
@@ -4547,16 +4547,16 @@ impl BimApp {
         self.apply_component_change(ids, change);
     }
 
-    /// The selected components' family, while they're all components of one, and each one's instance values.
-    fn one_family<'m>(&self, model: &'m Model, ids: &[Id]) -> Option<(&'m openarchistudio_core::object::ObjectDefinition, Vec<Value>)> {
-        let families: BTreeSet<&str> = ids.iter().filter_map(|id| model.elements.get(id)?.object_ref().map(|(f, _)| f)).collect();
-        let families: Vec<&str> = families.into_iter().collect();
-        let [name] = families.as_slice() else { return None };
+    /// The selected components' object, while they're all components of one, and each one's instance values.
+    fn one_object<'m>(&self, model: &'m Model, ids: &[Id]) -> Option<(&'m openarchistudio_core::object::ObjectDefinition, Vec<Value>)> {
+        let objects: BTreeSet<&str> = ids.iter().filter_map(|id| model.elements.get(id)?.object_ref().map(|(f, _)| f)).collect();
+        let objects: Vec<&str> = objects.into_iter().collect();
+        let [name] = objects.as_slice() else { return None };
         let f = model.objects.get(*name).filter(|_| ids.iter().all(|i| model.elements.get(i).is_some_and(|e| e.object_ref().is_some())))?;
         Some((f, self.elements_json(model, ids).iter().map(|j| j["values"].clone()).collect()))
     }
 
-    /// Instance parameters `params` of a family, a row each in the grid being drawn, for the components whose `values` are
+    /// Instance parameters `params` of an object, a row each in the grid being drawn, for the components whose `values` are
     /// given (`id` the first): as its parameters name them; what a formula works out, shown. What was edited, if anything.
     #[allow(clippy::too_many_arguments)]
     fn component_rows(
@@ -4830,17 +4830,17 @@ impl BimApp {
             let first = of(&id);
             if ids.iter().all(|i| of(i) == first) { first } else { Value::Null }
         };
-        // Each group, its own name or Project Parameters. A type parameter's value is in Type Properties, and one a family has
-        // tied to it is the family's, above.
-        let familys = |n: &str| {
+        // Each group, its own name or Project Parameters. A type parameter's value is in Type Properties, and one an object has
+        // tied to it is the object's, above.
+        let objects = |n: &str| {
             ids.iter().any(|i| {
-                let family = model.elements.get(i).and_then(Element::object_ref).and_then(|(f, _)| model.objects.get(f));
-                family.is_some_and(|f| f.parameters.iter().any(|q| q.name == n))
+                let object = model.elements.get(i).and_then(Element::object_ref).and_then(|(f, _)| model.objects.get(f));
+                object.is_some_and(|f| f.parameters.iter().any(|q| q.name == n))
             })
         };
         let mut groups: BTreeMap<&str, Vec<(&String, &ProjectParameter)>> = BTreeMap::new();
         for (n, p) in &model.parameters {
-            if cats.len() == 1 && p.categories.iter().any(|c| c == cat) && p.scope == Scope::Instance && !familys(n) {
+            if cats.len() == 1 && p.categories.iter().any(|c| c == cat) && p.scope == Scope::Instance && !objects(n) {
                 groups.entry(p.group.as_ref().map_or("Project Parameters", |u| u.label())).or_default().push((n, p));
             }
         }
@@ -4943,7 +4943,7 @@ impl BimApp {
         });
     }
 
-    /// A sheet's title block, as Revit's palette has a sheet's: the title block family's type on it, or None, picked from the
+    /// A sheet's title block, as Revit's palette has a sheet's: the title block object's type on it, or None, picked from the
     /// project's (`title_block {sheet, type}`); Load… and the rest in Select Title Block. Its labels' values are the sheet's
     /// own parameters (Sheet Number, Sheet Name, the project parameters for Sheets) above, the title block's when it is
     /// selected, and the project's in Project Information.
@@ -4961,7 +4961,7 @@ impl BimApp {
             return;
         }
         let none = t("None").to_string();
-        let now = model.title_block_on(id).map(|(_, a)| format!("{}: {}", a.family, a.type_name));
+        let now = model.title_block_on(id).map(|(_, a)| format!("{}: {}", a.object, a.type_name));
         let mut chosen = now.clone();
         grid(ui, ("sheet-title-block", id), |ui| {
             let label = ui.label(t("Title Block"));
@@ -4992,7 +4992,7 @@ impl BimApp {
         });
     }
 
-    /// The name a group of a project's or a family's own keeps its folding under.
+    /// The name a group of a project's or an object's own keeps its folding under.
     fn collapse_key(&mut self, group: &str) -> &'static str {
         if let Some(k) = self.collapse_keys.iter().find(|k| **k == group) {
             return k;
@@ -5084,8 +5084,8 @@ impl BimApp {
         let mut edit_railing = false;
         let r = Modal::new(UiId::new("type-properties"), title).width(crate::typeprops::WIDTH + side).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                let family = tf("System object · {}", &[&lang::category(d.category, true)]);
-                asked = typeprops::head(ui, "type", &family, &names, &d.name, &mut d.naming, true, true);
+                let object = tf("System object · {}", &[&lang::category(d.category, true)]);
+                asked = typeprops::head(ui, "type", &object, &names, &d.name, &mut d.naming, true, true);
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 let materials: Vec<String> = model.materials.keys().cloned().collect();
                 let layered = LAYERED.contains(&d.category) && d.curtain.is_none();
@@ -5589,11 +5589,11 @@ fn layer_editor(
     }
 }
 
-/// Type Properties for a family's type: its type parameters as typed (a length in the project's
+/// Type Properties for an object's variant: its type parameters as typed (a length in the project's
 /// units, a material's name, yes or no), what its formulas work out shown; Duplicate, OK, Cancel
 /// and Apply, each a `object` command.
 pub(crate) struct ObjectDialog {
-    family: String,
+    object: String,
     name: String,
     /// Whether the user's setting shows units in values when this dialog was opened.
     show_units: bool,
@@ -5610,10 +5610,10 @@ pub(crate) struct ObjectDialog {
 }
 
 impl ObjectDialog {
-    pub(crate) fn new(m: &Model, family: String, name: String, elements: Vec<Id>, show_units: bool) -> ObjectDialog {
+    pub(crate) fn new(m: &Model, object: String, name: String, elements: Vec<Id>, show_units: bool) -> ObjectDialog {
         let fields = m
             .objects
-            .get(&family)
+            .get(&object)
             .map(|f| {
                 let values = f.values(&name, &Default::default()).unwrap_or_default();
                 // A length is shown in the project's decimals, which keeping its precision needs, with its unit where Show Units
@@ -5649,18 +5649,18 @@ impl ObjectDialog {
                     .collect()
             })
             .unwrap_or_default();
-        // A family's parameter tied to a project's is the family's; the rest of the project's type parameters are as for any type.
-        let category = m.objects.get(&family).map_or("component", |f| openarchistudio_core::parameters::object_category(f.category));
-        let guid = m.library.guid(&LibKind::ObjectVariant, &format!("{family}: {name}"));
-        let own = |n: &str| m.objects.get(&family).is_some_and(|f| f.parameters.iter().any(|q| q.name == n));
+        // An object's parameter tied to a project's is the object's; the rest of the project's type parameters are as for any type.
+        let category = m.objects.get(&object).map_or("component", |f| openarchistudio_core::parameters::object_category(f.category));
+        let guid = m.library.guid(&LibKind::ObjectVariant, &format!("{object}: {name}"));
+        let own = |n: &str| m.objects.get(&object).is_some_and(|f| f.parameters.iter().any(|q| q.name == n));
         let project = type_values(m, category, guid, show_units).into_iter().filter(|v| !own(&v.name)).collect();
-        ObjectDialog { family, name, show_units, elements, fields, naming: Naming::None, error: None, project }
+        ObjectDialog { object, name, show_units, elements, fields, naming: Naming::None, error: None, project }
     }
 
     /// The dialog showing type `name` as the model has it now.
     fn show(&mut self, m: &Model, name: String) {
         let show_units = self.show_units;
-        *self = ObjectDialog::new(m, self.family.clone(), name, std::mem::take(&mut self.elements), show_units);
+        *self = ObjectDialog::new(m, self.object.clone(), name, std::mem::take(&mut self.elements), show_units);
     }
 
     /// The `object` command's parameters setting type `name` to the values as typed, or why they
@@ -5686,25 +5686,25 @@ impl ObjectDialog {
             };
             set.insert(key.clone(), v);
         }
-        Ok(json!({"name": self.family, "types": {name: set}}))
+        Ok(json!({"name": self.object, "types": {name: set}}))
     }
 }
 
 impl BimApp {
-    /// Type Properties for a family's type, while it's open.
+    /// Type Properties for an object's variant, while it's open.
     pub(crate) fn object_type_properties(&mut self, ctx: &Context) {
         let Some(mut d) = self.object_dialog.take() else { return };
         let model = Arc::clone(&self.session.model);
-        let names: Vec<String> = model.objects.get(&d.family).map(|f| f.types.keys().cloned().collect()).unwrap_or_default();
+        let names: Vec<String> = model.objects.get(&d.object).map(|f| f.types.keys().cloned().collect()).unwrap_or_default();
         let materials: Vec<String> = model.materials.keys().cloned().collect();
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
-        let r = Modal::new(UiId::new("family-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                asked = typeprops::head(ui, "family-type", &d.family, &names, &d.name, &mut d.naming, true, true);
+                asked = typeprops::head(ui, "object-type", &d.object, &names, &d.name, &mut d.naming, true, true);
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 // Each parameter under its group: its own, else the one its kind goes under.
                 let groups = Under::listed(d.fields.iter().map(|f| f.4.clone()));
-                typeprops::table(ui, "family-type", below, |tb| {
+                typeprops::table(ui, "object-type", below, |tb| {
                     for g in groups {
                         tb.group(g.label());
                         for (key, kind, typed, computed, _, original) in d.fields.iter_mut().filter(|f| f.4 == g) {
@@ -5745,7 +5745,7 @@ impl BimApp {
             Some(Head::Duplicate(new)) => {
                 let made = match d.params(&new, model.units) {
                     Ok(p) => {
-                        let copy = json!({"object": d.family, "variant": d.name, "copy_to": new});
+                        let copy = json!({"object": d.object, "variant": d.name, "copy_to": new});
                         let more = (!d.project.is_empty()).then_some(("type_parameter", copy));
                         self.run_type_commands(std::iter::once(("object", p)).chain(more).collect(), &mut d.error)
                     }
@@ -5759,10 +5759,10 @@ impl BimApp {
                 }
             }
             Some(Head::Rename(to))
-                if self.run_for_type("rename_type", json!({"object": d.family, "variant": d.name, "name": to}), &mut d.error) =>
+                if self.run_for_type("rename_type", json!({"object": d.object, "variant": d.name, "name": to}), &mut d.error) =>
             {
-                if self.component.as_ref() == Some(&(d.family.clone(), d.name.clone())) {
-                    self.component = Some((d.family.clone(), to.clone()));
+                if self.component.as_ref() == Some(&(d.object.clone(), d.name.clone())) {
+                    self.component = Some((d.object.clone(), to.clone()));
                 }
                 d.show(&Arc::clone(&self.session.model), to);
             }
@@ -5772,11 +5772,11 @@ impl BimApp {
         if apply || ok {
             let values = type_value_changes(&d.project, model.units);
             let unchanged =
-                ObjectDialog::new(&model, d.family.clone(), d.name.clone(), Vec::new(), d.show_units).params(&d.name, model.units);
+                ObjectDialog::new(&model, d.object.clone(), d.name.clone(), Vec::new(), d.show_units).params(&d.name, model.units);
             let applied = match d.params(&d.name, model.units).and_then(|p| Ok((p, values?))) {
                 Ok((p, values)) if values.is_empty() && unchanged.as_ref() == Ok(&p) => true,
                 Ok((p, values)) => {
-                    let set = json!({"object": d.family, "variant": d.name, "values": values});
+                    let set = json!({"object": d.object, "variant": d.name, "values": values});
                     let more = (!values.is_empty()).then_some(("type_parameter", set));
                     self.run_type_commands(std::iter::once(("object", p)).chain(more).collect(), &mut d.error)
                 }
@@ -5794,12 +5794,12 @@ impl BimApp {
         if ok {
             let m = &self.session.model;
             if d.elements.is_empty() {
-                if let Some(f) = m.objects.get(&d.family).filter(|f| f.category.hosted()) {
+                if let Some(f) = m.objects.get(&d.object).filter(|f| f.category.hosted()) {
                     let cat = f.category.graphics_category();
-                    self.opening_families.insert(cat, d.family.clone());
+                    self.opening_objects.insert(cat, d.object.clone());
                     self.types.insert(cat, d.name.clone());
                 } else {
-                    self.component = Some((d.family.clone(), d.name.clone()));
+                    self.component = Some((d.object.clone(), d.name.clone()));
                 }
             } else if self.elements_json(m, &d.elements).iter().any(|j| j["type"].as_str() != Some(d.name.as_str())) {
                 self.run("modify", json!({"ids": d.elements, "type": d.name}));

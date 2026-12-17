@@ -1,10 +1,10 @@
-//! Nested families in the family document (T6a), as Revit's Object Editor has them: Insert > Load Family loads a family file
-//! into the family, asking Family Already Exists and Shared Family Already Loaded against it (`exists.rs`); Create > Component
+//! Nested objects in the object document (T6a), as Revit's Object Editor has them: Insert > Load Object loads an object file
+//! into the object, asking Object Already Exists and Shared Object Already Loaded against it (`exists.rs`); Create > Component
 //! places an instance of one on the view's work plane by a click in a plan or an elevation; a selected instance's Properties
-//! show its type, where it stands and each of its family's parameters, every number with Revit's "=" (Associate Family
-//! Parameter, `Field::Nested`); the Project Browser's Families lists them, with Edit Family and Delete. Edit Family opens a
-//! nested family's own document over its host's: its Load into Project loads it back into the host. The core does the work
-//! (`object::nested`): the draft keeps the nested families and instances as the family holds them.
+//! show its type, where it stands and each of its object's parameters, every number with Revit's "=" (Associate Object
+//! Parameter, `Field::Nested`); the Project Browser's Objects lists them, with Edit Object and Delete. Edit Object opens a
+//! nested object's own document over its host's: its Load into Project loads it back into the host. The core does the work
+//! (`object::nested`): the draft keeps the nested objects and instances as the object holds them.
 use super::document::group;
 use super::*;
 use crate::adaptive_editor::{Associating, Field, NestedSlot, Tied, associating, equals, worth};
@@ -34,10 +34,10 @@ impl ObjectEditor {
         }
     }
 
-    /// Create > Component: the nested family and type it places, its first's first type to begin with, in a plan (from {3D},
+    /// Create > Component: the nested object and type it places, its first's first type to begin with, in a plan (from {3D},
     /// the floor plan opens, as Revit asks for a view to place in).
     pub(crate) fn component_tool(&mut self) {
-        let first = self.nested.first().and_then(|n| n.family.types.keys().next().map(|t| (n.name.clone(), t.clone())));
+        let first = self.nested.first().and_then(|n| n.object.types.keys().next().map(|t| (n.name.clone(), t.clone())));
         self.placing = first;
         if self.placing.is_some() {
             self.views.modify = None;
@@ -50,14 +50,14 @@ impl ObjectEditor {
         }
     }
 
-    /// An instance of the family and type in hand placed on `host` at `at`, `offset` along its normal, and selected: the tool
+    /// An instance of the object and type in hand placed on `host` at `at`, `offset` along its normal, and selected: the tool
     /// is done, and the instance's Properties show (Component again places another).
     pub(crate) fn place_nested(&mut self, host: PlaneRef, at: (f64, f64), offset: f64) {
-        let Some((family, type_name)) = self.placing.take() else { return };
-        self.last_component = Some((family.clone(), type_name.clone()));
+        let Some((object, type_name)) = self.placing.take() else { return };
+        self.last_component = Some((object.clone(), type_name.clone()));
         let round = |x: f64| (x * 1000.0).round() / 1000.0;
         self.nested_instances.push(PartPlacement {
-            family,
+            object,
             type_name,
             host,
             at: [Expr::Number(round(at.0)), Expr::Number(round(at.1))],
@@ -67,14 +67,14 @@ impl ObjectEditor {
         self.select_nested(Some(self.nested_instances.len() - 1));
     }
 
-    /// What loading `incoming` as `name` into this family asks: whether it nests one of that name defined otherwise, and the
-    /// shared families nested in `incoming` it has otherwise.
+    /// What loading `incoming` as `name` into this object asks: whether it nests one of that name defined otherwise, and the
+    /// shared objects nested in `incoming` it has otherwise.
     pub(crate) fn nest_conflicts(&self, name: &str, incoming: &ObjectDefinition) -> (bool, Vec<String>) {
-        nested::conflicts(incoming, name, &|n| nested::find(&self.nested, n).map(|f| f.family.clone()))
+        nested::conflicts(incoming, name, &|n| nested::find(&self.nested, n).map(|f| f.object.clone()))
     }
 
-    /// `incoming` loaded into this family as `name`, over one defined otherwise as `overwrite` says (`Some(true)`: keeping
-    /// its values), its shared nested families as `answers` say.
+    /// `incoming` loaded into this object as `name`, over one defined otherwise as `overwrite` says (`Some(true)`: keeping
+    /// its values), its shared nested objects as `answers` say.
     pub(crate) fn nest(
         &mut self,
         name: &str,
@@ -88,9 +88,9 @@ impl ObjectEditor {
         nested::nest_with_instances(&mut self.nested, &mut self.nested_instances, name, incoming, overwrite, answers)
     }
 
-    /// Nested family `name` taken away, refused while an instance places it.
-    pub(crate) fn delete_nested_family(&mut self, name: &str) -> Result<(), String> {
-        if self.nested_instances.iter().any(|n| n.family == name) {
+    /// Nested object `name` taken away, refused while an instance places it.
+    pub(crate) fn delete_nested_object(&mut self, name: &str) -> Result<(), String> {
+        if self.nested_instances.iter().any(|n| n.object == name) {
             return Err(tf("Remove the placements of {} in this object first.", &[name]));
         }
         self.nested.retain(|n| n.name != name);
@@ -98,12 +98,12 @@ impl ObjectEditor {
     }
 }
 
-/// Associate Family Parameter's rows of the family's nested instances.
+/// Associate Object Parameter's rows of the object's nested instances.
 pub(super) struct NestedRows<'a> {
     pub(super) instances: &'a mut [PartPlacement],
 }
 
-/// Which instance (and which of its family's parameters) a row's `id` names: `3` or `3/Width`.
+/// Which instance (and which of its object's parameters) a row's `id` names: `3` or `3/Width`.
 fn row_of(id: &str) -> Option<(usize, Option<&str>)> {
     match id.split_once('/') {
         Some((i, p)) => Some((i.parse().ok()?, Some(p))),
@@ -157,7 +157,7 @@ impl Tied for NestedRows<'_> {
 
 /// How wide a row's field is beside its "=".
 fn width(ui: &Ui) -> f32 {
-    let column = ui.ctx().data(|w| w.get_temp::<f32>(UiId::new("family-group-column"))).unwrap_or(160.0);
+    let column = ui.ctx().data(|w| w.get_temp::<f32>(UiId::new("object-group-column"))).unwrap_or(160.0);
     (column - 34.0).max(40.0)
 }
 
@@ -223,7 +223,7 @@ impl Rows<'_> {
         ui.end_row();
     }
 
-    /// A row of words (a material, text, a URL) of one of the nested family's parameters, with Revit's "=": tied, it shows what
+    /// A row of words (a material, text, a URL) of one of the nested object's parameters, with Revit's "=": tied, it shows what
     /// the host's parameter holds, greyed; a material is picked from the project's.
     fn words(&mut self, ui: &mut Ui, label: &str, e: &mut Expr, kind: Holds, id: String) {
         let l = ui.label(label);
@@ -262,8 +262,8 @@ impl Rows<'_> {
 }
 
 impl BimApp {
-    /// A selected nested instance's Properties: its type (any nested family's), Constraints (its Work Plane, X, Y, Offset and
-    /// Angle, each with "="), Graphics (Visible with "="), and its family's parameters under their groups, each set here (a
+    /// A selected nested instance's Properties: its type (any nested object's), Constraints (its Work Plane, X, Y, Offset and
+    /// Angle, each with "="), Graphics (Visible with "="), and its object's parameters under their groups, each set here (a
     /// number, words, or "=" tied to one of the host's) or left as its type has it.
     pub(super) fn nested_properties(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let units = self.session.model.units;
@@ -271,24 +271,24 @@ impl BimApp {
         let (values, params) = (ed.values(), ed.parameter_kinds());
         let host = host_label(ed.plane_set(), &ed.nested_instances[i].host);
         let types: Vec<(String, String)> =
-            ed.nested.iter().flat_map(|n| n.family.types.keys().map(|t| (n.name.clone(), t.clone()))).collect();
+            ed.nested.iter().flat_map(|n| n.object.types.keys().map(|t| (n.name.clone(), t.clone()))).collect();
         let nested = ed.nested.clone();
         let Some(inst) = ed.nested_instances.get_mut(i) else { return };
         let mut rows = Rows { params: &params, values: &values, units, materials: &materials, asked: None };
         let id = i.to_string();
         group(ui, msg!("Constraints"), |ui| {
             let l = ui.label(t("Type"));
-            let shown = format!("{} : {}", inst.family, inst.type_name);
+            let shown = format!("{} : {}", inst.object, inst.type_name);
             let c = ComboBox::from_id_salt(("nested-type", i)).selected_text(shown).width(width(ui) + 26.0).truncate().show_ui(ui, |ui| {
                 for (f, ty) in &types {
-                    if ui.selectable_label(*f == inst.family && *ty == inst.type_name, format!("{f} : {ty}")).clicked() {
-                        // Another family's: what it set of the one before that this one hasn't goes.
-                        if *f != inst.family
+                    if ui.selectable_label(*f == inst.object && *ty == inst.type_name, format!("{f} : {ty}")).clicked() {
+                        // Another object's: what it set of the one before that this one hasn't goes.
+                        if *f != inst.object
                             && let Some(n) = nested::find(&nested, f)
                         {
-                            inst.params.retain(|k, _| n.family.parameters.iter().any(|p| p.name == *k));
+                            inst.params.retain(|k, _| n.object.parameters.iter().any(|p| p.name == *k));
                         }
-                        (inst.family, inst.type_name) = (f.clone(), ty.clone());
+                        (inst.object, inst.type_name) = (f.clone(), ty.clone());
                     }
                 }
             });
@@ -323,12 +323,12 @@ impl BimApp {
             });
             ui.end_row();
         });
-        // Its family's parameters, as Revit lists a nested instance's: under their groups, those that may be set from here.
-        if let Some(n) = nested::find(&nested, &inst.family) {
-            let own = n.family.values(&inst.type_name, &BTreeMap::new()).unwrap_or_default();
-            for g in Under::listed(n.family.parameters.iter().map(|p| p.group())) {
+        // Its object's parameters, as Revit lists a nested instance's: under their groups, those that may be set from here.
+        if let Some(n) = nested::find(&nested, &inst.object) {
+            let own = n.object.values(&inst.type_name, &BTreeMap::new()).unwrap_or_default();
+            for g in Under::listed(n.object.parameters.iter().map(|p| p.group())) {
                 let settable: Vec<&Parameter> = n
-                    .family
+                    .object
                     .parameters
                     .iter()
                     .filter(|p| p.group() == g && p.formula.is_none() && !p.reporting && p.kind != Holds::ObjectVariant)
@@ -365,29 +365,29 @@ impl BimApp {
         }
     }
 
-    /// The panels of a selected nested instance's contextual tab: Edit Family, which opens its family's document over this one.
+    /// The panels of a selected nested instance's contextual tab: Edit Object, which opens its object's document over this one.
     pub(super) fn nested_mode_panel(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         ribbon::panel(ui, msg!("Mode"), |ui| {
             let tip = msg!("Edit this detail and load it back into the parent object");
             if crate::big_button(ui, Icon::ObjectEditor, msg!("Edit Object"), false, tip).clicked() {
-                ed.open_nested = ed.nested_instances.get(i).map(|n| n.family.clone());
+                ed.open_nested = ed.nested_instances.get(i).map(|n| n.object.clone());
             }
         });
     }
 
-    /// The Project Browser's Families: the families nested in the open one, each with its types; its right-click menu has Edit
-    /// Family and Delete.
+    /// The Project Browser's Objects: the objects nested in the open one, each with its types; its right-click menu has Edit
+    /// Object and Delete.
     pub(super) fn nested_browser(&mut self, ui: &mut Ui) {
-        let Some(ed) = self.active_family() else { return };
+        let Some(ed) = self.active_object() else { return };
         if ed.nested.is_empty() {
             return;
         }
         let listed: Vec<(String, Vec<String>)> =
-            ed.nested.iter().map(|n| (n.name.clone(), n.family.types.keys().cloned().collect())).collect();
+            ed.nested.iter().map(|n| (n.name.clone(), n.object.types.keys().cloned().collect())).collect();
         let mut asked: Option<(String, bool)> = None;
-        egui::CollapsingHeader::new(t("Objects")).id_salt("family-nested").default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(t("Objects")).id_salt("object-nested").default_open(true).show(ui, |ui| {
             for (name, types) in &listed {
-                let r = egui::CollapsingHeader::new(name.as_str()).id_salt(("family-nested", name)).default_open(true).show(ui, |ui| {
+                let r = egui::CollapsingHeader::new(name.as_str()).id_salt(("object-nested", name)).default_open(true).show(ui, |ui| {
                     for ty in types {
                         ui.label(ty);
                     }
@@ -404,11 +404,11 @@ impl BimApp {
                 });
             }
         });
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         match asked {
             Some((name, true)) => ed.open_nested = Some(name),
             Some((name, false)) => {
-                if let Err(text) = ed.delete_nested_family(&name) {
+                if let Err(text) = ed.delete_nested_object(&name) {
                     self.status = Status { text, error: true };
                 }
             }
@@ -416,52 +416,52 @@ impl BimApp {
         }
     }
 
-    /// Edit Family on nested family `name` of `host`: its own document opens over the host's, which waits under it.
-    pub(super) fn open_nested_family(&mut self, mut host: ObjectEditor, name: &str) {
+    /// Edit Object on nested object `name` of `host`: its own document opens over the host's, which waits under it.
+    pub(super) fn open_nested_object(&mut self, mut host: ObjectEditor, name: &str) {
         let parent = self.active_doc();
-        let found = nested::find(&host.nested, name).map(|n| n.family.clone());
+        let found = nested::find(&host.nested, name).map(|n| n.object.clone());
         host.placing = None;
-        self.put_family(host);
-        let Some(family) = found else { return };
-        // Open already over this family: brought forward.
+        self.put_object(host);
+        let Some(object) = found else { return };
+        // Open already over this object: brought forward.
         if let Some(open) =
             self.objects.iter().find(|d| d.host == parent && d.ed.as_ref().is_some_and(|ed| ed.title() == name)).map(|d| d.id)
         {
             self.activate_doc(open);
             return;
         }
-        let mut child = ObjectEditor::of(name, &family);
+        let mut child = ObjectEditor::of(name, &object);
         child.into_host = true;
-        let id = self.open_family_document(child, None);
+        let id = self.open_object_document(child, None);
         if let Some(d) = self.objects.iter_mut().find(|d| d.id == id) {
             d.host = parent;
         }
     }
 
-    /// Insert > Load Family in family document `doc`: the family in the file at `path` loaded into it, whichever tab is active,
-    /// asking first when it nests one of that name otherwise, or a shared family the file nests otherwise. Closed meanwhile,
+    /// Insert > Load Object in object document `doc`: the object in the file at `path` loaded into it, whichever tab is active,
+    /// asking first when it nests one of that name otherwise, or a shared object the file nests otherwise. Closed meanwhile,
     /// nothing is loaded anywhere.
-    pub(crate) fn nest_family_file(&mut self, doc: tabs::DocId, path: &std::path::Path) {
+    pub(crate) fn nest_object_file(&mut self, doc: tabs::DocId, path: &std::path::Path) {
         if self.doc(doc).is_none() {
             self.document_closed();
             return;
         }
-        match read_family_file(path) {
-            Ok((name, family)) => self.nest_family(name, family, exists::After::Nest { doc }),
+        match read_object_file(path) {
+            Ok((name, object)) => self.nest_object(name, object, exists::After::Nest { doc }),
             Err(text) => self.status = Status { text, error: true },
         }
     }
 }
 
-/// The Options Bar while Component places: the nested family and type it places.
+/// The Options Bar while Component places: the nested object and type it places.
 pub(super) fn placing_options(ui: &mut Ui, ed: &mut ObjectEditor) {
-    let Some((family, type_name)) = ed.placing.clone() else { return };
-    let types: Vec<(String, String)> = ed.nested.iter().flat_map(|n| n.family.types.keys().map(|t| (n.name.clone(), t.clone()))).collect();
+    let Some((object, type_name)) = ed.placing.clone() else { return };
+    let types: Vec<(String, String)> = ed.nested.iter().flat_map(|n| n.object.types.keys().map(|t| (n.name.clone(), t.clone()))).collect();
     ui.separator();
     let l = ui.label(t("Type"));
-    let c = ComboBox::from_id_salt("nested-placing").selected_text(format!("{family} : {type_name}")).width(240.0).show_ui(ui, |ui| {
+    let c = ComboBox::from_id_salt("nested-placing").selected_text(format!("{object} : {type_name}")).width(240.0).show_ui(ui, |ui| {
         for (f, ty) in types {
-            let on = f == family && ty == type_name;
+            let on = f == object && ty == type_name;
             let shown = format!("{f} : {ty}");
             if ui.selectable_label(on, shown).clicked() {
                 ed.placing = Some((f.clone(), ty.clone()));

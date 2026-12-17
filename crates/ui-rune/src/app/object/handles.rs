@@ -1,4 +1,4 @@
-//! The family window's handles in the app (slice 7): a press on a shape handle, a pivot's grip or a handle in {3D} holds it, the pointer
+//! The object window's handles in the app (slice 7): a press on a shape handle, a pivot's grip or a handle in {3D} holds it, the pointer
 //! takes it along its way (nothing is written), the button let go commits what it came to as one step, Escape gives it up; Pivot's tool and
 //! click. The press that is none of theirs goes on to the view's own handlers. What a handle is and what a drag comes to is
 //! `object::handles`'s; this reaches the document shown and says what was refused in the strip.
@@ -96,7 +96,7 @@ impl App {
         true
     }
 
-    /// Where the pointer at `at` is in the family's axes, as the view the drag began in shows it (`from`: where the button went down).
+    /// Where the pointer at `at` is in the object's axes, as the view the drag began in shows it (`from`: where the button went down).
     fn held_points(&self, from: Pt, at: Pt) -> Option<([f64; 3], [f64; 3])> {
         let doc = self.objects.active_doc()?;
         let (which, view) = doc.handles.held.as_ref()?.view?;
@@ -199,7 +199,7 @@ impl App {
         };
         let q = made.lines.view.mm(at);
         let pinned: Option<(PivotPoint, PivotAt)> =
-            pivot::picked(&made.family, &made.values, &made.staged, made.which, g, q, &screen, made.lines.view.scale);
+            pivot::picked(&made.object, &made.values, &made.staged, made.which, g, q, &screen, made.lines.view.scale);
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         doc.dims.tool = None;
         let said = match pinned {

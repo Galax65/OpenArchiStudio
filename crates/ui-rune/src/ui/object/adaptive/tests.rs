@@ -1,4 +1,4 @@
-//! The modelling view driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view. A family that is not
+//! The modelling view driven as a person drives it, headless: Rune's `Runtime` on the app's real state and view. An object that is not
 //! adaptive offers to become so, and its {3D} is then the modelling view; the tool buttons set the tool, a click on the canvas places a
 //! point, a drag moves it, Make Adaptive numbers it, and the Test Placement buttons reach the project.
 
@@ -19,7 +19,7 @@ fn window() -> Runtime<App> {
         rt.frame(0.0);
     }
     rt.update(|s, _| {
-        s.new_family(Category::Generic);
+        s.new_object(Category::Generic);
     });
     for _ in 0..3 {
         rt.frame(0.0);
@@ -44,7 +44,7 @@ fn doc(rt: &Runtime<App>) -> &crate::object::ObjectDoc {
 fn on_canvas(rt: &Runtime<App>, p: P3) -> (f32, f32) {
     let m = &doc(rt).adaptive.modeller;
     let (x, y, _) = m.camera.expect("a camera").project(p);
-    let (cx, cy) = rt.find("family-adaptive").expect("the canvas");
+    let (cx, cy) = rt.find("object-adaptive").expect("the canvas");
     (cx - m.size.0 / 2.0 + x as f32, cy - m.size.1 / 2.0 + y as f32)
 }
 
@@ -62,62 +62,62 @@ fn nodes(rt: &Runtime<App>) -> usize {
     doc(rt).object_definition().and_then(|f| f.adaptive.as_ref()).map_or(0, |d| d.nodes.len())
 }
 
-/// A window with a new family made adaptive by its button.
+/// A window with a new object made adaptive by its button.
 fn modelling() -> Runtime<App> {
     let mut rt = window();
-    tap(&mut rt, "family-adaptive-make");
+    tap(&mut rt, "object-adaptive-make");
     rt
 }
 
 #[test]
-fn a_family_that_is_not_adaptive_offers_to_become_so_and_its_modelling_view_replaces_3d() {
+fn an_object_that_is_not_adaptive_offers_to_become_so_and_its_modelling_view_replaces_3d() {
     let mut rt = window();
-    assert!(find_on_ribbon(&mut rt, "family-adaptive-make").is_some() && find_on_ribbon(&mut rt, "family-adaptive-panel").is_some());
-    assert!(rt.find("family-adaptive").is_none() && rt.find("family-adaptive-point").is_none(), "no tools before it is adaptive");
-    tap(&mut rt, "family-adaptive-make");
+    assert!(find_on_ribbon(&mut rt, "object-adaptive-make").is_some() && find_on_ribbon(&mut rt, "object-adaptive-panel").is_some());
+    assert!(rt.find("object-adaptive").is_none() && rt.find("object-adaptive-point").is_none(), "no tools before it is adaptive");
+    tap(&mut rt, "object-adaptive-make");
     assert!(doc(&rt).is_adaptive() && doc(&rt).modelling());
-    assert!(rt.find("family-adaptive").is_some() && rt.find("family3d").is_none() && rt.find("family-canvas").is_none());
-    for key in ["family-adaptive-modify", "family-adaptive-point", "family-adaptive-line", "family-adaptive-set", "family-adaptive-show"] {
+    assert!(rt.find("object-adaptive").is_some() && rt.find("object3d").is_none() && rt.find("object-canvas").is_none());
+    for key in ["object-adaptive-modify", "object-adaptive-point", "object-adaptive-line", "object-adaptive-set", "object-adaptive-show"] {
         assert!(find_on_ribbon(&mut rt, key).is_some(), "{key}");
     }
-    assert!(find_on_ribbon(&mut rt, "family-adaptive-make").is_none(), "it is adaptive now");
-    assert!(rt.find("family-adaptive-ground").is_some() && rt.find("family-adaptive-datums").is_some(), "the view is drawn");
-    assert!(rt.find("family-adaptive-empty").is_some(), "an empty family says where to begin");
+    assert!(find_on_ribbon(&mut rt, "object-adaptive-make").is_none(), "it is adaptive now");
+    assert!(rt.find("object-adaptive-ground").is_some() && rt.find("object-adaptive-datums").is_some(), "the view is drawn");
+    assert!(rt.find("object-adaptive-empty").is_some(), "an empty object says where to begin");
     // A plan is one button away, and the modelling view again.
-    tap(&mut rt, "family-view-0");
-    assert!(rt.find("family-canvas").is_some() && rt.find("family-adaptive").is_none());
-    tap(&mut rt, "family-view-3d");
-    assert!(rt.find("family-adaptive").is_some());
+    tap(&mut rt, "object-view-0");
+    assert!(rt.find("object-canvas").is_some() && rt.find("object-adaptive").is_none());
+    tap(&mut rt, "object-view-3d");
+    assert!(rt.find("object-adaptive").is_some());
 }
 
 #[test]
 fn point_element_places_a_point_where_the_canvas_is_clicked_and_make_adaptive_numbers_it() {
     let mut rt = modelling();
-    tap(&mut rt, "family-adaptive-point");
-    assert!(rt.find("family-adaptive-placement").is_some(), "Placement Plane shows while a tool draws");
+    tap(&mut rt, "object-adaptive-point");
+    assert!(rt.find("object-adaptive-placement").is_some(), "Placement Plane shows while a tool draws");
     click(&mut rt, [500., 500., 0.]);
     assert_eq!(nodes(&rt), 1, "{:?}", rt.state.message);
-    assert!(rt.find("family-adaptive-empty").is_none(), "something is drawn now");
+    assert!(rt.find("object-adaptive-empty").is_none(), "something is drawn now");
     // Modify, the point made still selected: Make Adaptive is offered, and numbers it.
-    tap(&mut rt, "family-adaptive-modify");
-    assert!(find_on_ribbon(&mut rt, "family-adaptive-adaptive").is_some(), "Make Adaptive shows with a point selected");
-    assert!(find_on_ribbon(&mut rt, "family-adaptive-solid").is_none(), "Create Form shows with a line selected");
-    tap(&mut rt, "family-adaptive-adaptive");
+    tap(&mut rt, "object-adaptive-modify");
+    assert!(find_on_ribbon(&mut rt, "object-adaptive-adaptive").is_some(), "Make Adaptive shows with a point selected");
+    assert!(find_on_ribbon(&mut rt, "object-adaptive-solid").is_none(), "Create Form shows with a line selected");
+    tap(&mut rt, "object-adaptive-adaptive");
     let numbered = doc(&rt).object_definition().and_then(|f| f.adaptive.as_ref()).and_then(|d| d.number("point1"));
     assert_eq!(numbered, Some(1));
-    assert!(rt.find("family-adaptive-number-point1").is_some(), "a placement point is numbered in the view");
+    assert!(rt.find("object-adaptive-number-point1").is_some(), "a placement point is numbered in the view");
     // Make Adaptive again is a toggle.
-    tap(&mut rt, "family-adaptive-adaptive");
+    tap(&mut rt, "object-adaptive-adaptive");
     assert_eq!(doc(&rt).object_definition().and_then(|f| f.adaptive.as_ref()).and_then(|d| d.number("point1")), None);
-    assert!(rt.find("family-adaptive-number-point1").is_none());
+    assert!(rt.find("object-adaptive-number-point1").is_none());
 }
 
 #[test]
 fn a_point_dragged_with_the_pointer_moves_once_the_press_is_let_go() {
     let mut rt = modelling();
-    tap(&mut rt, "family-adaptive-point");
+    tap(&mut rt, "object-adaptive-point");
     click(&mut rt, [500., 500., 0.]);
-    tap(&mut rt, "family-adaptive-modify");
+    tap(&mut rt, "object-adaptive-modify");
     let before = doc(&rt).adaptive.seen.as_ref().and_then(|s| s.eval.origin("point1")).expect("the point");
     let from = on_canvas(&rt, before);
     rt.pointer_move(from.0, from.1);
@@ -147,47 +147,47 @@ fn a_point_dragged_with_the_pointer_moves_once_the_press_is_let_go() {
 #[test]
 fn a_closed_profile_selected_offers_create_form_and_the_depth_box_takes_a_number() {
     let mut rt = modelling();
-    tap(&mut rt, "family-adaptive-point");
+    tap(&mut rt, "object-adaptive-point");
     for p in [[0., 0., 0.], [2000., 0., 0.], [2000., 1500., 0.], [0., 1500., 0.]] {
         click(&mut rt, p);
     }
-    tap(&mut rt, "family-adaptive-line");
+    tap(&mut rt, "object-adaptive-line");
     for p in [[0., 0., 0.], [2000., 0., 0.], [2000., 1500., 0.], [0., 1500., 0.], [0., 0., 0.]] {
         click(&mut rt, p);
     }
-    for key in ["family-adaptive-solid", "family-adaptive-void", "family-adaptive-depth"] {
+    for key in ["object-adaptive-solid", "object-adaptive-void", "object-adaptive-depth"] {
         assert!(find_on_ribbon(&mut rt, key).is_some(), "{key} shows with a profile selected");
     }
-    tap(&mut rt, "family-adaptive-solid");
+    tap(&mut rt, "object-adaptive-solid");
     let made = doc(&rt)
         .object_definition()
         .and_then(|f| f.adaptive.as_ref())
         .is_some_and(|d| d.nodes.iter().any(|n| matches!(n.operation, Operation::Extrude { .. })));
     assert!(made, "{:?}", rt.state.message);
-    assert!(rt.find("family-adaptive-ground").is_some(), "the form is drawn with the rest");
-    assert!(find_on_ribbon(&mut rt, "family-adaptive-solid").is_none(), "the form is what is selected now, not a line");
+    assert!(rt.find("object-adaptive-ground").is_some(), "the form is drawn with the rest");
+    assert!(find_on_ribbon(&mut rt, "object-adaptive-solid").is_none(), "the form is what is selected now, not a line");
 }
 
 #[test]
 fn the_test_placement_buttons_reach_the_project() {
     let mut rt = window();
-    tap(&mut rt, "family-adaptive-panel");
+    tap(&mut rt, "object-adaptive-panel");
     assert!(doc(&rt).modelling(), "the four-point panel is adaptive and shown");
     assert!(
-        find_on_ribbon(&mut rt, "family-adaptive-replay").is_none() && find_on_ribbon(&mut rt, "family-adaptive-apply").is_none(),
+        find_on_ribbon(&mut rt, "object-adaptive-replay").is_none() && find_on_ribbon(&mut rt, "object-adaptive-apply").is_none(),
         "no instance to replay or apply to"
     );
-    assert!(rt.find("family-adaptive-number-p1").is_some(), "its placement points are numbered in the view");
-    tap(&mut rt, "family-adaptive-place");
+    assert!(rt.find("object-adaptive-number-p1").is_some(), "its placement points are numbered in the view");
+    tap(&mut rt, "object-adaptive-place");
     assert!(rt.state.session.model.objects.get("Object 1").is_some_and(|f| f.adaptive.is_some()), "{:?}", rt.state.message);
     let instances = rt.state.session.model.elements.iter().filter(|(_, e)| e.object_ref().is_some_and(|(f, _)| f == "Object 1")).count();
     assert_eq!(instances, 1, "{:?}", rt.state.message);
-    tap(&mut rt, "family-adaptive-capture");
+    tap(&mut rt, "object-adaptive-capture");
     assert!(
         rt.state.message.as_deref().is_some_and(|m| m.contains("select adaptive instances")),
         "nothing selected in the project: {:?}",
         rt.state.message
     );
-    tap(&mut rt, "family-adaptive-reset");
+    tap(&mut rt, "object-adaptive-reset");
     assert!(rt.state.message.is_none(), "{:?}", rt.state.message);
 }

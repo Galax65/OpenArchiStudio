@@ -4,7 +4,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
 
 A view's scale, detail level and visual style are in its `Graphics` (`scale`, `detail`, `style`; the `scale`, `detail` and `visual_style`
 commands, which the view control bar's menus, Properties' View Scale, Scale Value 1:, Detail Level and Visual Style, and WF, HL and SD run). A
-3D view has a detail level too (F8), which only a family's forms' Visibility Settings read; its bar's Detail Level menu and its Properties' row run `detail` on it ([families](objects.md), *Visibility Settings*). A
+3D view has a detail level too (F8), which only an object's forms' Visibility Settings read; its bar's Detail Level menu and its Properties' row run `detail` on it ([objects](objects.md), *Visibility Settings*). A
 view template controls them as groups of their own (`Group::Scale`, `Detail`, `Style`, in `Graphics::resolved`, `check_followed` and the three
 commands, which refuse what a template controls); `render::scale_of`, `detail_of` and `Look::with` read the value in force, never the view's own, and
 the bar and Properties show it greyed out, the template named on hover (`controlled_note`). A scale is the n of 1 : n (`graphics::SCALES`);
@@ -42,7 +42,7 @@ and a name that is another sheet's number is refused so `Model::sheet_numbered` 
 by `Model::check` (views' names are one each), which the engine runs before the command's step is kept, so a refusal leaves
 the project as it was.
 
-A sheet's title block is a family placed on it, whose labels letter its project name, sheet name, scale and sheet number
+A sheet's title block is an object placed on it, whose labels letter its project name, sheet name, scale and sheet number
 ([title blocks](#title-blocks)). The desktop, rendered sheet images and PDF share this lettering.
 
 Background grids are view-owned graphics (`Graphics::background_grid`), controlled by a view template through the
@@ -77,7 +77,7 @@ Which pen each kind of line draws with is named once, in `pen.rs` (`Pen::CUT`, `
 draw site marks them `BY_CATEGORY`, and `Drawing::by_category` gives each the cut or the projection pen of its owner's category, by
 its `Part`, before `Look::dress` puts a view's overrides over them. Marked: what's cut (`cut_edges`, plan and section), what's
 seen (floors, walls and columns below, roofs, ceilings, runs, components, shafts, masses, stairs' and ramps' edges, railings), a
-door's or window's family forms and symbols, a door's leaf and swing. The rest keep their own pens, as Revit's subcategories
+door's or window's object forms and symbols, a door's leaf and swing. The rest keep their own pens, as Revit's subcategories
 would: a compound element's layer lines, an opening's jambs and glass, a stair's cut line and walk line, a floor's holes. A project
 holds only the categories set apart from `styles::default_of` (which draws as before: cut pen 10, seen pen 4). What's next on this
 foundation: annotation categories' object styles and subcategories, viewports as windows onto their views, and printing.
@@ -90,12 +90,12 @@ block, and the level heads, spot elevations, section and elevation types and tex
 (`standards/ua.rs`) sets A0–A4 with a 20 mm binding margin, 5 mm elsewhere and a 185 × 55 mm title block, the 0.18–1.40 mm line
 series, its object styles and OpenArchiStudio Lettering text types, `UA – Standard`, `UA – Section` (Arabic `1—1`), `UA – Elevation`
 (Cyrillic `А—А`, skipping З Й О Ч Ь Ы Ъ), `UA – Level Head` (metres, three places, `±0.000`) and `UA – Spot Elevation` (a
-rectangle frame), with the four `UA – … Head` annotation families and their `Title ← {name}`, `Mark ← {number}`,
+rectangle frame), with the four `UA – … Head` annotation objects and their `Title ← {name}`, `Mark ← {number}`,
 `Name ← {name}`, `Elevation ← {value}` and `Value ← {value}` bindings. Its title block is ДСТУ form 3 (додаток Д): 185 × 55
 mm, the left 65 mm for graphs 14–19 (change table headings) and 10–13 (developed, checked, norm control, approved; name,
 signature, date), the right 120 mm for the designation, object, building, sheet images, stage, sheet number and count, and
-organization, with rows 10/15/10/15/5 mm and a 5 mm “Копировал / Формат” row. A project under it with no title block family gets it
-as its first one (`title_block::default_family`), turned into a family as an old project's title blocks are. Its numbers are a
+organization, with rows 10/15/10/15/5 mm and a 5 mm “Копировал / Формат” row. A project under it with no title block object gets it
+as its first one (`title_block::default_object`), turned into an object as an old project's title blocks are. Its numbers are a
 starting point checked against the standard where cited, not a certification. `custom_standard` makes that copy (`like` a built-in or another copy of the project's), and Duplicate starts
 it from what the project draws now (`from_project`), so switching to it changes no drawing. Its own copy is edited whole: name, region,
 references, description, projection, default units, sheet margins, pens, object styles, dimension style, and its own level heads and
@@ -120,9 +120,9 @@ and read back with `custom_standard_import`, which adds it as a standard of the 
 make it the project's at once (`set`). The file is that standard's JSON, not the project's.
 
 Doors > Opening and Windows > Opening (`dooropening`, `windowopening`, rows of `graphics::SUBCATEGORIES`) are what Revit draws a
-door's swing and a window's opening lines in: a family symbol names its subcategory (`subcategory: "Opening"`, the English name,
+door's swing and a window's opening lines in: an object symbol names its subcategory (`subcategory: "Opening"`, the English name,
 checked against its category's by `ObjectDefinition::check`), and a door of the project's own type draws its swing there too. The starter
-doors' and windows' symbols all name it. `Family::marks_tagged` and `Model::opening_marks` give each mark its subcategory's key,
+doors' and windows' symbols all name it. `ObjectDefinition::marks_tagged` and `Model::opening_marks` give each mark its subcategory's key,
 and the plan leaves out a mark whose subcategory the view hides (`Graphics::hides`, so the category hidden hides it too). A
 `Drawing` keeps the subcategory each primitive is drawn in (`subs`, beside `owners`): `by_category` gives it the subcategory's
 object style, and `Look::dress` the view's row for it (`Look::sub_paint`: the row laid over the category's, under the filters and
@@ -183,15 +183,15 @@ Table 3 lists ARCH A 9 × 12, B 12 × 18, C 18 × 24, D 24 × 36, E 36 × 48, E2
 `wide-format`, and Super B 13 × 19 in; its Table 4 lists the ISO sizes again. An inch is 25.4 mm exactly, so the inch
 sizes go into millimetres with no rounding.
 
-Family components are split by category. A component is of its family's category (`graphics::category_of`; `component_category` names
+Object components are split by category. A component is of its object's category (`graphics::category_of`; `component_category` names
 each `object::Category`: `furniture`, `casework`, `plumbing`, `drain`, `pipefitting`, `pipeaccessory`, `equipment`, `outlet`, `switch`,
 `airterminal`, `earthing`, `inspectionbox`, `lighting`, `generic`, `dataoutlet`, `voiceoutlet`, `patchpanel`, `rack`; `graphics::COMPONENTS`),
 and each is a row of `graphics::MODEL`, so of Visibility/Graphics, Object Styles and `object_styles`: a power plan hides the luminaires
-and a lighting plan the outlets. A door's or a window's family is placed in a wall as a door or a window and has no row. `component`
+and a lighting plan the outlets. A door's or a window's object is placed in a wall as a door or a window and has no row. `component`
 (`graphics::COMPONENT`) is no row but still a name, for every one of them: `drawn` and `styles::known` accept it, `Graphics::hides` takes
-a family category as hidden when it is, and `Look::with` lays a category's own override over the one `component` says (hidden if
+an object category as hidden when it is, and `Look::with` lays a category's own override over the one `component` says (hidden if
 either is), as `styles::inherited` lays an object style over it, so a project from before (a view, a template or Object Styles that
-names `component`) opens and draws as it did. A view filter and a schedule still name `component`; both pick every family component.
+names `component`) opens and draws as it did. A view filter and a schedule still name `component`; both pick every object component.
 The desktop splits `component` into its rows in a dialog's draft (`Graphics::split_component`), so the rows show what the view does and a
 click shows one again. A new `object::Category` is a compile error in `component_category` until it has its row; the key is the name it
 goes by in a file (a test compares them), and a new one goes in `MODEL` and `COMPONENTS`, and a name in the desktop's `lang::category`.
@@ -311,20 +311,20 @@ with 2.5mm, 3.5mm and 5mm in Arial; `text_type` makes, renames and deletes them 
 any font the system has, or one we carry (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: `font.rs`'s single-stroke
 capitals). `text/system.rs` lists the system's fonts once (`system::index`): it looks through the folders Linux, Windows
 and macOS keep them in and reads each file only as far as its OpenType table directory and its `name`, `OS/2` and `head`
-tables (family, weight, width, italic, whether it varies its weight), from the public specification, every offset checked; a face
+tables (object, weight, width, italic, whether it varies its weight), from the public specification, every offset checked; a face
 is read whole (`system::load`, kept, up to `MAX_FONT`) only when a note is lettered in it. `text::resolve` turns a type's font
-and a character's bold and italic into a `Face` (of a family, the face upright or italic as asked, then of normal width, so
+and a character's bold and italic into a `Face` (of an object, the face upright or italic as asked, then of normal width, so
 Windows' Arial Narrow, which names its family Arial, doesn't letter Arial, then of the nearest weight): ours by name; else the
-family; else its stand-ins (`system::substitutes`:
+object; else its stand-ins (`system::substitutes`:
 Arial by Liberation Sans, Arimo, Helvetica, Nimbus Sans, DejaVu Sans…, Times New Roman and Courier New likewise); else Plex
 Sans. So Arial, the default, letters on any system, and a file naming a font this one hasn't opens (`TextType::check`
 takes any name) and draws with what stands in; the `text_type` command refuses a font the system can't letter, unless the
-type has it already. A family's own bold and italic faces are taken where it has them; else a variable face is set to
+type has it already. An object's own bold and italic faces are taken where it has them; else a variable face is set to
 `wght` 700, any other is made bold by its outline drawn round heavier (our lettering by heavier strokes), and italic by
 slanting it. A character a face hasn't is lettered from Plex Sans, then Plex Mono, then the system's wide fonts
 (`system::FALLBACKS`: Noto Sans CJK, Microsoft YaHei, PingFang…), else drawn as the lettering's question mark.
 `text::shape` reads a glyph's outline with `ttf-parser` once and keeps it. `text_type` without a name lists the fonts
-(`text::families`) and what letters each type here (`drawn_with`); Type Properties shows "drawn with" when that differs. A note may override bold, italic and underline on parts of itself: `override_format`
+(`text::objects`) and what letters each type here (`drawn_with`); Type Properties shows "drawn with" when that differs. A note may override bold, italic and underline on parts of itself: `override_format`
 lets its `runs` (character ranges, a line break one character) count, each setting any of the three either way, so a part
 stays bold, or not, whatever type the note gets. `modify` with new `text` alone keeps the runs on what didn't change
 (`text::remap`: the common start and end keep theirs, what came in takes the format before it). `text::layout` lays a note out
@@ -382,7 +382,7 @@ menu's Finish Drawing; Fillet Arc previews the arc nearest the cursor and its ra
 Trim/Extend and Fillet's picks so far show in the selection's colour. Trim/Extend to Corner with two lines or walls selected (or
 two sketch lines picked) joins them at once, each keeping the part toward its middle.
 
-A wall a door's or a window's own voids cut ([families](objects.md): `Family::host_voids`) is cut in their shape: its pieces
+A wall a door's or a window's own voids cut ([objects](objects.md): `ObjectDefinition::host_voids`) is cut in their shape: its pieces
 there are meshes a section slices (`view3d::slice`), their layers split in plan, the lines between layers drawn up the cut alone;
 a plan clears the voids' slice at its cut plane within the wall's faces (`render::level_slice`).
 
@@ -577,7 +577,7 @@ words (`Skin`; `Mesh::lookups` gives the level a zoom looks up, as `Sampler::lev
 the view worker before the first pick. The first card upload runs on a worker too; the view waits with progress until the scene and
 upload are both ready. Zoom to Fit and Home fit on a worker. Surfaces seen through come after the opaque ones (`Mesh::clear_from`), each element's transparency in its `Owner` (an element whose layers differ in transparency has an `Owner` for each).
 A component is held once for each shape and placed for each copy (`Mesh::shapes`, `shape_vertices`, `instances`): the scene notes which
-runs of its triangles are a family shape placed to the last bit (`Scene::placements`, from `component_geometry::SharedComponents`), and the
+runs of its triangles are an object shape placed to the last bit (`Scene::placements`, from `component_geometry::SharedComponents`), and the
 mesh draws a copy from its shape when every triangle has the colour, texture, face, curved normals and transparency that the shape's first
 copy has. A round run (a pipe, a conduit) is a copy too: `runs::Geom::tube` is `runs::unit_tube` placed by `Geom::tube_place`, its line
 along the tube's x and its radius along y and z, so one tube for each material serves every round run. A copy's place is a point and three
@@ -745,7 +745,7 @@ cut to the view's window (what lies past it is never counted or drawn), and give
 dense pattern over an outline of thousands of corners and dots a twentieth of a millimetre apart. A pattern that gives up draws
 none of its lines and says so in `Drawing::notes` (`the fill pattern of element 100012 has more lines than a view can hold at
 this scale`), which the `render` command returns as `notes` for plans and sheets; a front end can show them. `FillPattern::check`
-wants a dash (a dot, 0, is one), a space and a pattern at least `MIN_SPACING` long in a family's dashes, so a list of spaces
+wants a dash (a dot, 0, is one), a space and a pattern at least `MIN_SPACING` long in an object's dashes, so a list of spaces
 only draws nothing and never trips a cap. `render::filled_region` draws a region's
 masking (paper), its background and its foreground pattern, then its boundary's sketch lines, each in its own line style
 (`SketchLine::style`, a library reference as the region's is) else the region's, or not at all (`invisible`, or a region
@@ -772,22 +772,22 @@ paper at the view's scale. A line more than 2% of the repeat off it is refused, 
 opens the pattern creator on the result, to adjust before saving.
 
 A custom pattern is made of lines drawn, as pyRevit's Make Pattern makes one (`fills::make`, the `make_fill_pattern` command):
-the detail lines picked, all of one view, cut to the rectangle between two corners (the tile), each a family that runs on into the
+the detail lines picked, all of one view, cut to the rectangle between two corners (the tile), each an object that runs on into the
 next tiles' copies of itself. A line repeats only at a slope `(i W, j H)` of whole tiles (`i`, `j` at most `MAX_STEPS`, 48), so one
-drawn at another is turned to the simplest such slope within `TURN` (0.25°), else the nearest; its family's dashes are its length
+drawn at another is turned to the simplest such slope within `TURN` (0.25°), else the nearest; its object's dashes are its length
 and a space to the repeat `L = |(i W, j H)|`, its lines `W H / L` apart, each shifted along by the lattice's other vector
-`(c W, d H)`, `i d - j c = 1` (Euclid's). A line on the tile's edge and its copy on the opposite one are one family; curves go as
+`(c W, d H)`, `i d - j c = 1` (Euclid's). A line on the tile's edge and its copy on the opposite one are one object; curves go as
 their drawn points' chords. A model pattern is as drawn; a drafting one is the drawing on paper at the view's scale, which the
 pattern keeps (`FillPattern::drawn`, saved with it): turned from one to the other (the dialog's Type, or `fill_pattern`'s `target`
 without `lines`), it is rescaled (`retargeted`), and the dialog offers Redefine for it where a simple one has Edit Lines, which
 picks the lines and corners again and keeps its name and type. A pattern holds at most `MAX_FAMILIES`
-(256) families. In the desktop, New Pattern > Custom hides the dialog while the lines are picked as anything is (Enter, or the
+(256) objects. In the desktop, New Pattern > Custom hides the dialog while the lines are picked as anything is (Enter, or the
 right-click menu's Finish), then the corners (`Tool::PatternCorner`), and brings it back with the pattern previewed: OK, Pick
 Again, Cancel. Esc, another tool or another view brings the dialog back. `pat.rs` reads and writes PAT files (`;%UNITS`,
 `;%TYPE`, a negative offset stepping the other way; a pattern that can't be one left out with why) for the dialog and for the
 `import_fill_patterns` and `export_fill_patterns` commands. A PAT file is hostile input: `read` stops after `MAX_PATTERNS`
 (2,000) patterns and counts the rest, `Read::left_out` names the first `MAX_LEFT_OUT` (100) with `left_out_count` for all, a line
-is cut at 22 fields and a bad one is echoed to 40 letters, a family whose dashes are all spaces is left out, and a file over
+is cut at 22 fields and a bad one is echoed to 40 letters, an object whose dashes are all spaces is left out, and a file over
 `MAX_TEXT` (16 MiB) is refused unread. A byte that isn't UTF-8 is read as the Latin-1 letter with its number, which is right
 for accents and not for Windows-1252's punctuation at 0x80 to 0x9F. The description after a pattern's name isn't kept. The
 `import_fill_patterns` command takes the file's `text` up to that size too (a name is limited to 256 letters, a file isn't) and
@@ -940,11 +940,11 @@ then the other, then by the other end, then stepped in along the trace), the fir
 planes' traces inside the picture taken (`render::plane_name_px`). So a name always touches its own plane's line and never stands
 across another's, and a plane alone is named where it always was. In a section or an elevation, whose traces run to the frame, a
 trace stops short of every name that lies on it, its own beyond its end (so it runs up to its name, as Revit's) and any other's
-crowded onto it, a stub left past a name going too (`render::cut_traces`): no name lies on a trace in any of a family's views
+crowded onto it, a stub left past a name going too (`render::cut_traces`): no name lies on a trace in any of an object's views
 (`object::views::tests::no_plane_name_lies_on_a_trace_in_any_view`). `render::tests::a_named_reference_plane_prints_its_name_in_plan`,
 `a_section_draws_the_reference_planes_square_to_it`, `the_names_of_two_planes_close_together_do_not_overlap` and
-`crowded_plane_names_stay_clear_and_by_their_own_traces` hold these. These are what a family's plans and elevations draw its planes
-with ([families](objects.md#the-familys-views)).
+`crowded_plane_names_stay_clear_and_by_their_own_traces` hold these. These are what an object's plans and elevations draw its planes
+with ([objects](objects.md#the-objects-views)).
 
 ## Tab and a line's chain
 
@@ -953,12 +953,12 @@ two-line corner, and at a three-way joint the straightest continuation alone (`c
 sketch's picking). Corners continue it, a contour closes on itself, and a T junction or a crossing in the middle joins
 nothing. The chain is one category and one context: in a plan, detail lines of its view, grids, reference plane traces,
 walls by their axis, beams, pipes, ducts, conduits, cable trays and room separators; in a section or an elevation, its
-detail lines; in a sketch, its lines; in a family's plan or elevation, its reference lines. A detail line never joins a
-wall, a grid or a reference plane, and hidden elements, links and geometry another view holds are out of it. The family
+detail lines; in a sketch, its lines; in an object's plan or elevation, its reference lines. A detail line never joins a
+wall, a grid or a reference plane, and hidden elements, links and geometry another view holds are out of it. The object
 editor chains its reference lines by their real 3D ends, so two lines its plan shows meeting but at different depths do not
 join. Lighting is pre-selection only: it changes neither the selection nor Undo, `Shift+Tab` steps back, `Esc` lets it go,
 and a click or Enter takes every line of it. In the 3D view the chain follows the projected axes of walls, grid lines, runs
-and separators; a family's 3D view chains its reference lines, and a 3D sketch its lines. How Tab and picking work is in
+and separators; an object's 3D view chains its reference lines, and a 3D sketch its lines. How Tab and picking work is in
 [the desktop](desktop.md).
 
 ## Linked models
@@ -981,8 +981,8 @@ To do: a link's graphics overrides and visibility per view, hosting on a linked 
 
 `links {kind?}` (`link/manage.rs`) lists, as Revit's Manage Links does, every file the project reads from elsewhere, a tab for
 each kind: `projects` and `ifc` (links, by their path's extension), `cad` (`Model::cads`, linked or imported), `clouds`, `models`
-(families made by `import_mesh`, which keep `Family::source`: the file's absolute path, the object, the OBJ's units and up, and
-the point the family stands on in the file), `images` (the pictures placed in plans, a row for each picture and file) and `pdf` (the PDFs' pages placed, the same way). There's one row for each file, as Revit
+(objects made by `import_mesh`, which keep `ObjectDefinition::source`: the file's absolute path, the object, the OBJ's units and up, and
+the point the object stands on in the file), `images` (the pictures placed in plans, a row for each picture and file) and `pdf` (the PDFs' pages placed, the same way). There's one row for each file, as Revit
 lists a link's type: `path` as kept, `path_type`, `resolved` (relative to the project's file), `status` (loaded, not loaded,
 unloaded, not found, imported) and its `instances` with their `ids`.
 
@@ -990,7 +990,7 @@ unloaded, not found, imported) and its `instances` with their `ids`.
 the file, so `open` (`relink`) doesn't read the link. `reload {id}` loads it again, and `reload` without an id reads only the
 loaded links. `reload_from {id, path}` points every link of the file at another and reads it; a file that can't be read
 refuses the command. `reload_cad {cad, path}` is a drawing's Reload From, which links an imported drawing from then on.
-`reload_mesh {path, from?}` rebuilds each family of a 3D model from the object of its name, about the point it stood on, so
+`reload_mesh {path, from?}` rebuilds each object of a 3D model from the object of its name, about the point it stood on, so
 its components stay. The window is `crates/ui-egui/src/manage_links.rs` (Insert > Link);
 tests are `links_tests.rs` and `tests/manage_links.rs`.
 
@@ -1035,8 +1035,8 @@ they're wound, and an even-odd fill's rings are wound again by how many of the o
 so a frame's opening stays open too. Text is its fonts' own outlines where the PDF embeds them, as most do (a subset of each).
 A font it only names comes from `pdf_in::interpreter`'s resolver: one of PDF's standard families (Helvetica or Arial, Times or
 Times New Roman, Courier or Courier New) is this computer's font of it or one drawn to its widths (`text::system::substitutes`:
-Liberation, Arimo), a CID font is looked for by its own name (`pdf_in::system_font`, its PostScript name read as a family by
-`family_of`), and else hayro's Foxit fonts (BSD-3, in `NOTICE`) draw it. hayro reads an ordinary font of another family in the
+Liberation, Arimo), a CID font is looked for by its own name (`pdf_in::system_font`, its PostScript name read as an object by
+`object_of`), and else hayro's Foxit fonts (BSD-3, in `NOTICE`) draw it. hayro reads an ordinary font of another object in the
 standard one nearest it whatever the computer has, so such a font, and a CID font the computer hasn't, is a stand-in: the page's
 resources name them (`pdf_in::stand_ins`), `image` and `reload_image` return them as `missing_fonts`, `elements` shows them, and
 the desktop says so on placing it and shows them in Properties (Fonts Substituted). It is decided where the project is open:
@@ -1067,8 +1067,8 @@ grid's type is checked like a dimension's (`Model::check`).
 
 | Field | Meaning | Default |
 |---|---|---|
-| `symbol` | What each end draws: `bubble` with the name, `annotation_family`, or `none` | `bubble` |
-| `heading.family`, `heading.type` | The annotation family and type at each end when `symbol` is `annotation_family` | none |
+| `symbol` | What each end draws: `bubble` with the name, `annotation_object`, or `none` | `bubble` |
+| `heading.object.name`, `heading.object.variant` | The annotation object and type at each end when `symbol` is `annotation_object` | none |
 | `line_pattern` | A line pattern of the project by name (`lines.rs`), its lengths mm on paper; none, a solid line | `Grid - ISO Dash Dot` for the ISO type |
 | `line_pen` | The pen the line and its bubble are drawn in | 4 (0.18 mm on paper) |
 | `color` | The line's and its name's colour | `[60, 100, 150]` |
@@ -1095,7 +1095,7 @@ the standards are fixed in line-weight groups, and bubble sizes may be an office
 | `Grid - Compact` | 6 / 1.5 / dot / 1.5 | 4 (0.18) | 2.0 mm | templates for dense plans, not a standard |
 
 The set is open: any type may be changed, duplicated or made on any pattern of the project, and put on any grid. The
-Project Browser's Families lists the project's grid types under Grids, where a right click's Delete Type, or Del on the picked
+Project Browser's Objects lists the project's grid types under Grids, where a right click's Delete Type, or Del on the picked
 row, deletes one nothing uses. A type a
 grid uses can't be deleted; `purge` leaves grid types alone, as it leaves text and dimension types. `insert` brings a grid
 type, and the line pattern it names, from another project, and format 21 holds them: a file of 20 or before opens with each
@@ -1124,16 +1124,16 @@ the outline turns off it, so at the mitred corner; a detail line of any shape at
 nearest, `{endpoint: [x, y]}` in a command). A point given to the command finds what the plan of its level draws (`commands::near_point`): the
 walls its cut plane passes through (`Model::cut_by`) and the columns (`Model::column_cut_by`, the plan's own test, so a column standing on a level
 below that runs up through the cut is one), their doors and windows, the grids, the components on the level and the plan's detail lines.
-A component is measured as Revit measures a family instance, by its family's reference planes (`Model::component_reference_lines`, issue
+A component is measured as Revit measures an object instance, by its object's reference planes (`Model::component_reference_lines`, issue
 537): those that stand upright, seen edge on in plan, and are a reference (Strong, Weak or one of the named sides and middles, never Not a
-Reference), each where it stands for the component's values (`Family::flexed`), mirrored, turned and moved with it as its symbols are. Its datums
+Reference), each where it stands for the component's values (`ObjectDefinition::flexed`), mirrored, turned and moved with it as its symbols are. Its datums
 are its centre lines, `Centre` along it (Center (Front/Back)) and `Across` (Center (Left/Right)), as a column's; any other plane is
 `Face::Plane(GUID)`. Where planes lie over each other, a point and the Dimension tool take a strong or named one before a weak one, as
 Revit prefers the strong reference. A component tilted off the plan or placed by adaptive points has none. The reference names the plane
-by its GUID, so a family loaded again (`object {path | definition, overwrite}`) keeps the project's dimensions to every plane it gives
+by its GUID, so an object loaded again (`object {path | definition, overwrite}`) keeps the project's dimensions to every plane it gives
 again with its GUID, wherever that plane now stands and in whatever order; a plane given with no GUID takes the one of the plane at its
 place before (`library::keep_parts`), so a publisher writes them. A load that takes away a plane a project dimension measures to, or makes
-it Not a Reference or tilts it, is refused whole, naming the dimension; `invalid_dimensions` deletes only the family's own. A linked model's element is
+it Not a Reference or tilts it, is refused whole, naming the dimension; `invalid_dimensions` deletes only the object's own. A linked model's element is
 measured as Revit measures into a link: the reference keeps the link (`Reference::link`, the project's element) and the element's
 GUID in the linked file, which never change, so it survives the link moved, reloaded or linked twice (`link::origin_of` finds them
 for an element the views bring in, whose id there, from `LINKED` up, is given anew each time). It is measured in the link's model
@@ -1202,34 +1202,34 @@ the picture shows under them (`dims3d::pick`).
 
 ## Title blocks
 
-A sheet's title block is a family of the Title Blocks category ([annotation families](annotation-objects.md#title-blocks)),
-placed on the sheet as Revit's: an `Element::Annotation` of that family, at the paper's origin, unturned, one to a sheet
+A sheet's title block is an object of the Title Blocks category ([annotation objects](annotation-objects.md#title-blocks)),
+placed on the sheet as Revit's: an `Element::Annotation` of that object, at the paper's origin, unturned, one to a sheet
 (`Model::title_block_on`; `Model::check` refuses it moved, turned or doubled). The sheet's paper is its type's Sheet Width by
 Sheet Height (`Model::sheet_paper`); a sheet with none keeps its own `size` and `orientation` (`Sheet::paper`), which Properties
-shows only then. Everything the old fixed title box drew (border, lines, fills, lettering) is the family's symbols now, drawn by
+shows only then. Everything the old fixed title box drew (border, lines, fills, lettering) is the object's symbols now, drawn by
 `sheet::draw` as any annotation is, and exported on the `titleblock` layer (`Model::parameter_category`).
 
-- **A new sheet** takes a title block: `sheet {title_block}` names the type (`"Family: Type"`, or a family for its type of the
-  sheet's paper), `"none"` (or `false`) gives it none, and without it the sheet takes the project's first title block family,
-  in a type of its `size` and `orientation` made when the family has none (`title_block::add_paper_type`). A project with no
-  title block family gets the **Default Title Block** (`title_block::default_family`), the standard's border and title box
+- **A new sheet** takes a title block: `sheet {title_block}` names the type (`"Object: Type"`, or an object for its type of the
+  sheet's paper), `"none"` (or `false`) gives it none, and without it the sheet takes the project's first title block object,
+  in a type of its `size` and `orientation` made when the object has none (`title_block::add_paper_type`). A project with no
+  title block object gets the **Default Title Block** (`title_block::default_object`), the standard's border and title box
   drawn as symbols and labels. The reply's `title_block` says which.
 - **`title_block {sheet, type}`** puts one on a sheet, changes the type of the one it has, or with `type: "none"` takes it off;
-  the paper follows. `annotation` refuses a title block family, and `rotate_project_north` passes title blocks by.
+  the paper follows. `annotation` refuses a title block object, and `rotate_project_north` passes title blocks by.
 - **Labels** read what the sheet and the project say: the built-in parameters every title block reads without holding them
   (`title_block::BUILT_IN`: Sheet Number, Sheet Name, Scale, Sheet Issue Date, Paper Size, Sheet Index, Sheet Count, Current
   Revision, and the project's information: Project Name, Project Number, Client Name, Project Address, Project Status, Project
-  Issue Date, Author, Organization Name and Description, Building Name), and each project parameter the family holds too:
+  Issue Date, Author, Organization Name and Description, Building Name), and each project parameter the object holds too:
   one for Sheets is the sheet's value (`modify {ids: [sheet], params}`), one for Title Blocks the placed title block's, one of
   the project's information its value there (`title_block::values_on`). A placed title block's value of a parameter for sheets
   or the project is refused (`title_block::read_from`), and its Properties leave those out. `title_block::lettered` says what a
   sheet's title block letters.
-- **Making one:** `object {category: "title_block"}` in full, New Family > Title Blocks in the desktop, or `title_block {name}`
+- **Making one:** `object {category: "title_block"}` in full, New Object > Title Blocks in the desktop, or `title_block {name}`
   from a `starter` (`title_starters.rs`: ISO 7200, ASME Y14.1 and NBR 16752, small papers and large, original layouts, their
   labels in the project's language; the Ukrainian standard's ДСТУ form 3) or a DXF `path` (or a DWG through the session's
   reader) drawn at full size on paper, its `{KEY}`s become labels of parameters of those names or the built-in ones they are.
 
-A definition's `drawing_area` (a type's, [annotation families](annotation-objects.md#title-blocks)) is where views go: `place`
+A definition's `drawing_area` (a type's, [annotation objects](annotation-objects.md#title-blocks)) is where views go: `place`
 without `at` (`sheet::spot`) keeps the complete view and its title, rule and scale (`footprint`) clear of other viewports and
 inside the sheet's room (`Room`): the title block's drawing area when it gives one, else the border 5 mm in, of the active
 technical standard's margins. It keeps the room's middle for the first view when it fits, then tries beside or below existing
@@ -1240,14 +1240,14 @@ places it and says so in its reply's `warning` (`sheet::off_paper`). A schedule 
 title block's lines (`sheet::title_corners`).
 
 **Older projects** (FORMAT 21 and before, `title_block::migrate`, FORMAT 22): each title block of the project's own, and its
-standard's, becomes a family of that name (`title_block::from_old`) with a type for each paper of the sheets drawn with it; the
+standard's, becomes an object of that name (`title_block::from_old`) with a type for each paper of the sheets drawn with it; the
 built-in box becomes the Default Title Block; each sheet gets its title block placed on it, its values of the old sheet fields
-the placed one's, the project's (`title_values`) the project's information or the family's. A field's label becomes a
-parameter's name. A favorite title block becomes a family when loaded (`favorite {kind: "family"}`). Logos aren't carried yet:
-pictures in families are stage 4 of the [plan](../titleblock-objects-plan.md).
+the placed one's, the project's (`title_values`) the project's information or the object's. A field's label becomes a
+parameter's name. A favorite title block becomes an object when loaded (`favorite {kind: "object"}`). Logos aren't carried yet:
+pictures in objects are stage 4 of the [plan](../titleblock-objects-plan.md).
 
-**In the desktop**, New Sheet asks which title block (Select Title Block, `select_title_block.rs`: each title block family's
-types and None, and Load… for a family file), as Revit's does; the Title Block tool (TB) asks again for the open sheet; a
+**In the desktop**, New Sheet asks which title block (Select Title Block, `select_title_block.rs`: each title block object's
+types and None, and Load… for an object file), as Revit's does; the Title Block tool (TB) asks again for the open sheet; a
 sheet's Properties pick it (Title Block), and a selected title block's Type Selector swaps its type.
 
 ## Callout: detail views and callouts
@@ -1418,28 +1418,28 @@ the project's precision. A type may therefore read metres to three places while 
 elevation now keeps the project's precision: with `units m, decimals 3` it prints `+3.600`, not `+3.60`. The sign stays a
 project setting; a type has no field for it.
 
-The type also draws the marker: a spot elevation's filled triangle, none, a rectangle or an annotation family (`symbol`,
-`symbol_size`), and a level's open triangle, circle, none or an annotation family, with `show_name` for its name over the line
-and its height below. With `annotation_family`, the type's `heading.family` draws the symbol; the built-in mark is not drawn. A rectangle
+The type also draws the marker: a spot elevation's filled triangle, none, a rectangle or an annotation object (`symbol`,
+`symbol_size`), and a level's open triangle, circle, none or an annotation object, with `show_name` for its name over the line
+and its height below. With `annotation_object`, the type's `heading.object` draws the symbol; the built-in mark is not drawn. A rectangle
 symbol puts the text itself in a rectangular frame on the shelf, as Ukrainian drawings mark a level. Edits of both are in Type
 Properties (`leveltypes.rs`), opened by Edit Type in Properties or the Project Browser.
 
 ## Section and elevation types
 
 A section and an elevation have a type too: `SectionType` and `ElevationType` (`crate::headings`, the `section_type` and
-`elevation_type` commands). The type owns the marks at a section's ends (`flag`, `tick`, `annotation_family`, `none`) or an elevation's mark
-(`circle_flag`, `arrow`, `annotation_family`, `none`), its heading and its numbering. A section may have a different
-annotation family at each end (`start_family`, `end_family`); an elevation's family is in `heading.family`. While an end's
-marker isn't `annotation_family`, its family fields are shown greyed and are not used. The heading's `label` is a template over `{number}`, `{name}`,
+`elevation_type` commands). The type owns the marks at a section's ends (`flag`, `tick`, `annotation_object`, `none`) or an elevation's mark
+(`circle_flag`, `arrow`, `annotation_object`, `none`), its heading and its numbering. A section may have a different
+annotation object at each end (`start_object`, `end_object`); an elevation's object is in `heading.object`. While an end's
+marker isn't `annotation_object`, its object fields are shown greyed and are not used. The heading's `label` is a template over `{number}`, `{name}`,
 `{type}` and `{scale}`; none keeps the view's old name, so an old drawing is unchanged. `text_offset` moves the built-in text
-on paper. A heading may name an annotation family (`heading.family`) with a family type, an offset and instance-parameter
-values. The family draws the head instead of the built-in mark: its instance text parameters are bound to the view's own
-values (`Title ← {name}`, `Mark ← {number}`, `Name ← {name}`, `Elevation ← {value}`), and its labels read them. If the family,
-its type or a parameter is missing, `Model::check` says so and the drawing falls back to the built-in mark. A family's **Text
-Upright** option (Family Category and Parameters) keeps its labels horizontal, left to right and top to bottom, while its
+on paper. A heading may name an annotation object (`heading.object`) with an object variant, an offset and instance-parameter
+values. The object draws the head instead of the built-in mark: its instance text parameters are bound to the view's own
+values (`Title ← {name}`, `Mark ← {number}`, `Name ← {name}`, `Elevation ← {value}`), and its labels read them. If the object,
+its type or a parameter is missing, `Model::check` says so and the drawing falls back to the built-in mark. An object's **Text
+Upright** option (Object Category and Parameters) keeps its labels horizontal, left to right and top to bottom, while its
 lines, fills and dots turn with the instance. Its **Text Rotation** list chooses **Upright** (always horizontal), **Rotate with
-Family** (turn with the symbol, but flip a half-turn back so it reads) or **Follow Family** (turn exactly as the symbol does).
-An elevation's family mark turns perpendicular to its line; the text follows the family's choice.
+Object** (turn with the symbol, but flip a half-turn back so it reads) or **Follow Object** (turn exactly as the symbol does).
+An elevation's object mark turns perpendicular to its line; the text follows the object's choice.
 
 `numbering` chooses `manual` or `auto`, `arabic` or `cyrillic_upper`, a next value, prefix, suffix, separator and the letters
 an elevation skips. A new view of an automatic type takes the next free number; a manual one takes the **Number** in Properties.
@@ -1448,4 +1448,4 @@ and take both, with the finished `heading_text`.
 
 Edits are in Section/Elevation Type Properties (`sectiontypes.rs`), opened by Edit Type. The marker, heading label and text
 offset, numbering and lettering are there; the preview shows the head. Level and spot dialogs (`leveltypes.rs`) also carry a
-Heading group with the same label and text-offset fields; their families are reserved for the same family work.
+Heading group with the same label and text-offset fields; their objects are reserved for the same object work.

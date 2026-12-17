@@ -1,4 +1,4 @@
-//! What the modelling view frames (egui's `adaptive_view.rs`: `room`, `extent`, `fit`), pure: the box everything the family takes up
+//! What the modelling view frames (egui's `adaptive_view.rs`: `room`, `extent`, `fit`), pure: the box everything the object takes up
 //! fills, the box the datums are drawn over, and the camera from Revit's default 3D orientation that shows both.
 
 use openarchistudio_core::adaptive::{Evaluated, Evaluation};
@@ -9,7 +9,7 @@ pub const ARROW: f64 = 60.0;
 /// How far each of a point's planes reaches from it on screen, points: half the square drawn.
 pub const PLANE_REACH: f64 = 14.0;
 
-/// Everything an evaluation shows (and the family's origin), for fitting the view to it: none when a number is not finite.
+/// Everything an evaluation shows (and the object's origin), for fitting the view to it: none when a number is not finite.
 pub fn extent(r: &Evaluation) -> Option<(P3, P3)> {
     let mut points: Vec<P3> = vec![[0.; 3]];
     for v in r.values.values() {
@@ -24,8 +24,8 @@ pub fn extent(r: &Evaluation) -> Option<(P3, P3)> {
     Some((lo, hi)).filter(|(lo, hi): &(P3, P3)| lo.iter().chain(hi).all(|v| v.is_finite()))
 }
 
-/// How far the datums reach: a box 300 mm beyond what the family takes up, and at least 1.5 m from its origin, each way but down: the
-/// reference planes stand on the level, as Revit's do, reaching below it only as far as the family does.
+/// How far the datums reach: a box 300 mm beyond what the object takes up, and at least 1.5 m from its origin, each way but down: the
+/// reference planes stand on the level, as Revit's do, reaching below it only as far as the object does.
 pub fn room(r: &Evaluation) -> (P3, P3) {
     let (lo, hi) = extent(r).unwrap_or(([-1000.; 3], [1000.; 3]));
     (

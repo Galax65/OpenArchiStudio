@@ -220,14 +220,14 @@ fn the_gizmo_picked_is_kept_for_the_next_start_and_each_default_is_its_environme
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("settings.json");
     let fresh = kept(&file);
-    assert_eq!(fresh.state().gizmos, view_house::Gizmos { project: Gizmo::House, family: Gizmo::Triad }, "the defaults");
+    assert_eq!(fresh.state().gizmos, view_house::Gizmos { project: Gizmo::House, object: Gizmo::Triad }, "the defaults");
     let mut h = three_d(true, BOX);
     h.state_mut().use_settings(file.clone());
     house_menu(&mut h, &["Navigation Triad"]);
     assert_eq!(kept(&file).state().gizmos.project, Gizmo::Triad, "kept");
     // A stray value reads as the default, the other kept.
-    std::fs::write(&file, r#"{"view_gizmo": {"project": "cube", "family": "house"}}"#).unwrap();
-    assert_eq!(kept(&file).state().gizmos, view_house::Gizmos { project: Gizmo::House, family: Gizmo::House });
+    std::fs::write(&file, r#"{"view_gizmo": {"project": "cube", "object": "house"}}"#).unwrap();
+    assert_eq!(kept(&file).state().gizmos, view_house::Gizmos { project: Gizmo::House, object: Gizmo::House });
 }
 
 /// The window with the sample house's 3D view, the pointer over the view house (its names, an edge lit) and its menu open,

@@ -1,4 +1,4 @@
-//! The family's {3D} drawn and moved as the project's 3D view is (`orbit.rs`): the wheel zooms toward the point under the
+//! The object's {3D} drawn and moved as the project's 3D view is (`orbit.rs`): the wheel zooms toward the point under the
 //! cursor, the middle button pans, Shift and the middle button orbit, a primary drag orbits about the point under the pointer,
 //! the triad and the view house (the ViewCube) turn it, and the 3D mouse moves it; on the card as on the processor.
 
@@ -8,12 +8,12 @@ use crate::spacemouse::SpaceMouse;
 use openarchistudio_core::triad::{self, End};
 use openarchistudio_core::view3d::Camera;
 
-/// The cabinet's first box's front, and its second's, in the family's axes.
+/// The cabinet's first box's front, and its second's, in the object's axes.
 const PLINTH: [f64; 3] = [500.0, 0.0, 250.0];
 const TOP: [f64; 3] = [2500.0, 0.0, 300.0];
 
 fn camera(h: &Harness<BimApp>) -> Camera {
-    h.state().active_family().and_then(|ed| ed.orbit.camera).expect("{3D} drawn")
+    h.state().active_object().and_then(|ed| ed.orbit.camera).expect("{3D} drawn")
 }
 
 fn at(h: &Harness<BimApp>, p: [f64; 3]) -> Pos2 {
@@ -84,47 +84,47 @@ fn a_primary_drag_orbits_about_the_point_under_the_pointer_where_it_began() {
     let after = camera(&h);
     assert!((after.azimuth - before.azimuth).abs() > 20.0 && after.elevation != before.elevation, "{after:?}");
     assert!(at(&h, TOP).distance(from) < 6.0, "the top's front stays where the drag began: {:?} from {from:?}", at(&h, TOP));
-    assert_eq!(h.state().active_family().unwrap().selected_form(), None, "a drag selects nothing");
+    assert_eq!(h.state().active_object().unwrap().selected_form(), None, "a drag selects nothing");
 }
 
-/// Where the family's gizmo stood in the last frame.
+/// Where the object's gizmo stood in the last frame.
 fn gizmo_at(h: &Harness<BimApp>) -> crate::view_house::Nav {
-    h.state().active_family().and_then(|f| f.orbit.nav).expect("the family's {3D} has shown")
+    h.state().active_object().and_then(|f| f.orbit.nav).expect("the object's {3D} has shown")
 }
 
-/// The family's view house, where it stands.
+/// The object's view house, where it stands.
 fn house(h: &Harness<BimApp>) -> egui::Rect {
     let nav = gizmo_at(h);
     crate::view_house::rect(nav.canvas, nav.corner).expect("the view house shows")
 }
 
-/// The family open with the view house picked as its gizmo (the triad is the family's default).
+/// The object open with the view house picked as its gizmo (the triad is the object's default).
 fn with_house() -> (Harness<'static, BimApp>, Pictures) {
     let (mut h, pictures) = opened();
-    h.state_mut().gizmos.family = crate::view_house::Gizmo::House;
+    h.state_mut().gizmos.object = crate::view_house::Gizmo::House;
     h.run();
     (h, pictures)
 }
 
 #[test]
-fn the_family_s_3d_shows_the_triad_or_the_house_never_both_in_the_canvas_s_corner_as_the_project_s() {
+fn the_object_s_3d_shows_the_triad_or_the_house_never_both_in_the_canvas_s_corner_as_the_project_s() {
     let (mut h, _) = opened();
     let nav = gizmo_at(&h);
     // Up to the ribbon, as the project's 3D view, not below the Options Bar's row the view's pane keeps.
     let pane = h.state().view_rect;
     assert!(nav.canvas.top() < pane.top() && (nav.corner.y - nav.canvas.top() - 14.0).abs() < 0.5, "{nav:?} over {pane:?}");
-    let top = h.state().active_family().unwrap().orbit.triad_at(End::PlusZ).expect("the triad shows by default");
+    let top = h.state().active_object().unwrap().orbit.triad_at(End::PlusZ).expect("the triad shows by default");
     click_at(&mut h, top);
     assert!(triad::looks_from(&camera(&h), End::PlusZ), "seen from the top: {:?}", camera(&h));
     // The house picked: the triad goes.
-    h.state_mut().gizmos.family = crate::view_house::Gizmo::House;
+    h.state_mut().gizmos.object = crate::view_house::Gizmo::House;
     h.run();
-    assert_eq!(h.state().active_family().unwrap().orbit.triad_at(End::PlusZ), None, "never both");
+    assert_eq!(h.state().active_object().unwrap().orbit.triad_at(End::PlusZ), None, "never both");
     assert!(house(&h).top() <= nav.corner.y + 0.5 && house(&h).right() <= nav.corner.x, "in the corner: {:?}", house(&h));
 }
 
 #[test]
-fn the_view_house_turns_the_family_s_3d() {
+fn the_view_house_turns_the_object_s_3d() {
     let (mut h, _) = with_house();
     let top = crate::view_house::zone_points(&camera(&h), house(&h), [0, 0, 1])[0];
     click_at(&mut h, top);
@@ -137,7 +137,7 @@ fn the_view_house_turns_the_family_s_3d() {
     click_at(&mut h, front[0]);
     let now = camera(&h);
     assert_eq!((now.azimuth, now.elevation), (-90.0, 0.0), "seen from the front");
-    assert_eq!(h.state().active_family().unwrap().selected_form(), None, "the house's clicks select nothing");
+    assert_eq!(h.state().active_object().unwrap().selected_form(), None, "the house's clicks select nothing");
     click_at(&mut h, home);
     let now = camera(&h);
     assert_eq!(
@@ -148,18 +148,18 @@ fn the_view_house_turns_the_family_s_3d() {
 }
 
 #[test]
-fn a_drag_on_the_view_house_orbits_the_family_and_selects_nothing() {
+fn a_drag_on_the_view_house_orbits_the_object_and_selects_nothing() {
     let (mut h, _) = with_house();
     let before = camera(&h);
     let from = crate::view_house::zone_points(&before, house(&h), [1, 0, 0])[0];
     drag_with(&mut h, from, from + vec2(40.0, 0.0), PointerButton::Primary, Modifiers::NONE);
     let after = camera(&h);
     assert!((after.azimuth - before.azimuth).abs() > 5.0, "turned round: {after:?} from {before:?}");
-    assert_eq!(h.state().active_family().unwrap().selected_form(), None, "a drag on the house selects nothing");
+    assert_eq!(h.state().active_object().unwrap().selected_form(), None, "a drag on the house selects nothing");
 }
 
 #[test]
-fn the_3d_mouse_turns_the_family_s_3d() {
+fn the_3d_mouse_turns_the_object_s_3d() {
     let (mut h, _) = opened();
     let start = camera(&h);
     h.state_mut().space_mouse = Some(SpaceMouse::held([0.0, 0.0, 0.0, 0.0, 0.0, 0.8]));
@@ -175,7 +175,7 @@ fn the_3d_mouse_turns_the_family_s_3d() {
 mod gpu {
     use super::*;
 
-    /// The cabinet's family open in a window with a card, and the project's 3D view drawn on it before.
+    /// The cabinet's object open in a window with a card, and the project's 3D view drawn on it before.
     fn on_card() -> Option<Harness<'static, BimApp>> {
         let gpu = crate::gpu::headless()?;
         let mut s = Session::new();
@@ -188,7 +188,7 @@ mod gpu {
         shortcut(&mut h, "3D");
         h.run();
         assert!(h.state().orbit.on_card, "the project's 3D view on the card");
-        h.state_mut().edit_family("Cabinet");
+        h.state_mut().edit_object("Cabinet");
         h.run();
         h.hover_at(pos2(2.0, 2.0));
         h.run();
@@ -196,16 +196,16 @@ mod gpu {
     }
 
     #[test]
-    fn the_family_s_3d_is_drawn_on_the_card_picked_through_its_mesh_and_moved_by_the_hand() {
+    fn the_object_s_3d_is_drawn_on_the_card_picked_through_its_mesh_and_moved_by_the_hand() {
         let Some(mut h) = on_card() else { return };
-        let ed = h.state().active_family().unwrap();
+        let ed = h.state().active_object().unwrap();
         assert!(ed.orbit.on_card, "{{3D}} on the card");
-        // The project's mesh is kept on the card beside the family's.
+        // The project's mesh is kept on the card beside the object's.
         let project = h.state().orbit.mesh.as_ref().and_then(|(_, m)| m.as_ref().ok()).cloned().expect("the project's mesh");
         assert!(h.state().card.gpu.as_ref().unwrap().parks(&project), "the project's mesh parked");
         let at = at(&h, PLINTH);
         click_at(&mut h, at);
-        assert_eq!(h.state().active_family().unwrap().selected_form(), Some(0), "a click on the card's picture picks the first box");
+        assert_eq!(h.state().active_object().unwrap().selected_form(), Some(0), "a click on the card's picture picks the first box");
         let before = camera(&h);
         h.hover_at(at);
         h.event(Event::MouseWheel {
@@ -219,7 +219,7 @@ mod gpu {
     }
 }
 
-/// The view house drawn alone in `rect` as `cam` turns it, with the pointer at `hover`: the colours at `at`. (The family's
+/// The view house drawn alone in `rect` as `cam` turns it, with the pointer at `hover`: the colours at `at`. (The object's
 /// {3D} keeps its pictures in a renderer that draws none, so the house is drawn on a harness of its own.)
 fn house_ink(cam: Camera, rect: egui::Rect, hover: Option<Pos2>, at: &[Pos2]) -> Vec<[u8; 4]> {
     named_ink(cam, rect, hover, 0.0, at)
@@ -307,7 +307,7 @@ fn the_view_house_s_edges_and_corners_look_from_between_its_sides() {
             click_at(&mut h, at);
             let now = camera(&h);
             assert!((now.azimuth - azimuth).abs() < 1e-9 && (now.elevation - elevation).abs() < 1e-9, "{zone:?}: {now:?}");
-            assert_eq!(h.state().active_family().unwrap().selected_form(), None, "the house's clicks select nothing");
+            assert_eq!(h.state().active_object().unwrap().selected_form(), None, "the house's clicks select nothing");
         }
     }
     // Seen from the front, its rim is the edges and the corners round it: its right strip the edge it shares with the right,
@@ -350,7 +350,7 @@ fn the_view_house_lights_the_zone_under_the_pointer_on_every_side_that_shows_it(
     assert_eq!(lit[..5], plain[..5]);
 }
 
-/// The family editor's window with its {3D}, the pointer over the view house: saved where `OPENARCHISTUDIO_VIEW_HOUSE_DUMP` says (only
+/// The object editor's window with its {3D}, the pointer over the view house: saved where `OPENARCHISTUDIO_VIEW_HOUSE_DUMP` says (only
 /// then), in the light look and the dark.
 #[test]
 fn object_view_house_window_screenshots() {
@@ -365,8 +365,8 @@ fn object_view_house_window_screenshots() {
             .with_max_steps(32)
             .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(s));
         h.run();
-        h.state_mut().edit_family("Cabinet");
-        h.state_mut().gizmos.family = crate::view_house::Gizmo::House;
+        h.state_mut().edit_object("Cabinet");
+        h.state_mut().gizmos.object = crate::view_house::Gizmo::House;
         h.run();
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.run();
@@ -376,7 +376,7 @@ fn object_view_house_window_screenshots() {
         h.run();
         h.run();
         let look = if dark { "dark" } else { "light" };
-        h.render().unwrap().save(folder.join(format!("family-{look}.png"))).unwrap();
+        h.render().unwrap().save(folder.join(format!("object-{look}.png"))).unwrap();
     }
 }
 

@@ -313,7 +313,7 @@ fn a_file_keeps_its_pivots_and_a_file_of_28_reads_unchanged() {
     assert_eq!((pivot.at, pivot.min, pivot.max), (PivotAt::Start, Some(0.0), Some(90.0)));
     // Read and written again it says the same.
     assert_eq!(back.to_json().unwrap(), text);
-    // A file of 17 (no pivot) reads as it was, its families unchanged.
+    // A file of 17 (no pivot) reads as it was, its objects unchanged.
     let mut v: Value = serde_json::from_str(&text).unwrap();
     v["format"] = json!(17);
     v["objects"]["Swing"]["lines"][0].as_object_mut().unwrap().remove("pivot");
@@ -352,13 +352,13 @@ fn a_file_keeps_its_pivots_and_a_file_of_28_reads_unchanged() {
     assert_eq!(d.model.objects["Swing"].lines[0].pivot.as_ref().unwrap().parameter.as_deref(), Some("Opening"));
 }
 
-/// T26: a door whose leaf is a nested family placed on the vertical face of a hinge line, the line pivoted where Hinge
+/// T26: a door whose leaf is a nested object placed on the vertical face of a hinge line, the line pivoted where Hinge
 /// crosses Center (Front/Back), its swing the instance parameter `Swing Angle`, 0 to 90.
 fn door(pivoted: bool, drawn_at: f64) -> Session {
     door_leaf(pivoted, drawn_at, true)
 }
 
-/// [`door`], its leaf family's Always Vertical as `always_vertical` (Revit's door lesson turns it off on the leaf).
+/// [`door`], its leaf object's Always Vertical as `always_vertical` (Revit's door lesson turns it off on the leaf).
 fn door_leaf(pivoted: bool, drawn_at: f64, always_vertical: bool) -> Session {
     let mut s = Session::new();
     let (c, sn) = (drawn_at.to_radians().cos(), drawn_at.to_radians().sin());
@@ -387,7 +387,7 @@ fn door_leaf(pivoted: bool, drawn_at: f64, always_vertical: bool) -> Session {
     run(
         &mut s,
         "object",
-        json!({"name": "Swing Door", "nested_instance": {"family": "Leaf", "type": "Leaf", "host": {"line": LEAF, "face": "vertical"}, "at": [0, 0]}}),
+        json!({"name": "Swing Door", "nested_instance": {"object": "Leaf", "variant": "Leaf", "host": {"line": LEAF, "face": "vertical"}, "at": [0, 0]}}),
     );
     run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
     s
@@ -435,14 +435,14 @@ fn t26_a_nested_leaf_on_a_hinge_swings_by_an_instance_parameter_as_drawn_by_hand
     assert!(e.contains("`Swing Angle` is 120°; reference line 1's pivot turns from 0° to 90°"), "{e}");
 }
 
-/// T26 as the lesson builds it: the leaf family's Always Vertical off. The leaf still stands on the hinge line's vertical
+/// T26 as the lesson builds it: the leaf object's Always Vertical off. The leaf still stands on the hinge line's vertical
 /// face and swings to the hand-drawn 45°, and its IFC body is the same as with Always Vertical on.
 #[test]
 fn t26_the_leaf_with_always_vertical_off_swings_the_same() {
     for pivoted in [true, false] {
         let off = door_leaf(pivoted, if pivoted { 0.0 } else { 45.0 }, false);
         let leaf = off.model.objects["Swing Door"].nested.iter().find(|n| n.name == "Leaf").expect("the nested leaf");
-        assert!(!leaf.family.always_vertical, "the leaf's Always Vertical is off");
+        assert!(!leaf.object.always_vertical, "the leaf's Always Vertical is off");
     }
     let mut off = door_leaf(true, 0.0, false);
     let f = off.model.objects["Swing Door"].clone();
@@ -473,10 +473,10 @@ fn t26_the_leaf_with_always_vertical_off_swings_the_same() {
 }
 
 /// Issue 465: two planes pivoting on each other's crossings, with a locked dimension to one, as the hostile sweep has them.
-/// The family is refused for its pivots, and its problems are found without solving it: the solve would follow the cycle
+/// The object is refused for its pivots, and its problems are found without solving it: the solve would follow the cycle
 /// 257 deep, about 2 MiB of stack unoptimised (the sweep's thread overflowed). Here a thread of 512 KiB is enough.
 #[test]
-fn a_family_whose_planes_pivot_on_each_other_is_refused_without_solving_it() {
+fn an_object_whose_planes_pivot_on_each_other_is_refused_without_solving_it() {
     let (a, b) = ("1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8", "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f7");
     let f: ObjectDefinition = serde_json::from_value(json!({
         "types": {"A": {}},

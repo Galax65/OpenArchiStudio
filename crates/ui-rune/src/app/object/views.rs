@@ -1,4 +1,4 @@
-//! The family window's views in the app (slice 2): asking the thread for the view shown, and what the pointer, the wheel and the buttons
+//! The object window's views in the app (slice 2): asking the thread for the view shown, and what the pointer, the wheel and the buttons
 //! do to the view and to the selection. The picking is `object::select::Scene`'s, the zoom `object::views::Views`'s: this is the part that
 //! reaches the document shown.
 
@@ -17,7 +17,7 @@ fn finite(p: Pt) -> bool {
 
 impl App {
     /// Asks the thread for the view shown of the document shown, unless it is what it was asked last.
-    pub(super) fn ask_family_view(&mut self) {
+    pub(super) fn ask_object_view(&mut self) {
         let Some(doc) = self.objects.active_doc_mut() else { return };
         // While {3D} is shown the plans and elevations are not made: the one shown next is, when it is shown.
         if doc.scene.on {
@@ -34,20 +34,20 @@ impl App {
             doc.scene.hover_at(None);
             doc.views.show(which);
         }
-        self.ask_family_view();
+        self.ask_object_view();
     }
 
     /// The canvas has laid out at `w` x `h` points.
     pub fn object_resize(&mut self, w: f32, h: f32) {
         if self.objects.active_doc_mut().is_some_and(|d| d.views.resize(w, h)) {
-            self.ask_family_view();
+            self.ask_object_view();
         }
     }
 
     /// The wheel: closer or farther about the point under the pointer.
     pub fn object_zoom(&mut self, x: f32, y: f32, factor: f64) {
         if self.objects.active_doc_mut().is_some_and(|d| d.views.zoom_about((x, y), factor)) {
-            self.ask_family_view();
+            self.ask_object_view();
         }
     }
 
@@ -57,13 +57,13 @@ impl App {
             let (w, h) = doc.views.size;
             doc.views.zoom_about((w / 2.0, h / 2.0), factor);
         }
-        self.ask_family_view();
+        self.ask_object_view();
     }
 
-    /// Zoom to Fit: the view shown fitted afresh to what the family takes up now.
+    /// Zoom to Fit: the view shown fitted afresh to what the object takes up now.
     pub fn object_fit(&mut self) {
         if let Some(doc) = self.objects.active_doc_mut() {
-            // In {3D} it is the camera that frames the family again (an adaptive family's modelling view has its own).
+            // In {3D} it is the camera that frames the object again (an adaptive object's modelling view has its own).
             if doc.modelling() {
                 doc.adaptive.reframe();
             } else if doc.scene.on {
@@ -72,14 +72,14 @@ impl App {
                 doc.views.fit()
             }
         }
-        self.ask_family_view();
-        self.ask_family_scene();
+        self.ask_object_view();
+        self.ask_object_scene();
     }
 
     /// Previous Pan/Zoom: back to the frame before the last zoom command. False with none to go back to.
     pub fn object_previous_zoom(&mut self) -> bool {
         let went = self.objects.active_doc_mut().is_some_and(|d| !d.scene.on && d.views.previous());
-        self.ask_family_view();
+        self.ask_object_view();
         went
     }
 
@@ -93,7 +93,7 @@ impl App {
     /// The pointer dragging with the middle button, `dx`, `dy` points from where it was pressed: the view follows it.
     pub fn object_pan(&mut self, dx: f32, dy: f32) {
         if self.objects.active_doc_mut().is_some_and(|d| d.views.pan_by(dx, dy)) {
-            self.ask_family_view();
+            self.ask_object_view();
         }
     }
 

@@ -1,4 +1,4 @@
-//! A face-hosted family's voids cut its host (T16b), as Revit's face-based families do: a component placed on a face of a
+//! A face-hosted object's voids cut its host (T16b), as Revit's face-based objects do: a component placed on a face of a
 //! floor, a ceiling, a roof or a wall whose voids reach into its host and cut it (`both` or `host`, wherever listed) makes a hole there, in
 //! the host's solids (so the 3D view and sections), in plan and in a ceiling plan, and as an IFC opening voiding the host.
 //! A component with no such void leaves its host as it was, and the hole follows its host.
@@ -50,8 +50,8 @@ fn grate(s: &mut Session) {
     );
 }
 
-fn put(s: &mut Session, family: &str, host: Id, face: &str, at: Value) -> Id {
-    id_of(&run(s, "component", json!({"object": family, "at": at, "host": {"face": {"element": host, "face": face}}})))
+fn put(s: &mut Session, object: &str, host: Id, face: &str, at: Value) -> Id {
+    id_of(&run(s, "component", json!({"object": object, "at": at, "host": {"face": {"element": host, "face": face}}})))
 }
 
 /// A floor 6000 by 4000 of the starter 200 mm type, its top at the level (0).
@@ -340,7 +340,7 @@ fn a_compound_floors_layers_follow_the_hole_in_3d_and_section() {
     assert!(!between(3000.0), "none across the hole");
 }
 
-/// A face-hosted family of a solid 200 square from 0 to 20 and a void 100 square from -300 to 10 that cuts `cuts`, listed
+/// A face-hosted object of a solid 200 square from 0 to 20 and a void 100 square from -300 to 10 that cuts `cuts`, listed
 /// after the solid (`first`: before it).
 fn recess(s: &mut Session, name: &str, cuts: &str, first: bool) {
     let solid = json!({"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "from": 0, "to": 20});
@@ -368,7 +368,7 @@ fn a_both_void_listed_after_a_solid_it_overlaps_cuts_the_face_it_stands_on() {
         recess(&mut s, name, cuts, first);
         let f = s.model.objects[name].clone();
         let voids = f.face_voids(&f.values("A", &Default::default()).unwrap()).unwrap();
-        assert_eq!(voids.len(), want, "{name}: the family's face voids");
+        assert_eq!(voids.len(), want, "{name}: the object's face voids");
         let c = put(&mut s, name, floor, "top", json!([1000 + 1200 * k, 2000]));
         let crate::model::Element::Component(placed) = &s.model.elements[&c] else { panic!("a component") };
         assert_eq!(s.model.face_voids(placed).len(), want, "{name}: placed on the floor's top");

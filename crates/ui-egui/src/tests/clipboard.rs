@@ -415,17 +415,17 @@ fn aligned_to_picked_level_lights_the_level_under_the_cursor() {
 }
 
 #[test]
-fn a_familys_copy_on_the_system_clipboard_isnt_pasted_as_the_projects_older_one() {
+fn an_objects_copy_on_the_system_clipboard_isnt_pasted_as_the_projects_older_one() {
     let mut h = app(BOX);
     click(&mut h, P2(4000.0, 0.0));
     ctrl_c(&mut h);
-    // A family's copy made since, in this window or another: the project's paste refuses it, saying where it goes.
-    let source = openarchistudio_core::object::clipboard::Source { family: "Box".into(), copy: Guid::new() };
+    // An object's copy made since, in this window or another: the project's paste refuses it, saying where it goes.
+    let source = openarchistudio_core::object::clipboard::Source { object: "Box".into(), copy: Guid::new() };
     let clip = openarchistudio_core::object::clipboard::Clip::default();
     let text =
         openarchistudio_core::object::clipboard::text(&source, openarchistudio_core::object::clipboard::Copied::Elements(&clip)).unwrap();
     ctrl_v(&mut h, &text);
     assert_ne!(h.state().tool, Tool::Paste, "nothing follows the cursor");
-    assert!(h.state().status.error && h.state().status.text.contains("family's copy"), "{}", h.state().status.text);
+    assert!(h.state().status.error && h.state().status.text.contains("object's copy"), "{}", h.state().status.text);
     assert_eq!(walls(&h), 4);
 }

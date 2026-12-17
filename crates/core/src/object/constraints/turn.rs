@@ -1,4 +1,4 @@
-//! Align onto a reference that isn't parallel (FE-10). What can turn turns onto it: a reference plane of the family's own and
+//! Align onto a reference that isn't parallel (FE-10). What can turn turns onto it: a reference plane of the object's own and
 //! a reference line, about where it crosses the reference (or, where it doesn't reach that far, about its end nearer to it,
 //! then slid onto it), as sketch mode's Align turns a line of the sketch (`align::Placement::onto`). A pivoted plane or line
 //! turns about its pivot instead, its swing (its parameter, or its own angle) set so it lies on the reference. What a
@@ -29,7 +29,7 @@ impl Turn {
     }
 }
 
-/// The turn about `axis` that lays the segment `a`–`b` (the family's axes) on the plane of points `p` with `n`·`p` = `at`.
+/// The turn about `axis` that lays the segment `a`–`b` (the object's axes) on the plane of points `p` with `n`·`p` = `at`.
 fn onto(n: P3, at: f64, axis: P3, a: P3, b: P3) -> Result<Turn, String> {
     // The section square to the axis: e1 along the reference's trace there, e2 (its normal) across it; e1 × e2 = -axis.
     let e1 = unit3(cross(axis, n)).ok_or("the reference holds the axis it would turn about")?;
@@ -103,7 +103,7 @@ impl ObjectDefinition {
         let who = if p.name.is_empty() { format!("reference plane {}", i.saturating_add(1)) } else { format!("`{}`", p.name) };
         if datum.is_some() || p.defines_origin || p.level {
             return Err(Unsat::from(format!(
-                "{who} defines the family's origin and doesn't turn: Align turns a reference plane of the family's own or a reference line"
+                "{who} defines the object's origin and doesn't turn: Align turns a reference plane of the object's own or a reference line"
             )));
         }
         if p.pivot.is_some() {

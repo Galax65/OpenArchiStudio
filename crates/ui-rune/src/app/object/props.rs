@@ -1,7 +1,7 @@
-//! The family window's Properties palette and browser on `App` (slice 4; the rows and patches are `object/props/`, the widgets
-//! `ui/object/panel/`): the panel and the boxes of its text rows kept up to date (`sync_family_props`, which `poll_families` calls every
+//! The object window's Properties palette and browser on `App` (slice 4; the rows and patches are `object/props/`, the widgets
+//! `ui/object/panel/`): the panel and the boxes of its text rows kept up to date (`sync_object_props`, which `poll_objects` calls every
 //! frame), what an edit of a row does (one `object` command on the draft, whose refusal is said in the palette and the status bar), the
-//! lists that open in place, Associate Family Parameter, and what the browser's rows do (select, Move Up, Move Down, Delete).
+//! lists that open in place, Associate Object Parameter, and what the browser's rows do (select, Move Up, Move Down, Delete).
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ mod tests;
 impl App {
     /// The palette, its boxes and the ribbon's contextual tab made again when what they are made from changed. True when something on
     /// screen did, so the window comes back.
-    pub fn sync_family_props(&mut self) -> bool {
+    pub fn sync_object_props(&mut self) -> bool {
         let project = Arc::clone(&self.session.model);
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         let made = Props::sync(doc, &project);
@@ -41,7 +41,7 @@ impl App {
                 doc.props.refusal = None;
                 doc.props.open = None;
                 self.message = None;
-                self.sync_family_props();
+                self.sync_object_props();
                 true
             }
             Err(why) => {
@@ -99,7 +99,7 @@ impl App {
     /// A button of a row: it opens the dialog of the document it names, for what is selected.
     pub fn object_prop_press(&mut self, press: Press) -> bool {
         match press {
-            Press::Visibility => self.open_family_dialog(Kind::Visibility),
+            Press::Visibility => self.open_object_dialog(Kind::Visibility),
         }
     }
 
@@ -112,17 +112,17 @@ impl App {
         }
     }
 
-    /// Associate Family Parameter opened on the row of `tie`, which `label` names.
+    /// Associate Object Parameter opened on the row of `tie`, which `label` names.
     pub fn object_assoc_open(&mut self, tie: &Tie, label: &str) {
         let project = Arc::clone(&self.session.model);
         let Some(doc) = self.objects.active_doc_mut() else { return };
-        let Some(family) = doc.object_definition() else { return };
+        let Some(object) = doc.object_definition() else { return };
         let Some(one) = doc.selection.only() else { return };
-        let opened = Associating::open(&Ctx::new(doc, family, &project), one, tie, label);
+        let opened = Associating::open(&Ctx::new(doc, object, &project), one, tie, label);
         doc.props.associating = Some(opened);
     }
 
-    /// Whether Associate Family Parameter is open on the document shown: its keys are its.
+    /// Whether Associate Object Parameter is open on the document shown: its keys are its.
     pub fn object_assoc_active(&self) -> bool {
         self.objects.active_doc().is_some_and(|d| d.props.associating.is_some())
     }
@@ -168,7 +168,7 @@ impl App {
         match associate::ok(doc, &project, &asked).and_then(|made| doc.edit(made)) {
             Ok(_) => {
                 self.message = None;
-                self.sync_family_props();
+                self.sync_object_props();
                 true
             }
             Err(why) => {
@@ -196,7 +196,7 @@ impl App {
         if let Some(doc) = self.objects.active_doc_mut() {
             browser::select(doc, p);
         }
-        self.sync_family_props();
+        self.sync_object_props();
     }
 
     /// Move Up (`by` -1) or Move Down (1) on the form selected alone.
@@ -224,7 +224,7 @@ impl App {
                 false
             }
         };
-        self.sync_family_props();
+        self.sync_object_props();
         done
     }
 }

@@ -24,7 +24,7 @@ impl App {
     }
 
     /// A file to open once the window is up, as the command line names one (`project::opens_later`): the window comes first, because a Revit
-    /// file takes minutes to read, and a family opens in a document of its own. `poll_revit` opens it, as any file is opened (`open_path`).
+    /// file takes minutes to read, and an object opens in a document of its own. `poll_revit` opens it, as any file is opened (`open_path`).
     pub fn open_later(&mut self, path: PathBuf) {
         self.revit.later = Some(path);
     }
@@ -61,7 +61,7 @@ impl App {
             Ok(job) => {
                 self.message = None;
                 self.revit.job = Some(job);
-                // The box is over the project, which is what the file replaces: a family document shown is put aside (it stays open).
+                // The box is over the project, which is what the file replaces: an object document shown is put aside (it stays open).
                 self.show_project();
                 true
             }

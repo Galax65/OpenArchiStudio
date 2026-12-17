@@ -1,7 +1,7 @@
-//! Sheets use title block families (stage 2 of `docs/titleblock-families-plan.md`): a title block family placed on a sheet at
+//! Sheets use title block objects (stage 2 of `docs/titleblock-objects-plan.md`): a title block object placed on a sheet at
 //! its paper's origin, the sheet's paper its type's; the Default Title Block a project gets; `title_block` placing, changing
 //! and taking one off; labels reading the sheet, the project's information and the project parameters for Sheets and Title
-//! Blocks; and an old project's title blocks turned into families as it is read.
+//! Blocks; and an old project's title blocks turned into objects as it is read.
 
 use serde_json::{Value, json};
 
@@ -19,9 +19,9 @@ fn lettered(s: &Session, sheet: u64) -> Vec<String> {
     crate::object::title_block::lettered(&s.model, sheet).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The title block placed on sheet `sheet`: its family and type.
+/// The title block placed on sheet `sheet`: its object and type.
 fn placed(s: &Session, sheet: u64) -> Option<(String, String)> {
-    s.model.title_block_on(sheet).map(|(_, a)| (a.family.clone(), a.type_name.clone()))
+    s.model.title_block_on(sheet).map(|(_, a)| (a.object.clone(), a.type_name.clone()))
 }
 
 #[test]
@@ -29,19 +29,19 @@ fn a_new_sheet_has_the_default_title_block_on_it_and_its_paper_is_the_types() {
     let mut s = Session::new();
     let r = run(&mut s, "sheet", json!({"number": "A101", "name": "Plans"}));
     let sheet = r["id"].as_u64().unwrap();
-    let (family, ty) = placed(&s, sheet).expect("a title block on it");
-    let f = &s.model.objects[&family];
+    let (object, ty) = placed(&s, sheet).expect("a title block on it");
+    let f = &s.model.objects[&object];
     assert_eq!(f.category, Category::TitleBlock);
     assert_eq!(ty, "A3");
     assert_eq!(s.model.sheet_paper(sheet), Some(P2(420.0, 297.0)));
-    assert_eq!(r["title_block"], json!(format!("{family}: {ty}")), "the reply says which");
+    assert_eq!(r["title_block"], json!(format!("{object}: {ty}")), "the reply says which");
     // Its labels say the sheet's number and name and the project's.
     let said = lettered(&s, sheet);
     assert!(said.iter().any(|t| t == "A101"), "{said:?}");
     assert!(said.iter().any(|t| t.contains("PLANS") || t.contains("Plans")), "{said:?}");
-    // A second sheet takes the same family.
+    // A second sheet takes the same object.
     let other = run(&mut s, "sheet", json!({}))["id"].as_u64().unwrap();
-    assert_eq!(placed(&s, other).map(|(f, _)| f), Some(family));
+    assert_eq!(placed(&s, other).map(|(f, _)| f), Some(object));
     assert_eq!(s.model.objects.values().filter(|f| f.category == Category::TitleBlock).count(), 1);
 }
 
@@ -49,14 +49,14 @@ fn a_new_sheet_has_the_default_title_block_on_it_and_its_paper_is_the_types() {
 fn a_sheet_of_another_size_takes_the_type_of_that_paper_made_when_there_is_none() {
     let mut s = Session::new();
     let a1 = run(&mut s, "sheet", json!({"size": "A1"}))["id"].as_u64().unwrap();
-    let (family, ty) = placed(&s, a1).unwrap();
+    let (object, ty) = placed(&s, a1).unwrap();
     assert_eq!(ty, "A1");
     assert_eq!(s.model.sheet_paper(a1), Some(P2(841.0, 594.0)));
     let tall = run(&mut s, "sheet", json!({"size": "A1", "orientation": "portrait"}))["id"].as_u64().unwrap();
     assert_eq!(s.model.sheet_paper(tall), Some(P2(594.0, 841.0)));
     let again = run(&mut s, "sheet", json!({"size": "A1"}))["id"].as_u64().unwrap();
-    assert_eq!(placed(&s, again), Some((family.clone(), "A1".into())), "the type made before");
-    assert_eq!(s.model.objects[&family].types.len(), 3, "A3, A1 and the A1 standing up");
+    assert_eq!(placed(&s, again), Some((object.clone(), "A1".into())), "the type made before");
+    assert_eq!(s.model.objects[&object].types.len(), 3, "A3, A1 and the A1 standing up");
 }
 
 #[test]
@@ -73,19 +73,19 @@ fn title_block_places_one_changes_its_type_and_takes_it_off() {
     let mut s = Session::new();
     let sheet = run(&mut s, "sheet", json!({"title_block": false}))["id"].as_u64().unwrap();
     run(&mut s, "sheet", json!({"size": "A1"}));
-    let (family, _) =
+    let (object, _) =
         s.model.objects.iter().find(|(_, f)| f.category == Category::TitleBlock).map(|(n, f)| (n.clone(), f.clone())).unwrap();
-    let r = run(&mut s, "title_block", json!({"sheet": sheet, "type": format!("{family}: A1")}));
+    let r = run(&mut s, "title_block", json!({"sheet": sheet, "type": format!("{object}: A1")}));
     let id = r["id"].as_u64().unwrap();
     assert_eq!(s.model.sheet_paper(sheet), Some(P2(841.0, 594.0)));
     // Placed again, the one it has changes its type: a sheet has one.
-    run(&mut s, "title_block", json!({"sheet": sheet, "type": format!("{family}: A3")}));
+    run(&mut s, "title_block", json!({"sheet": sheet, "type": format!("{object}: A3")}));
     assert_eq!(s.model.title_block_on(sheet).map(|(i, _)| i), Some(id));
     assert_eq!(s.model.sheet_paper(sheet), Some(P2(420.0, 297.0)));
     // It can't be moved off the paper's origin, nor a second put beside it.
     let e = s.execute("move", &json!({"ids": [id], "by": [10, 0]})).unwrap_err();
     assert!(e.contains("title block"), "{e}");
-    let e = s.execute("annotation", &json!({"object": family, "sheet": sheet, "at": [0, 0]})).unwrap_err();
+    let e = s.execute("annotation", &json!({"object": object, "sheet": sheet, "at": [0, 0]})).unwrap_err();
     assert!(e.contains("title_block") || e.contains("title block"), "{e}");
     run(&mut s, "title_block", json!({"sheet": sheet, "type": "none"}));
     assert_eq!(placed(&s, sheet), None);
@@ -132,14 +132,14 @@ fn project_parameters_for_sheets_and_title_blocks_are_lettered_by_the_labels_tha
 }
 
 #[test]
-fn an_old_projects_title_blocks_become_families_placed_on_its_sheets() {
+fn an_old_projects_title_blocks_become_objects_placed_on_its_sheets() {
     let mut s = Session::new();
     run(&mut s, "sheet", json!({"number": "A1", "name": "Ground"}));
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
-    // As FORMAT 21 wrote it: no title block family, the sheets naming a title block of the project's, or the built-in one.
+    // As FORMAT 21 wrote it: no title block object, the sheets naming a title block of the project's, or the built-in one.
     file["format"] = json!(21);
-    let families = file["objects"].as_object_mut().unwrap();
-    families.clear();
+    let objects = file["objects"].as_object_mut().unwrap();
+    objects.clear();
     let elements = file["elements"].as_object_mut().unwrap();
     elements.retain(|_, e| e["category"] != "annotation");
     let sheet_key = elements.iter().find(|(_, e)| e["category"] == "sheet").map(|(k, _)| k.clone()).unwrap();

@@ -1,18 +1,18 @@
-//! A family's window commands (Close Inactive Views, Tile and Tab Windows, Repeat Last Command), run as Find runs them,
+//! An object's window commands (Close Inactive Views, Tile and Tab Windows, Repeat Last Command), run as Find runs them,
 //! work on tabs and tools, never on the draft.
 use super::object_selection::command;
 use super::*;
 use egui::Rect;
 use openarchistudio_core::object::views::Which;
 
-const FAMILIES: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [500, 0], [500, 300], [0, 300]], "to": 400}]}
+const OBJECTS: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [500, 0], [500, 300], [0, 300]], "to": 400}]}
 object {"name": "Crate", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [800, 0], [800, 600], [0, 600]], "to": 600}]}"#;
 
 fn open() -> Harness<'static, BimApp> {
-    let mut h = app(&format!("{BOX}\n{FAMILIES}"));
+    let mut h = app(&format!("{BOX}\n{OBJECTS}"));
     h.set_size(vec2(1600.0, 1000.0));
     h.run();
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     super::object_views::view(&mut h, Some(Which::Plan));
     h
@@ -22,26 +22,26 @@ fn open() -> Harness<'static, BimApp> {
 fn tile_windows_is_a_document_local_session_layout() {
     let mut h = open();
     let box_doc = h.state().active_doc().unwrap();
-    let before = h.state().active_family().unwrap().draft_family().unwrap();
+    let before = h.state().active_object().unwrap().draft_object().unwrap();
     let project = h.state().session.model.to_json().unwrap();
     command(&mut h, "Tile Windows");
     h.run();
-    assert!(h.state().active_family().unwrap().views.tiled);
+    assert!(h.state().active_object().unwrap().views.tiled);
     assert_eq!(h.state().sheet, Sheet::Object(box_doc, Some(Which::Plan)));
     assert_eq!(h.state().doc_tabs(box_doc).len(), 2);
-    assert!(h.state().active_family().unwrap().draft_family().unwrap() == before);
+    assert!(h.state().active_object().unwrap().draft_object().unwrap() == before);
     assert_eq!(h.state().session.model.to_json().unwrap(), project);
-    h.state_mut().edit_family("Crate");
+    h.state_mut().edit_object("Crate");
     h.run();
-    assert!(!h.state().active_family().unwrap().views.tiled);
+    assert!(!h.state().active_object().unwrap().views.tiled);
     h.state_mut().open_sheet(Sheet::Object(box_doc, None));
     h.run();
-    assert!(h.state().active_family().unwrap().views.tiled);
+    assert!(h.state().active_object().unwrap().views.tiled);
     command(&mut h, "Tab Windows");
     h.run();
-    assert!(!h.state().active_family().unwrap().views.tiled);
+    assert!(!h.state().active_object().unwrap().views.tiled);
     assert_eq!(h.state().doc_tabs(box_doc).len(), 2);
-    assert!(h.state().active_family().unwrap().draft_family().unwrap() == before);
+    assert!(h.state().active_object().unwrap().draft_object().unwrap() == before);
 }
 
 #[test]
@@ -50,16 +50,16 @@ fn tiled_views_down_to_one_tab_are_tabbed_again() {
     let doc = h.state().active_doc().unwrap();
     command(&mut h, "Tile Windows");
     h.run();
-    assert!(h.state().active_family().unwrap().views.tiled);
+    assert!(h.state().active_object().unwrap().views.tiled);
     // Close Inactive Views leaves the plan alone: nothing is tiled, and the next view opened comes as a tab.
     command(&mut h, "Close Inactive Views");
     h.run();
     assert_eq!(h.state().doc_tabs(doc).len(), 1);
-    assert!(!h.state().active_family().unwrap().views.tiled);
+    assert!(!h.state().active_object().unwrap().views.tiled);
     super::object_views::view(&mut h, None);
     h.run();
     assert_eq!(h.state().doc_tabs(doc).len(), 2);
-    assert!(!h.state().active_family().unwrap().views.tiled, "a view opened after is a tab, not a tile");
+    assert!(!h.state().active_object().unwrap().views.tiled, "a view opened after is a tab, not a tile");
 }
 
 #[test]
@@ -79,18 +79,18 @@ fn tile_rects_cover_clear_area_without_overlap() {
 }
 
 #[test]
-fn clicking_an_inactive_tile_activates_its_tab_without_editing_the_family() {
+fn clicking_an_inactive_tile_activates_its_tab_without_editing_the_object() {
     let mut h = open();
     let doc = h.state().active_doc().unwrap();
-    let before = h.state().active_family().unwrap().draft_family().unwrap();
+    let before = h.state().active_object().unwrap().draft_object().unwrap();
     command(&mut h, "Tile Windows");
     h.run();
-    let active = h.state().active_family().unwrap().views.pane.unwrap();
+    let active = h.state().active_object().unwrap().views.pane.unwrap();
     click_at(&mut h, pos2(active.left() - active.width() / 2.0, active.center().y));
     h.run();
     assert_eq!(h.state().sheet, Sheet::Object(doc, None));
-    assert!(h.state().active_family().unwrap().draft_family().unwrap() == before);
-    assert!(h.state().active_family().unwrap().views.tiled);
+    assert!(h.state().active_object().unwrap().draft_object().unwrap() == before);
+    assert!(h.state().active_object().unwrap().views.tiled);
 }
 
 #[test]
@@ -99,24 +99,24 @@ fn bars_keep_the_full_canvas_while_only_the_active_view_uses_a_tile() {
     command(&mut h, "Tile Windows");
     h.run();
     let full = h.state().view_rect;
-    let active = h.state().active_family().unwrap().views.pane.unwrap();
+    let active = h.state().active_object().unwrap().views.pane.unwrap();
     assert!(full.width() > active.width());
     assert!(full.contains(active.center()));
     assert!(h.state().tabs_foot <= full.top());
 }
 
 #[test]
-fn adaptive_family_keeps_its_full_modelling_canvas_when_tiled() {
+fn adaptive_object_keeps_its_full_modelling_canvas_when_tiled() {
     let mut h = app("");
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().new_family(openarchistudio_core::object::Category::Generic);
-    h.state_mut().active_family_mut().unwrap().adaptive = Some(openarchistudio_core::adaptive::Definition::default());
+    h.state_mut().new_object(openarchistudio_core::object::Category::Generic);
+    h.state_mut().active_object_mut().unwrap().adaptive = Some(openarchistudio_core::adaptive::Definition::default());
     h.run();
     super::object_views::view(&mut h, Some(Which::Plan));
     let before = h.state().view_rect;
-    // Find leaves Tile Windows out in an adaptive family; tiled all the same, its modelling view keeps the whole canvas.
+    // Find leaves Tile Windows out in an adaptive object; tiled all the same, its modelling view keeps the whole canvas.
     assert!(!h.state().object_find_actions().contains(&"Tile Windows"));
-    h.state_mut().active_family_mut().unwrap().views.tiled = true;
+    h.state_mut().active_object_mut().unwrap().views.tiled = true;
     h.run();
     assert_eq!(h.state().view_rect, before);
 }
@@ -124,7 +124,7 @@ fn adaptive_family_keeps_its_full_modelling_canvas_when_tiled() {
 #[test]
 fn passive_picture_cannot_replace_the_active_views_error() {
     let mut h = open();
-    let ed = h.state_mut().active_family_mut().unwrap();
+    let ed = h.state_mut().active_object_mut().unwrap();
     ed.problem = Some("active view error".into());
     ed.passive_picture(|ed| ed.problem = Some("inactive view error".into()));
     assert_eq!(ed.problem.as_deref(), Some("active view error"));
@@ -132,10 +132,10 @@ fn passive_picture_cannot_replace_the_active_views_error() {
     assert_eq!(ed.problem.as_deref(), Some("active view error"));
 }
 
-/// Both layouts, tabbed and tiled, in the light and the dark look, when `OPENARCHISTUDIO_FAMILY_WINDOWS_DUMP` names a folder.
+/// Both layouts, tabbed and tiled, in the light and the dark look, when `OPENARCHISTUDIO_OBJECT_WINDOWS_DUMP` names a folder.
 #[test]
 fn object_window_layout_screenshots() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_WINDOWS_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_WINDOWS_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (look, dark) in [("light", false), ("dark", true)] {
         let mut h = open();
@@ -158,13 +158,13 @@ fn close_inactive_keeps_the_active_view_and_one_tab_per_other_document() {
     let mut h = open();
     let project = h.state().session.model.to_json().unwrap();
     let box_doc = h.state().active_doc().unwrap();
-    h.state_mut().edit_family("Crate");
+    h.state_mut().edit_object("Crate");
     h.run();
     let crate_doc = h.state().active_doc().unwrap();
     super::object_views::view(&mut h, Some(Which::Plan));
     h.state_mut().open_sheet(Sheet::Object(box_doc, Some(Which::Plan)));
     h.run();
-    let draft = h.state().active_family().unwrap().draft_family().unwrap();
+    let draft = h.state().active_object().unwrap().draft_object().unwrap();
     assert_eq!(h.state().doc_tabs(box_doc).len(), 2);
     assert_eq!(h.state().doc_tabs(crate_doc).len(), 2);
     command(&mut h, "Close Inactive Views");
@@ -173,7 +173,7 @@ fn close_inactive_keeps_the_active_view_and_one_tab_per_other_document() {
     assert_eq!(h.state().doc_tabs(crate_doc).len(), 1);
     assert_eq!(h.state().doc_tabs(crate_doc), vec![Sheet::Object(crate_doc, Some(Which::Plan))]);
     assert_eq!(h.state().objects.len(), 2);
-    assert!(h.state().active_family().unwrap().draft_family().unwrap() == draft);
+    assert!(h.state().active_object().unwrap().draft_object().unwrap() == draft);
     assert_eq!(h.state().session.model.to_json().unwrap(), project);
     assert!(h.state().doc_closing.is_none());
 }
@@ -181,14 +181,14 @@ fn close_inactive_keeps_the_active_view_and_one_tab_per_other_document() {
 #[test]
 fn repeat_last_command_rearms_a_tool_without_replaying_an_edit() {
     let mut h = open();
-    let before = h.state().active_family().unwrap().draft_family().unwrap();
+    let before = h.state().active_object().unwrap().draft_object().unwrap();
     shortcut(&mut h, "RP");
-    assert!(h.state().active_family().unwrap().views.drawing.is_some());
+    assert!(h.state().active_object().unwrap().views.drawing.is_some());
     command(&mut h, "Modify");
-    assert!(h.state().active_family().unwrap().views.drawing.is_none());
+    assert!(h.state().active_object().unwrap().views.drawing.is_none());
     command(&mut h, "Repeat Last Command");
-    assert!(h.state().active_family().unwrap().views.drawing.is_some());
-    assert!(h.state().active_family().unwrap().draft_family().unwrap() == before);
+    assert!(h.state().active_object().unwrap().views.drawing.is_some());
+    assert!(h.state().active_object().unwrap().draft_object().unwrap() == before);
 }
 
 #[test]
@@ -196,23 +196,23 @@ fn repeat_last_command_is_document_local_and_ignores_mutations() {
     let mut h = open();
     shortcut(&mut h, "RP");
     let box_doc = h.state().active_doc().unwrap();
-    h.state_mut().edit_family("Crate");
+    h.state_mut().edit_object("Crate");
     h.run();
     super::object_views::view(&mut h, Some(Which::Plan));
     command(&mut h, "Repeat Last Command");
-    assert!(h.state().active_family().unwrap().views.drawing.is_none(), "no tool recorded in Crate");
+    assert!(h.state().active_object().unwrap().views.drawing.is_none(), "no tool recorded in Crate");
     h.state_mut().open_sheet(Sheet::Object(box_doc, Some(Which::Plan)));
     h.run();
     command(&mut h, "Modify");
     command(&mut h, "Repeat Last Command");
-    assert!(h.state().active_family().unwrap().views.drawing.is_some(), "Box remembers its own tool");
+    assert!(h.state().active_object().unwrap().views.drawing.is_some(), "Box remembers its own tool");
 }
 
 #[test]
-fn close_inactive_includes_floating_family_views() {
+fn close_inactive_includes_floating_object_views() {
     let mut h = open();
     let box_doc = h.state().active_doc().unwrap();
-    h.state_mut().edit_family("Crate");
+    h.state_mut().edit_object("Crate");
     h.run();
     let crate_doc = h.state().active_doc().unwrap();
     super::object_views::view(&mut h, Some(Which::Plan));
@@ -222,7 +222,7 @@ fn close_inactive_includes_floating_family_views() {
     let at = pos2(0.0, 0.0);
     let float = crate::dock::FloatView { sheet: float, at, size: vec2(500.0, 400.0), edge: None, minimized: false, fullscreen: false };
     h.state_mut().floating.push(float);
-    h.state_mut().close_inactive_family_views();
+    h.state_mut().close_inactive_object_views();
     assert!(h.state().floating.is_empty());
     assert_eq!(h.state().doc_tabs(crate_doc), vec![Sheet::Object(crate_doc, Some(Which::Plan))]);
 }
@@ -230,10 +230,10 @@ fn close_inactive_includes_floating_family_views() {
 #[test]
 fn repeat_reports_a_blocked_tool_and_rearms_align_in_3d() {
     let mut h = open();
-    h.state_mut().active_family_mut().unwrap().select_form(0);
+    h.state_mut().active_object_mut().unwrap().select_form(0);
     h.run();
     command(&mut h, "Move");
-    assert_eq!(h.state().active_family().unwrap().last_tool, Some("Move"));
+    assert_eq!(h.state().active_object().unwrap().last_tool, Some("Move"));
     command(&mut h, "Modify");
     command(&mut h, "Repeat Last Command");
     assert!(h.state().status.error && !h.state().status.text.is_empty(), "blocked Move reports why");
@@ -242,18 +242,18 @@ fn repeat_reports_a_blocked_tool_and_rearms_align_in_3d() {
     h.state_mut().open_sheet(Sheet::Object(doc, None));
     h.run();
     command(&mut h, "Align");
-    assert_eq!(h.state().active_family().unwrap().last_tool, Some("Align"));
+    assert_eq!(h.state().active_object().unwrap().last_tool, Some("Align"));
     command(&mut h, "Modify");
     command(&mut h, "Repeat Last Command");
-    assert!(h.state().active_family().unwrap().views.aligning.is_some(), "Align rearmed in {{3D}}");
+    assert!(h.state().active_object().unwrap().views.aligning.is_some(), "Align rearmed in {{3D}}");
 }
 
 #[test]
 fn repeat_component_keeps_the_last_placed_type() {
     let mut h = open();
-    let ed = h.state_mut().active_family_mut().unwrap();
-    let family = serde_json::from_value(json!({"category": "generic", "types": {"A": {}, "B": {}}})).unwrap();
-    ed.nested.push(openarchistudio_core::object::ObjectPart { name: "Part".into(), family, ..Default::default() });
+    let ed = h.state_mut().active_object_mut().unwrap();
+    let object = serde_json::from_value(json!({"category": "generic", "types": {"A": {}, "B": {}}})).unwrap();
+    ed.nested.push(openarchistudio_core::object::ObjectPart { name: "Part".into(), object, ..Default::default() });
     ed.component_tool();
     ed.placing = Some(("Part".into(), "B".into()));
     let host = ed.views.work_plane();
@@ -261,5 +261,5 @@ fn repeat_component_keeps_the_last_placed_type() {
     assert!(ed.placing.is_none());
     ed.modify_tool();
     command(&mut h, "Repeat Last Command");
-    assert_eq!(h.state().active_family().unwrap().placing, Some(("Part".into(), "B".into())));
+    assert_eq!(h.state().active_object().unwrap().placing, Some(("Part".into(), "B".into())));
 }

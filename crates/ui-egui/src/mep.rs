@@ -1,6 +1,6 @@
 //! The discipline tabs after Structure: Plumbing, and the Electrical, Lightning Protection and Data tabs to come. A run (a
 //! pipe, a conduit) is `Tool::Run` and a standing thing `Tool::Stand`, which the Structure tab built; what these tabs
-//! place besides is a fixture or a device, one tool (`Tool::Fixture`) that places the families of the kinds it names. A tab adds
+//! place besides is a fixture or a device, one tool (`Tool::Fixture`) that places the objects of the kinds it names. A tab adds
 //! a ribbon panel and rows to the tables here, not a tool.
 
 use openarchistudio_i18n::msg;
@@ -12,7 +12,7 @@ use crate::icons::Icon;
 use crate::structure::same_tool;
 use crate::{BimApp, Status, Tool, big_button, lang::t, panel};
 
-/// A fixture tool: the families of `kinds` are what it places, listed in its Type Selector, turned by Space.
+/// A fixture tool: the objects of `kinds` are what it places, listed in its Type Selector, turned by Space.
 pub(crate) struct FixtureTool {
     /// What `Tool::Fixture` names it by.
     pub key: &'static str,
@@ -149,7 +149,7 @@ pub(crate) fn fixture(key: &str) -> Option<&'static FixtureTool> {
     FIXTURES.iter().find(|f| f.key == key)
 }
 
-/// The kinds of family the fixture tool `key` places.
+/// The kinds of object the fixture tool `key` places.
 pub(crate) fn kinds(key: &str) -> &'static [Category] {
     fixture(key).map_or(&[], |f| f.kinds)
 }

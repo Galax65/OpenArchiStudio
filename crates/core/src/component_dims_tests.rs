@@ -1,12 +1,12 @@
-//! Dimensions to components (issue 537), as Revit dimensions a family instance: its family's reference planes where it
-//! stands, its centre lines along it and across it, and any other plane of its family that is a reference.
+//! Dimensions to components (issue 537), as Revit dimensions an object instance: its object's reference planes where it
+//! stands, its centre lines along it and across it, and any other plane of its object that is a reference.
 
 use serde_json::{Value, json};
 
 use crate::engine::Session;
 use crate::model::{Element, Id, Model};
 
-/// A plane of the family's own 300 mm east of Center (Left/Right), a strong reference.
+/// A plane of the object's own 300 mm east of Center (Left/Right), a strong reference.
 const RIGHT: &str = "5a1e0f3c-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
 /// One 200 mm west of it that is not a reference.
 const LOOSE: &str = "6b2f1a4d-3c5e-4f70-9bac-1d2e3f4a5b6c";
@@ -25,7 +25,7 @@ fn id(v: &Value) -> Id {
     v["id"].as_u64().unwrap_or_default()
 }
 
-/// The family, and two of it on the lowest level: at (1000, 1000) and (3000, 1500).
+/// The object, and two of it on the lowest level: at (1000, 1000) and (3000, 1500).
 fn two_boxes(s: &mut Session) -> (Id, Id) {
     run(
         s,
@@ -69,7 +69,7 @@ fn a_dimension_measures_between_two_components_centre_lines_and_follows_them() {
 }
 
 #[test]
-fn a_dimension_measures_to_a_reference_plane_of_the_family_and_turns_with_the_component() {
+fn a_dimension_measures_to_a_reference_plane_of_the_object_and_turns_with_the_component() {
     let mut s = Session::new();
     let (a, _) = two_boxes(&mut s);
     let w = run(&mut s, "wall", json!({"points": [[0, -1000], [0, 4000]]}))["ids"][0].as_u64().unwrap_or_default();
@@ -127,7 +127,7 @@ fn a_point_finds_a_components_plane_and_a_deleted_component_leaves_the_dimension
 #[test]
 fn where_a_weak_plane_lies_over_a_strong_one_a_point_takes_the_strong_one() {
     let mut s = Session::new();
-    // The weak one comes first in the family.
+    // The weak one comes first in the object.
     run(
         &mut s,
         "object",
@@ -188,7 +188,7 @@ fn two_cabinets(parametric: bool) -> (Session, Id, Id, Id, Id) {
     (s, a, b, to_wall, between)
 }
 
-/// The family as a file holds it, to load again.
+/// The object as a file holds it, to load again.
 fn cabinet_file(s: &Session) -> Value {
     let mut v = serde_json::to_value(&s.model.objects["Cabinet"]).unwrap_or_default();
     v["name"] = json!("Cabinet");
@@ -197,7 +197,7 @@ fn cabinet_file(s: &Session) -> Value {
 
 /// The file's own planes (not the datums), each given by `f`.
 fn own_planes(file: &mut Value, f: impl Fn(&mut Vec<Value>)) {
-    let Some(planes) = file["planes"].as_array_mut() else { panic!("the family file has no planes") };
+    let Some(planes) = file["planes"].as_array_mut() else { panic!("the object file has no planes") };
     let is_own = |p: &Value| [SIDE_L, SIDE_R].contains(&p["guid"].as_str().unwrap_or_default());
     let mut own: Vec<Value> = planes.iter().filter(|p| is_own(p)).cloned().collect();
     planes.retain(|p| !is_own(p));
@@ -213,7 +213,7 @@ fn refs_of(s: &Session, d: Id) -> Vec<crate::model::Reference> {
 }
 
 #[test]
-fn a_family_loaded_again_keeps_the_dimensions_to_its_planes_by_their_guids_each_placement_flexing() {
+fn an_object_loaded_again_keeps_the_dimensions_to_its_planes_by_their_guids_each_placement_flexing() {
     let (mut s, a, b, to_wall, between) = two_cabinets(true);
     // The second one widened to 900: its Left 450 west of its point.
     run(&mut s, "modify", json!({"id": b, "params": {"Width": 900}}));

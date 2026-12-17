@@ -78,7 +78,7 @@ wall {"points":[[0,0],[8000,0]],"base_offset":500,"height":7200}"#,
     }
 
     #[test]
-    fn upper_level_family_window_uses_its_default_sill_in_preview_and_placement() {
+    fn upper_level_object_window_uses_its_default_sill_in_preview_and_placement() {
         let mut s = Session::new();
         s.script(WALL).unwrap();
         let params = json!({"at":[4000,0],"level":"Upper","object":"Fixed Window","variant":"600 x 900"});

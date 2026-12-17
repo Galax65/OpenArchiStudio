@@ -1,8 +1,8 @@
 //! Triangle meshes read from OBJ and glTF, from their public specifications (Wavefront's OBJ and MTL as the format's own
 //! documentation gives them, and Khronos' glTF 2.0): each object of a file, its triangles grouped by the material they are
 //! made of, with that material's name and colour, in millimetres with z up. What the reader can't read is left out and
-//! counted (lines and points, textures, a compressed mesh, an object past the triangles a family may hold), never a reason to
-//! refuse the file. This module knows no element: `import_mesh` makes families and components of what it reads.
+//! counted (lines and points, textures, a compressed mesh, an object past the triangles an object may hold), never a reason to
+//! refuse the file. This module knows no element: `import_mesh` makes objects and components of what it reads.
 
 use std::collections::BTreeMap;
 
@@ -54,8 +54,8 @@ impl Object {
     }
 }
 
-/// Where a family made from a 3D model came from: the file (an absolute path), the object of it, how it was read (an OBJ's
-/// `units` and `up`) and where in the file, mm, the family's origin stands. Reading the file again rebuilds its forms about
+/// Where an object made from a 3D model came from: the file (an absolute path), the object of it, how it was read (an OBJ's
+/// `units` and `up`) and where in the file, mm, the object's origin stands. Reading the file again rebuilds its forms about
 /// that same point, so its components stay where they are and show what the file holds now.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,7 +101,7 @@ impl Read {
         *self.left_out.entry(what.into()).or_default() += 1;
     }
 
-    /// Objects past [`MAX_TRIANGLES`] split into pieces that fit a family, named on (`Name 2`, `Name 3`…), each piece whole
+    /// Objects past [`MAX_TRIANGLES`] split into pieces that fit an object, named on (`Name 2`, `Name 3`…), each piece whole
     /// parts while they fit and a part too large cut into runs of its triangles; objects past [`MAX_OBJECTS`] left out; empty
     /// ones dropped.
     fn settle(mut self) -> Read {

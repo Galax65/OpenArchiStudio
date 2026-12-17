@@ -1,4 +1,4 @@
-//! Reference planes and lines (F2, T1, T18): every family's three datums, the planes and lines a family adds, the checks on
+//! Reference planes and lines (F2, T1, T18): every object's three datums, the planes and lines an object adds, the checks on
 //! them, forms hosted on any of them, and files of 17 brought up to 18 building the same triangles.
 
 use std::collections::{BTreeMap, HashMap};
@@ -23,8 +23,8 @@ fn err(s: &mut Session, id: &str, p: Value) -> String {
 const SHELF: &str = "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8";
 const RAIL: &str = "2c3d4e5f-6071-4b82-9ca3-b4c5d6e7f809";
 
-/// A family `P` with a length `D` of 30 and one box on Ref. Level.
-fn family(s: &mut Session) {
+/// An object `P` with a length `D` of 30 and one box on Ref. Level.
+fn object(s: &mut Session) {
     run(
         s,
         "object",
@@ -33,12 +33,12 @@ fn family(s: &mut Session) {
     );
 }
 
-/// A plane of the family's own, as `ref_planes` takes it.
+/// A plane of the object's own, as `ref_planes` takes it.
 fn plane(name: &str, start: [f64; 3], end: [f64; 3], up: [f64; 3]) -> Value {
     json!({"name": name, "start": start, "end": end, "up": up})
 }
 
-/// The box family `P`'s form `i` fills, and the volume it encloses (positive: its triangles face out).
+/// The box object `P`'s form `i` fills, and the volume it encloses (positive: its triangles face out).
 fn built(s: &Session, i: usize) -> ([f64; 3], [f64; 3], f64) {
     let f = &s.model.objects["P"];
     let values = f.values("A", &BTreeMap::new()).unwrap();
@@ -59,7 +59,7 @@ fn near(a: [f64; 3], b: [f64; 3]) -> bool {
 }
 
 /// Each form's own triangles, before any void cuts them, as a number that doesn't depend on the order they come in or which
-/// corner each starts at (its turn kept), and the volume the cut pieces enclose: what a family builds, for comparing builds.
+/// corner each starts at (its turn kept), and the volume the cut pieces enclose: what an object builds, for comparing builds.
 fn fingerprint(f: &ObjectDefinition, values: &BTreeMap<String, crate::object::Val>) -> (u64, f64) {
     let q = |x: f64| (x * 1e4).round() as i64;
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -98,7 +98,7 @@ fn fingerprint(f: &ObjectDefinition, values: &BTreeMap<String, crate::object::Va
     (h, volume)
 }
 
-/// Every starter family's types (fixtures and openings with them), each with its fingerprint.
+/// Every starter object's types (fixtures and openings with them), each with its fingerprint.
 fn fingerprints() -> Vec<(String, String, u64, f64)> {
     let mut out = Vec::new();
     for (name, f) in crate::object::library(crate::language::Language::English) {
@@ -116,7 +116,7 @@ fn fingerprints() -> Vec<(String, String, u64, f64)> {
     out
 }
 
-/// Every starter family's fingerprints as they were before reference planes, when forms named `plane` (xy, xz, yz).
+/// Every starter object's fingerprints as they were before reference planes, when forms named `plane` (xy, xz, yz).
 const GOLDEN: &[(&str, &str, u64, f64)] = &[
     ("Air Terminal", "1000", 0x2de093015d7e5069, 245423.6250962893),
     ("Air Terminal", "2000", 0x6ac82befcd41b155, 323459.7539027402),
@@ -259,9 +259,9 @@ const GOLDEN: &[(&str, &str, u64, f64)] = &[
 ];
 
 #[test]
-fn every_starter_family_builds_the_triangles_it_built_before_reference_planes() {
+fn every_starter_object_builds_the_triangles_it_built_before_reference_planes() {
     let now = fingerprints();
-    assert_eq!(now.len(), GOLDEN.len(), "the starter families' types");
+    assert_eq!(now.len(), GOLDEN.len(), "the starter objects' types");
     for ((f, t, h, v), (gf, gt, gh, gv)) in now.iter().zip(GOLDEN) {
         assert_eq!((f.as_str(), t.as_str()), (*gf, *gt));
         assert_eq!(h, gh, "{f} {t}: its forms' triangles");
@@ -270,13 +270,13 @@ fn every_starter_family_builds_the_triangles_it_built_before_reference_planes() 
 }
 
 #[test]
-fn every_family_holds_the_three_datums_first_and_pinned() {
+fn every_object_holds_the_three_datums_first_and_pinned() {
     let mut s = Session::new();
     for (name, f) in s.model.objects.iter() {
         let guids: Vec<_> = f.planes.iter().take(3).map(|p| p.guid).collect();
         assert_eq!(guids, DATUMS, "{name}");
     }
-    family(&mut s);
+    object(&mut s);
     let r = run(&mut s, "object", json!({"name": "P"}));
     let planes = r["object"]["planes"].as_array().unwrap();
     let names: Vec<&str> = planes.iter().map(|p| p["name"].as_str().unwrap()).collect();
@@ -286,7 +286,7 @@ fn every_family_holds_the_three_datums_first_and_pinned() {
     assert_eq!(planes[1]["reference"], json!("center_front_back"));
     assert_eq!(planes[2]["reference"], json!("center_left_right"));
     assert_eq!(r["object"]["body"][0]["host"], json!({"plane": REF_LEVEL.to_string()}), "no host is Ref. Level");
-    // A family read without them gets them; one that moved them in its file gets them back as they are.
+    // An object read without them gets them; one that moved them in its file gets them back as they are.
     let bare: ObjectDefinition = serde_json::from_value(json!({"types": {"A": {}}})).unwrap();
     assert_eq!(bare.planes, crate::object::datums());
     let mut moved = serde_json::to_value(&bare).unwrap();
@@ -310,9 +310,9 @@ fn every_family_holds_the_three_datums_first_and_pinned() {
 }
 
 #[test]
-fn a_family_refuses_planes_that_break_its_rules() {
+fn an_object_refuses_planes_that_break_its_rules() {
     let mut s = Session::new();
-    family(&mut s);
+    object(&mut s);
     let x = |name: &str, y: f64| plane(name, [0.0, y, 0.0], [1000.0, y, 0.0], [0.0, 0.0, 1000.0]);
     let refused = |s: &mut Session, planes: Value, says: &str| {
         let e = err(s, "object", json!({"name": "P", "ref_planes": planes}));
@@ -356,10 +356,10 @@ fn a_family_refuses_planes_that_break_its_rules() {
 }
 
 #[test]
-fn a_form_is_drawn_on_a_plane_of_the_family_and_swept_along_its_normal() {
+fn a_form_is_drawn_on_a_plane_of_the_object_and_swept_along_its_normal() {
     let mut s = Session::new();
-    family(&mut s);
-    // A level plane 500 up: its origin the point of it over the family's.
+    object(&mut s);
+    // A level plane 500 up: its origin the point of it over the object's.
     let mut shelf = plane("Shelf", [-200.0, 300.0, 500.0], [800.0, 300.0, 500.0], [0.0, 1000.0, 0.0]);
     shelf["guid"] = json!(SHELF);
     let form = s.model.objects["P"].forms[0].id;
@@ -384,7 +384,7 @@ fn a_form_is_drawn_on_a_plane_of_the_family_and_swept_along_its_normal() {
     );
     let (lo, hi, v) = built(&s, 0);
     assert!(near(lo, [300.0, 0.0, 0.0]) && near(hi, [320.0, 100.0, 50.0]) && v > 0.0, "{lo:?} {hi:?} {v}");
-    // A host the family has no plane of is refused.
+    // A host the object has no plane of is refused.
     let e = err(
         &mut s,
         "object",
@@ -403,7 +403,7 @@ fn a_form_is_drawn_on_a_plane_of_the_family_and_swept_along_its_normal() {
 #[test]
 fn a_form_is_drawn_on_each_of_a_reference_lines_four_planes() {
     let mut s = Session::new();
-    family(&mut s);
+    object(&mut s);
     run(&mut s, "object", json!({"name": "P", "ref_lines": [{"guid": RAIL, "start": [0, 0, 0], "end": [1000, 0, 0]}]}));
     let square = json!([[0, 0], [100, 0], [100, 50], [0, 50]]);
     for (face, lo, hi) in [
@@ -440,7 +440,7 @@ fn a_form_is_drawn_on_each_of_a_reference_lines_four_planes() {
 #[test]
 fn a_plane_or_line_something_is_drawn_on_is_not_deleted() {
     let mut s = Session::new();
-    family(&mut s);
+    object(&mut s);
     let mut shelf = plane("Shelf", [0.0, 0.0, 500.0], [1000.0, 0.0, 500.0], [0.0, 1000.0, 0.0]);
     shelf["guid"] = json!(SHELF);
     run(
@@ -471,7 +471,7 @@ fn a_plane_or_line_something_is_drawn_on_is_not_deleted() {
 #[test]
 fn planes_lines_and_hosts_come_back_from_a_file_and_a_copy_keeps_its_own() {
     let mut s = Session::new();
-    family(&mut s);
+    object(&mut s);
     let mut shelf = plane("Shelf", [0.0, 0.0, 500.0], [1000.0, 0.0, 500.0], [0.0, 1000.0, 0.0]);
     shelf["guid"] = json!(SHELF);
     shelf["reference"] = json!("top");
@@ -490,7 +490,7 @@ fn planes_lines_and_hosts_come_back_from_a_file_and_a_copy_keeps_its_own() {
     run(&mut back, "open", json!({"path": path}));
     let _ = std::fs::remove_file(&path);
     assert_eq!(back.model.objects["P"], s.model.objects["P"]);
-    // Saved as a family file and loaded again under another name: the copy's plane and line take GUIDs of their own,
+    // Saved as an object file and loaded again under another name: the copy's plane and line take GUIDs of their own,
     // and its forms follow them.
     let file = std::env::temp_dir().join(format!("openarchistudio-test-{}-planes.oas", std::process::id()));
     run(&mut s, "object", json!({"name": "P", "save": file}));
@@ -505,9 +505,9 @@ fn planes_lines_and_hosts_come_back_from_a_file_and_a_copy_keeps_its_own() {
     assert_eq!(s.model.check(), Ok(()));
 }
 
-/// Every form of a family in a file, as a file of 17 holds it: `plane` where it says `host`, a form on Center (Front/Back)
+/// Every form of an object in a file, as a file of 17 holds it: `plane` where it says `host`, a form on Center (Front/Back)
 /// swept along +y; no `planes`.
-fn as_17(family: &mut Value) {
+fn as_17(object: &mut Value) {
     let neg = |e: &Value| match e {
         Value::String(f) => match f.strip_prefix("-(").and_then(|f| f.strip_suffix(')')) {
             Some(inner) => json!(inner),
@@ -516,7 +516,7 @@ fn as_17(family: &mut Value) {
         Value::Number(_) => json!(if e.as_f64() == Some(0.0) { 0.0 } else { -e.as_f64().unwrap() }),
         _ => json!(0.0),
     };
-    let o = family.as_object_mut().unwrap();
+    let o = object.as_object_mut().unwrap();
     o.remove("planes");
     for form in o.get_mut("body").and_then(Value::as_array_mut).into_iter().flatten() {
         let f = form.as_object_mut().unwrap();
@@ -540,7 +540,7 @@ fn as_17(family: &mut Value) {
 #[test]
 fn a_file_of_17_opens_with_its_forms_on_the_datums_building_what_they_built() {
     let mut s = Session::new();
-    // A family with forms across xz (numbers and formulas, and a revolve) and yz, as a command of 17 made it.
+    // An object with forms across xz (numbers and formulas, and a revolve) and yz, as a command of 17 made it.
     run(
         &mut s,
         "object",
@@ -559,11 +559,11 @@ fn a_file_of_17_opens_with_its_forms_on_the_datums_building_what_they_built() {
     let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
     assert!(close(boxes[0].min, [0.0, 10.0, 0.0]) && close(boxes[0].max, [100.0, 30.0, 50.0]), "{:?}", boxes[0]);
     assert!(close(boxes[1].min, [5.0, 0.0, 0.0]) && close(boxes[1].max, [25.0, 200.0, 40.0]), "{:?}", boxes[1]);
-    // The whole project written as 17 writes it opens as it is now, every starter family with it.
+    // The whole project written as 17 writes it opens as it is now, every starter object with it.
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     file["format"] = json!(17);
-    for family in file["objects"].as_object_mut().unwrap().values_mut() {
-        as_17(family);
+    for object in file["objects"].as_object_mut().unwrap().values_mut() {
+        as_17(object);
     }
     let (opened, left_out) = Model::read(&file.to_string()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
@@ -578,7 +578,7 @@ fn a_file_of_17_opens_with_its_forms_on_the_datums_building_what_they_built() {
 }
 
 #[test]
-#[ignore = "prints the table `GOLDEN` holds, as the starter families build now"]
+#[ignore = "prints the table `GOLDEN` holds, as the starter objects build now"]
 fn print_fingerprints() {
     for (f, t, h, v) in fingerprints() {
         println!("    ({f:?}, {t:?}, {h:#018x}, {v:?}),");

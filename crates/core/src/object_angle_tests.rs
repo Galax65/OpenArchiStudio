@@ -1,5 +1,5 @@
 //! F7c: angular dimensions, reference lines that turn and are moved by constraints, forms on a reference line's face measured
-//! and following it, and an arc's radius and centre, solved by the non-linear least-change solve (`family/constraints.rs`).
+//! and following it, and an arc's radius and centre, solved by the non-linear least-change solve (`object/constraints.rs`).
 
 use std::collections::BTreeMap;
 

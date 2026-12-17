@@ -1,6 +1,6 @@
-//! T6a, nested families in the family document: a family file loaded into a family (Insert > Load Family), placed by
+//! T6a, nested objects in the object document: an object file loaded into an object (Insert > Load Object), placed by
 //! Component with a click in its floor plan, its width associated with the host's through "=", loaded into the project; then
-//! Edit Family on it, changed in its own document and loaded back into the host, Family Already Exists asking how.
+//! Edit Object on it, changed in its own document and loaded back into the host, Object Already Exists asking how.
 use super::object_views::{editor, view};
 use super::*;
 use openarchistudio_core::object::Expr;
@@ -13,13 +13,13 @@ const VALUES: &str = "Overwrite the existing version and its parameter values";
 /// A cabinet of two types, Small (600) and Large (1200), with a plinth, in a project.
 const CABINET: &str = r#"object {"name": "Cabinet", "category": "furniture", "parameters": [{"name": "Width", "value": 600}], "types": {"Small": {"Width": 600}, "Large": {"Width": 1200}}, "forms": [{"profile": [[-50, -50], [50, -50], [50, 50], [-50, 50]], "to": 20}]}"#;
 
-/// A box family's file, `W` by `D` by `H`, in `dir`.
+/// A box object's file, `W` by `D` by `H`, in `dir`.
 fn box_file(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("Box.json");
-    let family = json!({"name": "Box", "category": "generic",
+    let object = json!({"name": "Box", "category": "generic",
         "parameters": [{"name": "W", "value": 300}, {"name": "D", "value": 200}, {"name": "H", "value": 400}],
         "types": {"B": {}}, "forms": [{"profile": [[0, 0], ["W", 0], ["W", "D"], [0, "D"]], "to": "H"}]});
-    std::fs::write(&path, family.to_string()).unwrap();
+    std::fs::write(&path, object.to_string()).unwrap();
     path
 }
 
@@ -35,10 +35,10 @@ fn associate_w(h: &mut Harness<BimApp>) {
 fn placed(dir: &std::path::Path) -> Harness<'static, BimApp> {
     let mut h = app(CABINET);
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
-    let doc = h.state().active_doc().expect("a family document");
-    h.state_mut().nest_family_file(doc, &box_file(dir));
+    let doc = h.state().active_doc().expect("an object document");
+    h.state_mut().nest_object_file(doc, &box_file(dir));
     h.run();
     assert_eq!(editor(&h).nested.len(), 1, "the box is loaded into the cabinet");
     assert!(editor(&h).nested_instances.is_empty(), "and nothing is placed yet");
@@ -53,7 +53,7 @@ fn placed(dir: &std::path::Path) -> Harness<'static, BimApp> {
 }
 
 #[test]
-fn a_family_loaded_into_a_family_is_placed_associated_and_loaded_into_the_project() {
+fn an_object_loaded_into_an_object_is_placed_associated_and_loaded_into_the_project() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = placed(dir.path());
     let ed = editor(&h);
@@ -64,8 +64,8 @@ fn a_family_loaded_into_a_family_is_placed_associated_and_loaded_into_the_projec
     assert_eq!(ed.selected_nested(), Some(0), "and it is selected");
     assert!(ed.placing.is_none(), "the tool is done");
     assert!(h.query_all_by_label("Modify | Nested Instance").count() > 0, "the instance's contextual tab");
-    assert!(h.query_by_label("Link Object Parameter · W").is_some(), "its Properties show its family's parameters");
-    // "=" on its W: Associate Family Parameter ties it to the cabinet's Width.
+    assert!(h.query_by_label("Link Object Parameter · W").is_some(), "its Properties show its object's parameters");
+    // "=" on its W: Associate Object Parameter ties it to the cabinet's Width.
     associate_w(&mut h);
     press(&mut h, "Width");
     press(&mut h, "OK");
@@ -79,8 +79,8 @@ fn a_family_loaded_into_a_family_is_placed_associated_and_loaded_into_the_projec
     let v = f.values("Large", &Default::default()).unwrap();
     let x = f.pieces(&v).unwrap().iter().flat_map(|p| p.tris.iter().flatten()).map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
     assert!((x - 1500.0).abs() < 3.0, "the box reaches 300 + 1200: {x}");
-    // Delete takes the instance away; the family it placed stays loaded.
-    h.state_mut().active_family_mut().unwrap().select_nested(Some(0));
+    // Delete takes the instance away; the object it placed stays loaded.
+    h.state_mut().active_object_mut().unwrap().select_nested(Some(0));
     h.run();
     press(&mut h, "Delete");
     assert!(editor(&h).nested_instances.is_empty());
@@ -88,35 +88,35 @@ fn a_family_loaded_into_a_family_is_placed_associated_and_loaded_into_the_projec
 }
 
 #[test]
-fn edit_family_on_a_nested_family_loads_it_back_into_the_host_asking_family_already_exists() {
+fn edit_object_on_a_nested_object_loads_it_back_into_the_host_asking_object_already_exists() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = placed(dir.path());
-    // Edit Family, on the selected instance's contextual tab: its own document, over the cabinet's.
+    // Edit Object, on the selected instance's contextual tab: its own document, over the cabinet's.
     press(&mut h, "Edit Object");
     assert_eq!(editor(&h).title(), "Box", "the box's document");
     assert!(editor(&h).into_host);
-    // Its D made 250 in Family Types.
+    // Its D made 250 in Object Types.
     press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value D", "250");
     press(&mut h, "OK");
-    // Load into Family goes into the cabinet, asking: Overwrite the existing version keeps the cabinet's value of D.
+    // Load into Object goes into the cabinet, asking: Overwrite the existing version keeps the cabinet's value of D.
     press(&mut h, "Update Parent Object");
     assert!(h.query_by_label(EXISTS).is_some(), "the cabinet has the box defined otherwise");
-    assert!(h.query_all_by_label_contains("This object already contains").count() > 0, "said of the family, not the project");
+    assert!(h.query_all_by_label_contains("This object already contains").count() > 0, "said of the object, not the project");
     press(&mut h, VERSION);
-    assert_eq!(editor(&h).title(), "Box", "Load into Family leaves it open");
+    assert_eq!(editor(&h).title(), "Box", "Load into Object leaves it open");
     let project = h.state().session.model.to_json().unwrap();
-    // Load into Family and Close, with its values: back to the cabinet, whose box now has D 250.
+    // Load into Object and Close, with its values: back to the cabinet, whose box now has D 250.
     press(&mut h, "Update Parent and Close");
     assert!(h.query_by_label(EXISTS).is_some());
     press(&mut h, VALUES);
     assert_eq!(editor(&h).title(), "Cabinet", "back in the cabinet");
-    let d = |h: &Harness<BimApp>| editor(h).nested[0].family.types["B"].get("D").and_then(Value::as_f64);
+    let d = |h: &Harness<BimApp>| editor(h).nested[0].object.types["B"].get("D").and_then(Value::as_f64);
     assert_eq!(d(&h), Some(250.0), "type B's D");
     assert_eq!(editor(&h).nested_instances.len(), 1, "its instance stays");
     assert_eq!(h.state().session.model.to_json().unwrap(), project, "the project is untouched until the cabinet is loaded");
-    // Cancel on a load into the host changes nothing; Close Family asks, and Close Without Loading goes back without loading.
-    h.state_mut().active_family_mut().unwrap().select_nested(Some(0));
+    // Cancel on a load into the host changes nothing; Close Object asks, and Close Without Loading goes back without loading.
+    h.state_mut().active_object_mut().unwrap().select_nested(Some(0));
     h.run();
     press(&mut h, "Edit Object");
     press(&mut h, "Object Variants");
@@ -133,14 +133,14 @@ fn edit_family_on_a_nested_family_loads_it_back_into_the_host_asking_family_alre
 }
 
 /// The cabinet's floor plan with the box placed and selected, its Properties showing, and the box's own document opened over
-/// it by Edit Family, saved where `OPENARCHISTUDIO_T6_DUMP` says (only then).
+/// it by Edit Object, saved where `OPENARCHISTUDIO_T6_DUMP` says (only then).
 #[test]
-fn nested_families_screenshots() {
+fn nested_objects_screenshots() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_T6_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut h = placed(dir.path());
-    h.state_mut().active_family_mut().unwrap().select_nested(Some(0));
+    h.state_mut().active_object_mut().unwrap().select_nested(Some(0));
     h.run();
     associate_w(&mut h);
     press(&mut h, "Width");
@@ -150,7 +150,7 @@ fn nested_families_screenshots() {
     key(&mut h, Key::Escape);
     h.run();
     h.render().unwrap().save(std::path::Path::new(&folder).join("t6-plan.png")).unwrap();
-    h.state_mut().active_family_mut().unwrap().select_nested(Some(0));
+    h.state_mut().active_object_mut().unwrap().select_nested(Some(0));
     h.run();
     view(&mut h, None);
     h.run();

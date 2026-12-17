@@ -37,7 +37,7 @@ pub fn find(m: &Model, text: &str) -> Found {
 }
 
 /// The names a list holds, as pasted: separated by spaces, commas, semicolons or lines; too long a list is cut at
-/// [`MAX_LIST`] characters and [`MAX_NAMES`] names. What a family document's Select by ID reads too (`object::select`).
+/// [`MAX_LIST`] characters and [`MAX_NAMES`] names. What an object document's Select by ID reads too (`object::select`).
 pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     let end = (0..=MAX_LIST.min(text.len())).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
     let text = text.get(..end).unwrap_or_default();

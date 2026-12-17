@@ -1,9 +1,9 @@
-//! The adaptive modelling view in the app (slice 9): making a family adaptive, and what the pointer, the wheel, the keys and the tool
+//! The adaptive modelling view in the app (slice 9): making an object adaptive, and what the pointer, the wheel, the keys and the tool
 //! buttons do to the document's definition and to the view. Every change is `adaptive_edit`: the definition as the view has it is copied,
-//! the modeller changes the copy (`family/adaptive/modeller.rs`), and if it differs the copy is committed as one `object {adaptive}`
+//! the modeller changes the copy (`object/adaptive/modeller.rs`), and if it differs the copy is committed as one `object {adaptive}`
 //! command on the draft, so Undo takes it back and a refusal is the core's words in the status strip. A drag moves a working copy and
 //! commits it once, when the press is let go. `place.rs` is the Test Placement (Replay, Capture, Apply and Place Instance) and `project.rs`
-//! the project's Component tool placing an adaptive family by its points.
+//! the project's Component tool placing an adaptive object by its points.
 
 use openarchistudio_core::adaptive::{Definition, four_point_panel};
 use rune::{Key, KeyEvent, TextEdit};
@@ -26,14 +26,14 @@ fn finite(p: Pt) -> bool {
 }
 
 impl App {
-    /// Make Family Adaptive, or with `four_point` the Four-Point Panel: the family of the document shown is placed by its points from now
+    /// Make Object Adaptive, or with `four_point` the Four-Point Panel: the object of the document shown is placed by its points from now
     /// on, and the window shows its modelling view. False when it is adaptive already, or no document is shown.
     pub fn object_make_adaptive(&mut self, four_point: bool) -> bool {
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         if doc.is_adaptive() {
             return false;
         }
-        // The window shows the sketch, which has no camera over an adaptive family's {3D}.
+        // The window shows the sketch, which has no camera over an adaptive object's {3D}.
         if doc.sketching() {
             self.message = Some(t("Finish or cancel the sketch first.").to_string());
             return false;
@@ -273,7 +273,7 @@ impl App {
         })
     }
 
-    /// Placement Plane's next entry: the work plane Point Element and Line draw on steps through the list the family offers.
+    /// Placement Plane's next entry: the work plane Point Element and Line draw on steps through the list the object offers.
     pub fn object_adaptive_next_plane(&mut self) {
         let Some(doc) = self.objects.active_doc_mut().filter(|d| d.modelling()) else { return };
         doc.refresh_adaptive();

@@ -1,4 +1,4 @@
-//! Solids cut from solids, for a family's voids: convex polygons in binary space partitions, as
+//! Solids cut from solids, for an object's voids: convex polygons in binary space partitions, as
 //! csg.js does it. A tree is built and walked with a worklist rather than by recursion (a smooth
 //! surface of many faces makes a tree as deep as it has faces), and everything done is counted
 //! against a [`Meter`], so a hostile shape ends in an error, not a hang.

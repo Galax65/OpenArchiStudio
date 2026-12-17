@@ -1,5 +1,5 @@
 //! What the view shown carries of the dimensions: their marks (the core's, `constraints::marks`), where Align's padlocks stand clear of every
-//! line drawn and of each other, and the one Align offers. Worked out when the view, the family or what is selected changes, not every
+//! line drawn and of each other, and the one Align offers. Worked out when the view, the object or what is selected changes, not every
 //! frame, and read by the canvas's layers and by a click.
 
 use std::sync::Arc;
@@ -37,7 +37,7 @@ struct Key {
 pub struct Shown {
     key: Option<Key>,
     pub marks: Vec<DimMark>,
-    /// Where each Align lock's padlock stands, by the mark's place in the family's dimensions.
+    /// Where each Align lock's padlock stands, by the mark's place in the object's dimensions.
     pub locks: Vec<(usize, V)>,
     /// The lock Align offers: its mark, and where its padlock stands.
     pub offer: Option<(DimMark, V)>,
@@ -73,7 +73,7 @@ impl Shown {
         let Some(made) = doc.views.current().filter(|_| !doc.scene.on) else { return Shown::default() };
         let Some(drawn) = doc.object_definition() else { return Shown::default() };
         let which = made.which;
-        let (flexed, values, st) = (&made.family, &made.values, &made.staged);
+        let (flexed, values, st) = (&made.object, &made.values, &made.staged);
         let screen = |q: P2| {
             let (x, y) = made.lines.view.px(q);
             v(x, y)

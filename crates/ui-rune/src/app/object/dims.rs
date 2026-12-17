@@ -1,4 +1,4 @@
-//! The family window's dimensions in the app (slice 7): the tools (Aligned, Radial, Diameter and Angular Dimension, Align), what a click does
+//! The object window's dimensions in the app (slice 7): the tools (Aligned, Radial, Diameter and Angular Dimension, Align), what a click does
 //! with them and with the padlocks and EQ toggle of a dimension selected, the label, Create Parameter and the question "Constraints are not
 //! satisfied". The picking and the changes are `object::dims`'s; this reaches the document shown and says what was refused in the strip.
 
@@ -89,7 +89,7 @@ impl App {
             let (x, y) = made.lines.view.px(q);
             v(x, y)
         };
-        let (which, family, values, st) = (made.which, &made.family, &made.values, &made.staged);
+        let (which, object, values, st) = (made.which, &made.object, &made.values, &made.staged);
         let shown = &doc.dims.shown;
         // Align's padlock, waiting: it locks what was aligned, whatever tool is in hand.
         if shown.offer_at().is_some_and(|o| lock_rect(o).contains(p)) {
@@ -112,20 +112,20 @@ impl App {
             // Pivot's click is `handles.rs`'s.
             Tool::Pivot(_) => Act::Nothing,
             Tool::Dimension(kind) => {
-                let under = pick::pick_reference(family, values, st, which, kind, plane, p, &screen);
+                let under = pick::pick_reference(object, values, st, which, kind, plane, p, &screen);
                 let mut refs = doc.dims.picked.clone();
-                match pick::dimension_click(family, values, st, which, kind, &mut refs, under, q) {
+                match pick::dimension_click(object, values, st, which, kind, &mut refs, under, q) {
                     Ok(placed) => Act::Dimension(refs, placed),
                     Err(e) => Act::Say(e),
                 }
             }
-            Tool::Align => match (pick::reference_at(family, values, st, which, plane, p, &screen), doc.dims.picked.first().copied()) {
+            Tool::Align => match (pick::reference_at(object, values, st, which, plane, p, &screen), doc.dims.picked.first().copied()) {
                 (Some(r), None) => Act::AlignFirst(r),
                 (Some(r), Some(a)) if r != a => Act::Align(AlignLock { reference: a, target: r, at: st.from_view(which, q), which }),
                 (Some(_), Some(_)) => Act::Say(t("That is the reference: pick what moves onto it.").to_string()),
                 // Over a form but on none of its faces: say what of a form Align takes.
                 (None, _) => {
-                    let form = openarchistudio_core::object::views::form_at(family, values, st, which, q).and_then(|i| family.forms.get(i));
+                    let form = openarchistudio_core::object::views::form_at(object, values, st, which, q).and_then(|i| object.forms.get(i));
                     Act::Say(
                         match form {
                             Some(f) if !f.mesh.is_empty() => t(
@@ -141,7 +141,7 @@ impl App {
         }
     }
 
-    /// Whether the dimensions take a click at `at` (see `family_dims_click`). Its press must then select nothing: a press that selects what
+    /// Whether the dimensions take a click at `at` (see `object_dims_click`). Its press must then select nothing: a press that selects what
     /// lies under it lets the dimension go, and its padlock and EQ toggle are gone when the button comes up.
     pub(super) fn object_dims_takes(&self, at: Pt) -> bool {
         at.0.is_finite() && at.1.is_finite() && !matches!(self.dims_act(at), Act::Nothing)

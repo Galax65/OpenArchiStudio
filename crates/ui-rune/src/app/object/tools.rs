@@ -1,7 +1,7 @@
-//! The family window's tools in the app (slice 6): putting a Create or Modify tool or Measure in hand, what a press, a drag and a click over
+//! The object window's tools in the app (slice 6): putting a Create or Modify tool or Measure in hand, what a press, a drag and a click over
 //! the canvas do with one in hand or with none (a drag from an element moves the selection, with Ctrl copies it), the Clipboard, and the
 //! shortcuts that start a tool (RP, CM, ME, MV, CO, RO, RE, OF, MM, DM). The tools themselves are `object::tools`' (methods of `ObjectDoc`,
-//! each worked out on a family and put in the draft as one step): this reaches the document shown and says what came of it in the strip.
+//! each worked out on an object and put in the draft as one step): this reaches the document shown and says what came of it in the strip.
 
 use std::path::Path;
 
@@ -54,16 +54,16 @@ impl App {
         self.object_said(done)
     }
 
-    /// Component in hand, with the first nested family's first type.
+    /// Component in hand, with the first nested object's first type.
     pub fn object_component_tool(&mut self) -> bool {
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         let done = doc.tool_component_on().map(|()| None);
         self.object_said(done)
     }
 
-    /// The nested family and type Component places, picked.
-    pub fn object_component_is(&mut self, family: &str, type_name: &str) -> bool {
-        self.objects.active_doc_mut().is_some_and(|d| d.tool_component_is(family, type_name))
+    /// The nested object and type Component places, picked.
+    pub fn object_component_is(&mut self, object: &str, type_name: &str) -> bool {
+        self.objects.active_doc_mut().is_some_and(|d| d.tool_component_is(object, type_name))
     }
 
     /// A symbol of `part` made and selected.
@@ -80,7 +80,7 @@ impl App {
         self.object_said(done)
     }
 
-    /// Load Family: the family file at `path` nested in the document shown, to place with Component.
+    /// Load Object: the object file at `path` nested in the document shown, to place with Component.
     pub fn object_nest_file(&mut self, path: &Path) -> bool {
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         let done = doc.tool_nest_file(path).map(Some);
@@ -213,11 +213,11 @@ impl App {
     }
 
     /// The text a copy left for the system clipboard, once.
-    pub fn take_family_clip_out(&mut self) -> Option<String> {
+    pub fn take_object_clip_out(&mut self) -> Option<String> {
         self.objects.active_doc_mut().and_then(|d| d.tools.clip_out.take())
     }
 
-    /// What a core command's shortcut starts in the family window (`MV`, `CO`, `RO`, `RE`, `OF`, `RP`, `CM`, `ME`, and `MM` and `DM`, which
+    /// What a core command's shortcut starts in the object window (`MV`, `CO`, `RO`, `RE`, `OF`, `RP`, `CM`, `ME`, and `MM` and `DM`, which
     /// the core's table gives to `mirror` both: `code`, what was typed, says which). False for one it doesn't.
     pub fn object_tool_command(&mut self, id: &str, code: &str) -> bool {
         match id {
@@ -235,7 +235,7 @@ impl App {
         }
     }
 
-    /// What a desktop action's shortcut starts in the family window (`MM`, `DM`). False for one it doesn't.
+    /// What a desktop action's shortcut starts in the object window (`MM`, `DM`). False for one it doesn't.
     pub fn object_tool_label(&mut self, label: &str) -> bool {
         match label {
             "Mirror Pick Axis" => self.object_modify_tool(modify::ALL[3]),

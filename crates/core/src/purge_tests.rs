@@ -1,4 +1,4 @@
-//! Deleting a type or a family, and Purge Unused: what goes, what is refused, what stays so that a tool has something to place.
+//! Deleting a type or an object, and Purge Unused: what goes, what is refused, what stays so that a tool has something to place.
 
 use serde_json::{Value, json};
 
@@ -84,7 +84,7 @@ fn purge_takes_out_what_nothing_uses_but_keeps_a_type_of_each_category_and_what_
 }
 
 #[test]
-fn a_family_keeps_its_used_type_and_goes_when_none_of_it_is_used() {
+fn an_object_keeps_its_used_type_and_goes_when_none_of_it_is_used() {
     let mut s = Session::new();
     chair(&mut s);
     let component = run(&mut s, "component", json!({"object": "Chair", "variant": "Small", "at": [1000, 1000]}))["id"].as_u64().unwrap();
@@ -93,7 +93,7 @@ fn a_family_keeps_its_used_type_and_goes_when_none_of_it_is_used() {
         r["removed"].as_array().unwrap().iter().filter(|e| e["kind"] == "object variant").filter_map(|e| e["name"].as_str()).collect();
     assert!(gone.contains(&"Chair: Large") && !gone.contains(&"Chair: Small"), "{gone:?}");
     assert_eq!(s.model.objects["Chair"].types.keys().collect::<Vec<_>>(), ["Small"], "the type in use is the one left");
-    // The family is used, so it stays; delete the component and it goes with its types.
+    // The object is used, so it stays; delete the component and it goes with its types.
     let e = s.execute("delete_type", &json!({"object": "Chair"})).unwrap_err();
     assert!(e.contains("is used"), "{e}");
     run(&mut s, "delete", json!({"ids": [component]}));
@@ -103,7 +103,7 @@ fn a_family_keeps_its_used_type_and_goes_when_none_of_it_is_used() {
 }
 
 #[test]
-fn one_family_type_can_be_deleted_when_unused_and_not_when_it_is_the_last() {
+fn one_object_type_can_be_deleted_when_unused_and_not_when_it_is_the_last() {
     let mut s = Session::new();
     chair(&mut s);
     let others: Vec<String> = s.model.objects["Chair"].types.keys().filter(|t| *t != "Small").cloned().collect();
@@ -161,7 +161,7 @@ fn rename_type_updates_references_to_system_types_and_object_variants() {
     assert!(e.contains("already a wall type"), "{e}");
     let e = s.execute("rename_type", &json!({"category": "wall", "type": "Brick 200", "name": "  "})).unwrap_err();
     assert!(e.contains("`name`"), "{e}");
-    // A family's type, its components following.
+    // An object's variant, its components following.
     chair(&mut s);
     let c = run(&mut s, "component", json!({"object": "Chair", "variant": "Small", "at": [1000, 1000]}))["id"].as_u64().unwrap();
     run(&mut s, "rename_type", json!({"object": "Chair", "variant": "Small", "name": "Child"}));
@@ -187,7 +187,7 @@ fn purge_keeps_what_it_is_told_to_and_what_that_uses() {
     let r = run(&mut s, "purge", json!({"keep": keep}));
     assert_eq!(r["count"], dry["count"]);
     assert!(wall_types(&s).contains(&"Spare 100".to_string()));
-    // A family kept keeps its types, which only it names.
+    // An object kept keeps its types, which only it names.
     let after = s.model.objects.get("Chair").map(|f| f.types.keys().cloned().collect::<Vec<_>>());
     assert_eq!(after.as_ref().map(Vec::len), Some(chair_types), "{after:?} of {chair_types}; removed {:?}", r["removed"]);
     // What it keeps is a list of kinds and names, as `removed` lists them.

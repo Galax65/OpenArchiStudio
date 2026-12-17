@@ -74,9 +74,9 @@ struct Grab {
 
 /// The modelling view between events.
 pub struct Modeller {
-    /// Where the view looks from; none until the first evaluation frames the family.
+    /// Where the view looks from; none until the first evaluation frames the object.
     pub camera: Option<Camera>,
-    /// The camera is still the one that framed the family: a canvas that changes size frames it again, a zoom or a turn keeps what it did.
+    /// The camera is still the one that framed the object: a canvas that changes size frames it again, a zoom or a turn keeps what it did.
     pub fitted: bool,
     /// The canvas's size, points.
     pub size: Pt,
@@ -165,7 +165,7 @@ pub fn arrow_at(cam: &Camera, o: P3, press: Pt) -> Option<usize> {
     })
 }
 
-/// The work plane under the pointer at `at`, as Placement Plane's Pick takes it: a point's plane first, else one of the family's.
+/// The work plane under the pointer at `at`, as Placement Plane's Pick takes it: a point's plane first, else one of the object's.
 fn plane_at(cam: &Camera, r: &Evaluation, planes: Planes, at: Pt) -> Option<WorkPlane> {
     let half = PLANE_REACH / cam.scale.max(1e-9);
     r.pick_plane(planes, &|o, n| cam.on(px(at), o, n), &|p| cam.project(p).2, half, room(r))
@@ -247,7 +247,7 @@ fn transform_click(d: &mut Definition, m: &mut Modeller, r: &Evaluation, p: P3, 
 }
 
 impl Modeller {
-    /// The camera the view is looked through for evaluation `r`: its own, at the canvas's size, else the one that frames the family.
+    /// The camera the view is looked through for evaluation `r`: its own, at the canvas's size, else the one that frames the object.
     pub fn cam(&self, r: &Evaluation) -> Camera {
         match self.camera {
             Some(c) => Camera { width: self.size.0.max(1.0) as u32, height: self.size.1.max(1.0) as u32, ..c },
@@ -274,7 +274,7 @@ impl Modeller {
         true
     }
 
-    /// Zoom to Fit: the camera frames the family again, from Revit's default orientation, when the view is next made.
+    /// Zoom to Fit: the camera frames the object again, from Revit's default orientation, when the view is next made.
     pub fn reframe(&mut self) {
         self.camera = None;
     }

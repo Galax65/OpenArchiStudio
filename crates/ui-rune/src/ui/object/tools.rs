@@ -1,6 +1,6 @@
-//! The family window's tools (slice 6): the Options Bar of the tool in hand (its prompt, its switches and the boxes Rotate's angle, Scale's
+//! The object window's tools (slice 6): the Options Bar of the tool in hand (its prompt, its switches and the boxes Rotate's angle, Scale's
 //! factor and Offset's distance are typed in, and the nested types Component may place), what the tool lays over the canvas (`layers`:
-//! points, lines, the selection where a click would put it, Measure's ruler and its reading), Load Family's file dialog, and the
+//! points, lines, the selection where a click would put it, Measure's ruler and its reading), Load Object's file dialog, and the
 //! clipboard's keys. The buttons that put a tool in hand are the ribbon's (`panel/tabs.rs`).
 
 use rune::tok::{Theme, type_};
@@ -19,10 +19,10 @@ fn wrapped(key: &'static str, th: &Theme) -> El {
     row().key(key).w_full().padding(6.0).gap(6.0).fill(th.card).flex_wrap()
 }
 
-/// Load Family: the system's dialog asks for a family file, which is then nested in the document shown (the Insert tab's button).
-pub(super) fn load_family(tx: &mut Tx) {
+/// Load Object: the system's dialog asks for an object file, which is then nested in the document shown (the Insert tab's button).
+pub(super) fn load_object(tx: &mut Tx) {
     let options = FileDialogOptions { title: t("Load Object").to_string(), ..Default::default() }
-        .filter(t("OpenArchiStudio object"), &openarchistudio_core::files::FAMILIES);
+        .filter(t("OpenArchiStudio object"), &openarchistudio_core::files::OBJECT_SOURCES);
     tx.open_file(options, |s: &mut App, answer, _| match answer {
         Ok(Some(path)) => {
             s.object_nest_file(&path);
@@ -32,9 +32,9 @@ pub(super) fn load_family(tx: &mut Tx) {
     });
 }
 
-/// A switch of the Options Bar, by what `App::family_tool_option` calls it.
+/// A switch of the Options Bar, by what `App::object_tool_option` calls it.
 fn toggle(key: &'static str, label: &str, on: bool, th: &Theme) -> El {
-    button(format!("family-opt-{key}"), t(label).to_string(), on, th, move |s: &mut App, _: &mut Tx| s.object_tool_option(key))
+    button(format!("object-opt-{key}"), t(label).to_string(), on, th, move |s: &mut App, _: &mut Tx| s.object_tool_option(key))
 }
 
 /// A box of the Options Bar. `which` says which of the document's boxes it is (`angle`, `factor`, `offset`).
@@ -62,7 +62,7 @@ fn field(kit: &Kit, doc: &ObjectDoc, which: &'static str, label: &str, hint: &st
             }
         })
         .build(kit)
-        .key(format!("family-opt-{which}"))
+        .key(format!("object-opt-{which}"))
 }
 
 /// The Options Bar, only while a tool is in hand: what it asks, its prompt, and what can be set before the click.
@@ -70,8 +70,8 @@ pub fn bar(s: &App, doc: &ObjectDoc, th: &Theme) -> Option<El> {
     let hand = doc.tools.hand.as_ref()?;
     let o = &doc.tools.options;
     let kit = Kit::neutral(s.dark());
-    let mut r = wrapped("family-tools-options", th).center_y();
-    r = r.child(text(hand.prompt(o)).key("family-prompt").font(type_::LABEL).color(th.text_secondary));
+    let mut r = wrapped("object-tools-options", th).center_y();
+    r = r.child(text(hand.prompt(o)).key("object-prompt").font(type_::LABEL).color(th.text_secondary));
     match hand {
         Hand::Modify(Tool::Move { copy, .. }) => {
             r = r.child(toggle("constrain", "Constrain", o.constrain, th));
@@ -81,17 +81,17 @@ pub fn bar(s: &App, doc: &ObjectDoc, th: &Theme) -> Option<El> {
         }
         Hand::Modify(Tool::Rotate { placing, .. }) => {
             r = r.child(field(&kit, doc, "angle", "Angle:", "°"));
-            r = r.child(button("family-opt-place".into(), t("Place Centre").to_string(), *placing, th, |s: &mut App, _: &mut Tx| {
+            r = r.child(button("object-opt-place".into(), t("Place Centre").to_string(), *placing, th, |s: &mut App, _: &mut Tx| {
                 s.object_place_centre();
             }));
             r = r.child(toggle("rotate-copy", "Copy", o.rotate_copy, th));
         }
         Hand::Modify(Tool::Mirror { .. }) => r = r.child(toggle("mirror-copy", "Copy", o.mirror_copy, th)),
         Hand::Modify(Tool::Scale { .. }) => {
-            r = r.child(button("family-opt-graphical".into(), t("Graphical").to_string(), !o.numerical, th, |s: &mut App, _: &mut Tx| {
+            r = r.child(button("object-opt-graphical".into(), t("Graphical").to_string(), !o.numerical, th, |s: &mut App, _: &mut Tx| {
                 s.object_tool_numerical(false);
             }));
-            r = r.child(button("family-opt-numerical".into(), t("Numerical").to_string(), o.numerical, th, |s: &mut App, _: &mut Tx| {
+            r = r.child(button("object-opt-numerical".into(), t("Numerical").to_string(), o.numerical, th, |s: &mut App, _: &mut Tx| {
                 s.object_tool_numerical(true);
             }));
             r = r.child(field(&kit, doc, "factor", "Scale:", "2"));
@@ -100,12 +100,12 @@ pub fn bar(s: &App, doc: &ObjectDoc, th: &Theme) -> Option<El> {
             r = r.child(field(&kit, doc, "offset", "Offset:", s.session.model.units.name()));
             r = r.child(toggle("offset-copy", "Copy", o.offset_copy, th));
         }
-        Hand::Component { family, type_name } => {
+        Hand::Component { object, type_name } => {
             if let Some(f) = doc.object_definition() {
                 for (i, (name, ty)) in create::nested_types(f).into_iter().enumerate() {
-                    let lit = name == *family && ty == *type_name;
+                    let lit = name == *object && ty == *type_name;
                     let label = format!("{name} : {ty}");
-                    r = r.child(button(format!("family-opt-nested-{i}"), label, lit, th, move |s: &mut App, _: &mut Tx| {
+                    r = r.child(button(format!("object-opt-nested-{i}"), label, lit, th, move |s: &mut App, _: &mut Tx| {
                         s.object_component_is(&name, &ty);
                     }));
                 }
@@ -154,9 +154,9 @@ pub fn layers(s: &App, doc: &ObjectDoc) -> Vec<El> {
         let pts = vec![[c.0 - 4.0, c.1 - 4.0], [c.0 + 4.0, c.1 - 4.0], [c.0 + 4.0, c.1 + 4.0], [c.0 - 4.0, c.1 + 4.0]];
         shape = stroke(shape, pts, true, 2.0, pal.accent);
     }
-    let mut out = vec![shapes(shape).key("family-tool-marks").inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    let mut out = vec![shapes(shape).key("object-tool-marks").inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     if let Some((at, said)) = m.label {
-        out.push(text(said).key("family-tool-reading").font(type_::LABEL).color(pal.accent).inert().pin(
+        out.push(text(said).key("object-tool-reading").font(type_::LABEL).color(pal.accent).inert().pin(
             Some(at.0),
             Some(at.1),
             None,
@@ -187,7 +187,7 @@ pub fn clipboard_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         _ => return false,
     }
-    if let Some(text) = s.take_family_clip_out() {
+    if let Some(text) = s.take_object_clip_out() {
         tx.copy(text);
     }
     true

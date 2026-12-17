@@ -8,10 +8,10 @@ use serde_json::{Map, Value, json};
 use super::{Expr, Kind, MAX_FORMULA, ObjectDefinition, Val, WALL, names, number};
 use crate::model::MAX_TEXT;
 
-/// The longest OmniClass number a family keeps: Table 23's longest are a third of it.
+/// The longest OmniClass number an object keeps: Table 23's longest are a third of it.
 pub const MAX_OMNICLASS: usize = 64;
 
-/// The keys of a family's options, as a file and the `object` command's `options` name them.
+/// The keys of an object's options, as a file and the `object` command's `options` name them.
 pub const OPTION_KEYS: [&str; 12] = [
     "scale_with_view",
     "text_upright",
@@ -27,7 +27,7 @@ pub const OPTION_KEYS: [&str; 12] = [
     "folding_marks",
 ];
 
-/// A family's OmniClass classification (Table 23, products): its number, digits and dots (`23.30.20.17`), and its title,
+/// An object's OmniClass classification (Table 23, products): its number, digits and dots (`23.30.20.17`), and its title,
 /// as the user gives them. No table is bundled, so neither is looked up.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,7 +93,7 @@ impl ObjectDefinition {
             "cut_in_views": self.cut_in_views,
             "omniclass": self.omniclass,
         });
-        // An annotation family's alone: a component's millimetres are the model's, and `merge_options` refuses it there.
+        // An annotation object's alone: a component's millimetres are the model's, and `merge_options` refuses it there.
         if self.is_annotation() {
             options["scale_with_view"] = json!(self.scale_with_view);
             options["text_upright"] = json!(self.text_upright);
@@ -111,7 +111,7 @@ impl ObjectDefinition {
     /// point, an override or a classification). A key that isn't an option, or a value of the wrong kind, is refused.
     pub fn merge_options(&mut self, given: &Value) -> Result<(), String> {
         let Value::Object(o) = given else {
-            return Err(format!("`options` is an object of a family's options ({}), not {given}", OPTION_KEYS.join(", ")));
+            return Err(format!("`options` is an object of an object's options ({}), not {given}", OPTION_KEYS.join(", ")));
         };
         let flag = |k: &str, v: &Value, default: bool| match v {
             Value::Null => Ok(default),
@@ -122,19 +122,19 @@ impl ObjectDefinition {
             match k.as_str() {
                 "scale_with_view" => {
                     if !self.category.is_annotation() && v != &Value::Null {
-                        return Err("`scale_with_view` is an annotation family's option; a component's millimetres are the model's".into());
+                        return Err("`scale_with_view` is an annotation object's option; a component's millimetres are the model's".into());
                     }
                     self.scale_with_view = flag(k, v, true)?;
                 }
                 "text_upright" => {
                     if !self.category.is_annotation() && v != &Value::Null {
-                        return Err("`text_upright` is an annotation family's option; a component's text turns with it".into());
+                        return Err("`text_upright` is an annotation object's option; a component's text turns with it".into());
                     }
                     self.text_upright = flag(k, v, false)?;
                 }
                 "text_rotates" => {
                     if !self.category.is_annotation() && v != &Value::Null {
-                        return Err("`text_rotates` is an annotation family's option; a component's text turns with it".into());
+                        return Err("`text_rotates` is an annotation object's option; a component's text turns with it".into());
                     }
                     self.text_rotates = flag(k, v, false)?;
                 }
@@ -158,7 +158,7 @@ impl ObjectDefinition {
                     self.room_calculation_point = match v {
                         Value::Null => None,
                         v => Some(serde_json::from_value(v.clone()).map_err(|e| {
-                            format!("`options` `room_calculation_point` is [x, y, z] in the family's axes, mm, numbers or formulas: {e}")
+                            format!("`options` `room_calculation_point` is [x, y, z] in the object's axes, mm, numbers or formulas: {e}")
                         })?),
                     }
                 }
@@ -181,7 +181,7 @@ impl ObjectDefinition {
                 }
                 other => {
                     let shown: String = other.chars().take(40).collect();
-                    return Err(format!("`options` has no `{shown}`: a family's options are {}", OPTION_KEYS.join(", ")));
+                    return Err(format!("`options` has no `{shown}`: an object's options are {}", OPTION_KEYS.join(", ")));
                 }
             }
         }
@@ -195,7 +195,7 @@ impl ObjectDefinition {
         OPTION_KEYS.into_iter().filter(|k| now.get(*k) != before.get(*k)).collect()
     }
 
-    /// Its options as a file holds them, taken out of `fields` (a family's flat fields) into an object the `object` command
+    /// Its options as a file holds them, taken out of `fields` (an object's flat fields) into an object the `object` command
     /// takes as `options`; none, when it holds none.
     pub fn options_from_fields(fields: &mut Map<String, Value>) -> Option<Value> {
         let options: Map<String, Value> = OPTION_KEYS.iter().filter_map(|k| fields.remove(*k).map(|v| ((*k).to_string(), v))).collect();
@@ -211,16 +211,16 @@ impl ObjectDefinition {
             return Err(format!("`default_elevation` {d} is not a usable height; give mm within ±{}", crate::model::MAX_COORD));
         }
         if self.work_plane_based && self.category.hosted() {
-            return Err("a door's or a window's family stands in a wall: it can't be work plane-based (`work_plane_based`)".into());
+            return Err("a door's or a window's object stands in a wall: it can't be work plane-based (`work_plane_based`)".into());
         }
         if !self.category.is_annotation() && !self.scale_with_view {
-            return Err("`scale_with_view` is an annotation family's option; a component's millimetres are the model's".into());
+            return Err("`scale_with_view` is an annotation object's option; a component's millimetres are the model's".into());
         }
         if !self.category.is_annotation() && self.text_upright {
-            return Err("`text_upright` is an annotation family's option; a component's text turns with it".into());
+            return Err("`text_upright` is an annotation object's option; a component's text turns with it".into());
         }
         if !self.category.is_annotation() && self.text_rotates {
-            return Err("`text_rotates` is an annotation family's option; a component's text turns with it".into());
+            return Err("`text_rotates` is an annotation object's option; a component's text turns with it".into());
         }
         if let Some(o) = &self.omniclass {
             o.check()?;

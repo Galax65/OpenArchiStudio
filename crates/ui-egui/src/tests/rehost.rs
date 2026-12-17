@@ -125,7 +125,7 @@ fn pick_new_host_screenshots() {
 }
 
 #[test]
-fn pick_new_host_preview_and_click_agree_with_a_moved_family_origin() {
+fn pick_new_host_preview_and_click_agree_with_a_moved_object_origin() {
     let (mut h, id) = selected(true);
     h.state_mut()
         .exec(

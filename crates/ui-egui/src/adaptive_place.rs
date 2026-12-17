@@ -1,4 +1,4 @@
-//! An adaptive component in a plan, as Revit places and edits one: with Component and an adaptive family, each click places
+//! An adaptive component in a plan, as Revit places and edits one: with Component and an adaptive object, each click places
 //! the next adaptive point (on the level, or on another adaptive instance's point within reach) and the last places the
 //! instance (`adaptive_place`, its frames the project's); Escape forgets the points clicked. An adaptive instance selected
 //! alone has a grip on each adaptive point, which a drag moves over the plan (`adaptive_move`, one undo step).
@@ -17,13 +17,13 @@ use crate::{BimApp, Status, Tool};
 const REACH: f32 = 10.0;
 
 impl BimApp {
-    /// How many adaptive points the family the Component tool places has; none for a family that isn't adaptive.
+    /// How many adaptive points the object the Component tool places has; none for an object that isn't adaptive.
     pub(crate) fn adaptive_count(&self) -> Option<u32> {
         if !matches!(self.tool, Tool::Component) {
             return None;
         }
-        let (family, _) = self.placing()?;
-        let d = self.session.model.objects.get(&family)?.adaptive.as_ref()?;
+        let (object, _) = self.placing()?;
+        let d = self.session.model.objects.get(&object)?.adaptive.as_ref()?;
         Some(d.next_number() - 1).filter(|n| *n > 0)
     }
 
@@ -41,10 +41,10 @@ impl BimApp {
     }
 
     /// The next adaptive point at pixel `at` of plan `v` on `level`: another instance's point within reach, else where the
-    /// plan's snaps put it, at the level's height. The last of the family's points places the instance.
+    /// plan's snaps put it, at the level's height. The last of the object's points places the instance.
     pub(crate) fn adaptive_click(&mut self, m: &Model, level: Id, v: &View, at: (f32, f32)) {
         let Some(n) = self.adaptive_count() else { return };
-        let Some((family, ty)) = self.placing() else { return };
+        let Some((object, ty)) = self.placing() else { return };
         let near = Self::adaptive_snaps(m)
             .into_iter()
             .map(|p| (p, v.px(P2(p[0], p[1]))))
@@ -72,7 +72,7 @@ impl BimApp {
             .collect();
         self.run(
             "adaptive_place",
-            json!({"object": family, "variant": ty, "placements": [{"level": level, "adaptive": {"frames": frames}}]}),
+            json!({"object": object, "variant": ty, "placements": [{"level": level, "adaptive": {"frames": frames}}]}),
         );
     }
 

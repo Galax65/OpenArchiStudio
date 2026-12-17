@@ -1,6 +1,6 @@
-//! Manage > Purge Unused in a family document (egui's `purge.rs`): what nothing in the family uses (`Family::unused`), its parameters and the
-//! families nested in it, offered unticked; OK takes the ticked ones out of the draft as one `object` command (`delete_parameter` and
-//! `delete_nested`), one step of the family's history. The project's own components say which parameters hold values.
+//! Manage > Purge Unused in an object document (egui's `purge.rs`): what nothing in the object uses (`ObjectDefinition::unused`), its parameters and the
+//! objects nested in it, offered unticked; OK takes the ticked ones out of the draft as one `object` command (`delete_parameter` and
+//! `delete_nested`), one step of the object's history. The project's own components say which parameters hold values.
 
 use openarchistudio_core::model::{Element, Model};
 use rune::TextEdit;
@@ -19,21 +19,21 @@ pub struct Purge {
 }
 
 impl Purge {
-    /// Opened on the draft: `project` says which parameters a placed component of the project's family holds a value of, and which
+    /// Opened on the draft: `project` says which parameters a placed component of the project's object holds a value of, and which
     /// materials there are.
     pub fn open(doc: &ObjectDoc, project: &Model) -> Result<Purge, String> {
-        let family = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
+        let object = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let name = doc.original.clone().unwrap_or_default();
-        // Of a project's elements only a component, a door and a window name a family and hold values of its parameters; a family
+        // Of a project's elements only a component, a door and a window name an object and hold values of its parameters; an object
         // nesting this one holds a copy of its own, which this purge doesn't change.
         let held = |p: &str| {
             project.elements.values().any(|e| match e {
-                Element::Component(c) => c.family == name && c.params.contains_key(p),
-                Element::Door(o) | Element::Window(o) => o.family.as_deref() == Some(name.as_str()) && o.params.contains_key(p),
+                Element::Component(c) => c.object == name && c.params.contains_key(p),
+                Element::Door(o) | Element::Window(o) => o.object.as_deref() == Some(name.as_str()) && o.params.contains_key(p),
                 _ => false,
             })
         };
-        let unused = family.unused(&held, &|m| project.materials.contains_key(m));
+        let unused = object.unused(&held, &|m| project.materials.contains_key(m));
         Ok(Purge {
             parameters: unused.parameters.into_iter().map(|n| (n, false)).collect(),
             nested: unused.nested.into_iter().map(|n| (n, false)).collect(),

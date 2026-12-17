@@ -109,15 +109,15 @@ fn the_largest_named_and_custom_pages_render_within_the_existing_image_side_limi
 
 #[test]
 fn custom_paper_with_a_title_block_is_its_types_and_with_none_the_sheets_own() {
-    // Revit's way: the sheet's paper is its title block type's; a custom paper is a type of the title block family made for
-    // it, as small as custom paper goes. What the family draws there is the family's to fit.
+    // Revit's way: the sheet's paper is its title block type's; a custom paper is a type of the title block object made for
+    // it, as small as custom paper goes. What the object draws there is the object's to fit.
     let mut session = Session::new();
     let id = session.execute("sheet", &json!({"size": "150x100", "number": "S1"})).unwrap()["id"].as_u64().unwrap();
     assert_eq!(session.model.sheet_paper(id), Some(openarchistudio_core::geom::P2(150.0, 100.0)));
     let (_, a) = session.model.title_block_on(id).unwrap();
     let ty = a.type_name.clone();
-    let family = a.family.clone();
-    assert!(session.model.objects[&family].types.contains_key(&ty), "{ty}");
+    let object = a.object.clone();
+    assert!(session.model.objects[&object].types.contains_key(&ty), "{ty}");
     // With none, its own paper, however small custom paper goes.
     let none = session.execute("sheet", &json!({"size": "100x100", "title_block": "none"})).unwrap()["id"].as_u64().unwrap();
     assert_eq!(session.model.sheet_paper(none), Some(openarchistudio_core::geom::P2(100.0, 100.0)));

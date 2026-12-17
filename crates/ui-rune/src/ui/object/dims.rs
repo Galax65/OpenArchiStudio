@@ -1,4 +1,4 @@
-//! The family window's dimensions, drawn (slice 7): each dimension's mark over the plan or elevation (its line, ticks and witnesses, each
+//! The object window's dimensions, drawn (slice 7): each dimension's mark over the plan or elevation (its line, ticks and witnesses, each
 //! segment's length or label or EQ, and for the one selected a padlock under each segment and the EQ toggle), the padlocks of Align, the
 //! references a tool has picked, the label of the dimension selected (its Options Bar), and the two dialogs (Create Parameter and
 //! "Constraints are not satisfied"). The marks and where the padlocks stand are `object::dims`'s (`Shown`); this only draws them. A
@@ -105,7 +105,7 @@ fn aligned(
     }
     let up = -down(first, last);
     for (i, w) in pts.windows(2).enumerate() {
-        labels.push(note(format!("family-dim-{}-{i}", m.index), w[0] + (w[1] - w[0]) * 0.5 + up * 15.0, reading(m, i, units), color));
+        labels.push(note(format!("object-dim-{}-{i}", m.index), w[0] + (w[1] - w[0]) * 0.5 + up * 15.0, reading(m, i, units), color));
         if selected && let Some(at) = lock_at(m, i, screen) {
             let locked = m.locked.get(i).copied().unwrap_or(false);
             shape = padlock(shape, at, locked, if locked { rgb8(255, 170, 40) } else { muted() });
@@ -115,7 +115,7 @@ fn aligned(
         && pts.len() > 2
         && let Some(at) = equal_at(m, screen)
     {
-        shape = equal_box(shape, labels, format!("family-dim-{}-eq", m.index), at, m.equal);
+        shape = equal_box(shape, labels, format!("object-dim-{}-eq", m.index), at, m.equal);
     }
     shape
 }
@@ -155,7 +155,7 @@ fn radial(
         None => format!("{sign} {}", units.length(len)),
     };
     let at = end + v(if along.x >= 0.0 { 4.0 } else { -4.0 } + said.chars().count() as f32 * 3.2 * along.x.signum(), 0.0);
-    labels.push(note(format!("family-dim-{}-0", m.index), at, said, color));
+    labels.push(note(format!("object-dim-{}-0", m.index), at, said, color));
     if selected && let Some(at) = lock_at(m, 0, screen) {
         let locked = m.locked.first().copied().unwrap_or(false);
         shape = padlock(shape, at, locked, if locked { rgb8(255, 170, 40) } else { muted() });
@@ -190,7 +190,7 @@ fn angular(
         }
         let mid = a + sweep / 2.0;
         let dir = v(mid.cos(), mid.sin());
-        labels.push(note(format!("family-dim-{}-{i}", m.index), vertex + dir * (r + 18.0), reading(m, i, units), color));
+        labels.push(note(format!("object-dim-{}-{i}", m.index), vertex + dir * (r + 18.0), reading(m, i, units), color));
         if selected && let Some(at) = lock_at(m, i, screen) {
             let locked = m.locked.get(i).copied().unwrap_or(false);
             shape = padlock(shape, at, locked, if locked { rgb8(255, 170, 40) } else { muted() });
@@ -207,7 +207,7 @@ fn angular(
         && segs.len() > 1
         && let Some(at) = equal_at(m, screen)
     {
-        shape = equal_box(shape, labels, format!("family-dim-{}-eq", m.index), at, m.equal);
+        shape = equal_box(shape, labels, format!("object-dim-{}-eq", m.index), at, m.equal);
     }
     shape
 }
@@ -250,7 +250,7 @@ pub fn overlay(s: &App, doc: &ObjectDoc) -> Vec<El> {
     }
     // The references the tool in hand has picked, lit: the line each is drawn as, or a ring round a point.
     for r in &doc.dims.picked {
-        match pick::drawn_as(&made.family, &made.values, &made.staged, made.which, r) {
+        match pick::drawn_as(&made.object, &made.values, &made.staged, made.which, r) {
             Some((a, b)) if a == b => {
                 let c = screen(a);
                 let ring: Vec<V> = (0..16).map(|k| polar(c, 5.0, std::f32::consts::TAU * k as f32 / 16.0)).collect();
@@ -260,12 +260,12 @@ pub fn overlay(s: &App, doc: &ObjectDoc) -> Vec<El> {
             None => {}
         }
     }
-    let mut out = vec![layer("family-dimensions", shape)];
+    let mut out = vec![layer("object-dimensions", shape)];
     out.extend(labels);
     out
 }
 
-/// The Options Bar of a dimension selected: its label, which is none, a length parameter of the family's (an angle, for an angular one), or
+/// The Options Bar of a dimension selected: its label, which is none, a length parameter of the object's (an angle, for an angular one), or
 /// Create Parameter. None while no dimension that takes a label is selected. The tools (Aligned, Radial, Diameter, Angular, Align and Pivot)
 /// are the ribbon's.
 pub fn bar(doc: &ObjectDoc, th: &Theme) -> Option<El> {
@@ -277,20 +277,20 @@ pub fn bar(doc: &ObjectDoc, th: &Theme) -> Option<El> {
         return None;
     }
     let holds = if d.kind == DimKind::Angular { Kind::Angle } else { Kind::Length };
-    let mut bar = row().key("family-dimensions-bar").w_full().h(HEIGHT).px(10.0).gap(8.0).center_y().fill(th.card);
-    bar = bar.child(text(t("Label").to_string()).key("family-label-name").font(type_::LABEL).color(th.text_secondary));
-    bar = bar.child(button("family-label-none".into(), t("<None>").to_string(), d.label.is_none(), th, |s: &mut App, _: &mut Tx| {
+    let mut bar = row().key("object-dimensions-bar").w_full().h(HEIGHT).px(10.0).gap(8.0).center_y().fill(th.card);
+    bar = bar.child(text(t("Label").to_string()).key("object-label-name").font(type_::LABEL).color(th.text_secondary));
+    bar = bar.child(button("object-label-none".into(), t("<None>").to_string(), d.label.is_none(), th, |s: &mut App, _: &mut Tx| {
         s.object_set_label(None);
     }));
     for (i, p) in f.parameters.iter().filter(|p| p.kind == holds).enumerate() {
         let name = p.name.trim().to_string();
         let lit = d.label.as_deref() == Some(name.as_str());
         let picked = name.clone();
-        bar = bar.child(button(format!("family-label-{i}"), name, lit, th, move |s: &mut App, _: &mut Tx| {
+        bar = bar.child(button(format!("object-label-{i}"), name, lit, th, move |s: &mut App, _: &mut Tx| {
             s.object_set_label(Some(picked.clone()));
         }));
     }
-    Some(bar.child(button("family-label-create".into(), t("Create Parameter…").to_string(), false, th, |s: &mut App, _: &mut Tx| {
+    Some(bar.child(button("object-label-create".into(), t("Create Parameter…").to_string(), false, th, |s: &mut App, _: &mut Tx| {
         s.object_create_open();
     })))
 }
@@ -303,15 +303,15 @@ pub fn layers(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(doc) = s.objects.active_doc() else { return };
     if let Some(u) = &doc.dims.unsatisfied {
         let body = col()
-            .key("family-constraints-body")
+            .key("object-constraints-body")
             .w_full()
             .padding(16.0)
             .child(text(u.message.clone()).font(k.ty.ui).color(k.c.text_base).wrap().w_full());
-        let mut footer = row().key("family-constraints-footer").w_full().padding(16.0).gap(8.0).justify_end().child(
+        let mut footer = row().key("object-constraints-footer").w_full().padding(16.0).gap(8.0).justify_end().child(
             Button::new(t("Cancel").to_string())
                 .on_press(|s: &mut App| s.object_answer_unsatisfied(false))
                 .build(k)
-                .key("family-constraints-cancel"),
+                .key("object-constraints-cancel"),
         );
         if !u.dims.is_empty() {
             footer = footer.child(
@@ -319,10 +319,10 @@ pub fn layers(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .variant(ButtonVariant::Submit)
                     .on_press(|s: &mut App| s.object_answer_unsatisfied(true))
                     .build(k)
-                    .key("family-constraints-remove"),
+                    .key("object-constraints-remove"),
             );
         }
-        Dialog::new("family-constraints", t("Constraints are not satisfied").to_string())
+        Dialog::new("object-constraints", t("Constraints are not satisfied").to_string())
             .width(480.0)
             .fit()
             .open(true)
@@ -339,38 +339,38 @@ pub fn layers(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .on_edit(|s: &mut App| s.object_create_edit())
             .on_submit(|s: &mut App, _: &mut Tx| s.object_create_ok())
             .build(k)
-            .key("family-parameter-name");
-        let mut body = col().key("family-parameter-body").w_full().padding(16.0).gap(10.0).child(name).child(
+            .key("object-parameter-name");
+        let mut body = col().key("object-parameter-body").w_full().padding(16.0).gap(10.0).child(name).child(
             row()
-                .key("family-parameter-kind")
+                .key("object-parameter-kind")
                 .gap(8.0)
                 .child(
                     Button::new(t("Type").to_string())
                         .variant(variant(!c.instance))
                         .on_press(|s: &mut App| s.object_create_kind(false))
                         .build(k)
-                        .key("family-parameter-type"),
+                        .key("object-parameter-type"),
                 )
                 .child(
                     Button::new(t("Instance").to_string())
                         .variant(variant(c.instance))
                         .on_press(|s: &mut App| s.object_create_kind(true))
                         .build(k)
-                        .key("family-parameter-instance"),
+                        .key("object-parameter-instance"),
                 )
                 .child(
                     Button::new(t("Reporting Parameter").to_string())
                         .variant(variant(c.reporting))
                         .on_press(|s: &mut App| s.object_create_reporting())
                         .build(k)
-                        .key("family-parameter-reporting"),
+                        .key("object-parameter-reporting"),
                 ),
         );
         if let Some(why) = &c.error {
-            body = body.child(text(why.clone()).key("family-parameter-error").font(k.ty.ui).color(k.c.danger.fg).wrap().w_full());
+            body = body.child(text(why.clone()).key("object-parameter-error").font(k.ty.ui).color(k.c.danger.fg).wrap().w_full());
         }
         let footer = row()
-            .key("family-parameter-footer")
+            .key("object-parameter-footer")
             .w_full()
             .padding(16.0)
             .gap(8.0)
@@ -379,16 +379,16 @@ pub fn layers(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 Button::new(t("Cancel").to_string())
                     .on_press(|s: &mut App| s.object_create_cancel())
                     .build(k)
-                    .key("family-parameter-cancel"),
+                    .key("object-parameter-cancel"),
             )
             .child(
                 Button::new(t("OK").to_string())
                     .variant(ButtonVariant::Submit)
                     .on_press(|s: &mut App| s.object_create_ok())
                     .build(k)
-                    .key("family-parameter-ok"),
+                    .key("object-parameter-ok"),
             );
-        Dialog::new("family-parameter", t("Parameter Properties").to_string())
+        Dialog::new("object-parameter", t("Parameter Properties").to_string())
             .width(420.0)
             .fit()
             .open(true)

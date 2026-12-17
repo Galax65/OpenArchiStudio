@@ -1,6 +1,6 @@
 //! Curtain walls: a wall whose type holds a grid pattern, with panels and mullions along it.
 //!
-//! Panels and mullions are system families. Their types live in [`Types`](crate::model::Types) as any other category's do.
+//! Panels and mullions are system objects. Their types live in [`Types`](crate::model::Types) as any other category's do.
 
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +33,7 @@ pub const SQUARE_CORNER: &str = "150 x 150";
 /// How far the starter mullion stands toward the wall's exterior from its grid line, mm.
 const STARTER_OFFSET: f64 = 50.0;
 
-/// A type of the Generic Panel family: a flat panel `thickness` thick, its centre `offset` mm from the grid's plane toward the
+/// A type of the Generic Panel object: a flat panel `thickness` thick, its centre `offset` mm from the grid's plane toward the
 /// exterior.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,9 +52,9 @@ pub enum MullionProfile {
     Rectangular { width: f64, depth: f64 },
 }
 
-/// A type of a mullion family: its section, centred `offset_x` mm from its grid line along the wall's face and `offset_y` mm
+/// A type of a mullion object: its section, centred `offset_x` mm from its grid line along the wall's face and `offset_y` mm
 /// from the grid's plane toward the exterior. A corner mullion's `offset_y` is from the plane of the wall that holds it and its
-/// `offset_x` from the other's, and `rotation` turns it, degrees, from the one wall toward the other: only that family turns.
+/// `offset_x` from the other's, and `rotation` turns it, degrees, from the one wall toward the other: only that object turns.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MullionType {
@@ -560,7 +560,7 @@ pub struct Shape {
     /// A horizontal mullion mitred round a corner of two walls: its outline from above, counter-clockwise, as (along, across) from
     /// its centre; none for a box. It stands `size[1]` high.
     pub plan: Option<Quad>,
-    /// Whether its type is of the Corner Mullion family.
+    /// Whether its type is of the Corner Mullion object.
     pub corner: bool,
 }
 
@@ -568,7 +568,7 @@ pub struct Shape {
 pub type Quad = [[f64; 2]; 4];
 
 impl Shape {
-    /// The material its type names, of whichever family it's a type of.
+    /// The material its type names, of whichever object it's a type of.
     pub fn material_in<'a>(&self, m: &'a Model) -> Option<&'a str> {
         let t = &m.types;
         match self.kind {
@@ -3243,13 +3243,13 @@ fn check_panel_wall(m: &Model, id: u64, w: &Wall, taken: &mut BTreeSet<(Guid, i6
 fn check_wall(m: &Model, id: u64, w: &Wall, l: &CurtainLayout) -> Result<(), String> {
     for e in w.curtain.iter().flat_map(|c| &c.parts) {
         let Some(name) = &e.type_name else { continue };
-        let (known, family) = match e.at {
+        let (known, object) = match e.at {
             Address::Cell { .. } => (m.types.curtain_panel.contains_key(name), "curtain panel"),
             Address::Corner { .. } => (m.types.corner_mullion.contains_key(name), "corner mullion"),
             _ => (m.types.mullion.contains_key(name), "mullion"),
         };
         if !known {
-            return Err(format!("curtain wall {id}: an edited part names `{name}`, which isn't a {family} type; add it with `type`"));
+            return Err(format!("curtain wall {id}: an edited part names `{name}`, which isn't a {object} type; add it with `type`"));
         }
     }
     let grids = w.curtain.as_ref().map_or(&[][..], |c| &c.grids[..]);

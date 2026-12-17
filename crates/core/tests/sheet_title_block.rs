@@ -1,4 +1,4 @@
-//! A sheet drawn with no title block (`title_block: "none"`, or `false`) and with a title block family placed on it: inspect
+//! A sheet drawn with no title block (`title_block: "none"`, or `false`) and with a title block object placed on it: inspect
 //! the actual PDF streams. An empty sheet with none paints nothing; placed content survives taking it off and putting it back.
 use std::io::Read as _;
 
@@ -59,7 +59,7 @@ fn listed(session: &mut Session) -> Result<Value, String> {
     Ok(session.execute("elements", &json!({"category": "sheet"}))?["elements"][0]["title_block"].clone())
 }
 
-/// Sheet `id` given title block `which` (`Family: Type`, or `none`).
+/// Sheet `id` given title block `which` (`Object: Type`, or `none`).
 fn put(session: &mut Session, id: u64, which: &str) -> Result<Value, String> {
     session.execute("title_block", &json!({"sheet": id, "type": which}))
 }
@@ -85,7 +85,7 @@ fn no_title_block_means_no_pdf_painting_and_the_default_title_block_is_what_a_sh
     for decorated in [false, true] {
         let (mut default, _) = fixture(None, decorated).unwrap();
         let (default_pdf, default_stream) = printed(&mut default).unwrap();
-        // The project's first title block family, by `""` or `true`, is what a sheet has unless it says.
+        // The project's first title block object, by `""` or `true`, is what a sheet has unless it says.
         for on in [json!(""), json!(true)] {
             assert_eq!(printed(&mut fixture(Some(on), decorated).unwrap().0).unwrap().0, default_pdf, "leaving it out keeps its look");
         }
@@ -184,13 +184,13 @@ fn a_sheets_title_block_creation_and_edits_undo_and_redo_in_the_printed_output()
 }
 
 #[test]
-fn a_title_block_family_on_a_sheet_isnt_purged_and_one_on_none_is() {
+fn a_title_block_object_on_a_sheet_isnt_purged_and_one_on_none_is() {
     let mut session = Session::new();
     let a = session.execute("sheet", &json!({"number": "A1"})).unwrap()["id"].as_u64().unwrap();
-    let family = listed(&mut session).unwrap().as_str().unwrap().split(':').next().unwrap().trim().to_string();
+    let object = listed(&mut session).unwrap().as_str().unwrap().split(':').next().unwrap().trim().to_string();
     let dry = session.execute("purge", &json!({"kinds": ["object"], "dry_run": true})).unwrap();
-    assert!(!dry.to_string().contains(&family), "{dry}");
+    assert!(!dry.to_string().contains(&object), "{dry}");
     put(&mut session, a, "none").unwrap();
     session.execute("purge", &json!({"kinds": ["object"]})).unwrap();
-    assert!(!session.model.objects.contains_key(&family));
+    assert!(!session.model.objects.contains_key(&object));
 }

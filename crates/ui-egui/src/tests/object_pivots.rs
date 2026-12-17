@@ -1,7 +1,7 @@
-//! F7d: pivots in a family's views. A reference line selected in plan, Pivot and a click on where two planes cross; its
+//! F7d: pivots in an object's views. A reference line selected in plan, Pivot and a click on where two planes cross; its
 //! Swing Angle tied to a parameter with "="; the rotate grip dragged (writing the parameter, stopped at the limits); a pivoted
 //! plane's grip; and an unpivoted line's end dragged by its grip (T18).
-use super::object_views::{click_family, editor, open, view};
+use super::object_views::{click_object, editor, open, view};
 use super::*;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::object::views::Which;
@@ -18,14 +18,14 @@ fn g(s: &str) -> Guid {
 
 /// A door's swing waiting for its pivot: Hinge, a plane square to x at -450; a reference line from (-450, 0) along x, 900
 /// long; Swing Angle 0..90 (types Shut 0 and Half 45); `planes`, more planes as JSON.
-fn family(pivot: &str, planes: &str) -> String {
+fn object(pivot: &str, planes: &str) -> String {
     format!(
         r#"object {{"name": "Swing", "category": "generic", "parameters": [{{"name": "Swing Angle", "kind": "angle", "value": 0}}], "types": {{"Shut": {{"Swing Angle": 0}}, "Half": {{"Swing Angle": 45}}}}, "ref_planes": [{{"guid": "{HINGE}", "name": "Hinge", "start": [-450, -1500, 0], "end": [-450, 1500, 0], "up": [0, 0, 1]}}{planes}], "ref_lines": [{{"guid": "{LEAF}", "start": [-450, 0, 0], "end": [450, 0, 0]{pivot}}}], "forms": [{{"host": {{"line": "{LEAF}", "face": "vertical"}}, "profile": [[0, 0], [900, 0], [900, 2000], [0, 2000]], "to": 40}}]}}"#
     )
 }
 
 fn in_plan(pivot: &str, planes: &str) -> Harness<'static, BimApp> {
-    let (mut h, _) = open(&family(pivot, planes), "Swing");
+    let (mut h, _) = open(&object(pivot, planes), "Swing");
     view(&mut h, Some(Which::Plan));
     h
 }
@@ -53,13 +53,13 @@ fn round_the_hinge(h: &Harness<BimApp>, r: f64, deg: f64) -> egui::Pos2 {
 fn pivot_pins_a_selected_line_where_two_planes_cross_and_its_grip_swings_it_within_its_limits() {
     let mut h = in_plan("", "");
     // A click on the line selects it.
-    click_family(&mut h, [100.0, 0.0, 0.0]);
+    click_object(&mut h, [100.0, 0.0, 0.0]);
     assert_eq!(editor(&h).selected_line(), Some(g(LEAF)));
     assert!(h.query_all_by_label("Modify | Reference Lines").count() > 0);
     // Pivot, then a click near where Hinge crosses Center (Front/Back): pinned there, at its start.
     press(&mut h, "Pivot");
     assert!(editor(&h).views.pivoting.is_some());
-    click_family(&mut h, [-447.0, 2.0, 0.0]);
+    click_object(&mut h, [-447.0, 2.0, 0.0]);
     let p = editor(&h).draft_pivot(g(LEAF)).cloned().expect("a pivot");
     assert!(matches!(p.to, PivotPoint::Crossing(a, b) if [a, b] == [g(HINGE), g(CFB)] || [b, a] == [g(HINGE), g(CFB)]), "{:?}", p.to);
     assert_eq!(p.at, PivotAt::Start);
@@ -109,7 +109,7 @@ fn a_pivoted_planes_grip_writes_its_own_angle_and_a_lines_end_grip_moves_it() {
         r#", {{"guid": "{PANEL}", "name": "Panel", "start": [-450, -600, 0], "end": [450, -600, 0], "up": [0, 0, 1], "pivot": {{"to": {{"fixed": [-450, -600, 0]}}, "min": -90, "max": 0}}}}"#
     );
     let mut h = in_plan("", &panel);
-    click_family(&mut h, [300.0, -600.0, 0.0]);
+    click_object(&mut h, [300.0, -600.0, 0.0]);
     assert_eq!(editor(&h).selected_plane(), Some(g(PANEL)), "{}", h.state().status.text);
     // Its grip dragged to -45° (clockwise): the pivot's own angle, no parameter labelling it.
     let from = grip(&h);
@@ -120,14 +120,14 @@ fn a_pivoted_planes_grip_writes_its_own_angle_and_a_lines_end_grip_moves_it() {
     drag_screen(&mut h, from, to, PointerButton::Primary);
     assert_eq!(editor(&h).draft_pivot(g(PANEL)).unwrap().angle, -45.0, "{}", h.state().status.text);
     // The plane as the type flexes it runs at -45°, through its pivot.
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let flexed = f.flexed(&editor(&h).values()).unwrap();
     let p = flexed.planes.iter().find(|p| p.guid == g(PANEL)).unwrap();
     let d = [p.end[0] - p.start[0], p.end[1] - p.start[1]];
     assert!((d[1] / d[0] + 1.0).abs() < 1e-6 && (p.start[0] + 450.0).abs() < 1e-6, "{p:?}");
     // An unpivoted line's end grip: the line selected, its end dragged 200 north.
     key(&mut h, Key::Escape);
-    click_family(&mut h, [100.0, 0.0, 0.0]);
+    click_object(&mut h, [100.0, 0.0, 0.0]);
     assert_eq!(editor(&h).selected_line(), Some(g(LEAF)));
     let ends = editor(&h).views.grips_shown.clone();
     assert_eq!(ends.len(), 2, "its two ends");
@@ -149,7 +149,7 @@ fn object_pivots_screenshots() {
     let panel = format!(
         r#", {{"guid": "{PANEL}", "name": "Panel", "start": [-450, -900, 0], "end": [450, -900, 0], "up": [0, 0, 1], "pivot": {{"to": {{"fixed": [-450, -900, 0]}}, "angle": -30, "min": -60, "max": 0}}}}"#
     );
-    let script = family(&pivot, &panel).replace(
+    let script = object(&pivot, &panel).replace(
         r#""types": {"Shut": {"Swing Angle": 0}, "Half": {"Swing Angle": 45}}"#,
         r#""types": {"Shut": {"Swing Angle": 0}, "Half": {"Swing Angle": 45}, "Open": {"Swing Angle": 90}}"#,
     );
@@ -161,7 +161,7 @@ fn object_pivots_screenshots() {
     );
     let mut h = app(&script);
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Swing");
+    h.state_mut().edit_object("Swing");
     h.run();
     view(&mut h, Some(Which::Plan));
     let save = |h: &mut Harness<BimApp>, name: &str| {
@@ -169,16 +169,16 @@ fn object_pivots_screenshots() {
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
     };
-    h.state_mut().active_family_mut().unwrap().preview_type("Shut");
+    h.state_mut().active_object_mut().unwrap().preview_type("Shut");
     h.run();
-    click_family(&mut h, [100.0, 0.0, 0.0]);
+    click_object(&mut h, [100.0, 0.0, 0.0]);
     for (t, name) in [("Shut", "f7d-plan-0.png"), ("Half", "f7d-plan-45.png"), ("Open", "f7d-plan-90.png")] {
-        h.state_mut().active_family_mut().unwrap().preview_type(t);
+        h.state_mut().active_object_mut().unwrap().preview_type(t);
         h.run();
         save(&mut h, name);
     }
     // The grip held half way to 20°.
-    h.state_mut().active_family_mut().unwrap().preview_type("Shut");
+    h.state_mut().active_object_mut().unwrap().preview_type("Shut");
     h.run();
     let from = grip(&h);
     let to = round_the_hinge(&h, 900.0, 20.0);
@@ -195,10 +195,10 @@ fn object_pivots_screenshots() {
     h.run();
     // The pivoted plane, selected.
     key(&mut h, Key::Escape);
-    h.state_mut().active_family_mut().unwrap().preview_type("Half");
+    h.state_mut().active_object_mut().unwrap().preview_type("Half");
     h.run();
     let (c, sn) = ((-30f64).to_radians().cos(), (-30f64).to_radians().sin());
-    click_family(&mut h, [-450.0 + 700.0 * c, -900.0 + 700.0 * sn, 0.0]);
+    click_object(&mut h, [-450.0 + 700.0 * c, -900.0 + 700.0 * sn, 0.0]);
     save(&mut h, "f7d-plane.png");
     view(&mut h, None);
     save(&mut h, "f7d-3d.png");

@@ -69,7 +69,7 @@ impl NoteEdit {
         NoteEdit { id: None, view, note, chars: Vec::new(), formats: Vec::new(), caret: 0, anchor: 0, drag: false }
     }
 
-    /// Text `text` to write over, its whole selected, as Revit opens a note: no note of a project's, but what a family's text
+    /// Text `text` to write over, its whole selected, as Revit opens a note: no note of a project's, but what an object's text
     /// is written with on the Object Editor's canvas (`editor/writing.rs`).
     pub(crate) fn plain(text: &str) -> NoteEdit {
         let note = Note {
@@ -509,16 +509,16 @@ pub(crate) fn leader_type(ui: &mut Ui, kind: &mut LeaderKind) {
 }
 
 /// Text Type Properties: one text type's font, size, lettering and border, Duplicate, and OK, Cancel and Apply. OK puts
-/// the notes it opened for on the type shown. Opened from a family document (`family`), it is the same dialog on that
-/// family's own text types: what it changes is the document's draft, and OK puts the texts and labels it opened for on the
+/// the notes it opened for on the type shown. Opened from an object document (`object`), it is the same dialog on that
+/// object's own text types: what it changes is the document's draft, and OK puts the texts and labels it opened for on the
 /// type shown.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextTypeDialog {
     name: String,
     t: TextType,
     elements: Vec<Id>,
-    /// The family document it edits the text types of, and the symbols it opened for, by their place; none, the project's.
-    family: Option<(crate::editor::tabs::DocId, Vec<usize>)>,
+    /// The object document it edits the text types of, and the symbols it opened for, by their place; none, the project's.
+    object: Option<(crate::editor::tabs::DocId, Vec<usize>)>,
     naming: Naming,
     error: Option<String>,
     /// What the font list is narrowed to, typed: a system has hundreds.
@@ -528,11 +528,11 @@ pub(crate) struct TextTypeDialog {
 impl TextTypeDialog {
     pub(crate) fn new(m: &Model, name: String, elements: Vec<Id>) -> TextTypeDialog {
         let t = m.text_types.get(&name).cloned().unwrap_or_default();
-        TextTypeDialog { name, t, elements, family: None, naming: Naming::None, error: None, find: String::new() }
+        TextTypeDialog { name, t, elements, object: None, naming: Naming::None, error: None, find: String::new() }
     }
 
-    /// The dialog on a family document's own text type `name` (of `types`, its draft's), for its symbols `symbols`.
-    pub(crate) fn family(
+    /// The dialog on an object document's own text type `name` (of `types`, its draft's), for its symbols `symbols`.
+    pub(crate) fn object(
         doc: crate::editor::tabs::DocId,
         types: &std::collections::BTreeMap<String, TextType>,
         name: String,
@@ -543,17 +543,17 @@ impl TextTypeDialog {
             name,
             t,
             elements: Vec::new(),
-            family: Some((doc, symbols)),
+            object: Some((doc, symbols)),
             naming: Naming::None,
             error: None,
             find: String::new(),
         }
     }
 
-    /// The family document it edits the text types of, if it does.
+    /// The object document it edits the text types of, if it does.
     #[cfg(test)]
     pub(crate) fn object_doc(&self) -> Option<crate::editor::tabs::DocId> {
-        self.family.as_ref().map(|(doc, _)| *doc)
+        self.object.as_ref().map(|(doc, _)| *doc)
     }
 
     /// What stopped OK, Apply, Duplicate or Rename, if anything did.
@@ -576,9 +576,9 @@ impl BimApp {
     pub(crate) fn text_type_window(&mut self, ctx: &Context) {
         let Some(mut d) = self.text_type_dialog.take() else { return };
         let model = std::sync::Arc::clone(&self.session.model);
-        // A family document's own text types; it closes with the document.
-        let family = d.family.clone();
-        let names: Vec<String> = match &family {
+        // An object document's own text types; it closes with the document.
+        let object = d.object.clone();
+        let names: Vec<String> = match &object {
             Some((doc, _)) => match self.object_of(*doc) {
                 Some(ed) => ed.text_types.keys().cloned().collect(),
                 None => return,
@@ -586,7 +586,7 @@ impl BimApp {
             None => model.text_types.keys().cloned().collect(),
         };
         let fonts = text::families();
-        let locked = family.is_none() && model.standard_locked();
+        let locked = object.is_none() && model.standard_locked();
         let (mut ok, mut cancel, mut apply, mut asked) = (false, false, false, None);
         let mut duplicate = false;
         let r = Modal::new(UiId::new("text-type-properties"), t("Type Properties")).width(crate::typeprops::WIDTH).show(ctx, |ui| {
@@ -659,7 +659,7 @@ impl BimApp {
                 (ok, cancel, apply) = typeprops::foot(ui);
             });
         });
-        if let Some((doc, symbols)) = family {
+        if let Some((doc, symbols)) = object {
             if !(cancel || r.should_close()) {
                 self.object_text_type(&mut d, doc, &symbols, asked, ok, apply);
             }
@@ -726,7 +726,7 @@ impl BimApp {
 }
 
 impl BimApp {
-    /// What Text Type Properties asked of family document `doc`'s own text types: shown, duplicated or renamed (`asked`),
+    /// What Text Type Properties asked of object document `doc`'s own text types: shown, duplicated or renamed (`asked`),
     /// applied (`apply`), or applied and its `symbols` put on the type shown (`ok`). A change is the draft's, made a step
     /// of its history when the document's next frame sees it.
     fn object_text_type(

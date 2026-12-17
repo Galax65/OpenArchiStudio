@@ -1,4 +1,4 @@
-//! The close guard with no window: what asks, what each answer does, what waits for a family document, and what an update going in holds.
+//! The close guard with no window: what asks, what each answer does, what waits for an object document, and what an update going in holds.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -104,13 +104,13 @@ fn a_save_that_fails_does_not_close() {
     assert!(app.dirty());
 }
 
-/// A project with a family `Object 1` whose document, open on a type nobody saved or loaded, is behind the project's window.
-fn with_changed_family() -> (App, DocId) {
+/// A project with an object `Object 1` whose document, open on a type nobody saved or loaded, is behind the project's window.
+fn with_changed_object() -> (App, DocId) {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Furniture));
+    assert!(app.new_object(Category::Furniture));
     let made = app.objects.active.expect("the document shown");
-    assert!(app.load_family(made, true), "{:?}", app.message);
-    assert!(app.edit_family("Object 1"));
+    assert!(app.load_object(made, true), "{:?}", app.message);
+    assert!(app.edit_object("Object 1"));
     let id = app.objects.active.expect("a document");
     app.objects.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     app.show_project();
@@ -119,8 +119,8 @@ fn with_changed_family() -> (App, DocId) {
 }
 
 #[test]
-fn a_family_document_with_changes_is_asked_about_first_and_the_close_goes_on_when_it_is_answered() {
-    let (mut app, id) = with_changed_family();
+fn an_object_document_with_changes_is_asked_about_first_and_the_close_goes_on_when_it_is_answered() {
+    let (mut app, id) = with_changed_object();
     assert!(!app.close_asked(), "the document's question comes first");
     assert_eq!(app.objects.closing, Some(id));
     assert_eq!(app.objects.active, Some(id), "its window is shown, to ask in");
@@ -135,8 +135,8 @@ fn a_family_document_with_changes_is_asked_about_first_and_the_close_goes_on_whe
 }
 
 #[test]
-fn cancelling_a_family_documents_question_calls_the_close_off() {
-    let (mut app, id) = with_changed_family();
+fn cancelling_an_object_documents_question_calls_the_close_off() {
+    let (mut app, id) = with_changed_object();
     assert!(!app.close_asked());
     assert!(app.answer_close(DocChoice::Cancel));
     assert_eq!(app.guard_poll(), (true, false));
@@ -147,7 +147,7 @@ fn cancelling_a_family_documents_question_calls_the_close_off() {
 #[test]
 fn a_clean_project_with_a_clean_document_closes_at_once() {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Furniture));
+    assert!(app.new_object(Category::Furniture));
     assert!(app.close_asked(), "a blank document has nothing unsaved");
 }
 
@@ -227,12 +227,12 @@ fn save_then_open_saves_the_old_project_first() {
 }
 
 #[test]
-fn a_family_file_opens_at_once_whatever_the_project_has() {
-    let dir = Scratch::new("guard-family");
+fn an_object_file_opens_at_once_whatever_the_project_has() {
+    let dir = Scratch::new("guard-object");
     let mut app = App::sample();
     wall(&mut app);
     app.open_requested(&[dir.0.join("chair.bimf")]);
-    assert!(app.guard.asking.is_none(), "a family replaces nothing, so nothing is asked");
+    assert!(app.guard.asking.is_none(), "an object replaces nothing, so nothing is asked");
     assert!(app.message.is_some(), "the file that is not there is said");
 }
 

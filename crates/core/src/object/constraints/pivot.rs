@@ -1,4 +1,4 @@
-//! F7d: pivots. A reference line or a reference plane may be pinned to a point of the family and turn about it, its angle
+//! F7d: pivots. A reference line or a reference plane may be pinned to a point of the object and turn about it, its angle
 //! its one free rotation: a door's swing, a window's sash, anything that turns. The pivot is the element's own (a field of
 //! the line or the plane, no dimension), its swing an Angle parameter on the pivot or a number of its own, measured from the
 //! element as drawn, a reference plane or a reference line, between optional limits.
@@ -18,7 +18,7 @@ const SNAP_REACH: f64 = 5.0;
 
 /// The point a pivot pins its element to: where two reference planes cross (each holding the pivot's axis, so they cross
 /// in a line along it), a reference line's end, a point of a form's sketch (a line's end, a circle's or an arc's centre),
-/// or a fixed point (the family's axes, mm). In JSON `{"planes": [g, g]}`, `{"line": g, "point": "start" | "end"}`,
+/// or a fixed point (the object's axes, mm). In JSON `{"planes": [g, g]}`, `{"line": g, "point": "start" | "end"}`,
 /// `{"form": g, "line": g, "point": …}` or `{"fixed": [x, y, z]}`; an id reads as the one it names.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RawPoint", into = "RawPoint")]
@@ -146,7 +146,7 @@ pub struct Pivot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
     /// How far (radians) a flexed copy has turned its element from as drawn, so a copy solved again reads "as drawn" as the
-    /// family drew it. Never in a file.
+    /// object drew it. Never in a file.
     #[serde(skip)]
     pub turned: f64,
 }
@@ -515,7 +515,7 @@ impl ObjectDefinition {
             .collect()
     }
 
-    /// The swing of pivot `e` as the family stands (a flexed copy), in degrees, as near `near` as a whole turn allows.
+    /// The swing of pivot `e` as the object stands (a flexed copy), in degrees, as near `near` as a whole turn allows.
     fn swing_now(&self, e: Pivoted, near: f64) -> Result<f64, String> {
         let piv = self.pivot_at(e).ok_or("it has no pivot")?;
         let r = self.rotation(e)?;
@@ -537,7 +537,7 @@ impl ObjectDefinition {
         Ok(s + ((near - s) / 360.0).round() * 360.0)
     }
 
-    /// The rotate grip of the line or plane `g` dragged to `toward` (the family's axes), for `values`: the swing it comes to
+    /// The rotate grip of the line or plane `g` dragged to `toward` (the object's axes), for `values`: the swing it comes to
     /// (snapped as [`Pivot::snap`] when `snap`, within its limits) and the edits that make it, the pivot's parameter or, where
     /// none labels it, the pivot's own angle. A parameter a formula works out refuses.
     pub fn drag_pivot(&self, values: &BTreeMap<String, Val>, g: Guid, toward: P3, snap: bool) -> Result<(f64, Vec<Edit>), Unsat> {
@@ -561,7 +561,7 @@ impl ObjectDefinition {
                     && let Some(f) = p.formula.as_deref()
                 {
                     return Err(Unsat {
-                        message: format!("`{name}` is worked out by its formula `{f}`: change it in Family Types"),
+                        message: format!("`{name}` is worked out by its formula `{f}`: change it in Object Types"),
                         dims: Vec::new(),
                         over: true,
                     });
@@ -581,7 +581,7 @@ impl ObjectDefinition {
         }
     }
 
-    /// Reference line `g`'s start or end (`spot`) moved by `by` (the family's axes), as its grip drags it (T18): the edits that
+    /// Reference line `g`'s start or end (`spot`) moved by `by` (the object's axes), as its grip drags it (T18): the edits that
     /// put it there, on what it is drawn on, with the lines drawn on it carried along.
     pub fn drag_line_end(&self, values: &BTreeMap<String, Val>, g: Guid, spot: Spot, by: P3) -> Result<Vec<Edit>, String> {
         let i = self.lines.iter().position(|l| l.guid == g).ok_or_else(|| format!("line {g} isn't one of its lines"))?;
@@ -682,7 +682,7 @@ pub fn pivot_targets(
             if parallel(fa.z, fb.z) {
                 continue;
             }
-            // Where they cross: on both, in the view's plane through the family's origin.
+            // Where they cross: on both, in the view's plane through the object's origin.
             let (na, nb) = (fa.z, fb.z);
             let (ca, cb) = (dot(na, fa.origin), dot(nb, fb.origin));
             let d = cross(na, nb);
@@ -744,23 +744,23 @@ fn wrapped(mut v: Ad) -> Ad {
 }
 
 impl Problem<'_> {
-    /// The place of plane `g` in its family's planes, where a pivot turns it in this solve.
+    /// The place of plane `g` in its object's planes, where a pivot turns it in this solve.
     pub(super) fn turning_plane(&self, g: Guid) -> Option<usize> {
-        let i = self.family.planes.iter().position(|p| p.guid == g)?;
+        let i = self.object.planes.iter().position(|p| p.guid == g)?;
         self.unknown(Unknown::PlaneTurn(i)).map(|_| i)
     }
 
     /// The axes of plane `i`, which its pivot turns, where the solve has got to: the drawn ones turned about its axis
     /// through the point it holds, and carried across the axis onto the pivot point.
     pub(super) fn plane_frame_ad(&self, i: usize, depth: usize) -> Result<AdFrame, String> {
-        let who = || self.family.pivoted_said(Pivoted::Plane(i));
+        let who = || self.object.pivoted_said(Pivoted::Plane(i));
         if depth == 0 {
             return Err(format!("{}: its pivot reads pivots too deep to follow", who()));
         }
-        let p = self.family.planes.get(i).ok_or("no such plane")?;
+        let p = self.object.planes.get(i).ok_or("no such plane")?;
         let piv = p.pivot.as_ref().ok_or_else(|| format!("{}: it has no pivot", who()))?;
         let fr = p.frame();
-        let r = self.family.rotation(Pivoted::Plane(i))?;
+        let r = self.object.rotation(Pivoted::Plane(i))?;
         let at0 = r.frame.origin;
         let axis = r.frame.z;
         let point = self.pivot_point(&piv.to, &frame_ad(&r.frame), depth - 1)?;
@@ -834,7 +834,7 @@ impl Problem<'_> {
     /// Each pivot's rows, where the solve has got to: a line's point on its pivot point (two hard rows), and every pivot's
     /// swing, hard for a parameter and into `soft` for its own angle. A value past its limits can't be solved for.
     pub(super) fn pivot_rows(&self, values: &BTreeMap<String, Val>, rows: &mut Vec<Row>, soft: &mut Vec<Row>) -> Result<(), Unsat> {
-        let f = self.family;
+        let f = self.object;
         for (e, piv) in f.pivots() {
             let who = format!("{}'s pivot", f.pivoted_said(e));
             let at = |x: String| Unsat::from(format!("{who}: {x}"));
@@ -899,7 +899,7 @@ impl Problem<'_> {
         Ok(())
     }
 
-    /// A point of reference `r` in the family's axes where the solve has got to: what an aligned dimension to a turning
+    /// A point of reference `r` in the object's axes where the solve has got to: what an aligned dimension to a turning
     /// plane measures the distance of (a plane's origin, an extrusion end's on its host's normal, a sketch line's start, a
     /// point, a reference line's face's origin or end).
     fn point_of<'a>(
@@ -914,7 +914,7 @@ impl Problem<'_> {
         Ok(match *r {
             DimRef::Plane(g) => self.host_ad(&PlaneRef::Plane(g), DEPTH)?.origin,
             DimRef::Form(g, end) => {
-                let (i, form) = end_form(self.family, g)?;
+                let (i, form) = end_form(self.object, g)?;
                 let value = match self.unknown(Unknown::End(i, end)) {
                     Some(u) => self.var(u),
                     None => Ad::k(number(end_expr(form, end), values, read)?),

@@ -1,4 +1,4 @@
-//! Title blocks of the project's own, as Revit's title block families with their labels: lines, solid fills and lettering in
+//! Title blocks of the project's own, as Revit's title block objects with their labels: lines, solid fills and lettering in
 //! paper millimetres, drawn in a sheet's bottom right corner inside its border in place of the built-in title box. Lettering
 //! may hold fields, `{KEY}`, which a sheet fills in when it's drawn: a field of the project's (`scope: project`, one value for
 //! every sheet, `Model::title_values`), a field of each sheet's (`scope: sheet`, `Sheet::fields`), or one of the automatic
@@ -206,7 +206,7 @@ pub struct TitleBlock {
     /// Opposite corners in millimetres from the bottom left of the paper, for automatic placement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawing_area: Option<[P2; 2]>,
-    /// The family's linework supplies the outer frame. Standard fold marks remain independent.
+    /// The object's linework supplies the outer frame. Standard fold marks remain independent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub template_border: bool,
     /// The papers it is for (`A3`, `ANSI D`): a sheet that names no title block is drawn with the first of the project's, by

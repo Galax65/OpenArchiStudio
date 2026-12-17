@@ -1,14 +1,14 @@
-//! Slice 9, adaptive families (egui's `adaptive_view.rs`, the modelling edits of `adaptive_editor.rs` and the Test Placement panel of
-//! `editor/document.rs`): an adaptive family's document shows a modelling view in place of {3D}, where Point Element and Line draw on a
+//! Slice 9, adaptive objects (egui's `adaptive_view.rs`, the modelling edits of `adaptive_editor.rs` and the Test Placement panel of
+//! `editor/document.rs`): an adaptive object's document shows a modelling view in place of {3D}, where Point Element and Line draw on a
 //! work plane, Make Adaptive numbers the points selected, Create Form makes a solid or a void of the lines selected, a point is dragged
-//! over its plane or along a gizmo arrow, and Move, Copy and Rotate take the selection from two clicks. Every edit is one `family
+//! over its plane or along a gizmo arrow, and Move, Copy and Rotate take the selection from two clicks. Every edit is one `object
 //! {adaptive}` command on the draft's own session, so the document's Undo and Redo take it back; a drag previews on a working copy of the
 //! definition and commits once, on release. The pure part is here and needs no window: `modeller.rs` (the tool, the selection and what a
 //! press, a drag and a click do), `edits.rs` (what each edit does to a `Definition`), `geometry.rs` (what the view frames) and `doc.rs`
 //! (what a `ObjectDoc` reads of its adaptive side and the one command that changes it). The handlers are `app/object/adaptive.rs`, the
 //! canvas and the bars `ui/object/adaptive.rs`.
 //!
-//! The Properties rows of a point (Revit's Constraints, Adaptive Component and Graphics groups, the "=" Associate Family Parameter) are
+//! The Properties rows of a point (Revit's Constraints, Adaptive Component and Graphics groups, the "=" Associate Object Parameter) are
 //! slice 4's: they read `doc.adaptive.modeller.selection` and change the definition through `ObjectDoc::set_adaptive`.
 
 use std::collections::BTreeMap;
@@ -31,7 +31,7 @@ pub use geometry::{ARROW, PLANE_REACH, extent, fit, room};
 pub use modeller::{Drag, Draw, Ended, Modeller, arrow_at, screen_of, shown_at};
 
 /// What an edit of the modelling view reads: the definition as it stands (a drag's working copy, else the draft's), the values of the type
-/// previewed and the family's reference planes and lines, all owned so a handler holds them while it changes the document.
+/// previewed and the object's reference planes and lines, all owned so a handler holds them while it changes the document.
 #[derive(Clone)]
 pub struct Basis {
     pub d: Definition,
@@ -41,7 +41,7 @@ pub struct Basis {
 }
 
 impl Basis {
-    /// The family's planes and lines, as a work plane's frame is worked out from.
+    /// The object's planes and lines, as a work plane's frame is worked out from.
     pub fn planes(&self) -> Planes<'_> {
         Planes { planes: &self.planes, lines: &self.lines }
     }
@@ -66,7 +66,7 @@ pub struct Seen {
 pub struct Adaptive {
     /// The modelling view: its camera, tool, selection and the press now held.
     pub modeller: Modeller,
-    /// The instance the document was opened on (Edit Family on a selected instance), which Replay Instance reads.
+    /// The instance the document was opened on (Edit Object on a selected instance), which Replay Instance reads.
     pub source: Option<Id>,
     /// The instance whose placement the test placement is now (Replay Instance), which Apply to Instance gives it back to.
     pub replay: Option<Id>,
@@ -109,7 +109,7 @@ impl Adaptive {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    /// Zoom to Fit: the camera frames the family again when the view is next made.
+    /// Zoom to Fit: the camera frames the object again when the view is next made.
     pub fn reframe(&mut self) {
         self.modeller.reframe();
     }

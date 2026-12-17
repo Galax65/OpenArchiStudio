@@ -6,9 +6,9 @@
 use crate::ifc_geometry_tests::{G, mesh, volume};
 use crate::model::{Element, Model};
 
-/// The materials of the forms of family `family`, in order, each with its colour and how see-through.
-fn looks(m: &Model, family: &str) -> Vec<(String, [u8; 3], u8)> {
-    let f = m.objects.get(family).unwrap_or_else(|| panic!("no family {family}"));
+/// The materials of the forms of object `object`, in order, each with its colour and how see-through.
+fn looks(m: &Model, object: &str) -> Vec<(String, [u8; 3], u8)> {
+    let f = m.objects.get(object).unwrap_or_else(|| panic!("no object {object}"));
     let mut out: Vec<(String, [u8; 3], u8)> = f
         .forms
         .iter()
@@ -111,5 +111,5 @@ fn a_colour_map_past_its_colours_or_faces_leaves_those_faces_as_the_element_is()
     assert_eq!(forms.iter().map(|f| f.mesh.len()).sum::<usize>(), 12);
     let green = forms.iter().find(|f| f.material == "Colour 00FF00").map(|f| f.mesh.len());
     assert_eq!(green, Some(9));
-    assert!(m.elements.values().any(|e| matches!(e, Element::Component(c) if c.family == "Odd")));
+    assert!(m.elements.values().any(|e| matches!(e, Element::Component(c) if c.object == "Odd")));
 }

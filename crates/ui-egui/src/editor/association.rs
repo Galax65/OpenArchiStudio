@@ -1,4 +1,4 @@
-//! Revit's "=" on the rows of a family's own forms and symbols (its numbers, Yes/No and materials): Associate Family Parameter,
+//! Revit's "=" on the rows of an object's own forms and symbols (its numbers, Yes/No and materials): Associate Object Parameter,
 //! the dialog an adaptive element's rows open too (`adaptive_editor::associate`), through `adaptive_editor::Tied`. A row tied to
 //! a parameter holds its name, shows what it comes to for the type previewed, greyed, and takes no typing; untied with <None>,
 //! it keeps what it came to.
@@ -23,7 +23,7 @@ fn worked_out(text: &str, kind: Holds, values: &BTreeMap<String, Val>) -> String
 pub(super) struct Controls {
     params: Vec<(String, Holds)>,
     values: BTreeMap<String, Val>,
-    /// Associate Family Parameter, when an "=" was pressed.
+    /// Associate Object Parameter, when an "=" was pressed.
     pub(super) request: Option<Associating>,
 }
 
@@ -59,7 +59,7 @@ impl Controls {
     }
 }
 
-/// Associate Family Parameter's rows of a family's own forms and symbols, each by its place among them.
+/// Associate Object Parameter's rows of an object's own forms and symbols, each by its place among them.
 pub(super) struct Rows<'a> {
     pub(super) forms: &'a mut [FormText],
     pub(super) symbols: &'a mut [SymbolText],

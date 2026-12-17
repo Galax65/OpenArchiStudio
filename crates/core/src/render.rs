@@ -1341,7 +1341,7 @@ fn plan_filter<'a>(
                 // Its plan symbols are annotation of its level, whatever height its forms reach.
                 bottom < r.cut && top > r.depth
                     || over_cut(m, e, r, bottom)
-                    || c.level == level && m.objects.get(&c.family).is_some_and(|f| !f.symbols.is_empty())
+                    || c.level == level && m.objects.get(&c.object).is_some_and(|f| !f.symbols.is_empty())
             }
             Element::Room(x) => x.level == level,
             Element::RoomSeparator(x) => x.level == level,
@@ -1555,10 +1555,10 @@ fn style_of(m: &Model, owner: Option<Id>, sub: Option<&'static str>) -> ObjectSt
 /// Whether what `owner` is draws in the annotation's pens: a dimension, a tag, text, a spot elevation, a grid, a level, a
 /// room's tag, the mark of a section or an elevation. The rest is the model's.
 fn annotates(m: &Model, owner: Option<Id>) -> bool {
-    // An annotation family that doesn't grow with the view is drawn in the model's line weights, as its size is the
+    // An annotation object that doesn't grow with the view is drawn in the model's line weights, as its size is the
     // model's too; on a sheet every symbol is annotation, which the sheet's own draw says.
     if let Some(Element::Annotation(a)) = owner.and_then(|id| m.elements.get(id)) {
-        return m.objects.get(&a.family).is_none_or(|f| f.scale_with_view);
+        return m.objects.get(&a.object).is_none_or(|f| f.scale_with_view);
     }
     matches!(
         owner.and_then(|id| m.elements.get(id)),
@@ -2009,7 +2009,7 @@ fn plan_shows_among(m: &Model, key: Guid, among: bool) -> Vec<P2> {
         if let Element::Door(o) = e
             && let (Some(t), Some(w)) = (m.opening_type(e), m.wall(o.host))
             && t.operation.is_some_and(crate::model::Operation::industrial)
-            && o.family.is_none()
+            && o.object.is_none()
             && m.spans(w, r.cut)
             && m.own_base(w) + o.sill <= r.cut
             && r.cut < m.own_base(w) + o.sill + t.height
@@ -2897,15 +2897,15 @@ fn level_names(m: &Model, id: impl Key) -> f32 {
         .iter()
         .map(|(_, l)| {
             let t = m.level_type(l);
-            if t.symbol == crate::elevation_types::LevelSymbol::AnnotationFamily
-                && t.heading.family.is_some()
-                && let Some(family) = m.heading_family(&t.heading)
+            if t.symbol == crate::elevation_types::LevelSymbol::AnnotationObject
+                && t.heading.object.is_some()
+                && let Some(object) = m.heading_object(&t.heading)
                 && let Ok(values) = m.heading_values(&t.heading, &level_values(m, l, scale), &m.level_heading_text(l))
-                && let Ok(Some([lo, hi])) = crate::object::annotation::bounds(family, &values)
+                && let Ok(Some([lo, hi])) = crate::object::annotation::bounds(object, &values)
             {
                 let width = (hi.0 - lo.0) as f32;
-                let width = if family.scale_with_view { width } else { width / scale as f32 };
-                let offset = t.heading.family.as_ref().map_or(0.0, |f| f.offset[0].abs()) as f32;
+                let width = if object.scale_with_view { width } else { width / scale as f32 };
+                let offset = t.heading.object.as_ref().map_or(0.0, |f| f.offset[0].abs()) as f32;
                 return width * sheet::DENSITY as f32 + offset;
             }
             let tt = crate::elevation_types::ElevationLettering::lettering(&t);
@@ -2914,7 +2914,7 @@ fn level_names(m: &Model, id: impl Key) -> f32 {
                 label_width(&layout, text, sheet::DENSITY as f32)
             };
             let marker =
-                if matches!(t.symbol, crate::elevation_types::LevelSymbol::None | crate::elevation_types::LevelSymbol::AnnotationFamily) {
+                if matches!(t.symbol, crate::elevation_types::LevelSymbol::None | crate::elevation_types::LevelSymbol::AnnotationObject) {
                     0.0
                 } else {
                     t.symbol_size as f32
@@ -3425,7 +3425,7 @@ fn section_base_cancellable(
         .map(|(s, _)| s)
         .collect();
     let near: Vec<&view3d::Solid> = near.into_iter().filter(|s| !hides_layers_of(m, &look, s.owner())).chain(split.iter()).collect();
-    // A family's form whose Visibility Settings keep it out of this view's cut isn't cut (F8).
+    // An object's form whose Visibility Settings keep it out of this view's cut isn't cut (F8).
     for s in near
         .iter()
         .filter(|s| cut_at_line && !matches!(m.elements.get(s.owner()), Some(Element::Mass(_))) && look.forms_show(s.vis(), true))
@@ -3452,7 +3452,7 @@ fn section_base_cancellable(
     // boxes the line's plane crosses.
     let mut lazy = crate::component_geometry::Components::new(m);
     let cut_component = |e: &Element| match e {
-        Element::Component(c) => m.objects.get(&c.family).is_some_and(crate::object::ObjectDefinition::cuts_in_views),
+        Element::Component(c) => m.objects.get(&c.object).is_some_and(crate::object::ObjectDefinition::cuts_in_views),
         _ => false,
     };
     for (at, (id, _)) in work.placed.iter().enumerate() {
@@ -3863,10 +3863,10 @@ fn section_base_cancellable(
         let dash = d.note_dash(&[12.0, 4.0]);
         d.stroke(vec![a, b], Pen::PROJECTION, INK, dash, false);
         let t = m.level_type(l);
-        if t.symbol == crate::elevation_types::LevelSymbol::AnnotationFamily && t.heading.family.is_some() {
+        if t.symbol == crate::elevation_types::LevelSymbol::AnnotationObject && t.heading.object.is_some() {
             let view = Some(m.guid(id));
             let owner = level_values(m, l, scale_of(m, id));
-            if heading_family(&mut d, m, &t.heading, &owner, &m.level_heading_text(l), P2(to, l.elevation), 0.0, view, false) {
+            if heading_object(&mut d, m, &t.heading, &owner, &m.level_heading_text(l), P2(to, l.elevation), 0.0, view, false) {
                 continue;
             }
         }
@@ -4000,7 +4000,7 @@ fn plane_name(d: &mut Drawing, a: P2, b: P2, name: &str, lettered: &mut Lettered
     plane_name_px(d, [(pa, pb), (pb, pa)], name, lettered);
 }
 
-/// A family's reference lines over a drawing of one of its views (F4), each from one end to the other in the view's
+/// An object's reference lines over a drawing of one of its views (F4), each from one end to the other in the view's
 /// millimetres: solid, in the reference planes' green and the thinnest pen, thinner than a plane's dashed trace, as Revit
 /// draws them. One seen end on (shorter than a pixel) has nothing to draw. They are owned by nothing: not picked.
 pub(crate) fn reference_lines(d: &mut Drawing, lines: &[(P2, P2)]) {
@@ -4366,7 +4366,7 @@ fn near_only<'a>(m: &Model, elements: Vec<(Id, &'a Element)>, near: Option<[f64;
     let mut types: Vec<(&str, &str)> = elements
         .iter()
         .filter_map(|(_, e)| match e {
-            Element::Component(c) if c.params.is_empty() && c.adaptive.is_none() => Some((c.family.as_str(), c.type_name.as_str())),
+            Element::Component(c) if c.params.is_empty() && c.adaptive.is_none() => Some((c.object.as_str(), c.type_name.as_str())),
             _ => None,
         })
         .collect();
@@ -4374,17 +4374,17 @@ fn near_only<'a>(m: &Model, elements: Vec<(Id, &'a Element)>, near: Option<[f64;
     types.dedup();
     let local: std::collections::HashMap<(&str, &str), Option<[crate::view3d::P3; 2]>> = types
         .into_par_iter()
-        .map(|(family, type_name)| {
-            let found = m.objects.get(family).filter(|f| f.adaptive.is_none()).and_then(|f| {
+        .map(|(object, type_name)| {
+            let found = m.objects.get(object).filter(|f| f.adaptive.is_none()).and_then(|f| {
                 let values = f.values(type_name, &std::collections::BTreeMap::new()).ok()?;
                 f.conservative_bounds(&values)
             });
-            ((family, type_name), found)
+            ((object, type_name), found)
         })
         .collect();
     let of = |id: Id, e: &Element| match e {
         Element::Component(c) if c.params.is_empty() && c.adaptive.is_none() => {
-            match local.get(&(c.family.as_str(), c.type_name.as_str())).copied().flatten().map(|b| crate::bounds::place_component(m, c, b))
+            match local.get(&(c.object.as_str(), c.type_name.as_str())).copied().flatten().map(|b| crate::bounds::place_component(m, c, b))
             {
                 Some(crate::bounds::Bounds::Box([lo, hi])) => {
                     Some([lo[0], lo[1], hi[0], hi[1]]).filter(|b| b.iter().all(|v| v.is_finite()))
@@ -6020,7 +6020,7 @@ fn toposolid_seen(m: &Model, t: &crate::model::Toposolid, r: &PlanRange) -> Opti
     }
 }
 
-/// A family's plan marks, in the model's axes, each in its symbol's colour (none, ink): its fills first, under the
+/// An object's plan marks, in the model's axes, each in its symbol's colour (none, ink): its fills first, under the
 /// rest, as a drafting filled region's patterns are drawn (`fill_pattern`); then its lines and lettering in the category's pen,
 /// its dots solid. A view's override of the element or its subcategory that sets a colour recolours them all
 /// ([`crate::graphics::Look::dress`]), a symbol's colour included, and halftone fades them.
@@ -6056,7 +6056,7 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, Option<[u8; 
     }
 }
 
-/// A component family's fill symbol: its rings nested as a drafting filled region's sketch is (`object::fill_profile`), each
+/// A component object's fill symbol: its rings nested as a drafting filled region's sketch is (`object::fill_profile`), each
 /// outline less its holes filled with fill pattern `pattern` of the project (none, or one it doesn't have, solid) in `color`,
 /// the pattern from `placed`'s origin along its x. A fill takes the view's fill colour override, a pattern's lines its line
 /// colour, as a symbol's lines do; rings that don't solve draw nothing.
@@ -6066,7 +6066,7 @@ fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str
     let p = match pattern {
         None => &solid,
         Some(name) => m.fill_patterns.get(name).unwrap_or_else(|| {
-            let note = format!("a family's fill names fill pattern `{name}`, which the project doesn't have, so it is filled solid");
+            let note = format!("an object's fill names fill pattern `{name}`, which the project doesn't have, so it is filled solid");
             if d.notes.len() < 32 && !d.notes.contains(&note) {
                 d.notes.push(note);
             }
@@ -7077,7 +7077,7 @@ fn outline_gaps(m: &Model, elements: &[(Id, &Element)], look: &Look, cut: f64, p
                 let Some(host) = m.elements.id(o.host).filter(|id| look.no_fill(*id, true)) else { continue };
                 let Some(w) = m.wall(o.host).filter(|w| m.spans(w, cut)) else { continue };
                 let Some(h) = m.opening_hole(e, cut) else { continue };
-                let voids = if o.family.is_some() { m.opening_voids(e) } else { Vec::new() };
+                let voids = if o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
                 if voids.is_empty() {
                     let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(cut)), past);
                     gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
@@ -7122,9 +7122,9 @@ fn opening(
     if !shown {
         d.own(None);
     }
-    // Of a family whose voids cut the wall: where the cut plane passes through them, inside the wall's faces (a void deeper
+    // Of an object whose voids cut the wall: where the cut plane passes through them, inside the wall's faces (a void deeper
     // than the wall clears no more than the wall), its edges across the wall the jambs.
-    let voids = if o.family.is_some() { m.opening_voids(e) } else { Vec::new() };
+    let voids = if o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
     if voids.is_empty() {
         if paint_gap {
             d.fill(&[opening_gap(&axis, (s0, s1), (ext, int), past)], PAPER);
@@ -7139,9 +7139,9 @@ fn opening(
     if !shown {
         return;
     }
-    // Of a family: the forms the cut plane passes through, outlined, and the lines of its symbols (a door's swing). A form
+    // Of an object: the forms the cut plane passes through, outlined, and the lines of its symbols (a door's swing). A form
     // with Visibility Settings is drawn where they say (F8); one without, as before, at Medium and Fine.
-    if o.family.is_some() {
+    if o.object.is_some() {
         let detail = d.detail;
         let drawn = |p: &crate::object::Piece| match p.vis {
             Some(v) => v.in_plan(detail, true),
@@ -7251,7 +7251,7 @@ fn opening(
         let out = axis.tangent(hinge).perp() * if o.flip_facing { -1.0 } else { 1.0 };
         let shut = axis.at(free, side);
         let open = pivot + out * pivot.dist(shut);
-        // The leaf open and what it sweeps: Doors > Opening, as a family door's swing.
+        // The leaf open and what it sweeps: Doors > Opening, as an object door's swing.
         if !hides("dooropening") {
             d.sub(Some("dooropening"));
             d.line(&[pivot, open], BY_CATEGORY, INK, false);
@@ -8555,13 +8555,13 @@ impl AnnotationPlace {
     }
 }
 
-/// An annotation family's instance: its fills, lines, arcs, dots and labels, laid out in the family's millimetres. On a
+/// An annotation object's instance: its fills, lines, arcs, dots and labels, laid out in the object's millimetres. On a
 /// sheet one of them is a paper millimetre; in a view it is `scale_with_view`: a paper millimetre, grown by the view's
 /// scale, or a model millimetre as it is.
 pub(crate) fn annotation_symbol(d: &mut Drawing, m: &Model, a: &Annotation, sheet: bool) {
-    let Some(f) = m.objects.get(&a.family) else { return };
+    let Some(f) = m.objects.get(&a.object) else { return };
     // A title block is drawn so too where something stands one in (the Object Editor's canvas); a project's check lets
-    // only an annotation family be placed as a symbol.
+    // only an annotation object be placed as a symbol.
     if !f.is_paper() {
         return;
     }
@@ -8570,37 +8570,37 @@ pub(crate) fn annotation_symbol(d: &mut Drawing, m: &Model, a: &Annotation, shee
     let values = match values {
         Ok(v) => v,
         Err(e) => {
-            note_once(d, format!("annotation {}: {e}", a.family));
+            note_once(d, format!("annotation {}: {e}", a.object));
             return;
         }
     };
     let k = if sheet || !f.scale_with_view { 1.0 } else { scale_of(m, a.view) };
-    annotation_marks(d, m, &a.family, f, &values, a.at, a.angle, a.mirrored, k);
+    annotation_marks(d, m, &a.object, f, &values, a.at, a.angle, a.mirrored, k);
 }
 
-/// The paper marks of `family` at `at`, turned by `angle` degrees, in `k` model millimetres a family
-/// millimetre: what a placed annotation and a heading's family both draw. `name` is the family's
+/// The paper marks of `object` at `at`, turned by `angle` degrees, in `k` model millimetres an object
+/// millimetre: what a placed annotation and a heading's object both draw. `name` is the object's
 /// name in the project, for messages.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn annotation_marks(
     d: &mut Drawing,
     m: &Model,
     name: &str,
-    family: &crate::object::ObjectDefinition,
+    object: &crate::object::ObjectDefinition,
     values: &BTreeMap<String, crate::object::Val>,
     at: P2,
     angle: f64,
     mirrored: bool,
     k: f64,
 ) {
-    let text_angle = if family.text_upright {
+    let text_angle = if object.text_upright {
         0.0
-    } else if family.text_rotates {
+    } else if object.text_rotates {
         upright(angle)
     } else {
         angle
     };
-    let marks = match crate::object::annotation::marks_indexed(family, values) {
+    let marks = match crate::object::annotation::marks_indexed(object, values) {
         Ok(v) => v,
         Err(e) => {
             note_once(d, format!("annotation {name}: {e}"));
@@ -8608,7 +8608,7 @@ pub(crate) fn annotation_marks(
         }
     };
     // The colour symbol `i` gives itself, which it draws in instead of its line style's, filled region type's or text type's.
-    let own = |i: usize| family.symbols.get(i).and_then(|y| y.color);
+    let own = |i: usize| object.symbols.get(i).and_then(|y| y.color);
     let place = AnnotationPlace { at, angle, mirrored, k };
     let px_per_unit = k * d.view.scale;
     // Fills first, so a mask hides the model under the rest of the symbol.
@@ -8690,7 +8690,7 @@ pub(crate) fn annotation_marks(
             } => {
                 let anchor = place.text(*label_at);
                 let turned = text_angle + own_angle;
-                let typed = text_type.as_deref().and_then(|n| family.text_type(m, n));
+                let typed = text_type.as_deref().and_then(|n| object.text_type(m, n));
                 let color = own(*i).or(typed.map(|t| t.color)).map_or(INK, |[r, g, b]| Rgb(r, g, b));
                 match typed {
                     Some(t) => {
@@ -8750,19 +8750,19 @@ fn typed_label(
     (layout, along, down)
 }
 
-/// The four corners of what label `mark` of annotation family `family` takes, standing at the family's origin unturned, in
+/// The four corners of what label `mark` of annotation object `object` takes, standing at the object's origin unturned, in
 /// its millimetres (y up): the frame of its lettering in its text type, turned with it, or the box of its strokes in the
-/// family's own lettering. What the Object Editor picks a text by and boxes it in. None for a mark that isn't a label.
+/// object's own lettering. What the Object Editor picks a text by and boxes it in. None for a mark that isn't a label.
 pub fn annotation_label_corners(
     m: &Model,
-    family: &crate::object::ObjectDefinition,
+    object: &crate::object::ObjectDefinition,
     mark: &crate::object::annotation::PaperMark,
 ) -> Option<[P2; 4]> {
     let crate::object::annotation::PaperMark::Label { at, height, text, align, text_type, angle, .. } = mark else {
         return None;
     };
     let turn = *angle;
-    match annotation_label_layout(m, family, mark) {
+    match annotation_label_layout(m, object, mark) {
         Some((layout, frame)) => {
             let [l, top, r, b] = layout.frame(0.0);
             Some([(l, top), (r, top), (r, b), (l, b)].map(|q| {
@@ -8770,7 +8770,7 @@ pub fn annotation_label_corners(
                 P2(f64::from(x), -f64::from(y))
             }))
         }
-        None if text_type.as_deref().and_then(|n| family.text_type(m, n)).is_some() => None,
+        None if text_type.as_deref().and_then(|n| object.text_type(m, n)).is_some() => None,
         None => {
             let pts: Vec<P2> = crate::object::lettering(text, *at, *height, *align).into_iter().flatten().collect();
             let lo = pts.iter().fold(P2(f64::INFINITY, f64::INFINITY), |a, p| P2(a.0.min(p.0), a.1.min(p.1)));
@@ -8788,46 +8788,46 @@ pub fn annotation_label_corners(
     }
 }
 
-/// Label `mark` of annotation family `family` as its text type lays it out, standing at the family's origin unturned: its
-/// layout, and the frame that puts the layout's millimetres (x right, y down from its top left) in the family's with their y
-/// turned over (the frame's `(x, y)` is the family's `P2(x, -y)`). None for a mark that isn't a label in a text type. What the
+/// Label `mark` of annotation object `object` as its text type lays it out, standing at the object's origin unturned: its
+/// layout, and the frame that puts the layout's millimetres (x right, y down from its top left) in the object's with their y
+/// turned over (the frame's `(x, y)` is the object's `P2(x, -y)`). None for a mark that isn't a label in a text type. What the
 /// Object Editor writes a text by on the canvas: its caret and its selection on its letters.
 pub fn annotation_label_layout(
     m: &Model,
-    family: &crate::object::ObjectDefinition,
+    object: &crate::object::ObjectDefinition,
     mark: &crate::object::annotation::PaperMark,
 ) -> Option<(crate::text::Layout, NoteFrame)> {
     let crate::object::annotation::PaperMark::Label { at, text, align, text_type, valign, wrap, angle, .. } = mark else {
         return None;
     };
-    let t = text_type.as_deref().and_then(|n| family.text_type(m, n))?;
+    let t = text_type.as_deref().and_then(|n| object.text_type(m, n))?;
     let (layout, along, down) = typed_label(t, text, *wrap, *align, *valign);
     let point = NoteFrame { at: (at.0 as f32, -at.1 as f32), k: 1.0, angle: -(angle.to_radians() as f32) };
     Some((layout, NoteFrame { at: point.px((-along, -down)), ..point }))
 }
 
-/// Symbols `only` of annotation family `family` (by their places in it) drawn with `values` as `template` draws the family
+/// Symbols `only` of annotation object `object` (by their places in it) drawn with `values` as `template` draws the object
 /// standing at its origin at 1 : 1, each piece owned by `owner`: what the Object Editor draws over its view for what is
 /// selected, so the canvas lights it as a project's canvas lights a selected element.
 pub fn annotation_symbols(
     template: &Drawing,
     m: &Model,
-    family: &crate::object::ObjectDefinition,
+    object: &crate::object::ObjectDefinition,
     values: &BTreeMap<String, crate::object::Val>,
     only: &[usize],
     owner: Id,
 ) -> Drawing {
     let mut d = Drawing::new(template.view);
     (d.k, d.paper, d.detail, d.weights) = (template.k, template.paper, template.detail, template.weights);
-    let mut f = family.clone();
-    f.symbols = only.iter().filter_map(|i| family.symbols.get(*i).cloned()).collect();
+    let mut f = object.clone();
+    f.symbols = only.iter().filter_map(|i| object.symbols.get(*i).cloned()).collect();
     d.owner = Some(owner);
     annotation_marks(&mut d, m, "", &f, values, P2(0.0, 0.0), 0.0, false, 1.0);
     d.owner = None;
     d
 }
 
-/// An annotation family's angle kept readable: its top points up, or left at exactly 90°, never
+/// An annotation object's angle kept readable: its top points up, or left at exactly 90°, never
 /// down or right, whatever side an elevation looks from.
 fn upright(mut angle: f64) -> f64 {
     angle %= 360.0;
@@ -8843,11 +8843,11 @@ fn upright(mut angle: f64) -> f64 {
     angle
 }
 
-/// Draw a heading's annotation family at `at`, turned by `angle`: its instance parameters, the
+/// Draw a heading's annotation object at `at`, turned by `angle`: its instance parameters, the
 /// owner values its bindings read, and its built-in text as `heading_text`. False when the heading
-/// has no family, or it can't be drawn, so the caller draws its built-in mark instead.
+/// has no object, or it can't be drawn, so the caller draws its built-in mark instead.
 #[allow(clippy::too_many_arguments)]
-fn heading_family(
+fn heading_object(
     d: &mut Drawing,
     m: &Model,
     h: &crate::headings::Heading,
@@ -8858,7 +8858,7 @@ fn heading_family(
     view: Option<Guid>,
     paper: bool,
 ) -> bool {
-    let Some(family) = m.heading_family(h) else { return false };
+    let Some(object) = m.heading_object(h) else { return false };
     let values = match m.heading_values(h, owner, default) {
         Ok(v) => v,
         Err(e) => {
@@ -8866,11 +8866,11 @@ fn heading_family(
             return false;
         }
     };
-    let k = if paper || !family.scale_with_view { 1.0 } else { view.map_or(1.0, |v| scale_of(m, v)) };
-    let offset = h.family.as_ref().map_or([0.0, 0.0], |h| h.offset);
+    let k = if paper || !object.scale_with_view { 1.0 } else { view.map_or(1.0, |v| scale_of(m, v)) };
+    let offset = h.object.as_ref().map_or([0.0, 0.0], |h| h.offset);
     let at = P2(at.0 + offset[0] * k, at.1 + offset[1] * k);
-    let name = h.family.as_ref().map_or("annotation", |f| f.family.as_str());
-    annotation_marks(d, m, name, family, &values, at, angle, false, k);
+    let name = h.object.as_ref().map_or("annotation", |f| f.name.as_str());
+    annotation_marks(d, m, name, object, &values, at, angle, false, k);
     true
 }
 
@@ -8922,7 +8922,7 @@ fn spot_values(m: &Model, sp: &crate::model::Spot, scale: f64) -> BTreeMap<&'sta
 
 /// The corners of an annotation instance's box, in the view's own terms: what its plan's extent and its picking need.
 fn annotation_corners(m: &Model, a: &Annotation) -> Vec<P2> {
-    let Some(f) = m.objects.get(&a.family).filter(|f| f.is_paper()) else { return Vec::new() };
+    let Some(f) = m.objects.get(&a.object).filter(|f| f.is_paper()) else { return Vec::new() };
     let Ok(values) = f.values(&a.type_name, &a.params) else { return Vec::new() };
     let Ok(Some([lo, hi])) = crate::object::annotation::bounds(f, &values) else { return Vec::new() };
     let k = if f.scale_with_view { scale_of(m, a.view) } else { 1.0 };
@@ -8930,7 +8930,7 @@ fn annotation_corners(m: &Model, a: &Annotation) -> Vec<P2> {
     [P2(lo.0, lo.1), P2(hi.0, lo.1), P2(hi.0, hi.1), P2(lo.0, hi.1)].into_iter().map(|p| place.point(p)).collect()
 }
 
-/// `text` broken into lines no wider than `width` in the family's millimetres, keeping the lines it has.
+/// `text` broken into lines no wider than `width` in the object's millimetres, keeping the lines it has.
 /// Each line of `layout` moved along its widest as `align` says (a centred line in the middle of it, a right-aligned one at
 /// its end), and how far along the widest line the text's point is: 0, the middle or the end.
 fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align) -> f64 {
@@ -9025,11 +9025,11 @@ pub(crate) fn frame_at(d: &Drawing, top_left: P2, angle: f64) -> NoteFrame {
 fn spot_mark(d: &mut Drawing, m: &Model, sp: &crate::model::Spot, (x, y): (f32, f32), anchor: P2) {
     let t = m.spot_elevation_type(sp);
     let text = m.spot_heading_text(sp);
-    if t.symbol == crate::elevation_types::SpotElevationSymbol::AnnotationFamily && t.heading.family.is_some() {
+    if t.symbol == crate::elevation_types::SpotElevationSymbol::AnnotationObject && t.heading.object.is_some() {
         let paper = m.sheet(sp.view).is_some();
         let scale = if paper { 1.0 } else { scale_of(m, sp.view) };
         let owner = spot_values(m, sp, scale);
-        if heading_family(d, m, &t.heading, &owner, &text, anchor, 0.0, Some(sp.view), paper) {
+        if heading_object(d, m, &t.heading, &owner, &text, anchor, 0.0, Some(sp.view), paper) {
             return;
         }
     }
@@ -9160,7 +9160,7 @@ fn level_marker(d: &mut Drawing, (x, y): (f32, f32), t: &crate::elevation_types:
         crate::elevation_types::LevelSymbol::Triangle => {
             d.stroke(vec![(x, y), (x - size / 2.0, y - size), (x + size / 2.0, y - size)], Pen::PROJECTION, INK, None, true);
         }
-        crate::elevation_types::LevelSymbol::AnnotationFamily => {}
+        crate::elevation_types::LevelSymbol::AnnotationObject => {}
         crate::elevation_types::LevelSymbol::Circle => {
             let r = size / 2.0;
             let ring: Vec<(f32, f32)> = (0..32)
@@ -9253,24 +9253,24 @@ fn section_mark(d: &mut Drawing, m: &Model, id: Id, v: &Section, view: Option<Gu
     let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-3);
     let (ux, uy) = ((b.0 - a.0) / len, (b.1 - a.1) / len);
     let text = m.section_heading_text(v);
-    let start_heading = if t.start_marker == crate::headings::SectionMarker::AnnotationFamily {
-        t.start_family.clone().map(|family| crate::headings::Heading { family: Some(family), ..Default::default() })
+    let start_heading = if t.start_marker == crate::headings::SectionMarker::AnnotationObject {
+        t.start_object.clone().map(|object| crate::headings::Heading { object: Some(object), ..Default::default() })
     } else {
         None
     };
-    let end_heading = if t.end_marker == crate::headings::SectionMarker::AnnotationFamily {
-        t.end_family.clone().map(|family| crate::headings::Heading { family: Some(family), ..Default::default() })
+    let end_heading = if t.end_marker == crate::headings::SectionMarker::AnnotationObject {
+        t.end_object.clone().map(|object| crate::headings::Heading { object: Some(object), ..Default::default() })
     } else {
         None
     };
     let owner = section_values(m, v, view);
     let angle = (v.end - v.start).1.atan2((v.end - v.start).0).to_degrees();
-    let start_drawn = start_heading.is_some_and(|h| heading_family(d, m, &h, &owner, &text, v.start, angle, view, false));
-    let end_drawn = end_heading.is_some_and(|h| heading_family(d, m, &h, &owner, &text, v.end, angle, view, false));
+    let start_drawn = start_heading.is_some_and(|h| heading_object(d, m, &h, &owner, &text, v.start, angle, view, false));
+    let end_drawn = end_heading.is_some_and(|h| heading_object(d, m, &h, &owner, &text, v.end, angle, view, false));
     if !start_drawn {
         let from = d.prims.len();
         match t.start_marker {
-            crate::headings::SectionMarker::Flag | crate::headings::SectionMarker::AnnotationFamily => {
+            crate::headings::SectionMarker::Flag | crate::headings::SectionMarker::AnnotationObject => {
                 d.push(Prim::Fill {
                     rings: vec![vec![a, (a.0 + ux * 12.0, a.1 + uy * 12.0), (a.0 + lx * 12.0, a.1 + ly * 12.0)]],
                     color: INK,
@@ -9297,7 +9297,7 @@ fn section_mark(d: &mut Drawing, m: &Model, id: Id, v: &Section, view: Option<Gu
     if !end_drawn {
         let from = d.prims.len();
         match t.end_marker {
-            crate::headings::SectionMarker::Tick | crate::headings::SectionMarker::AnnotationFamily => {
+            crate::headings::SectionMarker::Tick | crate::headings::SectionMarker::AnnotationObject => {
                 d.stroke(vec![b, (b.0 + lx * 9.0, b.1 + ly * 9.0)], Pen::MEDIUM, INK, None, false);
             }
             crate::headings::SectionMarker::Flag => {
@@ -9400,7 +9400,7 @@ fn mark_text_at(t: &crate::headings::ElevationType, text: &str, c: (f32, f32), (
 
 /// The box an elevation mark takes in pixels (`[left, top, right, bottom]`), its ring, its arrow and its text, `k` times as
 /// big as annotation is, a gap round it: what [`elevation_mark`] draws.
-// shortcut: a mark drawn by an annotation family is taken to be the built-in mark's size; measure the family's own if names
+// shortcut: a mark drawn by an annotation object is taken to be the built-in mark's size; measure the object's own if names
 // start running into one.
 pub(crate) fn elevation_mark_box(view: &View, m: &Model, v: &Section, k: f32) -> [f32; 4] {
     let c = view.px(crate::elevation::mark(v));
@@ -9424,18 +9424,18 @@ fn elevation_mark(d: &mut Drawing, m: &Model, v: &Section, view: Option<Guid>) {
     let t = m.elevation_type(v);
     let c = d.view.px(crate::elevation::mark(v));
     let text = m.elevation_heading_text(v);
-    if t.marker == crate::headings::ElevationMarker::AnnotationFamily && t.heading.family.is_some() {
+    if t.marker == crate::headings::ElevationMarker::AnnotationObject && t.heading.object.is_some() {
         let owner = elevation_values(m, v, view);
         let line = v.end - v.start;
         let angle = line.1.atan2(line.0).to_degrees();
-        if heading_family(d, m, &t.heading, &owner, &text, crate::elevation::mark(v), angle, view, false) {
+        if heading_object(d, m, &t.heading, &owner, &text, crate::elevation::mark(v), angle, view, false) {
             return;
         }
     }
     let from = d.prims.len();
     let (lx, ly) = looking_px(&d.view, v);
     match t.marker {
-        crate::headings::ElevationMarker::CircleFlag | crate::headings::ElevationMarker::AnnotationFamily => {
+        crate::headings::ElevationMarker::CircleFlag | crate::headings::ElevationMarker::AnnotationObject => {
             let ring: Vec<(f32, f32)> = (0..32)
                 .map(|i| {
                     let t = f64::from(i) * PI / 16.0;
@@ -9483,19 +9483,19 @@ fn grid(d: &mut Drawing, m: &Model, g: &Grid, start: P2, end: P2, view: Option<G
     // Big enough for the name, and never smaller than a quarter of a millimetre of paper across: a ring round nothing reads
     // as a dot on the end of the line.
     let r = (0.6 * t.text_size + layout.width.max(layout.height) / 2.0).max(2.2) as f32 * px_per_mm;
-    let mut family = [false, false];
-    if t.symbol == crate::grids::GridSymbol::AnnotationFamily {
+    let mut object = [false, false];
+    if t.symbol == crate::grids::GridSymbol::AnnotationObject {
         let scale = view.map_or_else(|| "1:100".to_string(), |id| format!("1:{}", scale_of(m, id)));
         let owner = BTreeMap::from([("name", g.name.clone()), ("type", g.type_name.clone()), ("scale", scale)]);
         let angle = (end - start).1.atan2((end - start).0).to_degrees();
-        family[0] = heading_family(d, m, &t.heading, &owner, &g.name, start, angle, view, false);
-        family[1] = heading_family(d, m, &t.heading, &owner, &g.name, end, angle, view, false);
+        object[0] = heading_object(d, m, &t.heading, &owner, &g.name, start, angle, view, false);
+        object[1] = heading_object(d, m, &t.heading, &owner, &g.name, end, angle, view, false);
     }
     if t.symbol == crate::grids::GridSymbol::None {
         return;
     }
     for (i, ((x, y), k)) in [(a, -1.0f32), (b, 1.0f32)].into_iter().enumerate() {
-        if family[i] {
+        if object[i] {
             continue;
         }
         let c = (x + dir.0 * r * k, y + dir.1 * r * k);
@@ -9790,8 +9790,8 @@ pub fn rgba(d: &Drawing, under: Option<&view3d::Image>) -> Result<Vec<u8>, Strin
     Ok(pm.take())
 }
 
-/// A family's floor plan (F4), as Revit's family editor draws it: the project's plan of `level` (`draw`), and over it each
-/// component's forms seen from above whatever their height (a family's plan sees all of it), and where a form crosses the
+/// An object's floor plan (F4), as Revit's object editor draws it: the project's plan of `level` (`draw`), and over it each
+/// component's forms seen from above whatever their height (an object's plan sees all of it), and where a form crosses the
 /// cut plane, its cut outline in the cut pen ([`crate::object::views::plan_cut_outlines`]). Project plans never cut a component.
 /// Once its View Range is set, `seen` the heights it sees, lowest and highest: a form wholly below or above them is left out.
 pub(crate) fn object_plan(m: &Model, level: Id, view: View, seen: Option<(f64, f64)>) -> Drawing {
@@ -10115,7 +10115,7 @@ mod tests {
         assert!(left_out.is_empty() && fills(&back) == 1, "{left_out:?}");
     }
 
-    /// F10: a family window whose void runs straight through the wall (its slice a rectangle from face to face, no corner
+    /// F10: an object window whose void runs straight through the wall (its slice a rectangle from face to face, no corner
     /// between) draws both jambs across the wall, heavy, as one whose slice has a point in the wall's middle does.
     #[test]
     fn a_void_straight_through_the_wall_draws_both_jambs() {

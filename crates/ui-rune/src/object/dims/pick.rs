@@ -1,7 +1,7 @@
 //! What a dimension tool picks and how a click on it goes (egui's `editor/dimensions.rs`, its picking half): the reference under the
 //! pointer (a plane, an extrusion's end, a sketch line seen edge on, a reference line's face, a circle's centre), the circle or arc
 //! Radial and Diameter pick, the line Angular picks, which references may follow which, and the dimension a click makes. Pure: the
-//! family as the type previewed flexes it, the staged scratch model and the view's frame go in, a reference or a dimension comes out.
+//! object as the type previewed flexes it, the staged scratch model and the view's frame go in, a reference or a dimension comes out.
 
 use std::collections::BTreeMap;
 

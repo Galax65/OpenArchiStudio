@@ -241,25 +241,25 @@ fn the_type_selector_lists_the_categorys_types_and_picking_one_sets_it_through_t
 }
 
 #[test]
-fn a_door_of_a_family_lists_the_projects_types_and_the_familys_and_a_project_type_takes_it_off_the_family() {
+fn a_door_of_an_object_lists_the_projects_types_and_the_objects_and_a_project_type_takes_it_off_the_object() {
     let session = house();
     let Some(door) = first_of(&session.model, "door") else { panic!("the house has doors") };
     let panel = Panel::of(&session.model, &[door], None, None);
     let Some(selector) = panel.selector.clone() else { panic!("a door has a Type Selector") };
     assert!(selector.hosted);
-    assert!(selector.types.iter().any(|t| t.family.is_none()), "the project's own types");
-    assert!(selector.types.iter().any(|t| t.family.is_some()), "the families' types");
-    let Some(own) = selector.types.iter().position(|t| t.family.is_none() && Some(&t.label) != selector.current.as_ref()) else {
+    assert!(selector.types.iter().any(|t| t.object.is_none()), "the project's own types");
+    assert!(selector.types.iter().any(|t| t.object.is_some()), "the objects' types");
+    let Some(own) = selector.types.iter().position(|t| t.object.is_none() && Some(&t.label) != selector.current.as_ref()) else {
         panic!("a door type of the project's own besides its type")
     };
     let Ok(Some(command)) = apply::set_type(&panel, own) else { panic!("a project type") };
-    assert_eq!(command.params["object"], serde_json::Value::Null, "a project type takes it off its family");
+    assert_eq!(command.params["object"], serde_json::Value::Null, "a project type takes it off its object");
     assert_eq!(command.params["type"], json!(selector.types[own].name));
-    let Some(of_family) = selector.types.iter().position(|t| t.family.is_some() && Some(&t.label) != selector.current.as_ref()) else {
-        panic!("a family's type besides its own")
+    let Some(of_object) = selector.types.iter().position(|t| t.object.is_some() && Some(&t.label) != selector.current.as_ref()) else {
+        panic!("an object's variant besides its own")
     };
-    let Ok(Some(command)) = apply::set_type(&panel, of_family) else { panic!("a family's type") };
-    assert_eq!(command.params["object"], json!(selector.types[of_family].family));
+    let Ok(Some(command)) = apply::set_type(&panel, of_object) else { panic!("an object's variant") };
+    assert_eq!(command.params["object"], json!(selector.types[of_object].object));
 }
 
 #[test]

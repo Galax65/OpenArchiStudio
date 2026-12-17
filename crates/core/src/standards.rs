@@ -640,10 +640,11 @@ pub struct StandardDefinition {
     /// The name of the text type the standard adopts, among its `text_types`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_type_name: Option<String>,
-    /// The annotation families it owns, by the name of the family in the project: the heads its section, elevation,
+    /// The annotation objects it owns, by the name of the object in the project: the heads its section, elevation,
     /// level and spot types may draw.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub annotation_families: BTreeMap<String, crate::object::ObjectDefinition>,
+    #[serde(alias = "annotation_families")]
+    pub annotation_objects: BTreeMap<String, crate::object::ObjectDefinition>,
     /// The name of the title block it owns: the basic inscription a sheet draws when it names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_block_name: Option<String>,
@@ -718,9 +719,9 @@ impl StandardDefinition {
         self.text_types.iter().next()
     }
 
-    /// The annotation family `name` it owns, if it does.
-    pub fn annotation_family(&self, name: &str) -> Option<&crate::object::ObjectDefinition> {
-        self.annotation_families.get(name)
+    /// The annotation object `name` it owns, if it does.
+    pub fn annotation_object(&self, name: &str) -> Option<&crate::object::ObjectDefinition> {
+        self.annotation_objects.get(name)
     }
 
     /// The title block it owns, its name and it: `<name> – Title Block` when it names no name.
@@ -850,19 +851,19 @@ impl StandardDefinition {
         for (n, t) in &self.text_types {
             t.check(n).map_err(|e| format!("{who}: {e}"))?;
         }
-        for (n, family) in &self.annotation_families {
-            if !family.category.is_annotation() {
-                return Err(format!("{who}: annotation family `{n}` isn't of the Annotation category"));
+        for (n, object) in &self.annotation_objects {
+            if !object.category.is_annotation() {
+                return Err(format!("{who}: annotation object `{n}` isn't of the Annotation category"));
             }
-            family.check(&|_| true).map_err(|e| format!("{who}: annotation family `{n}`: {e}"))?;
+            object.check(&|_| true).map_err(|e| format!("{who}: annotation object `{n}`: {e}"))?;
         }
-        // The heading of each type names a family the standard owns, when it names one.
-        let held = |name: &str| self.annotation_families.is_empty() || self.annotation_families.contains_key(name);
+        // The heading of each type names an object the standard owns, when it names one.
+        let held = |name: &str| self.annotation_objects.is_empty() || self.annotation_objects.contains_key(name);
         let heading = |h: &crate::headings::Heading, what: &str| -> Result<(), String> {
-            if let Some(family) = &h.family
-                && !held(&family.family)
+            if let Some(object) = &h.object
+                && !held(&object.name)
             {
-                return Err(format!("{who}: {what} names annotation family `{}`, which it doesn't own", family.family));
+                return Err(format!("{who}: {what} names annotation object `{}`, which it doesn't own", object.name));
             }
             Ok(())
         };
@@ -898,7 +899,7 @@ impl StandardDefinition {
         self.base.as_ref().and_then(StandardBase::builtin)
     }
 
-    /// Names the types and families this standard owns after `name`, as a copy of one has them: `<name> – Section`,
+    /// Names the types and objects this standard owns after `name`, as a copy of one has them: `<name> – Section`,
     /// `<name> – Elevation`, `<name> – Level Head`, `<name> – Spot Elevation`, `<name> – Standard`,
     /// `<name> – Text 2.5` and `<name> – … Head`. The types keep their settings; only their names change.
     pub fn name_owned_types(&mut self, name: &str) {
@@ -957,22 +958,22 @@ impl StandardDefinition {
         }
         self.text_type_name =
             adopted_size.map(|size| format!("{name} – Text {size:.1}")).or_else(|| self.text_types.keys().next().cloned());
-        // The annotation families, and every heading that names one.
-        let families: Vec<(String, crate::object::ObjectDefinition)> =
-            self.annotation_families.iter().map(|(n, f)| (n.clone(), f.clone())).collect();
-        self.annotation_families.clear();
-        let mut renamed_families = BTreeMap::new();
-        for (old, family) in families {
+        // The annotation objects, and every heading that names one.
+        let objects: Vec<(String, crate::object::ObjectDefinition)> =
+            self.annotation_objects.iter().map(|(n, f)| (n.clone(), f.clone())).collect();
+        self.annotation_objects.clear();
+        let mut renamed_objects = BTreeMap::new();
+        for (old, object) in objects {
             let suffix = old.split_once(" – ").map_or(old.as_str(), |(_, suffix)| suffix);
             let new = format!("{name} – {suffix}");
-            renamed_families.insert(old, new.clone());
-            self.annotation_families.insert(new, family);
+            renamed_objects.insert(old, new.clone());
+            self.annotation_objects.insert(new, object);
         }
         let rename_heading = |heading: &mut crate::headings::Heading| {
-            if let Some(family) = &mut heading.family
-                && let Some(new) = renamed_families.get(&family.family)
+            if let Some(object) = &mut heading.object
+                && let Some(new) = renamed_objects.get(&object.name)
             {
-                family.family = new.clone();
+                object.name = new.clone();
             }
         };
         for t in self.section_types.values_mut() {
@@ -1000,7 +1001,7 @@ pub struct StandardDiffers {
     pub section_types: bool,
     pub elevation_types: bool,
     pub text_types: bool,
-    pub annotation_families: bool,
+    pub annotation_objects: bool,
 }
 
 impl StandardDiffers {
@@ -1012,7 +1013,7 @@ impl StandardDiffers {
             && !self.section_types
             && !self.elevation_types
             && !self.text_types
-            && !self.annotation_families
+            && !self.annotation_objects
     }
 }
 
@@ -1122,7 +1123,7 @@ impl TechnicalStandard {
             elevation_type_name: None,
             text_types: BTreeMap::new(),
             text_type_name: None,
-            annotation_families: BTreeMap::new(),
+            annotation_objects: BTreeMap::new(),
             title_block_name: None,
             title_block: None,
         }

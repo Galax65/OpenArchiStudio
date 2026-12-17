@@ -53,7 +53,7 @@ pub(crate) enum Action {
     ZoomOut,
     /// The 3D view's default orientation.
     HomeView,
-    /// The Object Editor on the family of what is selected.
+    /// The Object Editor on the object of what is selected.
     EditObject,
     EditType,
     PickNewHost,
@@ -248,13 +248,13 @@ impl BimApp {
             if camera {
                 groups.push(vec![Item::new(Action::OpenView, true), Item::new(Action::Delete, true)]);
             } else {
-                // A family instance selected: its family, as Revit offers it.
-                let family = self.selection.iter().any(|id| m.elements.get(id).is_some_and(|e| e.object_ref().is_some()));
+                // An object instance selected: its object, as Revit offers it.
+                let object = self.selection.iter().any(|id| m.elements.get(id).is_some_and(|e| e.object_ref().is_some()));
                 let mut edits = Vec::new();
                 if self.rehost_selected() {
                     edits.push(Item::new(Action::PickNewHost, self.rehost_available()));
                 }
-                if family {
+                if object {
                     edits.push(Item::new(Action::EditObject, true));
                 }
                 edits.extend([
@@ -376,7 +376,7 @@ impl BimApp {
             Action::HomeView => self.home3d(),
             Action::EditObject => {
                 if let Some(f) = self.object_in_hand() {
-                    self.edit_family(&f);
+                    self.edit_object(&f);
                 }
             }
             Action::EditType => self.edit_type(),

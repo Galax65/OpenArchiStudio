@@ -1,7 +1,7 @@
-//! Dragging the selection in a family's plan or elevation moves it. A press on an element (its edge, a
+//! Dragging the selection in an object's plan or elevation moves it. A press on an element (its edge, a
 //! form's face, a plane's trace, a line, a dimension, a connector, a selected symbol's strokes) and a drag past the few points a
 //! click allows move the whole selection by the drag, in the view's plane; one not selected is selected first (alone, or added
-//! with Ctrl). A lone plane of the family's own keeps its own drag, square to itself, through its constraints (`views.rs`).
+//! with Ctrl). A lone plane of the object's own keeps its own drag, square to itself, through its constraints (`views.rs`).
 //!
 //! What moves and how: planes, reference lines and forms through the constraints (`object::constraints::Moving`, `move_by`):
 //! a form's sketch in its host plane where the view sees it flat; where it sees it edge-on, the part of the drag along the
@@ -16,7 +16,7 @@
 //! once the button is up), the pointer read through the view as it was when the drag began; a drag back where it began
 //! leaves nothing to save; Escape, Undo, Redo and another view or tab shown give it up, everything put back.
 //!
-//! With Ctrl held, the drag copies the selection instead (`Family::copies`), the copies moved by the same rules and
+//! With Ctrl held, the drag copies the selection instead (`ObjectDefinition::copies`), the copies moved by the same rules and
 //! selected in place of what they copy; Ctrl as the button comes up decides between a copy and a move.
 use super::select_box::{How, Picked};
 use super::sketch::reader;
@@ -82,17 +82,17 @@ pub(crate) struct MoveDrag {
     pub(super) view: openarchistudio_core::render::View,
     pub(super) items: Vec<Picked>,
     before: Kept,
-    /// The family as it was: what a copy's points snap to (`snap_in_view`).
+    /// The object as it was: what a copy's points snap to (`snap_in_view`).
     pub(super) began: Result<ObjectDefinition, String>,
     broken: Vec<String>,
-    /// Whether the family passed its checks (`ObjectDefinition::check`) as it was: then a move that fails them is refused.
+    /// Whether the object passed its checks (`ObjectDefinition::check`) as it was: then a move that fails them is refused.
     sound: bool,
     last: [f64; 3],
     /// What was selected as it began: what a copy's preview, a refusal and Escape put back.
     selected: Vec<Picked>,
     /// Whether it copies (Ctrl held) rather than moves: Ctrl as the button comes up decides.
     pub(super) copy: bool,
-    /// A lone plane of the family's own, pressed with Ctrl: moved, it goes by its own drag, square to itself through its constraints.
+    /// A lone plane of the object's own, pressed with Ctrl: moved, it goes by its own drag, square to itself through its constraints.
     lone: Option<Guid>,
 }
 
@@ -163,15 +163,15 @@ impl Origin {
     }
 }
 
-/// How a refusal names what it is about: the family as the drag found it (before any copy) and where each copy came from.
+/// How a refusal names what it is about: the object as the drag found it (before any copy) and where each copy came from.
 pub(super) struct Names<'a> {
-    pub(super) family: &'a ObjectDefinition,
+    pub(super) object: &'a ObjectDefinition,
     pub(super) origin: &'a Origin,
 }
 
 impl Names<'_> {
     pub(super) fn said(&self, n: Named) -> String {
-        self.family.said(self.origin.named(n))
+        self.object.said(self.origin.named(n))
     }
 }
 
@@ -255,7 +255,7 @@ impl ObjectEditor {
         self.views.moving.as_ref().is_some_and(|d| d.copy)
     }
 
-    /// The selection being dragged, the pointer `d` (the family's mm) from where the button went down: the draft made again
+    /// The selection being dragged, the pointer `d` (the object's mm) from where the button went down: the draft made again
     /// from what it was with the selection moved that far, or with copies of it put there and selected in its place where
     /// `copy` (Ctrl held), where everything it holds takes it; else left as it was, saying why.
     pub(crate) fn drag_move_to(&mut self, d: [f64; 3], copy: bool) -> Result<(), String> {
@@ -276,7 +276,7 @@ impl ObjectEditor {
             self.copy_picked(&drag.items).and_then(|(moved, selected, origin)| {
                 chosen = Some(selected);
                 // A refusal names what is copied, not its copy, which isn't there once it is refused.
-                self.move_picked(&moved, d, &drag.broken, &Names { family: &as_it_was, origin: &origin })
+                self.move_picked(&moved, d, &drag.broken, &Names { object: &as_it_was, origin: &origin })
             })
         } else if let Some(g) = drag.lone {
             // A lone plane pressed with Ctrl and let go without it: the plane's own drag, as without Ctrl.
@@ -292,10 +292,10 @@ impl ObjectEditor {
                 Ok(()) => Ok(()),
             }
         } else {
-            self.move_picked(&drag.items, d, &drag.broken, &Names { family: &as_it_was, origin: &Origin::default() })
+            self.move_picked(&drag.items, d, &drag.broken, &Names { object: &as_it_was, origin: &Origin::default() })
         };
         let done = done.and_then(|()| {
-            // What it leaves must pass the family's checks, a reference line still on its plane among them, if it did before.
+            // What it leaves must pass the object's checks, a reference line still on its plane among them, if it did before.
             if drag.sound
                 && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true))
             {
@@ -324,7 +324,7 @@ impl ObjectEditor {
         }
     }
 
-    /// Copies of `items` made where they are (`Family::copies`) and added to the draft: what then moves (every copy,
+    /// Copies of `items` made where they are (`ObjectDefinition::copies`) and added to the draft: what then moves (every copy,
     /// the dimensions that hold constraints among them too), what is selected after (the copies of `items`), and where each
     /// came from. A form's copy goes right after it, so a void's cuts what its original cuts; the rest go at the end.
     pub(super) fn copy_picked(&mut self, items: &[Picked]) -> Result<(Vec<Picked>, Vec<Picked>, Origin), String> {
@@ -422,7 +422,7 @@ impl ObjectEditor {
         (moved, selected, origin)
     }
 
-    /// Plane `g` moved by `d` (the family's axes) as the plane's own drag moves it: along its normal, through the constraints where
+    /// Plane `g` moved by `d` (the object's axes) as the plane's own drag moves it: along its normal, through the constraints where
     /// a dimension measures to it (a label it changes taking the new length), else by itself, the reference lines on it
     /// with it. Refused by the constraints, why and where it was going (for Constraints Not Satisfied's dialog); else what went wrong.
     #[allow(clippy::type_complexity)]
@@ -447,7 +447,7 @@ impl ObjectEditor {
         Ok(())
     }
 
-    /// Whether the draft passes the family's checks (`ObjectDefinition::check`, its materials aside): what a drag must leave it doing.
+    /// Whether the draft passes the object's checks (`ObjectDefinition::check`, its materials aside): what a drag must leave it doing.
     pub(super) fn sound(&self) -> bool {
         self.object_definition().is_ok_and(|f| f.check(&|_| true).is_ok())
     }
@@ -463,7 +463,7 @@ impl ObjectEditor {
         }
     }
 
-    /// `items` moved by `d` (the family's axes): planes, lines and forms through the constraints, the rest placed again;
+    /// `items` moved by `d` (the object's axes): planes, lines and forms through the constraints, the rest placed again;
     /// then each type solved and built. Refused, why; the caller puts the draft back.
     /// A refusal names what it is about as `names` does.
     pub(super) fn move_picked(&mut self, items: &[Picked], d: [f64; 3], broken: &[String], names: &Names) -> Result<(), String> {
@@ -627,7 +627,7 @@ impl ObjectEditor {
     }
 }
 
-/// The reference lines drawn on plane `plane`, and on them, moved `by` (the family's axes) with it.
+/// The reference lines drawn on plane `plane`, and on them, moved `by` (the object's axes) with it.
 pub(super) fn carry_lines(lines: &mut [RefLine], plane: Guid, by: [f64; 3]) {
     let mut moved: Vec<Guid> = Vec::new();
     for l in lines.iter_mut() {

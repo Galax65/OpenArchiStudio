@@ -1,4 +1,4 @@
-//! An annotation family's own text types (`Family::text_types`), as Revit's annotation families hold theirs: what its texts
+//! An annotation object's own text types (`ObjectDefinition::text_types`), as Revit's annotation objects hold theirs: what its texts
 //! and labels are lettered in, before the project's of the same name; their size, alignment round the text's point, its
 //! Rotation and border, all drawn on a sheet; checked, kept in a file and read back.
 
@@ -17,7 +17,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// Where the text's point stands on the sheet, paper mm.
 const AT: P2 = P2(150.0, 150.0);
 
-/// A project with sheet A101 and a family `Tag` whose one symbol is `text` (`at` [0, 0] unless it says), with its own text
+/// A project with sheet A101 and an object `Tag` whose one symbol is `text` (`at` [0, 0] unless it says), with its own text
 /// types `types`, placed at [`AT`] on the sheet.
 fn tagged(types: Value, text: Value) -> (Session, Id) {
     let mut s = Session::new();
@@ -76,7 +76,7 @@ fn size(b: [P2; 2]) -> P2 {
 }
 
 #[test]
-fn a_text_of_the_familys_own_type_is_lettered_at_the_types_size() {
+fn a_text_of_the_objects_own_type_is_lettered_at_the_types_size() {
     let text = |t: &str| json!({"value": "HHHH", "text_type": t, "valign": "bottom"});
     let types = json!({"Small": {"size": 2.5}, "Big": {"size": 10}});
     let (s, sheet) = tagged(types.clone(), text("Small"));
@@ -89,13 +89,13 @@ fn a_text_of_the_familys_own_type_is_lettered_at_the_types_size() {
 }
 
 #[test]
-fn the_familys_type_comes_before_the_projects_of_the_same_name_and_the_projects_still_letters_an_older_family() {
-    // The family's own `Note`, 10 mm, though the project has a `Note` of 2.5.
+fn the_objects_type_comes_before_the_projects_of_the_same_name_and_the_projects_still_letters_an_older_object() {
+    // The object's own `Note`, 10 mm, though the project has a `Note` of 2.5.
     let (mut s, sheet) = tagged(json!({"Note": {"size": 10}}), json!({"value": "HHHH", "text_type": "Note", "valign": "bottom"}));
     run(&mut s, "text_type", json!({"name": "Note", "size": 2.5}));
     let own = size(ink(&s, sheet).unwrap());
-    assert!(own.1 > 9.0, "the family's own type: {own:?}");
-    // A family with none of its own, as every family before them: the project's `Note` letters it, at the project's size.
+    assert!(own.1 > 9.0, "the object's own type: {own:?}");
+    // An object with none of its own, as every object before them: the project's `Note` letters it, at the project's size.
     run(&mut s, "object", json!({"name": "Tag", "text_types": {}}));
     let projects = size(ink(&s, sheet).unwrap());
     assert!((2.0..3.2).contains(&projects.1), "the project's 2.5 mm: {projects:?}");
@@ -135,7 +135,7 @@ fn rotation_turns_a_text_about_its_point() {
     let turned = ink(&s, sheet).unwrap();
     assert!(size(turned).1 > 2.0 * size(turned).0, "a quarter turn, it is tall: {turned:?}");
     assert!(turned[0].1 > AT.1 - 1.0 && turned[1].0 < AT.0 + 0.5, "it turns counter-clockwise about its point: {turned:?}");
-    // A formula over a parameter of the family turns it too.
+    // A formula over a parameter of the object turns it too.
     let (s, sheet) = tagged(json!({"Big": {"size": 5}}), text(json!("Turn + 90")));
     assert_eq!(ink(&s, sheet), Some(turned));
 }
@@ -157,23 +157,23 @@ fn a_types_border_is_drawn_round_the_text_its_offset_out() {
 }
 
 #[test]
-fn a_familys_text_types_are_checked() {
+fn an_objects_text_types_are_checked() {
     let mut s = Session::new();
-    let family = |types: Value| {
+    let object = |types: Value| {
         json!({"name": "Tag", "category": "annotation", "types": {"Standard": {}}, "text_types": types,
                "symbols": [{"text": {"at": [0, 0], "height": 2.5, "value": "A", "text_type": "Note"}}]})
     };
-    let e = s.execute("object", &family(json!({"Note": {"size": 0}}))).unwrap_err();
+    let e = s.execute("object", &object(json!({"Note": {"size": 0}}))).unwrap_err();
     assert!(e.contains("its text type `Note`") && e.contains("size"), "{e}");
-    let e = s.execute("object", &family(json!({" Note ": {}}))).unwrap_err();
+    let e = s.execute("object", &object(json!({" Note ": {}}))).unwrap_err();
     assert!(e.contains("spaces round its name"), "{e}");
     let many: serde_json::Map<String, Value> = (0..65).map(|i| (format!("T{i}"), json!({}))).collect();
-    let e = s.execute("object", &family(Value::Object(many))).unwrap_err();
+    let e = s.execute("object", &object(Value::Object(many))).unwrap_err();
     assert!(e.contains("at most 64"), "{e}");
     assert!(!s.model.objects.contains_key("Tag"), "nothing refused is kept");
-    let e = s.execute("object", &family(json!({"Note": {"sise": 2}}))).unwrap_err();
+    let e = s.execute("object", &object(json!({"Note": {"sise": 2}}))).unwrap_err();
     assert!(e.contains("sise"), "a misspelled field is an error: {e}");
-    // A component family's are checked as well, though its labels never read them.
+    // A component object's are checked as well, though its labels never read them.
     let e = s
         .execute("object", &json!({"name": "Box", "category": "generic", "types": {"A": {}}, "text_types": {"Note": {"width_factor": 50}}}))
         .unwrap_err();
@@ -181,7 +181,7 @@ fn a_familys_text_types_are_checked() {
 }
 
 #[test]
-fn a_familys_text_types_are_kept_in_a_project_and_a_family_file() {
+fn an_objects_text_types_are_kept_in_a_project_and_an_object_file() {
     let (s, _) = tagged(json!({"Big": {"size": 10, "bold": true}}), json!({"value": "A", "text_type": "Big", "angle": 15}));
     let (back, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
@@ -189,8 +189,8 @@ fn a_familys_text_types_are_kept_in_a_project_and_a_family_file() {
     assert_eq!(f.text_types["Big"].size, 10.0);
     assert!(f.text_types["Big"].bold);
     assert_eq!(f.symbols[0].text.as_ref().unwrap().angle, Some(Expr::Number(15.0)));
-    // A family file, as Save Family writes one, loaded into another project.
-    let dir = std::env::temp_dir().join(format!("openarchistudio-family-text-types-{}", std::process::id()));
+    // An object file, as Save Object writes one, loaded into another project.
+    let dir = std::env::temp_dir().join(format!("openarchistudio-object-text-types-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Tag.bimf");
     std::fs::write(&path, serde_json::to_string(&s.model.objects["Tag"]).unwrap()).unwrap();
@@ -198,7 +198,7 @@ fn a_familys_text_types_are_kept_in_a_project_and_a_family_file() {
     let reply = run(&mut other, "object", json!({"path": path}));
     assert!(reply["warnings"].as_array().unwrap().is_empty(), "{reply}");
     assert_eq!(other.model.objects["Tag"].text_types["Big"].size, 10.0);
-    // Loading it never adds to the project's text types: they are the family's.
+    // Loading it never adds to the project's text types: they are the object's.
     assert!(!other.model.text_types.contains_key("Big"));
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -211,7 +211,7 @@ fn a_rotation_formula_follows_its_parameter_when_it_is_renamed() {
     assert_eq!(angle, Some(Expr::Formula("Spin * 2".into())));
 }
 
-/// Where the family `Tag`'s one text stands at its origin, as the Object Editor picks it: its corners, and the box round them.
+/// Where the object `Tag`'s one text stands at its origin, as the Object Editor picks it: its corners, and the box round them.
 fn corners(s: &Session) -> ([P2; 4], [P2; 2]) {
     let f = &s.model.objects["Tag"];
     let marks = crate::object::annotation::marks_indexed(f, &f.values("Standard", &Default::default()).unwrap()).unwrap();
@@ -241,7 +241,7 @@ fn a_texts_corners_are_where_its_lettering_is_drawn() {
     let (_, [lo, hi]) = corners(&s);
     assert!(hi.1 - lo.1 > 2.0 * (hi.0 - lo.0), "taller than wide, turned: {lo:?} {hi:?}");
     assert!(lo.1 > -0.5 && hi.0 < 4.5, "up from its point, to its left: {lo:?} {hi:?}");
-    // In the family's own lettering, its strokes' box.
+    // In the object's own lettering, its strokes' box.
     let (s, _) = tagged(json!({}), json!({"value": "HH", "height": 5}));
     let (_, [lo, hi]) = corners(&s);
     assert!(hi.1 - lo.1 > 3.0 && hi.1 - lo.1 < 7.0 && hi.0 > lo.0, "{lo:?} {hi:?}");

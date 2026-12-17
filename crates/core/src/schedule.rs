@@ -1,6 +1,6 @@
 //! Schedules: one row per element of a category, as a schedule view lists them. Its fields are its
-//! columns: its category's own, the project parameters for it and, for components, their families'
-//! parameters; or calculated, worked out from the others by a formula, as a family's are. Its
+//! columns: its category's own, the project parameters for it and, for components, their objects'
+//! parameters; or calculated, worked out from the others by a formula, as an object's are. Its
 //! filters keep the elements every one of them holds for; its rows sort by its sort fields in turn
 //! (a phase by its place in the project's order, not its name) and, grouped, come together into one
 //! row for each set of their values. A multi-category schedule (`MULTI`) lists the elements of several
@@ -43,7 +43,7 @@ pub enum Kind {
 #[serde(deny_unknown_fields)]
 pub struct Field {
     pub name: String,
-    /// A formula over the row's other fields, as a family's are: lengths in mm, areas in m².
+    /// A formula over the row's other fields, as an object's are: lengths in mm, areas in m².
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formula: Option<String>,
     /// What a calculated field comes to: a number unless it says.
@@ -201,14 +201,14 @@ enum From {
     Flag(&'static str),
     /// A value among the element's parameters, under the field's own name (its phases, its design option).
     Param,
-    /// A family's value, under a key of its `values`, mm²: an area shown in m².
+    /// An object's value, under a key of its `values`, mm²: an area shown in m².
     ObjectArea(&'static str),
     /// How a door or a window opens, in the project's language.
     Operation,
     /// Its element's category, as elements name theirs: `wall`.
     Category,
     /// What its element is made of: its type's structure layer's material (or its thickest's), a run's type's, or a
-    /// family's first material parameter's.
+    /// object's first material parameter's.
     Material,
     /// Its element's own category's field of the same name, holding the same; for an area, a wall's length by its
     /// height, a door's or a window's width by its height, a roof's plan area.
@@ -856,7 +856,7 @@ pub fn own_field(cat: &str, name: &str) -> bool {
 }
 
 /// Category `cat`'s fields, each once, with what it holds: its own, then the project parameters
-/// for it and, for components, the parameters of the model's families.
+/// for it and, for components, the parameters of the model's objects.
 pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
     let mut out: Vec<(String, Kind)> = own(cat).1.iter().map(|(n, k, _)| (n.to_string(), *k)).collect();
     let mut seen: BTreeSet<String> = out.iter().map(|(n, _)| n.clone()).collect();
@@ -1212,7 +1212,7 @@ impl Row<'_> {
         v
     }
 
-    /// One of its category's fields: its own, a project parameter's, or its family's.
+    /// One of its category's fields: its own, a project parameter's, or its object's.
     fn field(&self, name: &str) -> Value {
         self.field_of(self.cat, name)
     }
@@ -1267,21 +1267,21 @@ impl Row<'_> {
                 From::Shared => self.shared(name, *kind),
             };
         }
-        // A family's own first: where a project parameter has the name too, the family's is tied to it, and is its value here.
-        if let Some((family, _)) = self.e.object_ref()
-            && let Some(p) = m.objects.get(family).and_then(|f| f.parameters.iter().find(|p| p.name == name))
+        // An object's own first: where a project parameter has the name too, the object's is tied to it, and is its value here.
+        if let Some((object, _)) = self.e.object_ref()
+            && let Some(p) = m.objects.get(object).and_then(|f| f.parameters.iter().find(|p| p.name == name))
         {
             let v = j.get("values").and_then(|v| v.get(name)).cloned().unwrap_or(Value::Null);
             return match (p.kind, v.as_f64()) {
                 (object::Kind::YesNo, Some(x)) => Value::Bool(x != 0.0),
-                // A family's areas and volumes are in mm² and mm³; schedules show m² and m³.
+                // An object's areas and volumes are in mm² and mm³; schedules show m² and m³.
                 (object::Kind::Area, Some(x)) => serde_json::json!(fine(x / 1e6)),
                 (object::Kind::Volume, Some(x)) => serde_json::json!(fine(x / 1e9)),
                 (k, _) if k.text() && v.as_str() == Some("") => Value::Null,
                 _ => v,
             };
         }
-        // A host-cutting family's opening area is worked out with its values, not a parameter of its own.
+        // A host-cutting object's opening area is worked out with its values, not a parameter of its own.
         if matches!(cat, "component" | "door" | "window")
             && name == crate::object::OPENING_AREA
             && let Some(x) = j.get("values").and_then(|v| v.get(name)).and_then(Value::as_f64)
@@ -1318,7 +1318,7 @@ impl Row<'_> {
     }
 
     /// What its element is made of: its type's structure layer's material, or its thickest's; a run's type's; or its
-    /// family's first material parameter's value. `null` where it says none.
+    /// object's first material parameter's value. `null` where it says none.
     fn material(&self) -> Value {
         let (m, e) = (self.m, self.e);
         let ty = self.json.get("type").and_then(Value::as_str).unwrap_or_default();
@@ -1340,7 +1340,7 @@ impl Row<'_> {
                 .map(|l| l.material.clone()),
             None => match (m.run_type(e), e.object_ref()) {
                 (Some(t), _) => Some(t.material.clone()),
-                (None, Some((family, _))) => m.objects.get(family).and_then(|f| {
+                (None, Some((object, _))) => m.objects.get(object).and_then(|f| {
                     f.parameters
                         .iter()
                         .filter(|p| p.kind == object::Kind::Material)

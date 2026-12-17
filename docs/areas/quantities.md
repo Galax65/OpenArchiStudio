@@ -14,12 +14,12 @@ its plan projection.
 | Key | Meaning |
 |---|---|
 | `area_m2` | net surface: a wall's one face, a floor's, ceiling's or roof's surface by its slope |
-| `openings_area_m2` | what its openings take from that surface: a wall's doors, windows and the voids their families cut; a slab's or roof's own openings and the shafts through it |
+| `openings_area_m2` | what its openings take from that surface: a wall's doors, windows and the voids their objects cut; a slab's or roof's own openings and the shafts through it |
 | `plan_area_m2` | a floor's or a roof's net plan projection; a flat floor's equals its `area_m2` |
 | `volume_m3` | net volume, less openings and shafts |
 
 Areas and volumes are shown in the project's units: m² and m³ by default, or the square and cubic units chosen in Manage >
-Project Units (mm², cm², m², in², ft² and their cubes). In Properties and Family Types the unit stands beside the value when
+Project Units (mm², cm², m², in², ft² and their cubes). In Properties and Object Variants the unit stands beside the value when
 **Show units in values** is on (Manage > Project Units). A schedule puts each unit in one place only: with the setting on, in the
 cell (`12.34 m³`) and its heading plain (`Volume`); off, in the heading (`Volume (m³)`) and the cell a number. Exports keep
 numbers as numbers and the unit in the heading, so a sum still adds them.
@@ -34,7 +34,7 @@ from.
 
 `Area` now always means net surface, not a mix of gross and plan:
 
-- a wall's `Area` in a schedule and `elements.area_m2` are new: length by height less its doors, windows and family voids;
+- a wall's `Area` in a schedule and `elements.area_m2` are new: length by height less its doors, windows and object voids;
 - a roof's `elements.area_m2` is its surface by slope; its former plan is `plan_area_m2` (and `Plan Area` in a schedule);
 - a sloped floor's `Area` is its surface; `Plan Area` is the projection;
 - a roof's `Plan Area` is now net of its openings and the shafts through it;

@@ -1,10 +1,10 @@
-//! What the Modify tools and the drag do to a family, as pure functions of a `Family` (egui's `editor/drag_move.rs` and the edits of
+//! What the Modify tools and the drag do to an object, as pure functions of an `ObjectDefinition` (egui's `editor/drag_move.rs` and the edits of
 //! `modify.rs`, which there change the draft's text fields): a move, a copy, a rotation, a mirror, a scale and a paste each make the
-//! family as it would be (`Moved`), or say why not, changing nothing. The core does the work (`Family::move_by`, `copies`, `transformed`,
+//! object as it would be (`Moved`), or say why not, changing nothing. The core does the work (`ObjectDefinition::move_by`, `copies`, `transformed`,
 //! `paste`); what is here is the part egui's draft did: apply what the constraints solved to the lists, place again what no constraint
 //! holds (a nested instance, a symbol, a connector, a dimension's line), and name what a refusal is about by the original, never its copy.
-//! `put` then makes the draft that family in one `object` command, so it is one step of the document's history, and the core's own checks
-//! refuse a family that would not build.
+//! `put` then makes the draft that object in one `object` command, so it is one step of the document's history, and the core's own checks
+//! refuse an object that would not build.
 
 use std::collections::BTreeMap;
 
@@ -23,9 +23,9 @@ use crate::object::ObjectDoc;
 use crate::object::scene::worth;
 use crate::object::select::Picked;
 
-/// The family as an edit leaves it, what to select after it, and what to say (the constraints a paste left behind).
+/// The object as an edit leaves it, what to select after it, and what to say (the constraints a paste left behind).
 pub struct Moved {
-    pub family: ObjectDefinition,
+    pub object: ObjectDefinition,
     pub selected: Vec<Picked>,
     pub said: Option<String>,
 }
@@ -52,9 +52,9 @@ impl From<String> for Refusal {
     }
 }
 
-/// Makes the draft `new`, in one `object` command: the family given whole (as a file holds it), over the one the draft has, each part that
+/// Makes the draft `new`, in one `object` command: the object given whole (as a file holds it), over the one the draft has, each part that
 /// already has its id and GUID keeping them. A step of the document's history; the core refuses what would not build, in its own words,
-/// and then nothing changes. A family equal to the draft's changes nothing.
+/// and then nothing changes. An object equal to the draft's changes nothing.
 pub fn put(doc: &mut ObjectDoc, new: &ObjectDefinition) -> Result<(), String> {
     let definition = serde_json::to_value(new).map_err(|e| e.to_string())?;
     doc.edit(json!({"definition": definition, "overwrite": "version_and_values"})).map(|_| ())
@@ -80,7 +80,7 @@ fn shifted(e: &mut Expr, by: f64) -> bool {
     }
 }
 
-/// Where what a copy put in the family came from: a refusal names the original, in the lists as they were before the copies, never a
+/// Where what a copy put in the object came from: a refusal names the original, in the lists as they were before the copies, never a
 /// copy, which isn't there once it is refused. As it is (`default`), each thing is itself.
 #[derive(Default)]
 pub struct Origin {
@@ -118,15 +118,15 @@ impl Origin {
     }
 }
 
-/// How a refusal names what it is about: the family as it was (before any copy) and where each copy came from.
+/// How a refusal names what it is about: the object as it was (before any copy) and where each copy came from.
 pub struct Names<'a> {
-    pub family: &'a ObjectDefinition,
+    pub object: &'a ObjectDefinition,
     pub origin: &'a Origin,
 }
 
 impl Names<'_> {
     fn said(&self, n: Named) -> String {
-        self.family.said(self.origin.named(n))
+        self.object.said(self.origin.named(n))
     }
 }
 
@@ -176,7 +176,7 @@ pub fn dropped_said(n: usize) -> Option<String> {
 
 /// The datum `n` (a form or a reference line, as `names` names it) is drawn on, by its name, if it is drawn on one.
 fn datum_host(names: &Names, n: Named) -> Option<String> {
-    let f = names.family;
+    let f = names.object;
     let host = match names.origin.named(n) {
         Named::Form(i) => f.forms.get(i)?.host,
         Named::Line(g) => f.lines.iter().find(|l| l.guid == g)?.host,
@@ -307,8 +307,8 @@ pub fn apply_edits(f: &mut ObjectDefinition, values: &BTreeMap<String, Val>, edi
     }
 }
 
-/// `items` moved by `d` (the family's axes): planes, lines and forms through the constraints, the rest placed again. Refused, why; the
-/// caller leaves the family it has. A refusal names what it is about as `names` does.
+/// `items` moved by `d` (the object's axes): planes, lines and forms through the constraints, the rest placed again. Refused, why; the
+/// caller leaves the object it has. A refusal names what it is about as `names` does.
 pub fn move_picked(
     work: &mut ObjectDefinition,
     values: &BTreeMap<String, Val>,
@@ -440,7 +440,7 @@ pub fn add_copies(work: &mut ObjectDefinition, copies: Copies, of: Option<&Copyi
             was.push(i);
         }
     }
-    // Copies of no form of the family's (a paste): at the end, each its own.
+    // Copies of no form of the object's (a paste): at the end, each its own.
     if of.is_none() {
         for copy in &copies.forms {
             moved.push(Picked::Form(forms.len()));
@@ -486,7 +486,7 @@ pub fn add_copies(work: &mut ObjectDefinition, copies: Copies, of: Option<&Copyi
     (moved, selected, origin)
 }
 
-/// Copies of `items` made where they are (`Family::copies`) and added to `work`: what then moves, what is selected after, and where each
+/// Copies of `items` made where they are (`ObjectDefinition::copies`) and added to `work`: what then moves, what is selected after, and where each
 /// came from. Refused: why.
 fn copy_picked(work: &mut ObjectDefinition, items: &[Picked]) -> Result<(Vec<Picked>, Vec<Picked>, Origin), String> {
     let c = copying_of(items);
@@ -498,7 +498,7 @@ fn copy_picked(work: &mut ObjectDefinition, items: &[Picked]) -> Result<(Vec<Pic
     Ok((moved, selected, origin))
 }
 
-/// `items` moved by `d` (the family's axes), or copies of them put there and selected in place of what they copy where `copy`: the family
+/// `items` moved by `d` (the object's axes), or copies of them put there and selected in place of what they copy where `copy`: the object
 /// as it would be. Refused, why.
 pub fn shift(f: &ObjectDefinition, values: &BTreeMap<String, Val>, items: &[Picked], d: [f64; 3], copy: bool) -> Result<Moved, String> {
     if !d.iter().all(|v| v.is_finite()) {
@@ -507,11 +507,11 @@ pub fn shift(f: &ObjectDefinition, values: &BTreeMap<String, Val>, items: &[Pick
     let mut work = f.clone();
     let (moved, selected, origin) = if copy { copy_picked(&mut work, items)? } else { (items.to_vec(), items.to_vec(), Origin::default()) };
     // A refusal names what is copied, not its copy.
-    move_picked(&mut work, values, &moved, d, &Names { family: f, origin: &origin })?;
-    Ok(Moved { family: work, selected, said: None })
+    move_picked(&mut work, values, &moved, d, &Names { object: f, origin: &origin })?;
+    Ok(Moved { object: work, selected, said: None })
 }
 
-/// `items` rotated, mirrored or scaled by `how` (copies of them, with `copy`): the family as it would be. Refused: why, or the constraints
+/// `items` rotated, mirrored or scaled by `how` (copies of them, with `copy`): the object as it would be. Refused: why, or the constraints
 /// that would break.
 pub fn transform(
     f: &ObjectDefinition,
@@ -532,7 +532,7 @@ pub fn transform(
     } else {
         (items.to_vec(), None, Origin::default())
     };
-    let names = Names { family: f, origin: &origin };
+    let names = Names { object: f, origin: &origin };
     let mut taking = Transforming::default();
     for p in &moved {
         match *p {
@@ -559,33 +559,33 @@ pub fn transform(
         Err(TransformRefused::Unsat(u)) if !copy => return Err(Refusal::Unsat(u)),
         Err(r) => return Err(Refusal::Said(refused_said(&r, &how, &names))),
     };
-    let mut family = done.family;
+    let mut object = done.object;
     // A dimension that no longer measures (its references turned apart) is deleted.
-    family.dimensions.retain(|d| !done.dropped.contains(&d.guid));
+    object.dimensions.retain(|d| !done.dropped.contains(&d.guid));
     let mut selected = chosen.unwrap_or_else(|| items.to_vec());
     selected.retain(|p| !matches!(p, Picked::Dimension(g) if done.dropped.contains(g)));
-    Ok(Moved { family, selected, said: None })
+    Ok(Moved { object, selected, said: None })
 }
 
-/// The clipboard's model elements pasted where they were copied, moved by `d` (the family's axes) when it is given: the family as it
+/// The clipboard's model elements pasted where they were copied, moved by `d` (the object's axes) when it is given: the object as it
 /// would be, the copies selected. Refused: why.
 pub fn paste(f: &ObjectDefinition, values: &BTreeMap<String, Val>, clip: &Clip, d: Option<[f64; 3]>) -> Result<Moved, String> {
     let mut work = f.clone();
     let copies = f.paste(clip).map_err(|e| paste_said(&e))?;
     let (moved, chosen, _) = add_copies(&mut work, copies, None);
     if let Some(d) = d.filter(|d| d.iter().all(|v| v.is_finite()) && d.iter().any(|v| v.abs() > 1e-9)) {
-        // A refusal names the copies where they are in the family now.
+        // A refusal names the copies where they are in the object now.
         let now = work.clone();
-        move_picked(&mut work, values, &moved, d, &Names { family: &now, origin: &Origin::default() })?;
+        move_picked(&mut work, values, &moved, d, &Names { object: &now, origin: &Origin::default() })?;
     }
-    Ok(Moved { family: work, selected: chosen, said: dropped_said(clip.dropped) })
+    Ok(Moved { object: work, selected: chosen, said: dropped_said(clip.dropped) })
 }
 
-/// The clipboard's dimensions copied alone, drawn in view `which`: the family as it would be, the new ones selected. Refused: why.
+/// The clipboard's dimensions copied alone, drawn in view `which`: the object as it would be, the new ones selected. Refused: why.
 pub fn paste_into_view(f: &ObjectDefinition, clip: &Clip, which: Which) -> Result<Moved, String> {
     let made = f.paste_into_view(clip, DimView::of(which)).map_err(|e| paste_said(&e))?;
     let selected = made.iter().map(|d| Picked::Dimension(d.guid)).collect();
     let mut work = f.clone();
     work.dimensions.extend(made);
-    Ok(Moved { family: work, selected, said: dropped_said(clip.dropped) })
+    Ok(Moved { object: work, selected, said: dropped_said(clip.dropped) })
 }

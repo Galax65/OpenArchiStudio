@@ -1,11 +1,11 @@
-//! A family's clipboard. Copy to Clipboard (Ctrl+C) and Cut to Clipboard (Ctrl+X) take what is selected ([`Family::clip`]);
-//! Paste (Ctrl+V) and Paste Aligned put copies of it back ([`Family::paste`], [`Family::paste_into_view`]), each paste with new
-//! GUIDs of its own, so the clipboard pastes again and again. The copies are a Ctrl+drag's ([`Family::copies`]): what each is
+//! An object's clipboard. Copy to Clipboard (Ctrl+C) and Cut to Clipboard (Ctrl+X) take what is selected ([`ObjectDefinition::clip`]);
+//! Paste (Ctrl+V) and Paste Aligned put copies of it back ([`ObjectDefinition::paste`], [`ObjectDefinition::paste_into_view`]), each paste with new
+//! GUIDs of its own, so the clipboard pastes again and again. The copies are a Ctrl+drag's ([`ObjectDefinition::copies`]): what each is
 //! drawn on is the copy of it where that is copied too, else what the original is drawn on; a dimension comes along where
 //! every reference of it is copied, one selected or one that holds a constraint among the copies (a label, a lock, EQ,
 //! Align's lock), and one that ties what is copied to what isn't is left behind ([`Clip::dropped`] counts those). What can't
 //! be copied (a datum, the plane that defines the origin, what a pivot turns) refuses the copy as a Ctrl+drag's does. The
-//! copies are held as a family of their own, apart from the document they came from, so the clipboard stays what was copied
+//! copies are held as an object of their own, apart from the document they came from, so the clipboard stays what was copied
 //! whatever the document does after.
 //!
 //! The clipboard holds elements or, while a form is sketched, a sketch's lines ([`SketchClip`]): lines pasted into the same
@@ -15,11 +15,11 @@
 //! ([`Clip::loose`]) and pasted into views (Aligned to Current View, Aligned to Selected Views), measuring the same references,
 //! their labels, locks and EQ left behind, since those already hold in the view they were copied from.
 //!
-//! What is copied goes on the system clipboard as text, as a project's copy does ([`crate::clipboard`]), marked as a family's
+//! What is copied goes on the system clipboard as text, as a project's copy does ([`crate::clipboard`]), marked as an object's
 //! ([`KIND`]) with where it was copied ([`Source`]): the window that copied it knows its own copy by that, and another window
 //! knows it isn't its own ([`source`]). The text is the copy itself, held as the window holds it; a paste reads its source
-//! alone, since a copy names the planes, parameters and nested families of the family it came from, and pasting into another
-//! family isn't done yet. Nothing here is saved: the clipboard is the session's, no part of a family or a step of FORMAT.
+//! alone, since a copy names the planes, parameters and nested objects of the object it came from, and pasting into another
+//! object isn't done yet. Nothing here is saved: the clipboard is the session's, no part of an object or a step of FORMAT.
 
 use std::collections::BTreeSet;
 
@@ -33,17 +33,17 @@ use crate::ids::Guid;
 use crate::sketch::SketchLine;
 use crate::view3d::P3;
 
-/// What a family's clipboard text says it is: not a project's ([`crate::clipboard::KIND`]).
-pub const KIND: &str = "openarchistudio family clipboard";
+/// What an object's clipboard text says it is: not a project's ([`crate::clipboard::KIND`]).
+pub const KIND: &str = "openarchistudio object clipboard";
 /// The text's own format: one a newer OpenArchiStudio wrote with a larger number is refused.
 pub const VERSION: u32 = 1;
 
-/// Where a family's clipboard text was copied: the family's name, and the copy's own GUID, by which the window that made it
+/// Where an object's clipboard text was copied: the object's name, and the copy's own GUID, by which the window that made it
 /// knows it for its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
-    pub family: String,
+    pub object: String,
     pub copy: Guid,
 }
 
@@ -63,8 +63,8 @@ pub fn text(source: &Source, copied: Copied) -> Result<String, String> {
     Ok(format!("{{\"openarchistudio\":\"{KIND}\",\"version\":{VERSION},\"source\":{head},\"copied\":{body}}}"))
 }
 
-/// Whether `text` looks like a family's clipboard, without reading it.
-pub fn is_family_clipboard(text: &str) -> bool {
+/// Whether `text` looks like an object's clipboard, without reading it.
+pub fn is_object_clipboard(text: &str) -> bool {
     crate::clipboard::marked(text, KIND)
 }
 
@@ -77,15 +77,15 @@ struct Raw<'a> {
     _copied: &'a RawValue,
 }
 
-/// Where a family's clipboard text was copied, its copy left unread; or why it can't be read.
+/// Where an object's clipboard text was copied, its copy left unread; or why it can't be read.
 pub fn source(text: &str) -> Result<Source, String> {
     let max = crate::clipboard::MAX_CLIPBOARD;
     if text.len() > max {
         return Err(format!("the clipboard is too large ({} bytes; a paste takes one under {max})", text.len()));
     }
-    let raw: Raw = serde_json::from_str(text).map_err(|e| format!("the clipboard holds no family's elements ({e})"))?;
+    let raw: Raw = serde_json::from_str(text).map_err(|e| format!("the clipboard holds no object's elements ({e})"))?;
     if raw.openarchistudio != KIND {
-        return Err("the clipboard holds no family's elements".into());
+        return Err("the clipboard holds no object's elements".into());
     }
     if raw.version > VERSION {
         return Err(format!(
@@ -99,8 +99,8 @@ pub fn source(text: &str) -> Result<Source, String> {
 /// What a copy put on the clipboard.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Clip {
-    /// The copies as a family of their own: its planes, lines, forms, symbols, connectors, nested instances and the
-    /// dimensions among them; what they are drawn on and isn't copied named by its GUID in the family copied from.
+    /// The copies as an object of their own: its planes, lines, forms, symbols, connectors, nested instances and the
+    /// dimensions among them; what they are drawn on and isn't copied named by its GUID in the object copied from.
     held: ObjectDefinition,
     /// Of `held`'s dimensions, those copied because they were selected (the rest hold constraints among the copies).
     selected: Vec<Guid>,
@@ -114,9 +114,9 @@ pub struct Clip {
 /// Why a paste is refused.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PasteRefused {
-    /// What a copy is drawn on isn't in the family any more (it was deleted, or cut along with nothing drawn on it): its GUID.
+    /// What a copy is drawn on isn't in the object any more (it was deleted, or cut along with nothing drawn on it): its GUID.
     Host(Guid),
-    /// A dimension pasted into a view measures what the family no longer has.
+    /// A dimension pasted into a view measures what the object no longer has.
     Gone,
     /// Model elements are pasted where they go, not into views; dimensions alone are pasted into views alone.
     Kind,
@@ -162,7 +162,7 @@ impl Clip {
     }
 }
 
-/// Whether `host` is one of the family's: one of its planes, a datum, or one of its reference lines.
+/// Whether `host` is one of the object's: one of its planes, a datum, or one of its reference lines.
 fn has_host(f: &ObjectDefinition, host: &PlaneRef) -> bool {
     match *host {
         PlaneRef::Plane(g) => DATUMS.contains(&g) || f.planes.iter().any(|p| p.guid == g),
@@ -213,9 +213,9 @@ impl ObjectDefinition {
         Ok(clip)
     }
 
-    /// The clipboard's model elements, copied again with new GUIDs for this family, where they were copied: what is added
-    /// (each list after the family's own) and, of its dimensions, those to select (`selected`, with the copies of the rest).
-    /// Refused where what a copy is drawn on isn't the family's any more.
+    /// The clipboard's model elements, copied again with new GUIDs for this object, where they were copied: what is added
+    /// (each list after the object's own) and, of its dimensions, those to select (`selected`, with the copies of the rest).
+    /// Refused where what a copy is drawn on isn't the object's any more.
     pub fn paste(&self, clip: &Clip) -> Result<Copies, PasteRefused> {
         if !clip.model() {
             return Err(PasteRefused::Kind);
@@ -239,7 +239,7 @@ impl ObjectDefinition {
             .filter(|(_, k)| h.dimensions.get(**k).is_some_and(|d| clip.selected.contains(&d.guid)))
             .map(|(d, _)| d.guid)
             .collect();
-        // What each copy is drawn on: a copy, or the family's own.
+        // What each copy is drawn on: a copy, or the object's own.
         let own = |host: &PlaneRef| match host {
             PlaneRef::Plane(g) => out.planes.iter().any(|p| p.guid == *g),
             PlaneRef::Line(g, _) => out.lines.iter().any(|l| l.guid == *g),
@@ -255,7 +255,7 @@ impl ObjectDefinition {
     }
 
     /// The clipboard's loose dimensions, each with a new GUID, drawn in `view` and measuring what they measured; refused
-    /// where the family no longer has it.
+    /// where the object no longer has it.
     pub fn paste_into_view(&self, clip: &Clip, view: DimView) -> Result<Vec<ObjectDimension>, PasteRefused> {
         if !clip.view_specific() {
             return Err(PasteRefused::Kind);
@@ -333,7 +333,7 @@ impl SketchClip {
         Some(P2((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0))
     }
 
-    /// The lines again with new GUIDs, moved `by` in the sketch's plane (`along`, the same in the family's axes, for where
+    /// The lines again with new GUIDs, moved `by` in the sketch's plane (`along`, the same in the object's axes, for where
     /// the dimensions' lines are drawn), and the constraints among them naming the new lines.
     pub fn paste(&self, by: P2, along: P3) -> SketchPasted {
         let mut renamed: Vec<(Guid, Guid)> = Vec::new();

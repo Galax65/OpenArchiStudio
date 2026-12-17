@@ -1,8 +1,8 @@
-//! The Object Editor in Rune, slice 1 (the spine): a family is a document of its own, a draft in a private `Session`, with its own
+//! The Object Editor in Rune, slice 1 (the spine): an object is a document of its own, a draft in a private `Session`, with its own
 //! history, saved to a file or loaded into the project through the core's `object` command. This is the part that needs no window:
 //! the documents (`doc`, `docs`), "Object Already Exists" (`exists`) and the categories (`category`). The window is `ui/object/`
 //! and the handlers are `app/object/`. The other modules were declared empty, each for the slice that fills it, so the two lanes of
-//! the plan ([the family editor](../../../docs/areas/rune-object-editor.md)) share no file: all are filled now (`props` and `ribbon` by
+//! the plan ([the object editor](../../../docs/areas/rune-object-editor.md)) share no file: all are filled now (`props` and `ribbon` by
 //! slice 4, `tools` by 6, `dims` and `handles` by 7, `sketch` by 8, `adaptive` by 9).
 
 pub mod adaptive;

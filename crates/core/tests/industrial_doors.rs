@@ -118,7 +118,7 @@ mod tests {
         let mut s = Session::new();
         for operation in ["sectional", "roller"] {
             let before = (*s.model).clone();
-            // A new window type, an existing one turned into a gate, and a window family: none opens as a gate.
+            // A new window type, an existing one turned into a gate, and a window object: none opens as a gate.
             let error = s
                 .execute("type", &json!({"category":"window", "name":"Shop", "width":2400, "height":1200, "operation":operation}))
                 .unwrap_err();
@@ -131,7 +131,7 @@ mod tests {
             let error = s.execute("object", &json!({"name":"Fixed Window", "operation":operation})).unwrap_err();
             assert!(error.contains(operation), "{error}");
             assert_eq!(*s.model, before);
-            // A door's type and family may.
+            // A door's type and object may.
             s.execute("type", &json!({"category":"door", "name":"Gate", "width":3000, "height":3200, "operation":operation})).unwrap();
             s.execute("object", &json!({"name":"Single Door", "operation":operation})).unwrap();
         }
@@ -158,9 +158,9 @@ mod tests {
             let mut s = Session::new();
             let original = s.model.objects["Single Door"].clone();
             s.execute("object", &json!({"name":"Single Door","operation":operation})).unwrap();
-            let family = &s.model.objects["Single Door"];
-            assert_eq!(family.forms, original.forms);
-            assert_eq!(family.symbols, original.symbols);
+            let object = &s.model.objects["Single Door"];
+            assert_eq!(object.forms, original.forms);
+            assert_eq!(object.symbols, original.symbols);
             s.script("wall {\"points\":[[0,0],[8000,0]]}\ndoor {\"at\":[2000,0],\"object\":\"Single Door\"}").unwrap();
             let step = openarchistudio_core::ifc::export(&s.model);
             let user = if operation == "sectional" { "'SECTIONAL'" } else { "$" };

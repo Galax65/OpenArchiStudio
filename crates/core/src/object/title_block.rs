@@ -1,7 +1,7 @@
-//! Title block families, as Revit's: a family of category `title_block`, two-dimensional as an annotation family is, its
+//! Title block objects, as Revit's: an object of category `title_block`, two-dimensional as an annotation object is, its
 //! millimetres the paper's, its 0,0 the paper's bottom left corner. Nothing about it is special but its paper: each type's is
-//! its [`SHEET_WIDTH`] by its [`SHEET_HEIGHT`], two length type parameters every title block has, edited in Family Types as
-//! any other family's, so another size is another type. A family has a drawing area (two corners, numbers or formulas,
+//! its [`SHEET_WIDTH`] by its [`SHEET_HEIGHT`], two length type parameters every title block has, edited in Object Types as
+//! any other object's, so another size is another type. An object has a drawing area (two corners, numbers or formulas,
 //! inside every type's paper), where views are placed, and whether the standard's folding marks print (`folding_marks`).
 //! [`starter`] is what a new one begins as: one type of the standard's paper, reference planes on its right and top edges
 //! held to the paper by dimensions labelled with its width and height (its left and bottom edges are the centre datums), and
@@ -32,7 +32,7 @@ impl ObjectDefinition {
     }
 
     /// The paper its type `type_name` is, width and height in mm; none for a type it hasn't, one whose paper isn't one, or a
-    /// family that isn't a title block's.
+    /// object that isn't a title block's.
     pub fn paper(&self, type_name: &str) -> Option<P2> {
         if !self.is_title_block() {
             return None;
@@ -42,7 +42,7 @@ impl ObjectDefinition {
     }
 
     /// What its canvas outlines for a type's worked-out `values`, never printed: its paper (`false`) and its drawing area
-    /// (`true`), each by its least and greatest corners; nothing for a family that isn't a title block's, or a paper that isn't
+    /// (`true`), each by its least and greatest corners; nothing for an object that isn't a title block's, or a paper that isn't
     /// one.
     pub fn outlines(&self, values: &BTreeMap<String, Val>) -> Vec<([P2; 2], bool)> {
         let Some(P2(w, h)) = self.is_title_block().then(|| paper_in(values).ok()).flatten() else { return Vec::new() };
@@ -67,7 +67,7 @@ impl ObjectDefinition {
     }
 
     /// Whether it is a sound title block: Sheet Width and Sheet Height its length type parameters, a paper a sheet takes for
-    /// each type, and a drawing area inside every paper; and that no other family says it has a drawing area or folding marks.
+    /// each type, and a drawing area inside every paper; and that no other object says it has a drawing area or folding marks.
     pub fn check_title_block(&self) -> Result<(), String> {
         if !self.is_title_block() {
             if self.drawing_area.is_some() {
@@ -123,7 +123,7 @@ fn paper_in(values: &BTreeMap<String, Val>) -> Result<P2, String> {
     Ok(P2(side(SHEET_WIDTH)?, side(SHEET_HEIGHT)?))
 }
 
-/// A new title block family in the active standard of `m`: one type of its default paper, landscape, named for it; reference
+/// A new title block object in the active standard of `m`: one type of its default paper, landscape, named for it; reference
 /// planes on the paper's right and top edges, each held by a dimension labelled with Sheet Width or Sheet Height so they
 /// follow every type; the standard's border at its margins and its title box in the border's bottom right corner, drawn in
 /// Wide Lines, each corner a formula of the paper's width and height; its drawing area the border's inside over the box.
@@ -141,7 +141,7 @@ pub fn starter(m: &Model) -> Result<ObjectDefinition, String> {
     let box_top = b + box_h;
     let wide = "Wide Lines";
     let (on_right, on_top) = (crate::ids::Guid::new(), crate::ids::Guid::new());
-    let family = json!({
+    let object = json!({
         "category": "title_block",
         "parameters": [
             {"name": SHEET_WIDTH, "kind": "length", "value": w},
@@ -161,7 +161,7 @@ pub fn starter(m: &Model) -> Result<ObjectDefinition, String> {
             {"line": [[&box_left, b], [&box_left, box_top], [&right, box_top]], "style": wide},
         ],
     });
-    let mut f: ObjectDefinition = serde_json::from_value(family).map_err(|e| e.to_string())?;
+    let mut f: ObjectDefinition = serde_json::from_value(object).map_err(|e| e.to_string())?;
     f.drawing_area = Some([[Expr::Number(l), Expr::Number(box_top)], [Expr::Formula(right), Expr::Formula(top)]]);
     f.check(&|_| true)?;
     Ok(f)
@@ -221,7 +221,7 @@ pub fn read_from(m: &Model, e: &crate::model::Element, name: &str) -> Option<&'s
     }
 }
 
-/// What title block `a` (of family `f`) is drawn with on its sheet: its parameters' values, its own and its type's, and over
+/// What title block `a` (of object `f`) is drawn with on its sheet: its parameters' values, its own and its type's, and over
 /// them each [`BUILT_IN`] parameter's, the sheet's value of each of its parameters for sheets and the project's of those of
 /// the project's information ([`read_from`]).
 pub fn values_on(m: &Model, a: &crate::model::Annotation, f: &ObjectDefinition) -> Result<BTreeMap<String, Val>, String> {
@@ -261,7 +261,7 @@ pub fn values_on(m: &Model, a: &crate::model::Annotation, f: &ObjectDefinition) 
 /// What the title block on sheet `sheet` letters, label by label as drawn: nothing for a sheet with none.
 pub fn lettered(m: &Model, sheet: impl crate::model::Key) -> Result<Vec<String>, String> {
     let Some((_, a)) = m.title_block_on(sheet) else { return Ok(Vec::new()) };
-    let f = m.objects.get(&a.family).ok_or_else(|| format!("there's no family `{}`", a.family))?;
+    let f = m.objects.get(&a.object).ok_or_else(|| format!("there's no object `{}`", a.object))?;
     let values = values_on(m, a, f)?;
     Ok(super::annotation::marks_indexed(f, &values)?
         .into_iter()
@@ -272,7 +272,7 @@ pub fn lettered(m: &Model, sheet: impl crate::model::Key) -> Result<Vec<String>,
         .collect())
 }
 
-/// The name a project's title block family made for it by OpenArchiStudio takes: Revit's default template's is alike.
+/// The name a project's title block object made for it by OpenArchiStudio takes: Revit's default template's is alike.
 pub const DEFAULT: &str = msg!("Default Title Block");
 
 /// The name of the type of a title block of paper `paper`, mm, given as `size` (`A1`, `500 x 300`): its named size, or its
@@ -285,12 +285,12 @@ pub fn type_name(size: &str, paper: P2) -> String {
     }
 }
 
-/// The type of title block family `f` whose paper is `paper`, mm, to a tenth of a millimetre: the first by name.
+/// The type of title block object `f` whose paper is `paper`, mm, to a tenth of a millimetre: the first by name.
 pub fn type_of_paper(f: &ObjectDefinition, paper: P2) -> Option<String> {
     f.types.keys().find(|t| f.paper(t).is_some_and(|p| (p.0 - paper.0).abs() < 0.1 && (p.1 - paper.1).abs() < 0.1)).cloned()
 }
 
-/// Title block family `f` given a type of paper `paper`, named `name` (another name where that is taken), as Revit's New
+/// Title block object `f` given a type of paper `paper`, named `name` (another name where that is taken), as Revit's New
 /// Size: its first type's values, its Sheet Width and Sheet Height `paper`'s. Its name.
 pub fn add_paper_type(f: &mut ObjectDefinition, paper: P2, name: &str) -> String {
     let mut named = name.to_string();
@@ -306,8 +306,8 @@ pub fn add_paper_type(f: &mut ObjectDefinition, paper: P2, name: &str) -> String
     named
 }
 
-/// The title block family a project gets when it has none: its standard's own title block where the standard has one
-/// (made a family, [`from_old`]), else [`starter`] with labels in its box of the project's name and its information's client
+/// The title block object a project gets when it has none: its standard's own title block where the standard has one
+/// (made an object, [`from_old`]), else [`starter`] with labels in its box of the project's name and its information's client
 /// and number, and the sheet's name, scale and number, where the built-in title box lettered them. Its name, and it.
 pub fn default_object(m: &Model) -> Result<(String, ObjectDefinition), String> {
     let definition = m.standard_definition();
@@ -351,11 +351,11 @@ pub fn default_object(m: &Model) -> Result<(String, ObjectDefinition), String> {
     Ok((m.language.word(DEFAULT).to_string(), f))
 }
 
-/// An old title block `tb` (FORMAT 21 and older, a DXF read or a starter's) as a title block family of a type for each of
+/// An old title block `tb` (FORMAT 21 and older, a DXF read or a starter's) as a title block object of a type for each of
 /// `papers` (name, paper): the standard's border unless it draws its own, its lines, fills and lettering moved to where it
 /// stood, the bottom right corner inside the border, `{KEY}` lettering as labels (an automatic field's the built-in parameter
 /// it is), its sheet fields instance parameters and its project fields type parameters of the value `values` gives them
-/// (else their default). Its logos wait for pictures in families.
+/// (else their default). Its logos wait for pictures in objects.
 pub fn from_old(
     m: &Model,
     tb: &crate::titleblock::TitleBlock,
@@ -510,10 +510,10 @@ pub fn from_old_named(
 /// An old sheet as `migrate` reads it: its id, the title block it named (none for the built-in box), its fields and paper.
 type OldSheet = (crate::model::Id, Option<String>, BTreeMap<String, String>, P2);
 
-/// A project of FORMAT 21 or older brought up to title block families: each title block of its own, and its standard's, a
-/// family of that name ([`from_old`]) with a type for each paper of the sheets drawn with it; the built-in title box the
-/// [`default_family`]; and each sheet's placed on it, its values of the title block's sheet fields the placed one's.
-/// A title block that won't be a family leaves its sheets with none, and is said in what's returned.
+/// A project of FORMAT 21 or older brought up to title block objects: each title block of its own, and its standard's, a
+/// object of that name ([`from_old`]) with a type for each paper of the sheets drawn with it; the built-in title box the
+/// [`default_object`]; and each sheet's placed on it, its values of the title block's sheet fields the placed one's.
+/// A title block that won't be an object leaves its sheets with none, and is said in what's returned.
 pub(crate) fn migrate(m: &mut Model) -> Vec<String> {
     let mut said = Vec::new();
     // The sheets that have a title block placed already (a file of 22 stamped older), which keep it: read from the elements,
@@ -522,11 +522,11 @@ pub(crate) fn migrate(m: &mut Model) -> Vec<String> {
         .elements
         .values()
         .filter_map(|e| match e {
-            // Its family named, or by its GUID, as a file holds it until it is read.
+            // Its object named, or by its GUID, as a file holds it until it is read.
             crate::model::Element::Annotation(a)
                 if m.objects.iter().any(|(n, f)| {
                     f.is_title_block()
-                        && (*n == a.family || m.library.guid(&crate::library::Kind::Object, n).is_some_and(|g| g.to_string() == a.family))
+                        && (*n == a.object || m.library.guid(&crate::library::Kind::Object, n).is_some_and(|g| g.to_string() == a.object))
                 }) =>
             {
                 Some(a.view)
@@ -589,8 +589,8 @@ pub(crate) fn migrate(m: &mut Model) -> Vec<String> {
         }
     }
     for (id, which, fields, paper) in sheets {
-        let Some((family, names)) = made.get(&which) else { continue };
-        let Some(f) = m.objects.get(family) else { continue };
+        let Some((object, names)) = made.get(&which) else { continue };
+        let Some(f) = m.objects.get(object) else { continue };
         let Some(ty) = type_of_paper(f, paper).or_else(|| f.types.keys().next().cloned()) else { continue };
         let params = fields
             .iter()
@@ -602,7 +602,7 @@ pub(crate) fn migrate(m: &mut Model) -> Vec<String> {
         let view = m.guid(id);
         m.insert(crate::model::Element::Annotation(crate::model::Annotation {
             view,
-            family: family.clone(),
+            object: object.clone(),
             type_name: ty,
             at: P2(0.0, 0.0),
             angle: 0.0,

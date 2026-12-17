@@ -1,12 +1,12 @@
-//! The family document's dialogs on `App` (the dialogs are `object/dialogs/`, drawn by `ui/discipline.rs` through `ui/object/dialog.rs`):
-//! opening one (`open_family_dialog`, a plain method anything can call: the window's bar, a key, a later slice's ribbon tab), the boxes
+//! The object document's dialogs on `App` (the dialogs are `object/dialogs/`, drawn by `ui/discipline.rs` through `ui/object/dialog.rs`):
+//! opening one (`open_object_dialog`, a plain method anything can call: the window's bar, a key, a later slice's ribbon tab), the boxes
 //! typed in, the list that is open, and a press, which the dialog answers through a [`DocHost`]. The dialog is taken out of the document
 //! while it works, so it may run commands (which need all of `App`) and is put back unless it asked to close.
 //!
 //! `DocHost` is what a dialog sees of the window: the draft is its model, and its `object` command, `edit_work_plane` and `undo` are the
 //! draft's own; three pseudo-commands reach the document itself (`preview_type`, `work_plane`, `select`); any other command is the
 //! project's. The window-level methods of
-//! `discipline::Host` (plugins, scripts, selection) do nothing here: the family dialogs are not in `discipline::Kind::ALL`, so no second
+//! `discipline::Host` (plugins, scripts, selection) do nothing here: the object dialogs are not in `discipline::Kind::ALL`, so no second
 //! `impl Host` rides on what the project's dialogs need.
 
 use std::path::PathBuf;
@@ -29,9 +29,9 @@ use crate::object::select::How;
 const DRAFT: [&str; 3] = ["object", "edit_work_plane", "undo"];
 
 /// The words said when the document a dialog works on is gone.
-const GONE: &str = "The family document was closed.";
+const GONE: &str = "The object document was closed.";
 
-/// What a family dialog sees of the window.
+/// What an object dialog sees of the window.
 struct DocHost<'a> {
     app: &'a mut App,
     doc: DocId,
@@ -96,11 +96,11 @@ impl Host for DocHost<'_> {
     }
 
     fn plugins_set_enabled(&mut self, _id: &str, _enabled: bool) -> Result<(), String> {
-        Err("a family document has no plugins".to_string())
+        Err("an object document has no plugins".to_string())
     }
 
     fn plugins_permit(&mut self, _id: &str, _permission: &str, _granted: bool) -> Result<(), String> {
-        Err("a family document has no plugins".to_string())
+        Err("an object document has no plugins".to_string())
     }
 
     fn plugins_refresh(&mut self) {}
@@ -122,17 +122,17 @@ impl Host for DocHost<'_> {
     fn select_ids(&mut self, _ids: Vec<Id>) {}
 
     fn script_try(&mut self, _text: &str) -> Result<Value, String> {
-        Err("a family document runs no scripts".to_string())
+        Err("an object document runs no scripts".to_string())
     }
 
     fn script_run(&mut self, _text: &str) -> Result<Vec<Value>, String> {
-        Err("a family document runs no scripts".to_string())
+        Err("an object document runs no scripts".to_string())
     }
 }
 
 impl App {
-    /// Opens `kind` on the document shown, starting from the draft's family as it is. Says why in the status bar when it cannot be opened.
-    pub fn open_family_dialog(&mut self, kind: Kind) -> bool {
+    /// Opens `kind` on the document shown, starting from the draft's object as it is. Says why in the status bar when it cannot be opened.
+    pub fn open_object_dialog(&mut self, kind: Kind) -> bool {
         let Some(doc) = self.objects.active_doc_mut() else { return false };
         match kind.open(doc, &self.session.model) {
             Ok(dialog) => {
@@ -147,9 +147,9 @@ impl App {
         }
     }
 
-    /// Manage > Materials, Object Styles or Project Units from the family document: the project's own dialog over the window, which says it
-    /// changes the project now (`family_manage_note`).
-    pub fn open_family_manage(&mut self, which: Manage) {
+    /// Manage > Materials, Object Styles or Project Units from the object document: the project's own dialog over the window, which says it
+    /// changes the project now (`object_manage_note`).
+    pub fn open_object_manage(&mut self, which: Manage) {
         match which {
             Manage::Materials => self.open_library(Source::Materials),
             Manage::ObjectStyles => self.open_library(Source::ObjectStyles),
@@ -161,7 +161,7 @@ impl App {
         }
     }
 
-    /// What the project's dialog open over a family document says it does, when one is: it changes the project now.
+    /// What the project's dialog open over an object document says it does, when one is: it changes the project now.
     pub fn object_manage_note(&self) -> Option<String> {
         self.objects.active_doc()?;
         let title = match (&self.dialogs.library, &self.dialogs.settings) {

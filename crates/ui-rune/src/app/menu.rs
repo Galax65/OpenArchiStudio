@@ -101,7 +101,7 @@ impl App {
                 self.restore_excluded();
             }
             Action::EditObject => {
-                self.edit_selected_family();
+                self.edit_selected_object();
             }
             Action::EditFramingSystem => {
                 self.open_discipline(crate::discipline::Kind::FramingSystem);

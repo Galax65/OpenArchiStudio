@@ -565,8 +565,8 @@ impl Region {
 
 /// A selection box dragged from one point to another (a screen's pixels or a plan's millimetres alike): dragged
 /// left to right it is a window, which takes what lies wholly inside it; right to left a crossing, which takes what lies inside
-/// it or crosses its edges too. The one rule every view that boxes elements goes by (an adaptive family's modelling view, a
-/// family's plans and elevations), each handing it what it draws an element with.
+/// it or crosses its edges too. The one rule every view that boxes elements goes by (an adaptive object's modelling view, a
+/// object's plans and elevations), each handing it what it draws an element with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SelectBox {
     pub lo: P2,

@@ -280,7 +280,7 @@ fn a_new_project_keeps_the_plugins_their_tab_and_their_commands() {
     folder(dir.path());
     let Some(mut h) = window_with_plugins(dir.path()) else { return };
     assert!(h.query_by_label("Areas").is_some());
-    // File > New > Project: New is a list of Project and Family here.
+    // File > New > Project: New is a list of Project and Object here.
     new_project(&mut h);
     assert!(h.state().session.model.name == "Project", "a new project");
     assert_eq!(h.state().plugin_tabs.len(), 1, "the plugin's tab stays");

@@ -32,10 +32,10 @@ fn strokes(doc: &ObjectDoc, items: &[Picked], width: f32, color: Color) -> Shape
     shape
 }
 
-/// The family's insertion point where the view shows it (O1): a ring with a cross through it.
+/// The object's insertion point where the view shows it (O1): a ring with a cross through it.
 fn origin(doc: &ObjectDoc) -> Shape {
     let Some(m) = doc.views.current() else { return Shape::new() };
-    let Some(at) = crate::object::scene::origin(&m.family) else { return Shape::new() };
+    let Some(at) = crate::object::scene::origin(&m.object) else { return Shape::new() };
     let (x, y) = m.lines.view.px(m.staged.to_view(m.which, at));
     if x.is_finite() && y.is_finite() { super::scene::origin_ring([x, y]) } else { Shape::new() }
 }
@@ -46,25 +46,25 @@ pub fn canvas(doc: &ObjectDoc, _th: &Theme) -> El {
     let made = views.current();
     // The drawing is made for the size the view had, which the shapes are cut to.
     let size = made.map_or(views.size, |m| (m.lines.view.width as f32, m.lines.view.height as f32));
-    let base = memo("family-base", (doc.id.0, views.revision, size.0.to_bits(), size.1.to_bits(), made.is_some()), || {
-        layer("family-base", made.map(|m| paint::base(&m.lines.drawing, size, false).shape).unwrap_or_default())
+    let base = memo("object-base", (doc.id.0, views.revision, size.0.to_bits(), size.1.to_bits(), made.is_some()), || {
+        layer("object-base", made.map(|m| paint::base(&m.lines.drawing, size, false).shape).unwrap_or_default())
     });
     let picture = made
         .filter(|m| m.lines.picture.is_some())
-        .map(|_| el().key("family-picture").inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels(&views.pixels));
+        .map(|_| el().key("object-picture").inert().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels(&views.pixels));
     let hovered: Vec<Picked> = views.hover.filter(|h| !doc.selection.contains(*h)).into_iter().collect();
     let world = el()
-        .key("family-world")
+        .key("object-world")
         .inert()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .children(picture)
         .child(base)
-        .child(layer("family-selected", strokes(doc, doc.selection.items(), 2.5, pal.accent)))
-        .child(layer("family-hovered", strokes(doc, &hovered, 2.0, pal.hover)))
-        .child(layer("family-origin", origin(doc)));
+        .child(layer("object-selected", strokes(doc, doc.selection.items(), 2.5, pal.accent)))
+        .child(layer("object-hovered", strokes(doc, &hovered, 2.0, pal.hover)))
+        .child(layer("object-origin", origin(doc)));
     let band = match &views.rubber {
-        Some(r) => layer("family-rubber", paint::rubber(r, &pal).shape),
-        None => layer("family-rubber", Shape::new()),
+        Some(r) => layer("object-rubber", paint::rubber(r, &pal).shape),
+        None => layer("object-rubber", Shape::new()),
     };
     // What the view is waiting for, or why it could not be made.
     let note = match (&views.error, made) {
@@ -72,7 +72,7 @@ pub fn canvas(doc: &ObjectDoc, _th: &Theme) -> El {
         (None, None) => Some(t("Making the view...").to_string()),
         _ => None,
     };
-    el().key("family-canvas")
+    el().key("object-canvas")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
@@ -140,7 +140,7 @@ pub fn canvas(doc: &ObjectDoc, _th: &Theme) -> El {
         .child(world)
         .child(band)
         .children(note.map(|n| {
-            text(n).key("family-note").font(type_::BODY).color(paint::ink(Rgb(70, 70, 70), false)).inert().pin(
+            text(n).key("object-note").font(type_::BODY).color(paint::ink(Rgb(70, 70, 70), false)).inert().pin(
                 Some(12.0),
                 Some(12.0),
                 None,

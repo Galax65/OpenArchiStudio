@@ -1,8 +1,8 @@
-//! The Modify panel's tools in the family's {3D}. Move, Copy, Rotate and Mirror - Draw Axis work there on the view's
+//! The Modify panel's tools in the object's {3D}. Move, Copy, Rotate and Mirror - Draw Axis work there on the view's
 //! work plane (Ref. Level until Work Plane > Set picks another): a click lands on the plane, and the edit is the one a plan
 //! makes. Mirror - Pick Axis, Offset and Align, which pick something of the view, stay greyed there, saying why.
 
-use super::object_drag_move::{ed, family, object_with, pick, points, status};
+use super::object_drag_move::{ed, object, object_with, pick, points, status};
 use super::object_selection::command;
 use super::object_views::{editor, open, view};
 use super::*;
@@ -10,10 +10,10 @@ use crate::editor::modify::Tool as M;
 use crate::editor::select_box::Picked;
 use openarchistudio_core::object::views::Which;
 
-/// Center (Front/Back), the family's upright plane through its origin, facing front.
+/// Center (Front/Back), the object's upright plane through its origin, facing front.
 const FRONT_BACK: &str = "9e3c0a10-1f0b-4d8c-8a5e-0000000000a2";
 
-/// The Movers family (box A from 100 to 500 square and 300 high, box B west of it) in its {3D}, drawn.
+/// The Movers object (box A from 100 to 500 square and 300 high, box B west of it) in its {3D}, drawn.
 pub(super) fn in_3d() -> Harness<'static, BimApp> {
     let (mut h, _) = open(&object_with(""), "Movers");
     view(&mut h, None);
@@ -24,7 +24,7 @@ pub(super) fn in_3d() -> Harness<'static, BimApp> {
     h
 }
 
-/// A click in {3D} where family point `p` shows.
+/// A click in {3D} where object point `p` shows.
 pub(super) fn click3(h: &mut Harness<BimApp>, p: [f64; 3]) {
     let at = h.state().object_screen3(p).expect("{3D} drawn");
     click_at(h, at);
@@ -64,11 +64,11 @@ fn move_and_copy_work_in_3d_on_the_work_plane() {
     assert_eq!(tool(&h), None, "the move made, the tool is put down");
     assert_eq!(editor(&h).steps(), 1, "one step");
     // Copy: the original stays, a copy of it stands that far off.
-    let forms = family(&h).forms.len();
+    let forms = object(&h).forms.len();
     command(&mut h, "Copy");
     click3(&mut h, [0.0, 0.0, 0.0]);
     click3(&mut h, [0.0, 1000.0, 0.0]);
-    assert_eq!(family(&h).forms.len(), forms + 1, "{}", status(&h));
+    assert_eq!(object(&h).forms.len(), forms + 1, "{}", status(&h));
     assert!(close(corner(&h, 0), after), "the original where it was");
 }
 
@@ -117,12 +117,12 @@ fn an_upright_work_plane_moves_up_and_down() {
     let plane = openarchistudio_core::object::PlaneRef::Plane(super::object_drag_move::g(FRONT_BACK));
     ed(&mut h).views.set_work_plane(plane);
     pick(&mut h, &[Picked::Form(0)]);
-    let (before, ends) = (corner(&h, 0), serde_json::to_value(&family(&h).forms[0]).unwrap());
+    let (before, ends) = (corner(&h, 0), serde_json::to_value(&object(&h).forms[0]).unwrap());
     command(&mut h, "Move");
     click3(&mut h, [0.0, 0.0, 0.0]);
     click3(&mut h, [0.0, 0.0, 400.0]);
     assert_eq!(tool(&h), None, "{}", status(&h));
-    let now = serde_json::to_value(&family(&h).forms[0]).unwrap();
+    let now = serde_json::to_value(&object(&h).forms[0]).unwrap();
     assert!(close(corner(&h, 0), before), "its sketch where it was in plan");
     let number = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
     assert!((number(&now["from"]) - number(&ends["from"]) - 400.0).abs() < 2.0, "{} to {}", ends["from"], now["from"]);
@@ -222,10 +222,10 @@ fn modify_in_3d_screenshots() {
         for (name, tool, first, then) in
             [("move", "Move", [0.0, 0.0, 0.0], [-400.0, 500.0, 0.0]), ("rotate", "Rotate", [800.0, 300.0, 0.0], [600.0, 600.0, 0.0])]
         {
-            // The ribbon's harness, whose renderer draws: the family's own keeps pictures and draws none.
+            // The ribbon's harness, whose renderer draws: the object's own keeps pictures and draws none.
             let mut h = app(&object_with(""));
             h.set_size(vec2(1400.0, 900.0));
-            h.state_mut().edit_family("Movers");
+            h.state_mut().edit_object("Movers");
             h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
             h.state_mut().light_canvas = light_canvas;
             for _ in 0..4 {
@@ -251,11 +251,11 @@ fn modify_in_3d_screenshots() {
     }
 }
 
-/// The Movers family in {3D} in the ribbon's harness, whose renderer draws (the family's own keeps pictures and draws none).
+/// The Movers object in {3D} in the ribbon's harness, whose renderer draws (the object's own keeps pictures and draws none).
 fn drawn_3d() -> Harness<'static, BimApp> {
     let mut h = app(&object_with(""));
     h.set_size(vec2(1400.0, 900.0));
-    h.state_mut().edit_family("Movers");
+    h.state_mut().edit_object("Movers");
     for _ in 0..4 {
         h.run();
     }
@@ -266,7 +266,7 @@ fn drawn_3d() -> Harness<'static, BimApp> {
     h
 }
 
-/// The colours drawn round family point `p` in {3D}: five pixels square, since a line is a pixel or two wide.
+/// The colours drawn round object point `p` in {3D}: five pixels square, since a line is a pixel or two wide.
 fn round(h: &mut Harness<BimApp>, p: [f64; 3]) -> Vec<[u8; 4]> {
     for _ in 0..3 {
         h.run();
@@ -331,7 +331,7 @@ fn a_shape_handle_gives_way_to_a_modify_tool_in_hand() {
     }
     assert!(editor(&h).views.handles3d_shown.is_empty(), "no handle with a tool in hand");
     let camera = |h: &Harness<BimApp>| editor(h).orbit.camera.expect("{3D} drawn");
-    let (before, was) = (serde_json::to_string(&family(&h)).unwrap(), camera(&h));
+    let (before, was) = (serde_json::to_string(&object(&h)).unwrap(), camera(&h));
     // A press and a drag where a handle stood: the view turns, as a drag does with a tool in hand, and nothing changes.
     let to = at + vec2(80.0, 30.0);
     h.hover_at(at);
@@ -344,7 +344,7 @@ fn a_shape_handle_gives_way_to_a_modify_tool_in_hand() {
     }
     h.event(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
-    assert_eq!(serde_json::to_string(&family(&h)).unwrap(), before, "the family is as it was");
+    assert_eq!(serde_json::to_string(&object(&h)).unwrap(), before, "the object is as it was");
     assert_ne!(camera(&h), was, "the drag turned the view");
     assert_eq!(tool(&h), Some(M::Move { copy: false, from: None }), "and was no click of the tool's");
     // Put down, the handles are back.

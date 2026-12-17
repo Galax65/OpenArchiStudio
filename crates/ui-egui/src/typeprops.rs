@@ -1,6 +1,6 @@
-//! Type Properties, one look for every kind of type, after Revit's: the family and the type at the top, Duplicate and Rename
+//! Type Properties, one look for every kind of type, after Revit's: the object and the type at the top, Duplicate and Rename
 //! beside them; the type's parameters in a table of two columns, Parameter and Value, under bars naming their groups (each
-//! folds); and OK, Cancel and Apply at the foot. The dialogs (`properties.rs` for the project's own types and a family's,
+//! folds); and OK, Cancel and Apply at the foot. The dialogs (`properties.rs` for the project's own types and an object's,
 //! `notes.rs` for text types, `fillpatterns.rs` for filled region types) keep their own state and commands, and draw with these.
 
 use egui::text::{CCursor, CCursorRange};
@@ -51,13 +51,13 @@ pub(crate) enum Head {
     Rename(String),
 }
 
-/// Family and Type, with Duplicate and Rename beside the type; `naming`, the name typed for either, in a row under it. `family`
-/// is shown, not picked: a type's family is what Edit Type opened it for. `rename` is false where the type can't be renamed.
+/// Object and Type, with Duplicate and Rename beside the type; `naming`, the name typed for either, in a row under it. `object`
+/// is shown, not picked: a type's object is what Edit Type opened it for. `rename` is false where the type can't be renamed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn head(
     ui: &mut Ui,
     salt: &str,
-    family: &str,
+    object: &str,
     names: &[String],
     current: &str,
     naming: &mut Naming,
@@ -69,7 +69,7 @@ pub(crate) fn head(
     let field = (WIDTH - SIDE - 90.0).max(160.0);
     Grid::new((salt, "head")).num_columns(3).spacing(vec2(10.0, 6.0)).min_col_width(60.0).show(ui, |ui| {
         ui.label(t("Object"));
-        // A field that can't be changed: the family's name, read as the type's is.
+        // A field that can't be changed: the object's name, read as the type's is.
         Frame::new()
             .fill(pal().surface)
             .stroke(Stroke::new(1.0, pal().border))
@@ -77,7 +77,7 @@ pub(crate) fn head(
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
                 ui.set_width(field - 12.0);
-                ui.add(Label::new(family).truncate());
+                ui.add(Label::new(object).truncate());
             });
         ui.label("");
         ui.end_row();

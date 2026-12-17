@@ -1,5 +1,5 @@
-//! Revit's Preview Visibility in the family document: a form hidden in the type previewed is drawn ghosted, so it can still be
-//! edited; the view control bar's Preview Visibility shows the family as placed (the form gone), with a coloured frame round the
+//! Revit's Preview Visibility in the object document: a form hidden in the type previewed is drawn ghosted, so it can still be
+//! edited; the view control bar's Preview Visibility shows the object as placed (the form gone), with a coloured frame round the
 //! view and its name over it. It is the document's own, off at first, and neither an unsaved change nor a step of its history.
 
 use super::*;
@@ -30,7 +30,7 @@ impl egui_kittest::TestRenderer for Pictures {
     }
 }
 
-/// The Cabinet open in the family document, with the preview's pictures kept.
+/// The Cabinet open in the object document, with the preview's pictures kept.
 pub(super) fn cabinet() -> (Harness<'static, BimApp>, Pictures) {
     let mut s = Session::new();
     s.script(&format!("{BOX}\n{CABINET}")).unwrap();
@@ -41,19 +41,19 @@ pub(super) fn cabinet() -> (Harness<'static, BimApp>, Pictures) {
         .renderer(pictures.clone())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(s));
     h.run();
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     (h, pictures)
 }
 
 /// The preview's last picture.
 pub(super) fn preview(h: &Harness<BimApp>, pictures: &Pictures) -> egui::ColorImage {
-    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "family-preview");
+    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "object-preview");
     let kept = pictures.0.lock().unwrap();
     kept.iter().rev().find(|(id, _)| named(id)).map(|(_, p)| p.clone()).expect("the preview was drawn")
 }
 
-/// Type `name` previewed, picked in Family Types.
+/// Type `name` previewed, picked in Object Types.
 fn preview_type(h: &mut Harness<BimApp>, name: &str) {
     press(h, "Object Variants");
     press(h, "Type Name");
@@ -67,9 +67,9 @@ pub(super) fn toggle(h: &mut Harness<BimApp>) {
     click_at(h, at);
 }
 
-/// Whether Preview Visibility is on in the family document.
+/// Whether Preview Visibility is on in the object document.
 fn previewing(h: &Harness<BimApp>) -> bool {
-    h.state().active_family().is_some_and(|ed| ed.preview_visibility())
+    h.state().active_object().is_some_and(|ed| ed.preview_visibility())
 }
 
 /// The colours of the closed outlines the last frame stroked.
@@ -98,7 +98,7 @@ pub(super) fn differ(a: &egui::ColorImage, b: &egui::ColorImage) -> Vec<usize> {
 }
 
 #[test]
-fn a_form_hidden_in_the_type_is_ghosted_and_preview_visibility_shows_the_family_as_placed() {
+fn a_form_hidden_in_the_type_is_ghosted_and_preview_visibility_shows_the_object_as_placed() {
     let (mut h, pictures) = cabinet();
     assert!(!previewing(&h), "off at first");
     let shown = preview(&h, &pictures);
@@ -111,7 +111,7 @@ fn a_form_hidden_in_the_type_is_ghosted_and_preview_visibility_shows_the_family_
     assert!(previewing(&h));
     let placed = preview(&h, &pictures);
     let form = differ(&ghosted, &placed);
-    assert!(form.len() > 500, "the ghosted form is drawn where the placed family has nothing: {} pixels", form.len());
+    assert!(form.len() > 500, "the ghosted form is drawn where the placed object has nothing: {} pixels", form.len());
     assert!(form.iter().all(|&i| placed.pixels[i] == ground), "as placed, where the form was is the view's ground");
     // Ghosted: not the ground, and not what the form looks like where it is visible (type A, the same camera).
     let ghosts = form.iter().filter(|&&i| ghosted.pixels[i] != ground).count();
@@ -155,17 +155,17 @@ fn preview_visibility_frames_the_view_and_names_itself() {
 }
 
 #[test]
-fn preview_visibility_is_no_change_to_the_family_and_no_step() {
+fn preview_visibility_is_no_change_to_the_object_and_no_step() {
     let (mut h, _) = cabinet();
     toggle(&mut h);
     assert!(previewing(&h));
-    assert!(!h.state().active_family().unwrap().unsaved(), "the toggle is not saved in the family");
+    assert!(!h.state().active_object().unwrap().unsaved(), "the toggle is not saved in the object");
     // Undo: nothing to undo, so Preview Visibility stays on.
     press(&mut h, "Undo");
     assert!(previewing(&h), "the toggle is no step of the history");
-    // A family opened afresh starts with it off.
+    // An object opened afresh starts with it off.
     press(&mut h, "Close Object");
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     assert!(!previewing(&h));
 }

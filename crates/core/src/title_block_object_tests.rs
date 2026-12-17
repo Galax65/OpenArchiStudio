@@ -1,5 +1,5 @@
-//! Title block families (stage 1 of `docs/titleblock-families-plan.md`): a family of category `title_block`, two-dimensional
-//! as an annotation family is, whose types each carry a paper, its Sheet Width and Sheet Height (length type parameters, as
+//! Title block objects (stage 1 of `docs/titleblock-objects-plan.md`): an object of category `title_block`, two-dimensional
+//! as an annotation object is, whose types each carry a paper, its Sheet Width and Sheet Height (length type parameters, as
 //! Revit's), which its formulas and labels read; a drawing area and folding marks; and the starter a new one begins as, its
 //! edges reference planes held to the paper and the active standard's border and title box drawn as lines that follow every
 //! type.
@@ -15,7 +15,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-/// A title block family `Sheet` of `types` (each `{"Sheet Width": …, "Sheet Height": …}` over A3's), with `more` keys over it.
+/// A title block object `Sheet` of `types` (each `{"Sheet Width": …, "Sheet Height": …}` over A3's), with `more` keys over it.
 fn title_block(types: Value, more: Value) -> Value {
     let mut p = json!({"name": "Sheet", "category": "title_block", "types": types,
         "parameters": [{"name": SHEET_WIDTH, "kind": "length", "value": 420}, {"name": SHEET_HEIGHT, "kind": "length", "value": 297}]});
@@ -149,7 +149,7 @@ fn a_new_title_block_starts_on_the_standards_paper_its_edges_held_to_it_and_its_
     let (bx, by) = (r - margins.title_width, b + margins.title_height);
     assert!(drawn.iter().any(|p| p.contains(&P2(bx, b)) && p.contains(&P2(bx, by))), "the title box: {drawn:?}");
     assert_eq!(f.drawing_area_of(size).unwrap(), Some([P2(l, by), P2(r, t)]));
-    // Another size is another type, made as any family's: the border, the box and the edges' planes follow it.
+    // Another size is another type, made as any object's: the border, the box and the edges' planes follow it.
     f.types.insert("A1".into(), [(SHEET_WIDTH.to_string(), json!(841)), (SHEET_HEIGHT.to_string(), json!(594))].into());
     f.check(&|_| true).unwrap();
     assert_eq!(f.paper("A1"), Some(P2(841.0, 594.0)));
@@ -162,7 +162,7 @@ fn a_new_title_block_starts_on_the_standards_paper_its_edges_held_to_it_and_its_
 }
 
 #[test]
-fn a_title_block_family_is_kept_in_a_file() {
+fn a_title_block_object_is_kept_in_a_file() {
     let mut s = Session::new();
     let area = json!([[25, 10], ["Sheet Width - 10", "Sheet Height - 10"]]);
     run(&mut s, "object", title_block(json!({"A3": {}}), json!({"options": {"drawing_area": area, "folding_marks": false}})));

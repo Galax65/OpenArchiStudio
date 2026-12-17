@@ -27,7 +27,7 @@ fn sheet_json(s: &mut Session, number: &str) -> Value {
 }
 
 #[test]
-fn every_starter_makes_a_title_block_family_of_a_type_for_each_of_its_papers() {
+fn every_starter_makes_a_title_block_object_of_a_type_for_each_of_its_papers() {
     let mut s = Session::new();
     let listed = run(&mut s, "title_block", json!({}));
     let names: Vec<String> = listed["starters"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
@@ -84,7 +84,7 @@ fn a_starter_is_made_in_the_projects_language_and_its_grid_fits_its_cells() {
 }
 
 #[test]
-fn a_sheet_given_a_starters_family_takes_its_type_of_its_paper() {
+fn a_sheet_given_a_starters_object_takes_its_type_of_its_paper() {
     let mut s = Session::new();
     run(&mut s, "sheet", json!({"number": "A101", "size": "A3"}));
     let default = picture(&s, "A101");
@@ -113,7 +113,7 @@ fn sizes_are_papers_each_a_type_once() {
 }
 
 #[test]
-fn a_starters_family_is_kept_in_the_file_and_its_sheets_with_it() {
+fn a_starters_object_is_kept_in_the_file_and_its_sheets_with_it() {
     let mut s = Session::new();
     run(&mut s, "title_block", json!({"starter": "ASME Y14.1 A-B"}));
     run(&mut s, "sheet", json!({"number": "A101", "size": "ANSI B", "title_block": "ASME Y14.1 A-B"}));

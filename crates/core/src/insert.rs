@@ -4,7 +4,7 @@
 //! when it is a copy, and a copy is a new element with a new GUID. What the inserted elements point at among themselves
 //! follows them; what they point at that this project has (by GUID, or a level of the same name not asked for) they point
 //! at here. A whole file can reuse compatible levels and brings its library even without elements. A type, material or
-//! family this project has by GUID is its own, whatever it's called here; one it has only by name is this project's;
+//! object this project has by GUID is its own, whatever it's called here; one it has only by name is this project's;
 //! one it hasn't comes in, with its GUID. A project parameter is
 //! the exception: what a parameter means is in its values, so one of a name taken here by another GUID comes in apart, as
 //! `name 2`, unless `same_parameters` says it's the same; and only the parameters what comes in uses come along.
@@ -24,7 +24,7 @@ pub struct Inserted {
     pub ids: BTreeMap<Id, Id>,
     /// The elements here that are copies, with a GUID of their own, because this project had theirs.
     pub copies: Vec<Id>,
-    /// The types, families, materials, pictures and parameters brought in, each with its GUID, as `what: name`.
+    /// The types, objects, materials, pictures and parameters brought in, each with its GUID, as `what: name`.
     pub library: Vec<String>,
     /// What was left off an element, and why.
     pub left_out: Vec<String>,
@@ -150,8 +150,8 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
                 *name = n.clone();
             }
         });
-        // A family's own parameter of that name is its family's, and stays as it is.
-        let theirs = |n: &str| e_family_holds(from, id, n);
+        // An object's own parameter of that name is its object's, and stays as it is.
+        let theirs = |n: &str| e_object_holds(from, id, n);
         let moves: Vec<(&String, &String)> = param_renames.iter().filter(|(o, _)| !theirs(o)).collect();
         // Through names no value holds, so that two that swap don't land on one another.
         for (i, (old, _)) in moves.iter().enumerate() {
@@ -173,12 +173,12 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
         }
         out.ids.insert(id, new);
     }
-    // A component or a door or a window of a family this project has otherwise (by name, with its own GUID) stands by this
-    // project's family: moved by the difference of their origins, so it stays where it stood there (O1).
+    // A component or a door or a window of an object this project has otherwise (by name, with its own GUID) stands by this
+    // project's object: moved by the difference of their origins, so it stays where it stood there (O1).
     let mut moved = Vec::new();
     for (&there, &here) in &out.ids {
         let (Some(a), Some(b)) =
-            (from.elements.get(there).and_then(Model::placed_family), to.elements.get(here).and_then(Model::placed_family))
+            (from.elements.get(there).and_then(Model::placed_object), to.elements.get(here).and_then(Model::placed_object))
         else {
             continue;
         };
@@ -205,7 +205,7 @@ fn needs(e: &Element) -> Vec<Guid> {
 /// The names each library entry `from` names goes by here, where they differ: `(kind, name there)` to the name here.
 type Renames = HashMap<(Kind, String), String>;
 
-/// The library entries of `from` that `to` hasn't: types, materials, pictures, families, project parameters, line patterns
+/// The library entries of `from` that `to` hasn't: types, materials, pictures, objects, project parameters, line patterns
 /// and line styles come along,
 /// each with its GUID. An entry this project has by GUID is its own, under the name it has here (the names in what comes in
 /// follow); one it has by name, with another GUID, is this project's. What comes in names entries by the names returned.
@@ -246,7 +246,7 @@ fn bring_library(to: &mut Model, from: &Model, bring: bool, out: &mut Inserted) 
         out.library.push(format!("{}: {}", e.kind.label(), name));
         copied.push((e.kind.clone(), name));
     }
-    // A family that came in brings its types and parameters, with their GUIDs.
+    // An object that came in brings its types and parameters, with their GUIDs.
     let came: BTreeSet<String> = copied.iter().filter(|(k, _)| *k == Kind::Object).map(|(_, n)| n.clone()).collect();
     for (_, e) in from.library.entries().filter(|(_, e)| matches!(e.kind, Kind::ObjectVariant | Kind::ObjectInput)) {
         let of = came.iter().any(|f| e.name.starts_with(&format!("{f}: ")));
@@ -363,8 +363,8 @@ fn bring_library(to: &mut Model, from: &Model, bring: bool, out: &mut Inserted) 
     Ok(renames)
 }
 
-/// Whether the family element `id` of `from` is of has a parameter `name`, which makes its value of `name` the family's.
-fn e_family_holds(from: &Model, id: Id, name: &str) -> bool {
+/// Whether the object element `id` of `from` is of has a parameter `name`, which makes its value of `name` the object's.
+fn e_object_holds(from: &Model, id: Id, name: &str) -> bool {
     from.elements
         .get(id)
         .and_then(Element::object_ref)
@@ -401,7 +401,7 @@ fn bring_parameters(
             }
         }
         for name in e.params().into_iter().flat_map(|p| p.keys()) {
-            if from.parameters.contains_key(name) && !e_family_holds(from, id, name) {
+            if from.parameters.contains_key(name) && !e_object_holds(from, id, name) {
                 used.insert(name.clone());
                 holders.entry(name.clone()).or_default().insert(e.category().to_string());
             }
@@ -526,7 +526,7 @@ fn values_here(to: &Model, from: &Model, id: Id, e: &mut Element) -> Vec<String>
     let mut why = Vec::new();
     for name in names {
         let Some(q) = to.parameters.get(&name) else { continue };
-        if e_family_holds(from, id, &name) {
+        if e_object_holds(from, id, &name) {
             continue;
         }
         let Some(params) = e.params_mut() else { continue };

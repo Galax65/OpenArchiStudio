@@ -81,7 +81,7 @@ pub(crate) fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     }
 }
 
-/// What the right-click menu (or a family tab's Find) asked of the clipboard, done on the next frame, which has the context
+/// What the right-click menu (or an object tab's Find) asked of the clipboard, done on the next frame, which has the context
 /// the system clipboard needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
@@ -102,7 +102,7 @@ pub(crate) enum Command {
 
 /// The Clipboard panel: Paste and its options, Cut and Copy to Clipboard, small buttons. `pasting`, whether a paste follows
 /// the cursor now; `copy_tip`, Copy's tooltip; `blocked`, why a command can't be used now (greyed, the reason its tooltip
-/// where there is one). The command clicked. A project's tab and a family's draw the same panel.
+/// where there is one). The command clicked. A project's tab and an object's draw the same panel.
 pub(crate) fn panel(ui: &mut Ui, pasting: bool, copy_tip: &'static str, blocked: impl Fn(Command) -> Option<String>) -> Option<Command> {
     let mut asked = None;
     let greyed = |r: egui::Response, why: Option<String>| match why {
@@ -288,7 +288,7 @@ impl BimApp {
             ours
         });
         let now = ctx.input(|i| i.time);
-        // A paste asked on another tab (a project's, or another family document's) is given up, and the text it brings with
+        // A paste asked on another tab (a project's, or another object document's) is given up, and the text it brings with
         // it: it was meant for that tab's clipboard.
         let events = match self.paste_asked {
             Some((_, _, doc)) if doc != self.active_doc() => {
@@ -332,9 +332,9 @@ impl BimApp {
     /// What Ctrl+V does in the view on screen: by hand where the elements can follow the cursor; in a 3D view, as asked (the
     /// same place, or by hand on the work plane); else where they were.
     fn ctrl_v_mode(&self) -> PasteMode {
-        // A family tab's: following the pointer in a plan, an elevation or a sketch; in its {3D}, where they were
+        // An object tab's: following the pointer in a plan, an elevation or a sketch; in its {3D}, where they were
         // (`editor::clipboard`).
-        if let Some(ed) = self.active_family() {
+        if let Some(ed) = self.active_object() {
             return if ed.editing_2d() || ed.sketching() { PasteMode::Manual } else { PasteMode::SamePlace };
         }
         match self.clipboard_frame() {
@@ -346,8 +346,8 @@ impl BimApp {
 
     /// Copy (or with `cut`, cut) the selection to the clipboard: the system's, and the window's own.
     pub(crate) fn copy_to_clipboard(&mut self, ctx: &Context, cut: bool) {
-        // A family tab's selection goes on the family's clipboard.
-        if self.active_family().is_some() {
+        // An object tab's selection goes on the object's clipboard.
+        if self.active_object().is_some() {
             self.object_copy(ctx, cut);
             return;
         }
@@ -391,13 +391,13 @@ impl BimApp {
 
     /// A paste of `text` (the system clipboard's; none, or not OpenArchiStudio's: the window's own copy), as `mode` places it.
     pub(crate) fn pasted_text(&mut self, text: Option<String>, mode: PasteMode) {
-        // On a family tab, the family's clipboard.
-        if self.active_family().is_some() {
+        // On an object tab, the object's clipboard.
+        if self.active_object().is_some() {
             self.object_pasted(text, mode);
             return;
         }
-        // A family's copy, made since: the clipboard's last copy isn't the project's, so its older one isn't pasted.
-        if text.as_deref().is_some_and(openarchistudio_core::object::clipboard::is_family_clipboard) {
+        // An object's copy, made since: the clipboard's last copy isn't the project's, so its older one isn't pasted.
+        if text.as_deref().is_some_and(openarchistudio_core::object::clipboard::is_object_clipboard) {
             self.status = Status { text: t("Paste this copy in an object tab.").into(), error: true };
             return;
         }

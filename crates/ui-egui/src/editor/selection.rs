@@ -1,4 +1,4 @@
-//! FE-20: the selection commands of a family document that isn't adaptive, over the one
+//! FE-20: the selection commands of an object document that isn't adaptive, over the one
 //! selection set (FE-1, `select_box.rs`). The core says what each finds (`object::select`); this is their dialogs and
 //! buttons, which look as the project's do.
 //!
@@ -10,9 +10,9 @@
 //!   (`Selection::restore_previous`): one set, without what is gone from the draft since.
 //! - **Select by ID** (Manage > Inquiry): the parts a list of ids and GUIDs names, selected or added to the selection;
 //!   what names nothing is said as it is typed. **IDs of Selection** beside it shows what names each thing selected, to
-//!   read or copy: the only place a family document shows an id. A part made since the family was last loaded into a
+//!   read or copy: the only place an object document shows an id. A part made since the object was last loaded into a
 //!   project has no id yet, and one the document made without a GUID none of that either.
-//! - **Select Elements by Face** (the status bar's toggle on a family's tab, a setting the window keeps): on, a click
+//! - **Select Elements by Face** (the status bar's toggle on an object's tab, a setting the window keeps): on, a click
 //!   on a form's or a nested instance's face selects it and a crossing box drawn inside one takes it; off, each is taken
 //!   by an edge the view draws it with alone, an L's inner corner and never its hull's chord (`views.rs`,
 //!   `select_box::Scene`). Either way a box may begin inside the face of what isn't selected (but see Drag Elements on
@@ -32,7 +32,7 @@ use egui::{Button, Label};
 use openarchistudio_core::ids::{Guid, Id};
 use openarchistudio_core::object::select;
 
-/// What the selection's commands keep of a family document: their dialogs while they are open, and how a click picks.
+/// What the selection's commands keep of an object document: their dialogs while they are open, and how a click picks.
 #[derive(Default)]
 pub(crate) struct Selecting {
     pub(crate) filter: Option<Filter>,
@@ -77,7 +77,7 @@ fn guid_text(guid: Guid) -> String {
 }
 
 impl ObjectEditor {
-    /// The draft's parts as a family: what Filter, Select by ID and IDs of Selection read. A form or a symbol mistyped is as
+    /// The draft's parts as an object: what Filter, Select by ID and IDs of Selection read. A form or a symbol mistyped is as
     /// it was before it was typed in, so the selection's commands work while a row of Properties doesn't read yet.
     fn parts(&self) -> ObjectDefinition {
         ObjectDefinition {
@@ -97,12 +97,12 @@ impl ObjectEditor {
         }
     }
 
-    /// Whether the selection's commands work here: in a family that isn't adaptive, while no form is sketched.
+    /// Whether the selection's commands work here: in an object that isn't adaptive, while no form is sketched.
     fn selects(&self) -> bool {
         self.adaptive.is_none() && !self.sketching()
     }
 
-    /// Whether Select Elements by Face changes anything here: in a plan or an elevation of a family that isn't adaptive,
+    /// Whether Select Elements by Face changes anything here: in a plan or an elevation of an object that isn't adaptive,
     /// while no form is sketched. Elsewhere its toggle is greyed and Select Elements by Face does nothing.
     pub(crate) fn picks_by_face(&self) -> bool {
         self.editing_2d() && !self.sketching()
@@ -113,7 +113,7 @@ impl ObjectEditor {
         self.selecting.filter.is_some() || self.selecting.by_id.is_some() || self.selecting.ids.is_some()
     }
 
-    /// How many things are selected, for the status bar: an adaptive family's points, lines and forms, else the set's.
+    /// How many things are selected, for the status bar: an adaptive object's points, lines and forms, else the set's.
     pub(crate) fn selected_count(&self) -> usize {
         if self.adaptive.is_some() { self.modeller.selection.len() } else { self.selection.len() }
     }
@@ -156,7 +156,7 @@ impl ObjectEditor {
 
     /// What each thing selected is called, as the Project Browser and Properties name it, with its id and its GUID.
     fn named(&self) -> Vec<(String, Id, Guid)> {
-        let family = self.parts();
+        let object = self.parts();
         let name = |p: Picked| match p {
             Picked::Form(i) => format!("{}. {}", i + 1, self.forms.get(i).map(FormText::describe).unwrap_or_default()),
             Picked::Plane(g) => match self.planes.iter().find(|q| q.guid == g) {
@@ -168,10 +168,10 @@ impl ObjectEditor {
             Picked::Symbol(i) => self.symbol_name(i),
             Picked::Connector(i) => self.connector_name(i),
             Picked::Nested(i) => {
-                self.nested_instances.get(i).map(|n| format!("{}. {} : {}", i + 1, n.family, n.type_name)).unwrap_or_default()
+                self.nested_instances.get(i).map(|n| format!("{}. {} : {}", i + 1, n.object, n.type_name)).unwrap_or_default()
             }
         };
-        self.selection.items().iter().filter_map(|p| select::names(&family, *p)).map(|n| (name(n.picked), n.id, n.guid)).collect()
+        self.selection.items().iter().filter_map(|p| select::names(&object, *p)).map(|n| (name(n.picked), n.id, n.guid)).collect()
     }
 
     /// IDs of Selection: what names each thing selected; nothing with nothing selected.
@@ -194,10 +194,10 @@ impl ObjectEditor {
         let Some(d) = self.selecting.filter.as_mut() else { return };
         let rows: Vec<(String, usize)> = d.groups.iter().map(|g| (t(g.kind.name()).to_string(), g.items.len())).collect();
         let (mut ok, mut close) = (false, false);
-        let r = Modal::new(UiId::new("family-selection-filter"), t("Filter")).width(380.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-selection-filter"), t("Filter")).width(380.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.add_space(6.0);
-                crate::filter::checklist(ui, "family-selection-filter-grid", t("Category"), &rows, &mut d.on);
+                crate::filter::checklist(ui, "object-selection-filter-grid", t("Category"), &rows, &mut d.on);
             });
             crate::popup::footer(ui, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -218,12 +218,12 @@ impl ObjectEditor {
     /// Select by ID, as the project's: what the list finds is said as it is typed, and what names nothing; OK selects it.
     fn by_id_dialog(&mut self, ctx: &Context) -> Option<Status> {
         self.selecting.by_id.as_ref()?;
-        let family = self.parts();
+        let object = self.parts();
         let d = self.selecting.by_id.as_mut()?;
-        let found = select::find(&family, &d.text);
+        let found = select::find(&object, &d.text);
         let any = !found.picked.is_empty();
         let (mut ok, mut close) = (false, false);
-        let r = Modal::new(UiId::new("family-select-by-id"), t("Select by ID")).width(440.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-select-by-id"), t("Select by ID")).width(440.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.add_space(6.0);
                 let label = ui.label(t("IDs, GUIDs or IFC GlobalIds, as many as you like:"));
@@ -267,11 +267,11 @@ impl ObjectEditor {
         let Some(d) = self.selecting.ids.as_mut() else { return };
         let mut close = false;
         let mut copy: Option<(String, String)> = None;
-        let r = Modal::new(UiId::new("family-ids-of-selection"), t("IDs of Selection")).width(620.0).show(ctx, |ui| {
+        let r = Modal::new(UiId::new("object-ids-of-selection"), t("IDs of Selection")).width(620.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 ui.add_space(6.0);
                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    egui::Grid::new("family-ids-of-selection-grid").num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+                    egui::Grid::new("object-ids-of-selection-grid").num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                         for h in [msg!("Name"), msg!("ID"), msg!("GUID")] {
                             ui.label(RichText::new(t(h)).strong());
                         }

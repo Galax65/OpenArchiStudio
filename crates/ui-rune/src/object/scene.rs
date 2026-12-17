@@ -1,5 +1,5 @@
 //! Slice 3, the {3D} view (egui's `editor/lit3d.rs`, `temp_hide.rs` and the {3D} parts of `views.rs`): the document's own `Orbit` asked for a
-//! picture of the family staged in a scratch project (`stage.rs`, on a thread of its own: each part of the family a component, so the
+//! picture of the object staged in a scratch project (`stage.rs`, on a thread of its own: each part of the object a component, so the
 //! picture's tints colour each and a click picks each), what the document looks at its views with (`Display`: the Detail Level, Preview
 //! Visibility and what Temporary Hide/Isolate hides for now, `hide.rs`) and what is laid over the picture (`marks.rs`: the reference plane
 //! or line selected, the insertion point).
@@ -30,7 +30,7 @@ pub use hide::{Asked, Kind, Temp, without};
 pub use marks::{MARGIN, Mark, datums, origin};
 pub use stage::{Request, Staged3, ghosted, ghosts, worth};
 
-/// What a form drawn ghosted is made of: grey and see-through. The scratch project's own, never the family's.
+/// What a form drawn ghosted is made of: grey and see-through. The scratch project's own, never the object's.
 pub const GHOST: &str = "Preview Visibility ghost";
 
 /// The ghost's material, which every scratch project of the document's views holds.
@@ -39,7 +39,7 @@ pub fn ghost_material() -> Material {
 }
 
 /// How the document looks at its views (the document's own: neither saved nor a step of its history nor an unsaved change): the Detail
-/// Level each draws its forms and symbols at, Preview Visibility (the family as placed, the forms its type hides left out rather than
+/// Level each draws its forms and symbols at, Preview Visibility (the object as placed, the forms its type hides left out rather than
 /// ghosted) and what Temporary Hide/Isolate hides for now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Display {
@@ -48,7 +48,7 @@ pub struct Display {
     pub temp: Temp,
 }
 
-/// {3D} as a part of the family stands in it, and the part that stands for each element.
+/// {3D} as a part of the object stands in it, and the part that stands for each element.
 pub fn part_of(p: Picked) -> Option<Part> {
     match p {
         Picked::Form(i) => Some(Part::Form(i)),
@@ -80,7 +80,7 @@ pub struct Scene {
     pub display: Display,
     /// The camera, the picture the thread made, and what a click finds in it.
     pub orbit: Orbit,
-    /// The last family staged, which the picture was asked of.
+    /// The last object staged, which the picture was asked of.
     pub staged: Option<Staged3>,
     /// The part under the pointer, which a click would select.
     pub hover: Option<Part>,
@@ -118,7 +118,7 @@ impl Scene {
         self.orbit.busy() || self.worker.as_ref().is_some_and(Latest::busy)
     }
 
-    /// Asks the thread to stage the family `name` of `model` (the draft's) as type `type_name`, `void` the void selected, unless that is
+    /// Asks the thread to stage the object `name` of `model` (the draft's) as type `type_name`, `void` the void selected, unless that is
     /// what it was asked last.
     pub fn ask(&mut self, model: &Arc<Model>, name: &str, type_name: &str, void: Option<usize>) {
         let request = Request {
@@ -151,7 +151,7 @@ impl Scene {
         }
     }
 
-    /// Takes in what the threads have made, the staged family and the picture: true when what is on screen changed.
+    /// Takes in what the threads have made, the staged object and the picture: true when what is on screen changed.
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
         if let Some(answer) = self.worker.as_mut().and_then(Latest::take) {
@@ -168,7 +168,7 @@ impl Scene {
         self.orbit.poll() || changed
     }
 
-    /// The elements of the parts `selection` holds, as the staged family has them.
+    /// The elements of the parts `selection` holds, as the staged object has them.
     pub fn lit(&self, selection: &Selection) -> Vec<Id> {
         let Some(staged) = &self.staged else { return Vec::new() };
         selection.items().iter().filter_map(|p| part_of(*p)).filter_map(|p| staged.id_of(p)).collect()

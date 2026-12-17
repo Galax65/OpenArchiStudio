@@ -1,14 +1,14 @@
-//! Purge Unused in a family (FE-19): what nothing in it uses, offered to take out of its draft. A parameter or a nested family
-//! is offered only where it is shown to be unused: its name appears nowhere else in the family as a file holds it (a formula,
+//! Purge Unused in an object (FE-19): what nothing in it uses, offered to take out of its draft. A parameter or a nested object
+//! is offered only where it is shown to be unused: its name appears nowhere else in the object as a file holds it (a formula,
 //! a form's or a symbol's numbers, a label, a dimension, a type's value, a visibility formula, a connector, a nested
-//! instance's parameters, the nested families' own definitions), it is no reporting or shared parameter, no placed
-//! component holds a value of it, and the family passes its checks without it. What can't be shown unused isn't offered.
+//! instance's parameters, the nested objects' own definitions), it is no reporting or shared parameter, no placed
+//! component holds a value of it, and the object passes its checks without it. What can't be shown unused isn't offered.
 
 use serde_json::Value;
 
 use super::ObjectDefinition;
 
-/// What Purge Unused may take out of a family: its parameters and nested families nothing uses, in its order.
+/// What Purge Unused may take out of an object: its parameters and nested objects nothing uses, in its order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unused {
     pub parameters: Vec<String>,
@@ -33,11 +33,11 @@ fn mentions(v: &Value, name: &str) -> bool {
 
 impl ObjectDefinition {
     /// What nothing uses, as the module says: `held` says which parameters a placed component holds a value of,
-    /// `has_material` which materials the project has (for the family's checks).
+    /// `has_material` which materials the project has (for the object's checks).
     pub fn unused(&self, held: &dyn Fn(&str) -> bool, has_material: &dyn Fn(&str) -> bool) -> Unused {
         let Ok(whole) = serde_json::to_value(self) else { return Unused::default() };
         let (errors, _) = self.problems(has_material);
-        // The family without what is offered still checks as it did.
+        // The object without what is offered still checks as it did.
         let still = |f: &ObjectDefinition| f.problems(has_material).0 == errors;
         let mut out = Unused::default();
         for p in &self.parameters {
@@ -60,7 +60,7 @@ impl ObjectDefinition {
                 out.parameters.push(p.name.clone());
             }
         }
-        // A Family Type parameter can't pick a nested family yet; once it can, a nested family one may pick is kept.
+        // A Object Type parameter can't pick a nested object yet; once it can, a nested object one may pick is kept.
         for n in &self.nested {
             if n.name.trim().is_empty() {
                 continue;
@@ -82,7 +82,7 @@ impl ObjectDefinition {
         out
     }
 
-    /// Parameters `parameters` and nested families `nested` taken out, a parameter's values in each type with it.
+    /// Parameters `parameters` and nested objects `nested` taken out, a parameter's values in each type with it.
     pub fn purge(&mut self, parameters: &[String], nested: &[String]) {
         self.parameters.retain(|p| !parameters.contains(&p.name));
         for values in self.types.values_mut() {

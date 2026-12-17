@@ -59,7 +59,7 @@ fn the_thread_makes_the_view_asked_for_once_and_again_when_the_ask_changes() {
     made(&mut d);
     assert!(d.views.current().is_some_and(|m| m.lines.picture.is_some()), "the elevation has its picture");
     assert_eq!(d.views.revision, 2);
-    // An edit is another model, so another ask, answered with the family as it is now.
+    // An edit is another model, so another ask, answered with the object as it is now.
     d.edit(serde_json::json!({"rename": "Table"})).expect("a rename");
     made(&mut d);
     assert_eq!(d.views.revision, 3);

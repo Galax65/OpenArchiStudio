@@ -1,4 +1,4 @@
-//! The family window's view handlers with no window: a click, a box and a hover pick in the Front elevation of a new piece of furniture, the
+//! The object window's view handlers with no window: a click, a box and a hover pick in the Front elevation of a new piece of furniture, the
 //! wheel, Zoom to Fit and Previous Pan/Zoom reach the view shown, and with no document shown they do nothing.
 
 use std::time::Duration;
@@ -12,7 +12,7 @@ use super::*;
 /// Waits for the thread's answer to what was asked last, taken in.
 fn wait(app: &mut App) {
     for _ in 0..1000 {
-        app.ask_family_view();
+        app.ask_object_view();
         if app.objects.active_doc_mut().is_some_and(|d| d.views.poll() && d.views.current().is_some()) {
             while app.objects.active_doc_mut().is_some_and(|d| d.views.busy()) {
                 std::thread::sleep(Duration::from_millis(1));
@@ -24,10 +24,10 @@ fn wait(app: &mut App) {
     panic!("no view was made");
 }
 
-/// A new family shown, its view `which` made on a canvas of 640 x 480.
+/// A new object shown, its view `which` made on a canvas of 640 x 480.
 fn shown(which: Which) -> App {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Furniture));
+    assert!(app.new_object(Category::Furniture));
     app.object_resize(640.0, 480.0);
     app.object_show(which);
     wait(&mut app);

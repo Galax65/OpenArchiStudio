@@ -1,4 +1,4 @@
-//! Revit's Family Types dialog: the family's types in a drop-down with New Type, Rename Type and Delete Type beside it, a
+//! Revit's Object Types dialog: the object's types in a drop-down with New Type, Rename Type and Delete Type beside it, a
 //! search box, and one table of every parameter (Parameter, Value, Formula, Lock) under its group's heading, in the order the
 //! Properties palette lists groups, each heading folding its rows. A type parameter's value is the type's, an instance
 //! parameter's (marked "(default)") the value a new instance starts with; a value a formula works out is greyed, showing what
@@ -25,7 +25,7 @@ const LOCK_W: f32 = 40.0;
 const LOCK_TIP: &str = msg!("Lock: the dimensions this parameter labels keep its value when planes are dragged");
 const LOCK_NONE: &str = msg!("Only a parameter that labels a dimension, and that no formula works out, can be locked.");
 
-/// What Family Types keeps while it is open, none of it the draft's: the search, the groups folded, the row selected, and the
+/// What Object Types keeps while it is open, none of it the draft's: the search, the groups folded, the row selected, and the
 /// Name and Parameter Properties dialogs it opens over itself.
 #[derive(Default)]
 pub(crate) struct TypesDialog {
@@ -48,7 +48,7 @@ struct Naming {
     error: Option<String>,
 }
 
-/// A dictionary's (or a shared parameters file's) parameter: its GUID, name, kind, for a family type its category, and
+/// A dictionary's (or a shared parameters file's) parameter: its GUID, name, kind, for an object type its category, and
 /// whether the dictionary makes it an instance's (none: it doesn't say).
 pub(super) type Listed = (Guid, String, Holds, Option<Category>, Option<bool>);
 
@@ -59,13 +59,13 @@ struct Editing {
     kind: Holds,
     instance: bool,
     group: Under,
-    /// A heading of the family's own, as typed: it is the group while it isn't blank.
+    /// A heading of the object's own, as typed: it is the group while it isn't blank.
     own: String,
     reporting: bool,
     of: Option<Category>,
     /// A shared parameter's GUID: one picked from a dictionary, or the one it had.
     shared: Option<Guid>,
-    /// Family parameter or shared parameter.
+    /// Object parameter or shared parameter.
     is_shared: bool,
     /// The dictionary's file (a `.bimparams`, or a table or shared parameters file), and what was read from it: each
     /// parameter's GUID, name and kind, or why not. A dictionary the project has loaded fills it in.
@@ -81,7 +81,7 @@ fn group_of(p: &ParamText) -> Under {
     Parameter { kind: p.kind, group: p.original.group.clone(), ..Parameter::default() }.group()
 }
 
-/// The headings the draft's parameters are listed under, as the palette lists them: Revit's groups, then the family's own.
+/// The headings the draft's parameters are listed under, as the palette lists them: Revit's groups, then the object's own.
 fn headings(params: &[ParamText]) -> Vec<Under> {
     Under::listed(params.iter().map(group_of))
 }
@@ -103,7 +103,7 @@ impl ObjectEditor {
         self.params.iter().position(|p| p.name.trim() == name)
     }
 
-    /// Parameter `old` renamed `new` wherever the draft names it, as `Family::rename_parameter` walks a family: its formulas,
+    /// Parameter `old` renamed `new` wherever the draft names it, as `ObjectDefinition::rename_parameter` walks an object: its formulas,
     /// forms, symbols, connectors and types. A draft that doesn't build yet has the parameter and its types' values renamed.
     fn rename_everywhere(&mut self, old: &str, new: &str) {
         match self.object_definition() {
@@ -127,7 +127,7 @@ impl ObjectEditor {
         }
     }
 
-    /// Delete Parameter: the `object` command's `delete_parameter` on a private session holding the draft (as Save Family
+    /// Delete Parameter: the `object` command's `delete_parameter` on a private session holding the draft (as Save Object
     /// prepares one), so it is refused, with the command's reason, while a formula or a form uses it; then taken from the
     /// draft with its types' values, as the command takes it.
     fn delete_parameter(&mut self, base: &Arc<Model>, name: &str) -> Result<(), String> {
@@ -157,7 +157,7 @@ impl ObjectEditor {
         (!bad.is_empty()).then(|| bad.join("\n"))
     }
 
-    /// Parameter `name`'s formula set to `formula` in the draft, as a file from before T9 may hold one that Family Types refuses.
+    /// Parameter `name`'s formula set to `formula` in the draft, as a file from before T9 may hold one that Object Types refuses.
     #[cfg(test)]
     pub(crate) fn set_formula(&mut self, name: &str, formula: &str) {
         if let Some(i) = self.param_at(name) {
@@ -170,7 +170,7 @@ impl ObjectEditor {
         self.types_dialog.refused = Some((self.draft(), why));
     }
 
-    /// Family Types closed: what it opened over itself goes with it.
+    /// Object Types closed: what it opened over itself goes with it.
     pub(super) fn types_closed(&mut self) {
         let d = &mut self.types_dialog;
         (d.naming, d.editing, d.said, d.refused) = (None, None, None, None);
@@ -203,7 +203,7 @@ impl ObjectEditor {
     }
 }
 
-/// Family Types' body: the Type name row, the search, the table and the buttons under it, and what was refused.
+/// Object Types' body: the Type name row, the search, the table and the buttons under it, and what was refused.
 pub(super) fn body(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>, materials: &[String], show_units: bool) {
     ed.picked = ed.picked.min(ed.types.len().saturating_sub(1));
     type_row(ed, ui);
@@ -267,7 +267,7 @@ fn type_row(ed: &mut ObjectEditor, ui: &mut Ui) {
 fn table(ed: &mut ObjectEditor, ui: &mut Ui, materials: &[String], f: &crate::properties::Format) {
     let values = ed.values();
     let h = ui.spacing().interact_size.y;
-    Grid::new("family-types-head").num_columns(4).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+    Grid::new("object-types-head").num_columns(4).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
         for (head, w) in [(msg!("Parameter"), NAME_W), (msg!("Value"), VALUE_W), (msg!("Formula"), FORMULA_W), (msg!("Lock"), LOCK_W)] {
             ui.add_sized([w, h], egui::Label::new(RichText::new(t(head)).strong()));
         }
@@ -290,7 +290,7 @@ fn table(ed: &mut ObjectEditor, ui: &mut Ui, materials: &[String], f: &crate::pr
         if !open {
             continue;
         }
-        Grid::new(("family-types-group", g.label())).num_columns(4).striped(true).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+        Grid::new(("object-types-group", g.label())).num_columns(4).striped(true).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
             for i in rows {
                 if row(ed, ui, i, &values, materials, f) {
                     select = Some(ed.params[i].name.trim().to_string());
@@ -346,8 +346,8 @@ fn row(
             r.inner.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, false, value_label.as_str()));
         }
         kind => {
-            // A type parameter's value is the type's own, else the family's; an instance's, a reporting one's (no type sets
-            // it) or one of a family with no type is the family's.
+            // A type parameter's value is the type's own, else the object's; an instance's, a reporting one's (no type sets
+            // it) or one of an object with no type is the object's.
             let typed = own.as_ref().and_then(|(_, set)| set.get(&name).cloned());
             let raw = typed.unwrap_or_else(|| p.value.clone());
             let mut text = crate::properties::object_shown(kind, &raw, units, show_units, display);
@@ -371,7 +371,7 @@ fn row(
                 _ => field(ui, value_label, &mut text, VALUE_W),
             }
             if text != before {
-                // The field reads in the project's units; the family stores mm, mm² or mm³.
+                // The field reads in the project's units; the object stores mm, mm² or mm³.
                 let raw = crate::properties::object_typed(kind, &text, units).unwrap_or(text);
                 match own {
                     Some((_, set)) => {
@@ -499,7 +499,7 @@ fn buttons(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>) {
     });
 }
 
-/// The dialogs Family Types opens over itself: Name (New Type, Rename Type) and Parameter Properties (New and Edit Parameter).
+/// The dialogs Object Types opens over itself: Name (New Type, Rename Type) and Parameter Properties (New and Edit Parameter).
 pub(super) fn over(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
     naming(ctx, ed);
     editing(ctx, ed, base);
@@ -509,7 +509,7 @@ pub(super) fn over(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
 fn naming(ctx: &Context, ed: &mut ObjectEditor) {
     let Some(mut n) = ed.types_dialog.naming.take() else { return };
     let (mut ok, mut cancel) = (false, false);
-    let r = Modal::new(UiId::new("family-type-name"), t("Name")).width(360.0).show(ctx, |ui| {
+    let r = Modal::new(UiId::new("object-type-name"), t("Name")).width(360.0).show(ctx, |ui| {
         crate::popup::body(ui, |ui| {
             ui.horizontal(|ui| {
                 let l = ui.label(t("Name:"));
@@ -554,7 +554,7 @@ fn naming(ctx: &Context, ed: &mut ObjectEditor) {
     ed.types_dialog.naming = Some(n);
 }
 
-/// Parameter Properties, as T2 describes a parameter: family or shared (picked from a loaded dictionary or a file, its name and
+/// Parameter Properties, as T2 describes a parameter: object or shared (picked from a loaded dictionary or a file, its name and
 /// kind the file's), its name, Type or Instance, reporting, what it holds, and the group it is listed under.
 fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
     let Some(mut e) = ed.types_dialog.editing.take() else { return };
@@ -577,7 +577,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
         e.read = Some((e.file.clone(), read_parameters(e.file.trim())));
     }
     let title = t("Parameter Properties");
-    let r = Modal::new(UiId::new("family-parameter-properties"), title).width(520.0).show(ctx, |ui| {
+    let r = Modal::new(UiId::new("object-parameter-properties"), title).width(520.0).show(ctx, |ui| {
         crate::popup::body(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.radio_value(&mut e.is_shared, false, t("Object parameter"));
@@ -590,7 +590,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                     ui.horizontal(|ui| {
                         let l = ui.label(t("Dictionary:"));
                         let now = loaded.iter().find(|(_, p)| **p == e.file).map_or_else(|| t("(none)").to_string(), |(n, _)| (*n).clone());
-                        let c = ComboBox::from_id_salt("family-parameter-dictionary").selected_text(now).width(300.0).show_ui(ui, |ui| {
+                        let c = ComboBox::from_id_salt("object-parameter-dictionary").selected_text(now).width(300.0).show_ui(ui, |ui| {
                             for (name, path) in &loaded {
                                 if ui.selectable_label(e.file == **path, name.as_str()).clicked() {
                                     e.file = (*path).clone();
@@ -628,7 +628,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
             }
             // A shared parameter's name and kind are the file's.
             let own = !e.is_shared;
-            Grid::new("family-parameter-properties-grid").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+            Grid::new("object-parameter-properties-grid").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
                 let l = ui.label(t("Name:"));
                 ui.add_enabled_ui(own, |ui| {
                     ui.add_sized([260.0, ui.spacing().interact_size.y], TextEdit::singleline(&mut e.name)).labelled_by(l.id);
@@ -647,7 +647,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                 let l = ui.label(t("Type of Parameter:"));
                 ui.add_enabled_ui(own, |ui| {
                     let was = e.kind;
-                    let c = ComboBox::from_id_salt("family-parameter-kind").selected_text(t(kind_name(e.kind))).width(180.0).show_ui(
+                    let c = ComboBox::from_id_salt("object-parameter-kind").selected_text(t(kind_name(e.kind))).width(180.0).show_ui(
                         ui,
                         |ui| {
                             for k in KINDS {
@@ -665,7 +665,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                 if e.kind == Holds::ObjectVariant {
                     let l = ui.label(t("Category:"));
                     let shown = e.of.map_or_else(|| t("(none)").to_string(), category_label);
-                    let c = ComboBox::from_id_salt("family-parameter-of").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+                    let c = ComboBox::from_id_salt("object-parameter-of").selected_text(shown).width(180.0).show_ui(ui, |ui| {
                         for c in CATEGORIES {
                             if ui.selectable_label(e.of == Some(c), category_label(c)).clicked() {
                                 e.of = Some(c);
@@ -676,9 +676,9 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                     ui.end_row();
                 }
                 let l = ui.label(t("Group parameter under:"));
-                // Revit's groups, then the headings of the family's own.
+                // Revit's groups, then the headings of the object's own.
                 let own: Vec<Under> = headings(&ed.params).into_iter().filter(|g| matches!(g, Under::Own(_))).collect();
-                let c = ComboBox::from_id_salt("family-parameter-group").selected_text(t(e.group.label())).width(180.0).show_ui(ui, |ui| {
+                let c = ComboBox::from_id_salt("object-parameter-group").selected_text(t(e.group.label())).width(180.0).show_ui(ui, |ui| {
                     for g in Group::ALL.into_iter().map(Under::Group).chain(own) {
                         let label = t(g.label()).to_string();
                         ui.selectable_value(&mut e.group, g, label);
@@ -718,7 +718,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
 }
 
 /// The parameters a shared parameter can be picked from in the file at `path`: a shared parameters file
-/// (`.txt`), whose family type parameters keep their category, or a dictionary (`.bimparams`) or table (`.xlsx`, `.csv`),
+/// (`.txt`), whose variant parameters keep their category, or a dictionary (`.bimparams`) or table (`.xlsx`, `.csv`),
 /// whose definitions bring their kind and scope. A definition without a GUID can't be shared, and is left out.
 pub(super) fn read_parameters(path: &str) -> Result<Vec<Listed>, String> {
     if path.to_lowercase().ends_with(".txt") {

@@ -43,7 +43,7 @@ section {"start": [-1000,3000], "end": [9000,3000]}"#,
 }
 
 #[test]
-fn section_framing_refreshes_after_an_in_place_family_edit() {
+fn section_framing_refreshes_after_an_in_place_object_edit() {
     let mut session = Session::new();
     session
         .script(
@@ -60,7 +60,7 @@ section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
     desk.parameters.iter_mut().find(|p| p.name == "Height").unwrap().value = 6000_i64.into();
     assert_eq!(state, model.elements.state());
     let fresh = render::section_fit(&model, id, 400, 300);
-    assert_ne!(fresh, before, "the family's changed extrema must affect framing");
+    assert_ne!(fresh, before, "the object's changed extrema must affect framing");
     assert_eq!(render::section_fit_with(&model, &work, id, 400, 300), fresh);
     let cached = render::section_picture_cancellable(&model, &work, id, fresh, &[], &|| false).unwrap();
     assert!(cached.rgba == render::section_picture(&model, id, fresh, &[]).unwrap().rgba);
@@ -202,5 +202,5 @@ section {"start":[-1000,3000],"end":[9000,3000]}"#,
     session.script(&format!("text {{\"view\":{id},\"at\":[2000,2000],\"text\":\"Note\"}}")).unwrap();
     assert!(before.types.same_allocation(&session.model.types), "annotation copied type definitions");
     assert!(before.materials.same_allocation(&session.model.materials), "annotation copied material definitions");
-    assert!(before.objects.same_allocation(&session.model.objects), "annotation copied family definitions");
+    assert!(before.objects.same_allocation(&session.model.objects), "annotation copied object definitions");
 }

@@ -1,13 +1,13 @@
-//! The modelling view of an adaptive family's document, drawn (slice 9; egui's `adaptive_view.rs`, `draw`): a 3D view as Revit's of a
-//! family, over a grey ground lighter towards the bottom, with Ref. Level a dash-dot outline, the reference planes dashed green, the forms
+//! The modelling view of an adaptive object's document, drawn (slice 9; egui's `adaptive_view.rs`, `draw`): a 3D view as Revit's of a
+//! object, over a grey ground lighter towards the bottom, with Ref. Level a dash-dot outline, the reference planes dashed green, the forms
 //! light grey shaded by how squarely they face a light, with their edges where their faces fold, the lines, and the points (a placement
 //! point filled and numbered in blue, a shape handle a filled square, a reference point a ring) with their three planes and axes when
 //! Show Reference Planes says so; the selection in the accent, what the pointer is over in the hover colour, the gizmo of the point
 //! selected, the box being dragged. Everything is laid over the canvas as Rune shapes through the camera the modeller holds (nothing is
 //! a picture), so no thread is needed: the evaluation is the document's (`ObjectDoc::refresh_adaptive`). The tools, the work plane, Create
-//! Form, Make Adaptive and the Test Placement are the ribbon's (`family/ribbon/modelling.rs`); `bar` is the Options Bar over the view.
+//! Form, Make Adaptive and the Test Placement are the ribbon's (`object/ribbon/modelling.rs`); `bar` is the Options Bar over the view.
 //!
-//! Not here from egui: the ViewCube (a face clicked looks from that side), Temporary Hide/Isolate of an adaptive family's elements, and
+//! Not here from egui: the ViewCube (a face clicked looks from that side), Temporary Hide/Isolate of an adaptive object's elements, and
 //! the project's Properties of a point (slice 4).
 
 use openarchistudio_core::adaptive::{Evaluated, Plane, Show, WorkPlane, gizmo_end};
@@ -103,7 +103,7 @@ fn arrow(shape: Shape, from: [f32; 2], to: [f32; 2], width: f32, color: Color) -
     shape.fill(vec![to, [base[0] + px, base[1] + py], [base[0] - px, base[1] - py]], color)
 }
 
-/// The ground, as Revit's 3D view of a family has it: grey, lighter towards the bottom.
+/// The ground, as Revit's 3D view of an object has it: grey, lighter towards the bottom.
 fn ground(w: f32, h: f32) -> Shape {
     const BANDS: u32 = 24;
     let mut shape = Shape::new();
@@ -116,7 +116,7 @@ fn ground(w: f32, h: f32) -> Shape {
 }
 
 /// The work plane Point Element and Line draw on, when Work Plane > Show shows it: a blue tint over it and a grid on it, a line each metre
-/// over what the family takes up there.
+/// over what the object takes up there.
 fn work_plane(cam: &Camera, seen: &Seen, show: bool, plane: &WorkPlane) -> Shape {
     if !show {
         return Shape::new();
@@ -163,7 +163,7 @@ fn work_plane(cam: &Camera, seen: &Seen, show: bool, plane: &WorkPlane) -> Shape
 }
 
 /// The datums, as Revit's template has them and draws them: Ref. Level a dash-dot outline in the ink, the two Center reference planes
-/// dashed green, and the family's own named reference planes the same; each 300 mm beyond what the family takes up, named at a corner. The
+/// dashed green, and the object's own named reference planes the same; each 300 mm beyond what the object takes up, named at a corner. The
 /// work plane drawn on is drawn heavier, the plane Set is over in the hover's colour.
 fn datums(cam: &Camera, seen: &Seen, work: &WorkPlane, lit: Option<&WorkPlane>, pal: &Palette) -> (Shape, Vec<El>) {
     let (a, b) = room(&seen.eval);
@@ -199,12 +199,12 @@ fn datums(cam: &Camera, seen: &Seen, work: &WorkPlane, lit: Option<&WorkPlane>, 
         }
         let pattern: &[f32] = if level { &[14.0, 4.0, 2.0, 4.0] } else { &[7.0, 5.0] };
         shape = dashed(std::mem::take(&mut shape), &outline, true, pattern, width, color);
-        names.extend(label(format!("family-adaptive-datum-{i}"), t(name).to_string(), outline[3][0] + 4.0, outline[3][1] + 2.0, color));
+        names.extend(label(format!("object-adaptive-datum-{i}"), t(name).to_string(), outline[3][0] + 4.0, outline[3][1] + 2.0, color));
     };
     for (i, (which, name, quad)) in quads.into_iter().enumerate() {
         draw(i, which, name, quad, i == 0);
     }
-    // The family's own named reference planes, which Placement Plane lists and Set picks, over as much of each as the room's box spans in it.
+    // The object's own named reference planes, which Placement Plane lists and Set picks, over as much of each as the room's box spans in it.
     for (n, (own, name)) in
         seen.basis.planes().listed().into_iter().skip(3).filter(|(own, _)| matches!(own, PlaneRef::Plane(_))).enumerate()
     {
@@ -410,7 +410,7 @@ fn points(cam: &Camera, doc: &ObjectDoc, seen: &Seen, pal: &Palette) -> (Shape, 
                 shape = shape.fill(ring(s, 5.0), color);
                 if look.is_some_and(|l| shown(l.number)) {
                     let number = if on { color } else { rgb8(30, 90, 200) };
-                    numbers.extend(label(format!("family-adaptive-number-{id}"), n.to_string(), s[0] + 7.0, s[1] - 20.0, number));
+                    numbers.extend(label(format!("object-adaptive-number-{id}"), n.to_string(), s[0] + 7.0, s[1] - 20.0, number));
                 }
             }
             (None, Some(PointType::ShapeHandle)) => {
@@ -458,16 +458,16 @@ fn layers(doc: &ObjectDoc, seen: &Seen, pal: &Palette) -> Vec<El> {
         None => Shape::new(),
     };
     let mut out = vec![
-        layer("family-adaptive-ground", ground(m.size.0, m.size.1)),
-        layer("family-adaptive-plane", work_plane(&cam, seen, m.show_work_plane, &m.work_plane)),
-        layer("family-adaptive-datums", names.0),
-        layer("family-adaptive-forms", face),
-        layer("family-adaptive-edges", edges),
-        layer("family-adaptive-lines", lines(&cam, seen, &m.selection, hovered, pal)),
-        layer("family-adaptive-preview", preview(&cam, doc, seen, pal)),
-        layer("family-adaptive-points", dots),
-        layer("family-adaptive-gizmo", gizmo(&cam, doc, seen)),
-        layer("family-adaptive-rubber", band),
+        layer("object-adaptive-ground", ground(m.size.0, m.size.1)),
+        layer("object-adaptive-plane", work_plane(&cam, seen, m.show_work_plane, &m.work_plane)),
+        layer("object-adaptive-datums", names.0),
+        layer("object-adaptive-forms", face),
+        layer("object-adaptive-edges", edges),
+        layer("object-adaptive-lines", lines(&cam, seen, &m.selection, hovered, pal)),
+        layer("object-adaptive-preview", preview(&cam, doc, seen, pal)),
+        layer("object-adaptive-points", dots),
+        layer("object-adaptive-gizmo", gizmo(&cam, doc, seen)),
+        layer("object-adaptive-rubber", band),
     ];
     out.extend(names.1);
     out.extend(numbers);
@@ -485,15 +485,15 @@ pub fn canvas(doc: &ObjectDoc, _th: &Theme) -> El {
     let note = |key: &'static str, words: String, y: f32| {
         text(words).key(key).font(type_::BODY).color(paint::ink(Rgb(70, 70, 70), false)).inert().pin(Some(12.0), Some(y), None, None)
     };
-    words.push(note("family-adaptive-prompt", t(m.prompt()).to_string(), 12.0));
+    words.push(note("object-adaptive-prompt", t(m.prompt()).to_string(), 12.0));
     if seen.is_some_and(|s| s.eval.order.is_empty()) {
-        words.push(note("family-adaptive-empty", t("Choose Point and click on the work plane.").to_string(), 34.0));
+        words.push(note("object-adaptive-empty", t("Choose Point and click on the work plane.").to_string(), 34.0));
     }
     let drawn = match seen {
         Some(seen) => layers(doc, seen, &pal),
         None => Vec::new(),
     };
-    el().key("family-adaptive")
+    el().key("object-adaptive")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
@@ -532,10 +532,10 @@ fn row_of(key: &'static str, th: &Theme) -> El {
     row().key(key).w_full().h(HEIGHT).px(10.0).gap(8.0).center_y().fill(th.card)
 }
 
-/// The Options Bar of the modelling view: Placement Plane while a tool draws (it steps through the planes the family offers) and the Depth of
+/// The Options Bar of the modelling view: Placement Plane while a tool draws (it steps through the planes the object offers) and the Depth of
 /// Create Form while lines are selected. None while it has neither, and while the modelling view is not the one shown (both act on it
 /// alone). The rest of the modelling view's chrome (its tools, work plane, Create Form, Make Adaptive and Test Placement) is the ribbon's
-/// (`family/ribbon/modelling.rs`).
+/// (`object/ribbon/modelling.rs`).
 pub fn bar(doc: &ObjectDoc, th: &Theme, kit: &Kit) -> Option<El> {
     if !doc.modelling() {
         return None;
@@ -548,7 +548,7 @@ pub fn bar(doc: &ObjectDoc, th: &Theme, kit: &Kit) -> Option<El> {
         let planes = seen.map(|s| work_planes(&s.basis.d, s.basis.planes())).unwrap_or_default();
         let named = planes.iter().find(|(p, _)| *p == m.work_plane).map(|(_, n)| t(n).to_string()).unwrap_or_default();
         options.push(button(
-            "family-adaptive-placement".into(),
+            "object-adaptive-placement".into(),
             format!("{}: {}", t("Placement Plane"), named),
             false,
             th,
@@ -564,10 +564,10 @@ pub fn bar(doc: &ObjectDoc, th: &Theme, kit: &Kit) -> Option<El> {
                 .on_edit(|s: &mut App| s.object_depth_edit())
                 .on_submit(|s: &mut App, _: &mut Tx| s.object_depth_commit())
                 .build(kit)
-                .key("family-adaptive-depth"),
+                .key("object-adaptive-depth"),
         );
     }
-    (!options.is_empty()).then(|| row_of("family-adaptive-options", th).children(options))
+    (!options.is_empty()).then(|| row_of("object-adaptive-options", th).children(options))
 }
 
 #[cfg(test)]

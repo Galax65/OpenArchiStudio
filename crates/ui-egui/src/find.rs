@@ -1,7 +1,7 @@
 //! Find (Ctrl+K in both profiles, and the Find button on OpenArchiStudio's title bar): every tool and command the window runs by name
 //! (`shortcuts::ACTIONS`, the ones a shortcut can be given) and every view the Project Browser opens, found by the words typed.
-//! Enter takes the first, a click the one clicked; Escape or a click elsewhere closes it. On a family tab it lists what the
-//! family document does and its own views, and runs them on the document (`family_find_actions`): never the project's tools,
+//! Enter takes the first, a click the one clicked; Escape or a click elsewhere closes it. On an object tab it lists what the
+//! object document does and its own views, and runs them on the document (`object_find_actions`): never the project's tools,
 //! which would change the project out of sight.
 
 use egui::{Align2, Area, Context, Frame, Id as UiId, Key, Order, RichText, Sense, TextEdit, WidgetInfo, WidgetType, vec2};
@@ -20,12 +20,12 @@ const MOST: usize = 12;
 pub(crate) enum Found {
     /// A tool or command, by its stable action id.
     Action(crate::shortcuts::ActionId),
-    /// A family document's own command, by its English name.
+    /// An object document's own command, by its English name.
     ObjectAction(&'static str),
     View(Sheet),
     /// A 3D view: the default `{3D}` when none.
     View3D(Option<Id>),
-    /// A view of the active family document: none, its {3D}.
+    /// A view of the active object document: none, its {3D}.
     ObjectView(Option<openarchistudio_core::object::views::Which>),
     /// A function a plugin registered, by its command id (`plugin:<plugin>:<function>`), run as its ribbon button runs it.
     Plugin(String),
@@ -64,7 +64,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> egui::Response {
 impl BimApp {
     /// What Find lists for `query`: the tools and commands, then the views, `MOST` at most; each with the bindings it has.
     pub(crate) fn find_matches(&self, query: &str) -> Vec<(String, Option<String>, Found)> {
-        if self.active_family().is_some() {
+        if self.active_object().is_some() {
             return self.object_find_matches(query);
         }
         let actions = crate::shortcuts::registry().actions().iter().filter(|a| a.kind.bindable()).map(|a| {
@@ -111,7 +111,7 @@ impl BimApp {
             .collect()
     }
 
-    /// What Find lists on a family tab: the family document's commands, then its views.
+    /// What Find lists on an object tab: the object document's commands, then its views.
     fn object_find_matches(&self, query: &str) -> Vec<(String, Option<String>, Found)> {
         use openarchistudio_core::object::views::{Side, Which};
         let actions = self.object_find_actions().into_iter().map(|a| (t(a).to_string(), None, Found::ObjectAction(a)));
@@ -176,8 +176,8 @@ impl BimApp {
         }
         ctx.data_mut(|d| d.insert_temp(was_open, run.is_none() && !close));
         match run {
-            // On a family tab, the family document's own (Find lists nothing else there).
-            Some(Found::Action(a)) if self.active_family().is_some() => {
+            // On an object tab, the object document's own (Find lists nothing else there).
+            Some(Found::Action(a)) if self.active_object().is_some() => {
                 if let Some(def) = crate::shortcuts::registry().get(&a) {
                     self.object_find_action(def.label);
                 }
@@ -189,7 +189,7 @@ impl BimApp {
                 self.execute_action(ctx, &a);
             }
             Some(Found::ObjectView(which)) => {
-                if let Some(ed) = self.active_family_mut() {
+                if let Some(ed) = self.active_object_mut() {
                     ed.views.show(which);
                 }
             }

@@ -1,14 +1,14 @@
 //! A shape handle tied to a parameter drags it. A side or an end whose place a labelled dimension sets, or an end whose
 //! number is a formula of parameters (an End associated with `Height`), is dragged by changing that parameter for the type
-//! previewed (an instance parameter's own value, its default in the family): the value that puts the side or end where the
-//! hand is, found on the flexed family (the dimension's length after the drag, the End's new number) and written as a
+//! previewed (an instance parameter's own value, its default in the object): the value that puts the side or end where the
+//! hand is, found on the flexed object (the dimension's length after the drag, the End's new number) and written as a
 //! dimension's drag through its label writes it (`Edit::Parameter`), one step of the history. A side whose numbers are
 //! formulas and that no label sets has no parameter dragged: it moves alone, its formulas kept with the move added (
 //! `handles::shifted`; the starter box's `Width / 2` side dragged 40 out is `(Width / 2) + 40`).
 //!
 //! Which parameter is found by moving each (`drive`): of those the side's or end's formulas name (or the label on it), the ones
 //! that move it, a label's first, then a size (one that leaves the far side where it is or moves it the other way) before a
-//! position (one that moves both one way), then as the family lists them. None that moves it, or no type to set it for, and
+//! position (one that moves both one way), then as the object lists them. None that moves it, or no type to set it for, and
 //! the handle is greyed saying why; so is one whose parameter is worked out by a formula, is a reporting one or is set by the
 //! instance previewed. The value is searched for (`solve`): secant steps from where the last frame left it, then, where they
 //! don't land, a bracket widened outward from the value it began at and halved, so a nonlinear formula, an `if()` and one flat
@@ -60,14 +60,14 @@ struct Probe {
     body: f64,
 }
 
-/// A parameter being dragged by a handle: the draft and the family as the drag began (what Escape and a refusal put back),
+/// A parameter being dragged by a handle: the draft and the object as the drag began (what Escape and a refusal put back),
 /// the type, which types built then, the form's GUID and place, what moves, the parameter, its kind, its value and where the
 /// side or end stood, a value it moves it at, the last value found, how far the drag has gone, whether it is written as it
 /// goes (a plan or an elevation) or once the button is up ({3D}, the value found waiting).
 #[derive(Clone)]
 pub(crate) struct ParamDrag {
     kept: Draft,
-    family: ObjectDefinition,
+    object: ObjectDefinition,
     ty: String,
     built: Vec<(String, bool)>,
     form: (Guid, usize),
@@ -185,7 +185,7 @@ impl ObjectEditor {
     }
 
     /// What the drives worked out for `drawn` (as typed) are kept by: the draft, the instance previewed and the type shown.
-    /// Worked out once by each caller for all its handles, as it reads the whole family.
+    /// Worked out once by each caller for all its handles, as it reads the whole object.
     pub(crate) fn drive_key(&self, drawn: &ObjectDefinition) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -194,7 +194,7 @@ impl ObjectEditor {
         h.finish()
     }
 
-    /// How a drag of form `i`'s handle on `target` works, in the family `drawn` (as typed, `key` its [`drive_key`](Self::drive_key)):
+    /// How a drag of form `i`'s handle on `target` works, in the object `drawn` (as typed, `key` its [`drive_key`](Self::drive_key)):
     /// worked out once for the draft as it is, and kept while something is being dragged.
     pub(crate) fn drive(&self, key: u64, drawn: &ObjectDefinition, i: usize, target: Target) -> Drive {
         let side = (
@@ -257,7 +257,7 @@ impl ObjectEditor {
         if !names.is_empty() && names.iter().all(|n| self.unsettable(drawn, n).is_some()) {
             return Drive::Refused(names.iter().find_map(|n| self.unsettable(drawn, n)).unwrap_or_default());
         }
-        // Each settable one moved: those that move it, a label's first, then sizes, then positions, as the family lists them.
+        // Each settable one moved: those that move it, a label's first, then sizes, then positions, as the object lists them.
         let Some(ty) = self.type_previewed() else {
             return Drive::Refused(t("Create a variant before changing a dimension by dragging.").to_string());
         };
@@ -357,7 +357,7 @@ impl ObjectEditor {
             let built = f.types.keys().map(|n| (n.clone(), built(&f, n))).collect();
             self.views.param_drag = Some(ParamDrag {
                 kept: self.draft(),
-                family: f,
+                object: f,
                 ty,
                 built,
                 form,
@@ -393,7 +393,7 @@ impl ObjectEditor {
     fn solve(&self, p: &ParamDrag, want: f64) -> Option<f64> {
         // A whole number's parameter is tried at whole numbers only.
         let whole = |v: f64| if p.integer { v.round() } else { v };
-        let m = |v: f64| self.probe(&with_param(&p.family, &p.ty, &p.name, whole(v)), &p.ty, p.form, p.target).map(|x| x.m - want);
+        let m = |v: f64| self.probe(&with_param(&p.object, &p.ty, &p.name, whole(v)), &p.ty, p.form, p.target).map(|x| x.m - want);
         const TOL: f64 = 1e-4;
         let g0 = p.start.m - want;
         if g0.abs() <= TOL {
@@ -496,7 +496,7 @@ impl ObjectEditor {
         let Some(v) = self.solve(&p, want) else { return refuse(self, said_unreachable(std::slice::from_ref(&p.name))) };
         // A whole number where the parameter is one (the nearer of the two either side), else to a hundredth.
         let v = if p.integer {
-            let near = |v: f64| self.probe(&with_param(&p.family, &p.ty, &p.name, v), &p.ty, p.form, p.target).map(|x| (x.m - want).abs());
+            let near = |v: f64| self.probe(&with_param(&p.object, &p.ty, &p.name, v), &p.ty, p.form, p.target).map(|x| (x.m - want).abs());
             let (lo, hi) = (v.floor(), v.ceil());
             match (near(lo), near(hi)) {
                 (Some(a), Some(b)) if b < a => hi,
@@ -507,7 +507,7 @@ impl ObjectEditor {
         } else {
             (v * 100.0).round() / 100.0
         };
-        let g = with_param(&p.family, &p.ty, &p.name, v);
+        let g = with_param(&p.object, &p.ty, &p.name, v);
         // The profile not turned inside out nor left nothing, the form not left without depth.
         let at = match self.probe(&g, &p.ty, p.form, p.target) {
             Some(x) if x.body.signum() == p.start.body.signum() && x.body.abs() > 1e-6 => x.m,

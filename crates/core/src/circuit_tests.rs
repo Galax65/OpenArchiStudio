@@ -1,5 +1,5 @@
 //! Electrical circuits: a set of devices assigned to a distribution board, with a number, a breaker, poles, a voltage and a
-//! classification, through the commands every front end drives. A device's voltage, poles and load are its family's connector's.
+//! classification, through the commands every front end drives. A device's voltage, poles and load are its object's connector's.
 
 use serde_json::{Value, json};
 
@@ -18,8 +18,8 @@ pub(crate) fn fails(s: &mut Session, id: &str, p: Value) -> String {
     e
 }
 
-pub(crate) fn place(s: &mut Session, family: &str, at: [i32; 2]) -> Id {
-    run(s, "component", json!({"object": family, "at": at}))["id"].as_u64().unwrap()
+pub(crate) fn place(s: &mut Session, object: &str, at: [i32; 2]) -> Id {
+    run(s, "component", json!({"object": object, "at": at}))["id"].as_u64().unwrap()
 }
 
 /// A distribution board on `system` (127/220 V unless said), taking 24 single-pole breakers and 63 A.
@@ -121,12 +121,12 @@ fn a_voltage_the_board_does_not_supply_is_refused_naming_both_voltages_and_nothi
     }
     assert!(circuits(&s).is_empty());
     // The board's band is the voltage's own: 253 V is in 230 V's, and a device at 220 V is not.
-    let family = run(
+    let object = run(
         &mut s,
         "object",
         json!({"name": "Ceiling Luminaire", "connectors": [{"kind": "power", "system": "power-balanced", "poles": 1, "voltage": 230, "load_va": 12, "power_factor": 0.95, "classification": "lighting"}]}),
     );
-    assert_eq!(family["name"], json!("Ceiling Luminaire"));
+    assert_eq!(object["name"], json!("Ceiling Luminaire"));
     let ok = make(&mut s, json!({"devices": d, "panel": b}));
     assert_eq!(element_json(&s.model, ok)["voltage_v"], json!(230.0));
 }
@@ -567,8 +567,8 @@ fn a_luminaires_connector_comes_back_from_ifc2x3_by_its_nominal_voltage() {
     let (t, r) = read(&file, "ifc2x3");
     let lamp = t.model.elements.id(s.model.guid(d[0])).unwrap_or_else(|| panic!("the luminaire came back: {r}"));
     let Some(Element::Component(c)) = t.model.elements.get(lamp) else { panic!("a component: {r}") };
-    let family = t.model.objects.get(&c.family).unwrap_or_else(|| panic!("its family {}", c.family));
-    assert!(!family.connectors.is_empty(), "its family has a connector: {r}");
+    let object = t.model.objects.get(&c.object).unwrap_or_else(|| panic!("its object {}", c.object));
+    assert!(!object.connectors.is_empty(), "its object has a connector: {r}");
     // The voltage is the connector's, as `RatedVoltage` is in IFC4, not a parameter of its own.
     assert!(!t.model.parameters.contains_key("NominalVoltage"), "{:?}", t.model.parameters.keys().collect::<Vec<_>>());
 }

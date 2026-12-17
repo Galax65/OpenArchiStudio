@@ -1,4 +1,4 @@
-//! Selection Box in the family's {3D}, as the project's, run as Find runs it: with forms or nested instances selected, {3D} is
+//! Selection Box in the object's {3D}, as the project's, run as Find runs it: with forms or nested instances selected, {3D} is
 //! cut to a box round them, its cut faces filled; with nothing selected it takes the box away. The view's own for the session,
 //! as its other graphics are: not saved, no step of the history, no unsaved change; the inactive {3D} tile draws it too.
 use super::object_selection::command;
@@ -18,7 +18,7 @@ fn cabinet() -> (Harness<'static, BimApp>, Pictures) {
 
 /// The section box {3D} keeps for now, if any.
 fn boxed(h: &Harness<BimApp>) -> Option<([f64; 3], [f64; 3])> {
-    h.state().active_family().and_then(|ed| ed.views.kept.section_box)
+    h.state().active_object().and_then(|ed| ed.views.kept.section_box)
 }
 
 #[test]
@@ -39,8 +39,8 @@ fn selection_box_cuts_3d_to_a_box_round_the_form_selected_and_on_nothing_takes_i
     let cut = preview(&h, &pictures);
     let gone = differ(&shown, &cut);
     assert!(gone.iter().filter(|&&i| cut.pixels[i] == ground).count() > 500, "the second form is gone");
-    // Not the family's: no unsaved change, and no step of the history.
-    let ed = h.state().active_family().unwrap();
+    // Not the object's: no unsaved change, and no step of the history.
+    let ed = h.state().active_object().unwrap();
     assert!(!ed.unsaved());
     assert_eq!(ed.steps(), 0);
     // Selection Box on nothing: the box goes, and {3D} is drawn as it was.
@@ -52,7 +52,7 @@ fn selection_box_cuts_3d_to_a_box_round_the_form_selected_and_on_nothing_takes_i
 
 /// The last picture of the inactive {3D} tile.
 fn tile(h: &Harness<BimApp>, pictures: &Pictures) -> egui::ColorImage {
-    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "family-tile-3d");
+    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "object-tile-3d");
     let kept = pictures.0.lock().unwrap();
     kept.iter().rev().find(|(id, _)| named(id)).map(|(_, p)| p.clone()).expect("the tile was drawn")
 }
@@ -69,7 +69,7 @@ fn the_inactive_3d_tile_draws_the_box_too() {
     let whole = tile(&h, &pictures);
     h.state_mut().open_sheet(Sheet::Object(doc, None));
     h.run();
-    assert!(!h.state().active_family().unwrap().selected_3d().is_empty(), "still selected");
+    assert!(!h.state().active_object().unwrap().selected_3d().is_empty(), "still selected");
     command(&mut h, "Selection Box");
     assert!(boxed(&h).is_some());
     super::object_views::view(&mut h, Some(Which::Plan));
@@ -81,28 +81,28 @@ fn the_inactive_3d_tile_draws_the_box_too() {
 }
 
 #[test]
-fn the_box_goes_with_the_family() {
+fn the_box_goes_with_the_object() {
     let (mut h, _) = cabinet();
     press(&mut h, "1. Extrusion");
     command(&mut h, "Selection Box");
     assert!(boxed(&h).is_some());
     press(&mut h, "Close Object");
-    h.state_mut().edit_family("Cabinet");
+    h.state_mut().edit_object("Cabinet");
     h.run();
     assert!(boxed(&h).is_none(), "the view's for the session: opened again, no box");
 }
 
-/// A family with a solid a void cuts (x 0 to 1000), a leg nested at x 2500 (200 square), and a solid far off at x 4000 to
+/// An object with a solid a void cuts (x 0 to 1000), a leg nested at x 2500 (200 square), and a solid far off at x 4000 to
 /// 5000, open in {3D}.
 fn mixed() -> Harness<'static, BimApp> {
     let leg = r#"{"types": {"A": {}}, "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 500}]}"#;
-    let family = format!(
-        r#"object {{"name": "Mixed", "category": "generic", "types": {{"T": {{}}}}, "nested": [{{"name": "Leg", "family": {leg}}}], "nested_instances": [{{"family": "Leg", "type": "A", "at": [2500, 0]}}], "forms": [{{"profile": [[0, -250], [1000, -250], [1000, 250], [0, 250]], "to": 500}}, {{"void": true, "profile": [[200, -100], [800, -100], [800, 100], [200, 100]], "to": 500}}, {{"profile": [[4000, -250], [5000, -250], [5000, 250], [4000, 250]], "to": 500}}]}}"#
+    let object = format!(
+        r#"object {{"name": "Mixed", "category": "generic", "types": {{"T": {{}}}}, "nested": [{{"name": "Leg", "object": {leg}}}], "nested_instances": [{{"object": "Leg", "variant": "A", "at": [2500, 0]}}], "forms": [{{"profile": [[0, -250], [1000, -250], [1000, 250], [0, 250]], "to": 500}}, {{"void": true, "profile": [[200, -100], [800, -100], [800, 100], [200, 100]], "to": 500}}, {{"profile": [[4000, -250], [5000, -250], [5000, 250], [4000, 250]], "to": 500}}]}}"#
     );
-    let mut h = app(&format!("{BOX}\n{family}"));
+    let mut h = app(&format!("{BOX}\n{object}"));
     h.set_size(vec2(1600.0, 1000.0));
     h.run();
-    h.state_mut().edit_family("Mixed");
+    h.state_mut().edit_object("Mixed");
     h.run();
     h
 }
@@ -137,15 +137,15 @@ fn a_selection_box_that_boxes_nothing_keeps_the_box_and_says_why() {
 }
 
 /// {3D} before and after Selection Box on the first form, in the light and the dark look, written to the folder
-/// `OPENARCHISTUDIO_FAMILY_SELECTION_BOX_DUMP` names.
+/// `OPENARCHISTUDIO_OBJECT_SELECTION_BOX_DUMP` names.
 #[test]
 fn selection_box_screenshots() {
-    let Ok(folder) = std::env::var("OPENARCHISTUDIO_FAMILY_SELECTION_BOX_DUMP") else { return };
+    let Ok(folder) = std::env::var("OPENARCHISTUDIO_OBJECT_SELECTION_BOX_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
     for (name, dark) in [("light", false), ("dark", true)] {
         let mut h = app(super::preview_visibility::CABINET);
         h.set_size(vec2(1600.0, 1200.0));
-        h.state_mut().edit_family("Cabinet");
+        h.state_mut().edit_object("Cabinet");
         h.run();
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         let save = |h: &mut Harness<BimApp>, what: &str| {

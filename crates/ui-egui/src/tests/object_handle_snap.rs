@@ -2,7 +2,7 @@
 //! to a reference plane or another form's side lines up with it; let go there in a plan or an elevation, Align's padlock is
 //! offered, and a click on it locks the two.
 use super::object_handle_params::{STARTER, drag, handle, opened_on, press_move, release, screen, status};
-use super::object_views::{click_family, editor};
+use super::object_views::{click_object, editor};
 use super::*;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::object::views::{Side, Which};
@@ -48,7 +48,7 @@ fn beside() -> String {
 
 /// Form `i`'s least and greatest along axis `k`, as type `ty` builds it.
 fn span(h: &Harness<BimApp>, ty: &str, i: usize, k: usize) -> (f64, f64) {
-    let f = editor(h).draft_family().unwrap();
+    let f = editor(h).draft_object().unwrap();
     let values = f.values(ty, &BTreeMap::new()).unwrap();
     let shape = f.shapes(&values).into_iter().find(|s| s.index == i).unwrap_or_else(|| panic!("form {i} builds"));
     (shape.min[k], shape.max[k])
@@ -83,7 +83,7 @@ fn the_starter_boxs_side_moves_alone_and_width_still_moves_it() {
         assert_eq!(west, -500.0, "{which:?}: the west side stays");
         assert_eq!(editor(&h).steps(), steps + 1, "one step");
         // No parameter was set for it: Width is what it was in every type, and still moves both sides.
-        let f = editor(&h).draft_family().unwrap();
+        let f = editor(&h).draft_object().unwrap();
         assert!(f.types.values().all(|t| t.get("Width").is_none_or(|v| v.as_f64() == Some(1400.0))), "{:?}", f.types);
         let (wide_west, wide_east) = span(&h, "Wide", 0, 0);
         assert_eq!(wide_west, -700.0);
@@ -116,8 +116,8 @@ fn a_drag_that_takes_the_form_past_what_the_view_framed_leaves_the_view_as_it_wa
     let (_, top) = span(&h, "1000 x 600", 0, 2);
     assert!((top - 1750.0).abs() < 20.0, "the top at {top}: {:?}", status(&h));
     assert_eq!(marks(&h), before, "let go, the view as it was");
-    // Zoom to Fit frames what the family takes up now.
-    h.state_mut().active_family_mut().unwrap().zoom_to_fit();
+    // Zoom to Fit frames what the object takes up now.
+    h.state_mut().active_object_mut().unwrap().zoom_to_fit();
     for _ in 0..3 {
         h.run();
     }
@@ -145,11 +145,11 @@ fn a_side_dragged_up_to_a_plane_lines_up_with_it_and_its_padlock_locks_them() {
     }
     let spot = editor(&h).views.offer_shown.expect("the padlock shown");
     click_at(&mut h, spot);
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     let locks: Vec<_> = f.dimensions.iter().filter(|d| d.alignment).map(|d| d.refs.clone()).collect();
     assert_eq!(locks, vec![vec![DimRef::Plane(g(RIGHT)), DimRef::Sketch(g(SLAB), g(SLAB_EAST))]], "{:?}", status(&h));
     // Locked, the side has no handle of its own: the plane moves it.
-    h.state_mut().active_family_mut().unwrap().select_form(0);
+    h.state_mut().active_object_mut().unwrap().select_form(0);
     for _ in 0..2 {
         h.run();
     }
@@ -180,7 +180,7 @@ fn in_3d_a_side_and_an_end_line_up_too_once_let_go() {
     drag(&mut h, [500.0, 0.0, 100.0], [290.0, 0.0, 0.0], false);
     assert_eq!(span(&h, "T", 0, 0), (-500.0, 800.0), "{:?}", status(&h));
     // The End, up to the block's.
-    h.state_mut().active_family_mut().unwrap().select_form(0);
+    h.state_mut().active_object_mut().unwrap().select_form(0);
     for _ in 0..3 {
         h.run();
     }
@@ -210,20 +210,20 @@ fn a_face_aligned_and_locked_lets_its_corners_slide_along_it() {
         let mut h = opened_on(&script, name, Some(Which::Plan));
         // Align: Right, then the box's east side; its padlock clicked.
         shortcut(&mut h, "AL");
-        click_family(&mut h, [800.0, 700.0, 0.0]);
-        click_family(&mut h, [500.0, 0.0, 0.0]);
+        click_object(&mut h, [800.0, 700.0, 0.0]);
+        click_object(&mut h, [500.0, 0.0, 0.0]);
         assert_eq!(span(&h, ty, 0, 0), (-500.0, 800.0), "{name}: aligned, {:?}", status(&h));
         for _ in 0..2 {
             h.run();
         }
         let spot = editor(&h).views.offer_shown.expect("the padlock shown");
         click_at(&mut h, spot);
-        assert_eq!(editor(&h).draft_family().unwrap().dimensions.iter().filter(|d| d.alignment).count(), 1, "{name}: locked");
+        assert_eq!(editor(&h).draft_object().unwrap().dimensions.iter().filter(|d| d.alignment).count(), 1, "{name}: locked");
         key(&mut h, Key::Escape);
         key(&mut h, Key::Escape);
         // The aligned corners keep what placed them across the face: the starter's still Depth's.
         if name == "Starter" {
-            let f = editor(&h).draft_family().unwrap();
+            let f = editor(&h).draft_object().unwrap();
             let ys: Vec<String> = f.forms[0]
                 .sketch
                 .iter()
@@ -236,12 +236,12 @@ fn a_face_aligned_and_locked_lets_its_corners_slide_along_it() {
             assert!(ys.iter().all(|y| y.contains("Depth")), "the y of every corner is still Depth's: {ys:?}");
         }
         // The north side (y 300), its middle now at x 150, out 100.
-        h.state_mut().active_family_mut().unwrap().select_form(0);
+        h.state_mut().active_object_mut().unwrap().select_form(0);
         for _ in 0..2 {
             h.run();
         }
         drag(&mut h, [150.0, 300.0, 0.0], [0.0, 100.0, 0.0], false);
-        let f = editor(&h).draft_family().unwrap();
+        let f = editor(&h).draft_object().unwrap();
         let values = f.values(ty, &BTreeMap::new()).unwrap();
         let corners = sketch_corners(&f, &values, 0);
         let off = |v: f64, want: &[f64]| want.iter().all(|w| (v - w).abs() > 1.0);
@@ -288,7 +288,7 @@ fn a_corner_written_two_ways_stays_closed_in_every_type() {
         let (west, east) = span(&h, ty, 0, 0);
         assert!(west == -500.0 && (east - 540.0).abs() < 2.0, "{ty}: {west} {east} {:?}", status(&h));
     }
-    let f = editor(&h).draft_family().unwrap();
+    let f = editor(&h).draft_object().unwrap();
     for ty in ["A", "B"] {
         let values = f.values(ty, &BTreeMap::new()).unwrap();
         assert!(f.pieces(&values).is_ok(), "{ty} builds");

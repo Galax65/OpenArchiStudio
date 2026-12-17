@@ -1,36 +1,36 @@
-//! FE-3: Revit's zoom commands in the family document's views, its plans, ceiling plan, elevations and {3D}. Zoom to Fit (the
+//! FE-3: Revit's zoom commands in the object document's views, its plans, ceiling plan, elevations and {3D}. Zoom to Fit (the
 //! bar's button, ZF, ZE, ZA) fits the view shown; Zoom Out (2x) halves it about its middle; Zoom In Region fits the rectangle
 //! dragged, and Escape gives it up; Previous Pan/Zoom steps back through the cameras the commands left in that view, the
 //! wheel's ticks not among them. The view control bar has them beside Zoom to Fit. None of them touches the project's views,
-//! and the project's own zoom never touches the family's.
+//! and the project's own zoom never touches the object's.
 use super::object_views::{editor, view};
 use super::*;
 use openarchistudio_core::object::views::{Side, Which};
 use openarchistudio_core::view3d::Camera;
 
 /// A box from Ref. Level up to 600, 400 by 300.
-const FAMILY: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [400, 0], [400, 300], [0, 300]], "from": 0, "to": 600}]}"#;
+const OBJECT: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[0, 0], [400, 0], [400, 300], [0, 300]], "from": 0, "to": 600}]}"#;
 
-/// Two of the family's points, apart in plan and in every elevation: where they are on screen says how the view is looked at.
+/// Two of the object's points, apart in plan and in every elevation: where they are on screen says how the view is looked at.
 const A: [f64; 3] = [0.0, 0.0, 0.0];
 const B: [f64; 3] = [400.0, 300.0, 600.0];
 
-/// The views of a family that isn't adaptive, each kind once: none is {3D}.
+/// The views of an object that isn't adaptive, each kind once: none is {3D}.
 const VIEWS: [Option<Which>; 4] = [Some(Which::Plan), Some(Which::Ceiling), Some(Which::Elevation(Side::Front)), None];
 
-/// The project's four walls, one of them selected, and its family Box open in its document over them.
+/// The project's four walls, one of them selected, and its object Box open in its document over them.
 fn open() -> Harness<'static, BimApp> {
-    let mut h = app(&format!("{BOX}\n{FAMILY}"));
+    let mut h = app(&format!("{BOX}\n{OBJECT}"));
     h.set_size(vec2(1600.0, 1100.0));
     h.run();
     let wall = ids(&h, "wall")[0];
     h.state_mut().selection = vec![wall];
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     h
 }
 
-/// Where the family's point `q` is on screen, in the view shown: a plan's or an elevation's drawing, or {3D}'s picture.
+/// Where the object's point `q` is on screen, in the view shown: a plan's or an elevation's drawing, or {3D}'s picture.
 fn on_screen(h: &Harness<BimApp>, q: [f64; 3]) -> Pos2 {
     let ed = editor(h);
     match ed.views.shown {
@@ -59,7 +59,7 @@ fn same(a: [Pos2; 2], b: [Pos2; 2], what: &str) {
     }
 }
 
-/// The project as a family's command must leave it: its plan and its 3D view looked at as before, its selection and tool.
+/// The project as an object's command must leave it: its plan and its 3D view looked at as before, its selection and tool.
 #[derive(Debug, PartialEq)]
 struct Project {
     plan: [Pos2; 2],
@@ -116,7 +116,7 @@ fn wheel(h: &mut Harness<BimApp>) {
 }
 
 fn editor_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
-    h.state_mut().active_family_mut().expect("a family open")
+    h.state_mut().active_object_mut().expect("an object open")
 }
 
 /// Frames for {3D} to fit itself on its worker.
@@ -238,7 +238,7 @@ fn zoom_to_fit_fits_the_view_shown() {
         bar(&mut h, FIT);
         settle(&mut h);
         let fitted = look(&h);
-        // The bar's button, and the project's keys for it, which a family tab shares.
+        // The bar's button, and the project's keys for it, which an object tab shares.
         for how in [FIT, "ZF", "ZE", "ZA"] {
             // Zoomed by the wheel, which a plan's own fit used to leave as it was.
             wheel(&mut h);
@@ -278,7 +278,7 @@ fn the_view_control_bar_has_them_beside_zoom_to_fit() {
 }
 
 #[test]
-fn an_adaptive_familys_modelling_view_zooms_too() {
+fn an_adaptive_objects_modelling_view_zooms_too() {
     let (mut h, ..) = super::object_temporary_hide::adaptive();
     h.run();
     let cam = |h: &Harness<BimApp>| editor(h).modeller.camera.expect("the modelling view drawn");
@@ -312,26 +312,26 @@ fn an_adaptive_familys_modelling_view_zooms_too() {
 }
 
 #[test]
-fn a_family_zoom_never_touches_the_projects_views_nor_the_projects_zoom_the_familys() {
+fn an_object_zoom_never_touches_the_projects_views_nor_the_projects_zoom_the_objects() {
     let mut h = open();
     let untouched = project(&h);
     for which in VIEWS {
         view(&mut h, which);
         for label in [OUT, FIT, PREVIOUS] {
             bar(&mut h, label);
-            assert_eq!(project(&h), untouched, "{label} in the family's {which:?}");
+            assert_eq!(project(&h), untouched, "{label} in the object's {which:?}");
         }
         shortcut(&mut h, "ZF");
-        assert_eq!(project(&h), untouched, "ZF in the family's {which:?}");
+        assert_eq!(project(&h), untouched, "ZF in the object's {which:?}");
         let (a, b) = rectangle(&h);
         region(&mut h, a, b);
-        assert_eq!(project(&h), untouched, "Zoom In Region in the family's {which:?}");
+        assert_eq!(project(&h), untouched, "Zoom In Region in the object's {which:?}");
     }
-    // On the project's tab, its own zoom leaves the family's plan as it was, and arms nothing there.
+    // On the project's tab, its own zoom leaves the object's plan as it was, and arms nothing there.
     view(&mut h, Some(Which::Plan));
-    let family = look(&h);
+    let object = look(&h);
     press(&mut h, "Level 1");
-    assert!(h.state().active_family().is_none(), "the project's tab");
+    assert!(h.state().active_object().is_none(), "the project's tab");
     for label in ["Zoom Out", "Zoom to Fit"] {
         // The palette and the view control bar both expose the zoom actions.
         h.get_all_by_label(label).max_by(|a, b| a.rect().bottom().total_cmp(&b.rect().bottom())).unwrap().click();
@@ -339,10 +339,10 @@ fn a_family_zoom_never_touches_the_projects_views_nor_the_projects_zoom_the_fami
     }
     shortcut(&mut h, "ZF");
     press(&mut h, "Box - Floor Plan: Ref. Level");
-    same(look(&h), family, "the family's plan after the project's zoom");
+    same(look(&h), object, "the object's plan after the project's zoom");
     let (a, b) = rectangle(&h);
     drag_screen(&mut h, a, b, PointerButton::Primary);
-    same(look(&h), family, "no region was armed from the project's tab");
+    same(look(&h), object, "no region was armed from the project's tab");
 }
 
 /// What the status bar says while Zoom In Region is armed.
@@ -405,7 +405,7 @@ fn previous_while_a_fit_of_3d_is_still_to_come_keeps_the_camera_it_went_back_to(
     let out = editor(&h).orbit.camera.expect("{3D} drawn");
     // Zoom to Fit asks for a fit, which comes back frames later; Previous before it does.
     {
-        let ed = h.state_mut().active_family_mut().expect("a family open");
+        let ed = h.state_mut().active_object_mut().expect("an object open");
         ed.zoom_to_fit();
         ed.previous_zoom();
     }
@@ -649,13 +649,13 @@ fn zoom_icons_screenshot() {
     }
 }
 
-/// Rendered as the window shows it (egui's renderer, on a real adapter, as `family_views::gpu` does): {3D}'s pixels show the box
+/// Rendered as the window shows it (egui's renderer, on a real adapter, as `object_views::gpu` does): {3D}'s pixels show the box
 /// smaller after Zoom Out (2x) and larger after a region round it, saved where `OPENARCHISTUDIO_FE3_DUMP` says. Without an adapter,
 /// nothing.
 mod gpu {
     use super::*;
 
-    /// The family's {3D}, the pointer out of the way; none where nothing renders.
+    /// The object's {3D}, the pointer out of the way; none where nothing renders.
     fn rendered() -> Option<Harness<'static, BimApp>> {
         let mut h = open();
         view(&mut h, None);

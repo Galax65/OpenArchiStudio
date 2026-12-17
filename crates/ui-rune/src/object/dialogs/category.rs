@@ -1,5 +1,5 @@
-//! Revit's Family Category and Parameters (egui's `document.rs` `category_body` and `options.rs`): the family's name; Family Category, the
-//! categories in a list under a filter, the family's picked; Family Parameters, a table of its options (Work Plane-Based, Always Vertical,
+//! Revit's Object Category and Parameters (egui's `document.rs` `category_body` and `options.rs`): the object's name; Object Category, the
+//! categories in a list under a filter, the object's picked; Object Parameters, a table of its options (Work Plane-Based, Always Vertical,
 //! Shared, Room Calculation Point, Enable Cutting in Views, OmniClass Number and Title, Default Elevation) and,
 //! for a door or a window, Operation. Apply and OK send what changed as one `object` command (`rename`, `category`, `operation`,
 //! `options`): what the command refuses (an OmniClass number that isn't digits and dots, Work Plane-Based on a door) is said in the dialog,
@@ -19,7 +19,7 @@ use crate::object::ObjectDoc;
 use crate::object::category::{CATEGORIES, label};
 
 /// Where Room Calculation Point starts when it is turned on: the insertion point, raised 300 mm so it is seen apart from it in the
-/// family's views.
+/// object's views.
 const ROOM_POINT_START: [f64; 3] = [0.0, 0.0, 300.0];
 
 const NAME: usize = 0;
@@ -37,7 +37,7 @@ const OPERATION_PICK: usize = 1;
 const LABEL_W: f32 = 230.0;
 const VALUE_W: f32 = 300.0;
 
-/// The options, as the family holds them and as the dialog's rows show them (the boxes' text is read when they are applied).
+/// The options, as the object holds them and as the dialog's rows show them (the boxes' text is read when they are applied).
 #[derive(Clone, Debug, PartialEq)]
 struct Opts {
     work_plane_based: bool,
@@ -87,7 +87,7 @@ pub struct Options {
     category: Category,
     operation: Option<Operation>,
     opts: Opts,
-    /// What the family had when the dialog last read it: what is sent is what differs.
+    /// What the object had when the dialog last read it: what is sent is what differs.
     base: (Category, Option<Operation>, Opts),
     edits: Vec<TextEdit>,
     /// What the boxes showed when they were made: a length is read only from a box that was typed in.
@@ -96,30 +96,30 @@ pub struct Options {
 }
 
 impl Options {
-    /// Family Category and Parameters opened on the document, lengths shown in the project's `units`.
+    /// Object Category and Parameters opened on the document, lengths shown in the project's `units`.
     pub fn open(doc: &ObjectDoc, units: Units) -> Result<Options, String> {
-        let family = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
+        let object = doc.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
         let mut s = Options {
             name: String::new(),
             units,
-            category: family.category,
-            operation: family.operation,
-            opts: Opts::of(family),
-            base: (family.category, family.operation, Opts::of(family)),
+            category: object.category,
+            operation: object.operation,
+            opts: Opts::of(object),
+            base: (object.category, object.operation, Opts::of(object)),
             edits: Vec::new(),
             shown: Vec::new(),
             error: None,
         };
-        s.read_family(&doc.name(), family);
+        s.read_object(&doc.name(), object);
         Ok(s)
     }
 
-    /// The dialog's state and boxes made again from the family as it is.
-    fn read_family(&mut self, name: &str, family: &ObjectDefinition) {
+    /// The dialog's state and boxes made again from the object as it is.
+    fn read_object(&mut self, name: &str, object: &ObjectDefinition) {
         self.name = name.to_string();
-        self.category = family.category;
-        self.operation = family.operation;
-        self.opts = Opts::of(family);
+        self.category = object.category;
+        self.operation = object.operation;
+        self.opts = Opts::of(object);
         self.base = (self.category, self.operation, self.opts.clone());
         let filter = self.text(FILTER).to_string();
         let length = |mm: f64| self.units.length(mm);
@@ -165,7 +165,7 @@ impl Options {
         let mut o = self.opts.clone();
         o.number = self.text(NUMBER).trim().to_string();
         o.title = self.text(TITLE).trim().to_string();
-        // A length is read from a box that was typed in: what was shown, rounded, is not read back over what the family has.
+        // A length is read from a box that was typed in: what was shown, rounded, is not read back over what the object has.
         let length = |i: usize, now: f64, who: &str| -> Result<f64, String> {
             let text = self.text(i);
             if text == self.shown.get(i).map_or("", String::as_str) {
@@ -187,7 +187,7 @@ impl Options {
         Ok(o)
     }
 
-    /// What differs from the family, as one `family` patch; none when nothing does.
+    /// What differs from the object, as one `object` patch; none when nothing does.
     fn patch(&self, o: &Opts) -> Option<Value> {
         let mut patch = Map::new();
         let name = self.text(NAME).trim();
@@ -221,8 +221,8 @@ impl Options {
                 self.error = Some(cut(&why, MAX_REFUSAL));
                 return false;
             }
-            if let Some((name, family)) = draft_named(&*host) {
-                self.read_family(&name, &family);
+            if let Some((name, object)) = draft_named(&*host) {
+                self.read_object(&name, &object);
             }
         } else {
             self.opts = o;
@@ -262,7 +262,7 @@ impl Discipline for Options {
         }
         let own = o.cut_in_views.is_some();
         let by = self.category.cut();
-        // A door's or a window's family can't be work plane-based, though one a file made so can still be turned off.
+        // A door's or a window's object can't be work plane-based, though one a file made so can still be turned off.
         let mut rows = vec![
             self.check("work_plane_based", "Work Plane-Based", o.work_plane_based, !hosted || o.work_plane_based),
             self.check("always_vertical", "Always Vertical", o.always_vertical, true),

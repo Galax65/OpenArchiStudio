@@ -24,8 +24,8 @@ const MAX_NEAR: usize = 64;
 /// The most walls' outlines, floors' and ceilings' edges a sketch is snapped to: the nearest. A wall's outline joins it to
 /// the walls it meets, which costs the walls there are.
 const MAX_OUTLINES: usize = 24;
-/// The most components whose plan outlines are built for one pick: the nearest. A family's outline may be as detailed as
-/// the family, so a plan full of them must not build every one on every move of the pointer.
+/// The most components whose plan outlines are built for one pick: the nearest. An object's outline may be as detailed as
+/// the object, so a plan full of them must not build every one on every move of the pointer.
 const MAX_COMPONENTS: usize = 64;
 /// How far past its centre line a wall's face may lie and still be taken for the cursor's, mm: a
 /// thicker wall isn't snapped to from farther than the reach plus this.
@@ -432,7 +432,7 @@ impl<'a> Scene<'a> {
         // annotation of both.
         let in_either = |m: &Model, e: &Element, view: Id| m.annotation_in(e, view, false) || m.annotation_in(e, view, true);
         // The nearest components' plan rings and symbols, found first so the cap takes the nearest and not the lowest ids.
-        // A family is as detailed as its author made it, so its envelope decides whether its outline is worth building.
+        // An object is as detailed as its author made it, so its envelope decides whether its outline is worth building.
         if plan {
             let mut components = crate::component_geometry::Components::new(m);
             let plain = crate::component_geometry::PlainEnvelopes::default();
@@ -1298,7 +1298,7 @@ pub fn corner(prev: P2, last: P2, next: P2) -> Option<f64> {
 }
 
 /// Nine handles in local plan axes, left to right from the top. Use the actual
-/// transformed outlines, including mirrored instances and offset family origins.
+/// transformed outlines, including mirrored instances and offset object origins.
 pub fn object_nodes(c: &crate::model::Component, points: impl Iterator<Item = P2>) -> Option<[P2; 9]> {
     let (sin, cos) = c.angle.to_radians().sin_cos();
     let x = P2(cos, sin);
@@ -1393,7 +1393,7 @@ const MAX_UNDER: usize = 256;
 /// Where a point picked at `p` lands among what is given, not a model's plan: `traces`, lines with no ends of their own (a
 /// reference plane's trace across a sketch's plane), crossed with each other and with the rest and taken nearest; `segments`,
 /// straight edges with their ends and middles (a form's edges seen on the plane); and `curves`, a sketch's own lines. The
-/// same switches, guides and order as [`snap`] and [`in_sketch`]: a family's sketch (F5) is drawn in its plane's own axes.
+/// same switches, guides and order as [`snap`] and [`in_sketch`]: an object's sketch (F5) is drawn in its plane's own axes.
 #[allow(clippy::too_many_arguments)]
 pub fn among(
     traces: &[(P2, P2)],
@@ -1528,7 +1528,7 @@ fn outlines(
 
 /// A step kept horizontal or vertical from `from`, along the larger cursor displacement.
 /// Returns the constrained point and whether the step runs along x. Shared by plan
-/// snapping and family work-plane drawing and movement.
+/// snapping and object work-plane drawing and movement.
 pub fn orthogonal_step(from: P2, to: P2) -> (P2, bool) {
     let along_x = (to.0 - from.0).abs() > (to.1 - from.1).abs();
     (if along_x { P2(to.0, from.1) } else { P2(from.0, to.1) }, along_x)

@@ -1,9 +1,9 @@
-//! Title block families in the desktop (stage 1 of `docs/titleblock-families-plan.md`): New Family > Title Blocks opens the
+//! Title block objects in the desktop (stage 1 of `docs/titleblock-objects-plan.md`): New Object > Title Blocks opens the
 //! Object Editor on one type of the standard's paper, its border and title box drawn and its edges reference planes held to
-//! it; the paper is its Sheet Width and Sheet Height, changed in Family Types as any family's parameters, another size another
-//! type; its canvas is the paper, outlined whatever tool is on and snapped to, never printed, its drawing area dashed; Family
+//! it; the paper is its Sheet Width and Sheet Height, changed in Object Types as any object's parameters, another size another
+//! type; its canvas is the paper, outlined whatever tool is on and snapped to, never printed, its drawing area dashed; Object
 //! Category and Parameters has its Folding Marks and Drawing Area; and it loads into a project.
-use super::object_views::{click_family, editor};
+use super::object_views::{click_object, editor};
 use super::*;
 use egui_kittest::kittest::NodeT;
 use openarchistudio_core::geom::P2;
@@ -14,14 +14,14 @@ use openarchistudio_core::object::title_block::{SHEET_RIGHT, SHEET_TOP};
 fn opened() -> Harness<'static, BimApp> {
     let mut h = app("");
     h.set_size(vec2(1600., 1000.));
-    h.state_mut().new_family(Category::TitleBlock);
+    h.state_mut().new_object(Category::TitleBlock);
     h.run();
     h
 }
 
-/// The open family's draft, built.
+/// The open object's draft, built.
 fn draft(h: &Harness<BimApp>) -> openarchistudio_core::object::ObjectDefinition {
-    editor(h).draft_family().unwrap()
+    editor(h).draft_object().unwrap()
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn a_new_title_block_opens_on_the_standards_paper_with_its_border_and_its_edges_
 }
 
 #[test]
-fn its_paper_is_changed_in_family_types_and_another_size_is_another_type() {
+fn its_paper_is_changed_in_object_types_and_another_size_is_another_type() {
     let mut h = opened();
     press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Sheet Width", "594");
@@ -86,8 +86,8 @@ fn the_paper_stays_outlined_while_a_tool_draws_and_a_line_snaps_to_its_corner() 
     h.get_all_by_label("Line").find(|n| n.accesskit_node().role() == Role::Button).unwrap().click();
     h.run();
     assert!(editor(&h).views.symbol.is_some(), "the line tool is on");
-    click_family(&mut h, [200.0, 150.0, 0.0]);
-    click_family(&mut h, [419.0, 296.0, 0.0]);
+    click_object(&mut h, [200.0, 150.0, 0.0]);
+    click_object(&mut h, [419.0, 296.0, 0.0]);
     key(&mut h, egui::Key::Enter);
     let f = draft(&h);
     let end = f.symbols.last().and_then(|s| s.line.last()).cloned().expect("a line drawn");
@@ -95,7 +95,7 @@ fn the_paper_stays_outlined_while_a_tool_draws_and_a_line_snaps_to_its_corner() 
 }
 
 #[test]
-fn its_folding_marks_and_drawing_area_are_in_family_category_and_parameters() {
+fn its_folding_marks_and_drawing_area_are_in_object_category_and_parameters() {
     let mut h = opened();
     press(&mut h, "Object Category and Parameters");
     let dialog_field = |h: &Harness<BimApp>, label: &str| {
@@ -140,7 +140,7 @@ fn a_title_block_in_three_looks() {
         h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
         h.state_mut().light_canvas = light_canvas;
         h.set_size(vec2(1600., 1000.));
-        h.state_mut().new_family(Category::TitleBlock);
+        h.state_mut().new_object(Category::TitleBlock);
         h.run_steps(10);
         save(&mut h, "title-block-canvas");
         press(&mut h, "Annotate");

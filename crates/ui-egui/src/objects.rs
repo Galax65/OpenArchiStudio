@@ -7,8 +7,29 @@ mod import;
 mod openings;
 mod replace;
 use openarchistudio_core::model::Component;
-use openarchistudio_core::object::{Category, Kind, Mark, ObjectDefinition, Piece};
+use openarchistudio_core::object::{Category, InputRole, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece};
 pub(crate) use openings::folder_row;
+
+/// Read and edit the same dimension, even when the author chose a different name.
+/// Only unassigned parameters can supply a dimension by its project or English name.
+pub(crate) fn dimension_parameter<'a>(f: &'a ObjectDefinition, model: &Model, field: &str) -> Option<&'a ObjectParameter> {
+    let role = match field {
+        "Width" => InputRole::Width,
+        "Depth" => InputRole::Depth,
+        "Height" => InputRole::Height,
+        _ => return None,
+    };
+    let localized = model.language.word(field);
+    let mut fallback = None;
+    for p in f.parameters.iter().filter(|p| p.kind == Kind::Length) {
+        match p.input.as_ref().and_then(|i| i.role) {
+            Some(r) if r == role => return Some(p),
+            None if p.name == localized || (fallback.is_none() && p.name == field) => fallback = Some(p),
+            _ => {}
+        }
+    }
+    fallback
+}
 
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Appearance {
@@ -90,17 +111,17 @@ pub(crate) struct Dialog {
 }
 
 impl BimApp {
-    pub(crate) fn object_at(&self, m: &Model, family: String, type_name: String, level: Id, at: P2) -> Component {
+    pub(crate) fn object_at(&self, m: &Model, object: String, type_name: String, level: Id, at: P2) -> Component {
         let options = &self.ac.objects;
         let regular = self.tool == Tool::Component;
-        let params = if regular { options.inputs("component", &family, &type_name).cloned().unwrap_or_default() } else { BTreeMap::new() };
+        let params = if regular { options.inputs("component", &object, &type_name).cloned().unwrap_or_default() } else { BTreeMap::new() };
         let mut c = Component {
             at,
             level: m.guid(level),
             angle: self.component_angle,
             mirrored: regular && options.mirror,
             offset: if regular { options.offset.unwrap_or_default() } else { 0.0 },
-            family,
+            object,
             type_name,
             host: None,
             panel: None,
@@ -174,9 +195,9 @@ impl BimApp {
             },
             [id] => m.elements.get(*id).and_then(|e| match e {
                 Element::Component(c) if c.adaptive.is_none() && c.host.is_none() => {
-                    Some(("component", c.family.clone(), c.type_name.clone()))
+                    Some(("component", c.object.clone(), c.type_name.clone()))
                 }
-                Element::Door(o) | Element::Window(o) => match &o.family {
+                Element::Door(o) | Element::Window(o) => match &o.object {
                     Some(f) => Some((e.category(), f.clone(), o.type_name.clone())),
                     None => {
                         // Legacy openings stay system types. Use the project's default geometry only for a schematic preview.
@@ -202,7 +223,7 @@ impl BimApp {
             }),
             _ => None,
         };
-        let Some((category, family, ty)) = pick.filter(|(_, f, _)| {
+        let Some((category, object, ty)) = pick.filter(|(_, f, _)| {
             system.is_some() || m.objects.get(f).is_some_and(|x| !x.is_annotation() && !x.is_paper() && x.adaptive.is_none())
         }) else {
             if self.type_subject().is_some() {
@@ -235,14 +256,14 @@ impl BimApp {
             appearance.surface = view.and_then(|v| over(v).projection.fill);
         }
         let edits = match self.selection.first().and_then(|id| m.elements.get(*id)) {
-            Some(e) => m.objects.get(&family).zip(e.params()).map(|(f, p)| f.local_values(p)).unwrap_or_default(),
-            None => state.inputs(category, &family, &ty).cloned().unwrap_or_default(),
+            Some(e) => m.objects.get(&object).zip(e.params()).map(|(f, p)| f.local_values(p)).unwrap_or_default(),
+            None => state.inputs(category, &object, &ty).cloned().unwrap_or_default(),
         };
         self.ac.objects.dialog = Some(Dialog {
             ids: self.selection.clone(),
             layer: self.selection.first().map(|id| m.project_layer(*id)).or_else(|| self.tool_layer()),
             category,
-            object: family,
+            object,
             variant: ty,
             angle,
             mirror,
@@ -291,18 +312,11 @@ impl BimApp {
         let key = if d.system.is_some() {
             Some(field.to_owned())
         } else {
-            m.objects.get(&d.object).and_then(|f| {
-                f.parameters
-                    .iter()
-                    .find(|p| {
-                        (p.name == field || p.name == m.language.word(field))
-                            && p.kind == Kind::Length
-                            && !p.instance
-                            && !p.reporting
-                            && p.formula.is_none()
-                    })
-                    .map(|p| p.name.clone())
-            })
+            m.objects
+                .get(&d.object)
+                .and_then(|f| dimension_parameter(f, m, field))
+                .filter(|p| !p.reporting && p.formula.is_none())
+                .map(|p| p.name.clone())
         };
         if let Some(key) = key {
             d.edits.insert(key, json!(size));
@@ -465,7 +479,7 @@ impl BimApp {
                 self.ac.objects.mirror = d.mirror;
                 self.ac.objects.offset = d.offset;
             } else {
-                self.opening_families.insert(d.category, d.object.clone());
+                self.opening_objects.insert(d.category, d.object.clone());
                 self.types.insert(d.category, ty);
             }
             self.ac.objects.defaults.insert(d.category, d.appearance);
@@ -1002,7 +1016,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
         d.object.clear();
         d.reset_type();
     }
-    let families = m.objects.iter().filter(|(_, f)| {
+    let objects = m.objects.iter().filter(|(_, f)| {
         !f.types.is_empty()
             && match d.category {
                 "door" => f.category == Category::Door,
@@ -1011,7 +1025,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
             }
     });
     let mut folders = BTreeMap::new();
-    for (_, f) in families.clone() {
+    for (_, f) in objects.clone() {
         *folders.entry(openings::group(f)).or_insert(0usize) += 1;
     }
     controls::well().show(ui, |ui| {
@@ -1058,7 +1072,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
             let path = favorites_path.cloned();
             match std::thread::Builder::new().name("object-favorites".into()).spawn(move || {
                 let found = crate::favorites::read(path.as_ref())
-                    .map(|saved| saved.objects.iter().map(|(name, entry)| browser_key(name, &entry.family).to_owned()).collect());
+                    .map(|saved| saved.objects.iter().map(|(name, entry)| browser_key(name, &entry.object).to_owned()).collect());
                 let _ = send.send(found);
                 ctx.request_repaint();
             }) {
@@ -1072,7 +1086,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
             return ok;
         }
     }
-    let mut entries: Vec<_> = families
+    let mut entries: Vec<_> = objects
         .filter(|(name, f)| {
             let group = openings::group(f);
             let visible = match d.folder {

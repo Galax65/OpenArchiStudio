@@ -1,8 +1,8 @@
-//! F4: the family's views. Its Ref. Level floor and ceiling plans and its four elevations, opened from the Project Browser,
-//! each the project's own drawing of the family in a scratch model: the reference planes dashed green with their names, the
-//! forms seen and, in plan, cut. A click selects a form (its Properties) or a plane; a selected plane of the family's own moves
+//! F4: the object's views. Its Ref. Level floor and ceiling plans and its four elevations, opened from the Project Browser,
+//! each the project's own drawing of the object in a scratch model: the reference planes dashed green with their names, the
+//! forms seen and, in plan, cut. A click selects a form (its Properties) or a plane; a selected plane of the object's own moves
 //! by a drag; Reference Plane draws one by two clicks (upright in plan, facing across an elevation); Work Plane Set and Show.
-//! Preview Visibility and Temporary Hide/Isolate apply as in {3D}. Nothing of it reaches the project or the family but the
+//! Preview Visibility and Temporary Hide/Isolate apply as in {3D}. Nothing of it reaches the project or the object but the
 //! planes drawn and moved.
 use super::preview_visibility::{CABINET, Pictures, toggle};
 use super::*;
@@ -10,12 +10,12 @@ use egui::Color32;
 use openarchistudio_core::object::views::{Side, Which};
 
 /// A box from Ref. Level to 2 m, east and behind the origin, crossing the plan's cut plane, and a plane of its own, Edge.
-const BOX_FAMILY: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}]}"#;
+const BOX_OBJECT: &str = r#"object {"name": "Box", "category": "generic", "types": {"T": {}}, "forms": [{"profile": [[500, 300], [1000, 300], [1000, 600], [500, 600]], "to": 2000}], "ref_planes": [{"name": "Edge", "start": [-400, -2000, 0], "end": [-400, 2000, 0], "up": [0, 0, 1]}]}"#;
 
-/// Two reference lines for [`BOX_FAMILY`]: one on Ref. Level, west and in front; one on Center (Front/Back), rising west of it.
+/// Two reference lines for [`BOX_OBJECT`]: one on Ref. Level, west and in front; one on Center (Front/Back), rising west of it.
 const LINES: &str = r#""ref_lines": [{"start": [-1300, -1000, 0], "end": [-700, -1000, 0]}, {"start": [-1300, 0, 300], "end": [-700, 0, 1100], "host": {"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a2"}}]"#;
 
-/// Family `name` (of `script`) open in its document, the views' pictures kept.
+/// Object `name` (of `script`) open in its document, the views' pictures kept.
 pub(super) fn open(script: &str, name: &str) -> (Harness<'static, BimApp>, Pictures) {
     let mut s = Session::new();
     s.script(script).unwrap();
@@ -26,13 +26,13 @@ pub(super) fn open(script: &str, name: &str) -> (Harness<'static, BimApp>, Pictu
         .renderer(pictures.clone())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(s));
     h.run();
-    h.state_mut().edit_family(name);
+    h.state_mut().edit_object(name);
     h.run();
     (h, pictures)
 }
 
 fn boxed() -> (Harness<'static, BimApp>, Pictures) {
-    open(BOX_FAMILY, "Box")
+    open(BOX_OBJECT, "Box")
 }
 
 /// The Project Browser's entry for `which` clicked: Ref. Level is there twice, the floor plan's first.
@@ -53,7 +53,7 @@ pub(super) fn view(h: &mut Harness<BimApp>, which: Option<Which>) {
 }
 
 pub(super) fn editor<'a>(h: &'a Harness<'_, BimApp>) -> &'a crate::editor::ObjectEditor {
-    h.state().active_family().expect("a family open")
+    h.state().active_object().expect("an object open")
 }
 
 /// The view's pixels, as its drawing paints them over its picture (the drawing is painted as vectors).
@@ -61,7 +61,7 @@ fn picture(h: &Harness<BimApp>, _: &Pictures) -> egui::ColorImage {
     editor(h).view_pixels().expect("the view was drawn")
 }
 
-/// The picture's pixels within `r` of family point `p`.
+/// The picture's pixels within `r` of object point `p`.
 pub(super) fn around(h: &Harness<BimApp>, pictures: &Pictures, p: [f64; 3], r: i32) -> Vec<Color32> {
     let img = picture(h, pictures);
     let (x, y) = editor(h).views.pixel_of(p).expect("a view shown");
@@ -86,7 +86,7 @@ pub(super) fn darkest(cs: &[Color32]) -> u32 {
     cs.iter().map(|c| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b())).min().unwrap_or(765)
 }
 
-/// Whether a dashed green trace runs through family point `p`, along `d` (mm), within 300 mm.
+/// Whether a dashed green trace runs through object point `p`, along `d` (mm), within 300 mm.
 fn green_trace(h: &Harness<BimApp>, pictures: &Pictures, p: [f64; 3], d: [f64; 3]) -> bool {
     (0..12).any(|k| {
         let t = f64::from(k) * 25.0;
@@ -94,8 +94,8 @@ fn green_trace(h: &Harness<BimApp>, pictures: &Pictures, p: [f64; 3], d: [f64; 3
     })
 }
 
-/// A click at family point `p` in the view shown.
-pub(super) fn click_family(h: &mut Harness<BimApp>, p: [f64; 3]) {
+/// A click at object point `p` in the view shown.
+pub(super) fn click_object(h: &mut Harness<BimApp>, p: [f64; 3]) {
     let at = editor(h).views.screen_of(p).expect("a view shown");
     click_at(h, at);
 }
@@ -156,19 +156,19 @@ fn the_plan_draws_the_planes_dashed_green_and_the_form_cut() {
 fn a_reference_plane_drawn_in_plan_stands_upright_and_loads_with_nothing_else_changed() {
     let (mut h, _) = boxed();
     let project = h.state().session.model.to_json().unwrap();
-    let family = serde_json::to_value(&h.state().session.model.objects["Box"]).unwrap();
+    let object = serde_json::to_value(&h.state().session.model.objects["Box"]).unwrap();
     view(&mut h, Some(Which::Plan));
     press(&mut h, "Reference Plane");
     assert!(editor(&h).views.drawing.is_some(), "the tool is on");
-    click_family(&mut h, [-1000.0, -800.0, 0.0]);
-    click_family(&mut h, [1000.0, -800.0, 0.0]);
+    click_object(&mut h, [-1000.0, -800.0, 0.0]);
+    click_object(&mut h, [1000.0, -800.0, 0.0]);
     let planes = &editor(&h).planes;
     let new = planes.last().unwrap();
     assert_eq!(planes.len(), 5, "the datums, Edge and the new one");
     assert!((new.start[1] + 800.0).abs() < 20.0 && (new.end[1] + 800.0).abs() < 20.0, "{new:?}");
     assert_eq!(new.up, [0.0, 0.0, 1.0], "upright");
     assert_eq!(editor(&h).selected_plane(), Some(new.guid), "selected once drawn");
-    // Views opened and a plane drawn: the project is as it was until the family is loaded.
+    // Views opened and a plane drawn: the project is as it was until the object is loaded.
     assert_eq!(h.state().session.model.to_json().unwrap(), project, "the project untouched by the views");
     key(&mut h, Key::Escape);
     key(&mut h, Key::Escape);
@@ -178,13 +178,13 @@ fn a_reference_plane_drawn_in_plan_stands_upright_and_loads_with_nothing_else_ch
     }
     let after = serde_json::to_value(&h.state().session.model.objects["Box"]).unwrap();
     let planes = after["planes"].as_array().unwrap();
-    assert_eq!(planes.len(), 5, "the new plane in Family.planes: {planes:?}");
+    assert_eq!(planes.len(), 5, "the new plane in Object.planes: {planes:?}");
     let mut rest = after.clone();
-    let mut was = family.clone();
+    let mut was = object.clone();
     rest.as_object_mut().unwrap().remove("planes");
     was.as_object_mut().unwrap().remove("planes");
-    assert_eq!(rest, was, "the family otherwise unchanged");
-    assert_eq!(&after["planes"].as_array().unwrap()[..4], &family["planes"].as_array().unwrap()[..], "its planes as they were");
+    assert_eq!(rest, was, "the object otherwise unchanged");
+    assert_eq!(&after["planes"].as_array().unwrap()[..4], &object["planes"].as_array().unwrap()[..], "its planes as they were");
     // No reference plane of the scratch models reached the project.
     assert!(h.state().session.model.elements.values().all(|e| !matches!(e, Element::RefPlane(_))));
 }
@@ -200,8 +200,8 @@ fn a_reference_plane_drawn_in_each_elevation_faces_across_it() {
             Side::Front | Side::Back => ([-600.0, 0.0, 200.0], [600.0, 0.0, 1400.0]),
             Side::Left | Side::Right => ([0.0, -600.0, 200.0], [0.0, 600.0, 1400.0]),
         };
-        click_family(&mut h, a);
-        click_family(&mut h, b);
+        click_object(&mut h, a);
+        click_object(&mut h, b);
         let p = editor(&h).planes.last().unwrap().clone();
         let d = [p.end[0] - p.start[0], p.end[1] - p.start[1], p.end[2] - p.start[2]];
         let n = [d[1] * p.up[2] - d[2] * p.up[1], d[2] * p.up[0] - d[0] * p.up[2], d[0] * p.up[1] - d[1] * p.up[0]];
@@ -221,13 +221,13 @@ fn a_reference_plane_drawn_in_each_elevation_faces_across_it() {
 fn a_click_selects_a_form_or_a_plane_and_a_selected_plane_moves_by_a_drag() {
     let (mut h, _) = boxed();
     view(&mut h, Some(Which::Elevation(Side::Front)));
-    click_family(&mut h, [750.0, 0.0, 1000.0]);
+    click_object(&mut h, [750.0, 0.0, 1000.0]);
     assert_eq!(editor(&h).selected_form(), Some(0), "the box");
     assert!(h.query_all_by_label("Modify | Extrusion").count() > 0, "its contextual tab, as in {{3D}}");
     view(&mut h, Some(Which::Plan));
     assert_eq!(editor(&h).selected_form(), Some(0), "a view opened keeps the selection");
     let edge = plane(&h, "Edge").guid;
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     assert_eq!(editor(&h).selected_plane(), Some(edge), "Edge");
     assert_eq!(editor(&h).selected_form(), None);
     assert!(h.query_all_by_label("Modify | Reference Planes").count() > 0);
@@ -238,7 +238,7 @@ fn a_click_selects_a_form_or_a_plane_and_a_selected_plane_moves_by_a_drag() {
     assert!((p.start[0] + 100.0).abs() < 15.0 && (p.end[0] + 100.0).abs() < 15.0, "moved east, square to itself: {p:?}");
     assert_eq!((p.start[1], p.end[1]), (-2000.0, 2000.0), "not along itself");
     // A datum is selected, never moved.
-    click_family(&mut h, [0.0, -1000.0, 0.0]);
+    click_object(&mut h, [0.0, -1000.0, 0.0]);
     let center = editor(&h).selected_plane().unwrap();
     assert_eq!(center, openarchistudio_core::object::CENTER_LEFT_RIGHT);
     let (a, b) = (editor(&h).views.screen_of([0.0, 0.0, 0.0]).unwrap(), editor(&h).views.screen_of([300.0, 0.0, 0.0]).unwrap());
@@ -291,8 +291,8 @@ fn a_press_on_a_plane_not_selected_wobbling_a_few_points_moves_nothing() {
 /// A window with a Sill plane on Ref. Level, Align-locked to it, and Head 1200 above: as the blank window has Sill (F10c).
 const SILL_WINDOW: &str = r#"object {"name": "Sill Window", "category": "window", "parameters": [{"name": "Width", "value": 900}, {"name": "Height", "value": 1200}], "types": {"T": {}}, "ref_planes": [{"guid": "f1000000-0000-4000-8000-000000000003", "name": "Head", "start": [-1500, 0, 1200], "end": [1500, 0, 1200], "up": [0, 1, 0]}, {"guid": "f1000000-0000-4000-8000-000000000004", "name": "Sill", "start": [-1500, 0, 0], "end": [1500, 0, 0], "up": [0, 1, 0]}], "dimensions": [{"refs": [{"plane": "9e3c0a10-1f0b-4d8c-8a5e-0000000000a1"}, {"plane": "f1000000-0000-4000-8000-000000000004"}], "view": "front", "at": [1300, 0, 0], "locked": [{"segment": 0, "length": 0}], "alignment": true}], "forms": [{"plane": "xz", "profile": [[-450, 0], [450, 0], [450, 1200], [-450, 1200]], "from": -40, "to": 40}]}"#;
 
-/// The pointer over family point `p` in the view shown.
-fn hover_family(h: &mut Harness<BimApp>, p: [f64; 3]) {
+/// The pointer over object point `p` in the view shown.
+fn hover_object(h: &mut Harness<BimApp>, p: [f64; 3]) {
     let at = editor(h).views.screen_of(p).expect("a view shown");
     h.hover_at(at);
     h.run();
@@ -308,37 +308,37 @@ fn a_sill_plane_on_ref_level_is_picked_with_tab_and_dimensioned_to() {
     let head = plane(&h, "Head").guid;
     let level = openarchistudio_core::object::REF_LEVEL;
     // Both drawn there: the pointer over them finds both.
-    hover_family(&mut h, [-1300.0, 0.0, 0.0]);
+    hover_object(&mut h, [-1300.0, 0.0, 0.0]);
     let mut under = editor(&h).views.under.clone();
     under.sort();
     let mut both = vec![sill, level];
     both.sort();
     assert_eq!(under, both, "Sill and Ref. Level, one on the other");
     // A click takes the first; Tab, the next; Tab again, back to the first.
-    click_family(&mut h, [-1300.0, 0.0, 0.0]);
+    click_object(&mut h, [-1300.0, 0.0, 0.0]);
     let first = editor(&h).selected_plane().unwrap();
     key(&mut h, Key::Tab);
-    click_family(&mut h, [-1300.0, 0.0, 0.0]);
+    click_object(&mut h, [-1300.0, 0.0, 0.0]);
     let second = editor(&h).selected_plane().unwrap();
     assert_ne!(first, second, "Tab took the other");
     key(&mut h, Key::Tab);
-    click_family(&mut h, [-1300.0, 0.0, 0.0]);
+    click_object(&mut h, [-1300.0, 0.0, 0.0]);
     assert_eq!(editor(&h).selected_plane(), Some(first), "and round again");
     key(&mut h, Key::Escape);
     // Aligned Dimension from Sill (Tabbed to, where it isn't first) to Head.
     h.get_by_role_and_label(Role::Button, "Aligned Dimension").click();
     h.run();
-    hover_family(&mut h, [-1300.0, 0.0, 0.0]);
+    hover_object(&mut h, [-1300.0, 0.0, 0.0]);
     while editor(&h).views.under.get(editor(&h).views.cycle) != Some(&sill) {
         key(&mut h, Key::Tab);
     }
-    click_family(&mut h, [-1300.0, 0.0, 0.0]);
-    click_family(&mut h, [-1300.0, 0.0, 1200.0]);
-    click_family(&mut h, [-1700.0, 0.0, 600.0]);
+    click_object(&mut h, [-1300.0, 0.0, 0.0]);
+    click_object(&mut h, [-1300.0, 0.0, 1200.0]);
+    click_object(&mut h, [-1700.0, 0.0, 600.0]);
     let d = editor(&h).dimensions.last().unwrap().clone();
     assert_eq!(d.refs, vec![openarchistudio_core::object::DimRef::Plane(sill), openarchistudio_core::object::DimRef::Plane(head)]);
     // The blank window ships with Sill, Align-locked to Ref. Level, and builds.
-    let blank = crate::editor::ObjectEditor::blank(openarchistudio_core::object::Category::Window).draft_family().unwrap();
+    let blank = crate::editor::ObjectEditor::blank(openarchistudio_core::object::Category::Window).draft_object().unwrap();
     let sill = blank.planes.iter().find(|p| p.name == "Sill").expect("the blank's Sill");
     assert!(sill.start[2] == 0.0 && sill.end[2] == 0.0, "on Ref. Level");
     let lock = blank.dimensions.iter().find(|d| d.alignment).expect("its lock");
@@ -360,7 +360,7 @@ fn work_plane_set_picks_a_plane_and_show_tints_it() {
     pick(&mut h, Role::RadioButton, "Pick a plane");
     press(&mut h, "OK");
     assert!(editor(&h).views.picking.is_some());
-    click_family(&mut h, [-400.0, 0.0, 900.0]);
+    click_object(&mut h, [-400.0, 0.0, 900.0]);
     assert!(editor(&h).views.picking.is_none());
     assert!(editor(&h).views.go_to.is_some(), "Edge is upright across Front: Go To View");
     press(&mut h, "Open View");
@@ -373,12 +373,12 @@ fn work_plane_set_picks_a_plane_and_show_tints_it() {
     assert_eq!(editor(&h).views.work_plane(), openarchistudio_core::object::PlaneRef::Plane(openarchistudio_core::object::REF_LEVEL));
 }
 
-/// Where family point `p` is on screen in {3D}.
+/// Where object point `p` is on screen in {3D}.
 fn in_3d(h: &Harness<BimApp>, p: [f64; 3]) -> egui::Pos2 {
     editor(h).drawn_3d().expect("{3D} drawn").screen(h.state().view_rect, p)
 }
 
-/// The {3D} preview's last picture's colour at family point `p`.
+/// The {3D} preview's last picture's colour at object point `p`.
 fn preview_at(h: &Harness<BimApp>, pictures: &Pictures, p: [f64; 3]) -> Color32 {
     let img = super::preview_visibility::preview(h, pictures);
     let (x, y, _) = editor(h).drawn_3d().expect("{3D} drawn").cam.project(p);
@@ -407,7 +407,7 @@ fn work_plane_show_draws_the_work_plane_into_3d_hidden_by_the_forms_in_front_of_
     assert_ne!(preview_at(&h, &pictures, ON_PLANE), plane, "Ref. Level tinted where it is seen");
     assert_eq!(preview_at(&h, &pictures, ON_BOX), front, "the box in front of it keeps its colours");
     // Set to Center (Front/Back), upright through the origin, in front of the box: the box behind it is tinted.
-    if let Some(ed) = h.state_mut().active_family_mut() {
+    if let Some(ed) = h.state_mut().active_object_mut() {
         ed.views.set_work_plane(openarchistudio_core::object::PlaneRef::Plane(openarchistudio_core::object::CENTER_FRONT_BACK));
     }
     h.run();
@@ -423,7 +423,7 @@ fn work_plane_show_draws_the_work_plane_into_3d_hidden_by_the_forms_in_front_of_
 /// F2/T18's reference lines in the plan and the Front elevation: solid green.
 #[test]
 fn a_reference_line_shows_in_plan_and_in_an_elevation() {
-    let script = BOX_FAMILY.replace(r#""ref_planes""#, &format!(r#"{LINES}, "ref_planes""#));
+    let script = BOX_OBJECT.replace(r#""ref_planes""#, &format!(r#"{LINES}, "ref_planes""#));
     let (mut h, pictures) = open(&script, "Box");
     view(&mut h, Some(Which::Plan));
     for x in [-1200.0, -1000.0, -800.0] {
@@ -442,7 +442,7 @@ fn a_reference_line_shows_in_plan_and_in_an_elevation() {
 fn a_form_the_type_hides_is_halftone_until_preview_visibility_and_a_form_hidden_for_now_is_gone() {
     let (mut h, pictures) = open(&format!("{BOX}\n{CABINET}"), "Cabinet");
     // Type B hides the second form (2000 to 3000 east).
-    if let Some(ed) = h.state_mut().active_family_mut() {
+    if let Some(ed) = h.state_mut().active_object_mut() {
         ed.preview_type("B");
     }
     view(&mut h, Some(Which::Plan));
@@ -479,7 +479,7 @@ fn a_form_the_type_hides_is_halftone_until_preview_visibility_and_a_form_hidden_
 fn a_plane_hidden_for_now_goes_from_every_view_of_the_document() {
     let (mut h, pictures) = boxed();
     view(&mut h, Some(Which::Plan));
-    click_family(&mut h, [-400.0, -1000.0, 0.0]);
+    click_object(&mut h, [-400.0, -1000.0, 0.0]);
     shortcut(&mut h, "HH");
     assert!(!green_trace(&h, &pictures, [-400.0, 800.0, 0.0], [0.0, 1.0, 0.0]), "Edge hidden in plan");
     assert!(green_trace(&h, &pictures, [0.0, 800.0, 0.0], [0.0, 1.0, 0.0]), "the Center plane stays");
@@ -491,16 +491,16 @@ fn a_plane_hidden_for_now_goes_from_every_view_of_the_document() {
 }
 
 #[test]
-fn an_adaptive_familys_plans_and_elevations_only_show_it() {
+fn an_adaptive_objects_plans_and_elevations_only_show_it() {
     let (mut h, ..) = super::object_temporary_hide::adaptive();
     view(&mut h, Some(Which::Plan));
     assert_eq!(editor(&h).views.shown, Some(Which::Plan));
     press(&mut h, "Reference Plane");
-    assert!(editor(&h).views.drawing.is_none(), "no Reference Plane in an adaptive family's views");
+    assert!(editor(&h).views.drawing.is_none(), "no Reference Plane in an adaptive object's views");
     shortcut(&mut h, "RP");
     assert!(editor(&h).views.drawing.is_none());
     let before = editor(&h).planes.len();
-    click_family(&mut h, [1000.0, 750.0, 0.0]);
+    click_object(&mut h, [1000.0, 750.0, 0.0]);
     assert_eq!(editor(&h).selected_form(), None);
     assert_eq!(editor(&h).planes.len(), before);
     // Its modelling view is {3D}'s, as it was.
@@ -508,19 +508,19 @@ fn an_adaptive_familys_plans_and_elevations_only_show_it() {
     assert!(editor(&h).adaptive.is_some() && editor(&h).views.shown.is_none());
 }
 
-/// The family's floor plan and Front elevation as the window shows them, with two named planes close together and a reference
+/// The object's floor plan and Front elevation as the window shows them, with two named planes close together and a reference
 /// line, and {3D} with Work Plane > Show on, saved where `OPENARCHISTUDIO_F4_DUMP` says (only then).
 #[test]
 fn object_views_screenshots() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_F4_DUMP") else { return };
     std::fs::create_dir_all(&folder).unwrap();
-    let script = BOX_FAMILY.replace(
+    let script = BOX_OBJECT.replace(
         r#""ref_planes": ["#,
         &format!(r#"{LINES}, "ref_planes": [{{"name": "Near", "start": [-300, -2000, 0], "end": [-300, 2000, 0], "up": [0, 0, 1]}}, "#),
     );
     let mut h = app(&script);
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Box");
+    h.state_mut().edit_object("Box");
     h.run();
     for (name, which) in [("floor-plan", Some(Which::Plan)), ("front-elevation", Some(Which::Elevation(Side::Front)))] {
         view(&mut h, which);
@@ -540,9 +540,9 @@ mod gpu {
 
     #[test]
     fn work_plane_show_changes_the_3d_views_pixels_where_the_plane_is_and_not_on_a_form_in_front_of_it() {
-        let mut h = app(BOX_FAMILY);
+        let mut h = app(BOX_OBJECT);
         h.set_size(vec2(1600.0, 1000.0));
-        h.state_mut().edit_family("Box");
+        h.state_mut().edit_object("Box");
         h.run();
         let Ok(before) = h.render() else { return };
         let (on, front) = (in_3d(&h, ON_PLANE), in_3d(&h, ON_BOX));
@@ -558,7 +558,7 @@ mod gpu {
     }
 }
 
-/// A family's connectors are drawn in {3D} and in its plans (#269), each at its place: the pointer over one lights it, a click
+/// An object's connectors are drawn in {3D} and in its plans (#269), each at its place: the pointer over one lights it, a click
 /// selects it (Properties show it), as a form is; in a plan too.
 #[test]
 fn a_connector_is_lit_under_the_pointer_and_selected_by_a_click_in_3d_and_in_a_plan() {
@@ -581,12 +581,12 @@ fn a_connector_is_lit_under_the_pointer_and_selected_by_a_click_in_3d_and_in_a_p
     // The plan: the same.
     key(&mut h, Key::Escape);
     view(&mut h, Some(Which::Plan));
-    hover_family(&mut h, cold);
+    hover_object(&mut h, cold);
     assert_eq!(editor(&h).connector_hover, Some(1));
-    click_family(&mut h, cold);
+    click_object(&mut h, cold);
     assert_eq!(editor(&h).selected_connector(), Some(1));
     // Off it, a click on the bowl selects a form, and lets the connector go.
-    click_family(&mut h, [0.0, -150.0, 0.0]);
+    click_object(&mut h, [0.0, -150.0, 0.0]);
     assert_eq!(editor(&h).selected_connector(), None);
 }
 
@@ -608,17 +608,17 @@ fn painted_points(h: &Harness<BimApp>) -> Vec<egui::Pos2> {
 }
 
 #[test]
-fn a_family_plan_is_painted_as_vectors_as_a_project_plan_is_with_no_picture_uploaded() {
-    let (mut h, pictures) = open(BOX_FAMILY, "Box");
+fn an_object_plan_is_painted_as_vectors_as_a_project_plan_is_with_no_picture_uploaded() {
+    let (mut h, pictures) = open(BOX_OBJECT, "Box");
     view(&mut h, Some(Which::Plan));
-    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "family-view");
+    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "object-view");
     assert!(!pictures.0.lock().unwrap().iter().any(|(id, _)| named(id)), "a plan is no picture");
     // The box's corner, where its outline's lines meet.
     let corner = editor(&h).views.screen_of([500.0, 300.0, 0.0]).expect("a view shown");
     assert!(painted_points(&h).iter().any(|p| p.distance(corner) < 1.5), "the box's outline painted at {corner:?}");
     // An elevation's hidden-line picture goes under its lines.
     view(&mut h, Some(Which::Elevation(Side::Front)));
-    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "family-view");
+    let named = |id: &egui::TextureId| h.ctx.tex_manager().read().meta(*id).is_some_and(|m| m.name == "object-view");
     assert!(pictures.0.lock().unwrap().iter().any(|(id, _)| named(id)), "the elevation's picture");
     // Its datums, drawn over it as lines: Ref. Level's line through the origin.
     let origin = editor(&h).views.screen_of([0.0, 0.0, 0.0]).expect("a view shown");

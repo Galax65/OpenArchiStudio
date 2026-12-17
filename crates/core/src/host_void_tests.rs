@@ -1,6 +1,6 @@
-//! A hosted family's voids cut its host: a door's or a window's void that cuts none of its own forms (one listed before
+//! A hosted object's voids cut its host: a door's or a window's void that cuts none of its own forms (one listed before
 //! them all, say) is the hole it makes in its wall, in the wall's solids (so the 3D view and sections), in plan where the cut
-//! plane passes through it, and as the body of the IFC opening, in place of the rectangle of its width and height. A family
+//! plane passes through it, and as the body of the IFC opening, in place of the rectangle of its width and height. An object
 //! with no such void still cuts the rectangle.
 
 use serde_json::{Value, json};
@@ -42,11 +42,11 @@ fn arched(s: &mut Session) {
 }
 
 /// A wall along x from 0 to 6000 of `thickness` mm, 3000 tall, and an arched window in its middle.
-fn wall_with(s: &mut Session, thickness: f64, family: &str) -> (Id, Id) {
+fn wall_with(s: &mut Session, thickness: f64, object: &str) -> (Id, Id) {
     let ty = format!("Test {thickness}");
     run(s, "type", json!({"category": "wall", "name": ty, "thickness": thickness}));
     let wall = run(s, "wall", json!({"points": [[0, 0], [6000, 0]], "type": ty, "height": 3000}))["ids"][0].as_u64().unwrap();
-    let window = id_of(run(s, "window", json!({"at": [3000, 0], "object": family})));
+    let window = id_of(run(s, "window", json!({"at": [3000, 0], "object": object})));
     (wall, window)
 }
 
@@ -149,7 +149,7 @@ fn a_void_deeper_than_the_wall_cuts_right_through_and_an_instance_depth_follows(
     run(&mut s, "modify", json!({"id": window, "params": {"Void Depth": 700}}));
     assert!(!wall_filled_at(&mut s, wall, 230.0)(3000.0, 1500.0), "700 deep cuts through 500");
     assert!(!wall_filled_at(&mut s, wall, -230.0)(3000.0, 1500.0), "both faces");
-    // Another window of the same family, its own depth as it was: a niche still.
+    // Another window of the same object, its own depth as it was: a niche still.
     run(&mut s, "window", json!({"at": [5000, 0], "object": "Arched"}));
     let at = wall_filled_at(&mut s, wall, 230.0);
     assert!(!at(3000.0, 1500.0) && at(5000.0, 1500.0), "each window its own depth");
@@ -235,23 +235,23 @@ fn the_ifc_openings_body_is_the_void() {
 }
 
 #[test]
-fn a_family_with_no_void_of_its_own_still_cuts_the_rectangle() {
-    for family in ["Fixed Window", "Casement Window"] {
+fn an_object_with_no_void_of_its_own_still_cuts_the_rectangle() {
+    for object in ["Fixed Window", "Casement Window"] {
         let mut s = Session::new();
-        let (wall, _) = wall_with(&mut s, 200.0, family);
+        let (wall, _) = wall_with(&mut s, 200.0, object);
         // Its opening 1200 x 1500 at a sill of 900: open right up to its head's corners.
         let at = wall_filled_at(&mut s, wall, 10.0);
-        assert!(!at(2450.0, 2350.0) && !at(3000.0, 1500.0), "{family}: the rectangle");
-        assert!(at(2350.0, 1500.0) && at(3000.0, 2450.0), "{family}: wall round it");
+        assert!(!at(2450.0, 2350.0) && !at(3000.0, 1500.0), "{object}: the rectangle");
+        assert!(at(2350.0, 1500.0) && at(3000.0, 2450.0), "{object}: wall round it");
         let solids = crate::view3d::solids(&s.model);
-        assert!(solids.iter().filter(|x| x.owner() == wall).all(|x| matches!(x, crate::view3d::Solid::Prism { .. })), "{family}");
+        assert!(solids.iter().filter(|x| x.owner() == wall).all(|x| matches!(x, crate::view3d::Solid::Prism { .. })), "{object}");
         let items = opening_items(&ifc(&mut s));
-        assert_eq!(items, ["IFCEXTRUDEDAREASOLID"], "{family}: {items:?}");
+        assert_eq!(items, ["IFCEXTRUDEDAREASOLID"], "{object}: {items:?}");
     }
 }
 
 #[test]
-fn a_hosted_familys_void_that_cuts_none_of_its_forms_is_no_longer_said_to_cut_nothing() {
+fn a_hosted_objects_void_that_cuts_none_of_its_forms_is_no_longer_said_to_cut_nothing() {
     let mut s = Session::new();
     arched(&mut s);
     let r = run(&mut s, "object", json!({"name": "Arched"}));
@@ -316,14 +316,14 @@ fn framed(s: &mut Session, cuts: Option<&str>) {
     );
 }
 
-/// What window `id`'s family builds of it: its pieces' triangles, in all.
+/// What window `id`'s object builds of it: its pieces' triangles, in all.
 fn built_tris(s: &Session, id: Id) -> usize {
     let e = s.model.elements.get(id).unwrap();
     s.model.opening_pieces(e).iter().map(|p| p.tris.len()).sum()
 }
 
 #[test]
-fn a_hosted_familys_void_cuts_the_wall_whatever_its_place_in_the_list() {
+fn a_hosted_objects_void_cuts_the_wall_whatever_its_place_in_the_list() {
     // F10d: listed after the sill member it overlaps, the void still cuts the wall (before, only one listed before every
     // form it overlaps did), and still cuts the member, as a void cuts the forms listed before it.
     let mut s = Session::new();
@@ -391,10 +391,10 @@ fn cuts_is_a_voids_and_a_file_of_17_keeps_what_its_voids_cut() {
 }
 
 /// A file of 17 goes through the Object Editor's step, its connectors untouched: its door's and window's voids pinned as
-/// the old rule cut, its families given their datums, and its connectors (a place for them is 18's too, and the step leaves
-/// it alone) where they were in the family's axes and so in the project.
+/// the old rule cut, its objects given their datums, and its connectors (a place for them is 18's too, and the step leaves
+/// it alone) where they were in the object's axes and so in the project.
 #[test]
-fn a_file_of_17_goes_through_the_family_editors_step_its_connectors_as_they_were() {
+fn a_file_of_17_goes_through_the_object_editors_step_its_connectors_as_they_were() {
     let mut s = Session::new();
     framed(&mut s, None);
     run(
@@ -411,7 +411,7 @@ fn a_file_of_17_goes_through_the_family_editors_step_its_connectors_as_they_were
     let crate::model::Element::Component(c) = &s.model.elements[&basin] else { panic!("a component") };
     let placed = s.model.component_connectors(c);
     let connectors = s.model.objects["Basin"].connectors.clone();
-    // As 17 wrote a family: no planes, a form on `plane` with its `profile` (the reader takes both as shorthands).
+    // As 17 wrote an object: no planes, a form on `plane` with its `profile` (the reader takes both as shorthands).
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     file["format"] = json!(17);
     for f in file["objects"].as_object_mut().unwrap().values_mut() {
@@ -433,14 +433,14 @@ fn a_file_of_17_goes_through_the_family_editors_step_its_connectors_as_they_were
         };
         assert!(near(at, at0) && near(dir, dir0), "{at:?} {dir:?} against {at0:?} {dir0:?}");
     }
-    // Turned a quarter: the waste outlet 150 to the family's left is 150 west of the basin, 700 up, still facing down.
+    // Turned a quarter: the waste outlet 150 to the object's left is 150 west of the basin, 700 up, still facing down.
     let (_, at, dir) = &after[0];
     let at = at.unwrap();
     assert!((at[0] - 1850.0).abs() < 1e-9 && (at[1] - 1000.0).abs() < 1e-9 && (at[2] - 700.0).abs() < 1e-9, "{at:?}");
     assert!(dir.is_some_and(|d| (d[2] + 1.0).abs() < 1e-9));
 }
 
-/// The 17 to 18 step's limit (`Family::pin_cuts`): one `cuts` is a void's for every type, and the old rule decided by type.
+/// The 17 to 18 step's limit (`ObjectDefinition::pin_cuts`): one `cuts` is a void's for every type, and the old rule decided by type.
 /// A window whose void overlaps its solid in one type (Overlap) and is clear of it in another (Clear) had the old rule cut
 /// the wall in Clear alone; read from a file of 17, its void says `forms` and neither type cuts the wall, which keeps the
 /// opening's rectangle, as upstream's 17 drew it.

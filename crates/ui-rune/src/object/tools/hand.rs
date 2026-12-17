@@ -23,7 +23,7 @@ pub enum Paste {
 }
 
 impl ObjectDoc {
-    /// The family's values for the type previewed: what the core's move, copy and transform are worked out for.
+    /// The object's values for the type previewed: what the core's move, copy and transform are worked out for.
     pub(super) fn tool_values(&self) -> Result<BTreeMap<String, Val>, String> {
         let f = self.object_definition().ok_or_else(|| t("There is no object in this document.").to_string())?;
         f.values(&self.preview_type(), &BTreeMap::new())
@@ -83,20 +83,20 @@ impl ObjectDoc {
         Ok(())
     }
 
-    /// Component (CM): the first nested family's first type in hand; or why there is none.
+    /// Component (CM): the first nested object's first type in hand; or why there is none.
     pub fn tool_component_on(&mut self) -> Result<(), String> {
         let first = self.object_definition().and_then(|f| create::nested_types(f).into_iter().next());
-        let Some((family, type_name)) = first else {
+        let Some((object, type_name)) = first else {
             return Err(t("Load an object before placing it as a part.").to_string());
         };
-        self.tool_in(Hand::Component { family, type_name })
+        self.tool_in(Hand::Component { object, type_name })
     }
 
-    /// The family and type Component places, now: another picked from the list.
-    pub fn tool_component_is(&mut self, family: &str, type_name: &str) -> bool {
+    /// The object and type Component places, now: another picked from the list.
+    pub fn tool_component_is(&mut self, object: &str, type_name: &str) -> bool {
         match &mut self.tools.hand {
-            Some(Hand::Component { family: f, type_name: n }) => {
-                (*f, *n) = (family.to_string(), type_name.to_string());
+            Some(Hand::Component { object: f, type_name: n }) => {
+                (*f, *n) = (object.to_string(), type_name.to_string());
                 true
             }
             _ => false,

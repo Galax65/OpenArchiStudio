@@ -1,7 +1,7 @@
-//! The Modify tools of a family document's plans and elevations (slice 6, egui's `editor/modify.rs` without its sketch and {3D} halves):
+//! The Modify tools of an object document's plans and elevations (slice 6, egui's `editor/modify.rs` without its sketch and {3D} halves):
 //! Move, Copy, Rotate, Mirror - Pick Axis, Mirror - Draw Axis, Scale and Offset on what is selected or clicked. Pure: the tool in hand
 //! with the points clicked so far (`Tool`), the Options Bar's settings (`Options`), what a click comes to (`click`, a `Next`: the next
-//! state of the tool, or the edit it asks for), the view's way into the family's axes (`Space`), the status line's prompt and why a tool
+//! state of the tool, or the edit it asks for), the view's way into the object's axes (`Space`), the status line's prompt and why a tool
 //! cannot be picked (`blocked`), and the map a tool would do with the pointer where it is (`preview_map`). `edit.rs` does the edits.
 
 use openarchistudio_core::geom::P2;
@@ -133,7 +133,7 @@ impl Default for Options {
     }
 }
 
-/// The view's way into the family's space: where its origin is and its two ways, so a point of it (mm) is a point of the family's.
+/// The view's way into the object's space: where its origin is and its two ways, so a point of it (mm) is a point of the object's.
 #[derive(Clone, Copy, Debug)]
 pub struct Space {
     pub origin: [f64; 3],
@@ -150,7 +150,7 @@ impl Space {
         std::array::from_fn(|k| self.origin[k] + self.across[k] * q.0 + self.up[k] * q.1)
     }
 
-    /// A step `v` in the view as a step in the family's axes.
+    /// A step `v` in the view as a step in the object's axes.
     pub fn vector(&self, v: P2) -> [f64; 3] {
         std::array::from_fn(|k| self.across[k] * v.0 + self.up[k] * v.1)
     }

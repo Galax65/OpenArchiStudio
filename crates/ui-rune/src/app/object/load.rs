@@ -1,5 +1,5 @@
-//! A document's file and the project: Save and Save As (the document's file), Add to Favorites, Load into Project (asking "Family
-//! Already Exists" when the project has a family of the name, defined otherwise), and closing, which asks "Save changes to {family}?"
+//! A document's file and the project: Save and Save As (the document's file), Add to Favorites, Load into Project (asking "Object
+//! Already Exists" when the project has an object of the name, defined otherwise), and closing, which asks "Save changes to {object}?"
 //! while the draft has changes that were not saved or loaded. Each of these is done to a document by its `DocId`, so an answer that
 //! comes after the document was closed does nothing.
 
@@ -33,29 +33,29 @@ impl App {
     }
 
     /// Save: the document written to its file. False when it has none (Save As asks where).
-    pub fn save_family(&mut self, id: DocId) -> bool {
+    pub fn save_object(&mut self, id: DocId) -> bool {
         match self.objects.get(id).and_then(|d| d.path.clone()).filter(|p| openarchistudio_core::files::is_object(p)) {
-            Some(path) => self.save_family_to(id, path),
+            Some(path) => self.save_object_to(id, path),
             None => false,
         }
     }
 
     /// Save As: the document written to `path`, which Save writes to from now on.
-    pub fn save_family_to(&mut self, id: DocId, path: PathBuf) -> bool {
+    pub fn save_object_to(&mut self, id: DocId, path: PathBuf) -> bool {
         let Some(doc) = self.objects.get_mut(id) else { return false };
         let result = doc.save_to(&path);
         self.object_result(result)
     }
 
-    /// Add to Favorites: the family kept in the user's Favorites file.
-    pub fn add_family_to_favorites(&mut self, id: DocId) -> bool {
+    /// Add to Favorites: the object kept in the user's Favorites file.
+    pub fn add_object_to_favorites(&mut self, id: DocId) -> bool {
         let favorites = self.objects.favorites.clone().or_else(openarchistudio_core::favorites::default_path);
         let Some(doc) = self.objects.get_mut(id) else { return false };
         let result = doc.add_to_favorites(favorites.as_deref());
         self.object_result(result)
     }
 
-    /// Whether loading `source` over the project's family would change nothing: the core's dry run says it was not overwritten.
+    /// Whether loading `source` over the project's object would change nothing: the core's dry run says it was not overwritten.
     fn object_loads_unchanged(&mut self, source: &Value) -> bool {
         let mut probe = source.clone();
         if let Some(fields) = probe.as_object_mut() {
@@ -65,9 +65,9 @@ impl App {
         self.exec("object", &probe).is_ok_and(|reply| reply["overwritten"] == json!(false))
     }
 
-    /// Load into Project (and Close, with `close`): the family goes into the project through the `object` command. When the project has a
-    /// family of the name it asks first (`families.asking`), unless loading it would change nothing. True when it went in or is asked.
-    pub fn load_family(&mut self, id: DocId, close: bool) -> bool {
+    /// Load into Project (and Close, with `close`): the object goes into the project through the `object` command. When the project has a
+    /// object of the name it asks first (`objects.asking`), unless loading it would change nothing. True when it went in or is asked.
+    pub fn load_object(&mut self, id: DocId, close: bool) -> bool {
         let Some(doc) = self.objects.get(id) else { return false };
         let name = doc.name();
         let params = match doc.load_params(None) {
@@ -75,7 +75,7 @@ impl App {
             Err(why) => return self.object_result(Err(why)),
         };
         if self.session.model.objects.contains_key(name.as_str()) {
-            // As egui: the project's family opened as a document may already be this draft, so loading it changes nothing.
+            // As egui: the project's object opened as a document may already be this draft, so loading it changes nothing.
             let same = ObjectDoc::from_project(id, &self.session.model, &name)
                 .and_then(|p| p.definition())
                 .is_ok_and(|d| params["definition"] == d);
@@ -88,11 +88,11 @@ impl App {
             self.objects.asking = Some(Asking { doc: id, name, close });
             return true;
         }
-        self.finish_family_load(id, &params, close)
+        self.finish_object_load(id, &params, close)
     }
 
     /// The `object` command run on the project, then the document closed (`close`) or marked as loaded.
-    fn finish_family_load(&mut self, id: DocId, params: &Value, close: bool) -> bool {
+    fn finish_object_load(&mut self, id: DocId, params: &Value, close: bool) -> bool {
         if !self.run("object", params) {
             return false;
         }
@@ -104,7 +104,7 @@ impl App {
         true
     }
 
-    /// The answer to "Object Already Exists": overwrite how, or none (Cancel keeps the project's family as it is).
+    /// The answer to "Object Already Exists": overwrite how, or none (Cancel keeps the project's object as it is).
     pub fn answer_exists(&mut self, how: Option<Overwrite>) -> bool {
         let Some(asked) = self.objects.asking.take() else { return false };
         let Some(how) = how else { return false };
@@ -116,11 +116,11 @@ impl App {
                 return self.object_result(Err(gone.to_string()));
             }
         };
-        self.finish_family_load(asked.doc, &params, asked.close)
+        self.finish_object_load(asked.doc, &params, asked.close)
     }
 
-    /// Close Family: the document goes, unless it has changes that were not saved or loaded, which asks first.
-    pub fn close_family(&mut self, id: DocId) -> bool {
+    /// Close Object: the document goes, unless it has changes that were not saved or loaded, which asks first.
+    pub fn close_object(&mut self, id: DocId) -> bool {
         match self.objects.get(id).map(|d| d.unsaved()) {
             None => false,
             Some(true) => {
@@ -134,11 +134,11 @@ impl App {
         }
     }
 
-    /// The answer to "Save changes to {family}?".
+    /// The answer to "Save changes to {object}?".
     pub fn answer_close(&mut self, choice: Choice) -> bool {
         let Some(id) = self.objects.closing.take() else { return false };
         match choice {
-            Choice::Load => self.load_family(id, true),
+            Choice::Load => self.load_object(id, true),
             Choice::Discard => {
                 self.objects.remove(id);
                 true

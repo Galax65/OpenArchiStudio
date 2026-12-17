@@ -22,7 +22,7 @@ pub(crate) struct SelectionFilter {
     pub(crate) off: BTreeSet<String>,
 }
 
-/// The list a Filter dialog shows, the project's and a family document's (`editor/selection.rs`) alike: under `heading`
+/// The list a Filter dialog shows, the project's and an object document's (`editor/selection.rs`) alike: under `heading`
 /// (translated) and Count, each of `rows` (what it is called, how many are of it) with its check box, `on`; Check All and
 /// Check None; and how many are checked in all. `salt` names its grid.
 pub(crate) fn checklist(ui: &mut Ui, salt: &str, heading: &str, rows: &[(String, usize)], on: &mut [bool]) {

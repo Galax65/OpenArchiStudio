@@ -1,11 +1,11 @@
-//! View graphics in the family document. Each of its views ({3D}, the two plans and the four elevations) keeps its own
-//! Visibility/Graphics (the project's dialog, its rows the categories a family's views draw), visual style and Graphic
+//! View graphics in the object document. Each of its views ({3D}, the two plans and the four elevations) keeps its own
+//! Visibility/Graphics (the project's dialog, its rows the categories an object's views draw), visual style and Graphic
 //! Display Options, {3D}'s alone as in the project, and View Range, a plan's alone; Thin Lines is the window's, shared with
 //! the project's tabs. Each view's are laid over the scratch project it is drawn of (`Views::staged`, `staged_3d`), so the
 //! project's drawing does what they say.
 //!
 //! What they set is the view's for the session, as Preview Visibility and Temporary Hide/Isolate are: no part of the draft, so
-//! neither saved, nor a step of its history, nor an unsaved change; it goes when the family closes.
+//! neither saved, nor a step of its history, nor an unsaved change; it goes when the object closes.
 use super::tabs::DocId;
 use super::*;
 use egui::{Button, Grid, TextEdit};
@@ -15,7 +15,7 @@ use openarchistudio_core::model::ViewRange;
 use openarchistudio_core::object::views::Which;
 use std::collections::BTreeSet;
 
-/// What the family document's views keep of their graphics for the session.
+/// What the object document's views keep of their graphics for the session.
 #[derive(Default)]
 pub(crate) struct Kept {
     /// Each view's Visibility/Graphics and visual style, by view ({3D}'s under none); none set, the project's defaults.
@@ -24,7 +24,7 @@ pub(crate) struct Kept {
     ranges: BTreeMap<Which, ViewRange>,
     /// {3D}'s Graphic Display Options.
     pub(crate) display: openarchistudio_core::view3d::DisplayOptions,
-    /// The box {3D} is cut to, its least and greatest corners in the family's axes, while Selection Box keeps one.
+    /// The box {3D} is cut to, its least and greatest corners in the object's axes, while Selection Box keeps one.
     pub(crate) section_box: Option<([f64; 3], [f64; 3])>,
     /// The View Range dialog, open on a plan: its four fields as typed, and why OK was refused.
     range_dialog: Option<RangeDialog>,
@@ -51,7 +51,7 @@ struct RangeDialog {
     error: Option<String>,
 }
 
-/// The family document's view the Visibility/Graphics dialog is open on, and the categories it lists.
+/// The object document's view the Visibility/Graphics dialog is open on, and the categories it lists.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObjectView {
     pub(crate) doc: DocId,
@@ -174,7 +174,7 @@ impl Kept {
     }
 }
 
-/// The view a family document's view is drawn of has `own` laid over it: its categories' and elements' overrides and its
+/// The view an object document's view is drawn of has `own` laid over it: its categories' and elements' overrides and its
 /// visual style, over what the document itself sets there (Temporary Hide's wall, the ghost's halftone), which win.
 pub(crate) fn lay_over(graphics: &mut Graphics, own: &Graphics) {
     for (k, o) in &own.categories {
@@ -239,7 +239,7 @@ impl ObjectEditor {
             }
             if self.kept_hidden_form(which, i) {
                 // Hidden for good, by itself or with its category, whatever else it overrides: drawn only when revealed (a door's
-                // forms drawn apart are a generic family, which its category's hide wouldn't reach).
+                // forms drawn apart are a generic object, which its category's hide wouldn't reach).
                 if self.views.kept.revealing(which) {
                     out.push((i, revealed()));
                 }
@@ -250,7 +250,7 @@ impl ObjectEditor {
         out
     }
 
-    /// The categories the family's views draw, as Visibility/Graphics lists them: its own category (a door's or a window's as
+    /// The categories the object's views draw, as Visibility/Graphics lists them: its own category (a door's or a window's as
     /// the project's Doors or Windows) and, for one that stands in a wall, Walls; and the levels its elevations draw Ref. Level
     /// as.
     pub(crate) fn view_categories(&self) -> (Vec<&'static str>, Vec<&'static str>) {
@@ -268,13 +268,13 @@ impl ObjectEditor {
 }
 
 impl BimApp {
-    /// Visibility/Graphics for the family document's view shown.
+    /// Visibility/Graphics for the object document's view shown.
     pub(crate) fn object_vg(&mut self) {
-        let (Some(doc), Some(ed)) = (self.active_doc(), self.active_family()) else { return };
+        let (Some(doc), Some(ed)) = (self.active_doc(), self.active_object()) else { return };
         self.vg_dialog = Some(vg_for(doc, ed));
     }
 
-    /// The Visibility/Graphics dialog's OK or Apply on a family document's view: `g` its graphics now.
+    /// The Visibility/Graphics dialog's OK or Apply on an object document's view: `g` its graphics now.
     pub(crate) fn object_vg_done(&mut self, view: &ObjectView, g: &Graphics) {
         if let Some(ed) = self.object_of_mut(view.doc) {
             let mut own = ed.views.kept.graphics_of(view.which);
@@ -285,8 +285,8 @@ impl BimApp {
     }
 
     /// Wireframe, Hidden Line or Shaded for {3D}; in a plan or an elevation, says they are {3D}'s.
-    pub(crate) fn family_style(&mut self, style: VisualStyle) {
-        let Some(ed) = self.active_family_mut() else { return };
+    pub(crate) fn object_style(&mut self, style: VisualStyle) {
+        let Some(ed) = self.active_object_mut() else { return };
         if ed.views.shown.is_some() {
             self.status = Status { text: t("visual styles are for {3D}: open it from the Project Browser").into(), error: true };
             return;
@@ -298,7 +298,7 @@ impl BimApp {
 
     /// Graphic Display Options for {3D}; in a plan or an elevation, says they are {3D}'s.
     pub(crate) fn object_display(&mut self) {
-        let Some(ed) = self.active_family() else { return };
+        let Some(ed) = self.active_object() else { return };
         if ed.views.shown.is_some() {
             let text = t("graphic display options are for {3D}: open it from the Project Browser");
             self.status = Status { text: text.into(), error: true };
@@ -306,10 +306,10 @@ impl BimApp {
         }
         let options = ed.views.kept.display;
         let Some(doc) = self.active_doc() else { return };
-        self.display_dialog = Some(crate::display::DisplayDialog::for_family(options, doc));
+        self.display_dialog = Some(crate::display::DisplayDialog::for_object(options, doc));
     }
 
-    /// The Graphic Display Options dialog's OK or Apply on a family document's {3D}.
+    /// The Graphic Display Options dialog's OK or Apply on an object document's {3D}.
     pub(crate) fn object_display_done(&mut self, doc: DocId, options: openarchistudio_core::view3d::DisplayOptions) {
         if let Some(ed) = self.object_of_mut(doc) {
             ed.views.kept.display = options;
@@ -320,7 +320,7 @@ impl BimApp {
     /// cut, as a project's does, and keeps none.
     pub(crate) fn object_view_range(&mut self) {
         let units = self.session.model.units;
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         let Some(which) = ed.views.shown.filter(|w| *w == Which::Plan) else {
             self.status = Status { text: t("a view range is the floor plan's: open Floor Plans > Ref. Level").into(), error: true };
             return;
@@ -331,15 +331,15 @@ impl BimApp {
         ed.views.kept.range_dialog = Some(RangeDialog { which, fields, error: None });
     }
 
-    /// The family document's View Range dialog, while it is open: the plan's range typed in the project's units; OK sets it.
+    /// The object document's View Range dialog, while it is open: the plan's range typed in the project's units; OK sets it.
     pub(crate) fn object_range_window(&mut self, ctx: &Context) {
         let units = self.session.model.units;
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         let Some(mut d) = ed.views.kept.range_dialog.take() else { return };
         let (mut ok, mut cancel) = (false, false);
-        let r = crate::popup::Modal::new(UiId::new("family-view-range"), t("View Range")).width(340.0).show(ctx, |ui| {
+        let r = crate::popup::Modal::new(UiId::new("object-view-range"), t("View Range")).width(340.0).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
-                Grid::new("family-view-range-fields").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+                Grid::new("object-view-range-fields").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
                     for (i, (label, hint)) in
                         [(t("Top"), t("Unlimited")), (t("Cut Plane"), ""), (t("Bottom"), ""), (t("View Depth"), "")].into_iter().enumerate()
                     {
@@ -400,7 +400,7 @@ pub(crate) fn vg_for(doc: DocId, ed: &ObjectEditor) -> crate::graphics::VgDialog
     let (model, annotation) = ed.view_categories();
     let title = format!("{} - {}", ed.name.trim(), view_name(which));
     let graphics = ed.views.kept.graphics_of(which);
-    crate::graphics::VgDialog::for_family(ObjectView { doc, which, model, annotation }, title, graphics)
+    crate::graphics::VgDialog::for_object(ObjectView { doc, which, model, annotation }, title, graphics)
 }
 
 impl ObjectEditor {
@@ -478,9 +478,9 @@ impl ObjectEditor {
 
 impl BimApp {
     /// Hide Element, Hide Category, Unhide Elements, Unhide Category, Reveal Hidden Elements and Override Graphics by Element
-    /// in the family document's view shown; why not, in the status bar.
+    /// in the object document's view shown; why not, in the status bar.
     pub(crate) fn object_view_element(&mut self, action: &str) {
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         let done = match action {
             "Hide Element" => ed.hide_in_view(false),
             "Hide Category" => ed.hide_in_view(true),
@@ -500,10 +500,10 @@ impl BimApp {
     /// View-Specific Element Graphics, while it is open: the project's override editor; OK gives the forms it is open on that
     /// override in the view, whether they are hidden there staying as it is.
     pub(crate) fn object_override_window(&mut self, ctx: &Context) {
-        let Some(ed) = self.active_family_mut() else { return };
+        let Some(ed) = self.active_object_mut() else { return };
         let Some((which, forms, start, mut o)) = ed.views.kept.override_dialog.take() else { return };
         let (mut ok, mut cancel) = (false, false);
-        let r = crate::popup::Modal::new(UiId::new("family-element-graphics"), t("View-Specific Element Graphics")).width(520.0).show(
+        let r = crate::popup::Modal::new(UiId::new("object-element-graphics"), t("View-Specific Element Graphics")).width(520.0).show(
             ctx,
             |ui| {
                 crate::popup::body(ui, |ui| {

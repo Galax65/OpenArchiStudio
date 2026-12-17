@@ -1,10 +1,10 @@
-//! Ctrl and a drag on a selected element in a family's plan or elevation copy the selection to where it is let go:
+//! Ctrl and a drag on a selected element in an object's plan or elevation copy the selection to where it is let go:
 //! the copies (new GUIDs, formulas as they were) follow the pointer and are selected after, the originals stay,
 //! one step of the history. What holds a constraint among the copies is copied with them; a lock to what isn't copied is
-//! dropped. Ctrl as the button comes up decides between a copy and a move. A datum, and copies the family's checks refuse,
+//! dropped. Ctrl as the button comes up decides between a copy and a move. A datum, and copies the object's checks refuse,
 //! leave nothing; so do Escape and a drag back where it began.
 use super::object_drag_move::{
-    A, A_LINE, CENTER_LR, DIM, EDGE, ed, ends, family, g, near, object_with, pick, plan, plan_of, points, press_and_move, shift, status,
+    A, A_LINE, CENTER_LR, DIM, EDGE, ed, ends, g, near, object, object_with, pick, plan, plan_of, points, press_and_move, shift, status,
     untouched,
 };
 use super::object_views::{editor, view};
@@ -24,7 +24,7 @@ fn release_with(h: &mut Harness<BimApp>, at: egui::Pos2, mods: Modifiers) {
     h.run();
 }
 
-/// Ctrl and a drag from family point `p` by `by` (mm), Ctrl still held as the button comes up.
+/// Ctrl and a drag from object point `p` by `by` (mm), Ctrl still held as the button comes up.
 pub(super) fn copy_drag(h: &mut Harness<BimApp>, p: [f64; 3], by: [f64; 3]) {
     let at = press_and_move(h, p, by, Modifiers::CTRL);
     release_with(h, at, Modifiers::CTRL);
@@ -38,10 +38,10 @@ fn mods(h: &mut Harness<BimApp>, m: Modifiers) {
 
 /// The GUIDs of form `i`'s sketch lines.
 fn line_guids(h: &Harness<BimApp>, i: usize) -> Vec<Guid> {
-    family(h).forms[i].sketch.iter().map(|l| l.guid).collect()
+    object(h).forms[i].sketch.iter().map(|l| l.guid).collect()
 }
 
-/// [`family_with`] with Edge on A's east side (x 500), Align-locked to it, and `more` dimensions.
+/// [`object_with`] with Edge on A's east side (x 500), Align-locked to it, and `more` dimensions.
 fn locked(more: &str) -> String {
     let lock = format!(
         r#", {{"refs": [{{"plane": "{EDGE}"}}, {{"form": "{A}", "line": "{A_LINE}1"}}], "at": [700, 300, 0], "locked": [{{"segment": 0, "length": 0}}], "alignment": true}}{more}"#
@@ -50,14 +50,14 @@ fn locked(more: &str) -> String {
 }
 
 fn edge_of(h: &Harness<BimApp>, guid: Guid) -> f64 {
-    family(h).planes.iter().find(|p| p.guid == guid).map_or(f64::NAN, |p| p.start[0])
+    object(h).planes.iter().find(|p| p.guid == guid).map_or(f64::NAN, |p| p.start[0])
 }
 
 #[test]
 fn a_form_copied_has_new_guids_is_selected_and_its_original_stays() {
     let mut h = plan();
     pick(&mut h, &[Picked::Form(0)]);
-    let before = family(&h);
+    let before = object(&h);
     let (a0, lines) = (points(&h, 0), line_guids(&h, 0));
     // The status bar says a drag copies while Ctrl is held over it.
     let (over, _) = ends(&h, [300.0, 300.0, 0.0], [0.0; 3]);
@@ -67,7 +67,7 @@ fn a_form_copied_has_new_guids_is_selected_and_its_original_stays() {
     assert!(!h.state().prompt().contains("click to add"), "it is selected already: {}", h.state().prompt());
     mods(&mut h, Modifiers::NONE);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, -700.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 3, "{}", status(&h));
     assert_eq!(f.forms[0], before.forms[0], "the original stays");
     let d = shift(&a0, &points(&h, 1));
@@ -82,10 +82,10 @@ fn a_form_copied_has_new_guids_is_selected_and_its_original_stays() {
     // Undo takes the copy away, Redo brings it back.
     h.state_mut().object_undo();
     h.run();
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     h.state_mut().object_redo();
     h.run();
-    assert_eq!(family(&h).forms.len(), 3);
+    assert_eq!(object(&h).forms.len(), 3);
 }
 
 #[test]
@@ -94,8 +94,8 @@ fn a_copy_keeps_its_formulas_where_it_moves_numbers_and_a_formula_in_the_way_ref
     let mut h = plan_of(&script);
     pick(&mut h, &[Picked::Form(1)]);
     copy_drag(&mut h, [-750.0, 300.0, 0.0], [0.0, 700.0, 0.0]);
-    assert_eq!(family(&h).forms.len(), 3, "{}", status(&h));
-    match &family(&h).forms[2].sketch[0].curve {
+    assert_eq!(object(&h).forms.len(), 3, "{}", status(&h));
+    match &object(&h).forms[2].sketch[0].curve {
         FormCurve::Line { start, .. } => {
             assert_eq!(start[0], Expr::Formula("-W".into()), "its x keeps its formula");
             assert!(matches!(start[1], Expr::Number(y) if near(y, 800.0)), "{start:?}");
@@ -107,16 +107,16 @@ fn a_copy_keeps_its_formulas_where_it_moves_numbers_and_a_formula_in_the_way_ref
     pick(&mut h, &[Picked::Form(1)]);
     copy_drag(&mut h, [-750.0, 300.0, 0.0], [300.0, 0.0, 0.0]);
     assert!(status(&h).contains("formula") && status(&h).contains("of form 2 "), "it names the original: {}", status(&h));
-    assert_eq!((family(&h).forms.len(), editor(&h).steps()), (3, n));
+    assert_eq!((object(&h).forms.len(), editor(&h).steps()), (3, n));
 }
 
 #[test]
 fn a_form_and_a_plane_copy_their_align_lock_and_a_form_alone_drops_it() {
     let mut h = plan_of(&locked(""));
-    let dims = family(&h).dimensions.len();
+    let dims = object(&h).dimensions.len();
     pick(&mut h, &[Picked::Form(0), Picked::Plane(g(EDGE))]);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [1500.0, 300.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 3, "{}", status(&h));
     let edge = f.planes.last().unwrap().guid;
     // Its trace slides along itself by the drag's part along it, as a moved plane's does.
@@ -136,17 +136,17 @@ fn a_form_and_a_plane_copy_their_align_lock_and_a_form_alone_drops_it() {
     // Undo takes all of it away in one step.
     h.state_mut().object_undo();
     h.run();
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!((f.forms.len(), f.dimensions.len(), editor(&h).steps()), (2, dims, 0));
     // A alone: its lock to Edge, which isn't copied, is dropped; the copy goes where it is let go.
     let mut h = plan_of(&locked(""));
     pick(&mut h, &[Picked::Form(0)]);
     let a0 = points(&h, 0);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [1500.0, 0.0, 0.0]);
-    assert_eq!(family(&h).forms.len(), 3, "{}", status(&h));
+    assert_eq!(object(&h).forms.len(), 3, "{}", status(&h));
     assert!(near(shift(&a0, &points(&h, 1))[0], 1500.0));
     assert_eq!(points(&h, 0), a0);
-    assert_eq!(family(&h).dimensions.len(), dims, "no lock copied");
+    assert_eq!(object(&h).dimensions.len(), dims, "no lock copied");
 }
 
 #[test]
@@ -157,10 +157,10 @@ fn a_dimension_is_copied_where_all_it_measures_is_and_a_label_drives_the_copy() 
     );
     let script = object_with(&more).replace(r#""name": "Len", "value": 100"#, r#""name": "Len", "value": 400"#);
     let mut h = plan_of(&script);
-    let dims = family(&h).dimensions.len();
+    let dims = object(&h).dimensions.len();
     pick(&mut h, &[Picked::Form(0), Picked::Plane(g(EDGE)), Picked::Dimension(g(DIM)), Picked::Dimension(g(DIM2))]);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, -2000.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 3, "{}", status(&h));
     // DIM2 and the label come along; DIM, from a datum, doesn't.
     assert_eq!(f.dimensions.len(), dims + 2, "{:?}", f.dimensions);
@@ -205,14 +205,14 @@ fn ctrl_as_the_button_comes_up_decides_between_a_copy_and_a_move() {
     let a0 = points(&h, 0);
     // Ctrl let go mid-drag: a move.
     let at = press_and_move(&mut h, [300.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::CTRL);
-    assert_eq!(family(&h).forms.len(), 3, "the copy's preview");
+    assert_eq!(object(&h).forms.len(), 3, "the copy's preview");
     assert!(h.state().prompt().contains("Copying"), "{}", h.state().prompt());
     assert_eq!(editor(&h).selection.items(), &[Picked::Form(1)]);
     mods(&mut h, Modifiers::NONE);
-    assert_eq!(family(&h).forms.len(), 2, "the move's preview");
+    assert_eq!(object(&h).forms.len(), 2, "the move's preview");
     assert_eq!(editor(&h).selection.items(), &[Picked::Form(0)]);
     release_with(&mut h, at, Modifiers::NONE);
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     assert!(near(shift(&a0, &points(&h, 0))[0], 200.0), "{}", status(&h));
     assert_eq!(editor(&h).steps(), 1);
     // Ctrl pressed mid-drag: a copy, the original where it was.
@@ -220,7 +220,7 @@ fn ctrl_as_the_button_comes_up_decides_between_a_copy_and_a_move() {
     let at = press_and_move(&mut h, [500.0, 300.0, 0.0], [0.0, 900.0, 0.0], Modifiers::NONE);
     mods(&mut h, Modifiers::CTRL);
     release_with(&mut h, at, Modifiers::CTRL);
-    assert_eq!(family(&h).forms.len(), 3, "{}", status(&h));
+    assert_eq!(object(&h).forms.len(), 3, "{}", status(&h));
     assert_eq!(points(&h, 0), a1);
     assert!(near(shift(&a1, &points(&h, 1))[1], 900.0));
     assert_eq!(editor(&h).selection.items(), &[Picked::Form(1)]);
@@ -233,7 +233,7 @@ fn a_ctrl_press_on_a_form_not_selected_adds_it_and_copies_both() {
     pick(&mut h, &[Picked::Form(0)]);
     // On B's edge: its face, not selected, is the box's to begin in.
     copy_drag(&mut h, [-600.0, 300.0, 0.0], [0.0, 900.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 4, "{}", status(&h));
     let mut sel = editor(&h).selection.items().to_vec();
     sel.sort();
@@ -246,27 +246,27 @@ fn a_datum_or_copies_the_checks_refuse_leave_nothing() {
     pick(&mut h, &[Picked::Form(0), Picked::Plane(g(CENTER_LR))]);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, 900.0, 0.0]);
     assert!(status(&h).contains("datum"), "{}", status(&h));
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     assert!(untouched(&h));
     let mut sel = editor(&h).selection.items().to_vec();
     sel.sort();
     let mut want = vec![Picked::Form(0), Picked::Plane(g(CENTER_LR))];
     want.sort();
     assert_eq!(sel, want, "the selection as it was");
-    // A family with as many symbols as one holds: a copy of one would be one too many.
+    // An object with as many symbols as one holds: a copy of one would be one too many.
     let symbols: Vec<String> = (0..64).map(|k| format!(r#"{{"line": [[-200, {}], [200, {}]]}}"#, -800 - 10 * k, -800 - 10 * k)).collect();
     let script = object_with("")
         .replace(r#""symbols": [{"line": [[-200, -800], [200, -800]]}]"#, &format!(r#""symbols": [{}]"#, symbols.join(", ")));
     let mut h = plan_of(&script);
-    assert_eq!(family(&h).symbols.len(), 64);
+    assert_eq!(object(&h).symbols.len(), 64);
     pick(&mut h, &[Picked::Form(0)]);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, 900.0, 0.0]);
-    assert_eq!(family(&h).forms.len(), 3, "a form is fine: {}", status(&h));
+    assert_eq!(object(&h).forms.len(), 3, "a form is fine: {}", status(&h));
     let n = editor(&h).steps();
     pick(&mut h, &[Picked::Symbol(0)]);
     copy_drag(&mut h, [150.0, -800.0, 0.0], [0.0, 900.0, 0.0]);
     assert!(status(&h).contains("symbols"), "{}", status(&h));
-    assert_eq!((family(&h).symbols.len(), editor(&h).steps()), (64, n));
+    assert_eq!((object(&h).symbols.len(), editor(&h).steps()), (64, n));
 }
 
 #[test]
@@ -274,11 +274,11 @@ fn escape_and_a_drag_back_where_it_began_make_no_copies() {
     let mut h = plan();
     pick(&mut h, &[Picked::Form(0)]);
     let at = press_and_move(&mut h, [300.0, 300.0, 0.0], [200.0, 0.0, 0.0], Modifiers::CTRL);
-    assert_eq!(family(&h).forms.len(), 3);
+    assert_eq!(object(&h).forms.len(), 3);
     key(&mut h, Key::Escape);
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     release_with(&mut h, at, Modifiers::CTRL);
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     assert!(untouched(&h));
     // Back where it began: no copies stacked on the originals, silently.
     pick(&mut h, &[Picked::Form(0)]);
@@ -287,7 +287,7 @@ fn escape_and_a_drag_back_where_it_began_make_no_copies() {
     h.hover_at(start);
     h.run();
     release_with(&mut h, start, Modifiers::CTRL);
-    assert_eq!(family(&h).forms.len(), 2);
+    assert_eq!(object(&h).forms.len(), 2);
     assert!(untouched(&h));
     assert_eq!(editor(&h).selection.items(), &[Picked::Form(0)]);
 }
@@ -299,7 +299,7 @@ fn an_extrusion_copied_in_an_elevation_moves_its_copys_ends_and_only_what_the_vi
     view(&mut h, Some(Which::Elevation(Side::Front)));
     let a0 = points(&h, 0);
     copy_drag(&mut h, [300.0, 0.0, 150.0], [0.0, 0.0, 400.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 3, "{}", status(&h));
     assert_eq!(f.symbols.len(), 1, "a plan's symbol isn't in Front");
     let num = |e: &Expr| match e {
@@ -318,16 +318,16 @@ fn a_nested_instance_is_copied_as_another_of_its_type() {
     let leg = r#"{"types": {"A": {}}, "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 500}]}"#;
     let script = object_with("").replace(
         r#""forms": ["#,
-        &format!(r#""nested": [{{"name": "Leg", "family": {leg}}}], "nested_instances": [{{"family": "Leg", "type": "A", "at": [1500, -500]}}], "forms": ["#),
+        &format!(r#""nested": [{{"name": "Leg", "object": {leg}}}], "nested_instances": [{{"object": "Leg", "variant": "A", "at": [1500, -500]}}], "forms": ["#),
     );
     let mut h = plan_of(&script);
-    assert_eq!(family(&h).nested_instances.len(), 1);
+    assert_eq!(object(&h).nested_instances.len(), 1);
     pick(&mut h, &[Picked::Nested(0)]);
     copy_drag(&mut h, [1500.0, -500.0, 0.0], [0.0, 1000.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.nested_instances.len(), 2, "{}", status(&h));
     let (a, b) = (&f.nested_instances[0], &f.nested_instances[1]);
-    assert_eq!((b.family.as_str(), b.type_name.as_str()), ("Leg", "A"));
+    assert_eq!((b.object.as_str(), b.type_name.as_str()), ("Leg", "A"));
     assert_ne!(a.guid, b.guid);
     assert_eq!(a.at, [Expr::Number(1500.0), Expr::Number(-500.0)]);
     assert!(matches!(b.at[1], Expr::Number(y) if near(y, 500.0)), "{:?}", b.at);
@@ -342,7 +342,7 @@ fn object_drag_copy_screenshots() {
     std::fs::create_dir_all(&folder).unwrap();
     let mut h = app(&object_with(""));
     h.set_size(vec2(1600.0, 1000.0));
-    h.state_mut().edit_family("Movers");
+    h.state_mut().edit_object("Movers");
     h.run();
     let save = |h: &mut Harness<BimApp>, name: &str| {
         h.run();
@@ -389,7 +389,7 @@ fn a_dimension_alone_that_cant_be_copied_keeps_the_selection_and_says_so() {
     copy_drag(&mut h, [500.0, -1200.0, 0.0], [0.0, -300.0, 0.0]);
     assert!(status(&h).contains("Nothing selected here can be copied"), "{}", status(&h));
     assert_eq!(editor(&h).selection.items(), &[Picked::Dimension(g(DIM))]);
-    assert_eq!(family(&h).dimensions[0].at, [500.0, -1200.0, 0.0]);
+    assert_eq!(object(&h).dimensions[0].at, [500.0, -1200.0, 0.0]);
     assert!(untouched(&h));
 }
 
@@ -403,7 +403,7 @@ fn a_refusal_names_the_symbol_copied_not_its_copy() {
     pick(&mut h, &[Picked::Symbol(1)]);
     copy_drag(&mut h, [150.0, -900.0, 0.0], [300.0, 0.0, 0.0]);
     assert!(status(&h).contains("symbol 2 "), "{}", status(&h));
-    assert_eq!(family(&h).symbols.len(), 2);
+    assert_eq!(object(&h).symbols.len(), 2);
     assert!(untouched(&h));
 }
 
@@ -418,7 +418,7 @@ fn a_lone_plane_pressed_with_ctrl_and_let_go_without_moves_as_its_own_drag_does(
     let at = press_and_move(&mut h, [1000.0, 800.0, 0.0], [200.0, 0.0, 0.0], Modifiers::CTRL);
     mods(&mut h, Modifiers::NONE);
     release_with(&mut h, at, Modifiers::NONE);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.planes.iter().filter(|p| !p.datum()).count(), 1, "no copy: {}", status(&h));
     assert!(near(edge_of(&h, g(EDGE)), 1200.0), "{} {}", edge_of(&h, g(EDGE)), status(&h));
     let len = f.values("T", &std::collections::BTreeMap::new()).unwrap()["Len"].clone();
@@ -429,10 +429,10 @@ fn a_lone_plane_pressed_with_ctrl_and_let_go_without_moves_as_its_own_drag_does(
 fn a_forms_copy_goes_right_after_it_so_a_void_after_it_cuts_it_as_it_cuts_the_original() {
     let script = object_with("").replace(r#"{"sketch": "#, r#"{"void": true, "sketch": "#);
     let mut h = plan_of(&script);
-    assert!(family(&h).forms[1].void);
+    assert!(object(&h).forms[1].void);
     pick(&mut h, &[Picked::Form(0)]);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, 900.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 3, "{}", status(&h));
     assert!(!f.forms[1].void && f.forms[2].void, "A's copy after A, B (the void) after it");
     assert_eq!(editor(&h).selection.items(), &[Picked::Form(1)]);
@@ -446,7 +446,7 @@ fn shift_and_ctrl_keep_a_copy_square_to_the_view() {
     let both = Modifiers { ctrl: true, shift: true, ..Modifiers::NONE };
     let at = press_and_move(&mut h, [300.0, 300.0, 0.0], [100.0, 700.0, 0.0], both);
     release_with(&mut h, at, both);
-    assert_eq!(family(&h).forms.len(), 3, "{}", status(&h));
+    assert_eq!(object(&h).forms.len(), 3, "{}", status(&h));
     let d = shift(&a0, &points(&h, 1));
     assert!(near(d[0], 0.0) && near(d[1], 700.0) && d[0] == 0.0, "{d:?}");
     assert_eq!(points(&h, 0), a0);
@@ -462,7 +462,7 @@ fn a_second_dimension_reporting_one_parameter_is_refused_its_label() {
     let mut h = plan_of(&script);
     let e = ed(&mut h).set_label(g(DIM2), Some("Span".into())).unwrap_err();
     assert!(e.contains("reports `Span` already"), "{e}");
-    assert!(family(&h).dimensions.iter().all(|d| d.guid != g(DIM2) || d.label.is_none()));
+    assert!(object(&h).dimensions.iter().all(|d| d.guid != g(DIM2) || d.label.is_none()));
     // Its own dimension may keep it.
     assert!(ed(&mut h).set_label(g(DIM), Some("Span".into())).is_ok());
 }
@@ -476,7 +476,7 @@ fn with_select_elements_by_face_off_ctrl_and_a_drag_from_a_selected_forms_face_c
     pick(&mut h, &[Picked::Form(0)]);
     let a0 = points(&h, 0);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, -700.0, 0.0]);
-    let f = family(&h);
+    let f = object(&h);
     assert_eq!(f.forms.len(), 3, "{}", status(&h));
     assert_eq!(points(&h, 0), a0, "the original stays");
     let d = shift(&a0, &points(&h, 1));
@@ -492,13 +492,13 @@ fn with_drag_elements_on_selection_ctrl_and_a_drag_from_a_face_not_selected_copy
     let mut h = plan();
     let a0 = points(&h, 0);
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, -700.0, 0.0]);
-    assert_eq!(family(&h).forms.len(), 2, "off, nothing copied");
+    assert_eq!(object(&h).forms.len(), 2, "off, nothing copied");
     assert!(untouched(&h));
     key(&mut h, Key::Escape);
     h.state_mut().drag_on_selection = true;
     h.run();
     copy_drag(&mut h, [300.0, 300.0, 0.0], [0.0, -700.0, 0.0]);
-    assert_eq!(family(&h).forms.len(), 3, "{}", status(&h));
+    assert_eq!(object(&h).forms.len(), 3, "{}", status(&h));
     assert_eq!(points(&h, 0), a0, "the original stays");
     let d = shift(&a0, &points(&h, 1));
     assert!(near(d[0], 0.0) && near(d[1], -700.0), "{d:?}");

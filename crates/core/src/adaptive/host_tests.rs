@@ -1,5 +1,5 @@
 //! Adaptive components and work planes: an adaptive component takes its place from its own points, so `Model::check` refuses
-//! a `host` on one and `Model::component_placement` and `Model::settle_hosts` leave it as the adaptive families placed it,
+//! a `host` on one and `Model::component_placement` and `Model::settle_hosts` leave it as the adaptive objects placed it,
 //! whatever reference planes the project has.
 
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ fn component(s: &Session, id: Id) -> &Component {
 }
 
 /// A project with the four-point panel, work plane-based and not Always Vertical (so a plane would tilt it, were it not
-/// adaptive), a reference plane rising 30 degrees toward +y, and two panels: one on the family's test placement (90 up,
+/// adaptive), a reference plane rising 30 degrees toward +y, and two panels: one on the object's test placement (90 up,
 /// turned 30) and one on frames captured from it, placed elsewhere (`angle` -45, `offset` 250).
 fn project() -> (Session, Id, Id, Id) {
     let mut s = Session::new();
@@ -52,7 +52,7 @@ fn project() -> (Session, Id, Id, Id) {
     (s, plane, preview, framed)
 }
 
-/// Component `c`'s pieces as the adaptive families placed them before components had hosts: its own, turned `angle` about
+/// Component `c`'s pieces as the adaptive objects placed them before components had hosts: its own, turned `angle` about
 /// the vertical at `at`, up its level's elevation and its offset.
 fn placed_as_before(s: &Session, c: &Component) -> Vec<[f64; 3]> {
     let base = s.model.elevation(c.level) + c.offset;
@@ -73,7 +73,7 @@ fn points(s: &Session, c: &Component) -> Vec<[f64; 3]> {
 fn a_host_on_an_adaptive_component_is_refused() {
     let (mut s, plane, preview, framed) = project();
     let before = serde_json::to_string(&*s.model).unwrap();
-    // Placed on the plane: refused, whether the component has frames of its own or stands on the family's test placement.
+    // Placed on the plane: refused, whether the component has frames of its own or stands on the object's test placement.
     for extra in [json!({}), json!({"adaptive": component(&s, framed).adaptive.clone()})] {
         let mut p = json!({"object": "Panel", "at": [0, 0, 0], "host": {"plane": "Ramp"}});
         p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -105,14 +105,14 @@ fn adaptive_components_are_placed_by_their_points_as_before() {
         assert_eq!(placed.origin, [c.at.0, c.at.1, s.model.elevation(c.level) + c.offset]);
         let got = points(&s, c);
         assert!(!got.is_empty());
-        assert_eq!(got, placed_as_before(&s, c), "component {id} builds where the adaptive families built it");
+        assert_eq!(got, placed_as_before(&s, c), "component {id} builds where the adaptive objects built it");
         // A host it could only be given past the check changes neither where it is nor what it builds.
         let mut hosted = c.clone();
         hosted.host = Some(Hosted { host: HostRef::Plane(s.model.guid(plane)), uv: [0.0, 0.0], offset: 0.0 });
         assert_eq!(s.model.component_placement(&hosted), placed);
         assert_eq!(points(&s, &hosted), got);
     }
-    // The instance placed on captured frames builds where they were captured, as in the adaptive families' own tests.
+    // The instance placed on captured frames builds where they were captured, as in the adaptive objects' own tests.
     let corners = |c: &Component| {
         let mut v: Vec<[i64; 3]> = points(&s, c).into_iter().map(|q| q.map(|x| (x * 100.0).round() as i64)).collect();
         v.sort();

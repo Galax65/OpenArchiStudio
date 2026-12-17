@@ -101,7 +101,7 @@ fn options_tool(h: &mut Harness<BimApp>, label: &str) {
     press(h, label);
 }
 
-/// File > `menu` > `item`, as Revit's New and Open each have a project and a family; `item` as it reads out, its shortcut too.
+/// File > `menu` > `item`, as Revit's New and Open each have a project and an object; `item` as it reads out, its shortcut too.
 fn file_menu(h: &mut Harness<BimApp>, menu: &str, item: &str) {
     press(h, "File");
     // A submenu's label carries its arrow.
@@ -110,7 +110,7 @@ fn file_menu(h: &mut Harness<BimApp>, menu: &str, item: &str) {
 }
 
 /// File > New > Object… followed by a row in the dialog's category column and OK.
-fn new_family_of(h: &mut Harness<BimApp>, name: &str) {
+fn new_object_of(h: &mut Harness<BimApp>, name: &str) {
     file_menu(h, "New", "Object…");
     let heading = h.get_by_label("Category:").rect();
     let row = h
@@ -245,7 +245,7 @@ fn browse(h: &mut Harness<BimApp>, label: &str) {
 /// The Project Browser's row named `label`, if there is one: not a view tab, nor a label elsewhere.
 fn browser_row_in<'a>(h: &'a Harness<BimApp>, label: &'a str) -> Option<egui_kittest::Node<'a>> {
     use egui_kittest::kittest::NodeT;
-    // A family document has no Project Browser of its own.
+    // An object document has no Project Browser of its own.
     let find = h.query_by_label("Search the Project Browser")?.rect();
     let rect = h.state().browser_rect;
     let tabs: Vec<egui::Rect> = h.state().tab_rects.iter().map(|(_, r)| *r).collect();
@@ -1305,7 +1305,7 @@ fn create_similar_starts_the_selected_elements_tool_placing_its_type() {
     let doors = ids(&h, "door");
     assert_eq!(doors.len(), 2);
     assert_eq!(field(&h, doors[1], "type"), json!("Single 800 x 2100"));
-    // A table, by the edge of its top: the Component tool, placing its family's type.
+    // A table, by the edge of its top: the Component tool, placing its object's type.
     key(&mut h, Key::Escape);
     click(&mut h, P2(4000.0, 2600.0));
     shortcut(&mut h, "CS");
@@ -1370,7 +1370,7 @@ fn sa_selects_every_element_of_the_selected_ones_type_the_view_shows() {
     click(&mut h, P2(2000.0, 0.0));
     shortcut(&mut h, "SA");
     assert_eq!(h.state().selection, doors[..4]);
-    // A component's type is its family's: the desks, not the wardrobe of the same type name.
+    // A component's type is its object's: the desks, not the wardrobe of the same type name.
     key(&mut h, Key::Escape);
     click(&mut h, P2(2000.0, 2000.0));
     shortcut(&mut h, "SA");
@@ -2071,7 +2071,7 @@ fn the_view_control_bar_sets_the_3d_views_visual_style_and_wf_hl_and_sd_do_too()
     let style = |h: &Harness<BimApp>| Look::of_3d(&h.state().session.model).style();
     press(&mut h, "Default 3D View");
     assert_eq!(h.state().sheet, Sheet::View3D);
-    // Shaded until told otherwise; a 3D view has no scale, and (F8) has a detail level, which a family's forms read.
+    // Shaded until told otherwise; a 3D view has no scale, and (F8) has a detail level, which an object's forms read.
     assert!(painted_text(&h).contains(&"Shaded".to_string()));
     assert!(h.query_by_label("Scale").is_none() && h.query_all_by_label("Detail Level").count() > 0);
     pick(&mut h, Role::Button, "Visual Style");
@@ -3774,7 +3774,7 @@ fn the_interface_speaks_portuguese() {
     // A new project, in the interface's language: its levels named in Portuguese.
     key(&mut h, Key::Escape);
     press(&mut h, "Arquivo");
-    // New is a submenu, as Revit's: a project or a family.
+    // New is a submenu, as Revit's: a project or an object.
     h.get_by_label_contains("Novo").click();
     h.run();
     // Its Project, in the interface's language, read out with its shortcut.
@@ -4049,7 +4049,7 @@ mass {"boundary": [[1000, 1000], [3000, 1000], [3000, 2000], [1000, 2000]], "nam
         press(&mut h, tr("Linework"));
         missed.extend(english(&h, l));
         key(&mut h, Key::Escape);
-        // Manage > Annotation Settings' list; Fill Patterns, with a pattern's families and New Pattern's choices; Line Styles on
+        // Manage > Annotation Settings' list; Fill Patterns, with a pattern's objects and New Pattern's choices; Line Styles on
         // both tabs; Edit Type of a region being sketched.
         press(&mut h, tr("Manage"));
         press(&mut h, tr("Annotation Settings"));
@@ -4194,7 +4194,7 @@ fn duplicate_copies_a_types_layers() {
 
 #[test]
 fn the_type_selectors_list_stays_in_the_window_and_scrolls() {
-    // Issue 64: a component's list holds every family's types, taller than the window; it went off
+    // Issue 64: a component's list holds every object's types, taller than the window; it went off
     // the top and the bottom of it.
     let mut h = app(BOX);
     tool(&mut h, "Component");
@@ -7304,7 +7304,7 @@ fn the_materials_window_gives_a_material_a_texture_and_keeps_it_in_the_favorites
 }
 
 #[test]
-fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of_a_category() {
+fn the_object_editor_edits_an_object_says_what_wont_build_and_starts_a_new_one_of_a_category() {
     let mut h = app(&format!("{BOX}\ncomponent {{\"object\": \"Table\", \"variant\": \"1600 x 900\", \"at\": [3000, 3000]}}"));
     let table = find(&h, |e| matches!(e, Element::Component(_)));
     // Its top is drawn as an outline: click on its east edge.
@@ -7315,7 +7315,7 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     h.run();
     // Modify | Furniture's Mode panel, as Revit's.
     press(&mut h, "Edit Object");
-    assert!(h.state().active_family().is_some(), "the window is open on the table's family");
+    assert!(h.state().active_object().is_some(), "the window is open on the table's object");
     // The table's parameters, a row each: its top's Thickness, 40 mm, here the first type's, 1200 x 800.
     press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Thickness", "55");
@@ -7325,7 +7325,7 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     press(&mut h, "Overwrite the existing version and its parameter values");
     let thickness = |h: &Harness<BimApp>| h.state().session.model.objects["Table"].types["1200 x 800"]["Thickness"].clone();
     assert_eq!(thickness(&h), json!(55.0));
-    // A formula naming what isn't there is refused, said in the window; the project's family is as it was.
+    // A formula naming what isn't there is refused, said in the window; the project's object is as it was.
     press(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Formula Thickness", "Nope + 1");
     press_near(&mut h, "Apply", "Cancel");
@@ -7333,12 +7333,12 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     assert_eq!(h.query_all_by_label_contains("Nope").count(), 1, "the window says what's wrong, once");
     assert_eq!(h.state().session.model.objects["Table"].parameters[3].formula, None);
     press(&mut h, "Cancel");
-    assert!(h.state().active_family().is_some(), "Cancel closes Family Types and restores its draft");
+    assert!(h.state().active_object().is_some(), "Cancel closes Object Types and restores its draft");
     press(&mut h, "Close Object");
-    assert!(h.state().active_family().is_none());
-    // A new family of a category (File > New > Family…): its name, then OK; a door's has the opening's Width and Height.
+    assert!(h.state().active_object().is_none());
+    // A new object of a category (File > New > Object…): its name, then OK; a door's has the opening's Width and Height.
     key(&mut h, Key::Escape);
-    new_family_of(&mut h, "Door");
+    new_object_of(&mut h, "Door");
     type_into(&mut h, "Object name", "Cupboard Door");
     press(&mut h, "Load into Project and Close");
     let f = &h.state().session.model.objects["Cupboard Door"];
@@ -7347,26 +7347,26 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
 }
 
 #[test]
-fn the_family_editor_shows_a_familys_connectors_and_keeps_them() {
+fn the_object_editor_shows_an_objects_connectors_and_keeps_them() {
     let mut h = app(&format!("{BOX}\ncomponent {{\"object\": \"WC\", \"at\": [3000, 3000]}}"));
     let wc = find(&h, |e| matches!(e, Element::Component(_)));
     h.state_mut().selection = vec![wc];
     h.state_mut().tab = Tab::Context;
     h.set_size(vec2(1800.0, 900.0));
     h.run();
-    // Modify | Plumbing Fixtures' Mode panel; the family document's Project Browser lists its connectors as it does its forms.
+    // Modify | Plumbing Fixtures' Mode panel; the object document's Project Browser lists its connectors as it does its forms.
     press(&mut h, "Edit Object");
     assert!(h.query_by_label_contains("pipe · waste · out · Size 100").is_some(), "the waste outlet, its DN");
-    let ed = h.state().active_family().expect("the family document");
+    let ed = h.state().active_object().expect("the object document");
     let waste = (0..9).map(|i| ed.connector_name(i)).find(|n| n.contains("waste")).expect("listed");
     assert!(h.query_by_label_contains("cold · in").is_some(), "the cistern's cold water");
     // Selected there, Properties show it.
     h.get_by_label(&waste).scroll_to_me();
     h.run();
     press(&mut h, &waste);
-    assert!(h.state().active_family().and_then(|ed| ed.selected_connector()).is_some());
+    assert!(h.state().active_object().and_then(|ed| ed.selected_connector()).is_some());
     assert!(h.query_all_by_label_contains("Connector Domain").next().is_some_and(|n| n.value().as_deref() == Some("waste")));
-    // Loaded into the project, the family keeps them as they were.
+    // Loaded into the project, the object keeps them as they were.
     let before = h.state().session.model.objects["WC"].connectors.clone();
     press(&mut h, "Load into Project");
     if h.query_by_label("Overwrite the existing version and its parameter values").is_some() {
@@ -7377,18 +7377,18 @@ fn the_family_editor_shows_a_familys_connectors_and_keeps_them() {
 }
 
 #[test]
-fn the_door_tool_places_the_projects_single_door_of_a_family_and_the_type_selector_offers_both_kinds() {
+fn the_door_tool_places_the_projects_single_door_of_an_object_and_the_type_selector_offers_both_kinds() {
     let mut h = app(BOX);
     tool(&mut h, "Door");
     click(&mut h, P2(2000.0, 0.0));
     let door = ids(&h, "door")[0];
     assert_eq!((field(&h, door, "object"), field(&h, door, "variant")), (json!("Single Door"), json!("900 x 2100")));
-    // Selected, its Type Selector lists the project's own types, then the families' as `Family: Type`.
+    // Selected, its Type Selector lists the project's own types, then the objects' as `Object: Type`.
     key(&mut h, Key::Escape);
     click(&mut h, P2(2000.0, 0.0));
     press(&mut h, "Type Selector");
     assert!(h.query_by_label("Double Door: 1500 x 2100").is_some() && h.query_by_label("Single 800 x 2100").is_some());
-    // One of the project's own takes it off the family; another family's gives it that.
+    // One of the project's own takes it off the object; another object's gives it that.
     press(&mut h, "Single 800 x 2100");
     assert_eq!((field(&h, door, "object"), field(&h, door, "type")), (Value::Null, json!("Single 800 x 2100")));
     press(&mut h, "Type Selector");
@@ -8168,7 +8168,7 @@ fn a_right_click_in_a_plan_opens_a_menu_of_what_the_view_and_the_selection_can_d
 }
 
 #[test]
-fn a_family_instance_selected_offers_edit_family_on_the_right_click_as_revit_does() {
+fn an_object_instance_selected_offers_edit_object_on_the_right_click_as_revit_does() {
     let mut h = app("");
     h.state_mut()
         .session
@@ -8176,21 +8176,21 @@ fn a_family_instance_selected_offers_edit_family_on_the_right_click_as_revit_doe
         .unwrap();
     let result = h.state_mut().session.execute("component", &json!({"object":"Adaptive panel","at":[0,0]})).unwrap();
     let id = serde_json::from_value(result["id"].clone()).unwrap();
-    // Nothing selected: no family to edit.
+    // Nothing selected: no object to edit.
     let at = h.state().screen(P2(4000.0, 3000.0));
     assert!(offered(&mut h, at, &["Edit Object"]).is_empty());
     key(&mut h, Key::Escape);
-    // The panel selected: Edit Family opens the Object Editor on it, at its Adaptive tab.
+    // The panel selected: Edit Object opens the Object Editor on it, at its Adaptive tab.
     h.state_mut().selection = vec![id];
     h.run();
     assert_eq!(offered(&mut h, at, &["Edit Object"]), ["Edit Object"]);
     choose_item(&mut h, "Edit Object");
-    assert!(h.state().active_family().is_some(), "the Family Editor is open");
+    assert!(h.state().active_object().is_some(), "the Object Editor is open");
     h.set_size(vec2(1800., 1000.));
     h.run();
-    assert!(h.query_by_label("Load into Project").is_some(), "it opens as a family document");
-    // As Revit's: the family as defined; the instance it was opened from is there to replay.
-    assert_eq!(h.query_all_by_label_contains("Replaying instance").count(), 0, "it opens on the family, not on the instance");
+    assert!(h.query_by_label("Load into Project").is_some(), "it opens as an object document");
+    // As Revit's: the object as defined; the instance it was opened from is there to replay.
+    assert_eq!(h.query_all_by_label_contains("Replaying instance").count(), 0, "it opens on the object, not on the instance");
     press(&mut h, "Replay Instance");
     assert!(h.query_all_by_label_contains("Replaying instance").count() > 0, "replayed, it shows the instance selected");
 }
@@ -8526,7 +8526,7 @@ fn room_area_computation_is_set_from_manage_and_undone() {
 }
 
 #[test]
-fn adaptive_family_editor_reopens_exact_failed_instance_and_keeps_valid_dependencies() {
+fn adaptive_object_editor_reopens_exact_failed_instance_and_keeps_valid_dependencies() {
     let mut h = app("");
     h.state_mut()
         .session
@@ -8540,14 +8540,14 @@ fn adaptive_family_editor_reopens_exact_failed_instance_and_keeps_valid_dependen
     let result = h.state_mut().session.execute("component", &json!({"object":"Adaptive panel","at":[0,0],"adaptive":p})).unwrap();
     let id = serde_json::from_value(result["id"].clone()).unwrap();
     h.state_mut().selection = vec![id];
-    h.state_mut().edit_family("Adaptive panel");
+    h.state_mut().edit_object("Adaptive panel");
     h.set_size(vec2(1800., 1000.));
     h.run();
     assert!(h.query_by_label("Load into Project").is_some());
     press(&mut h, "Replay Instance");
     assert!(h.query_all_by_label_contains("Replaying instance").count() > 0);
     press(&mut h, "Load into Project");
-    // The replayed placement is the family's preview: the project has the family otherwise.
+    // The replayed placement is the object's preview: the project has the object otherwise.
     press(&mut h, "Overwrite the existing version");
     let Element::Component(c) = &h.state().session.model.elements[&id] else { panic!() };
     assert_eq!(c.adaptive.as_ref(), Some(&p));
@@ -8555,7 +8555,7 @@ fn adaptive_family_editor_reopens_exact_failed_instance_and_keeps_valid_dependen
     assert!(r.failed());
     assert!(r.values.contains_key("p1"));
     press(&mut h, "Close Object");
-    assert!(h.state().active_family().is_none());
+    assert!(h.state().active_object().is_none());
 }
 
 #[test]
@@ -8568,7 +8568,7 @@ fn adaptive_test_frames_place_where_they_are_even_on_a_raised_level() {
         .execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     h.set_size(vec2(1800., 1000.));
-    h.state_mut().edit_family("Adaptive panel");
+    h.state_mut().edit_object("Adaptive panel");
     h.run();
     press(&mut h, "Place Instance");
     let m = &h.state().session.model;
@@ -8640,16 +8640,16 @@ fn adaptive_editor_visual_preview_in_three_looks() {
             )
             .unwrap();
         h.set_size(vec2(1600., 1000.));
-        h.state_mut().edit_family("Adaptive panel");
+        h.state_mut().edit_object("Adaptive panel");
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("adaptive-create-{name}.png"))).unwrap();
         // Point 1 selected, so Properties shows its Revit fields.
-        if let Some(ed) = h.state_mut().active_family_mut() {
+        if let Some(ed) = h.state_mut().active_object_mut() {
             ed.modeller.selection = vec!["p1".into()];
         }
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("adaptive-{name}.png"))).unwrap();
-        // Its OffsetZ's "=": Associate Family Parameter.
+        // Its OffsetZ's "=": Associate Object Parameter.
         h.get_by_label("Link Object Parameter · OffsetZ (mm)").scroll_to_me();
         h.run();
         h.render().unwrap().save(std::path::Path::new(&folder).join(format!("adaptive-relationship-{name}.png"))).unwrap();

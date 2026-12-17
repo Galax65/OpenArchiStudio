@@ -2670,7 +2670,7 @@ impl Gpu {
             queue.write_buffer(&buffer, 0, bytes);
             buffer
         };
-        // The shapes, each vertex in its family's axes.
+        // The shapes, each vertex in its object's axes.
         let shape_vertices = match (!mesh.shape_vertices.is_empty()).then(|| pack_vertices(&mesh.shape_vertices, cancelled)) {
             Some(Some(bytes)) => Some(vertex_buffer("openarchistudio-3d-shapes", &bytes)),
             Some(None) => return Err("3D upload was cancelled".into()),
@@ -3333,21 +3333,21 @@ mod tests {
         let s = sample();
         let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
         let cam = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
-        let (project, family) = (Arc::new(Mesh::new(&scene, &look).unwrap()), Arc::new(Mesh::new(&scene, &look).unwrap()));
+        let (project, object) = (Arc::new(Mesh::new(&scene, &look).unwrap()), Arc::new(Mesh::new(&scene, &look).unwrap()));
         assert!(gpu.hold_for(1), "the card was no view's");
         gpu.draw(&project, &cam, &[], PAPER).unwrap();
         let owners = gpu.mesh.as_ref().unwrap().owners.clone();
         assert!(!gpu.hold_for(1), "the same view again");
-        // The family's view: the project's set aside.
+        // The object's view: the project's set aside.
         assert!(gpu.hold_for(2));
         assert!(gpu.parks(&project) && gpu.mesh.is_none());
-        gpu.draw(&family, &cam, &[], PAPER).unwrap();
-        // An edit of the family's: its own mesh replaced, the project's still kept.
+        gpu.draw(&object, &cam, &[], PAPER).unwrap();
+        // An edit of the object's: its own mesh replaced, the project's still kept.
         let edited = Arc::new(Mesh::new(&scene, &look).unwrap());
         assert!(!gpu.hold_for(2));
         gpu.draw(&edited, &cam, &[], PAPER).unwrap();
         assert!(gpu.parks(&project));
-        // Back to the project's: its own buffers, not uploaded again; the family's parked in turn.
+        // Back to the project's: its own buffers, not uploaded again; the object's parked in turn.
         assert!(gpu.hold_for(1));
         assert!(gpu.mesh.as_ref().is_some_and(|up| up.owners == owners) && gpu.parks(&edited));
     }

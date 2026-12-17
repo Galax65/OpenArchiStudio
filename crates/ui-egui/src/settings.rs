@@ -127,7 +127,7 @@ pub struct Settings {
     pub cut_fills_3d: bool,
     /// The view house's roof, walls, door and window (House Colors).
     pub house_colours: crate::view_house::Colours,
-    /// The gizmo in the corner of the project's 3D views and of the families', the view house or the triad.
+    /// The gizmo in the corner of the project's 3D views and of the objects', the view house or the triad.
     pub gizmos: crate::view_house::Gizmos,
     pub window: Window,
     /// What High Contrast Point Clouds fills a view's scans with.
@@ -139,7 +139,7 @@ pub struct Settings {
     pub cloud_index_dir: Option<String>,
     /// Grid snapping applies to every view, using the active view's enabled lattice.
     pub grid_snapping: bool,
-    /// Select Elements by Face, in a family document's plans and elevations: a face selects what it is of.
+    /// Select Elements by Face, in an object document's plans and elevations: a face selects what it is of.
     pub select_by_face: bool,
     /// Drag Elements on Selection, beside it: a drag from the face of what isn't selected is that element's, and selects it.
     pub drag_on_selection: bool,
@@ -153,7 +153,7 @@ pub struct Settings {
     pub view_name: bool,
     /// The key held with the primary button to orbit a 3D view (Settings > Graphics), for a hand with no middle button.
     pub orbit_modifier: crate::orbit::OrbitModifier,
-    /// Show the unit beside a dimensional value in Properties, family parameters and Family Types.
+    /// Show the unit beside a dimensional value in Properties, object parameters and Object Types.
     pub show_units: bool,
     /// The shortcuts: chords and sequences, many per action, saved as a full effective set.
     pub shortcuts: crate::shortcuts::Config,

@@ -1,6 +1,6 @@
 //! The right-click menu of the plan, as data: which items the moment offers (`items`) and what each is (`Action`); `App::act` does it.
 //! After the egui window's `context.rs` (`context_items` and `Action`), which is the reference and stays as it is: this is a copy of
-//! the part that is about the plan and the selection, to fold into the core when egui adopts it. Edit Family is here (the Object Editor,
+//! the part that is about the plan and the selection, to fold into the core when egui adopts it. Edit Object is here (the Object Editor,
 //! `app/object/`). Not here yet from that menu: Edit Type, Select All Instances, Hide and Override Graphics (a view's) and Reload CAD.
 
 use openarchistudio_core::ids::Id;
@@ -45,7 +45,7 @@ pub enum Action {
     CancelGroup,
     ExcludeMember,
     RestoreExcluded,
-    /// The Object Editor on the family of what is selected (`app/object/open.rs`).
+    /// The Object Editor on the object of what is selected (`app/object/open.rs`).
     EditObject,
     // The Project Browser's menu (`browser_items`): what a right click over a row, a group, a type or a linked model offers.
     /// A copy of a plan view, a copy with the annotation of the plan, a view that follows it (`duplicate_view`).
@@ -197,7 +197,7 @@ pub fn items(m: &Model, selection: &[Id], tool: bool, finishable: bool) -> Vec<V
                 None => None,
             })
             .collect();
-        // What stands as an instance of a family can open it in the Object Editor.
+        // What stands as an instance of an object can open it in the Object Editor.
         if selection.iter().any(|id| m.elements.get(*id).is_some_and(|e| e.object_ref().is_some_and(|(f, _)| m.objects.contains_key(f)))) {
             groups.push(vec![Item::new(Action::EditObject, true)]);
         }

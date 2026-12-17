@@ -1,9 +1,9 @@
-//! Plan symbol sets: families loaded on demand with the `symbol_set` command. The one set so far is IEC 60617's graphical
+//! Plan symbol sets: objects loaded on demand with the `symbol_set` command. The one set so far is IEC 60617's graphical
 //! symbols for installation plans, as the Belgian AREI/RGIE prints them in Table 2.23 (FOD Economie, Book 1), redrawn: the
 //! names are those printed in its Dutch and French versions, and a symbol is drawn at about 30 mm per drawing point, so a
-//! socket is about 25 cm wide on a plan. Their drawings are in `data/iec-60617-symbols.json`, in the families' own `symbols`
-//! schema (mm, y up). Switches, push buttons, sockets, heaters and water heaters are parametric families, their variants
-//! types; every family has an instance `Circuit` label it shows on `Show Circuit`, beside it as `Label Position` says, and
+//! socket is about 25 cm wide on a plan. Their drawings are in `data/iec-60617-symbols.json`, in the objects' own `symbols`
+//! schema (mm, y up). Switches, push buttons, sockets, heaters and water heaters are parametric objects, their variants
+//! types; every object has an instance `Circuit` label it shows on `Show Circuit`, beside it as `Label Position` says, and
 //! `Symbol Offset X` and `Y` that move the plan symbol, label and all, off the component's point in its own axes; the
 //! socket and the large appliances (washing machine, tumble dryer, dishwasher, refrigerator, freezer) have 3D forms and a
 //! power connector. `arei` is the set's old name, still taken. A device's `Circuit` follows the circuits it is on
@@ -30,7 +30,7 @@ pub fn canonical_set(set: &str) -> Option<&'static str> {
     }
 }
 
-/// The language a set's family names are in: English, or the Dutch and French wording of the source.
+/// The language a set's object names are in: English, or the Dutch and French wording of the source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Names {
     English,
@@ -60,7 +60,7 @@ impl Names {
 }
 
 /// The IEC 60617 symbols: English working name, Dutch and French wording, the drawing's layer and its `symbols`, and where a
-/// family has them its parameters, types, forms, connectors and default elevation.
+/// object has them its parameters, types, forms, connectors and default elevation.
 const IEC_60617: &str = include_str!("../data/iec-60617-symbols.json");
 
 /// The category of a symbol by its layer in the source: switches, sockets and luminaires are the electrical categories the
@@ -75,8 +75,8 @@ fn category(layer: &str, english: &str) -> Category {
     }
 }
 
-/// The families of set `set`, named in `names`, as (name, family); none for a set that doesn't exist.
-pub fn families(set: &str, names: Names) -> Vec<(String, ObjectDefinition)> {
+/// The objects of set `set`, named in `names`, as (name, object); none for a set that doesn't exist.
+pub fn objects(set: &str, names: Names) -> Vec<(String, ObjectDefinition)> {
     if canonical_set(set).is_none() {
         return Vec::new();
     }
@@ -134,7 +134,7 @@ pub fn families(set: &str, names: Names) -> Vec<(String, ObjectDefinition)> {
             let forms = v.get("forms").cloned().unwrap_or_else(|| json!([]));
             let connectors = v.get("connectors").cloned().unwrap_or_else(|| json!([]));
             let default_elevation = v.get("default_elevation").and_then(Value::as_f64).unwrap_or(0.0);
-            let family = json!({
+            let object = json!({
                 "category": cat,
                 "parameters": parameters,
                 "types": types,
@@ -143,7 +143,7 @@ pub fn families(set: &str, names: Names) -> Vec<(String, ObjectDefinition)> {
                 "default_elevation": default_elevation,
                 "symbols": syms,
             });
-            Some((name.to_string(), serde_json::from_value(family).ok()?))
+            Some((name.to_string(), serde_json::from_value(object).ok()?))
         })
         .collect()
 }
@@ -169,7 +169,7 @@ pub fn circuit_label<'a>(circuits: impl IntoIterator<Item = &'a Circuit>) -> Str
     joined.chars().take(MAX_TEXT).collect()
 }
 
-/// Whether components of family `name` show a circuit label of their own: an instance `Circuit` and `Show Circuit`.
+/// Whether components of object `name` show a circuit label of their own: an instance `Circuit` and `Show Circuit`.
 fn labelled(m: &Model, name: &str) -> bool {
     m.objects.get(name).is_some_and(|f| [CIRCUIT, SHOW_CIRCUIT].iter().all(|n| f.parameters.iter().any(|p| p.instance && p.name == *n)))
 }
@@ -203,7 +203,7 @@ pub(crate) fn circuit_labels(m: &Model, before: &Model) -> Vec<(Id, Option<Strin
     for g in devices {
         let Some(id) = m.elements.id(g) else { continue };
         let Some(Element::Component(c)) = m.elements.get(id) else { continue };
-        if !labelled(m, &c.family) {
+        if !labelled(m, &c.object) {
             continue;
         }
         let (mut on, mut grouped) = (Vec::new(), false);
@@ -229,7 +229,7 @@ pub(crate) fn circuit_labels(m: &Model, before: &Model) -> Vec<(Id, Option<Strin
 }
 
 /// The labels [`circuit_labels`] found, written: `Show Circuit` is turned on where the device holds no value of it, so a label
-/// the user turned off stays off; a device on no circuit now loses its own `Circuit` (the family's value shows); `Circuit 2`, a
+/// the user turned off stays off; a device on no circuit now loses its own `Circuit` (the object's value shows); `Circuit 2`, a
 /// switch's other label, is the user's. The engine runs the two after every command ([`crate::engine::Session`]'s `perform`).
 pub(crate) fn write_labels(m: &mut Model, labels: Vec<(Id, Option<String>)>) {
     for (id, label) in labels {

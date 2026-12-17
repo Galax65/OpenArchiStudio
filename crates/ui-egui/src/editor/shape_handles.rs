@@ -7,7 +7,7 @@
 //! as it was.
 //!
 //! A side or an end dragged to within [`SNAP`] points of a reference plane, or of another form's side or end that
-//! faces its way, lines up with it (`Family::handle_targets`); let go there in a plan or an elevation, Align's padlock is
+//! faces its way, lines up with it (`ObjectDefinition::handle_targets`); let go there in a plan or an elevation, Align's padlock is
 //! offered open beside it, and a click on it locks the two (a drag through a parameter offers none: its label holds it).
 use super::handle_params::Target;
 use super::sketch::{edge_on, flat, looking, reader};
@@ -24,7 +24,7 @@ use openarchistudio_core::object::{DimRef, Extent};
 pub(crate) struct ShapeHandle {
     /// Where it shows, in the view's millimetres (in {3D}, where it is on the profile's plane, its own axes).
     pub(crate) at: P2,
-    /// The way out of the solid, in the family's axes: what a drag moves it along.
+    /// The way out of the solid, in the object's axes: what a drag moves it along.
     pub(crate) way: [f64; 3],
     /// The line's place in the form's sketch, and the way out in the plane's own axes.
     pub(crate) line: usize,
@@ -35,7 +35,7 @@ pub(crate) struct ShapeHandle {
     pub(crate) param: Option<Vec<String>>,
 }
 
-/// A profile edge being dragged by its handle: the form, its line, the way out (the plane's axes and the family's), where the
+/// A profile edge being dragged by its handle: the form, its line, the way out (the plane's axes and the object's), where the
 /// button went down (the view's millimetres), the form as it was, its sketch as the type previewed shows it, and how far it
 /// has gone.
 #[derive(Clone)]
@@ -55,7 +55,7 @@ pub(crate) struct EdgeDrag {
 }
 
 impl EdgeDrag {
-    /// The way out of the solid it is dragged along, in the family's axes.
+    /// The way out of the solid it is dragged along, in the object's axes.
     pub(super) fn way(&self) -> [f64; 3] {
         self.way
     }
@@ -132,7 +132,7 @@ impl ObjectEditor {
             && self.views.aligning.is_none()
     }
 
-    /// The selected extrusion's (or Blend's) profile handles in view `which`: `drawn` is the family as drawn, `shown` as the type
+    /// The selected extrusion's (or Blend's) profile handles in view `which`: `drawn` is the object as drawn, `shown` as the type
     /// previewed flexes it, which they sit on. In a view that sees its plane flat, one on each edge; in one that sees it
     /// edge-on (an extrusion's), one at mid-depth on each straight side seen edge-on and in sight.
     pub(crate) fn shape_handles(&self, drawn: &ObjectDefinition, shown: &ObjectDefinition, st: &Staged, which: Which) -> Vec<ShapeHandle> {
@@ -210,7 +210,7 @@ impl ObjectEditor {
         Ok(EdgeDrag { which, seen, line: h.line, out: h.out, way: h.way, on, before, shown, last: 0.0 })
     }
 
-    /// The edge being dragged, the pointer `moved` (the family's mm) from where the button went down: the form made again from
+    /// The edge being dragged, the pointer `moved` (the object's mm) from where the button went down: the form made again from
     /// what it was with the edge that far out along its normal, where the profile and every type take it; else left as it
     /// was, saying why.
     pub(crate) fn drag_edge_to(&mut self, moved: [f64; 3]) -> Result<(), String> {
@@ -273,7 +273,7 @@ impl ObjectEditor {
         any
     }
 
-    /// A drag of the selected form's `target` along `way` (the family's axes) begun: what it can line up with, within
+    /// A drag of the selected form's `target` along `way` (the object's axes) begun: what it can line up with, within
     /// `reach` mm; `free` where no parameter is dragged, so a padlock may be offered. None for a form or a line with no GUID
     /// yet, which nothing can refer to.
     pub(crate) fn begin_snap(&mut self, target: Target, way: [f64; 3], reach: f64, free: bool) {

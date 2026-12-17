@@ -21,10 +21,10 @@ use crate::select::How;
 
 const CORNERS: [P3; 4] = [[0., 0., 0.], [2000., 0., 0.], [2000., 1500., 0.], [0., 1500., 0.]];
 
-/// A new family made adaptive and shown in its modelling view, on a canvas of 900 x 600 points.
+/// A new object made adaptive and shown in its modelling view, on a canvas of 900 x 600 points.
 fn modelling() -> App {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Generic));
+    assert!(app.new_object(Category::Generic));
     app.object_adaptive_resize(900.0, 600.0);
     assert!(app.object_make_adaptive(false), "{:?}", app.message);
     app
@@ -36,7 +36,7 @@ fn doc(app: &App) -> &ObjectDoc {
 
 /// The definition the draft holds.
 fn def(app: &App) -> Definition {
-    doc(app).object_definition().and_then(|f| f.adaptive.clone()).expect("an adaptive family")
+    doc(app).object_definition().and_then(|f| f.adaptive.clone()).expect("an adaptive object")
 }
 
 fn selection(app: &App) -> Vec<String> {
@@ -74,13 +74,13 @@ fn key(app: &mut App, key: Key) -> bool {
     app.object_key(&KeyEvent { key, mods: Mods::default() })
 }
 
-/// The instances of `family` in the project, each with its adaptive points' places.
-fn instances(app: &App, family: &str) -> Vec<(Id, Vec<(u32, P3)>)> {
+/// The instances of `object` in the project, each with its adaptive points' places.
+fn instances(app: &App, object: &str) -> Vec<(Id, Vec<(u32, P3)>)> {
     let m = &app.session.model;
     m.elements
         .iter()
         .filter_map(|(id, e)| match e {
-            Element::Component(c) if c.family == family => {
+            Element::Component(c) if c.object == object => {
                 Some((*id, m.adaptive_points(c).into_iter().map(|(n, f)| (n, f.origin)).collect()))
             }
             _ => None,
@@ -93,9 +93,9 @@ fn close(p: P3, q: P3) -> bool {
 }
 
 #[test]
-fn making_a_family_adaptive_is_one_step_that_undo_takes_back_and_shows_the_modelling_view() {
+fn making_an_object_adaptive_is_one_step_that_undo_takes_back_and_shows_the_modelling_view() {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Generic));
+    assert!(app.new_object(Category::Generic));
     assert!(!doc(&app).is_adaptive() && !doc(&app).modelling());
     assert!(!app.object_adaptive_delete() && !app.object_adaptive_make(), "nothing to edit before it is adaptive");
     assert!(app.object_make_adaptive(true), "{:?}", app.message);
@@ -109,12 +109,12 @@ fn making_a_family_adaptive_is_one_step_that_undo_takes_back_and_shows_the_model
 }
 
 #[test]
-fn making_a_family_adaptive_waits_for_the_sketch_open_to_be_finished_or_cancelled() {
+fn making_an_object_adaptive_waits_for_the_sketch_open_to_be_finished_or_cancelled() {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Generic));
+    assert!(app.new_object(Category::Generic));
     assert!(app.object_create_form(FormKind::Extrusion, false), "{:?}", app.message);
     assert!(!app.object_make_adaptive(false));
-    assert!(doc(&app).sketching() && !doc(&app).is_adaptive(), "the sketch stays and the family is as it was");
+    assert!(doc(&app).sketching() && !doc(&app).is_adaptive(), "the sketch stays and the object is as it was");
     assert_eq!(app.message.as_deref(), Some("Finish or cancel the sketch first."));
     app.object_cancel_sketch();
     assert!(app.object_make_adaptive(false), "{:?}", app.message);
@@ -160,7 +160,7 @@ fn points_clicked_on_the_work_plane_and_a_closed_profile_through_them_make_a_sol
     assert_eq!(numbers, [2, 1, 3, 4]);
     // Loaded into the project, the project has it, adaptive, with its form.
     let id = app.objects.active.expect("the document shown");
-    assert!(app.load_family(id, false), "{:?}", app.message);
+    assert!(app.load_object(id, false), "{:?}", app.message);
     let loaded = app.session.model.objects.get("Object 1").and_then(|f| f.adaptive.as_ref()).map(|a| a.next_number());
     assert_eq!(loaded, Some(5));
 }
@@ -188,7 +188,7 @@ fn a_gizmo_arrow_dragged_moves_the_point_on_a_working_copy_that_is_committed_onc
     assert!(doc(&app).adaptive.work.is_none());
     assert_eq!(draft_origin(&app, &id), Some(after), "let go, it is one command");
     assert!(app.object_undo());
-    app.ask_family_scene();
+    app.ask_object_scene();
     assert_eq!(origin(&app, &id), before, "one Undo puts it back");
     assert!(app.object_adaptive_delete(), "Delete takes it away");
     assert!(def(&app).nodes.is_empty());
@@ -297,7 +297,7 @@ fn a_box_dragged_selects_what_is_inside_it_or_what_it_touches_and_the_view_is_zo
     app.object_adaptive_drag(from, to, false);
     app.object_adaptive_release(from, to, false, false);
     assert_eq!(selection(&app), vec![b], "a crossing takes what it touches");
-    // The wheel zooms, the middle button pans, Zoom to Fit frames the family again.
+    // The wheel zooms, the middle button pans, Zoom to Fit frames the object again.
     let scale = |app: &App| doc(app).adaptive.modeller.camera.expect("a camera").scale;
     let target = |app: &App| doc(app).adaptive.modeller.camera.expect("a camera").target;
     let fitted = scale(&app);
@@ -309,7 +309,7 @@ fn a_box_dragged_selects_what_is_inside_it_or_what_it_touches_and_the_view_is_zo
     app.object_adaptive_let_go();
     assert!(target(&app) != before, "panned");
     app.object_fit();
-    assert!(scale(&app) < fitted, "Zoom to Fit frames the family, which has grown wider than the empty one the view began on");
+    assert!(scale(&app) < fitted, "Zoom to Fit frames the object, which has grown wider than the empty one the view began on");
 }
 
 #[test]
@@ -429,17 +429,17 @@ fn hostile_pointers_never_reach_the_definition() {
 }
 
 #[test]
-fn edit_family_on_a_deformed_instance_shows_the_family_straight_until_it_is_replayed_and_apply_gives_it_back() {
+fn edit_object_on_a_deformed_instance_shows_the_object_straight_until_it_is_replayed_and_apply_gives_it_back() {
     let mut app = App::sample();
     app.session
         .execute("object", &json!({"name": "Adaptive panel", "types": {"A": {}}, "adaptive": four_point_panel()}))
-        .expect("a family");
+        .expect("an object");
     // Point 3 raised 260 mm in this instance: the instance leans.
     let raised = json!({"object": "Adaptive panel", "at": [0, 0], "adaptive": {"frames": {"3": {"origin": [1200, 900, 500]}}}});
     let made = app.session.execute("component", &raised).expect("an instance");
     let id: Id = serde_json::from_value(made["id"].clone()).expect("its id");
     app.select(vec![id]);
-    assert!(app.edit_selected_family());
+    assert!(app.edit_selected_object());
     app.object_adaptive_resize(900.0, 600.0);
     app.object_show_3d();
     assert_eq!(doc(&app).adaptive.source, Some(id), "the document remembers the instance it was opened on");
@@ -447,13 +447,13 @@ fn edit_family_on_a_deformed_instance_shows_the_family_straight_until_it_is_repl
         Some(Evaluated::Point { frame }) => frame.z,
         other => panic!("{other:?}"),
     };
-    assert_eq!(z_of_p3(&app), [0., 0., 1.], "as Revit's: the family as defined, its points on its axes");
+    assert_eq!(z_of_p3(&app), [0., 0., 1.], "as Revit's: the object as defined, its points on its axes");
     // Replayed, it is the instance as it is: point 3 raised, its axes leaning with the instance's.
     assert!(app.object_replay_instance(), "{:?}", app.message);
     let z = z_of_p3(&app);
     assert!(z[2] < 0.999 && z[2] > 0.9, "{z:?}");
     assert_eq!(doc(&app).adaptive.replay, Some(id));
-    // Apply to Instance: the placement edited goes back to the instance (the family goes into the project first; a version that differs
+    // Apply to Instance: the placement edited goes back to the instance (the object goes into the project first; a version that differs
     // asks, and is answered).
     let mut d = def(&app);
     d.preview.frames.insert(3, Frame::at([1200., 900., 900.]));
@@ -476,13 +476,13 @@ fn capture_placement_takes_the_points_of_the_instances_selected_in_the_project_a
     let mut app = App::sample();
     app.session
         .execute("object", &json!({"name": "Adaptive panel", "types": {"A": {}}, "adaptive": four_point_panel()}))
-        .expect("a family");
+        .expect("an object");
     let raised = json!({"object": "Adaptive panel", "at": [3000, 0], "adaptive": {"frames": {"3": {"origin": [1200, 900, 500]}}}});
     let made = app.session.execute("component", &raised).expect("an instance");
     let id: Id = serde_json::from_value(made["id"].clone()).expect("its id");
     let want = instances(&app, "Adaptive panel")[0].1.iter().find(|(n, _)| *n == 3).map(|(_, p)| *p).expect("the third point");
     app.select(Vec::new());
-    assert!(app.edit_family("Adaptive panel"));
+    assert!(app.edit_object("Adaptive panel"));
     app.object_show_3d();
     assert!(!app.object_capture_placement(), "with nothing selected it says so");
     assert!(app.message.as_deref().is_some_and(|m| m.contains("select adaptive instances")), "{:?}", app.message);
@@ -497,28 +497,28 @@ fn capture_placement_takes_the_points_of_the_instances_selected_in_the_project_a
         frames.get(&3)
     );
     assert!(app.object_reset_placement());
-    assert!(def(&app).preview.frames.is_empty(), "each point is where the family has it again");
+    assert!(def(&app).preview.frames.is_empty(), "each point is where the object has it again");
     assert!(app.object_undo(), "and Reset is a step of the history");
     assert_eq!(def(&app).preview.frames.len(), 4);
 }
 
 #[test]
-fn place_instance_loads_the_family_and_puts_an_instance_on_its_test_placement() {
+fn place_instance_loads_the_object_and_puts_an_instance_on_its_test_placement() {
     let mut app = App::sample();
-    assert!(app.new_family(Category::Generic));
+    assert!(app.new_object(Category::Generic));
     assert!(app.object_make_adaptive(true));
     assert!(app.object_place_instance(), "{:?}", app.message);
-    assert!(app.session.model.objects.get("Object 1").is_some_and(|f| f.adaptive.is_some()), "the family went into the project first");
+    assert!(app.session.model.objects.get("Object 1").is_some_and(|f| f.adaptive.is_some()), "the object went into the project first");
     let placed = instances(&app, "Object 1");
     assert_eq!(placed.len(), 1, "{:?}", app.message);
     assert_eq!(placed[0].1.len(), 4, "an instance of four adaptive points");
     let (first, third) = (placed[0].1[0].1, placed[0].1[2].1);
     assert!(
         close([third[0], third[1], third[2] - first[2]], [1200., 900., 240.]),
-        "on the test placement, the family's own frames: {:?}",
+        "on the test placement, the object's own frames: {:?}",
         placed[0].1
     );
-    // The family is in the project as the document has it: placing again asks nothing and places another.
+    // The object is in the project as the document has it: placing again asks nothing and places another.
     assert!(app.object_place_instance(), "{:?}", app.message);
     assert!(
         app.objects.asking.is_none(),
@@ -531,12 +531,12 @@ fn place_instance_loads_the_family_and_puts_an_instance_on_its_test_placement() 
 }
 
 #[test]
-fn a_family_tool_in_hand_places_an_adaptive_family_by_clicking_its_points_in_order() {
+fn an_object_tool_in_hand_places_an_adaptive_object_by_clicking_its_points_in_order() {
     let mut app = App::sample();
     app.session
         .execute("object", &json!({"name": "Adaptive panel", "types": {"A": {}}, "adaptive": four_point_panel()}))
-        .expect("a family");
-    app.bar.settings.picks.insert("component", TypePick { name: "A".into(), family: Some("Adaptive panel".into()) });
+        .expect("an object");
+    app.bar.settings.picks.insert("component", TypePick { name: "A".into(), object: Some("Adaptive panel".into()) });
     app.set_tool("component");
     let corners = [P2(-30000., -30000.), P2(-27000., -29500.), P2(-26800., -27500.), P2(-30200., -28000.)];
     let click = |app: &mut App, p: P2| {

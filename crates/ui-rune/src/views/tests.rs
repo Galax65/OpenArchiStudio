@@ -36,7 +36,7 @@ fn the_browser_lists_every_view_of_the_sample_house_in_egui_groups() {
             "Framing System Types",
             "Objects"
         ],
-        "the groups a project has, in egui's order: no empty callouts, panel schedules or reinforcement details, and the families"
+        "the groups a project has, in egui's order: no empty callouts, panel schedules or reinforcement details, and the objects"
     );
 
     let floors = group(&groups, "Floor Plans");
@@ -176,7 +176,7 @@ fn folding_a_group_changes_the_browser_and_opening_it_again_changes_it_back() {
     let before = v.rev;
     v.rebuild(&app.session.model, ViewKind::Nothing);
     assert_eq!(v.rev, before, "a model that has not changed leaves the browser as it was");
-    assert!(v.folded.contains(FAMILIES) && !v.folded.contains("Floor Plans"), "the families start folded: the longest list");
+    assert!(v.folded.contains(OBJECTS) && !v.folded.contains("Floor Plans"), "the objects start folded: the longest list");
     v.toggle("Floor Plans");
     assert!(v.folded.contains("Floor Plans") && v.rev > before);
     v.toggle("Floor Plans");
@@ -216,16 +216,16 @@ fn a_tab_keeps_to_one_kind_of_group_and_all_has_every_one() {
 }
 
 #[test]
-fn the_families_are_every_type_of_the_project_and_a_press_on_one_is_its_type_properties() {
+fn the_objects_are_every_type_of_the_project_and_a_press_on_one_is_its_type_properties() {
     let app = App::sample();
     let v = built(&app);
-    let families = group(&v.groups, "Objects");
-    assert!(families.entries.len() > 5, "the system's types: {}", families.entries.len());
-    assert!(families.entries.iter().all(|e| e.kind == ViewKind::Nothing && matches!(e.pick, Pick::Type(..))));
-    let wall = families.entries.iter().find(|e| e.label.starts_with("Wall: ")).expect("a wall type");
+    let objects = group(&v.groups, "Objects");
+    assert!(objects.entries.len() > 5, "the system's types: {}", objects.entries.len());
+    assert!(objects.entries.iter().all(|e| e.kind == ViewKind::Nothing && matches!(e.pick, Pick::Type(..))));
+    let wall = objects.entries.iter().find(|e| e.label.starts_with("Wall: ")).expect("a wall type");
     assert!(matches!(&wall.pick, Pick::Type(c, n) if c == "wall" && wall.label == format!("Wall: {n}")), "{wall:?}");
     let by = |e: &Entry| e.label.split_once(": ").map(|(c, n)| (c.to_lowercase(), n.to_lowercase())).unwrap_or_default();
-    let keys: Vec<(String, String)> = families.entries.iter().map(by).collect();
+    let keys: Vec<(String, String)> = objects.entries.iter().map(by).collect();
     let mut sorted = keys.clone();
     sorted.sort();
     assert_eq!(keys, sorted, "by category and name");

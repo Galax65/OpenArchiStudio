@@ -328,7 +328,7 @@ fn classify<'m>(w: &mut Step, m: &'m Model, products: &BTreeMap<Id, u64>) -> BTr
                 continue;
             }
             let Some(item) = cls::current(m, b, &Target::Element(id)).and_then(|c| table.find(c)) else { continue };
-            // One for each system, shared with a family's OmniClass and a parameter's own classification; one edition for
+            // One for each system, shared with an object's OmniClass and a parameter's own classification; one edition for
             // it, or none when its tables disagree: NBR 15965's parts came out years apart.
             let mut editions = m
                 .classification
@@ -583,7 +583,7 @@ struct Step {
     sections: BTreeMap<Section, u64>,
     /// What each OmniClass number and title classifies: type objects, else occurrences with none. Written once at the end.
     classified: BTreeMap<(String, String), Vec<u64>>,
-    /// The `IfcClassification` of each system by its name, written the first time a family or a parameter asks for it.
+    /// The `IfcClassification` of each system by its name, written the first time an object or a parameter asks for it.
     systems: BTreeMap<String, u64>,
     /// The schema written.
     schema: Schema,
@@ -691,7 +691,7 @@ struct TypeBuild {
     predefined: String,
     occurrences: Vec<u64>,
     usages: BTreeMap<u8, Vec<u64>>,
-    /// The OmniClass number and title its family has, which the type object is classified by.
+    /// The OmniClass number and title its object has, which the type object is classified by.
     omniclass: Option<(String, String)>,
 }
 
@@ -1507,7 +1507,7 @@ fn member_quantities(
 }
 
 /// What a wall measures, for its `Qto_WallBaseQuantities`: its length along its axis, its thickness and height, its side
-/// (length by height, m²) and that less its doors, windows and the voids their families cut (`Model::quantities`), and
+/// (length by height, m²) and that less its doors, windows and the voids their objects cut (`Model::quantities`), and
 /// both through its thickness (m³), its joins aside. An attached wall has no single height; its volumes follow its
 /// clipped prisms, its side areas those volumes over its thickness.
 fn wall_quantities(m: &Model, id: Id, wl: &crate::model::Wall) -> Vec<(&'static str, &'static str, f64)> {
@@ -2316,16 +2316,16 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                 let props = [w.text_property("Justification", None, r.justify.word()), w.text_property("Category", None, e.category())];
                 w.define(ent, RUN, &props, (RUN_PROPERTIES, RUN_DEFINES), id);
             }
-            // A component: its category's element, named by its family and type as Revit names them,
+            // A component: its category's element, named by its object and type as Revit names them,
             // each form a closed face set styled in its material's colour.
             Element::Component(cp) => {
-                let (Some(&(_, storey)), Some(f)) = (storeys.get(&cp.level), m.objects.get(&cp.family)) else { continue };
+                let (Some(&(_, storey)), Some(f)) = (storeys.get(&cp.level), m.objects.get(&cp.object)) else { continue };
                 let pieces = m.component_local_pieces(cp);
                 if pieces.is_empty() {
                     continue;
                 }
-                // Upright, turned about z; tilted with its work plane, its own axes. Its pieces are in its family's axes, so it
-                // is placed where their zero is ([`Model::component_placement`]): its insertion point less its family's origin.
+                // Upright, turned about z; tilted with its work plane, its own axes. Its pieces are in its object's axes, so it
+                // is placed where their zero is ([`Model::component_placement`]): its insertion point less its object's origin.
                 let placed = m.component_placement(cp);
                 let zero: [f64; 3] = std::array::from_fn(|i| placed.origin[i] - placed.insertion[i]);
                 let xyz = (cp.at.0 + zero[0], cp.at.1 + zero[1], cp.offset + zero[2]);
@@ -2350,9 +2350,9 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                     items.push(set);
                 }
                 let shape = w.tessellated(&items);
-                // A door's or a window's family is placed in a wall, never as a component.
+                // A door's or a window's object is placed in a wall, never as a component.
                 let (entity, kind, object_type) = f.ifc();
-                let label = format!("{}:{}", cp.family, cp.type_name);
+                let label = format!("{}:{}", cp.object, cp.type_name);
                 let name = s(&label);
                 let object = object_type.map_or_else(|| name.clone(), |o| s(&o));
                 // What follows its tag, as IFC4 has its class: its predefined type, and what comes round it.
@@ -2360,13 +2360,13 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
                 let tail = class.map_or_else(|| format!(",{kind}"), |c| classes::fill(c.1, &kind));
                 let ent = w.add(format!("{entity}({},$,{name},$,{object},#{at},#{shape},'{id}'{tail})", w.guid(ELEMENT, id)));
                 contained.entry(cp.level).or_default().push(ent);
-                // Also in the room its family's room calculation point (else its insertion point) is in.
+                // Also in the room its object's room calculation point (else its insertion point) is in.
                 if let Some(room) = rooms.component(cp) {
                     in_rooms.entry(room).or_default().push(ent);
                 }
                 products.insert(id, ent);
                 let omniclass = f.omniclass.as_ref().map(|o| (o.number.clone(), o.title.clone()));
-                // Its type object, of the class it is written as, where IFC4 has one: with its family's kind's predefined type,
+                // Its type object, of the class it is written as, where IFC4 has one: with its object's kind's predefined type,
                 // or the one it remembers but `USERDEFINED` (which a type object would have to say), else none defined.
                 let says = f.kind.is_some() || f.remembered().is_some();
                 let type_kind = if kind.is_empty() || says && kind != ".USERDEFINED." { &kind } else { ".NOTDEFINED." };
@@ -2866,8 +2866,8 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
             continue;
         };
         // From its jamb toward the wall's start, square to the wall at its middle, in the wall's frame.
-        // Its opening's middle and bottom are its family's datums' (`Model::opening_middle`), its forms drawn about them; across
-        // the wall they stand off its middle as its family's origin says.
+        // Its opening's middle and bottom are its object's datums' (`Model::opening_middle`), its forms drawn about them; across
+        // the wall they stand off its middle as its object's origin says.
         let axis = Axis::of(wl);
         let ((middle, sill), across) = (m.opening_middle(o), -m.opening_origin(o)[1] + 0.0);
         let (u, way) = (axis.tangent(0.0), axis.tangent(middle));
@@ -2878,7 +2878,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
             let inner = r - m.thickness(wl) / 2.0 - walls::centre(m, wl).abs();
             if inner > t.width / 2.0 { inner - (inner * inner - t.width * t.width / 4.0).sqrt() } else { t.width }
         });
-        // Of a family whose voids cut the wall, those voids, closed face sets standing at the middle of the opening as its
+        // Of an object whose voids cut the wall, those voids, closed face sets standing at the middle of the opening as its
         // forms do; else the rectangle of its width and height.
         // In a slanted wall they lean with it from its base, where `at` stands, so they cut it whichever way the opening stands.
         let rate = m.host_lean(o);
@@ -2901,7 +2901,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
         };
         let opening = w.add(format!("IFCOPENINGELEMENT({},$,'Opening',$,$,#{opening_at},#{shape},$,.OPENING.)", w.guid(OPENING, id)));
         w.add(format!("IFCRELVOIDSELEMENT({},$,$,$,#{wall},#{opening})", w.guid(VOIDS, id)));
-        // The door or window itself: a 50 mm panel centred in the wall; of a family, its forms as a component's are,
+        // The door or window itself: a 50 mm panel centred in the wall; of an object, its forms as a component's are,
         // closed face sets in their materials' colours, standing at the middle of the opening.
         // In a slanted wall, across it where the wall has leant to: a slanted one at each height, a vertical one halfway up.
         let leaning = |p: P3| {
@@ -2942,11 +2942,11 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
             }
         };
         let (h, wd) = (real(t.height), real(t.width));
-        // Named `Family:Type` as Revit names them; a project's own type, by its name.
-        let label = o.family.as_ref().map_or_else(|| o.type_name.clone(), |f| format!("{f}:{}", o.type_name));
+        // Named `Object:Type` as Revit names them; a project's own type, by its name.
+        let label = o.object.as_ref().map_or_else(|| o.type_name.clone(), |f| format!("{f}:{}", o.type_name));
         let name = s(&label);
         let user_operation = t.operation.and_then(Operation::ifc_door_user).map_or_else(|| "$".into(), s);
-        // How it opens, as its family or its type says; a door that says nothing swings.
+        // How it opens, as its object or its type says; a door that says nothing swings.
         let ent = if matches!(e, Element::Door(_)) {
             let operation = Operation::ifc_door(t.operation, o.flip_hand);
             w.add(format!(
@@ -2980,7 +2980,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
             ("Area", "AREA", t.width * t.height / 1e6),
         ];
         w.quantities(ent, qto, &values, id);
-        // What a family's door or window is made of: its material, or the set of them.
+        // What an object's door or window is made of: its material, or the set of them.
         let relating = match made_of.as_slice() {
             [] => None,
             [one] => Some(*one),
@@ -3159,7 +3159,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
             Some((n, mine.then(|| crate::parameters::value_of(m, e, n, p)).flatten()?))
         });
         for (name, v) in params.iter().chain(of_type) {
-            // The project's parameters for its category: a component's family's values are its family's.
+            // The project's parameters for its category: a component's object's values are its object's.
             let Some(p) = m.parameters.get(name).filter(|p| p.categories.iter().any(|c| c == e.category())) else { continue };
             if by_tables.contains(&(name.as_str(), ent)) {
                 continue;
@@ -3214,7 +3214,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
     // connector the power factor and the voltage (IFC4's types: a ratio, and a bounded value with its set point), and `OpenArchiStudio_Connector` with what IFC has no property for.
     for (&id, &ent) in &products {
         let Some(Element::Component(cp)) = m.elements.get(id) else { continue };
-        let Some(connectors) = m.objects.get(&cp.family).and_then(|f| f.connector_values(&cp.type_name, &cp.params).ok()) else {
+        let Some(connectors) = m.objects.get(&cp.object).and_then(|f| f.connector_values(&cp.type_name, &cp.params).ok()) else {
             continue;
         };
         let Some(c) = connectors.iter().find(|c| c.kind == ConnectorKind::Power).or(connectors.iter().find(|c| c.kind.electrical())) else {
@@ -3436,7 +3436,7 @@ mod tests {
         let f = export(&s.model);
         let n = |e: &str| f.matches(&format!("={e}(")).count();
         assert_eq!([n("IFCFURNITURE"), n("IFCSANITARYTERMINAL")], [1, 1]);
-        assert!(f.contains("'Table:1600 x 900'"), "named by family and type, as Revit names them");
+        assert!(f.contains("'Table:1600 x 900'"), "named by object and type, as Revit names them");
         // Each form a closed face set: the table's top and four legs, the WC's three parts.
         assert_eq!(n("IFCTRIANGULATEDFACESET"), 8);
         // Each material once, its colour styling the forms made of it.
@@ -3465,16 +3465,16 @@ mod tests {
         dangling(&f);
         let n = |e: &str| f.matches(&format!("={e}(")).count();
         assert_eq!([n("IFCDOOR"), n("IFCWINDOW"), n("IFCOPENINGELEMENT")], [2, 1, 3]);
-        assert!(f.contains("'Single Door:800 x 2100'") && f.contains("'Casement Window:1200 x 1500'"), "named by family and type");
+        assert!(f.contains("'Single Door:800 x 2100'") && f.contains("'Casement Window:1200 x 1500'"), "named by object and type");
         assert!(f.contains("'Single 900 x 2100'"), "a project's own type, by its name");
         // The door's forms: its jambs, head, leaf and two handles; the window's: its frame's four, and two sashes (cut
         // round their panes) with a pane each.
         assert_eq!(n("IFCTRIANGULATEDFACESET"), 6 + 4 + 4);
-        // Each material they're made of written once, with the families' door and window sharing Timber; each of the two made of its set.
+        // Each material they're made of written once, with the objects' door and window sharing Timber; each of the two made of its set.
         for material in ["Timber", "Metal", "Glass"] {
             assert!(f.contains(&format!("IFCMATERIAL('{material}'")), "{material}");
         }
-        assert_eq!(n("IFCRELASSOCIATESMATERIAL"), 2, "the family door and the family window; the plain door has none");
+        assert_eq!(n("IFCRELASSOCIATESMATERIAL"), 2, "the object door and the object window; the plain door has none");
     }
 
     #[test]
@@ -3897,8 +3897,8 @@ mod tests {
     #[test]
     fn components_get_type_objects_of_the_class_each_is_written_as_with_their_attribute_counts() {
         use crate::graphics::testing::run;
-        // A starter family of each class a component is written as.
-        let families = [
+        // A starter object of each class a component is written as.
+        let objects = [
             ("Table", "IFCFURNITURE"),
             ("Kitchen Sink", "IFCSANITARYTERMINAL"),
             ("Floor Drain", "IFCWASTETERMINAL"),
@@ -3911,12 +3911,12 @@ mod tests {
             ("Air Terminal", "IFCBUILDINGELEMENTPROXY"),
         ];
         let mut s = Session::new();
-        for (i, (family, _)) in families.iter().enumerate() {
-            run(&mut s, "component", json!({"object": family, "at": [i as f64 * 2000.0, 0.0]}));
+        for (i, (object, _)) in objects.iter().enumerate() {
+            run(&mut s, "component", json!({"object": object, "at": [i as f64 * 2000.0, 0.0]}));
         }
         let f = export(&s.model);
         dangling(&f);
-        for (family, class) in families {
+        for (object, class) in objects {
             let type_class = format!("{class}TYPE");
             typed_once(&f, class, &type_class);
             let type_name = s
@@ -3924,15 +3924,15 @@ mod tests {
                 .elements
                 .values()
                 .find_map(|e| match e {
-                    Element::Component(cp) if cp.family == family => Some(cp.type_name.clone()),
+                    Element::Component(cp) if cp.object == object => Some(cp.type_name.clone()),
                     _ => None,
                 })
                 .unwrap();
-            let attrs = type_object(&f, &type_class, &format!("{family}:{type_name}"));
+            let attrs = type_object(&f, &type_class, &format!("{object}:{type_name}"));
             // Furniture's type has its AssemblyPlace (mandatory) ahead of its PredefinedType; the others have ten attributes.
             let count = if class == "IFCFURNITURE" { 11 } else { 10 };
-            // Its predefined type is its family's kind's (a kitchen sink's .SINK.), or not defined.
-            let fam = s.model.objects.get(family).unwrap();
+            // Its predefined type is its object's kind's (a kitchen sink's .SINK.), or not defined.
+            let fam = s.model.objects.get(object).unwrap();
             let predefined = if fam.kind.is_some() { fam.ifc().1 } else { ".NOTDEFINED.".into() };
             assert_eq!((attrs.len(), attrs[count - 1].as_str()), (count, predefined.as_ref()), "{type_class}");
             if class == "IFCFURNITURE" {

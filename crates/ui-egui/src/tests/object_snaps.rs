@@ -1,5 +1,5 @@
 use super::object_drag_move::{pick, plan, points as form_points, press_and_move, release, shift};
-use super::object_views::{click_family, editor, view};
+use super::object_views::{click_object, editor, view};
 use super::*;
 use crate::Once;
 use crate::shortcuts::{canonical_action, parse_binding};
@@ -14,7 +14,7 @@ fn begin_sketch(h: &mut Harness<BimApp>) {
 }
 
 fn click_plan(h: &mut Harness<BimApp>, x: f64, y: f64) {
-    click_family(h, [x, y, 0.0]);
+    click_object(h, [x, y, 0.0]);
     h.run();
 }
 
@@ -49,16 +49,16 @@ fn object_shortcuts_arm_each_snap_kind_and_show_the_pending_override() {
 }
 
 #[test]
-fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_family() {
+fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_object() {
     let mut h = plan();
     let project = h.state().views.iter().copied().find(|sheet| matches!(sheet, Sheet::Plan(_))).unwrap();
-    let family = h.state().sheet;
+    let object = h.state().sheet;
     let quadrants = canonical_action("legacy.snap_to_quadrants");
     let tangents = canonical_action("legacy.snap_to_tangents");
     for (id, binding) in [(quadrants, "JX"), (tangents, "Ctrl+Shift+Q"), (quadrants, "F12"), (tangents, "Shift+Q")] {
         h.state_mut().shortcuts.add_binding(id, parse_binding(binding).unwrap(), false).unwrap();
     }
-    for sheet in [project, family] {
+    for sheet in [project, object] {
         h.state_mut().open_sheet(sheet);
         h.run();
         // The project reserves a bare Q for pinning a temporary reference.
@@ -79,10 +79,10 @@ fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_family()
 }
 
 #[test]
-fn sketch_picks_use_the_override_then_return_to_the_family_settings() {
+fn sketch_picks_use_the_override_then_return_to_the_object_settings() {
     let mut h = plan();
     begin_sketch(&mut h);
-    let ed = h.state_mut().active_family_mut().unwrap();
+    let ed = h.state_mut().active_object_mut().unwrap();
     ed.snaps = openarchistudio_core::snap::Snaps::only(Kind::Endpoint);
     ed.snaps_edited = true;
     shortcut(&mut h, "SN");
@@ -125,13 +125,13 @@ fn escape_changes_of_tool_and_changes_of_view_clear_the_override() {
     shortcut(&mut h, "SE");
     view(&mut h, Some(Which::Elevation(Side::Front)));
     assert_eq!(h.state().snap_once, None);
-    let family = h.state().sheet;
+    let object = h.state().sheet;
     let project = h.state().views.iter().copied().find(|sheet| matches!(sheet, Sheet::Plan(_))).unwrap();
     shortcut(&mut h, "SO");
     h.state_mut().open_sheet(project);
     assert_eq!(h.state().snap_once, None);
     shortcut(&mut h, "SO");
-    h.state_mut().open_sheet(family);
+    h.state_mut().open_sheet(object);
     assert_eq!(h.state().snap_once, None);
 }
 

@@ -1,8 +1,8 @@
 //! The close guard: what would drop the project's unsaved changes asks first, as egui's `guard` does (Save, Don't Save, Cancel). Closing
 //! the window, a Quit from the macOS Dock, a file the system hands over (Open With, the Dock, a drop on the window) and a recovery copy
 //! opened over a modified project all come here, and so do the Start dialog's New, Sample house and Open and the form of a command that
-//! replaces the project (`engine::REPLACES`); a clean project does what was asked at once. The family documents with changes are
-//! asked about first, each in its own window (`families.closing`), and an update going in holds the window. The windows are
+//! replaces the project (`engine::REPLACES`); a clean project does what was asked at once. The object documents with changes are
+//! asked about first, each in its own window (`objects.closing`), and an update going in holds the window. The windows are
 //! `ui/guard.rs`. What replaces the project with no question is Co-Work's Join, which has its own.
 
 use std::path::{Path, PathBuf};
@@ -51,7 +51,7 @@ pub enum Next {
 pub struct Guard {
     /// The question on screen: what waits for its answer.
     pub asking: Option<Pending>,
-    /// The family document whose own question a close waits on.
+    /// The object document whose own question a close waits on.
     documents: Option<DocId>,
 }
 
@@ -129,18 +129,18 @@ impl App {
         if self.guard.asking.is_some() || self.objects.closing.is_some() || self.objects.asking.is_some() {
             return false;
         }
-        // The family documents with changes are asked about first, each in its own window.
+        // The object documents with changes are asked about first, each in its own window.
         let unsaved = self.objects.names().into_iter().map(|(id, _)| id).find(|id| self.objects.get(*id).is_some_and(|d| d.unsaved()));
         if let Some(id) = unsaved {
             self.objects.activate(id);
-            self.close_family(id);
+            self.close_object(id);
             self.guard.documents = Some(id);
             return false;
         }
         self.ask_or_do(Pending::Close)
     }
 
-    /// Every frame: a close that waited for a family document's question goes on once it is answered. `(changed, close)`: whether the
+    /// Every frame: a close that waited for an object document's question goes on once it is answered. `(changed, close)`: whether the
     /// window is to be closed now.
     pub fn guard_poll(&mut self) -> (bool, bool) {
         let Some(id) = self.guard.documents else { return (false, false) };
@@ -154,7 +154,7 @@ impl App {
     }
 
     /// Files the system handed over (Open With, the Dock) or a drop brought: the last that opens does, asking first about unsaved changes.
-    /// A family replaces nothing, so it opens at once. A file handed over while a question is on screen or an update is going in is
+    /// An object replaces nothing, so it opens at once. A file handed over while a question is on screen or an update is going in is
     /// dropped, not kept for later: it can be handed over again. A file the window does not open is left alone, with no question, because
     /// Don't Save would give the changes up for a file that then fails to open.
     pub fn open_requested(&mut self, paths: &[PathBuf]) {
@@ -162,8 +162,8 @@ impl App {
             return;
         }
         let Some(path) = paths.iter().rev().find(|p| openable(p.as_path())) else { return };
-        if files::is_family(path) {
-            self.open_family_file(path);
+        if files::is_object_source(path) {
+            self.open_object_file(path);
         } else {
             self.ask_or_do(Pending::OpenPath(path.clone()));
         }
@@ -199,10 +199,10 @@ impl App {
 }
 
 /// Whether a file handed over is one the window opens: a project under any of its names (a template and a backup too), an IFC, a
-/// `.json` (which may hold an older project) or a family.
+/// `.json` (which may hold an older project) or an object.
 fn openable(path: &Path) -> bool {
     let named = |ext: &str| path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    files::is_project(path) || files::is_family(path) || crate::revit::is_revit(path) || named("ifc") || named("json")
+    files::is_project(path) || files::is_object_source(path) || crate::revit::is_revit(path) || named("ifc") || named("json")
 }
 
 #[cfg(test)]

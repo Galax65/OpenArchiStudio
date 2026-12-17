@@ -223,7 +223,7 @@ the desktop wires it in slice 3.
   one, so a field added to `Model` fails to build until it is listed. Only another project or another format goes whole.
   Within a setting the whole of it travels (every type when one changed), but the heavy ones (slice 10).
 - **Heavy content in the background** (slice 10, in part). The heavy settings (`cowork::HEAVY`: pictures, PDFs, scans, CAD
-  drawings, families) travel by entry: a `Delta::Settings` carries each entry that changed (`entries`, read through the model's
+  drawings, objects) travel by entry: a `Delta::Settings` carries each entry that changed (`entries`, read through the model's
   own reading of that setting, as strictly) and the names of those gone (`dropped`), so a small picture placed no longer sends
   every scan again. And a host's message longer than a frame or 1 MB (a welcome, a resync, a heavy delta) goes in the
   background (`wire::writer`, `BG_START` and `BG_PART`): its start in order with the rest, then its parts 256 KB at a time

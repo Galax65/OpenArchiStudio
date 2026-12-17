@@ -1,8 +1,8 @@
-//! A family's own line styles, line patterns, fill patterns and filled region types, as Revit's family carries its own: what
+//! An object's own line styles, line patterns, fill patterns and filled region types, as Revit's object carries its own: what
 //! its symbols are drawn in goes with it, in its file and into a project. Loaded (the `object` command), the ones its symbols
 //! use come into the project, and the patterns those name; a name the project has already keeps the project's, and where the
-//! family's differs a warning says the project's is used ([`bring_in`]). The Object Editor draws a family in its own
-//! ([`lay_over`]), so what it shows is what the family carries.
+//! object's differs a warning says the project's is used ([`bring_in`]). The Object Editor draws an object in its own
+//! ([`lay_over`]), so what it shows is what the object carries.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,10 +10,10 @@ use super::ObjectDefinition;
 use crate::lines::{LineStyle, SOLID};
 use crate::model::Model;
 
-/// The most entries of each kind a family carries.
+/// The most entries of each kind an object carries.
 pub const MAX_ENTRIES: usize = 256;
 
-/// What a family's symbols name: the line styles of its lines and arcs, the filled region types of its annotation fills,
+/// What an object's symbols name: the line styles of its lines and arcs, the filled region types of its annotation fills,
 /// and the fill patterns of a component's fills.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Used {
@@ -54,7 +54,7 @@ impl ObjectDefinition {
         ];
         for (what, n) in counts {
             if n > MAX_ENTRIES {
-                return Err(format!("it carries {n} {what}; a family carries at most {MAX_ENTRIES}"));
+                return Err(format!("it carries {n} {what}; an object carries at most {MAX_ENTRIES}"));
             }
         }
         let names =
@@ -83,13 +83,13 @@ impl ObjectDefinition {
     }
 }
 
-/// What the family named `name` (and `others`, the shared families it brings) carries that its symbols use, put into `m`:
+/// What the object named `name` (and `others`, the shared objects it brings) carries that its symbols use, put into `m`:
 /// each line style, filled region type and fill pattern the project hasn't, and the patterns those name; one the project has
-/// stays the project's. The warnings, one for each the family's own differs from the project's.
-pub fn bring_in(m: &mut Model, name: &str, families: &[&ObjectDefinition]) -> Vec<String> {
+/// stays the project's. The warnings, one for each the object's own differs from the project's.
+pub fn bring_in(m: &mut Model, name: &str, objects: &[&ObjectDefinition]) -> Vec<String> {
     let mut warnings = Vec::new();
     let mut said = BTreeSet::new();
-    for f in families {
+    for f in objects {
         let used = f.used_styles();
         let mut line_patterns: BTreeSet<String> = BTreeSet::new();
         let mut fill_patterns: BTreeSet<String> = used.fill_patterns.clone();
@@ -114,15 +114,15 @@ pub fn bring_in(m: &mut Model, name: &str, families: &[&ObjectDefinition]) -> Ve
     warnings
 }
 
-/// Entry `n` of the family's `own` into the project's `project`: put in, and given back, where the project hasn't it; kept
-/// the project's where it has, a warning in `warnings` where the family's differs (once for each, `said`).
+/// Entry `n` of the object's `own` into the project's `project`: put in, and given back, where the project hasn't it; kept
+/// the project's where it has, a warning in `warnings` where the object's differs (once for each, `said`).
 #[allow(clippy::too_many_arguments)]
 fn take<T: Clone + PartialEq>(
     project: &mut BTreeMap<String, T>,
     own: &BTreeMap<String, T>,
     n: &str,
     what: &str,
-    family: &str,
+    object: &str,
     said: &mut BTreeSet<String>,
     warnings: &mut Vec<String>,
 ) -> Option<T> {
@@ -131,7 +131,7 @@ fn take<T: Clone + PartialEq>(
         Some(ours) => {
             if ours != theirs && said.insert(format!("{what}: {n}")) {
                 warnings.push(format!(
-                    "{what} `{n}`: the project has one of that name, which family `{family}` is drawn in; the family's own differs and isn't used"
+                    "{what} `{n}`: the project has one of that name, which object `{object}` is drawn in; the object's own differs and isn't used"
                 ));
             }
             None
@@ -143,7 +143,7 @@ fn take<T: Clone + PartialEq>(
     }
 }
 
-/// Everything family `f` carries laid over `m`'s, its own taking the place of the project's of the same name: the Family
+/// Everything object `f` carries laid over `m`'s, its own taking the place of the project's of the same name: the Object
 /// Editor's picture of it, drawn in what it carries.
 pub fn lay_over(m: &mut Model, f: &ObjectDefinition) {
     m.line_patterns.extend(f.line_patterns.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -152,8 +152,8 @@ pub fn lay_over(m: &mut Model, f: &ObjectDefinition) {
     m.region_types.extend(f.region_types.iter().map(|(k, v)| (k.clone(), v.clone())));
 }
 
-/// Family `f` given a copy of each style its symbols use that it doesn't carry and the project `m` has, and the patterns
-/// those name: what a family keeps of the project's when it is saved or loaded from the Object Editor, so it carries what it
+/// Object `f` given a copy of each style its symbols use that it doesn't carry and the project `m` has, and the patterns
+/// those name: what an object keeps of the project's when it is saved or loaded from the Object Editor, so it carries what it
 /// is drawn in. Whether it took any.
 pub fn keep_used(f: &mut ObjectDefinition, m: &Model) -> bool {
     let before = (f.line_styles.len(), f.line_patterns.len(), f.fill_patterns.len(), f.region_types.len());

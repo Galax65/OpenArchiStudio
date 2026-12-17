@@ -48,10 +48,10 @@ pub fn highrise(storeys: u32) -> Result<Model, String> {
     // Five simple original furniture instances in every bay; no external content.
     for x in 0..8 {
         for y in 0..6 {
-            for (family, dx, dy) in
+            for (object, dx, dy) in
                 [("Desk", 1800, 2000), ("Chair", 1800, 1000), ("Desk", 4200, 4000), ("Chair", 4200, 3000), ("Base Cabinet", 1000, 5000)]
             {
-                s.execute("component", &json!({"object": family, "at": [x*6000+dx, y*6000+dy]}))?;
+                s.execute("component", &json!({"object": object, "at": [x*6000+dx, y*6000+dy]}))?;
             }
         }
     }

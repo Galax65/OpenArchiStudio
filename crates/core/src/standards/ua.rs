@@ -9,7 +9,7 @@ use serde_json::json;
 use super::{DimensionStyle, ProjectionMethod, SheetMargins, StandardDefinition, Terminator, TextPlacement};
 use crate::elevation_types::{LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
 use crate::headings::{
-    ElevationMarker, ElevationType, Heading, HeadingFamily, NumberStyle, Numbering, NumberingMode, SectionMarker, SectionType,
+    ElevationMarker, ElevationType, Heading, HeadingObject, NumberStyle, Numbering, NumberingMode, SectionMarker, SectionType,
 };
 use crate::object::{Align, Category, Expr, Kind, Label, ObjectDefinition, Parameter, Symbol, VAlign};
 use crate::pen::{LineWeights, Pen};
@@ -204,7 +204,7 @@ fn lettering(size: f64) -> TextType {
     TextType { font: crate::text::LETTERING.to_string(), size, ..TextType::default() }
 }
 
-/// A text parameter of an annotation family.
+/// A text parameter of an annotation object.
 fn text_parameter(name: &str) -> Parameter {
     Parameter {
         name: name.to_string(),
@@ -220,7 +220,7 @@ fn text_parameter(name: &str) -> Parameter {
     }
 }
 
-/// A label of an annotation family, reading `value` (a `{Parameter}`), `at` mm from the family's origin.
+/// A label of an annotation object, reading `value` (a `{Parameter}`), `at` mm from the object's origin.
 fn label(value: &str, at: [f64; 2]) -> Symbol {
     Symbol {
         text: Some(Label {
@@ -238,8 +238,8 @@ fn label(value: &str, at: [f64; 2]) -> Symbol {
     }
 }
 
-/// An annotation family with text parameters and labels: `UA – Section Head`, `UA – Level Head` and their kin.
-fn annotation_family(parameters: &[(&str, &str)]) -> ObjectDefinition {
+/// An annotation object with text parameters and labels: `UA – Section Head`, `UA – Level Head` and their kin.
+fn annotation_object(parameters: &[(&str, &str)]) -> ObjectDefinition {
     ObjectDefinition {
         category: Category::Annotation,
         text_upright: true,
@@ -250,24 +250,24 @@ fn annotation_family(parameters: &[(&str, &str)]) -> ObjectDefinition {
     }
 }
 
-/// A heading family of `name` with `bindings` from its parameters to the owner's values.
-fn heading_family(name: &str, bindings: &[(&str, &str)]) -> HeadingFamily {
-    HeadingFamily {
-        family: name.to_string(),
-        type_name: Some("Standard".to_string()),
+/// A heading object of `name` with `bindings` from its parameters to the owner's values.
+fn heading_object(name: &str, bindings: &[(&str, &str)]) -> HeadingObject {
+    HeadingObject {
+        name: name.to_string(),
+        variant: Some("Standard".to_string()),
         offset: [0.0, 0.0],
-        params: BTreeMap::new(),
+        values: BTreeMap::new(),
         bindings: bindings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
     }
 }
 
-/// The four annotation families the preset owns and the types that draw them.
-fn annotation_families() -> BTreeMap<String, ObjectDefinition> {
+/// The four annotation objects the preset owns and the types that draw them.
+fn annotation_objects() -> BTreeMap<String, ObjectDefinition> {
     BTreeMap::from([
-        (format!("{NAME} – Section Head"), annotation_family(&[("Title", "{Title}"), ("Mark", "{Mark}")])),
-        (format!("{NAME} – Elevation Head"), annotation_family(&[("Title", "{Title}"), ("Mark", "{Mark}")])),
-        (format!("{NAME} – Level Head"), annotation_family(&[("Name", "{Name}"), ("Elevation", "{Elevation}")])),
-        (format!("{NAME} – Spot Head"), annotation_family(&[("Value", "{Value}")])),
+        (format!("{NAME} – Section Head"), annotation_object(&[("Title", "{Title}"), ("Mark", "{Mark}")])),
+        (format!("{NAME} – Elevation Head"), annotation_object(&[("Title", "{Title}"), ("Mark", "{Mark}")])),
+        (format!("{NAME} – Level Head"), annotation_object(&[("Name", "{Name}"), ("Elevation", "{Elevation}")])),
+        (format!("{NAME} – Spot Head"), annotation_object(&[("Value", "{Value}")])),
     ])
 }
 
@@ -277,7 +277,7 @@ fn section_type() -> SectionType {
         start_marker: SectionMarker::Flag,
         end_marker: SectionMarker::Tick,
         heading: Heading {
-            family: Some(heading_family(&format!("{NAME} – Section Head"), &[("Title", "{name}"), ("Mark", "{number}")])),
+            object: Some(heading_object(&format!("{NAME} – Section Head"), &[("Title", "{name}"), ("Mark", "{number}")])),
             text_offset: [0.0, 0.0],
             label: Some("{number}".to_string()),
         },
@@ -301,7 +301,7 @@ fn elevation_type() -> ElevationType {
     ElevationType {
         marker: ElevationMarker::CircleFlag,
         heading: Heading {
-            family: Some(heading_family(&format!("{NAME} – Elevation Head"), &[("Title", "{name}"), ("Mark", "{number}")])),
+            object: Some(heading_object(&format!("{NAME} – Elevation Head"), &[("Title", "{name}"), ("Mark", "{number}")])),
             text_offset: [0.0, 0.0],
             label: Some("{number}".to_string()),
         },
@@ -326,7 +326,7 @@ fn level_type() -> LevelType {
         units: Some(Units::Metres),
         decimals: Some(3),
         heading: Heading {
-            family: Some(heading_family(&format!("{NAME} – Level Head"), &[("Name", "{name}"), ("Elevation", "{value}")])),
+            object: Some(heading_object(&format!("{NAME} – Level Head"), &[("Name", "{name}"), ("Elevation", "{value}")])),
             text_offset: [0.0, 0.0],
             label: None,
         },
@@ -344,7 +344,7 @@ fn spot_type() -> SpotElevationType {
         units: Some(Units::Metres),
         decimals: Some(3),
         heading: Heading {
-            family: Some(heading_family(&format!("{NAME} – Spot Head"), &[("Value", "{value}")])),
+            object: Some(heading_object(&format!("{NAME} – Spot Head"), &[("Value", "{value}")])),
             text_offset: [0.0, 0.0],
             label: None,
         },
@@ -387,7 +387,7 @@ pub(super) fn definition() -> StandardDefinition {
         elevation_type_name: Some(format!("{NAME} – Elevation")),
         text_types,
         text_type_name: Some(format!("{NAME} – 2.5")),
-        annotation_families: annotation_families(),
+        annotation_objects: annotation_objects(),
         title_block_name: Some(format!("{NAME} – Title Block")),
         title_block: Some(title_block()),
     }

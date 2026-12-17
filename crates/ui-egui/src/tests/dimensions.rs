@@ -706,10 +706,10 @@ wall {"points": [[4000, 1000], [4000, 5000]]}"#;
 
 #[test]
 fn the_aligned_dimension_takes_a_components_centre_lines_where_it_is_clicked() {
-    // Issue 537: a component is dimensioned by its family's reference planes, as Revit dimensions a family instance.
-    let family = r#"object {"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 100}]}"#;
+    // Issue 537: a component is dimensioned by its object's reference planes, as Revit dimensions an object instance.
+    let object = r#"object {"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 100}]}"#;
     let script = format!(
-        "{BOX}\n{family}\ncomponent {{\"object\": \"Box\", \"variant\": \"A\", \"at\": [1000, 1000]}}\ncomponent {{\"object\": \"Box\", \"variant\": \"A\", \"at\": [3000, 1500]}}"
+        "{BOX}\n{object}\ncomponent {{\"object\": \"Box\", \"variant\": \"A\", \"at\": [1000, 1000]}}\ncomponent {{\"object\": \"Box\", \"variant\": \"A\", \"at\": [3000, 1500]}}"
     );
     let mut h = app(&script);
     let boxes = ids(&h, "component");

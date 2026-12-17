@@ -1,7 +1,7 @@
-//! What a family's own shape says about itself, as the `object` command reports it: what blocks a
+//! What an object's own shape says about itself, as the `object` command reports it: what blocks a
 //! change, and what is worth knowing without blocking it. Everything found is reported, not only
 //! the first thing, and the geometry is worked out around what doesn't build rather than stopped by
-//! it — a family with three faults is told about all three at once.
+//! it — an object with three faults is told about all three at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +9,7 @@ use super::{DEFAULT_WALL, Expr, HEIGHT, Kind, Load, MAX_FORMULA, ObjectDefinitio
 use crate::model::Model;
 
 /// `f`'s errors, which a change may not go ahead with, and its warnings, which don't stop it: its
-/// formulas read over its own parameters, [`ObjectDefinition::check`]'s own findings (a family that builds,
+/// formulas read over its own parameters, [`ObjectDefinition::check`]'s own findings (an object that builds,
 /// its materials in the library, its types setting parameters it has), and what its forms' boxes
 /// say about a door's or a window's opening and its wall.
 pub(crate) fn problems(f: &ObjectDefinition, has_material: &dyn Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
@@ -42,13 +42,13 @@ pub(crate) fn problems(f: &ObjectDefinition, has_material: &dyn Fn(&str) -> bool
     (errors, warnings)
 }
 
-/// Every formula the family holds, each with what holds it (`parameter `Width``, `form 2`, …): its parameters', its forms'
+/// Every formula the object holds, each with what holds it (`parameter `Width``, `form 2`, …): its parameters', its forms'
 /// sizes and `visible`, its symbols' sizes and `visible`, its room calculation point's, its connectors' and its adaptive
-/// definition's. A part that holds a formula is listed here as [`Family::rename_parameter`] walks it, so no formula goes
+/// definition's. A part that holds a formula is listed here as [`ObjectDefinition::rename_parameter`] walks it, so no formula goes
 /// unread.
-/// Every formula of the family read: the ones that don't read, saying why and where they stop, the ones that say a name it
+/// Every formula of the object read: the ones that don't read, saying why and where they stop, the ones that say a name it
 /// has no parameter of, and the ones that read words. `Wall Thickness`, the wall's own, counts as one of a door's or a
-/// window's; no other family's formulas may say it.
+/// window's; no other object's formulas may say it.
 fn formulas(f: &ObjectDefinition, out: &mut Vec<String>) {
     for (who, formula) in every_formula(f) {
         // A formula longer than what it may be is `ObjectDefinition::check`'s to count, not read again here.
@@ -100,9 +100,9 @@ pub(crate) fn unknown_said(f: &ObjectDefinition) -> Vec<String> {
         .collect()
 }
 
-/// What a command must leave true of the families it made or changed, which [`ObjectDefinition::check`] doesn't ask of every family
-/// because a file from before it may break it and still open: no formula says a name that isn't one of its family's
-/// parameters. A family changed that held one before passes while the change adds no new one, so a command that only
+/// What a command must leave true of the objects it made or changed, which [`ObjectDefinition::check`] doesn't ask of every object
+/// because a file from before it may break it and still open: no formula says a name that isn't one of its object's
+/// parameters. An object changed that held one before passes while the change adds no new one, so a command that only
 /// touches it in passing (a material renamed) isn't refused for what it found; the `object` command, which edits it, asks
 /// all of them ([`ObjectDefinition::problems`]). `before` is the project the command began with.
 pub(crate) fn check_object_edits(now: &Model, before: &Model) -> Result<(), String> {
@@ -118,7 +118,7 @@ pub(crate) fn check_object_edits(now: &Model, before: &Model) -> Result<(), Stri
         let new: Vec<String> = unknown_names(f)
             .into_iter()
             .filter(|(_, x, n)| !old.contains(&(x.clone(), n.clone())))
-            .map(|(who, formula, n)| format!("family `{name}`: {who}: formula `{formula}`: {}", not_a_parameter(&n, &f.parameters)))
+            .map(|(who, formula, n)| format!("object `{name}`: {who}: formula `{formula}`: {}", not_a_parameter(&n, &f.parameters)))
             .collect();
         if !new.is_empty() {
             return Err(new.join("\n"));
@@ -218,9 +218,9 @@ fn geometry(f: &ObjectDefinition, out: &mut Vec<String>) {
         for void in shapes.iter().filter(|s| s.void) {
             let cuts = f.forms.get(void.index).map(super::Form::cuts).unwrap_or_default();
             let cut = cuts.forms() && shapes.iter().any(|solid| !solid.void && solid.index < void.index && void.over(solid));
-            // A door's or a window's cuts its wall ([`Family::host_voids`]), where it reaches it, unless it cuts the forms alone.
+            // A door's or a window's cuts its wall ([`ObjectDefinition::host_voids`]), where it reaches it, unless it cuts the forms alone.
             let host = f.category.hosted() && cuts.host();
-            // A work plane-based family's cuts the face it is placed on ([`Family::face_voids`]), where it reaches it.
+            // A work plane-based object's cuts the face it is placed on ([`ObjectDefinition::face_voids`]), where it reaches it.
             if !cut && !(f.work_plane_based && cuts.host()) && (!host || void.max[1] <= -wall / 2.0 || void.min[1] >= wall / 2.0) {
                 let what = if host { "no solid form listed before it, nor its wall" } else { "no solid form listed before it" };
                 faults

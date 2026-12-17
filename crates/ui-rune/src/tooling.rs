@@ -46,8 +46,8 @@ pub enum Kind {
     /// Points until Enter or the last one clicked again: `{<key>: [[x, y], ...], level}`. With `host`, a click on a stair or a ramp
     /// as the first one makes it for that element instead (a railing).
     Path { key: &'static str, min: usize, host: bool },
-    /// A family placed at the point: `component {family, type, at, level}`, of the first family that is one of these kinds (any
-    /// when there are none named). The Type Selector is not in this window yet, so the first type of the first family it is.
+    /// An object placed at the point: `component {object, type, at, level}`, of the first object that is one of these kinds (any
+    /// when there are none named). The Type Selector is not in this window yet, so the first type of the first object it is.
     Object { kinds: &'static [Category] },
     /// Move and Copy, on the selection: from a base point to a destination, `{ids, by: [dx, dy]}`.
     Shift,
@@ -234,7 +234,7 @@ fn label(spec: &Spec) -> &'static str {
     t(crate::tools::label(spec.id).unwrap_or(spec.id))
 }
 
-/// The first family of one of `kinds` (any when none are named) with a type, and its first type.
+/// The first object of one of `kinds` (any when none are named) with a type, and its first type.
 pub(crate) fn object_of(m: &Model, kinds: &[Category]) -> Option<(String, String)> {
     m.objects
         .iter()
@@ -486,7 +486,7 @@ pub fn advance(spec: &Spec, ctx: &Ctx, points: &[P2]) -> Step {
             if points.len() >= MAX_POINTS { path(spec, ctx, points, key, min) } else { Step::More }
         }
         Kind::Object { kinds } => match object_of(ctx.model, kinds) {
-            Some((family, ty)) => run(spec, json!({"object": family, "variant": ty, "at": xy(last), "level": ctx.level}), Chain::No),
+            Some((object, ty)) => run(spec, json!({"object": object, "variant": ty, "at": xy(last), "level": ctx.level}), Chain::No),
             None => Step::Refuse(tf("Load an object before placing it in {}.", &[label(spec)])),
         },
         Kind::Shift | Kind::Turn | Kind::Reflect if ctx.selection.is_empty() => {

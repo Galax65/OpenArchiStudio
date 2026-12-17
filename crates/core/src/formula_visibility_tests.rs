@@ -1,6 +1,6 @@
 //! Formulas as Revit's behave (T9) and a form's visibility driven by a yes/no parameter (T10).
 //!
-//! - A formula that names a parameter the family doesn't have is refused when the family is checked by a command, wherever
+//! - A formula that names a parameter the object doesn't have is refused when the object is checked by a command, wherever
 //!   the formula lives (a parameter's, a form's sizes and `visible`, a symbol's, a connector's, the room calculation point, an
 //!   adaptive definition's), even in a branch of an `if` that is never taken, saying the name and that names are case
 //!   sensitive. A project file that holds one still opens, saying so.
@@ -38,7 +38,7 @@ fn id_of(v: &Value) -> Id {
 /// every name finds it.
 const HIDDEN: &str = "if(1 > 2, Hieght, 100)";
 
-/// A box family `Box`, 1000 x 500 x Height, with `extra` fields over it.
+/// A box object `Box`, 1000 x 500 x Height, with `extra` fields over it.
 fn boxed(extra: Value) -> Value {
     let mut f = json!({
         "name": "Box",
@@ -58,7 +58,7 @@ fn says_not_a_parameter(e: &str, name: &str) {
 }
 
 #[test]
-fn a_formula_naming_a_parameter_the_family_lacks_is_refused_naming_it_and_saying_names_are_case_sensitive() {
+fn a_formula_naming_a_parameter_the_object_lacks_is_refused_naming_it_and_saying_names_are_case_sensitive() {
     let mut s = Session::new();
     let e =
         err(&mut s, "object", boxed(json!({"parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "formula": "width / 2"}]})));
@@ -77,7 +77,7 @@ fn a_formula_naming_a_parameter_the_family_lacks_is_refused_naming_it_and_saying
 }
 
 #[test]
-fn every_place_a_formula_lives_is_read_for_names_the_family_lacks() {
+fn every_place_a_formula_lives_is_read_for_names_the_object_lacks() {
     let profile = json!([[0, 0], [1000, 0], [1000, 500], [0, 500]]);
     let cases: Vec<(&str, Value)> = vec![
         ("form from", json!({"forms": [{"profile": profile, "from": HIDDEN, "to": 500}]})),
@@ -113,7 +113,7 @@ fn every_place_a_formula_lives_is_read_for_names_the_family_lacks() {
     says_not_a_parameter(&e, "Hieght");
 }
 
-/// A project with family `Box` and one component of it, saved as a file whose box's height is `HIDDEN`, as a file from
+/// A project with object `Box` and one component of it, saved as a file whose box's height is `HIDDEN`, as a file from
 /// before this check may hold one; and the file.
 fn old_file(tag: &str) -> std::path::PathBuf {
     let mut s = Session::new();
@@ -128,17 +128,17 @@ fn old_file(tag: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn a_file_holding_such_a_formula_opens_saying_so_and_a_command_changing_that_family_is_refused() {
+fn a_file_holding_such_a_formula_opens_saying_so_and_a_command_changing_that_object_is_refused() {
     let path = old_file("open");
     let mut s = Session::new();
     let r = run(&mut s, "open", json!({"path": path}));
     let _ = std::fs::remove_file(&path);
     let warned = r["warnings"].to_string();
     assert!(warned.contains("Box") && warned.contains("Hieght") && warned.contains("case sensitive"), "{r}");
-    // Reading the family says what is wrong with it.
+    // Reading the object says what is wrong with it.
     let read = run(&mut s, "object", json!({"name": "Box"}));
     assert!(read["errors"].to_string().contains("Hieght"), "{read}");
-    // What doesn't change the family goes ahead: another of it placed, a wall drawn.
+    // What doesn't change the object goes ahead: another of it placed, a wall drawn.
     run(&mut s, "component", json!({"object": "Box", "variant": "A", "at": [3000, 0]}));
     run(&mut s, "wall", json!({"points": [[0, 3000], [4000, 3000]]}));
     // Changing it is refused until the formula is mended; mended, it goes ahead.
@@ -151,14 +151,14 @@ fn a_file_holding_such_a_formula_opens_saying_so_and_a_command_changing_that_fam
 }
 
 #[test]
-fn a_command_that_brings_in_a_family_with_such_a_formula_is_refused() {
-    // From the Favorites: a family kept there with a name it lacks comes in as nothing.
+fn a_command_that_brings_in_an_object_with_such_a_formula_is_refused() {
+    // From the Favorites: an object kept there with a name it lacks comes in as nothing.
     let mut s = Session::new();
     run(&mut s, "object", boxed(json!({})));
-    let mut family = s.model.objects.get("Box").cloned().unwrap_or_default();
-    family.forms[0].to = Expr::Formula(HIDDEN.into());
+    let mut object = s.model.objects.get("Box").cloned().unwrap_or_default();
+    object.forms[0].to = Expr::Formula(HIDDEN.into());
     let mut kept = crate::favorites::Favorites { version: 1, ..Default::default() };
-    kept.objects.insert("Bad Box".into(), crate::favorites::ObjectEntry { family, materials: Default::default() });
+    kept.objects.insert("Bad Box".into(), crate::favorites::ObjectEntry { object, materials: Default::default() });
     let path = std::env::temp_dir().join(format!("openarchistudio-formula-favorites-{}.json", std::process::id()));
     kept.write(&path).unwrap_or_else(|e| panic!("{e}"));
     let e = err(&mut s, "favorite", json!({"action": "load", "kind": "object", "name": "Bad Box", "path": path}));
@@ -200,7 +200,7 @@ fn a_number_in_a_formula_takes_a_unit_in_a_comparison_and_in_a_result() {
     // A unit it doesn't know is named, and a word after a number is still no name.
     let e = crate::object::eval("3 furlongs", get).unwrap_err();
     assert!(e.contains("furlongs") && e.contains("unit"), "{e}");
-    // In a family, through the command: a door swing's angle and a width compared in mm.
+    // In an object, through the command: a door swing's angle and a width compared in mm.
     let mut s = Session::new();
     run(
         &mut s,
@@ -355,7 +355,7 @@ fn a_yes_no_parameter_tied_to_a_forms_visible_shows_or_hides_it_in_each_type_in_
     assert_eq!(ink(&on, top.0, top.1), 0);
     run(&mut on, "modify", json!({"id": on_id, "type": "On"}));
     assert_eq!(triangles(&on, on_id), t_on);
-    // The type's tick changed in the family, the components of it follow.
+    // The type's tick changed in the object, the components of it follow.
     run(&mut off, "object", json!({"name": "Cabinet", "types": {"On": {"Show Top": true}, "Off": {"Show Top": true}}}));
     assert_eq!(triangles(&off, off_id), t_on);
     assert!(ink(&off, top.0, top.1) > 0);

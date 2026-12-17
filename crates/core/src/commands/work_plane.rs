@@ -1,4 +1,4 @@
-//! The work plane commands (T4, T13): `reference_plane`, a reference plane of the project; `edit_work_plane`, a family's
+//! The work plane commands (T4, T13): `reference_plane`, a reference plane of the project; `edit_work_plane`, an object's
 //! form or reference line, or a project's components, put on another plane; and the `host` a component is placed on.
 
 use super::*;
@@ -136,7 +136,7 @@ fn on_face(c: &str, m: &Model, element: Guid, face: FaceRole, given: (bool, P3))
     m.face_uv(element, face, w).ok_or_else(|| bad(c, "`host`: no such face"))
 }
 
-/// The `component` command: a family's type placed on a level, or on a reference plane (`host`).
+/// The `component` command: an object's variant placed on a level, or on a reference plane (`host`).
 pub(super) fn component(s: &mut Session, p: &Value) -> R {
     let c = "component";
     only(
@@ -160,14 +160,14 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
         ],
     )?;
     let m = &s.model;
-    let family = placement_key(c, m, p)?.ok_or_else(|| bad(c, "`object` is required. `inspect` lists the objects"))?;
-    let f = m.objects.get(&family).ok_or_else(|| {
+    let object = placement_key(c, m, p)?.ok_or_else(|| bad(c, "`object` is required. `inspect` lists the objects"))?;
+    let f = m.objects.get(&object).ok_or_else(|| {
         let names: Vec<&str> = m.objects.keys().map(String::as_str).collect();
-        bad(c, format!("object `{family}` doesn't exist (there are: {})", names.join(", ")))
+        bad(c, format!("object `{object}` doesn't exist (there are: {})", names.join(", ")))
     })?;
     let type_name = match string(c, p, "variant")? {
         Some(t) => t,
-        None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("object `{family}` has no variant")))?,
+        None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("object `{object}` has no variant")))?,
     };
     let params = match p.get("values") {
         Some(Value::Object(o)) => o.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -196,7 +196,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
             Component {
                 tilt: None,
                 adaptive,
-                family,
+                object,
                 type_name,
                 level,
                 at: P2(w[0], w[1]),
@@ -220,7 +220,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
             Component {
                 tilt: None,
                 adaptive,
-                family,
+                object,
                 type_name,
                 level,
                 at: P2(w[0], w[1]),
@@ -237,13 +237,13 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
                 Some(Given::Level(l)) => l,
                 _ => level_param(c, m, p, "level")?,
             };
-            // A family placed on its level, given no height, stands at its Default Elevation; a work plane-based one on its plane,
+            // An object placed on its level, given no height, stands at its Default Elevation; a work plane-based one on its plane,
             // and an adaptive one (`Model::placed_by_points`) where its points put it, as Revit places it by its points alone.
             let at = point_req(c, p, "at")?;
             let mut comp = Component {
                 tilt: None,
                 adaptive,
-                family,
+                object,
                 type_name,
                 level,
                 at,
@@ -268,7 +268,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
     Ok(json!({"id": id}))
 }
 
-/// `edit_work_plane`: a family's form or reference line put on another of its planes, or the project's components put on a
+/// `edit_work_plane`: an object's form or reference line put on another of its planes, or the project's components put on a
 /// level or a reference plane.
 pub(super) fn edit_work_plane(s: &mut Session, p: &Value) -> R {
     if p.get("object").is_some_and(|v| !v.is_null()) { object_work_plane(s, p) } else { components_work_plane(s, p) }
@@ -323,7 +323,7 @@ fn components_work_plane(s: &mut Session, p: &Value) -> R {
     Ok(json!({"ids": changed.iter().map(|(id, _)| *id).collect::<Vec<_>>()}))
 }
 
-/// A plane of family `f` by name (a datum's too), as the Work Plane dialog lists it (`"Reference Line 1 : Vertical"`), or
+/// A plane of object `f` by name (a datum's too), as the Work Plane dialog lists it (`"Reference Line 1 : Vertical"`), or
 /// as `PlaneRef` takes it.
 fn object_host(c: &str, f: &crate::object::ObjectDefinition, v: &Value) -> Result<PlaneRef, String> {
     if let Value::String(n) = v {
@@ -339,7 +339,7 @@ fn object_host(c: &str, f: &crate::object::ObjectDefinition, v: &Value) -> Resul
         return Ok(PlaneRef::Plane(plane.guid));
     }
     let mut host: PlaneRef = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("`host`: {e}")))?;
-    // An id, as the family's planes and lines hold them.
+    // An id, as the object's planes and lines hold them.
     let as_id = |g: Guid| g.pending();
     if let Some(id) = as_id(host.guid()) {
         let found = match host {
@@ -418,7 +418,7 @@ fn object_work_plane(s: &mut Session, p: &Value) -> R {
         (Some(i), None) => {
             let mut fm = f.forms[i].clone();
             if !fm.mesh.is_empty() {
-                return Err(bad(c, "the form is a mesh, its triangles in the family's own axes: it has no work plane to change"));
+                return Err(bad(c, "the form is a mesh, its triangles in the object's own axes: it has no work plane to change"));
             }
             let from = f.frame(&fm.host).map_err(|e| bad(c, e))?;
             if keep {
