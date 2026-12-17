@@ -250,7 +250,7 @@ the Windows house, 92 to 95 on the tower.
    the run is the binary to give them.
 2. **A chrome as dense as egui's.** egui here is the whole app (Tools, Inspector, Navigator, view bar, status bar); Rune's window now has
    a top bar, a palette or a ribbon, Properties, a browser and a status bar (about 150 elements). It costs the CPU renderer nothing, but
-   the Family Editor's panels and the dialogs are not in it.
+   the Object Editor's panels and the dialogs are not in it.
 3. **A real card, macOS and the rest.** The hundred-storey tower is off this list: 1,200,101 elements (run 46696338894 on the pin of
    2026-12-01, settle 300 s, two rounds that agree). Linux: Rune's default path costs 15.6 ms a move and 3.4 to 3.5 GB, and so does its CPU
    path; egui costs 35 ms and 5.3 to 5.5 GB (with PR 628's join, 17 ms and 5.4 to 5.6 GB). Windows (WARP): Rune's default path costs 26 ms and
@@ -423,7 +423,7 @@ against Rune's `Runtime`, scenario by scenario, as each area arrives):
 | the 3D view (`orbit.rs`, `gpu.rs`, `triad.rs`, `fly.rs`, `spacemouse.rs`, `section_box.rs`, `camera.rs`) | 8,900 | `ui/view3d/`: first the core's software picture as `rune::Pixels` (no GPU needed, as today's fallback), then a mesh pass through Rune's `Compositor` |
 | sections, sheets, underlays, view range, schedules on screen, title blocks | 4,200 | `canvas/` and `ui/tables/`; the two workers move to the core |
 | export, print sets, the Publisher | 2,900 | `ui/dialogs/` over the core's export registry |
-| the Family Editor and adaptive families | 23,600 | last: the biggest single area, drawn on the same canvas |
+| the Object Editor and adaptive families | 23,600 | last: the biggest single area, drawn on the same canvas |
 | the Assistant, Co-Work, the updater banner | 2,400 | `ui/panels/`; the three network crates stay as they are, and this crate depends on them (ruled 2026-11-30) |
 | PyAddins, Plugins, the Markdown subset of a report, Run Script | 3,700 | `ui/dialogs/`; `markdown.rs` is pure and moves to the core |
 
@@ -454,7 +454,7 @@ copy keeps merging until then):
 | 3 | the plan canvas: selection (box, Tab, filters), grips, snapping and its guides, temporary dimensions, the Draw and Modify tools by family, the context menu, sections and elevations, zoom regions | the tests of `tests/guides.rs` and the tool tests replayed on Rune |
 | 4 | the dialogs and managers, most used first: Type Properties, Settings, Materials, Parameters, Visibility/Graphics, Phasing | each from a form schema |
 | 5 | the 3D view, sheets and schedules on screen, export and print | the sample house exports and prints from Rune |
-| 6 | the Family Editor, the MEP and structure tabs, Co-Work, the Assistant, PyAddins, Plugins, Building Codes | parity: the registry test passes with no entry missing |
+| 6 | the Object Editor, the MEP and structure tabs, Co-Work, the Assistant, PyAddins, Plugins, Building Codes | parity: the registry test passes with no entry missing |
 
 **Stage 3 so far.** Slice 1, selection, is built (`select.rs`, `App::sweep`, `release`, `step`, `escape`, the box layer in
 `ui/plan.rs`): a click replaces the selection, Ctrl adds and Shift takes away (read as `tx.mods()`); a drag with nothing in hand draws a

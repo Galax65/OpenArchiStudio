@@ -9,9 +9,9 @@
 //! selection's colour, depth tested as the work plane is (`view3d::PlaneMark`).
 use super::select_box::Picked;
 use super::*;
-use openarchistudio_core::family::views::Part;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::{Element, Id, View3D};
+use openarchistudio_core::object::views::Part;
 use openarchistudio_core::render::Rgb;
 use openarchistudio_core::view3d::{Camera, PlaneMark};
 
@@ -28,13 +28,13 @@ const VOID: &str = "(selected void)";
 
 /// The family's {3D} staged: the scratch model its scene is made of, each part of the family placed in it as a family of its
 /// own, and which part each element is; built again only when what it shows changes (`key`).
-pub(crate) struct FamilyScene {
+pub(crate) struct ObjectScene {
     pub(crate) model: Arc<Model>,
     pub(crate) part: BTreeMap<Id, Part>,
     pub(crate) key: u64,
 }
 
-impl FamilyScene {
+impl ObjectScene {
     /// The tints of what is `lit`: each part's elements in its colour.
     pub(crate) fn tints(&self, lit: &[(Lit, Rgb)]) -> Vec<(Id, Rgb)> {
         let mut out = Vec::new();
@@ -47,7 +47,7 @@ impl FamilyScene {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// What is selected, as {3D} shows it: forms, nested instances, reference planes and reference lines, one or several
     /// (FE-1).
     pub(crate) fn selected_3d(&self) -> Vec<Lit> {
@@ -113,7 +113,7 @@ impl FamilyEditor {
     pub(crate) fn stage_3d(&mut self, base: &Model) {
         let placed_only = self.document.preview_visibility;
         let void = self.selected_form().filter(|i| self.forms.get(*i).is_some_and(|f| f.void));
-        let result = self.family().and_then(|f| {
+        let result = self.object_definition().and_then(|f| {
             let key = {
                 let mut h = DefaultHasher::new();
                 (
@@ -148,9 +148,9 @@ impl FamilyEditor {
     /// what Temporary Hide/Isolate hides left out. The family is placed once with its solids hidden (a door's or a window's
     /// opening still cuts its wall), and each solid form and nested instance beside it as a family of its own, where the family
     /// is (a door's or a window's at its opening's frame, a generic family with its wall's thickness, as the views' ghosts are).
-    fn staged_3d(&self, base: &Model, f: &Family, void: Option<usize>, key: u64) -> Result<FamilyScene, String> {
+    fn staged_3d(&self, base: &Model, f: &ObjectDefinition, void: Option<usize>, key: u64) -> Result<ObjectScene, String> {
         let values = self.values();
-        let by_view = openarchistudio_core::family::views::hidden_in(f, &values, None, self.views.detail, 0.0);
+        let by_view = openarchistudio_core::object::views::hidden_in(f, &values, None, self.views.detail, 0.0);
         let shown = if self.document.preview_visibility { f.clone() } else { ghosted(f, &values, &by_view).unwrap_or_else(|| f.clone()) };
         let shown = temp_hide::without(&shown, |i| self.temp_hidden_form(i)).unwrap_or(shown);
         let off = || Some(Expr::Number(0.0));
@@ -166,7 +166,7 @@ impl FamilyEditor {
         s.model = Arc::new(self.scratch(base, &host)?);
         let name = self.name.trim();
         let type_name = self.types.get(self.picked).map(|(n, _)| n.clone()).unwrap_or_default();
-        let mut place = json!({"type": type_name, "at": [0, 0], "params": self.preview_params});
+        let mut place = json!({"variant": type_name, "at": [0, 0], "values": self.preview_params});
         let hosted = shown.category.hosted();
         if hosted {
             let frame = s.model.elements.values().find_map(|e| match e {
@@ -174,7 +174,7 @@ impl FamilyEditor {
                 _ => None,
             });
             if let Some((p, _, z)) = frame {
-                (place["at"], place["offset"], place["params"]) = (json!([p.0, p.1]), json!(z), json!({}));
+                (place["at"], place["offset"], place["values"]) = (json!([p.0, p.1]), json!(z), json!({}));
             }
         }
         super::at_origin(&shown, &mut place);
@@ -192,9 +192,9 @@ impl FamilyEditor {
                 generic(&mut g, &values);
             }
             let own = format!("{name} (part {})", k + 1);
-            s.model_mut().families.insert(own.clone(), g);
+            s.model_mut().objects.insert(own.clone(), g);
             let mut at = place.clone();
-            at["family"] = json!(own);
+            at["object"] = json!(own);
             let made = s.execute("component", &at)?;
             if let Some(id) = made["id"].as_u64() {
                 part.insert(id, p);
@@ -245,14 +245,14 @@ impl FamilyEditor {
             background: Default::default(),
             scope_box: None,
         }));
-        Ok(FamilyScene { model: Arc::clone(&s.model), part, key })
+        Ok(ObjectScene { model: Arc::clone(&s.model), part, key })
     }
 
     /// What {3D} lays over its picture through `cam`: Work Plane > Show's plane, and the reference plane or line selected.
     pub(crate) fn marks_3d(&self, cam: &Camera) -> Vec<PlaneMark> {
-        let Ok(f) = self.family() else { return Vec::new() };
+        let Ok(f) = self.object_definition() else { return Vec::new() };
         let values = self.values();
-        let extents = openarchistudio_core::family::views::extents(&f, &values);
+        let extents = openarchistudio_core::object::views::extents(&f, &values);
         let mut marks: Vec<PlaneMark> =
             self.shown_work_plane_3d().and_then(|shown| super::views::work_plane_mark(&shown, extents)).into_iter().collect();
         // Where a Modify tool in hand would put the forms it takes.
@@ -272,7 +272,7 @@ impl FamilyEditor {
 
 /// Family `f` with only part `p` of it seen: a form alone with the voids that cut it (a void, made a see-through solid), a
 /// nested instance alone.
-fn alone(f: &Family, p: Part) -> Family {
+fn alone(f: &ObjectDefinition, p: Part) -> ObjectDefinition {
     let off = || Some(Expr::Number(0.0));
     let mut g = f.clone();
     for (k, form) in g.forms.iter_mut().enumerate() {
@@ -297,13 +297,13 @@ fn alone(f: &Family, p: Part) -> Family {
 
 /// A door's or a window's part made a generic family, its wall's thickness a parameter, so it stands as a component at the
 /// opening's frame beside the opening rather than a second opening in the wall.
-fn generic(g: &mut Family, values: &BTreeMap<String, openarchistudio_core::family::Val>) {
-    let wall = match values.get(openarchistudio_core::family::WALL) {
-        Some(openarchistudio_core::family::Val::Number(t)) => *t,
-        _ => openarchistudio_core::family::DEFAULT_WALL,
+fn generic(g: &mut ObjectDefinition, values: &BTreeMap<String, openarchistudio_core::object::Val>) {
+    let wall = match values.get(openarchistudio_core::object::WALL) {
+        Some(openarchistudio_core::object::Val::Number(t)) => *t,
+        _ => openarchistudio_core::object::DEFAULT_WALL,
     };
-    if !g.parameters.iter().any(|p| p.name == openarchistudio_core::family::WALL)
-        && let Ok(p) = serde_json::from_value(json!({"name": openarchistudio_core::family::WALL, "value": wall}))
+    if !g.parameters.iter().any(|p| p.name == openarchistudio_core::object::WALL)
+        && let Ok(p) = serde_json::from_value(json!({"name": openarchistudio_core::object::WALL, "value": wall}))
     {
         g.parameters.push(p);
     }
@@ -314,7 +314,7 @@ fn generic(g: &mut Family, values: &BTreeMap<String, openarchistudio_core::famil
 /// The reference plane or line `lit` names as a mark over {3D}'s picture, seen through `cam`, in colour `c`: the plane as much
 /// of it as the family takes up (`extents`) and a margin round, as Work Plane > Show lays one; the line a strip a few pixels
 /// wide, turned to the eye. `f` is the family as flexed, with its planes and lines where the type puts them.
-fn datum_mark(cam: &Camera, f: &Family, lit: Lit, c: Color32, extents: ([f64; 3], [f64; 3])) -> Option<PlaneMark> {
+fn datum_mark(cam: &Camera, f: &ObjectDefinition, lit: Lit, c: Color32, extents: ([f64; 3], [f64; 3])) -> Option<PlaneMark> {
     match lit {
         Lit::Plane(g) => {
             let frame = f.frame(&PlaneRef::Plane(g)).ok()?;
@@ -372,7 +372,7 @@ impl BimApp {
     /// Selection Box, as the project's: {3D} cut to a box round the forms and nested instances selected, a little
     /// bigger, and opened. With nothing selected, a box it keeps is taken away; with none, a note says what to select. The
     /// box is the view's for the session, as its other graphics are (`view_graphics.rs`): not saved, no step of the history.
-    pub(crate) fn family_selection_box(&mut self) {
+    pub(crate) fn object_selection_box(&mut self) {
         let base = Arc::clone(&self.session.model);
         let Some(doc) = self.active_doc() else { return };
         let Some(ed) = self.active_family_mut() else { return };
@@ -412,6 +412,6 @@ impl BimApp {
         let side = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
         let grow = (side * BOX_GROWS.0).max(BOX_GROWS.1);
         ed.views.kept.section_box = Some((lo.map(|v| v - grow), hi.map(|v| v + grow)));
-        self.open_sheet(crate::Sheet::Family(doc, None));
+        self.open_sheet(crate::Sheet::Object(doc, None));
     }
 }

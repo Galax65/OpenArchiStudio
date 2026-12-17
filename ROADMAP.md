@@ -88,7 +88,7 @@ The goal is the editing tools a working architect reaches for every hour.
 | Arrays, linear and radial, optionally kept as a group | M |
 | ~~Groups (model groups) with group types, edit group, and exclude a member~~: done (`create_group`, `model_group`, `detail_group`, `edit_group`, `exclude_member`, group types, [groups](docs/areas/groups.md)) | L |
 | ~~Pin and unpin~~: done (`pin` and `unpin`, PN and UP, keep elements where they are, and the commands that place, draw or delete them refuse them, `modify`'s placing fields included); ~~a selection filter~~ (`selection.rs`) and ~~match type properties~~ (`match_properties`, MA): done | S |
-| ~~Locked and equal dimension constraints~~: done (`constraints.rs`: padlocks and EQ on aligned and linear dimensions, kept after every command); ~~dimensions bound to parameters (labels)~~: done in the Family Editor | M |
+| ~~Locked and equal dimension constraints~~: done (`constraints.rs`: padlocks and EQ on aligned and linear dimensions, kept after every command); ~~dimensions bound to parameters (labels)~~: done in the Object Editor | M |
 | ~~Copy to the clipboard, and paste aligned to the same place, to selected levels or to the current view~~: done (`copy_to_clipboard`, `cut_to_clipboard`, `paste`, [copy and paste](docs/areas/copy-paste.md)) | M |
 | Join and cut geometry (wall to floor, column to wall cleanups in plan and section); Disallow and Allow Join of walls and runs are done | M |
 | Wall openings (rectangular cuts) and ~~wall profile editing (an elevation sketch)~~: Edit Profile done (an outline with holes, still holding its doors and windows, and slanted walls); left: the Wall Opening tool | M |
@@ -122,8 +122,8 @@ The goal is a printable, coordinated drawing set.
 | Annotation types: tag styles (text types and dimension types are done); room tags with fields and tag families that look like Revit's (`tag` names any element with a field of its schedule, drawn as plain text, a door's in a box and a window's in a hexagon) | M |
 | Area plans, area schemes (gross, rentable) and colour-fill legends by parameter | L |
 | Plan regions (a local view range) and depth cueing in elevations | M |
-| Revisions and a revision schedule on title blocks, after the title block families ([plan](docs/titleblock-families-plan.md)): Revit's Sheet Issues/Revisions (each revision's sequence, date, description, issued to and by, numbering by sheet or project, shown or hidden), revisions on sheets (a sheet's own and those of the clouds on it and its views), the Current Revision a title block's label reads, and a revision schedule nested in a title block family, listing the sheet's revisions as rows that grow upwards. Revision clouds are done, as a detail line drawn as scallops, with its revision as a label that `elements` lists; nothing else reads it yet | M |
-| Title blocks are families: a title block family placed on a sheet, its paper its type's, its labels the sheet's, the project's and the project parameters for Sheets and Title Blocks ([plan](docs/titleblock-families-plan.md), stages 1 and 2); left: pictures, nested annotations and CAD in them (stages 4 to 6), labels that wrap or shrink a long value to their width (the old built-in title box fitted the project name, sheet name and number to their cells; a label doesn't yet), and view titles under viewports as types | M |
+| Revisions and a revision schedule on title blocks, after the title block families ([plan](docs/titleblock-objects-plan.md)): Revit's Sheet Issues/Revisions (each revision's sequence, date, description, issued to and by, numbering by sheet or project, shown or hidden), revisions on sheets (a sheet's own and those of the clouds on it and its views), the Current Revision a title block's label reads, and a revision schedule nested in a title block family, listing the sheet's revisions as rows that grow upwards. Revision clouds are done, as a detail line drawn as scallops, with its revision as a label that `elements` lists; nothing else reads it yet | M |
+| Title blocks are families: a title block family placed on a sheet, its paper its type's, its labels the sheet's, the project's and the project parameters for Sheets and Title Blocks ([plan](docs/titleblock-objects-plan.md), stages 1 and 2); left: pictures, nested annotations and CAD in them (stages 4 to 6), labels that wrap or shrink a long value to their width (the old built-in title box fitted the project name, sheet name and number to their cells; a label doesn't yet), and view titles under viewports as types | M |
 | Viewports as windows onto their views (activate one to work through it, crop it, viewport types), and Object Styles' annotation categories, subcategories, colours and patterns. Paper space, Line Weights and Object Styles (each model category's pens, cut and seen) are in: every view has a scale (named in feet and inches as architects and engineers do), lines are pens 1 to 16 whose widths the project's Line Weights give by scale, and 0 a hairline at any scale | M |
 | ~~Print dialog: sheets to PDF or a printer, sizes, ranges, colour or monochrome~~: done in File > Export… (Ctrl+P), with print sets and the Publisher ([export](docs/areas/export.md)) | S |
 | The rest of Revit's view control bar: Show/Hide Crop Region and Crop View buttons, Sun Path and Shadows, Temporary View Properties, a visual style for plans and sections (scale, detail level, visual style, Temporary Hide/Isolate and Reveal Hidden Elements are done, and view templates control the first three; ~~a detail level for the 3D view~~ is done; Crop View is on the View tab) | M |
@@ -134,8 +134,8 @@ an area plan and the revision history) prints from OpenArchiStudio alone.
 
 ### 0.8: Families and content, the rest
 
-The Family Editor is done: a family document for every family with its own views, reference planes and lines, sketch mode,
-the constraint solver, nested families and visibility settings (see [docs/areas/families.md](docs/areas/families.md)). What is
+The Object Editor is done: a family document for every family with its own views, reference planes and lines, sketch mode,
+the constraint solver, nested families and visibility settings (see [docs/areas/objects.md](docs/areas/objects.md)). What is
 left is mostly content.
 
 | Item | Size |
@@ -153,8 +153,8 @@ left is mostly content.
 | Material roughness for the 3D view (textures are done; materials' surface and cut patterns as the project's fill patterns: done) | M |
 
 **Exit criteria**: a user draws a parametric window in the family editor, places it, flexes its types, and it schedules
-and exports to IFC correctly. Met: `crates/ui-egui/src/tests/family_exit.rs` does it through the desktop UI, and
-`ci/family-window.txt` does it in CI's IFC job.
+and exports to IFC correctly. Met: `crates/ui-egui/src/tests/object_exit.rs` does it through the desktop UI, and
+`ci/object-window.txt` does it in CI's IFC job.
 
 ### 0.9: Interoperability
 

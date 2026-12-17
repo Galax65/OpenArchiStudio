@@ -324,7 +324,7 @@ fn a_family_document_keeps_its_own_title_and_never_the_projects_file() {
     let mut h = own(BOX);
     h.state_mut().session.path = Some(dir.path().join("Sample House.arch"));
     h.state_mut().edit_family("Table");
-    let family = h.state().family_title().expect("the family document has the window");
+    let family = h.state().object_title().expect("the family document has the window");
     assert!(!family.contains("Sample House"), "the project's file is no part of a family's title");
     assert!(asked(&mut h).contains(&ViewportCommand::Title(format!("{family} · OpenArchiStudio"))));
 }

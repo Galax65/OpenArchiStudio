@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::editor::select_box::Picked;
-use openarchistudio_core::family::views::Which;
+use openarchistudio_core::object::views::Which;
 
 /// Four detail lines making a rectangle, separate elements as the Line tool makes them.
 fn detailed() -> Harness<'static, BimApp> {
@@ -236,11 +236,11 @@ fn a_tab_the_input_hook_took_still_chains_in_a_section() {
     assert!(!h.state().canvas.chain_members().is_empty(), "the section took the hooked Tab");
 }
 
-const TRIANGLE: &str = r#"family {"name": "Triangle", "category": "generic", "types": {"T": {}}, "ref_lines": [{"guid": "f2000000-0000-4000-8000-000000000001", "start": [-1000, -1000, 0], "end": [1000, -1000, 0]}, {"guid": "f2000000-0000-4000-8000-000000000002", "start": [1000, -1000, 0], "end": [0, 1000, 0]}, {"guid": "f2000000-0000-4000-8000-000000000003", "start": [0, 1000, 0], "end": [-1000, -1000, 0]}]}"#;
+const TRIANGLE: &str = r#"object {"name": "Triangle", "category": "generic", "types": {"T": {}}, "ref_lines": [{"guid": "f2000000-0000-4000-8000-000000000001", "start": [-1000, -1000, 0], "end": [1000, -1000, 0]}, {"guid": "f2000000-0000-4000-8000-000000000002", "start": [1000, -1000, 0], "end": [0, 1000, 0]}, {"guid": "f2000000-0000-4000-8000-000000000003", "start": [0, 1000, 0], "end": [-1000, -1000, 0]}]}"#;
 
 #[test]
 fn tab_in_a_family_selects_reference_lines_as_one_set() {
-    use super::family_views::{editor, open, view};
+    use super::object_views::{editor, open, view};
     let (mut h, _) = open(TRIANGLE, "Triangle");
     view(&mut h, Some(Which::Plan));
     let at = editor(&h).views.screen_of([0.0, -1000.0, 0.0]).expect("the plan");

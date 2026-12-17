@@ -21,12 +21,12 @@ pub(crate) enum Found {
     /// A tool or command, by its stable action id.
     Action(crate::shortcuts::ActionId),
     /// A family document's own command, by its English name.
-    FamilyAction(&'static str),
+    ObjectAction(&'static str),
     View(Sheet),
     /// A 3D view: the default `{3D}` when none.
     View3D(Option<Id>),
     /// A view of the active family document: none, its {3D}.
-    FamilyView(Option<openarchistudio_core::family::views::Which>),
+    ObjectView(Option<openarchistudio_core::object::views::Which>),
     /// A function a plugin registered, by its command id (`plugin:<plugin>:<function>`), run as its ribbon button runs it.
     Plugin(String),
 }
@@ -65,7 +65,7 @@ impl BimApp {
     /// What Find lists for `query`: the tools and commands, then the views, `MOST` at most; each with the bindings it has.
     pub(crate) fn find_matches(&self, query: &str) -> Vec<(String, Option<String>, Found)> {
         if self.active_family().is_some() {
-            return self.family_find_matches(query);
+            return self.object_find_matches(query);
         }
         let actions = crate::shortcuts::registry().actions().iter().filter(|a| a.kind.bindable()).map(|a| {
             let label = t(a.label).to_string();
@@ -112,13 +112,13 @@ impl BimApp {
     }
 
     /// What Find lists on a family tab: the family document's commands, then its views.
-    fn family_find_matches(&self, query: &str) -> Vec<(String, Option<String>, Found)> {
-        use openarchistudio_core::family::views::{Side, Which};
-        let actions = self.family_find_actions().into_iter().map(|a| (t(a).to_string(), None, Found::FamilyAction(a)));
+    fn object_find_matches(&self, query: &str) -> Vec<(String, Option<String>, Found)> {
+        use openarchistudio_core::object::views::{Side, Which};
+        let actions = self.object_find_actions().into_iter().map(|a| (t(a).to_string(), None, Found::ObjectAction(a)));
         let views = [None, Some(Which::Plan), Some(Which::Ceiling)]
             .into_iter()
             .chain(Side::ALL.iter().map(|s| Some(Which::Elevation(*s))))
-            .map(|w| (crate::editor::views::view_title(w), None, Found::FamilyView(w)));
+            .map(|w| (crate::editor::views::view_title(w), None, Found::ObjectView(w)));
         actions.chain(views).filter(|(label, ..)| matches(label, query)).take(MOST).collect()
     }
 
@@ -179,16 +179,16 @@ impl BimApp {
             // On a family tab, the family document's own (Find lists nothing else there).
             Some(Found::Action(a)) if self.active_family().is_some() => {
                 if let Some(def) = crate::shortcuts::registry().get(&a) {
-                    self.family_find_action(def.label);
+                    self.object_find_action(def.label);
                 }
             }
-            Some(Found::FamilyAction(a)) => {
-                self.family_find_action(a);
+            Some(Found::ObjectAction(a)) => {
+                self.object_find_action(a);
             }
             Some(Found::Action(a)) => {
                 self.execute_action(ctx, &a);
             }
-            Some(Found::FamilyView(which)) => {
+            Some(Found::ObjectView(which)) => {
                 if let Some(ed) = self.active_family_mut() {
                     ed.views.show(which);
                 }

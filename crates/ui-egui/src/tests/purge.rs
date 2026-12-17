@@ -5,9 +5,11 @@ use egui_kittest::kittest::NodeT;
 
 const FIND: &str = "Search the Project Browser";
 
-/// The first entry named `label` in the Project Browser: a button left of the views' tabs (Properties names types in labels).
+/// The first entry named `label` in the Project Browser: a button inside the navigator (Properties names types in labels).
 fn in_browser<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<'a> {
-    let entries = h.get_all_by_label(label).filter(|n| n.rect().center().x < 290.0 && n.accesskit_node().role() == Role::Button);
+    let entries = h
+        .get_all_by_label(label)
+        .filter(|n| h.state().browser_rect.x_range().contains(n.rect().center().x) && n.accesskit_node().role() == Role::Button);
     entries.min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap()
 }
 
@@ -16,7 +18,11 @@ fn in_browser<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<
 fn wall_type<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<'a> {
     let walls = in_browser(h, "Walls").rect().center().y;
     let entries = h.get_all_by_label(label);
-    let under = entries.filter(|n| n.rect().center().x < 290.0 && n.accesskit_node().role() == Role::Button && n.rect().center().y > walls);
+    let under = entries.filter(|n| {
+        h.state().browser_rect.x_range().contains(n.rect().center().x)
+            && n.accesskit_node().role() == Role::Button
+            && n.rect().center().y > walls
+    });
     under.min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap()
 }
 
@@ -39,12 +45,11 @@ fn purge_button<'a>(h: &'a Harness<BimApp>) -> Option<egui_kittest::Node<'a>> {
 #[test]
 fn purge_unused_lists_what_the_checked_kinds_would_take_out_and_takes_it_out_in_one_step() {
     let mut h = with_spare_types();
-    press(&mut h, "Manage");
-    press(&mut h, "Purge Unused");
+    shortcut(&mut h, "PU");
     let listed = |h: &Harness<BimApp>| h.state().purge_dialog.as_ref().map_or(0, |d| d.listed.len());
     let (types, steps) = (h.state().session.model.types.wall.len(), h.state().session.history().len());
     assert!(listed(&h) > 0 && h.state().purge_dialog.as_ref().is_some_and(|d| d.kinds[..2] == [true, true]));
-    // Unchecking Types and Families takes everything off the list; a kind of its own puts some back.
+    // Unchecking Types and Objects takes everything off the list; a kind of its own puts some back.
     pick(&mut h, Role::CheckBox, "Types");
     pick(&mut h, Role::CheckBox, "Objects");
     assert_eq!(listed(&h), 0);
@@ -77,9 +82,9 @@ fn pu_opens_purge_unused_and_cancel_leaves_the_project_as_it_was() {
 }
 
 #[test]
-fn the_browsers_families_list_the_systems_types_and_a_right_click_deletes_an_unused_one() {
+fn the_object_library_lists_the_systems_types_and_a_right_click_deletes_an_unused_one() {
     let mut h = with_spare_types();
-    press(&mut h, "List Families");
+    press(&mut h, "List Object Library");
     type_into(&mut h, FIND, "generic - 200");
     // A type in use is refused, saying so. The browser shows only part of its tree, so scroll to the entry first.
     wall_type(&h, "Generic - 200mm").scroll_to_me();
@@ -98,13 +103,13 @@ fn the_browsers_families_list_the_systems_types_and_a_right_click_deletes_an_unu
 }
 
 #[test]
-fn the_browsers_families_list_grids_and_a_right_click_deletes_an_unused_axis_type() {
+fn the_object_library_lists_grids_and_a_right_click_deletes_an_unused_axis_type() {
     let mut h = app(&format!(
         "{BOX}\ngrid {{\"start\": [1000, 1000], \"end\": [7000, 1000], \"name\": \"1\"}}\n\
          grid_type {{\"name\": \"Spare Axis\", \"like\": \"Grid - ISO 128\"}}"
     ));
-    press(&mut h, "List Families");
-    assert!(h.query_by_label("Grids").is_some(), "grid types are in Families");
+    press(&mut h, "List Object Library");
+    assert!(h.query_by_label("Grids").is_some(), "grid types are in the Object Library");
     // The type the grid is of is refused, saying so.
     type_into(&mut h, FIND, "grid - iso 128");
     in_browser(&h, "Grid - ISO 128").click_secondary();
@@ -133,8 +138,7 @@ fn what_is_unchecked_in_purge_unused_stays_in_the_project() {
     // Issue #539: the starter library went with what the project made; each entry listed is checked, and what is
     // unchecked is kept.
     let mut h = with_spare_types();
-    press(&mut h, "Manage");
-    press(&mut h, "Purge Unused");
+    shortcut(&mut h, "PU");
     let n = h.state().purge_dialog.as_ref().map_or(0, |d| d.listed.len());
     assert!(n > 1);
     let count = |h: &Harness<BimApp>| purge_button(h).and_then(|b| b.accesskit_node().label());

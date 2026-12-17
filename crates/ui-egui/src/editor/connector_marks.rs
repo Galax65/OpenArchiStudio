@@ -7,9 +7,9 @@
 //! nothing else, and the {3D} preview or the project's 3D view can draw them alike.
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
-use openarchistudio_core::family::ConnectorKind;
+use openarchistudio_core::object::ConnectorKind;
 
-use super::FamilyEditor;
+use super::ObjectEditor;
 
 /// A connector where the type previewed puts it: its place in the list, its kind, where it is and which way it faces, in the
 /// family's axes.
@@ -34,14 +34,14 @@ const INK: Color32 = Color32::from_rgb(196, 98, 16);
 /// A point of the family's axes to where it shows on screen; none, behind the eye.
 pub(crate) type Project<'a> = &'a dyn Fn([f64; 3]) -> Option<Pos2>;
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The connectors that have a place, where the type previewed (and its instance values) puts them; none in an adaptive
     /// family's views, or while the family doesn't work out.
     pub(crate) fn connector_marks(&self) -> Vec<Mark> {
         if self.adaptive.is_some() || self.connectors.is_empty() {
             return Vec::new();
         }
-        let (Ok(f), Some((ty, _))) = (self.family(), self.types.get(self.picked)) else { return Vec::new() };
+        let (Ok(f), Some((ty, _))) = (self.object_definition(), self.types.get(self.picked)) else { return Vec::new() };
         let Ok(values) = f.connector_values(ty, &self.preview_params) else { return Vec::new() };
         values
             .into_iter()

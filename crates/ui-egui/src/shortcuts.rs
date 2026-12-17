@@ -465,7 +465,7 @@ const DIALOG_COMMANDS: &[&str] = &[
     "material",
     "favorite",
     "parameter",
-    "family",
+    "object",
     "line_style",
     "line_pattern",
     "fill_pattern",
@@ -838,7 +838,7 @@ fn command_category(id: &str, menu: Option<&str>) -> Category {
         "material"
         | "favorite"
         | "parameter"
-        | "family"
+        | "object"
         | "line_pattern"
         | "line_style"
         | "fill_pattern"
@@ -4274,7 +4274,7 @@ mod tests {
         let mut hostile = config.to_json();
         let presets = hostile["presets"].as_array_mut().unwrap();
         presets.push(json!({"name": "work", "bindings": []}));
-        presets.push(json!({"name": "Revit-like", "bindings": []}));
+        presets.push(json!({"name": Profile::CHOICES[0].name(), "bindings": []}));
         presets.push(json!({"name": "", "bindings": []}));
         let read = Config::from_json(&hostile, &base);
         assert_eq!(read.presets.len(), 1, "a duplicate, a built-in's name and an empty name are left out");
@@ -4290,7 +4290,9 @@ mod tests {
         assert_eq!(PresetChoice::from_key("builtin:archicad"), Some(PresetChoice::BuiltIn(Profile::Archicad)));
         assert_eq!(PresetChoice::from_key("Work"), Some(PresetChoice::User("Work".into())));
         assert_eq!(PresetChoice::from_key("builtin:custom"), None);
-        assert!(builtin_named("revit-like").is_some());
+        for profile in Profile::CHOICES {
+            assert_eq!(builtin_named(&profile.name().to_ascii_lowercase()), Some(profile));
+        }
         assert!(builtin_named("Work").is_none());
     }
 

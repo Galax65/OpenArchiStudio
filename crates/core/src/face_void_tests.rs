@@ -28,7 +28,7 @@ const LEVEL: Id = 100000;
 fn drain(s: &mut Session) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Drain", "category": "generic", "types": {"A": {}},
         "options": {"work_plane_based": true, "always_vertical": false},
         "parameters": [{"name": "Void Depth", "instance": true, "value": 400}],
@@ -43,7 +43,7 @@ fn drain(s: &mut Session) {
 fn grate(s: &mut Session) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Grate", "category": "generic", "types": {"A": {}},
                "options": {"work_plane_based": true, "always_vertical": false},
                "forms": [{"profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 20}]}),
@@ -51,7 +51,7 @@ fn grate(s: &mut Session) {
 }
 
 fn put(s: &mut Session, family: &str, host: Id, face: &str, at: Value) -> Id {
-    id_of(&run(s, "component", json!({"family": family, "at": at, "host": {"face": {"element": host, "face": face}}})))
+    id_of(&run(s, "component", json!({"object": family, "at": at, "host": {"face": {"element": host, "face": face}}})))
 }
 
 /// A floor 6000 by 4000 of the starter 200 mm type, its top at the level (0).
@@ -348,7 +348,7 @@ fn recess(s: &mut Session, name: &str, cuts: &str, first: bool) {
     let forms = if first { json!([void, solid]) } else { json!([solid, void]) };
     run(
         s,
-        "family",
+        "object",
         json!({"name": name, "category": "generic", "types": {"A": {}},
                "options": {"work_plane_based": true, "always_vertical": false}, "forms": forms}),
     );
@@ -366,7 +366,7 @@ fn a_both_void_listed_after_a_solid_it_overlaps_cuts_the_face_it_stands_on() {
             .enumerate()
     {
         recess(&mut s, name, cuts, first);
-        let f = s.model.families[name].clone();
+        let f = s.model.objects[name].clone();
         let voids = f.face_voids(&f.values("A", &Default::default()).unwrap()).unwrap();
         assert_eq!(voids.len(), want, "{name}: the family's face voids");
         let c = put(&mut s, name, floor, "top", json!([1000 + 1200 * k, 2000]));

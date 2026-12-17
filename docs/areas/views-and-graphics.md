@@ -4,7 +4,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
 
 A view's scale, detail level and visual style are in its `Graphics` (`scale`, `detail`, `style`; the `scale`, `detail` and `visual_style`
 commands, which the view control bar's menus, Properties' View Scale, Scale Value 1:, Detail Level and Visual Style, and WF, HL and SD run). A
-3D view has a detail level too (F8), which only a family's forms' Visibility Settings read; its bar's Detail Level menu and its Properties' row run `detail` on it ([families](families.md), *Visibility Settings*). A
+3D view has a detail level too (F8), which only a family's forms' Visibility Settings read; its bar's Detail Level menu and its Properties' row run `detail` on it ([families](objects.md), *Visibility Settings*). A
 view template controls them as groups of their own (`Group::Scale`, `Detail`, `Style`, in `Graphics::resolved`, `check_followed` and the three
 commands, which refuse what a template controls); `render::scale_of`, `detail_of` and `Look::with` read the value in force, never the view's own, and
 the bar and Properties show it greyed out, the template named on hover (`controlled_note`). A scale is the n of 1 : n (`graphics::SCALES`);
@@ -121,7 +121,7 @@ make it the project's at once (`set`). The file is that standard's JSON, not the
 
 Doors > Opening and Windows > Opening (`dooropening`, `windowopening`, rows of `graphics::SUBCATEGORIES`) are what Revit draws a
 door's swing and a window's opening lines in: a family symbol names its subcategory (`subcategory: "Opening"`, the English name,
-checked against its category's by `Family::check`), and a door of the project's own type draws its swing there too. The starter
+checked against its category's by `ObjectDefinition::check`), and a door of the project's own type draws its swing there too. The starter
 doors' and windows' symbols all name it. `Family::marks_tagged` and `Model::opening_marks` give each mark its subcategory's key,
 and the plan leaves out a mark whose subcategory the view hides (`Graphics::hides`, so the category hidden hides it too). A
 `Drawing` keeps the subcategory each primitive is drawn in (`subs`, beside `owners`): `by_category` gives it the subcategory's
@@ -136,7 +136,7 @@ band and fills and outlines the members its cut plane crosses (coarse draws the 
 Walls > Structure, Substrate, Thermal, Membrane and Finish (`wallstructure`, `wallsubstrate`, `wallthermal`, `wallmembrane`,
 `wallfinish`; `graphics::WALL_LAYERS`) are a compound wall's layers of each function: hidden, a view draws the wall as its other
 layers, so a framing plan can show a wall's members without its finishes. The 3D view and a section's projection leave out each
-layer's solid, which carries its function in its visibility bits (`family::visibility::with_layer`, set in `view3d::layered_with`;
+layer's solid, which carries its function in its visibility bits (`object::visibility::with_layer`, set in `view3d::layered_with`;
 `Look::forms_show` asks); a section cuts such a wall from its layers' solids, and a plan outlines it by its shown layers' bands,
 with no line between a layer shown and one hidden. A framed wall's members are Walls > Framing's whatever its structure layer is.
 Floors > Framing (`floorframing`) is a framed floor's joists, rims, trimmers, headers and blocking in the 3D view and sections, in
@@ -184,7 +184,7 @@ Table 3 lists ARCH A 9 × 12, B 12 × 18, C 18 × 24, D 24 × 36, E 36 × 48, E2
 sizes go into millimetres with no rounding.
 
 Family components are split by category. A component is of its family's category (`graphics::category_of`; `component_category` names
-each `family::Category`: `furniture`, `casework`, `plumbing`, `drain`, `pipefitting`, `pipeaccessory`, `equipment`, `outlet`, `switch`,
+each `object::Category`: `furniture`, `casework`, `plumbing`, `drain`, `pipefitting`, `pipeaccessory`, `equipment`, `outlet`, `switch`,
 `airterminal`, `earthing`, `inspectionbox`, `lighting`, `generic`, `dataoutlet`, `voiceoutlet`, `patchpanel`, `rack`; `graphics::COMPONENTS`),
 and each is a row of `graphics::MODEL`, so of Visibility/Graphics, Object Styles and `object_styles`: a power plan hides the luminaires
 and a lighting plan the outlets. A door's or a window's family is placed in a wall as a door or a window and has no row. `component`
@@ -193,7 +193,7 @@ a family category as hidden when it is, and `Look::with` lays a category's own o
 either is), as `styles::inherited` lays an object style over it, so a project from before (a view, a template or Object Styles that
 names `component`) opens and draws as it did. A view filter and a schedule still name `component`; both pick every family component.
 The desktop splits `component` into its rows in a dialog's draft (`Graphics::split_component`), so the rows show what the view does and a
-click shows one again. A new `family::Category` is a compile error in `component_category` until it has its row; the key is the name it
+click shows one again. A new `object::Category` is a compile error in `component_category` until it has its row; the key is the name it
 goes by in a file (a test compares them), and a new one goes in `MODEL` and `COMPONENTS`, and a name in the desktop's `lang::category`.
 A new project starts with three plan templates for the electrical disciplines that control the categories alone
 (`graphics::starter_templates`, named by the project's language through `Language::word`): Electrical Power (luminaires in halftone),
@@ -382,7 +382,7 @@ menu's Finish Drawing; Fillet Arc previews the arc nearest the cursor and its ra
 Trim/Extend and Fillet's picks so far show in the selection's colour. Trim/Extend to Corner with two lines or walls selected (or
 two sketch lines picked) joins them at once, each keeping the part toward its middle.
 
-A wall a door's or a window's own voids cut ([families](families.md): `Family::host_voids`) is cut in their shape: its pieces
+A wall a door's or a window's own voids cut ([families](objects.md): `Family::host_voids`) is cut in their shape: its pieces
 there are meshes a section slices (`view3d::slice`), their layers split in plan, the lines between layers drawn up the cut alone;
 a plan clears the voids' slice at its cut plane within the wall's faces (`render::level_slice`).
 
@@ -941,10 +941,10 @@ planes' traces inside the picture taken (`render::plane_name_px`). So a name alw
 across another's, and a plane alone is named where it always was. In a section or an elevation, whose traces run to the frame, a
 trace stops short of every name that lies on it, its own beyond its end (so it runs up to its name, as Revit's) and any other's
 crowded onto it, a stub left past a name going too (`render::cut_traces`): no name lies on a trace in any of a family's views
-(`family::views::tests::no_plane_name_lies_on_a_trace_in_any_view`). `render::tests::a_named_reference_plane_prints_its_name_in_plan`,
+(`object::views::tests::no_plane_name_lies_on_a_trace_in_any_view`). `render::tests::a_named_reference_plane_prints_its_name_in_plan`,
 `a_section_draws_the_reference_planes_square_to_it`, `the_names_of_two_planes_close_together_do_not_overlap` and
 `crowded_plane_names_stay_clear_and_by_their_own_traces` hold these. These are what a family's plans and elevations draw its planes
-with ([families](families.md#the-familys-views)).
+with ([families](objects.md#the-familys-views)).
 
 ## Tab and a line's chain
 
@@ -1130,7 +1130,7 @@ Reference), each where it stands for the component's values (`Family::flexed`), 
 are its centre lines, `Centre` along it (Center (Front/Back)) and `Across` (Center (Left/Right)), as a column's; any other plane is
 `Face::Plane(GUID)`. Where planes lie over each other, a point and the Dimension tool take a strong or named one before a weak one, as
 Revit prefers the strong reference. A component tilted off the plan or placed by adaptive points has none. The reference names the plane
-by its GUID, so a family loaded again (`family {path | definition, overwrite}`) keeps the project's dimensions to every plane it gives
+by its GUID, so a family loaded again (`object {path | definition, overwrite}`) keeps the project's dimensions to every plane it gives
 again with its GUID, wherever that plane now stands and in whatever order; a plane given with no GUID takes the one of the plane at its
 place before (`library::keep_parts`), so a publisher writes them. A load that takes away a plane a project dimension measures to, or makes
 it Not a Reference or tilts it, is refused whole, naming the dimension; `invalid_dimensions` deletes only the family's own. A linked model's element is
@@ -1202,7 +1202,7 @@ the picture shows under them (`dims3d::pick`).
 
 ## Title blocks
 
-A sheet's title block is a family of the Title Blocks category ([annotation families](annotation-families.md#title-blocks)),
+A sheet's title block is a family of the Title Blocks category ([annotation families](annotation-objects.md#title-blocks)),
 placed on the sheet as Revit's: an `Element::Annotation` of that family, at the paper's origin, unturned, one to a sheet
 (`Model::title_block_on`; `Model::check` refuses it moved, turned or doubled). The sheet's paper is its type's Sheet Width by
 Sheet Height (`Model::sheet_paper`); a sheet with none keeps its own `size` and `orientation` (`Sheet::paper`), which Properties
@@ -1224,12 +1224,12 @@ shows only then. Everything the old fixed title box drew (border, lines, fills, 
   the project's information its value there (`title_block::values_on`). A placed title block's value of a parameter for sheets
   or the project is refused (`title_block::read_from`), and its Properties leave those out. `title_block::lettered` says what a
   sheet's title block letters.
-- **Making one:** `family {category: "title_block"}` in full, New Family > Title Blocks in the desktop, or `title_block {name}`
+- **Making one:** `object {category: "title_block"}` in full, New Family > Title Blocks in the desktop, or `title_block {name}`
   from a `starter` (`title_starters.rs`: ISO 7200, ASME Y14.1 and NBR 16752, small papers and large, original layouts, their
   labels in the project's language; the Ukrainian standard's ДСТУ form 3) or a DXF `path` (or a DWG through the session's
   reader) drawn at full size on paper, its `{KEY}`s become labels of parameters of those names or the built-in ones they are.
 
-A definition's `drawing_area` (a type's, [annotation families](annotation-families.md#title-blocks)) is where views go: `place`
+A definition's `drawing_area` (a type's, [annotation families](annotation-objects.md#title-blocks)) is where views go: `place`
 without `at` (`sheet::spot`) keeps the complete view and its title, rule and scale (`footprint`) clear of other viewports and
 inside the sheet's room (`Room`): the title block's drawing area when it gives one, else the border 5 mm in, of the active
 technical standard's margins. It keeps the room's middle for the first view when it fits, then tries beside or below existing
@@ -1244,7 +1244,7 @@ standard's, becomes a family of that name (`title_block::from_old`) with a type 
 built-in box becomes the Default Title Block; each sheet gets its title block placed on it, its values of the old sheet fields
 the placed one's, the project's (`title_values`) the project's information or the family's. A field's label becomes a
 parameter's name. A favorite title block becomes a family when loaded (`favorite {kind: "family"}`). Logos aren't carried yet:
-pictures in families are stage 4 of the [plan](../titleblock-families-plan.md).
+pictures in families are stage 4 of the [plan](../titleblock-objects-plan.md).
 
 **In the desktop**, New Sheet asks which title block (Select Title Block, `select_title_block.rs`: each title block family's
 types and None, and Load… for a family file), as Revit's does; the Title Block tool (TB) asks again for the open sheet; a

@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::{category, element_json_with};
-use crate::family::{self, MAX_FORMULA};
 use crate::language::Language;
 use crate::model::{Element, Id, MAX_COORD, MAX_TEXT, Model, ParameterKind, Schedule};
+use crate::object::{self, MAX_FORMULA};
 use crate::phasing;
 use crate::rooms::Rooms;
 use crate::units::Units;
@@ -202,7 +202,7 @@ enum From {
     /// A value among the element's parameters, under the field's own name (its phases, its design option).
     Param,
     /// A family's value, under a key of its `values`, mm²: an area shown in m².
-    FamilyArea(&'static str),
+    ObjectArea(&'static str),
     /// How a door or a window opens, in the project's language.
     Operation,
     /// Its element's category, as elements name theirs: `wall`.
@@ -219,11 +219,63 @@ type Own = (&'static str, Kind, From);
 
 const ID: Own = ("Id", Kind::Number, From::Key("id"));
 const TYPE: Own = ("Type", Kind::Text, From::Key("type"));
-const FAMILY: Own = (msg!("Family"), Kind::Text, From::Key("family"));
+const OBJECT: Own = (msg!("Object"), Kind::Text, From::Key("object"));
+
+/// Older files store the built-in column by name. Project parameters are
+/// still GUIDs here. Only change references where this column is defined.
+pub(crate) fn migrate_object_column(m: &mut Model) {
+    let has_column = |cat: &str| own_field(cat, OBJECT.0);
+    let update = |s: &mut String| {
+        if s == "Family" {
+            *s = OBJECT.0.to_owned();
+        }
+    };
+    let affected: Vec<_> = m
+        .elements
+        .iter()
+        .filter_map(|(id, e)| match e {
+            Element::Schedule(sc) if has_column(&sc.category()) => Some(*id),
+            Element::Tag(tag)
+                if tag.label.as_deref() == Some("Family") && m.elements.get(tag.host).is_some_and(|host| has_column(host.category())) =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        })
+        .collect();
+    for id in affected {
+        match m.elements.get_mut(id) {
+            Some(Element::Schedule(sc)) => {
+                for field in &mut sc.fields {
+                    if let Some(formula) = &mut field.formula {
+                        *formula = crate::parameters::rename_in_formula(formula, "Family", OBJECT.0);
+                    } else {
+                        update(&mut field.name);
+                    }
+                }
+                for sort in &mut sc.sort {
+                    update(&mut sort.field);
+                }
+                for rule in &mut sc.filters {
+                    update(&mut rule.field);
+                }
+            }
+            Some(Element::Tag(tag)) => tag.label = Some(OBJECT.0.to_owned()),
+            _ => {}
+        }
+    }
+    for filter in m.view_filters.values_mut() {
+        if filter.categories.iter().any(|cat| has_column(&category(cat))) {
+            for rule in &mut filter.rules {
+                update(&mut rule.field);
+            }
+        }
+    }
+}
 const LEVEL: Own = ("Level", Kind::Text, From::Level);
 const AREA: Own = (msg!("Area"), Kind::Area, From::Key("area_m2"));
 const OPENINGS_AREA: Own = (msg!("Openings Area"), Kind::Area, From::Key("openings_area_m2"));
-const OPENING_AREA: Own = (msg!("Opening Area"), Kind::Area, From::FamilyArea(crate::family::OPENING_AREA));
+const OPENING_AREA: Own = (msg!("Opening Area"), Kind::Area, From::ObjectArea(crate::object::OPENING_AREA));
 const PLAN_AREA: Own = (msg!("Plan Area"), Kind::Area, From::Key("plan_area_m2"));
 const WIDTH: Own = ("Width", Kind::Length, From::Key("width"));
 const HEIGHT: Own = ("Height", Kind::Length, From::Key("height"));
@@ -270,7 +322,7 @@ const SHARED: (&str, usize, &[Own]) = (
     11,
     &[
         (msg!("Category"), Kind::Text, From::Category),
-        FAMILY,
+        OBJECT,
         TYPE,
         LEVEL,
         COUNT,
@@ -318,7 +370,7 @@ const OWN: &[(&str, usize, &[Own])] = &[
     (
         "door",
         6,
-        &[MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, FAMILY, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION],
+        &[MARK, TYPE, WIDTH, HEIGHT, LEVEL, HOST, OPENING_AREA, OBJECT, OPERATION, COUNT, PHASE_CREATED, PHASE_DEMOLISHED, DESIGN_OPTION],
     ),
     (
         "window",
@@ -332,7 +384,7 @@ const OWN: &[(&str, usize, &[Own])] = &[
             LEVEL,
             HOST,
             OPENING_AREA,
-            FAMILY,
+            OBJECT,
             OPERATION,
             COUNT,
             PHASE_CREATED,
@@ -623,7 +675,7 @@ const OWN: &[(&str, usize, &[Own])] = &[
         "component",
         4,
         &[
-            FAMILY,
+            OBJECT,
             TYPE,
             LEVEL,
             COUNT,
@@ -827,20 +879,20 @@ pub fn fields(m: &Model, cat: &str) -> Vec<(String, Kind)> {
         );
     }
     if cat == "component" {
-        for p in m.families.values().flat_map(|f| &f.parameters) {
+        for p in m.objects.values().flat_map(|f| &f.parameters) {
             add(
                 &p.name,
                 match p.kind {
-                    family::Kind::Length => Kind::Length,
-                    family::Kind::Number | family::Kind::Angle | family::Kind::Integer => Kind::Number,
-                    family::Kind::Volume => Kind::Volume,
-                    family::Kind::Area => Kind::Area,
-                    family::Kind::YesNo => Kind::YesNo,
-                    family::Kind::Material | family::Kind::Text | family::Kind::Url | family::Kind::FamilyType => Kind::Text,
+                    object::Kind::Length => Kind::Length,
+                    object::Kind::Number | object::Kind::Angle | object::Kind::Integer => Kind::Number,
+                    object::Kind::Volume => Kind::Volume,
+                    object::Kind::Area => Kind::Area,
+                    object::Kind::YesNo => Kind::YesNo,
+                    object::Kind::Material | object::Kind::Text | object::Kind::Url | object::Kind::ObjectVariant => Kind::Text,
                 },
             );
         }
-        add(family::OPENING_AREA, Kind::Area);
+        add(object::OPENING_AREA, Kind::Area);
     }
     out
 }
@@ -958,7 +1010,7 @@ pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
             }
             None => {}
             Some(formula) => {
-                if !family::nameable(&f.name) {
+                if !object::nameable(&f.name) {
                     return Err(format!(
                         "calculated field `{}`: a name starts with a letter and holds letters, digits, `_` and spaces, up to {MAX_TEXT}",
                         f.name
@@ -1087,20 +1139,20 @@ fn follow<'a>(
     depths: &mut BTreeMap<&'a str, usize>,
 ) -> Result<usize, String> {
     let Some((&name, formula)) = formulas.get_key_value(name) else { return Ok(0) };
-    let too_deep = || format!("calculated field `{name}` reads formulas reading more than {} others in a row", family::MAX_CHAIN);
+    let too_deep = || format!("calculated field `{name}` reads formulas reading more than {} others in a row", object::MAX_CHAIN);
     if let Some(&d) = depths.get(name) {
-        return if path.len() + d > family::MAX_CHAIN { Err(too_deep()) } else { Ok(d) };
+        return if path.len() + d > object::MAX_CHAIN { Err(too_deep()) } else { Ok(d) };
     }
     if path.contains(&name) {
         return Err(format!("calculated field `{name}`'s formula comes back to itself"));
     }
-    if path.len() >= family::MAX_CHAIN {
+    if path.len() >= object::MAX_CHAIN {
         return Err(too_deep());
     }
     let who = format!("calculated field `{name}`");
     path.push(name);
     let mut below = 0;
-    for n in family::names(formula).map_err(|e| format!("{who}: {e}"))? {
+    for n in object::names(formula).map_err(|e| format!("{who}: {e}"))? {
         match kinds.get(n.as_str()) {
             None => return Err(format!("{who}: {}", unknown(&n))),
             Some(Kind::Text) => return Err(format!("{who}: `{n}` is text, and a formula reads numbers")),
@@ -1108,7 +1160,7 @@ fn follow<'a>(
         }
     }
     path.pop();
-    if path.len() + below + 1 > family::MAX_CHAIN {
+    if path.len() + below + 1 > object::MAX_CHAIN {
         return Err(too_deep());
     }
     depths.insert(name, below + 1);
@@ -1140,10 +1192,10 @@ impl Row<'_> {
         let formulas = self.formulas;
         let v = match formulas.get(name) {
             // Read at check; here, a field with no value leaves it with none.
-            Some(_) if path.iter().any(|p| p == name) || path.len() >= family::MAX_CHAIN => Value::Null,
+            Some(_) if path.iter().any(|p| p == name) || path.len() >= object::MAX_CHAIN => Value::Null,
             Some(&(formula, kind)) => {
                 path.push(name.to_string());
-                let x = family::eval(formula, &mut |n: &str| match self.value(n, path) {
+                let x = object::eval(formula, &mut |n: &str| match self.value(n, path) {
                     Value::Bool(b) => Ok(if b { 1.0 } else { 0.0 }),
                     v => v.as_f64().ok_or_else(|| format!("`{n}` has no number")),
                 });
@@ -1171,11 +1223,13 @@ impl Row<'_> {
         if let Some((_, kind, from)) = own(cat).1.iter().find(|(n, _, _)| *n == name) {
             let number = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
             return match *from {
-                From::Key(k) if matches!(kind, Kind::Text) => match j.get(k) {
-                    Some(Value::String(s)) if s.is_empty() => Value::Null,
-                    Some(v) => v.clone(),
-                    None => Value::Null,
-                },
+                From::Key(k) if matches!(kind, Kind::Text) => {
+                    match j.get(if k == "type" && j.get("variant").is_some() { "variant" } else { k }) {
+                        Some(Value::String(s)) if s.is_empty() => Value::Null,
+                        Some(v) => v.clone(),
+                        None => Value::Null,
+                    }
+                }
                 From::Key(k) => serde_json::json!(number(j.get(k))),
                 From::Ref(k) => {
                     let to = j.get(k).and_then(|g| serde_json::from_value::<crate::model::Guid>(g.clone()).ok());
@@ -1207,29 +1261,29 @@ impl Row<'_> {
                 },
                 From::Category => Value::String(self.e.category().to_string()),
                 From::Material => self.material(),
-                From::FamilyArea(k) => {
+                From::ObjectArea(k) => {
                     j.get("values").and_then(|v| v.get(k)).and_then(Value::as_f64).map_or(Value::Null, |x| serde_json::json!(fine(x / 1e6)))
                 }
                 From::Shared => self.shared(name, *kind),
             };
         }
         // A family's own first: where a project parameter has the name too, the family's is tied to it, and is its value here.
-        if let Some((family, _)) = self.e.family()
-            && let Some(p) = m.families.get(family).and_then(|f| f.parameters.iter().find(|p| p.name == name))
+        if let Some((family, _)) = self.e.object_ref()
+            && let Some(p) = m.objects.get(family).and_then(|f| f.parameters.iter().find(|p| p.name == name))
         {
             let v = j.get("values").and_then(|v| v.get(name)).cloned().unwrap_or(Value::Null);
             return match (p.kind, v.as_f64()) {
-                (family::Kind::YesNo, Some(x)) => Value::Bool(x != 0.0),
+                (object::Kind::YesNo, Some(x)) => Value::Bool(x != 0.0),
                 // A family's areas and volumes are in mm² and mm³; schedules show m² and m³.
-                (family::Kind::Area, Some(x)) => serde_json::json!(fine(x / 1e6)),
-                (family::Kind::Volume, Some(x)) => serde_json::json!(fine(x / 1e9)),
+                (object::Kind::Area, Some(x)) => serde_json::json!(fine(x / 1e6)),
+                (object::Kind::Volume, Some(x)) => serde_json::json!(fine(x / 1e9)),
                 (k, _) if k.text() && v.as_str() == Some("") => Value::Null,
                 _ => v,
             };
         }
         // A host-cutting family's opening area is worked out with its values, not a parameter of its own.
         if matches!(cat, "component" | "door" | "window")
-            && name == crate::family::OPENING_AREA
+            && name == crate::object::OPENING_AREA
             && let Some(x) = j.get("values").and_then(|v| v.get(name)).and_then(Value::as_f64)
         {
             return serde_json::json!(fine(x / 1e6));
@@ -1284,12 +1338,12 @@ impl Row<'_> {
                 .find(|l| matches!(l.function, crate::model::Function::Structure))
                 .or_else(|| ls.iter().filter(named).max_by(|a, b| a.thickness.total_cmp(&b.thickness)))
                 .map(|l| l.material.clone()),
-            None => match (m.run_type(e), e.family()) {
+            None => match (m.run_type(e), e.object_ref()) {
                 (Some(t), _) => Some(t.material.clone()),
-                (None, Some((family, _))) => m.families.get(family).and_then(|f| {
+                (None, Some((family, _))) => m.objects.get(family).and_then(|f| {
                     f.parameters
                         .iter()
-                        .filter(|p| p.kind == family::Kind::Material)
+                        .filter(|p| p.kind == object::Kind::Material)
                         .find_map(|p| self.json.get("values")?.get(&p.name)?.as_str().map(String::from))
                 }),
                 _ => None,

@@ -3999,11 +3999,11 @@ impl BimApp {
         if matches!(cat, "door" | "window") {
             // Of a family, by default the project's usual door or window of one; else one of the project's own types.
             let (family, ty) = self.opening_pick(cat);
-            if let Some(f) = family {
-                p["family"] = json!(f);
+            if let Some(f) = &family {
+                p["object"] = json!(f);
             }
             if let Some(t) = ty {
-                p["type"] = json!(t);
+                p[if family.is_some() { "variant" } else { "type" }] = json!(t);
             }
             self.object_defaults(cat, &mut p);
         } else if let Some(t) = self.types.get(cat) {
@@ -4497,7 +4497,7 @@ impl BimApp {
                     let at = self.snap_point(m, level, v, at, &[], false);
                     if let Some(made) = self.run(
                         "annotation",
-                        json!({"family": family, "type": ty, "view": key, "at": point(at), "angle": self.component_angle}),
+                        json!({"object": family, "variant": ty, "view": key, "at": point(at), "angle": self.component_angle}),
                     ) {
                         // It is placed: show it selected, as a component placed is, and leave the tool.
                         if let Some(id) = made["id"].as_u64() {
@@ -4508,7 +4508,7 @@ impl BimApp {
                 } else if let Some((family, ty)) = self.placing() {
                     let at = self.snap_point(m, level, v, at, &[], false);
                     let c = self.object_at(m, family, ty, level, at);
-                    let mut params = json!({"family": c.family, "type": c.type_name, "at": point(c.at),
+                    let mut params = json!({"object": c.family, "variant": c.type_name, "at": point(c.at),
                         "level":level, "angle": c.angle, "mirrored":c.mirrored});
                     if self.tool == Tool::Component
                         && let Some(z) = self.ac.objects.offset

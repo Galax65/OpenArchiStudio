@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use openarchistudio_core::engine::Session;
-use openarchistudio_core::family::Category;
 use openarchistudio_core::model::Model;
+use openarchistudio_core::object::Category;
 
 use super::*;
 use crate::profile::Profile;
@@ -230,11 +230,11 @@ fn a_revit_file_named_at_the_start_of_a_build_with_no_reader_says_why() {
 }
 
 /// A family saved in a folder of the test's own, as a file a person could open.
-fn family_file(name: &str) -> PathBuf {
+fn object_file(name: &str) -> PathBuf {
     let dir = folder(name);
     let mut maker = App::sample();
     assert!(maker.new_family(Category::Furniture));
-    let id = maker.families.active.expect("a document");
+    let id = maker.objects.active.expect("a document");
     let path = dir.join("Table.oas");
     assert!(maker.save_family_to(id, path.clone()), "{:?}", maker.message);
     path
@@ -242,14 +242,14 @@ fn family_file(name: &str) -> PathBuf {
 
 #[test]
 fn a_family_named_at_the_start_opens_in_a_document_of_its_own_once_the_window_is_up() {
-    let path = family_file("start");
+    let path = object_file("start");
     let mut app = App::start(&Start { source: Source::File(path.clone()), profile: Profile::OpenArchiStudio });
     assert!(app.message.is_none(), "the core's open did not refuse it: {:?}", app.message);
-    assert!(app.families.docs().is_empty(), "the window comes first");
+    assert!(app.objects.docs().is_empty(), "the window comes first");
     let project = Arc::clone(&app.session.model);
     assert!(app.poll_revit());
-    assert_eq!(app.families.docs().len(), 1);
-    assert!(app.families.active_doc().is_some(), "{:?}", app.message);
+    assert_eq!(app.objects.docs().len(), 1);
+    assert!(app.objects.active_doc().is_some(), "{:?}", app.message);
     assert!(Arc::ptr_eq(&app.session.model, &project), "the project is left as it is");
     assert!(!app.importing());
     if let Some(dir) = path.parent() {
@@ -259,19 +259,19 @@ fn a_family_named_at_the_start_opens_in_a_document_of_its_own_once_the_window_is
 
 #[test]
 fn a_family_chosen_in_open_opens_in_its_own_document_and_a_file_that_is_not_one_says_why() {
-    let path = family_file("open");
+    let path = object_file("open");
     let mut app = App::sample();
     let project = Arc::clone(&app.session.model);
     assert!(app.open_path(path.clone()), "{:?}", app.message);
-    assert_eq!(app.families.docs().len(), 1);
+    assert_eq!(app.objects.docs().len(), 1);
     assert!(Arc::ptr_eq(&app.session.model, &project));
     // Opened again, it is brought forward, not made twice.
-    assert!(app.open_path(path.clone()) && app.families.docs().len() == 1);
+    assert!(app.open_path(path.clone()) && app.objects.docs().len() == 1);
     let junk = path.with_file_name("junk.bimf");
     std::fs::write(&junk, "not a family").expect("a file");
     app.message = None;
     assert!(!app.open_path(junk));
-    assert!(app.message.is_some() && app.families.docs().len() == 1);
+    assert!(app.message.is_some() && app.objects.docs().len() == 1);
     if let Some(dir) = path.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -293,11 +293,11 @@ fn the_start_dialogs_open_takes_a_revit_file_and_a_family_as_the_window_does() {
     assert!(bare.dialogs.start.as_ref().and_then(|d| d.error.as_deref()).is_some_and(|e| e.contains("with RVT support (--features rvt)")));
     assert!(bare.message.is_none(), "said in the dialog, not the status bar");
     // A family opens in its document and the dialog closes.
-    let path = family_file("start-dialog");
+    let path = object_file("start-dialog");
     let mut app = App::sample();
     app.open_start();
     assert!(app.start_open(&path), "{:?}", app.dialogs.start.as_ref().map(|d| &d.error));
-    assert!(app.dialogs.start.is_none() && app.families.docs().len() == 1);
+    assert!(app.dialogs.start.is_none() && app.objects.docs().len() == 1);
     if let Some(dir) = path.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }

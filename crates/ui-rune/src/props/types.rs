@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use openarchistudio_core::family::Category;
 use openarchistudio_core::model::{Id, Model};
+use openarchistudio_core::object::Category;
 use serde_json::Value;
 
 use super::names::category as category_name;
@@ -51,7 +51,7 @@ fn listed(m: &Model, category: &str) -> (Vec<Type>, Option<Category>, bool) {
     };
     let component = category == "component";
     let pairs: Vec<(String, String)> = m
-        .families
+        .objects
         .iter()
         .filter(|(_, x)| if component { !x.category.hosted() } else { hosted == Some(x.category) })
         .flat_map(|(f, x)| x.types.keys().map(move |ty| (f.clone(), ty.clone())))
@@ -77,7 +77,7 @@ impl Selector {
         let (types, hosted, component) = listed(m, category);
         // The family and type the elements share, if they are of one.
         let of: BTreeSet<Option<(String, String)>> =
-            ids.iter().map(|id| m.elements.get(*id).and_then(|e| e.family()).map(|(f, ty)| (f.to_string(), ty.to_string()))).collect();
+            ids.iter().map(|id| m.elements.get(*id).and_then(|e| e.object_ref()).map(|(f, ty)| (f.to_string(), ty.to_string()))).collect();
         let pair = if of.len() == 1 { of.into_iter().next().flatten() } else { None };
         let named: BTreeSet<&str> = all.iter().filter_map(|j| j["type"].as_str()).collect();
         let current = match (&pair, named.len()) {
@@ -102,7 +102,7 @@ impl Selector {
         let usual: Option<(Option<String>, String)> = match pick {
             Some(p) => Some((p.family.clone(), p.name.clone())),
             None if component => None,
-            None if hosted.is_some() => match m.default_family(category) {
+            None if hosted.is_some() => match m.default_object(category) {
                 Some((f, ty)) => Some((Some(f.to_string()), ty.to_string())),
                 None => m.default_type(category).map(|n| (None, n.to_string())),
             },

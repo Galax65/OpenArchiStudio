@@ -139,7 +139,7 @@ fn phase_loads_add_up_to_the_boards_and_the_current_is_the_phases_over_its_volta
 fn an_unbalanced_circuit_puts_each_pole_on_the_phase_of_its_slot() {
     let mut s = Session::new();
     let b = board_on(&mut s, "127/220 V");
-    let o = run(&mut s, "component", json!({"family": "Three-Phase Outlet", "type": "Unbalanced 1100", "at": [4000, 2000]}))["id"]
+    let o = run(&mut s, "component", json!({"object": "Three-Phase Outlet", "variant": "Unbalanced 1100", "at": [4000, 2000]}))["id"]
         .as_u64()
         .unwrap();
     let c = make(&mut s, json!({"devices": [o], "panel": b, "number": 3}));

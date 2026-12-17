@@ -1,5 +1,5 @@
 {
-  "oas": 1,
+  "oas": 2,
   "id": "oas.room-card",
   "name": "Room Card",
   "names": {"en":"Room Card","ru":"Паспорт помещения","de":"Raumstempel"},

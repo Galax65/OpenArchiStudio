@@ -18,9 +18,6 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use crate::commands::{Numbering, micron, next_number, tidy};
-use crate::family::{
-    Category, Connector, ConnectorKind, ConnectorSystem, Expr, Family, Flow, Form, IfcClass, Load, MAX_TRIANGLES, Parameter,
-};
 use crate::geom::{self, P2};
 use crate::library::Kind;
 use crate::memory::Budget;
@@ -29,6 +26,9 @@ use crate::model::{
     Guid, Id, Justify, Landing, Layer, Level, Location, MAX_COORD, MAX_LAYERS, MAX_POINTS, MAX_PROJECT_PARAMETERS, MAX_TEXT, Mass, Model,
     Opening, OpeningType, PARAMETER_CATEGORIES, ParameterKind, ProjectParameter, Railing, RailingType, Ramp, Rebar, Roof, RoofType, Room,
     RoomSeparator, Run, RunType, Shaft, Side, Stair, TOL, Wall, WallType, culprit, heading,
+};
+use crate::object::{
+    Category, Connector, ConnectorKind, ConnectorSystem, Expr, Flow, Form, IfcClass, Load, MAX_TRIANGLES, ObjectDefinition, Parameter,
 };
 use crate::phasing;
 use crate::stairs;
@@ -241,7 +241,7 @@ struct How<'a> {
 
 pub(crate) fn parameter_name(raw: &str) -> Option<String> {
     let spaced: String = raw.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { ' ' }).collect();
-    Some(spaced.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| crate::family::nameable(n))
+    Some(spaced.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| crate::object::nameable(n))
 }
 
 /// A number as a name shows it: to the hundredth, without trailing zeros.
@@ -910,9 +910,9 @@ impl<'a> Reader<'a> {
         to_local: &dyn Fn(P3) -> P3,
         dir_local: &dyn Fn(P3) -> P3,
         seed: u64,
-        planes: &RefCell<HashMap<Guid, crate::family::RefPlane>>,
+        planes: &RefCell<HashMap<Guid, crate::object::RefPlane>>,
     ) -> Option<Form> {
-        use crate::family::sketch::{FormCurve, FormLine};
+        use crate::object::sketch::{FormCurve, FormLine};
         let e = self.get(it).filter(|e| e.name == "IFCEXTRUDEDAREASOLID")?;
         let depth = self.len(e.args.get(3))?;
         let pos = self.axes(reference(e.args.get(1)));
@@ -960,7 +960,7 @@ impl<'a> Reader<'a> {
                         let Some(t) = turn.filter(|t| t.abs() > 1e-9) else { return vec![(a, b, turn)] };
                         let half = t.to_radians() / 2.0;
                         let r = a.dist(b) / (2.0 * half.sin().abs());
-                        let chord = 2.0 * r * (std::f64::consts::PI / crate::family::sketch::SEGMENTS as f64).sin();
+                        let chord = 2.0 * r * (std::f64::consts::PI / crate::object::sketch::SEGMENTS as f64).sin();
                         if chord > 1.1 {
                             return vec![(a, b, turn)];
                         }
@@ -1019,7 +1019,7 @@ impl<'a> Reader<'a> {
         };
         let key = z.iter().fold(0x5eed_u64, |h, v| crate::model::mix(h ^ v.to_bits()));
         let guid = Guid::seeded(seed ^ 0x009e_a1e5, key);
-        planes.borrow_mut().entry(guid).or_insert_with(|| crate::family::RefPlane {
+        planes.borrow_mut().entry(guid).or_insert_with(|| crate::object::RefPlane {
             id: 0,
             guid,
             name: String::new(),
@@ -1033,7 +1033,7 @@ impl<'a> Reader<'a> {
             pivot: None,
             turned: None,
         });
-        Some(Form { host: crate::family::PlaneRef::Plane(guid), sketch, from: Expr::Number(from), to: Expr::Number(to), ..Form::default() })
+        Some(Form { host: crate::object::PlaneRef::Plane(guid), sketch, from: Expr::Number(from), to: Expr::Number(to), ..Form::default() })
     }
 
     /// A closed profile's outline, side by side, in the profile's own axes: each side from one point to the next, and an arc's
@@ -2358,7 +2358,7 @@ fn settled(t: [P3; 3]) -> [P3; 3] {
 /// `forms` as copies of one shape are told apart by: every length to a tenth of a millimetre (a point of a mesh, a
 /// sketch's, a from or a to), an arc's turn to a thousandth of a degree.
 fn identity(forms: &[Form]) -> Vec<Form> {
-    use crate::family::sketch::FormCurve;
+    use crate::object::sketch::FormCurve;
     let tenth = |v: f64| (v * 1e1).round() / 1e1 + 0.0;
     let length = |e: &Expr| match e {
         Expr::Number(v) => Expr::Number(tenth(*v)),
@@ -2421,7 +2421,7 @@ fn triangles(face: &[P3]) -> Vec<[P3; 3]> {
         return Vec::new();
     }
     let pt = |i: usize| face.get(i).copied().unwrap_or_default();
-    if face.len() > crate::family::MAX_PROFILE {
+    if face.len() > crate::object::MAX_PROFILE {
         // ponytail: a fan, wrong for a large face that isn't convex; ear-cut faster if files bring them.
         return (1..face.len() - 1).map(|i| [pt(0), pt(i), pt(i + 1)]).collect();
     }
@@ -3758,7 +3758,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         }
     }
     // The planes exact forms are drawn on, by GUID: one GUID for one plane, whichever family draws on it.
-    let proto_planes: RefCell<HashMap<Guid, crate::family::RefPlane>> = RefCell::new(HashMap::new());
+    let proto_planes: RefCell<HashMap<Guid, crate::object::RefPlane>> = RefCell::new(HashMap::new());
     // A bolt's size, as Tekla names it ("BOLTM20*60" in its `Tekla Bolt` set), names its family after the product's name:
     // a steel model's bolts in a family for each size, rather than thousands of types in "Bolt assembly", "(2)" and on.
     let sizes = PropertySets::read(&r, &named(&["IFCRELDEFINESBYPROPERTIES"]), &["Tekla Bolt"]);
@@ -3864,7 +3864,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let hosts: HashSet<Guid> = forms
             .iter()
             .filter_map(|f| match f.host {
-                crate::family::PlaneRef::Plane(g) if proto_planes.borrow().contains_key(&g) => Some(g),
+                crate::object::PlaneRef::Plane(g) if proto_planes.borrow().contains_key(&g) => Some(g),
                 _ => None,
             })
             .collect();
@@ -3885,8 +3885,8 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             None => vec![family.clone()],
             Some(_) => (1..=MAX_NAMESAKES).map(|n| if n == 1 { family.clone() } else { clip(&format!("{family} ({n})")) }).collect(),
         };
-        let full = format!("family `{family}` has more shapes than one family holds ({} forms)", crate::family::MAX_FORMS);
-        if forms.len() > crate::family::MAX_FORMS {
+        let full = format!("family `{family}` has more shapes than one family holds ({} forms)", crate::object::MAX_FORMS);
+        if forms.len() > crate::object::MAX_FORMS {
             leave(skipped, seen, id, &full);
             return true;
         }
@@ -3917,7 +3917,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 break;
             }
             let new_planes = hosts.iter().filter(|g| !fam.planes.contains(*g)).count();
-            if fam.forms + forms.len() > crate::family::MAX_FORMS || fam.planes.len() + new_planes > crate::family::MAX_PLANES - 3 {
+            if fam.forms + forms.len() > crate::object::MAX_FORMS || fam.planes.len() + new_planes > crate::object::MAX_PLANES - 3 {
                 continue;
             }
             fam.planes.extend(hosts.iter().copied());
@@ -3966,13 +3966,13 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                   from: &mut HashMap<Id, String>,
                   origin: &mut HashMap<u64, Id>,
                   elements_from: &mut HashMap<u64, Vec<Id>>| {
-        let mut families: BTreeMap<String, Family> = BTreeMap::new();
+        let mut families: BTreeMap<String, ObjectDefinition> = BTreeMap::new();
         for (name, Made { category, ifc, kind, types, draws, .. }) in made {
             // Several types: each its own forms, shown by a parameter only its type sets.
             let several = types.len() > 1;
-            let mut family = Family { category, ifc, kind: kind.map(String::from), ..Family::default() };
+            let mut family = ObjectDefinition { category, ifc, kind: kind.map(String::from), ..ObjectDefinition::default() };
             if several {
-                family.parameters.push(Parameter { name: "Variant".into(), kind: crate::family::Kind::Number, ..Parameter::default() });
+                family.parameters.push(Parameter { name: "Variant".into(), kind: crate::object::Kind::Number, ..Parameter::default() });
             }
             // Its connector: the first type's, with the load of each type a parameter of it, as the starter families do.
             let connector = draws.iter().flatten().next().cloned();
@@ -3984,7 +3984,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             for n in &load_names {
                 family.parameters.push(Parameter {
                     name: n.clone(),
-                    kind: crate::family::Kind::Number,
+                    kind: crate::object::Kind::Number,
                     value: serde_json::json!(0),
                     ..Parameter::default()
                 });
@@ -4037,7 +4037,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 }
                 family.types.insert(t, set);
                 for f in &forms {
-                    if let crate::family::PlaneRef::Plane(g) = f.host
+                    if let crate::object::PlaneRef::Plane(g) = f.host
                         && let Some(p) = proto_planes.borrow().get(&g)
                         && !family.planes.iter().any(|q| q.guid == g)
                     {
@@ -4081,7 +4081,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             seen.insert(id);
         }
         for (name, f) in families.into_iter().filter(|(n, _)| !unsound.contains_key(n)) {
-            m.families.insert(name, f);
+            m.objects.insert(name, f);
         }
     };
     let (mut made, mut placed) = (BTreeMap::new(), Vec::new());
@@ -5137,7 +5137,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 let Some(el) = m.elements.get(id) else { continue };
                 let cat = el.category();
                 // A component's parameter may not be one a family of the project has, whichever family it is: `Model::check` refuses it.
-                if cat == "component" && m.families.values().any(|f| f.parameters.iter().any(|p| p.name == name)) {
+                if cat == "component" && m.objects.values().any(|f| f.parameters.iter().any(|p| p.name == name)) {
                     clash.insert(name.to_string());
                     continue;
                 }
@@ -5240,7 +5240,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 continue;
             }
             // `LoadBearing` is what makes a column or a floor structural, read above.
-            let name = if ours { Some(raw.to_string()).filter(|n| crate::family::nameable(n)) } else { parameter_name(raw) };
+            let name = if ours { Some(raw.to_string()).filter(|n| crate::object::nameable(n)) } else { parameter_name(raw) };
             let Some(name) = name.filter(|n| ours || n != "LoadBearing") else { continue };
             let (kind, value) = match prop.args.get(2) {
                 Some(V::Typed(t, v)) => match (t.as_str(), &**v) {
@@ -6322,7 +6322,7 @@ ENDSEC;END-ISO-10303-21;",
             r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
                door {"at": [4000, 0]}
                room {"point": [4000, 3000]}
-               component {"family": "Chair", "at": [2000, 2000]}
+               component {"object": "Chair", "at": [2000, 2000]}
                parameter {"name": "Fire Rating", "categories": ["wall", "door"]}
                parameter {"name": "Cost", "kind": "number", "categories": ["door", "component"]}
                parameter {"name": "Finish Height", "kind": "length", "categories": ["room"]}
@@ -6398,7 +6398,7 @@ ENDSEC;END-ISO-10303-21;",
         let mut s = crate::engine::Session::new();
         s.script(
             r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
-               component {"family": "Chair", "at": [2000, 2000]}
+               component {"object": "Chair", "at": [2000, 2000]}
                parameter {"name": "Depth Of", "kind": "length", "categories": ["component"]}
                parameter {"name": "Supplier", "categories": ["component"]}"#,
         )
@@ -6406,7 +6406,7 @@ ENDSEC;END-ISO-10303-21;",
         let chair = s.model.elements.iter().find(|(_, e)| e.category() == "component").map(|(id, _)| *id).unwrap();
         s.execute("modify", &json!({"id": chair, "params": {"Depth Of": 450, "Supplier": "Acme"}})).unwrap();
         // Another program calls the property by the name of a parameter the starter "Base Cabinet" family has.
-        assert!(s.model.families.values().any(|f| f.parameters.iter().any(|p| p.name == "Depth")));
+        assert!(s.model.objects.values().any(|f| f.parameters.iter().any(|p| p.name == "Depth")));
         let file = crate::ifc::export(&s.model).replace("'Depth Of'", "'Depth'");
         let i = ifc(file.as_bytes(), "x").unwrap();
         assert!(!i.model.parameters.contains_key("Depth"), "a family's parameter is not a project parameter too");
@@ -6466,10 +6466,10 @@ ENDSEC;END-ISO-10303-21;",
     fn components_come_back_from_ifc_where_they_stood() {
         let mut s = crate::engine::Session::new();
         s.script(
-            r#"component {"family": "Table", "type": "1600 x 900", "at": [2000, 3000], "angle": 30}
-               component {"family": "WC", "at": [-500, 0]}
-               component {"family": "WC", "at": [500, 0], "mirrored": true, "offset": 50}
-               component {"family": "Bed", "at": [6000, 4000], "angle": -90}
+            r#"component {"object": "Table", "variant": "1600 x 900", "at": [2000, 3000], "angle": 30}
+               component {"object": "WC", "at": [-500, 0]}
+               component {"object": "WC", "at": [500, 0], "mirrored": true, "offset": 50}
+               component {"object": "Bed", "at": [6000, 4000], "angle": -90}
                level {"elevation": 3000, "name": "Level 3"}"#,
         )
         .unwrap();
@@ -6493,7 +6493,7 @@ ENDSEC;END-ISO-10303-21;",
         let mirrored: Vec<(&str, bool)> = after.iter().filter(|c| c.family == "WC").map(|c| (c.type_name.as_str(), c.mirrored)).collect();
         assert_eq!(mirrored, [("400 x 650", false), ("400 x 650", true)]);
         // Its forms, as the file had them: in their materials, which come in with their colours.
-        let bed = &i.model.families["Bed"];
+        let bed = &i.model.objects["Bed"];
         let mut made_of: Vec<&str> = bed.forms.iter().map(|f| f.material.as_str()).collect();
         made_of.sort_unstable();
         made_of.dedup();
@@ -6548,7 +6548,7 @@ ENDSEC;END-ISO-10303-21;",
     }
 
     /// A closed surface's volume: its triangles' signed tetrahedra, positive while they face out.
-    fn volume(pieces: &[crate::family::Piece]) -> f64 {
+    fn volume(pieces: &[crate::object::Piece]) -> f64 {
         pieces.iter().flat_map(|p| p.tris.iter()).map(|[a, b, c]| dot(*a, cross(*b, *c)) / 6.0).sum()
     }
 
@@ -6566,10 +6566,10 @@ ENDSEC;END-ISO-10303-21;",
     #[test]
     fn more_shapes_of_one_family_than_it_holds_leave_only_the_rest_out() {
         let square = [(0.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)];
-        let n = crate::family::MAX_FORMS + 3;
+        let n = crate::object::MAX_FORMS + 3;
         let i = ifc(proxies("Thing:A", n, &square, "0.,0.,1.", 400.0).as_bytes(), "x").unwrap();
-        assert_eq!(i.model.families["Thing"].types.len(), crate::family::MAX_FORMS);
-        assert_eq!(only(&i.model, "component").len(), crate::family::MAX_FORMS);
+        assert_eq!(i.model.objects["Thing"].types.len(), crate::object::MAX_FORMS);
+        assert_eq!(only(&i.model, "component").len(), crate::object::MAX_FORMS);
         assert_eq!(i.skipped.len(), 3, "{:?}", i.skipped);
         assert!(i.skipped.iter().all(|s| s.contains("Thing")), "{:?}", i.skipped);
     }
@@ -6613,7 +6613,7 @@ ENDSEC;END-ISO-10303-21;",
         i.model.check().unwrap();
         assert!(only(&i.model, "floor").is_empty());
         assert_eq!(only(&i.model, "component").len(), 1);
-        assert!(i.model.families.values().any(|f| f.ifc.as_ref().is_some_and(|c| c.class == "IFCSLAB")));
+        assert!(i.model.objects.values().any(|f| f.ifc.as_ref().is_some_and(|c| c.class == "IFCSLAB")));
     }
 
     #[test]
@@ -6930,7 +6930,7 @@ ENDSEC;END-ISO-10303-21;"
         run(&mut s, "window", json!({"at": [8000, 3000]}));
         let late = run(&mut s, "door", json!({"at": [8000, 1500]}))["id"].as_u64().unwrap();
         let room = run(&mut s, "room", json!({"point": [4000, 3000]}))["id"].as_u64().unwrap();
-        let chair = run(&mut s, "component", json!({"family": "Chair", "at": [2000, 2000]}))["id"].as_u64().unwrap();
+        let chair = run(&mut s, "component", json!({"object": "Chair", "at": [2000, 2000]}))["id"].as_u64().unwrap();
         run(&mut s, "phase", json!({"name": "Demolition", "before": "New Construction"}));
         run(&mut s, "phase", json!({"name": "Landscape"}));
         let filter = json!({"name": "Renovation", "new": "overridden", "existing": "by-category", "demolished": "not-displayed", "temporary": "not-displayed"});
@@ -6984,7 +6984,7 @@ ENDSEC;END-ISO-10303-21;"
                ceiling {"point": [4000, 3000]}
                roof {}
                column {"at": [3000, 5500]}
-               component {"family": "Chair", "at": [2000, 2000]}
+               component {"object": "Chair", "at": [2000, 2000]}
                phase {"name": "Landscape"}
                option {"set": "Facade", "options": ["Brick", "Glass"]}"#,
         )

@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.twin-pane",
   "name":"Two Bay Window",
   "names":{"en":"Two Bay Window","ru":"Окно с двумя секциями","de":"Zweiteiliges Fenster"},

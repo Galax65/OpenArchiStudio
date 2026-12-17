@@ -1,12 +1,12 @@
 //! Library object commands. All changes use the same placement, type and
 //! modification paths as the editor, under the calling Session transaction.
 use super::*;
-use crate::family::{Category, Family};
+use crate::object::{Category, ObjectDefinition};
 
 struct Target<'a> {
     id: Option<Id>,
     key: &'a str,
-    object: &'a Family,
+    object: &'a ObjectDefinition,
     variant: &'a str,
     placement: Option<&'a Element>,
 }
@@ -20,18 +20,18 @@ impl<'a> Target<'a> {
         {
             return Err(bad(c, "select a placed object"));
         }
-        let current = placement.and_then(Element::family);
+        let current = placement.and_then(Element::object_ref);
         let key = if let Some(name) = string(c, p, "object")? {
             m.library_key(&name)?.ok_or_else(|| bad(c, format!("unknown object `{name}`")))?
         } else {
             current.map(|x| x.0).ok_or_else(|| bad(c, "specify an object or a placement id"))?
         };
-        let object = m.families.get(key).ok_or_else(|| bad(c, "missing definition"))?;
+        let object = m.objects.get(key).ok_or_else(|| bad(c, "missing definition"))?;
         if let Some(e) = placement {
             let compatible = match e {
                 Element::Window(_) => object.category == Category::Window,
                 Element::Door(_) => object.category == Category::Door,
-                Element::Annotation(x) => m.families.get(&x.family).is_some_and(|old| old.category == object.category),
+                Element::Annotation(x) => m.objects.get(&x.family).is_some_and(|old| old.category == object.category),
                 Element::Component(x) => {
                     x.family == *key
                         || (x.adaptive.is_none() && !object.category.hosted() && !object.is_paper() && object.adaptive.is_none())
@@ -51,7 +51,7 @@ impl<'a> Target<'a> {
     }
 
     fn same(&self) -> bool {
-        self.placement.and_then(Element::family) == Some((self.key, self.variant))
+        self.placement.and_then(Element::object_ref) == Some((self.key, self.variant))
     }
 
     fn local(&self) -> BTreeMap<String, Value> {
@@ -59,7 +59,7 @@ impl<'a> Target<'a> {
         self.fields().filter_map(|a| Some((a.name.clone(), params.get(&a.name)?.clone()))).collect()
     }
 
-    fn fields(&self) -> impl Iterator<Item = &crate::family::Parameter> {
+    fn fields(&self) -> impl Iterator<Item = &crate::object::Parameter> {
         self.object.variant_inputs().chain(self.object.parameters.iter().filter(|a| a.instance && !a.reporting && a.formula.is_none()))
     }
 
@@ -93,7 +93,7 @@ pub(super) fn compose(s: &mut Session, p: &Value) -> R {
     let name = string(c, p, "name")?.ok_or("missing object name")?;
     let ids = p["ids"]
         .as_array()
-        .filter(|v| v.len() <= crate::family::nested::MAX_NESTED_INSTANCES)
+        .filter(|v| v.len() <= crate::object::nested::MAX_NESTED_INSTANCES)
         .ok_or("select up to 256 components")?
         .iter()
         .map(|id| element_id(c, &s.model, id))
@@ -124,9 +124,9 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
 }
 
 fn identify(s: &mut Session, key: &str) -> Result<(), String> {
-    if s.model.families.get(key).is_some_and(|f| f.library_id.is_empty()) {
-        let g = s.model.library.guid(&LibKind::Family, key).ok_or_else(|| "missing project object GUID".to_owned())?;
-        family(s, &json!({"name":key,"library_id":format!("project.{g}")}))?;
+    if s.model.objects.get(key).is_some_and(|f| f.library_id.is_empty()) {
+        let g = s.model.library.guid(&LibKind::Object, key).ok_or_else(|| "missing project object GUID".to_owned())?;
+        edit_definition(s, &json!({"name":key,"library_id":format!("project.{g}")}))?;
     }
     Ok(())
 }
@@ -172,18 +172,15 @@ pub(super) fn place(s: &mut Session, p: &Value) -> R {
     }
     let values = t.inputs(c, p)?;
     let key = t.key.to_owned();
-    for k in ["object", "variant", "values"] {
-        args.remove(k);
-    }
-    args.insert("family".to_owned(), json!(key));
-    args.insert("type".to_owned(), json!(t.variant));
-    args.insert("params".to_owned(), json!(values));
+    args.insert("object".to_owned(), json!(key));
+    args.insert("variant".to_owned(), json!(t.variant));
+    args.insert("values".to_owned(), json!(values));
     if !values.is_empty() {
         identify(s, &key)?;
     }
     let args = Value::Object(args);
     if adaptive && args.get("adaptive").is_some() {
-        let placed = adaptive_place(s, &json!({"family":key,"type":args["type"],"placements":[args]}))?;
+        let placed = adaptive_place(s, &json!({"object":key,"variant":args["variant"],"placements":[args]}))?;
         return Ok(json!({"id":placed["ids"][0]}));
     }
     match category {
@@ -202,7 +199,7 @@ pub(super) fn edit_object(s: &mut Session, p: &Value) -> R {
 // with different overrides must still be independently matched and validated.
 type Batches = BTreeMap<String, (Value, Vec<Id>)>;
 
-fn edit(s: &mut Session, p: &Value, batches: Option<&mut Batches>) -> R {
+fn edit(s: &mut Session, p: &Value, batches: Option<(&mut Batches, &[Id])>) -> R {
     let c = "object_edit";
     only(c, p, &["object", "variant", "id", "values", "shared", "save_as", "reset"])?;
     let t = Target::resolve(c, &s.model, p)?;
@@ -228,8 +225,8 @@ fn edit(s: &mut Session, p: &Value, batches: Option<&mut Batches>) -> R {
     let id = t.id;
     let mut patch = BTreeMap::new();
     if let Some(e) = t.placement
-        && let Some((old, _)) = e.family()
-        && let Some(old_object) = s.model.families.get(old)
+        && let Some((old, _)) = e.object_ref()
+        && let Some(old_object) = s.model.objects.get(old)
         && let Some(params) = e.params()
     {
         for a in &old_object.parameters {
@@ -269,9 +266,9 @@ fn edit(s: &mut Session, p: &Value, batches: Option<&mut Batches>) -> R {
                 set.insert(name, value);
             }
         }
-        family(s, &json!({"name":key,"types":{variant.clone():set}}))?;
+        edit_definition(s, &json!({"name":key,"types":{variant.clone():set}}))?;
         if save.is_some() {
-            crate::parameters::type_parameter(s, &json!({"family":key,"type":source,"copy_to":variant}))?;
+            crate::parameters::type_parameter(s, &json!({"object":key,"variant":source,"copy_to":variant}))?;
         }
     } else {
         for a in t.fields() {
@@ -288,15 +285,15 @@ fn edit(s: &mut Session, p: &Value, batches: Option<&mut Batches>) -> R {
     if let Some(id) = id {
         let mut change = json!({});
         if !same || save.is_some() {
-            change["family"] = json!(key);
-            change["type"] = json!(variant);
+            change["object"] = json!(key);
+            change["variant"] = json!(variant);
         }
         if !patch.is_empty() {
-            change["params"] = json!(patch);
+            change["values"] = json!(patch);
         }
         if !same || save.is_some() || !patch.is_empty() {
-            if let Some(batches) = batches {
-                batches.entry(change.to_string()).or_insert_with(|| (change, Vec::new())).1.push(id);
+            if let Some((batches, ids)) = batches {
+                batches.entry(change.to_string()).or_insert_with(|| (change, Vec::new())).1.extend_from_slice(ids);
             } else {
                 change["id"] = json!(id);
                 modify(s, &change)?;
@@ -325,7 +322,7 @@ fn read(s: &Session, p: &Value) -> R {
             match crate::files::check_library_entry(&s.model, row, &materials) {
                 Ok(object) => {
                     if let Some((name, old)) =
-                        s.model.families.iter().find(|(k, f)| {
+                        s.model.objects.iter().find(|(k, f)| {
                             (!object.library_id.is_empty() && object.library_id == f.library_id) || row["name"] == k.as_str()
                         })
                     {
@@ -335,7 +332,7 @@ fn read(s: &Session, p: &Value) -> R {
                         row["project_only_variants"] =
                             json!(old.types.keys().filter(|v| !object.types.contains_key(*v)).collect::<Vec<_>>());
                         row["placements"] =
-                            json!(s.model.elements.values().filter(|e| e.family().is_some_and(|(key, _)| key == name)).count());
+                            json!(s.model.elements.values().filter(|e| e.object_ref().is_some_and(|(key, _)| key == name)).count());
                     }
                 }
                 Err(problem) => {
@@ -474,14 +471,21 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
     let mut kept = Vec::new();
     let mut seen = BTreeSet::new();
     for definition in objects {
+        let decoded;
+        let definition = if definition.get("oas").is_some() {
+            decoded = openarchistudio_oas::decode(definition.clone())?;
+            &decoded
+        } else {
+            definition
+        };
         let name = definition["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("missing object name")?;
         let source_id = definition.get("library_id").and_then(Value::as_str).filter(|id| !id.is_empty());
         let target =
-            source_id.and_then(|id| s.model.families.iter().find(|(_, f)| f.library_id == id).map(|(key, _)| key.as_str())).unwrap_or(name);
+            source_id.and_then(|id| s.model.objects.iter().find(|(_, f)| f.library_id == id).map(|(key, _)| key.as_str())).unwrap_or(name);
         if !seen.insert(target.to_owned()) {
             return Err(bad(c, format!("multiple definitions for {target}, select one revision")));
         }
-        if let Some(old) = s.model.families.get(target) {
+        if let Some(old) = s.model.objects.get(target) {
             if source_id.is_some_and(|id| id != old.library_id) || (source_id.is_none() && !old.library_id.is_empty()) {
                 return Err(bad(c, format!("another object already uses the name {target}")));
             }
@@ -493,7 +497,7 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
         if let Some(materials) = p.get("materials").and_then(Value::as_object) {
             let mut fields = definition.as_object().cloned().ok_or("invalid definition")?;
             fields.remove("name");
-            let f: Family = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, e))?;
+            let f: ObjectDefinition = serde_json::from_value(Value::Object(fields)).map_err(|e| bad(c, e))?;
             for key in f.materials().into_iter().collect::<BTreeSet<_>>() {
                 let Some(data) = materials.get(key) else { continue };
                 use crate::favorites::{Favorites, MaterialEntry};
@@ -521,7 +525,7 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
         }
         let input = json!({"definition":definition,"overwrite":if update {"version_and_values"}else{"no"}});
         // Strict definition loading strips action fields. There is no file access from here.
-        let result = family(s, &input).map_err(|e| bad(c, format!("{name}: {e}")))?;
+        let result = edit_definition(s, &input).map_err(|e| bad(c, format!("{name}: {e}")))?;
         loaded.push(result["name"].clone());
     }
     Ok(json!({"loaded":loaded,"kept":kept}))
@@ -549,13 +553,13 @@ pub(super) fn export(s: &mut Session, p: &Value) -> R {
         if !seen.insert(key) {
             return Err(bad(c, format!("duplicate object {key}")));
         }
-        let f = &s.model.families[key];
+        let f = &s.model.objects[key];
         // Carry the actual part identities for lossless transfer and use a
         // separate content hash to compare independent installations.
         let mut data = serde_json::to_value(f).map_err(|e| bad(c, e))?;
         data["name"] = json!(key);
         if f.library_id.is_empty() {
-            let guid = s.model.library.guid(&LibKind::Family, key).ok_or("missing object GUID")?;
+            let guid = s.model.library.guid(&LibKind::Object, key).ok_or("missing object GUID")?;
             data["library_id"] = json!(format!("project.{guid}"));
         }
         let source = oas::encode(data)?;
@@ -596,6 +600,13 @@ pub(super) fn export(s: &mut Session, p: &Value) -> R {
 
 /// Preview and apply use the same validated edit. A dry run works on a private
 /// session, including host and opening checks, and never modifies the caller.
+struct Replacement {
+    from: String,
+    edit: Value,
+    missing: Vec<String>,
+    ids: Vec<Id>,
+}
+
 pub(super) fn replace(s: &mut Session, p: &Value) -> R {
     let c = "object_replace";
     only(c, p, &["ids", "object", "variant", "apply", "allow_loss"])?;
@@ -604,7 +615,9 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
     let requested = string(c, p, "object")?;
     let variant = string(c, p, "variant")?;
     let ids = p["ids"].as_array().filter(|v| !v.is_empty() && v.len() <= 10_000).ok_or("choose 1 to 10000 placements")?;
-    let mut plan = Vec::new();
+    let mut groups = Vec::<Replacement>::new();
+    let mut defaults = BTreeMap::new();
+    let mut order = Vec::with_capacity(ids.len());
     let mut seen = BTreeSet::new();
     let mut lost = 0usize;
     for id in ids {
@@ -615,6 +628,20 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
         let source_id = old.id.ok_or("placement not found")?;
         if !seen.insert(source_id) {
             return Err(bad(c, "duplicate placement"));
+        }
+        // The requested destination is constant for this call (or determined by
+        // the source definition). Only reuse a match when no placement values
+        // can affect it. modify still checks every host and placement.
+        let placement = old.placement.ok_or("placement not found")?;
+        if placement.params().is_none_or(|p| p.is_empty()) {
+            let key = (placement.category(), old.key, old.variant);
+            let index = *defaults.entry(key).or_insert(groups.len());
+            if let Some(group) = groups.get_mut(index) {
+                lost += group.missing.len();
+                group.ids.push(source_id);
+                order.push((index, source_id));
+                continue;
+            }
         }
         let object = if let Some(key) = &requested {
             key.clone()
@@ -639,8 +666,17 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
         }
         let mut values = Map::new();
         let mut missing = Vec::new();
-        let current = old.local();
+        let current = placement.params();
         for field in old.object.variant_inputs() {
+            // Changing the variant of the same definition keeps only explicit
+            // overrides. Copying inherited defaults would pin every size to
+            // the old variant and disconnect it from subsequent edits.
+            if old.key == target.key {
+                if let Some(value) = current.and_then(|p| p.get(&field.name)) {
+                    values.insert(field.name.clone(), value.clone());
+                }
+                continue;
+            }
             let matched = target
                 .object
                 .variant_inputs()
@@ -653,7 +689,10 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
                 })
                 .or_else(|| target.object.variant_inputs().find(|q| q.name == field.name));
             if let Some(q) = matched.filter(|q| q.kind == field.kind && !values.contains_key(&q.name)) {
-                let v = current.get(&field.name).or_else(|| old.object.types[old.variant].get(&field.name)).unwrap_or(&field.value);
+                let v = current
+                    .and_then(|p| p.get(&field.name))
+                    .or_else(|| old.object.types[old.variant].get(&field.name))
+                    .unwrap_or(&field.value);
                 values.insert(q.name.clone(), v.clone());
             } else {
                 missing.push(field.name.clone());
@@ -674,7 +713,8 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
         lost += missing.len();
         change["values"] = Value::Object(values);
         change["variant"] = json!(target.variant);
-        plan.push(json!({"from":old.key,"unmapped":missing,"edit":change}));
+        order.push((groups.len(), source_id));
+        groups.push(Replacement { from: old.key.to_owned(), missing, edit: change, ids: vec![source_id] });
     }
     if commit && lost > 0 && !allow {
         return Err(bad(c, format!("{lost} unmatched inputs, preview before using allow_loss")));
@@ -688,8 +728,8 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
         &mut draft
     };
     let mut batches = Batches::new();
-    for row in &plan {
-        edit(session, &row["edit"], Some(&mut batches))?;
+    for group in &groups {
+        edit(session, &group.edit, Some((&mut batches, &group.ids)))?;
     }
     for (mut change, ids) in batches.into_values() {
         for chunk in ids.chunks(MAX_POINTS) {
@@ -697,7 +737,20 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
             modify(session, &change)?;
         }
     }
-    Ok(json!({"applied":commit,"changes":plan,"unmapped":lost}))
+    // Build the response after the model changes, without another copy of the
+    // entire JSON array. Preserve the caller's order even for interleaved groups.
+    let mut result = json!({"applied":commit,"unmapped":lost});
+    result["changes"] = order
+        .into_iter()
+        .map(|(index, id)| {
+            let group = &groups[index];
+            let mut row = json!({"from":group.from,"unmapped":group.missing});
+            row["edit"] = group.edit.clone();
+            row["edit"]["id"] = id.into();
+            row
+        })
+        .collect();
+    Ok(result)
 }
 
 pub(super) fn sources(s: &mut Session, p: &Value) -> R {

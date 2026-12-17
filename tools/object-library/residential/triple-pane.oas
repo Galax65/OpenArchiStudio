@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.triple-pane",
   "name":"Three Bay Window",
   "names":{"en":"Three Bay Window","ru":"Окно с тремя секциями","de":"Dreiteiliges Fenster"},

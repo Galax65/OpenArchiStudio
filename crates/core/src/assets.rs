@@ -44,7 +44,7 @@ pub enum User {
         name: String,
         what: String,
     },
-    Family(String),
+    Object(String),
     Material(String),
     FillType(String),
     LineStyle(String),
@@ -65,7 +65,7 @@ impl User {
                 json!({"kind": "element", "id": id, "category": category})
             }
             User::Type { category, name, what } => json!({"kind": "type", "category": category, "name": name, "what": what}),
-            User::Family(n) => json!({"kind": "family", "name": n}),
+            User::Object(n) => json!({"kind": "object", "name": n}),
             User::Material(n) => json!({"kind": "material", "name": n}),
             User::FillType(n) => json!({"kind": "fill_type", "name": n}),
             User::LineStyle(n) => json!({"kind": "line_style", "name": n}),
@@ -120,8 +120,8 @@ pub fn users(m: &Model) -> BTreeMap<(Kind, String), Vec<User>> {
             add(&Kind::Material, &x.material, User::Type { category: category.into(), name: name.clone(), what: "material".into() });
         }
     }
-    for (name, f) in m.families.iter() {
-        f.clone().material_refs_mut(&mut |mat| add(&Kind::Material, mat, User::Family(name.clone())));
+    for (name, f) in m.objects.iter() {
+        f.clone().material_refs_mut(&mut |mat| add(&Kind::Material, mat, User::Object(name.clone())));
     }
     for (name, x) in m.materials.iter() {
         if let Some(tx) = &x.texture {
@@ -278,7 +278,7 @@ fn describe(u: &User, m: &Model) -> String {
     match u {
         User::Element(id) => format!("{} {id}", m.elements.get(*id).map_or("element", |e| e.category())),
         User::Type { category, name, .. } => format!("{category} type {name}"),
-        User::Family(n) => format!("family {n}"),
+        User::Object(n) => format!("object {n}"),
         User::Material(n) => format!("material {n}"),
         User::FillType(n) => format!("fill type {n}"),
         User::LineStyle(n) => format!("line style {n}"),

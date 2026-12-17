@@ -23,7 +23,7 @@ impl BimApp {
             return None;
         }
         let (family, _) = self.placing()?;
-        let d = self.session.model.families.get(&family)?.adaptive.as_ref()?;
+        let d = self.session.model.objects.get(&family)?.adaptive.as_ref()?;
         Some(d.next_number() - 1).filter(|n| *n > 0)
     }
 
@@ -70,7 +70,10 @@ impl BimApp {
             .enumerate()
             .map(|(k, p)| ((k + 1).to_string(), json!(Frame::at(p))))
             .collect();
-        self.run("adaptive_place", json!({"family": family, "type": ty, "placements": [{"level": level, "adaptive": {"frames": frames}}]}));
+        self.run(
+            "adaptive_place",
+            json!({"object": family, "variant": ty, "placements": [{"level": level, "adaptive": {"frames": frames}}]}),
+        );
     }
 
     /// The adaptive instance selected alone, with Modify: the one whose adaptive points are grips.

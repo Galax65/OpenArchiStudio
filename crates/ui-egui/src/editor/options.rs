@@ -1,10 +1,10 @@
 //! A family's options as the family document edits them (T5b): Revit's Family Category and Parameters dialog lists them in its
 //! Family Parameters table, and Properties lists them in its Other group when nothing is selected. Both edit the draft's
 //! [`OptionsText`], so the dialog's Apply, OK and Cancel and the document's history take them with the rest. What the
-//! core's `family {options}` would refuse (an OmniClass number that isn't digits and dots, say) is
-//! [`FamilyEditor::options_refusal`], which the dialog says inside itself and keeps it open for.
+//! core's `object {options}` would refuse (an OmniClass number that isn't digits and dots, say) is
+//! [`ObjectEditor::options_refusal`], which the dialog says inside itself and keeps it open for.
 use super::*;
-use openarchistudio_core::family::OmniClass;
+use openarchistudio_core::object::OmniClass;
 use openarchistudio_core::units::Units;
 
 /// Where Room Calculation Point starts when it is turned on: the insertion point, raised 300 mm so it is seen apart from it
@@ -16,7 +16,6 @@ pub(crate) const ROOM_POINT_START: [f64; 3] = [0.0, 0.0, 300.0];
 pub(crate) const SCALE_WITH_VIEW: &str = msg!("Scale with View");
 pub(crate) const WORK_PLANE_BASED: &str = msg!("Work Plane-Based");
 pub(crate) const ALWAYS_VERTICAL: &str = msg!("Always Vertical");
-pub(crate) const CUT_WITH_VOIDS: &str = msg!("Cut with Voids When Loaded");
 pub(crate) const SHARED: &str = msg!("Shared");
 pub(crate) const ROOM_POINT: &str = msg!("Room Calculation Point");
 pub(crate) const CUT_IN_VIEWS: &str = msg!("Enable Cutting in Views");
@@ -40,7 +39,6 @@ pub(crate) struct OptionsText {
     pub(crate) text_rotates: bool,
     pub(crate) work_plane_based: bool,
     pub(crate) always_vertical: bool,
-    pub(crate) cut_with_voids_when_loaded: bool,
     pub(crate) shared: bool,
     pub(crate) room_calculation_point: Option<[Expr; 3]>,
     /// None: as the category says.
@@ -56,7 +54,7 @@ pub(crate) struct OptionsText {
 
 impl OptionsText {
     /// The options family `f` has.
-    pub(crate) fn of(f: &Family) -> OptionsText {
+    pub(crate) fn of(f: &ObjectDefinition) -> OptionsText {
         let (omniclass_number, omniclass_title) = f.omniclass.as_ref().map(|o| (o.number.clone(), o.title.clone())).unwrap_or_default();
         OptionsText {
             scale_with_view: f.scale_with_view,
@@ -64,7 +62,6 @@ impl OptionsText {
             text_rotates: f.text_rotates,
             work_plane_based: f.work_plane_based,
             always_vertical: f.always_vertical,
-            cut_with_voids_when_loaded: f.cut_with_voids_when_loaded,
             shared: f.shared,
             room_calculation_point: f.room_calculation_point.clone(),
             cut_in_views: f.cut_in_views,
@@ -78,13 +75,12 @@ impl OptionsText {
 
     /// Family `f` given these options. An OmniClass number and title both blank are none; either typed, they are one, which
     /// the family's check then reads.
-    pub(crate) fn apply(&self, f: &mut Family) {
+    pub(crate) fn apply(&self, f: &mut ObjectDefinition) {
         f.scale_with_view = self.scale_with_view;
         f.text_upright = self.text_upright;
         f.text_rotates = self.text_rotates;
         f.work_plane_based = self.work_plane_based;
         f.always_vertical = self.always_vertical;
-        f.cut_with_voids_when_loaded = self.cut_with_voids_when_loaded;
         f.shared = self.shared;
         f.room_calculation_point.clone_from(&self.room_calculation_point);
         f.cut_in_views = self.cut_in_views;
@@ -99,10 +95,10 @@ impl OptionsText {
     }
 }
 
-impl FamilyEditor {
-    /// Why the `family` command would refuse the draft's options, if it would: the core's own words.
+impl ObjectEditor {
+    /// Why the `object` command would refuse the draft's options, if it would: the core's own words.
     pub(crate) fn options_refusal(&self) -> Option<String> {
-        self.family().ok()?.check_options().err()
+        self.object_definition().ok()?.check_options().err()
     }
 }
 
@@ -164,7 +160,6 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
     // sloped host to stay upright on, so it is shown greyed.
     tick(ui, ALWAYS_VERTICAL, &mut o.always_vertical, !category.is_paper())
         .on_disabled_hover_text(t("An annotation is flat and has no sloped host."));
-    tick(ui, CUT_WITH_VOIDS, &mut o.cut_with_voids_when_loaded, true);
     tick(ui, SHARED, &mut o.shared, true);
     let mut on = o.room_calculation_point.is_some();
     if tick(ui, ROOM_POINT, &mut on, true).changed() {
@@ -183,7 +178,7 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
                         *x = mm;
                     }
                 }
-                // A formula a file or the `family` command gave it: shown, not typed over.
+                // A formula a file or the `object` command gave it: shown, not typed over.
                 Expr::Formula(f) => {
                     let mut shown = f.clone();
                     let r = ui.add_enabled(false, TextEdit::singleline(&mut shown).desired_width(w));

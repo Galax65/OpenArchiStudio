@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.guard-panel",
   "name":"Guard Infill",
   "names":{"en":"Guard Infill","ru":"Заполнение ограждения по четырём точкам","de":"Geländerfüllung"},

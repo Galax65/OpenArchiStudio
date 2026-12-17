@@ -2,11 +2,11 @@
 //! Settings, or Properties' Visibility/Graphics Overrides Edit…), a nested instance and a symbol (its row's Visibility…, the
 //! detail levels only, as Revit's symbolic lines have them). View Specific Display (Plan/RCP, Front/Back, Left/Right, Only
 //! shown when cut) and Detail Levels (Coarse, Medium, Fine); Default ticks them as a new element is, OK writes them to the
-//! draft (a step of its history), Cancel leaves them. What the dialog sets is `openarchistudio_core::family::visibility`'s: drawing
+//! draft (a step of its history), Cancel leaves them. What the dialog sets is `openarchistudio_core::object::visibility`'s: drawing
 //! only, never the model's or IFC's.
 use super::*;
-use openarchistudio_core::family::Visibility;
-use openarchistudio_core::family::visibility::SYMBOL_DEFAULT;
+use openarchistudio_core::object::Visibility;
+use openarchistudio_core::object::visibility::SYMBOL_DEFAULT;
 
 /// What the dialog sets the Visibility Settings of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub(crate) struct Dialog {
     pub(crate) ticked: Visibility,
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// What `target` has now, as the dialog ticks it: none is Revit's default, everything ticked (a symbol's, Medium and Fine).
     pub(crate) fn visibility_of(&self, target: Target) -> Option<Visibility> {
         match target {

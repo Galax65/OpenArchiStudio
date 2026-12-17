@@ -1,0 +1,192 @@
+//! Project parameter tables and reuse of native objects and variants.
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Params {
+    fields: HashMap<String, f64>,
+    pub panels: Vec<[f64; 4]>,
+}
+
+impl Params {
+    pub fn get(&self, key: &str) -> f64 {
+        self.fields.get(key).copied().unwrap_or_default()
+    }
+    pub fn has(&self, key: &str) -> bool {
+        self.fields.contains_key(key)
+    }
+    pub fn first(&self, keys: &[&str], default: f64) -> f64 {
+        keys.iter().map(|k| self.get(k)).find(|x| *x > 0.).unwrap_or(default)
+    }
+    pub fn load(db: &Records, part: Id, kind: &str) -> Result<Self> {
+        let mut p = Self::default();
+        let refs = db.many(db.get(part), "params");
+        let [id] = refs.as_slice() else { return Ok(p) };
+        let v = db.get(*id);
+        let count = v.int(57)?;
+        require(count <= 8192 && 73 + 72 * count <= v.0.len(), "parameter table")?;
+        let end = 73 + 72 * count;
+        for i in 0..count {
+            let at = 97 + i * 72;
+            let name = v.bytes(at, 32)?.split(|&b| b == 0).next().unwrap_or_default();
+            if !name.is_ascii() {
+                continue;
+            }
+            let mut key = String::from_utf8_lossy(name).to_ascii_lowercase();
+            let code = v.short(at - 24)?;
+            let array = v.byte(at - 22)?;
+            if array != 0 {
+                if code != 2 || array != 1 || !matches!((kind, key.as_str()), ("window", "ifc_windowpanel") | ("door", "ifc_doorpanel")) {
+                    continue;
+                }
+                let rows = v.int(at - 20)?;
+                let start = 57 + v.int(at + 32)?;
+                let size = v.int(at + 36)?;
+                if !(1..=32).contains(&rows)
+                    || v.int(at - 16)? != 4
+                    || start < end
+                    || size != 32 * rows + v.int(at + 40)?
+                    || start + size > v.0.len()
+                {
+                    continue;
+                }
+                for j in 0..rows {
+                    let mut row = [0.; 4];
+                    for (k, y) in row.iter_mut().enumerate() {
+                        *y = v.number(start + 32 * j + 8 * k)?;
+                    }
+                    if kind == "door" {
+                        row[0] = round(row[0] * 1000.);
+                    }
+                    p.panels.push(row);
+                }
+                continue;
+            }
+            let value = match code {
+                0 | 9 | 13 => v.int(at - 8)? as f64,
+                2 | 4 => {
+                    let x = v.real(at - 8)?;
+                    if !(0.0..1e5).contains(&x) {
+                        continue;
+                    }
+                    if key == "gs_list_glassarea" {
+                        key = "glass_area_mm2".into();
+                        x * 1e6
+                    } else if code == 2 {
+                        round(x * 1000.)
+                    } else {
+                        x
+                    }
+                }
+                _ => continue,
+            };
+            p.fields.insert(key, value);
+        }
+        Ok(p)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ObjectDefinitions {
+    names: HashSet<String>,
+    shapes: HashMap<String, usize>,
+    definitions: Vec<Value>,
+    pub instances: Vec<(&'static str, Value)>,
+    pub proxies: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Shape {
+    pub source: Option<String>,
+    pub dims: Value,
+    pub forms: Vec<Value>,
+    pub symbols: Vec<Value>,
+}
+
+impl Shape {
+    pub fn block(&mut self, [x, u]: [&str; 2], [z, w]: [&str; 2], [y, v]: [&str; 2], mat: &str) {
+        let mut form = json!({"profile":[[x,y],[u,y],[u,v],[x,v]],"from":z,"to":w});
+        if !mat.is_empty() {
+            form["material"] = json!(mat);
+        }
+        self.forms.push(form);
+    }
+}
+impl ObjectDefinitions {
+    // One formula graph can serve many sizes. Do not mix geometries just
+    // because their measured dimensions happen to be equal.
+    pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<Value>) {
+        let Shape { source, dims, forms, symbols } = shape;
+        let mut parameters = Vec::new();
+        let mut schema = Vec::new();
+        if let Some(fields) = dims.as_object() {
+            for (key, value) in fields {
+                let kind = if value.is_string() {
+                    "material"
+                } else if key.starts_with("Ratio") {
+                    "number"
+                } else {
+                    "length"
+                };
+                parameters.push(json!({"name":key,"kind":kind,"value":value}));
+                schema.push((key, kind));
+            }
+        }
+        let structure = json!([source, category, label, schema, forms, symbols]);
+        let key = structure.to_string();
+        let index = *self.shapes.entry(key).or_insert_with(|| {
+            let mut name = format!("PLN · {label}");
+            let mut n = 1;
+            while !self.names.insert(name.clone()) {
+                n += 1;
+                name = format!("PLN · {label} · {n}");
+            }
+            let mut def = json!({"name":name,"category":category,"parameters":parameters,"types":{},"forms":forms,"symbols":symbols});
+            if let Some(guid) = source {
+                // Keep the reconstructed object separate from an editable source.
+                // Two unrelated parts with the same shape must never be merged.
+                def["library_id"] = json!(format!("pln.{guid}.{}", openarchistudio_oas::revision(&structure)));
+            }
+            self.definitions.push(def);
+            self.definitions.len() - 1
+        });
+        let def = &mut self.definitions[index];
+        let cmd = match category {
+            "window" => "window",
+            "door" => "door",
+            _ => "component",
+        };
+        let size = ["Width", "Depth", "Height"]
+            .into_iter()
+            .filter(|&k| k != "Depth" || cmd == "component")
+            .map(|k| dims[k].as_f64().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+            .join(" x ");
+        let mut name = size.clone();
+        let mut n = 1;
+        while !def["types"][&name].is_null() && def["types"][&name] != dims {
+            n += 1;
+            name = format!("{size} ({n})");
+        }
+        def["types"][&name] = dims;
+        if let Some(mut item) = instance {
+            item["family"] = def["name"].clone();
+            item["type"] = json!(name);
+            self.instances.push((cmd, item));
+        }
+    }
+
+    pub fn install(&mut self, session: &mut Session, progress: &Progress) -> Result<()> {
+        progress.stage("OpenArchiStudio", (self.definitions.len() + self.instances.len()) as u64);
+        for family in self.definitions.drain(..) {
+            progress.check()?;
+            session.execute("object", &family).map_err(|e| format!("{}: {e}", family["name"]))?;
+            progress.step(1);
+        }
+        for (cmd, item) in self.instances.drain(..) {
+            progress.check()?;
+            session.execute(cmd, &item)?;
+            progress.step(1);
+        }
+        Ok(())
+    }
+}

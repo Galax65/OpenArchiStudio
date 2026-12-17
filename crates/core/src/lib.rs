@@ -107,43 +107,6 @@ mod face_host_tests;
 #[cfg(test)]
 mod face_void_tests;
 pub mod falls;
-pub mod family;
-#[cfg(test)]
-mod family_angle_tests;
-#[cfg(test)]
-mod family_blend_tests;
-#[cfg(test)]
-mod family_clipboard_tests;
-#[cfg(test)]
-mod family_constraint_tests;
-#[cfg(test)]
-mod family_label_tests;
-#[cfg(test)]
-mod family_nested_tests;
-#[cfg(test)]
-mod family_options_tests;
-#[cfg(test)]
-mod family_parameter_tests;
-#[cfg(test)]
-mod family_pivot_tests;
-#[cfg(test)]
-mod family_plane_tests;
-#[cfg(test)]
-mod family_purge_tests;
-#[cfg(test)]
-mod family_section_tests;
-#[cfg(test)]
-mod family_sketch_lock_tests;
-#[cfg(test)]
-mod family_sketch_tests;
-#[cfg(test)]
-mod family_style_tests;
-#[cfg(test)]
-mod family_text_type_tests;
-#[cfg(test)]
-mod family_transform_tests;
-#[cfg(test)]
-mod family_visibility_tests;
 pub mod favorites;
 #[cfg(test)]
 mod file_extension_tests;
@@ -245,6 +208,43 @@ mod mesh_in_tests;
 pub mod model;
 pub mod nbr5410;
 pub mod network;
+pub mod object;
+#[cfg(test)]
+mod object_angle_tests;
+#[cfg(test)]
+mod object_blend_tests;
+#[cfg(test)]
+mod object_clipboard_tests;
+#[cfg(test)]
+mod object_constraint_tests;
+#[cfg(test)]
+mod object_label_tests;
+#[cfg(test)]
+mod object_nested_tests;
+#[cfg(test)]
+mod object_options_tests;
+#[cfg(test)]
+mod object_parameter_tests;
+#[cfg(test)]
+mod object_pivot_tests;
+#[cfg(test)]
+mod object_plane_tests;
+#[cfg(test)]
+mod object_purge_tests;
+#[cfg(test)]
+mod object_section_tests;
+#[cfg(test)]
+mod object_sketch_lock_tests;
+#[cfg(test)]
+mod object_sketch_tests;
+#[cfg(test)]
+mod object_style_tests;
+#[cfg(test)]
+mod object_text_type_tests;
+#[cfg(test)]
+mod object_transform_tests;
+#[cfg(test)]
+mod object_visibility_tests;
 pub mod ods;
 #[cfg(test)]
 mod opening_subcategory_tests;
@@ -379,7 +379,7 @@ pub mod text;
 pub mod texture;
 mod timber;
 #[cfg(test)]
-mod title_block_family_tests;
+mod title_block_object_tests;
 #[cfg(test)]
 mod title_block_sheet_tests;
 pub mod title_starters;

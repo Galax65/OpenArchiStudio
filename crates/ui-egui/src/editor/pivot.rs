@@ -5,12 +5,12 @@
 use super::*;
 use crate::adaptive_editor::{Associating, Field, Tied, associating, equals};
 use egui::{Painter, Pos2};
-use openarchistudio_core::family::Kind;
-use openarchistudio_core::family::constraints::Edit;
-use openarchistudio_core::family::views::{Staged, Which};
-use openarchistudio_core::family::{Pivot, PivotMark, PivotPoint, Spot, Val};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::Kind;
+use openarchistudio_core::object::constraints::Edit;
+use openarchistudio_core::object::views::{Staged, Which};
+use openarchistudio_core::object::{Pivot, PivotMark, PivotPoint, Spot, Val};
 
 /// What a grip of the family's views drags: a pivot's rotate grip (its element's GUID), or a reference line's end.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,7 +111,7 @@ pub(super) enum GripMove {
 /// Pivot's click at `q` (the view's mm) on line or plane `g` of `flexed`: what it pins it to and where on it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn picked(
-    flexed: &Family,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -119,8 +119,8 @@ pub(super) fn picked(
     q: P2,
     screen: &dyn Fn(P2) -> Pos2,
     scale: f64,
-) -> Option<(PivotPoint, openarchistudio_core::family::PivotAt)> {
-    let targets = openarchistudio_core::family::constraints::pivot_targets(flexed, values, st, which)
+) -> Option<(PivotPoint, openarchistudio_core::object::PivotAt)> {
+    let targets = openarchistudio_core::object::constraints::pivot_targets(flexed, values, st, which)
         .into_iter()
         .filter(|(t, _)| !t.names(g))
         .collect::<Vec<_>>();
@@ -129,7 +129,7 @@ pub(super) fn picked(
     Some((to, at))
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The reference line selected, while it alone is and the family has it.
     pub(crate) fn selected_line(&self) -> Option<Guid> {
         match self.only_selected() {
@@ -174,7 +174,7 @@ impl FamilyEditor {
         let Some(slot) = self.draft_pivot_slot(g) else { return Err(t("It is no longer there.").to_string()) };
         let was = slot.clone();
         change(slot);
-        let checked = self.family().and_then(|f| f.check_pivots());
+        let checked = self.object_definition().and_then(|f| f.check_pivots());
         if let Err(e) = checked {
             if let Some(slot) = self.draft_pivot_slot(g) {
                 *slot = was;
@@ -185,7 +185,7 @@ impl FamilyEditor {
     }
 
     /// Line or plane `g` pinned to `to` at `at` (what it held before kept: its angle, its parameter, its limits).
-    pub(crate) fn set_pivot(&mut self, g: Guid, to: PivotPoint, at: openarchistudio_core::family::PivotAt) -> Result<(), String> {
+    pub(crate) fn set_pivot(&mut self, g: Guid, to: PivotPoint, at: openarchistudio_core::object::PivotAt) -> Result<(), String> {
         self.change_pivot(g, |slot| match slot {
             Some(p) => {
                 p.to = to;
@@ -206,7 +206,7 @@ impl FamilyEditor {
     /// Reference line `g` taken away; refused, saying why, while something is drawn on it. The dimensions and pivots that
     /// name it lose it.
     pub(crate) fn delete_line(&mut self, g: Guid) -> Result<(), String> {
-        let mut f = self.family()?;
+        let mut f = self.object_definition()?;
         let on = f.hosted_on(g);
         if !on.is_empty() {
             return Err(tf("the line can't go while {} is drawn on it", &[&on.join(", ")]));
@@ -222,7 +222,7 @@ impl FamilyEditor {
     /// A grip dragged: a pivot turned toward a point (the family's axes) through its parameter or its own angle, or a line's
     /// end moved by so much.
     pub(super) fn drag_grip(&mut self, moved: GripMove) -> Option<String> {
-        let f = self.family().ok()?;
+        let f = self.object_definition().ok()?;
         let values = self.values();
         let edits = match moved {
             GripMove::Rotate(g, toward) => f.drag_pivot(&values, g, toward, true).map(|(_, e)| e).map_err(|e| e.message),
@@ -241,7 +241,7 @@ impl FamilyEditor {
     pub(super) fn grips(
         &self,
         marks: &[PivotMark],
-        flexed: &Family,
+        flexed: &ObjectDefinition,
         st: &Staged,
         which: Which,
         screen: &dyn Fn(P2) -> Pos2,

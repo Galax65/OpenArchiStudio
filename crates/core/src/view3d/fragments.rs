@@ -78,7 +78,7 @@ const ROOT_BYTES: usize = 12 * (std::mem::size_of::<Entry>() + std::mem::size_of
 
 /// Optional section preparation cache. Only column/footing and straight-run
 /// fragments are retained currently. Preparation and scene assembly still visit the
-/// model; hosted/family/spatial dependencies and desktop adoption remain separate work.
+/// model; hosted/object/spatial dependencies and desktop adoption remain separate work.
 /// The default derived-data budget is 128 MiB, independent of model undo history.
 /// Eviction releases cache ownership; completed work keeps its shared geometry alive.
 pub struct SectionCache {

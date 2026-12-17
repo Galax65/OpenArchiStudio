@@ -554,7 +554,7 @@ mod tests {
             assert!(model.cads.contains_key("survey-plan"));
             assert!(model.clouds.contains_key(&scan_name));
             assert_eq!(model.images[picture].name(), "@overlay.png");
-            assert!(model.families.contains_key("test-mesh"));
+            assert!(model.objects.contains_key("test-mesh"));
         };
         assert_names(replica.model());
         assert!(!replica.pending().contains(input_dir.path().to_str().unwrap()));

@@ -37,7 +37,7 @@ pub fn find(m: &Model, text: &str) -> Found {
 }
 
 /// The names a list holds, as pasted: separated by spaces, commas, semicolons or lines; too long a list is cut at
-/// [`MAX_LIST`] characters and [`MAX_NAMES`] names. What a family document's Select by ID reads too (`family::select`).
+/// [`MAX_LIST`] characters and [`MAX_NAMES`] names. What a family document's Select by ID reads too (`object::select`).
 pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     let end = (0..=MAX_LIST.min(text.len())).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
     let text = text.get(..end).unwrap_or_default();
@@ -95,7 +95,10 @@ pub fn names(m: &Model, id: Id) -> Option<Names> {
     let e = m.elements.get(id)?;
     let guid = m.elements.guid(id)?;
     let j = crate::element_json(m, id);
-    let name = ["name", "type", "number", "mark", "text"].iter().find_map(|k| j[*k].as_str().filter(|s| !s.is_empty())).unwrap_or_default();
+    let name = ["name", "variant", "type", "number", "mark", "text"]
+        .iter()
+        .find_map(|k| j[*k].as_str().filter(|s| !s.is_empty()))
+        .unwrap_or_default();
     Some(Names { id, guid, ifc: crate::ifc::compress(guid.as_u128()), category: e.category().to_string(), name: name.to_string() })
 }
 

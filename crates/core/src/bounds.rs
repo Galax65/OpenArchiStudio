@@ -79,7 +79,7 @@ struct Entry {
     key: Key,
     value: Bounds,
     used: u64,
-    family: Option<crate::shared::Identity<BTreeMap<String, crate::family::Family>>>,
+    family: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
 }
 
 /// Lazy per-id bounds with explicit byte-budgeted least-recently-used eviction.
@@ -156,11 +156,11 @@ impl BoundsCache {
         self.clock += 1;
         if let Some(entry) = self.entries.get_mut(&id) {
             self.order.remove(&(entry.used, id));
-            let family_matches = match &entry.family {
-                Some(identity) => component && identity.is_of(&m.families),
+            let object_matches = match &entry.family {
+                Some(identity) => component && identity.is_of(&m.objects),
                 None => !component,
             };
-            if entry.key == key && family_matches {
+            if entry.key == key && object_matches {
                 self.stats.hits += 1;
                 entry.used = self.clock;
                 self.order.insert((entry.used, id));
@@ -170,7 +170,7 @@ impl BoundsCache {
         self.stats.built += 1;
         let value = primitive(m, id);
         if self.budget >= ROOT_BYTES + ENTRY_BYTES {
-            let family = component.then(|| m.families.identity());
+            let family = component.then(|| m.objects.identity());
             if self.entries.insert(id, Entry { key, value, used: self.clock, family }).is_none() {
                 if self.stats.entries == 0 {
                     self.stats.retained_bytes += ROOT_BYTES;
@@ -221,7 +221,7 @@ pub(crate) fn primitive(m: &Model, id: Id) -> Bounds {
         return padded(ring.into_iter().flat_map(|p| [[p.0, p.1, bottom.at(p)], [p.0, p.1, top.at(p)]]));
     }
     if let crate::model::Element::Component(c) = e {
-        let Some(family) = m.families.get(&c.family) else { return Bounds::Unknown };
+        let Some(family) = m.objects.get(&c.family) else { return Bounds::Unknown };
         let Ok(values) = family.values(&c.type_name, &c.params) else { return Bounds::Unknown };
         // An adaptive family's geometry is where its instance's points put it: the box of what it builds there.
         let local = match family.adaptive {

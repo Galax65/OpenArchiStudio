@@ -11,76 +11,76 @@ use crate::discipline::{Cell, Discipline, Foot, Gesture, Picture};
 use crate::lang::t;
 use crate::paint::{Palette, rgb8};
 
-/// Whose dialog it is: the project's (`App::dialogs`) or the family document's (`FamilyDoc::dialogs`). The widget is the same; what a
+/// Whose dialog it is: the project's (`App::dialogs`) or the family document's (`ObjectDoc::dialogs`). The widget is the same; what a
 /// handler calls on `App` is not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     Project,
-    Family,
+    Object,
 }
 
 impl Route {
     fn press(self, s: &mut App, action: &str, arg: usize) -> bool {
         match self {
             Route::Project => s.discipline_press(action, arg),
-            Route::Family => s.family_dialog_press(action, arg),
+            Route::Object => s.object_dialog_press(action, arg),
         }
     }
 
     fn toggle(self, s: &mut App, pick: usize) {
         match self {
             Route::Project => s.discipline_toggle(pick),
-            Route::Family => s.family_dialog_toggle(pick),
+            Route::Object => s.object_dialog_toggle(pick),
         }
     }
 
     fn close_list(self, s: &mut App) {
         match self {
             Route::Project => s.discipline_close_list(),
-            Route::Family => s.family_dialog_close_list(),
+            Route::Object => s.object_dialog_close_list(),
         }
     }
 
     fn choose(self, s: &mut App, pick: usize, option: usize) {
         match self {
             Route::Project => s.discipline_choose(pick, option),
-            Route::Family => s.family_dialog_choose(pick, option),
+            Route::Object => s.object_dialog_choose(pick, option),
         }
     }
 
     fn picked(self, s: &mut App, action: &str, arg: usize, path: std::path::PathBuf) -> bool {
         match self {
             Route::Project => s.discipline_picked(action, arg, path),
-            Route::Family => s.family_dialog_picked(action, arg, path),
+            Route::Object => s.object_dialog_picked(action, arg, path),
         }
     }
 
     fn saved(self, s: &mut App, action: &str, path: std::path::PathBuf) -> bool {
         match self {
             Route::Project => s.discipline_saved(action, path),
-            Route::Family => s.family_dialog_saved(action, path),
+            Route::Object => s.object_dialog_saved(action, path),
         }
     }
 
     fn gesture(self, s: &mut App, id: usize, gesture: Gesture) {
         match self {
             Route::Project => s.discipline_gesture(id, gesture),
-            Route::Family => s.family_dialog_gesture(id, gesture),
+            Route::Object => s.object_dialog_gesture(id, gesture),
         }
     }
 
     fn edit(self, s: &mut App, i: usize) -> &mut rune::TextEdit {
         match self {
             Route::Project => s.dialogs.discipline_edit(i),
-            Route::Family => s.family_dialog_edit(i),
+            Route::Object => s.object_dialog_edit(i),
         }
     }
 
     fn close(self, s: &mut App) {
         match self {
             Route::Project => s.close_dialogs(),
-            Route::Family => {
-                s.family_dialog_close();
+            Route::Object => {
+                s.object_dialog_close();
             }
         }
     }

@@ -1,23 +1,23 @@
-//! Nested families in the family document (T6a), as Revit's Family Editor has them: Insert > Load Family loads a family file
+//! Nested families in the family document (T6a), as Revit's Object Editor has them: Insert > Load Family loads a family file
 //! into the family, asking Family Already Exists and Shared Family Already Loaded against it (`exists.rs`); Create > Component
 //! places an instance of one on the view's work plane by a click in a plan or an elevation; a selected instance's Properties
 //! show its type, where it stands and each of its family's parameters, every number with Revit's "=" (Associate Family
 //! Parameter, `Field::Nested`); the Project Browser's Families lists them, with Edit Family and Delete. Edit Family opens a
 //! nested family's own document over its host's: its Load into Project loads it back into the host. The core does the work
-//! (`family::nested`): the draft keeps the nested families and instances as the family holds them.
+//! (`object::nested`): the draft keeps the nested families and instances as the family holds them.
 use super::document::group;
 use super::*;
 use crate::adaptive_editor::{Associating, Field, NestedSlot, Tied, associating, equals, worth};
 use crate::icons::Icon;
 use crate::ribbon;
-use openarchistudio_core::family::nested::{self, Nesting};
-use openarchistudio_core::family::{Keep, NestedInstance, Under, Val};
+use openarchistudio_core::object::nested::{self, Nesting};
+use openarchistudio_core::object::{Keep, PartPlacement, Under, Val};
 use openarchistudio_core::units::Units;
 
 /// The largest number a row takes, mm or degrees.
 const LIMIT: f64 = 1e7;
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The nested instance selected, while it alone is and it is there.
     pub(crate) fn selected_nested(&self) -> Option<usize> {
         match self.only_selected() {
@@ -46,7 +46,7 @@ impl FamilyEditor {
             self.last_component = self.placing.clone();
         }
         if self.placing.is_some() && self.views.shown.is_none() {
-            self.views.show(Some(openarchistudio_core::family::views::Which::Plan));
+            self.views.show(Some(openarchistudio_core::object::views::Which::Plan));
         }
     }
 
@@ -56,7 +56,7 @@ impl FamilyEditor {
         let Some((family, type_name)) = self.placing.take() else { return };
         self.last_component = Some((family.clone(), type_name.clone()));
         let round = |x: f64| (x * 1000.0).round() / 1000.0;
-        self.nested_instances.push(NestedInstance {
+        self.nested_instances.push(PartPlacement {
             family,
             type_name,
             host,
@@ -69,7 +69,7 @@ impl FamilyEditor {
 
     /// What loading `incoming` as `name` into this family asks: whether it nests one of that name defined otherwise, and the
     /// shared families nested in `incoming` it has otherwise.
-    pub(crate) fn nest_conflicts(&self, name: &str, incoming: &Family) -> (bool, Vec<String>) {
+    pub(crate) fn nest_conflicts(&self, name: &str, incoming: &ObjectDefinition) -> (bool, Vec<String>) {
         nested::conflicts(incoming, name, &|n| nested::find(&self.nested, n).map(|f| f.family.clone()))
     }
 
@@ -78,7 +78,7 @@ impl FamilyEditor {
     pub(crate) fn nest(
         &mut self,
         name: &str,
-        incoming: Family,
+        incoming: ObjectDefinition,
         overwrite: Option<bool>,
         answers: &BTreeMap<String, Keep>,
     ) -> Result<Nesting, String> {
@@ -100,7 +100,7 @@ impl FamilyEditor {
 
 /// Associate Family Parameter's rows of the family's nested instances.
 pub(super) struct NestedRows<'a> {
-    pub(super) instances: &'a mut [NestedInstance],
+    pub(super) instances: &'a mut [PartPlacement],
 }
 
 /// Which instance (and which of its family's parameters) a row's `id` names: `3` or `3/Width`.
@@ -265,7 +265,7 @@ impl BimApp {
     /// A selected nested instance's Properties: its type (any nested family's), Constraints (its Work Plane, X, Y, Offset and
     /// Angle, each with "="), Graphics (Visible with "="), and its family's parameters under their groups, each set here (a
     /// number, words, or "=" tied to one of the host's) or left as its type has it.
-    pub(super) fn nested_properties(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
+    pub(super) fn nested_properties(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let units = self.session.model.units;
         let materials: Vec<String> = self.session.model.materials.keys().cloned().collect();
         let (values, params) = (ed.values(), ed.parameter_kinds());
@@ -331,7 +331,7 @@ impl BimApp {
                     .family
                     .parameters
                     .iter()
-                    .filter(|p| p.group() == g && p.formula.is_none() && !p.reporting && p.kind != Holds::FamilyType)
+                    .filter(|p| p.group() == g && p.formula.is_none() && !p.reporting && p.kind != Holds::ObjectVariant)
                     .collect();
                 if settable.is_empty() {
                     continue;
@@ -366,10 +366,10 @@ impl BimApp {
     }
 
     /// The panels of a selected nested instance's contextual tab: Edit Family, which opens its family's document over this one.
-    pub(super) fn nested_mode_panel(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
+    pub(super) fn nested_mode_panel(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         ribbon::panel(ui, msg!("Mode"), |ui| {
             let tip = msg!("Edit this detail and load it back into the parent object");
-            if crate::big_button(ui, Icon::FamilyEditor, msg!("Edit Object"), false, tip).clicked() {
+            if crate::big_button(ui, Icon::ObjectEditor, msg!("Edit Object"), false, tip).clicked() {
                 ed.open_nested = ed.nested_instances.get(i).map(|n| n.family.clone());
             }
         });
@@ -417,7 +417,7 @@ impl BimApp {
     }
 
     /// Edit Family on nested family `name` of `host`: its own document opens over the host's, which waits under it.
-    pub(super) fn open_nested_family(&mut self, mut host: FamilyEditor, name: &str) {
+    pub(super) fn open_nested_family(&mut self, mut host: ObjectEditor, name: &str) {
         let parent = self.active_doc();
         let found = nested::find(&host.nested, name).map(|n| n.family.clone());
         host.placing = None;
@@ -425,15 +425,15 @@ impl BimApp {
         let Some(family) = found else { return };
         // Open already over this family: brought forward.
         if let Some(open) =
-            self.families.iter().find(|d| d.host == parent && d.ed.as_ref().is_some_and(|ed| ed.title() == name)).map(|d| d.id)
+            self.objects.iter().find(|d| d.host == parent && d.ed.as_ref().is_some_and(|ed| ed.title() == name)).map(|d| d.id)
         {
             self.activate_doc(open);
             return;
         }
-        let mut child = FamilyEditor::of(name, &family);
+        let mut child = ObjectEditor::of(name, &family);
         child.into_host = true;
         let id = self.open_family_document(child, None);
-        if let Some(d) = self.families.iter_mut().find(|d| d.id == id) {
+        if let Some(d) = self.objects.iter_mut().find(|d| d.id == id) {
             d.host = parent;
         }
     }
@@ -454,7 +454,7 @@ impl BimApp {
 }
 
 /// The Options Bar while Component places: the nested family and type it places.
-pub(super) fn placing_options(ui: &mut Ui, ed: &mut FamilyEditor) {
+pub(super) fn placing_options(ui: &mut Ui, ed: &mut ObjectEditor) {
     let Some((family, type_name)) = ed.placing.clone() else { return };
     let types: Vec<(String, String)> = ed.nested.iter().flat_map(|n| n.family.types.keys().map(|t| (n.name.clone(), t.clone()))).collect();
     ui.separator();
@@ -473,7 +473,7 @@ pub(super) fn placing_options(ui: &mut Ui, ed: &mut FamilyEditor) {
 }
 
 /// The name Properties' Work Plane gives the plane an instance stands on, as Placement Plane lists it (`Planes::listed`).
-fn host_label(planes: openarchistudio_core::family::Planes, host: &PlaneRef) -> String {
+fn host_label(planes: openarchistudio_core::object::Planes, host: &PlaneRef) -> String {
     match planes.listed().into_iter().find(|(p, _)| p == host) {
         Some((_, label)) => t(&label).to_string(),
         None => t("Reference Plane").to_string(),

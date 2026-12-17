@@ -8,10 +8,10 @@
 //! parameter that labels none or that a formula works out. Lookup tables and type catalogs are not here.
 use super::*;
 use crate::properties::group_header;
-use openarchistudio_core::family::{Group, Under, Val};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Scope;
-use openarchistudio_core::parameters::{family_kind, table};
+use openarchistudio_core::object::{Group, Under, Val};
+use openarchistudio_core::parameters::{object_kind, table};
 use openarchistudio_core::shared_parameters::SharedFile;
 use std::collections::BTreeSet;
 
@@ -97,7 +97,7 @@ fn found(search: &str, name: &str) -> bool {
     s.is_empty() || name.to_lowercase().contains(&s)
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The parameter named `name`'s place.
     pub(super) fn param_at(&self, name: &str) -> Option<usize> {
         self.params.iter().position(|p| p.name.trim() == name)
@@ -106,10 +106,10 @@ impl FamilyEditor {
     /// Parameter `old` renamed `new` wherever the draft names it, as `Family::rename_parameter` walks a family: its formulas,
     /// forms, symbols, connectors and types. A draft that doesn't build yet has the parameter and its types' values renamed.
     fn rename_everywhere(&mut self, old: &str, new: &str) {
-        match self.family() {
+        match self.object_definition() {
             Ok(mut f) => {
                 f.rename_parameter(old, new);
-                let e = FamilyEditor::of(&self.name, &f);
+                let e = ObjectEditor::of(&self.name, &f);
                 (self.params, self.types, self.forms, self.symbols) = (e.params, e.types, e.forms, e.symbols);
                 (self.adaptive, self.connectors, self.planes, self.lines) = (e.adaptive, e.connectors, e.planes, e.lines);
                 self.options = e.options;
@@ -127,15 +127,15 @@ impl FamilyEditor {
         }
     }
 
-    /// Delete Parameter: the `family` command's `delete_parameter` on a private session holding the draft (as Save Family
+    /// Delete Parameter: the `object` command's `delete_parameter` on a private session holding the draft (as Save Family
     /// prepares one), so it is refused, with the command's reason, while a formula or a form uses it; then taken from the
     /// draft with its types' values, as the command takes it.
     fn delete_parameter(&mut self, base: &Arc<Model>, name: &str) -> Result<(), String> {
         let p = self.command(base)?;
         let mut s = Session::new();
         s.model = Arc::clone(base);
-        s.execute("family", &p)?;
-        s.execute("family", &json!({"name": self.name.trim(), "delete_parameter": [name]}))?;
+        s.execute("object", &p)?;
+        s.execute("object", &json!({"name": self.name.trim(), "delete_parameter": [name]}))?;
         self.params.retain(|p| p.name.trim() != name);
         for (_, set) in &mut self.types {
             set.remove(name);
@@ -144,9 +144,9 @@ impl FamilyEditor {
     }
 
     /// Why Apply or OK can't take the draft: what T9 says of a parameter's formula that doesn't read or names what isn't
-    /// there, or a title block's paper a sheet can't take, as the `family` command would refuse it.
+    /// there, or a title block's paper a sheet can't take, as the `object` command would refuse it.
     pub(super) fn formula_refusal(&self) -> Option<String> {
-        let f = self.family().ok()?;
+        let f = self.object_definition().ok()?;
         if let Err(why) = f.check_title_block() {
             return Some(why);
         }
@@ -204,7 +204,7 @@ impl FamilyEditor {
 }
 
 /// Family Types' body: the Type name row, the search, the table and the buttons under it, and what was refused.
-pub(super) fn body(ed: &mut FamilyEditor, ui: &mut Ui, base: &Arc<Model>, materials: &[String], show_units: bool) {
+pub(super) fn body(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>, materials: &[String], show_units: bool) {
     ed.picked = ed.picked.min(ed.types.len().saturating_sub(1));
     type_row(ed, ui);
     ui.add_space(4.0);
@@ -233,7 +233,7 @@ pub(super) fn body(ed: &mut FamilyEditor, ui: &mut Ui, base: &Arc<Model>, materi
 }
 
 /// Type name: the types in a drop-down, the one shown picked, with New Type, Rename Type and Delete Type beside it.
-fn type_row(ed: &mut FamilyEditor, ui: &mut Ui) {
+fn type_row(ed: &mut ObjectEditor, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.label(t("Type name:"));
         let names: Vec<String> = ed.types.iter().map(|(n, _)| n.clone()).collect();
@@ -264,7 +264,7 @@ fn type_row(ed: &mut FamilyEditor, ui: &mut Ui) {
 }
 
 /// The table: a heading per group with rows, in the palette's order, each heading folding its rows.
-fn table(ed: &mut FamilyEditor, ui: &mut Ui, materials: &[String], f: &crate::properties::Format) {
+fn table(ed: &mut ObjectEditor, ui: &mut Ui, materials: &[String], f: &crate::properties::Format) {
     let values = ed.values();
     let h = ui.spacing().interact_size.y;
     Grid::new("family-types-head").num_columns(4).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
@@ -309,7 +309,7 @@ fn table(ed: &mut FamilyEditor, ui: &mut Ui, materials: &[String], f: &crate::pr
 
 /// Row `i` of the table: its name (selecting it), its value, its formula and its lock. Whether its name was clicked.
 fn row(
-    ed: &mut FamilyEditor,
+    ed: &mut ObjectEditor,
     ui: &mut Ui,
     i: usize,
     values: &BTreeMap<String, Val>,
@@ -318,13 +318,13 @@ fn row(
 ) -> bool {
     let (units, show_units, display) = (f.units, f.show_units, &f.display);
     let h = ui.spacing().interact_size.y;
-    let FamilyEditor { params, types, picked, types_dialog, dimensions, .. } = ed;
+    let ObjectEditor { params, types, picked, types_dialog, dimensions, .. } = ed;
     let p = &mut params[i];
     let name = p.name.trim().to_string();
     if p.derived {
         ui.label(name.clone());
         let mut text = match values.get(&name) {
-            Some(Val::Number(mm2)) => crate::properties::family_shown(Holds::Area, &format!("{mm2}"), units, show_units, display),
+            Some(Val::Number(mm2)) => crate::properties::object_shown(Holds::Area, &format!("{mm2}"), units, show_units, display),
             _ => String::new(),
         };
         ui.add_enabled_ui(false, |ui| ui.add_sized([VALUE_W, h], TextEdit::singleline(&mut text).id_salt(&name)));
@@ -340,7 +340,7 @@ fn row(
     let own = (!p.instance && !p.original.reporting).then(|| types.get_mut(*picked)).flatten();
     match p.kind {
         _ if !p.formula.trim().is_empty() => computed(ui, value_label, p.kind, values.get(&name), VALUE_W, f),
-        Holds::FamilyType => {
+        Holds::ObjectVariant => {
             let mut none = t("(none)").to_string();
             let r = ui.add_enabled_ui(false, |ui| ui.add_sized([VALUE_W, h], TextEdit::singleline(&mut none)));
             r.inner.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, false, value_label.as_str()));
@@ -350,7 +350,7 @@ fn row(
             // it) or one of a family with no type is the family's.
             let typed = own.as_ref().and_then(|(_, set)| set.get(&name).cloned());
             let raw = typed.unwrap_or_else(|| p.value.clone());
-            let mut text = crate::properties::family_shown(kind, &raw, units, show_units, display);
+            let mut text = crate::properties::object_shown(kind, &raw, units, show_units, display);
             let before = text.clone();
             match kind {
                 Holds::YesNo => {
@@ -372,7 +372,7 @@ fn row(
             }
             if text != before {
                 // The field reads in the project's units; the family stores mm, mm² or mm³.
-                let raw = crate::properties::family_typed(kind, &text, units).unwrap_or(text);
+                let raw = crate::properties::object_typed(kind, &text, units).unwrap_or(text);
                 match own {
                     Some((_, set)) => {
                         set.insert(name.clone(), raw);
@@ -429,7 +429,7 @@ fn cell<R>(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// The buttons under the table: New, Edit and Delete Parameter, Move Up and Move Down within a group, and sorting.
-fn buttons(ed: &mut FamilyEditor, ui: &mut Ui, base: &Arc<Model>) {
+fn buttons(ed: &mut ObjectEditor, ui: &mut Ui, base: &Arc<Model>) {
     let chosen = ed.types_dialog.selected.clone().filter(|n| ed.param_at(n).is_some());
     ui.horizontal_wrapped(|ui| {
         if ui.button(t("New Parameter")).clicked() {
@@ -500,13 +500,13 @@ fn buttons(ed: &mut FamilyEditor, ui: &mut Ui, base: &Arc<Model>) {
 }
 
 /// The dialogs Family Types opens over itself: Name (New Type, Rename Type) and Parameter Properties (New and Edit Parameter).
-pub(super) fn over(ctx: &Context, ed: &mut FamilyEditor, base: &Model) {
+pub(super) fn over(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
     naming(ctx, ed);
     editing(ctx, ed, base);
 }
 
 /// Name: a new type's name (a copy of the type shown) or the type's new name. OK refuses a blank or a name taken.
-fn naming(ctx: &Context, ed: &mut FamilyEditor) {
+fn naming(ctx: &Context, ed: &mut ObjectEditor) {
     let Some(mut n) = ed.types_dialog.naming.take() else { return };
     let (mut ok, mut cancel) = (false, false);
     let r = Modal::new(UiId::new("family-type-name"), t("Name")).width(360.0).show(ctx, |ui| {
@@ -556,7 +556,7 @@ fn naming(ctx: &Context, ed: &mut FamilyEditor) {
 
 /// Parameter Properties, as T2 describes a parameter: family or shared (picked from a loaded dictionary or a file, its name and
 /// kind the file's), its name, Type or Instance, reporting, what it holds, and the group it is listed under.
-fn editing(ctx: &Context, ed: &mut FamilyEditor, base: &Model) {
+fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
     let Some(mut e) = ed.types_dialog.editing.take() else { return };
     let (mut ok, mut cancel) = (false, false);
     // A shared parameter being edited opens on the loaded dictionary that holds it, looked for once.
@@ -662,7 +662,7 @@ fn editing(ctx: &Context, ed: &mut FamilyEditor, base: &Model) {
                     }
                 });
                 ui.end_row();
-                if e.kind == Holds::FamilyType {
+                if e.kind == Holds::ObjectVariant {
                     let l = ui.label(t("Category:"));
                     let shown = e.of.map_or_else(|| t("(none)").to_string(), category_label);
                     let c = ComboBox::from_id_salt("family-parameter-of").selected_text(shown).width(180.0).show_ui(ui, |ui| {
@@ -729,12 +729,12 @@ pub(super) fn read_parameters(path: &str) -> Result<Vec<Listed>, String> {
     Ok(read
         .definitions
         .iter()
-        .filter_map(|q| Some((q.guid?, q.name.clone(), family_kind(q.kind), None, q.scope.map(|s| s == Scope::Instance))))
+        .filter_map(|q| Some((q.guid?, q.name.clone(), object_kind(q.kind), None, q.scope.map(|s| s == Scope::Instance))))
         .collect())
 }
 
 /// Parameter Properties' OK: the parameter added to the draft, or the one edited changed (renamed wherever it is named).
-fn commit(ed: &mut FamilyEditor, e: &Editing) -> Result<(), String> {
+fn commit(ed: &mut ObjectEditor, e: &Editing) -> Result<(), String> {
     let name = e.name.trim().to_string();
     if name.is_empty() {
         return Err(t("A parameter needs a name.").to_string());
@@ -742,7 +742,7 @@ fn commit(ed: &mut FamilyEditor, e: &Editing) -> Result<(), String> {
     if e.is_shared && e.shared.is_none() {
         return Err(t("Pick a parameter of the shared parameters file.").to_string());
     }
-    if e.kind == Holds::FamilyType && e.of.is_none() {
+    if e.kind == Holds::ObjectVariant && e.of.is_none() {
         return Err(t("Choose the object category for the variant selector.").to_string());
     }
     if e.was.as_deref() != Some(name.as_str()) && ed.param_at(&name).is_some() {
@@ -783,7 +783,7 @@ fn commit(ed: &mut FamilyEditor, e: &Editing) -> Result<(), String> {
     p.original.group = group;
     p.original.shared = shared;
     p.original.reporting = e.reporting;
-    p.original.of = e.of.filter(|_| e.kind == Holds::FamilyType);
+    p.original.of = e.of.filter(|_| e.kind == Holds::ObjectVariant);
     if e.reporting {
         p.formula.clear();
     }

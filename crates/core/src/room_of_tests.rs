@@ -32,9 +32,9 @@ fn a_component_knows_the_room_it_stands_in() {
     let mut s = Session::new();
     two_rooms(&mut s);
     let sala = run(&mut s, "elements", json!({"category": "room"}))["elements"][0]["guid"].clone();
-    let west = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [1000, 1000]})));
-    let east = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [7000, 1000]})));
-    let outside = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [9000, 1000]})));
+    let west = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [1000, 1000]})));
+    let east = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [7000, 1000]})));
+    let outside = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [9000, 1000]})));
     let w = inspect(&mut s, west);
     assert_eq!((&w["room"], &w["room_name"], &w["room_number"]), (&sala, &json!("Sala"), &json!("101")), "{w}");
     assert_eq!(inspect(&mut s, east)["room_name"], "Cozinha");
@@ -49,8 +49,8 @@ fn an_outlet_on_a_walls_face_is_in_the_room_on_that_side() {
     // The bottom wall runs from y -100 to 100 and the middle one from x 3900 to 4100: on their faces, inside each room, each
     // facing its room as one placed on the face does. An outlet's room calculation point stands 150 mm in front of it (its
     // front is toward -y), so the one on the bottom wall's north face is turned to face north.
-    let bottom = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [2000, 100], "angle": 180})));
-    let middle = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [4100, 1500], "angle": 90})));
+    let bottom = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [2000, 100], "angle": 180})));
+    let middle = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [4100, 1500], "angle": 90})));
     assert_eq!(inspect(&mut s, bottom)["room_name"], "Sala");
     assert_eq!(inspect(&mut s, middle)["room_name"], "Cozinha");
     // The same, with the rooms measured at the finish faces.
@@ -63,7 +63,7 @@ fn an_outlet_on_a_walls_face_is_in_the_room_on_that_side() {
 fn a_component_on_another_level_is_in_none_of_these_rooms() {
     let mut s = Session::new();
     two_rooms(&mut s);
-    let up = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [1000, 1000], "level": "Level 2"})));
+    let up = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [1000, 1000], "level": "Level 2"})));
     assert!(inspect(&mut s, up).get("room").is_none());
 }
 
@@ -71,9 +71,9 @@ fn a_component_on_another_level_is_in_none_of_these_rooms() {
 fn a_schedule_of_components_shows_their_room() {
     let mut s = Session::new();
     two_rooms(&mut s);
-    run(&mut s, "component", json!({"family": "Outlet", "at": [1000, 1000]}));
-    run(&mut s, "component", json!({"family": "Outlet", "at": [9000, 1000]}));
-    let t = run(&mut s, "schedule", json!({"name": "Outlets", "category": "components", "fields": ["Family", "Room Number", "Room Name"]}));
+    run(&mut s, "component", json!({"object": "Outlet", "at": [1000, 1000]}));
+    run(&mut s, "component", json!({"object": "Outlet", "at": [9000, 1000]}));
+    let t = run(&mut s, "schedule", json!({"name": "Outlets", "category": "components", "fields": ["Object", "Room Number", "Room Name"]}));
     let rows = t["rows"].as_array().cloned().unwrap_or_default();
     assert!(rows.iter().any(|r| r == &json!(["Outlet", "101", "Sala"])), "{t}");
     let none = |v: &Value| v.is_null() || v == "";
@@ -85,12 +85,12 @@ fn load_points_counts_the_outlets_and_lights_drawn_in_each_room() {
     let mut s = Session::new();
     two_rooms(&mut s);
     for at in [[1000, 1000], [3000, 1000]] {
-        run(&mut s, "component", json!({"family": "Outlet", "at": at}));
+        run(&mut s, "component", json!({"object": "Outlet", "at": at}));
     }
-    run(&mut s, "component", json!({"family": "Ceiling Luminaire", "at": [2000, 1500]}));
+    run(&mut s, "component", json!({"object": "Ceiling Luminaire", "at": [2000, 1500]}));
     // Outside, and on another level: counted in no room.
-    run(&mut s, "component", json!({"family": "Outlet", "at": [9000, 1000]}));
-    run(&mut s, "component", json!({"family": "Outlet", "at": [6000, 1000], "level": "Level 2"}));
+    run(&mut s, "component", json!({"object": "Outlet", "at": [9000, 1000]}));
+    run(&mut s, "component", json!({"object": "Outlet", "at": [6000, 1000], "level": "Level 2"}));
     let r = run(&mut s, "load_points", json!({}));
     let by = |name: &str| r["rooms"].as_array().and_then(|a| a.iter().find(|x| x["name"] == name).cloned()).unwrap_or_default();
     let (sala, cozinha) = (by("Sala"), by("Cozinha"));
@@ -115,8 +115,8 @@ fn load_points_takes_the_least_where_the_model_draws_none() {
 fn a_demolished_outlet_is_not_counted() {
     let mut s = Session::new();
     two_rooms(&mut s);
-    let gone = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [1000, 1000]})));
-    run(&mut s, "component", json!({"family": "Outlet", "at": [3000, 1000]}));
+    let gone = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [1000, 1000]})));
+    run(&mut s, "component", json!({"object": "Outlet", "at": [3000, 1000]}));
     let phases = run(&mut s, "phase", json!({}))["phases"].clone();
     let last = phases.as_array().and_then(|p| p.last()).cloned().unwrap_or_default();
     run(&mut s, "modify", json!({"id": gone, "params": {"Phase Demolished": last}}));
@@ -129,7 +129,7 @@ fn a_room_with_its_outlets_but_no_light_point_is_short() {
     // Lighting is drawn (one in the Sala), so the Cozinha's none is counted: enough outlets do not make up for it.
     let mut s = Session::new();
     two_rooms(&mut s);
-    run(&mut s, "component", json!({"family": "Ceiling Luminaire", "at": [2000, 1500]}));
+    run(&mut s, "component", json!({"object": "Ceiling Luminaire", "at": [2000, 1500]}));
     let least = run(&mut s, "load_points", json!({}))["rooms"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"] == "Cozinha").cloned())
@@ -137,14 +137,14 @@ fn a_room_with_its_outlets_but_no_light_point_is_short() {
         .as_u64()
         .unwrap_or(0);
     for i in 0..least.max(1) {
-        run(&mut s, "component", json!({"family": "Outlet", "at": [4500 + 300 * (i % 10), 500 + 400 * (i / 10)]}));
+        run(&mut s, "component", json!({"object": "Outlet", "at": [4500 + 300 * (i % 10), 500 + 400 * (i / 10)]}));
     }
     let r = run(&mut s, "load_points", json!({}));
     let cozinha = r["rooms"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "Cozinha").cloned()).unwrap_or_default();
     assert!(cozinha["tug_points"].as_u64() >= cozinha["tug_minimum"].as_u64(), "{cozinha}");
     assert_eq!((&cozinha["lighting_points"], &cozinha["ok"]), (&json!(0), &json!(false)), "{cozinha}");
     // Its light drawn, the same room is enough.
-    run(&mut s, "component", json!({"family": "Ceiling Luminaire", "at": [6000, 2600]}));
+    run(&mut s, "component", json!({"object": "Ceiling Luminaire", "at": [6000, 2600]}));
     let r = run(&mut s, "load_points", json!({}));
     let cozinha = r["rooms"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "Cozinha").cloned()).unwrap_or_default();
     assert_eq!((&cozinha["lighting_points"], &cozinha["ok"]), (&json!(1), &json!(true)), "{cozinha}");

@@ -2,9 +2,9 @@
 //! offset, the owner values its parameters read, and the built-in label and text offset.
 
 use egui::{DragValue, TextEdit};
-use openarchistudio_core::family::Family;
 use openarchistudio_core::headings::{Heading, HeadingFamily};
 use openarchistudio_core::model::Model;
+use openarchistudio_core::object::ObjectDefinition;
 use openarchistudio_i18n::msg;
 
 use crate::lang::t;
@@ -54,7 +54,7 @@ impl HeadingKind {
     }
 }
 
-fn defaults(family: &Family, kind: HeadingKind) -> std::collections::BTreeMap<String, String> {
+fn defaults(family: &ObjectDefinition, kind: HeadingKind) -> std::collections::BTreeMap<String, String> {
     family
         .parameters
         .iter()
@@ -67,7 +67,7 @@ fn defaults(family: &Family, kind: HeadingKind) -> std::collections::BTreeMap<St
 /// `links_group` the parameter links in it, so a section's two ends can say which is which.
 /// `enabled` false draws the rows greyed and untouchable, as a section end does while its marker
 /// isn't `Annotation Family`.
-pub(crate) fn family_rows(
+pub(crate) fn object_rows(
     tb: &mut Table,
     m: &Model,
     group: &str,
@@ -78,15 +78,14 @@ pub(crate) fn family_rows(
 ) {
     tb.group(group);
     tb.enabled(enabled);
-    let families: Vec<String> = std::iter::once(t("None").to_string())
-        .chain(m.families.iter().filter(|(_, f)| f.is_annotation()).map(|(n, _)| n.clone()))
-        .collect();
+    let families: Vec<String> =
+        std::iter::once(t("None").to_string()).chain(m.objects.iter().filter(|(_, f)| f.is_annotation()).map(|(n, _)| n.clone())).collect();
     let mut picked = family.as_ref().map_or_else(|| t("None").to_string(), |f| f.family.clone());
     tb.pick(t("Heading Object"), &mut picked, &families);
     if picked == t("None") {
         *family = None;
     } else if family.as_ref().is_none_or(|f| f.family != picked) {
-        if let Some(found) = m.families.get(&picked).filter(|f| f.is_annotation()) {
+        if let Some(found) = m.objects.get(&picked).filter(|f| f.is_annotation()) {
             *family = Some(HeadingFamily {
                 family: picked.clone(),
                 type_name: found.types.keys().next().cloned(),
@@ -98,8 +97,8 @@ pub(crate) fn family_rows(
             *family = None;
         }
     }
-    if let Some(family_name) = family.as_ref().map(|f| f.family.clone())
-        && let Some(found) = m.families.get(&family_name).filter(|f| f.is_annotation())
+    if let Some(object_name) = family.as_ref().map(|f| f.family.clone())
+        && let Some(found) = m.objects.get(&object_name).filter(|f| f.is_annotation())
     {
         let mut ty =
             family.as_ref().and_then(|f| f.type_name.clone()).unwrap_or_else(|| found.types.keys().next().cloned().unwrap_or_default());
@@ -155,7 +154,7 @@ pub(crate) fn text_rows(tb: &mut Table, h: &mut Heading, kind: HeadingKind) {
 }
 
 /// A level's, spot's or elevation's one heading: its family (enabled or greyed) and its text.
-pub(crate) fn heading_rows(tb: &mut Table, m: &Model, h: &mut Heading, kind: HeadingKind, family_enabled: bool) {
-    family_rows(tb, m, msg!("Heading Object"), msg!("Parameter Links"), &mut h.family, kind, family_enabled);
+pub(crate) fn heading_rows(tb: &mut Table, m: &Model, h: &mut Heading, kind: HeadingKind, object_enabled: bool) {
+    object_rows(tb, m, msg!("Heading Object"), msg!("Parameter Links"), &mut h.family, kind, object_enabled);
     text_rows(tb, h, kind);
 }

@@ -34,7 +34,7 @@ pub fn is_object(path: &Path) -> bool {
     has(path, &[OBJECT])
 }
 
-pub fn object_source(name: &str, f: &crate::family::Family) -> Result<serde_json::Value, String> {
+pub fn object_source(name: &str, f: &crate::object::ObjectDefinition) -> Result<serde_json::Value, String> {
     let mut definition = serde_json::to_value(f).map_err(|e| e.to_string())?;
     definition["name"] = name.into();
     openarchistudio_oas::encode(definition)
@@ -81,7 +81,7 @@ pub fn check_object(
     m: &crate::model::Model,
     definition: &serde_json::Value,
     materials: &serde_json::Value,
-) -> Result<crate::family::Family, String> {
+) -> Result<crate::object::ObjectDefinition, String> {
     checked_object(m, definition, materials).map(|(f, _)| f)
 }
 
@@ -92,7 +92,7 @@ pub fn check_library_entry(
     m: &crate::model::Model,
     entry: &mut serde_json::Value,
     materials: &serde_json::Value,
-) -> Result<crate::family::Family, String> {
+) -> Result<crate::object::ObjectDefinition, String> {
     use serde_json::json;
     let (f, (pieces, marks)) = checked_object(m, &entry["definition"], materials)?;
     if entry["features"].is_object() && entry["features"]["materials"] != "native" && f.adaptive.is_none() {
@@ -123,12 +123,12 @@ fn checked_object(
     m: &crate::model::Model,
     definition: &serde_json::Value,
     materials: &serde_json::Value,
-) -> Result<(crate::family::Family, (usize, usize)), String> {
+) -> Result<(crate::object::ObjectDefinition, (usize, usize)), String> {
     use serde_json::Value;
     let mut fields = definition.as_object().cloned().ok_or("invalid object definition")?;
     let name = fields.remove("name").ok_or("missing object name")?;
     let name = name.as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("empty object name")?;
-    let f: crate::family::Family = serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())?;
+    let f: crate::object::ObjectDefinition = serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())?;
     let first = f.check_in(&|key| m.materials.contains_key(key) || materials.get(key).is_some(), &mut Vec::new(), &mut 0)?;
     for key in f.materials() {
         if let Some(data) = materials.get(key)
@@ -138,8 +138,8 @@ fn checked_object(
             return Err(format!("conflicting material {key}"));
         }
     }
-    if m.families.get(name).is_some_and(|old| old.library_id != f.library_id)
-        && (f.library_id.is_empty() || !m.families.values().any(|old| old.library_id == f.library_id))
+    if m.objects.get(name).is_some_and(|old| old.library_id != f.library_id)
+        && (f.library_id.is_empty() || !m.objects.values().any(|old| old.library_id == f.library_id))
     {
         return Err(format!("another object already uses the name {name}"));
     }

@@ -32,20 +32,20 @@ fn select_instances_keeps_same_named_types_in_other_families_separate_and_accept
     let mut s = Session::new();
     let mut placed = Vec::new();
     for family in ["First", "Second"] {
-        s.execute("family", &json!({"name":family,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
+        s.execute("object", &json!({"name":family,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
             .unwrap();
         for x in [0, 200] {
-            placed.push(s.execute("component", &json!({"family":family,"type":"A","at":[x,0]})).unwrap()["id"].as_u64().unwrap());
+            placed.push(s.execute("component", &json!({"object":family,"variant":"A","at":[x,0]})).unwrap()["id"].as_u64().unwrap());
         }
     }
     let guid = s.model.guid(placed[0]);
     let all = s.execute("select_instances", &json!({"ids":[guid]})).unwrap();
     assert_eq!(all["ids"], json!(&placed[..2]));
-    let browser = s.execute("select_instances", &json!({"family":"Second","type":"A"})).unwrap();
+    let browser = s.execute("select_instances", &json!({"object":"Second","variant":"A"})).unwrap();
     assert_eq!(browser["ids"], json!(&placed[2..]));
     assert!(s.execute("select_instances", &json!({"type":"A"})).is_err());
     assert!(s.execute("select_instances", &json!({"ids":[]})).is_err());
-    assert!(s.execute("select_instances", &json!({"family":"First","type":"missing"})).is_err());
+    assert!(s.execute("select_instances", &json!({"object":"First","variant":"missing"})).is_err());
 }
 
 #[test]
@@ -69,10 +69,10 @@ fn select_instances_accepts_a_selection_larger_than_the_drawing_point_limit() {
 fn select_instances_treats_null_optional_selectors_as_omitted() {
     let mut s = Session::new();
     let ids = s.execute("wall", &json!({"points":[[0,0],[4000,0]]})).unwrap()["ids"].clone();
-    let reply = s.execute("select_instances", &json!({"ids":ids,"category":null,"family":null,"type":null,"within":null})).unwrap();
+    let reply = s.execute("select_instances", &json!({"ids":ids,"category":null,"object":null,"type":null,"within":null})).unwrap();
     assert_eq!(reply["ids"], ids);
     let reply =
-        s.execute("select_instances", &json!({"ids":null,"category":"wall","type":"Generic - 200mm","family":null,"within":null})).unwrap();
+        s.execute("select_instances", &json!({"ids":null,"category":"wall","type":"Generic - 200mm","object":null,"within":null})).unwrap();
     assert_eq!(reply["ids"], ids);
 }
 

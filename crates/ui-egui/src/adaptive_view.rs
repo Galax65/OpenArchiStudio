@@ -1,4 +1,4 @@
-//! The Family Editor's adaptive modelling view, as Revit's: a 3D view over a work plane where Point places reference points
+//! The Object Editor's adaptive modelling view, as Revit's: a 3D view over a work plane where Point places reference points
 //! (on a line, hosted on it), Line draws through points (a click on the first closes the profile), Make Adaptive numbers the
 //! points selected in the order it is pressed, and Create Form makes a solid or a void of the profiles selected. A point
 //! selected shows a move gizmo: a drag of an arrow moves it along that axis, a drag of the point parallel to the work plane through its original position. The view
@@ -12,7 +12,7 @@ use egui::{Color32, Key, PointerButton, Pos2, Rect, Sense, Shape, Stroke, Stroke
 use openarchistudio_core::adaptive::{
     Definition, Evaluated, Evaluation, Frame, Host, Operation, Picked, Plane, PointType, Show, WorkPlane, gizmo_end,
 };
-use openarchistudio_core::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, Planes, REF_LEVEL, Val};
+use openarchistudio_core::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, PlaneRef, Planes, REF_LEVEL, Val};
 use openarchistudio_core::view3d::{AZIMUTH, Camera, ELEVATION, P3};
 use openarchistudio_i18n::msg;
 use std::collections::{BTreeMap, HashSet};
@@ -992,7 +992,7 @@ mod ortho_tests {
     use super::*;
 
     #[test]
-    fn family_ortho_line_preview_matches_the_created_points_plane_height() {
+    fn object_ortho_line_preview_matches_the_created_points_plane_height() {
         let mut d = Definition::default();
         let start = d.add_point([0.0, 0.0, 500.0]);
         let r = d.evaluate(&Default::default(), &d.preview);

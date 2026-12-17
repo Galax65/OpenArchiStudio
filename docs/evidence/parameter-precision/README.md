@@ -23,7 +23,7 @@ The first candidate and its metric reproduction are preserved in [commit f4f0bf5
 
 Mutations still use authoritative commands and validation. No file format, command schema, core units formatter, project setting or drawing/schedule behavior changes. Newly typed lengths still round to 0.001 mm. Instance and project type parameters retain their existing changed-text-only paths. Family Editor, the separate stair-rule table and other dialogs are outside this bounded repair.
 
-The focused suite has 13 behavioral tests plus optional visual capture. It covers all six unit systems, explicit units, another field, repeated Apply, Cancel/Escape, invalid input, family/native Undo/Redo, native reopen, Duplicate, reordered layers, submicron values, deliberate retyping and upstream metre decimal settings from two to five places.
+The focused suite has 13 behavioral tests plus optional visual capture. It covers all six unit systems, explicit units, another field, repeated Apply, Cancel/Escape, invalid input, object/native Undo/Redo, native reopen, Duplicate, reordered layers, submicron values, deliberate retyping and upstream metre decimal settings from two to five places.
 
 ## Runtime and visuals
 
@@ -48,7 +48,7 @@ Reference versions: Revit LT 2026 [Project Units](https://help.autodesk.com/clou
 | Display versus stored precision | Retains upstream display settings and untouched model values. Documentation supports treating display rounding separately. |
 | Activation and type/instance distinction | Select the synthetic element, Edit Type, stage edits. Type commands remain shared by UI/MCP; adjacent instance/project-type paths tested. |
 | Numeric input | Metric/imperial, explicit units, deliberate retyping, parser precision and atomic refusal tested. |
-| Apply/Cancel/history/reopen | Tests read stored values; one Undo reverses the real family/native edit. |
+| Apply/Cancel/history/reopen | Tests read stored values; one Undo reverses the real object/native edit. |
 | Geometry/layers/export | Layer edits, reordering and Duplicate covered; independent IFC checks measure synthetic geometry. |
 | Grips, snapping and hosting | No changes or additional parity claims. |
 

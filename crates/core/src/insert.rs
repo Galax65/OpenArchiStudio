@@ -182,7 +182,7 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
         else {
             continue;
         };
-        if let (Some(fa), Some(fb)) = (from.families.get(a), to.families.get(b)) {
+        if let (Some(fa), Some(fb)) = (from.objects.get(a), to.objects.get(b)) {
             let (oa, ob) = (fa.origin(), fb.origin());
             if oa != ob {
                 moved.push((here, std::array::from_fn::<f64, 3, _>(|k| ob[k] - oa[k])));
@@ -247,8 +247,8 @@ fn bring_library(to: &mut Model, from: &Model, bring: bool, out: &mut Inserted) 
         copied.push((e.kind.clone(), name));
     }
     // A family that came in brings its types and parameters, with their GUIDs.
-    let came: BTreeSet<String> = copied.iter().filter(|(k, _)| *k == Kind::Family).map(|(_, n)| n.clone()).collect();
-    for (_, e) in from.library.entries().filter(|(_, e)| matches!(e.kind, Kind::FamilyType | Kind::FamilyParameter)) {
+    let came: BTreeSet<String> = copied.iter().filter(|(k, _)| *k == Kind::Object).map(|(_, n)| n.clone()).collect();
+    for (_, e) in from.library.entries().filter(|(_, e)| matches!(e.kind, Kind::ObjectVariant | Kind::ObjectInput)) {
         let of = came.iter().any(|f| e.name.starts_with(&format!("{f}: ")));
         if of && to.library.id(&e.kind, &e.name).is_none() && to.library.by_guid(e.guid).is_none() {
             let id = to.fresh_library_id();
@@ -263,8 +263,8 @@ fn bring_library(to: &mut Model, from: &Model, bring: bool, out: &mut Inserted) 
     };
     for (kind, name) in copied {
         match kind {
-            Kind::Family => {
-                if let Some(f) = to.families.get_mut(&name) {
+            Kind::Object => {
+                if let Some(f) = to.objects.get_mut(&name) {
                     f.material_refs_mut(&mut |m| here(&Kind::Material, m));
                 }
             }
@@ -367,8 +367,8 @@ fn bring_library(to: &mut Model, from: &Model, bring: bool, out: &mut Inserted) 
 fn e_family_holds(from: &Model, id: Id, name: &str) -> bool {
     from.elements
         .get(id)
-        .and_then(Element::family)
-        .and_then(|(f, _)| from.families.get(f))
+        .and_then(Element::object_ref)
+        .and_then(|(f, _)| from.objects.get(f))
         .is_some_and(|f| f.parameters.iter().any(|q| q.name == name))
 }
 
@@ -577,7 +577,7 @@ fn copy_definition(to: &mut Model, from: &Model, kind: &Kind, name: &str, as_nam
         Kind::Picture => one(&mut to.images, Some(&from.images), name),
         Kind::Cloud => one(&mut to.clouds, Some(&from.clouds), name),
         Kind::Cad => one(&mut to.cads, Some(&from.cads), name),
-        Kind::Family => one(&mut to.families, Some(&from.families), name),
+        Kind::Object => one(&mut to.objects, Some(&from.objects), name),
         Kind::Parameter => one(&mut to.parameters, Some(&from.parameters), name),
         Kind::LinePattern => one(&mut to.line_patterns, Some(&from.line_patterns), name),
         Kind::LineStyle => one(&mut to.line_styles, Some(&from.line_styles), name),

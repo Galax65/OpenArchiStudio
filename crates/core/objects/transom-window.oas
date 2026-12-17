@@ -1,5 +1,5 @@
 {
-  "oas": 1,
+  "oas": 2,
   "id": "oas.transom-window",
   "name": "Window with Transom",
   "names": {"en":"Window with Transom","ru":"Окно с фрамугой","de":"Fenster mit Oberlicht"},

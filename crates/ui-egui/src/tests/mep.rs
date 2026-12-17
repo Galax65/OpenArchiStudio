@@ -3,9 +3,13 @@
 
 use super::*;
 
-/// A tool from a tab: its contextual tab takes the ribbon, as in Revit.
+/// Expand the toolbox group and bring its command into the visible area.
 fn from_tab(h: &mut Harness<BimApp>, tab: &str, label: &str) {
+    h.get_by_label(tab).scroll_to_me();
+    h.run();
     press(h, tab);
+    h.get_by_label(label).scroll_to_me();
+    h.run();
     press(h, label);
 }
 
@@ -392,12 +396,12 @@ fn a_fixture_tool_places_a_family_of_its_kind_where_clicked_and_lists_only_those
     for c in FIXTURE_TOOLS {
         let mut h = app(BOX);
         from_tab(&mut h, c.tab, c.button);
-        assert!(h.query_by_label(c.context).is_some(), "{}", c.context);
+        assert_eq!(h.state().context().as_deref(), Some(c.context));
         assert_eq!(h.state().tool, Tool::Fixture(c.key));
         // With none picked, the first of its kind goes where clicked.
         click(&mut h, P2(2000.0, 2000.0));
         let placed = ids(&h, "component");
-        assert_eq!((placed.len(), field(&h, placed[0], "family")), (1, json!(c.first)), "{}", c.button);
+        assert_eq!((placed.len(), field(&h, placed[0], "object")), (1, json!(c.first)), "{}", c.button);
         // The Type Selector lists the families of its kind, and no others; the one picked is the one placed, turned by Space.
         press(&mut h, "Type Selector");
         assert!(h.query_by_label(c.listed).is_some(), "{} lists {}", c.button, c.listed);
@@ -407,7 +411,7 @@ fn a_fixture_tool_places_a_family_of_its_kind_where_clicked_and_lists_only_those
         click(&mut h, P2(4000.0, 2000.0));
         let (family, ty) = c.listed.split_once(": ").unwrap_or_default();
         let second = ids(&h, "component")[1];
-        assert_eq!((field(&h, second, "family"), field(&h, second, "type")), (json!(family), json!(ty)), "{}", c.button);
+        assert_eq!((field(&h, second, "object"), field(&h, second, "variant")), (json!(family), json!(ty)), "{}", c.button);
         assert_eq!(field(&h, second, "angle"), json!(90.0), "{}", c.button);
         key(&mut h, Key::Escape);
         assert_eq!(h.state().tool, Tool::Modify);
@@ -580,9 +584,9 @@ fn the_discipline_tabs_speak_portuguese_and_spanish_and_leave_no_english() {
     let script = format!(
         "{BOX}\npipe {{\"points\": [[1000, 1000], [5000, 1000]], \"offset\": 2400}}\nconduit {{\"points\": [[1000, 2000], [5000, 2000]], \"offset\": 2400}}\n\
          cable_tray {{\"points\": [[1000, 3000], [5000, 3000]], \"offset\": 2600}}\nwire {{\"points\": [[1000, 4000], [5000, 4000]], \"offset\": 2400}}\n\
-         component {{\"family\": \"WC\", \"at\": [7000, 1000]}}\ncomponent {{\"family\": \"Outlet\", \"type\": \"Low 300\", \"at\": [7000, 3000]}}\n\
+         component {{\"object\": \"WC\", \"at\": [7000, 1000]}}\ncomponent {{\"object\": \"Outlet\", \"variant\": \"Low 300\", \"at\": [7000, 3000]}}\n\
          down_conductor {{\"points\": [[6000, 5000], [6000, 5000]], \"offset\": 0, \"end_offset\": 3000}}\n\
-         component {{\"family\": \"Air Terminal\", \"type\": \"1000\", \"at\": [7000, 5000]}}\n\
+         component {{\"object\": \"Air Terminal\", \"variant\": \"1000\", \"at\": [7000, 5000]}}\n\
          cabling {{\"points\": [[500, 5000], [2000, 5000]], \"offset\": 2400}}"
     );
     let mut h = app(&script);
@@ -674,16 +678,17 @@ fn the_discipline_tabs_speak_portuguese_and_spanish_and_leave_no_english() {
 fn the_electrical_tab_loads_the_iec_60617_symbols_on_request_and_only_once() {
     let mut h = app(BOX);
     // A new project doesn't come with them.
-    assert!(!h.state().session.model.families.contains_key("Switch (IEC 60617)"));
-    press(&mut h, "Electrical");
-    press(&mut h, "Load IEC 60617 Symbols");
-    let families = |h: &Harness<BimApp>| h.state().session.model.families.clone();
+    assert!(!h.state().session.model.objects.contains_key("Switch (IEC 60617)"));
+    from_tab(&mut h, "Electrical", "Load IEC 60617 Symbols");
+    let families = |h: &Harness<BimApp>| h.state().session.model.objects.clone();
     let loaded = families(&h);
     assert!(loaded.contains_key("Switch (IEC 60617)") && loaded.contains_key("Socket (IEC 60617)"));
     assert!(!h.state().status.error, "{}", h.state().status.text);
     // Again changes nothing, and the Device tool lists the symbols of its kinds.
     press(&mut h, "Load IEC 60617 Symbols");
     assert_eq!(families(&h), loaded);
+    h.get_by_label("Device").scroll_to_me();
+    h.run();
     press(&mut h, "Device");
     press(&mut h, "Type Selector");
     assert!(h.query_by_label("Switch (IEC 60617): Single-pole").is_some());
@@ -694,18 +699,18 @@ fn the_electrical_tab_loads_the_iec_60617_symbols_on_request_and_only_once() {
     press(&mut h, "Switch (IEC 60617): Single-pole");
     click(&mut h, P2(2000.0, 2000.0));
     let placed = ids(&h, "component");
-    assert_eq!(field(&h, placed[0], "family"), json!("Switch (IEC 60617)"));
+    assert_eq!(field(&h, placed[0], "object"), json!("Switch (IEC 60617)"));
 }
 
 /// A plan with a box of walls, a ceiling luminaire, an outlet and a switch.
 const FIXTURES_PLAN: &str = r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
-component {"family": "Ceiling Luminaire", "at": [2000, 2000], "offset": -2000}
-component {"family": "Outlet", "type": "Low 300", "at": [1000, 300]}
-component {"family": "Switch", "type": "Low 300", "at": [3000, 300]}"#;
+component {"object": "Ceiling Luminaire", "at": [2000, 2000], "offset": -2000}
+component {"object": "Outlet", "variant": "Low 300", "at": [1000, 300]}
+component {"object": "Switch", "variant": "Low 300", "at": [3000, 300]}"#;
 
 /// The component of `family`, by its id.
 fn placed(h: &Harness<BimApp>, family: &str) -> Id {
-    ids(h, "component").into_iter().find(|id| field(h, *id, "family") == json!(family)).unwrap()
+    ids(h, "component").into_iter().find(|id| field(h, *id, "object") == json!(family)).unwrap()
 }
 
 /// What the plan of Level 1 draws of element `id`, as the window's own view of it shows: its primitives.
@@ -772,7 +777,7 @@ fn an_older_components_override_is_the_rows_of_the_family_categories_in_openarch
 
 /// A distribution board placed by command, and selected.
 fn board_selected(h: &mut Harness<BimApp>, at: [i32; 2]) -> Id {
-    let r = h.state_mut().session.execute("component", &json!({"family": "Distribution Board", "type": "12 circuits", "at": at}));
+    let r = h.state_mut().session.execute("component", &json!({"object": "Distribution Board", "variant": "12 circuits", "at": at}));
     let id = r.expect("a board")["id"].as_u64().expect("its id");
     h.state_mut().selection = vec![id];
     h.run();
@@ -823,7 +828,7 @@ fn a_distribution_boards_electrical_data_is_set_in_its_properties_and_undone() {
 #[test]
 fn only_a_distribution_board_has_the_electrical_group() {
     let mut h = app(BOX);
-    let r = h.state_mut().session.execute("component", &json!({"family": "Ceiling Luminaire", "at": [1000, 1000]}));
+    let r = h.state_mut().session.execute("component", &json!({"object": "Ceiling Luminaire", "at": [1000, 1000]}));
     h.state_mut().selection = vec![r.expect("a luminaire")["id"].as_u64().expect("its id")];
     h.run();
     assert!(h.query_by_label("Distribution System").is_none());
@@ -836,7 +841,7 @@ fn board_and_lamps(h: &mut Harness<BimApp>, n: i32) -> (Id, Vec<Id>) {
     s.execute("panel", &json!({"id": board, "distribution": "127/220 V", "mains": 63, "slots": 24})).expect("the board's system");
     let lamps: Vec<Id> = (0..n)
         .map(|i| {
-            let r = s.execute("component", &json!({"family": "Ceiling Luminaire", "at": [1000 + 1000 * i, 2000]}));
+            let r = s.execute("component", &json!({"object": "Ceiling Luminaire", "at": [1000 + 1000 * i, 2000]}));
             r.expect("a luminaire")["id"].as_u64().expect("its id")
         })
         .collect();
@@ -881,7 +886,7 @@ fn create_circuit_says_what_is_missing_and_makes_nothing() {
     let board = board_selected(&mut h, [1000, 1000]);
     press(&mut h, "Create Circuit");
     assert!(h.state().status.error, "a board with no devices: {}", h.state().status.text);
-    let r = h.state_mut().session.execute("component", &json!({"family": "Ceiling Luminaire", "at": [1000, 2000]}));
+    let r = h.state_mut().session.execute("component", &json!({"object": "Ceiling Luminaire", "at": [1000, 2000]}));
     h.state_mut().selection = vec![r.expect("a luminaire")["id"].as_u64().expect("its id")];
     h.run();
     press(&mut h, "Create Circuit");
@@ -1021,12 +1026,12 @@ fn symbols(h: &Harness<BimApp>) -> (Id, Id, Id) {
 }
 
 const SYMBOLS: &str = r#"symbol_set {"set": "iec60617", "names": "en"}
-component {"family": "Switch (IEC 60617)", "type": "Single-pole", "at": [2000, 2000], "params": {"Show Circuit": true, "Circuit": "C1"}}
-component {"family": "Switch (IEC 60617)", "type": "Single-pole", "at": [4000, 2000], "params": {"Label Position": -7}}
-component {"family": "Bed", "type": "900 x 2000", "at": [6000, 3000]}"#;
+component {"object": "Switch (IEC 60617)", "variant": "Single-pole", "at": [2000, 2000], "values": {"Show Circuit": true, "Circuit": "C1"}}
+component {"object": "Switch (IEC 60617)", "variant": "Single-pole", "at": [4000, 2000], "values": {"Label Position": -7}}
+component {"object": "Bed", "variant": "900 x 2000", "at": [6000, 3000]}"#;
 
 fn label_position(h: &Harness<BimApp>, id: Id) -> Value {
-    field(h, id, "params")["Label Position"].clone()
+    field(h, id, "local")["Label Position"].clone()
 }
 
 fn ctrl_space(h: &mut Harness<BimApp>) {

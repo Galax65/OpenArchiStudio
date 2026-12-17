@@ -166,10 +166,10 @@ fn over_the_cut_a_plan_shows_doors_windows_casework_and_generic_models_alone() {
     let mut s = Session::new();
     run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
     let form = json!([{"profile": [[-300, -300], [300, -300], [300, 300], [-300, 300]], "to": 600}]);
-    run(&mut s, "family", json!({"name": "Cabinet", "category": "casework", "types": {"A": {}}, "forms": form}));
-    run(&mut s, "family", json!({"name": "Shelf", "category": "furniture", "types": {"A": {}}, "forms": form}));
-    let cabinet = id(&run(&mut s, "component", json!({"family": "Cabinet", "at": [1000, 2000], "offset": 1500})));
-    let shelf = id(&run(&mut s, "component", json!({"family": "Shelf", "at": [3000, 2000], "offset": 1500})));
+    run(&mut s, "object", json!({"name": "Cabinet", "category": "casework", "types": {"A": {}}, "forms": form}));
+    run(&mut s, "object", json!({"name": "Shelf", "category": "furniture", "types": {"A": {}}, "forms": form}));
+    let cabinet = id(&run(&mut s, "component", json!({"object": "Cabinet", "at": [1000, 2000], "offset": 1500})));
+    let shelf = id(&run(&mut s, "component", json!({"object": "Shelf", "at": [3000, 2000], "offset": 1500})));
     // A high window, all of it over the cut plane, in a wall the plane cuts.
     let window = id(&run(&mut s, "window", json!({"at": [4500, 0], "sill": 1800})));
     let d = plan(&s, L1);

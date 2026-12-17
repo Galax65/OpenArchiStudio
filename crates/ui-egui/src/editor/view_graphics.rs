@@ -9,10 +9,10 @@
 use super::tabs::DocId;
 use super::*;
 use egui::{Button, Grid, TextEdit};
-use openarchistudio_core::family::views::Which;
 use openarchistudio_core::graphics::{Graphics, Override, VisualStyle};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::ViewRange;
+use openarchistudio_core::object::views::Which;
 use std::collections::BTreeSet;
 
 /// What the family document's views keep of their graphics for the session.
@@ -53,7 +53,7 @@ struct RangeDialog {
 
 /// The family document's view the Visibility/Graphics dialog is open on, and the categories it lists.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct FamilyView {
+pub(crate) struct ObjectView {
     pub(crate) doc: DocId,
     pub(crate) which: Option<Which>,
     /// The Model Categories tab's rows, then the Annotation Categories tab's.
@@ -186,7 +186,7 @@ pub(crate) fn lay_over(graphics: &mut Graphics, own: &Graphics) {
     graphics.style = own.style;
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The category its forms are of, as Visibility/Graphics lists it.
     pub(crate) fn forms_category(&self) -> &'static str {
         self.view_categories().0.first().copied().unwrap_or(openarchistudio_core::graphics::COMPONENT)
@@ -225,8 +225,8 @@ impl FamilyEditor {
     pub(crate) fn apart_forms(
         &self,
         which: Option<Which>,
-        f: &openarchistudio_core::family::Family,
-        values: &BTreeMap<String, openarchistudio_core::family::Val>,
+        f: &openarchistudio_core::object::ObjectDefinition,
+        values: &BTreeMap<String, openarchistudio_core::object::Val>,
         by_view: &[bool],
     ) -> Vec<(usize, Override)> {
         let own = self.views.kept.graphics_of(which);
@@ -269,14 +269,14 @@ impl FamilyEditor {
 
 impl BimApp {
     /// Visibility/Graphics for the family document's view shown.
-    pub(crate) fn family_vg(&mut self) {
+    pub(crate) fn object_vg(&mut self) {
         let (Some(doc), Some(ed)) = (self.active_doc(), self.active_family()) else { return };
         self.vg_dialog = Some(vg_for(doc, ed));
     }
 
     /// The Visibility/Graphics dialog's OK or Apply on a family document's view: `g` its graphics now.
-    pub(crate) fn family_vg_done(&mut self, view: &FamilyView, g: &Graphics) {
-        if let Some(ed) = self.family_of_mut(view.doc) {
+    pub(crate) fn object_vg_done(&mut self, view: &ObjectView, g: &Graphics) {
+        if let Some(ed) = self.object_of_mut(view.doc) {
             let mut own = ed.views.kept.graphics_of(view.which);
             own.categories = g.categories.clone();
             own.elements = g.elements.clone();
@@ -297,7 +297,7 @@ impl BimApp {
     }
 
     /// Graphic Display Options for {3D}; in a plan or an elevation, says they are {3D}'s.
-    pub(crate) fn family_display(&mut self) {
+    pub(crate) fn object_display(&mut self) {
         let Some(ed) = self.active_family() else { return };
         if ed.views.shown.is_some() {
             let text = t("graphic display options are for {3D}: open it from the Project Browser");
@@ -310,15 +310,15 @@ impl BimApp {
     }
 
     /// The Graphic Display Options dialog's OK or Apply on a family document's {3D}.
-    pub(crate) fn family_display_done(&mut self, doc: DocId, options: openarchistudio_core::view3d::DisplayOptions) {
-        if let Some(ed) = self.family_of_mut(doc) {
+    pub(crate) fn object_display_done(&mut self, doc: DocId, options: openarchistudio_core::view3d::DisplayOptions) {
+        if let Some(ed) = self.object_of_mut(doc) {
             ed.views.kept.display = options;
         }
     }
 
     /// View Range for the floor plan; in another view, says it is the floor plan's. A ceiling plan looks up from its own
     /// cut, as a project's does, and keeps none.
-    pub(crate) fn family_view_range(&mut self) {
+    pub(crate) fn object_view_range(&mut self) {
         let units = self.session.model.units;
         let Some(ed) = self.active_family_mut() else { return };
         let Some(which) = ed.views.shown.filter(|w| *w == Which::Plan) else {
@@ -332,7 +332,7 @@ impl BimApp {
     }
 
     /// The family document's View Range dialog, while it is open: the plan's range typed in the project's units; OK sets it.
-    pub(crate) fn family_range_window(&mut self, ctx: &Context) {
+    pub(crate) fn object_range_window(&mut self, ctx: &Context) {
         let units = self.session.model.units;
         let Some(ed) = self.active_family_mut() else { return };
         let Some(mut d) = ed.views.kept.range_dialog.take() else { return };
@@ -395,15 +395,15 @@ impl BimApp {
 }
 
 /// Visibility/Graphics on the view document `doc` (`ed`) shows.
-pub(crate) fn vg_for(doc: DocId, ed: &FamilyEditor) -> crate::graphics::VgDialog {
+pub(crate) fn vg_for(doc: DocId, ed: &ObjectEditor) -> crate::graphics::VgDialog {
     let which = ed.views.shown;
     let (model, annotation) = ed.view_categories();
     let title = format!("{} - {}", ed.name.trim(), view_name(which));
     let graphics = ed.views.kept.graphics_of(which);
-    crate::graphics::VgDialog::for_family(FamilyView { doc, which, model, annotation }, title, graphics)
+    crate::graphics::VgDialog::for_family(ObjectView { doc, which, model, annotation }, title, graphics)
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// What is selected that a view hides or overrides by element: the forms (by GUID) and the planes.
     fn picked_elements(&self) -> (Vec<Guid>, Vec<Guid>) {
         let forms = self.picked_forms().filter_map(|i| self.form_guid(i)).collect();
@@ -479,7 +479,7 @@ impl FamilyEditor {
 impl BimApp {
     /// Hide Element, Hide Category, Unhide Elements, Unhide Category, Reveal Hidden Elements and Override Graphics by Element
     /// in the family document's view shown; why not, in the status bar.
-    pub(crate) fn family_view_element(&mut self, action: &str) {
+    pub(crate) fn object_view_element(&mut self, action: &str) {
         let Some(ed) = self.active_family_mut() else { return };
         let done = match action {
             "Hide Element" => ed.hide_in_view(false),
@@ -499,7 +499,7 @@ impl BimApp {
 
     /// View-Specific Element Graphics, while it is open: the project's override editor; OK gives the forms it is open on that
     /// override in the view, whether they are hidden there staying as it is.
-    pub(crate) fn family_override_window(&mut self, ctx: &Context) {
+    pub(crate) fn object_override_window(&mut self, ctx: &Context) {
         let Some(ed) = self.active_family_mut() else { return };
         let Some((which, forms, start, mut o)) = ed.views.kept.override_dialog.take() else { return };
         let (mut ok, mut cancel) = (false, false);

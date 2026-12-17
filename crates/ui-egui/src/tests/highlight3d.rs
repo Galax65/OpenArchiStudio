@@ -1,15 +1,15 @@
 //! P1 and T11 in 3D: the project's work plane drawn into the 3D view's picture, hidden by what stands in front of it and seen
 //! on a face it lies on; and in a family's {3D}, what is selected and what is under the pointer drawn in the project's
 //! selection and hover colours.
-use super::family_views::{editor, view};
+use super::object_views::{editor, view};
 use super::preview_visibility::Pictures;
 use super::*;
 use egui::Color32;
-use openarchistudio_core::family::views::{Part, Which};
+use openarchistudio_core::object::views::{Part, Which};
 
 /// A cabinet: a plinth 600 by 400, 300 high, and a top 600 by 400 from 700 to 800; a void through the top; a reference plane
 /// of its own, Edge, upright at x = -450; and a reference line on Ref. Level in front of it.
-const CABINET: &str = r#"family {"name": "Cabinet", "category": "furniture", "types": {"T": {}}, "forms": [{"profile": [[-300, -200], [300, -200], [300, 200], [-300, 200]], "to": 300}, {"profile": [[-300, -200], [300, -200], [300, 200], [-300, 200]], "from": 700, "to": 800}, {"profile": [[150, -100], [250, -100], [250, 100], [150, 100]], "from": 650, "to": 850, "void": true}], "ref_planes": [{"name": "Edge", "start": [-450, -2000, 0], "end": [-450, 2000, 0], "up": [0, 0, 1]}], "ref_lines": [{"start": [-300, -350, 0], "end": [300, -350, 0]}]}"#;
+const CABINET: &str = r#"object {"name": "Cabinet", "category": "furniture", "types": {"T": {}}, "forms": [{"profile": [[-300, -200], [300, -200], [300, 200], [-300, 200]], "to": 300}, {"profile": [[-300, -200], [300, -200], [300, 200], [-300, 200]], "from": 700, "to": 800}, {"profile": [[150, -100], [250, -100], [250, 100], [150, 100]], "from": 650, "to": 850, "void": true}], "ref_planes": [{"name": "Edge", "start": [-450, -2000, 0], "end": [-450, 2000, 0], "up": [0, 0, 1]}], "ref_lines": [{"start": [-300, -350, 0], "end": [300, -350, 0]}]}"#;
 
 /// A box family's file, 300 by 200 by 400, in `dir`.
 fn box_file(dir: &std::path::Path) -> std::path::PathBuf {
@@ -33,7 +33,7 @@ fn nest_box(h: &mut Harness<BimApp>, dir: &std::path::Path) {
     click_at(h, at);
     h.run();
     if let Some(ed) = h.state_mut().active_family_mut() {
-        ed.nested_instances[0].offset = openarchistudio_core::family::Expr::Number(300.0);
+        ed.nested_instances[0].offset = openarchistudio_core::object::Expr::Number(300.0);
     }
     key(h, Key::Escape);
     view(h, None);
@@ -52,12 +52,12 @@ fn cabinet(dir: &std::path::Path) -> Harness<'static, BimApp> {
 
 /// [`nest_box`] in a window that keeps its pictures.
 fn cabinet_kept(dir: &std::path::Path) -> (Harness<'static, BimApp>, Pictures) {
-    let (mut h, pictures) = super::family_views::open(CABINET, "Cabinet");
+    let (mut h, pictures) = super::object_views::open(CABINET, "Cabinet");
     nest_box(&mut h, dir);
     (h, pictures)
 }
 
-fn ed_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::FamilyEditor {
+fn ed_mut<'a>(h: &'a mut Harness<'_, BimApp>) -> &'a mut crate::editor::ObjectEditor {
     h.state_mut().active_family_mut().expect("a family open")
 }
 
@@ -134,7 +134,7 @@ fn the_pointer_over_a_form_or_a_nested_instance_lights_it_and_a_click_selects_it
     let cam = ed.drawn_3d().unwrap().cam;
     let f = ed.draft_family().unwrap();
     let (x, y, _) = cam.project(NESTED);
-    assert_eq!(openarchistudio_core::family::views::part_at_3d(&f, &ed.values(), &cam, (x, y)), Some(Part::Nested(0)));
+    assert_eq!(openarchistudio_core::object::views::part_at_3d(&f, &ed.values(), &cam, (x, y)), Some(Part::Nested(0)));
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn a_door_s_form_selected_in_3d_is_tinted_where_it_stands_in_the_wall_and_nothin
         .renderer(pictures.clone())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), BimApp::new(Session::new()));
     h.run();
-    h.state_mut().new_family(openarchistudio_core::family::Category::Door);
+    h.state_mut().new_family(openarchistudio_core::object::Category::Door);
     h.run();
     let before = kept(&h, &pictures, "family-preview");
     ed_mut(&mut h).select_form(1);

@@ -996,7 +996,7 @@ pub fn target(m: &Model, key: &str) -> Option<Target> {
         return Some(Target::Element(id));
     }
     let (_, e) = m.library.by_guid(g)?;
-    matches!(e.kind, LibKind::Type(_) | LibKind::FamilyType).then_some(Target::Type(g))
+    matches!(e.kind, LibKind::Type(_) | LibKind::ObjectVariant).then_some(Target::Type(g))
 }
 
 /// The category of parameters a type's entry is for.
@@ -1359,7 +1359,7 @@ pub fn brief(m: &Model, ask: &BriefAsk) -> Result<Brief, String> {
             };
             let Some(key) = key else { continue };
             let row = rows.entry(key.clone()).or_insert_with(|| {
-                let (family, ty) = match e.family() {
+                let (family, ty) = match e.object_ref() {
                     Some((f, t)) => (f.to_string(), t.to_string()),
                     None => (String::new(), parameters::type_entry(e).map(|(_, n)| n).unwrap_or_default()),
                 };

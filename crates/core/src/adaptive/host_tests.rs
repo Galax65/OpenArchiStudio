@@ -33,19 +33,19 @@ fn project() -> (Session, Id, Id, Id) {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Panel", "types": {"A": {}}, "adaptive": four_point_panel(),
                "options": {"work_plane_based": true, "always_vertical": false}}),
     );
     let plane =
         id_of(&run(&mut s, "reference_plane", json!({"name": "Ramp", "start": [0, 0, 0], "end": [10000, 0, 0], "up": [0, COS30, SIN30]})));
-    let preview = id_of(&run(&mut s, "component", json!({"family": "Panel", "at": [100, 200], "angle": 30, "offset": 90})));
+    let preview = id_of(&run(&mut s, "component", json!({"object": "Panel", "at": [100, 200], "angle": 30, "offset": 90})));
     let sources: Vec<Value> = (1..=4).map(|n| json!({"id": preview, "host": {"type": "frame", "point": format!("p{n}")}})).collect();
     let capture = run(&mut s, "adaptive_capture", json!({ "sources": sources }));
     let placed = run(
         &mut s,
         "adaptive_place",
-        json!({"family": "Panel", "placements": [{"at": [3000, -500], "angle": -45, "offset": 250, "adaptive": capture}]}),
+        json!({"object": "Panel", "placements": [{"at": [3000, -500], "angle": -45, "offset": 250, "adaptive": capture}]}),
     );
     let framed = placed["ids"][0].as_u64().unwrap();
     assert!(component(&s, framed).adaptive.is_some());
@@ -75,7 +75,7 @@ fn a_host_on_an_adaptive_component_is_refused() {
     let before = serde_json::to_string(&*s.model).unwrap();
     // Placed on the plane: refused, whether the component has frames of its own or stands on the family's test placement.
     for extra in [json!({}), json!({"adaptive": component(&s, framed).adaptive.clone()})] {
-        let mut p = json!({"family": "Panel", "at": [0, 0, 0], "host": {"plane": "Ramp"}});
+        let mut p = json!({"object": "Panel", "at": [0, 0, 0], "host": {"plane": "Ramp"}});
         p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         let e = s.execute("component", &p).unwrap_err();
         assert!(e.contains("adaptive components take their place from their points"), "{e}");

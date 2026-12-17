@@ -110,7 +110,7 @@ fn vertical_tools_grid_projection_details_trim_persistence_and_drawing() {
 fn vertical_tools_component_motion_preserves_depth_and_pinned_selection() {
     let mut s = Session::new();
     let view = run(&mut s, "elevation", json!({"start":[1000,2000],"end":[4000,6000]}))["id"].clone();
-    let component = run(&mut s, "component", json!({"family":"Table","at":[3000,4000],"offset":100}))["id"].as_u64().unwrap();
+    let component = run(&mut s, "component", json!({"object":"Table","at":[3000,4000],"offset":100}))["id"].as_u64().unwrap();
     run(&mut s, "move", json!({"view":view,"ids":[component],"by":[500,200]}));
     let at = match s.model.elements.get(component).unwrap() {
         Element::Component(c) => (c.at, c.offset),

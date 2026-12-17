@@ -206,7 +206,7 @@ pub(crate) struct Tri {
     /// `curve` names, and none where the mesh gave it no face. Two faces in one plane are two, so what a pick and a work plane
     /// take is the face clicked, not every triangle lying level with it.
     face: Option<u32>,
-    /// Its form's Visibility Settings, packed with its component's x axis ([`crate::family::visibility::packed`]); 0 for
+    /// Its form's Visibility Settings, packed with its component's x axis ([`crate::object::visibility::packed`]); 0 for
     /// anything drawn in every view.
     vis: u32,
     /// What part of its element it is, where the element has parts a view shows apart (a stair's: [`StairPart::tag`]);
@@ -663,8 +663,8 @@ impl Solid {
         }
     }
 
-    /// Its form's Visibility Settings, packed ([`crate::family::visibility::packed`]), or a framed wall's piece's mark
-    /// ([`crate::family::visibility::MEMBER`], `FRAMED`): 0 for anything drawn in every view.
+    /// Its form's Visibility Settings, packed ([`crate::object::visibility::packed`]), or a framed wall's piece's mark
+    /// ([`crate::object::visibility::MEMBER`], `FRAMED`): 0 for anything drawn in every view.
     pub(crate) fn vis(&self) -> u32 {
         match self {
             Solid::Mesh { vis, .. } | Solid::Prism { vis, .. } => *vis,
@@ -1586,9 +1586,9 @@ fn wall_solids(m: &Model, id: Id, index: Option<&walls::Index>) -> Vec<Solid> {
 
 /// A framed wall's solids ([`crate::framing`]): its `body` with its structure layer split off (`FRAMED`, drawn only where a
 /// view hides Walls > Framing), and each member a prism in the framing's material (`MEMBER`), all the wall's, so they pick
-/// it ([`crate::family::visibility::framing`]). A wall that isn't framed, or can't be, is its body.
+/// it ([`crate::object::visibility::framing`]). A wall that isn't framed, or can't be, is its body.
 fn framed(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
-    use crate::family::visibility::{FRAMED, MEMBER};
+    use crate::object::visibility::{FRAMED, MEMBER};
     let Some(w) = m.wall(id).filter(|w| m.wall_framing(w).is_some()) else { return body };
     let (Ok(Some(f)), Some((_, [lo, hi]))) = (crate::framing::wall(m, id), crate::framing::structure(m, w)) else { return body };
     let axis = Axis::of(w);
@@ -1651,7 +1651,7 @@ fn framed(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
 /// piece marked `FRAMED` (drawn only where a view hides Floors > Framing), and each member a prism in the framing's material
 /// (`MEMBER`), all the floor's, so they pick it. A floor that isn't framed, or can't be, is its body.
 fn framed_floor(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
-    use crate::family::visibility::{FLOOR, FRAMED, MEMBER};
+    use crate::object::visibility::{FLOOR, FRAMED, MEMBER};
     let Some(Element::Floor(fl)) = m.elements.get(id) else { return body };
     let (Some((_, [lo, hi])), Ok(Some(f))) = (crate::framing::floor::framed(m, fl), crate::framing::floor::floor(m, id)) else {
         return body;
@@ -1715,7 +1715,7 @@ fn framed_floor(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
 /// prism in the framing's material (`MEMBER`), all the roof's, so they pick it. A roof that isn't framed, or can't be, is its
 /// body.
 fn framed_roof(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
-    use crate::family::visibility::{FRAMED, MEMBER, ROOF as PIECE};
+    use crate::object::visibility::{FRAMED, MEMBER, ROOF as PIECE};
     let Some(Element::Roof(r)) = m.elements.get(id) else { return body };
     let (Some((_, [f0, f1])), Ok(Some(f))) = (crate::framing::roof::framed(m, r), crate::framing::roof::roof(m, id)) else {
         return body;
@@ -2306,7 +2306,7 @@ fn solids_in_with(
             Element::Mass(ms) => out.push(slab(id, MASS, &ms.footprint(), m.span(ms.level, ms.base_offset, ms.top_level, ms.height))),
             // Each form in its material's colour; a curved one's facets one surface, as a curved wall's are.
             Element::Component(c) => {
-                let cut = m.families.get(&c.family).is_some_and(crate::family::Family::cuts_in_views);
+                let cut = m.objects.get(&c.family).is_some_and(crate::object::ObjectDefinition::cuts_in_views);
                 let x = m.component_placement(c).axes[0];
                 for piece in components.solids(c) {
                     let color = m.materials.get(&piece.material).map_or(COMPONENT, |x| Rgb(x.color[0], x.color[1], x.color[2]));
@@ -2319,7 +2319,7 @@ fn solids_in_with(
                         round: piece.round,
                         shared: false,
                         cut,
-                        vis: crate::family::visibility::packed(piece.vis, P2(x[0], x[1])),
+                        vis: crate::object::visibility::packed(piece.vis, P2(x[0], x[1])),
                         part: 0,
                     });
                 }
@@ -2508,7 +2508,7 @@ fn solids_in_with(
                 let pieces = m.opening_pieces(e);
                 if o.family.is_some() || !pieces.is_empty() {
                     let fallback = if matches!(e, Element::Door(_)) { DOOR } else { GLASS };
-                    let cut = o.family.as_ref().and_then(|f| m.families.get(f)).is_none_or(crate::family::Family::cuts_in_views);
+                    let cut = o.family.as_ref().and_then(|f| m.objects.get(f)).is_none_or(crate::object::ObjectDefinition::cuts_in_views);
                     let x = m.opening_frame(o).map_or(P2(1.0, 0.0), |(_, u, _)| u);
                     for piece in pieces {
                         let color = m.materials.get(&piece.material).map_or(fallback, |x| Rgb(x.color[0], x.color[1], x.color[2]));
@@ -2521,7 +2521,7 @@ fn solids_in_with(
                             round: piece.round,
                             shared: false,
                             cut,
-                            vis: crate::family::visibility::packed(piece.vis, x),
+                            vis: crate::object::visibility::packed(piece.vis, x),
                             part: 0,
                         });
                     }
@@ -2667,7 +2667,7 @@ impl PlaneTable {
         // (a shaped wall's, a turned pattern's) is a mesh, whose faces are its own already. A piece's triangles come together,
         // so a triangle goes with one of the few before it if it lies on it and shares an edge: a prism's top and bottom
         // triangles come in turn, and a top's next is two back.
-        if (t.curtain_part().is_some() && t.face.is_none()) || crate::family::visibility::framing(t.vis) == Some(true) {
+        if (t.curtain_part().is_some() && t.face.is_none()) || crate::object::visibility::framing(t.vis) == Some(true) {
             let same = self.part.iter().rev().find(|(before, _)| {
                 let n = cross(sub(before[1], before[0]), sub(before[2], before[0]));
                 let shared = t.p.iter().filter(|p| before.contains(p)).count() >= 2;
@@ -2782,16 +2782,16 @@ fn layered(m: &Model, s: Solid) -> Vec<Solid> {
 }
 
 /// [`layered`], each piece with the place of its layer among its type's, none where it has no layers. A wall's layer carries its
-/// function in its visibility bits ([`crate::family::visibility::with_layer`]): a view hiding Walls > Finish leaves it out. A
+/// function in its visibility bits ([`crate::object::visibility::with_layer`]): a view hiding Walls > Finish leaves it out. A
 /// framing member is no layer's: Walls > Framing shows and hides it.
 pub(crate) fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     let Some(Element::Wall(w)) = m.elements.get(s.owner()) else { return layers_of(m, s) };
     let layers = m.type_layers("wall", &w.type_name);
-    let member = crate::family::visibility::framing(s.vis()) == Some(true);
+    let member = crate::object::visibility::framing(s.vis()) == Some(true);
     let mut out = layers_of(m, s);
     for (solid, k) in out.iter_mut().filter(|_| !member) {
         if let (Some(l), Solid::Mesh { vis, .. } | Solid::Prism { vis, .. }) = (k.and_then(|k| layers.get(k)), solid) {
-            *vis = crate::family::visibility::with_layer(*vis, l.function);
+            *vis = crate::object::visibility::with_layer(*vis, l.function);
         }
     }
     out
@@ -2813,7 +2813,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     }
     let colour = |l: &Layer, or: Rgb| m.materials.get(&l.material).map_or(or, |x| Rgb(x.color[0], x.color[1], x.color[2]));
     // A framing member is in its own material, in the structure layer it stands in.
-    if crate::family::visibility::framing(s.vis()) == Some(true) {
+    if crate::object::visibility::framing(s.vis()) == Some(true) {
         let layer = match m.elements.get(s.owner()) {
             Some(Element::Wall(w)) => crate::framing::structure(m, w).map(|(k, _)| k),
             Some(Element::Floor(f)) => crate::framing::floor::structure(m, f).map(|(k, _)| k),
@@ -3331,7 +3331,7 @@ struct Span {
 /// tube the round runs of a material are.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ShapeKey {
-    Family(crate::component_geometry::Key),
+    Object(crate::component_geometry::Key),
     Tube(String),
     /// A curtain wall's box part: its material, and its size to the last bit.
     Part(String, [u64; 3]),
@@ -7469,7 +7469,7 @@ mod tests {
 
     #[test]
     fn a_framing_members_top_and_bottom_are_one_face_each_and_two_members_never_share_one() {
-        use crate::family::visibility::MEMBER;
+        use crate::object::visibility::MEMBER;
         // A plate 2 m long and a stud standing on it: their triangles as a scene numbers their faces.
         let member = |ring: Vec<P2>, z0: f64, z1: f64| Solid::Prism {
             owner: 100002,
@@ -7965,8 +7965,8 @@ mod tests {
     fn post() -> Session {
         let mut s = Session::new();
         let post = serde_json::json!({"name": "Post", "types": {"A": {}}, "forms": [{"mesh": cylinder(24, 200.0, 1000.0)}]});
-        s.execute("family", &post).unwrap();
-        s.execute("component", &serde_json::json!({"family": "Post", "at": [0, 0]})).unwrap();
+        s.execute("object", &post).unwrap();
+        s.execute("component", &serde_json::json!({"object": "Post", "at": [0, 0]})).unwrap();
         s
     }
 
@@ -7979,8 +7979,8 @@ mod tests {
         let mut s = Session::new();
         let mesh = [square(0.0), square(5000.0)].concat();
         let pair = serde_json::json!({"name": "Pair", "types": {"A": {}}, "forms": [{"mesh": mesh}]});
-        s.execute("family", &pair).unwrap();
-        s.execute("component", &serde_json::json!({"family": "Pair", "at": [0, 0]})).unwrap();
+        s.execute("object", &pair).unwrap();
+        s.execute("component", &serde_json::json!({"object": "Pair", "at": [0, 0]})).unwrap();
         s
     }
 
@@ -8090,8 +8090,8 @@ mod tests {
         // An open tube: the far wall of it is seen from inside, its normals turned away.
         let mut s = Session::new();
         let tube = serde_json::json!({"name": "Tube", "types": {"A": {}}, "forms": [{"mesh": cylinder(24, 200.0, 1000.0)[48..]}]});
-        s.execute("family", &tube).unwrap();
-        s.execute("component", &serde_json::json!({"family": "Tube", "at": [0, 0]})).unwrap();
+        s.execute("object", &tube).unwrap();
+        s.execute("component", &serde_json::json!({"object": "Tube", "at": [0, 0]})).unwrap();
         let (smooth, mut flat) = (Scene::new(&s.model), Scene::new(&s.model));
         flat.smooth.clear();
         let cam = smooth.fit(AZIMUTH, ELEVATION, 800, 600);
@@ -8144,8 +8144,8 @@ mod tests {
         let mut s = house();
         s.script(
             r#"delete {"ids": [100006, 100007]}
-               door {"at": [2000, 0], "family": "Single Door", "type": "800 x 2100"}
-               window {"at": [8000, 3000], "family": "Fixed Window", "type": "600 x 900"}"#,
+               door {"at": [2000, 0], "object": "Single Door", "variant": "800 x 2100"}
+               window {"at": [8000, 3000], "object": "Fixed Window", "variant": "600 x 900"}"#,
         )
         .unwrap();
         // The door and the window are 10 and 11 now (9 is the floor).

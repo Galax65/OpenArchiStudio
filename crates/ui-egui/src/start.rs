@@ -331,7 +331,7 @@ impl BimApp {
         let Some(click) = click else { return };
         match click {
             Click::New => self.new_project(),
-            Click::NewObject => self.new_family_dialog = Some(openarchistudio_core::family::Category::Generic),
+            Click::NewObject => self.new_family_dialog = Some(openarchistudio_core::object::Category::Generic),
             Click::OpenObject => self.open_family(&ctx),
             Click::Open => self.guard(Pending::Open, &ctx),
             Click::Pln => self.pln_dialog(&ctx, false),

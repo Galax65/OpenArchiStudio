@@ -1,7 +1,7 @@
 use super::*;
 
 /// A box, a work plane-based family `Sign` that tilts with its plane, and a reference plane `Ramp` rising 30 degrees north.
-const SIGN: &str = r#"family {"name": "Sign", "types": {"A": {}}, "options": {"work_plane_based": true, "always_vertical": false}, "forms": [{"profile": [[0, 0], [600, 0], [600, 600], [0, 600]], "to": 50}]}
+const SIGN: &str = r#"object {"name": "Sign", "types": {"A": {}}, "options": {"work_plane_based": true, "always_vertical": false}, "forms": [{"profile": [[0, 0], [600, 0], [600, 600], [0, 600]], "to": 50}]}
 reference_plane {"name": "Ramp", "start": [0, 0, 0], "end": [8000, 0, 0], "up": [0, 0.8660254037844386, 0.5]}"#;
 
 fn placing_sign(h: &mut Harness<BimApp>) {
@@ -37,7 +37,7 @@ fn a_work_plane_based_family_is_placed_on_the_placement_plane_and_rotated_after_
 
 #[test]
 fn properties_show_a_hosted_components_schedule_level_work_plane_and_offset_from_host() {
-    let mut h = app(&format!("{BOX}\n{SIGN}\ncomponent {{\"family\": \"Sign\", \"at\": [2000, 3000], \"host\": {{\"plane\": \"Ramp\"}}}}"));
+    let mut h = app(&format!("{BOX}\n{SIGN}\ncomponent {{\"object\": \"Sign\", \"at\": [2000, 3000], \"host\": {{\"plane\": \"Ramp\"}}}}"));
     let c = *ids(&h, "component").last().unwrap();
     h.state_mut().selection = vec![c];
     h.run();
@@ -143,8 +143,8 @@ fn the_ref_plane_button_stands_beside_set_on_architecture_and_starts_the_referen
 #[test]
 fn properties_show_revits_level_and_elevation_from_level_for_a_component_not_work_plane_based() {
     let mut h = app(&format!(
-        "{BOX}\nfamily {{\"name\": \"Box\", \"types\": {{\"A\": {{}}}}, \"forms\": [{{\"profile\": [[0, 0], [600, 0], [600, 600], [0, 600]], \"to\": 50}}]}}\n\
-         component {{\"family\": \"Box\", \"at\": [2000, 3000], \"offset\": 450}}"
+        "{BOX}\nobject {{\"name\": \"Box\", \"types\": {{\"A\": {{}}}}, \"forms\": [{{\"profile\": [[0, 0], [600, 0], [600, 600], [0, 600]], \"to\": 50}}]}}\n\
+         component {{\"object\": \"Box\", \"at\": [2000, 3000], \"offset\": 450}}"
     ));
     let c = *ids(&h, "component").last().unwrap();
     h.state_mut().selection = vec![c];
@@ -165,7 +165,7 @@ fn properties_show_revits_level_and_elevation_from_level_for_a_component_not_wor
 fn edit_work_plane_puts_a_selected_component_on_a_named_plane_a_picked_face_or_a_picked_lines_level() {
     let script = format!(
         "{BOX}\n{SIGN}\nfloor {{\"boundary\": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], \"offset\": 300}}\n\
-         component {{\"family\": \"Sign\", \"at\": [2000, 3000]}}"
+         component {{\"object\": \"Sign\", \"at\": [2000, 3000]}}"
     );
     let mut h = app(&script);
     let c = *ids(&h, "component").last().unwrap();
@@ -213,7 +213,7 @@ fn edit_work_plane_puts_a_selected_component_on_a_named_plane_a_picked_face_or_a
 #[test]
 fn component_edit_work_plane_picture() {
     let Ok(folder) = std::env::var("OPENARCHISTUDIO_T12_DUMP") else { return };
-    let mut h = app(&format!("{BOX}\n{SIGN}\ncomponent {{\"family\": \"Sign\", \"at\": [2000, 3000], \"host\": {{\"plane\": \"Ramp\"}}}}"));
+    let mut h = app(&format!("{BOX}\n{SIGN}\ncomponent {{\"object\": \"Sign\", \"at\": [2000, 3000], \"host\": {{\"plane\": \"Ramp\"}}}}"));
     h.set_size(vec2(1600.0, 1000.0));
     let c = *ids(&h, "component").last().unwrap();
     h.state_mut().selection = vec![c];

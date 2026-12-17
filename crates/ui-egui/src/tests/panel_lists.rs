@@ -12,7 +12,7 @@ fn listing(h: &Harness<BimApp>) -> Vec<String> {
 
 #[test]
 fn a_family_panels_name_lists_its_tools_only_while_some_are_out_of_sight() {
-    let mut h = app(&super::family_drag_move::family_with(""));
+    let mut h = app(&super::object_drag_move::object_with(""));
     h.state_mut().edit_family("Movers");
     // Wide enough for every tool of Create: no panel's name drops a list, and a tool is pressed where it stands.
     h.set_size(vec2(1900.0, 900.0));
@@ -54,7 +54,7 @@ fn panel_lists_screenshots() {
     let dir = std::path::Path::new(&dir);
     for (look, dark) in [("light", false), ("dark", true)] {
         for (name, width, family) in [("architecture", 1900.0, false), ("create", 1900.0, true), ("narrow", 900.0, false)] {
-            let mut h = app(&super::family_drag_move::family_with(""));
+            let mut h = app(&super::object_drag_move::object_with(""));
             h.set_size(vec2(width, 420.0));
             if family {
                 h.state_mut().edit_family("Movers");

@@ -327,9 +327,9 @@ pub(crate) fn edit_more(s: &mut Session, dice: &mut Dice) -> (String, Value) {
         17 => ("symbol_set".into(), json!({"set": "arei"})),
         18 => {
             let symbols: Vec<String> =
-                s.model.families.iter().filter(|(_, f)| f.forms.is_empty() && !f.symbols.is_empty()).map(|(n, _)| n.clone()).collect();
+                s.model.objects.iter().filter(|(_, f)| f.forms.is_empty() && !f.symbols.is_empty()).map(|(n, _)| n.clone()).collect();
             match symbols.get(dice.below(symbols.len())) {
-                Some(family) => ("component".into(), json!({"family": family, "at": at(dice), "level": level(s, dice)})),
+                Some(family) => ("component".into(), json!({"object": family, "at": at(dice), "level": level(s, dice)})),
                 None => ("symbol_set".into(), json!({"set": "arei"})),
             }
         }

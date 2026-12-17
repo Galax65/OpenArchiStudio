@@ -100,8 +100,8 @@ pub fn set_type(panel: &Panel, i: usize) -> Result<Option<Command>, String> {
     }
     let mut params = json!({"ids": panel.ids, "type": ty.name});
     match &ty.family {
-        Some(family) => params["family"] = json!(family),
-        None if selector.hosted => params["family"] = Value::Null,
+        Some(family) => params["object"] = json!(family),
+        None if selector.hosted => params["object"] = Value::Null,
         None => {}
     }
     Ok(Some(Command { name: "modify", params }))

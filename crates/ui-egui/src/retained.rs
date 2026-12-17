@@ -1061,7 +1061,7 @@ mod tests {
                 app.compact = profile;
                 app.light_canvas = light_canvas;
                 app.theme_wanted = Some(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
-                app.new_family(openarchistudio_core::family::Category::Generic);
+                app.new_family(openarchistudio_core::object::Category::Generic);
                 let ctx = Context::default();
                 let side = Rect::from_min_size(Pos2::ZERO, vec2(SIDE[0] as f32, SIDE[1] as f32));
                 let mut outputs = Vec::new();

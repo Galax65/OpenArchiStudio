@@ -2,7 +2,7 @@
 //! reference planes and extrusion ends one after another and a click on nothing places the string; a dimension selected shows
 //! a padlock under each segment and, with two or more, the EQ toggle over it, and the Options Bar's Label gives it a length
 //! parameter (or Create Parameter…). Align (AL) moves what is picked second onto what is picked first and leaves a padlock,
-//! which locks them. Flexing a type solves them (`openarchistudio_core::family::constraints`); what can't hold says "Constraints are
+//! which locks them. Flexing a type solves them (`openarchistudio_core::object::constraints`); what can't hold says "Constraints are
 //! not satisfied", with Remove Constraints or Cancel; a label, lock or EQ that adds nothing to the others is refused as
 //! over-constrained. The marks are the core's (`constraints::marks`), painted over the view's picture. Angular Dimension
 //! (F7c) picks lines that cross (reference lines, plane traces, lines of forms) and a click on nothing places its arc; its
@@ -10,13 +10,13 @@
 use super::views::{PICKED, Views};
 use super::*;
 use egui::{Painter, Pos2, Vec2};
-pub(super) use openarchistudio_core::family::constraints::DimMark;
-use openarchistudio_core::family::constraints::{self, Edit, NOT_SATISFIED, Unsat};
-use openarchistudio_core::family::views::{Staged, Which};
-use openarchistudio_core::family::{DimKind, DimRef, DimView, FamilyDimension, Spot, Val};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Lock;
+pub(super) use openarchistudio_core::object::constraints::DimMark;
+use openarchistudio_core::object::constraints::{self, Edit, NOT_SATISFIED, Unsat};
+use openarchistudio_core::object::views::{Staged, Which};
+use openarchistudio_core::object::{DimKind, DimRef, DimView, ObjectDimension, Spot, Val};
 use openarchistudio_core::render::View;
 use openarchistudio_core::units::Units;
 
@@ -460,7 +460,7 @@ fn on_arc(m: &DimMark, p: Pos2, screen: &dyn Fn(P2) -> Pos2) -> bool {
 /// selected one, an Align lock's padlock, Align's padlock waiting, or a dimension (its line or its text).
 pub(super) fn clicked(
     marks: &[DimMark],
-    dims: &[FamilyDimension],
+    dims: &[ObjectDimension],
     selected: Option<Guid>,
     align_lock: Option<Pos2>,
     locks: &[(usize, Pos2)],
@@ -506,7 +506,7 @@ pub(super) fn clicked(
 
 /// The references of `flexed` view `which` sees edge on besides its planes, each as the segment it is drawn as (the view's
 /// mm): extrusion ends, sketch lines and extrusions' sides (F7b), reference lines' faces.
-pub(super) fn traces(flexed: &Family, values: &BTreeMap<String, Val>, st: &Staged, which: Which) -> Vec<(DimRef, P2, P2)> {
+pub(super) fn traces(flexed: &ObjectDefinition, values: &BTreeMap<String, Val>, st: &Staged, which: Which) -> Vec<(DimRef, P2, P2)> {
     let mut out = constraints::end_faces(flexed, values, st, which);
     out.extend(constraints::sketch_faces(flexed, values, st, which));
     out.extend(constraints::line_faces(flexed, st, which));
@@ -516,7 +516,7 @@ pub(super) fn traces(flexed: &Family, values: &BTreeMap<String, Val>, st: &Stage
 /// The reference under `p` in view `which`: a circle's centre near it (F7b); else an extrusion's end, a sketch line seen edge
 /// on or a reference line's face, or a plane (by the view's drawing), the nearer.
 pub(super) fn reference_at(
-    flexed: &Family,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -548,7 +548,7 @@ pub(super) fn reference_at(
 /// The circle or arc of a sketch under `p` in view `which` (near its edge, within an arc's sweep): what Radial and Diameter
 /// Dimension pick.
 pub(super) fn circle_at(
-    flexed: &Family,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -572,7 +572,7 @@ pub(super) fn circle_at(
 /// The line under `p` in view `which` an angular dimension may measure to (F7c): a reference line, a straight line of a
 /// sketch seen flat, or a plane's trace (by the view's drawing), the nearer.
 pub(super) fn line_at(
-    flexed: &Family,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -598,7 +598,7 @@ pub(super) fn line_at(
 }
 
 /// Whether line `b` may follow `refs` in an angular dimension: it crosses the last of them (they aren't parallel).
-pub(super) fn crosses_last(flexed: &Family, values: &BTreeMap<String, Val>, which: Which, refs: &[DimRef], b: &DimRef) -> bool {
+pub(super) fn crosses_last(flexed: &ObjectDefinition, values: &BTreeMap<String, Val>, which: Which, refs: &[DimRef], b: &DimRef) -> bool {
     let view = DimView::of(which);
     let Ok(n) = constraints::view_way(flexed, b, values, view) else { return false };
     let Some(last) = refs.last() else { return true };
@@ -609,7 +609,13 @@ pub(super) fn crosses_last(flexed: &Family, values: &BTreeMap<String, Val>, whic
 }
 
 /// The segment reference `r` of `flexed` is drawn as in view `which`, or the point it is at, to show it picked.
-pub(super) fn drawn_as(flexed: &Family, values: &BTreeMap<String, Val>, st: &Staged, which: Which, r: &DimRef) -> Option<(P2, P2)> {
+pub(super) fn drawn_as(
+    flexed: &ObjectDefinition,
+    values: &BTreeMap<String, Val>,
+    st: &Staged,
+    which: Which,
+    r: &DimRef,
+) -> Option<(P2, P2)> {
     match r {
         DimRef::Plane(g) => flexed.planes.iter().find(|p| p.guid == *g).and_then(|p| super::views::plane_trace(st, which, &p.frame())),
         DimRef::Point(f, l, _) => constraints::sketch_circles(flexed, values, st, which)
@@ -620,7 +626,7 @@ pub(super) fn drawn_as(flexed: &Family, values: &BTreeMap<String, Val>, st: &Sta
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Aligned Dimension (DI): the tool, in a plan or an elevation of a family that isn't adaptive; the selection goes.
     pub(crate) fn dimension_tool(&mut self) {
         // While a form is sketched, where the view sees its plane flat.
@@ -725,7 +731,7 @@ impl FamilyEditor {
     /// Edit Witness Lines' click on reference `r`: dimension `g` with it added or taken off, if its constraints still solve; a
     /// note of what that cost, or why not.
     pub(super) fn witness(&mut self, g: Guid, r: DimRef) -> Result<Option<String>, String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let values = self.values();
         let flexed = f.flexed(&values).map_err(|e| e.to_string())?;
         let Some(d) = self.dimensions.iter().find(|d| d.guid == g) else {
@@ -744,12 +750,12 @@ impl FamilyEditor {
 
     /// The draft's family with `change` made to its dimensions, if its constraints still solve for the type previewed: else
     /// why not, nothing changed.
-    fn try_dimensions(&mut self, change: impl FnOnce(&mut Vec<FamilyDimension>)) -> Result<(), Unsat> {
+    fn try_dimensions(&mut self, change: impl FnOnce(&mut Vec<ObjectDimension>)) -> Result<(), Unsat> {
         // While a form is sketched, the sketch's dimensions, its lines driven by them.
         if self.sketch.is_some() {
             return self.sketch_try(change);
         }
-        let mut f = self.family().map_err(Unsat::from)?;
+        let mut f = self.object_definition().map_err(Unsat::from)?;
         change(&mut f.dimensions);
         let values = self.values();
         f.solve(&values)?;
@@ -814,7 +820,7 @@ impl FamilyEditor {
 
     /// The draft's dimensions measuring to plane or form `g` lose it, as deleting it does in Revit.
     pub(crate) fn forget_reference(&mut self, g: Guid) {
-        let mut f = Family { dimensions: std::mem::take(&mut self.dimensions), ..Family::default() };
+        let mut f = ObjectDefinition { dimensions: std::mem::take(&mut self.dimensions), ..ObjectDefinition::default() };
         f.forget_reference(g);
         self.dimensions = f.dimensions;
     }
@@ -839,8 +845,8 @@ impl FamilyEditor {
                 Edit::End(i, end, v) => {
                     if let Some(f) = self.forms.get_mut(i) {
                         let slot = match end {
-                            openarchistudio_core::family::Extent::Start => &mut f.from,
-                            openarchistudio_core::family::Extent::End => &mut f.to,
+                            openarchistudio_core::object::Extent::Start => &mut f.from,
+                            openarchistudio_core::object::Extent::End => &mut f.to,
                         };
                         *slot = number_text(v);
                     }
@@ -894,7 +900,7 @@ impl FamilyEditor {
 
     /// Form `i`'s sketch (and a blend's top) slid `by` along its plane's axes, each coordinate keeping its formula.
     fn shift_sketch(&mut self, i: usize, by: [f64; 2]) {
-        use openarchistudio_core::family::sketch::FormCurve;
+        use openarchistudio_core::object::sketch::FormCurve;
         let Some(ft) = self.forms.get(i) else { return };
         let Ok(mut f) = ft.form() else { return };
         let plus = |e: &mut Expr, d: f64| {
@@ -923,7 +929,7 @@ impl FamilyEditor {
 
     /// Line `k` of form `i`'s sketch, an arc, turning `t` degrees, a number.
     fn turn_sketch_arc(&mut self, i: usize, k: usize, t: f64) {
-        use openarchistudio_core::family::sketch::FormCurve;
+        use openarchistudio_core::object::sketch::FormCurve;
         let Some(ft) = self.forms.get(i) else { return };
         let Ok(mut f) = ft.form() else { return };
         let Some(FormCurve::Line { turn, .. }) = f.sketch.get_mut(k).map(|l| &mut l.curve) else { return };
@@ -934,7 +940,7 @@ impl FamilyEditor {
 
     /// Plane `g` dragged to `to` along its normal, through its constraints: done, or "Constraints are not satisfied".
     pub(super) fn drag_through(&mut self, g: Guid, to: f64) {
-        let Ok(f) = self.family() else { return };
+        let Ok(f) = self.object_definition() else { return };
         match f.drag_plane(&self.values(), g, to) {
             Ok(edits) => self.apply_edits(edits),
             Err(e) => {
@@ -946,16 +952,16 @@ impl FamilyEditor {
 
     /// Align: `target` moved onto `reference`, with its padlock left at `at` (the view's mm) in view `which`.
     pub(super) fn align_through(&mut self, reference: DimRef, target: DimRef, at: P2, which: Which) {
-        let Ok(f) = self.family() else { return };
+        let Ok(f) = self.object_definition() else { return };
         match constraints::align(&f, &self.values(), &reference, &target) {
             Ok(edits) => {
                 // What it turned or moved must still build: a draft sound before stays sound, else it is as it was.
-                let sound = |f: &Family| f.check(&|_| true).is_ok();
+                let sound = |f: &ObjectDefinition| f.check(&|_| true).is_ok();
                 let was = sound(&f)
                     .then(|| (self.forms.clone(), self.planes.clone(), self.lines.clone(), self.params.clone(), self.types.clone()));
                 self.apply_edits(edits);
                 if let Some(was) = was
-                    && let Err(e) = self.family().and_then(|f| f.check(&|_| true))
+                    && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true))
                 {
                     (self.forms, self.planes, self.lines, self.params, self.types) = was;
                     self.views.status = Some(tf("Align can't put it there: {}", &[&e]));
@@ -997,7 +1003,7 @@ impl FamilyEditor {
 
     /// The two references aligned locked together by a dimension of view `view` through `at` (the family's axes).
     fn lock_aligned(&mut self, reference: DimRef, target: DimRef, at: [f64; 3], view: DimView) {
-        let lock = FamilyDimension {
+        let lock = ObjectDimension {
             id: 0,
             guid: Guid::new(),
             view,
@@ -1012,7 +1018,7 @@ impl FamilyEditor {
         let before = self.dimensions.clone();
         if let Err(e) = self.try_dimensions(|dims| dims.push(lock)) {
             self.views.status = Some(said(e));
-        } else if let Err(e) = self.family().and_then(|f| f.check(&|_| true)) {
+        } else if let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true)) {
             // A lock the family can't keep (references that aren't parallel as drawn) isn't left behind.
             self.dimensions = before;
             self.views.status = Some(e);
@@ -1028,7 +1034,7 @@ impl FamilyEditor {
     /// The constraints of dimensions `dims` taken off (Remove Constraints): labels, locks and equality; Align's locks go.
     fn remove_constraints(&mut self, dims: &[Guid]) {
         let places: Vec<usize> = dims.iter().filter_map(|g| self.dimensions.iter().position(|d| d.guid == *g)).collect();
-        let mut f = Family { dimensions: std::mem::take(&mut self.dimensions), ..Family::default() };
+        let mut f = ObjectDefinition { dimensions: std::mem::take(&mut self.dimensions), ..ObjectDefinition::default() };
         f.remove_constraints(&places);
         self.dimensions = f.dimensions;
     }
@@ -1036,7 +1042,7 @@ impl FamilyEditor {
     /// Why Family Types' Apply or OK can't take the draft's values: a type its constraints can't be solved for. Asked as
     /// "Constraints are not satisfied"; true when it was.
     pub(super) fn constraints_refusal(&mut self, ok: bool) -> bool {
-        let Ok(f) = self.family() else { return false };
+        let Ok(f) = self.object_definition() else { return false };
         for (name, _) in &self.types {
             let Ok(values) = f.values(name, &self.preview_params) else { continue };
             if let Err(e) = f.solve(&values) {
@@ -1169,9 +1175,11 @@ impl FamilyEditor {
 
     /// What form `i`'s start and end are, where the type previewed's dimensions set them.
     pub(crate) fn driven_ends(&self, i: usize) -> [Option<f64>; 2] {
-        let Some(s) = self.family().ok().filter(Family::constrained).and_then(|f| f.solve(&self.values()).ok()) else { return [None; 2] };
-        let at = |e: openarchistudio_core::family::Extent| s.ends.iter().find(|(k, x, _)| *k == i && *x == e).map(|(.., v)| *v);
-        [at(openarchistudio_core::family::Extent::Start), at(openarchistudio_core::family::Extent::End)]
+        let Some(s) = self.object_definition().ok().filter(ObjectDefinition::constrained).and_then(|f| f.solve(&self.values()).ok()) else {
+            return [None; 2];
+        };
+        let at = |e: openarchistudio_core::object::Extent| s.ends.iter().find(|(k, x, _)| *k == i && *x == e).map(|(.., v)| *v);
+        [at(openarchistudio_core::object::Extent::Start), at(openarchistudio_core::object::Extent::End)]
     }
 
     /// Dimension `g`'s first segment's length, flexed for the type previewed.
@@ -1181,7 +1189,7 @@ impl FamilyEditor {
             let values = self.sketch_values(&f);
             (f, values)
         } else {
-            (self.family().ok()?, self.values())
+            (self.object_definition().ok()?, self.values())
         };
         let at = f.dimensions.iter().position(|d| d.guid == g)?;
         f.measured(&values).ok()?.get(at)?.first().copied()
@@ -1243,7 +1251,7 @@ pub(super) fn said(e: Unsat) -> String {
 }
 
 /// Whether reference `b` may join `refs` in a dimension: parallel to those that face a way (a point faces none, so it may).
-pub(super) fn parallel(flexed: &Family, values: &BTreeMap<String, Val>, refs: &[DimRef], b: &DimRef) -> bool {
+pub(super) fn parallel(flexed: &ObjectDefinition, values: &BTreeMap<String, Val>, refs: &[DimRef], b: &DimRef) -> bool {
     let way = |r: &DimRef| constraints::direction(flexed, r, values);
     let Ok(n) = way(b) else { return false };
     let Some(n) = n else { return true };
@@ -1262,11 +1270,11 @@ pub(super) fn parallel(flexed: &Family, values: &BTreeMap<String, Val>, refs: &[
 /// two references, a labelled one measures one segment, a reference must be parallel to the others, and a reference a locked
 /// segment needs stays unless the segments it parts are both locked (they become one, locked at their sum).
 pub(super) fn witnessed(
-    flexed: &Family,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
-    d: &FamilyDimension,
+    d: &ObjectDimension,
     r: DimRef,
-) -> Result<(FamilyDimension, Option<String>), String> {
+) -> Result<(ObjectDimension, Option<String>), String> {
     if d.kind != DimKind::Aligned || d.alignment {
         return Err(t("Edit Witness Lines works on an aligned dimension.").to_string());
     }
@@ -1351,21 +1359,21 @@ pub(super) fn witnessed(
 }
 
 /// Whether some of `refs` faces a way a dimension between them may measure along: points alone face none.
-pub(super) fn has_way(flexed: &Family, values: &BTreeMap<String, Val>, refs: &[DimRef]) -> bool {
+pub(super) fn has_way(flexed: &ObjectDefinition, values: &BTreeMap<String, Val>, refs: &[DimRef]) -> bool {
     refs.iter().any(|r| matches!(constraints::direction(flexed, r, values), Ok(Some(_))))
 }
 
 /// A new dimension in view `which` between `refs`, put in order along the way it measures (its first reference that faces
 /// one), its line through `at`. A radial or diameter one (`kind`) measures its one circle.
 pub(super) fn new_dimension(
-    flexed: &Family,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
     refs: &[DimRef],
     at: P2,
     kind: DimKind,
-) -> FamilyDimension {
+) -> ObjectDimension {
     let mut placed: Vec<(f64, DimRef)> = Vec::new();
     let m = refs.iter().find_map(|r| constraints::direction(flexed, r, values).ok().flatten());
     for r in refs {
@@ -1375,7 +1383,7 @@ pub(super) fn new_dimension(
     if kind == DimKind::Aligned {
         placed.sort_by(|a, b| a.0.total_cmp(&b.0));
     }
-    FamilyDimension {
+    ObjectDimension {
         id: 0,
         guid: Guid::new(),
         view: DimView::of(which),
@@ -1391,12 +1399,12 @@ pub(super) fn new_dimension(
 
 /// The marks of the dimensions of `flexed` (`drawn` flexed) in view `which`, and of `preview` (a dimension being placed) too.
 pub(super) fn marks_of(
-    drawn: &Family,
-    flexed: &Family,
+    drawn: &ObjectDefinition,
+    flexed: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
-    preview: Option<FamilyDimension>,
+    preview: Option<ObjectDimension>,
 ) -> Vec<DimMark> {
     match preview {
         None => constraints::marks(drawn, flexed, values, st, which),
@@ -1412,7 +1420,7 @@ pub(super) fn marks_of(
 /// there): a circle or an arc by its edge for Radial and Diameter, a line for Angular, else a reference (`reference_at`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pick_reference(
-    f: &Family,
+    f: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -1432,7 +1440,7 @@ pub(super) fn pick_reference(
 /// (`refs`, and `under` where it may join them), drawn as it would be made.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn placing(
-    f: &Family,
+    f: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -1440,7 +1448,7 @@ pub(super) fn placing(
     refs: &[DimRef],
     under: Option<DimRef>,
     at: P2,
-) -> Option<FamilyDimension> {
+) -> Option<ObjectDimension> {
     if kind.is_round() {
         return (refs.len() == 1).then(|| new_dimension(f, values, st, which, refs, at, kind));
     }
@@ -1463,7 +1471,7 @@ pub(super) fn placing(
 /// it placed, or why the click did nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn dimension_click(
-    f: &Family,
+    f: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,
@@ -1471,7 +1479,7 @@ pub(super) fn dimension_click(
     refs: &mut Vec<DimRef>,
     under: Option<DimRef>,
     q: P2,
-) -> Result<Option<FamilyDimension>, String> {
+) -> Result<Option<ObjectDimension>, String> {
     let place = |refs: &mut Vec<DimRef>| {
         let d = new_dimension(f, values, st, which, refs, q, kind);
         refs.clear();
@@ -1521,7 +1529,7 @@ pub(super) fn dimension_click(
 /// circle or an arc itself.
 pub(super) fn paint_picked(
     painter: &Painter,
-    f: &Family,
+    f: &ObjectDefinition,
     values: &BTreeMap<String, Val>,
     st: &Staged,
     which: Which,

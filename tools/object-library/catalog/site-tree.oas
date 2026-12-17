@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.site-tree",
   "name":"Courtyard Tree",
   "names":{"en":"Courtyard Tree","ru":"Дерево во дворе","de":"Hofbaum"},

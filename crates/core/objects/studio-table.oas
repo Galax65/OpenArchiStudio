@@ -1,5 +1,5 @@
 {
-  "oas": 1,
+  "oas": 2,
   "id": "oas.studio-table",
   "name": "Studio Table",
   "names": {"en":"Studio Table","ru":"Рабочий стол","de":"Arbeitstisch"},

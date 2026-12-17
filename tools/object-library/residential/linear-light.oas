@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.linear-light",
   "name":"Linear Surface Light",
   "names":{"en":"Linear Surface Light","ru":"Линейный накладной светильник","de":"Lineare Aufbauleuchte"},

@@ -175,8 +175,8 @@ fn a_3d_views_rooms_are_unticked_until_ticked_in_visibility_graphics() {
 fn the_palette_finds_the_room_its_components_stand_in_once_a_model() {
     let script = format!(
         "{BOX}\nwall {{\"points\": [[4000, 0], [4000, 6000]]}}\nroom {{\"point\": [2000, 3000], \"name\": \"West\"}}\n\
-         room {{\"point\": [6000, 3000], \"name\": \"East\"}}\ncomponent {{\"family\": \"Chair\", \"at\": [1000, 1000]}}\n\
-         component {{\"family\": \"Chair\", \"at\": [3000, 1000]}}"
+         room {{\"point\": [6000, 3000], \"name\": \"East\"}}\ncomponent {{\"object\": \"Chair\", \"at\": [1000, 1000]}}\n\
+         component {{\"object\": \"Chair\", \"at\": [3000, 1000]}}"
     );
     let mut h = app(&script);
     let chairs = ids(&h, "component");

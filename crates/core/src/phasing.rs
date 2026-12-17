@@ -1290,13 +1290,13 @@ mod tests {
         let c = run(
             &mut s,
             "component",
-            json!({"family": "WC", "at": [1000, 1000], "params": {"Phase Created": "Existing", "Design Option": "S: b"}}),
+            json!({"object": "WC", "at": [1000, 1000], "values": {"Phase Created": "Existing", "Design Option": "S: b"}}),
         )["id"]
             .as_u64()
             .unwrap();
         assert_eq!(params(&s, c), json!({"Phase Created": "Existing", "Design Option": "S: b"}));
         // And what is made with none is made in the session's.
-        let d = run(&mut s, "component", json!({"family": "WC", "at": [3000, 1000]}))["id"].as_u64().unwrap();
+        let d = run(&mut s, "component", json!({"object": "WC", "at": [3000, 1000]}))["id"].as_u64().unwrap();
         assert_eq!(params(&s, d), json!({"Phase Created": "New Construction", "Design Option": "S: a"}));
     }
 
@@ -1407,10 +1407,10 @@ mod tests {
         let mut s = Session::new();
         for name in ["Phase Created", "Phase Demolished", "Design Option"] {
             let p = json!({"name": "Box", "parameters": [{"name": name, "instance": true, "value": 100}]});
-            let e = s.execute("family", &p).unwrap_err();
+            let e = s.execute("object", &p).unwrap_err();
             assert!(e.contains(name), "{e}");
         }
-        assert!(!s.model.families.contains_key("Box"));
+        assert!(!s.model.objects.contains_key("Box"));
     }
 
     #[test]

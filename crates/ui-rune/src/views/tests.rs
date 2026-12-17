@@ -200,7 +200,7 @@ fn a_tab_keeps_to_one_kind_of_group_and_all_has_every_one() {
     assert_eq!(all.len(), v.groups.len(), "All lists every group");
     for (tab, only) in [
         (Tab::Sheets, &["Sheets (all)"][..]),
-        (Tab::Families, &["Framing Rules", "Framing System Types", "Objects"][..]),
+        (Tab::Objects, &["Framing Rules", "Framing System Types", "Objects"][..]),
         (Tab::Schedules, &["Schedules/Quantities (all)"][..]),
         (Tab::Views, &["Floor Plans", "Ceiling Plans", "3D Views", "Elevations (Building Elevation)", "Sections (Building Section)"][..]),
     ] {

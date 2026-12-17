@@ -17,7 +17,7 @@ fn project(elevation: f64) -> Session {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Panel", "types": {"A": {}}, "adaptive": four_point_panel(), "options": {"default_elevation": elevation}}),
     );
     s
@@ -26,16 +26,16 @@ fn project(elevation: f64) -> Session {
 /// What `component` and `adaptive_place` make of the panel, given no `offset`: its offset, and where its points and
 /// triangles are in the project.
 fn placed(s: &mut Session) -> Vec<(f64, Vec<[f64; 3]>)> {
-    let plain = run(s, "component", json!({"family": "Panel", "at": [100, 200], "angle": 30}))["id"].as_u64().unwrap();
+    let plain = run(s, "component", json!({"object": "Panel", "at": [100, 200], "angle": 30}))["id"].as_u64().unwrap();
     let sources: Vec<Value> = (1..=4).map(|n| json!({"id": plain, "host": {"type": "frame", "point": format!("p{n}")}})).collect();
     let capture = run(s, "adaptive_capture", json!({ "sources": sources }));
-    let framed = run(s, "adaptive_place", json!({"family": "Panel", "placements": [{"at": [3000, -500], "adaptive": capture}]}))["ids"][0]
+    let framed = run(s, "adaptive_place", json!({"object": "Panel", "placements": [{"at": [3000, -500], "adaptive": capture}]}))["ids"][0]
         .as_u64()
         .unwrap();
     // The family's test placement given as the instance's own frames.
     let Some(Element::Component(c)) = s.model.elements.get(plain) else { panic!("component") };
     let own = json!(s.model.adaptive_placement(c));
-    let by_hand = run(s, "component", json!({"family": "Panel", "at": [0, 0], "adaptive": own}))["id"].as_u64().unwrap();
+    let by_hand = run(s, "component", json!({"object": "Panel", "at": [0, 0], "adaptive": own}))["id"].as_u64().unwrap();
     [plain, framed, by_hand]
         .into_iter()
         .map(|id| {
@@ -60,7 +60,7 @@ fn default_elevation_never_lifts_an_adaptive_component() {
     }
     // An offset given is still the offset.
     let mut s = project(900.0);
-    let id = run(&mut s, "component", json!({"family": "Panel", "at": [0, 0], "offset": 250}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "component", json!({"object": "Panel", "at": [0, 0], "offset": 250}))["id"].as_u64().unwrap();
     let Some(Element::Component(c)) = s.model.elements.get(id) else { panic!("component") };
     assert_eq!(c.offset, 250.0);
 }
@@ -88,12 +88,12 @@ fn cached_bounds_follow_a_moved_adaptive_point() {
     // The panel alone, and the panel with an ordinary form of its own (a kerb), whose box alone would leave the panel out.
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Kerbed", "types": {"A": {}}, "adaptive": four_point_panel(),
                "forms": [{"profile": [[0, 0], [400, 0], [400, 300], [0, 300]], "to": 100}]}),
     );
     for family in ["Kerbed", "Panel"] {
-        let id = run(&mut s, "component", json!({"family": family, "at": [100, 200]}))["id"].as_u64().unwrap();
+        let id = run(&mut s, "component", json!({"object": family, "at": [100, 200]}))["id"].as_u64().unwrap();
         let mut cache = BoundsCache::default();
         let first = bounds_of(&mut cache, &s, id);
         assert!(first[1][0] < 5000.0 && first[1][1] < 5000.0, "{family}: the panel is about 1200 by 900: {first:?}");

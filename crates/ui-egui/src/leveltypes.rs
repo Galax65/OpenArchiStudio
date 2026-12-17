@@ -207,7 +207,7 @@ impl BimApp {
                             t("Annotation").to_string(),
                         ];
                         tb.pick(t("Symbol"), &mut symbol, &symbols);
-                        let family_symbol = symbol == t("Annotation");
+                        let object_symbol = symbol == t("Annotation");
                         d.t.symbol = if symbol == t("None") {
                             SpotElevationSymbol::None
                         } else if symbol == t("Triangle") {
@@ -227,7 +227,7 @@ impl BimApp {
                             width: &mut d.t.width_factor,
                             color: &mut d.t.text_color,
                         };
-                        crate::headingui::heading_rows(tb, &model, &mut d.t.heading, crate::headingui::HeadingKind::Spot, family_symbol);
+                        crate::headingui::heading_rows(tb, &model, &mut d.t.heading, crate::headingui::HeadingKind::Spot, object_symbol);
                         text_rows(tb, &mut form, &mut d.find, &fonts);
                         preview(tb, &model, d.t.format(), false);
                     });
@@ -354,7 +354,7 @@ impl BimApp {
                             t("Annotation").to_string(),
                         ];
                         tb.pick(t("Symbol"), &mut symbol, &symbols);
-                        let family_symbol = symbol == t("Annotation");
+                        let object_symbol = symbol == t("Annotation");
                         d.t.symbol = if symbol == t("None") {
                             LevelSymbol::None
                         } else if symbol == t("Triangle") {
@@ -374,7 +374,7 @@ impl BimApp {
                             width: &mut d.t.width_factor,
                             color: &mut d.t.text_color,
                         };
-                        crate::headingui::heading_rows(tb, &model, &mut d.t.heading, crate::headingui::HeadingKind::Level, family_symbol);
+                        crate::headingui::heading_rows(tb, &model, &mut d.t.heading, crate::headingui::HeadingKind::Level, object_symbol);
                         text_rows(tb, &mut form, &mut d.find, &fonts);
                         preview(tb, &model, d.t.format(), true);
                     });

@@ -109,7 +109,7 @@ impl Project<'_> {
                 annotations(db.get(note), &mut symbols)?;
             }
             let [w, h] = paper_size(&name, extent);
-            self.session.execute("family",&json!({"category":"title_block","name":name,"types":{"PLN":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols}))?;
+            self.session.execute("object",&json!({"category":"title_block","name":name,"types":{"PLN":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols}))?;
             self.progress.step(1);
         }
         let mut numbers = HashSet::new();

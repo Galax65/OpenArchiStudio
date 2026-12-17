@@ -116,21 +116,21 @@ pub fn schedule_size(m: &Model, sc: &Schedule) -> P2 {
 /// sheet has none.
 pub fn title_frame(m: &Model, sheet: impl Key) -> Option<[P2; 2]> {
     let (_, a) = m.title_block_on(sheet)?;
-    let f = m.families.get(&a.family)?;
-    let values = crate::family::title_block::values_on(m, a, f).ok()?;
-    crate::family::annotation::bounds(f, &values).ok().flatten()
+    let f = m.objects.get(&a.family)?;
+    let values = crate::object::title_block::values_on(m, a, f).ok()?;
+    crate::object::annotation::bounds(f, &values).ok().flatten()
 }
 
 /// The ends and corners of the lines of the title block on sheet `sheet`, on paper in mm: what a dragged schedule's corner
 /// snaps to, as Revit's snaps to a title block's lines. None for a sheet without one.
 pub fn title_corners(m: &Model, sheet: impl Key) -> Vec<P2> {
     let Some((_, a)) = m.title_block_on(sheet) else { return Vec::new() };
-    let Some(f) = m.families.get(&a.family) else { return Vec::new() };
-    let Ok(values) = crate::family::title_block::values_on(m, a, f) else { return Vec::new() };
-    let Ok(marks) = crate::family::annotation::marks(f, &values) else { return Vec::new() };
+    let Some(f) = m.objects.get(&a.family) else { return Vec::new() };
+    let Ok(values) = crate::object::title_block::values_on(m, a, f) else { return Vec::new() };
+    let Ok(marks) = crate::object::annotation::marks(f, &values) else { return Vec::new() };
     let mut out: Vec<P2> = Vec::new();
     for mark in marks {
-        if let crate::family::annotation::PaperMark::Line { pts, .. } = mark {
+        if let crate::object::annotation::PaperMark::Line { pts, .. } = mark {
             for p in pts {
                 if !out.iter().any(|q| (q.0 - p.0).abs() < 1e-6 && (q.1 - p.1).abs() < 1e-6) {
                     out.push(p);
@@ -254,7 +254,7 @@ fn room(m: &Model, sheet: impl Key) -> Room {
     let sh = m.sheet(guid);
     let paper = m.sheet_paper(guid).unwrap_or(P2(420.0, 297.0));
     let settings = crate::browser::layouts::settings(m, guid);
-    let placed = m.title_block_on(guid).and_then(|(_, a)| Some((m.families.get(&a.family)?, a)));
+    let placed = m.title_block_on(guid).and_then(|(_, a)| Some((m.objects.get(&a.family)?, a)));
     if let Some([lo, hi]) = placed.and_then(|(f, a)| f.drawing_area_of(&a.type_name).ok().flatten()) {
         let mut inside = [lo.0, lo.1, hi.0, hi.1];
         if let Some(set) = settings {
@@ -417,7 +417,7 @@ pub fn automatic_center(
     detail_number: Option<u64>,
 ) -> Result<P2, String> {
     let sheet = m.guid(sheet);
-    let area = m.title_block_on(sheet).and_then(|(_, a)| m.families.get(&a.family)?.drawing_area_of(&a.type_name).ok().flatten());
+    let area = m.title_block_on(sheet).and_then(|(_, a)| m.objects.get(&a.family)?.drawing_area_of(&a.type_name).ok().flatten());
     if let Some([lo, hi]) = area {
         let b = footprint(m, view, scale, angle, detail_number)
             .ok_or_else(|| "the viewport frame cannot be measured at this scale".to_string())?;
@@ -493,7 +493,7 @@ fn draw_folding_marks(d: &mut Drawing, paper: P2, size: &str, margins: crate::st
 /// standard has them; none on a sheet with no title block.
 fn folding_marks(d: &mut Drawing, m: &Model, id: impl Key, paper: P2) {
     let Some((_, a)) = m.title_block_on(id) else { return };
-    if !m.families.get(&a.family).is_some_and(|f| f.folding_marks) {
+    if !m.objects.get(&a.family).is_some_and(|f| f.folding_marks) {
         return;
     }
     let size = paper_size_name(paper);

@@ -7,7 +7,7 @@
 use egui::{Color32, Painter, Stroke, vec2};
 use openarchistudio_core::model::Guid;
 
-use super::FamilyEditor;
+use super::ObjectEditor;
 use super::connector_marks::Project;
 
 /// The mark's radius on screen, points; its cross reaches past it.
@@ -17,13 +17,13 @@ const CROSS: f32 = 11.0;
 /// a dark one alike over the white backing it is drawn on.
 pub(crate) const INK: Color32 = Color32::from_rgb(200, 30, 90);
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The insertion point in the family's axes: where its planes that define the origin cross; none in an adaptive family.
     pub(crate) fn origin_mark(&self) -> Option<[f64; 3]> {
         if self.adaptive.is_some() {
             return None;
         }
-        let f = openarchistudio_core::family::Family { planes: self.planes.clone(), ..Default::default() };
+        let f = openarchistudio_core::object::ObjectDefinition { planes: self.planes.clone(), ..Default::default() };
         Some(f.origin()).filter(|o| o.iter().all(|v| v.is_finite()))
     }
 

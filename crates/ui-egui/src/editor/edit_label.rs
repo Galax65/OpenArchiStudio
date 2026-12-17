@@ -10,24 +10,24 @@
 use egui::{
     Align, Button, Checkbox, ComboBox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, TextEdit, Ui, WidgetInfo, WidgetType, vec2,
 };
-use openarchistudio_core::family::{Category, LabelPart};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::{Model, Scope};
-use openarchistudio_core::parameters::{definition, family_kind};
+use openarchistudio_core::object::{Category, LabelPart};
+use openarchistudio_core::parameters::{definition, object_kind};
 use openarchistudio_i18n::msg;
 
 use super::types_dialog::read_parameters;
-use super::{FamilyEditor, KINDS, ParamText, Part, kind_name};
+use super::{KINDS, ObjectEditor, ParamText, Part, kind_name};
 use crate::lang::{t, tf};
 use crate::popup::Modal;
 use crate::style::pal;
-use openarchistudio_core::family::Kind as Holds;
+use openarchistudio_core::object::Kind as Holds;
 
 /// Where Category Parameters lists its parameters from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Source {
     /// The family's own.
-    Family,
+    Object,
     /// The open project's, its Project Parameters.
     Project,
     /// A dictionary's file: one the project has loaded, or one picked.
@@ -80,7 +80,7 @@ impl EditLabel {
         EditLabel {
             symbol,
             parts,
-            source: Source::Family,
+            source: Source::Object,
             read: None,
             browse: false,
             picked: None,
@@ -111,17 +111,17 @@ impl EditLabel {
     /// The parameters Category Parameters lists from its source: the family's `own`, the project `base`'s, or a dictionary's.
     fn rows(&mut self, own: &[Row], base: &Model) -> Result<Vec<Row>, String> {
         match &self.source {
-            Source::Family => Ok(own.to_vec()),
+            Source::Object => Ok(own.to_vec()),
             Source::Project => Ok(base
                 .parameters
                 .iter()
                 .filter_map(|(name, p)| {
                     let guid = definition(base, name)?.guid?;
-                    let kind = family_kind(p.kind);
+                    let kind = object_kind(p.kind);
                     let instance = Some(p.scope == Scope::Instance);
                     Some(Row { name: name.clone(), kind, shared: Some(guid), of: None, instance })
                 })
-                .filter(|r| r.kind != Holds::FamilyType)
+                .filter(|r| r.kind != Holds::ObjectVariant)
                 .collect()),
             Source::File(path) => {
                 let path = path.trim().to_string();
@@ -132,7 +132,7 @@ impl EditLabel {
                     let read = read_parameters(&path).map(|l| {
                         l.into_iter()
                             .map(|(g, name, kind, of, instance)| Row { name, kind, shared: Some(g), of, instance })
-                            .filter(|r| r.kind != Holds::FamilyType || r.of.is_some())
+                            .filter(|r| r.kind != Holds::ObjectVariant || r.of.is_some())
                             .collect()
                     });
                     self.read = Some((path, read));
@@ -143,7 +143,7 @@ impl EditLabel {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether its symbol `i` is a label: a text that shows parameters.
     pub(crate) fn is_label(&self, i: usize) -> bool {
         self.symbols.get(i).is_some_and(|y| y.part == Part::Text && !y.parts.is_empty())
@@ -166,7 +166,7 @@ impl FamilyEditor {
         if self.params.iter().any(|p| p.name.trim() == row.name) {
             return Err(tf("This object already uses the name {} for a different parameter.", &[&row.name]));
         }
-        let original = openarchistudio_core::family::Parameter { shared: Some(g), of: row.of, ..Default::default() };
+        let original = openarchistudio_core::object::Parameter { shared: Some(g), of: row.of, ..Default::default() };
         self.params.push(ParamText {
             original,
             name: row.name.clone(),
@@ -192,7 +192,7 @@ impl FamilyEditor {
             // scale, and the project's information, filled in where it is placed.
             .chain(
                 (self.category == Category::TitleBlock)
-                    .then_some(openarchistudio_core::family::title_block::BUILT_IN)
+                    .then_some(openarchistudio_core::object::title_block::BUILT_IN)
                     .into_iter()
                     .flatten()
                     .filter(|(n, _)| !self.params.iter().any(|p| p.name.trim() == *n))
@@ -267,7 +267,7 @@ impl FamilyEditor {
                 d.error = Some(tf("This object already has a parameter named {}.", &[&name]));
             } else {
                 self.params.push(ParamText {
-                    original: openarchistudio_core::family::Parameter::default(),
+                    original: openarchistudio_core::object::Parameter::default(),
                     name: name.clone(),
                     kind,
                     instance,
@@ -276,7 +276,7 @@ impl FamilyEditor {
                     derived: false,
                 });
                 d.making = None;
-                d.source = Source::Family;
+                d.source = Source::Object;
                 d.picked = Some(Row { name, kind, shared: None, of: None, instance: Some(instance) });
             }
         }
@@ -324,7 +324,7 @@ fn category_parameters(ui: &mut Ui, d: &mut EditLabel, rows: &Result<Vec<Row>, S
             };
             if rows.is_empty() {
                 let none = match d.source {
-                    Source::Family => t("Add a parameter to get started."),
+                    Source::Object => t("Add a parameter to get started."),
                     Source::Project => t("The project has no parameters: make them in Manage > Project Parameters."),
                     Source::File(_) => t("No shared parameters here: pick a dictionary's file."),
                 };
@@ -347,7 +347,7 @@ fn category_parameters(ui: &mut Ui, d: &mut EditLabel, rows: &Result<Vec<Row>, S
         });
     });
     // New Parameter makes one of the family's own, so it is offered only while the family's are listed.
-    if d.source == Source::Family {
+    if d.source == Source::Object {
         ui.add_space(4.0);
         new_parameter(ui, d);
     } else {
@@ -365,13 +365,13 @@ fn source_picker(ui: &mut Ui, d: &mut EditLabel, dictionaries: &[(String, String
     };
     let named = |path: &str| dictionaries.iter().find(|(_, p)| p == path).map(|(n, _)| n.clone());
     let now = match &d.source {
-        Source::Family => t("Object Parameters").to_string(),
+        Source::Object => t("Object Parameters").to_string(),
         Source::Project => t("Project Parameters").to_string(),
         Source::File(p) => named(p).unwrap_or_else(|| t("Dictionary File").to_string()),
     };
     let before = d.source.clone();
     let c = ComboBox::from_id_salt("edit-label-source").selected_text(now).width(wide - 8.0).show_ui(ui, |ui| {
-        ui.selectable_value(&mut d.source, Source::Family, t("Object Parameters"));
+        ui.selectable_value(&mut d.source, Source::Object, t("Object Parameters"));
         ui.selectable_value(&mut d.source, Source::Project, t("Project Parameters"));
         for (name, path) in dictionaries {
             ui.selectable_value(&mut d.source, Source::File(path.clone()), name.as_str());
@@ -417,7 +417,7 @@ fn new_parameter(ui: &mut Ui, d: &mut EditLabel) {
             r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, t("New Parameter Name")));
             ui.label(t("Type of Parameter"));
             let c = ComboBox::from_id_salt("edit-label-new-kind").selected_text(t(kind_name(*kind))).width(wide).show_ui(ui, |ui| {
-                for k in KINDS.iter().filter(|k| **k != Holds::FamilyType) {
+                for k in KINDS.iter().filter(|k| **k != Holds::ObjectVariant) {
                     ui.selectable_value(kind, *k, t(kind_name(*k)));
                 }
             });
@@ -478,7 +478,7 @@ fn label_parameters(ui: &mut Ui, d: &mut EditLabel) {
                     let hint = p.parameter.clone();
                     for (what, words, wide, hint) in [
                         (msg!("Prefix"), &mut p.prefix, COLUMNS[1], String::new()),
-                        // Its parameter's name is what the Family Editor shows until it has a sample.
+                        // Its parameter's name is what the Object Editor shows until it has a sample.
                         (msg!("Sample Value"), &mut p.sample, COLUMNS[2], hint),
                         (msg!("Suffix"), &mut p.suffix, COLUMNS[3], String::new()),
                     ] {

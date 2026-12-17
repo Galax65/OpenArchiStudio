@@ -1099,7 +1099,8 @@ impl Run {
                 }
             }
             Op::Board(sys) => {
-                if let Ok(r) = self.s.execute("component", &json!({"family": "Distribution Board", "type": "12 circuits", "at": [0, 0]})) {
+                if let Ok(r) = self.s.execute("component", &json!({"object": "Distribution Board", "variant": "12 circuits", "at": [0, 0]}))
+                {
                     let _ = self.s.execute("panel", &json!({"id": r["id"], "distribution": sys}));
                 }
             }

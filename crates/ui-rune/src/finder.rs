@@ -5,9 +5,9 @@
 use openarchistudio_core::engine;
 use openarchistudio_core::ids::Id;
 
-use crate::family::DocId;
 use crate::lang::t;
 use crate::library::{self, Source};
+use crate::object::DocId;
 use crate::tools;
 
 /// The most rows Find lists.
@@ -39,9 +39,9 @@ pub enum Found {
     /// Runs a plugin's function, by its command id (`plugin:<plugin>:<function>`).
     Plugin(String),
     /// Opens the Start dialog on its list of categories, to begin a New Family.
-    NewFamily,
+    NewObject,
     /// Shows an open family document.
-    Family(DocId),
+    Object(DocId),
 }
 
 /// A function of a plugin that is loaded, as Find lists it: its command id, the label it has and the plugin's name.
@@ -81,16 +81,16 @@ fn rank(label: &str, first: &str) -> u8 {
     }
 }
 
-/// What Find lists of the Family Editor: New Family, and each open family document by its name. Not in [`MOST`]: they come after the rest.
-pub fn family_hits(query: &str, docs: &[(DocId, String)]) -> Vec<Hit> {
+/// What Find lists of the Object Editor: New Family, and each open family document by its name. Not in [`MOST`]: they come after the rest.
+pub fn object_hits(query: &str, docs: &[(DocId, String)]) -> Vec<Hit> {
     let mut hits = Vec::new();
     let new = t("New Object");
     if matches(new, query) {
-        hits.push(Hit { label: new.to_string(), note: t("Dialog").to_string(), found: Found::NewFamily });
+        hits.push(Hit { label: new.to_string(), note: t("Dialog").to_string(), found: Found::NewObject });
     }
     for (id, name) in docs {
         if matches(name, query) {
-            hits.push(Hit { label: name.clone(), note: t("Object").to_string(), found: Found::Family(*id) });
+            hits.push(Hit { label: name.clone(), note: t("Object").to_string(), found: Found::Object(*id) });
         }
     }
     hits
@@ -200,11 +200,11 @@ mod tests {
     #[test]
     fn new_family_and_the_open_documents_are_found_by_their_words() {
         let docs = [(DocId(1), "Table".to_string()), (DocId(2), "Chair".to_string())];
-        let hits = family_hits("new fam", &docs);
-        assert_eq!(hits.iter().map(|h| &h.found).collect::<Vec<_>>(), [&Found::NewFamily]);
-        let hits = family_hits("chair", &docs);
-        assert_eq!(hits, [Hit { label: "Chair".into(), note: "Object".into(), found: Found::Family(DocId(2)) }]);
-        assert!(family_hits("", &docs).is_empty() && family_hits("sofa", &docs).is_empty());
+        let hits = object_hits("new fam", &docs);
+        assert_eq!(hits.iter().map(|h| &h.found).collect::<Vec<_>>(), [&Found::NewObject]);
+        let hits = object_hits("chair", &docs);
+        assert_eq!(hits, [Hit { label: "Chair".into(), note: "Object".into(), found: Found::Object(DocId(2)) }]);
+        assert!(object_hits("", &docs).is_empty() && object_hits("sofa", &docs).is_empty());
     }
 
     #[test]

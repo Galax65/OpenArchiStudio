@@ -135,11 +135,11 @@ fn generics(s: &mut Session) -> BTreeMap<String, Value> {
     let components = run(s, "elements", json!({"category": "component"}));
     let mut out = BTreeMap::new();
     for e in components["elements"].as_array().into_iter().flatten() {
-        let family = e["family"].as_str().unwrap_or_default().to_string();
-        let f = run(s, "family", json!({"name": family}));
-        assert_eq!(f["family"]["category"], "generic", "{f}");
-        let key = format!("{family}:{}", e["type"].as_str().unwrap_or_default());
-        out.entry(key).or_insert_with(|| f["family"]["ifc"].clone());
+        let family = e["object"].as_str().unwrap_or_default().to_string();
+        let f = run(s, "object", json!({"name": family}));
+        assert_eq!(f["object"]["category"], "generic", "{f}");
+        let key = format!("{family}:{}", e["variant"].as_str().unwrap_or_default());
+        out.entry(key).or_insert_with(|| f["object"]["ifc"].clone());
     }
     out
 }
@@ -277,18 +277,18 @@ fn a_class_ifc4_lacks_or_a_type_it_doesnt_take_goes_out_as_a_proxy_or_not_define
     let form = json!([{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "from": 0, "to": 100}]);
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Kerb", "category": "generic", "types": {"K": {}}, "forms": form,
         "ifc": {"class": "IFCKERB", "predefined": "NOTDEFINED"}}),
     );
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Sheet", "category": "generic", "types": {"S": {}}, "forms": form,
         "ifc": {"class": "IFCPLATE", "predefined": "BASE_PLATE"}}),
     );
-    run(&mut s, "component", json!({"family": "Kerb", "type": "K", "at": [0, 0]}));
-    run(&mut s, "component", json!({"family": "Sheet", "type": "S", "at": [1000, 0]}));
+    run(&mut s, "component", json!({"object": "Kerb", "variant": "K", "at": [0, 0]}));
+    run(&mut s, "component", json!({"object": "Sheet", "variant": "S", "at": [1000, 0]}));
     let out = temp("fallback.ifc");
     run(&mut s, "save", json!({"path": out}));
     let step = crate::project_file::read_to_string(&out).unwrap();
@@ -316,23 +316,23 @@ fn a_family_remembers_only_an_ifc_class_and_types_it_can_write() {
         (json!({"class": "IFCPLATE", "extra": 1}), "extra"),
     ] {
         let e = s
-            .execute("family", &json!({"name": "P", "category": "generic", "types": {"T": {}}, "forms": form, "ifc": ifc}))
+            .execute("object", &json!({"name": "P", "category": "generic", "types": {"T": {}}, "forms": form, "ifc": ifc}))
             .expect_err("refused");
         assert!(e.contains(says), "{ifc}: {e}");
     }
-    assert!(s.model.families.get("P").is_none());
+    assert!(s.model.objects.get("P").is_none());
     // One it can write is kept, saved to a family's file and loaded back.
     let ifc = json!({"class": "IFCPLATE", "predefined": "SHEET", "object_type": "Steel sheet"});
-    run(&mut s, "family", json!({"name": "P", "category": "generic", "types": {"T": {}}, "forms": form, "ifc": ifc}));
-    let file = temp("plate.json");
-    run(&mut s, "family", json!({"name": "P", "save": file}));
+    run(&mut s, "object", json!({"name": "P", "category": "generic", "types": {"T": {}}, "forms": form, "ifc": ifc}));
+    let file = temp("plate.oas");
+    run(&mut s, "object", json!({"name": "P", "save": file}));
     let mut t = Session::new();
-    run(&mut t, "family", json!({"path": file}));
+    run(&mut t, "object", json!({"path": file}));
     let _ = std::fs::remove_file(&file);
-    assert_eq!(run(&mut t, "family", json!({"name": "P"}))["family"]["ifc"], ifc);
+    assert_eq!(run(&mut t, "object", json!({"name": "P"}))["object"]["ifc"], ifc);
     // Written as IFC writes it, whatever its case.
-    run(&mut t, "family", json!({"name": "P", "ifc": {"class": "IfcMember", "predefined": "mullion"}}));
-    assert_eq!(run(&mut t, "family", json!({"name": "P"}))["family"]["ifc"], json!({"class": "IFCMEMBER", "predefined": "MULLION"}));
+    run(&mut t, "object", json!({"name": "P", "ifc": {"class": "IfcMember", "predefined": "mullion"}}));
+    assert_eq!(run(&mut t, "object", json!({"name": "P"}))["object"]["ifc"], json!({"class": "IFCMEMBER", "predefined": "MULLION"}));
 }
 
 #[test]

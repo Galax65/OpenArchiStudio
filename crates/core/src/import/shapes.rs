@@ -22,9 +22,9 @@ use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 use super::{Frame, Reader, enumeration, indices, list, newell, orthonormal, real, reference, refs};
-use crate::family::MAX_TRIANGLES;
 use crate::geom::P2;
 use crate::model::{MAX_COORD, MAX_POINTS, TOL};
+use crate::object::MAX_TRIANGLES;
 use crate::step::{Entity, V};
 use crate::triangulation;
 use crate::view3d::{P3, add, cross, dot, mul, sub, unit};

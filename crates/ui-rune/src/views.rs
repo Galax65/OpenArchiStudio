@@ -70,11 +70,11 @@ pub enum Tab {
     Views,
     Schedules,
     Sheets,
-    Families,
+    Objects,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::All, Tab::Views, Tab::Schedules, Tab::Sheets, Tab::Families];
+    pub const ALL: [Tab; 5] = [Tab::All, Tab::Views, Tab::Schedules, Tab::Sheets, Tab::Objects];
 
     /// The English name; the window says it through `t`.
     pub fn name(self) -> &'static str {
@@ -83,7 +83,7 @@ impl Tab {
             Tab::Views => msg!("Views"),
             Tab::Schedules => "Schedules",
             Tab::Sheets => msg!("Sheets"),
-            Tab::Families => "Objects",
+            Tab::Objects => "Objects",
         }
     }
 
@@ -93,7 +93,7 @@ impl Tab {
             Tab::Views => "tab-views",
             Tab::Schedules => "tab-schedules",
             Tab::Sheets => "tab-sheets",
-            Tab::Families => "tab-families",
+            Tab::Objects => "tab-families",
         }
     }
 }
@@ -531,9 +531,9 @@ pub fn tree(m: &Model) -> Vec<Group> {
         (msg!("Panel Schedules"), Tab::Schedules, tables(m, "panelschedule")),
         (msg!("Reinforcement Details"), Tab::Schedules, tables(m, "rebardetail")),
         (msg!("Sheets (all)"), Tab::Sheets, sheets(m)),
-        (FRAMING_RULES, Tab::Families, type_rows(m, "framing")),
-        (FRAMING_SYSTEM_TYPES, Tab::Families, type_rows(m, "framingsystem")),
-        (FAMILIES, Tab::Families, types(m)),
+        (FRAMING_RULES, Tab::Objects, type_rows(m, "framing")),
+        (FRAMING_SYSTEM_TYPES, Tab::Objects, type_rows(m, "framingsystem")),
+        (FAMILIES, Tab::Objects, types(m)),
         (FRAMING_SYSTEMS, Tab::All, systems(m)),
         (msg!("Linked Models"), Tab::All, links(m)),
     ];

@@ -1341,7 +1341,7 @@ fn plan_filter<'a>(
                 // Its plan symbols are annotation of its level, whatever height its forms reach.
                 bottom < r.cut && top > r.depth
                     || over_cut(m, e, r, bottom)
-                    || c.level == level && m.families.get(&c.family).is_some_and(|f| !f.symbols.is_empty())
+                    || c.level == level && m.objects.get(&c.family).is_some_and(|f| !f.symbols.is_empty())
             }
             Element::Room(x) => x.level == level,
             Element::RoomSeparator(x) => x.level == level,
@@ -1558,7 +1558,7 @@ fn annotates(m: &Model, owner: Option<Id>) -> bool {
     // An annotation family that doesn't grow with the view is drawn in the model's line weights, as its size is the
     // model's too; on a sheet every symbol is annotation, which the sheet's own draw says.
     if let Some(Element::Annotation(a)) = owner.and_then(|id| m.elements.get(id)) {
-        return m.families.get(&a.family).is_none_or(|f| f.scale_with_view);
+        return m.objects.get(&a.family).is_none_or(|f| f.scale_with_view);
     }
     matches!(
         owner.and_then(|id| m.elements.get(id)),
@@ -2379,7 +2379,7 @@ struct GeometryKey {
     elements: (u64, u64),
     types: crate::shared::Identity<crate::model::Types>,
     materials: crate::shared::Identity<std::collections::BTreeMap<String, crate::model::Material>>,
-    families: crate::shared::Identity<std::collections::BTreeMap<String, crate::family::Family>>,
+    objects: crate::shared::Identity<std::collections::BTreeMap<String, crate::object::ObjectDefinition>>,
     language: crate::language::Language,
     extents: ExtentSources,
 }
@@ -2390,7 +2390,7 @@ impl GeometryKey {
             elements: m.elements.state(),
             types: m.types.identity(),
             materials: m.materials.identity(),
-            families: m.families.identity(),
+            objects: m.objects.identity(),
             language: m.language,
             extents: ExtentSources::of(m),
         }
@@ -2399,7 +2399,7 @@ impl GeometryKey {
         self.elements == m.elements.state()
             && self.types.is_of(&m.types)
             && self.materials.is_of(&m.materials)
-            && self.families.is_of(&m.families)
+            && self.objects.is_of(&m.objects)
             && self.language == m.language
             && self.extents.is_of(m)
     }
@@ -2901,7 +2901,7 @@ fn level_names(m: &Model, id: impl Key) -> f32 {
                 && t.heading.family.is_some()
                 && let Some(family) = m.heading_family(&t.heading)
                 && let Ok(values) = m.heading_values(&t.heading, &level_values(m, l, scale), &m.level_heading_text(l))
-                && let Ok(Some([lo, hi])) = crate::family::annotation::bounds(family, &values)
+                && let Ok(Some([lo, hi])) = crate::object::annotation::bounds(family, &values)
             {
                 let width = (hi.0 - lo.0) as f32;
                 let width = if family.scale_with_view { width } else { width / scale as f32 };
@@ -3434,7 +3434,7 @@ fn section_base_cancellable(
             return None;
         }
         let bar = matches!(m.elements.get(s.owner()), Some(Element::Rebar(_)));
-        let member = crate::family::visibility::framing(s.vis()) == Some(true);
+        let member = crate::object::visibility::framing(s.vis()) == Some(true);
         let joist = member && matches!(m.elements.get(s.owner()), Some(Element::Floor(_) | Element::Roof(_)));
         // Cut from where the view begins, then back along the line from its start.
         for ring in s.cuts(v.start + u * first, u, last - first) {
@@ -3452,7 +3452,7 @@ fn section_base_cancellable(
     // boxes the line's plane crosses.
     let mut lazy = crate::component_geometry::Components::new(m);
     let cut_component = |e: &Element| match e {
-        Element::Component(c) => m.families.get(&c.family).is_some_and(crate::family::Family::cuts_in_views),
+        Element::Component(c) => m.objects.get(&c.family).is_some_and(crate::object::ObjectDefinition::cuts_in_views),
         _ => false,
     };
     for (at, (id, _)) in work.placed.iter().enumerate() {
@@ -4375,7 +4375,7 @@ fn near_only<'a>(m: &Model, elements: Vec<(Id, &'a Element)>, near: Option<[f64;
     let local: std::collections::HashMap<(&str, &str), Option<[crate::view3d::P3; 2]>> = types
         .into_par_iter()
         .map(|(family, type_name)| {
-            let found = m.families.get(family).filter(|f| f.adaptive.is_none()).and_then(|f| {
+            let found = m.objects.get(family).filter(|f| f.adaptive.is_none()).and_then(|f| {
                 let values = f.values(type_name, &std::collections::BTreeMap::new()).ok()?;
                 f.conservative_bounds(&values)
             });
@@ -6024,8 +6024,8 @@ fn toposolid_seen(m: &Model, t: &crate::model::Toposolid, r: &PlanRange) -> Opti
 /// rest, as a drafting filled region's patterns are drawn (`fill_pattern`); then its lines and lettering in the category's pen,
 /// its dots solid. A view's override of the element or its subcategory that sets a colour recolours them all
 /// ([`crate::graphics::Look::dress`]), a symbol's colour included, and halftone fades them.
-fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::family::Mark, Option<[u8; 3]>)]) {
-    use crate::family::Mark;
+fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::object::Mark, Option<[u8; 3]>)]) {
+    use crate::object::Mark;
     let ink = |c: &Option<[u8; 3]>| c.map_or(INK, |[r, g, b]| Rgb(r, g, b));
     for (mark, color) in marks {
         if let Mark::Fill { rings, pattern, origin, x } = mark {
@@ -6038,7 +6038,7 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::family::Mark, Option<[u8; 
             Mark::Fill { .. } => {}
             Mark::Line(pts) => d.line(pts, BY_CATEGORY, ink, false),
             Mark::Label { at, height, text, align } => {
-                for line in crate::family::lettering(text, *at, *height, *align) {
+                for line in crate::object::lettering(text, *at, *height, *align) {
                     d.line(&line, BY_CATEGORY, ink, false);
                 }
             }
@@ -6056,12 +6056,12 @@ fn marks(d: &mut Drawing, m: &Model, marks: &[(crate::family::Mark, Option<[u8; 
     }
 }
 
-/// A component family's fill symbol: its rings nested as a drafting filled region's sketch is (`family::fill_profile`), each
+/// A component family's fill symbol: its rings nested as a drafting filled region's sketch is (`object::fill_profile`), each
 /// outline less its holes filled with fill pattern `pattern` of the project (none, or one it doesn't have, solid) in `color`,
 /// the pattern from `placed`'s origin along its x. A fill takes the view's fill colour override, a pattern's lines its line
 /// colour, as a symbol's lines do; rings that don't solve draw nothing.
 fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str>, placed: (P2, P2), color: Rgb) {
-    let Ok(profile) = crate::family::fill_profile(rings) else { return };
+    let Ok(profile) = crate::object::fill_profile(rings) else { return };
     let solid = crate::fills::FillPattern::default();
     let p = match pattern {
         None => &solid,
@@ -6090,13 +6090,13 @@ fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str
 
 /// Whether a plan at `detail` cutting at height `cut` draws `p`, as its form's Visibility Settings say (F8): where it has
 /// none, always.
-fn plan_draws(p: &crate::family::Piece, detail: Detail, cut: f64) -> bool {
+fn plan_draws(p: &crate::object::Piece, detail: Detail, cut: f64) -> bool {
     p.vis.is_none_or(|v| v.in_plan(detail, p.bottom < cut && cut < p.top))
 }
 
 /// A component seen from above: each of its forms' outlines, but where a higher form covers it (a
 /// table's top over its legs).
-fn component(d: &mut Drawing, m: &Model, pieces: &[crate::family::Piece], no_fill: bool) {
+fn component(d: &mut Drawing, m: &Model, pieces: &[crate::object::Piece], no_fill: bool) {
     if !no_fill && pattern_style(d, false).is_some() {
         for p in pieces {
             let own = p.holes.iter().fold(vec![p.outline.clone()], |rings, h| walls::minus(&rings, h));
@@ -6948,7 +6948,7 @@ const MAX_BELOW: usize = 600;
 /// says covers a point: the wall cut round the opening) or the part below the cut of a piece reaching higher covers both
 /// sides of it. An edge is the shadow's where one side of it is in the
 /// shadow and the other not, so the triangles a cut leaves split along a face draw nothing between them.
-fn below_cut(pieces: &[&crate::family::Piece], cut_rings: &[Vec<P2>], (over, over_edges): Cover, cut: f64) -> Vec<(P2, P2)> {
+fn below_cut(pieces: &[&crate::object::Piece], cut_rings: &[Vec<P2>], (over, over_edges): Cover, cut: f64) -> Vec<(P2, P2)> {
     let shadows: Vec<(Vec<[P2; 3]>, f64)> = pieces
         .iter()
         .map(|p| {
@@ -7143,7 +7143,7 @@ fn opening(
     // with Visibility Settings is drawn where they say (F8); one without, as before, at Medium and Fine.
     if o.family.is_some() {
         let detail = d.detail;
-        let drawn = |p: &crate::family::Piece| match p.vis {
+        let drawn = |p: &crate::object::Piece| match p.vis {
             Some(v) => v.in_plan(detail, true),
             None => detail != Detail::Coarse,
         };
@@ -7170,11 +7170,11 @@ fn opening(
         // What lies below the cut plane (F10b: a sill member, the frame's lower rail between its jambs), seen from it in
         // projection, as walls below the cut are: each form's outline there, but where the cut or a higher form covers it.
         // Nothing above the cut is drawn.
-        let seen = |p: &crate::family::Piece| match p.vis {
+        let seen = |p: &crate::object::Piece| match p.vis {
             Some(v) => v.in_plan(detail, p.bottom <= cut && cut < p.top),
             None => detail != Detail::Coarse,
         };
-        let below: Vec<&crate::family::Piece> = pieces.iter().filter(|p| p.bottom < cut - 1e-6 && seen(p)).collect();
+        let below: Vec<&crate::object::Piece> = pieces.iter().filter(|p| p.bottom < cut - 1e-6 && seen(p)).collect();
         // The wall cut round the opening covers what lies under it: within its faces, but where the opening clears it.
         let void_rings: Vec<Vec<P2>> = voids.iter().flat_map(|v| view3d::level_slice(v, cut)).collect();
         let (lo, hi) = (ext.min(int), ext.max(int));
@@ -7200,7 +7200,7 @@ fn opening(
         // Each in its subcategory, which the view may hide (Doors > Opening: the swing) or draw its own way.
         // Their fills first, under every line of them.
         let shown: Vec<_> = m.opening_marks_in(e, detail).into_iter().filter(|(_, sub, _)| !sub.is_some_and(hides)).collect();
-        let (regions, rest): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(k, ..)| matches!(k, crate::family::Mark::Fill { .. }));
+        let (regions, rest): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(k, ..)| matches!(k, crate::object::Mark::Fill { .. }));
         for (mark, sub, color) in regions.into_iter().chain(rest) {
             d.sub(sub);
             marks(d, m, &[(mark, color)]);
@@ -8559,14 +8559,14 @@ impl AnnotationPlace {
 /// sheet one of them is a paper millimetre; in a view it is `scale_with_view`: a paper millimetre, grown by the view's
 /// scale, or a model millimetre as it is.
 pub(crate) fn annotation_symbol(d: &mut Drawing, m: &Model, a: &Annotation, sheet: bool) {
-    let Some(f) = m.families.get(&a.family) else { return };
-    // A title block is drawn so too where something stands one in (the Family Editor's canvas); a project's check lets
+    let Some(f) = m.objects.get(&a.family) else { return };
+    // A title block is drawn so too where something stands one in (the Object Editor's canvas); a project's check lets
     // only an annotation family be placed as a symbol.
     if !f.is_paper() {
         return;
     }
-    // A title block's labels read its sheet and the project ([`crate::family::title_block::values_on`]).
-    let values = if f.is_title_block() { crate::family::title_block::values_on(m, a, f) } else { f.values(&a.type_name, &a.params) };
+    // A title block's labels read its sheet and the project ([`crate::object::title_block::values_on`]).
+    let values = if f.is_title_block() { crate::object::title_block::values_on(m, a, f) } else { f.values(&a.type_name, &a.params) };
     let values = match values {
         Ok(v) => v,
         Err(e) => {
@@ -8586,8 +8586,8 @@ pub(crate) fn annotation_marks(
     d: &mut Drawing,
     m: &Model,
     name: &str,
-    family: &crate::family::Family,
-    values: &BTreeMap<String, crate::family::Val>,
+    family: &crate::object::ObjectDefinition,
+    values: &BTreeMap<String, crate::object::Val>,
     at: P2,
     angle: f64,
     mirrored: bool,
@@ -8600,7 +8600,7 @@ pub(crate) fn annotation_marks(
     } else {
         angle
     };
-    let marks = match crate::family::annotation::marks_indexed(family, values) {
+    let marks = match crate::object::annotation::marks_indexed(family, values) {
         Ok(v) => v,
         Err(e) => {
             note_once(d, format!("annotation {name}: {e}"));
@@ -8613,7 +8613,7 @@ pub(crate) fn annotation_marks(
     let px_per_unit = k * d.view.scale;
     // Fills first, so a mask hides the model under the rest of the symbol.
     for (i, mark) in &marks {
-        let crate::family::annotation::PaperMark::Fill { rings, type_name } = mark else { continue };
+        let crate::object::annotation::PaperMark::Fill { rings, type_name } = mark else { continue };
         let rings: Vec<Vec<P2>> = rings.iter().map(|r| r.iter().map(|p| place.point(*p)).collect()).collect();
         let Some(first) = rings.first() else { continue };
         let mut pieces = vec![first.clone()];
@@ -8649,8 +8649,8 @@ pub(crate) fn annotation_marks(
     for (i, mark) in &marks {
         let ink = own(*i).map_or(INK, |[r, g, b]| Rgb(r, g, b));
         match mark {
-            crate::family::annotation::PaperMark::Fill { .. } | crate::family::annotation::PaperMark::Dot { .. } => {
-                if let crate::family::annotation::PaperMark::Dot { centre, radius } = mark {
+            crate::object::annotation::PaperMark::Fill { .. } | crate::object::annotation::PaperMark::Dot { .. } => {
+                if let crate::object::annotation::PaperMark::Dot { centre, radius } = mark {
                     let (x, y) = (place.point(*centre), *radius * k);
                     // A disc, not a square: a plan's dot is round at any zoom.
                     let ring: Vec<P2> = (0..24)
@@ -8662,7 +8662,7 @@ pub(crate) fn annotation_marks(
                     d.fill(&[ring], ink);
                 }
             }
-            crate::family::annotation::PaperMark::Line { pts, style } => {
+            crate::object::annotation::PaperMark::Line { pts, style } => {
                 let pts: Vec<P2> = pts.iter().map(|p| place.point(*p)).collect();
                 match style.as_deref().and_then(|n| m.line_styles.get(n)) {
                     Some(st) => {
@@ -8678,7 +8678,7 @@ pub(crate) fn annotation_marks(
                     note_once(d, format!("annotation `{name}`: there's no line style `{n}`; Thin Lines is used"));
                 }
             }
-            crate::family::annotation::PaperMark::Label {
+            crate::object::annotation::PaperMark::Label {
                 at: label_at,
                 height,
                 text,
@@ -8709,7 +8709,7 @@ pub(crate) fn annotation_marks(
                             note_once(d, format!("annotation `{name}`: there's no text type `{n}`; its lettering is used"));
                         }
                         let (sin, cos) = turned.to_radians().sin_cos();
-                        for line in crate::family::lettering(text, *label_at, *height, *align) {
+                        for line in crate::object::lettering(text, *label_at, *height, *align) {
                             let pts: Vec<P2> = line
                                 .iter()
                                 .map(|p| {
@@ -8733,8 +8733,8 @@ fn typed_label(
     t: &crate::text::TextType,
     text: &str,
     wrap: Option<f64>,
-    align: crate::family::Align,
-    valign: crate::family::VAlign,
+    align: crate::object::Align,
+    valign: crate::object::VAlign,
 ) -> (crate::text::Layout, f64, f64) {
     let shown = match wrap {
         Some(w) => wrap_text(t, text, w),
@@ -8743,18 +8743,22 @@ fn typed_label(
     let mut layout = crate::text::layout(t, &shown, &crate::text::styles(t, &shown, false, &[]));
     let along = align_lines(&mut layout, align);
     let down = match valign {
-        crate::family::VAlign::Top => 0.0,
-        crate::family::VAlign::Middle => layout.height / 2.0,
-        crate::family::VAlign::Bottom => layout.height,
+        crate::object::VAlign::Top => 0.0,
+        crate::object::VAlign::Middle => layout.height / 2.0,
+        crate::object::VAlign::Bottom => layout.height,
     };
     (layout, along, down)
 }
 
 /// The four corners of what label `mark` of annotation family `family` takes, standing at the family's origin unturned, in
 /// its millimetres (y up): the frame of its lettering in its text type, turned with it, or the box of its strokes in the
-/// family's own lettering. What the Family Editor picks a text by and boxes it in. None for a mark that isn't a label.
-pub fn annotation_label_corners(m: &Model, family: &crate::family::Family, mark: &crate::family::annotation::PaperMark) -> Option<[P2; 4]> {
-    let crate::family::annotation::PaperMark::Label { at, height, text, align, text_type, angle, .. } = mark else {
+/// family's own lettering. What the Object Editor picks a text by and boxes it in. None for a mark that isn't a label.
+pub fn annotation_label_corners(
+    m: &Model,
+    family: &crate::object::ObjectDefinition,
+    mark: &crate::object::annotation::PaperMark,
+) -> Option<[P2; 4]> {
+    let crate::object::annotation::PaperMark::Label { at, height, text, align, text_type, angle, .. } = mark else {
         return None;
     };
     let turn = *angle;
@@ -8768,7 +8772,7 @@ pub fn annotation_label_corners(m: &Model, family: &crate::family::Family, mark:
         }
         None if text_type.as_deref().and_then(|n| family.text_type(m, n)).is_some() => None,
         None => {
-            let pts: Vec<P2> = crate::family::lettering(text, *at, *height, *align).into_iter().flatten().collect();
+            let pts: Vec<P2> = crate::object::lettering(text, *at, *height, *align).into_iter().flatten().collect();
             let lo = pts.iter().fold(P2(f64::INFINITY, f64::INFINITY), |a, p| P2(a.0.min(p.0), a.1.min(p.1)));
             let hi = pts.iter().fold(P2(f64::NEG_INFINITY, f64::NEG_INFINITY), |a, p| P2(a.0.max(p.0), a.1.max(p.1)));
             if !(lo.0.is_finite() && hi.0.is_finite()) {
@@ -8787,13 +8791,13 @@ pub fn annotation_label_corners(m: &Model, family: &crate::family::Family, mark:
 /// Label `mark` of annotation family `family` as its text type lays it out, standing at the family's origin unturned: its
 /// layout, and the frame that puts the layout's millimetres (x right, y down from its top left) in the family's with their y
 /// turned over (the frame's `(x, y)` is the family's `P2(x, -y)`). None for a mark that isn't a label in a text type. What the
-/// Family Editor writes a text by on the canvas: its caret and its selection on its letters.
+/// Object Editor writes a text by on the canvas: its caret and its selection on its letters.
 pub fn annotation_label_layout(
     m: &Model,
-    family: &crate::family::Family,
-    mark: &crate::family::annotation::PaperMark,
+    family: &crate::object::ObjectDefinition,
+    mark: &crate::object::annotation::PaperMark,
 ) -> Option<(crate::text::Layout, NoteFrame)> {
-    let crate::family::annotation::PaperMark::Label { at, text, align, text_type, valign, wrap, angle, .. } = mark else {
+    let crate::object::annotation::PaperMark::Label { at, text, align, text_type, valign, wrap, angle, .. } = mark else {
         return None;
     };
     let t = text_type.as_deref().and_then(|n| family.text_type(m, n))?;
@@ -8803,13 +8807,13 @@ pub fn annotation_label_layout(
 }
 
 /// Symbols `only` of annotation family `family` (by their places in it) drawn with `values` as `template` draws the family
-/// standing at its origin at 1 : 1, each piece owned by `owner`: what the Family Editor draws over its view for what is
+/// standing at its origin at 1 : 1, each piece owned by `owner`: what the Object Editor draws over its view for what is
 /// selected, so the canvas lights it as a project's canvas lights a selected element.
 pub fn annotation_symbols(
     template: &Drawing,
     m: &Model,
-    family: &crate::family::Family,
-    values: &BTreeMap<String, crate::family::Val>,
+    family: &crate::object::ObjectDefinition,
+    values: &BTreeMap<String, crate::object::Val>,
     only: &[usize],
     owner: Id,
 ) -> Drawing {
@@ -8918,9 +8922,9 @@ fn spot_values(m: &Model, sp: &crate::model::Spot, scale: f64) -> BTreeMap<&'sta
 
 /// The corners of an annotation instance's box, in the view's own terms: what its plan's extent and its picking need.
 fn annotation_corners(m: &Model, a: &Annotation) -> Vec<P2> {
-    let Some(f) = m.families.get(&a.family).filter(|f| f.is_paper()) else { return Vec::new() };
+    let Some(f) = m.objects.get(&a.family).filter(|f| f.is_paper()) else { return Vec::new() };
     let Ok(values) = f.values(&a.type_name, &a.params) else { return Vec::new() };
-    let Ok(Some([lo, hi])) = crate::family::annotation::bounds(f, &values) else { return Vec::new() };
+    let Ok(Some([lo, hi])) = crate::object::annotation::bounds(f, &values) else { return Vec::new() };
     let k = if f.scale_with_view { scale_of(m, a.view) } else { 1.0 };
     let place = AnnotationPlace { at: a.at, angle: a.angle, mirrored: a.mirrored, k };
     [P2(lo.0, lo.1), P2(hi.0, lo.1), P2(hi.0, hi.1), P2(lo.0, hi.1)].into_iter().map(|p| place.point(p)).collect()
@@ -8929,11 +8933,11 @@ fn annotation_corners(m: &Model, a: &Annotation) -> Vec<P2> {
 /// `text` broken into lines no wider than `width` in the family's millimetres, keeping the lines it has.
 /// Each line of `layout` moved along its widest as `align` says (a centred line in the middle of it, a right-aligned one at
 /// its end), and how far along the widest line the text's point is: 0, the middle or the end.
-fn align_lines(layout: &mut crate::text::Layout, align: crate::family::Align) -> f64 {
+fn align_lines(layout: &mut crate::text::Layout, align: crate::object::Align) -> f64 {
     let share = match align {
-        crate::family::Align::Left => 0.0,
-        crate::family::Align::Center => 0.5,
-        crate::family::Align::Right => 1.0,
+        crate::object::Align::Left => 0.0,
+        crate::object::Align::Center => 0.5,
+        crate::object::Align::Right => 1.0,
     };
     let wide = layout.width;
     for line in &mut layout.lines {
@@ -9788,9 +9792,9 @@ pub fn rgba(d: &Drawing, under: Option<&view3d::Image>) -> Result<Vec<u8>, Strin
 
 /// A family's floor plan (F4), as Revit's family editor draws it: the project's plan of `level` (`draw`), and over it each
 /// component's forms seen from above whatever their height (a family's plan sees all of it), and where a form crosses the
-/// cut plane, its cut outline in the cut pen ([`crate::family::views::plan_cut_outlines`]). Project plans never cut a component.
+/// cut plane, its cut outline in the cut pen ([`crate::object::views::plan_cut_outlines`]). Project plans never cut a component.
 /// Once its View Range is set, `seen` the heights it sees, lowest and highest: a form wholly below or above them is left out.
-pub(crate) fn family_plan(m: &Model, level: Id, view: View, seen: Option<(f64, f64)>) -> Drawing {
+pub(crate) fn object_plan(m: &Model, level: Id, view: View, seen: Option<(f64, f64)>) -> Drawing {
     let mut d = draw(m, level, view);
     let cut = m.level(level).map_or(crate::model::CUT_HEIGHT, |l| l.view_range.cut);
     let look = Look::of(m, level);
@@ -9809,7 +9813,7 @@ pub(crate) fn family_plan(m: &Model, level: Id, view: View, seen: Option<(f64, f
         extra.part(Part::Cut);
         for p in pieces.iter().filter(|p| p.bottom < cut && p.top > cut) {
             // Its outlines, never the pieces of a region with a hole (a ring's cut is two circles).
-            for ring in crate::family::views::plan_cut_outlines(&p.tris, cut) {
+            for ring in crate::object::views::plan_cut_outlines(&p.tris, cut) {
                 extra.line(&ring, Pen::CUT, INK, true);
             }
         }
@@ -10116,7 +10120,7 @@ mod tests {
     #[test]
     fn a_void_straight_through_the_wall_draws_both_jambs() {
         let mut s = Session::new();
-        s.script(include_str!("../../../ci/family-window.txt")).unwrap();
+        s.script(include_str!("../../../ci/object-window.txt")).unwrap();
         let level = s.model.levels()[0].0;
         let view = View { angle: 0.0, scale: 0.2, cx: 4000.0, cy: 0.0, width: 800, height: 600 };
         let d = draw(&s.model, level, view);
@@ -10232,7 +10236,7 @@ mod tests {
     #[test]
     fn deferred_component_queries_keep_the_full_geometry_oracles() {
         let mut s = house();
-        s.execute("component", &serde_json::json!({"family":"Desk","type":"1400 x 700","at":[4000,3000],"offset":300})).unwrap();
+        s.execute("component", &serde_json::json!({"object":"Desk","variant":"1400 x 700","at":[4000,3000],"offset":300})).unwrap();
         let id = s.execute("section", &serde_json::json!({"start":[-1000,-1000],"end":[9000,-1000]})).unwrap()["id"].as_u64().unwrap();
         let work = SectionWork::new_deferred(&s.model);
         let view = section_fit_with(&s.model, &work, id, 400, 300);

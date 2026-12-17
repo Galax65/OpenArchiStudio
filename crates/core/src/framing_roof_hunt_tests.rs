@@ -455,7 +455,7 @@ pub(crate) fn outputs_agree(s: &mut Session, id: Id) {
     let members = |s: &Session| {
         crate::view3d::shaded(&s.model)
             .into_iter()
-            .filter(|x| x.owner() == id && crate::family::visibility::framing(x.vis()) == Some(true))
+            .filter(|x| x.owner() == id && crate::object::visibility::framing(x.vis()) == Some(true))
             .count()
     };
     assert_eq!(members(s), n, "a solid for each member");
@@ -662,7 +662,7 @@ fn outputs_agree_on_the_nastiest_roofs() {
         let look = crate::graphics::Look::of_3d(&s.model);
         let shown: Vec<_> =
             crate::view3d::shaded(&s.model).into_iter().filter(|x| x.owner() == id && look.forms_show(x.vis(), false)).collect();
-        assert!(!shown.iter().any(|x| crate::family::visibility::framing(x.vis()) == Some(true)));
+        assert!(!shown.iter().any(|x| crate::object::visibility::framing(x.vis()) == Some(true)));
         assert!(!shown.is_empty());
     }
 }

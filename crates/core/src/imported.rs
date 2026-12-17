@@ -43,8 +43,8 @@ fn geometry(e: &Element) -> Vec<u8> {
 /// The type `e` is of, as JSON: a system type's, or its family type's values. Empty for what has none.
 fn type_of(m: &Model, e: &Element) -> Vec<u8> {
     let json = |v: Option<serde_json::Result<Vec<u8>>>| v.and_then(Result::ok).unwrap_or_default();
-    if let Some((family, ty)) = e.family() {
-        return json(m.families.get(family).and_then(|f| f.types.get(ty)).map(serde_json::to_vec));
+    if let Some((family, ty)) = e.object_ref() {
+        return json(m.objects.get(family).and_then(|f| f.types.get(ty)).map(serde_json::to_vec));
     }
     let t = &m.types;
     match e {

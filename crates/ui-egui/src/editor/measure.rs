@@ -7,9 +7,9 @@
 //! and Component with a nested instance's family and type. Neither is a step of the document's history.
 use super::select_box::Picked;
 use super::*;
-use openarchistudio_core::family::DimKind;
-use openarchistudio_core::family::views::Which;
 use openarchistudio_core::geom::P2;
+use openarchistudio_core::object::DimKind;
+use openarchistudio_core::object::views::Which;
 use openarchistudio_core::snap::{Ruler, ruler};
 
 /// The Measure tool, on in a plan or an elevation: its first click once made, and the ruler last laid (its ends, the view's
@@ -28,7 +28,7 @@ pub(super) fn read(r: &Ruler, units: openarchistudio_core::units::Units) -> Stri
     )
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Measure: the tool, in a plan or an elevation of a family that isn't adaptive, while nothing is sketched; the
     /// selection goes, as with any tool.
     pub(crate) fn measure_tool(&mut self) {

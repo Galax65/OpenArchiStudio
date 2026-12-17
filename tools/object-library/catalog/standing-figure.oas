@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.standing-figure",
   "name":"Standing Figure",
   "names":{"en":"Standing Figure","ru":"Человек для масштаба","de":"Stehende Figur"},

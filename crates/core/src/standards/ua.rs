@@ -8,10 +8,10 @@ use serde_json::json;
 
 use super::{DimensionStyle, ProjectionMethod, SheetMargins, StandardDefinition, Terminator, TextPlacement};
 use crate::elevation_types::{LevelSymbol, LevelType, SpotElevationSymbol, SpotElevationType};
-use crate::family::{Align, Category, Expr, Family, Kind, Label, Parameter, Symbol, VAlign};
 use crate::headings::{
     ElevationMarker, ElevationType, Heading, HeadingFamily, NumberStyle, Numbering, NumberingMode, SectionMarker, SectionType,
 };
+use crate::object::{Align, Category, Expr, Kind, Label, ObjectDefinition, Parameter, Symbol, VAlign};
 use crate::pen::{LineWeights, Pen};
 use crate::styles::ObjectStyle;
 use crate::text::TextType;
@@ -239,14 +239,14 @@ fn label(value: &str, at: [f64; 2]) -> Symbol {
 }
 
 /// An annotation family with text parameters and labels: `UA – Section Head`, `UA – Level Head` and their kin.
-fn annotation_family(parameters: &[(&str, &str)]) -> Family {
-    Family {
+fn annotation_family(parameters: &[(&str, &str)]) -> ObjectDefinition {
+    ObjectDefinition {
         category: Category::Annotation,
         text_upright: true,
         parameters: parameters.iter().map(|(name, _)| text_parameter(name)).collect(),
         types: BTreeMap::from([("Standard".to_string(), BTreeMap::new())]),
         symbols: parameters.iter().enumerate().map(|(i, (_, value))| label(value, [0.0, -(i as f64) * 5.0])).collect(),
-        ..Family::default()
+        ..ObjectDefinition::default()
     }
 }
 
@@ -262,7 +262,7 @@ fn heading_family(name: &str, bindings: &[(&str, &str)]) -> HeadingFamily {
 }
 
 /// The four annotation families the preset owns and the types that draw them.
-fn annotation_families() -> BTreeMap<String, Family> {
+fn annotation_families() -> BTreeMap<String, ObjectDefinition> {
     BTreeMap::from([
         (format!("{NAME} – Section Head"), annotation_family(&[("Title", "{Title}"), ("Mark", "{Mark}")])),
         (format!("{NAME} – Elevation Head"), annotation_family(&[("Title", "{Title}"), ("Mark", "{Mark}")])),

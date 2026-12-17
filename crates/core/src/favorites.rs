@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::family::Family;
 use crate::model::{MAX_TEXT, Material, Model};
+use crate::object::ObjectDefinition;
 use crate::texture::{MAX_IMAGES, Picture};
 use crate::titleblock::TitleBlock;
 
@@ -28,10 +28,18 @@ pub struct MaterialEntry {
 /// A favorite family: itself, and the materials it's made of that the project it came from had.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FamilyEntry {
-    pub family: Family,
+pub struct ObjectEntry {
+    #[serde(rename = "object", alias = "family", serialize_with = "write_object")]
+    pub family: ObjectDefinition,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, MaterialEntry>,
+}
+
+fn write_object<S: serde::Serializer>(object: &ObjectDefinition, writer: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::Error;
+    let mut source = serde_json::to_value(object).map_err(S::Error::custom)?;
+    openarchistudio_oas::encode_fields(&mut source).map_err(S::Error::custom)?;
+    source.serialize(writer)
 }
 
 /// A favorite title block: itself, and the pictures its logos are, by id.
@@ -51,8 +59,8 @@ pub struct Favorites {
     pub version: u32,
     #[serde(default)]
     pub materials: BTreeMap<String, MaterialEntry>,
-    #[serde(default)]
-    pub families: BTreeMap<String, FamilyEntry>,
+    #[serde(default, rename = "objects", alias = "families")]
+    pub objects: BTreeMap<String, ObjectEntry>,
     /// Title blocks an older version kept, from before title blocks were families: each loads as a title block family, and
     /// one saved again is kept as a family. Left out of a file that has none, so a file of materials and families is still one
     /// an older version reads.
@@ -99,7 +107,10 @@ impl Favorites {
 
     /// Whether it's sound: not more than a file may hold, names that are names, textures of pictures that are there.
     pub fn check(&self) -> Result<(), String> {
-        if self.materials.len().max(self.families.len()).max(self.title_blocks.len()) > MAX_FAVORITES {
+        if self.version > 2 {
+            return Err(format!("unsupported favorites version {}", self.version));
+        }
+        if self.materials.len().max(self.objects.len()).max(self.title_blocks.len()) > MAX_FAVORITES {
             return Err(format!("it holds more than {MAX_FAVORITES} favorites of a kind"));
         }
         let entry = |who: &str, name: &str, e: &MaterialEntry| -> Result<(), String> {
@@ -120,7 +131,7 @@ impl Favorites {
         for (name, m) in &self.materials {
             entry("material", name, m)?;
         }
-        for (name, f) in &self.families {
+        for (name, f) in &self.objects {
             if name.trim().is_empty() || name.chars().count() > MAX_TEXT {
                 return Err(format!("family `{name}`: a name is up to {MAX_TEXT} characters, and not empty"));
             }
@@ -185,12 +196,12 @@ fn bring_pictures(images: &BTreeMap<String, Picture>, m: &mut Model) -> Result<(
     Ok(())
 }
 
-impl FamilyEntry {
+impl ObjectEntry {
     /// Family `name` of `m`, with the materials it's made of that `m`'s library has.
-    pub fn of(m: &Model, name: &str) -> Option<FamilyEntry> {
-        let family = m.families.get(name)?.clone();
+    pub fn of(m: &Model, name: &str) -> Option<ObjectEntry> {
+        let family = m.objects.get(name)?.clone();
         let materials = family.materials().into_iter().filter_map(|n| Some((n.to_string(), MaterialEntry::of(m, n)?))).collect();
-        Some(FamilyEntry { family, materials })
+        Some(ObjectEntry { family, materials })
     }
 }
 
@@ -207,14 +218,17 @@ mod tests {
         let path = scratch("rw").join("deep").join("favorites.json");
         assert_eq!(Favorites::read(&path), Ok(Favorites::default()));
         let m = Model::new("x");
-        let mut f = Favorites { version: 1, ..Favorites::default() };
+        let mut f = Favorites { version: 2, ..Favorites::default() };
         f.materials.insert("Mine".into(), MaterialEntry::of(&m, "Brick").unwrap());
-        f.families.insert("Table".into(), FamilyEntry::of(&m, "Table").unwrap());
+        f.objects.insert("Table".into(), ObjectEntry::of(&m, "Table").unwrap());
         f.write(&path).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(data["objects"]["Table"]["object"]["variants"].is_object());
+        assert!(data.get("families").is_none());
         assert!(!path.with_extension("json.part").exists(), "no part of it left behind");
         assert_eq!(Favorites::read(&path).unwrap(), f);
         // A family brings the materials it's made of; a material of a pattern, no pictures.
-        assert!(f.families["Table"].materials.contains_key("Timber") && f.materials["Mine"].images.is_empty());
+        assert!(f.objects["Table"].materials.contains_key("Timber") && f.materials["Mine"].images.is_empty());
         std::fs::remove_dir_all(scratch("rw")).unwrap();
     }
 

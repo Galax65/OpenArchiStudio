@@ -3,19 +3,19 @@
 //! Extrusion and Edit Revolve sketch a selected form's lines again. The lines are the project's sketch's (`crate::sketch::Sketch`:
 //! its lines, picks, grips, local undo and paint), in the host plane's own axes, drawn with the Draw panel's shapes
 //! (`openarchistudio_core::draw`); a revolve's Axis Line is one more line, marked. Finish Edit Mode checks them as the core does
-//! (`family::sketch::finish_check`), refusing with what to fix and leaving the draft as it was, and on success puts the form
+//! (`object::sketch::finish_check`), refusing with what to fix and leaving the draft as it was, and on success puts the form
 //! in the draft, one step of its history; Cancel Edit Mode leaves the draft as it was. A line kept from the form keeps its id,
 //! its GUID and, unmoved, its formulas.
 use super::*;
 use egui::Pos2;
 use openarchistudio_core::curves::Curve;
 use openarchistudio_core::draw::{self as shapes, Options, Shape};
-use openarchistudio_core::family::forms::{self as forms, FormKind, Swept};
-use openarchistudio_core::family::sketch::{self as fs, FormLine};
-use openarchistudio_core::family::views::{Staged, Which};
-use openarchistudio_core::family::{DimKind, DimRef, DimView, Extent, FamilyDimension, Frame, Val};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::forms::{self as forms, FormKind, Swept};
+use openarchistudio_core::object::sketch::{self as fs, FormLine};
+use openarchistudio_core::object::views::{Staged, Which};
+use openarchistudio_core::object::{DimKind, DimRef, DimView, Extent, Frame, ObjectDimension, Val};
 use openarchistudio_core::sketch::SketchLine;
 
 use crate::icons::Icon;
@@ -111,15 +111,15 @@ pub(crate) struct FormSketch {
     /// Align (F7b): the reference picked first, its line on the plane, and which of the sketch's lines it is, if one.
     pub(crate) align_from: Option<(DimRef, (P2, P2), Option<usize>)>,
     /// Align's padlock, offered until the next click: the lock it adds.
-    pub(crate) offer: Option<FamilyDimension>,
+    pub(crate) offer: Option<ObjectDimension>,
     /// Locks added while sketching, and those the form had that were taken off (or dimensions deleted): written at
     /// Finish, dropped by Cancel.
-    pub(crate) locks: Vec<FamilyDimension>,
+    pub(crate) locks: Vec<ObjectDimension>,
     pub(crate) unlocked: Vec<Guid>,
     /// Dimensions made while sketching, the draft's own as their labels, locks and EQ were changed while sketching,
     /// and the parameters Create Parameter… made for their labels: written at Finish, dropped by Cancel.
-    pub(crate) dims: Vec<FamilyDimension>,
-    pub(crate) changed: Vec<FamilyDimension>,
+    pub(crate) dims: Vec<ObjectDimension>,
+    pub(crate) changed: Vec<ObjectDimension>,
     pub(super) params: Vec<ParamText>,
     /// The dimension selected while sketching (its padlocks, its EQ and the Options Bar's Label and Value).
     pub(crate) selected_dim: Option<Guid>,
@@ -144,7 +144,7 @@ pub(crate) struct FormSketch {
     /// clicked is let go, so a boundary or a start that moved or went isn't used.
     pub(crate) edit_seen: Option<(Vec<SketchLine>, std::collections::BTreeSet<usize>)>,
     /// Paste following the pointer: the lines copied, their middle where the pointer is.
-    pub(crate) pasting: Option<openarchistudio_core::family::clipboard::SketchClip>,
+    pub(crate) pasting: Option<openarchistudio_core::object::clipboard::SketchClip>,
     /// A Sweep's or a Swept Blend's mode inside its mode: Sketch Path or Edit Profile, open; none, the sweep's own
     /// (Modify | Sweep), which draws nothing.
     pub(crate) nested: Option<Nested>,
@@ -174,10 +174,10 @@ pub(crate) enum ProfileSource {
 #[derive(Clone, PartialEq)]
 struct Snap {
     lines: [Vec<SketchLine>; 4],
-    locks: Vec<FamilyDimension>,
+    locks: Vec<ObjectDimension>,
     unlocked: Vec<Guid>,
-    dims: Vec<FamilyDimension>,
-    changed: Vec<FamilyDimension>,
+    dims: Vec<ObjectDimension>,
+    changed: Vec<ObjectDimension>,
     params: Vec<ParamText>,
     driven: Vec<(Guid, Curve, Curve)>,
 }
@@ -187,10 +187,10 @@ const STEPS: usize = 100;
 
 /// What Pick Lines picks: the line, and the reference it lies on, if the view found one, as a lock waiting for the sketch's
 /// line (its `refs` the reference alone): what Lock adds.
-pub(crate) type Picked = (Curve, Option<FamilyDimension>);
+pub(crate) type Picked = (Curve, Option<ObjectDimension>);
 
 /// What Pick Lines picks in a plan or an elevation: the line in the view's millimetres, and the lock waiting, as [`Picked`].
-pub(crate) type PickedInView = ((P2, P2), Option<FamilyDimension>);
+pub(crate) type PickedInView = ((P2, P2), Option<ObjectDimension>);
 
 /// A padlock shown while a form is sketched (F7b): Align's offer (open), a lock added while sketching, one the form had.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -649,7 +649,7 @@ pub(super) fn reader(values: &BTreeMap<String, Val>) -> impl FnMut(&Expr) -> Res
     move |e: &Expr| crate::adaptive_editor::worth(e, values).ok_or_else(|| tf("{} can't be worked out", &[&expr_text(e)]))
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether a form is being sketched.
     pub(crate) fn sketching(&self) -> bool {
         self.sketch.is_some()
@@ -711,7 +711,7 @@ impl FamilyEditor {
         if let (Some(which), Some(f)) = (self.views.shown, frame)
             && !flat(which, &f)
         {
-            let mut views: Vec<Option<Which>> = openarchistudio_core::family::views::flat_views(f.z).into_iter().map(Some).collect();
+            let mut views: Vec<Option<Which>> = openarchistudio_core::object::views::flat_views(f.z).into_iter().map(Some).collect();
             if views.is_empty() {
                 views.push(None);
             }
@@ -806,7 +806,7 @@ impl FamilyEditor {
         }
         let values = self.values();
         // As the type previewed flexes it (F7b): where its locks and labels put its lines.
-        let flexed = self.family()?.flexed(&values).ok().and_then(|x| x.forms.get(i).cloned()).unwrap_or_else(|| f.clone());
+        let flexed = self.object_definition()?.flexed(&values).ok().and_then(|x| x.forms.get(i).cloned()).unwrap_or_else(|| f.clone());
         let none = Swept::default();
         let sweep = flexed.sweep.as_ref().unwrap_or(&none);
         let shown = [flexed.sketch.clone(), flexed.top.clone(), sweep.profile.clone(), sweep.end.clone()];
@@ -1005,8 +1005,8 @@ impl FamilyEditor {
         let mut lines = Vec::new();
         if let Some(i) = index {
             let values = self.values();
-            let f = self.family()?;
-            if let Some(openarchistudio_core::family::Mark::Fill { rings, .. }) = f.symbol_mark(i, &values, None)? {
+            let f = self.object_definition()?;
+            if let Some(openarchistudio_core::object::Mark::Fill { rings, .. }) = f.symbol_mark(i, &values, None)? {
                 for ring in &rings {
                     lines.extend(openarchistudio_core::geom::ring_edges(ring).map(|(a, b)| SketchLine::new(a, b)));
                 }
@@ -1015,7 +1015,7 @@ impl FamilyEditor {
         if !matches!(self.views.shown, Some(Which::Plan | Which::Ceiling)) {
             self.views.show(Some(Which::Plan));
         }
-        self.start_form_sketch(None, FormKind::Extrusion, false, PlaneRef::Plane(openarchistudio_core::family::REF_LEVEL), lines);
+        self.start_form_sketch(None, FormKind::Extrusion, false, PlaneRef::Plane(openarchistudio_core::object::REF_LEVEL), lines);
         if let Some(s) = self.sketch.as_mut() {
             s.region = Some(index);
         }
@@ -1026,7 +1026,7 @@ impl FamilyEditor {
     /// holes and islands as they nest), each loop as its points (an arc as its chords), the region's; a new region symbol
     /// last, selected, or the one edited keeping all else it has (its pattern, colour, Visible and the rest).
     fn finish_region(&mut self, index: Option<usize>, units: openarchistudio_core::units::Units) -> Result<(), String> {
-        use openarchistudio_core::family::{MAX_LOOP_POINTS, MAX_LOOPS};
+        use openarchistudio_core::object::{MAX_LOOP_POINTS, MAX_LOOPS};
         let Some(s) = self.sketch.as_mut() else { return Ok(()) };
         let lines = s.boundary();
         let profile = match openarchistudio_core::sketch::solve(&lines) {
@@ -1104,7 +1104,7 @@ impl FamilyEditor {
             let (index, form, before) = self.sketched_form_with(&kept)?;
             let mut stale: Vec<Guid> = Vec::new();
             if s.driven.iter().any(|(g, ..)| !kept.contains(g)) {
-                let f = self.family_with_form(index, form.clone())?;
+                let f = self.object_with_form(index, form.clone())?;
                 let values = self.sketch_values(&f);
                 let flexed = f.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| f.clone());
                 let mut num = reader(&values);
@@ -1131,7 +1131,7 @@ impl FamilyEditor {
         self.sketched_form_with(&all)
     }
 
-    /// [`FamilyEditor::sketched_form`], the lines `kept` taken where they are, the others the dimensions moved as drawn.
+    /// [`ObjectEditor::sketched_form`], the lines `kept` taken where they are, the others the dimensions moved as drawn.
     fn sketched_form_with(&self, kept: &[Guid]) -> Result<(Option<usize>, Form, Form), String> {
         let values = self.values();
         let s = self.sketch.as_ref().ok_or_else(|| t("Nothing is being sketched.").to_string())?;
@@ -1207,7 +1207,7 @@ impl FamilyEditor {
         let Some(s) = self.sketch.as_ref() else { return Ok(()) };
         let made_params = s.params.clone();
         // Its dimensions: those added while sketching, less those taken off, and none to a line that is gone.
-        let mut gone = Family { dimensions: self.sketch_dimensions(), forms: vec![form.clone()], ..Family::default() };
+        let mut gone = ObjectDefinition { dimensions: self.sketch_dimensions(), forms: vec![form.clone()], ..ObjectDefinition::default() };
         gone.forget_lines_gone(std::slice::from_ref(before));
         let dims = gone.dimensions;
         let made = FormText { tag: index.and_then(|i| self.forms.get(i)).map_or(0, |f| f.tag), ..FormText::of(&form) };
@@ -1230,7 +1230,7 @@ impl FamilyEditor {
         self.params.extend(made_params);
         // Each type built with it: what is wrong with this form refuses it (another form's fault is the draft's, as before);
         // so do constraints a type can't hold with it.
-        let built = self.family().and_then(|f| {
+        let built = self.object_definition().and_then(|f| {
             let mine = format!("form {}:", at + 1);
             for name in f.types.keys() {
                 let values = f.values(name, &BTreeMap::new())?;
@@ -1350,7 +1350,7 @@ impl FamilyEditor {
         // Pick Lines: the edge of another form, a reference line or the line a reference plane was drawn as, where it shows
         // nearest the click, seen square on to the plane.
         let values = self.values();
-        let edges = self.family().map(|f| f.edges_3d(&values, self.sketch.as_ref().and_then(|s| s.index))).unwrap_or_default();
+        let edges = self.object_definition().map(|f| f.edges_3d(&values, self.sketch.as_ref().and_then(|s| s.index))).unwrap_or_default();
         let shown = |p: [f64; 3]| {
             let (x, y, _) = cam.project(p);
             (x.is_finite() && y.is_finite())
@@ -1370,7 +1370,7 @@ impl FamilyEditor {
             mark_profile_plane(painter, &at, scale);
         }
         // The reference lines and planes, drawn over the picture while sketching, so they can be seen and picked.
-        let family = self.family().ok();
+        let family = self.object_definition().ok();
         for (a, b, plane) in family.iter().flat_map(|f| {
             f.lines.iter().map(|l| (l.start, l.end, false)).chain(f.planes.iter().filter(|p| !p.datum()).map(|p| (p.start, p.end, true)))
         }) {
@@ -1417,14 +1417,14 @@ impl FamilyEditor {
         // What it snaps to, found again when the draft changes.
         let key = {
             let mut h = DefaultHasher::new();
-            self.family().ok().map(|f| serde_json::to_string(&f).unwrap_or_default()).hash(&mut h);
+            self.object_definition().ok().map(|f| serde_json::to_string(&f).unwrap_or_default()).hash(&mut h);
             (self.picked, self.sketch.as_ref().map(|s| (format!("{:?}", s.host), s.index))).hash(&mut h);
             h.finish()
         };
         if self.sketch.as_ref().is_some_and(|s| s.targets.as_ref().is_none_or(|t| t.0 != key)) {
             let values = self.values();
             let (host, index) = self.sketch.as_ref().map(|s| (s.host, s.index)).unwrap_or_default();
-            let targets = self.family().map(|f| f.sketch_targets(&values, &host, index)).unwrap_or_default();
+            let targets = self.object_definition().map(|f| f.sketch_targets(&values, &host, index)).unwrap_or_default();
             if let Some(s) = self.sketch.as_mut() {
                 s.targets = Some((key, targets));
             }
@@ -1619,7 +1619,7 @@ impl FamilyEditor {
                         if l.guid.is_nil() {
                             l.guid = Guid::new();
                         }
-                        s.offer = Some(FamilyDimension {
+                        s.offer = Some(ObjectDimension {
                             id: 0,
                             guid: Guid::new(),
                             view: DimView::of(which),
@@ -1661,7 +1661,7 @@ impl FamilyEditor {
         };
         let mut avoid = own.clone();
         avoid.extend_from_slice(lines);
-        let mut wanted: Vec<(&FamilyDimension, Padlock)> = Vec::new();
+        let mut wanted: Vec<(&ObjectDimension, Padlock)> = Vec::new();
         if let Some(d) = &s.offer {
             wanted.push((d, Padlock::Offer));
         }
@@ -1717,7 +1717,7 @@ impl FamilyEditor {
         let Ok(loops) = f.loops(&mut reader(&values)) else { return Vec::new() };
         let Some(first) = loops.first() else { return Vec::new() };
         let c = openarchistudio_core::geom::centroid(&first.outer);
-        let Ok(family) = self.family() else { return Vec::new() };
+        let Ok(family) = self.object_definition() else { return Vec::new() };
         let key = self.drive_key(&family);
         let mut out = Vec::new();
         for (text, end) in [(&ft.from, false), (&ft.to, true)] {
@@ -1737,7 +1737,7 @@ impl FamilyEditor {
 
     /// Why form `form`'s end `extent` (typed `text`) can't be dragged, if it can't: a dimension's label, lock or EQ holds it, or
     /// it is a parameter's or a formula's.
-    pub(super) fn end_blocked(&self, family: Option<&Family>, form: Guid, text: &str, extent: Extent) -> Option<String> {
+    pub(super) fn end_blocked(&self, family: Option<&ObjectDefinition>, form: Guid, text: &str, extent: Extent) -> Option<String> {
         if let Some(held) = family.filter(|_| !form.is_nil()).and_then(|f| f.end_held(form, extent)) {
             return Some(super::shape_handles::held_said(&held, true));
         }
@@ -1751,7 +1751,7 @@ impl FamilyEditor {
         let i = self.selected_form().ok_or_else(String::new)?;
         let guid = self.forms[i].original.guid;
         let extent = if end { Extent::End } else { Extent::Start };
-        let family = self.family().ok();
+        let family = self.object_definition().ok();
         let ft = &self.forms[i];
         let text = if end { &ft.to } else { &ft.from };
         if let Some(why) = self.end_blocked(family.as_ref(), guid, text, extent) {
@@ -1827,7 +1827,7 @@ pub(crate) fn prompt(s: &FormSketch, o: &super::modify::Options) -> &'static str
 
 /// The Options Bar while a form is sketched: Depth (an extrusion's End less its Start: typed, Start stays and End moves),
 /// a polygon's sides, a fixed Radius and Offset, as the project's Draw panel has them.
-pub(crate) fn options_bar(ui: &mut Ui, ed: &mut FamilyEditor, units: openarchistudio_core::units::Units) {
+pub(crate) fn options_bar(ui: &mut Ui, ed: &mut ObjectEditor, units: openarchistudio_core::units::Units) {
     let values = ed.values();
     let flat_view = ed.views.shown.is_some();
     let Some(s) = ed.sketch.as_mut() else { return };
@@ -1950,7 +1950,7 @@ impl BimApp {
     /// Mode), Draw (Boundary Line and, for a revolve, Axis Line over the gallery and Pick Lines), Modify (Delete), Work Plane
     /// (Show). A sketch's Copy, Cut and Paste are Ctrl+C, Ctrl+X, Ctrl+V and Find's: a Clipboard panel would fold
     /// Dimension and Work Plane at 1600 pixels.
-    pub(crate) fn form_sketch_panels(&mut self, ui: &mut Ui, ed: &mut FamilyEditor) {
+    pub(crate) fn form_sketch_panels(&mut self, ui: &mut Ui, ed: &mut ObjectEditor) {
         let units = self.session.model.units;
         let mut finish = false;
         let mut cancel = false;
@@ -2211,7 +2211,7 @@ impl BimApp {
     }
 
     /// Finish or Cancel Edit Mode clicked: of Sketch Path or Edit Profile where one is open, else of the form.
-    fn sketch_mode_done(&mut self, ed: &mut FamilyEditor, finish: bool, cancel: bool, units: openarchistudio_core::units::Units) {
+    fn sketch_mode_done(&mut self, ed: &mut ObjectEditor, finish: bool, cancel: bool, units: openarchistudio_core::units::Units) {
         if finish {
             match ed.finish_form_sketch(units) {
                 Ok(()) => self.status = Status::default(),
@@ -2225,7 +2225,7 @@ impl BimApp {
     }
 
     /// Revit's Mode panel on a selected form's contextual tab: Edit Extrusion or Edit Revolve, its sketch drawn again.
-    pub(crate) fn form_mode_panel(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
+    pub(crate) fn form_mode_panel(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let Some(f) = ed.forms.get(i) else { return };
         let (mesh, kind) = (f.mesh(), f.form().map(|x| x.kind()).unwrap_or(FormKind::Extrusion));
         let mut edit = false;
@@ -2246,7 +2246,7 @@ impl BimApp {
 
     /// Properties while a form is sketched: what it will be, Revit's Constraints (Extrusion Start and End, or a revolve's
     /// Start and End Angle, each a number or a formula), its Material and Solid/Void.
-    pub(crate) fn form_sketch_properties(&mut self, ui: &mut Ui, ed: &mut FamilyEditor) {
+    pub(crate) fn form_sketch_properties(&mut self, ui: &mut Ui, ed: &mut ObjectEditor) {
         let mut materials = vec![String::new()];
         materials.extend(ed.params.iter().filter(|p| p.kind == Holds::Material).map(|p| p.name.clone()));
         materials.extend(self.session.model.materials.keys().cloned());

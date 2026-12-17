@@ -10,9 +10,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::family::{Category, ConnectorKind, Domain};
 use crate::ids::{Guid, Id};
 use crate::model::{Element, Model};
+use crate::object::{Category, ConnectorKind, Domain};
 
 /// A pipe: its id, its centre line's ends, its width, its system, and where its ends are among the points.
 type Pipe = (Id, [f64; 3], [f64; 3], f64, String, usize);
@@ -183,7 +183,7 @@ pub fn network(m: &Model, system: Option<&str>, level: Option<Guid>, tolerance: 
                     continue;
                 }
                 let fitting =
-                    m.families.get(&c.family).is_some_and(|f| matches!(f.category, Category::PipeFitting | Category::PipeAccessory));
+                    m.objects.get(&c.family).is_some_and(|f| matches!(f.category, Category::PipeFitting | Category::PipeAccessory));
                 let mut mine = Vec::new();
                 for (index, (k, at, _)) in m.component_connectors(c).into_iter().enumerate() {
                     if k.kind != ConnectorKind::Pipe {

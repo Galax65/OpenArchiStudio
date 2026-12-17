@@ -801,8 +801,8 @@ pub(crate) fn on(view: Rect, corner: Pos2, at: Pos2) -> bool {
 }
 
 /// The views of a family the house can orient its {3D} to: its plans from above and below, its elevations from their sides.
-pub(crate) fn family_views() -> Vec<(Kind, String, Target)> {
-    use openarchistudio_core::family::views::{Side, Which};
+pub(crate) fn object_views() -> Vec<(Kind, String, Target)> {
+    use openarchistudio_core::object::views::{Side, Which};
     Which::ALL
         .into_iter()
         .map(|w| match w {

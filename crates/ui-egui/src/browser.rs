@@ -30,13 +30,13 @@ pub enum Tab {
     Views,
     Schedules,
     Sheets,
-    Families,
+    Objects,
     /// Not yet: drafting legends are still to come.
     Legends,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [Tab::All, Tab::Views, Tab::Schedules, Tab::Sheets, Tab::Families, Tab::Legends];
+    pub const ALL: [Tab; 6] = [Tab::All, Tab::Views, Tab::Schedules, Tab::Sheets, Tab::Objects, Tab::Legends];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -44,7 +44,7 @@ impl Tab {
             Tab::Views => msg!("Views"),
             Tab::Schedules => "Schedules",
             Tab::Sheets => msg!("Layout Book"),
-            Tab::Families => msg!("Object Library"),
+            Tab::Objects => msg!("Object Library"),
             Tab::Legends => msg!("Legends"),
         }
     }
@@ -55,7 +55,7 @@ impl Tab {
             Tab::Views => Icon::Plan,
             Tab::Schedules => Icon::Schedule,
             Tab::Sheets => Icon::Sheet,
-            Tab::Families => Icon::Component,
+            Tab::Objects => Icon::Component,
             Tab::Legends => Icon::Legend,
         }
     }
@@ -101,7 +101,7 @@ pub(crate) enum Ren {
     Sheet(Id),
     /// One of the schedules every project has, by its category (`schedule::VIEWS`), while it is not the project's own.
     BuiltinSchedule(&'static str),
-    Family(String),
+    Object(String),
     Type {
         category: Option<&'static str>,
         family: Option<String>,
@@ -122,7 +122,7 @@ impl Ren {
             Ren::Default3D => "3d:default".into(),
             Ren::Sheet(id) => format!("sheet:{id}"),
             Ren::BuiltinSchedule(cat) => format!("schedule:{cat}"),
-            Ren::Family(name) => format!("family:{name}"),
+            Ren::Object(name) => format!("family:{name}"),
             Ren::Type { category, family, name } => match (category, family) {
                 (Some(cat), _) => format!("type:{cat}:{name}"),
                 (None, Some(family)) => format!("type:{family}:{name}"),
@@ -177,7 +177,7 @@ pub(crate) enum BrowserSel {
     /// A type of a system family or of the project's: Delete Type.
     Type { category: String, name: String },
     /// A type of a component family: Delete Type.
-    FamilyType { family: String, name: String },
+    ObjectVariant { family: String, name: String },
 }
 
 impl BrowserSel {
@@ -190,7 +190,7 @@ impl BrowserSel {
             Act::Pick(category, name) | Act::EditType(category, name) => {
                 Some(BrowserSel::Type { category: (*category).to_string(), name: name.clone() })
             }
-            Act::Place(family, ty) => Some(BrowserSel::FamilyType { family: family.clone(), name: ty.clone() }),
+            Act::Place(family, ty) => Some(BrowserSel::ObjectVariant { family: family.clone(), name: ty.clone() }),
             _ => None,
         }
     }
@@ -204,19 +204,19 @@ impl BrowserSel {
             | BrowserSel::View(Pick::View(Sheet::Paper(id)))
             | BrowserSel::View(Pick::View(Sheet::Table(id))) => Some(BrowserDelete::Element(*id)),
             BrowserSel::View(Pick::View3D(Some(id))) => Some(BrowserDelete::Element(*id)),
-            BrowserSel::View(Pick::View(Sheet::View3D | Sheet::Schedule(_) | Sheet::Family(..))) | BrowserSel::View(Pick::View3D(None)) => {
+            BrowserSel::View(Pick::View(Sheet::View3D | Sheet::Schedule(_) | Sheet::Object(..))) | BrowserSel::View(Pick::View3D(None)) => {
                 None
             }
             BrowserSel::Element(id) => Some(BrowserDelete::Element(*id)),
             BrowserSel::Type { category, name } => Some(BrowserDelete::Type { category: category.clone(), name: name.clone() }),
-            BrowserSel::FamilyType { family, name } => Some(BrowserDelete::FamilyType { family: family.clone(), name: name.clone() }),
+            BrowserSel::ObjectVariant { family, name } => Some(BrowserDelete::ObjectVariant { family: family.clone(), name: name.clone() }),
         }
     }
 
     /// The right-click menu's name for taking it away.
     fn delete_label(&self) -> &'static str {
         match self {
-            BrowserSel::Type { .. } | BrowserSel::FamilyType { .. } => msg!("Delete Type"),
+            BrowserSel::Type { .. } | BrowserSel::ObjectVariant { .. } => msg!("Delete Type"),
             _ => msg!("Delete"),
         }
     }
@@ -227,7 +227,7 @@ impl BrowserSel {
 enum BrowserDelete {
     Element(Id),
     Type { category: String, name: String },
-    FamilyType { family: String, name: String },
+    ObjectVariant { family: String, name: String },
 }
 
 /// What a click on an entry does.
@@ -539,7 +539,7 @@ impl BimApp {
     /// The Project Browser's palette: the minimap of the view, its tabs and its search over the tree, which scrolls under them.
     /// A family just loaded: the Project Browser shows Families, opened down to it, scrolled to it and highlighted.
     pub(crate) fn reveal_family(&mut self, name: &str) {
-        self.browser_tab = Tab::Families;
+        self.browser_tab = Tab::Objects;
         self.browser_reveal = Some(name.to_string());
         self.browser_scroll = true;
         // The path to it opens; its types stay as they were.
@@ -905,7 +905,9 @@ impl BimApp {
         let shown: Vec<&Node> = tree.iter().filter(|n| n.shows(&words)).collect();
         // The palette's empty space, under the rows: a click there lets the picking go. A hit test, not a widget: an
         // invisible clickable area would be a nameless focus stop for screen readers and the title bar's keyboard order.
-        let tree_rect = ui.max_rect();
+        // After scrolling, the content rect can extend behind the tab strip
+        // and toolbar. Only a click inside the visible tree clears selection.
+        let tree_rect = ui.max_rect().intersect(ui.clip_rect());
         let clicked_empty =
             |ui: &Ui| ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| tree_rect.contains(p)));
         if shown.is_empty() {
@@ -1491,8 +1493,8 @@ impl BimApp {
                 BrowserDelete::Type { category, name } => {
                     commands.push(("delete_type", serde_json::json!({"category": category, "type": name})));
                 }
-                BrowserDelete::FamilyType { family, name } => {
-                    commands.push(("delete_type", serde_json::json!({"family": family, "type": name})));
+                BrowserDelete::ObjectVariant { family, name } => {
+                    commands.push(("delete_type", serde_json::json!({"object": family, "variant": name})));
                 }
                 BrowserDelete::Element(_) => {}
             }
@@ -1547,7 +1549,7 @@ impl BimApp {
             Sheet::Plan(id) | Sheet::Ceiling(id) => m.level(id).is_none() && m.elements.get(id).is_none(),
             Sheet::Section(id) | Sheet::Table(id) => m.elements.get(id).is_none(),
             Sheet::Paper(id) => m.sheet(id).is_none(),
-            Sheet::View3D | Sheet::Schedule(_) | Sheet::Family(..) => false,
+            Sheet::View3D | Sheet::Schedule(_) | Sheet::Object(..) => false,
         };
         if gone {
             if let Some((id, _)) = self.session.model.levels().first() {
@@ -1629,10 +1631,10 @@ impl BimApp {
             Ren::Default3D => true,
             Ren::Sheet(id) => m.sheet(*id).is_some(),
             Ren::BuiltinSchedule(cat) => schedule::builtin(None, Some(cat)).is_some(),
-            Ren::Family(name) => m.families.contains_key(name),
+            Ren::Object(name) => m.objects.contains_key(name),
             Ren::Type { category, family, name } => match (category, family) {
                 (Some(cat), _) => m.type_names(cat).contains(&name.as_str()),
-                (None, Some(family)) => m.families.get(family).is_some_and(|f| f.types.contains_key(name)),
+                (None, Some(family)) => m.objects.get(family).is_some_and(|f| f.types.contains_key(name)),
                 (None, None) => false,
             },
             Ren::Folder(g) => m.browser.find(*g).is_some(),
@@ -1648,7 +1650,7 @@ impl BimApp {
             Ren::Sheet(id) => m.sheet(*id).map_or_else(String::new, |s| s.name.clone()),
             Ren::Default3D => "{3D}".to_string(),
             Ren::BuiltinSchedule(cat) => schedule::standard(m, cat).1.name,
-            Ren::Family(name) => name.clone(),
+            Ren::Object(name) => name.clone(),
             Ren::Type { name, .. } => name.clone(),
             Ren::Folder(g) => {
                 m.browser.find(*g).and_then(|(tree, at)| m.browser.at(tree, &at)).map_or_else(String::new, |f| f.name.clone())
@@ -1664,9 +1666,9 @@ impl BimApp {
             Ren::View(id) | Ren::CeilingView(id) | Ren::Sheet(id) => serde_json::json!({"id": id, "rename": to}),
             Ren::Default3D => serde_json::json!({"view": "{3D}", "rename": to}),
             Ren::BuiltinSchedule(cat) => serde_json::json!({"schedule": cat, "rename": to}),
-            Ren::Family(name) => serde_json::json!({"family": name, "rename": to}),
+            Ren::Object(name) => serde_json::json!({"object": name, "rename": to}),
             Ren::Type { category: Some(cat), name, .. } => serde_json::json!({"category": cat, "type": name, "rename": to}),
-            Ren::Type { family: Some(family), name, .. } => serde_json::json!({"family": family, "type": name, "rename": to}),
+            Ren::Type { family: Some(family), name, .. } => serde_json::json!({"object": family, "variant": name, "rename": to}),
             Ren::Type { .. } => serde_json::Value::Null,
             Ren::Folder(g) => serde_json::json!({"folder": g, "rename": to}),
         }
@@ -1796,7 +1798,7 @@ impl BimApp {
             Ren::Sheet(one) => Ren::Sheet(*one),
             Ren::Default3D => id.map_or(Ren::Default3D, Ren::View),
             Ren::BuiltinSchedule(cat) => Ren::BuiltinSchedule(cat),
-            Ren::Family(_) => Ren::Family(to.to_string()),
+            Ren::Object(_) => Ren::Object(to.to_string()),
             Ren::Type { category, family, .. } => Ren::Type { category: *category, family: family.clone(), name: to.to_string() },
             Ren::Folder(g) => Ren::Folder(*g),
         };
@@ -1812,15 +1814,15 @@ impl BimApp {
             (BrowserSel::Type { category, name }, Ren::Type { category: Some(c), .. }) if *category == **c && *name == edit.was => {
                 *name = to.to_string();
             }
-            (BrowserSel::FamilyType { family, name }, Ren::Type { family: Some(f), .. }) if *family == *f && *name == edit.was => {
+            (BrowserSel::ObjectVariant { family, name }, Ren::Type { family: Some(f), .. }) if *family == *f && *name == edit.was => {
                 *name = to.to_string();
             }
-            (BrowserSel::FamilyType { family, .. }, Ren::Family(_)) if *family == edit.was => *family = to.to_string(),
+            (BrowserSel::ObjectVariant { family, .. }, Ren::Object(_)) if *family == edit.was => *family = to.to_string(),
             _ => {}
         };
         self.browser_sel.iter_mut().chain(self.browser_anchor.iter_mut()).for_each(moved);
         self.sync_browser_picked();
-        if let Ren::Family(_) = &edit.target
+        if let Ren::Object(_) = &edit.target
             && let Some((family, _)) = &mut self.component
             && *family == edit.was
         {
@@ -1885,8 +1887,8 @@ impl BimApp {
         if wants(Tab::Sheets) && (tab == Tab::Sheets || !m.sheets().is_empty() || !m.browser.sheets.folders.is_empty()) {
             out.push(self.org_node(OrgTree::Sheets, t(msg!("Layout Book"))));
         }
-        if wants(Tab::Families) {
-            out.push(self.families_node(tab == Tab::Families));
+        if wants(Tab::Objects) {
+            out.push(self.families_node(tab == Tab::Objects));
         }
         if wants(Tab::Legends) {
             out.push(self.legends_node());
@@ -2319,25 +2321,25 @@ impl BimApp {
                 (!names.is_empty())
                     .then(|| Node::group(&crate::lang::category(category, true), false, vec![Node::group(family, false, leaves)]))
             });
-        let family_node = |name: &str, f: &openarchistudio_core::family::Family| {
+        let object_node = |name: &str, f: &openarchistudio_core::object::ObjectDefinition| {
             let types = f
                 .types
                 .keys()
                 .map(|ty| {
                     let on = self.tool == Tool::Component && self.component.as_ref() == Some(&(name.to_string(), ty.clone()));
                     Node::leaf(ty, Act::Place(name.to_string(), ty.clone()), on)
-                        .with_menu(type_menu(serde_json::json!({"family": name, "type": ty})))
+                        .with_menu(type_menu(serde_json::json!({"object": name, "variant": ty})))
                         .renamed(Ren::Type { category: None, family: Some(name.to_string()), name: ty.clone() })
                 })
                 .collect();
             Node::group(crate::objects::alias(f, name), false, types)
-                .with_menu(delete(serde_json::json!({"family": name})))
-                .renamed(Ren::Family(name.to_string()))
+                .with_menu(delete(serde_json::json!({"object": name})))
+                .renamed(Ren::Object(name.to_string()))
         };
         let mut annotations: Vec<Node> =
-            m.families.iter().filter(|(_, f)| f.is_annotation()).map(|(name, f)| family_node(name, f)).collect();
+            m.objects.iter().filter(|(_, f)| f.is_annotation()).map(|(name, f)| object_node(name, f)).collect();
         let mut components: Vec<Node> =
-            m.families.iter().filter(|(_, f)| !f.is_annotation()).map(|(name, f)| family_node(name, f)).collect();
+            m.objects.iter().filter(|(_, f)| !f.is_annotation()).map(|(name, f)| object_node(name, f)).collect();
         // Alphabetical by the name shown, case aside (the families' map order would put capitals first).
         let mut categories: Vec<Node> = system.chain(curtain).collect();
         categories.sort_by_cached_key(|n| crate::lang::sort_key(&n.label));

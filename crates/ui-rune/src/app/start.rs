@@ -54,7 +54,7 @@ impl App {
     }
 
     /// New Family of `category`: its document opens over the project, and the dialog closes. A refusal is said in the dialog.
-    pub fn start_new_family(&mut self, category: openarchistudio_core::family::Category) -> bool {
+    pub fn start_new_family(&mut self, category: openarchistudio_core::object::Category) -> bool {
         self.new_family(category) || self.start_family_refused()
     }
 

@@ -1521,7 +1521,7 @@ impl BimApp {
         // Placing a component: Load Family and Edit Family (Modify | Place Component); a family's instance selected, Edit
         // Family (Modify | <Category>).
         let placing = !sketching && matches!(self.tool, Tool::Component | Tool::Fixture(_));
-        let family = if !sketching && (placing || self.tool == Tool::Modify) { self.family_in_hand() } else { None };
+        let family = if !sketching && (placing || self.tool == Tool::Modify) { self.object_in_hand() } else { None };
         if !sketching && !boundary && !profile && !placing && family.is_none() {
             return;
         }
@@ -1559,7 +1559,7 @@ impl BimApp {
                 }
                 if placing {
                     let tip = msg!("Load an OAS object or import a legacy definition");
-                    if big_button(ui, Icon::LoadFamily, "Load Object", false, tip).clicked() {
+                    if big_button(ui, Icon::LoadObject, "Load Object", false, tip).clicked() {
                         let dialog =
                             rfd::AsyncFileDialog::new().add_filter(t("OpenArchiStudio object"), &openarchistudio_core::files::FAMILIES);
                         // A family the project has otherwise asks first: Family Already Exists.
@@ -1568,7 +1568,7 @@ impl BimApp {
                 }
                 if placing || family.is_some() {
                     let tip = msg!("Edit the selected object or the one being placed");
-                    let r = ui.add_enabled_ui(family.is_some(), |ui| big_button(ui, Icon::FamilyEditor, "Edit Object", false, tip));
+                    let r = ui.add_enabled_ui(family.is_some(), |ui| big_button(ui, Icon::ObjectEditor, "Edit Object", false, tip));
                     if r.inner.clicked()
                         && let Some(f) = family.as_deref()
                     {

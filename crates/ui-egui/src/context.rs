@@ -53,8 +53,8 @@ pub(crate) enum Action {
     ZoomOut,
     /// The 3D view's default orientation.
     HomeView,
-    /// The Family Editor on the family of what is selected.
-    EditFamily,
+    /// The Object Editor on the family of what is selected.
+    EditObject,
     EditType,
     PickNewHost,
     SelectAllInstances,
@@ -107,7 +107,7 @@ impl Action {
             Action::ZoomIn => "Zoom In",
             Action::ZoomOut => "Zoom Out",
             Action::HomeView => "Home View",
-            Action::EditFamily => "Edit Object",
+            Action::EditObject => "Edit Object",
             Action::EditType => "Edit Type",
             Action::PickNewHost => msg!("Pick New Host"),
             Action::SelectAllInstances => msg!("Select All Instances"),
@@ -249,13 +249,13 @@ impl BimApp {
                 groups.push(vec![Item::new(Action::OpenView, true), Item::new(Action::Delete, true)]);
             } else {
                 // A family instance selected: its family, as Revit offers it.
-                let family = self.selection.iter().any(|id| m.elements.get(id).is_some_and(|e| e.family().is_some()));
+                let family = self.selection.iter().any(|id| m.elements.get(id).is_some_and(|e| e.object_ref().is_some()));
                 let mut edits = Vec::new();
                 if self.rehost_selected() {
                     edits.push(Item::new(Action::PickNewHost, self.rehost_available()));
                 }
                 if family {
-                    edits.push(Item::new(Action::EditFamily, true));
+                    edits.push(Item::new(Action::EditObject, true));
                 }
                 edits.extend([
                     Item::new(Action::EditType, self.type_subject().is_some()),
@@ -281,7 +281,7 @@ impl BimApp {
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
                 let compose = !self.selection.is_empty()
-                    && !self.family_doc()
+                    && !self.object_doc()
                     && self
                         .selection
                         .iter()
@@ -356,7 +356,7 @@ impl BimApp {
                 groups.push(vec![Item::new(Action::WorkPlane, self.sketch.is_none())]);
                 groups.push([vec![Item::new(Action::HomeView, true)], zoom].concat());
             }
-            Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..) => {}
+            Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => {}
         }
         groups
     }
@@ -374,8 +374,8 @@ impl BimApp {
             Action::ZoomIn => self.zoom_view(1.25),
             Action::ZoomOut => self.zoom_view(0.8),
             Action::HomeView => self.home3d(),
-            Action::EditFamily => {
-                if let Some(f) = self.family_in_hand() {
+            Action::EditObject => {
+                if let Some(f) = self.object_in_hand() {
                     self.edit_family(&f);
                 }
             }

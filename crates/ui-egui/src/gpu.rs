@@ -3421,14 +3421,14 @@ mod tests {
         // And three lamps, each a frame and a lens seen through.
         s.execute("material", &serde_json::json!({"name": "Lens", "color": [250, 250, 230], "transparency": 60})).unwrap();
         s.execute(
-            "family",
+            "object",
             &serde_json::json!({"name": "Lamp", "types": {"A": {}}, "forms": [
                 {"profile": [[0,0],[600,0],[600,600],[0,600]], "from": 2400, "to": 2500, "material": "Concrete"},
                 {"profile": [[50,50],[550,50],[550,550],[50,550]], "from": 2300, "to": 2400, "material": "Lens"}]}),
         )
         .unwrap();
         for (x, angle) in [(2000, 0), (5000, 30), (8000, 90)] {
-            s.execute("component", &serde_json::json!({"family": "Lamp", "at": [x, 3000], "angle": angle})).unwrap();
+            s.execute("component", &serde_json::json!({"object": "Lamp", "at": [x, 3000], "angle": angle})).unwrap();
         }
         // And round runs, one tube stretched and turned: level, sloped, upright and at an angle in plan.
         for (command, points, offset, end) in [

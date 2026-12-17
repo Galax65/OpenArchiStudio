@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::engine::Session;
-use crate::family::{MAX_PROFILE, MAX_SYMBOLS};
 use crate::geom::P2;
+use crate::object::{MAX_PROFILE, MAX_SYMBOLS};
 
 const EXPECTED_FAMILIES: usize = 54;
 
@@ -42,21 +42,21 @@ fn the_set_has_fifty_four_families_with_3d_forms_where_modeled() {
 fn every_family_loads_through_the_family_command_and_the_model_still_checks() {
     for n in [Names::English, Names::Dutch, Names::French] {
         let mut s = Session::new();
-        let before = s.model.families.len();
+        let before = s.model.objects.len();
         let r = run(
             &mut s,
             "symbol_set",
             json!({"set": "iec60617", "names": match n { Names::English => "en", Names::Dutch => "nl", Names::French => "fr" }}),
         );
         assert_eq!(r["loaded"].as_array().map(Vec::len), Some(EXPECTED_FAMILIES), "{n:?}");
-        assert_eq!(s.model.families.len(), before + EXPECTED_FAMILIES, "{n:?}");
+        assert_eq!(s.model.objects.len(), before + EXPECTED_FAMILIES, "{n:?}");
         assert_eq!(s.model.check(), Ok(()), "{n:?}");
-        // The same through the plain `family` command, one at a time, as a user's file would load.
+        // The same through the plain `object` command, one at a time, as a user's file would load.
         let mut t = Session::new();
         for (name, f) in families("iec60617", n) {
             let mut v = serde_json::to_value(&f).unwrap();
             v["name"] = json!(name);
-            run(&mut t, "family", v);
+            run(&mut t, "object", v);
         }
         assert_eq!(t.model.check(), Ok(()), "{n:?}");
     }
@@ -78,7 +78,7 @@ fn names_exist_in_each_language_and_are_unique_in_it_and_against_the_starter_fam
         let m = crate::model::Model::new_in("x", language);
         for n in [Names::English, Names::of(language)] {
             for name in names(n) {
-                assert!(!m.families.contains_key(&name), "{language:?}: {name}");
+                assert!(!m.objects.contains_key(&name), "{language:?}: {name}");
             }
         }
     }
@@ -88,13 +88,13 @@ fn names_exist_in_each_language_and_are_unique_in_it_and_against_the_starter_fam
 fn loading_twice_changes_nothing_and_never_overwrites_an_edited_family() {
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    let once = serde_json::to_string(&s.model.families).unwrap();
-    run(&mut s, "family", json!({"name": "Bell", "symbols": [{"dot": {"centre": [0, 0], "radius": 10}}]}));
-    let edited = serde_json::to_string(&s.model.families).unwrap();
+    let once = serde_json::to_string(&s.model.objects).unwrap();
+    run(&mut s, "object", json!({"name": "Bell", "symbols": [{"dot": {"centre": [0, 0], "radius": 10}}]}));
+    let edited = serde_json::to_string(&s.model.objects).unwrap();
     let r = run(&mut s, "symbol_set", json!({"set": "iec60617"}));
     assert_eq!(r["loaded"], json!([]));
     assert_eq!(r["kept"].as_array().map(Vec::len), Some(EXPECTED_FAMILIES));
-    assert_eq!(serde_json::to_string(&s.model.families).unwrap(), edited);
+    assert_eq!(serde_json::to_string(&s.model.objects).unwrap(), edited);
     assert_ne!(once, edited);
     let mut t = Session::new();
     run(&mut t, "symbol_set", json!({"set": "iec60617"}));
@@ -108,23 +108,23 @@ fn a_french_project_gets_french_names_and_a_dutch_one_dutch() {
     let mut s = Session::new();
     run(&mut s, "language", json!({"code": "fr"}));
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    assert!(s.model.families.contains_key("Interrupteur (IEC 60617)"));
-    assert!(!s.model.families.contains_key("Switch (IEC 60617)"));
+    assert!(s.model.objects.contains_key("Interrupteur (IEC 60617)"));
+    assert!(!s.model.objects.contains_key("Switch (IEC 60617)"));
     let mut d = Session::new();
     run(&mut d, "language", json!({"code": "nl"}));
     run(&mut d, "symbol_set", json!({"set": "iec60617"}));
-    assert!(d.model.families.contains_key("Schakelaar (IEC 60617)"));
-    assert_eq!(d.model.families["Schakelaar (IEC 60617)"].category, Category::Switch);
-    assert!(!d.model.families.contains_key("Switch (IEC 60617)"));
+    assert!(d.model.objects.contains_key("Schakelaar (IEC 60617)"));
+    assert_eq!(d.model.objects["Schakelaar (IEC 60617)"].category, Category::Switch);
+    assert!(!d.model.objects.contains_key("Switch (IEC 60617)"));
     // Asked for by name, Dutch comes in a project of any language.
     let mut e = Session::new();
     run(&mut e, "symbol_set", json!({"set": "iec60617", "names": "nl"}));
-    assert!(e.model.families.contains_key("Schakelaar (IEC 60617)"));
+    assert!(e.model.objects.contains_key("Schakelaar (IEC 60617)"));
     // Another language falls back to English.
     let mut p = Session::new();
     run(&mut p, "language", json!({"code": "pt"}));
     run(&mut p, "symbol_set", json!({"set": "iec60617"}));
-    assert!(p.model.families.contains_key("Switch (IEC 60617)"));
+    assert!(p.model.objects.contains_key("Switch (IEC 60617)"));
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn bad_asks_are_refused_saying_what_to_ask() {
 
 #[test]
 fn the_categories_follow_the_kind_of_device() {
-    let all: std::collections::BTreeMap<String, Family> = families("iec60617", Names::English).into_iter().collect();
+    let all: std::collections::BTreeMap<String, ObjectDefinition> = families("iec60617", Names::English).into_iter().collect();
     let cat = |n: &str| all[n].category;
     assert_eq!(cat("Switch (IEC 60617)"), Category::Switch);
     assert_eq!(cat("Push button"), Category::Switch);
@@ -172,7 +172,7 @@ fn ink(s: &Session, id: u64) -> (Vec<Vec<P2>>, Vec<Vec<P2>>) {
 }
 
 fn place(s: &mut Session, family: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"family": family, "at": at}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": family, "at": at}))["id"].as_u64().unwrap()
 }
 
 #[test]
@@ -238,10 +238,10 @@ fn loading_the_set_adds_no_warnings() {
     for (name, _) in families("iec60617", Names::English) {
         place(&mut s, &name, [1000.0, 1000.0]);
     }
-    assert_eq!(s.model.families["Dishwasher"].default_elevation, 20.0);
-    assert!(s.model.families["Refrigerator"].types.contains_key("Two doors (freezer below)"));
-    assert!(s.model.families["Refrigerator"].types.contains_key("Two doors (freezer on top)"));
-    assert!(s.model.families["Freezer"].types.contains_key("Horizontal (chest)"));
+    assert_eq!(s.model.objects["Dishwasher"].default_elevation, 20.0);
+    assert!(s.model.objects["Refrigerator"].types.contains_key("Two doors (freezer below)"));
+    assert!(s.model.objects["Refrigerator"].types.contains_key("Two doors (freezer on top)"));
+    assert!(s.model.objects["Freezer"].types.contains_key("Horizontal (chest)"));
     assert_eq!(run(&mut s, "inspect", json!({}))["warnings"], before);
 }
 
@@ -249,11 +249,12 @@ fn loading_the_set_adds_no_warnings() {
 fn switch_types_toggle_poles_and_options_and_circuit_parameter_draws_a_label() {
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    let single = run(&mut s, "component", json!({"family": "Switch (IEC 60617)", "type": "Single-pole", "at": [1000, 1000]}))["id"]
+    let single = run(&mut s, "component", json!({"object": "Switch (IEC 60617)", "variant": "Single-pole", "at": [1000, 1000]}))["id"]
         .as_u64()
         .unwrap();
-    let two_pole =
-        run(&mut s, "component", json!({"family": "Switch (IEC 60617)", "type": "Two-pole", "at": [3000, 1000]}))["id"].as_u64().unwrap();
+    let two_pole = run(&mut s, "component", json!({"object": "Switch (IEC 60617)", "variant": "Two-pole", "at": [3000, 1000]}))["id"]
+        .as_u64()
+        .unwrap();
     let (single_lines, _) = ink(&s, single);
     let (two_lines, _) = ink(&s, two_pole);
     assert!(two_lines.len() > single_lines.len(), "two-pole adds the extra pole tick");
@@ -262,10 +263,10 @@ fn switch_types_toggle_poles_and_options_and_circuit_parameter_draws_a_label() {
         &mut s,
         "component",
         json!({
-            "family": "Switch (IEC 60617)",
-            "type": "Single-pole",
+            "object": "Switch (IEC 60617)",
+            "variant": "Single-pole",
             "at": [5000, 1000],
-            "params": {"Show Circuit": true, "Circuit": "C1"}
+            "values": {"Show Circuit": true, "Circuit": "C1"}
         }),
     )["id"]
         .as_u64()
@@ -287,7 +288,7 @@ fn the_old_name_arei_still_loads_the_same_set() {
     let mut s = Session::new();
     let r = run(&mut s, "symbol_set", json!({"set": "arei"}));
     assert_eq!(r["loaded"].as_array().map(Vec::len), Some(EXPECTED_FAMILIES));
-    assert!(s.model.families.contains_key("Switch (IEC 60617)"));
+    assert!(s.model.objects.contains_key("Switch (IEC 60617)"));
     let r = run(&mut s, "symbol_set", json!({"set": "iec60617"}));
     assert_eq!(r["loaded"], json!([]), "the same families under either name");
     assert_eq!(SETS, ["iec60617"]);
@@ -295,7 +296,7 @@ fn the_old_name_arei_still_loads_the_same_set() {
 
 #[test]
 fn appliances_have_a_form_and_a_power_connector_and_switches_a_second_circuit_label() {
-    let all: std::collections::BTreeMap<String, Family> = families("iec60617", Names::English).into_iter().collect();
+    let all: std::collections::BTreeMap<String, ObjectDefinition> = families("iec60617", Names::English).into_iter().collect();
     for name in ["Dishwasher", "Washing machine", "Tumble dryer", "Refrigerator", "Freezer"] {
         assert!(!all[name].forms.is_empty(), "{name}");
         assert!(!all[name].connectors.is_empty(), "{name}: a power connector");
@@ -303,9 +304,9 @@ fn appliances_have_a_form_and_a_power_connector_and_switches_a_second_circuit_la
     // Single-phase, phase to neutral at 230 V, as in Belgium: the whole load on its one pole.
     for name in ["Socket (IEC 60617)", "Dishwasher", "Washing machine", "Tumble dryer", "Refrigerator", "Freezer"] {
         assert!(
-            all[name].connectors.iter().any(|c| c.voltage == crate::family::Expr::Number(230.0)
+            all[name].connectors.iter().any(|c| c.voltage == crate::object::Expr::Number(230.0)
                 && c.poles == 1
-                && c.system == Some(crate::family::ConnectorSystem::PowerBalanced)),
+                && c.system == Some(crate::object::ConnectorSystem::PowerBalanced)),
             "{name}: a 230 V single-pole power-balanced connector"
         );
     }
@@ -316,11 +317,11 @@ fn appliances_have_a_form_and_a_power_connector_and_switches_a_second_circuit_la
     assert!(!all["Cooker"].parameters.iter().any(|x| x.name == "Circuit 2"), "only switches have two");
     // Every symbol can be moved off the component's point on the plan, at no distance until asked.
     for (name, f) in &all {
-        for p in [crate::family::SYMBOL_OFFSET_X, crate::family::SYMBOL_OFFSET_Y] {
+        for p in [crate::object::SYMBOL_OFFSET_X, crate::object::SYMBOL_OFFSET_Y] {
             assert!(
                 f.parameters.iter().any(|x| x.name == p
                     && x.instance
-                    && x.kind == crate::family::Kind::Length
+                    && x.kind == crate::object::Kind::Length
                     && x.value.as_f64() == Some(0.0)
                     && x.formula.is_none()),
                 "{name}: {p}"
@@ -339,13 +340,13 @@ fn points(s: &Session, id: u64) -> Vec<P2> {
 fn switch_pair(extra: Value, offset: [f64; 2]) -> (Session, u64, u64) {
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    let mut ask = json!({"family": "Switch (IEC 60617)", "at": [1000, 1000], "params": {"Show Circuit": true, "Circuit": "C1"}});
+    let mut ask = json!({"object": "Switch (IEC 60617)", "at": [1000, 1000], "values": {"Show Circuit": true, "Circuit": "C1"}});
     for (k, v) in extra.as_object().unwrap() {
         ask[k] = v.clone();
     }
     let plain = run(&mut s, "component", ask.clone())["id"].as_u64().unwrap();
-    ask["params"]["Symbol Offset X"] = json!(offset[0]);
-    ask["params"]["Symbol Offset Y"] = json!(offset[1]);
+    ask["values"]["Symbol Offset X"] = json!(offset[0]);
+    ask["values"]["Symbol Offset Y"] = json!(offset[1]);
     let moved = run(&mut s, "component", ask)["id"].as_u64().unwrap();
     (s, plain, moved)
 }
@@ -386,7 +387,7 @@ fn a_moved_symbol_is_picked_and_snapped_to_where_it_is_drawn_and_the_component_s
     use crate::snap::{Reach, Snaps};
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    let id = run(&mut s, "component", json!({"family": "Socket (IEC 60617)", "at": [1000, 1000]}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "component", json!({"object": "Socket (IEC 60617)", "at": [1000, 1000]}))["id"].as_u64().unwrap();
     let Some(crate::model::Element::Component(before)) = s.model.elements.get(id).cloned() else { panic!() };
     let pieces = format!("{:?}", s.model.component_pieces(&before));
     let connectors = format!("{:?}", s.model.component_connectors(&before));
@@ -415,13 +416,13 @@ fn a_family_without_the_offset_draws_its_symbol_where_it_did() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Tick", "category": "generic", "types": {"Standard": {}}, "symbols": [{"line": [[0, 0], [100, 0]]}]}),
     );
-    let id = run(&mut s, "component", json!({"family": "Tick", "at": [1000, 1000], "angle": 90}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "component", json!({"object": "Tick", "at": [1000, 1000], "angle": 90}))["id"].as_u64().unwrap();
     let Some(crate::model::Element::Component(c)) = s.model.elements.get(id).cloned() else { panic!() };
     let marks: Vec<_> = s.model.component_marks(&c).into_iter().map(|(m, _)| m).collect();
-    assert_eq!(marks, [crate::family::Mark::Line(vec![P2(1000.0, 1000.0), P2(1000.0, 1100.0)])]);
+    assert_eq!(marks, [crate::object::Mark::Line(vec![P2(1000.0, 1000.0), P2(1000.0, 1100.0)])]);
     // A value by the name means nothing to a family that has no such parameter: it is refused, as any other unknown one.
     assert!(s.execute("modify", &json!({"id": id, "params": {"Symbol Offset X": 500}})).is_err());
 }
@@ -430,7 +431,7 @@ fn a_family_without_the_offset_draws_its_symbol_where_it_did() {
 fn an_unusable_symbol_offset_is_refused_and_never_breaks_the_plan() {
     let mut s = Session::new();
     run(&mut s, "symbol_set", json!({"set": "iec60617"}));
-    let id = run(&mut s, "component", json!({"family": "Switch (IEC 60617)", "at": [1000, 1000]}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "component", json!({"object": "Switch (IEC 60617)", "at": [1000, 1000]}))["id"].as_u64().unwrap();
     let before = s.model.clone();
     for bad in [json!(1e308), json!(-1e12), json!("NaN"), json!("far"), json!([1, 2]), json!({"x": 1})] {
         for p in ["Symbol Offset X", "Symbol Offset Y"] {
@@ -439,13 +440,13 @@ fn an_unusable_symbol_offset_is_refused_and_never_breaks_the_plan() {
             assert_eq!(s.model, before, "{p} = {bad}: rolled back");
         }
     }
-    let r = s.execute("component", &json!({"family": "Switch (IEC 60617)", "at": [0, 0], "params": {"Symbol Offset Y": 1e308}}));
+    let r = s.execute("component", &json!({"object": "Switch (IEC 60617)", "at": [0, 0], "values": {"Symbol Offset Y": 1e308}}));
     assert!(r.unwrap_err().contains("Symbol Offset Y"));
     // One the checks never saw (a tool's preview, say) draws where an unmoved one does.
     let Some(crate::model::Element::Component(mut c)) = s.model.elements.get(id).cloned() else { panic!() };
     let plain = s.model.component_marks(&c);
     let Some(on) = plain.iter().find_map(|(m, _)| match m {
-        crate::family::Mark::Line(pts) => pts.first().copied(),
+        crate::object::Mark::Line(pts) => pts.first().copied(),
         _ => None,
     }) else {
         panic!("{plain:?}")

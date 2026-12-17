@@ -23,7 +23,7 @@ use crate::{BimApp, Status};
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
     Materials,
-    Families,
+    Objects,
 }
 
 /// The Favorites window: which kind it lists, what the file held when it was read, and the swatches drawn of it.
@@ -34,7 +34,7 @@ pub(crate) struct FavoritesDialog {
 }
 
 /// A family's category, as the window names it.
-fn category_name(c: openarchistudio_core::family::Category) -> String {
+fn category_name(c: openarchistudio_core::object::Category) -> String {
     crate::editor::category_label(c)
 }
 
@@ -114,7 +114,7 @@ impl BimApp {
                 ui.label(RichText::new(t("Kept for every project: add one to this project with a click.")).color(pal().muted));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    for (tab, label) in [(Tab::Materials, "Materials"), (Tab::Families, "Objects")] {
+                    for (tab, label) in [(Tab::Materials, "Materials"), (Tab::Objects, "Objects")] {
                         if ui.selectable_label(d.tab == tab, t(label)).clicked() {
                             d.tab = tab;
                         }
@@ -150,18 +150,18 @@ impl BimApp {
                             ui.add_space(2.0);
                         }
                     }
-                    (Ok(f), Tab::Families) => {
-                        if f.families.is_empty() && f.title_blocks.is_empty() {
+                    (Ok(f), Tab::Objects) => {
+                        if f.objects.is_empty() && f.title_blocks.is_empty() {
                             ui.label(RichText::new(t("Add your first favorite in the Object Editor.")).color(pal().muted));
                         }
                         // A title block an older version kept is a title block family as it comes in, its papers its types.
                         let old = f
                             .title_blocks
                             .iter()
-                            .filter(|(n, _)| !f.families.contains_key(*n))
-                            .map(|(n, e)| (n, openarchistudio_core::family::Category::TitleBlock, e.title_block.sizes.join(", ")));
+                            .filter(|(n, _)| !f.objects.contains_key(*n))
+                            .map(|(n, e)| (n, openarchistudio_core::object::Category::TitleBlock, e.title_block.sizes.join(", ")));
                         let listed = f
-                            .families
+                            .objects
                             .iter()
                             .map(|(n, e)| (n, e.family.category, e.family.types.keys().cloned().collect::<Vec<_>>().join(", ")));
                         for (name, category, types) in listed.chain(old) {
@@ -172,10 +172,10 @@ impl BimApp {
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ui.button(t("Remove")).clicked() {
-                                        act = Some(("delete", "family", name.clone()));
+                                        act = Some(("delete", "object", name.clone()));
                                     }
                                     if ui.button(t("Add to Project")).clicked() {
-                                        act = Some(("load", "family", name.clone()));
+                                        act = Some(("load", "object", name.clone()));
                                     }
                                 });
                             });
@@ -194,7 +194,7 @@ impl BimApp {
             if action == "load" {
                 let taken = |n: &str| match kind {
                     "material" => model.materials.contains_key(n),
-                    _ => model.families.contains_key(n),
+                    _ => model.objects.contains_key(n),
                 };
                 if taken(&name) {
                     p["as"] = json!((2..).map(|k| format!("{name} {k}")).find(|n| !taken(n)).unwrap_or_default());

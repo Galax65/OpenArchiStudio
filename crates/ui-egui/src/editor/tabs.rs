@@ -14,7 +14,7 @@
 //! that document's last tab forward.
 //!
 //! Save and Save As on a family tab are the document's (`family_save`): Save writes to its file once it has one
-//! (`FamilyDoc::path`, set when it is saved), else asks; the project is never saved from a family tab.
+//! (`ObjectDoc::path`, set when it is saved), else asks; the project is never saved from a family tab.
 use super::*;
 use crate::{Pending, Sheet};
 use std::path::PathBuf;
@@ -24,10 +24,10 @@ use std::path::PathBuf;
 pub struct DocId(pub(crate) u32);
 
 /// An open family document.
-pub(crate) struct FamilyDoc {
+pub(crate) struct ObjectDoc {
     pub(crate) id: DocId,
     /// The document; none while the frame works on it.
-    pub(crate) ed: Option<FamilyEditor>,
+    pub(crate) ed: Option<ObjectEditor>,
     /// The document it was opened from by Edit Family on a nested family, which Load into Family loads into.
     pub(crate) host: Option<DocId>,
     /// The tab it was opened from, which Load into Project and Close goes back to.
@@ -57,40 +57,40 @@ impl BimApp {
     /// The document the active tab is of.
     pub(crate) fn active_doc(&self) -> Option<DocId> {
         match self.sheet {
-            Sheet::Family(id, _) => self.families.iter().any(|d| d.id == id).then_some(id),
+            Sheet::Object(id, _) => self.objects.iter().any(|d| d.id == id).then_some(id),
             _ => None,
         }
     }
 
-    pub(crate) fn doc(&self, id: DocId) -> Option<&FamilyDoc> {
-        self.families.iter().find(|d| d.id == id)
+    pub(crate) fn doc(&self, id: DocId) -> Option<&ObjectDoc> {
+        self.objects.iter().find(|d| d.id == id)
     }
 
-    fn doc_mut(&mut self, id: DocId) -> Option<&mut FamilyDoc> {
-        self.families.iter_mut().find(|d| d.id == id)
+    fn doc_mut(&mut self, id: DocId) -> Option<&mut ObjectDoc> {
+        self.objects.iter_mut().find(|d| d.id == id)
     }
 
     /// The family document the active tab is of: what the ribbon, Properties, the Project Browser and Undo are for.
-    pub(crate) fn active_family(&self) -> Option<&FamilyEditor> {
+    pub(crate) fn active_family(&self) -> Option<&ObjectEditor> {
         self.doc(self.active_doc()?)?.ed.as_ref()
     }
 
-    pub(crate) fn active_family_mut(&mut self) -> Option<&mut FamilyEditor> {
+    pub(crate) fn active_family_mut(&mut self) -> Option<&mut ObjectEditor> {
         let id = self.active_doc()?;
         self.doc_mut(id)?.ed.as_mut()
     }
 
     /// The document `id`'s draft, whichever tab is active.
-    pub(crate) fn family_of(&self, id: DocId) -> Option<&FamilyEditor> {
+    pub(crate) fn object_of(&self, id: DocId) -> Option<&ObjectEditor> {
         self.doc(id)?.ed.as_ref()
     }
 
-    pub(crate) fn family_of_mut(&mut self, id: DocId) -> Option<&mut FamilyEditor> {
+    pub(crate) fn object_of_mut(&mut self, id: DocId) -> Option<&mut ObjectEditor> {
         self.doc_mut(id)?.ed.as_mut()
     }
 
     /// The active document taken out of its place for the frame to work on, as `put_family` puts it back.
-    pub(crate) fn take_family(&mut self) -> Option<FamilyEditor> {
+    pub(crate) fn take_family(&mut self) -> Option<ObjectEditor> {
         let id = self.active_doc()?;
         self.take_family_of(id)
     }
@@ -98,79 +98,79 @@ impl BimApp {
     /// Document `id` taken out of its place, whichever tab is active, as `put_family_of` puts it back: for what finishes
     /// later than it started (a file dialog answered, a question answered), which finishes in the document that started it.
     /// None when that document was closed meanwhile.
-    pub(crate) fn take_family_of(&mut self, id: DocId) -> Option<FamilyEditor> {
+    pub(crate) fn take_family_of(&mut self, id: DocId) -> Option<ObjectEditor> {
         self.doc_mut(id)?.ed.take()
     }
 
     /// Document `id`, taken out by `take_family_of`, back in its place.
-    pub(crate) fn put_family_of(&mut self, id: DocId, ed: FamilyEditor) {
+    pub(crate) fn put_family_of(&mut self, id: DocId, ed: ObjectEditor) {
         if let Some(d) = self.doc_mut(id).filter(|d| d.ed.is_none()) {
             d.ed = Some(ed);
         }
     }
 
     /// A document taken out, back in its place.
-    pub(crate) fn put_family(&mut self, ed: FamilyEditor) {
-        if let Some(d) = self.families.iter_mut().find(|d| d.ed.is_none()) {
+    pub(crate) fn put_family(&mut self, ed: ObjectEditor) {
+        if let Some(d) = self.objects.iter_mut().find(|d| d.ed.is_none()) {
             d.ed = Some(ed);
         }
     }
 
     /// The document's tabs, in order.
     pub(crate) fn doc_tabs(&self, id: DocId) -> Vec<Sheet> {
-        self.views.iter().copied().filter(|s| matches!(s, Sheet::Family(d, _) if *d == id)).collect()
+        self.views.iter().copied().filter(|s| matches!(s, Sheet::Object(d, _) if *d == id)).collect()
     }
 
     /// Close spare view tabs, retaining the active tab and one tab of every other family document.
     /// No document or draft is closed, so this never starts the unsaved-changes flow.
     pub(crate) fn close_inactive_family_views(&mut self) {
-        let Sheet::Family(active_id, _) = self.sheet else { return };
+        let Sheet::Object(active_id, _) = self.sheet else { return };
         let active = self.sheet;
         let all: Vec<Sheet> = self.views.iter().copied().chain(self.floating.iter().map(|f| f.sheet)).collect();
         let mut kept = std::collections::HashSet::from([active]);
-        for doc in &self.families {
+        for doc in &self.objects {
             if doc.id == active_id {
                 continue;
             }
-            let tabs: Vec<Sheet> = all.iter().copied().filter(|s| matches!(s, Sheet::Family(id, _) if *id == doc.id)).collect();
-            let shown = doc.ed.as_ref().map(|ed| Sheet::Family(doc.id, ed.views.shown));
+            let tabs: Vec<Sheet> = all.iter().copied().filter(|s| matches!(s, Sheet::Object(id, _) if *id == doc.id)).collect();
+            let shown = doc.ed.as_ref().map(|ed| Sheet::Object(doc.id, ed.views.shown));
             if let Some(tab) = shown.filter(|s| tabs.contains(s)).or_else(|| tabs.last().copied()) {
                 kept.insert(tab);
             }
         }
         self.views.retain(|sheet| match *sheet {
-            Sheet::Family(_, _) => kept.contains(sheet),
+            Sheet::Object(_, _) => kept.contains(sheet),
             _ => true,
         });
         self.floating.retain(|float| match float.sheet {
-            Sheet::Family(_, _) => kept.contains(&float.sheet),
+            Sheet::Object(_, _) => kept.contains(&float.sheet),
             _ => true,
         });
     }
 
     /// `ed` open as a document of its own, opened from file `path` (none: from the project, or new), its view's tab brought
     /// forward after the project's tabs and the other documents'.
-    pub(crate) fn open_family_document(&mut self, mut ed: FamilyEditor, path: Option<PathBuf>) -> DocId {
+    pub(crate) fn open_family_document(&mut self, mut ed: ObjectEditor, path: Option<PathBuf>) -> DocId {
         // An annotation family letters in text types of its own: the project's its texts name come in with it.
         let default = self.note_type();
         ed.adopt_text_types(&self.session.model, &default);
         let id = DocId(self.next_doc);
         self.next_doc = self.next_doc.saturating_add(1);
         let back_to = match self.sheet {
-            Sheet::Family(d, _) => self.doc(d).map_or(self.front, |d| d.back_to),
+            Sheet::Object(d, _) => self.doc(d).map_or(self.front, |d| d.back_to),
             s => s,
         };
         let view = ed.views.shown;
-        self.families.push(FamilyDoc { id, ed: Some(ed), host: None, back_to, path });
-        self.open_sheet(Sheet::Family(id, view));
+        self.objects.push(ObjectDoc { id, ed: Some(ed), host: None, back_to, path });
+        self.open_sheet(Sheet::Object(id, view));
         id
     }
 
     /// Document `id`'s last tab brought forward.
     pub(crate) fn activate_doc(&mut self, id: DocId) {
         let last = self.doc_tabs(id).last().copied();
-        let shown = self.family_of(id).map(|ed| ed.views.shown);
-        if let Some(sheet) = last.or_else(|| shown.map(|v| Sheet::Family(id, v))) {
+        let shown = self.object_of(id).map(|ed| ed.views.shown);
+        if let Some(sheet) = last.or_else(|| shown.map(|v| Sheet::Object(id, v))) {
             self.open_sheet(sheet);
         }
     }
@@ -179,7 +179,7 @@ impl BimApp {
     /// to without asking. Nothing, when it was closed meanwhile.
     /// Saved to file `path`, the document takes the file's name, as Revit's: Load into Project then loads it under the name
     /// loading the file gives it.
-    pub(super) fn family_saved_to(&mut self, id: DocId, saved: super::document::Draft, path: PathBuf) {
+    pub(super) fn object_saved_to(&mut self, id: DocId, saved: super::document::Draft, path: PathBuf) {
         let Some(d) = self.doc_mut(id) else { return };
         if let Some(ed) = d.ed.as_mut() {
             let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.trim().is_empty());
@@ -197,22 +197,19 @@ impl BimApp {
 
     /// The document whose family is the project's `name`, opened from it; none open.
     pub(crate) fn doc_of_family(&self, name: &str) -> Option<DocId> {
-        self.families
-            .iter()
-            .find(|d| d.host.is_none() && d.ed.as_ref().is_some_and(|ed| ed.original.as_deref() == Some(name)))
-            .map(|d| d.id)
+        self.objects.iter().find(|d| d.host.is_none() && d.ed.as_ref().is_some_and(|ed| ed.original.as_deref() == Some(name))).map(|d| d.id)
     }
 
     /// The document opened from file `path`; none open.
     pub(crate) fn doc_of_file(&self, path: &std::path::Path) -> Option<DocId> {
-        self.families.iter().find(|d| d.path.as_deref() == Some(path)).map(|d| d.id)
+        self.objects.iter().find(|d| d.path.as_deref() == Some(path)).map(|d| d.id)
     }
 
     /// The name a new blank object takes, the first that neither an open document nor the
     /// project has.
     pub(crate) fn next_family_name(&self) -> String {
         let taken = |n: &str| {
-            self.session.model.families.contains_key(n) || self.families.iter().any(|d| d.ed.as_ref().is_some_and(|ed| ed.title() == n))
+            self.session.model.objects.contains_key(n) || self.objects.iter().any(|d| d.ed.as_ref().is_some_and(|ed| ed.title() == n))
         };
         (1..).map(|k| format!("{} {k}", crate::lang::t("Object"))).find(|n| !taken(n)).unwrap_or_else(|| crate::lang::t("Object").into())
     }
@@ -220,16 +217,16 @@ impl BimApp {
     /// The view the active family tab shows, made the document's own, and the other way round: a view the document went to
     /// (its Project Browser, Go To View) opens its tab.
     pub(crate) fn sync_family_tab(&mut self) {
-        let Sheet::Family(id, view) = self.sheet else { return };
-        let Some(shown) = self.family_of(id).map(|ed| ed.views.shown) else { return };
+        let Sheet::Object(id, view) = self.sheet else { return };
+        let Some(shown) = self.object_of(id).map(|ed| ed.views.shown) else { return };
         if shown != view {
-            self.open_sheet(Sheet::Family(id, shown));
+            self.open_sheet(Sheet::Object(id, shown));
         }
     }
 
     /// The tab of family view `sheet` closed: the document's last asks first if it has unsaved changes, and closes the document.
     pub(crate) fn close_family_tab(&mut self, sheet: Sheet) {
-        let Sheet::Family(id, _) = sheet else { return };
+        let Sheet::Object(id, _) = sheet else { return };
         if self.doc_tabs(id).len() > 1 {
             self.views.retain(|v| *v != sheet);
             if self.sheet == sheet
@@ -245,11 +242,11 @@ impl BimApp {
     /// Document `id` closed, asking first if it has unsaved changes; a nested family's document open over it closed first. Then
     /// `then`.
     pub(crate) fn ask_close_family(&mut self, id: DocId, then: Then) {
-        if let Some(child) = self.families.iter().find(|d| d.host == Some(id)).map(|d| d.id) {
+        if let Some(child) = self.objects.iter().find(|d| d.host == Some(id)).map(|d| d.id) {
             self.ask_close_family(child, Then::Close(id, Box::new(then)));
             return;
         }
-        if self.family_of(id).is_some_and(FamilyEditor::unsaved) {
+        if self.object_of(id).is_some_and(ObjectEditor::unsaved) {
             self.activate_doc(id);
             self.doc_closing = Some(Closing { doc: id, then, loading: false });
         } else {
@@ -269,17 +266,17 @@ impl BimApp {
     /// Document `id` closed without a question: its tabs gone, and the tab it was opened from (its host's, for a nested
     /// family's) forward if it was the active one, else the project's last.
     pub(crate) fn close_family_document(&mut self, id: DocId) {
-        let Some(at) = self.families.iter().position(|d| d.id == id) else { return };
-        let doc = self.families.remove(at);
-        self.views.retain(|v| !matches!(v, Sheet::Family(d, _) if *d == id));
-        if matches!(self.sheet, Sheet::Family(d, _) if d == id) {
+        let Some(at) = self.objects.iter().position(|d| d.id == id) else { return };
+        let doc = self.objects.remove(at);
+        self.views.retain(|v| !matches!(v, Sheet::Object(d, _) if *d == id));
+        if matches!(self.sheet, Sheet::Object(d, _) if d == id) {
             let host = doc.host.filter(|h| self.doc(*h).is_some());
             match host {
                 Some(h) => self.activate_doc(h),
                 None => {
                     let back =
-                        Some(doc.back_to).filter(|s| self.views.contains(s) || matches!(s, Sheet::Family(d, _) if self.doc(*d).is_some()));
-                    let last = self.views.iter().rev().copied().find(|s| !matches!(s, Sheet::Family(..)));
+                        Some(doc.back_to).filter(|s| self.views.contains(s) || matches!(s, Sheet::Object(d, _) if self.doc(*d).is_some()));
+                    let last = self.views.iter().rev().copied().find(|s| !matches!(s, Sheet::Object(..)));
                     if let Some(sheet) = back.or(last).or_else(|| self.views.last().copied()) {
                         self.open_sheet(sheet);
                     } else {
@@ -290,8 +287,8 @@ impl BimApp {
                 }
             }
         }
-        if self.families.is_empty() {
-            self.family_closed_from_home();
+        if self.objects.is_empty() {
+            self.object_closed_from_home();
         }
     }
 
@@ -299,7 +296,7 @@ impl BimApp {
     /// about, then the project is (`after_documents`).
     pub(crate) fn pending_after_documents(&mut self, p: Pending) {
         // The last opened first: a nested family's document before the one it was opened from.
-        match self.families.last().map(|d| d.id) {
+        match self.objects.last().map(|d| d.id) {
             Some(id) => self.ask_close_family(id, Then::Pending(p)),
             None => self.after_documents = Some(p),
         }
@@ -312,7 +309,7 @@ impl BimApp {
         let id = closing.doc;
         // Load into Project and Close chosen: closed once the load went in; still open when it was refused (it says why).
         if closing.loading {
-            let waiting = self.family_loading.is_some() || self.family_of(id).is_some_and(|ed| ed.ask.ok);
+            let waiting = self.object_loading.is_some() || self.object_of(id).is_some_and(|ed| ed.ask.ok);
             if self.doc(id).is_none() {
                 if let Some(closing) = self.doc_closing.take() {
                     self.after_close(closing.then);
@@ -322,7 +319,7 @@ impl BimApp {
             }
             return;
         }
-        let Some(ed) = self.family_of(id) else {
+        let Some(ed) = self.object_of(id) else {
             self.doc_closing = None;
             return;
         };
@@ -353,7 +350,7 @@ impl BimApp {
         match choice {
             Some(Choice::Load) => {
                 self.activate_doc(id);
-                if let Some(ed) = self.family_of_mut(id) {
+                if let Some(ed) = self.object_of_mut(id) {
                     ed.ask.ok = true;
                 }
                 if let Some(c) = self.doc_closing.as_mut() {
@@ -373,9 +370,9 @@ impl BimApp {
     }
 
     /// The tab's title of family view `sheet`: "{family} - {view}".
-    pub(crate) fn family_tab_name(&self, sheet: Sheet) -> String {
-        let Sheet::Family(id, view) = sheet else { return String::new() };
-        let ed = self.family_of(id);
+    pub(crate) fn object_tab_name(&self, sheet: Sheet) -> String {
+        let Sheet::Object(id, view) = sheet else { return String::new() };
+        let ed = self.object_of(id);
         let family = ed.map(|ed| ed.title().to_string()).unwrap_or_default();
         let view = if let Some(c) = ed.map(|ed| ed.category).filter(|c| c.is_paper()) {
             super::paper_view_name(c).to_string()
@@ -388,7 +385,7 @@ impl BimApp {
 
 /// The active tab's document among `families`, `sheet` the active tab: for a frame that borrows other fields of the window
 /// meanwhile.
-pub(crate) fn active_in(families: &mut [FamilyDoc], sheet: Sheet) -> Option<&mut FamilyEditor> {
-    let Sheet::Family(id, _) = sheet else { return None };
+pub(crate) fn active_in(families: &mut [ObjectDoc], sheet: Sheet) -> Option<&mut ObjectEditor> {
+    let Sheet::Object(id, _) = sheet else { return None };
     families.iter_mut().find(|d| d.id == id)?.ed.as_mut()
 }

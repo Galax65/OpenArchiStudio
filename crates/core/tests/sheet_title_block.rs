@@ -188,9 +188,9 @@ fn a_title_block_family_on_a_sheet_isnt_purged_and_one_on_none_is() {
     let mut session = Session::new();
     let a = session.execute("sheet", &json!({"number": "A1"})).unwrap()["id"].as_u64().unwrap();
     let family = listed(&mut session).unwrap().as_str().unwrap().split(':').next().unwrap().trim().to_string();
-    let dry = session.execute("purge", &json!({"kinds": ["family"], "dry_run": true})).unwrap();
+    let dry = session.execute("purge", &json!({"kinds": ["object"], "dry_run": true})).unwrap();
     assert!(!dry.to_string().contains(&family), "{dry}");
     put(&mut session, a, "none").unwrap();
-    session.execute("purge", &json!({"kinds": ["family"]})).unwrap();
-    assert!(!session.model.families.contains_key(&family));
+    session.execute("purge", &json!({"kinds": ["object"]})).unwrap();
+    assert!(!session.model.objects.contains_key(&family));
 }

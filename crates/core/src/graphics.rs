@@ -271,8 +271,8 @@ pub fn off_unless_shown(key: &str) -> bool {
 
 /// The category of family components a family of `category` has, as a row of [`MODEL`]; none for a door's or a window's, which
 /// are placed in walls as doors and windows. Every other category is named here, so a new one is a compile error until it is.
-pub fn component_category(category: crate::family::Category) -> Option<&'static str> {
-    use crate::family::Category as C;
+pub fn component_category(category: crate::object::Category) -> Option<&'static str> {
+    use crate::object::Category as C;
     Some(match category {
         C::Furniture => "furniture",
         C::Casework => "casework",
@@ -301,7 +301,7 @@ pub fn component_category(category: crate::family::Category) -> Option<&'static 
 /// (`component` when its family is gone, or is a door's or a window's).
 pub fn category_of(m: &Model, e: &Element) -> &'static str {
     match e {
-        Element::Component(c) => m.families.get(&c.family).and_then(|f| component_category(f.category)).unwrap_or(COMPONENT),
+        Element::Component(c) => m.objects.get(&c.family).and_then(|f| component_category(f.category)).unwrap_or(COMPONENT),
         // A 3D view's dimensions are Dimensions to its Visibility/Graphics.
         Element::Dimension3D(_) => "dimension",
         // A camera view is drawn as its mark on a plan, one of the Cameras; a 3D view with no camera is drawn nowhere.
@@ -1298,7 +1298,7 @@ pub struct Look {
     /// A 3D view's Graphic Display Options: its edges, silhouettes and ambient shadows.
     display: crate::view3d::DisplayOptions,
     /// How it looks at a family's forms and at what detail, which their Visibility Settings read (F8).
-    forms: crate::family::visibility::FormView,
+    forms: crate::object::visibility::FormView,
     /// The parts of stairs it hides, a bit for each tag ([`StairPart::tag`]); none, those hidden unless a view shows them.
     parts_hidden: Option<u16>,
     /// What the view's rows for a curtain wall's panels and its mullions say.
@@ -1381,7 +1381,7 @@ pub(crate) struct LookOf {
     view_filters: BTreeMap<String, ViewFilter>,
     view_templates: BTreeMap<String, ViewTemplate>,
     halftone: u8,
-    families: crate::shared::Identity<BTreeMap<String, crate::family::Family>>,
+    objects: crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>,
     types: crate::shared::Identity<crate::model::Types>,
 }
 
@@ -1397,14 +1397,14 @@ impl LookOf {
             view_filters: m.view_filters.clone(),
             view_templates: m.view_templates.clone(),
             halftone: m.halftone,
-            families: m.families.identity(),
+            objects: m.objects.identity(),
             types: m.types.identity(),
         }
     }
 
     /// Whether a look made of these is `m`'s, through `own`.
     pub(crate) fn is(&self, m: &Model, own: &Graphics) -> bool {
-        self.families.is_of(&m.families)
+        self.objects.is_of(&m.objects)
             && self.types.is_of(&m.types)
             && self.own == *own
             && self.project_layers == m.project_layers
@@ -1455,35 +1455,35 @@ impl Look {
             Some(Element::View3D(v)) => v.display,
             _ => Default::default(),
         };
-        use crate::family::visibility::Seen;
+        use crate::object::visibility::Seen;
         let seen = match m.elements.get(m.plan_source(view)) {
             Some(Element::Level(_) | Element::PlanView(_)) => Seen::Plan,
             Some(Element::Section(v) | Element::Elevation(v)) => Seen::Along(v.looking()),
             _ => Seen::ThreeD,
         };
-        let forms = crate::family::visibility::FormView { seen, ..look.forms };
+        let forms = crate::object::visibility::FormView { seen, ..look.forms };
         Look { section: m.section_box(view), display, forms, fade: Fade::of(m), ..look }
     }
 
     /// How it looks at a family's forms, and at what detail (F8).
-    pub fn forms(&self) -> crate::family::visibility::FormView {
+    pub fn forms(&self) -> crate::object::visibility::FormView {
         self.forms
     }
 
     /// This look seeing forms as `forms` says instead.
-    pub fn with_forms(self, forms: crate::family::visibility::FormView) -> Look {
+    pub fn with_forms(self, forms: crate::object::visibility::FormView) -> Look {
         Look { forms, ..self }
     }
 
     /// Whether it draws a triangle or a solid whose Visibility Settings are packed as `vis`
-    /// ([`crate::family::visibility::packed`]): in projection, or (`cut`) as a section's poché.
+    /// ([`crate::object::visibility::packed`]): in projection, or (`cut`) as a section's poché.
     pub fn forms_show(&self, vis: u32, cut: bool) -> bool {
-        if crate::family::visibility::layer(vis).is_some_and(|f| self.hides_layer(f)) {
+        if crate::object::visibility::layer(vis).is_some_and(|f| self.hides_layer(f)) {
             return false;
         }
-        match crate::family::visibility::framing(vis) {
-            Some(member) if vis & crate::family::visibility::FLOOR != 0 => member != self.unframed_floors,
-            Some(member) if vis & crate::family::visibility::ROOF != 0 => member != self.unframed_roofs,
+        match crate::object::visibility::framing(vis) {
+            Some(member) if vis & crate::object::visibility::FLOOR != 0 => member != self.unframed_floors,
+            Some(member) if vis & crate::object::visibility::ROOF != 0 => member != self.unframed_roofs,
             Some(member) => member != self.unframed,
             None => vis == 0 || self.forms.shows(vis, cut),
         }
@@ -1564,7 +1564,7 @@ impl Look {
 
     /// What [`Look::with`] starts from: the view's own, before any element.
     fn bare(m: &Model, own: &Graphics, g: &Graphics) -> Look {
-        let forms = crate::family::visibility::FormView { detail: g.detail, ..Default::default() };
+        let forms = crate::object::visibility::FormView { detail: g.detail, ..Default::default() };
         let mut look = Look {
             style: g.style,
             layers: own.layers.clone(),

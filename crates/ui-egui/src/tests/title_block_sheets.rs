@@ -6,7 +6,7 @@ use super::*;
 
 /// What the title block on sheet `sheet` letters, label by label.
 fn lettered(h: &Harness<BimApp>, sheet: Id) -> Vec<String> {
-    openarchistudio_core::family::title_block::lettered(&h.state().session.model, sheet).unwrap()
+    openarchistudio_core::object::title_block::lettered(&h.state().session.model, sheet).unwrap()
 }
 
 /// The title block on sheet `sheet`, `Family: Type`.
@@ -20,8 +20,12 @@ fn new_sheet_asks_which_title_block_and_the_title_block_tool_changes_it() {
     let first = ids(&h, "sheet")[0];
     // New Sheet: the project's title block types and None; None picked, the sheet has none.
     press(&mut h, "View");
+    h.get_by_label("Sheet").scroll_to_me();
+    h.run();
     press(&mut h, "Sheet");
     assert!(h.query_by_label("Default Title Block: A3").is_some() && h.query_by_label("Default Title Block: A1").is_some());
+    h.get_by_label("None").scroll_to_me();
+    h.run();
     press(&mut h, "None");
     press(&mut h, "OK");
     let sheets = ids(&h, "sheet");
@@ -61,7 +65,7 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
     let label = |at: f64, name: &str| json!({"text": {"at": [10, at], "height": 3, "value": "", "parts": [{"parameter": name}]}});
     maker
         .execute(
-            "family",
+            "object",
             &json!({
                 "name": "Office", "category": "title_block", "types": {"A3": {}},
                 "parameters": [
@@ -78,13 +82,17 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Office.oas");
-    maker.execute("family", &json!({"name": "Office", "save": path.to_string_lossy()})).unwrap();
+    maker.execute("object_export", &json!({"objects": ["Office"], "path": path.to_string_lossy()})).unwrap();
     // Loaded into the project, and put on a new sheet.
     h.state_mut().load_family_file(&path);
     h.run();
-    assert!(h.state().session.model.families["Office"].is_title_block());
+    assert!(h.state().session.model.objects["Office"].is_title_block());
     press(&mut h, "View");
+    h.get_by_label("Sheet").scroll_to_me();
+    h.run();
     press(&mut h, "Sheet");
+    h.get_by_label("Office: A3").scroll_to_me();
+    h.run();
     press(&mut h, "Office: A3");
     press(&mut h, "OK");
     let sheet = ids(&h, "sheet")[0];
@@ -106,7 +114,9 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
     // The project's, in its information.
     h.state_mut().run("project_info", json!({"params": {"Contract": "C-42"}}));
     let said = lettered(&h, sheet);
-    for want in ["J. Santa", "A. Bell", "C-42", "A101"] {
+    let number = &h.state().session.model.sheet(sheet).unwrap().number;
+    assert!(!number.is_empty());
+    for want in ["J. Santa", "A. Bell", "C-42", number.as_str()] {
         assert!(said.iter().any(|t| t == want), "{want}: {said:?}");
     }
     // Changed again on the sheet, the label follows.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use openarchistudio_core::engine::Session;
-use openarchistudio_core::family::Category;
+use openarchistudio_core::object::Category;
 use openarchistudio_update::testing::{Fake, Scratch, release_json};
 use openarchistudio_update::{Handover, LATEST_URL, Target, Updater, Version};
 use serde_json::json;
@@ -12,8 +12,8 @@ use serde_json::json;
 use super::{Choice, Next, Pending};
 use crate::app::App;
 use crate::app::updater::{Banner, Press};
-use crate::family::DocId;
-use crate::family::exists::Choice as DocChoice;
+use crate::object::DocId;
+use crate::object::exists::Choice as DocChoice;
 
 fn wall(app: &mut App) {
     let made = app.session.execute("wall", &json!({"points": [[0, 9000], [4000, 9000]]}));
@@ -108,13 +108,13 @@ fn a_save_that_fails_does_not_close() {
 fn with_changed_family() -> (App, DocId) {
     let mut app = App::sample();
     assert!(app.new_family(Category::Furniture));
-    let made = app.families.active.expect("the document shown");
+    let made = app.objects.active.expect("the document shown");
     assert!(app.load_family(made, true), "{:?}", app.message);
     assert!(app.edit_family("Object 1"));
-    let id = app.families.active.expect("a document");
-    app.families.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
+    let id = app.objects.active.expect("a document");
+    app.objects.get_mut(id).expect("open").edit(json!({"types": {"1200 x 600": {"Width": 1200.0}}})).expect("a type added");
     app.show_project();
-    assert!(app.dirty() && app.families.get(id).expect("open").unsaved());
+    assert!(app.dirty() && app.objects.get(id).expect("open").unsaved());
     (app, id)
 }
 
@@ -122,15 +122,15 @@ fn with_changed_family() -> (App, DocId) {
 fn a_family_document_with_changes_is_asked_about_first_and_the_close_goes_on_when_it_is_answered() {
     let (mut app, id) = with_changed_family();
     assert!(!app.close_asked(), "the document's question comes first");
-    assert_eq!(app.families.closing, Some(id));
-    assert_eq!(app.families.active, Some(id), "its window is shown, to ask in");
+    assert_eq!(app.objects.closing, Some(id));
+    assert_eq!(app.objects.active, Some(id), "its window is shown, to ask in");
     assert!(app.guard.asking.is_none());
     assert_eq!(app.guard_poll(), (false, false), "nothing goes on before the answer");
 
     assert!(app.answer_close(DocChoice::Discard));
     assert_eq!(app.guard_poll(), (true, false), "the project's question is next, and the window is not closed yet");
     assert_eq!(app.guard.asking, Some(Pending::Close));
-    assert!(app.families.active.is_none(), "the project's window is shown for it");
+    assert!(app.objects.active.is_none(), "the project's window is shown for it");
     assert_eq!(app.answer_unsaved(Choice::Discard), Next::Close);
 }
 
@@ -140,7 +140,7 @@ fn cancelling_a_family_documents_question_calls_the_close_off() {
     assert!(!app.close_asked());
     assert!(app.answer_close(DocChoice::Cancel));
     assert_eq!(app.guard_poll(), (true, false));
-    assert!(app.guard.asking.is_none() && app.families.get(id).is_some(), "the document stays, and no question about the project follows");
+    assert!(app.guard.asking.is_none() && app.objects.get(id).is_some(), "the document stays, and no question about the project follows");
     assert_eq!(app.guard_poll(), (false, false), "and the close is not waiting any more");
 }
 

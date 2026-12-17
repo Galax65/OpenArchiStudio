@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.platform-bed",
   "name":"Platform Bed",
   "names":{"en":"Platform Bed","ru":"Кровать с мягким изголовьем","de":"Polsterbett"},

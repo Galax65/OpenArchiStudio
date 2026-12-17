@@ -129,16 +129,16 @@ fn pick_new_host_preview_and_click_agree_with_a_moved_family_origin() {
     let (mut h, id) = selected(true);
     h.state_mut()
         .exec(
-            "family",
+            "object",
             &json!({"name": "Origin window", "category": "window", "types": {"A": {}},
         "parameters": [{"name": "Width", "value": 1200}, {"name": "Height", "value": 1500}],
         "forms": [{"profile": [[-600,-30],[600,-30],[600,30],[-600,30]], "from": 0, "to": 1500}]}),
         )
         .unwrap();
-    h.state_mut().exec("modify", &json!({"id": id, "family": "Origin window", "type": "A"})).unwrap();
+    h.state_mut().exec("modify", &json!({"id": id, "object": "Origin window", "variant": "A"})).unwrap();
     h.state_mut()
         .exec(
-            "family",
+            "object",
             &json!({"name": "Origin window", "ref_planes": [
         {"name": "Origin X", "start": [125,0,0], "end": [125,1000,0], "up": [0,0,1000], "defines_origin": true},
         {"name": "Origin Z", "start": [0,0,-100], "end": [1000,0,-100], "up": [0,1000,0], "defines_origin": true}]}),

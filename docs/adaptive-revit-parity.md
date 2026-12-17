@@ -1,7 +1,7 @@
 # Adaptive families: how Revit does it, and where OpenArchiStudio stands
 
 A study made on 2026-11-02 before going further with adaptive families, so that what we build follows Revit's behaviour and
-interface as closely as a clean-room tool can. The area's write-up is [adaptive-families.md](areas/adaptive-families.md); this
+interface as closely as a clean-room tool can. The area's write-up is [adaptive-objects.md](areas/adaptive-objects.md); this
 page is the reference it is measured against, and the plan of work that follows from it.
 
 **Clean-room.** Everything here is behaviour, described in our own words: what a tool does, what a property means, which

@@ -240,7 +240,7 @@ impl Settings {
     /// The pick for `category`, if the project still has that type.
     pub fn pick(&self, m: &Model, category: &str) -> Option<&TypePick> {
         self.picks.get(category).filter(|p| match &p.family {
-            Some(f) => m.families.get(f).is_some_and(|x| x.types.contains_key(&p.name)),
+            Some(f) => m.objects.get(f).is_some_and(|x| x.types.contains_key(&p.name)),
             None => m.type_names(category).contains(&p.name.as_str()),
         })
     }
@@ -258,19 +258,20 @@ impl Settings {
     pub fn feed_type(&self, tool: &str, m: &Model, params: &mut Value) {
         let Some(object) = params.as_object_mut() else { return };
         let kinds = match tooling::spec_of(tool).map(|s| s.kind) {
-            Some(Kind::Family { kinds }) => Some(kinds),
+            Some(Kind::Object { kinds }) => Some(kinds),
             _ => None,
         };
         let of_kind = |p: &TypePick| {
-            kinds.is_none_or(|k| k.is_empty() || p.family.as_ref().and_then(|f| m.families.get(f)).is_some_and(|x| k.contains(&x.category)))
+            kinds.is_none_or(|k| k.is_empty() || p.family.as_ref().and_then(|f| m.objects.get(f)).is_some_and(|x| k.contains(&x.category)))
         };
         if let Some(pick) = category_of(tool).and_then(|c| self.pick(m, c)).filter(|p| of_kind(p)) {
-            let family_tool = kinds.is_some();
-            if family_tool || pick.family.is_some() || !object.contains_key("type") {
-                object.insert("type".into(), json!(pick.name));
+            let object_tool = kinds.is_some();
+            if object_tool || pick.family.is_some() || !object.contains_key("type") {
+                let key = if pick.family.is_some() { "variant" } else { "type" };
+                object.insert(key.into(), json!(pick.name));
             }
             if let Some(f) = &pick.family {
-                object.insert("family".into(), json!(f));
+                object.insert("object".into(), json!(f));
             }
         }
     }

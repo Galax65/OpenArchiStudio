@@ -93,9 +93,9 @@ import reads it from there. Data (NBR 14565): `cable` (CB, `cabling`), a run lik
 `Category` says cable; data and voice outlets (`IfcOutlet` `DATAOUTLET`, `TELEPHONEOUTLET`; one of no type reads as the power outlet,
 `Category::from_ifc` taking the first of equals), a patch panel (`IfcCommunicationsAppliance`) and a rack (a proxy of object type `Rack`);
 the Cable Tray tool is the Electrical tab's, on the Data tab too. A fixture or a
-device is a component of a family whose `family::Category` says what it is (a sanitary fixture, a floor drain, a pipe fitting, a pipe
+device is a component of a family whose `object::Category` says what it is (a sanitary fixture, a floor drain, a pipe fitting, a pipe
 accessory…); `Category::ifc` is its IFC class, predefined type and, where IFC has no class (lightning protection), the object type a
-proxy carries, and `Category::from_ifc` reads the same table back, so a category is one row, in `family.rs`. A family's `kind`
+proxy carries, and `Category::from_ifc` reads the same table back, so a category is one row, in `object.rs`. A family's `kind`
 (`Category::kinds`: `wc`, `lav`, `sink`… for a sanitary fixture, `floor_drain`… for a drain, `bend`, `tee`… for a fitting, the names the
 sizing commands count fixtures by) says which one it is, and `Family::ifc` writes that kind's predefined type in place of the
 category's `.NOTDEFINED.`; the import reads it back with `Category::kind_of`, the first kind of a predefined type two share. The starter families are
@@ -205,12 +205,12 @@ named before the command is asked. It takes any number of elements selected, of 
 when the element has bars the command made (those with a layer), deletes them and leaves the ones drawn by hand. The fields' accessible names are
 "Group: Field" (`Bottom bars: Count`), and the cover's is `Cover`, its label having a colon so that no two nodes carry the name.
 
-**Connectors.** A family's `connectors` (`family::Connector`, a list for any discipline; today the electrical device's) say what
+**Connectors.** A family's `connectors` (`object::Connector`, a list for any discipline; today the electrical device's) say what
 a placed device draws: `kind` `power` or `switch`, `system` `power-balanced`, `power-unbalanced` or `switch`, `poles` (1 to 3),
 `voltage`, `load_va`, `power_factor` and a `classification`. The numbers are numbers or formulas over the family's parameters, so a
 type sets its load (the starter luminaires' `Load` parameter) and an instance parameter lets one component set its own; a
 `power-unbalanced` connector's `load_va` may be a list, one load for each pole, and a single number is shared out evenly.
-`Family::check` refuses a family of two `power` connectors, a kind and system that don't go together, poles, voltage, power factor
+`ObjectDefinition::check` refuses a family of two `power` connectors, a kind and system that don't go together, poles, voltage, power factor
 or load out of range for any type, and a load on a switch. A connector is a part (`HasPart`: an id and a GUID, kept by place
 while the family is edited), and a family without any reads and places as it always did. A component's `element_json` carries
 `connectors` worked out for its type (`Family::connector_values`: `load_va` in all, `load_va_by_phase`), which a circuit will sum;

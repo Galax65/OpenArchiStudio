@@ -11,7 +11,7 @@ mod tests {
         let mut s = Session::new();
         s.script(
             r#"wall {"points":[[0,0],[10000,0],[10000,10000],[0,10000]],"closed":true}
-component {"family":"Desk","type":"1400 x 700","at":[5000,5000],"offset":300}"#,
+component {"object":"Desk","variant":"1400 x 700","at":[5000,5000],"offset":300}"#,
         )
         .unwrap();
         let section = s.execute("section", &json!({"start":[-1000,-1000],"end":[11000,-1000]})).unwrap()["id"].as_u64().unwrap();
@@ -54,7 +54,7 @@ component {"family":"Desk","type":"1400 x 700","at":[5000,5000],"offset":300}"#,
     #[test]
     fn outlying_components_resolve_only_the_extrema_needed_for_exact_fitting() {
         let (mut s, section) = fixture();
-        s.execute("component", &json!({"family":"Desk","type":"1400 x 700","at":[50000,5000],"angle":37,"mirrored":true,"offset":300}))
+        s.execute("component", &json!({"object":"Desk","variant":"1400 x 700","at":[50000,5000],"angle":37,"mirrored":true,"offset":300}))
             .unwrap();
         let work = SectionWork::new_deferred(&s.model);
         assert_eq!(work.preparation_stats().deferred_components, 2);
@@ -68,7 +68,7 @@ component {"family":"Desk","type":"1400 x 700","at":[5000,5000],"offset":300}"#,
     fn component_only_models_still_fit_their_exact_rotated_geometry() {
         let mut s = Session::new();
         s.script(
-            r#"component {"family":"Desk","type":"1400 x 700","at":[0,0],"angle":37,"mirrored":true}
+            r#"component {"object":"Desk","variant":"1400 x 700","at":[0,0],"angle":37,"mirrored":true}
 section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
         )
         .unwrap();
@@ -87,13 +87,13 @@ section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
     fn unsupported_family_forms_keep_full_preparation_and_cancellation_returns_no_work() {
         let (mut s, section) = fixture();
         s.execute(
-            "family",
+            "object",
             &json!({"name":"Cut box","types":{"A":{}},"forms":[
             {"profile":[[0,0],[500,0],[500,500],[0,500]],"to":1000},
             {"profile":[[100,100],[400,100],[400,400],[100,400]],"from":100,"to":900,"void":true}]}),
         )
         .unwrap();
-        s.execute("component", &json!({"family":"Cut box","type":"A","at":[5000,5000],"offset":300})).unwrap();
+        s.execute("component", &json!({"object":"Cut box","variant":"A","at":[5000,5000],"offset":300})).unwrap();
         assert!(SectionWork::new_deferred_cancellable(&s.model, &|| true).is_none());
         let work = SectionWork::new_deferred(&s.model);
         assert_eq!(work.preparation_stats().deferred_components, 1, "unsupported forms use the full path");
@@ -105,7 +105,7 @@ section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
         let (mut s, section) = fixture();
         for i in 0..n {
             let at = [20000 + 5000 * i, 5000];
-            s.execute("component", &json!({"family":"Desk","type":"1400 x 700","at":at,"angle":37,"offset":300})).unwrap();
+            s.execute("component", &json!({"object":"Desk","variant":"1400 x 700","at":at,"angle":37,"offset":300})).unwrap();
         }
         (s, section)
     }

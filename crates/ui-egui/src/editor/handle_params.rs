@@ -20,12 +20,12 @@
 use super::document::Draft;
 use super::sketch::reader;
 use super::*;
-use openarchistudio_core::family::constraints::Edit;
-use openarchistudio_core::family::handles::{self as hs, Held};
-use openarchistudio_core::family::sketch::{FormCurve, FormLine};
-use openarchistudio_core::family::{Form, Kind, Val};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::constraints::Edit;
+use openarchistudio_core::object::handles::{self as hs, Held};
+use openarchistudio_core::object::sketch::{FormCurve, FormLine};
+use openarchistudio_core::object::{Form, Kind, Val};
 
 /// What a handle's drag moves: a side of the profile (its line, the way out in the plane's axes), or the End (true) or the Start.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,7 +67,7 @@ struct Probe {
 #[derive(Clone)]
 pub(crate) struct ParamDrag {
     kept: Draft,
-    family: Family,
+    family: ObjectDefinition,
     ty: String,
     built: Vec<(String, bool)>,
     form: (Guid, usize),
@@ -83,10 +83,10 @@ pub(crate) struct ParamDrag {
     pending: Option<f64>,
 }
 
-/// The parameters `formulas` read, as `f` lists them: each formula parsed (`family::names`), so a name is matched whole, never
+/// The parameters `formulas` read, as `f` lists them: each formula parsed (`object::names`), so a name is matched whole, never
 /// inside another name or a function's (`a` isn't read by `abs(b)`). A formula that doesn't parse names none.
-fn named(f: &Family, formulas: &[&str]) -> Vec<String> {
-    let read: Vec<String> = formulas.iter().filter_map(|text| openarchistudio_core::family::names(text).ok()).flatten().collect();
+fn named(f: &ObjectDefinition, formulas: &[&str]) -> Vec<String> {
+    let read: Vec<String> = formulas.iter().filter_map(|text| openarchistudio_core::object::names(text).ok()).flatten().collect();
     f.parameters.iter().filter(|p| !p.name.is_empty() && read.contains(&p.name)).map(|p| p.name.clone()).collect()
 }
 
@@ -101,7 +101,7 @@ fn formulas<'a>(exprs: impl IntoIterator<Item = &'a Expr>) -> Vec<&'a str> {
 }
 
 /// `f` with parameter `name` at `v` for type `ty`: a type parameter in the type, an instance one its own value.
-fn with_param(f: &Family, ty: &str, name: &str, v: f64) -> Family {
+fn with_param(f: &ObjectDefinition, ty: &str, name: &str, v: f64) -> ObjectDefinition {
     let mut g = f.clone();
     let instance = g.parameters.iter().any(|p| p.name == name && p.instance);
     if instance {
@@ -115,7 +115,7 @@ fn with_param(f: &Family, ty: &str, name: &str, v: f64) -> Family {
 }
 
 /// The form of `f` known by `guid` (else at `i`).
-fn form_of(f: &Family, (guid, i): (Guid, usize)) -> Option<&Form> {
+fn form_of(f: &ObjectDefinition, (guid, i): (Guid, usize)) -> Option<&Form> {
     if guid.is_nil() { f.forms.get(i) } else { f.forms.iter().find(|x| x.guid == guid) }
 }
 
@@ -158,14 +158,14 @@ fn turned() -> String {
     t("The profile can't take this: its lines would cross, overlap or no longer close.").to_string()
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The name of the type previewed.
     fn type_previewed(&self) -> Option<String> {
         self.types.get(self.picked).map(|(n, _)| n.clone())
     }
 
     /// Why parameter `name` of `f` can't be set by a drag, if it can't.
-    fn unsettable(&self, f: &Family, name: &str) -> Option<String> {
+    fn unsettable(&self, f: &ObjectDefinition, name: &str) -> Option<String> {
         let Some(p) = f.parameters.iter().find(|p| p.name == name) else {
             return Some(tf("No object parameter named {} can be set by dragging.", &[name]));
         };
@@ -186,7 +186,7 @@ impl FamilyEditor {
 
     /// What the drives worked out for `drawn` (as typed) are kept by: the draft, the instance previewed and the type shown.
     /// Worked out once by each caller for all its handles, as it reads the whole family.
-    pub(crate) fn drive_key(&self, drawn: &Family) -> u64 {
+    pub(crate) fn drive_key(&self, drawn: &ObjectDefinition) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (serde_json::to_string(drawn).unwrap_or_default(), serde_json::to_string(&self.preview_params).unwrap_or_default()).hash(&mut h);
@@ -196,7 +196,7 @@ impl FamilyEditor {
 
     /// How a drag of form `i`'s handle on `target` works, in the family `drawn` (as typed, `key` its [`drive_key`](Self::drive_key)):
     /// worked out once for the draft as it is, and kept while something is being dragged.
-    pub(crate) fn drive(&self, key: u64, drawn: &Family, i: usize, target: Target) -> Drive {
+    pub(crate) fn drive(&self, key: u64, drawn: &ObjectDefinition, i: usize, target: Target) -> Drive {
         let side = (
             i,
             match target {
@@ -226,7 +226,7 @@ impl FamilyEditor {
         d
     }
 
-    fn drive_now(&self, drawn: &Family, i: usize, target: Target) -> Drive {
+    fn drive_now(&self, drawn: &ObjectDefinition, i: usize, target: Target) -> Drive {
         let Some(form) = drawn.forms.get(i) else { return Drive::Hidden };
         let (held, exprs): (Option<Held>, Vec<&Expr>) = match target {
             Target::Edge(k, _) => {
@@ -239,7 +239,7 @@ impl FamilyEditor {
                 (held, Vec::new())
             }
             Target::End(end) => {
-                let extent = if end { openarchistudio_core::family::Extent::End } else { openarchistudio_core::family::Extent::Start };
+                let extent = if end { openarchistudio_core::object::Extent::End } else { openarchistudio_core::object::Extent::Start };
                 let held = if form.guid.is_nil() { None } else { drawn.end_held(form.guid, extent) };
                 let e = if end { &form.to } else { &form.from };
                 if held.is_none() && matches!(e, Expr::Number(_)) {
@@ -286,7 +286,7 @@ impl FamilyEditor {
     }
 
     /// Where `target` of form `form` stands in `f` as type `ty` flexes it (`Probe`): none where it can't be built or read.
-    fn probe(&self, f: &Family, ty: &str, form: (Guid, usize), target: Target) -> Option<Probe> {
+    fn probe(&self, f: &ObjectDefinition, ty: &str, form: (Guid, usize), target: Target) -> Option<Probe> {
         let values = f.values(ty, &self.preview_params).ok()?;
         let flexed = f.flexed(&values).ok()?;
         let x = form_of(&flexed, form)?;
@@ -309,7 +309,7 @@ impl FamilyEditor {
 
     /// The first value of `name`, from its own outward over a widening range, that moves `target` from `start`: it and where it
     /// puts it. None where none does.
-    fn moves(&self, f: &Family, ty: &str, form: (Guid, usize), target: Target, name: &str, start: Probe) -> Option<(f64, Probe)> {
+    fn moves(&self, f: &ObjectDefinition, ty: &str, form: (Guid, usize), target: Target, name: &str, start: Probe) -> Option<(f64, Probe)> {
         let v0 = self.value_in(f, ty, name)?;
         let base = v0.abs().max(100.0);
         for k in [0.01, 0.1, 0.5, 1.0, 2.0, 5.0] {
@@ -326,7 +326,7 @@ impl FamilyEditor {
     }
 
     /// Parameter `name`'s number in `f` for type `ty`.
-    fn value_in(&self, f: &Family, ty: &str, name: &str) -> Option<f64> {
+    fn value_in(&self, f: &ObjectDefinition, ty: &str, name: &str) -> Option<f64> {
         match f.values(ty, &self.preview_params).ok()?.get(name)? {
             Val::Number(x) => Some(*x),
             _ => None,
@@ -336,13 +336,13 @@ impl FamilyEditor {
     /// A drag of form `i`'s `target` through `names` begun (the first that moves it), written as it goes when `live`: why
     /// none can be, where none can.
     pub(crate) fn start_param_drag(&mut self, i: usize, target: Target, names: &[String], live: bool) -> Result<(), String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let Some(ty) = self.type_previewed() else {
             return Err(t("Create a variant before changing a dimension by dragging.").to_string());
         };
         let form = (f.forms.get(i).map(|x| x.guid).unwrap_or_default(), i);
         let start = self.probe(&f, &ty, form, target).ok_or_else(|| said_unreachable(names))?;
-        let built = |f: &Family, name: &str| {
+        let built = |f: &ObjectDefinition, name: &str| {
             f.values(name, &BTreeMap::new())
                 .and_then(|values| {
                     f.solve(&values).map_err(|e| e.to_string())?;
@@ -486,7 +486,7 @@ impl FamilyEditor {
         if d.abs() < 1e-9 {
             return Ok(());
         }
-        let refuse = |me: &mut FamilyEditor, why: String| {
+        let refuse = |me: &mut ObjectEditor, why: String| {
             if p.live {
                 me.put_back(p.kept.clone());
             }
@@ -567,7 +567,7 @@ mod tests {
     /// another (`Width` and `Width2`) is told apart.
     #[test]
     fn a_formula_names_its_parameters_whole() {
-        let f: Family = serde_json::from_value(serde_json::json!({
+        let f: ObjectDefinition = serde_json::from_value(serde_json::json!({
             "types": {"T": {}},
             "parameters": [{"name": "a", "value": 1}, {"name": "b", "value": 2}, {"name": "ab", "value": 3},
                 {"name": "Width", "value": 4}, {"name": "Width2", "value": 5}]

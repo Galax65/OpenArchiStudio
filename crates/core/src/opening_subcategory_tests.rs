@@ -58,7 +58,7 @@ fn on_swing(s: &Session, id: Id, key: &str) -> P2 {
         .iter()
         .filter(|(_, sub, _)| *sub == Some(key))
         .filter_map(|(m, ..)| match m {
-            crate::family::Mark::Line(pts) => Some(pts.clone()),
+            crate::object::Mark::Line(pts) => Some(pts.clone()),
             _ => None,
         })
         .max_by_key(|pts| pts.len())
@@ -69,18 +69,18 @@ fn on_swing(s: &Session, id: Id, key: &str) -> P2 {
 /// A 200 mm wall along x and a door of the starter Single Door in its middle.
 fn door(s: &mut Session) -> Id {
     run(s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
-    id_of(run(s, "door", json!({"at": [3000, 0], "family": "Single Door"})))
+    id_of(run(s, "door", json!({"at": [3000, 0], "object": "Single Door"})))
 }
 
 #[test]
 fn the_starter_doors_and_windows_draw_their_swings_and_opening_lines_in_opening() {
     let s = Session::new();
-    for (name, f) in s.model.families.iter().filter(|(_, f)| f.category.hosted()) {
+    for (name, f) in s.model.objects.iter().filter(|(_, f)| f.category.hosted()) {
         for (i, y) in f.symbols.iter().enumerate() {
             assert_eq!(y.subcategory.as_deref(), Some("Opening"), "{name}: symbol {}", i + 1);
         }
     }
-    let swing = &s.model.families["Single Door"].symbols;
+    let swing = &s.model.objects["Single Door"].symbols;
     assert!(swing.iter().any(|y| y.arc.is_some()), "the single door's swing is an arc");
     // The subcategories are rows of Visibility/Graphics under Doors and Windows.
     let subs = |parent: &str| crate::graphics::subcategories(parent).map(|s| (s.key, s.name)).collect::<Vec<_>>();
@@ -129,7 +129,7 @@ fn a_door_of_the_projects_own_type_draws_its_swing_in_opening_too() {
 fn casement(s: &mut Session) -> Id {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Swing Casement", "category": "window", "types": {"A": {}},
         "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1200}],
         "forms": [
@@ -142,7 +142,7 @@ fn casement(s: &mut Session) -> Id {
         ]}),
     );
     run(s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
-    id_of(run(s, "window", json!({"at": [3000, 0], "family": "Swing Casement", "sill": 600})))
+    id_of(run(s, "window", json!({"at": [3000, 0], "object": "Swing Casement", "sill": 600})))
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn windows_opening_turned_off_takes_the_opening_lines_away_and_leaves_the_frame(
 fn the_starter_sliding_windows_sash_lines_go_with_windows_opening() {
     let mut s = Session::new();
     run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]}));
-    let id = id_of(run(&mut s, "window", json!({"at": [3000, 0], "family": "Sliding Window"})));
+    let id = id_of(run(&mut s, "window", json!({"at": [3000, 0], "object": "Sliding Window"})));
     let lines = |s: &Session| {
         let d = render::draw(&s.model, 100000, view());
         d.owners.iter().filter(|o| **o == Some(id)).count()
@@ -271,28 +271,28 @@ fn a_symbol_names_a_subcategory_its_category_has_or_is_refused() {
             "forms": [{"profile": [[-450, -50], [450, -50], [450, 50], [-450, 50]], "to": 2100}],
             "symbols": [{"line": [[0, 0], [0, 500]], "subcategory": sub}]})
     };
-    let e = s.execute("family", &family("Glass", "door")).unwrap_err();
+    let e = s.execute("object", &family("Glass", "door")).unwrap_err();
     assert!(e.contains("Glass") && e.contains("Opening"), "says what it may be: {e}");
-    let e = s.execute("family", &family("Opening", "furniture")).unwrap_err();
+    let e = s.execute("object", &family("Opening", "furniture")).unwrap_err();
     assert!(e.contains("Opening"), "{e}");
     // Named in any case, it is kept as written and drawn in it.
-    run(&mut s, "family", family("opening", "door"));
-    assert_eq!(s.model.families["Odd"].symbols[0].subcategory.as_deref(), Some("opening"));
+    run(&mut s, "object", family("opening", "door"));
+    assert_eq!(s.model.objects["Odd"].symbols[0].subcategory.as_deref(), Some("opening"));
     // None, nothing is written; a file round trip keeps it.
-    let v = serde_json::to_value(&s.model.families["Single Door"].symbols[0]).unwrap();
+    let v = serde_json::to_value(&s.model.objects["Single Door"].symbols[0]).unwrap();
     assert_eq!(v["subcategory"], "Opening");
-    let plain: crate::family::Symbol = serde_json::from_value(json!({"line": [[0, 0], [1, 1]]})).unwrap();
+    let plain: crate::object::Symbol = serde_json::from_value(json!({"line": [[0, 0], [1, 1]]})).unwrap();
     assert!(serde_json::to_value(&plain).unwrap().get("subcategory").is_none());
 }
 
 #[test]
 fn a_symbols_subcategory_is_patched_like_any_of_its_fields() {
     let mut s = Session::new();
-    let guid = s.model.families["Single Door"].symbols[1].guid;
-    run(&mut s, "family", json!({"name": "Single Door", "symbol": {"guid": guid, "subcategory": null}}));
-    assert_eq!(s.model.families["Single Door"].symbols[1].subcategory, None);
-    run(&mut s, "family", json!({"name": "Single Door", "symbol": {"guid": guid, "subcategory": "Opening"}}));
-    assert_eq!(s.model.families["Single Door"].symbols[1].subcategory.as_deref(), Some("Opening"));
+    let guid = s.model.objects["Single Door"].symbols[1].guid;
+    run(&mut s, "object", json!({"name": "Single Door", "symbol": {"guid": guid, "subcategory": null}}));
+    assert_eq!(s.model.objects["Single Door"].symbols[1].subcategory, None);
+    run(&mut s, "object", json!({"name": "Single Door", "symbol": {"guid": guid, "subcategory": "Opening"}}));
+    assert_eq!(s.model.objects["Single Door"].symbols[1].subcategory.as_deref(), Some("Opening"));
 }
 
 #[test]

@@ -14,9 +14,9 @@
 use std::io::Read;
 use std::path::Path;
 
-use crate::family::{Category, Kind, nameable};
 use crate::ids::Guid;
 use crate::model::MAX_TEXT;
+use crate::object::{Category, Kind, nameable};
 
 /// The largest file read or written, bytes.
 pub const MAX_FILE: u64 = 4 << 20;
@@ -126,7 +126,7 @@ pub fn kind_of(datatype: &str, category: &str) -> Option<(Kind, Option<Category>
         "MATERIAL" => Kind::Material,
         "FAMILYTYPE" => {
             let of = CATEGORY_IDS.iter().find(|(id, _)| *id == category.trim()).map(|(_, c)| *c);
-            return Some((Kind::FamilyType, of));
+            return Some((Kind::ObjectVariant, of));
         }
         spec => {
             // `namespace:name-major.minor.patch`: the version left out.
@@ -167,7 +167,7 @@ pub fn datatype(kind: Kind, of: Option<Category>) -> Result<(String, String), St
         Kind::YesNo => "YESNO",
         Kind::Url => "URL",
         Kind::Material => "MATERIAL",
-        Kind::FamilyType => {
+        Kind::ObjectVariant => {
             let of = of.ok_or("a family type parameter needs `of`, the category of the families whose types it picks")?;
             let id = CATEGORY_IDS.iter().find(|(_, c)| *c == of).map(|(id, _)| *id).ok_or_else(|| {
                 let known: Vec<String> = CATEGORY_IDS

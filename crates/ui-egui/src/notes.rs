@@ -70,7 +70,7 @@ impl NoteEdit {
     }
 
     /// Text `text` to write over, its whole selected, as Revit opens a note: no note of a project's, but what a family's text
-    /// is written with on the Family Editor's canvas (`editor/writing.rs`).
+    /// is written with on the Object Editor's canvas (`editor/writing.rs`).
     pub(crate) fn plain(text: &str) -> NoteEdit {
         let note = Note {
             view: openarchistudio_core::ids::Guid::default(),
@@ -552,7 +552,7 @@ impl TextTypeDialog {
 
     /// The family document it edits the text types of, if it does.
     #[cfg(test)]
-    pub(crate) fn family_doc(&self) -> Option<crate::editor::tabs::DocId> {
+    pub(crate) fn object_doc(&self) -> Option<crate::editor::tabs::DocId> {
         self.family.as_ref().map(|(doc, _)| *doc)
     }
 
@@ -579,7 +579,7 @@ impl BimApp {
         // A family document's own text types; it closes with the document.
         let family = d.family.clone();
         let names: Vec<String> = match &family {
-            Some((doc, _)) => match self.family_of(*doc) {
+            Some((doc, _)) => match self.object_of(*doc) {
                 Some(ed) => ed.text_types.keys().cloned().collect(),
                 None => return,
             },
@@ -661,10 +661,10 @@ impl BimApp {
         });
         if let Some((doc, symbols)) = family {
             if !(cancel || r.should_close()) {
-                self.family_text_type(&mut d, doc, &symbols, asked, ok, apply);
+                self.object_text_type(&mut d, doc, &symbols, asked, ok, apply);
             }
             let open = !(cancel || r.should_close() || (ok && d.error.is_none()));
-            if let Some(ed) = self.family_of_mut(doc) {
+            if let Some(ed) = self.object_of_mut(doc) {
                 ed.text_type_open = open;
             }
             if open {
@@ -729,7 +729,7 @@ impl BimApp {
     /// What Text Type Properties asked of family document `doc`'s own text types: shown, duplicated or renamed (`asked`),
     /// applied (`apply`), or applied and its `symbols` put on the type shown (`ok`). A change is the draft's, made a step
     /// of its history when the document's next frame sees it.
-    fn family_text_type(
+    fn object_text_type(
         &mut self,
         d: &mut TextTypeDialog,
         doc: crate::editor::tabs::DocId,
@@ -738,8 +738,8 @@ impl BimApp {
         ok: bool,
         apply: bool,
     ) {
-        let Some(ed) = self.family_of_mut(doc) else { return };
-        let free = |ed: &crate::editor::FamilyEditor, name: &str| -> Result<String, String> {
+        let Some(ed) = self.object_of_mut(doc) else { return };
+        let free = |ed: &crate::editor::ObjectEditor, name: &str| -> Result<String, String> {
             let name = name.trim();
             if name.is_empty() || name.chars().count() > openarchistudio_core::model::MAX_TEXT {
                 return Err(t("A text type needs a name").to_string());

@@ -369,5 +369,5 @@ shared registry.
 - **Seams that remain** (`Editor::Seam`, which says "is not in this window yet"): Visibility/Graphics (egui's dialog is large; the `graphics` command has `hide`, `show`, `categories` and `filters` for it) and Background
   Grids (`graphics` takes `background_grid` with `visible`, `spacing`, `divisions` and `rotation`; egui also draws the grid on the canvas).
 - **Not built this round:** the family document's adaptive-point rows (Constraints, Adaptive Component, Graphics and Associate): a point is a node of the family's `Definition`, so they need a `Panel::of` over
-  `doc.adaptive.modeller.selection`, an edit through `FamilyDoc::set_adaptive` and the "=" dialog over a node's fields, a slice of its own; and the palette's opening picker for windows, the sketch rows, stair and
+  `doc.adaptive.modeller.selection`, an edit through `ObjectDoc::set_adaptive` and the "=" dialog over a node's fields, a slice of its own; and the palette's opening picker for windows, the sketch rows, stair and
   ramp flights, the curtain part panel, a board's Electrical group, a sheet's Title Block, a view's Phasing, Underlay and Camera rows.

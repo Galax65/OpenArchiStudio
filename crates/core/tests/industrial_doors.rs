@@ -128,12 +128,12 @@ mod tests {
             let before = (*s.model).clone();
             assert!(s.execute("type", &json!({"category":"window", "name":"Plain", "operation":operation})).is_err());
             assert_eq!(*s.model, before);
-            let error = s.execute("family", &json!({"name":"Fixed Window", "operation":operation})).unwrap_err();
+            let error = s.execute("object", &json!({"name":"Fixed Window", "operation":operation})).unwrap_err();
             assert!(error.contains(operation), "{error}");
             assert_eq!(*s.model, before);
             // A door's type and family may.
             s.execute("type", &json!({"category":"door", "name":"Gate", "width":3000, "height":3200, "operation":operation})).unwrap();
-            s.execute("family", &json!({"name":"Single Door", "operation":operation})).unwrap();
+            s.execute("object", &json!({"name":"Single Door", "operation":operation})).unwrap();
         }
     }
 
@@ -153,15 +153,15 @@ mod tests {
     }
 
     #[test]
-    fn family_operations_keep_authored_geometry_and_import_from_ifc_type_fallback() {
+    fn object_operations_keep_authored_geometry_and_import_from_ifc_type_fallback() {
         for (operation, ifc) in [("sectional", ".USERDEFINED."), ("roller", ".ROLLINGUP.")] {
             let mut s = Session::new();
-            let original = s.model.families["Single Door"].clone();
-            s.execute("family", &json!({"name":"Single Door","operation":operation})).unwrap();
-            let family = &s.model.families["Single Door"];
+            let original = s.model.objects["Single Door"].clone();
+            s.execute("object", &json!({"name":"Single Door","operation":operation})).unwrap();
+            let family = &s.model.objects["Single Door"];
             assert_eq!(family.forms, original.forms);
             assert_eq!(family.symbols, original.symbols);
-            s.script("wall {\"points\":[[0,0],[8000,0]]}\ndoor {\"at\":[2000,0],\"family\":\"Single Door\"}").unwrap();
+            s.script("wall {\"points\":[[0,0],[8000,0]]}\ndoor {\"at\":[2000,0],\"object\":\"Single Door\"}").unwrap();
             let step = openarchistudio_core::ifc::export(&s.model);
             let user = if operation == "sectional" { "'SECTIONAL'" } else { "$" };
             let typed = step.replacen(&format!("{ifc},{user})"), "$,$)", 1);
@@ -239,7 +239,7 @@ mod tests {
             let before = s.model.opening_pieces(&s.model.elements[&door]);
             let after = back.model.opening_pieces(imported);
             for k in 0..3 {
-                let extent = |pieces: &[openarchistudio_core::family::Piece]| {
+                let extent = |pieces: &[openarchistudio_core::object::Piece]| {
                     pieces
                         .iter()
                         .flat_map(|p| p.tris.iter().flatten())

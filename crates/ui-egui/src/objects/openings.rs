@@ -4,7 +4,7 @@ use super::*;
 use egui::FontId;
 use openarchistudio_core::model::Operation;
 
-pub(super) fn group(f: &Family) -> &'static str {
+pub(super) fn group(f: &ObjectDefinition) -> &'static str {
     match (f.category, f.operation.as_ref()) {
         (Category::Door, Some(Operation::Swing)) => msg!("Single-leaf doors"),
         (Category::Door, Some(Operation::DoubleSwing)) => msg!("Double-leaf doors"),
@@ -34,35 +34,35 @@ pub(crate) fn folder_row(ui: &mut Ui, label: &str, active: bool, width: f32) -> 
     response.on_hover_text(label).clicked()
 }
 
-fn key<'a>(m: &Model, f: &'a Family, name: &str) -> Option<&'a str> {
+fn key<'a>(m: &Model, f: &'a ObjectDefinition, name: &str) -> Option<&'a str> {
     f.parameters
         .iter()
         .find(|p| !p.instance && !p.reporting && p.formula.is_none() && (p.name == name || p.name == m.language.word(name)))
         .map(|p| p.name.as_str())
 }
-fn value<'a>(m: &Model, f: &'a Family, d: &'a Dialog, name: &str) -> Option<&'a Value> {
+fn value<'a>(m: &Model, f: &'a ObjectDefinition, d: &'a Dialog, name: &str) -> Option<&'a Value> {
     let key = key(m, f, name)?;
-    d.edits.get(key).or_else(|| f.types.get(&d.ty)?.get(key)).or_else(|| f.parameters.iter().find(|p| p.name == key).map(|p| &p.value))
+    d.edits.get(key).or_else(|| f.types.get(&d.variant)?.get(key)).or_else(|| f.parameters.iter().find(|p| p.name == key).map(|p| &p.value))
 }
-fn number(m: &Model, f: &Family, d: &Dialog, name: &str) -> f64 {
+fn number(m: &Model, f: &ObjectDefinition, d: &Dialog, name: &str) -> f64 {
     value(m, f, d, name).and_then(Value::as_f64).unwrap_or_default()
 }
-fn flag(m: &Model, f: &Family, d: &Dialog, name: &str) -> bool {
+fn flag(m: &Model, f: &ObjectDefinition, d: &Dialog, name: &str) -> bool {
     value(m, f, d, name).and_then(Value::as_bool).unwrap_or(false)
 }
-fn set(m: &Model, f: &Family, d: &mut Dialog, name: &str, v: Value) {
+fn set(m: &Model, f: &ObjectDefinition, d: &mut Dialog, name: &str, v: Value) {
     if let Some(key) = key(m, f, name) {
         d.edits.insert(key.to_string(), v);
         d.error = None;
     }
 }
-pub(super) fn swings(f: &Family) -> bool {
+pub(super) fn swings(f: &ObjectDefinition) -> bool {
     matches!(f.operation, Some(Operation::Swing | Operation::DoubleSwing))
 }
 
 /// Put the hinge marks in the leaf plane, before applying the preview camera and handedness.
-pub(super) fn swing_lines(m: &Model, f: &Family, d: &Dialog) -> Vec<[[f64; 3]; 3]> {
-    if !d.opening_lines || !matches!(d.mode, 1 | 2) || !swings(f) || d.family.is_empty() {
+pub(super) fn swing_lines(m: &Model, f: &ObjectDefinition, d: &Dialog) -> Vec<[[f64; 3]; 3]> {
+    if !d.opening_lines || !matches!(d.mode, 1 | 2) || !swings(f) || d.object.is_empty() {
         return Vec::new();
     }
     let n = |s: &str| number(m, f, d, s);
@@ -101,7 +101,7 @@ pub(super) fn swing_lines(m: &Model, f: &Family, d: &Dialog) -> Vec<[[f64; 3]; 3
         })
         .collect()
 }
-pub(super) fn shape(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
+pub(super) fn shape(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog) {
     if key(m, f, "Sash Count").is_some() {
         let mut count = number(m, f, d, "Sash Count") as usize;
         ui.horizontal(|ui| {
@@ -145,7 +145,7 @@ pub(super) fn shape(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
     }
 }
 
-pub(super) fn diagram(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
+pub(super) fn diagram(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialog) {
     let n = |s: &str| number(m, f, d, s);
     let (w, h) = (n("Width"), n("Height"));
     if !(w > 0. && h > 0.) {

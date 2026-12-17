@@ -20,8 +20,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use openarchistudio_core::family::{Kind, Parameter};
 use openarchistudio_core::model::{Element, Id};
+use openarchistudio_core::object::{Kind, Parameter};
 
 use crate::graphics::{Layouts, Obj, Tree, Value};
 use crate::import::{Facts, Import, clip, origin};
@@ -259,7 +259,7 @@ fn apply(cx: &mut Import, id: Id, material: Option<&str>, system: Option<&str>) 
         return;
     }
     let (Some(m), Element::Component(c)) = (material, e) else { return };
-    let Some(family) = cx.model.families.get_mut(&c.family) else { return };
+    let Some(family) = cx.model.objects.get_mut(&c.family) else { return };
     if !family.forms.iter().any(|f| f.material.is_empty() || f.material == MATERIAL) {
         return;
     }

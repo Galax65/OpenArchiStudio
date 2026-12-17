@@ -6,11 +6,11 @@ fn press(h: &mut Harness<BimApp>, label: &str) {
 }
 
 const FAMILY: &str = r#"
-family {"name":"Precision Block","category":"generic","parameters":[{"name":"Gap","value":3},{"name":"Width","value":55},{"name":"Height","value":500,"instance":true}],"types":{"A":{}},"forms":[{"profile":[[0,0],["Width",0],["Width",500],[0,500]],"to":"Height"}]}
-component {"family":"Precision Block","at":[3000,2000]}
+object {"name":"Precision Block","category":"generic","parameters":[{"name":"Gap","value":3},{"name":"Width","value":55},{"name":"Height","value":500,"instance":true}],"types":{"A":{}},"forms":[{"profile":[[0,0],["Width",0],["Width",500],[0,500]],"to":"Height"}]}
+component {"object":"Precision Block","at":[3000,2000]}
 "#;
 
-fn family_dialog(units: &str) -> Harness<'static, BimApp> {
+fn object_dialog(units: &str) -> Harness<'static, BimApp> {
     let mut h = app(&format!("{FAMILY}\nunits {{\"length\":\"{units}\"}}"));
     let id = ids(&h, "component")[0];
     h.state_mut().selection = vec![id];
@@ -19,9 +19,9 @@ fn family_dialog(units: &str) -> Harness<'static, BimApp> {
     h
 }
 
-fn family_value(h: &Harness<BimApp>, name: &str) -> f64 {
-    match h.state().session.model.families["Precision Block"].values("A", &Default::default()).unwrap()[name] {
-        openarchistudio_core::family::Val::Number(x) => x,
+fn object_value(h: &Harness<BimApp>, name: &str) -> f64 {
+    match h.state().session.model.objects["Precision Block"].values("A", &Default::default()).unwrap()[name] {
+        openarchistudio_core::object::Val::Number(x) => x,
         _ => panic!("expected a numeric parameter"),
     }
 }
@@ -29,10 +29,10 @@ fn family_value(h: &Harness<BimApp>, name: &str) -> f64 {
 #[test]
 fn precision_family_noop_apply_keeps_stored_lengths() {
     for units in ["m", "mm", "ft", "ft-in", "in"] {
-        let mut h = family_dialog(units);
+        let mut h = object_dialog(units);
         press(&mut h, "Apply");
-        assert_eq!(family_value(&h, "Gap"), 3.0, "{units}: untouched Gap");
-        assert_eq!(family_value(&h, "Width"), 55.0, "{units}: untouched Width");
+        assert_eq!(object_value(&h, "Gap"), 3.0, "{units}: untouched Gap");
+        assert_eq!(object_value(&h, "Width"), 55.0, "{units}: untouched Width");
     }
 }
 
@@ -54,22 +54,22 @@ fn precision_fractional_lengths_survive_unit_changes_noop_history_and_reopen() {
         press(&mut h, "Apply");
         press(&mut h, "Apply");
         press(&mut h, "OK");
-        assert_eq!(family_value(&h, "Gap"), original);
-        assert_eq!(family_value(&h, "Width"), 28.575);
+        assert_eq!(object_value(&h, "Gap"), original);
+        assert_eq!(object_value(&h, "Width"), 28.575);
         h.state_mut().session.execute("undo", &json!({})).unwrap();
-        assert_eq!(family_value(&h, "Width"), 55.0, "one Undo in {unit}");
+        assert_eq!(object_value(&h, "Width"), 55.0, "one Undo in {unit}");
         h.state_mut().session.execute("redo", &json!({})).unwrap();
-        assert_eq!(family_value(&h, "Width"), 28.575);
+        assert_eq!(object_value(&h, "Width"), 28.575);
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("fractional.arch");
         h.state_mut().session.execute("save", &json!({"path":path})).unwrap();
         let mut reopened = Session::new();
         reopened.execute("open", &json!({"path":path})).unwrap();
-        let values = reopened.model.families["Precision Block"].values("A", &Default::default()).unwrap();
-        assert_eq!(values["Gap"], openarchistudio_core::family::Val::Number(original));
-        assert_eq!(values["Width"], openarchistudio_core::family::Val::Number(28.575));
+        let values = reopened.model.objects["Precision Block"].values("A", &Default::default()).unwrap();
+        assert_eq!(values["Gap"], openarchistudio_core::object::Val::Number(original));
+        assert_eq!(values["Width"], openarchistudio_core::object::Val::Number(28.575));
         h.state_mut().session.execute("undo", &json!({})).unwrap();
-        assert_eq!(family_value(&h, "Width"), 55.0);
+        assert_eq!(object_value(&h, "Width"), 55.0);
     }
 }
 
@@ -101,12 +101,12 @@ fn precision_instance_units_and_angle_keep_upstream_display_and_parsing() {
 
 #[test]
 fn precision_family_typed_value_survives_repeat_apply() {
-    let mut h = family_dialog("m");
+    let mut h = object_dialog("m");
     type_into(&mut h, "Gap", "0.003");
     press(&mut h, "Apply");
-    assert_eq!(family_value(&h, "Gap"), 3.0, "first Apply");
+    assert_eq!(object_value(&h, "Gap"), 3.0, "first Apply");
     press(&mut h, "Apply");
-    assert_eq!(family_value(&h, "Gap"), 3.0, "second Apply");
+    assert_eq!(object_value(&h, "Gap"), 3.0, "second Apply");
 }
 
 #[test]
@@ -149,28 +149,28 @@ fn precision_screenshots() {
 
 #[test]
 fn precision_family_other_field_cancel_history_and_reopen() {
-    let mut h = family_dialog("m");
+    let mut h = object_dialog("m");
     type_into(&mut h, "Width", "0.125");
     press(&mut h, "Cancel");
-    assert_eq!(family_value(&h, "Width"), 55.0);
+    assert_eq!(object_value(&h, "Width"), 55.0);
     press(&mut h, "Edit Type");
     type_into(&mut h, "Width", "125 mm");
     press(&mut h, "Apply");
-    assert_eq!(family_value(&h, "Gap"), 3.0);
-    assert_eq!(family_value(&h, "Width"), 125.0);
+    assert_eq!(object_value(&h, "Gap"), 3.0);
+    assert_eq!(object_value(&h, "Width"), 125.0);
     press(&mut h, "OK");
     h.state_mut().run("undo", json!({}));
-    assert_eq!(family_value(&h, "Gap"), 3.0);
-    assert_eq!(family_value(&h, "Width"), 55.0, "one Undo reverses the edit despite repeated Apply/OK");
+    assert_eq!(object_value(&h, "Gap"), 3.0);
+    assert_eq!(object_value(&h, "Width"), 55.0, "one Undo reverses the edit despite repeated Apply/OK");
     h.state_mut().run("redo", json!({}));
-    assert_eq!(family_value(&h, "Width"), 125.0);
+    assert_eq!(object_value(&h, "Width"), 125.0);
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("precision.arch");
     h.state_mut().session.execute("save", &json!({"path":path})).unwrap();
     let mut reopened = Session::new();
     reopened.execute("open", &json!({"path":path})).unwrap();
-    assert_eq!(reopened.model.families["Precision Block"].types["A"]["Gap"], json!(3.0));
-    assert_eq!(reopened.model.families["Precision Block"].types["A"]["Width"], json!(125.0));
+    assert_eq!(reopened.model.objects["Precision Block"].types["A"]["Gap"], json!(3.0));
+    assert_eq!(reopened.model.objects["Precision Block"].types["A"]["Width"], json!(125.0));
 }
 
 #[test]
@@ -181,17 +181,17 @@ fn precision_untouched_family_value_keeps_submicron_source_precision() {
     press(&mut h, "Edit Type");
     type_into(&mut h, "Width", "60 mm");
     press(&mut h, "Apply");
-    assert_eq!(family_value(&h, "Gap"), 3.000123456789);
+    assert_eq!(object_value(&h, "Gap"), 3.000123456789);
     press(&mut h, "Duplicate…");
     type_into(&mut h, "New type", "B");
     press(&mut h, "Create");
     press(&mut h, "OK");
-    assert_eq!(h.state().session.model.families["Precision Block"].types["B"]["Gap"], json!(3.000123456789));
+    assert_eq!(h.state().session.model.objects["Precision Block"].types["B"]["Gap"], json!(3.000123456789));
 }
 
 #[test]
 fn precision_instance_fields_are_change_only_controls() {
-    let mut h = family_dialog("m");
+    let mut h = object_dialog("m");
     press(&mut h, "Cancel");
     let id = ids(&h, "component")[0];
     type_into(&mut h, "Height", "0.055");
@@ -276,26 +276,26 @@ fn precision_typed_lengths_are_exact_in_metric_and_imperial_projects() {
         ("in", "1/8\"", 3.175),
         ("ft-in", "0'-0 1/8\"", 3.175),
     ] {
-        let mut h = family_dialog(unit);
+        let mut h = object_dialog(unit);
         type_into(&mut h, "Gap", typed);
         press(&mut h, "Apply");
         press(&mut h, "Apply");
-        assert_eq!(family_value(&h, "Gap"), expected, "{unit}: {typed}");
-        assert_eq!(family_value(&h, "Width"), 55.0, "untouched in {unit}");
+        assert_eq!(object_value(&h, "Gap"), expected, "{unit}: {typed}");
+        assert_eq!(object_value(&h, "Width"), 55.0, "untouched in {unit}");
     }
 }
 
 #[test]
 fn precision_invalid_type_input_does_not_commit_other_fields() {
-    let mut h = family_dialog("m");
+    let mut h = object_dialog("m");
     let before = Arc::clone(&h.state().session.model);
     type_into(&mut h, "Gap", "not a length");
     type_into(&mut h, "Width", "125 mm");
     press(&mut h, "Apply");
-    assert!(h.state().family_dialog.is_some());
+    assert!(h.state().object_dialog.is_some());
     assert!(Arc::ptr_eq(&before, &h.state().session.model));
     press(&mut h, "Cancel");
-    assert_eq!(family_value(&h, "Width"), 55.0);
+    assert_eq!(object_value(&h, "Width"), 55.0);
 }
 
 #[test]
@@ -357,8 +357,8 @@ fn precision_project_decimals_keep_their_display_and_untouched_values() {
         type_into(&mut h, "Gap", "4 mm");
         press(&mut h, "Apply");
         press(&mut h, "Apply");
-        assert_eq!(family_value(&h, "Gap"), 4.0);
-        assert_eq!(family_value(&h, "Width"), 55.0);
+        assert_eq!(object_value(&h, "Gap"), 4.0);
+        assert_eq!(object_value(&h, "Width"), 55.0);
         assert_eq!(h.state().session.model.decimals, expected_precision);
     }
 }

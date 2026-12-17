@@ -1,5 +1,5 @@
 //! FE-20: the selection commands of a family document that isn't adaptive, over the one
-//! selection set (FE-1, `select_box.rs`). The core says what each finds (`family::select`); this is their dialogs and
+//! selection set (FE-1, `select_box.rs`). The core says what each finds (`object::select`); this is their dialogs and
 //! buttons, which look as the project's do.
 //!
 //! - **Filter** (the Select panel's button while several are selected, and the status bar's funnel): the kinds the
@@ -29,8 +29,8 @@ use super::*;
 use crate::icons::Icon;
 use crate::ribbon;
 use egui::{Button, Label};
-use openarchistudio_core::family::select;
 use openarchistudio_core::ids::{Guid, Id};
+use openarchistudio_core::object::select;
 
 /// What the selection's commands keep of a family document: their dialogs while they are open, and how a click picks.
 #[derive(Default)]
@@ -76,11 +76,11 @@ fn guid_text(guid: Guid) -> String {
     if guid.is_nil() { "\u{2014}".to_string() } else { guid.to_string() }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The draft's parts as a family: what Filter, Select by ID and IDs of Selection read. A form or a symbol mistyped is as
     /// it was before it was typed in, so the selection's commands work while a row of Properties doesn't read yet.
-    fn parts(&self) -> Family {
-        Family {
+    fn parts(&self) -> ObjectDefinition {
+        ObjectDefinition {
             forms: self.forms.iter().map(|f| f.form().unwrap_or_else(|_| f.original.clone())).collect(),
             symbols: self
                 .symbols
@@ -93,7 +93,7 @@ impl FamilyEditor {
             dimensions: self.dimensions.clone(),
             nested: self.nested.clone(),
             nested_instances: self.nested_instances.clone(),
-            ..Family::default()
+            ..ObjectDefinition::default()
         }
     }
 
@@ -329,7 +329,7 @@ impl FamilyEditor {
 
 /// The Select panel's Filter while several are selected, on Modify | Multi-Select; with one selected
 /// the status bar's funnel opens it.
-pub(super) fn filter_button(ui: &mut Ui, ed: &mut FamilyEditor) {
+pub(super) fn filter_button(ui: &mut Ui, ed: &mut ObjectEditor) {
     if !ed.can_filter() || ed.selection.len() < 2 {
         return;
     }
@@ -340,7 +340,7 @@ pub(super) fn filter_button(ui: &mut Ui, ed: &mut FamilyEditor) {
 }
 
 /// Manage > Inquiry, as the project's: Select by ID, and IDs of Selection while something is selected.
-pub(super) fn inquiry_panel(ui: &mut Ui, ed: &mut FamilyEditor) {
+pub(super) fn inquiry_panel(ui: &mut Ui, ed: &mut ObjectEditor) {
     if ed.adaptive.is_some() {
         return;
     }

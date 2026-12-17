@@ -1,6 +1,6 @@
 //! Revit's "Object Already Exists": a family loaded into the project (Load into Project, Load into Project and Close, or Load
 //! Family from a file) under a name the project already has, defined otherwise, asks what to do instead of merging silently.
-//! The answer is only the `family` command's `overwrite` (`version`, `version_and_values`; Cancel keeps the project's, as `no`
+//! The answer is only the `object` command's `overwrite` (`version`, `version_and_values`; Cancel keeps the project's, as `no`
 //! does), so what an agent or a script passes and what the dialog picks are the same command. A family the project hasn't,
 //! or one that would load unchanged, asks nothing.
 //!
@@ -21,11 +21,11 @@ pub(crate) enum Question {
     /// A shared family nested in the one loaded is in the project already: keep the project's, or take the family's.
     SharedNested(String),
     /// Dimensions of the family loaded measure to references it no longer has (T14): delete them, or don't load it. What the
-    /// `family` command said of them.
+    /// `object` command said of them.
     InvalidDimensions(String),
 }
 
-/// How a family already in the project is overwritten, as the `family` command's `overwrite` names it.
+/// How a family already in the project is overwritten, as the `object` command's `overwrite` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Overwrite {
     /// The definition replaced, the project's parameter values kept where they still fit.
@@ -49,7 +49,7 @@ pub(crate) enum Shared {
     /// The project's own, as it is.
     Project,
     /// The one inside the family loaded, overwriting the project's.
-    Family,
+    Object,
 }
 
 /// What is done once the family is loaded. A load from a family document names it (`doc`): the questions may be answered
@@ -81,14 +81,14 @@ impl After {
 pub(crate) struct Loading {
     /// The family's name in the project.
     pub(crate) name: String,
-    /// The `family` command it runs, `overwrite` added when the project's family is asked about; none when the family would
+    /// The `object` command it runs, `overwrite` added when the project's family is asked about; none when the family would
     /// load unchanged and only nested families were asked about.
     command: Option<Value>,
     questions: VecDeque<Question>,
     decided: Decided,
     after: After,
     /// The family loaded into a family (`After::Nest`, `After::IntoHost`), in place of a command.
-    nest: Option<Family>,
+    nest: Option<ObjectDefinition>,
 }
 
 /// What a load decided: the project's family overwritten how (none: not asked), and each shared nested family's version.
@@ -102,9 +102,9 @@ pub(crate) struct Decided {
 
 impl Decided {
     /// The answers about shared nested families, as the core takes them.
-    fn answers(&self) -> BTreeMap<String, openarchistudio_core::family::Keep> {
-        use openarchistudio_core::family::Keep;
-        self.shared.iter().map(|(n, s)| (n.clone(), if *s == Shared::Project { Keep::Project } else { Keep::Family })).collect()
+    fn answers(&self) -> BTreeMap<String, openarchistudio_core::object::Keep> {
+        use openarchistudio_core::object::Keep;
+        self.shared.iter().map(|(n, s)| (n.clone(), if *s == Shared::Project { Keep::Project } else { Keep::Object })).collect()
     }
 }
 
@@ -113,7 +113,7 @@ impl BimApp {
     /// `legacy` is the command a load runs when the project hasn't the family or the family document was renamed. Whether
     /// the project's would stay as it is (`same`, else the core's dry run says so) decides whether it is asked about.
     fn plan_family_load(&mut self, name: &str, source: Value, legacy: Value, same: bool, after: After) -> Loading {
-        let exists = self.session.model.families.contains_key(name);
+        let exists = self.session.model.objects.contains_key(name);
         let same = exists && (same || self.loads_unchanged(&source));
         let mut questions = VecDeque::new();
         if exists && !same {
@@ -153,7 +153,7 @@ impl BimApp {
         if exists && probe.get("overwrite").is_none() && (probe.get("path").is_some() || probe.get("definition").is_some()) {
             probe["overwrite"] = json!("version");
         }
-        match self.exec("family", &probe) {
+        match self.exec("object", &probe) {
             Ok(r) => r["shared_conflicts"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect(),
             Err(_) => Vec::new(),
         }
@@ -162,10 +162,10 @@ impl BimApp {
     /// Family `family`, named `name`, loaded into a family: document `doc` (`After::Nest`) or, from a nested family's
     /// document, the one under it (`After::IntoHost`); asking first when that family nests one of the name defined otherwise,
     /// or a shared family `family` nests otherwise.
-    pub(super) fn nest_family(&mut self, name: String, family: Family, after: After) {
+    pub(super) fn nest_family(&mut self, name: String, family: ObjectDefinition, after: After) {
         let target = match after {
-            After::IntoHost { doc, .. } => self.doc(doc).and_then(|d| d.host).and_then(|h| self.family_of(h)),
-            After::Nest { doc } => self.family_of(doc),
+            After::IntoHost { doc, .. } => self.doc(doc).and_then(|d| d.host).and_then(|h| self.object_of(h)),
+            After::Nest { doc } => self.object_of(doc),
             _ => None,
         };
         let Some(target) = target else {
@@ -189,26 +189,26 @@ impl BimApp {
             self.end_family_load(loading);
         } else {
             loading.decided.overwrite = None;
-            self.family_loading = Some(loading);
+            self.object_loading = Some(loading);
         }
     }
 
     /// A load into a family answered: the family loaded into document `doc`, whose draft `ed` is (taken out), or with
     /// `into_host` into the one under it, as answered. Whether it went in; a refusal is said in the document it came from.
-    fn finish_nest(&mut self, doc: DocId, ed: &mut FamilyEditor, loading: &mut Loading, into_host: bool) -> bool {
+    fn finish_nest(&mut self, doc: DocId, ed: &mut ObjectEditor, loading: &mut Loading, into_host: bool) -> bool {
         let Some(family) = loading.nest.take() else { return false };
         let overwrite = loading.decided.overwrite.map(|o| o == Overwrite::Version);
         let answers = loading.decided.answers();
         let name = loading.name.clone();
         let done = if into_host {
-            match self.doc(doc).and_then(|d| d.host).and_then(|h| self.family_of_mut(h)) {
+            match self.doc(doc).and_then(|d| d.host).and_then(|h| self.object_of_mut(h)) {
                 Some(host) => host.nest(&name, family, overwrite, &answers),
                 None => Err(t("The parent object is closed.").to_string()),
             }
         } else {
             ed.nest(&name, family, overwrite, &answers)
         };
-        self.family_decided = Some(std::mem::take(&mut loading.decided));
+        self.object_decided = Some(std::mem::take(&mut loading.decided));
         match done {
             Ok(_) => {
                 ed.document.refused = None;
@@ -225,7 +225,7 @@ impl BimApp {
         }
     }
 
-    /// What the `family` command says of `command`'s dimensions measuring to references the family hasn't, if it says so: its
+    /// What the `object` command says of `command`'s dimensions measuring to references the family hasn't, if it says so: its
     /// dry run, as a reload (`overwrite`) where the project has the family.
     fn invalid_dimensions(&mut self, command: &Value, exists: bool) -> Option<String> {
         let mut probe = command.clone();
@@ -233,8 +233,8 @@ impl BimApp {
         if exists && probe.get("overwrite").is_none() && (probe.get("path").is_some() || probe.get("definition").is_some()) {
             probe["overwrite"] = json!("version");
         }
-        match self.exec("family", &probe) {
-            Err(e) if e.contains(openarchistudio_core::family::constraints::INVALID_DIMENSIONS) => Some(e),
+        match self.exec("object", &probe) {
+            Err(e) if e.contains(openarchistudio_core::object::constraints::INVALID_DIMENSIONS) => Some(e),
             _ => None,
         }
     }
@@ -244,23 +244,23 @@ impl BimApp {
         let mut probe = source.clone();
         probe["overwrite"] = json!("version");
         probe["dry_run"] = json!(true);
-        self.exec("family", &probe).is_ok_and(|r| r["overwritten"] == json!(false))
+        self.exec("object", &probe).is_ok_and(|r| r["overwritten"] == json!(false))
     }
 
     /// Loads the family document's draft into the project, asking first when the project has it otherwise; `after` says
     /// what follows, and which document it finishes in.
-    pub(super) fn load_draft(&mut self, ed: &mut FamilyEditor, after: After) {
+    pub(super) fn load_draft(&mut self, ed: &mut ObjectEditor, after: After) {
         let base = Arc::clone(&self.session.model);
         // The project may have changed under the open document (an agent, Purge, a project undo): a family it no longer has
         // loads as new, and an instance it was opened from that is gone no longer replays.
-        if ed.original.as_ref().is_some_and(|was| !base.families.contains_key(was)) {
+        if ed.original.as_ref().is_some_and(|was| !base.objects.contains_key(was)) {
             ed.original = None;
         }
         if ed.source.is_some_and(|id| !base.elements.contains_key(id)) {
             (ed.source, ed.replay) = (None, None);
         }
         let prepared = ed.command(&base).and_then(|legacy| {
-            let family = ed.family()?;
+            let family = ed.object_definition()?;
             let definition = serde_json::to_value(&family).map_err(|e| e.to_string())?;
             Ok((legacy, family, definition))
         });
@@ -275,7 +275,7 @@ impl BimApp {
         // Renamed in the document, it renames the project's family: nothing of that name is overwritten.
         let renamed = ed.original.as_deref().is_some_and(|was| was != name);
         // The family as the document would open it from the project: the same draft, so loading it changes nothing.
-        let same = base.families.get(&name).and_then(|f| FamilyEditor::of(&name, f).family().ok()).is_some_and(|f| f == family);
+        let same = base.objects.get(&name).and_then(|f| ObjectEditor::of(&name, f).object_definition().ok()).is_some_and(|f| f == family);
         let mut loading = if renamed {
             let questions = self.shared_conflicts(&legacy, true).into_iter().map(Question::SharedNested).collect();
             Loading {
@@ -293,7 +293,7 @@ impl BimApp {
         if loading.questions.is_empty() {
             self.finish_family_load(ed, &mut loading);
         } else {
-            self.family_loading = Some(loading);
+            self.object_loading = Some(loading);
         }
     }
 
@@ -303,9 +303,9 @@ impl BimApp {
         let source = json!({"path": path.to_string_lossy()});
         // The name it loads under, as the command works it out; a file that isn't a family says so as the load would.
         // A file whose dimensions measure to nothing loads under its name all the same, once they are deleted: asked below.
-        let named = self.exec("family", &json!({"path": path.to_string_lossy(), "dry_run": true})).or_else(|e| {
-            if e.contains(openarchistudio_core::family::constraints::INVALID_DIMENSIONS) {
-                self.exec("family", &json!({"path": path.to_string_lossy(), "dry_run": true, "invalid_dimensions": "delete"}))
+        let named = self.exec("object", &json!({"path": path.to_string_lossy(), "dry_run": true})).or_else(|e| {
+            if e.contains(openarchistudio_core::object::constraints::INVALID_DIMENSIONS) {
+                self.exec("object", &json!({"path": path.to_string_lossy(), "dry_run": true, "invalid_dimensions": "delete"}))
             } else {
                 Err(e)
             }
@@ -322,17 +322,17 @@ impl BimApp {
         if loading.questions.is_empty() {
             self.finish_component_load(loading);
         } else {
-            self.family_loading = Some(loading);
+            self.object_loading = Some(loading);
         }
     }
 
     /// Runs a load whose questions are answered: its command, then what follows it. A refusal is said in the document.
-    fn finish_family_load(&mut self, ed: &mut FamilyEditor, loading: &mut Loading) {
+    fn finish_family_load(&mut self, ed: &mut ObjectEditor, loading: &mut Loading) {
         let made = match loading.command.take() {
             None => true,
-            Some(p) => self.run("family", p).is_some(),
+            Some(p) => self.run("object", p).is_some(),
         };
-        self.family_decided = Some(std::mem::take(&mut loading.decided));
+        self.object_decided = Some(std::mem::take(&mut loading.decided));
         let After::Document { close, place, apply_placement, .. } = loading.after else {
             return;
         };
@@ -356,7 +356,7 @@ impl BimApp {
             if place && let Some((type_name, _)) = ed.types.get(ed.picked) {
                 self.run(
                     "adaptive_place",
-                    json!({"family":loading.name,"type":type_name,"placements":[{"params":ed.preview_params,"adaptive":d.completed(&d.preview)}]}),
+                    json!({"object":loading.name,"variant":type_name,"placements":[{"values":ed.preview_params,"adaptive":d.completed(&d.preview)}]}),
                 );
             }
         }
@@ -367,12 +367,12 @@ impl BimApp {
     fn finish_component_load(&mut self, mut loading: Loading) {
         let made = match loading.command.take() {
             None => true,
-            Some(p) => self.run("family", p).is_some(),
+            Some(p) => self.run("object", p).is_some(),
         };
-        self.family_decided = Some(std::mem::take(&mut loading.decided));
+        self.object_decided = Some(std::mem::take(&mut loading.decided));
         if made {
             self.reveal_family(&loading.name);
-            if let Some(f) = self.session.model.families.get(&loading.name) {
+            if let Some(f) = self.session.model.objects.get(&loading.name) {
                 let first = f.types.keys().next().cloned().unwrap_or_default();
                 self.component = Some((loading.name, first));
             }
@@ -381,8 +381,8 @@ impl BimApp {
 
     /// The question a waiting load asks, as Revit's dialogs ask it; answered, the next, and once none is left the load.
     /// Cancel, the corner's × or Escape drop the load: the project keeps what it has, and the document stays open.
-    pub(crate) fn family_load_dialog(&mut self, ctx: &Context) {
-        let Some(mut loading) = self.family_loading.take() else { return };
+    pub(crate) fn object_load_dialog(&mut self, ctx: &Context) {
+        let Some(mut loading) = self.object_loading.take() else { return };
         // The document that asked, closed meanwhile: nothing left to load into, nor from.
         if loading.after.doc().is_some_and(|doc| self.doc(doc).is_none()) {
             self.document_closed();
@@ -441,7 +441,7 @@ impl BimApp {
             return;
         }
         let Some(i) = chosen else {
-            self.family_loading = Some(loading);
+            self.object_loading = Some(loading);
             return;
         };
         loading.questions.pop_front();
@@ -454,9 +454,9 @@ impl BimApp {
                 }
             }
             Question::SharedNested(name) => {
-                let keep = if i == 0 { Shared::Project } else { Shared::Family };
+                let keep = if i == 0 { Shared::Project } else { Shared::Object };
                 if let Some(p) = loading.command.as_mut() {
-                    p["shared_nested"][&name] = json!(if keep == Shared::Project { "project" } else { "family" });
+                    p["shared_nested"][&name] = json!(if keep == Shared::Project { "project" } else { "object" });
                 }
                 loading.decided.shared.push((name, keep));
             }
@@ -469,7 +469,7 @@ impl BimApp {
         if loading.questions.is_empty() {
             self.end_family_load(loading);
         } else {
-            self.family_loading = Some(loading);
+            self.object_loading = Some(loading);
         }
     }
 

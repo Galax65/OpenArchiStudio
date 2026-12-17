@@ -1,9 +1,9 @@
 //! The tools' machine, tested as the pure function it is: points in, a step out, and the params the core takes.
 
 use openarchistudio_core::draw::{Options, Shape};
-use openarchistudio_core::family::Category;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::Model;
+use openarchistudio_core::object::Category;
 use serde_json::json;
 
 use super::*;
@@ -205,9 +205,9 @@ fn a_fixture_tool_places_the_first_family_of_its_kind_and_says_so_when_there_is_
     let c = w.ctx();
     let (cmds, _) = run_of(advance(of("component"), &c, &pts(&[(3000.0, 3000.0)])));
     assert_eq!(cmds[0].0, "component");
-    assert!(cmds[0].1["family"].is_string() && cmds[0].1["type"].is_string(), "{:?}", cmds[0].1);
+    assert!(cmds[0].1["object"].is_string() && cmds[0].1["variant"].is_string(), "{:?}", cmds[0].1);
     assert_eq!(cmds[0].1["at"], json!([3000.0, 3000.0]));
-    w.model.families = std::collections::BTreeMap::<String, openarchistudio_core::family::Family>::new().into();
+    w.model.objects = std::collections::BTreeMap::<String, openarchistudio_core::object::ObjectDefinition>::new().into();
     let c = w.ctx();
     let fixtures = [
         "component",
@@ -233,7 +233,7 @@ fn a_fixture_tool_places_the_first_family_of_its_kind_and_says_so_when_there_is_
             other => panic!("{id}: {other:?}"),
         }
     }
-    assert!(family_of(&w.model, &[Category::Plumbing]).is_none());
+    assert!(object_of(&w.model, &[Category::Plumbing]).is_none());
 }
 
 #[test]

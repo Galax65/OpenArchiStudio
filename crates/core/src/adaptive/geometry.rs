@@ -1,7 +1,7 @@
 use super::frame::{EPS, norm, unit};
 use super::{Curve, Frame};
-use crate::family::Piece;
 use crate::geom::{self, P2};
+use crate::object::Piece;
 use crate::view3d::{P3, add, cross, dot, mul, sub};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

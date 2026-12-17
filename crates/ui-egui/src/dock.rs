@@ -1002,13 +1002,13 @@ impl BimApp {
         // No wider than the palette: what is wider is cut, never pushes the card past its side (off the window, docked right).
         let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).min_scrolled_height(0.0).max_width(ui.available_width());
         match p {
-            Palette::Properties if self.family_doc() => {
-                scroll.id_salt("family-properties").show(ui, |ui| Frame::new().inner_margin(8.0).show(ui, |ui| self.family_properties(ui)));
+            Palette::Properties if self.object_doc() => {
+                scroll.id_salt("family-properties").show(ui, |ui| Frame::new().inner_margin(8.0).show(ui, |ui| self.object_properties(ui)));
             }
             Palette::Properties => {
                 scroll.id_salt("properties").show(ui, |ui| Frame::new().inner_margin(8.0).show(ui, |ui| self.properties(ui)));
             }
-            Palette::Browser if self.family_doc() => self.family_browser(ui),
+            Palette::Browser if self.object_doc() => self.object_browser(ui),
             Palette::Browser => self.browser_palette(ui),
             Palette::Tools => self.ac_tools(ui),
             Palette::Assistant => self.assistant_palette(ui),
@@ -1056,7 +1056,7 @@ impl BimApp {
 
     /// The views open in the project: the tabs that aren't family documents, and every window.
     pub(crate) fn project_views(&self) -> usize {
-        self.views.iter().filter(|v| !matches!(v, Sheet::Family(..))).count() + self.floating.len()
+        self.views.iter().filter(|v| !matches!(v, Sheet::Object(..))).count() + self.floating.len()
     }
 
     /// Puts the layout back to the tabbed view where the one before it no longer makes sense: fewer than two project
@@ -1109,7 +1109,7 @@ impl BimApp {
                 }
             }
             Arrange::Tile => {
-                let sheets: Vec<Sheet> = self.views.iter().filter(|s| !matches!(s, Sheet::Family(..))).copied().collect();
+                let sheets: Vec<Sheet> = self.views.iter().filter(|s| !matches!(s, Sheet::Object(..))).copied().collect();
                 let n = sheets.len();
                 if n == 0 {
                     return;
@@ -1244,7 +1244,7 @@ impl BimApp {
     /// The views floating in windows of their own: each its title, Dock and Close, and the view; or, in Split and Tile,
     /// the windows `placements` lays out.
     pub(crate) fn view_windows(&mut self, ctx: &Context) {
-        if self.family_doc() {
+        if self.object_doc() {
             return;
         }
         match self.arrange {

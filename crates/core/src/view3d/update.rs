@@ -431,7 +431,7 @@ fn copy_of(
 ) -> Option<ComponentInstance> {
     match e {
         Element::Component(c) => {
-            let key = ShapeKey::Family(crate::component_geometry::SharedComponents::key(m, c));
+            let key = ShapeKey::Object(crate::component_geometry::SharedComponents::key(m, c));
             let shape = match keys.get(&key) {
                 Some(n) => *n,
                 None => {
@@ -573,8 +573,8 @@ mod tests {
                door {"at": [2000, 0]}
                window {"at": [8000, 3000]}
                floor {}
-               component {"family": "Table", "type": "1600 x 900", "at": [2000, 3000], "angle": 30}
-               component {"family": "Table", "type": "1600 x 900", "at": [5000, 3000]}"#,
+               component {"object": "Table", "variant": "1600 x 900", "at": [2000, 3000], "angle": 30}
+               component {"object": "Table", "variant": "1600 x 900", "at": [5000, 3000]}"#,
         )
         .unwrap();
         let mut scene = Scene::new(&s.model);
@@ -590,7 +590,7 @@ mod tests {
             ("shaft", json!({"boundary": [[3000, 3000], [4000, 3000], [4000, 4000], [3000, 4000]]})),
             ("move", json!({"ids": [table], "by": [1000, 500]})),
             ("copy", json!({"ids": [table], "by": [0, 1500]})),
-            ("component", json!({"family": "Chair", "at": [6000, 1000]})),
+            ("component", json!({"object": "Chair", "at": [6000, 1000]})),
             ("delete", json!({"ids": [of(&s, "door")[0]]})),
             ("wall", json!({"points": [[4000, 0], [4000, 6000]]})),
             ("material", json!({"name": "Timber", "color": [200, 40, 40]})),
@@ -784,7 +784,7 @@ mod tests {
             r#"type {"category": "wall", "name": "Facade", "curtain": {"columns": {"segments": [1500]}, "rows": {"segments": [1000]}}}
                wall {"points": [[0,0],[9000,0]], "type": "Facade"}
                wall {"points": [[0,5000],[6000,9000]], "type": "Facade"}
-               component {"family": "Table", "type": "1600 x 900", "at": [2000, 3000]}"#,
+               component {"object": "Table", "variant": "1600 x 900", "at": [2000, 3000]}"#,
         )
         .unwrap();
         let mut scene = Scene::new(&s.model);

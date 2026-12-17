@@ -95,13 +95,13 @@ fn a_family_document_shown_is_put_aside_so_the_box_is_over_the_project_it_replac
     let mut rt = window();
     rt.update(|s, _| {
         s.use_revit(Some(reader));
-        s.new_family(openarchistudio_core::family::Category::Furniture);
-        assert!(s.families.active.is_some());
+        s.new_family(openarchistudio_core::object::Category::Furniture);
+        assert!(s.objects.active.is_some());
         s.open_path(PathBuf::from("/a/House.rvt"));
     });
     rt.frame(0.0);
-    assert!(rt.state.families.active.is_none() && rt.find("revit-import-text").is_some());
-    assert_eq!(rt.state.families.docs().len(), 1, "the document stays open");
+    assert!(rt.state.objects.active.is_none() && rt.find("revit-import-text").is_some());
+    assert_eq!(rt.state.objects.docs().len(), 1, "the document stays open");
     open.send(()).expect("the reader is waiting");
     until_read(&mut rt);
 }

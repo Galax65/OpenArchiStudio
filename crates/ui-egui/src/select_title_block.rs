@@ -63,7 +63,7 @@ fn visible(m: &Model, d: &SelectTitleBlock, id: Id) -> bool {
     m.project_layers.catalogue.combinations.get(&d.layout_combo).is_none_or(|c| !c.hidden.contains(&layer))
 }
 pub(crate) fn choices(m: &Model) -> Vec<String> {
-    m.families.iter().filter(|(_, f)| f.is_title_block()).flat_map(|(n, f)| f.types.keys().map(move |t| format!("{n}: {t}"))).collect()
+    m.objects.iter().filter(|(_, f)| f.is_title_block()).flat_map(|(n, f)| f.types.keys().map(move |t| format!("{n}: {t}"))).collect()
 }
 fn layout_combo(ui: &mut egui::Ui, m: &Model, view: Id, combo: &mut u32) {
     ComboBox::from_id_salt(("layout-combo", view))
@@ -103,7 +103,7 @@ impl SelectTitleBlock {
     }
     fn sync_block(&mut self, m: &Model) {
         let Some((name, ty)) = self.picked.as_deref().and_then(|n| n.split_once(": ")) else { return };
-        let Some(P2(w, h)) = m.families.get(name).and_then(|f| f.paper(ty)) else { return };
+        let Some(P2(w, h)) = m.objects.get(name).and_then(|f| f.paper(ty)) else { return };
         self.portrait = w < h;
         self.size = PAPER_SIZES
             .iter()
@@ -301,7 +301,7 @@ impl BimApp {
                                             for c in &all {
                                                 if ui.selectable_label(!d.fit && d.picked.as_ref() == Some(c), c).clicked() {
                                                     d.picked = Some(c.clone());
-                                                    d.fit = c.split_once(": ").and_then(|(name, ty)| m.families.get(name)?.paper(ty))
+                                                    d.fit = c.split_once(": ").and_then(|(name, ty)| m.objects.get(name)?.paper(ty))
                                                         != d.paper();
                                                 }
                                             }
@@ -643,7 +643,7 @@ impl SelectTitleBlock {
             self.master = None;
             self.fit = true;
             if let Some((name, _)) = self.picked.as_deref().and_then(|n| n.split_once(": "))
-                && let Some(f) = m.families.get(name)
+                && let Some(f) = m.objects.get(name)
                 && let Some(ty) = f.types.keys().find(|ty| f.paper(ty) == self.paper())
             {
                 self.picked = Some(format!("{name}: {ty}"));

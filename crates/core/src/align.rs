@@ -206,7 +206,7 @@ impl Placement {
         Ok(Self { about, angle, by: n * (reference.0 - about).dot(n) })
     }
 
-    /// The Family Editor's Align of a line that turns: about where it crosses the reference when it reaches it there, else
+    /// The Object Editor's Align of a line that turns: about where it crosses the reference when it reaches it there, else
     /// about its end nearer the crossing, then slid square onto the reference. Already parallel, it only slides.
     pub(crate) fn onto(reference: Line, line: Line) -> Result<Self, String> {
         let mut p = Self::new(reference, line)?;

@@ -18,14 +18,14 @@ wall {"points": [[0, 0], [0, 7000], [10000, 7000], [10000, 0]], "closed": true, 
 wall {"points": [[6000, 0], [6000, 7000]], "type": "Interior - 100mm"}
 wall {"points": [[0, 4000], [6000, 4000]], "type": "Interior - 100mm"}
 wall {"points": [[6000, 3500], [10000, 3500]], "type": "Interior - 100mm"}
-# Doors and windows of the project's families (forms, plan swing, glass), and three of its own plain types.
-door {"at": [2000, 0], "family": "Single Door", "type": "900 x 2100", "flip_facing": true}
+# Doors and windows of library objects (geometry, plan swing, glass), and three of its own plain types.
+object_place {"at": [2000, 0], "object": "Single Door", "variant": "900 x 2100", "flip_facing": true}
 door {"at": [4500, 4000], "type": "Single 800 x 2100"}
-door {"at": [6000, 1750], "family": "Single Door", "type": "800 x 2100", "flip_hand": true}
+object_place {"at": [6000, 1750], "object": "Single Door", "variant": "800 x 2100", "flip_hand": true}
 door {"at": [6000, 5250], "type": "Single 800 x 2100", "flip_facing": true}
-window {"at": [4300, 0], "family": "Casement Window", "type": "1200 x 1500"}
-window {"at": [3000, 7000], "family": "Casement Window", "type": "1200 x 1500"}
-window {"at": [8000, 7000], "family": "Fixed Window", "type": "1200 x 1500"}
+object_place {"at": [4300, 0], "object": "Casement Window", "variant": "1200 x 1500"}
+object_place {"at": [3000, 7000], "object": "Casement Window", "variant": "1200 x 1500"}
+object_place {"at": [8000, 7000], "object": "Fixed Window", "variant": "1200 x 1500"}
 window {"at": [10000, 5250], "type": "Fixed 600 x 900"}
 window {"at": [8000, 0]}
 floor {}
@@ -62,17 +62,17 @@ ceiling {"point": [3000, 5500], "type": "Tile 600 x 600"}
 ceiling {"point": [8000, 5250]}
 ceiling {"point": [8000, 1750]}
 # Furniture from the project's families: a sofa; a dining table, its chairs and a base cabinet; a bed and a wardrobe; a desk and its chair.
-component {"family": "Sofa", "type": "2000 x 900", "at": [3000, 3950]}
-component {"family": "Table", "type": "1200 x 800", "at": [4300, 5900]}
-component {"family": "Chair", "at": [4000, 5225], "angle": 180}
-component {"family": "Chair", "at": [4600, 5225], "angle": 180}
-component {"family": "Chair", "at": [4000, 6575]}
-component {"family": "Chair", "at": [4600, 6575]}
-component {"family": "Base Cabinet", "type": "1800 x 600", "at": [1200, 6850]}
-component {"family": "Bed", "type": "1600 x 2000", "at": [8000, 6850]}
-component {"family": "Wardrobe", "type": "1200 x 600", "at": [6050, 4200], "angle": 90}
-component {"family": "Desk", "type": "1400 x 700", "at": [9850, 1500], "angle": -90}
-component {"family": "Chair", "at": [8875, 1500], "angle": 90}
+object_place {"object": "Sofa", "variant": "2000 x 900", "at": [3000, 3950]}
+object_place {"object": "Table", "variant": "1200 x 800", "at": [4300, 5900]}
+object_place {"object": "Chair", "at": [4000, 5225], "angle": 180}
+object_place {"object": "Chair", "at": [4600, 5225], "angle": 180}
+object_place {"object": "Chair", "at": [4000, 6575]}
+object_place {"object": "Chair", "at": [4600, 6575]}
+object_place {"object": "Base Cabinet", "variant": "1800 x 600", "at": [1200, 6850]}
+object_place {"object": "Bed", "variant": "1600 x 2000", "at": [8000, 6850]}
+object_place {"object": "Wardrobe", "variant": "1200 x 600", "at": [6050, 4200], "angle": 90}
+object_place {"object": "Desk", "variant": "1400 x 700", "at": [9850, 1500], "angle": -90}
+object_place {"object": "Chair", "at": [8875, 1500], "angle": 90}
 "#;
 
 #[cfg(test)]

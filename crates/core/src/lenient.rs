@@ -22,6 +22,16 @@ pub fn unknown<'de, T: de::Deserialize<'de>>(v: &Value) -> Vec<String> {
     found.into_inner()
 }
 
+/// Read the project header and its libraries in one pass. The caller has
+/// already separated the elements and can retry from the original text if
+/// this reader cannot handle a particular representation.
+pub(crate) fn read_known<T: de::DeserializeOwned>(v: Value, left: &mut Vec<String>) -> Result<T, Error> {
+    let found = RefCell::new(Vec::new());
+    let value = T::deserialize(Walk { v, at: String::new(), found: &found })?;
+    left.extend(found.into_inner());
+    Ok(value)
+}
+
 /// The keys of an element's JSON (its `category`, and `guid`, taken out) that its kind doesn't have; none for a category
 /// this OpenArchiStudio doesn't know, which the strict reading refuses.
 pub fn element(category: &str, v: &Value) -> Vec<String> {
@@ -63,6 +73,9 @@ pub fn remove(v: &mut Value, pointer: &str) {
 }
 
 fn step(at: &str, key: &str) -> String {
+    if !key.contains(['~', '/']) {
+        return format!("{at}/{key}");
+    }
     format!("{at}/{}", escaped(key))
 }
 
@@ -80,13 +93,15 @@ struct Walk<'a> {
 
 impl<'a> Walk<'a> {
     fn map(self, o: Map<String, Value>, fields: Option<&'static [&'static str]>) -> Entries<'a> {
-        let mut items = Vec::new();
+        let mut items = Vec::with_capacity(o.len());
         for (k, v) in o {
-            let at = step(&self.at, &k);
-            match fields {
-                Some(f) if !f.contains(&k.as_str()) => self.found.borrow_mut().push(at),
-                _ => items.push((k, Walk { v, at, found: self.found })),
+            if fields.is_some_and(|f| !f.contains(&k.as_str())) {
+                self.found.borrow_mut().push(step(&self.at, &k));
+                continue;
             }
+            // Only containers can have an unknown descendant.
+            let at = if v.is_object() || v.is_array() { step(&self.at, &k) } else { String::new() };
+            items.push((k, Walk { v, at, found: self.found }));
         }
         items.reverse();
         Entries { items, value: None }
@@ -95,7 +110,14 @@ impl<'a> Walk<'a> {
     fn seq(self, a: Vec<Value>) -> Items<'a> {
         let at = self.at;
         let found = self.found;
-        let mut items: Vec<Walk<'a>> = a.into_iter().enumerate().map(|(i, v)| Walk { v, at: format!("{at}/{i}"), found }).collect();
+        let mut items: Vec<Walk<'a>> = a
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let at = if v.is_object() || v.is_array() { format!("{at}/{i}") } else { String::new() };
+                Walk { v, at, found }
+            })
+            .collect();
         items.reverse();
         Items { items }
     }

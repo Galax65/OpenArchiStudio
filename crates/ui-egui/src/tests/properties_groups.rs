@@ -4,8 +4,8 @@ use super::*;
 use egui::accesskit::Role;
 use openarchistudio_core::model::Element;
 
-const PROJECT: &str = r#"family {"name": "Lamp", "category": "generic", "parameters": [{"name": "Lit", "kind": "yesno", "instance": true}, {"name": "Depth", "kind": "length", "value": 300, "instance": true}], "types": {"T": {}}, "forms": [{"profile": [[0, 0], [600, 0], [600, 400], [0, 400]], "to": 800}]}
-component {"family": "Lamp", "type": "T", "at": [5000, 0]}"#;
+const PROJECT: &str = r#"object {"name": "Lamp", "category": "generic", "parameters": [{"name": "Lit", "kind": "yesno", "instance": true}, {"name": "Depth", "kind": "length", "value": 300, "instance": true}], "types": {"T": {}}, "forms": [{"profile": [[0, 0], [600, 0], [600, 400], [0, 400]], "to": 800}]}
+component {"object": "Lamp", "variant": "T", "at": [5000, 0]}"#;
 
 fn selected() -> Harness<'static, BimApp> {
     let mut h = app(PROJECT);

@@ -138,9 +138,9 @@ fn deleting_a_point_deletes_what_depends_on_it_and_closes_up_the_numbers() {
 fn an_instances_adaptive_point_moves_to_where_its_grip_is_dragged_in_one_undo_step() {
     let mut s = Session::new();
     let (d, ..) = drawn();
-    s.execute("family", &json!({"name":"Drawn panel","types":{"A":{}},"adaptive":d})).unwrap();
+    s.execute("object", &json!({"name":"Drawn panel","types":{"A":{}},"adaptive":d})).unwrap();
     let id =
-        s.execute("component", &json!({"family":"Drawn panel","at":[100,200],"angle":30,"offset":500})).unwrap()["id"].as_u64().unwrap();
+        s.execute("component", &json!({"object":"Drawn panel","at":[100,200],"angle":30,"offset":500})).unwrap()["id"].as_u64().unwrap();
     let points = |s: &Session| {
         let Some(Element::Component(c)) = s.model.elements.get(id) else { panic!() };
         s.model.adaptive_points(c)
@@ -165,14 +165,14 @@ fn an_instances_adaptive_point_moves_to_where_its_grip_is_dragged_in_one_undo_st
 }
 
 #[test]
-fn family_with_only_adaptive_changes_the_family_in_one_undo_step() {
+fn object_with_only_adaptive_changes_the_family_in_one_undo_step() {
     let mut s = Session::new();
     let (d, ..) = drawn();
-    s.execute("family", &json!({"name":"Drawn panel","types":{"A":{}},"adaptive":d})).unwrap();
-    let adaptive = |s: &Session| s.model.families["Drawn panel"].adaptive.clone();
+    s.execute("object", &json!({"name":"Drawn panel","types":{"A":{}},"adaptive":d})).unwrap();
+    let adaptive = |s: &Session| s.model.objects["Drawn panel"].adaptive.clone();
     let (before, steps) = (adaptive(&s), s.undo_len());
-    // The Family Editor sends no other key: with `adaptive` missing from the keys that make a change this was read as a read.
-    s.execute("family", &json!({"name":"Drawn panel","adaptive":{"nodes":[]}})).unwrap();
+    // The Object Editor sends no other key: with `adaptive` missing from the keys that make a change this was read as a read.
+    s.execute("object", &json!({"name":"Drawn panel","adaptive":{"nodes":[]}})).unwrap();
     assert_eq!(adaptive(&s), Some(Definition::default()));
     assert_eq!(s.undo_len(), steps + 1);
     s.execute("undo", &json!({})).unwrap();

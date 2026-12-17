@@ -1,12 +1,12 @@
-//! A family's connectors in the Family Editor, as Revit's: placed from Create > Connectors, listed in the Project Browser as
+//! A family's connectors in the Object Editor, as Revit's: placed from Create > Connectors, listed in the Project Browser as
 //! its forms are, and, selected, shown in Properties, where their numbers are typed.
 
 use egui::{ComboBox, TextEdit, Ui, WidgetInfo, WidgetType};
-use openarchistudio_core::family::{Category, Connector, ConnectorKind, ConnectorSystem, Domain, Expr, Flow, Load};
+use openarchistudio_core::object::{Category, Connector, ConnectorKind, ConnectorSystem, Domain, Expr, Flow, Load};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
-use super::{FamilyEditor, document, expr_text, field, split_top, text_expr};
+use super::{ObjectEditor, document, expr_text, field, split_top, text_expr};
 use crate::lang::t;
 
 /// A connector as Properties types it: the family's own, its numbers and formulas as text.
@@ -166,7 +166,7 @@ pub(crate) fn kind_name(kind: ConnectorKind) -> &'static str {
     KINDS.iter().find(|(k, ..)| *k == kind).map_or(msg!("Connector"), |(_, name, _)| name)
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The connector selected, while it alone is and it is there.
     pub(crate) fn selected_connector(&self) -> Option<usize> {
         match self.only_selected() {
@@ -218,7 +218,7 @@ fn choose<T: Copy + PartialEq>(ui: &mut Ui, label: String, now: T, options: &[T]
 }
 
 /// Connector `i`'s rows in Properties: its name, what it carries, its place and, a device's, its electrical data.
-pub(crate) fn connector_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize) {
+pub(crate) fn connector_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize) {
     let Some(c) = ed.connectors.get_mut(i) else { return };
     let n = i + 1;
     let w = (ui.available_width() / 2.0 - 16.0).max(60.0);

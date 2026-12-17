@@ -94,9 +94,9 @@ type {"category": "stair", "name": "Stringers - Closed Risers", "landing_stringe
 stair {"start": [70000, 0], "width": 1000, "type": "Stringers - Closed Risers", "path": [{"to": [70000, 1900]}, {"to": [72500, 1900], "landing": true}, {"to": [72500, -5000]}]}
 # A component that doesn't stand upright: a work plane-based sign on a plane sloped 30 degrees, written with its own tilted
 # axes (`place_tilted`, the same placement an imported bolt's `tilt` takes, which no command sets).
-family {"name": "Sign", "category": "generic", "types": {"A": {}}, "options": {"work_plane_based": true, "always_vertical": false}, "forms": [{"profile": [[0, 0], [1000, 0], [1000, 1000], [0, 1000]], "to": 100}]}
+object {"name": "Sign", "category": "generic", "variants": {"A": {}}, "options": {"work_plane_based": true, "always_vertical": false}, "body": [{"profile": [[0, 0], [1000, 0], [1000, 1000], [0, 1000]], "to": 100}]}
 reference_plane {"name": "Ramp", "start": [80000, 0, 0], "end": [84000, 0, 0], "up": [0, 0.8660254037844386, 0.5]}
-component {"family": "Sign", "at": [81000, 1000], "host": {"plane": "Ramp"}}
+object_place {"object": "Sign", "at": [81000, 1000], "host": {"plane": "Ramp"}}
 
 # A framed wall with a window: its studs, plates, header and sill IfcMembers aggregated to it, the wall keeping its body.
 type {"category":"wall","name":"2x4 Framed","layers":[{"function":"finish","material":"Plaster","thickness":13},{"function":"structure","material":"Timber","thickness":89},{"function":"finish","material":"Plaster","thickness":13}]}

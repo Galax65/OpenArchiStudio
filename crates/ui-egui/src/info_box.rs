@@ -491,12 +491,12 @@ impl BimApp {
                 if c.host.is_none() {
                     self.home_story(ui, model, id);
                 }
-                if let Some(f) = model.families.get(&c.family)
+                if let Some(f) = model.objects.get(&c.family)
                     && let Ok(v) = f.values(&c.type_name, &c.params)
                 {
                     let size = |name: &'static str| {
                         let key = model.language.word(name);
-                        let Some(openarchistudio_core::family::Val::Number(n)) = v.get(key).or_else(|| v.get(name)) else {
+                        let Some(openarchistudio_core::object::Val::Number(n)) = v.get(key).or_else(|| v.get(name)) else {
                             return None;
                         };
                         let editable = f

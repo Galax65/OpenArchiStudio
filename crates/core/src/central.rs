@@ -516,7 +516,7 @@ pub fn settings_touched(before: &Model, delta: &Delta) -> Result<BTreeSet<String
         let mut m = before.clone();
         m.elements = Default::default();
         (m.images, m.pdfs, m.clouds, m.cads) = Default::default();
-        m.families = Default::default();
+        m.objects = Default::default();
         m.loaded = Default::default();
         match serde_json::to_value(&m).map_err(|e| e.to_string())? {
             Value::Object(o) => o,

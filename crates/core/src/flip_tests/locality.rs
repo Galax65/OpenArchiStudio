@@ -52,14 +52,14 @@ fn makemut_flipping_a_wall_updates_its_face_host_and_jamb_dimension_but_not_unch
     let door = run(&mut s, "door", json!({"wall": host, "offset": 2000}))["id"].as_u64().unwrap();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name":"Block","category":"generic","types":{"A":{}},
         "options":{"work_plane_based":true},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}),
     );
     let block = run(
         &mut s,
         "component",
-        json!({"family":"Block","at":[2500,100,1000],
+        json!({"object":"Block","at":[2500,100,1000],
         "host":{"face":{"element":host,"face":"exterior"}}}),
     )["id"]
         .as_u64()

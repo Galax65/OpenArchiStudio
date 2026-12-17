@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.angle-section",
   "name":"Equal Angle",
   "names":{"en":"Equal Angle","ru":"Равнополочный уголок","de":"Winkelprofil"},

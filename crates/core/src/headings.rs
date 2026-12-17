@@ -148,7 +148,7 @@ pub struct HeadingFamily {
 impl HeadingFamily {
     /// The family type it names, or the family's first when it names none; a named type the family
     /// hasn't stays named, so `check` can refuse it.
-    pub fn type_name<'a>(&'a self, family: &'a crate::family::Family) -> &'a str {
+    pub fn type_name<'a>(&'a self, family: &'a crate::object::ObjectDefinition) -> &'a str {
         self.type_name
             .as_deref()
             .filter(|n| !n.trim().is_empty())

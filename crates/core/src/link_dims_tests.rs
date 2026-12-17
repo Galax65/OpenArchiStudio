@@ -34,10 +34,10 @@ fn linked(s: &mut Session, path: &str) -> (Id, Id) {
     let link = id(&run(s, "link", json!({"path": path, "name": "Architecture", "at": [1000, 2000]})));
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 100}]}),
     );
-    let c = id(&run(s, "component", json!({"family": "Box", "type": "A", "at": [3000, 4000]})));
+    let c = id(&run(s, "component", json!({"object": "Box", "variant": "A", "at": [3000, 4000]})));
     (link, c)
 }
 

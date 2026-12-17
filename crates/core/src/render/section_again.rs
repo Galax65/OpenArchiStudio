@@ -432,7 +432,7 @@ mod card_tests {
                door {"at": [2000, 0]}
                window {"at": [8000, 3000]}
                floor {}
-               component {"family":"Desk","type":"1400 x 700","at":[4000,3000],"offset":300}"#,
+               component {"object":"Desk","variant":"1400 x 700","at":[4000,3000],"offset":300}"#,
         )
         .unwrap();
         let section =

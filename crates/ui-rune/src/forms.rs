@@ -34,7 +34,7 @@ pub enum Class {
     Material,
     /// A type of the command's own category (`wall` offers the wall types).
     Type,
-    Family,
+    Object,
     Phase,
     LineStyle,
 }
@@ -198,7 +198,7 @@ fn class_of(name: &str) -> Option<Class> {
         "level" | "top_level" | "base_level" => Some(Class::Level),
         "material" => Some(Class::Material),
         "type" => Some(Class::Type),
-        "family" => Some(Class::Family),
+        "object" => Some(Class::Object),
         "phase" => Some(Class::Phase),
         "line_style" => Some(Class::LineStyle),
         _ if name.ends_with("_material") => Some(Class::Material),
@@ -213,7 +213,7 @@ pub fn options(model: &openarchistudio_core::model::Model, class: Class, command
         Class::Level => model.levels().into_iter().map(|(_, l)| l.name.clone()).collect(),
         Class::Material => model.materials.keys().cloned().collect(),
         Class::Type => crate::typeprops::names(model, command),
-        Class::Family => model.families.keys().cloned().collect(),
+        Class::Object => model.objects.keys().cloned().collect(),
         Class::Phase => model.phases.clone(),
         Class::LineStyle => model.line_styles.keys().cloned().collect(),
     };
@@ -749,7 +749,7 @@ mod tests {
                 Some(Class::Material),
                 Some(Class::Material),
                 Some(Class::Type),
-                Some(Class::Family),
+                Some(Class::Object),
                 Some(Class::Phase),
                 Some(Class::LineStyle),
                 None,
@@ -767,7 +767,7 @@ mod tests {
         assert!(levels.len() >= 2 && levels.iter().all(|n| !n.is_empty()), "the sample house has its levels: {levels:?}");
         assert!(!options(model, Class::Type, "wall").is_empty(), "a wall has wall types");
         assert!(options(model, Class::Type, "level").is_empty(), "a command that is no category has no types to offer");
-        for class in [Class::Material, Class::Family, Class::Phase, Class::LineStyle] {
+        for class in [Class::Material, Class::Object, Class::Phase, Class::LineStyle] {
             assert!(options(model, class, "wall").len() <= MAX_ITEMS);
         }
     }

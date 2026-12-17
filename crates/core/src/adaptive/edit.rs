@@ -7,8 +7,8 @@ use super::{
     Appearance, CurveLocation, Definition, Evaluated, Evaluation, Frame, Host, Measurement, Node, Operation, OrientsTo, Placement, Plane,
     PointType, Transform, WorkPlane, plane_of,
 };
-use crate::family::{Expr, PlaneRef, Planes, REF_LEVEL};
 use crate::geom::{P2, SelectBox};
+use crate::object::{Expr, PlaneRef, Planes, REF_LEVEL};
 use crate::view3d::{P3, add, dot, mul, sub};
 use std::collections::BTreeSet;
 
@@ -51,7 +51,7 @@ fn form_depth_at(q: [(f64, f64, f64); 3], at: (f64, f64)) -> Option<f64> {
     if !x.contains(&at.0) || !y.contains(&at.1) {
         return None;
     }
-    crate::family::views::depth_at(q, at).or_else(|| {
+    crate::object::views::depth_at(q, at).or_else(|| {
         // Multiple edges of an edge-on face pass through the same pixel at different depths.
         [(a, b), (b, c), (c, a)]
             .into_iter()

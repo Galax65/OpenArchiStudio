@@ -111,7 +111,7 @@ pub(crate) fn listing() -> bool {
 }
 
 /// Whether the panels drawn now are a family document's ([`set_tab`]'s `family:<DocTab>`).
-fn family_tab() -> bool {
+fn object_tab() -> bool {
     CURRENT_TAB.with(|t| t.borrow().starts_with("family:"))
 }
 
@@ -460,7 +460,7 @@ pub(crate) fn fits(seen: &[Seen], whole: f32, room: f32) -> Vec<(String, Fit)> {
 }
 
 /// A ribbon panel kept whole while the tab makes room: every other panel hands its tools over or folds first, whatever its
-/// place, as the Family Editor panel (Load into Project) stays in sight in a family's narrow window. It gives way only when
+/// place, as the Object Editor panel (Load into Project) stays in sight in a family's narrow window. It gives way only when
 /// the others, all folded, still leave it no room.
 pub(crate) fn kept(ui: &mut Ui, title: &str, add: impl FnMut(&mut Ui)) {
     KEEP.with(|k| k.set(true));
@@ -589,7 +589,7 @@ pub(crate) fn panel(ui: &mut Ui, title: &str, mut add: impl FnMut(&mut Ui)) {
             // On a family's tab, with every tool in sight a list would only say again what stands over it, so the name is
             // painted, and is no button; with tools handed over it is the button that lists them all, as on a project's tab.
             // It still takes the right click that opens the panels menu.
-            if family_tab() && TOOLS.with(Cell::get).0 <= shows {
+            if object_tab() && TOOLS.with(Cell::get).0 <= shows {
                 let (r, label) = ui.allocate_exact_size(size, Sense::click());
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, name, font, pal().muted);
                 OPEN_LIST.with(Cell::take);

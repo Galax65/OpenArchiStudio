@@ -232,13 +232,13 @@ fn import_mesh_makes_a_generic_family_of_each_object_placed_where_the_file_has_i
     std::fs::write(d.join("box.mtl"), BOX_MTL).unwrap();
     let mut s = Session::new();
     let r = s.execute("import_mesh", &json!({"path": d.join("box.obj"), "at": [100, 200]})).unwrap();
-    assert_eq!(r["families"], json!(["Box"]));
+    assert_eq!(r["objects"], json!(["Box"]));
     let id = r["components"][0].as_u64().unwrap();
     let Some(Element::Component(c)) = s.model.elements.get(id) else { panic!("a component") };
     // Its middle where the file has it, on the file's origin moved to `at`; its base 1 m over the level.
     assert_eq!((c.at.0, c.at.1, c.offset), (100.0 + 3500.0, 200.0 - 500.0, 1000.0));
-    let f = &s.model.families["Box"];
-    assert_eq!(f.category, crate::family::Category::Generic);
+    let f = &s.model.objects["Box"];
+    assert_eq!(f.category, crate::object::Category::Generic);
     assert_eq!(f.forms.len(), 2);
     let zs: Vec<f64> = f.forms.iter().flat_map(|form| form.mesh.iter().flatten().map(|p| p[2])).collect();
     assert_eq!(zs.iter().copied().fold(f64::MAX, f64::min), 0.0, "the family stands on its base");
@@ -246,11 +246,11 @@ fn import_mesh_makes_a_generic_family_of_each_object_placed_where_the_file_has_i
     assert_eq!(s.model.materials["Tint"].transparency, 75);
     // One undo takes it all back.
     s.execute("undo", &json!({})).unwrap();
-    assert!(!s.model.families.contains_key("Box"));
+    assert!(!s.model.objects.contains_key("Box"));
     // Again: a second family of the name is numbered.
     s.execute("redo", &json!({})).unwrap();
     let r = s.execute("import_mesh", &json!({"path": d.join("box.obj")})).unwrap();
-    assert_eq!(r["families"], json!(["Box (2)"]));
+    assert_eq!(r["objects"], json!(["Box (2)"]));
     // It goes out to IFC as a proxy with its body.
     let ifc = crate::ifc::export(&s.model);
     assert_eq!(ifc.matches("IFCBUILDINGELEMENTPROXY(").count(), 2, "{}", ifc.len());
@@ -272,12 +272,12 @@ fn import_mesh_refuses_what_it_cant_read_and_a_material_file_outside_its_folder(
     let (doc, bin) = triangle_gltf(json!({"mesh": 0}), None);
     std::fs::write(d.join("t.glb"), glb(&doc, &bin)).unwrap();
     assert!(s.execute("import_mesh", &json!({"path": d.join("t.glb"), "units": "mm"})).is_err(), "a glTF's unit is the file's");
-    assert_eq!(s.execute("import_mesh", &json!({"path": d.join("t.glb")})).unwrap()["families"], json!(["Tri"]));
+    assert_eq!(s.execute("import_mesh", &json!({"path": d.join("t.glb")})).unwrap()["objects"], json!(["Tri"]));
 }
 
 #[test]
 fn an_object_past_what_a_family_holds_comes_in_as_pieces_that_do() {
-    let n = crate::family::MAX_TRIANGLES + 10;
+    let n = crate::object::MAX_TRIANGLES + 10;
     let mut text = String::from("o Big\nusemtl A\n");
     for i in 0..n {
         let x = i as f64;
@@ -287,7 +287,7 @@ fn an_object_past_what_a_family_holds_comes_in_as_pieces_that_do() {
     assert_eq!(r.objects.len(), 2);
     assert_eq!((r.objects[0].name.as_str(), r.objects[1].name.as_str()), ("Big", "Big 2"));
     assert_eq!(r.objects.iter().map(|o| o.triangles()).sum::<usize>(), n, "nothing lost");
-    assert!(r.objects.iter().all(|o| o.triangles() <= crate::family::MAX_TRIANGLES));
+    assert!(r.objects.iter().all(|o| o.triangles() <= crate::object::MAX_TRIANGLES));
 }
 
 #[test]

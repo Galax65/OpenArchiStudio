@@ -46,7 +46,7 @@ Bounds should be available without tessellating every object. Use analytic bound
 
 ## 2. Make dependency tracking the correctness foundation
 
-Cache keys must account for everything the result reads: host geometry, neighbouring walls, levels, family/type definitions, parameters, linked-model transforms, and relevant project settings.
+Cache keys must account for everything the result reads: host geometry, neighbouring walls, levels, object/type definitions, parameters, linked-model transforms, and relevant project settings.
 
 **Audit target:** `SectionWork::is_of` checks only `m.elements.state()`, although prepared geometry depends on library definitions too. The desktop currently rebuilds on model-pointer changes, which provides protection there. The reusable core API deserves a library-only edit regression test before broadening cache reuse.
 

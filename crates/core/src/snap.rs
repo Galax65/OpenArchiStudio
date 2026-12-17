@@ -495,14 +495,14 @@ impl<'a> Scene<'a> {
                 }
                 for (mark, _) in m.component_marks(c) {
                     match mark {
-                        crate::family::Mark::Line(pts) => {
+                        crate::object::Mark::Line(pts) => {
                             for w in pts.windows(2) {
                                 s.segment(w[0], w[1], Some(id));
                             }
                         }
-                        crate::family::Mark::Dot { centre, .. } => s.points.push((centre, Kind::Centre, Some(id))),
-                        crate::family::Mark::Label { at, .. } => s.points.push((at, Kind::Anchor, Some(id))),
-                        crate::family::Mark::Fill { rings, .. } => rings.iter().for_each(|ring| s.ring(ring, Some(id))),
+                        crate::object::Mark::Dot { centre, .. } => s.points.push((centre, Kind::Centre, Some(id))),
+                        crate::object::Mark::Label { at, .. } => s.points.push((at, Kind::Anchor, Some(id))),
+                        crate::object::Mark::Fill { rings, .. } => rings.iter().for_each(|ring| s.ring(ring, Some(id))),
                     }
                 }
             }
@@ -735,7 +735,7 @@ fn candidates(m: &Model, view: Id, p: P2, window: f64, stair_corners: bool) -> B
     let far = m.derived.snap_far(
         &m.elements,
         &m.types,
-        &m.families,
+        &m.objects,
         (view, stair_corners),
         || Far::of(m, view, stair_corners),
         |was, ids| was.updated(m, view, stair_corners, ids),
@@ -1838,7 +1838,7 @@ mod tests {
         let corner = |m: &Model, c: P2, half: f64| at(m, c + P2(half + 20.0, half + 20.0), &[], &Snaps::only(Kind::Endpoint));
         assert_eq!(corner(&s.model, P2(0.0, 0.0), 150.0).at, P2(150.0, 150.0));
         let far =
-            s.model.derived.snap_far(&s.model.elements, &s.model.types, &s.model.families, (100000, false), || panic!("kept"), |_, _| None);
+            s.model.derived.snap_far(&s.model.elements, &s.model.types, &s.model.objects, (100000, false), || panic!("kept"), |_, _| None);
         assert!(
             !far.near([-1000.0, -1000.0, 1000.0, 1000.0]).iter().any(|id| s
                 .model
@@ -2868,8 +2868,8 @@ mod tests {
     #[test]
     fn points_snap_to_a_components_plan_corners_edges_and_midpoints() {
         let m = model(
-            r#"family {"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[0,0],[1000,0],[1000,600],[0,600]], "to": 600}]}
-               component {"family": "Box", "at": [2000, 3000]}"#,
+            r#"object {"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[0,0],[1000,0],[1000,600],[0,600]], "to": 600}]}
+               component {"object": "Box", "at": [2000, 3000]}"#,
         );
         let o = Snaps::default();
         let f = at(&m, P2(3010.0, 3590.0), &[], &o);

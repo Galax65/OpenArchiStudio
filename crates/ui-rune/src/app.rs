@@ -33,12 +33,12 @@ mod cowork;
 pub mod dialogs;
 pub mod discipline;
 mod export;
-mod family;
 mod framing;
 mod groups;
 pub mod guard;
 mod keys;
 pub mod library;
+mod object;
 mod open;
 mod orbit;
 mod orbit_box;
@@ -261,8 +261,8 @@ pub struct App {
     /// The Assistant: its panel, the provider, the model and the key it holds, and the chat once the desktop has given it a network
     /// (`assistant.rs`, `app/assistant.rs`).
     pub assistant: crate::assistant::State,
-    /// The Family Editor's documents, and the one the window shows, if any (`family/`, `app/family.rs`).
-    pub families: crate::family::Families,
+    /// The Object Editor's documents, and the one the window shows, if any (`object/`, `app/object.rs`).
+    pub objects: crate::object::ObjectDocuments,
     /// Framing systems: the contour being drawn, the member being placed by two clicks, and the rule Frame chose last
     /// (`framing.rs`, `app/framing.rs`).
     pub framing: crate::framing::Framing,
@@ -351,7 +351,7 @@ impl App {
             autosave: autosave::Autosave::default(),
             swapping: swap::Swapping::default(),
             assistant: crate::assistant::State::default(),
-            families: crate::family::Families::default(),
+            objects: crate::object::ObjectDocuments::default(),
             framing: crate::framing::Framing::default(),
             followed: (0.0, 0.0),
         };

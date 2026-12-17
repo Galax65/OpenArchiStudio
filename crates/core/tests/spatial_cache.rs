@@ -47,7 +47,7 @@ fn section_framing_refreshes_after_an_in_place_family_edit() {
     let mut session = Session::new();
     session
         .script(
-            r#"component {"family":"Desk","type":"1400 x 700","at":[0,0]}
+            r#"component {"object":"Desk","variant":"1400 x 700","at":[0,0]}
 section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
         )
         .unwrap();
@@ -56,7 +56,7 @@ section {"start":[-2000,-2000],"end":[2000,-2000]}"#,
     let work = SectionWork::new(&model);
     let before = render::section_fit_with(&model, &work, id, 400, 300);
     let state = model.elements.state();
-    let desk = model.families.get_mut("Desk").unwrap();
+    let desk = model.objects.get_mut("Desk").unwrap();
     desk.parameters.iter_mut().find(|p| p.name == "Height").unwrap().value = 6000_i64.into();
     assert_eq!(state, model.elements.state());
     let fresh = render::section_fit(&model, id, 400, 300);
@@ -147,16 +147,16 @@ fn definition_snapshots_share_until_edited_and_keep_the_existing_file_shape() {
     let mut edited = model.clone();
     assert!(model.types.same_allocation(&edited.types));
     assert!(model.materials.same_allocation(&edited.materials));
-    assert!(model.families.same_allocation(&edited.families));
+    assert!(model.objects.same_allocation(&edited.objects));
     let name = model.types.wall.keys().next().unwrap().clone();
     let before = model.types.wall[&name].thickness;
     edited.types.wall.get_mut(&name).unwrap().thickness += 100.0;
     assert_eq!(model.types.wall[&name].thickness, before);
     assert!(!model.types.same_allocation(&edited.types));
-    assert!(model.families.same_allocation(&edited.families));
+    assert!(model.objects.same_allocation(&edited.objects));
     assert_eq!(serde_json::to_value(&model.types).unwrap(), serde_json::to_value(&*model.types).unwrap());
     assert_eq!(serde_json::to_value(&model.materials).unwrap(), serde_json::to_value(&*model.materials).unwrap());
-    assert_eq!(serde_json::to_value(&model.families).unwrap(), serde_json::to_value(&*model.families).unwrap());
+    assert_eq!(serde_json::to_value(&model.objects).unwrap(), serde_json::to_value(&*model.objects).unwrap());
     let text = model.to_json().unwrap();
     let loaded = openarchistudio_core::model::Model::from_json(&text).unwrap();
     loaded.check().unwrap();
@@ -202,5 +202,5 @@ section {"start":[-1000,3000],"end":[9000,3000]}"#,
     session.script(&format!("text {{\"view\":{id},\"at\":[2000,2000],\"text\":\"Note\"}}")).unwrap();
     assert!(before.types.same_allocation(&session.model.types), "annotation copied type definitions");
     assert!(before.materials.same_allocation(&session.model.materials), "annotation copied material definitions");
-    assert!(before.families.same_allocation(&session.model.families), "annotation copied family definitions");
+    assert!(before.objects.same_allocation(&session.model.objects), "annotation copied family definitions");
 }

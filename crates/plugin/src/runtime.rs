@@ -622,9 +622,9 @@ mod tests {
     fn only_the_calls_that_touch_the_disk_ask_for_the_files_permission() {
         assert!(!reaches("render", json!({})));
         assert!(reaches("render", json!({"path": "plan.png"})));
-        assert!(!reaches("family", json!({"name": "Desk"})));
-        assert!(reaches("family", json!({"path": "desk.json"})));
-        assert!(reaches("family", json!({"name": "Desk", "save": "desk.json"})));
+        assert!(!reaches("object", json!({"name": "Desk"})));
+        assert!(reaches("object", json!({"path": "desk.json"})));
+        assert!(reaches("object", json!({"name": "Desk", "save": "desk.json"})));
         assert!(!reaches("favorite", json!({"action": "list"})));
         assert!(reaches("favorite", json!({"action": "save"})));
         assert!(reaches("save", json!({"path": "x.arch"})));

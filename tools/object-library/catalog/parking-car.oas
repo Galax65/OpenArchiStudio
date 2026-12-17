@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.parking-car",
   "name":"Parking Envelope",
   "names":{"en":"Parking Envelope","ru":"Габарит автомобиля","de":"Fahrzeugumriss"},

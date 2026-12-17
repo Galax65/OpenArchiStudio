@@ -76,8 +76,8 @@ pub fn kept(m: &Model, ids: &[Id], by: &str, keep: &[String]) -> Vec<Id> {
 pub fn instance_type(e: &crate::model::Element) -> Option<(crate::library::Kind, String)> {
     use crate::library::Kind;
     use crate::model::Element;
-    if let Some((family, ty)) = e.family() {
-        return Some((Kind::FamilyType, format!("{family}: {ty}")));
+    if let Some((family, ty)) = e.object_ref() {
+        return Some((Kind::ObjectVariant, format!("{family}: {ty}")));
     }
     if let Some(run) = e.run() {
         return Some((Kind::Type(e.category().into()), run.type_name.clone()));

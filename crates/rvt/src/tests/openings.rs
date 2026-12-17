@@ -86,15 +86,15 @@ fn a_window_whose_graphics_draw_its_symbol_comes_in_with_that_shape_in_a_family_
     let (_, _, d) = ops.iter().find(|(_, door, _)| *door).copied().unwrap_or_else(|| panic!("{:?}", i.skipped));
     assert!(d.family.is_none());
     let (id, _, w) = ops.iter().find(|(_, door, _)| !*door).copied().unwrap_or_else(|| panic!("{:?}", i.skipped));
-    let family = w.family.as_deref().and_then(|f| i.model.families.get(f)).unwrap_or_else(|| panic!("{w:?}"));
-    assert_eq!(family.category, openarchistudio_core::family::Category::Window);
+    let family = w.family.as_deref().and_then(|f| i.model.objects.get(f)).unwrap_or_else(|| panic!("{w:?}"));
+    assert_eq!(family.category, openarchistudio_core::object::Category::Window);
     let ty = &family.types[&w.type_name];
     assert_eq!((ty["Width"].as_f64(), ty["Height"].as_f64()), (Some(1219.2), Some(1219.2)), "{ty:?}");
     let shown = ty["Shape"].as_u64().unwrap_or(0);
     let meshes: usize = family
         .forms
         .iter()
-        .filter(|f| f.visible == Some(openarchistudio_core::family::Expr::Formula(format!("Shape = {shown}"))))
+        .filter(|f| f.visible == Some(openarchistudio_core::object::Expr::Formula(format!("Shape = {shown}"))))
         .map(|f| f.mesh.len())
         .sum();
     assert_eq!(meshes, 12);

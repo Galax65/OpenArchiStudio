@@ -8,13 +8,13 @@ use super::*;
 use crate::adaptive_editor::{Field, Slot, associating, worth};
 use crate::icons::Icon;
 use crate::ribbon;
-use openarchistudio_core::family::Val;
+use openarchistudio_core::object::Val;
 use openarchistudio_core::units::Units;
 
 /// The largest length or angle a row takes, mm or degrees.
 const LIMIT: f64 = 1e7;
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The form selected, while it alone is and it is there.
     pub(crate) fn selected_form(&self) -> Option<usize> {
         match self.only_selected() {
@@ -52,8 +52,8 @@ impl FamilyEditor {
 
     /// The family as the draft has it now, built: what the document would load into the project.
     #[cfg(test)]
-    pub(crate) fn draft_family(&self) -> Result<Family, String> {
-        self.family()
+    pub(crate) fn draft_family(&self) -> Result<ObjectDefinition, String> {
+        self.object_definition()
     }
 
     /// `command` run on form `i` in a private session holding the draft's family (`params` given the family's name and the
@@ -68,9 +68,9 @@ impl FamilyEditor {
         let p = self.command(base)?;
         let mut s = Session::new();
         s.model = Arc::clone(base);
-        s.execute("family", &p)?;
+        s.execute("object", &p)?;
         let name = self.name.trim().to_string();
-        let form = |s: &Session| s.model.families.get(&name).and_then(|f| f.forms.get(i)).cloned();
+        let form = |s: &Session| s.model.objects.get(&name).and_then(|f| f.forms.get(i)).cloned();
         let gone = || tf("the object has no form {}", &[&(i + 1).to_string()]);
         let guid = form(&s).ok_or_else(gone)?.guid;
         s.execute(command, &params(&name, json!(guid)))?;
@@ -83,7 +83,7 @@ impl FamilyEditor {
 }
 
 /// The name Properties' Work Plane gives the plane a form is drawn on, as Placement Plane lists it (`Planes::listed`).
-fn host_label(planes: openarchistudio_core::family::Planes, host: &PlaneRef) -> String {
+fn host_label(planes: openarchistudio_core::object::Planes, host: &PlaneRef) -> String {
     match planes.listed().into_iter().find(|(p, _)| p == host) {
         Some((_, label)) => t(&label).to_string(),
         // An unnamed plane of the family's own, which Revit does not list either.
@@ -162,7 +162,7 @@ impl BimApp {
     /// The selected form's Properties, as Revit's for an Extrusion: Constraints (Extrusion End and Start, each with "=", and
     /// the Work Plane it is drawn on, read-only), Graphics (Visible with "="; Visibility/Graphics Overrides' Edit…, F8's Visibility Settings),
     /// Materials and Finishes (Material with "="), Identity Data (Solid/Void). A revolve's are its angles, a mesh's none.
-    pub(super) fn form_properties(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
+    pub(super) fn form_properties(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let units = self.session.model.units;
         let mut materials = vec![String::new()];
         materials.extend(self.session.model.materials.keys().cloned());
@@ -190,7 +190,7 @@ impl BimApp {
                 ui.end_row();
                 return;
             }
-            use openarchistudio_core::family::forms::FormKind;
+            use openarchistudio_core::object::forms::FormKind;
             let kind = f.original.kind();
             let (end, start, u) = match kind {
                 _ if f.revolve => (msg!("End Angle"), msg!("Start Angle"), None),
@@ -272,7 +272,7 @@ impl BimApp {
             // F10d: what a door's or a window's void cuts: the forms listed before it and the wall, whatever its place in
             // the list; the wall alone (an opening's void round its frame); or the forms alone (a sash's light).
             if f.void && hosted {
-                use openarchistudio_core::family::Cuts;
+                use openarchistudio_core::object::Cuts;
                 let l = ui.label(t("Cuts"));
                 let name = |c: Cuts| match c {
                     Cuts::Both => t("Forms and Host"),
@@ -306,7 +306,7 @@ impl BimApp {
         if let Some(v) = void {
             let base = Arc::clone(&self.session.model);
             if let Err(e) =
-                ed.through(&base, i, "family", |name, guid| json!({"name": name, "form": {"guid": guid, "void": v, "cuts": null}}))
+                ed.through(&base, i, "object", |name, guid| json!({"name": name, "form": {"guid": guid, "void": v, "cuts": null}}))
             {
                 self.status = Status { text: e, error: true };
             }
@@ -315,7 +315,7 @@ impl BimApp {
 
     /// Revit's Work Plane panel on a selected form's contextual tab: Edit Work Plane opens the Work Plane dialog for the form
     /// (T12); the plane it takes runs `edit_work_plane`, so the form moves with its plane.
-    pub(super) fn form_work_plane_panel(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
+    pub(super) fn form_work_plane_panel(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let Some(f) = ed.forms.get(i) else { return };
         let mesh = f.mesh();
         ribbon::panel(ui, msg!("Work Plane"), |ui| {
@@ -356,8 +356,8 @@ pub(super) fn depth(ui: &mut Ui, units: Units, f: &mut FormText, values: &BTreeM
 }
 
 /// The Mode panel's Edit tool for a form of `kind`, as Revit names it.
-pub(crate) fn edit_label(kind: openarchistudio_core::family::forms::FormKind) -> &'static str {
-    use openarchistudio_core::family::forms::FormKind;
+pub(crate) fn edit_label(kind: openarchistudio_core::object::forms::FormKind) -> &'static str {
+    use openarchistudio_core::object::forms::FormKind;
     match kind {
         FormKind::Revolve => msg!("Edit Revolve"),
         FormKind::Blend => msg!("Edit Blend"),

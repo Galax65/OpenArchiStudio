@@ -21,12 +21,12 @@ fn fails(s: &mut Session, id: &str, p: Value) -> String {
 
 /// A distribution board of the starter family, placed.
 fn board(s: &mut Session, at: [i32; 2]) -> u64 {
-    run(s, "component", json!({"family": "Distribution Board", "type": "12 circuits", "at": at}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": "Distribution Board", "variant": "12 circuits", "at": at}))["id"].as_u64().unwrap()
 }
 
 /// A ceiling luminaire: equipment it is not.
 fn luminaire(s: &mut Session) -> u64 {
-    run(s, "component", json!({"family": "Ceiling Luminaire", "at": [3000, 3000]}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": "Ceiling Luminaire", "at": [3000, 3000]}))["id"].as_u64().unwrap()
 }
 
 fn panel_of(s: &Session, id: u64) -> Option<crate::electrical::Panel> {

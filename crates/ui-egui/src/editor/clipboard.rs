@@ -1,7 +1,7 @@
 //! The Clipboard panel in a family that isn't adaptive: the project's panel (`crate::clipboard::panel`) on the family's
 //! Modify tab, with the same Copy to Clipboard (Ctrl+C), Cut to Clipboard (Ctrl+X), Paste (Ctrl+V) and Paste's Aligned options.
 //! Copy and Cut put what is selected on the window's family clipboard ([`Held`]) and on the system clipboard as the core's
-//! text (`openarchistudio_core::family::clipboard::text`), as a project's copy does; Cut takes it away as one step of the history
+//! text (`openarchistudio_core::object::clipboard::text`), as a project's copy does; Cut takes it away as one step of the history
 //! (refused where Delete refuses it). Paste from Clipboard has the copies follow the pointer in the plan or elevation shown, a
 //! click putting them there as one step (Escape gives it up, nothing changed); Aligned to Same Place puts them back where they
 //! were, and, for dimensions copied alone, Aligned to Current View or to Selected Views (a dialog of the views that can draw
@@ -13,7 +13,7 @@
 //! Copy, Cut and Paste events, and the system clipboard's text asked for. A paste takes the window's own copy where that text
 //! is it, or isn't a family's at all; a family's copy from another window is refused, naming its family.
 //!
-//! What is copied, kept and refused is the core's (`openarchistudio_core::family::clipboard`): a Ctrl+drag's copies, new GUIDs at
+//! What is copied, kept and refused is the core's (`openarchistudio_core::object::clipboard`): a Ctrl+drag's copies, new GUIDs at
 //! each paste, the constraints among them kept and those to what was left behind dropped (the status bar says how many); a
 //! paste that follows the pointer is a drag's move of the copies (`move_picked`), so a number it would change that is a
 //! formula refuses it. The clipboard is the window's, so it outlives views, ribbon tabs and document tabs; pasting into
@@ -26,11 +26,11 @@ use super::select_box::{How, Picked};
 use super::tabs::DocId;
 use super::*;
 use crate::clipboard::{Command, PasteMode, Request};
-use openarchistudio_core::family::clipboard::{self as core_clip, Clip, Copied, PasteRefused, SketchClip, Source};
-use openarchistudio_core::family::constraints::{Copying, DimView};
-use openarchistudio_core::family::views::Which;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::clipboard::{self as core_clip, Clip, Copied, PasteRefused, SketchClip, Source};
+use openarchistudio_core::object::constraints::{Copying, DimView};
+use openarchistudio_core::object::views::Which;
 
 /// What the clipboard holds: a family document's elements, or lines of one of its sketches; the document they came from, its
 /// family's name, and the GUID of the copy, which its text on the system clipboard carries.
@@ -47,7 +47,7 @@ impl Held {
         }
     }
 
-    fn family(&self) -> &str {
+    fn object_definition(&self) -> &str {
         match self {
             Held::Elements { family, .. } | Held::Lines { family, .. } => family,
         }
@@ -61,7 +61,7 @@ impl Held {
 
     /// Its text on the system clipboard.
     fn text(&self) -> Result<String, String> {
-        let source = Source { family: self.family().to_string(), copy: self.copy() };
+        let source = Source { family: self.object_definition().to_string(), copy: self.copy() };
         match self {
             Held::Elements { clip, .. } => core_clip::text(&source, Copied::Elements(clip)),
             Held::Lines { clip, .. } => core_clip::text(&source, Copied::Lines(clip)),
@@ -120,11 +120,11 @@ fn dropped_said(n: usize) -> Option<String> {
 }
 
 /// The labels the family's reporting parameters give: what holds nothing.
-fn reporting(f: &Family) -> impl Fn(&str) -> bool + '_ {
+fn reporting(f: &ObjectDefinition) -> impl Fn(&str) -> bool + '_ {
     |l: &str| f.parameters.iter().any(|p| p.name == l && p.reporting)
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Why `c` can't be used now, if it can't: what its greyed button's tooltip and Find say. `held`, the clipboard;
     /// `doc`, this document.
     pub(crate) fn clipboard_blocked(&self, c: Command, held: Option<&Held>, doc: DocId) -> Option<String> {
@@ -155,7 +155,7 @@ impl FamilyEditor {
         }
         let Some(held) = held else { return said(msg!("Nothing has been copied to the clipboard.")) };
         if held.doc() != doc {
-            return Some(tf("Paste in {}. Copying between objects is unavailable.", &[held.family()]));
+            return Some(tf("Paste in {}. Copying between objects is unavailable.", &[held.object_definition()]));
         }
         match (held, self.sketch.as_ref()) {
             (Held::Lines { .. }, None) => said(msg!("The clipboard holds a sketch's lines: paste them into that sketch.")),
@@ -190,7 +190,7 @@ impl FamilyEditor {
     fn clip_selection(&mut self, doc: DocId, cut: bool) -> Result<(Held, String), String> {
         let family = self.title().to_string();
         if self.sketch.is_some() {
-            let f = self.family()?;
+            let f = self.object_definition()?;
             let constraints = self.sketch_dimensions();
             let Some(s) = self.sketch.as_mut() else { return Err(String::new()) };
             let lines: Vec<openarchistudio_core::sketch::SketchLine> = s
@@ -222,7 +222,7 @@ impl FamilyEditor {
             let said = tf("{} line(s) on the clipboard.", &[&n.to_string()]);
             return Ok((Held::Lines { doc, family, copy: Guid::new(), clip }, said));
         }
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let mut c = Copying::default();
         for p in self.selection.items().iter().copied().filter(|p| self.holds(*p)) {
             match p {
@@ -303,7 +303,7 @@ impl FamilyEditor {
 
     /// The clipboard's lines pasted into the sketch moved `by` on its plane (`frame` its axes), picked after, with the
     /// constraints among them: what to say.
-    fn paste_lines(&mut self, clip: &SketchClip, by: P2, frame: Option<&openarchistudio_core::family::Frame>) -> Option<String> {
+    fn paste_lines(&mut self, clip: &SketchClip, by: P2, frame: Option<&openarchistudio_core::object::Frame>) -> Option<String> {
         let s = self.sketch.as_mut()?;
         let along = frame.map_or([0.0; 3], |f| f.dir(by));
         let pasted = clip.paste(by, along);
@@ -334,17 +334,17 @@ impl FamilyEditor {
     }
 
     fn paste_inner(&mut self, clip: &Clip, d: Option<[f64; 3]>, broken: &[String], sound: bool) -> Result<String, String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let copies = f.paste(clip).map_err(|e| paste_said(&e))?;
         let (moved, chosen, _) = self.add_copies(copies, None);
         // A refusal names the copies where they are in the draft.
-        let now = self.family()?;
+        let now = self.object_definition()?;
         let names = Names { family: &now, origin: &Origin::default() };
         match d {
             Some(d) if d.iter().any(|v| v.abs() > 1e-9) => self.move_picked(&moved, d, broken, &names)?,
             _ => self.builds(broken, &names)?,
         }
-        if sound && let Err(e) = self.family().and_then(|f| f.check(&|_| true)) {
+        if sound && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true)) {
             return Err(e);
         }
         self.selection.apply(&chosen, How::Replace);
@@ -354,19 +354,20 @@ impl FamilyEditor {
 
     /// The views that can draw the clipboard's dimensions: those where they pass the family's checks.
     fn views_for(&self, clip: &Clip) -> Vec<Which> {
-        let Ok(f) = self.family() else { return Vec::new() };
+        let Ok(f) = self.object_definition() else { return Vec::new() };
         Which::ALL
             .into_iter()
             .filter(|w| {
-                f.paste_into_view(clip, DimView::of(*w))
-                    .is_ok_and(|made| Family { dimensions: [f.dimensions.clone(), made].concat(), ..f.clone() }.check(&|_| true).is_ok())
+                f.paste_into_view(clip, DimView::of(*w)).is_ok_and(|made| {
+                    ObjectDefinition { dimensions: [f.dimensions.clone(), made].concat(), ..f.clone() }.check(&|_| true).is_ok()
+                })
             })
             .collect()
     }
 
     /// The clipboard's dimensions drawn in each of `views`: one step, the new ones selected; else why not, nothing changed.
     fn paste_dimensions(&mut self, clip: &Clip, views: &[Which]) -> Result<String, String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let sound = self.sound();
         let mut made = Vec::new();
         for w in views {
@@ -375,7 +376,7 @@ impl FamilyEditor {
         let kept = self.dimensions.clone();
         let picked: Vec<Picked> = made.iter().map(|d| Picked::Dimension(d.guid)).collect();
         self.dimensions.extend(made);
-        if sound && let Err(e) = self.family().and_then(|f| f.check(&|_| true)) {
+        if sound && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true)) {
             self.dimensions = kept;
             return Err(tf("The dimensions can't be drawn there: {}", &[&e]));
         }
@@ -389,7 +390,7 @@ impl FamilyEditor {
         let Some(p) = self.views.pasting.clone() else { return Ok(String::new()) };
         let Some((_, anchor)) = p.anchor.filter(|(w, _)| *w == which) else {
             // The copies can't be made (what one is drawn on is gone): why; else they aren't drawn in this view.
-            if let Err(e) = self.family()?.paste(&p.clip) {
+            if let Err(e) = self.object_definition()?.paste(&p.clip) {
                 return Err(paste_said(&e));
             }
             return Err(t("Nothing on the clipboard is drawn in this view: paste it in a view that shows it, or Aligned to Same Place.")
@@ -401,9 +402,9 @@ impl FamilyEditor {
 
     /// The copies a paste following the pointer would make where they were copied, and the family with them: what its preview
     /// draws, moved with the pointer.
-    pub(super) fn paste_preview(&self) -> Option<(Family, Vec<Picked>)> {
+    pub(super) fn paste_preview(&self) -> Option<(ObjectDefinition, Vec<Picked>)> {
         let p = self.views.pasting.as_ref()?;
-        let mut f = self.family().ok()?;
+        let mut f = self.object_definition().ok()?;
         let c = f.paste(&p.clip).ok()?;
         let mut items: Vec<Picked> = Vec::new();
         items.extend((0..c.forms.len()).map(|k| Picked::Form(f.forms.len() + k)));
@@ -471,7 +472,7 @@ impl FamilyEditor {
 
 /// `c` done in `ed` (document `doc`) with the window's clipboard `held`: what to say, or why not. A copy puts what it took
 /// on `held`.
-pub(crate) fn run(ed: &mut FamilyEditor, held: &mut Option<Held>, doc: DocId, c: Command) -> Result<Option<String>, String> {
+pub(crate) fn run(ed: &mut ObjectEditor, held: &mut Option<Held>, doc: DocId, c: Command) -> Result<Option<String>, String> {
     if let Some(why) = ed.clipboard_blocked(c, held.as_ref(), doc) {
         return Err(why);
     }
@@ -491,10 +492,10 @@ pub(crate) fn run(ed: &mut FamilyEditor, held: &mut Option<Held>, doc: DocId, c:
 impl BimApp {
     /// Copy to Clipboard, or Cut to Clipboard (`cut`), on the active family document, as Ctrl+C and Ctrl+X, its ribbon and
     /// Find ask it (`crate::clipboard`): what it took on the window's family clipboard and, as its text, on the system's.
-    pub(crate) fn family_copy(&mut self, ctx: &Context, cut: bool) {
-        let before = self.family_clip.as_ref().map(Held::copy);
-        self.family_clipboard(if cut { Command::Cut } else { Command::Copy });
-        let Some(held) = self.family_clip.as_ref().filter(|h| Some(h.copy()) != before) else { return };
+    pub(crate) fn object_copy(&mut self, ctx: &Context, cut: bool) {
+        let before = self.object_clip.as_ref().map(Held::copy);
+        self.object_clipboard(if cut { Command::Cut } else { Command::Copy });
+        let Some(held) = self.object_clip.as_ref().filter(|h| Some(h.copy()) != before) else { return };
         match held.text() {
             Ok(text) => {
                 ctx.copy_text(text.clone());
@@ -507,7 +508,7 @@ impl BimApp {
     /// A paste on the active family document, placed as `mode` says, of `text` (the system clipboard's, where it gave any):
     /// the window's own copy where the text is it or isn't a family's at all; refused, naming the family, where it is a copy
     /// made in another window.
-    pub(crate) fn family_pasted(&mut self, text: Option<String>, mode: PasteMode) {
+    pub(crate) fn object_pasted(&mut self, text: Option<String>, mode: PasteMode) {
         // A project's copy, made since: the clipboard's last copy isn't the family's, so the family's older one isn't pasted.
         if text.as_deref().is_some_and(openarchistudio_core::clipboard::is_clipboard) {
             let why = t("Paste these elements in the project tab or copy again inside the object.");
@@ -515,7 +516,7 @@ impl BimApp {
             return;
         }
         if let Some(text) = text.filter(|t| core_clip::is_family_clipboard(t)) {
-            let mine = self.family_clip.as_ref().map(Held::copy);
+            let mine = self.object_clip.as_ref().map(Held::copy);
             match core_clip::source(&text) {
                 Ok(s) if Some(s.copy) == mine => {}
                 Ok(s) => {
@@ -531,12 +532,12 @@ impl BimApp {
         }
         // A family's {3D} has no Where3D question: Aligned to Same Place does it there.
         let mode = if mode == PasteMode::Where3D { PasteMode::SamePlace } else { mode };
-        self.family_clipboard(Command::Paste(mode));
+        self.object_clipboard(Command::Paste(mode));
     }
 
     /// One of Find's clipboard commands on a family tab: done on the next frame, as the right-click menu's are, where the
     /// window's context lets it reach the system clipboard (`BimApp::clipboard_events`).
-    pub(crate) fn family_clipboard_asked(&mut self, c: Command) {
+    pub(crate) fn object_clipboard_asked(&mut self, c: Command) {
         self.clip_request = Some(match c {
             Command::Copy => Request::Copy,
             Command::Cut => Request::Cut,
@@ -545,14 +546,14 @@ impl BimApp {
     }
 
     /// `c` on the active family document: the status bar says what came of it.
-    pub(crate) fn family_clipboard(&mut self, c: Command) {
+    pub(crate) fn object_clipboard(&mut self, c: Command) {
         let Some(doc) = self.active_doc() else { return };
-        let mut held = self.family_clip.take();
+        let mut held = self.object_clip.take();
         let done = match self.active_family_mut() {
             Some(ed) => run(ed, &mut held, doc, c),
             None => Ok(None),
         };
-        self.family_clip = held;
+        self.object_clip = held;
         self.clipboard_said(done);
     }
 

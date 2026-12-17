@@ -3,11 +3,11 @@
 
 use egui::{Align, Context, Id as UiId, Layout, RichText};
 
-use super::FamilyEditor;
+use super::ObjectEditor;
 use crate::lang::t;
 use crate::popup::Modal;
 use crate::style::pal;
-use openarchistudio_core::family::purge::Unused;
+use openarchistudio_core::object::purge::Unused;
 
 /// Purge Unused, open: each parameter and nested family offered, and whether it is ticked.
 #[derive(Clone, Debug, Default)]
@@ -25,11 +25,11 @@ impl Purging {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Purge Unused opened on the draft: `held` says which parameters a placed component of the project's holds a value of,
     /// `has_material` which materials the project has.
     pub(crate) fn open_purge(&mut self, held: &dyn Fn(&str) -> bool, has_material: &dyn Fn(&str) -> bool) {
-        if let Ok(f) = self.family() {
+        if let Ok(f) = self.object_definition() {
             self.purging = Some(Purging::of(f.unused(held, has_material)));
         }
     }

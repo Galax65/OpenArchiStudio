@@ -12,9 +12,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::family::{Frame, Piece};
 use crate::geom::{self, P2};
 use crate::model::{Component, Element, Guid, Id, MAX_COORD, MAX_TEXT, Model, TOL};
+use crate::object::{Frame, Piece};
 use crate::view3d::{P3, cross, dot, sub, unit as view3d_unit};
 use crate::walls::{self, Axis};
 
@@ -219,7 +219,7 @@ pub struct Hosted {
 
 /// Where a component's family axes are in the model: `origin`, where the family's own (the datums' crossing) is, and the
 /// model's directions of its x, y and z; `insertion`, its insertion point, where the planes that define the family's origin
-/// cross ([`crate::family::Family::origin`]), which is `origin` while the datums define it. `upright` when z is the vertical,
+/// cross ([`crate::object::ObjectDefinition::origin`]), which is `origin` while the datums define it. `upright` when z is the vertical,
 /// as every component but one tilted with its plane is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
@@ -232,7 +232,7 @@ pub struct Placement {
 impl Placement {
     /// **The one placement of a family's axes in the model.** A family stands by its insertion point: `insertion`, where its
     /// axes go `axes` (x, y and z), and `origin`, the family's origin in its own axes, flipped as its pieces are where the
-    /// instance is mirrored ([`crate::family::Family::origin`]). Its own axes' zero, the datums' crossing, is then `origin`
+    /// instance is mirrored ([`crate::object::ObjectDefinition::origin`]). Its own axes' zero, the datums' crossing, is then `origin`
     /// back from the insertion point along the axes. Every way a family's pieces, marks, connectors, room point, bounds or
     /// IFC body is put in the model goes through here: a component ([`Model::component_placement`]), a door or a window in
     /// its wall ([`Model::opening_placement`]) and a nested instance in its host.
@@ -319,7 +319,7 @@ impl Model {
         let (axes, upright) = self.component_turn(c);
         let insertion = [c.at.0, c.at.1, self.elevation(c.level) + c.offset];
         // An adaptive family has no insertion point: its points place it, in its own axes as drawn.
-        let origin = match self.families.get(&c.family) {
+        let origin = match self.objects.get(&c.family) {
             Some(f) if !self.placed_by_points(c) => f.origin(),
             _ => [0.0; 3],
         };
@@ -340,7 +340,7 @@ impl Model {
         }
         let Some(h) = c.host else { return (upright, true) };
         let Some(at) = self.host_at(&h) else { return (upright, true) };
-        let always_vertical = self.families.get(&c.family).is_none_or(|f| f.always_vertical);
+        let always_vertical = self.objects.get(&c.family).is_none_or(|f| f.always_vertical);
         let z = vertical_z(at.normal, always_vertical).unwrap_or(at.normal);
         let up = z[0].abs() < 1e-12 && z[1].abs() < 1e-12 && z[2] > 0.0;
         match at.across {
@@ -356,7 +356,7 @@ impl Model {
     /// Whether component `c` takes its place from its adaptive points: it has frames of its own (`adaptive`), or its family
     /// is adaptive and it stands on the family's test placement. Such a component has no work plane but its level.
     pub fn placed_by_points(&self, c: &Component) -> bool {
-        c.adaptive.is_some() || self.families.get(&c.family).is_some_and(|f| f.adaptive.is_some())
+        c.adaptive.is_some() || self.objects.get(&c.family).is_some_and(|f| f.adaptive.is_some())
     }
 
     /// The insertion point of a component hosted on `frame` at `uv`, `offset` off it along its normal.
@@ -567,14 +567,14 @@ impl Model {
     }
 
     /// The voids face-hosted component `c` cuts its host with (T16b), in the model's axes: its family's voids that cut none
-    /// of its own forms ([`crate::family::Family::face_voids`]), mirrored if it is and placed where it stands. None for a
+    /// of its own forms ([`crate::object::ObjectDefinition::face_voids`]), mirrored if it is and placed where it stands. None for a
     /// component on a level or a plane, of a family with none, or one that doesn't build. Whether each reaches its host is
     /// for the host's solids to find: one that doesn't cuts nothing.
     pub fn face_voids(&self, c: &Component) -> Vec<Vec<P3Tri>> {
         if !matches!(c.host, Some(Hosted { host: HostRef::Face { .. }, .. })) || self.placed_by_points(c) {
             return Vec::new();
         }
-        let Some(f) = self.families.get(&c.family) else { return Vec::new() };
+        let Some(f) = self.objects.get(&c.family) else { return Vec::new() };
         if !f.forms.iter().any(|x| x.void) {
             return Vec::new();
         }

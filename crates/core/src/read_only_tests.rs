@@ -136,7 +136,7 @@ fn a_session_that_may_only_read_reads_schedules_renders_and_exports_to_new_files
     assert!(s.execute("export_formats", &json!({})).is_ok());
     // What only reports reads: the project's families, its technical standard, its phases.
     for (command, params) in
-        [("family", json!({})), ("standard", json!({})), ("phase", json!({})), ("measure", json!({"from": [0, 0], "to": [3000, 4000]}))]
+        [("object", json!({})), ("standard", json!({})), ("phase", json!({})), ("measure", json!({"from": [0, 0], "to": [3000, 4000]}))]
     {
         s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     }

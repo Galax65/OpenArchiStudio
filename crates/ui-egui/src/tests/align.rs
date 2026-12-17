@@ -171,7 +171,7 @@ fn align_picks_column_faces_run_edges_floor_boundaries_and_component_edges() {
         ("beam {\"points\": [[3000,1000],[3000,4000]]}", P2(2850.0, 2500.0), "beam"),
         ("floor {\"boundary\": [[3000,1000],[5000,1000],[5000,4000],[3000,4000]]}", P2(3000.0, 2500.0), "floor"),
         (
-            "family {\"name\": \"Box\", \"types\": {\"A\": {}}, \"forms\": [{\"profile\": [[0,0],[1000,0],[1000,500],[0,500]], \"to\": 1000}]}\ncomponent {\"family\": \"Box\", \"at\": [3000,1000]}",
+            "object {\"name\": \"Box\", \"types\": {\"A\": {}}, \"forms\": [{\"profile\": [[0,0],[1000,0],[1000,500],[0,500]], \"to\": 1000}]}\ncomponent {\"object\": \"Box\", \"at\": [3000,1000]}",
             P2(3000.0, 1250.0),
             "component",
         ),

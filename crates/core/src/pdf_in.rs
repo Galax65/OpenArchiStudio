@@ -437,7 +437,7 @@ const MAX_FORM_DEPTH: u32 = 4;
 /// The families a font the PDF doesn't hold is drawn true in: PDF's standard ones, which the computer's own or hayro's draw to
 /// the same widths.
 fn standard_family(name: &str) -> bool {
-    let family = family_of(name).to_lowercase();
+    let family = object_of(name).to_lowercase();
     ["helvetica", "arial", "times", "times new roman", "courier", "courier new", "symbol", "zapf dingbats"].contains(&family.as_str())
 }
 
@@ -508,7 +508,7 @@ fn interpreter(missing: &Missing) -> hayro::hayro_interpret::InterpreterSettings
 
 /// The family a PostScript font name names, spaced as a family is written: `ArialMT` Arial, `TimesNewRomanPS-BoldMT` Times New
 /// Roman, `Calibri,Bold` Calibri. Its style is left to the font's other fields.
-pub fn family_of(name: &str) -> String {
+pub fn object_of(name: &str) -> String {
     let name =
         name.split_once('+').filter(|(tag, _)| tag.len() == 6 && tag.chars().all(|c| c.is_ascii_uppercase())).map_or(name, |(_, n)| n);
     let mut base = name.split(['-', ',']).next().unwrap_or(name).trim();
@@ -562,7 +562,7 @@ pub fn system_font(
         }
         FontQuery::Fallback(f) => {
             let mut names: Vec<String> = f.font_family.iter().cloned().collect();
-            names.extend([&f.post_script_name, &f.font_name].into_iter().flatten().map(|n| family_of(n)));
+            names.extend([&f.post_script_name, &f.font_name].into_iter().flatten().map(|n| object_of(n)));
             (names, f.is_bold || f.font_weight >= 600, f.is_italic)
         }
     };

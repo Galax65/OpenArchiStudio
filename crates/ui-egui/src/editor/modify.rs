@@ -9,7 +9,7 @@
 //! are not satisfied", whose Remove Constraints does it again without them. Each is one step of the history; a refusal
 //! leaves everything as it was and says why. Only what the view shows is taken (a form Temporary Hide hides stays).
 //!
-//! In {3D}, Move, Copy, Rotate and Mirror - Draw Axis work on the view's work plane ([`FamilyEditor::modify_3d`]).
+//! In {3D}, Move, Copy, Rotate and Mirror - Draw Axis work on the view's work plane ([`ObjectEditor::modify_3d`]).
 //!
 //! Each tool says in the status bar what to click next, and where it can't be used (nothing selected, a form for Scale, a
 //! sketch's tool outside a sketch, one that picks from the view in {3D}) its button is greyed with the reason in its
@@ -19,11 +19,11 @@ use super::select_box::{How, Picked};
 use super::*;
 use egui::Pos2;
 use openarchistudio_core::curves::Curve;
-use openarchistudio_core::family::Unsat;
-use openarchistudio_core::family::constraints::{Named, Stays, Transform, TransformRefused, Transforming};
-use openarchistudio_core::family::views::{Picked3d, Which};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::Unsat;
+use openarchistudio_core::object::constraints::{Named, Stays, Transform, TransformRefused, Transforming};
+use openarchistudio_core::object::views::{Picked3d, Which};
 use openarchistudio_core::sketch::SketchLine;
 
 /// A Modify tool in hand, with the points clicked so far: in the view's millimetres outside sketch mode, on the sketch's plane
@@ -242,12 +242,12 @@ pub(crate) struct Space {
 }
 
 impl Space {
-    pub(crate) fn of(st: &openarchistudio_core::family::views::Staged, which: Which) -> Space {
+    pub(crate) fn of(st: &openarchistudio_core::object::views::Staged, which: Which) -> Space {
         Space { origin: st.from_view(which, P2(0.0, 0.0)), across: st.vector(which, P2(1.0, 0.0)), up: st.vector(which, P2(0.0, 1.0)) }
     }
 
     /// {3D}'s way in: its work plane, whose two axes are the tools' as a plan's are.
-    pub(crate) fn on_plane(f: &openarchistudio_core::family::Frame) -> Space {
+    pub(crate) fn on_plane(f: &openarchistudio_core::object::Frame) -> Space {
         Space { origin: f.origin, across: f.x, up: f.y }
     }
 
@@ -335,10 +335,10 @@ fn boxed(space: &Space, points: &[[f64; 3]]) -> Option<[(P2, f64); 8]> {
 }
 
 /// What {3D} picks references among, kept for a draft.
-pub(crate) type Refs3d = std::sync::Arc<openarchistudio_core::family::views::References3d>;
+pub(crate) type Refs3d = std::sync::Arc<openarchistudio_core::object::views::References3d>;
 
 /// The draft as {3D} shows it, sized for the type previewed: what its picks are read against, flexed once for a draft.
-pub(crate) type Flexed3d = std::sync::Arc<openarchistudio_core::family::Family>;
+pub(crate) type Flexed3d = std::sync::Arc<openarchistudio_core::object::ObjectDefinition>;
 
 /// What Offset takes: the plane or the line, and its line on the work plane.
 type OffsetTaken = (Picked, (P2, P2));
@@ -552,7 +552,7 @@ fn datum_host(names: &Names, n: Named) -> Option<String> {
         Named::Plane(_) => return None,
     };
     match host {
-        openarchistudio_core::family::PlaneRef::Plane(g) if openarchistudio_core::family::DATUMS.contains(&g) => {
+        openarchistudio_core::object::PlaneRef::Plane(g) if openarchistudio_core::object::DATUMS.contains(&g) => {
             Some(f.said(Named::Plane(g)))
         }
         _ => None,
@@ -600,7 +600,7 @@ fn refused_said(r: &TransformRefused, t: &Transform, names: &Names) -> String {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Why `tool` can't be picked now, if it can't: what its greyed button's tooltip and its key say.
     pub(crate) fn modify_blocked(&self, tool: &Tool) -> Option<String> {
         if self.adaptive.is_some() {
@@ -681,7 +681,7 @@ impl FamilyEditor {
     }
 
     /// {3D}'s work plane: where a Modify tool's clicks land there.
-    fn work_frame_3d(&self) -> Result<openarchistudio_core::family::Frame, String> {
+    fn work_frame_3d(&self) -> Result<openarchistudio_core::object::Frame, String> {
         self.plane_set().frame(&self.views.work_plane())
     }
 
@@ -777,7 +777,7 @@ impl FamilyEditor {
             .collect();
         // What the tool takes, as the plane has it: each form's box, and each plane's and line's two ends. Worked out once
         // for the draft, the selection and the plane, not as the pointer moves.
-        let key = self.family().ok().map(|f| {
+        let key = self.object_definition().ok().map(|f| {
             let plane = (space.origin, space.across, space.up);
             super::views::key_of(&[&f], &[&self.values(), &shown, &plane])
         });
@@ -830,7 +830,7 @@ impl FamilyEditor {
         // plane through the reference's drawn line and the way Offset moves it (a plane's normal; for a reference line, square
         // to it along the work plane), so a reference drawn up off the work plane is clicked beside itself.
         let offset_at = |p: Pos2| -> Option<Pick3d<(OffsetTaken, P2)>> {
-            use openarchistudio_core::family::views::Reference3d;
+            use openarchistudio_core::object::views::Reference3d;
             if !offsetting {
                 return None;
             }
@@ -838,7 +838,7 @@ impl FamilyEditor {
             first_taken(refs.within(cam, pixel(p), reach_px), |k| {
                 let along: [f64; 3] = std::array::from_fn(|i| k.ends.1[i] - k.ends.0[i]);
                 let (picked, moves) = match k.reference {
-                    Reference3d::Plane(g) if openarchistudio_core::family::datums().iter().any(|d| d.guid == g) => {
+                    Reference3d::Plane(g) if openarchistudio_core::object::datums().iter().any(|d| d.guid == g) => {
                         return Err(t("Offset an object reference plane. The datum stays fixed.").to_string());
                     }
                     Reference3d::Plane(g) => (Picked::Plane(g), flexed.planes.iter().find(|q| q.guid == g).map(|q| q.frame().z)),
@@ -962,7 +962,7 @@ impl FamilyEditor {
         pane: egui::Rect,
         click: Option<Pos2>,
     ) -> Option<String> {
-        use openarchistudio_core::family::constraints::{DimView, align_ref_3d_flexed};
+        use openarchistudio_core::object::constraints::{DimView, align_ref_3d_flexed};
         if self.views.aligning.is_none() || !self.aligns_in_3d() {
             self.views.align_lock_3d = None;
             return None;
@@ -979,9 +979,9 @@ impl FamilyEditor {
         let lock_view = if flat([0.0, 0.0, 1.0]) {
             Some((Which::Plan, DimView::Plan))
         } else if flat([0.0, 1.0, 0.0]) {
-            Some((Which::Elevation(openarchistudio_core::family::views::Side::Front), DimView::Front))
+            Some((Which::Elevation(openarchistudio_core::object::views::Side::Front), DimView::Front))
         } else if flat([1.0, 0.0, 0.0]) {
-            Some((Which::Elevation(openarchistudio_core::family::views::Side::Left), DimView::Left))
+            Some((Which::Elevation(openarchistudio_core::object::views::Side::Left), DimView::Left))
         } else {
             None
         };
@@ -1053,7 +1053,7 @@ impl FamilyEditor {
     /// so they can be seen and picked: a plane dashed along the line it was drawn as, a line whole; not what the view hides.
     fn paint_references_3d(
         &self,
-        flexed: &openarchistudio_core::family::Family,
+        flexed: &openarchistudio_core::object::ObjectDefinition,
         painter: &egui::Painter,
         project: &dyn Fn([f64; 3]) -> Option<Pos2>,
     ) {
@@ -1072,7 +1072,7 @@ impl FamilyEditor {
 
     /// What {3D} leaves out of `f` for now or for good, as a Modify tool sees it: the planes and reference lines by GUID,
     /// and for each form whether it is out.
-    fn hidden_3d(&self, f: &openarchistudio_core::family::Family) -> (Vec<Guid>, Vec<bool>) {
+    fn hidden_3d(&self, f: &openarchistudio_core::object::ObjectDefinition) -> (Vec<Guid>, Vec<bool>) {
         let hidden =
             (f.planes.iter().map(|p| p.guid)).chain(f.lines.iter().map(|l| l.guid)).filter(|g| self.temp_hidden_plane(*g)).collect();
         (hidden, (0..f.forms.len()).map(|i| self.temp_hidden_form(i)).collect())
@@ -1108,12 +1108,12 @@ impl FamilyEditor {
         {
             return (refs.clone(), flexed.clone());
         }
-        let Ok(f) = self.family() else { return Default::default() };
+        let Ok(f) = self.object_definition() else { return Default::default() };
         let (hidden, forms_hidden) = self.hidden_3d(&f);
         let shown = |g: Guid| !hidden.contains(&g);
         let form_shown = |i: usize| !forms_hidden.get(i).copied().unwrap_or(false);
         let values = self.values();
-        let refs = std::sync::Arc::new(openarchistudio_core::family::views::References3d::new(&f, &values, &shown, &form_shown));
+        let refs = std::sync::Arc::new(openarchistudio_core::object::views::References3d::new(&f, &values, &shown, &form_shown));
         let flexed = std::sync::Arc::new(f.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| f.clone()));
         self.views.refs_3d = key.map(|k| (k, refs.clone(), flexed.clone()));
         (refs, flexed)
@@ -1123,13 +1123,13 @@ impl FamilyEditor {
     /// axes. A plane's is its trace across the work plane, kept to about the line it was drawn as; a line's or an edge's, it
     /// seen square on to the plane. Why there is none: a plane parallel to the work plane, a line along what it faces.
     fn axis_3d(
-        flexed: &openarchistudio_core::family::Family,
-        frame: &openarchistudio_core::family::Frame,
-        r: openarchistudio_core::family::views::Reference3d,
+        flexed: &openarchistudio_core::object::ObjectDefinition,
+        frame: &openarchistudio_core::object::Frame,
+        r: openarchistudio_core::object::views::Reference3d,
         e: ([f64; 3], [f64; 3]),
     ) -> Result<(P2, P2), String> {
-        use openarchistudio_core::family::sketch::{on_plane, trace_across};
-        use openarchistudio_core::family::views::Reference3d;
+        use openarchistudio_core::object::sketch::{on_plane, trace_across};
+        use openarchistudio_core::object::views::Reference3d;
         let Reference3d::Plane(g) = r else {
             return on_plane(frame, e).map_err(|_| {
                 t("That runs square to the work plane, so it is no line on it: pick another, or set another work plane.").to_string()
@@ -1152,7 +1152,7 @@ impl FamilyEditor {
     /// What a Modify tool takes in {3D}, as `space`'s plane has it: the box of each form of `shown`, and the two ends of
     /// each reference plane and reference line of it. A nested instance, a symbol and a connector have none.
     fn taken_3d(&self, space: &Space, shown: &[Picked]) -> Taken3d {
-        let Ok(f) = self.family() else { return (Vec::new(), Vec::new()) };
+        let Ok(f) = self.object_definition() else { return (Vec::new(), Vec::new()) };
         let values = self.values();
         let flexed = f.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| f.clone());
         let mut boxes = Vec::new();
@@ -1160,7 +1160,7 @@ impl FamilyEditor {
         for p in shown {
             let ends = match p {
                 Picked::Form(i) => {
-                    boxes.extend(boxed(space, &openarchistudio_core::family::views::form_corners(&f, &values, *i)));
+                    boxes.extend(boxed(space, &openarchistudio_core::object::views::form_corners(&f, &values, *i)));
                     None
                 }
                 Picked::Plane(g) => flexed.planes.iter().find(|x| x.guid == *g).map(|x| (x.start, x.end)),
@@ -1232,7 +1232,7 @@ impl FamilyEditor {
         let selected = self.selection.items().to_vec();
         let broken = self.broken_types();
         let sound = self.sound();
-        let as_it_was = self.family()?;
+        let as_it_was = self.object_definition()?;
         let done = self.transform_inner(items, t, copy, broken, sound, &as_it_was);
         if done.is_err() {
             kept.put_back(self);
@@ -1248,7 +1248,7 @@ impl FamilyEditor {
         copy: bool,
         broken: Vec<String>,
         sound: bool,
-        as_it_was: &Family,
+        as_it_was: &ObjectDefinition,
     ) -> Result<(), Refused> {
         let (moved, chosen, origin) = if copy {
             let (moved, selected, origin) = self.copy_picked(items)?;
@@ -1278,7 +1278,7 @@ impl FamilyEditor {
                 &[t_label(&t)],
             )));
         }
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let done = match f.transformed(&self.values(), &taking, &t) {
             Ok(done) => done,
             Err(TransformRefused::Unsat(u)) if !copy => return Err(Refused::Unsat(u)),
@@ -1311,7 +1311,7 @@ impl FamilyEditor {
         self.dimensions.retain(|d| !done.dropped.contains(&d.guid));
         self.selection.retain(|p| !matches!(p, Picked::Dimension(g) if done.dropped.contains(g)));
         self.builds(&broken, &names)?;
-        if sound && let Err(e) = self.family().and_then(|f| f.check(&|_| true)) {
+        if sound && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true)) {
             return Err(Refused::Said(e));
         }
         if let Some(copies) = chosen {
@@ -1381,7 +1381,7 @@ impl FamilyEditor {
         if took_point {
             self.snap_once = None;
         }
-        let set = |ed: &mut FamilyEditor, tool: Tool| {
+        let set = |ed: &mut ObjectEditor, tool: Tool| {
             if let Some(m) = ed.views.modify.as_mut() {
                 m.tool = tool;
             }
@@ -1934,16 +1934,16 @@ pub(crate) fn paint_sketch_tool(
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// A line of the sketch split (`old`, kept by the half from its start; `new`, the half with its end): what measured to its
     /// end measures to the new half's, so a dimension or a lock there stays on the same point. The sketch's own dimensions
     /// and locks change at once; the draft's are held as changed while sketching (written at Finish, dropped by Cancel).
     pub(crate) fn rebind_split(&mut self, old: Guid, new: Guid) {
-        use openarchistudio_core::family::{DimRef, Spot};
+        use openarchistudio_core::object::{DimRef, Spot};
         let Some(s) = self.sketch.as_mut() else { return };
         let own = s.guid;
         let at_end = |r: &DimRef| matches!(r, DimRef::Point(f, l, Spot::End) if *f == own && *l == old);
-        let rebind = |d: &mut openarchistudio_core::family::FamilyDimension| {
+        let rebind = |d: &mut openarchistudio_core::object::ObjectDimension| {
             for r in &mut d.refs {
                 if at_end(r) {
                     *r = DimRef::Point(own, new, Spot::End);
@@ -1964,13 +1964,13 @@ impl FamilyEditor {
     pub(crate) fn release_sketch_locks(&mut self, moved: &[Guid]) -> Option<String> {
         let s = self.sketch.as_mut()?;
         let own = s.guid;
-        let moves = |r: &openarchistudio_core::family::DimRef| match *r {
-            openarchistudio_core::family::DimRef::Sketch(f, l) | openarchistudio_core::family::DimRef::Point(f, l, _) => {
+        let moves = |r: &openarchistudio_core::object::DimRef| match *r {
+            openarchistudio_core::object::DimRef::Sketch(f, l) | openarchistudio_core::object::DimRef::Point(f, l, _) => {
                 f == own && moved.contains(&l)
             }
             _ => false,
         };
-        let breaks = |d: &openarchistudio_core::family::FamilyDimension| {
+        let breaks = |d: &openarchistudio_core::object::ObjectDimension| {
             (d.alignment || !d.locked.is_empty()) && d.refs.iter().any(moves) && !d.refs.iter().all(moves)
         };
         let before = s.locks.len();
@@ -2051,12 +2051,12 @@ pub(crate) const SKETCH_TOOLS: [Tool; 3] =
 
 /// `tools` as the Modify panel's small buttons: the one in hand lit, one that can't be used now greyed with why in its
 /// tooltip. The one clicked.
-pub(crate) fn tool_buttons(ui: &mut Ui, ed: &FamilyEditor, tools: &[Tool]) -> Option<Tool> {
+pub(crate) fn tool_buttons(ui: &mut Ui, ed: &ObjectEditor, tools: &[Tool]) -> Option<Tool> {
     buttons(ui, &states(ed, tools))
 }
 
 /// Each of `tools`, whether it is in hand, and why it can't be used now, if it can't: what [`buttons`] draws.
-pub(crate) fn states(ed: &FamilyEditor, tools: &[Tool]) -> Vec<(Tool, bool, Option<String>)> {
+pub(crate) fn states(ed: &ObjectEditor, tools: &[Tool]) -> Vec<(Tool, bool, Option<String>)> {
     let in_hand = ed.modify_in_hand();
     tools.iter().map(|tool| (*tool, in_hand.is_some_and(|h| h.same(tool)), ed.modify_blocked(tool))).collect()
 }

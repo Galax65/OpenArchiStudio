@@ -643,7 +643,7 @@ pub struct StandardDefinition {
     /// The annotation families it owns, by the name of the family in the project: the heads its section, elevation,
     /// level and spot types may draw.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub annotation_families: BTreeMap<String, crate::family::Family>,
+    pub annotation_families: BTreeMap<String, crate::object::ObjectDefinition>,
     /// The name of the title block it owns: the basic inscription a sheet draws when it names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_block_name: Option<String>,
@@ -719,7 +719,7 @@ impl StandardDefinition {
     }
 
     /// The annotation family `name` it owns, if it does.
-    pub fn annotation_family(&self, name: &str) -> Option<&crate::family::Family> {
+    pub fn annotation_family(&self, name: &str) -> Option<&crate::object::ObjectDefinition> {
         self.annotation_families.get(name)
     }
 
@@ -958,7 +958,8 @@ impl StandardDefinition {
         self.text_type_name =
             adopted_size.map(|size| format!("{name} – Text {size:.1}")).or_else(|| self.text_types.keys().next().cloned());
         // The annotation families, and every heading that names one.
-        let families: Vec<(String, crate::family::Family)> = self.annotation_families.iter().map(|(n, f)| (n.clone(), f.clone())).collect();
+        let families: Vec<(String, crate::object::ObjectDefinition)> =
+            self.annotation_families.iter().map(|(n, f)| (n.clone(), f.clone())).collect();
         self.annotation_families.clear();
         let mut renamed_families = BTreeMap::new();
         for (old, family) in families {

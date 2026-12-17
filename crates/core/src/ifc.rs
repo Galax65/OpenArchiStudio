@@ -17,8 +17,8 @@ mod v2x3;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
-use crate::family::ConnectorKind;
 use crate::geom::{self, P2};
+use crate::object::ConnectorKind;
 use serde_json::Value;
 
 use crate::model::{Element, Function, Guid, Id, Layer, Model, Operation, ParameterKind, Railing, RoomArea, heading, mix};
@@ -2319,7 +2319,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
             // A component: its category's element, named by its family and type as Revit names them,
             // each form a closed face set styled in its material's colour.
             Element::Component(cp) => {
-                let (Some(&(_, storey)), Some(f)) = (storeys.get(&cp.level), m.families.get(&cp.family)) else { continue };
+                let (Some(&(_, storey)), Some(f)) = (storeys.get(&cp.level), m.objects.get(&cp.family)) else { continue };
                 let pieces = m.component_local_pieces(cp);
                 if pieces.is_empty() {
                     continue;
@@ -3214,7 +3214,7 @@ pub(crate) fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: 
     // connector the power factor and the voltage (IFC4's types: a ratio, and a bounded value with its set point), and `OpenArchiStudio_Connector` with what IFC has no property for.
     for (&id, &ent) in &products {
         let Some(Element::Component(cp)) = m.elements.get(id) else { continue };
-        let Some(connectors) = m.families.get(&cp.family).and_then(|f| f.connector_values(&cp.type_name, &cp.params).ok()) else {
+        let Some(connectors) = m.objects.get(&cp.family).and_then(|f| f.connector_values(&cp.type_name, &cp.params).ok()) else {
             continue;
         };
         let Some(c) = connectors.iter().find(|c| c.kind == ConnectorKind::Power).or(connectors.iter().find(|c| c.kind.electrical())) else {
@@ -3429,8 +3429,8 @@ mod tests {
     fn components_export_as_their_categorys_elements_with_their_materials() {
         let mut s = Session::new();
         s.script(
-            r#"component {"family": "Table", "type": "1600 x 900", "at": [2000, 3000], "angle": 30}
-               component {"family": "WC", "at": [500, 0], "mirrored": true}"#,
+            r#"component {"object": "Table", "variant": "1600 x 900", "at": [2000, 3000], "angle": 30}
+               component {"object": "WC", "at": [500, 0], "mirrored": true}"#,
         )
         .unwrap();
         let f = export(&s.model);
@@ -3452,12 +3452,12 @@ mod tests {
     }
 
     #[test]
-    fn family_doors_and_windows_export_their_forms_as_face_sets_in_their_materials() {
+    fn object_doors_and_windows_export_their_forms_as_face_sets_in_their_materials() {
         let mut s = Session::new();
         s.script(
             r#"wall {"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}
-               door {"at": [2000, 0], "family": "Single Door", "type": "800 x 2100"}
-               window {"at": [8000, 3000], "family": "Casement Window"}
+               door {"at": [2000, 0], "object": "Single Door", "variant": "800 x 2100"}
+               window {"at": [8000, 3000], "object": "Casement Window"}
                door {"at": [5000, 0]}"#,
         )
         .unwrap();
@@ -3912,7 +3912,7 @@ mod tests {
         ];
         let mut s = Session::new();
         for (i, (family, _)) in families.iter().enumerate() {
-            run(&mut s, "component", json!({"family": family, "at": [i as f64 * 2000.0, 0.0]}));
+            run(&mut s, "component", json!({"object": family, "at": [i as f64 * 2000.0, 0.0]}));
         }
         let f = export(&s.model);
         dangling(&f);
@@ -3932,7 +3932,7 @@ mod tests {
             // Furniture's type has its AssemblyPlace (mandatory) ahead of its PredefinedType; the others have ten attributes.
             let count = if class == "IFCFURNITURE" { 11 } else { 10 };
             // Its predefined type is its family's kind's (a kitchen sink's .SINK.), or not defined.
-            let fam = s.model.families.get(family).unwrap();
+            let fam = s.model.objects.get(family).unwrap();
             let predefined = if fam.kind.is_some() { fam.ifc().1 } else { ".NOTDEFINED.".into() };
             assert_eq!((attrs.len(), attrs[count - 1].as_str()), (count, predefined.as_ref()), "{type_class}");
             if class == "IFCFURNITURE" {

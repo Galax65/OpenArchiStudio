@@ -113,17 +113,17 @@ fn stool(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
     let mut s = Session::new();
     s.execute(
-        "family",
+        "object",
         &json!({"name": "Stool", "category": "furniture", "types": {"Low": {}},
                 "forms": [{"profile": [[0, 0], [400, 0], [400, 400], [0, 400]], "to": 450}]}),
     )
     .unwrap();
     // An original legacy fixture, independent of the current writer.
-    let mut definition = json!(&s.model.families["Stool"]);
+    let mut definition = json!(&s.model.objects["Stool"]);
     definition["name"] = json!("Stool");
     std::fs::write(&path, serde_json::to_vec(&definition).unwrap()).unwrap();
     if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("bimf")) {
-        assert!(s.execute("family", &json!({"name":"Stool","save":path})).is_err());
+        assert!(s.execute("object", &json!({"name":"Stool","save":path})).is_err());
     }
     path
 }
@@ -148,7 +148,7 @@ fn a_bimf_file_the_system_opens_is_a_family_document_and_leaves_an_unsaved_proje
     assert!(h.state_mut().open_path(&file), "{}", h.state().status.text);
     assert_eq!(h.state().active_family().map(|ed| ed.title().to_string()).as_deref(), Some("Stool"));
     assert_eq!(walls(&h).len(), 4);
-    // The family an earlier version saved, a `.json`, is still a family to open from the Family Editor.
+    // The family an earlier version saved, a `.json`, is still a family to open from the Object Editor.
     let old = stool(dir.path(), "Old Stool.json");
     let mut h = app(BOX);
     h.state_mut().open_family_file(&old);

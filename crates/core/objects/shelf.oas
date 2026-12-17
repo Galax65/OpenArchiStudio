@@ -1,5 +1,5 @@
 {
-  "oas": 1,
+  "oas": 2,
   "id": "oas.shelf",
   "name": "Wall Shelf",
   "names": {"en":"Wall Shelf","ru":"Настенная полка","de":"Wandregal"},

@@ -29,7 +29,7 @@ fn arched(s: &mut Session) {
     }
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Arched", "category": "window", "types": {"A": {}},
             "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1500}, {"name": "Sill Height", "value": 900},
                 {"name": "Void Depth", "instance": true, "value": 400}],
@@ -46,7 +46,7 @@ fn wall_with(s: &mut Session, thickness: f64, family: &str) -> (Id, Id) {
     let ty = format!("Test {thickness}");
     run(s, "type", json!({"category": "wall", "name": ty, "thickness": thickness}));
     let wall = run(s, "wall", json!({"points": [[0, 0], [6000, 0]], "type": ty, "height": 3000}))["ids"][0].as_u64().unwrap();
-    let window = id_of(run(s, "window", json!({"at": [3000, 0], "family": family})));
+    let window = id_of(run(s, "window", json!({"at": [3000, 0], "object": family})));
     (wall, window)
 }
 
@@ -150,7 +150,7 @@ fn a_void_deeper_than_the_wall_cuts_right_through_and_an_instance_depth_follows(
     assert!(!wall_filled_at(&mut s, wall, 230.0)(3000.0, 1500.0), "700 deep cuts through 500");
     assert!(!wall_filled_at(&mut s, wall, -230.0)(3000.0, 1500.0), "both faces");
     // Another window of the same family, its own depth as it was: a niche still.
-    run(&mut s, "window", json!({"at": [5000, 0], "family": "Arched"}));
+    run(&mut s, "window", json!({"at": [5000, 0], "object": "Arched"}));
     let at = wall_filled_at(&mut s, wall, 230.0);
     assert!(!at(3000.0, 1500.0) && at(5000.0, 1500.0), "each window its own depth");
 }
@@ -254,13 +254,13 @@ fn a_family_with_no_void_of_its_own_still_cuts_the_rectangle() {
 fn a_hosted_familys_void_that_cuts_none_of_its_forms_is_no_longer_said_to_cut_nothing() {
     let mut s = Session::new();
     arched(&mut s);
-    let r = run(&mut s, "family", json!({"name": "Arched"}));
+    let r = run(&mut s, "object", json!({"name": "Arched"}));
     let warnings = r["warnings"].to_string();
     assert!(!warnings.contains("cuts nothing"), "{warnings}");
     // A generic model's still is.
     let r = s
         .execute(
-            "family",
+            "object",
             &json!({"name": "Lone", "category": "generic", "types": {"A": {}}, "forms": [
                 {"void": true, "profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "to": 100},
                 {"profile": [[500, 0], [600, 0], [600, 100], [500, 100]], "to": 100}
@@ -276,7 +276,7 @@ fn a_compound_walls_layers_follow_the_void_in_3d_and_section() {
     arched(&mut s);
     let wall =
         run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]], "type": "Exterior - 300mm", "height": 3000}))["ids"][0].as_u64().unwrap();
-    let window = id_of(run(&mut s, "window", json!({"at": [3000, 0], "family": "Arched"})));
+    let window = id_of(run(&mut s, "window", json!({"at": [3000, 0], "object": "Arched"})));
     run(&mut s, "modify", json!({"id": window, "params": {"Void Depth": 600}}));
     let layers = s.model.type_layers("wall", "Exterior - 300mm").iter().filter(|l| l.thickness > 0.0).count();
     assert!(layers > 1);
@@ -305,7 +305,7 @@ fn framed(s: &mut Session, cuts: Option<&str>) {
     }
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Framed", "category": "window", "types": {"A": {}},
             "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1500}, {"name": "Sill Height", "value": 900}],
             "forms": [
@@ -328,7 +328,7 @@ fn a_hosted_familys_void_cuts_the_wall_whatever_its_place_in_the_list() {
     // form it overlaps did), and still cuts the member, as a void cuts the forms listed before it.
     let mut s = Session::new();
     framed(&mut s, None);
-    let f = s.model.families["Framed"].clone();
+    let f = s.model.objects["Framed"].clone();
     let values = f.values("A", &Default::default()).unwrap();
     assert_eq!(f.host_voids(&values).unwrap().len(), 1, "it cuts the wall");
     let (wall, window) = wall_with(&mut s, 200.0, "Framed");
@@ -342,12 +342,12 @@ fn a_hosted_familys_void_cuts_the_wall_whatever_its_place_in_the_list() {
     let at = wall_filled_at(&mut s, wall, 10.0);
     assert!(!at(3000.0, 1500.0) && at(2000.0, 1500.0), "host: the hole");
     assert!(built_tris(&s, window) >= 12, "host: the member stands");
-    let r = run(&mut s, "family", json!({"name": "Framed"}));
+    let r = run(&mut s, "object", json!({"name": "Framed"}));
     assert!(!r["warnings"].to_string().contains("cuts nothing"), "{r}");
     // `forms`: the member alone; the wall keeps the rectangle.
     let mut s = Session::new();
     framed(&mut s, Some("forms"));
-    let f = s.model.families["Framed"].clone();
+    let f = s.model.objects["Framed"].clone();
     assert!(f.host_voids(&f.values("A", &Default::default()).unwrap()).unwrap().is_empty(), "forms: not the wall");
     let (_, window) = wall_with(&mut s, 200.0, "Framed");
     assert_eq!(built_tris(&s, window), 0, "forms: the member cut away");
@@ -360,7 +360,7 @@ fn cuts_is_a_voids_and_a_file_of_17_keeps_what_its_voids_cut() {
     let mut s = Session::new();
     let e = s
         .execute(
-            "family",
+            "object",
             &json!({"name": "Solid", "category": "generic", "types": {"A": {}}, "forms": [
                 {"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "to": 100, "cuts": "host"}
             ]}),
@@ -380,17 +380,17 @@ fn cuts_is_a_voids_and_a_file_of_17_keeps_what_its_voids_cut() {
     let mut t = Session::new();
     run(&mut t, "open", json!({"path": path}));
     let _ = std::fs::remove_dir_all(&dir);
-    let framed = &t.model.families["Framed"];
-    assert_eq!(framed.forms[1].cuts, Some(crate::family::Cuts::Forms));
+    let framed = &t.model.objects["Framed"];
+    assert_eq!(framed.forms[1].cuts, Some(crate::object::Cuts::Forms));
     assert!(framed.host_voids(&framed.values("A", &Default::default()).unwrap()).unwrap().is_empty());
-    let arched = &t.model.families["Arched"];
+    let arched = &t.model.objects["Arched"];
     assert_eq!(arched.forms[0].cuts, None, "the arch's void cut the wall before `cuts` too");
     assert_eq!(arched.host_voids(&arched.values("A", &Default::default()).unwrap()).unwrap().len(), 1);
     let saved: Value = serde_json::from_str(&t.model.to_json().unwrap()).unwrap();
     assert_eq!(saved["format"], json!(crate::model::FORMAT));
 }
 
-/// A file of 17 goes through the Family Editor's step, its connectors untouched: its door's and window's voids pinned as
+/// A file of 17 goes through the Object Editor's step, its connectors untouched: its door's and window's voids pinned as
 /// the old rule cut, its families given their datums, and its connectors (a place for them is 18's too, and the step leaves
 /// it alone) where they were in the family's axes and so in the project.
 #[test]
@@ -399,7 +399,7 @@ fn a_file_of_17_goes_through_the_family_editors_step_its_connectors_as_they_were
     framed(&mut s, None);
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Basin", "category": "plumbing", "types": {"A": {}},
         "forms": [{"profile": [[-250, -200], [250, -200], [250, 200], [-250, 200]], "from": 700, "to": 850}],
         "connectors": [
@@ -407,21 +407,21 @@ fn a_file_of_17_goes_through_the_family_editors_step_its_connectors_as_they_were
             {"kind": "pipe", "name": "Cold", "domain": "cold", "flow": "in", "at": [-100, 180, 600], "direction": [0, 1, 0], "size": 20}
         ]}),
     );
-    let basin = id_of(run(&mut s, "component", json!({"family": "Basin", "at": [2000, 1000], "angle": 90})));
+    let basin = id_of(run(&mut s, "component", json!({"object": "Basin", "at": [2000, 1000], "angle": 90})));
     let crate::model::Element::Component(c) = &s.model.elements[&basin] else { panic!("a component") };
     let placed = s.model.component_connectors(c);
-    let connectors = s.model.families["Basin"].connectors.clone();
+    let connectors = s.model.objects["Basin"].connectors.clone();
     // As 17 wrote a family: no planes, a form on `plane` with its `profile` (the reader takes both as shorthands).
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     file["format"] = json!(17);
-    for f in file["families"].as_object_mut().unwrap().values_mut() {
+    for f in file["objects"].as_object_mut().unwrap().values_mut() {
         f.as_object_mut().unwrap().remove("planes");
     }
     let m = crate::model::Model::from_json(&file.to_string()).unwrap();
     assert_eq!(m.format, crate::model::FORMAT);
-    assert_eq!(m.families["Framed"].forms[1].cuts, Some(crate::family::Cuts::Forms), "the step ran");
-    assert!(m.families["Basin"].planes.iter().filter(|p| p.datum()).count() == 3, "its datums");
-    assert_eq!(m.families["Basin"].connectors, connectors);
+    assert_eq!(m.objects["Framed"].forms[1].cuts, Some(crate::object::Cuts::Forms), "the step ran");
+    assert!(m.objects["Basin"].planes.iter().filter(|p| p.datum()).count() == 3, "its datums");
+    assert_eq!(m.objects["Basin"].connectors, connectors);
     let crate::model::Element::Component(c) = &m.elements[&basin] else { panic!("a component") };
     let after = m.component_connectors(c);
     assert_eq!(after.len(), 2);
@@ -449,7 +449,7 @@ fn the_step_pins_a_void_that_overlapped_in_any_type_so_no_type_cuts_the_wall() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Shifted", "category": "window", "types": {"Overlap": {"Shift": 0}, "Clear": {"Shift": 300}},
         "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1000}, {"name": "Sill Height", "value": 900},
             {"name": "Shift", "value": 0}],
@@ -460,15 +460,15 @@ fn the_step_pins_a_void_that_overlapped_in_any_type_so_no_type_cuts_the_wall() {
         ]}),
     );
     // Today's rule, `cuts` left out (both): each type cuts the wall with it.
-    let f = &s.model.families["Shifted"];
+    let f = &s.model.objects["Shifted"];
     for t in ["Overlap", "Clear"] {
         assert_eq!(f.host_voids(&f.values(t, &Default::default()).unwrap()).unwrap().len(), 1, "{t}, today");
     }
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     file["format"] = json!(17);
     let m = crate::model::Model::from_json(&file.to_string()).unwrap();
-    let f = &m.families["Shifted"];
-    assert_eq!(f.forms[1].cuts, Some(crate::family::Cuts::Forms), "overlapping in Overlap pins it for both");
+    let f = &m.objects["Shifted"];
+    assert_eq!(f.forms[1].cuts, Some(crate::object::Cuts::Forms), "overlapping in Overlap pins it for both");
     for t in ["Overlap", "Clear"] {
         assert!(f.host_voids(&f.values(t, &Default::default()).unwrap()).unwrap().is_empty(), "{t}: no wall cutter");
     }

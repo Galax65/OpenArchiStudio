@@ -1,13 +1,13 @@
 //! Find/Replace on a family's text, Annotate > Find/Replace: what to find, what to put in its
 //! place, Match case and Match whole word only. Find All selects the texts it is found in; Replace All replaces it in every
-//! text of the family, the dialog's whole visit one step of the history (`FamilyEditor::history`). What a text names in
+//! text of the family, the dialog's whole visit one step of the history (`ObjectEditor::history`). What a text names in
 //! braces (`{Width}`, a parameter) is never found nor changed. It has no key in a family yet: the project's FR is Filled Region.
 
 use egui::{Align, Context, Id as UiId, Layout, TextEdit};
-use openarchistudio_core::family::Label;
+use openarchistudio_core::object::Label;
 
 use super::select_box::Picked;
-use super::{FamilyEditor, Part};
+use super::{ObjectEditor, Part};
 use crate::lang::{t, tf};
 use crate::popup::Modal;
 
@@ -60,7 +60,7 @@ pub(crate) fn replaced(text: &str, find: &str, with: &str, case: bool, whole: bo
     (out, count)
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Find/Replace opened, empty.
     pub(crate) fn open_find_replace(&mut self) {
         self.find_replace = Some(FindReplace::default());

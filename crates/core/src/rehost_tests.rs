@@ -177,7 +177,7 @@ fn pick_new_host_retains_family_values_and_rebuilds_for_wall_thickness() {
     run(&mut s, "delete", json!({"ids": [old]}));
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Test Trim", "category": "window", "types": {"A": {}},
         "parameters": [{"name": "Width", "value": 1200, "instance": true}, {"name": "Height", "value": 1400},
                        {"name": "Sill Height", "value": 700}],
@@ -186,8 +186,9 @@ fn pick_new_host_retains_family_values_and_rebuilds_for_wall_thickness() {
     );
     run(&mut s, "type", json!({"category": "wall", "name": "Thick Target", "thickness": 500}));
     run(&mut s, "modify", json!({"id": b, "type": "Thick Target"}));
-    let id =
-        run(&mut s, "window", json!({"wall": a, "offset": 2000, "family": "Test Trim", "type": "A", "mark": "F1"}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "window", json!({"wall": a, "offset": 2000, "object": "Test Trim", "variant": "A", "mark": "F1"}))["id"]
+        .as_u64()
+        .unwrap();
     run(&mut s, "modify", json!({"id": id, "params": {"Width": 1600}}));
     let before = s.model.elements.get(id).unwrap().clone();
     run(&mut s, "pick_new_host", json!({"id": id, "wall": b, "offset": 3000}));
@@ -229,7 +230,7 @@ fn pick_new_host_preserves_moved_origins_on_mirrored_and_rotated_targets() {
                 }
                 run(
                     &mut s,
-                    "family",
+                    "object",
                     json!({"name": "Origin opening", "category": category, "types": {"A": {}},
                     "parameters": [{"name": "Width", "value": 900}, {"name": "Height", "value": 2100}],
                     "forms": [{"profile": [[-450,-30],[-400,-30],[-400,60],[-450,60]], "from": 0, "to": 2100}]}),
@@ -239,13 +240,13 @@ fn pick_new_host_preserves_moved_origins_on_mirrored_and_rotated_targets() {
                     &mut s,
                     category,
                     json!({"wall": a, "offset": 2000, "sill": sill,
-                    "family": "Origin opening", "type": "A", "mark": "ORIGIN", "flip_hand": hand, "flip_facing": facing}),
+                    "object": "Origin opening", "variant": "A", "mark": "ORIGIN", "flip_hand": hand, "flip_facing": facing}),
                 )["id"]
                     .as_u64()
                     .unwrap();
                 run(
                     &mut s,
-                    "family",
+                    "object",
                     json!({"name": "Origin opening", "ref_planes": [
                     {"name": "Origin X", "start": [125,0,0], "end": [125,1000,0], "up": [0,0,1000], "defines_origin": true},
                     {"name": "Origin Y", "start": [0,40,0], "end": [1000,40,0], "up": [0,0,1000], "defines_origin": true},

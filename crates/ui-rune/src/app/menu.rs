@@ -100,7 +100,7 @@ impl App {
             Action::RestoreExcluded => {
                 self.restore_excluded();
             }
-            Action::EditFamily => {
+            Action::EditObject => {
                 self.edit_selected_family();
             }
             Action::EditFramingSystem => {

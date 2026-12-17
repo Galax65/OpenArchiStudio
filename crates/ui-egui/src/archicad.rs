@@ -508,6 +508,8 @@ impl BimApp {
                 ("Structure", Tab::Structure),
                 ("Plumbing", Tab::Plumbing),
                 ("Electrical", Tab::Electrical),
+                ("Lightning Protection", Tab::Lightning),
+                ("Data", Tab::Data),
                 ("Insert", Tab::Insert),
             ] {
                 if group(ui, name, false) {
@@ -659,7 +661,7 @@ pub(crate) fn tab(ui: &mut Ui, sheet: Sheet, name: &str, active: bool, sense: Se
         Sheet::View3D => Icon::View3D,
         Sheet::Paper(_) => Icon::Sheet,
         Sheet::Schedule(_) | Sheet::Table(_) => Icon::Schedule,
-        Sheet::Family(..) => Icon::FamilyEditor,
+        Sheet::Object(..) => Icon::ObjectEditor,
     };
     let font = FontId::proportional(13.);
     let size = ui.painter().layout_no_wrap(name.into(), font.clone(), pal().text).size();

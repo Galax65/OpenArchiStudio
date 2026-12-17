@@ -4,11 +4,11 @@ use super::*;
 use openarchistudio_core::{files, ids::Guid};
 
 pub(super) struct Draft {
-    templates: Vec<(String, Family)>,
+    templates: Vec<(String, ObjectDefinition)>,
     selected: usize,
     name: String,
     variant: String,
-    object: Family,
+    object: ObjectDefinition,
     source: Option<String>,
     model: bool,
     problem: Option<String>,
@@ -22,16 +22,16 @@ impl Draft {
             "window" => &["oas.transom-window"],
             _ => &["oas.shelf", "oas.studio-table"],
         };
-        let library = openarchistudio_core::family::library(m.language);
+        let library = openarchistudio_core::object::library(m.language);
         for id in keys {
             if let Some((key, f)) = library.iter().find(|(_, f)| f.library_id == *id) {
                 templates.push((alias(f, key).into(), f.clone()));
             }
         }
-        if let Some(f) = m.families.get(&d.family)
+        if let Some(f) = m.objects.get(&d.object)
             && templates.iter().all(|(_, t)| t.library_id != f.library_id)
         {
-            templates.push((alias(f, &d.family).into(), f.clone()));
+            templates.push((alias(f, &d.object).into(), f.clone()));
         }
         let object = templates.first()?.1.clone();
         let mut draft =
@@ -53,7 +53,7 @@ impl Draft {
         let value = serde_json::from_str(source).map_err(|e| e.to_string())?;
         let mut def = files::decode_object(std::path::Path::new("source.oas"), value)?;
         let name = def.as_object_mut().and_then(|o| o.remove("name")).ok_or("missing object name")?;
-        let f: Family = serde_json::from_value(def).map_err(|e| e.to_string())?;
+        let f: ObjectDefinition = serde_json::from_value(def).map_err(|e| e.to_string())?;
         if f.library_id != self.object.library_id || f.category != self.object.category {
             return Err(t(msg!("Keep the object ID and category")).into());
         }
@@ -99,7 +99,7 @@ impl Draft {
                     ui.horizontal_wrapped(|ui| {
                         let [x, y] = &mut detail.at;
                         for (label, v) in [("X ", x), ("Y ", y), ("Z ", &mut detail.offset), ("° ", &mut detail.angle)] {
-                            if let openarchistudio_core::family::Expr::Number(n) = v {
+                            if let openarchistudio_core::object::Expr::Number(n) = v {
                                 ui.add(egui::DragValue::new(n).prefix(label).speed(1.));
                             }
                         }
@@ -108,7 +108,7 @@ impl Draft {
                 });
             }
             for p in &self.object.parameters {
-                if p.instance || p.reporting || p.formula.is_some() || p.kind == Kind::FamilyType {
+                if p.instance || p.reporting || p.formula.is_some() || p.kind == Kind::ObjectVariant {
                     continue;
                 }
                 let mut value = values.get(&p.name).unwrap_or(&p.value).clone();
@@ -169,7 +169,7 @@ impl BimApp {
         match m.object_from_selection(&self.selection) {
             Ok(object) => {
                 let label = t(msg!("Assembly"));
-                let name = (1..).map(|i| format!("{label} {i}")).find(|name| !m.families.contains_key(name)).unwrap_or_default();
+                let name = (1..).map(|i| format!("{label} {i}")).find(|name| !m.objects.contains_key(name)).unwrap_or_default();
                 self.ac.objects.author = Some(Draft {
                     templates: vec![(label.into(), object.clone())],
                     selected: 0,
@@ -235,8 +235,8 @@ impl BimApp {
                                 return Err(e.clone());
                             }
                             if draft.name.trim().is_empty()
-                                || m.families.contains_key(draft.name.trim())
-                                || m.families.values().any(|old| old.library_id == f.library_id)
+                                || m.objects.contains_key(draft.name.trim())
+                                || m.objects.values().any(|old| old.library_id == f.library_id)
                             {
                                 return Err(t(msg!("Choose a unique name and object ID")).into());
                             }

@@ -63,7 +63,7 @@ of a tree has New Folder; rows and folders drag onto a folder or the top of thei
 taking the other picked rows along.
 `BimApp::browser_ren` is the row F2 renames and `browser_edit` the name being edited. The picks follow a rename, so Delete
 never acts on a name that is gone, and Delete on a renamed level plan still takes the level. The command is `rename`
-([schedules](schedules.md), [families](families.md), [views and graphics](views-and-graphics.md)); a family's type and a
+([schedules](schedules.md), [families](objects.md), [views and graphics](views-and-graphics.md)); a family's type and a
 category's type go through `rename_type`, and the window follows them in `component` and `types`, so the Component tool
 never goes on placing a name that is gone.
 Palettes dock and float (`dock.rs`): `Docking` is where they are (stacks of tabs down the left or right side or along the
@@ -71,7 +71,7 @@ bottom, or floating windows), apart from its drawing, so tests and the settings 
 `Palette` and its body in `palette_body`. A view's tab floats it in a window (`BimApp::floating`; `views` are the tabs and
 `front` the one the views' area shows): the active view (`BimApp::sheet`) takes the tools, any other on screen draws through
 `view_pane` as it is, with the canvas `at_rest` and `passive` set so it takes no clicks, and a click makes it active. Widget
-ids inside a view are per view (`push_id`), so two views on screen never clash. The start page is `start.rs` (`BimApp::home`; the desktop's `main` shows it when given no file, the quick access bar's Home and Ctrl+D bring it back over a project and go back to it, `BimApp::toggle_home`, and `Home::over` says there is one behind it): its tiles' pictures are drawn on a thread (`start::picture`, a project file's 3D view) and a test waits for them with `Home::settled`. Its Sample Project button (`Pending::Sample`, `BimApp::open_sample`) builds the sample house, `openarchistudio_core::sample::SAMPLE`, as a project with no file, so Save asks where to put it; it goes through `guard` like New and Open, and the script's steps are not undo steps, as with `--sample`. Its Families group (New Family, its categories dropped down, and Open Family…) opens a family document over the page ([families](families.md)). File > Settings is `settings.rs`, the user's
+ids inside a view are per view (`push_id`), so two views on screen never clash. The start page is `start.rs` (`BimApp::home`; the desktop's `main` shows it when given no file, the quick access bar's Home and Ctrl+D bring it back over a project and go back to it, `BimApp::toggle_home`, and `Home::over` says there is one behind it): its tiles' pictures are drawn on a thread (`start::picture`, a project file's 3D view) and a test waits for them with `Home::settled`. Its Sample Project button (`Pending::Sample`, `BimApp::open_sample`) builds the sample house, `openarchistudio_core::sample::SAMPLE`, as a project with no file, so Save asks where to put it; it goes through `guard` like New and Open, and the script's steps are not undo steps, as with `--sample`. Its Families group (New Family, its categories dropped down, and Open Family…) opens a family document over the page ([families](objects.md)). File > Settings is `settings.rs`, the user's
 `settings.json` beside the favorites (`BimApp::use_settings`, which the desktop's `main` calls; tests never write it unless
 they hand it a file): what it keeps is `Settings`, written when it changes, between drags; a setting still to come goes on
 its page greyed out (`later`).
@@ -992,7 +992,7 @@ wide for the window makes room from the right, on the last frame's widths (`ribb
 over to its list (`ribbon::handed_over`: counted, not drawn), and when one tool left isn't room enough it folds to one button that lists
 them all, and the panel before it is asked; what still doesn't fit scrolls sideways. A panel drawn with `ribbon::yielding` is asked
 first and hands over all but its first tool at most (the family document's Model and Datum, whose last tools are greyed, not in
-OpenArchiStudio yet); one drawn with `ribbon::kept` is asked last, once every other has folded (the family document's Family Editor, Load
+OpenArchiStudio yet); one drawn with `ribbon::kept` is asked last, once every other has folded (the family document's Object Editor, Load
 into Project). Once every panel has made what room it can, `ribbon::tab` asks no frame more. A tool that drops a list of choices down (Project
 Units, Schedules, Duplicate View...) goes through `ribbon::choices`, never `Popup::menu` on its own button: egui keeps one
 popup open, so a popup of a row's own closes the panel's list that holds the row, and with it itself. In a list the choices are a
@@ -1303,7 +1303,7 @@ imperial display rounds or the value is finer than the typed-input parser's 0.00
 parser, including deliberately retyping the same rounded text. The snapshot travels with a reordered layer; Apply refreshes it.
 An unchanged Apply/OK skips the type command, so one Undo reaches the real edit. Validation and history still belong to the
 existing `type`, `family` and `type_parameter` commands. Instance/project-parameter change-only controls retain their existing
-paths. Family Editor, the separate stair-rule table and other dialogs are outside this bounded staging repair.
+paths. Object Editor, the separate stair-rule table and other dialogs are outside this bounded staging repair.
 
 ## Units in values and signs
 

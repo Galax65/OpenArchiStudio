@@ -61,7 +61,7 @@ fn add_template(k: &Kit) -> El {
 
 /// New Family and Open Family, a row of their own under the project's: New Family lists the categories (`listing`: they are listed now),
 /// and Open Family asks the system's dialog for a family file.
-fn family_actions(k: &Kit, listing: bool) -> El {
+fn object_actions(k: &Kit, listing: bool) -> El {
     let new =
         Button::new(t("New Object").to_string()).on_press(move |s: &mut App| s.start_categories(!listing)).build(k).key("start-new-family");
     let open = Button::new(t("Open Object").to_string()).build(k).key("start-open-family").on_press_tx(|_: &mut App, tx: &mut Tx| {
@@ -82,9 +82,9 @@ fn family_actions(k: &Kit, listing: bool) -> El {
 fn categories(k: &Kit) -> El {
     let mut list =
         col().key("start-categories").w_full().gap(6.0).child(text(t("Category").to_string()).font(k.ty.caption()).color(k.c.text_muted));
-    for (i, category) in crate::family::category::CATEGORIES.into_iter().enumerate() {
+    for (i, category) in crate::object::category::CATEGORIES.into_iter().enumerate() {
         list = list.child(
-            Button::new(t(crate::family::category::label(category)).to_string())
+            Button::new(t(crate::object::category::label(category)).to_string())
                 .on_press(move |s: &mut App| {
                     s.start_new_family(category);
                 })
@@ -132,7 +132,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .build(k)
                 .key("start-sample"),
         );
-    let mut rows = col().key("start-rows").w_full().padding(16.0).gap(14.0).child(actions).child(family_actions(k, d.categories));
+    let mut rows = col().key("start-rows").w_full().padding(16.0).gap(14.0).child(actions).child(object_actions(k, d.categories));
     if d.categories {
         rows = rows.child(categories(k));
     }

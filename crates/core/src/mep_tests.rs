@@ -560,8 +560,8 @@ fn a_system_an_ifc_file_names_comes_back_on_its_runs_and_a_class_alone_says_the_
 
 // ---------- fixtures and devices ----------
 
-use crate::family::Category;
 use crate::language::Language;
+use crate::object::Category;
 
 /// A starter family of a tab (in English), its category, its IFC class and predefined type, and where its forms are over its base
 /// (mm: the range its lowest point may be in, and its highest), so a fixture's drawing is checked against what it is.
@@ -798,7 +798,7 @@ fn a_new_project_has_the_starter_fixtures_of_its_tabs_in_every_language_and_each
         assert_eq!(m.check(), Ok(()), "{l:?}: every family builds, every type of it");
         for f in FIXTURES {
             let name = l.word(f.family);
-            let family = m.families.get(name).unwrap_or_else(|| panic!("{l:?}: no family `{name}`"));
+            let family = m.objects.get(name).unwrap_or_else(|| panic!("{l:?}: no family `{name}`"));
             assert_eq!(family.category, f.category, "{l:?} {name}");
             assert_eq!(family.kind.as_deref(), f.kind, "{l:?} {name}");
             assert!(!family.types.is_empty(), "{l:?} {name}");
@@ -810,9 +810,9 @@ fn a_new_project_has_the_starter_fixtures_of_its_tabs_in_every_language_and_each
 fn a_starter_fixture_stands_as_it_is_and_every_type_of_it_has_a_body() {
     let mut s = Session::new();
     for f in FIXTURES {
-        let types: Vec<String> = s.model.families[f.family].types.keys().cloned().collect();
+        let types: Vec<String> = s.model.objects[f.family].types.keys().cloned().collect();
         for ty in types {
-            let id = made(&mut s, "component", json!({"family": f.family, "type": ty, "at": [1000, 1000]}));
+            let id = made(&mut s, "component", json!({"object": f.family, "variant": ty, "at": [1000, 1000]}));
             let Some(crate::model::Element::Component(c)) = s.model.elements.get(id) else { panic!("{} is a component", f.family) };
             let pieces = s.model.component_pieces(c);
             assert!(!pieces.is_empty(), "{} {ty}", f.family);
@@ -851,8 +851,8 @@ fn a_category_of_family_is_written_as_its_ifc_class_and_read_back_as_the_same_ca
 fn fixtures_are_ifc_products_of_their_class_and_come_back_in_a_family_of_their_category() {
     let mut s = Session::new();
     for f in FIXTURES {
-        let ty = s.model.families[f.family].types.keys().next().cloned().unwrap();
-        made(&mut s, "component", json!({"family": f.family, "type": ty, "at": [1000, 1000]}));
+        let ty = s.model.objects[f.family].types.keys().next().cloned().unwrap();
+        made(&mut s, "component", json!({"object": f.family, "variant": ty, "at": [1000, 1000]}));
     }
     let file = ifc(&mut s);
     for f in FIXTURES {
@@ -870,7 +870,7 @@ fn fixtures_are_ifc_products_of_their_class_and_come_back_in_a_family_of_their_c
     let _ = std::fs::remove_file(&path);
     assert_eq!(r["skipped"], json!([]), "{r}");
     for f in FIXTURES {
-        let family = t.model.families.get(f.family).unwrap_or_else(|| panic!("{} came back", f.family));
+        let family = t.model.objects.get(f.family).unwrap_or_else(|| panic!("{} came back", f.family));
         assert_eq!(family.category, f.category, "{}", f.family);
         assert_eq!(family.kind.as_deref(), f.kind, "{}: its kind comes back from its predefined type", f.family);
     }
@@ -881,7 +881,7 @@ fn fixtures_are_ifc_products_of_their_class_and_come_back_in_a_family_of_their_c
         .elements
         .iter()
         .filter(|(_, e)| e.category() == "component")
-        .filter_map(|(id, _)| element_json(&t.model, *id)["family"].as_str().map(String::from))
+        .filter_map(|(id, _)| element_json(&t.model, *id)["object"].as_str().map(String::from))
         .collect();
     let wanted: std::collections::BTreeSet<String> = FIXTURES.iter().map(|f| f.family.to_string()).collect();
     assert_eq!(named, wanted);
@@ -893,36 +893,36 @@ fn a_family_says_which_fixture_it_is_and_ifc_writes_that_predefined_type() {
     // A laundry tub (a tanque) made of the kitchen sink's shape: a sink to IFC, a laundry to the sizing tables.
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Basin", "category": "plumbing", "types": {"A": {}}, "forms": [
         {"profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 800}]}),
     );
-    assert_eq!(s.model.families["Basin"].kind, None);
-    run(&mut s, "family", json!({"name": "Basin", "kind": "laundry"}));
-    assert_eq!(s.model.families["Basin"].kind.as_deref(), Some("laundry"));
-    assert_eq!(s.model.families["Basin"].ifc(), ("IFCSANITARYTERMINAL".into(), ".SINK.".into(), None));
+    assert_eq!(s.model.objects["Basin"].kind, None);
+    run(&mut s, "object", json!({"name": "Basin", "kind": "laundry"}));
+    assert_eq!(s.model.objects["Basin"].kind.as_deref(), Some("laundry"));
+    assert_eq!(s.model.objects["Basin"].ifc(), ("IFCSANITARYTERMINAL".into(), ".SINK.".into(), None));
     // A kind its category has no row for is refused, naming the ones it has; one for a category with none, too.
-    let e = fails(&mut s, "family", json!({"name": "Basin", "kind": "bend"}));
+    let e = fails(&mut s, "object", json!({"name": "Basin", "kind": "bend"}));
     assert!(e.contains("wc, lav, sink, laundry, shower, bath, bidet, urinal") && e.contains("`bend`"), "{e}");
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Lamp", "category": "lighting", "types": {"A": {}}, "forms": [
         {"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 100}]}),
     );
-    let e = fails(&mut s, "family", json!({"name": "Lamp", "kind": "wc"}));
+    let e = fails(&mut s, "object", json!({"name": "Lamp", "kind": "wc"}));
     assert!(e.contains("has no kinds"), "{e}");
     // Changing the category leaves a kind it doesn't have: refused until the kind goes with it.
-    let e = fails(&mut s, "family", json!({"name": "Basin", "category": "drain"}));
+    let e = fails(&mut s, "object", json!({"name": "Basin", "category": "drain"}));
     assert!(e.contains("floor_drain") && e.contains("`laundry`"), "{e}");
-    run(&mut s, "family", json!({"name": "Basin", "category": "drain", "kind": "floor_drain"}));
-    assert_eq!(s.model.families["Basin"].ifc().1, ".FLOORTRAP.");
+    run(&mut s, "object", json!({"name": "Basin", "category": "drain", "kind": "floor_drain"}));
+    assert_eq!(s.model.objects["Basin"].ifc().1, ".FLOORTRAP.");
     // An empty kind takes it away: the category's own predefined type again.
-    run(&mut s, "family", json!({"name": "Basin", "category": "plumbing", "kind": ""}));
-    assert_eq!(s.model.families["Basin"].kind, None);
-    assert_eq!(s.model.families["Basin"].ifc().1, ".NOTDEFINED.");
+    run(&mut s, "object", json!({"name": "Basin", "category": "plumbing", "kind": ""}));
+    assert_eq!(s.model.objects["Basin"].kind, None);
+    assert_eq!(s.model.objects["Basin"].ifc().1, ".NOTDEFINED.");
     // A file without `kind` reads as it did, and a family without one writes none.
-    let saved = serde_json::to_value(&s.model.families["Basin"]).unwrap();
+    let saved = serde_json::to_value(&s.model.objects["Basin"]).unwrap();
     assert!(saved.get("kind").is_none(), "{saved}");
 }
 
@@ -967,7 +967,7 @@ fn the_starter_devices_carry_connectors_in_every_language_and_a_switch_carries_n
             ("Outlet", "power-balanced", 1, 127.0),
             ("Three-Phase Outlet", "power-unbalanced", 3, 220.0),
         ] {
-            let f = &m.families[l.word(family)];
+            let f = &m.objects[l.word(family)];
             assert_eq!(f.connectors.len(), 1, "{l:?} {family}");
             let c = &f.connectors[0];
             assert_eq!((serde_json::to_value(c.system).unwrap(), c.poles), (json!(system), poles), "{l:?} {family}");
@@ -976,20 +976,20 @@ fn the_starter_devices_carry_connectors_in_every_language_and_a_switch_carries_n
                 assert_eq!((v.voltage, v.power_factor > 0.0, v.load_va > 0.0), (voltage, true, true), "{l:?} {family} {t}");
             }
         }
-        let switch = &m.families[l.word("Switch")];
+        let switch = &m.objects[l.word("Switch")];
         assert_eq!(switch.connectors.len(), 1, "{l:?}");
         let v = &switch.connector_values("Medium 1100", &Default::default()).unwrap()[0];
-        assert_eq!((v.kind, v.load_va, v.load_va_by_phase.is_empty()), (crate::family::ConnectorKind::Switch, 0.0, true), "{l:?}");
+        assert_eq!((v.kind, v.load_va, v.load_va_by_phase.is_empty()), (crate::object::ConnectorKind::Switch, 0.0, true), "{l:?}");
         // A board is where the loads end up, not a load; the data and voice outlets are a tab of their own.
-        assert!(m.families[l.word("Distribution Board")].connectors.is_empty(), "{l:?}");
+        assert!(m.objects[l.word("Distribution Board")].connectors.is_empty(), "{l:?}");
     }
 }
 
 #[test]
 fn a_placed_device_reports_its_load_and_classification_and_the_type_sets_the_load() {
     let mut s = Session::new();
-    let small = made(&mut s, "component", json!({"family": "Ceiling Luminaire", "type": "300", "at": [1000, 1000]}));
-    let large = made(&mut s, "component", json!({"family": "Ceiling Luminaire", "type": "400", "at": [2000, 1000]}));
+    let small = made(&mut s, "component", json!({"object": "Ceiling Luminaire", "variant": "300", "at": [1000, 1000]}));
+    let large = made(&mut s, "component", json!({"object": "Ceiling Luminaire", "variant": "400", "at": [2000, 1000]}));
     let (a, b) = (&connectors(&s, small)[0], &connectors(&s, large)[0]);
     assert_eq!((a["load_va"].as_f64(), b["load_va"].as_f64()), (Some(12.0), Some(18.0)));
     assert_eq!(
@@ -1000,19 +1000,19 @@ fn a_placed_device_reports_its_load_and_classification_and_the_type_sets_the_loa
     assert_eq!(a["load_va_by_phase"], json!([12.0]));
     assert!(a["guid"].is_string() && a["id"].as_u64().unwrap() >= FIRST_ID, "a connector has an id and a GUID: {a}");
     // The switch reports its connector, with no load.
-    let switch = made(&mut s, "component", json!({"family": "Switch", "at": [3000, 1000]}));
+    let switch = made(&mut s, "component", json!({"object": "Switch", "at": [3000, 1000]}));
     let c = &connectors(&s, switch)[0];
     assert_eq!((c["kind"].as_str(), c["load_va"].as_f64(), c["load_va_by_phase"].clone()), (Some("switch"), Some(0.0), json!([])));
     // A device of a family without any has no `connectors` to report.
-    let board = made(&mut s, "component", json!({"family": "Distribution Board", "at": [4000, 1000]}));
+    let board = made(&mut s, "component", json!({"object": "Distribution Board", "at": [4000, 1000]}));
     assert!(element_json(&s.model, board).get("connectors").is_none());
 }
 
 #[test]
 fn an_unbalanced_device_may_load_each_phase_differently() {
     let mut s = Session::new();
-    let even = made(&mut s, "component", json!({"family": "Three-Phase Outlet", "type": "Balanced 1100", "at": [1000, 1000]}));
-    let uneven = made(&mut s, "component", json!({"family": "Three-Phase Outlet", "type": "Unbalanced 1100", "at": [2000, 1000]}));
+    let even = made(&mut s, "component", json!({"object": "Three-Phase Outlet", "variant": "Balanced 1100", "at": [1000, 1000]}));
+    let uneven = made(&mut s, "component", json!({"object": "Three-Phase Outlet", "variant": "Unbalanced 1100", "at": [2000, 1000]}));
     let (a, b) = (&connectors(&s, even)[0], &connectors(&s, uneven)[0]);
     assert_eq!(a["load_va_by_phase"], json!([2000.0, 2000.0, 2000.0]));
     assert_eq!(b["load_va_by_phase"], json!([3000.0, 2000.0, 1000.0]));
@@ -1020,12 +1020,12 @@ fn an_unbalanced_device_may_load_each_phase_differently() {
     // A component sets the load of a phase of its own too, when the family makes that parameter its instance's.
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Spot", "category": "outlet", "types": {"A": {}},
         "parameters": [{"name": "L1", "kind": "number", "instance": true, "value": 100}],
         "connectors": [{"kind": "power", "system": "power-unbalanced", "poles": 2, "voltage": 220, "load_va": ["L1", 50]}]}),
     );
-    let spot = made(&mut s, "component", json!({"family": "Spot", "at": [0, 0], "params": {"L1": 700}}));
+    let spot = made(&mut s, "component", json!({"object": "Spot", "at": [0, 0], "values": {"L1": 700}}));
     assert_eq!(connectors(&s, spot)[0]["load_va_by_phase"], json!([700.0, 50.0]));
 }
 
@@ -1033,13 +1033,13 @@ fn an_unbalanced_device_may_load_each_phase_differently() {
 fn a_family_with_two_power_connectors_is_refused_and_nothing_changes() {
     let mut s = Session::new();
     let power = json!({"kind": "power", "system": "power-balanced", "voltage": 127, "load_va": 10});
-    let e = fails(&mut s, "family", json!({"name": "Twin", "category": "lighting", "types": {"A": {}}, "connectors": [power, power]}));
+    let e = fails(&mut s, "object", json!({"name": "Twin", "category": "lighting", "types": {"A": {}}, "connectors": [power, power]}));
     assert!(e.contains("two power connectors") && e.contains("keep one"), "{e}");
-    assert!(!s.model.families.contains_key("Twin"));
+    assert!(!s.model.objects.contains_key("Twin"));
     // A misspelled key of a connector is an error, as it is in every command.
     let e = fails(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Twin", "types": {"A": {}}, "connectors": [{"kind": "power", "system": "power-balanced", "load": 5}]}),
     );
     assert!(e.contains("connectors") && e.contains("load"), "{e}");
@@ -1048,24 +1048,24 @@ fn a_family_with_two_power_connectors_is_refused_and_nothing_changes() {
 #[test]
 fn a_device_without_a_connector_is_warned_of_not_refused_and_old_families_still_place() {
     let mut s = Session::new();
-    run(&mut s, "family", json!({"name": "Bare", "category": "lighting", "types": {"A": {}}}));
+    run(&mut s, "object", json!({"name": "Bare", "category": "lighting", "types": {"A": {}}}));
     assert_eq!(warnings(&mut s), Vec::<String>::new(), "a family nothing is placed of says nothing");
-    made(&mut s, "component", json!({"family": "Bare", "at": [0, 0]}));
-    made(&mut s, "component", json!({"family": "Bare", "at": [500, 0]}));
-    made(&mut s, "component", json!({"family": "Outlet", "at": [1000, 0]}));
+    made(&mut s, "component", json!({"object": "Bare", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "Bare", "at": [500, 0]}));
+    made(&mut s, "component", json!({"object": "Outlet", "at": [1000, 0]}));
     let w = warnings(&mut s);
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].contains("`Bare`") && w[0].contains("2 placed devices") && w[0].contains("zero"), "{w:?}");
     assert_eq!(s.model.check(), Ok(()), "a warning is no error");
     assert_eq!(s.model.warnings(), w);
     // A furniture family is no electrical device.
-    run(&mut s, "family", json!({"name": "Stool", "category": "furniture", "types": {"A": {}}}));
-    made(&mut s, "component", json!({"family": "Stool", "at": [0, 500]}));
+    run(&mut s, "object", json!({"name": "Stool", "category": "furniture", "types": {"A": {}}}));
+    made(&mut s, "component", json!({"object": "Stool", "at": [0, 500]}));
     assert_eq!(warnings(&mut s), w);
     // Giving it a connector answers the warning.
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Bare", "connectors": [{"kind": "power", "system": "power-balanced", "voltage": 127, "load_va": 9}]}),
     );
     assert_eq!(warnings(&mut s), Vec::<String>::new());
@@ -1074,20 +1074,20 @@ fn a_device_without_a_connector_is_warned_of_not_refused_and_old_families_still_
 #[test]
 fn a_file_from_before_connectors_opens_and_its_devices_place() {
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "Outlet", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "Outlet", "at": [0, 0]}));
     let mut v: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     assert_eq!(v["format"], json!(crate::model::FORMAT));
     v["format"] = json!(11);
-    for f in v["families"].as_object_mut().unwrap().values_mut() {
+    for f in v["objects"].as_object_mut().unwrap().values_mut() {
         f.as_object_mut().unwrap().remove("connectors");
     }
     let (m, left_out) = Model::read(&v.to_string()).unwrap();
     assert_eq!((m.format, left_out.len()), (crate::model::FORMAT, 0));
-    assert!(m.families.values().all(|f| f.connectors.is_empty()));
+    assert!(m.objects.values().all(|f| f.connectors.is_empty()));
     assert_eq!(m.check(), Ok(()));
     let mut t = Session::new();
     *t.model_mut() = m;
-    made(&mut t, "component", json!({"family": "Outlet", "at": [500, 0]}));
+    made(&mut t, "component", json!({"object": "Outlet", "at": [500, 0]}));
     // It is a family of lights and outlets without a load now, which is said, not refused.
     assert!(warnings(&mut t).iter().any(|w| w.contains("`Outlet`") && w.contains("2 placed devices")));
     // And a build of the next format is refused, as ever.
@@ -1099,25 +1099,25 @@ fn a_file_from_before_connectors_opens_and_its_devices_place() {
 fn a_connector_keeps_its_id_and_guid_while_the_family_is_edited_and_a_family_file_keeps_connectors() {
     let mut s = Session::new();
     let power = json!({"kind": "power", "system": "power-balanced", "voltage": 127, "load_va": 9, "classification": "lighting"});
-    run(&mut s, "family", json!({"name": "Lamp", "category": "lighting", "types": {"A": {}}, "connectors": [power]}));
-    let first = s.model.families["Lamp"].connectors[0].clone();
+    run(&mut s, "object", json!({"name": "Lamp", "category": "lighting", "types": {"A": {}}, "connectors": [power]}));
+    let first = s.model.objects["Lamp"].connectors[0].clone();
     assert!(first.id >= FIRST_ID && !first.guid.is_nil(), "a part is given an id and a GUID");
     let mut again = power.clone();
     again["load_va"] = json!(12);
-    run(&mut s, "family", json!({"name": "Lamp", "connectors": [again]}));
-    let second = &s.model.families["Lamp"].connectors[0];
+    run(&mut s, "object", json!({"name": "Lamp", "connectors": [again]}));
+    let second = &s.model.objects["Lamp"].connectors[0];
     assert_eq!((second.id, second.guid), (first.id, first.guid), "the one at its place stays itself");
     // The file a family is saved to holds them, and loading it brings them back.
-    let path = std::env::temp_dir().join(format!("openarchistudio-test-{}-lamp.json", std::process::id()));
-    run(&mut s, "family", json!({"name": "Lamp", "save": path}));
+    let path = std::env::temp_dir().join(format!("openarchistudio-test-{}-lamp.oas", std::process::id()));
+    run(&mut s, "object", json!({"name": "Lamp", "save": path}));
     let mut t = Session::new();
-    run(&mut t, "family", json!({"path": path}));
+    run(&mut t, "object", json!({"path": path}));
     let _ = std::fs::remove_file(&path);
-    let loaded = &t.model.families["Lamp"].connectors;
+    let loaded = &t.model.objects["Lamp"].connectors;
     assert_eq!(loaded.len(), 1);
     assert_eq!(
         (loaded[0].classification.as_str(), loaded[0].load_va.clone()),
-        ("lighting", crate::family::Load::One(crate::family::Expr::Number(12.0)))
+        ("lighting", crate::object::Load::One(crate::object::Expr::Number(12.0)))
     );
     // Saved with the project and opened, they are the same connectors, by GUID.
     let project = std::env::temp_dir().join(format!("openarchistudio-test-{}-lamp.arch", std::process::id()));
@@ -1125,15 +1125,15 @@ fn a_connector_keeps_its_id_and_guid_while_the_family_is_edited_and_a_family_fil
     let mut u = Session::new();
     run(&mut u, "open", json!({"path": project}));
     let _ = std::fs::remove_file(&project);
-    assert_eq!(u.model.families["Lamp"].connectors[0].guid, first.guid);
+    assert_eq!(u.model.objects["Lamp"].connectors[0].guid, first.guid);
 }
 
 #[test]
 fn a_placed_device_is_written_to_ifc_with_the_electrical_device_property_set() {
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "Ceiling Luminaire", "type": "400", "at": [0, 0]}));
-    made(&mut s, "component", json!({"family": "Three-Phase Outlet", "type": "Unbalanced 1100", "at": [1000, 0]}));
-    made(&mut s, "component", json!({"family": "Distribution Board", "at": [2000, 0]}));
+    made(&mut s, "component", json!({"object": "Ceiling Luminaire", "variant": "400", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "Three-Phase Outlet", "variant": "Unbalanced 1100", "at": [1000, 0]}));
+    made(&mut s, "component", json!({"object": "Distribution Board", "at": [2000, 0]}));
     let file = ifc(&mut s);
     let sets =
         |name: &str| entities(&file, "IFCPROPERTYSET").into_iter().filter(|l| l.contains(&format!(",'{name}',"))).collect::<Vec<_>>();

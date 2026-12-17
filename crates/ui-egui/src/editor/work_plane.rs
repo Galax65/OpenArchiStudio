@@ -10,8 +10,8 @@
 //! (`on_work_plane`, `Then`), the sketch beginning in the view opened. A form's moves with the plane (`edit_work_plane`), so
 //! it asks nothing.
 use super::*;
-use openarchistudio_core::family::views::{self as fv, Which};
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::views::{self as fv, Which};
 
 /// What the dialog sets the work plane of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub(crate) enum Then {
     /// The form being sketched put on it too.
     Sketch,
     /// Create > Extrusion, Blend, Revolve, Sweep or Swept Blend (`kind`), solid or `void`: sketch mode on it (F5, F6).
-    Create { kind: openarchistudio_core::family::forms::FormKind, void: bool },
+    Create { kind: openarchistudio_core::object::forms::FormKind, void: bool },
     /// A sweep's Sketch Path or Edit Profile: that part opened in its mode, on its own plane (the view's work plane
     /// left as it is).
     Part(super::sketch::Part, bool),
@@ -73,7 +73,7 @@ pub(crate) struct GoTo {
     pub(crate) then: Then,
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The name the dialog gives plane `r`, as `Planes::listed` does, translated; a plane of the family's own with no name,
     /// `Reference Plane`.
     pub(crate) fn plane_label(&self, r: PlaneRef) -> String {
@@ -160,7 +160,7 @@ impl FamilyEditor {
                 if self.forms.get(i).is_some_and(|f| f.host == plane) {
                     return Ok(());
                 }
-                self.through(base, i, "edit_work_plane", |name, guid| json!({"family": name, "form": guid, "host": plane}))
+                self.through(base, i, "edit_work_plane", |name, guid| json!({"object": name, "form": guid, "host": plane}))
             }
         }
     }
@@ -171,7 +171,7 @@ impl FamilyEditor {
     pub(super) fn picked(&mut self, base: &Arc<Model>, plane: Option<Guid>, line: Option<usize>) -> Option<String> {
         let pk = self.views.picking?;
         let found = if pk.line {
-            let host = self.family().ok().and_then(|f| line.and_then(|i| f.lines.get(i)).map(|l| l.host));
+            let host = self.object_definition().ok().and_then(|f| line.and_then(|i| f.lines.get(i)).map(|l| l.host));
             host.ok_or_else(|| t("Pick a line: click a reference line in the view.").to_string())
         } else {
             plane.map(PlaneRef::Plane).ok_or_else(|| t("Pick a plane: click a reference plane or a datum in the view.").to_string())

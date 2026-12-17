@@ -1,5 +1,5 @@
 //! F4: the family document's floor and ceiling plans and its four elevations, as Revit's family editor has them, beside
-//! {3D}. Each is the project's own drawing of a scratch model the family stands in (`family::views`: its planes made project
+//! {3D}. Each is the project's own drawing of a scratch model the family stands in (`object::views`: its planes made project
 //! reference planes there, mapped back by GUID), drawn on the interface's thread (a one-family model is small) and kept until
 //! what it shows changes. In a family that isn't adaptive a click selects a form (its Properties, as T11) or a plane, a
 //! selected plane of the family's own moves by a drag, and Reference Plane (RP) draws one by two clicks: upright in plan,
@@ -10,13 +10,13 @@
 use super::dimensions::{self as dims, Clicked};
 use super::select_box::Picked;
 use super::*;
-use openarchistudio_core::family::annotation::PaperMark;
-use openarchistudio_core::family::views::{self as fv, Side, Staged, Which};
-use openarchistudio_core::family::{DimRef, FamilyDimension};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::graphics::Override;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Element;
+use openarchistudio_core::object::annotation::PaperMark;
+use openarchistudio_core::object::views::{self as fv, Side, Staged, Which};
+use openarchistudio_core::object::{DimRef, ObjectDimension};
 use openarchistudio_core::render::{Drawing, Rgb, View};
 
 /// A paste's strokes on screen: all of them, and those of what has a size of its own, whose middle the pointer holds.
@@ -85,8 +85,8 @@ pub(crate) enum SymbolNode {
 
 /// A symbol coordinate moved by `d`: a number by adding it, a formula by adding it to the formula, so the expression stays
 /// readable and any parameters in it keep working.
-fn shifted(e: &openarchistudio_core::family::Expr, d: f64) -> openarchistudio_core::family::Expr {
-    use openarchistudio_core::family::Expr;
+fn shifted(e: &openarchistudio_core::object::Expr, d: f64) -> openarchistudio_core::object::Expr {
+    use openarchistudio_core::object::Expr;
     match e {
         Expr::Number(x) => Expr::Number(x + d),
         Expr::Formula(f) => Expr::Formula(format!("({f}) + {d}")),
@@ -195,7 +195,7 @@ fn shift_symbol(y: &mut super::SymbolText, node: Option<SymbolNode>, d: P2) {
         }
         Part::Fill => {
             if let Ok(mut rings) = super::text_loops(&y.fill) {
-                let by = |p: &mut [openarchistudio_core::family::Expr; 2]| *p = [shifted(&p[0], d.0), shifted(&p[1], d.1)];
+                let by = |p: &mut [openarchistudio_core::object::Expr; 2]| *p = [shifted(&p[0], d.0), shifted(&p[1], d.1)];
                 match node {
                     Some(SymbolNode::Ring { ring, point }) => {
                         if let Some(p) = rings.get_mut(ring).and_then(|r| r.get_mut(point)) {
@@ -327,14 +327,14 @@ pub(crate) struct Views {
     /// Edit Witness Lines: on, on this dimension.
     pub(crate) witnessing: Option<Guid>,
     /// What the dimension tool on measures: aligned, or a circle's radius or diameter (F7b).
-    pub(crate) dim_kind: openarchistudio_core::family::DimKind,
+    pub(crate) dim_kind: openarchistudio_core::object::DimKind,
     /// Align (AL): on, with the reference picked first once it is.
     pub(crate) aligning: Option<Option<DimRef>>,
     /// The padlock Align leaves until the next click: the two references, where it shows (the view's mm), in which view.
     pub(crate) align_lock: Option<(DimRef, DimRef, P2, Which)>,
     /// Align's padlock in {3D}: the two references aligned, where the second was picked (the family's axes) and the
     /// view whose lock it makes, until the next click.
-    pub(crate) align_lock_3d: Option<(DimRef, DimRef, [f64; 3], openarchistudio_core::family::constraints::DimView)>,
+    pub(crate) align_lock_3d: Option<(DimRef, DimRef, [f64; 3], openarchistudio_core::object::constraints::DimView)>,
     /// Where Align's second pick in {3D} was, for a padlock offered after Remove Constraints.
     pub(crate) align_point_3d: Option<[f64; 3]>,
     /// Where each Align padlock was last shown on screen, by its dimension's place (the one Align offers, past the last).
@@ -357,7 +357,7 @@ pub(crate) struct Views {
     pub(crate) drawn: Option<Rect>,
     /// Where the pointer was last over {3D} and the camera {3D} was seen through, and the form or nested instance under it
     /// there (T11's hover).
-    pub(crate) hover3d: Option<(egui::Pos2, openarchistudio_core::view3d::Camera, Option<openarchistudio_core::family::views::Part>)>,
+    pub(crate) hover3d: Option<(egui::Pos2, openarchistudio_core::view3d::Camera, Option<openarchistudio_core::object::views::Part>)>,
     /// Pivot, on: the line or plane the next click pins.
     pub(crate) pivoting: Option<Guid>,
     /// A grip being dragged, and where the pointer was (the view's mm).
@@ -460,7 +460,7 @@ pub(super) struct Tile3d {
 }
 
 #[cfg(test)]
-impl FamilyEditor {
+impl ObjectEditor {
     /// The view shown's pixels, as its drawing paints over its picture: what a test reads where the painted vectors are.
     pub(crate) fn view_pixels(&self) -> Option<ColorImage> {
         let c = self.views.cache.as_ref()?;
@@ -579,7 +579,7 @@ impl Views {
 }
 
 #[cfg(test)]
-impl FamilyEditor {
+impl ObjectEditor {
     /// The padlocks shown while a form is sketched, where they are on screen in the view shown (F7b).
     pub(crate) fn sketch_padlocks_shown(&self) -> Vec<(egui::Pos2, super::sketch::Padlock)> {
         let (Some(c), Some(pane), Some(frame)) = (self.views.cache.as_ref(), self.views.pane, self.sketch_frame()) else {
@@ -655,7 +655,7 @@ impl Views {
 }
 
 #[cfg(test)]
-impl FamilyEditor {
+impl ObjectEditor {
     /// Type `name` previewed, as Family Types picks it.
     pub(crate) fn preview_type(&mut self, name: &str) {
         if let Some(i) = self.types.iter().position(|(n, _)| n == name) {
@@ -664,7 +664,7 @@ impl FamilyEditor {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether the family's view shown is a plan or an elevation of a family that isn't adaptive: where planes are drawn.
     pub(crate) fn editing_2d(&self) -> bool {
         self.views.shown.is_some() && self.adaptive.is_none()
@@ -704,7 +704,7 @@ impl FamilyEditor {
 
     /// Plane `g` of the family's own taken away; refused, saying why, while a form or a line is drawn on it or for a datum.
     pub(crate) fn delete_plane(&mut self, g: Guid) -> Result<(), String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         if self.planes.iter().any(|p| p.guid == g && p.datum()) {
             return Err(t("a datum stays: it can't be deleted").to_string());
         }
@@ -727,7 +727,7 @@ impl FamilyEditor {
     /// while Preview Visibility is off, the solid forms the type hides a second component of their own, halftone, so they
     /// can still be seen and picked (not for a door or a window, whose wall holds one opening).
     fn staged(&self, base: &Model, which: Which) -> Result<Staged, String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let values = self.values();
         // The form being sketched again is left out: its sketch stands for it.
         let editing = self.sketch.as_ref().and_then(|s| s.index);
@@ -746,7 +746,7 @@ impl FamilyEditor {
         let hidden = |i: usize| self.temp_hidden_form(i) || editing == Some(i) || apart.iter().any(|(k, _)| *k == i);
         let shown = temp_hide::without(&f, hidden).unwrap_or_else(|| f.clone());
         let mut model = self.scratch(base, &shown)?;
-        let mut extra: Vec<(String, Family, Override)> = Vec::new();
+        let mut extra: Vec<(String, ObjectDefinition, Override)> = Vec::new();
         if !self.document.preview_visibility
             && let Some(g) = ghosts(&f, &values, hidden, &by_view)
         {
@@ -769,12 +769,12 @@ impl FamilyEditor {
                 _ => None,
             });
             for (name, g, o) in extra {
-                let mut place = json!({"family": name, "type": type_name, "at": [0, 0], "params": self.preview_params});
+                let mut place = json!({"object": name, "variant": type_name, "at": [0, 0], "values": self.preview_params});
                 if let Some((p, _, z)) = frame {
                     (place["at"], place["offset"]) = (json!([p.0, p.1]), json!(z));
                 }
                 super::at_origin(&f, &mut place);
-                s.model_mut().families.insert(name.clone(), g);
+                s.model_mut().objects.insert(name.clone(), g);
                 let made = s.execute("component", &place)?;
                 if let Some(guid) = made["id"].as_u64().and_then(|id| s.model.elements.guid(id)) {
                     overrides.push((guid, o));
@@ -849,7 +849,7 @@ impl FamilyEditor {
                 .hash(&mut h);
             match revision {
                 Some(generation) => generation.hash(&mut h),
-                None => self.family().ok().map(|f| serde_json::to_string(&f).unwrap_or_default()).hash(&mut h),
+                None => self.object_definition().ok().map(|f| serde_json::to_string(&f).unwrap_or_default()).hash(&mut h),
             }
             // The view's own graphics and range.
             self.views.kept.key(Some(which)).hash(&mut h);
@@ -930,7 +930,7 @@ impl FamilyEditor {
                     #[cfg(test)]
                     picture: shown.picture,
                 });
-                self.problem = self.family().ok().and_then(|f| super::missing_materials(base, &f));
+                self.problem = self.object_definition().ok().and_then(|f| super::missing_materials(base, &f));
             }
             Err(e) => {
                 // Keep the last picture on screen: a mistyped label says what is wrong under the tab instead of leaving a blank
@@ -965,7 +965,7 @@ impl FamilyEditor {
         };
         let at_view = |p: egui::Pos2| view.mm((p.x - pane.min.x, p.y - pane.min.y));
         // The same snaps as the project: the family's symbols, forms, reference planes and lines.
-        let family = self.family().ok();
+        let family = self.object_definition().ok();
         let values = self.values();
         let mut traces: Vec<(P2, P2)> = Vec::new();
         let mut segments: Vec<(P2, P2)> = Vec::new();
@@ -982,7 +982,7 @@ impl FamilyEditor {
             }
             if let Ok(marks) = f.marks(&values) {
                 for mark in marks {
-                    if let openarchistudio_core::family::Mark::Line(pts) = mark {
+                    if let openarchistudio_core::object::Mark::Line(pts) = mark {
                         for w in pts.windows(2) {
                             segments.push((w[0], w[1]));
                         }
@@ -1145,7 +1145,7 @@ impl FamilyEditor {
 
     /// The symbols as the plan draws them, each with its place in the family's list.
     /// A title block's paper, its edge never printed, and its drawing area dashed inside it: on the canvas whatever tool is
-    /// on, never moved, and snapped to as the family's own lines are ([`FamilyEditor::paper_segments`]).
+    /// on, never moved, and snapped to as the family's own lines are ([`ObjectEditor::paper_segments`]).
     fn paint_paper(&self, painter: &egui::Painter, view: View, pane: Rect) {
         let screen = |q: P2| {
             let (x, y) = view.px(q);
@@ -1190,16 +1190,16 @@ impl FamilyEditor {
     /// A title block's paper for the type shown, and its drawing area (`true`: dashed): what its canvas outlines and never
     /// prints. Nothing for any other family, or one that doesn't build.
     fn paper_outlines(&self) -> Vec<([P2; 2], bool)> {
-        if self.category != openarchistudio_core::family::Category::TitleBlock {
+        if self.category != openarchistudio_core::object::Category::TitleBlock {
             return Vec::new();
         }
-        self.family().map(|f| f.outlines(&self.values())).unwrap_or_default()
+        self.object_definition().map(|f| f.outlines(&self.values())).unwrap_or_default()
     }
 
     /// The draft as its canvas draws it: a label's part that says nothing shows its Sample Value, or its parameter's name, as
-    /// the scratch project's drawing does (`FamilyEditor::scratch`), so what picks and lights a label is what is lettered.
-    pub(super) fn shown_family(&self) -> Result<Family, String> {
-        let mut f = self.family()?;
+    /// the scratch project's drawing does (`ObjectEditor::scratch`), so what picks and lights a label is what is lettered.
+    pub(super) fn shown_family(&self) -> Result<ObjectDefinition, String> {
+        let mut f = self.object_definition()?;
         f.samples = true;
         Ok(f)
     }
@@ -1207,7 +1207,7 @@ impl FamilyEditor {
     fn symbol_marks(&self) -> Vec<(usize, PaperMark)> {
         let Some(f) = self.shown_family().ok() else { return Vec::new() };
         let values = self.values();
-        openarchistudio_core::family::annotation::marks_indexed(&f, &values).unwrap_or_default()
+        openarchistudio_core::object::annotation::marks_indexed(&f, &values).unwrap_or_default()
     }
 
     /// The symbol under `q`, and the grip of it when the pointer is on one: what a click selects and a drag takes.
@@ -1215,7 +1215,7 @@ impl FamilyEditor {
     /// model, finds it.
     fn symbol_at(&self, m: &openarchistudio_core::model::Model, q: P2, reach: f64) -> Option<(usize, Option<SymbolNode>)> {
         let f = self.shown_family().ok()?;
-        let marks = openarchistudio_core::family::annotation::marks_indexed(&f, &self.values()).unwrap_or_default();
+        let marks = openarchistudio_core::object::annotation::marks_indexed(&f, &self.values()).unwrap_or_default();
         for (i, mark) in marks {
             match mark {
                 PaperMark::Line { pts, .. } => {
@@ -1651,7 +1651,7 @@ impl FamilyEditor {
         // A form being sketched (F5): the view draws and picks for the sketch alone.
         if editable && self.sketch.is_some() {
             let cache = self.views.cache.take()?;
-            let family = self.family().ok();
+            let family = self.object_definition().ok();
             let values = self.values();
             let editing = self.sketch.as_ref().and_then(|s| s.index);
             let planes = self.planes.clone();
@@ -1677,10 +1677,10 @@ impl FamilyEditor {
             let gone = self.forms_out_of_view();
             let pick = |p: egui::Pos2| -> Option<super::sketch::PickedInView> {
                 let picked = plane_at(&cache.drawing, &cache.staged, p);
-                let lock = |r: DimRef| FamilyDimension {
+                let lock = |r: DimRef| ObjectDimension {
                     id: 0,
                     guid: Guid::new(),
-                    view: openarchistudio_core::family::DimView::of(which),
+                    view: openarchistudio_core::object::DimView::of(which),
                     refs: vec![r],
                     at: cache.staged.from_view(which, at_view(p)),
                     label: None,
@@ -1821,17 +1821,17 @@ impl FamilyEditor {
         let values = self.values();
         let drawn = self.shown_family().ok();
         // The family as the type previewed flexes it: where its dimensions put its planes and what is drawn on them.
-        let family: Option<Family> =
+        let family: Option<ObjectDefinition> =
             drawn.as_ref().map(|f| f.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or_else(|_| f.clone()));
         let on_screen = dims::screen_of(view, pane.min);
         let pick_plane = |p: egui::Pos2| -> Option<Guid> { plane_at(&c.drawing, &c.staged, p) };
         let kind = self.views.dim_kind;
         let radial = kind.is_round();
-        let angular = kind == openarchistudio_core::family::DimKind::Angular;
+        let angular = kind == openarchistudio_core::object::DimKind::Angular;
         let circles = radial && self.views.dimensioning.is_some();
         let crossing = angular && self.views.dimensioning.is_some();
         // Radial and Diameter Dimension pick a circle or an arc by its edge, Angular Dimension lines, the others references.
-        let tool_kind = if circles || crossing { kind } else { openarchistudio_core::family::DimKind::Aligned };
+        let tool_kind = if circles || crossing { kind } else { openarchistudio_core::object::DimKind::Aligned };
         let gone = self.forms_out_of_view();
         let reference_at = |p: egui::Pos2| -> Option<DimRef> {
             let f = family.as_ref()?;
@@ -1850,7 +1850,7 @@ impl FamilyEditor {
         };
         // Pivots (F7d): their marks, and the selected element's grips.
         let pivots = match family.as_ref() {
-            Some(f) if editable => openarchistudio_core::family::constraints::pivot_marks(f, &values, &c.staged, which),
+            Some(f) if editable => openarchistudio_core::object::constraints::pivot_marks(f, &values, &c.staged, which),
             _ => Vec::new(),
         };
         let grips = match family.as_ref() {
@@ -1863,7 +1863,7 @@ impl FamilyEditor {
         // one Align offers too (the last).
         let mut lines = drawn_lines(&c.drawing, pane.min);
         for m in marks.iter().filter(|m| !m.alignment) {
-            if m.kind == openarchistudio_core::family::DimKind::Angular {
+            if m.kind == openarchistudio_core::object::DimKind::Angular {
                 // Where its lines cross out to its arc, along each.
                 if let Some(v) = m.points.first() {
                     lines.extend(m.points.iter().skip(1).map(|p| [on_screen(*v), on_screen(*p)]));
@@ -1880,7 +1880,7 @@ impl FamilyEditor {
         }
         let offer = self.views.align_lock.filter(|(.., w)| *w == which).and_then(|(reference, target, at, _)| {
             let (d, f) = (drawn.as_ref()?, family.as_ref()?);
-            let lock = FamilyDimension {
+            let lock = ObjectDimension {
                 refs: vec![reference, target],
                 alignment: true,
                 ..dims::new_dimension(f, &values, &c.staged, which, &[], at, Default::default())
@@ -1956,7 +1956,7 @@ impl FamilyEditor {
                 }
                 // A circle or an arc picked by Radial or Diameter Dimension: the circle or the arc itself.
                 if radial
-                    && let Some(round) = openarchistudio_core::family::constraints::sketch_circles(f, &values, &c.staged, which)
+                    && let Some(round) = openarchistudio_core::object::constraints::sketch_circles(f, &values, &c.staged, which)
                         .into_iter()
                         .find(|x| x.r == *r)
                 {
@@ -2060,7 +2060,7 @@ impl FamilyEditor {
                     .iter()
                     .find(|q| q.guid == g)
                     .cloned()
-                    .or_else(|| openarchistudio_core::family::datums().into_iter().find(|d| d.guid == g))?;
+                    .or_else(|| openarchistudio_core::object::datums().into_iter().find(|d| d.guid == g))?;
                 return plane_trace(&c.staged, which, &plane.frame());
             }
             let q = at_view(p);
@@ -2236,7 +2236,7 @@ impl FamilyEditor {
         if self.views.pivoting.is_some()
             && let (Some(h), Some(f)) = (response.hover_pos(), family.as_ref())
         {
-            let targets = openarchistudio_core::family::constraints::pivot_targets(f, &values, &c.staged, which);
+            let targets = openarchistudio_core::object::constraints::pivot_targets(f, &values, &c.staged, which);
             let (_, p) = super::pivot::target(&c.staged, which, &targets, at_view(h), &on_screen);
             painter.circle_stroke(screen(c.staged.to_view(which, p)), 7.0, Stroke::new(2.0, PICKED));
         }
@@ -2399,7 +2399,7 @@ impl FamilyEditor {
         // What a click selects (FE-1): an element, or (inner none) nothing.
         let mut select: Option<Option<Picked>> = None;
         let mut symbol_move: Option<(usize, Option<SymbolNode>, P2)> = None;
-        let mut pin: Option<(Guid, (openarchistudio_core::family::PivotPoint, openarchistudio_core::family::PivotAt))> = None;
+        let mut pin: Option<(Guid, (openarchistudio_core::object::PivotPoint, openarchistudio_core::object::PivotAt))> = None;
         let mut grip_moved: Option<super::pivot::GripMove> = None;
         // A grip pressed (F7d): the rotate grip, or a line's end; the drag is the grip's.
         if editable
@@ -2524,7 +2524,7 @@ impl FamilyEditor {
                 // Component (T6a): an instance on the view's work plane, where the click is on it.
                 let host = self.views.work_plane();
                 if let Some(f) = family.as_ref()
-                    && let Some((at, offset)) = openarchistudio_core::family::nested::on_plane(f, &host, c.staged.from_view(which, q))
+                    && let Some((at, offset)) = openarchistudio_core::object::nested::on_plane(f, &host, c.staged.from_view(which, q))
                 {
                     place_at = Some((host, (at.0, at.1), offset));
                 }
@@ -3048,7 +3048,7 @@ impl FamilyEditor {
             super::drag_move::carry_lines(&mut self.lines, g, std::array::from_fn(|i| n[i] * along));
         }
         if let Some((draft, true)) = kept
-            && let Err(e) = self.family().and_then(|f| f.check(&|_| true))
+            && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true))
         {
             self.put_back(draft);
             problem = Some(e);
@@ -3094,8 +3094,8 @@ fn paste_target(q: P2, anchor: P2, scale: f64) -> P2 {
 /// The planes' traces and the reference lines, symbols' lines and forms' edges a Modify tool's or a drag's points snap to,
 /// dropping what `avoid` names: what a drag moves must not attract its own point.
 fn snap_targets(
-    f: &openarchistudio_core::family::Family,
-    values: &std::collections::BTreeMap<String, openarchistudio_core::family::Val>,
+    f: &openarchistudio_core::object::ObjectDefinition,
+    values: &std::collections::BTreeMap<String, openarchistudio_core::object::Val>,
     st: &Staged,
     which: Which,
     avoid: &[Picked],
@@ -3106,7 +3106,7 @@ fn snap_targets(
         .planes
         .iter()
         .cloned()
-        .chain(openarchistudio_core::family::datums().into_iter().filter(|d| !f.planes.iter().any(|p| p.guid == d.guid)));
+        .chain(openarchistudio_core::object::datums().into_iter().filter(|d| !f.planes.iter().any(|p| p.guid == d.guid)));
     for p in planes {
         if avoid.contains(&Picked::Plane(p.guid)) {
             continue;
@@ -3123,7 +3123,7 @@ fn snap_targets(
     }
     if let Ok(marks) = f.marks(values) {
         for mark in marks {
-            if let openarchistudio_core::family::Mark::Line(pts) = mark {
+            if let openarchistudio_core::object::Mark::Line(pts) = mark {
                 for w in pts.windows(2) {
                     segments.push((w[0], w[1]));
                 }
@@ -3141,13 +3141,15 @@ fn snap_targets(
     (traces, segments)
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Where a point of view `which` lands: on the family's planes, reference lines, symbols and forms, the same snaps the
     /// project has; `avoid` names what is moving and lends nothing, `from` are the points picked so far, `square` keeps a step
     /// from the last of them. A copy in hand snaps by the family as it began: the draft holds the copy, which would catch it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn snap_in_view(&self, st: &Staged, which: Which, view: &View, q: P2, from: &[P2], square: bool, avoid: &[Picked]) -> P2 {
-        let Ok(f) = self.views.moving.as_ref().filter(|d| d.copy).map_or_else(|| self.family(), |d| d.began.clone()) else { return q };
+        let Ok(f) = self.views.moving.as_ref().filter(|d| d.copy).map_or_else(|| self.object_definition(), |d| d.began.clone()) else {
+            return q;
+        };
         let values = self.values();
         // Shift keeps the drag square from where it began; a snap off the axis would break that, so it is not asked for.
         if square && let Some(base) = from.last().copied() {
@@ -3188,7 +3190,7 @@ impl FamilyEditor {
 
     /// The work plane {3D} shows, while Work Plane > Show is on in a family that isn't adaptive, or a Modify tool is in hand
     /// there, whose clicks land on it: its frame.
-    pub(crate) fn shown_work_plane_3d(&self) -> Option<openarchistudio_core::family::Frame> {
+    pub(crate) fn shown_work_plane_3d(&self) -> Option<openarchistudio_core::object::Frame> {
         let tooling = self.views.shown.is_none() && self.views.modify.is_some() && !self.sketching();
         if self.adaptive.is_some() || !(self.views.show_work_plane || tooling) {
             return None;
@@ -3202,7 +3204,7 @@ impl FamilyEditor {
 /// with a grid through the family's origin about 5 to 20 lines across (`workplane::grid_step`) and its outline; depth tested,
 /// so a form in front of it hides it.
 pub(crate) fn work_plane_mark(
-    f: &openarchistudio_core::family::Frame,
+    f: &openarchistudio_core::object::Frame,
     extents: ([f64; 3], [f64; 3]),
 ) -> Option<openarchistudio_core::view3d::PlaneMark> {
     let plane = openarchistudio_core::workplane::Frame { origin: f.origin, normal: f.z };
@@ -3216,11 +3218,11 @@ pub(crate) fn work_plane_mark(
 /// out. A door's or a window's is a generic family of its own, its wall's thickness a parameter, so it stands as a component
 /// beside the opening rather than a second opening in the wall. None when nothing is hidden.
 fn ghosts(
-    f: &Family,
-    values: &BTreeMap<String, openarchistudio_core::family::Val>,
+    f: &ObjectDefinition,
+    values: &BTreeMap<String, openarchistudio_core::object::Val>,
     hidden: impl Fn(usize) -> bool,
     by_view: &[bool],
-) -> Option<Family> {
+) -> Option<ObjectDefinition> {
     apart_family(f, values, |i, form| {
         let in_type = form.visible.as_ref().is_some_and(|v| crate::adaptive_editor::worth(v, values) == Some(0.0));
         !hidden(i) && (in_type || by_view.get(i).copied().unwrap_or(false))
@@ -3232,10 +3234,10 @@ fn ghosts(
 /// their own). A door's or a window's made a generic family, its wall's thickness a parameter, so it stands beside the
 /// opening rather than as a second opening in the wall. None when it takes none.
 pub(super) fn apart_family(
-    f: &Family,
-    values: &BTreeMap<String, openarchistudio_core::family::Val>,
-    on: impl Fn(usize, &openarchistudio_core::family::Form) -> bool,
-) -> Option<Family> {
+    f: &ObjectDefinition,
+    values: &BTreeMap<String, openarchistudio_core::object::Val>,
+    on: impl Fn(usize, &openarchistudio_core::object::Form) -> bool,
+) -> Option<ObjectDefinition> {
     let mut g = f.clone();
     let mut any = false;
     for (i, form) in g.forms.iter_mut().enumerate() {
@@ -3252,11 +3254,11 @@ pub(super) fn apart_family(
         return None;
     }
     if g.category.hosted() {
-        let wall = match values.get(openarchistudio_core::family::WALL) {
-            Some(openarchistudio_core::family::Val::Number(t)) => *t,
-            _ => openarchistudio_core::family::DEFAULT_WALL,
+        let wall = match values.get(openarchistudio_core::object::WALL) {
+            Some(openarchistudio_core::object::Val::Number(t)) => *t,
+            _ => openarchistudio_core::object::DEFAULT_WALL,
         };
-        let p = serde_json::from_value(json!({"name": openarchistudio_core::family::WALL, "value": wall})).ok()?;
+        let p = serde_json::from_value(json!({"name": openarchistudio_core::object::WALL, "value": wall})).ok()?;
         g.parameters.push(p);
         g.category = Category::Generic;
         g.operation = None;
@@ -3302,7 +3304,7 @@ pub(super) fn plane_strokes(d: &Drawing, st: &Staged, g: Guid, min: egui::Pos2) 
 
 /// Where a plane of frame `f` crosses view `which`: its trace across the view's room, ends in the view's millimetres. None
 /// for a plane the view looks straight at (or askew), which has none.
-pub(super) fn plane_trace(st: &Staged, which: Which, f: &openarchistudio_core::family::Frame) -> Option<(P2, P2)> {
+pub(super) fn plane_trace(st: &Staged, which: Which, f: &openarchistudio_core::object::Frame) -> Option<(P2, P2)> {
     let eye = match which {
         Which::Plan | Which::Ceiling => [0.0, 0.0, 1.0],
         Which::Elevation(side) => {

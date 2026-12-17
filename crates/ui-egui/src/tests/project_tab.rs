@@ -1,9 +1,9 @@
 //! Ordinary overlapping project instances can each be preselected in a model view.
 use super::*;
 
-const BOXES: &str = r#"family {"name":"Front Box","category":"generic","types":{"Standard":{}},"forms":[{"profile":[[0,0],[600,0],[600,400],[0,400]],"to":800}]}
-family {"name":"Rear Box","category":"generic","types":{"Standard":{}},"forms":[{"profile":[[0,0],[600,0],[600,400],[0,400]],"to":800}]}
-component {"family":"Front Box","type":"Standard","at":[5000,0]}"#;
+const BOXES: &str = r#"object {"name":"Front Box","category":"generic","types":{"Standard":{}},"forms":[{"profile":[[0,0],[600,0],[600,400],[0,400]],"to":800}]}
+object {"name":"Rear Box","category":"generic","types":{"Standard":{}},"forms":[{"profile":[[0,0],[600,0],[600,400],[0,400]],"to":800}]}
+component {"object":"Front Box","variant":"Standard","at":[5000,0]}"#;
 
 fn other_after_tab(h: &mut Harness<BimApp>, at: Pos2, view: &str) {
     let boxes =
@@ -46,7 +46,7 @@ fn other_after_tab(h: &mut Harness<BimApp>, at: Pos2, view: &str) {
 
 #[test]
 fn tab_reaches_a_second_overlapping_project_instance_in_3d() {
-    let mut h = app(&format!("{BOXES}\n{}", r#"component {"family":"Rear Box","type":"Standard","at":[5000,0]}"#));
+    let mut h = app(&format!("{BOXES}\n{}", r#"component {"object":"Rear Box","variant":"Standard","at":[5000,0]}"#));
     press(&mut h, "Default 3D View");
     h.run();
     let at = h.state().screen3([5300.0, 200.0, 400.0]);
@@ -55,7 +55,7 @@ fn tab_reaches_a_second_overlapping_project_instance_in_3d() {
 
 #[test]
 fn tab_waits_for_the_pick_buffer_when_the_3d_camera_changes() {
-    let mut h = app(&format!("{BOXES}\n{}", r#"component {"family":"Rear Box","type":"Standard","at":[5000,0]}"#));
+    let mut h = app(&format!("{BOXES}\n{}", r#"component {"object":"Rear Box","variant":"Standard","at":[5000,0]}"#));
     press(&mut h, "Default 3D View");
     let camera =
         openarchistudio_core::view3d::Camera { target: [20_000., 200., 5_000.], scale: 0.2, lens: None, ..h.state().orbit.camera.unwrap() };
@@ -106,7 +106,7 @@ fn section_tab_preserves_chain_and_individual_line_selection_with_enter() {
 
 #[test]
 fn tab_follows_the_rear_face_of_a_section_box_during_a_drag() {
-    let mut h = app(&format!("{BOXES}\n{}", r#"component {"family":"Rear Box","type":"Standard","at":[5000,700]}"#));
+    let mut h = app(&format!("{BOXES}\n{}", r#"component {"object":"Rear Box","variant":"Standard","at":[5000,700]}"#));
     h.state_mut().run("section_box", json!({"min":[4800,-200,-200],"max":[5800,1150,1100]}));
     h.state_mut().cut_fills_3d = false;
     press(&mut h, "Default 3D View");
@@ -152,7 +152,7 @@ fn tab_follows_the_rear_face_of_a_section_box_during_a_drag() {
 fn vertical(view: &str) {
     let mut h = app(&format!(
         "{BOXES}\n{}\n{view} {}",
-        r#"component {"family":"Rear Box","type":"Standard","at":[5000,600]}"#,
+        r#"component {"object":"Rear Box","variant":"Standard","at":[5000,600]}"#,
         r#"{"start":[4000,-2000],"end":[7000,-2000],"name":"Front"}"#
     ));
     let id = find(&h, |e| matches!(e, Element::Section(_) | Element::Elevation(_)));
@@ -177,8 +177,8 @@ fn tab_reaches_the_instance_behind_the_front_one_in_an_elevation() {
 fn shift_tab_steps_through_concealed_owners_in_reverse_depth_order() {
     let mut h = app(&format!(
         "{BOXES}\n{}\n{}\n{}",
-        r#"component {"family":"Rear Box","type":"Standard","at":[5000,600]}"#,
-        r#"component {"family":"Rear Box","type":"Standard","at":[5000,1200]}"#,
+        r#"component {"object":"Rear Box","variant":"Standard","at":[5000,600]}"#,
+        r#"component {"object":"Rear Box","variant":"Standard","at":[5000,1200]}"#,
         r#"section {"start":[4000,-2000],"end":[7000,-2000],"name":"Front"}"#
     ));
     let section = find(&h, |e| matches!(e, Element::Section(_)));

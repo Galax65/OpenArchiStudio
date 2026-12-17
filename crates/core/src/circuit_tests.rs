@@ -19,7 +19,7 @@ pub(crate) fn fails(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 pub(crate) fn place(s: &mut Session, family: &str, at: [i32; 2]) -> Id {
-    run(s, "component", json!({"family": family, "at": at}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": family, "at": at}))["id"].as_u64().unwrap()
 }
 
 /// A distribution board on `system` (127/220 V unless said), taking 24 single-pole breakers and 63 A.
@@ -123,7 +123,7 @@ fn a_voltage_the_board_does_not_supply_is_refused_naming_both_voltages_and_nothi
     // The board's band is the voltage's own: 253 V is in 230 V's, and a device at 220 V is not.
     let family = run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Ceiling Luminaire", "connectors": [{"kind": "power", "system": "power-balanced", "poles": 1, "voltage": 230, "load_va": 12, "power_factor": 0.95, "classification": "lighting"}]}),
     );
     assert_eq!(family["name"], json!("Ceiling Luminaire"));
@@ -567,7 +567,7 @@ fn a_luminaires_connector_comes_back_from_ifc2x3_by_its_nominal_voltage() {
     let (t, r) = read(&file, "ifc2x3");
     let lamp = t.model.elements.id(s.model.guid(d[0])).unwrap_or_else(|| panic!("the luminaire came back: {r}"));
     let Some(Element::Component(c)) = t.model.elements.get(lamp) else { panic!("a component: {r}") };
-    let family = t.model.families.get(&c.family).unwrap_or_else(|| panic!("its family {}", c.family));
+    let family = t.model.objects.get(&c.family).unwrap_or_else(|| panic!("its family {}", c.family));
     assert!(!family.connectors.is_empty(), "its family has a connector: {r}");
     // The voltage is the connector's, as `RatedVoltage` is in IFC4, not a parameter of its own.
     assert!(!t.model.parameters.contains_key("NominalVoltage"), "{:?}", t.model.parameters.keys().collect::<Vec<_>>());
@@ -649,7 +649,7 @@ fn a_circuit_or_device_set_on_many_products_is_read_once_however_many_the_file_n
 fn a_devices_connector_comes_back_from_ifc_with_the_load_of_its_type_in_each_pole() {
     let mut s = Session::new();
     let lamp = lamps(&mut s, 1)[0];
-    let outlet = run(&mut s, "component", json!({"family": "Three-Phase Outlet", "type": "Unbalanced 1100", "at": [4000, 2000]}))["id"]
+    let outlet = run(&mut s, "component", json!({"object": "Three-Phase Outlet", "variant": "Unbalanced 1100", "at": [4000, 2000]}))["id"]
         .as_u64()
         .unwrap();
     let file = written(&mut s, "connectors");

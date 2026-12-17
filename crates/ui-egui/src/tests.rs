@@ -92,6 +92,15 @@ fn press(h: &mut Harness<BimApp>, label: &str) {
     h.run();
 }
 
+fn options_tool(h: &mut Harness<BimApp>, label: &str) {
+    // The toolbox also has an Options control below the menu bar.
+    h.get_all_by_label("Options").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+    h.get_by_label(label).scroll_to_me();
+    h.run();
+    press(h, label);
+}
+
 /// File > `menu` > `item`, as Revit's New and Open each have a project and a family; `item` as it reads out, its shortcut too.
 fn file_menu(h: &mut Harness<BimApp>, menu: &str, item: &str) {
     press(h, "File");
@@ -1284,7 +1293,7 @@ fn copy_and_paste_stay_the_clipboard_in_a_text_field() {
 fn create_similar_starts_the_selected_elements_tool_placing_its_type() {
     let mut h = app(&format!(
         "{BOX}\ndoor {{\"at\": [2000, 0], \"type\": \"Single 800 x 2100\"}}\n\
-         component {{\"family\": \"Table\", \"type\": \"1200 x 800\", \"at\": [4000, 3000]}}"
+         component {{\"object\": \"Table\", \"variant\": \"1200 x 800\", \"at\": [4000, 3000]}}"
     ));
     shortcut(&mut h, "CS");
     assert!(h.state().status.error, "nothing selected, nothing to create one like");
@@ -1302,7 +1311,8 @@ fn create_similar_starts_the_selected_elements_tool_placing_its_type() {
     shortcut(&mut h, "CS");
     assert!(matches!(h.state().tool, Tool::Component));
     click(&mut h, P2(4000.0, 4800.0));
-    let placed: Vec<(Value, Value)> = ids(&h, "component").into_iter().map(|id| (field(&h, id, "family"), field(&h, id, "type"))).collect();
+    let placed: Vec<(Value, Value)> =
+        ids(&h, "component").into_iter().map(|id| (field(&h, id, "object"), field(&h, id, "variant"))).collect();
     assert_eq!(placed, vec![(json!("Table"), json!("1200 x 800")); 2]);
 }
 
@@ -1345,9 +1355,9 @@ fn sa_selects_every_element_of_the_selected_ones_type_the_view_shows() {
             "{BOX}\ndoor {{\"at\": [2000, 0]}}\ndoor {{\"at\": [6000, 0]}}\ndoor {{\"at\": [2000, 6000]}}\ndoor {{\"at\": [6000, 6000]}}\n\
              door {{\"at\": [4000, 6000], \"type\": \"Single 800 x 2100\"}}\n\
              wall {{\"points\": [[0, 0], [8000, 0]], \"level\": \"Level 2\"}}\ndoor {{\"at\": [2000, 0], \"level\": \"Level 2\"}}\n\
-             component {{\"family\": \"Desk\", \"type\": \"1200 x 600\", \"at\": [2000, 2000]}}\n\
-             component {{\"family\": \"Desk\", \"type\": \"1200 x 600\", \"at\": [2000, 4500]}}\n\
-             component {{\"family\": \"Wardrobe\", \"type\": \"1200 x 600\", \"at\": [5000, 2000]}}\n\
+             component {{\"object\": \"Desk\", \"variant\": \"1200 x 600\", \"at\": [2000, 2000]}}\n\
+             component {{\"object\": \"Desk\", \"variant\": \"1200 x 600\", \"at\": [2000, 4500]}}\n\
+             component {{\"object\": \"Wardrobe\", \"variant\": \"1200 x 600\", \"at\": [5000, 2000]}}\n\
              section {{\"start\": [-1000, 3000], \"end\": [9000, 3000]}}"
         ),
         0.05,
@@ -1364,7 +1374,7 @@ fn sa_selects_every_element_of_the_selected_ones_type_the_view_shows() {
     key(&mut h, Key::Escape);
     click(&mut h, P2(2000.0, 2000.0));
     shortcut(&mut h, "SA");
-    let desks: Vec<Id> = ids(&h, "component").into_iter().filter(|id| field(&h, *id, "family") == json!("Desk")).collect();
+    let desks: Vec<Id> = ids(&h, "component").into_iter().filter(|id| field(&h, *id, "object") == json!("Desk")).collect();
     assert_eq!(h.state().selection, desks);
     // A section shows what lies past its line: the north wall's doors, not the south wall's behind it.
     browse(&mut h, "Section 1");
@@ -1576,7 +1586,7 @@ fn import_3d_model_brings_an_objs_objects_in_on_the_plans_level_selected_and_say
     h.run();
     let st = h.state();
     assert_eq!(st.selection.len(), 2, "{}", st.status.text);
-    assert!(st.session.model.families.contains_key("Table") && st.session.model.families.contains_key("Lamp"));
+    assert!(st.session.model.objects.contains_key("Table") && st.session.model.objects.contains_key("Lamp"));
     assert!(st.status.text.contains("2 objects") && st.status.text.contains("1 lines and points"), "{}", st.status.text);
     // One undo step.
     assert_eq!(st.session.history().last().copied(), Some("Import Mesh"));
@@ -1941,7 +1951,7 @@ fn a_selected_columns_temporary_dimensions_set_how_far_it_stands_from_the_walls(
 fn a_selected_components_temporary_dimensions_set_how_far_it_stands_from_a_grid_or_wall() {
     let mut h = app(&format!(
         "{BOX}\ngrid {{\"start\": [1000, -500], \"end\": [1000, 6500]}}\n\
-         component {{\"family\": \"Table\", \"type\": \"1600 x 900\", \"at\": [3000, 2500]}}"
+         component {{\"object\": \"Table\", \"variant\": \"1600 x 900\", \"at\": [3000, 2500]}}"
     ));
     let table = ids(&h, "component")[0];
     // Its top is an outline: click on its east edge.
@@ -3873,7 +3883,7 @@ phase_filter {"name": "Mine", "existing": "overridden"}
 option {"set": "Studies", "options": ["Tall", "Low"]}
 mass {"boundary": [[1000, 1000], [3000, 1000], [3000, 2000], [1000, 2000]], "name": "Block A"}"#;
     let mut h =
-        app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}\nroof {{}}\ncomponent {{\"family\": \"WC\", \"at\": [4000, 5850]}}\n{extra}"));
+        app(&format!("{BOX}\ndoor {{\"at\": [2000, 0]}}\nroof {{}}\ncomponent {{\"object\": \"WC\", \"at\": [4000, 5850]}}\n{extra}"));
     // Wide enough for every tab's tools in the longest language: a narrower window hands some over to their panel's list.
     h.set_size(vec2(1800.0, 900.0));
     h.run();
@@ -4274,7 +4284,7 @@ fn space_turns_a_column_taken_up_and_dragged_and_the_drag_goes_on() {
 
 #[test]
 fn space_turns_a_selected_component_and_leaves_a_walls_flip_alone() {
-    let mut h = app(&format!("{BOX}\ncomponent {{\"family\": \"Bed\", \"type\": \"900 x 2000\", \"at\": [2000, 2000]}}"));
+    let mut h = app(&format!("{BOX}\ncomponent {{\"object\": \"Bed\", \"variant\": \"900 x 2000\", \"at\": [2000, 2000]}}"));
     let bed = ids(&h, "component")[0];
     h.state_mut().selection = vec![bed];
     h.run();
@@ -4290,10 +4300,10 @@ fn space_turns_a_selected_component_and_leaves_a_walls_flip_alone() {
 }
 
 #[test]
-fn the_component_tool_places_a_familys_type_that_space_turns() {
+fn the_object_tool_places_a_variant_that_space_turns() {
     let mut h = app(BOX);
-    tool(&mut h, "Component");
-    assert!(h.query_by_label("Modify | Place Component").is_some());
+    tool(&mut h, "Object");
+    assert_eq!(h.state().tool, Tool::Component);
     press(&mut h, "Type Selector");
     press(&mut h, "Bed: 900 x 2000");
     // A quarter turn before it goes down, as Revit's Space gives.
@@ -4302,24 +4312,25 @@ fn the_component_tool_places_a_familys_type_that_space_turns() {
     let c = ids(&h, "component");
     assert_eq!(c.len(), 1);
     assert_eq!(
-        (field(&h, c[0], "family"), field(&h, c[0], "type"), field(&h, c[0], "angle"), field(&h, c[0], "at")),
+        (field(&h, c[0], "object"), field(&h, c[0], "variant"), field(&h, c[0], "angle"), field(&h, c[0], "at")),
         (json!("Bed"), json!("900 x 2000"), json!(90.0), json!([4000.0, 3000.0]))
     );
-    // The Project Browser's families: a type of one, picked, is the one the tool places.
+    // Picking a variant in the library should start placement of that variant.
     key(&mut h, Key::Escape);
-    for label in ["Objects", "Table", "2000 x 1000"] {
+    press(&mut h, "List Object Library");
+    for label in ["Table", "2000 x 1000"] {
         h.get_by_label(label).click_accesskit();
         h.run();
     }
     assert_eq!(h.state().tool, Tool::Component);
     click(&mut h, P2(4000.0, 1500.0));
     let c = ids(&h, "component");
-    assert_eq!((field(&h, c[1], "family"), field(&h, c[1], "type")), (json!("Table"), json!("2000 x 1000")));
+    assert_eq!((field(&h, c[1], "object"), field(&h, c[1], "variant")), (json!("Table"), json!("2000 x 1000")));
 }
 
 #[test]
 fn rotate_turns_a_component_about_its_own_point() {
-    let mut h = app(&format!("{BOX}\ncomponent {{\"family\": \"WC\", \"at\": [4000, 5850]}}"));
+    let mut h = app(&format!("{BOX}\ncomponent {{\"object\": \"WC\", \"at\": [4000, 5850]}}"));
     let c = ids(&h, "component")[0];
     click(&mut h, P2(4000.0, 5670.0));
     assert_eq!(h.state().selection, [c]);
@@ -4441,31 +4452,30 @@ fn manage_snaps_has_annotation_anchors() {
 
 #[test]
 fn properties_and_type_properties_edit_a_components_parameters() {
-    let stool = r#"family {"name": "Stool", "parameters": [{"name": "Seat", "instance": true, "value": 450}, {"name": "Size", "value": 400}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], ["Size", 0], ["Size", "Size"], [0, "Size"]], "to": "Seat"}]}
-component {"family": "Stool", "at": [3000, 2000]}"#;
+    let stool = r#"object {"name": "Test stool", "parameters": [{"name": "Seat", "instance": true, "value": 450}, {"name": "Size", "value": 400}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], ["Size", 0], ["Size", "Size"], [0, "Size"]], "to": "Seat"}]}
+component {"object": "Test stool", "at": [3000, 2000]}"#;
     let mut h = app(&format!("{BOX}\n{stool}"));
     let c = ids(&h, "component")[0];
     // Picked by its outline.
     click(&mut h, P2(3200.0, 2000.0));
     assert_eq!(h.state().selection, [c]);
-    // Named for its family's category, as Revit's.
-    assert!(h.query_by_label("Modify | Furniture").is_some());
+    assert_eq!(h.state().context().as_deref(), Some("Modify | Furniture"));
     // Its instance parameter, in Properties.
     type_into(&mut h, "Seat", "500");
     key(&mut h, Key::Enter);
-    assert_eq!(field(&h, c, "params")["Seat"], json!(500.0));
+    assert_eq!(field(&h, c, "local")["Seat"], json!(500.0));
     // Its type's, in Type Properties; Duplicate makes another, which OK puts it on.
     press(&mut h, "Edit Type");
     type_into(&mut h, "Size", "600");
     press(&mut h, "OK");
-    assert_eq!(h.state().session.model.families["Stool"].types["A"]["Size"], json!(600.0));
+    assert_eq!(h.state().session.model.objects["Test stool"].types["A"]["Size"], json!(600.0));
     press(&mut h, "Edit Type");
     press(&mut h, "Duplicate…");
     type_into(&mut h, "New type", "B");
     press(&mut h, "Create");
     press(&mut h, "OK");
-    assert_eq!(h.state().session.model.families["Stool"].types["B"]["Size"], json!(600.0));
-    assert_eq!(field(&h, c, "type"), json!("B"));
+    assert_eq!(h.state().session.model.objects["Test stool"].types["B"]["Size"], json!(600.0));
+    assert_eq!(field(&h, c, "variant"), json!("B"));
 }
 
 #[test]
@@ -7295,7 +7305,7 @@ fn the_materials_window_gives_a_material_a_texture_and_keeps_it_in_the_favorites
 
 #[test]
 fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of_a_category() {
-    let mut h = app(&format!("{BOX}\ncomponent {{\"family\": \"Table\", \"type\": \"1600 x 900\", \"at\": [3000, 3000]}}"));
+    let mut h = app(&format!("{BOX}\ncomponent {{\"object\": \"Table\", \"variant\": \"1600 x 900\", \"at\": [3000, 3000]}}"));
     let table = find(&h, |e| matches!(e, Element::Component(_)));
     // Its top is drawn as an outline: click on its east edge.
     click(&mut h, P2(3800.0, 3000.0));
@@ -7313,7 +7323,7 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     press(&mut h, "Load into Project");
     // The project has the table otherwise: its values too, as they were typed.
     press(&mut h, "Overwrite the existing version and its parameter values");
-    let thickness = |h: &Harness<BimApp>| h.state().session.model.families["Table"].types["1200 x 800"]["Thickness"].clone();
+    let thickness = |h: &Harness<BimApp>| h.state().session.model.objects["Table"].types["1200 x 800"]["Thickness"].clone();
     assert_eq!(thickness(&h), json!(55.0));
     // A formula naming what isn't there is refused, said in the window; the project's family is as it was.
     press(&mut h, "Object Variants");
@@ -7321,7 +7331,7 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     press_near(&mut h, "Apply", "Cancel");
     assert!(h.state().status.text.is_empty(), "the window says it itself: a box over the view's corner would lie on its buttons");
     assert_eq!(h.query_all_by_label_contains("Nope").count(), 1, "the window says what's wrong, once");
-    assert_eq!(h.state().session.model.families["Table"].parameters[3].formula, None);
+    assert_eq!(h.state().session.model.objects["Table"].parameters[3].formula, None);
     press(&mut h, "Cancel");
     assert!(h.state().active_family().is_some(), "Cancel closes Family Types and restores its draft");
     press(&mut h, "Close Object");
@@ -7331,14 +7341,14 @@ fn the_family_editor_edits_a_family_says_what_wont_build_and_starts_a_new_one_of
     new_family_of(&mut h, "Door");
     type_into(&mut h, "Object name", "Cupboard Door");
     press(&mut h, "Load into Project and Close");
-    let f = &h.state().session.model.families["Cupboard Door"];
-    assert_eq!(f.category, openarchistudio_core::family::Category::Door);
+    let f = &h.state().session.model.objects["Cupboard Door"];
+    assert_eq!(f.category, openarchistudio_core::object::Category::Door);
     assert!(f.parameters.iter().any(|p| p.name == "Width") && !f.forms.is_empty());
 }
 
 #[test]
 fn the_family_editor_shows_a_familys_connectors_and_keeps_them() {
-    let mut h = app(&format!("{BOX}\ncomponent {{\"family\": \"WC\", \"at\": [3000, 3000]}}"));
+    let mut h = app(&format!("{BOX}\ncomponent {{\"object\": \"WC\", \"at\": [3000, 3000]}}"));
     let wc = find(&h, |e| matches!(e, Element::Component(_)));
     h.state_mut().selection = vec![wc];
     h.state_mut().tab = Tab::Context;
@@ -7357,12 +7367,12 @@ fn the_family_editor_shows_a_familys_connectors_and_keeps_them() {
     assert!(h.state().active_family().and_then(|ed| ed.selected_connector()).is_some());
     assert!(h.query_all_by_label_contains("Connector Domain").next().is_some_and(|n| n.value().as_deref() == Some("waste")));
     // Loaded into the project, the family keeps them as they were.
-    let before = h.state().session.model.families["WC"].connectors.clone();
+    let before = h.state().session.model.objects["WC"].connectors.clone();
     press(&mut h, "Load into Project");
     if h.query_by_label("Overwrite the existing version and its parameter values").is_some() {
         press(&mut h, "Overwrite the existing version and its parameter values");
     }
-    assert_eq!(h.state().session.model.families["WC"].connectors, before);
+    assert_eq!(h.state().session.model.objects["WC"].connectors, before);
     assert!(h.state().status.text.is_empty() || !h.state().status.error, "{}", h.state().status.text);
 }
 
@@ -7372,7 +7382,7 @@ fn the_door_tool_places_the_projects_single_door_of_a_family_and_the_type_select
     tool(&mut h, "Door");
     click(&mut h, P2(2000.0, 0.0));
     let door = ids(&h, "door")[0];
-    assert_eq!((field(&h, door, "family"), field(&h, door, "type")), (json!("Single Door"), json!("900 x 2100")));
+    assert_eq!((field(&h, door, "object"), field(&h, door, "variant")), (json!("Single Door"), json!("900 x 2100")));
     // Selected, its Type Selector lists the project's own types, then the families' as `Family: Type`.
     key(&mut h, Key::Escape);
     click(&mut h, P2(2000.0, 0.0));
@@ -7380,13 +7390,14 @@ fn the_door_tool_places_the_projects_single_door_of_a_family_and_the_type_select
     assert!(h.query_by_label("Double Door: 1500 x 2100").is_some() && h.query_by_label("Single 800 x 2100").is_some());
     // One of the project's own takes it off the family; another family's gives it that.
     press(&mut h, "Single 800 x 2100");
-    assert_eq!((field(&h, door, "family"), field(&h, door, "type")), (Value::Null, json!("Single 800 x 2100")));
+    assert_eq!((field(&h, door, "object"), field(&h, door, "type")), (Value::Null, json!("Single 800 x 2100")));
     press(&mut h, "Type Selector");
     press(&mut h, "Double Door: 1500 x 2100");
-    assert_eq!((field(&h, door, "family"), field(&h, door, "type")), (json!("Double Door"), json!("1500 x 2100")));
-    // Its Edit Type is its family type's, with a family's own parameters.
+    assert_eq!((field(&h, door, "object"), field(&h, door, "variant")), (json!("Double Door"), json!("1500 x 2100")));
+    // The same label also appears on the toolbox button. Check the actual dialog.
     press(&mut h, "Edit Type");
-    assert!(h.query_by_label("Object").is_some());
+    assert!(h.state().object_dialog.is_some());
+    assert!(h.query_by_label("Type Properties").is_some());
 }
 
 // ---------- updates ----------
@@ -7507,7 +7518,6 @@ mod dock_policy;
 mod draw;
 mod electrical;
 mod export;
-mod family_formulas;
 mod file_extensions;
 mod fills;
 mod filter;
@@ -7533,6 +7543,7 @@ mod materials;
 mod mep;
 mod minimap;
 mod notes;
+mod object_formulas;
 mod objectstyles;
 mod orbit_key;
 mod origin;
@@ -8161,15 +8172,15 @@ fn a_family_instance_selected_offers_edit_family_on_the_right_click_as_revit_doe
     let mut h = app("");
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
+        .execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
-    let result = h.state_mut().session.execute("component", &json!({"family":"Adaptive panel","at":[0,0]})).unwrap();
+    let result = h.state_mut().session.execute("component", &json!({"object":"Adaptive panel","at":[0,0]})).unwrap();
     let id = serde_json::from_value(result["id"].clone()).unwrap();
     // Nothing selected: no family to edit.
     let at = h.state().screen(P2(4000.0, 3000.0));
     assert!(offered(&mut h, at, &["Edit Object"]).is_empty());
     key(&mut h, Key::Escape);
-    // The panel selected: Edit Family opens the Family Editor on it, at its Adaptive tab.
+    // The panel selected: Edit Family opens the Object Editor on it, at its Adaptive tab.
     h.state_mut().selection = vec![id];
     h.run();
     assert_eq!(offered(&mut h, at, &["Edit Object"]), ["Edit Object"]);
@@ -8519,14 +8530,14 @@ fn adaptive_family_editor_reopens_exact_failed_instance_and_keeps_valid_dependen
     let mut h = app("");
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
+        .execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     let p = openarchistudio_core::adaptive::Placement {
         frames: [(2, openarchistudio_core::adaptive::Frame::at([0., 0., 0.]))].into(),
         context: "Failed panel 7".into(),
         ..Default::default()
     };
-    let result = h.state_mut().session.execute("component", &json!({"family":"Adaptive panel","at":[0,0],"adaptive":p})).unwrap();
+    let result = h.state_mut().session.execute("component", &json!({"object":"Adaptive panel","at":[0,0],"adaptive":p})).unwrap();
     let id = serde_json::from_value(result["id"].clone()).unwrap();
     h.state_mut().selection = vec![id];
     h.state_mut().edit_family("Adaptive panel");
@@ -8554,7 +8565,7 @@ fn adaptive_test_frames_place_where_they_are_even_on_a_raised_level() {
     h.state_mut().session.execute("modify", &json!({"id": level, "elevation": 1000})).unwrap();
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
+        .execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     h.set_size(vec2(1800., 1000.));
     h.state_mut().edit_family("Adaptive panel");
@@ -8564,9 +8575,9 @@ fn adaptive_test_frames_place_where_they_are_even_on_a_raised_level() {
     let mut placed = m.elements.values().filter_map(|e| if let Element::Component(c) = e { Some(c) } else { None });
     let problem = h.state().status.text.clone();
     let c = placed.next().unwrap_or_else(|| panic!("an instance is placed: {problem:?}"));
-    let f = &m.families["Adaptive panel"];
+    let f = &m.objects["Adaptive panel"];
     let d = f.adaptive.as_ref().unwrap();
-    let low = |pieces: Vec<openarchistudio_core::family::Piece>| {
+    let low = |pieces: Vec<openarchistudio_core::object::Piece>| {
         pieces.iter().flat_map(|p| p.tris.iter().flatten()).map(|q| q[2]).fold(f64::INFINITY, f64::min)
     };
     let want = low(d.evaluate(&f.values("A", &Default::default()).unwrap(), &d.preview).pieces());
@@ -8624,7 +8635,7 @@ fn adaptive_editor_visual_preview_in_three_looks() {
         h.state_mut()
             .session
             .execute(
-                "family",
+                "object",
                 &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}),
             )
             .unwrap();
@@ -8687,70 +8698,70 @@ mod background_grid;
 mod stair_display;
 
 mod extrusion_properties;
-mod family_align_forms;
-mod family_align_turn;
-mod family_already_exists;
-mod family_angles;
-mod family_blend;
-mod family_box_select;
-mod family_canvas_clear;
-mod family_category_dialog;
-mod family_clipboard;
-mod family_dimensions;
-mod family_document;
-mod family_drag_copy;
-mod family_drag_move;
-mod family_edges_not_hull;
-mod family_exit;
-mod family_find_replace;
-mod family_handle_params;
-mod family_handle_review;
-mod family_handle_snap;
-mod family_handles_3d;
-mod family_hide_override;
-mod family_icons;
-mod family_labels;
-mod family_manage;
-mod family_measure;
-mod family_modify;
-mod family_modify_3d;
-mod family_modify_3d_more;
-mod family_modify_3d_refs;
-mod family_nav3d;
-mod family_open;
-mod family_origin;
-mod family_ortho;
-mod family_pivots;
-mod family_properties;
-mod family_reference_line;
-mod family_selection;
-mod family_selection_box;
-mod family_shape_handles;
-mod family_sketch;
-mod family_sketch_dimensions;
-mod family_sketch_locks;
-mod family_snaps;
-mod family_styles;
-mod family_sweep_modes;
-mod family_tabs;
-mod family_tabs_async;
-mod family_temporary_hide;
-mod family_text_types;
-mod family_title_blocks;
-mod family_types_dialog;
-mod family_view_graphics;
-mod family_views;
-mod family_visibility;
-mod family_windows;
-mod family_witness_lines;
-#[cfg(test)]
-mod family_work_plane;
-mod family_zoom;
 mod fly;
 mod highlight3d;
 mod industrial_doors;
-mod nested_families;
+mod nested_objects;
+mod object_align_forms;
+mod object_align_turn;
+mod object_already_exists;
+mod object_angles;
+mod object_blend;
+mod object_box_select;
+mod object_canvas_clear;
+mod object_category_dialog;
+mod object_clipboard;
+mod object_dimensions;
+mod object_document;
+mod object_drag_copy;
+mod object_drag_move;
+mod object_edges_not_hull;
+mod object_exit;
+mod object_find_replace;
+mod object_handle_params;
+mod object_handle_review;
+mod object_handle_snap;
+mod object_handles_3d;
+mod object_hide_override;
+mod object_icons;
+mod object_labels;
+mod object_manage;
+mod object_measure;
+mod object_modify;
+mod object_modify_3d;
+mod object_modify_3d_more;
+mod object_modify_3d_refs;
+mod object_nav3d;
+mod object_open;
+mod object_origin;
+mod object_ortho;
+mod object_pivots;
+mod object_properties;
+mod object_reference_line;
+mod object_selection;
+mod object_selection_box;
+mod object_shape_handles;
+mod object_sketch;
+mod object_sketch_dimensions;
+mod object_sketch_locks;
+mod object_snaps;
+mod object_styles;
+mod object_sweep_modes;
+mod object_tabs;
+mod object_tabs_async;
+mod object_temporary_hide;
+mod object_text_types;
+mod object_title_blocks;
+mod object_types_dialog;
 mod object_variants;
+mod object_view_graphics;
+mod object_views;
+mod object_visibility;
+mod object_windows;
+mod object_witness_lines;
+#[cfg(test)]
+mod object_work_plane;
+mod object_zoom;
 mod preview_visibility;
 mod select_instances;
 mod sheet_fit;

@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
-use openarchistudio_core::family::{Kind as Holds, Under};
 use openarchistudio_core::model::{Element, Id, Location, Model, ParameterKind, Scope};
+use openarchistudio_core::object::{Kind as Holds, Under};
 use openarchistudio_core::phasing;
 use openarchistudio_core::units::Units;
 use serde_json::{Value, json};
@@ -61,9 +61,9 @@ pub fn project_group(m: &Model, ids: &[Id]) -> Option<Group> {
         _ => return None,
     };
     // One a family has tied to it is the family's, shown with the family's own.
-    let family_has = |name: &str| {
+    let object_has = |name: &str| {
         ids.iter().any(|i| {
-            let family = m.elements.get(*i).and_then(Element::family).and_then(|(f, _)| m.families.get(f));
+            let family = m.elements.get(*i).and_then(Element::object_ref).and_then(|(f, _)| m.objects.get(f));
             family.is_some_and(|f| f.parameters.iter().any(|q| q.name == name))
         })
     };
@@ -72,7 +72,7 @@ pub fn project_group(m: &Model, ids: &[Id]) -> Option<Group> {
         if rows.len() >= MOST_ROWS {
             break;
         }
-        if p.scope != Scope::Instance || !p.categories.iter().any(|c| c == cat) || family_has(name) {
+        if p.scope != Scope::Instance || !p.categories.iter().any(|c| c == cat) || object_has(name) {
             continue;
         }
         let held =
@@ -97,13 +97,13 @@ pub fn project_group(m: &Model, ids: &[Id]) -> Option<Group> {
 /// The instance parameters of the family the selected components (or doors, or windows) are of, by Revit's headings and then the family's
 /// own as Other. One family only: another across the selection has none to show. A parameter a formula works out, or that only reports, is
 /// shown and not typed.
-pub fn family_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
-    let families: BTreeSet<&str> = ids.iter().filter_map(|id| m.elements.get(*id)?.family().map(|(f, _)| f)).collect();
+pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
+    let families: BTreeSet<&str> = ids.iter().filter_map(|id| m.elements.get(*id)?.object_ref().map(|(f, _)| f)).collect();
     let (1, Some(name)) = (families.len(), families.first()) else { return Vec::new() };
-    if !ids.iter().all(|i| m.elements.get(*i).is_some_and(|e| e.family().is_some())) {
+    if !ids.iter().all(|i| m.elements.get(*i).is_some_and(|e| e.object_ref().is_some())) {
         return Vec::new();
     }
-    let Some(family) = m.families.get(*name) else { return Vec::new() };
+    let Some(family) = m.objects.get(*name) else { return Vec::new() };
     let materials: Vec<Pick> =
         m.materials.keys().take(MOST_MATERIALS).map(|n| Pick { label: n.clone(), value: json!(n), also: None }).collect();
     let mut groups: Vec<Group> = Vec::new();
@@ -118,7 +118,7 @@ pub fn family_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
             Holds::Material => {
                 (Kind::Text, Editor::Choice { current: materials.iter().position(|o| o.value == val), options: materials.clone() })
             }
-            Holds::FamilyType => (Kind::Text, Editor::Read),
+            Holds::ObjectVariant => (Kind::Text, Editor::Read),
         };
         let editor = if p.formula.is_some() || p.reporting { Editor::Read } else { editor };
         let heading = match p.group() {

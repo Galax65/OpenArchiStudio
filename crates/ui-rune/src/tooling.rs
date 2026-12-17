@@ -12,10 +12,10 @@
 
 use openarchistudio_core::align;
 use openarchistudio_core::draw::{self, Options, Shape};
-use openarchistudio_core::family::Category;
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Id;
 use openarchistudio_core::model::{Element, Line, MAX_POINTS, Model, TOL};
+use openarchistudio_core::object::Category;
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -48,7 +48,7 @@ pub enum Kind {
     Path { key: &'static str, min: usize, host: bool },
     /// A family placed at the point: `component {family, type, at, level}`, of the first family that is one of these kinds (any
     /// when there are none named). The Type Selector is not in this window yet, so the first type of the first family it is.
-    Family { kinds: &'static [Category] },
+    Object { kinds: &'static [Category] },
     /// Move and Copy, on the selection: from a base point to a destination, `{ids, by: [dx, dy]}`.
     Shift,
     /// Rotate, on the selection: about a centre, from one ray to the next, `{ids, about, angle}`.
@@ -102,7 +102,7 @@ pub const SPECS: &[Spec] = &[
     spec("door", "door", AT),
     spec("window", "window", AT),
     spec("column", "column", AT),
-    spec("component", "component", Kind::Family { kinds: &[] }),
+    spec("component", "component", Kind::Object { kinds: &[] }),
     spec("roof", "roof", Kind::Anywhere),
     spec("floor", "floor", Kind::Anywhere),
     spec("floor_structural", "floor", Kind::Anywhere),
@@ -117,26 +117,26 @@ pub const SPECS: &[Spec] = &[
     spec("footing", "footing", AT),
     spec("strip_footing", "strip_footing", RUN),
     spec("pipe", "pipe", RUN),
-    spec("plumbing_fixture", "component", Kind::Family { kinds: &[Category::Plumbing] }),
-    spec("drain", "component", Kind::Family { kinds: &[Category::Drain] }),
+    spec("plumbing_fixture", "component", Kind::Object { kinds: &[Category::Plumbing] }),
+    spec("drain", "component", Kind::Object { kinds: &[Category::Drain] }),
     spec("conduit", "conduit", RUN),
-    spec("outlet", "component", Kind::Family { kinds: &[Category::Outlet] }),
-    spec("switch", "component", Kind::Family { kinds: &[Category::Switch] }),
-    spec("lighting", "component", Kind::Family { kinds: &[Category::Lighting] }),
+    spec("outlet", "component", Kind::Object { kinds: &[Category::Outlet] }),
+    spec("switch", "component", Kind::Object { kinds: &[Category::Switch] }),
+    spec("lighting", "component", Kind::Object { kinds: &[Category::Lighting] }),
     spec("cable_tray", "cable_tray", RUN),
-    spec("pipe_fitting", "component", Kind::Family { kinds: &[Category::PipeFitting] }),
-    spec("pipe_accessory", "component", Kind::Family { kinds: &[Category::PipeAccessory] }),
-    spec("equipment", "component", Kind::Family { kinds: &[Category::Equipment] }),
+    spec("pipe_fitting", "component", Kind::Object { kinds: &[Category::PipeFitting] }),
+    spec("pipe_accessory", "component", Kind::Object { kinds: &[Category::PipeAccessory] }),
+    spec("equipment", "component", Kind::Object { kinds: &[Category::Equipment] }),
     spec("wire", "wire", RUN),
-    spec("air_terminal", "component", Kind::Family { kinds: &[Category::AirTerminal] }),
+    spec("air_terminal", "component", Kind::Object { kinds: &[Category::AirTerminal] }),
     spec("down_conductor", "down_conductor", RUN),
-    spec("earthing", "component", Kind::Family { kinds: &[Category::Earthing] }),
+    spec("earthing", "component", Kind::Object { kinds: &[Category::Earthing] }),
     spec("ground_conductor", "ground_conductor", RUN),
-    spec("inspection_box", "component", Kind::Family { kinds: &[Category::InspectionBox] }),
-    spec("data_outlet", "component", Kind::Family { kinds: &[Category::DataOutlet] }),
-    spec("voice_outlet", "component", Kind::Family { kinds: &[Category::VoiceOutlet] }),
-    spec("rack", "component", Kind::Family { kinds: &[Category::Rack] }),
-    spec("patch_panel", "component", Kind::Family { kinds: &[Category::PatchPanel] }),
+    spec("inspection_box", "component", Kind::Object { kinds: &[Category::InspectionBox] }),
+    spec("data_outlet", "component", Kind::Object { kinds: &[Category::DataOutlet] }),
+    spec("voice_outlet", "component", Kind::Object { kinds: &[Category::VoiceOutlet] }),
+    spec("rack", "component", Kind::Object { kinds: &[Category::Rack] }),
+    spec("patch_panel", "component", Kind::Object { kinds: &[Category::PatchPanel] }),
     spec("cabling", "cabling", RUN),
     spec("move", "move", Kind::Shift),
     spec("copy", "copy", Kind::Shift),
@@ -235,8 +235,8 @@ fn label(spec: &Spec) -> &'static str {
 }
 
 /// The first family of one of `kinds` (any when none are named) with a type, and its first type.
-pub(crate) fn family_of(m: &Model, kinds: &[Category]) -> Option<(String, String)> {
-    m.families
+pub(crate) fn object_of(m: &Model, kinds: &[Category]) -> Option<(String, String)> {
+    m.objects
         .iter()
         .filter(|(_, f)| kinds.is_empty() || kinds.contains(&f.category))
         .find_map(|(name, f)| f.types.keys().next().map(|ty| (name.clone(), ty.clone())))
@@ -485,8 +485,8 @@ pub fn advance(spec: &Spec, ctx: &Ctx, points: &[P2]) -> Step {
             }
             if points.len() >= MAX_POINTS { path(spec, ctx, points, key, min) } else { Step::More }
         }
-        Kind::Family { kinds } => match family_of(ctx.model, kinds) {
-            Some((family, ty)) => run(spec, json!({"family": family, "type": ty, "at": xy(last), "level": ctx.level}), Chain::No),
+        Kind::Object { kinds } => match object_of(ctx.model, kinds) {
+            Some((family, ty)) => run(spec, json!({"object": family, "variant": ty, "at": xy(last), "level": ctx.level}), Chain::No),
             None => Step::Refuse(tf("Load an object before placing it in {}.", &[label(spec)])),
         },
         Kind::Shift | Kind::Turn | Kind::Reflect if ctx.selection.is_empty() => {

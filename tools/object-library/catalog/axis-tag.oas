@@ -1,5 +1,5 @@
 {
-  "oas": 1,
+  "oas": 2,
   "id": "oas.axis-tag",
   "name": "Round Marker",
   "names": {"en":"Round Marker","ru":"Круглая марка","de":"Runde Marke"},

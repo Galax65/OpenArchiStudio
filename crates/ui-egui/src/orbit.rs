@@ -1817,7 +1817,7 @@ impl BimApp {
     }
 
     /// Where point `p` of the family open shows on screen, in its {3D} as last shown (its axes are the scratch model's).
-    pub fn family_screen3(&self, p: P3) -> Option<Pos2> {
+    pub fn object_screen3(&self, p: P3) -> Option<Pos2> {
         let o = &self.active_family()?.orbit;
         o.camera.map(|c| on_screen(&c, o.rect, o.ppp, p))
     }
@@ -1869,7 +1869,7 @@ impl BimApp {
                         error: true,
                     };
                 } else if let Some((family, ty)) = self.placing() {
-                    let p = json!({"family": family, "type": ty, "at": [at.0, at.1], "level": plane.level, "offset": plane.offset,
+                    let p = json!({"object": family, "variant": ty, "at": [at.0, at.1], "level": plane.level, "offset": plane.offset,
                                    "angle": self.component_angle});
                     self.place_component(p, plane.z);
                 }

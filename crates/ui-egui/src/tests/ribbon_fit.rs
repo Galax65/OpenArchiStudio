@@ -1,6 +1,6 @@
 //! The ribbon's panels fit the window: none folds or hands its tools over while the tab has room for them.
 use super::*;
-use openarchistudio_core::family::Category;
+use openarchistudio_core::object::Category;
 
 /// A new family's document in a window `width` wide, on its Create tab.
 fn family(width: f32) -> Harness<'static, BimApp> {

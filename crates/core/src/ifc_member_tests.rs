@@ -76,7 +76,7 @@ fn a_member_that_frames_along_a_line_comes_in_as_a_beam_and_any_other_stays_gene
         .values()
         .filter_map(|e| match e {
             Element::Component(c) => {
-                let f = m.families.get(&c.family)?;
+                let f = m.objects.get(&c.family)?;
                 Some((c.family.clone(), f.ifc.as_ref().map(|k| k.class.clone())))
             }
             _ => None,

@@ -148,11 +148,11 @@ fn a_door_takes_the_type_picked_and_the_family_of_a_family_type_and_a_family_too
     assert_eq!((own["type"].clone(), own.get("family").is_none()), (json!("Single 800 x 2100"), true));
     s.picks.insert("door", TypePick { name: "900 x 2100".into(), family: Some("Single Door".into()) });
     let family = fed(&s, "door", m, json!({"at": [0, 0]})).unwrap_or_default();
-    assert_eq!((family["type"].clone(), family["family"].clone()), (json!("900 x 2100"), json!("Single Door")));
+    assert_eq!((family["variant"].clone(), family["object"].clone()), (json!("900 x 2100"), json!("Single Door")));
     // A door's family is not a plumbing fixture: that tool keeps what its machine chose.
     s.picks.insert("component", TypePick { name: "900 x 2100".into(), family: Some("Single Door".into()) });
-    let fixture = fed(&s, "plumbing_fixture", m, json!({"family": "Basin", "type": "Wall", "at": [0, 0]})).unwrap_or_default();
-    assert_eq!(fixture["family"], json!("Basin"));
+    let fixture = fed(&s, "plumbing_fixture", m, json!({"object": "Basin", "variant": "Wall", "at": [0, 0]})).unwrap_or_default();
+    assert_eq!(fixture["object"], json!("Basin"));
 }
 
 #[test]

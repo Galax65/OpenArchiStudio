@@ -51,7 +51,7 @@ fn align_handles_plan_edges_of_structural_mep_and_architectural_elements() {
         "room_separator {\"points\": [[1000,2000],[4000,3000]]}".to_string(),
         "detail_line {\"points\": [[1000,2000],[4000,3000],[5000,2000]]}".to_string(),
         "grid {\"start\": [1000,2000], \"end\": [4000,3000]}".to_string(),
-        "family {\"name\": \"Box\", \"types\": {\"A\": {}}, \"forms\": [{\"profile\": [[0,0],[1000,0],[1000,500],[0,500]], \"to\": 1000}]}\ncomponent {\"family\": \"Box\", \"at\": [3000,1000], \"angle\": 30}".to_string(),
+        "object {\"name\": \"Box\", \"types\": {\"A\": {}}, \"forms\": [{\"profile\": [[0,0],[1000,0],[1000,500],[0,500]], \"to\": 1000}]}\ncomponent {\"object\": \"Box\", \"at\": [3000,1000], \"angle\": 30}".to_string(),
     ];
     for c in ["beam", "strip_footing", "pipe", "conduit", "cable_tray", "wire", "down_conductor", "ground_conductor", "cabling"] {
         scripts.push(format!("{c} {{\"points\": [[1000,2000],[4000,3000]]}}"));

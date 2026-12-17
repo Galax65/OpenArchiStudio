@@ -227,7 +227,7 @@ impl Panel {
             levels: m.levels().into_iter().take(MAX_OPTIONS).map(|(id, l)| (id, l.name.clone())).collect(),
             // Components all of work plane-based families show where they are on their work planes.
             based: self.ids.iter().all(|id| match m.elements.get(*id) {
-                Some(Element::Component(c)) => m.families.get(&c.family).is_some_and(|f| f.work_plane_based),
+                Some(Element::Component(c)) => m.objects.get(&c.family).is_some_and(|f| f.work_plane_based),
                 _ => false,
             }),
             // A note on a sheet sits in paper mm.
@@ -255,7 +255,7 @@ impl Panel {
         // What the project's own data adds: a family's parameters and the project's parameters of the category.
         if category.is_some() {
             self.blocks = extras::blocks(m, &self.ids, &all);
-            let added = extras::family_groups(m, &self.ids, &all)
+            let added = extras::object_groups(m, &self.ids, &all)
                 .into_iter()
                 .chain(extras::project_group(m, &self.ids))
                 .chain(extras::phasing_group(m, &self.ids));

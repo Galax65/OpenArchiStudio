@@ -1,8 +1,8 @@
 //! Experimental, read-only import of the observed Archicad 27 project layout.
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
-mod families;
 mod library;
+mod object_definitions;
 pub use library::source_report;
 mod objects;
 mod openings;
@@ -11,7 +11,7 @@ mod rof;
 mod solids;
 
 use crate::{engine::Session, model::Model, progress::Progress};
-use families::{Families, Params};
+use object_definitions::{ObjectDefinitions, Params};
 use rof::{Data, Id, Records};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -55,7 +55,7 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
     }
     project.build()?;
     progress.check()?;
-    Ok(Imported { model: project.session.model, proxies: project.families.proxies, skipped_drawings: project.skipped_drawings })
+    Ok(Imported { model: project.session.model, proxies: project.objects.proxies, skipped_drawings: project.skipped_drawings })
 }
 
 struct Wall {
@@ -78,7 +78,7 @@ struct Project<'a> {
     materials: HashMap<usize, usize>,
     types: HashSet<String>,
     walls: HashMap<Id, Wall>,
-    families: Families,
+    objects: ObjectDefinitions,
     skipped_drawings: usize,
 }
 
@@ -190,7 +190,7 @@ impl<'a> Project<'a> {
             materials: HashMap::new(),
             types: HashSet::new(),
             walls: HashMap::new(),
-            families: Families::default(),
+            objects: ObjectDefinitions::default(),
             skipped_drawings: 0,
         })
     }
@@ -210,8 +210,8 @@ impl<'a> Project<'a> {
                 self.progress.step(1);
             }
         }
-        require(count > 0 || !self.families.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
-        self.families.install(&mut self.session, self.progress)?;
+        require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
+        self.objects.install(&mut self.session, self.progress)?;
         self.book()
     }
     fn attributes(&mut self) -> Result<()> {

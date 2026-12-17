@@ -253,13 +253,13 @@ fn a_door_of_a_family_lists_the_projects_types_and_the_familys_and_a_project_typ
         panic!("a door type of the project's own besides its type")
     };
     let Ok(Some(command)) = apply::set_type(&panel, own) else { panic!("a project type") };
-    assert_eq!(command.params["family"], serde_json::Value::Null, "a project type takes it off its family");
+    assert_eq!(command.params["object"], serde_json::Value::Null, "a project type takes it off its family");
     assert_eq!(command.params["type"], json!(selector.types[own].name));
     let Some(of_family) = selector.types.iter().position(|t| t.family.is_some() && Some(&t.label) != selector.current.as_ref()) else {
         panic!("a family's type besides its own")
     };
     let Ok(Some(command)) = apply::set_type(&panel, of_family) else { panic!("a family's type") };
-    assert_eq!(command.params["family"], json!(selector.types[of_family].family));
+    assert_eq!(command.params["object"], json!(selector.types[of_family].family));
 }
 
 #[test]

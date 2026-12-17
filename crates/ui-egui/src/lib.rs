@@ -212,7 +212,7 @@ pub enum Sheet {
     /// Another schedule of the project's, by id.
     Table(Id),
     /// A view of an open family document: its {3D} (none), or a plan or an elevation (`editor/tabs.rs`).
-    Family(editor::tabs::DocId, Option<openarchistudio_core::family::views::Which>),
+    Object(editor::tabs::DocId, Option<openarchistudio_core::object::views::Which>),
 }
 
 /// What clicks on the plan do.
@@ -805,10 +805,10 @@ pub struct BimApp {
     /// (the Options Bar) and what docks along it start below.
     tabs_foot: f32,
     /// The top of a family view's view-control bar, as it was last drawn.
-    family_bar_top: f32,
+    object_bar_top: f32,
     /// How far up from the family view's foot its view-control bar reaches, as it was last drawn: one row of it at first,
     /// more where it wraps. The view is drawn above it.
-    family_bar_cover: f32,
+    object_bar_cover: f32,
     tab_rects: Vec<(Sheet, Rect)>,
     work: Rect,
     pointer: Pos2,
@@ -1248,24 +1248,24 @@ pub struct BimApp {
     deleting_rooms: Option<Vec<Id>>,
     type_dialog: Option<properties::TypeDialog>,
     materials_dialog: Option<materials::MaterialsDialog>,
-    family_dialog: Option<properties::FamilyDialog>,
+    object_dialog: Option<properties::ObjectDialog>,
     /// The Favorites window, while it's open; where the favorites file is, when the app was told (else the usual place).
     favorites_dialog: Option<favorites::FavoritesDialog>,
     /// The family documents open, each a tab or more beside the project's (`editor/tabs.rs`), and the next one's id.
-    families: Vec<editor::tabs::FamilyDoc>,
+    objects: Vec<editor::tabs::ObjectDoc>,
     next_doc: u32,
     /// A family document being closed, asked about first while it has unsaved changes.
     doc_closing: Option<editor::tabs::Closing>,
     /// File > New, Open, Close or quitting, its family documents closed: the project's question next.
     after_documents: Option<Pending>,
     /// File > New > Family…'s dialog, while it is open: the category picked.
-    pub(crate) new_family_dialog: Option<openarchistudio_core::family::Category>,
+    pub(crate) new_family_dialog: Option<openarchistudio_core::object::Category>,
     /// The family document was opened from the start page with no project behind it: closed, the start page comes back.
-    pub(crate) family_from_home: bool,
+    pub(crate) object_from_home: bool,
     /// A family being loaded into the project, waiting on "Object Already Exists" (`editor::exists`).
-    family_loading: Option<editor::exists::Loading>,
+    object_loading: Option<editor::exists::Loading>,
     /// What the last family load decided: how the project's family was overwritten, and its shared nested families.
-    pub(crate) family_decided: Option<editor::exists::Decided>,
+    pub(crate) object_decided: Option<editor::exists::Decided>,
     favorites_path: Option<std::path::PathBuf>,
     /// The files File > Open Recent lists, and where they are kept (see [`BimApp::keep_recent_in`]; none until the app is told).
     recent: recent::Recent,
@@ -1384,7 +1384,7 @@ pub struct BimApp {
     /// What the right-click menu (or a family tab's Find) asked of the clipboard, for the next frame.
     pub(crate) clip_request: Option<clipboard::Request>,
     /// What Copy to Clipboard last kept on a family tab (`editor/clipboard.rs`): the window's, so it outlives views and tabs.
-    pub(crate) family_clip: Option<editor::clipboard::Held>,
+    pub(crate) object_clip: Option<editor::clipboard::Held>,
     /// A paste the ribbon asked the system clipboard's text for, when, and on which tab (a family document's, or none: the
     /// project's).
     pub(crate) paste_asked: Option<(clipboard::PasteMode, f64, Option<editor::tabs::DocId>)>,
@@ -2070,8 +2070,8 @@ impl BimApp {
             drop_headers: Vec::new(),
             tab_bar: Rect::NOTHING,
             tabs_foot: f32::NEG_INFINITY,
-            family_bar_top: f32::INFINITY,
-            family_bar_cover: FAMILY_BAR,
+            object_bar_top: f32::INFINITY,
+            object_bar_cover: FAMILY_BAR,
             tab_rects: Vec::new(),
             work: Rect::ZERO,
             pointer: Pos2::ZERO,
@@ -2325,16 +2325,16 @@ impl BimApp {
             deleting_rooms: None,
             type_dialog: None,
             materials_dialog: None,
-            family_dialog: None,
+            object_dialog: None,
             favorites_dialog: None,
-            families: Vec::new(),
+            objects: Vec::new(),
             next_doc: 1,
             doc_closing: None,
             after_documents: None,
             new_family_dialog: None,
-            family_from_home: false,
-            family_loading: None,
-            family_decided: None,
+            object_from_home: false,
+            object_loading: None,
+            object_decided: None,
             favorites_path: None,
             recent: recent::Recent::default(),
             recent_path: None,
@@ -2403,7 +2403,7 @@ impl BimApp {
             pasting: None,
             paste_asked: None,
             clip_request: None,
-            family_clip: None,
+            object_clip: None,
             paste_choose: None,
             paste_where: None,
             scaling: scale::Options { percent: "100".into(), ..Default::default() },
@@ -2712,7 +2712,7 @@ impl BimApp {
             .filter_map(|id| m.elements.get(id))
             .map(|e| {
                 match e {
-                    Element::Component(c) => m.families.get(&c.family).map(|f| editor::category_label(f.category)),
+                    Element::Component(c) => m.objects.get(&c.family).map(|f| editor::category_label(f.category)),
                     _ => None,
                 }
                 .unwrap_or_else(|| lang::category(m.parameter_category(e), true))
@@ -2756,7 +2756,7 @@ impl BimApp {
                 Some(Element::RebarDetail(rd)) => rd.name.clone(),
                 _ => "Schedule".into(),
             },
-            Sheet::Family(..) => self.family_tab_name(sheet),
+            Sheet::Object(..) => self.object_tab_name(sheet),
         }
     }
 
@@ -2774,8 +2774,8 @@ impl BimApp {
             Sheet::Table(id) if matches!(self.session.model.elements.get(id), Some(Element::PanelSchedule(_))) => "Panel Schedule",
             Sheet::Table(id) if matches!(self.session.model.elements.get(id), Some(Element::RebarDetail(_))) => "Reinforcement Detail",
             Sheet::Schedule(_) | Sheet::Table(_) => "Schedule",
-            Sheet::Family(id, view) => {
-                return self.family_of(id).map(|ed| format!("{} - {}", ed.title(), editor::views::view_title(view))).unwrap_or_default();
+            Sheet::Object(id, view) => {
+                return self.object_of(id).map(|ed| format!("{} - {}", ed.title(), editor::views::view_title(view))).unwrap_or_default();
             }
         };
         format!("{}: {}", t(kind), self.view_name(sheet))
@@ -2870,12 +2870,12 @@ impl BimApp {
             self.standards_dialog = None;
         }
         self.keys(&ctx);
-        self.family_keys(&ctx);
+        self.object_keys(&ctx);
         self.os_requests(&ctx);
         self.dialog_answered(&ctx);
         self.watch_window(&ctx);
         let view = self.view_title(self.sheet);
-        let title = match self.family_title() {
+        let title = match self.object_title() {
             Some(family) => format!("{family} · OpenArchiStudio"),
             None => self.window_title(&view),
         };
@@ -2883,7 +2883,7 @@ impl BimApp {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
-        let documents = self.families.iter().any(|d| d.ed.as_ref().is_some_and(editor::FamilyEditor::unsaved));
+        let documents = self.objects.iter().any(|d| d.ed.as_ref().is_some_and(editor::ObjectEditor::unsaved));
         // A host whose guests are in is asked first: closing ends the session for them.
         let others_in = matches!(&self.cowork, Some(cowork::Live::Host(h)) if !h.people().is_empty());
         let held = others_in && self.cowork_quit != Some(true);
@@ -2925,7 +2925,7 @@ impl BimApp {
         }
         // The view's ground under the cards: what shows in the gaps round them is the view going on beneath.
         ui.painter().rect_filled(ui.max_rect(), 0.0, self.backdrop());
-        let ac = !self.family_doc();
+        let ac = !self.object_doc();
         if ac && !self.ac.entered {
             if matches!(self.views.as_slice(), [Sheet::Plan(_)]) && !self.floats(Sheet::View3D) {
                 self.views.push(Sheet::View3D);
@@ -2949,12 +2949,12 @@ impl BimApp {
                 titlebar::caption_buttons(ui, bar);
             }
         });
-        let family = self.family_doc();
+        let family = self.object_doc();
         if ac {
             self.ac_bars(ui);
         } else {
             let card = style::card([true, true, true, false]);
-            Panel::top("ribbon").frame(card).show_separator_line(false).show(ui, |ui| self.family_ribbon(ui));
+            Panel::top("ribbon").frame(card).show_separator_line(false).show(ui, |ui| self.object_ribbon(ui));
         }
         if self.has_update_banner() {
             Panel::top("update").frame(Frame::NONE).show_separator_line(false).show(ui, |ui| self.update_banner(ui));
@@ -2967,7 +2967,7 @@ impl BimApp {
         self.docks(ui);
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             if family {
-                self.family_central(ui);
+                self.object_central(ui);
                 return;
             }
             let g = style::gap().max(4);
@@ -3112,7 +3112,7 @@ impl BimApp {
             Sheet::Paper(id) => self.paper_view(ui, id),
             Sheet::Schedule(_) | Sheet::Table(_) => self.schedule(ui),
             // A family document's views are its own (`family_central`).
-            Sheet::Family(..) => {}
+            Sheet::Object(..) => {}
         }
         // A view or a schedule let go over the views while no sheet is open has nowhere to go.
         if ui.input(|i| i.pointer.any_released())
@@ -3189,9 +3189,9 @@ impl BimApp {
             self.tool = Tool::Modify;
         }
         self.active_option = self.active_option.take().filter(|o| openarchistudio_core::phasing::option_exists(m, o));
-        let docs: Vec<editor::tabs::DocId> = self.families.iter().map(|d| d.id).collect();
+        let docs: Vec<editor::tabs::DocId> = self.objects.iter().map(|d| d.id).collect();
         let exists = |s: &Sheet| match s {
-            Sheet::Family(id, _) => docs.contains(id),
+            Sheet::Object(id, _) => docs.contains(id),
             Sheet::Plan(key) | Sheet::Ceiling(key) => m.plan_level(*key).is_some(),
             Sheet::Section(id) => m.section_geometry(*id).is_some(),
             Sheet::Paper(id) => m.sheet(*id).is_some(),
@@ -3244,7 +3244,7 @@ impl BimApp {
             || self.grid_type_dialog.is_some()
             || self.dimension_text_dialog.is_some()
             || self.materials_dialog.is_some()
-            || self.family_dialog.is_some()
+            || self.object_dialog.is_some()
             || self.favorites_dialog.is_some()
             || self.parameter_manager.is_some()
             || self.classification.is_some()
@@ -3288,7 +3288,7 @@ impl BimApp {
             || self.find.is_some()
             || self.new_schedule.is_some()
             || self.show_shortcuts
-            || self.ac.objects.dialog.is_some()
+            || self.ac.objects.settings_open()
             || self.ac.layers.dialog.is_some()
             || self.select_title_block.is_some()
             || self.ac.book.is_some()
@@ -3330,7 +3330,7 @@ impl BimApp {
         }
         // The Project Browser takes Delete while it is the one last clicked, and its rows are picked; a dialog or a field
         // takes the key first. A palette hidden or behind another tab keeps no focus.
-        let browser_visible = !self.family_doc()
+        let browser_visible = !self.object_doc()
             && self.docking.stack_of(crate::dock::Palette::Browser).and_then(|s| s.shown()) == Some(crate::dock::Palette::Browser);
         if !browser_visible || ctx.memory(|m| m.top_modal_layer()).is_some() {
             self.browser_focus = false;
@@ -3998,10 +3998,12 @@ impl BimApp {
                 return;
             }
         };
-        if let Some((id, e)) = picked
-            && let Some(name) = element_json(&m, id)["type"].as_str()
-        {
-            self.types.insert(e.category(), name.to_string());
+        if let Some((id, e)) = picked {
+            if let Some((_, variant)) = e.object_ref() {
+                self.types.insert(e.category(), variant.to_owned());
+            } else if let Some(name) = element_json(&m, id)["type"].as_str() {
+                self.types.insert(e.category(), name.to_owned());
+            }
         }
         self.set_tool(tool);
         // A structural floor's likeness is structural.
@@ -4045,7 +4047,7 @@ impl BimApp {
             return;
         };
         let src = element_json(&self.session.model, first);
-        let Some(typ) = src["type"].as_str().filter(|t| !t.is_empty()) else {
+        let Some(typ) = src["variant"].as_str().or_else(|| src["type"].as_str()).filter(|t| !t.is_empty()) else {
             self.status = Status { text: t("The selected element has no type to match").into(), error: true };
             return;
         };
@@ -4053,7 +4055,7 @@ impl BimApp {
             if let Some(el) = self.session.model.elements.get(first) {
                 self.types.insert(el.category(), typ.to_string());
             }
-            if let Some(f) = src["family"].as_str() {
+            if let Some(f) = src["object"].as_str() {
                 self.component = Some((f.to_string(), typ.to_string()));
             }
             self.status = Status {
@@ -4090,7 +4092,7 @@ impl BimApp {
                 let look = openarchistudio_core::graphics::Look::of_3d_view(&m, self.active_3d());
                 m.elements.keys().copied().filter(|id| look.shows(*id)).collect()
             }
-            Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..) => BTreeSet::new(),
+            Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => BTreeSet::new(),
         }
     }
 
@@ -4480,7 +4482,7 @@ impl BimApp {
             .iter()
             .filter_map(|id| {
                 let Some(Element::Component(c)) = m.elements.get(*id) else { return None };
-                let param = m.families.get(&c.family)?.parameters.iter().find(|p| p.instance && p.name == LABEL_POSITION)?;
+                let param = m.objects.get(&c.family)?.parameters.iter().find(|p| p.instance && p.name == LABEL_POSITION)?;
                 let now = c.params.get(LABEL_POSITION).and_then(position).or_else(|| position(&param.value)).unwrap_or(0);
                 Some((*id, (now.rem_euclid(4) + 1) % 4))
             })
@@ -4870,14 +4872,14 @@ impl BimApp {
                     self.orbit.camera = Some(c.zoom(factor, (f64::from(c.width) / 2.0, f64::from(c.height) / 2.0)));
                 }
             }
-            Sheet::Family(_, None) => {
+            Sheet::Object(_, None) => {
                 if let Some(o) = self.active_family_mut().map(|ed| &mut ed.orbit)
                     && let Some(c) = o.camera
                 {
                     o.camera = Some(c.zoom(factor, (f64::from(c.width) / 2.0, f64::from(c.height) / 2.0)));
                 }
             }
-            Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..) => {}
+            Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => {}
         }
     }
 
@@ -4886,7 +4888,7 @@ impl BimApp {
             Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) | Sheet::Paper(id) => self.canvas.fit(id),
             Sheet::View3D => self.fit3d(),
             // A family's view, whichever is shown (`editor/zoom.rs`).
-            Sheet::Family(..) => {
+            Sheet::Object(..) => {
                 if let Some(ed) = self.active_family_mut() {
                     ed.zoom_to_fit();
                 }
@@ -4959,20 +4961,20 @@ impl BimApp {
         if sheet != self.sheet && self.tool == Tool::PickNewHost {
             self.set_tool(Tool::Modify);
         }
-        if self.sheet != sheet && (matches!(self.sheet, Sheet::Family(..)) || matches!(sheet, Sheet::Family(..))) {
+        if self.sheet != sheet && (matches!(self.sheet, Sheet::Object(..)) || matches!(sheet, Sheet::Object(..))) {
             self.snap_once = None;
             self.typed.clear();
         }
         let changed_vertical_plane = self.sheet != sheet && (matches!(self.sheet, Sheet::Section(_)) || matches!(sheet, Sheet::Section(_)));
         // A family document's view: its tab after the document's others (after the project's and the documents' before it),
         // and the document showing it. The project's tool, selection and views are left as they are.
-        if let Sheet::Family(id, view) = sheet {
+        if let Sheet::Object(id, view) = sheet {
             if !self.views.contains(&sheet) {
-                let at = self.views.iter().position(|s| matches!(s, Sheet::Family(d, _) if *d > id)).unwrap_or(self.views.len());
+                let at = self.views.iter().position(|s| matches!(s, Sheet::Object(d, _) if *d > id)).unwrap_or(self.views.len());
                 self.views.insert(at, sheet);
             }
             (self.sheet, self.front) = (sheet, sheet);
-            if let Some(ed) = self.family_of_mut(id) {
+            if let Some(ed) = self.object_of_mut(id) {
                 ed.views.shown = view;
                 // What changed while another tab was in front goes from its selection.
                 ed.prune_selection();
@@ -5118,7 +5120,7 @@ impl BimApp {
 
     /// Close a view's tab; the last one stays open.
     fn close_view(&mut self, sheet: Sheet) {
-        if matches!(sheet, Sheet::Family(..)) {
+        if matches!(sheet, Sheet::Object(..)) {
             self.close_family_tab(sheet);
             return;
         }
@@ -5131,7 +5133,7 @@ impl BimApp {
             return;
         }
         // The project keeps a tab of its own.
-        if self.views.iter().filter(|v| !matches!(v, Sheet::Family(..))).count() < 2 {
+        if self.views.iter().filter(|v| !matches!(v, Sheet::Object(..))).count() < 2 {
             return;
         }
         self.views.retain(|v| *v != sheet);
@@ -5162,7 +5164,7 @@ impl BimApp {
                         (p["azimuth"], p["elevation"]) = (json!(c.azimuth), json!(c.elevation));
                     }
                 }
-                (Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..), _) => {}
+                (Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..), _) => {}
             }
             return self.run("render", p).is_some();
         }
@@ -5241,7 +5243,7 @@ impl BimApp {
         if files::is_family(path) {
             self.open_family_file(path);
             if self.home.shown {
-                self.family_from_start_page();
+                self.object_from_start_page();
             }
             return self.active_family().is_some();
         }
@@ -5440,7 +5442,7 @@ impl BimApp {
     /// Do `p` now, or first ask about unsaved changes.
     fn guard(&mut self, p: Pending, ctx: &Context) {
         // The family documents first, each asked about while it has unsaved changes; then the project.
-        if !self.families.is_empty() {
+        if !self.objects.is_empty() {
             self.pending_after_documents(p);
             return;
         }
@@ -5503,7 +5505,7 @@ impl BimApp {
                 // On a family tab, the family document's Save, as Revit saves the active document: never the project.
                 if icon_button(ui, Icon::Save, "Save").clicked() {
                     if self.active_family().is_some() {
-                        self.family_save(false);
+                        self.object_save(false);
                     } else {
                         self.save(&ctx, None);
                     }
@@ -5511,11 +5513,11 @@ impl BimApp {
                 ui.separator();
                 ui.spacing_mut().item_spacing.x = 0.0;
                 // A family document's Undo and Redo are its own: the project's steps are not offered while it is open.
-                let family = self.family_doc();
+                let family = self.object_doc();
                 // While sketching, Undo takes back the sketch's last change, as Ctrl+Z does; the model's waits for Finish.
                 if icon_button(ui, Icon::Undo, "Undo").clicked() {
                     if family {
-                        self.family_undo();
+                        self.object_undo();
                     } else if self.sketch.is_some() {
                         self.unsketch();
                     } else {
@@ -5528,7 +5530,7 @@ impl BimApp {
                 ui.add_space(4.0);
                 if icon_button(ui, Icon::Redo, "Redo").clicked() {
                     if family {
-                        self.family_redo();
+                        self.object_redo();
                     } else {
                         self.run("redo", json!({}));
                     }
@@ -5571,7 +5573,7 @@ impl BimApp {
         let right = at.left() - gap;
         let left = row.right() + gap;
         let mut title = egui::text::LayoutJob::simple_singleline(
-            self.family_title().unwrap_or_else(|| self.bar_title(view, (right - left).max(0.0), ui.ctx())),
+            self.object_title().unwrap_or_else(|| self.bar_title(view, (right - left).max(0.0), ui.ctx())),
             FontId::proportional(12.5),
             pal().app_bar_muted,
         );
@@ -5745,7 +5747,7 @@ impl BimApp {
                 self.new_project();
             }
             if item(ui, msg!("Object…"), None) {
-                self.new_family_dialog = Some(openarchistudio_core::family::Category::Generic);
+                self.new_family_dialog = Some(openarchistudio_core::object::Category::Generic);
             }
         });
         SubMenuButton::new(t("Open")).ui(ui, |ui| {
@@ -5760,17 +5762,17 @@ impl BimApp {
             }
         });
         self.recent_menu(ui, ctx);
-        if !self.family_doc() && item(ui, msg!("Import PLN into Project…"), None) {
+        if !self.object_doc() && item(ui, msg!("Import PLN into Project…"), None) {
             self.pln_dialog(ctx, true);
         }
         // On a family tab, Save and Save As are the family document's, and say so: the project is never saved from there.
         let save_as = Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S));
         if self.active_family().is_some() {
             if item(ui, msg!("Save Object"), cmd(Key::S)) {
-                self.family_save(false);
+                self.object_save(false);
             }
             if item(ui, msg!("Save Object As…"), save_as) {
-                self.family_save(true);
+                self.object_save(true);
             }
         } else {
             if item(ui, "Save", cmd(Key::S)) {
@@ -7311,8 +7313,8 @@ impl BimApp {
     /// The Options Bar, while there's something on it (a contextual tab's name, a tool's options): a card floating over the
     /// view's top left, so the view never moves when it comes and goes, and taking the clicks that land on it.
     fn options_bar(&mut self, ctx: &Context) {
-        if self.family_doc() {
-            if !self.family_has_options() {
+        if self.object_doc() {
+            if !self.object_has_options() {
                 self.options_rect = Rect::NOTHING;
                 return;
             }
@@ -7324,7 +7326,7 @@ impl BimApp {
             let shown = Area::new(UiId::new("family-options-bar"))
                 .order(Order::Middle)
                 .fixed_pos(pos2(view.left() + g, top + g))
-                .show(ctx, |ui| frame.show(ui, |ui| self.family_options(ui)).inner);
+                .show(ctx, |ui| frame.show(ui, |ui| self.object_options(ui)).inner);
             self.options_rect = if shown.inner { shown.response.rect } else { Rect::NOTHING };
             return;
         }
@@ -7708,7 +7710,7 @@ impl BimApp {
 
     /// Whether the family the Component tool places is work plane-based.
     fn placing_on_work_plane(&self) -> bool {
-        self.placing().is_some_and(|(f, _)| self.session.model.families.get(&f).is_some_and(|f| f.work_plane_based))
+        self.placing().is_some_and(|(f, _)| self.session.model.objects.get(&f).is_some_and(|f| f.work_plane_based))
     }
 
     /// The Component tool's Options Bar, for a work plane-based family: Place on Work Plane, its Placement Plane (the view's
@@ -7782,7 +7784,7 @@ impl BimApp {
     /// Place on Face in the 3D view: the component on face `face` of element `id`, at point `at` there.
     pub(crate) fn place_component_on_face(&mut self, id: Id, face: openarchistudio_core::model::FaceRole, at: [f64; 3]) {
         let Some((family, ty)) = self.placing() else { return };
-        let params = json!({"family": family, "type": ty, "at": at.map(|v| (v * 1e3).round() / 1e3 + 0.0),
+        let params = json!({"object": family, "variant": ty, "at": at.map(|v| (v * 1e3).round() / 1e3 + 0.0),
                             "angle": self.component_angle, "host": {"face": {"element": id, "face": face.name()}}});
         self.place_made(params);
     }
@@ -7907,7 +7909,7 @@ impl BimApp {
         if self.roof_edge_edit.is_some() {
             return msg!("Edit roof pitches: click an eave; Ctrl/Command-click toggles edges. Apply pitches commits; Escape cancels.");
         }
-        if let Some(hint) = self.family_prompt() {
+        if let Some(hint) = self.object_prompt() {
             return hint;
         }
         if let Some(hint) = self.sketch_prompt() {
@@ -8310,7 +8312,7 @@ impl BimApp {
         let (title, color) = if self.status.error { (t("Error"), pal().error) } else { (t("Note"), pal().accent_ink) };
         // The whole views' area in Split and Tile, not the one window drawn last, in its corner; the view under the tabs
         // otherwise, above the view-control bar where it floats over the view's foot (a family view is drawn above its own).
-        let (view, cover) = if !self.home.shown && !self.family_doc() && self.arrange != dock::Arrange::Tabs {
+        let (view, cover) = if !self.home.shown && !self.object_doc() && self.arrange != dock::Arrange::Tabs {
             (self.views_rect, 0.0)
         } else {
             (self.view_rect, self.bar_cover(ctx))
@@ -8355,22 +8357,23 @@ impl BimApp {
     /// the first there is. A fixture tool's are of its kinds only.
     pub(crate) fn placing(&self) -> Option<(String, String)> {
         let m = &self.session.model;
-        let fits = |f: &openarchistudio_core::family::Family| match self.tool {
+        let fits = |f: &openarchistudio_core::object::ObjectDefinition| match self.tool {
             Tool::Fixture(key) => mep::kinds(key).contains(&f.category),
             _ => !f.category.hosted() && !f.is_paper(),
         };
-        self.component.clone().filter(|(f, t)| m.families.get(f).is_some_and(|f| fits(f) && f.types.contains_key(t))).or_else(|| {
-            m.families
+        self.component.clone().filter(|(f, t)| m.objects.get(f).is_some_and(|f| fits(f) && f.types.contains_key(t))).or_else(|| {
+            m.objects
                 .iter()
                 .filter(|(_, f)| fits(f) && !f.types.is_empty())
-                .min_by_key(|(_, f)| f.category != openarchistudio_core::family::Category::Furniture)
+                .min_by_key(|(_, f)| f.category != openarchistudio_core::object::Category::Furniture)
                 .and_then(|(n, f)| f.types.keys().next().map(|t| (n.clone(), t.clone())))
         })
     }
 
     /// The annotation family and type the Symbol tool places, when what it picked is one.
     pub(crate) fn placing_annotation(&self) -> Option<(String, String)> {
-        self.placing().filter(|(f, _)| self.session.model.families.get(f).is_some_and(openarchistudio_core::family::Family::is_annotation))
+        self.placing()
+            .filter(|(f, _)| self.session.model.objects.get(f).is_some_and(openarchistudio_core::object::ObjectDefinition::is_annotation))
     }
 
     // ---------- the middle: view tabs, schedules ----------
@@ -8378,13 +8381,13 @@ impl BimApp {
     /// The docked views' tabs: a click opens one, a drag moves it along the bar or, let go off it, floats it.
     fn close_inactive_views(&mut self) {
         let active = self.sheet;
-        self.views.retain(|v| *v == active || matches!(v, Sheet::Family(..)));
-        self.floating.retain(|f| f.sheet == active || matches!(f.sheet, Sheet::Family(..)));
+        self.views.retain(|v| *v == active || matches!(v, Sheet::Object(..)));
+        self.floating.retain(|f| f.sheet == active || matches!(f.sheet, Sheet::Object(..)));
         self.arrange = dock::Arrange::Tabs;
     }
 
     fn view_tabs(&mut self, ui: &mut Ui) {
-        if !self.family_doc() {
+        if !self.object_doc() {
             ScrollArea::horizontal().id_salt("ac-tabs").auto_shrink([true, true]).show(ui, |ui| self.tab_row(ui));
         } else {
             self.tab_row(ui);
@@ -8396,10 +8399,10 @@ impl BimApp {
         let mut closed = None;
         // A family opened from the start page with no project behind it: the blank project's tabs aren't shown, until something
         // is loaded into it.
-        let alone = self.family_from_home && !self.families.is_empty() && !self.dirty();
+        let alone = self.object_from_home && !self.objects.is_empty() && !self.dirty();
         let bar = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            if !self.family_doc() {
+            if !self.object_doc() {
                 let switcher = icon_button(ui, Icon::TileView, &format!("{} · {}", t("Window"), t("Views")));
                 egui::Popup::menu(&switcher).show(|ui| {
                     if ui.add_enabled(self.views.len() > 1, egui::Button::new(t("Close Inactive"))).clicked() {
@@ -8416,13 +8419,13 @@ impl BimApp {
                 });
             }
 
-            for sheet in self.views.clone().into_iter().filter(|s| !alone || matches!(s, Sheet::Family(..))) {
+            for sheet in self.views.clone().into_iter().filter(|s| !alone || matches!(s, Sheet::Object(..))) {
                 // A ceiling plan's tab says so: its level's plan has the level's name too.
                 let name = if matches!(sheet, Sheet::Ceiling(_)) { self.view_title(sheet) } else { self.view_name(sheet) };
                 // A family document's tabs: the family's icon, the document named over it; they neither float nor tile, and the
                 // last of a document closes it.
                 let family = match sheet {
-                    Sheet::Family(id, _) => Some(self.family_of(id).map(|ed| ed.title().to_string()).unwrap_or_default()),
+                    Sheet::Object(id, _) => Some(self.object_of(id).map(|ed| ed.title().to_string()).unwrap_or_default()),
                     _ => None,
                 };
                 let many = self.views.len() > 1;
@@ -8438,7 +8441,7 @@ impl BimApp {
                         let icon = Rect::from_center_size(pos2(r.rect.left() + 14.0, r.rect.center().y), vec2(14.0, 14.0));
                         icons::paint(
                             ui.painter(),
-                            Icon::FamilyEditor,
+                            Icon::ObjectEditor,
                             icon,
                             if sheet == self.front { pal().accent_ink } else { pal().icon },
                         );
@@ -8451,7 +8454,7 @@ impl BimApp {
                 if many {
                     let x = Rect::from_center_size(pos2(r.rect.right() - 16.0, r.rect.center().y), vec2(16.0, 16.0));
                     // A family document's last tab closes the document: Close Family, as its × said before it had tabs.
-                    let last = matches!(sheet, Sheet::Family(id, _) if self.doc_tabs(id).len() == 1);
+                    let last = matches!(sheet, Sheet::Object(id, _) if self.doc_tabs(id).len() == 1);
                     let label = if last { t(msg!("Close Object")).to_string() } else { tf("Close {}", &[&name]) };
                     let c = ui.interact(x, ui.id().with(("close view", sheet)), Sense::click());
                     c.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &label));
@@ -8657,21 +8660,21 @@ impl BimApp {
         self.keep_to_group();
         self.object_settings_window(ctx);
         self.stair_settings_window(ctx);
-        self.family_type_properties(ctx);
+        self.object_type_properties(ctx);
         self.materials_window(ctx);
         if self.house_colours_open {
             self.house_colours_open = crate::view_house::colours_dialog(ctx, &mut self.house_colours);
         }
         self.favorites_window(ctx);
-        self.family_editor_window(ctx);
+        self.object_editor_window(ctx);
         self.sync_family_tab();
         self.closing_window(ctx);
         if let Some(p) = self.after_documents.take() {
             self.guard(p, ctx);
         }
         self.new_family_window(ctx);
-        self.family_load_dialog(ctx);
-        self.family_closed_from_home();
+        self.object_load_dialog(ctx);
+        self.object_closed_from_home();
         self.snaps_window(ctx);
         self.parameters_window(ctx);
         self.classification_window(ctx);
@@ -8686,8 +8689,8 @@ impl BimApp {
         self.background_window(ctx);
         self.view_range_window(ctx);
         self.halftone_window(ctx);
-        self.family_range_window(ctx);
-        self.family_override_window(ctx);
+        self.object_range_window(ctx);
+        self.object_override_window(ctx);
         self.project_info_window(ctx);
         self.reinforce_window(ctx);
         self.framing_window(ctx);

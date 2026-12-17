@@ -22,11 +22,11 @@ mod dialog;
 mod discipline;
 mod draw_bar;
 mod export;
-pub mod family;
 mod find;
 pub mod guard;
 mod library;
 mod menu;
+pub mod object;
 mod options_bar;
 mod plan;
 mod properties;
@@ -52,8 +52,8 @@ pub const PANEL_WIDTH: f32 = 300.0;
 
 pub fn view(s: &App, _: &mut Cx<App>) -> El {
     // A family document takes the whole window, as egui's does.
-    if s.families.active.is_some() {
-        return family::view(s);
+    if s.objects.active.is_some() {
+        return object::view(s);
     }
     let th = tok::theme(s.dark());
     // The plan's right-click menu, and the Project Browser's, when one is open, put their elements in `layer`, which go over the whole window.
@@ -195,8 +195,8 @@ pub fn on_key(s: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     // While a family document is shown its keys are its own (a project dialog Manage opened over it is `family_key`'s too).
-    if s.families.active.is_some() {
-        return family::on_key(s, key, tx);
+    if s.objects.active.is_some() {
+        return object::on_key(s, key, tx);
     }
     // The question about unsaved changes and the recovery copies are windows of their own: no other dialog opens under them, Find and
     // Settings included.

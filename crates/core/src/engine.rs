@@ -52,7 +52,7 @@ pub struct Command {
     pub run: Run,
     /// Whether a change it makes is an undo step.
     pub undoable: bool,
-    /// Where the command sits in the ribbon: `"Manage > Family Editor"`. `None` for what has no
+    /// Where the command sits in the ribbon: `"Manage > Object Editor"`. `None` for what has no
     /// place in the interface (a shortcut, or a command no menu reaches) — the field is always
     /// read, filled in as the catalog learns the interface.
     pub menu: Option<&'static str>,
@@ -90,7 +90,7 @@ impl Files {
 }
 
 impl Command {
-    /// The same command, reached from a menu: `edit("family", …).menu("Manage > Family Editor")`.
+    /// The same command, reached from a menu: `edit("object", …).menu("Manage > Object Editor")`.
     pub const fn menu(self, menu: &'static str) -> Command {
         Command {
             id: self.id,
@@ -321,7 +321,8 @@ pub fn touches_files(cmd: &Command, params: &Value) -> Option<Files> {
             let texture = params.get("texture").is_some_and(|t| t.get("path").is_some_and(|p| !p.is_null()));
             // The favorites are a file of their own: saving, loading or deleting one writes it, listing only reads it.
             let favorites = params.get("action").and_then(Value::as_str).is_some_and(|a| a != "list");
-            if given("path") || given("save") || given("file") || texture || favorites { Some(Files::Write) } else { None }
+            let part = cmd.id == "object" && params["nest"].get("path").is_some_and(|p| !p.is_null());
+            if given("path") || given("save") || given("file") || texture || favorites || part { Some(Files::Write) } else { None }
         }
     }
 }
@@ -980,7 +981,7 @@ impl Session {
                     crate::project_layers::keep(self, &before, first_new, cmd.id)?;
                 }
                 let edited = if cmd.undoable && cmd.id != "insert" {
-                    self.model.check_edits(&before, cmd.id, params).and_then(|()| crate::family::check_family_edits(&self.model, &before))
+                    self.model.check_edits(&before, cmd.id, params).and_then(|()| crate::object::check_object_edits(&self.model, &before))
                 } else {
                     Ok(())
                 };

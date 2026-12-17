@@ -390,8 +390,8 @@ fn a_cap_on_the_card_seeds_project_preselection_only_while_the_cap_is_drawn() {
         return;
     };
     let mut h = app(
-        r#"family {"name":"Prism","category":"generic","types":{"A":{}},"options":{"cut_in_views":true},"forms":[{"profile":[[-500,-500],[500,-500],[500,500],[-500,500]],"to":1000}]}
-component {"family":"Prism","type":"A","at":[5000,0]}"#,
+        r#"object {"name":"Prism","category":"generic","types":{"A":{}},"options":{"cut_in_views":true},"forms":[{"profile":[[-500,-500],[500,-500],[500,500],[-500,500]],"to":1000}]}
+component {"object":"Prism","variant":"A","at":[5000,0]}"#,
     );
     h.state_mut().card = Card::with(gpu);
     h.state_mut().run("section_box", json!({"min":[4800,-300,200],"max":[5200,300,800]}));

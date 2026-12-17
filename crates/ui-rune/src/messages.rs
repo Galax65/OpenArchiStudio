@@ -98,7 +98,6 @@ pub const ALL: &[&str] = &[
     openarchistudio_i18n::ui_msg!("Cut"),
     openarchistudio_i18n::ui_msg!("Cut Mark"),
     openarchistudio_i18n::ui_msg!("Cut Plane"),
-    openarchistudio_i18n::ui_msg!("Cut with Voids When Loaded"),
     openarchistudio_i18n::ui_msg!("Cuts"),
     openarchistudio_i18n::ui_msg!("Dark"),
     openarchistudio_i18n::ui_msg!("Data Connector"),

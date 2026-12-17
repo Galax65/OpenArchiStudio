@@ -12,17 +12,17 @@ use crate::styles::ObjectStyle;
 use serde_json::json;
 
 fn place(s: &mut Session, family: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"family": family, "at": at}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": family, "at": at}))["id"].as_u64().unwrap()
 }
 
 /// A luminaire hung low enough for a floor plan to see: below the cut plane, where a plan draws a component whole.
 fn hang_low(s: &mut Session, family: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"family": family, "at": at, "offset": -2000}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": family, "at": at, "offset": -2000}))["id"].as_u64().unwrap()
 }
 
 /// A device of `family` as its type says, at `at`: an outlet's `Low 300` is the one a floor plan sees.
 fn of_type(s: &mut Session, family: &str, ty: &str, at: [f64; 2]) -> u64 {
-    run(s, "component", json!({"family": family, "type": ty, "at": at}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": family, "variant": ty, "at": at}))["id"].as_u64().unwrap()
 }
 
 /// A project with one component of every category a family may be placed in: a family of each, named after its category.
@@ -32,7 +32,7 @@ fn every_category() -> (Session, Vec<(&'static str, u64)>, u64) {
     let mut placed = Vec::new();
     for (i, key) in COMPONENTS.iter().enumerate() {
         let name = format!("Test {key}");
-        run(&mut s, "family", json!({"name": name, "category": key, "types": {"A": {}}}));
+        run(&mut s, "object", json!({"name": name, "category": key, "types": {"A": {}}}));
         placed.push((*key, place(&mut s, &name, [500.0 + 400.0 * i as f64, 1500.0])));
     }
     (s, placed, wall)
@@ -48,15 +48,15 @@ fn model_categories_hold_each_family_category_and_no_component_row() {
     assert!(!MODEL.contains(&COMPONENT), "`component` is the name of them all, not a row of its own");
     assert!(super::drawn(COMPONENT) && COMPONENTS.iter().all(|c| super::drawn(c)));
     // The keys are the names a family's category goes by in a file, and every category a component may be of has one.
-    for c in crate::family::Category::PLACED.into_iter().chain([crate::family::Category::Casework]) {
+    for c in crate::object::Category::PLACED.into_iter().chain([crate::object::Category::Casework]) {
         let named = serde_json::to_value(c).unwrap();
         let key = super::component_category(c).unwrap_or_else(|| panic!("{named} has no row"));
         assert_eq!(named, json!(key));
         assert!(COMPONENTS.contains(&key), "{key}");
     }
     // A door's or a window's family is placed in a wall, as a door or a window: it is no component.
-    assert!(super::component_category(crate::family::Category::Door).is_none());
-    assert!(super::component_category(crate::family::Category::Window).is_none());
+    assert!(super::component_category(crate::object::Category::Door).is_none());
+    assert!(super::component_category(crate::object::Category::Window).is_none());
     assert_eq!(COMPONENTS.len(), 18);
 }
 
@@ -68,7 +68,7 @@ fn lighting_off_hides_every_luminaire_and_nothing_else() {
     let others = [
         of_type(&mut s, "Outlet", "Low 300", [1000.0, 300.0]),
         of_type(&mut s, "Switch", "Low 300", [3000.0, 300.0]),
-        run(&mut s, "component", json!({"family": "Distribution Board", "at": [6000.0, 300.0], "offset": -500}))["id"].as_u64().unwrap(),
+        run(&mut s, "component", json!({"object": "Distribution Board", "at": [6000.0, 300.0], "offset": -500}))["id"].as_u64().unwrap(),
     ];
     let before = plan(&s, 100000);
     for id in luminaires.into_iter().chain(others) {

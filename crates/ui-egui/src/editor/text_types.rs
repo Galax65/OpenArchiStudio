@@ -8,7 +8,7 @@ use egui::{Align2, Button, FontId, Popup, Rect, Sense, Shape, Stroke, StrokeKind
 use openarchistudio_core::model::Model;
 use openarchistudio_core::text::{DEFAULT_SIZE, TextType};
 
-use super::{FamilyEditor, Part};
+use super::{ObjectEditor, Part};
 use crate::BimApp;
 use crate::lang::t;
 use crate::style::pal;
@@ -24,7 +24,7 @@ fn number(x: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Opened, an annotation family takes in as its own the project's text types its texts name that it hasn't, and one with
     /// none at all the project's `default` (or a starter, where the project hasn't it), which new texts are placed in.
     pub(crate) fn adopt_text_types(&mut self, project: &Model, default: &str) {
@@ -144,7 +144,7 @@ fn type_selector(ui: &mut Ui, what: &str, current: &str, names: &[String]) -> Op
 impl BimApp {
     /// The head of a selected text's or label's Properties in an annotation family's document: its Type Selector, and Edit
     /// Type, which opens Text Type Properties on the family's own type it is in.
-    pub(super) fn text_type_head(&mut self, ui: &mut Ui, ed: &mut FamilyEditor, i: usize) {
+    pub(super) fn text_type_head(&mut self, ui: &mut Ui, ed: &mut ObjectEditor, i: usize) {
         let Some(y) = ed.symbols.get(i) else { return };
         let what = if ed.is_label(i) || y.value.contains('{') { t("Label") } else { t("Text") };
         let names: Vec<String> = ed.text_types.keys().cloned().collect();
@@ -168,12 +168,12 @@ impl BimApp {
 
 /// The text types a family's texts name, for a test: each symbol's, blank where it has none.
 #[cfg(test)]
-pub(crate) fn named(ed: &FamilyEditor) -> Vec<String> {
+pub(crate) fn named(ed: &ObjectEditor) -> Vec<String> {
     ed.symbols.iter().filter(|y| y.part == Part::Text).map(|y| y.text_type.clone()).collect()
 }
 
 /// Its own text types, for a test.
 #[cfg(test)]
-pub(crate) fn own(ed: &FamilyEditor) -> &std::collections::BTreeMap<String, TextType> {
+pub(crate) fn own(ed: &ObjectEditor) -> &std::collections::BTreeMap<String, TextType> {
     &ed.text_types
 }

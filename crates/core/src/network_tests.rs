@@ -53,7 +53,7 @@ fn pipes_end_to_end_are_one_network_with_two_open_ends() {
 #[test]
 fn a_fixtures_connector_is_a_node_and_one_with_no_pipe_is_open() {
     let mut s = Session::new();
-    let wc = made(&mut s, "component", json!({"family": "WC", "at": [0, 0]}))[0];
+    let wc = made(&mut s, "component", json!({"object": "WC", "at": [0, 0]}))[0];
     // Its waste outlet is 300 mm out from the wall, through the floor.
     let drain = pipe(&mut s, json!([[0, -300], [2000, -300]]), json!({"offset": 0, "end_offset": -40, "system": "Esgoto"}))[0];
     let n = net(&mut s, json!({}));
@@ -72,7 +72,7 @@ fn a_fixtures_connector_is_a_node_and_one_with_no_pipe_is_open() {
 fn a_fitting_joins_the_pipes_at_its_ends_through_it() {
     let mut s = Session::new();
     // A tee of DN 50: its ends 105 mm out from its middle along x, and one toward +y.
-    let tee = made(&mut s, "component", json!({"family": "Tee", "type": "50", "at": [0, 0], "offset": 500}))[0];
+    let tee = made(&mut s, "component", json!({"object": "Tee", "variant": "50", "at": [0, 0], "offset": 500}))[0];
     for pts in [json!([[-1000, 0], [-105, 0]]), json!([[105, 0], [1000, 0]]), json!([[0, 105], [0, 1000]])] {
         pipe(&mut s, pts, json!({"offset": 500, "system": "Água fria"}));
     }
@@ -87,7 +87,7 @@ fn a_fitting_joins_the_pipes_at_its_ends_through_it() {
 #[test]
 fn a_fixtures_waste_and_water_are_not_joined_through_it() {
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "WC", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "WC", "at": [0, 0]}));
     let n = net(&mut s, json!({}));
     assert_eq!(n["groups"].as_array().unwrap().len(), 2, "its waste and its cold water: {n}");
     assert_eq!(n["edges"].as_array().unwrap().len(), 0);
@@ -111,7 +111,7 @@ fn two_systems_in_one_network_are_warned_of_not_refused() {
 #[test]
 fn a_waste_and_a_cold_water_connector_in_one_network_are_warned_of() {
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "WC", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "WC", "at": [0, 0]}));
     // From the WC's waste outlet straight to its cistern's inlet.
     pipe(&mut s, json!([[0, -300], [150, 0]]), json!({"offset": 0, "end_offset": 200}));
     let n = net(&mut s, json!({}));
@@ -137,7 +137,7 @@ fn a_pipe_met_along_its_length_is_split_there_and_warned_of() {
 #[test]
 fn a_drain_that_narrows_downstream_is_warned_of() {
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "WC", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "WC", "at": [0, 0]}));
     // The WC's waste down a 110 to a node, then on down a 50.
     pipe(&mut s, json!([[0, -300], [2000, -300]]), json!({"offset": 0, "end_offset": -40, "type": "PVC 110"}));
     pipe(&mut s, json!([[2000, -300], [4000, -300]]), json!({"offset": -40, "end_offset": -80, "type": "PVC 50"}));
@@ -145,7 +145,7 @@ fn a_drain_that_narrows_downstream_is_warned_of() {
     assert_eq!(kinds(&n), vec!["smaller_downstream"], "{n}");
     // The other way round, widening as it goes down, is right.
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "WC", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "WC", "at": [0, 0]}));
     pipe(&mut s, json!([[0, -300], [2000, -300]]), json!({"offset": 0, "end_offset": -40, "type": "PVC 50"}));
     pipe(&mut s, json!([[2000, -300], [4000, -300]]), json!({"offset": -40, "end_offset": -80, "type": "PVC 110"}));
     assert_eq!(kinds(&net(&mut s, json!({}))), Vec::<String>::new());
@@ -218,7 +218,7 @@ fn pipes_kilometres_across_are_refused_saying_what_to_fix_not_run_out_of_memory(
 #[test]
 fn a_drain_as_long_as_a_query_takes_is_checked_in_time() {
     let mut s = Session::new();
-    made(&mut s, "component", json!({"family": "WC", "at": [0, 0]}));
+    made(&mut s, "component", json!({"object": "WC", "at": [0, 0]}));
     // From the WC's waste outlet, a drain of nearly 100,000 pipes of a metre, close to the 200,000 points a query takes:
     // each node's pipes are found once, not by looking through all the drain's pipes for each of its nodes.
     for k in 0..10 {

@@ -1,5 +1,5 @@
 {
-  "oas": 1,
+  "oas": 2,
   "id": "oas.rebated-door",
   "name": "Interior Door",
   "names": {"en":"Interior Door","ru":"Межкомнатная дверь","de":"Innentür"},

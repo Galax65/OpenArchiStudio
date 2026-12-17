@@ -70,7 +70,7 @@ pub(crate) enum Asked {
     Reset,
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// What the view hides for now.
     pub(crate) fn temporary(&self) -> &Temp {
         &self.document.temp
@@ -215,7 +215,7 @@ impl FamilyEditor {
 
 /// Family `f` as the preview draws it while forms are hidden for now: each solid form `hidden` says is left out. A void stays,
 /// cutting as it did: the preview never draws one, so hiding it hides nothing. None when none is.
-pub(super) fn without(f: &Family, hidden: impl Fn(usize) -> bool) -> Option<Family> {
+pub(super) fn without(f: &ObjectDefinition, hidden: impl Fn(usize) -> bool) -> Option<ObjectDefinition> {
     let mut g = f.clone();
     let mut any = false;
     for (i, form) in g.forms.iter_mut().enumerate() {
@@ -229,7 +229,7 @@ pub(super) fn without(f: &Family, hidden: impl Fn(usize) -> bool) -> Option<Fami
 
 impl BimApp {
     /// Temporary Hide/Isolate in the family document's view; what it can't do, in the status bar.
-    pub(crate) fn family_temp(&mut self, asked: Asked) {
+    pub(crate) fn object_temp(&mut self, asked: Asked) {
         let Some(ed) = self.active_family_mut() else { return };
         if let Err(why) = ed.temp(asked) {
             self.status = Status { text: t(why).into(), error: true };
@@ -237,7 +237,7 @@ impl BimApp {
     }
 
     /// The view control bar's Temporary Hide/Isolate, as the project's view has it, and while it hides anything the bar's note.
-    pub(super) fn family_temp_menu(&mut self, ui: &mut Ui, ed: &mut FamilyEditor) {
+    pub(super) fn object_temp_menu(&mut self, ui: &mut Ui, ed: &mut ObjectEditor) {
         let hides = ed.temporary().hides();
         let tip = msg!("Temporary Hide/Isolate: hide or isolate what is selected, or its categories, in this view until you reset it");
         let r = crate::small_button(ui, crate::icons::Icon::TempHide, "Temporary Hide/Isolate", hides, tip);
@@ -276,7 +276,7 @@ impl BimApp {
     }
 
     /// The family document's shortcut sequences, including Temporary Hide/Isolate and snap overrides.
-    pub(super) fn family_typed(&mut self, ctx: &Context) {
+    pub(super) fn object_typed(&mut self, ctx: &Context) {
         for ch in crate::sequence_letters(ctx) {
             self.typed.push(ch);
             self.typed_at = ctx.input(|i| i.time);
@@ -289,7 +289,7 @@ impl BimApp {
             if self.typed.len() < 2 {
                 continue;
             }
-            if self.family_shortcut(ctx) {
+            if self.object_shortcut(ctx) {
                 self.typed.clear();
                 continue;
             }
@@ -311,14 +311,14 @@ impl BimApp {
     }
 
     /// Whether the two letters in `typed` are one of the family document's shortcuts, which it then does.
-    fn family_shortcut(&mut self, ctx: &Context) -> bool {
+    fn object_shortcut(&mut self, ctx: &Context) -> bool {
         let action = self.shortcuts.action_for_text(&self.typed);
         if let Some(id) = action.as_deref().filter(|id| crate::shortcuts::is_snap_override(id)) {
             return self.execute_action(ctx, id);
         }
         // Reference Plane, in a family's plan or elevation (F4): the family document's own.
         if self.typed == "RP"
-            && let Some(ed) = super::tabs::active_in(&mut self.families, self.sheet)
+            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
             && ed.editing_2d()
         {
             ed.reference_plane_tool();
@@ -326,7 +326,7 @@ impl BimApp {
         }
         // Trim/Extend to Corner while a form is sketched (F10a).
         if self.typed == "TR"
-            && let Some(ed) = super::tabs::active_in(&mut self.families, self.sheet)
+            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
             && let Some(s) = ed.sketch.as_mut()
         {
             s.trim_tool();
@@ -335,7 +335,7 @@ impl BimApp {
         }
         // Aligned Dimension and Align there too (F7).
         if matches!(self.typed.as_str(), "DI" | "AL")
-            && let Some(ed) = super::tabs::active_in(&mut self.families, self.sheet)
+            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
             && ed.editing_2d()
         {
             if self.typed == "DI" {
@@ -347,7 +347,7 @@ impl BimApp {
         }
         // The view control bar's Zoom to Fit (ZF, ZE, ZA), in the view shown (`zoom.rs`).
         if action.as_deref() == Some("ui.view.zoom_fit")
-            && let Some(ed) = super::tabs::active_in(&mut self.families, self.sheet)
+            && let Some(ed) = super::tabs::active_in(&mut self.objects, self.sheet)
         {
             ed.zoom_to_fit();
             return true;
@@ -360,7 +360,7 @@ impl BimApp {
             Some("ui.view.temp_reset") => Asked::Reset,
             _ => return false,
         };
-        self.family_temp(asked);
+        self.object_temp(asked);
         true
     }
 }

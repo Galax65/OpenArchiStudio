@@ -2,10 +2,10 @@
 //! are one type; a straight extrusion in it comes in as the form it is (a profile on a plane, from and to), meshed only where
 //! it is drawn. Written by hand, as Tekla writes a bolt: a fastener whose body maps a shape of the file's.
 
-use crate::family::Expr;
-use crate::family::sketch::FormCurve;
 use crate::ifc_geometry_tests::{G, mesh, volume};
 use crate::model::{Component, Element, Model};
+use crate::object::Expr;
+use crate::object::sketch::FormCurve;
 
 /// A shape of the file's, `items` (solids), behind an `IfcRepresentationMap` at the origin.
 fn shape(g: &mut G, items: &[u32]) -> u32 {
@@ -75,7 +75,7 @@ fn a_mapped_straight_extrusion_comes_in_as_the_form_it_is_and_draws_as_the_solid
     bolt(&mut g, "Bolt", map, [1000.0, 2000.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    let f = &m.families["Bolt"];
+    let f = &m.objects["Bolt"];
     assert_eq!(f.forms.len(), 1, "{:?}", i.skipped);
     let form = &f.forms[0];
     // A circle 8 mm across on a plane, from and to 50 mm apart: no triangles of its own.
@@ -97,7 +97,7 @@ fn a_profile_of_lines_comes_in_as_its_lines_and_a_solid_of_another_kind_as_trian
     bolt(&mut g, "Nut", map, [0.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    let form = &m.families["Nut"].forms[0];
+    let form = &m.objects["Nut"].forms[0];
     assert_eq!(form.sketch.len(), 6, "a line for each side");
     assert!(form.mesh.is_empty());
     // A hexagon 30 mm across its flats has an area of s²·√3/2, exactly, its sides being its sides.
@@ -119,7 +119,7 @@ fn copies_of_one_mapped_shape_moved_turned_or_a_few_hundredths_apart_are_one_typ
     bolt(&mut g, "Bolt", other, [9000.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    assert_eq!(m.families["Bolt"].types.len(), 1, "{:?}", m.families["Bolt"].types.keys());
+    assert_eq!(m.objects["Bolt"].types.len(), 1, "{:?}", m.objects["Bolt"].types.keys());
     let placed = copies(m, "Bolt");
     assert_eq!(placed.len(), 3);
     // Each where the file has it, the one turned a quarter turn by its angle, none tilted.
@@ -142,9 +142,9 @@ fn a_family_with_no_room_for_another_shape_goes_on_in_the_next_rather_than_leavi
     let i = g.import();
     let m = &i.model;
     assert!(!i.skipped.iter().any(|s| s.contains("more shapes than one family holds")), "{:?}", i.skipped);
-    let most = crate::family::MAX_FORMS;
-    assert_eq!(m.families["Bolt"].forms.len(), most);
-    assert_eq!(m.families["Bolt (2)"].forms.len(), 260 - most);
+    let most = crate::object::MAX_FORMS;
+    assert_eq!(m.objects["Bolt"].forms.len(), most);
+    assert_eq!(m.objects["Bolt (2)"].forms.len(), 260 - most);
     assert_eq!(copies(m, "Bolt").len() + copies(m, "Bolt (2)").len(), 260);
 }
 
@@ -161,7 +161,7 @@ fn a_bolt_whose_file_gives_its_size_comes_in_in_a_family_of_that_size() {
     g.add(&format!("IFCRELDEFINESBYPROPERTIES('{:0>22}',$,$,$,(#{sized}),#{set})", g.next + 1));
     let i = g.import();
     let m = &i.model;
-    assert_eq!(copies(m, "Bolt assembly BOLTM20*60").len(), 1, "{:?}", m.families.keys().collect::<Vec<_>>());
+    assert_eq!(copies(m, "Bolt assembly BOLTM20*60").len(), 1, "{:?}", m.objects.keys().collect::<Vec<_>>());
     assert_eq!(copies(m, "Bolt assembly").len(), 1, "the one of no size keeps the product's name");
 }
 
@@ -175,7 +175,7 @@ fn a_bolt_lying_down_is_the_same_type_tilted_and_keeps_its_tilt_through_a_file()
     bolt(&mut g, "Bolt", map, [2000.0, 0.0, 500.0], EAST, [0.0, 0.0, -1.0]);
     let i = g.import();
     let m = &i.model;
-    assert_eq!(m.families["Bolt"].types.len(), 1, "one shape, one type, however it lies");
+    assert_eq!(m.objects["Bolt"].types.len(), 1, "one shape, one type, however it lies");
     let placed = copies(m, "Bolt");
     let lying = placed.iter().find(|c| c.tilt.is_some()).expect("the lying one is tilted");
     assert!(placed.iter().any(|c| c.tilt.is_none()), "the upright one isn't");
@@ -217,11 +217,11 @@ fn a_tilted_component_mirrored_across_a_line_is_its_mirror_image() {
     use serde_json::json;
     let mut s = Session::new();
     s.execute(
-        "family",
+        "object",
         &json!({"name": "Probe", "types": {"A": {}}, "forms": [{"profile": [[0,0],[800,0],[800,400],[0,400]], "to": 300}]}),
     )
     .unwrap();
-    s.execute("component", &json!({"family": "Probe", "at": [1000, 500], "angle": 30})).unwrap();
+    s.execute("component", &json!({"object": "Probe", "at": [1000, 500], "angle": 30})).unwrap();
     let mut m = (*s.model).clone();
     let id = *m.elements.iter().find(|(_, e)| matches!(e, Element::Component(_))).unwrap().0;
     // Its x and z both lean north a little: a tilt with a y part, which a mirror has to reflect.
@@ -283,7 +283,7 @@ fn a_profile_with_arcs_comes_in_with_its_arcs_not_their_chords() {
     bolt(&mut g, "Slot", map, [0.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    let form = &m.families["Slot"].forms[0];
+    let form = &m.objects["Slot"].forms[0];
     // Two lines and two half circles, each an arc of the sketch: not the twelve chords of each.
     assert_eq!(form.sketch.len(), 4, "{:?}", form.sketch);
     let turns: Vec<f64> = form
@@ -317,8 +317,8 @@ fn a_side_under_a_millimetre_joins_its_neighbours_so_the_profile_still_comes_in(
     bolt(&mut g, "Plate", map, [0.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    assert!(m.families.contains_key("Plate"), "{:?}", i.skipped);
-    assert_eq!(m.families["Plate"].forms[0].sketch.len(), 4, "the sliver joined its neighbour");
+    assert!(m.objects.contains_key("Plate"), "{:?}", i.skipped);
+    assert_eq!(m.objects["Plate"].forms[0].sketch.len(), 4, "the sliver joined its neighbour");
     // Drawn, the square less the sliver's 0.4 mm corner: within 1%.
     let v = volume(&mesh(m, "Plate"));
     assert!((v / 9000.0 - 1.0).abs() < 0.01, "{v}");
@@ -334,8 +334,8 @@ fn an_arc_too_small_for_a_familys_chords_comes_in_as_chords_of_its_own() {
     bolt(&mut g, "Small slot", map, [0.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    assert!(m.families.contains_key("Small slot"), "{:?}", i.skipped);
-    let form = &m.families["Small slot"].forms[0];
+    assert!(m.objects.contains_key("Small slot"), "{:?}", i.skipped);
+    let form = &m.objects["Small slot"].forms[0];
     assert!(form.sketch.iter().all(|l| matches!(l.curve, FormCurve::Line { turn: None, .. })), "chords, no arcs");
     let v = volume(&mesh(m, "Small slot"));
     let solid = (10.0 * 40.0 + std::f64::consts::PI * 25.0) * 12.0;
@@ -372,7 +372,7 @@ fn forms_square_to_one_direction_share_one_plane_whatever_their_height_or_turn()
     bolt(&mut g, "Bolt", map, [0.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    let f = &m.families["Bolt"];
+    let f = &m.objects["Bolt"];
     assert_eq!(f.forms.len(), 3, "{:?}", i.skipped);
     // The three datums, and one plane for the three forms.
     assert_eq!(f.planes.len(), 4, "{:?}", f.planes.iter().map(|p| (&p.start, &p.up)).collect::<Vec<_>>());
@@ -404,7 +404,7 @@ fn copies_a_few_hundredths_apart_are_one_type_that_keeps_the_first_ones_exact_si
     bolt(&mut g, "Bolt", b, [1000.0, 0.0, 0.0], UP, EAST);
     let i = g.import();
     let m = &i.model;
-    let f = &m.families["Bolt"];
+    let f = &m.objects["Bolt"];
     assert_eq!(f.types.len(), 1, "a tenth of a millimetre tells copies apart");
     // What is kept is the first one's, exactly: no tenth of a millimetre taken off it.
     let form = &f.forms[0];

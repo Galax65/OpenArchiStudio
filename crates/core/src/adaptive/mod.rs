@@ -19,7 +19,7 @@ mod revit_tests;
 #[cfg(test)]
 mod tests;
 
-use crate::family::{Expr, Piece, PlaneRef, Planes, Val};
+use crate::object::{Expr, Piece, PlaneRef, Planes, Val};
 use crate::view3d::{P3, add, dot, mul, sub};
 pub use frame::Frame;
 use frame::{EPS, norm, unit};
@@ -77,7 +77,7 @@ pub enum WorkPlane {
 impl Default for WorkPlane {
     /// Ref. Level, as Revit's template begins.
     fn default() -> Self {
-        WorkPlane::Plane(PlaneRef::Plane(crate::family::REF_LEVEL))
+        WorkPlane::Plane(PlaneRef::Plane(crate::object::REF_LEVEL))
     }
 }
 impl WorkPlane {
@@ -93,9 +93,9 @@ impl WorkPlane {
         }
     }
 }
-impl From<crate::family::Frame> for Frame {
+impl From<crate::object::Frame> for Frame {
     /// A family plane's axes as an adaptive frame: the same origin and axes.
-    fn from(f: crate::family::Frame) -> Frame {
+    fn from(f: crate::object::Frame) -> Frame {
         Frame { origin: f.origin, x: f.x, y: f.y, z: f.z }
     }
 }
@@ -179,7 +179,7 @@ enum PlaneIn {
     Datum(OldDatum),
 }
 fn plane_or_datum<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PlaneRef>, D::Error> {
-    use crate::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, REF_LEVEL};
+    use crate::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, REF_LEVEL};
     Ok(Option::<PlaneIn>::deserialize(d)?.map(|p| match p {
         PlaneIn::Plane(r) => r,
         PlaneIn::Datum(OldDatum::Level) => PlaneRef::Plane(REF_LEVEL),
@@ -699,10 +699,10 @@ impl Evaluation {
 pub fn read(expr: &Expr, values: &BTreeMap<String, Val>) -> Result<f64, String> {
     let n = match expr {
         Expr::Number(n) => *n,
-        Expr::Formula(s) if s.chars().count() > crate::family::MAX_FORMULA => {
+        Expr::Formula(s) if s.chars().count() > crate::object::MAX_FORMULA => {
             return Err("Adaptive formula exceeds the formula length budget".into());
         }
-        Expr::Formula(s) => crate::family::eval(s, &mut |key| match values.get(key) {
+        Expr::Formula(s) => crate::object::eval(s, &mut |key| match values.get(key) {
             Some(Val::Number(n)) => Ok(*n),
             _ => Err(format!("Unknown numeric parameter `{key}`")),
         })?,
@@ -1171,7 +1171,7 @@ fn evaluate_operation(
                 _ => 0,
             })
             .sum();
-        if existing + mesh.faces.len() > crate::family::MAX_BUILT {
+        if existing + mesh.faces.len() > crate::object::MAX_BUILT {
             return Err("Adaptive evaluation exceeds the triangle budget".into());
         }
 

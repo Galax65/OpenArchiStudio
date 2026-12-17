@@ -1,9 +1,9 @@
 //! Per-operation reuse of family geometry, bound to an immutable model snapshot.
 use std::collections::BTreeMap;
 
-use crate::family::Piece;
 use crate::geom::P2;
 use crate::model::{Component, Id, Model};
+use crate::object::Piece;
 
 /// What a shape is the shape of: its family, its type, whether it is mirrored, and the values its family evaluates.
 pub(crate) type Key = (String, String, bool, String);
@@ -142,7 +142,7 @@ pub(crate) fn plain_envelopes<'a>(
 }
 
 fn local_envelope(m: &Model, c: &Component) -> Option<[[f64; 3]; 2]> {
-    let family = m.families.get(&c.family)?;
+    let family = m.objects.get(&c.family)?;
     let values = family.values(&c.type_name, &c.params).ok()?;
     family.conservative_bounds(&values)
 }
@@ -210,9 +210,7 @@ impl<'a> Components<'a> {
     /// Its pieces in its own axes: kept with the model's copies ([`crate::derived::Derived::shape`]), made once.
     fn local(&mut self, c: &Component) -> &[Piece] {
         let model = self.model;
-        self.local
-            .entry(self.key(c))
-            .or_insert_with_key(|key| model.derived.shape(&model.families, key, || model.component_local_pieces(c)))
+        self.local.entry(self.key(c)).or_insert_with_key(|key| model.derived.shape(&model.objects, key, || model.component_local_pieces(c)))
     }
 
     /// The points of its pieces' triangles, where it is placed, that may be the farthest any way: across (along any line
@@ -380,7 +378,7 @@ mod tests {
     fn repeated_components_keep_their_placement_mirroring_and_instance_parameters() {
         let mut s = Session::new();
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Probe", "parameters": [{"name": "Height", "instance": true, "value": 750}],
             "types": {"A": {}}, "forms": [{"profile": [[0,0],[800,0],[800,400],[0,400]], "to": "Height"}]}),
         )
@@ -390,8 +388,8 @@ mod tests {
         {
             s.execute(
                 "component",
-                &json!({"family":"Probe", "at":[angle*10,1000], "angle": angle,
-                "offset": 100, "mirrored":mirrored, "params": params}),
+                &json!({"object":"Probe", "at":[angle*10,1000], "angle": angle,
+                "offset": 100, "mirrored":mirrored, "values": params}),
             )
             .unwrap();
         }
@@ -464,15 +462,15 @@ mod tests {
     fn copies_differing_only_in_values_their_family_doesnt_read_share_one_shape_in_the_plan_and_the_check() {
         let mut s = Session::new();
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Probe", "parameters": [{"name": "Height", "instance": true, "value": 750}],
             "types": {"A": {}}, "forms": [{"profile": [[0,0],[800,0],[800,400],[0,400]], "to": "Height"}]}),
         )
         .unwrap();
         for k in 0..6 {
-            s.execute("component", &json!({"family": "Probe", "at": [k * 1000, 0]})).unwrap();
+            s.execute("component", &json!({"object": "Probe", "at": [k * 1000, 0]})).unwrap();
         }
-        s.execute("component", &json!({"family": "Probe", "at": [0, 5000], "params": {"Height": 1200}})).unwrap();
+        s.execute("component", &json!({"object": "Probe", "at": [0, 5000], "values": {"Height": 1200}})).unwrap();
         let ids: Vec<_> = s
             .model
             .elements
@@ -522,13 +520,13 @@ mod tests {
     fn a_tilted_components_heights_and_outline_in_the_plan_are_those_of_its_placed_pieces() {
         let mut s = Session::new();
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Probe", "types": {"A": {}},
             "forms": [{"profile": [[0,0],[800,0],[800,400],[0,400]], "to": 300}, {"circle": {"centre": [400, 200], "radius": 90}, "from": 300, "to": 900}]}),
         )
         .unwrap();
         for k in 0..4 {
-            s.execute("component", &json!({"family": "Probe", "at": [k * 2000, 500], "angle": 30 * k, "mirrored": k == 3})).unwrap();
+            s.execute("component", &json!({"object": "Probe", "at": [k * 2000, 500], "angle": 30 * k, "mirrored": k == 3})).unwrap();
         }
         let mut model = (*s.model).clone();
         let h = std::f64::consts::FRAC_1_SQRT_2;
@@ -563,13 +561,13 @@ mod tests {
     fn a_components_solids_for_the_3d_view_are_its_placed_pieces_without_their_outline() {
         let mut s = Session::new();
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Probe", "types": {"A": {}},
             "forms": [{"profile": [[0,0],[800,0],[800,400],[0,400]], "to": 300}, {"circle": {"centre": [400, 200], "radius": 90}, "from": 300, "to": 900}]}),
         )
         .unwrap();
         for k in 0..4 {
-            s.execute("component", &json!({"family": "Probe", "at": [k * 2000, 500], "angle": 30 * k, "mirrored": k == 3})).unwrap();
+            s.execute("component", &json!({"object": "Probe", "at": [k * 2000, 500], "angle": 30 * k, "mirrored": k == 3})).unwrap();
         }
         let mut model = (*s.model).clone();
         let ids: Vec<_> =

@@ -35,7 +35,7 @@ fn every_starter_makes_a_title_block_family_of_a_type_for_each_of_its_papers() {
     for name in &names {
         let made = run(&mut s, "title_block", json!({"starter": name}));
         assert_eq!(made["name"], json!(name));
-        let f = &s.model.families[name];
+        let f = &s.model.objects[name];
         assert!(f.is_title_block(), "{name}");
         let papers = title_starters::make(name, Language::English).unwrap().sizes;
         assert_eq!(f.types.len(), papers.len(), "{name}: a type for each paper it is for: {made}");
@@ -123,6 +123,6 @@ fn a_starters_family_is_kept_in_the_file_and_its_sheets_with_it() {
     let mut t = Session::new();
     let opened = run(&mut t, "open", json!({"path": path}));
     assert!(opened.get("left_out").is_none(), "{opened}");
-    assert_eq!(t.model.families["ASME Y14.1 A-B"], s.model.families["ASME Y14.1 A-B"]);
+    assert_eq!(t.model.objects["ASME Y14.1 A-B"], s.model.objects["ASME Y14.1 A-B"]);
     assert_eq!(sheet_json(&mut t, "A101")["title_block"], sheet_json(&mut s, "A101")["title_block"]);
 }

@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.drawing-frame",
   "name":"Drawing Frame",
   "names":{"en":"Drawing Frame","ru":"Рамка листа","de":"Planrahmen"},

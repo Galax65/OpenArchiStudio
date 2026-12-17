@@ -318,8 +318,8 @@ fn adaptive_commands_capture_place_replay_modify_undo_and_persist() {
     use crate::model::{Element, Model};
     use serde_json::json;
     let mut s = Session::new();
-    s.execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":four_point_panel()})).unwrap();
-    let created = s.execute("component", &json!({"family":"Adaptive panel","at":[100,200],"angle":30})).unwrap();
+    s.execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":four_point_panel()})).unwrap();
+    let created = s.execute("component", &json!({"object":"Adaptive panel","at":[100,200],"angle":30})).unwrap();
     let id = created["id"].clone();
     let capture=s.execute("adaptive_capture",&json!({"sources":[{"id":id,"host":{"type":"frame","point":"p1"}},{"id":id,"host":{"type":"frame","point":"p2"}},{"id":id,"host":{"type":"frame","point":"p3"}},{"id":id,"host":{"type":"frame","point":"p4"}}]})).unwrap();
     let captured: Placement = serde_json::from_value(capture.clone()).unwrap();
@@ -330,7 +330,7 @@ fn adaptive_commands_capture_place_replay_modify_undo_and_persist() {
     let batch = s
         .execute(
             "adaptive_place",
-            &json!({"family":"Adaptive panel","placements":[{"at":[0,0],"adaptive":capture},{"at":[3000,0],"adaptive":captured}]}),
+            &json!({"object":"Adaptive panel","placements":[{"at":[0,0],"adaptive":capture},{"at":[3000,0],"adaptive":captured}]}),
         )
         .unwrap();
     assert_eq!(batch["ids"].as_array().unwrap().len(), 2);
@@ -360,7 +360,7 @@ fn adaptive_commands_capture_place_replay_modify_undo_and_persist() {
     }
     let before = s.model.clone();
     assert!(
-        s.execute("adaptive_place", &json!({"family":"Adaptive panel","placements":[{"at":[0,0],"adaptive":capture},{"at":[0,0]}]}))
+        s.execute("adaptive_place", &json!({"object":"Adaptive panel","placements":[{"at":[0,0],"adaptive":capture},{"at":[0,0]}]}))
             .is_err()
     );
     assert_eq!(serde_json::to_string(&*s.model).unwrap(), serde_json::to_string(&*before).unwrap());
@@ -381,14 +381,14 @@ fn placed_captured_frames_keep_their_world_points_wherever_the_instance_stands()
     use crate::model::Element;
     use serde_json::json;
     let mut s = Session::new();
-    s.execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":four_point_panel()})).unwrap();
-    let source = s.execute("component", &json!({"family":"Adaptive panel","at":[100,200],"angle":30,"offset":500})).unwrap()["id"].clone();
+    s.execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":four_point_panel()})).unwrap();
+    let source = s.execute("component", &json!({"object":"Adaptive panel","at":[100,200],"angle":30,"offset":500})).unwrap()["id"].clone();
     let sources: Vec<_> = (1..=4).map(|n| json!({"id":source,"host":{"type":"frame","point":format!("p{n}")}})).collect();
     let capture = s.execute("adaptive_capture", &json!({ "sources": sources })).unwrap();
     let placed = s
         .execute(
             "adaptive_place",
-            &json!({"family":"Adaptive panel","placements":[{"at":[3000,-500],"angle":-45,"offset":250,"adaptive":capture},{"adaptive":capture}]}),
+            &json!({"object":"Adaptive panel","placements":[{"at":[3000,-500],"angle":-45,"offset":250,"adaptive":capture},{"adaptive":capture}]}),
         )
         .unwrap();
     let pieces = |id: &serde_json::Value| {

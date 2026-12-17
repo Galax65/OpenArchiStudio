@@ -211,7 +211,7 @@ fn door_space_and_pointer_choose_the_leaf_shown_before_and_after_a_click() {
         let model = &h.state().session.model;
         let (hinge, tip) = leaf(1.0, -1.0);
         assert!(model.opening_marks(&model.elements[&door]).iter().any(|mark| matches!(mark,
-            (openarchistudio_core::family::Mark::Line(p), ..) if p.len() == 2 && p[0].dist(hinge) < 1.0 && p[1].dist(tip) < 1.0)));
+            (openarchistudio_core::object::Mark::Line(p), ..) if p.len() == 2 && p[0].dist(hinge) < 1.0 && p[1].dist(tip) < 1.0)));
     }
 }
 
@@ -248,7 +248,7 @@ fn door_space_cycles_the_opens_choices_with_one_undo_each_and_reopens() {
 
 #[test]
 fn door_space_leaves_typing_and_other_operations_alone_and_turns_every_flippable_door() {
-    let mut h = app(&format!("{BOX}\ndoor {{\"at\":[2000,0]}}\ndoor {{\"at\":[6000,0],\"family\":\"Sliding Door\"}}"));
+    let mut h = app(&format!("{BOX}\ndoor {{\"at\":[2000,0]}}\ndoor {{\"at\":[6000,0],\"object\":\"Sliding Door\"}}"));
     let [single, sliding] = ids(&h, "door")[..] else { panic!("two doors") };
     let state_of = |h: &Harness<BimApp>, id: Id| {
         let Element::Door(o) = &h.state().session.model.elements[&id] else { panic!("door") };
@@ -363,14 +363,14 @@ fn the_status_bar_tells_the_user_about_space_for_doors_windows_and_opening_selec
     click(&mut h, P2(6000.0, 0.0));
     assert!(h.state().prompt().contains("Space"), "{}", h.state().prompt());
     // A door whose leaves slide has no swing for Space to turn.
-    let mut h = app(&format!("{BOX}\ndoor {{\"at\":[2000,0],\"family\":\"Sliding Door\"}}"));
+    let mut h = app(&format!("{BOX}\ndoor {{\"at\":[2000,0],\"object\":\"Sliding Door\"}}"));
     click(&mut h, P2(2000.0, 0.0));
     assert!(h.state().prompt().contains("no swing"), "{}", h.state().prompt());
 }
 
 #[test]
 fn a_sliding_door_shows_no_opens_pictures_and_a_swing_door_does() {
-    let mut h = app(&format!("{BOX}\ndoor {{\"at\":[2000,0],\"family\":\"Sliding Door\"}}"));
+    let mut h = app(&format!("{BOX}\ndoor {{\"at\":[2000,0],\"object\":\"Sliding Door\"}}"));
     click(&mut h, P2(2000.0, 0.0));
     assert_eq!(h.state().selection, [ids(&h, "door")[0]]);
     assert!(h.query_by_label("Opens").is_none(), "a sliding door has no Opens positions");

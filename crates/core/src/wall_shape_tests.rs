@@ -555,7 +555,7 @@ fn a_window_family_cuts_a_slanted_wall_with_its_own_void_leaning_with_it() {
         profile.push(serde_json::json!([(500.0 * a.cos()).round(), (1000.0 + 500.0 * a.sin()).round()]));
     }
     s.execute(
-        "family",
+        "object",
         &serde_json::json!({"name": "Arched", "category": "window", "types": {"A": {}},
         "parameters": [{"name": "Width", "value": 1000}, {"name": "Height", "value": 1500}, {"name": "Sill Height", "value": 900},
             {"name": "Void Depth", "instance": true, "value": 400}],
@@ -565,7 +565,7 @@ fn a_window_family_cuts_a_slanted_wall_with_its_own_void_leaning_with_it() {
         ]}),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    s.execute("window", &serde_json::json!({"wall": 100002, "offset": 3000, "family": "Arched"})).unwrap_or_else(|e| panic!("{e}"));
+    s.execute("window", &serde_json::json!({"wall": 100002, "offset": 3000, "object": "Arched"})).unwrap_or_else(|e| panic!("{e}"));
     let tan = 30f64.to_radians().tan();
     let on = |x: f64, z: f64| [x, z * tan, z];
     let w = triangles_of(&s, 100002);

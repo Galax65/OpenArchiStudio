@@ -117,7 +117,7 @@ fn custom_paper_with_a_title_block_is_its_types_and_with_none_the_sheets_own() {
     let (_, a) = session.model.title_block_on(id).unwrap();
     let ty = a.type_name.clone();
     let family = a.family.clone();
-    assert!(session.model.families[&family].types.contains_key(&ty), "{ty}");
+    assert!(session.model.objects[&family].types.contains_key(&ty), "{ty}");
     // With none, its own paper, however small custom paper goes.
     let none = session.execute("sheet", &json!({"size": "100x100", "title_block": "none"})).unwrap()["id"].as_u64().unwrap();
     assert_eq!(session.model.sheet_paper(none), Some(openarchistudio_core::geom::P2(100.0, 100.0)));

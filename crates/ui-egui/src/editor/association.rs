@@ -4,7 +4,7 @@
 //! it keeps what it came to.
 use super::*;
 use crate::adaptive_editor::{Associating, Field, Slot, Tied, associating, equals, worth};
-use openarchistudio_core::family::Val;
+use openarchistudio_core::object::Val;
 
 /// What a row of a form or a symbol comes to for `values`, as typed: a number worked out, a material a parameter holds, else
 /// as it is.
@@ -28,7 +28,7 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-    pub(super) fn new(ed: &FamilyEditor) -> Controls {
+    pub(super) fn new(ed: &ObjectEditor) -> Controls {
         Controls { params: ed.parameter_kinds(), values: ed.values(), request: None }
     }
 

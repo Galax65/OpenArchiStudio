@@ -4,9 +4,9 @@
 use serde_json::{Value, json};
 
 use crate::engine::Session;
-use crate::family::{Expr, Fill, Mark, Symbol};
 use crate::geom::P2;
 use crate::model::Id;
+use crate::object::{Expr, Fill, Mark, Symbol};
 use crate::render::{self, Drawing, PAPER, Prim, Rgb, View};
 
 const YELLOW: [u8; 3] = [255, 210, 0];
@@ -66,13 +66,13 @@ fn luminaire() -> Value {
 }
 
 fn place(s: &mut Session, family: &str) -> Id {
-    run(s, "component", json!({"family": family, "at": [1000, 1000]}))["id"].as_u64().unwrap()
+    run(s, "component", json!({"object": family, "at": [1000, 1000]}))["id"].as_u64().unwrap()
 }
 
 #[test]
 fn the_luminaire_fills_two_quadrants_yellow_under_black_lines() {
     let mut s = Session::new();
-    run(&mut s, "family", luminaire());
+    run(&mut s, "object", luminaire());
     let id = place(&mut s, "Luminaire");
     let d = plan(&s);
     let prims = owned(&d, id);
@@ -127,12 +127,12 @@ fn a_region_and_a_colour_are_read_and_written_and_left_out_when_unset() {
     assert_eq!(line, json!({"line": [[0.0, 0.0]]}));
     // A family with them goes through a project file and back.
     let mut s = Session::new();
-    run(&mut s, "family", luminaire());
+    run(&mut s, "object", luminaire());
     let text = serde_json::to_string(&s.model).unwrap();
     let (back, left_out) = crate::model::Model::read(&text).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
-    assert_eq!(back.families["Luminaire"].symbols, s.model.families["Luminaire"].symbols);
-    assert_eq!(back.families["Luminaire"].symbols[0].color, Some(YELLOW));
+    assert_eq!(back.objects["Luminaire"].symbols, s.model.objects["Luminaire"].symbols);
+    assert_eq!(back.objects["Luminaire"].symbols[0].color, Some(YELLOW));
 }
 
 #[test]
@@ -140,12 +140,12 @@ fn a_region_is_worked_out_from_its_formulas_for_each_type() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Plate", "category": "generic", "parameters": [{"name": "W", "value": 300}],
         "types": {"Small": {}, "Large": {"W": 500}},
         "symbols": [{"fill": {"rings": [[[0, 0], ["W", 0], ["W", "W / 2"], [0, "W / 2"]]]}, "color": [0, 128, 255], "subcategory": null}]}),
     );
-    let f = &s.model.families["Plate"];
+    let f = &s.model.objects["Plate"];
     let marks = |t: &str| f.values(t, &Default::default()).and_then(|v| f.marks_tagged(&v)).unwrap();
     let small = marks("Small");
     assert_eq!(small.len(), 1);
@@ -163,7 +163,7 @@ fn a_region_nests_its_loops_as_a_filled_regions_sketch_does() {
     let sq = |h: f64| json!([[-h, -h], [h, -h], [h, h], [-h, h]]);
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Ring", "category": "generic", "types": {"A": {}},
         "symbols": [{"fill": {"rings": [sq(200.0), sq(100.0), sq(50.0)]}, "color": YELLOW}]}),
     );
@@ -180,22 +180,22 @@ fn a_region_nests_its_loops_as_a_filled_regions_sketch_does() {
 fn a_region_that_crosses_itself_or_has_too_few_points_is_refused() {
     let mut s = Session::new();
     let family = |rings: Value| json!({"name": "Bad", "category": "generic", "types": {"A": {}}, "symbols": [{"fill": {"rings": rings}}]});
-    let e = s.execute("family", &family(json!([[[0, 0], [100, 100], [100, 0], [0, 100]]]))).unwrap_err();
+    let e = s.execute("object", &family(json!([[[0, 0], [100, 100], [100, 0], [0, 100]]]))).unwrap_err();
     assert!(e.contains("symbol 1") && e.contains("fill"), "{e}");
-    let e = s.execute("family", &family(json!([[[0, 0], [100, 0]]]))).unwrap_err();
+    let e = s.execute("object", &family(json!([[[0, 0], [100, 0]]]))).unwrap_err();
     assert!(e.contains("3 to"), "{e}");
-    let e = s.execute("family", &family(json!([]))).unwrap_err();
+    let e = s.execute("object", &family(json!([]))).unwrap_err();
     assert!(e.contains("1 to"), "{e}");
     // A region and a line together are two parts of one symbol.
     let both = json!({"name": "Bad", "category": "generic", "types": {"A": {}},
         "symbols": [{"line": [[0, 0], [1, 1]], "fill": {"rings": [[[0, 0], [100, 0], [0, 100]]]}}]});
-    let e = s.execute("family", &both).unwrap_err();
+    let e = s.execute("object", &both).unwrap_err();
     assert!(e.contains("one of them"), "{e}");
     let named = json!({"name": "Bad", "category": "generic", "types": {"A": {}},
         "symbols": [{"fill": {"rings": [[[0, 0], [100, 0], [0, 100]]], "pattern": " "}}]});
-    let e = s.execute("family", &named).unwrap_err();
+    let e = s.execute("object", &named).unwrap_err();
     assert!(e.contains("pattern"), "{e}");
-    assert!(!s.model.families.contains_key("Bad"));
+    assert!(!s.model.objects.contains_key("Bad"));
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn a_hidden_region_or_one_left_out_at_the_views_detail_level_is_not_drawn() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Lamp", "category": "lighting", "parameters": [{"name": "Lit", "kind": "yesno", "value": 1, "instance": true}],
         "types": {"A": {}},
         "symbols": [
@@ -223,7 +223,7 @@ fn a_hidden_region_or_one_left_out_at_the_views_detail_level_is_not_drawn() {
 #[test]
 fn a_views_override_that_sets_a_colour_wins_over_a_symbols_colour() {
     let mut s = Session::new();
-    run(&mut s, "family", luminaire());
+    run(&mut s, "object", luminaire());
     let id = place(&mut s, "Luminaire");
     let colours = |s: &Session| {
         let d = plan(s);
@@ -261,7 +261,7 @@ fn a_symbols_colour_draws_its_lines_dots_and_text_too() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Socket", "category": "outlet", "types": {"A": {}},
         "symbols": [
             {"line": [[0, 0], [100, 0]], "color": [220, 0, 0]},
@@ -290,13 +290,13 @@ fn a_patterned_region_is_hatched_in_its_colour_and_an_unknown_pattern_fills_soli
         json!({"name": "Hatch", "category": "generic", "types": {"A": {}},
         "symbols": [{"fill": {"rings": [[[0, 0], [300, 0], [300, 300], [0, 300]]], "pattern": pattern}, "color": [0, 150, 0]}]})
     };
-    run(&mut s, "family", fam("Diagonal Up"));
+    run(&mut s, "object", fam("Diagonal Up"));
     let id = place(&mut s, "Hatch");
     let d = plan(&s);
     let prims = owned(&d, id);
     assert!(!prims.iter().any(|p| matches!(p, Prim::Fill { .. })), "hatched, not filled");
     assert!(prims.iter().filter(|p| matches!(p, Prim::Line { color: Rgb(0, 150, 0), .. })).count() >= 2, "its lines in green");
-    run(&mut s, "family", fam("No Such Pattern"));
+    run(&mut s, "object", fam("No Such Pattern"));
     let d = plan(&s);
     assert!(owned(&d, id).iter().any(|p| matches!(p, Prim::Fill { color: Rgb(0, 150, 0), .. })), "filled solid");
     assert!(d.notes.iter().any(|n| n.contains("No Such Pattern")), "{:?}", d.notes);
@@ -307,14 +307,14 @@ fn a_doors_region_in_opening_goes_with_doors_opening() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Marked Door", "category": "door", "types": {"A": {}},
         "parameters": [{"name": "Width", "value": 900}, {"name": "Height", "value": 2100}],
         "forms": [{"profile": [["-Width / 2", -40], ["Width / 2", -40], ["Width / 2", 40], ["-Width / 2", 40]], "from": 0, "to": "Height"}],
         "symbols": [{"fill": {"rings": [[[-300, 200], [300, 200], [300, 600], [-300, 600]]]}, "color": YELLOW, "subcategory": "Opening"}]}),
     );
     run(&mut s, "wall", json!({"points": [[0, 1000], [2000, 1000]]}));
-    let id = run(&mut s, "door", json!({"at": [1000, 1000], "family": "Marked Door"}))["id"].as_u64().unwrap();
+    let id = run(&mut s, "door", json!({"at": [1000, 1000], "object": "Marked Door"}))["id"].as_u64().unwrap();
     let marks = s.model.opening_marks(&s.model.elements[&id]);
     assert!(marks.iter().any(|(m, sub, c)| matches!(m, Mark::Fill { .. }) && *sub == Some("dooropening") && *c == Some(YELLOW)));
     let fills = |s: &Session| owned(&plan(s), id).iter().filter(|p| matches!(p, Prim::Fill { color, .. } if is_yellow(*color))).count();
@@ -330,13 +330,13 @@ fn an_annotations_fill_draws_in_its_colour_and_each_family_takes_its_own_key() {
     let mut s = Session::new();
     let ring = json!([[[-2, -2], [2, -2], [2, 2], [-2, 2]]]);
     let family = |category: &str, fill: Value| json!({"name": category, "category": category, "types": {"A": {}}, "symbols": [{"fill": fill, "color": YELLOW}]});
-    run(&mut s, "family", family("annotation", json!({"rings": ring})));
-    let placed = run(&mut s, "annotation", json!({"family": "annotation", "view": "Level 1", "at": [1000, 1000]}));
+    run(&mut s, "object", family("annotation", json!({"rings": ring})));
+    let placed = run(&mut s, "annotation", json!({"object": "annotation", "view": "Level 1", "at": [1000, 1000]}));
     let id = placed["id"].as_u64().unwrap();
     assert!(owned(&plan(&s), id).iter().any(|p| matches!(p, Prim::Fill { color, .. } if is_yellow(*color))));
-    let e = s.execute("family", &family("annotation", json!({"rings": ring, "pattern": "Diagonal Up"}))).unwrap_err();
+    let e = s.execute("object", &family("annotation", json!({"rings": ring, "pattern": "Diagonal Up"}))).unwrap_err();
     assert!(e.contains("pattern"), "{e}");
-    let e = s.execute("family", &family("generic", json!({"rings": ring, "type": "Masking"}))).unwrap_err();
+    let e = s.execute("object", &family("generic", json!({"rings": ring, "type": "Masking"}))).unwrap_err();
     assert!(e.contains("`type`"), "{e}");
 }
 
@@ -350,7 +350,7 @@ fn folder(name: &str) -> std::path::PathBuf {
 #[test]
 fn the_luminaires_fill_is_exported_to_svg_and_dxf() {
     let mut s = Session::new();
-    run(&mut s, "family", luminaire());
+    run(&mut s, "object", luminaire());
     place(&mut s, "Luminaire");
     let dir = folder("export");
     let svg = dir.join("plan.svg");

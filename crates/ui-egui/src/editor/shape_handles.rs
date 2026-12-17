@@ -1,7 +1,7 @@
 //! Shape handles on a selected form's profile. With one extrusion selected (solid or void) or a Blend (its
 //! base), a plan or an elevation that sees its plane flat shows a handle at the middle of each edge of its profile, pointing out
 //! of the solid; an elevation that sees an extrusion's plane edge-on shows one at mid-depth on each side it sees edge-on. A drag
-//! offsets that edge along its normal, the lines at its ends following (`family::handles`), or changes an arc's radius: live,
+//! offsets that edge along its normal, the lines at its ends following (`object::handles`), or changes an arc's radius: live,
 //! one step of the document's history. That side alone moves: one whose numbers are formulas keeps them, the move
 //! added. A drag that would leave no profile, or that the constraints would undo, is refused saying why, and the form is left
 //! as it was.
@@ -12,12 +12,12 @@
 use super::handle_params::Target;
 use super::sketch::{edge_on, flat, looking, reader};
 use super::*;
-use openarchistudio_core::family::forms::FormKind;
-use openarchistudio_core::family::handles::{self as hs, Held, Refused};
-use openarchistudio_core::family::sketch::FormLine;
-use openarchistudio_core::family::views::{Staged, Which};
-use openarchistudio_core::family::{DimRef, Extent};
 use openarchistudio_core::geom::P2;
+use openarchistudio_core::object::forms::FormKind;
+use openarchistudio_core::object::handles::{self as hs, Held, Refused};
+use openarchistudio_core::object::sketch::FormLine;
+use openarchistudio_core::object::views::{Staged, Which};
+use openarchistudio_core::object::{DimRef, Extent};
 
 /// A handle on an edge of the selected form's profile, as a view shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -117,7 +117,7 @@ pub(crate) fn held_said(h: &Held, end: bool) -> String {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether a view's handles show: no tool in hand (a Modify tool's clicks are its own), nothing being sketched
     /// or placed.
     pub(crate) fn handles_shown(&self) -> bool {
@@ -135,7 +135,7 @@ impl FamilyEditor {
     /// The selected extrusion's (or Blend's) profile handles in view `which`: `drawn` is the family as drawn, `shown` as the type
     /// previewed flexes it, which they sit on. In a view that sees its plane flat, one on each edge; in one that sees it
     /// edge-on (an extrusion's), one at mid-depth on each straight side seen edge-on and in sight.
-    pub(crate) fn shape_handles(&self, drawn: &Family, shown: &Family, st: &Staged, which: Which) -> Vec<ShapeHandle> {
+    pub(crate) fn shape_handles(&self, drawn: &ObjectDefinition, shown: &ObjectDefinition, st: &Staged, which: Which) -> Vec<ShapeHandle> {
         if !self.handles_shown() {
             return Vec::new();
         }
@@ -197,7 +197,7 @@ impl FamilyEditor {
         &self,
         h: &ShapeHandle,
         (on, which, seen): (Option<(P2, openarchistudio_core::render::View)>, Option<Which>, u64),
-        shown: &Family,
+        shown: &ObjectDefinition,
     ) -> Result<EdgeDrag, String> {
         if let Some(why) = &h.blocked {
             return Err(why.clone());
@@ -282,7 +282,7 @@ impl FamilyEditor {
 
     fn snap_for(&self, target: Target, way: [f64; 3], reach: f64, free: bool) -> Option<HandleSnap> {
         let i = self.selected_form()?;
-        let f = self.family().ok()?;
+        let f = self.object_definition().ok()?;
         let form = f.forms.get(i).filter(|x| !x.guid.is_nil())?;
         let own = match target {
             Target::Edge(k, _) => DimRef::Sketch(form.guid, form.sketch.get(k).map(|l| l.guid).filter(|g| !g.is_nil())?),
@@ -290,7 +290,7 @@ impl FamilyEditor {
         };
         let values = self.values();
         let flexed = f.flexed(&values).ok()?;
-        let from = openarchistudio_core::family::constraints::place(&flexed, &own, &values, way).ok().filter(|x| x.is_finite())?;
+        let from = openarchistudio_core::object::constraints::place(&flexed, &own, &values, way).ok().filter(|x| x.is_finite())?;
         // What the view hides is nothing to line up with.
         let hidden: Vec<openarchistudio_core::ids::Guid> =
             f.forms.iter().enumerate().filter(|(j, _)| self.temp_hidden_form(*j)).map(|(_, x)| x.guid).collect();
@@ -323,10 +323,10 @@ impl FamilyEditor {
     pub(crate) fn snap_lock(&self) -> Option<(DimRef, DimRef)> {
         let s = self.views.handle_snap.as_ref().filter(|s| s.free)?;
         let (on, at) = s.on?;
-        let f = self.family().ok()?;
+        let f = self.object_definition().ok()?;
         let values = self.values();
         let flexed = f.flexed(&values).ok()?;
-        let now = openarchistudio_core::family::constraints::place(&flexed, &s.own, &values, s.way).ok()?;
+        let now = openarchistudio_core::object::constraints::place(&flexed, &s.own, &values, s.way).ok()?;
         ((now - at).abs() <= 1e-3).then_some((on, s.own))
     }
 
@@ -355,7 +355,7 @@ impl FamilyEditor {
         let lines = hs::offset_edge(&before.sketch, drag.line, drag.out, d, &mut num).map_err(said)?;
         let form = Form { sketch: lines, ..before };
         self.forms[i] = FormText { tag: drag.before.tag, ..FormText::of(&form) };
-        let f = self.family()?;
+        let f = self.object_definition()?;
         // Constraints flex it: the type previewed shows the edge where the drag put it, or a lock or a dimension holds it.
         if f.constrained() {
             let expected = hs::offset_edge(&drag.shown, drag.line, drag.out, d, &mut num).map_err(said)?;

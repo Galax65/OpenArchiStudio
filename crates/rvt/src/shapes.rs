@@ -36,7 +36,7 @@ use crate::graphics::{Layouts, MAX_OBJECTS, Obj, Tree, Value};
 /// How far apart the two faces of an edge may put one of its points, feet (0.03 mm).
 pub(crate) const MEET: f64 = 1e-4;
 /// The most triangles a type's shape may have.
-pub(crate) const MAX_TRIANGLES: usize = openarchistudio_core::family::MAX_TRIANGLES;
+pub(crate) const MAX_TRIANGLES: usize = openarchistudio_core::object::MAX_TRIANGLES;
 /// The most edges a loop may have.
 const MAX_LOOP: usize = 10_000;
 /// The most edges the loops of all a tree's faces may walk together: each edge bounds two faces, so a tree that holds at most

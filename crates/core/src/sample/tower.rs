@@ -179,7 +179,7 @@ fn families(s: &mut Session) -> Result<(), String> {
         ("Smoke Detector", json!({"circle": {"centre": [0, 0], "radius": 60}, "from": 0, "to": 40})),
         ("Fan Coil", block(1000, 500, 300)),
     ] {
-        run(s, "family", json!({"name": name, "category": "generic", "forms": [form], "types": {"Standard": {}}}))?;
+        run(s, "object", json!({"name": name, "category": "generic", "body": [form], "variants": {"Standard": {}}}))?;
     }
     Ok(())
 }
@@ -302,7 +302,7 @@ impl Row {
                 Item::Component(family, u, v, angle, offset) => make(
                     s,
                     "component",
-                    json!({"family": family, "at": self.at(u, v), "angle": (angle + self.turn) % 360.0, "offset": offset}),
+                    json!({"object": family, "at": self.at(u, v), "angle": (angle + self.turn) % 360.0, "offset": offset}),
                 )?,
                 Item::Pipe(u0, v0, u1, v1, offset) => {
                     make(s, "pipe", json!({"points": [self.at(u0, v0), self.at(u1, v1)], "offset": offset}))?
@@ -432,7 +432,7 @@ fn core(s: &mut Session, plate: Plate) -> Result<(), String> {
 /// What runs above the ceilings over the whole plate.
 fn services(s: &mut Session, plate: Plate) -> Result<(), String> {
     let (w, d) = (plate.width, plate.depth);
-    let component = |family: &str, at: [i64; 2], offset: i64| json!({"family": family, "at": at, "offset": offset});
+    let component = |family: &str, at: [i64; 2], offset: i64| json!({"object": family, "at": at, "offset": offset});
     // Luminaires on a 2.4 m grid, each with its junction box; a conduit along each row.
     let (nx, ny) = (w / 2400, d / 2400);
     let mut light = make(s, "component", component("Recessed Luminaire", [1200, 1200], CEILING))?;
@@ -955,8 +955,8 @@ mod tests {
         draw_all(&s);
         for (cmd, p) in [
             // A luminaire raised into the storey over its level, and one let down into the storey under.
-            ("component", json!({"family": "Ceiling Luminaire", "at": [3000, 3000], "level": "Level 1", "offset": 5200})),
-            ("component", json!({"family": "Ceiling Luminaire", "at": [3000, 9000], "level": "Level 3", "offset": -3000})),
+            ("component", json!({"object": "Ceiling Luminaire", "at": [3000, 3000], "level": "Level 1", "offset": 5200})),
+            ("component", json!({"object": "Ceiling Luminaire", "at": [3000, 9000], "level": "Level 3", "offset": -3000})),
             // A riser through two storeys, and a pipe too steep to band.
             ("pipe", json!({"points": [[1000, 1000], [1000, 1000]], "level": "Level 1", "offset": 0, "end_offset": 9000})),
             ("pipe", json!({"points": [[2000, 2000], [2100, 2000]], "level": "Level 1", "offset": 0, "end_offset": 6000})),

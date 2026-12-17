@@ -2,7 +2,7 @@
 //! Materials and Finishes, Identity Data), its Depth in the Options Bar, and Edit Work Plane on its contextual tab.
 use super::*;
 use egui_kittest::kittest::NodeT;
-use openarchistudio_core::family::{Expr, Family, PlaneRef};
+use openarchistudio_core::object::{Expr, ObjectDefinition, PlaneRef};
 
 /// A family with an extrusion from 10 to 60 on Ref. Level, a plane Up 300 over it, and a length, a material and a yes/no
 /// parameter, opened as a document with the extrusion selected from the Project Browser's Forms list.
@@ -11,7 +11,7 @@ fn selected() -> Harness<'static, BimApp> {
     h.set_size(vec2(1600., 1000.));
     let material = h.state().session.model.materials.keys().next().unwrap().clone();
     let made = h.state_mut().run(
-        "family",
+        "object",
         json!({"name": "Plinth", "types": {"A": {}},
                "parameters": [{"name": "Height", "value": 900}, {"name": "Finish", "kind": "material", "value": material},
                               {"name": "Show", "kind": "yesno", "value": true}],
@@ -26,7 +26,7 @@ fn selected() -> Harness<'static, BimApp> {
 }
 
 /// The draft as it stands, built.
-fn draft(h: &Harness<BimApp>) -> Family {
+fn draft(h: &Harness<BimApp>) -> ObjectDefinition {
     h.state().active_family().unwrap().draft_family().unwrap()
 }
 
@@ -78,7 +78,7 @@ fn editing_extrusion_end_changes_the_form_and_undo_puts_it_back() {
     assert_eq!(h.get_by_label("Extrusion End").value().as_deref(), Some("60"));
     press(&mut h, "Redo");
     assert_eq!(draft(&h).forms[0].to, Expr::Number(200.));
-    assert!(h.state().session.model.families["Plinth"].forms[0].to == Expr::Number(60.), "the project's family is as it was");
+    assert!(h.state().session.model.objects["Plinth"].forms[0].to == Expr::Number(60.), "the project's family is as it was");
 }
 
 #[test]
@@ -139,14 +139,14 @@ fn edit_work_plane_moves_the_form_onto_another_plane() {
     assert_eq!(heights(&h), (310., 360.), "it moved with the plane, as Revit's Edit Work Plane does");
     assert!(h.query_by_label("Reference Plane : Up").is_some(), "Properties' Work Plane names it");
     // The form keeps its identity, and the project is untouched until Load into Project.
-    assert_eq!(f.forms[0].guid, h.state().session.model.families["Plinth"].forms[0].guid);
-    assert_eq!(h.state().session.model.families["Plinth"].forms[0].host, PlaneRef::default());
+    assert_eq!(f.forms[0].guid, h.state().session.model.objects["Plinth"].forms[0].guid);
+    assert_eq!(h.state().session.model.objects["Plinth"].forms[0].host, PlaneRef::default());
     press(&mut h, "Undo");
     assert_eq!(draft(&h).forms[0].host, PlaneRef::default());
     press(&mut h, "Redo");
     press(&mut h, "Load into Project");
     press(&mut h, "Overwrite the existing version");
-    assert_eq!(h.state().session.model.families["Plinth"].forms[0].host, PlaneRef::Plane(up));
+    assert_eq!(h.state().session.model.objects["Plinth"].forms[0].host, PlaneRef::Plane(up));
 }
 
 #[test]

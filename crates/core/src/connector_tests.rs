@@ -36,7 +36,7 @@ fn near(a: &Value, b: [f64; 3]) -> bool {
 fn trap(s: &mut Session) {
     run(
         s,
-        "family",
+        "object",
         json!({
             "name": "Trap", "category": "plumbing", "kind": "sink",
             "parameters": [{"name": "DN", "kind": "length", "value": 50}],
@@ -53,7 +53,7 @@ fn trap(s: &mut Session) {
 fn a_pipe_connector_stands_where_its_component_does_and_faces_with_it() {
     let mut s = Session::new();
     trap(&mut s);
-    let plain = made(&mut s, json!({"family": "Trap", "at": [1000, 2000]}));
+    let plain = made(&mut s, json!({"object": "Trap", "at": [1000, 2000]}));
     let c = connectors(&s, plain);
     assert_eq!(c.len(), 2, "{c:?}");
     assert_eq!((c[0]["name"].as_str(), c[0]["kind"].as_str(), c[0]["domain"].as_str()), (Some("Waste"), Some("pipe"), Some("waste")));
@@ -63,16 +63,16 @@ fn a_pipe_connector_stands_where_its_component_does_and_faces_with_it() {
     assert!(c[0].get("load_va").is_none() && c[0].get("system").is_none(), "a pipe connector has no load: {}", c[0]);
     assert!(c[0]["guid"].is_string(), "a connector has its GUID: {}", c[0]);
     // The type sets what its formulas read.
-    let big = made(&mut s, json!({"family": "Trap", "type": "75", "at": [0, 0]}));
+    let big = made(&mut s, json!({"object": "Trap", "variant": "75", "at": [0, 0]}));
     let c = connectors(&s, big);
     assert_eq!(c[0]["size"].as_f64(), Some(75.0));
     assert!(near(&c[1]["at"], [0.0, 0.0, 750.0]), "{}", c[1]);
     // Turned a quarter, raised and mirrored, its connectors turn, rise and mirror with it.
-    let turned = made(&mut s, json!({"family": "Trap", "at": [1000, 2000], "angle": 90, "offset": 50}));
+    let turned = made(&mut s, json!({"object": "Trap", "at": [1000, 2000], "angle": 90, "offset": 50}));
     let c = connectors(&s, turned);
     assert!(near(&c[0]["at"], [1200.0, 2100.0, 50.0]), "{}", c[0]);
     assert!(near(&c[1]["direction"], [-1.0, 0.0, 0.0]), "{}", c[1]);
-    let mirrored = made(&mut s, json!({"family": "Trap", "at": [1000, 2000], "mirrored": true}));
+    let mirrored = made(&mut s, json!({"object": "Trap", "at": [1000, 2000], "mirrored": true}));
     let c = connectors(&s, mirrored);
     assert!(near(&c[0]["at"], [1100.0, 2200.0, 0.0]), "{}", c[0]);
     assert!(near(&c[1]["direction"], [0.0, -1.0, 0.0]), "{}", c[1]);
@@ -106,7 +106,7 @@ fn an_unsound_connector_is_refused_and_says_what_to_fix() {
         ("domain", json!("steam"), "`cold`"),
         ("flow", json!("sideways"), "`both`"),
     ] {
-        let e = fails(&mut s, "family", with(k, v.clone()));
+        let e = fails(&mut s, "object", with(k, v.clone()));
         assert!(e.contains(says), "{k} = {v}: {e}");
     }
     // An electrical device's connector takes no domain and no size; it may have a place.
@@ -114,28 +114,28 @@ fn an_unsound_connector_is_refused_and_says_what_to_fix() {
     for (k, v) in [("domain", json!("cold")), ("size", json!(20)), ("flow", json!("in"))] {
         let mut c = power.clone();
         c[k] = v;
-        let e = fails(&mut s, "family", json!({"name": "Bad", "category": "outlet", "types": {"A": {}}, "connectors": [c]}));
+        let e = fails(&mut s, "object", json!({"name": "Bad", "category": "outlet", "types": {"A": {}}, "connectors": [c]}));
         assert!(e.contains(k), "{e}");
     }
     let mut placed = power.clone();
     placed["at"] = json!([0, -20, 300]);
-    run(&mut s, "family", json!({"name": "Box", "category": "outlet", "types": {"A": {}}, "connectors": [placed]}));
-    let id = made(&mut s, json!({"family": "Box", "at": [500, 0]}));
+    run(&mut s, "object", json!({"name": "Box", "category": "outlet", "types": {"A": {}}, "connectors": [placed]}));
+    let id = made(&mut s, json!({"object": "Box", "at": [500, 0]}));
     let c = &connectors(&s, id)[0];
     assert!(near(&c["at"], [500.0, -20.0, 300.0]) && c["load_va"].as_f64() == Some(10.0), "{c}");
     // A power or a switch connector still needs its system.
-    let e = fails(&mut s, "family", json!({"name": "Bad", "types": {"A": {}}, "connectors": [{"kind": "power", "voltage": 127}]}));
+    let e = fails(&mut s, "object", json!({"name": "Bad", "types": {"A": {}}, "connectors": [{"kind": "power", "voltage": 127}]}));
     assert!(e.contains("system"), "{e}");
     // A data or an earthing connector needs its place, and nothing more.
-    let e = fails(&mut s, "family", json!({"name": "Bad", "types": {"A": {}}, "connectors": [{"kind": "data"}]}));
+    let e = fails(&mut s, "object", json!({"name": "Bad", "types": {"A": {}}, "connectors": [{"kind": "data"}]}));
     assert!(e.contains("`at`"), "{e}");
     let e = fails(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Bad", "types": {"A": {}}, "connectors": [{"kind": "data", "at": [0, 0, 0], "domain": "cold"}]}),
     );
     assert!(e.contains("domain"), "{e}");
-    run(&mut s, "family", json!({"name": "Jack", "types": {"A": {}}, "connectors": [{"kind": "data", "at": [0, 0, 300]}]}));
+    run(&mut s, "object", json!({"name": "Jack", "types": {"A": {}}, "connectors": [{"kind": "data", "at": [0, 0, 300]}]}));
 }
 
 /// A family's connectors, as (domain, flow, DN).
@@ -156,7 +156,7 @@ fn the_starter_fixtures_carry_their_waste_and_water_in_every_language() {
         let m = Model::new_in("x", l);
         assert_eq!(m.check(), Ok(()), "{l:?}");
         for (family, want) in cases {
-            let f = m.families.get(l.word(family)).unwrap_or_else(|| panic!("{l:?}: no {family}"));
+            let f = m.objects.get(l.word(family)).unwrap_or_else(|| panic!("{l:?}: no {family}"));
             for t in f.types.keys() {
                 let got: Vec<(String, String, f64)> = f
                     .connector_values(t, &Default::default())
@@ -179,7 +179,7 @@ fn the_starter_fixtures_carry_their_waste_and_water_in_every_language() {
 #[test]
 fn a_waste_outlet_through_the_floor_is_under_the_fixture_and_faces_down() {
     let mut s = Session::new();
-    let wc = made(&mut s, json!({"family": "WC", "at": [2000, 1000], "angle": 180}));
+    let wc = made(&mut s, json!({"object": "WC", "at": [2000, 1000], "angle": 180}));
     let c = connectors(&s, wc);
     let waste = c.iter().find(|c| c["domain"] == "waste").unwrap();
     // 300 mm out from the wall it stands against, which a turn of 180° puts to its north.
@@ -190,8 +190,8 @@ fn a_waste_outlet_through_the_floor_is_under_the_fixture_and_faces_down() {
 #[test]
 fn a_plumbing_fixture_with_pipe_connectors_is_no_electrical_device_in_ifc() {
     let mut s = Session::new();
-    made(&mut s, json!({"family": "WC", "at": [0, 0]}));
-    made(&mut s, json!({"family": "Outlet", "at": [1000, 0]}));
+    made(&mut s, json!({"object": "WC", "at": [0, 0]}));
+    made(&mut s, json!({"object": "Outlet", "at": [1000, 0]}));
     let f = crate::ifc::export(&s.model);
     assert_eq!(f.matches("'Pset_ElectricalDeviceCommon'").count(), 1, "the outlet's only");
 }
@@ -200,11 +200,11 @@ fn a_plumbing_fixture_with_pipe_connectors_is_no_electrical_device_in_ifc() {
 fn a_family_with_pipe_connectors_saves_and_opens_as_it_was() {
     let mut s = Session::new();
     trap(&mut s);
-    let before = s.model.families["Trap"].clone();
+    let before = s.model.objects["Trap"].clone();
     let back = Model::from_json(&s.model.to_json().unwrap()).unwrap();
-    assert_eq!(back.families["Trap"], before);
+    assert_eq!(back.objects["Trap"], before);
     // A file's connectors of before keep their system, and read as they did.
-    let outlet = &back.families[Language::English.word("Outlet")].connectors[0];
+    let outlet = &back.objects[Language::English.word("Outlet")].connectors[0];
     assert_eq!(serde_json::to_value(outlet.system).unwrap(), json!("power-balanced"));
 }
 
@@ -219,7 +219,7 @@ fn a_fitting_has_a_connector_at_each_end_of_its_diameter_and_takes_its_pipes_dom
     for l in Language::ALL {
         let m = Model::new_in("x", l);
         for (family, ends) in cases {
-            let f = &m.families[l.word(family)];
+            let f = &m.objects[l.word(family)];
             for t in f.types.keys() {
                 let dn: f64 = t.parse().unwrap();
                 let c = f.connector_values(t, &Default::default()).unwrap();
@@ -237,7 +237,7 @@ fn a_fitting_has_a_connector_at_each_end_of_its_diameter_and_takes_its_pipes_dom
     // Only a fitting's or an accessory's pipe connector may leave its domain to the pipe.
     let mut s = Session::new();
     let open = json!({"kind": "pipe", "at": [0, 0, 0], "direction": [1, 0, 0], "size": 50});
-    let e = fails(&mut s, "family", json!({"name": "Bad", "category": "plumbing", "types": {"A": {}}, "connectors": [open]}));
+    let e = fails(&mut s, "object", json!({"name": "Bad", "category": "plumbing", "types": {"A": {}}, "connectors": [open]}));
     assert!(e.contains("domain") && e.contains("fitting"), "{e}");
-    run(&mut s, "family", json!({"name": "Union", "category": "pipefitting", "types": {"A": {}}, "connectors": [open]}));
+    run(&mut s, "object", json!({"name": "Union", "category": "pipefitting", "types": {"A": {}}, "connectors": [open]}));
 }

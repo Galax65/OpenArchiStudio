@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.dining-chair",
   "name":"Dining Chair",
   "names":{"en":"Dining Chair","ru":"Обеденный стул","de":"Esszimmerstuhl"},

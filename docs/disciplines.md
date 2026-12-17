@@ -77,7 +77,7 @@ for shapes that aren't convex); a fixture's are shown beyond the line.
   `structuralcolumn` and `footing` (an isolated pad, Revit's Foundation: Isolated, which is a column laid down: its
   `height` is its thickness and its top is at the level). Each has its own types (`Types::structural_column`,
   `Types::footing`, both `ColumnType`).
-- **Devices and fixtures.** Placed with the Component machinery from families, by adding `family::Category` values: sanitary
+- **Devices and fixtures.** Placed with the Component machinery from families, by adding `object::Category` values: sanitary
   fixtures (`Plumbing`, exists), electrical equipment and devices, communications devices, lightning terminals. A
   family gives a fixture its forms, parameters and types, and a section never cuts it. A starter library of original
   families goes with each tab and is its own piece of work (ROADMAP 0.8).
@@ -119,7 +119,7 @@ A run is written as an extrusion along its own axis (`IfcExtrudedAreaSolid`), so
 length and not a mesh. Its system is an `IfcSystem`, named for it, that an `IfcRelAssignsToGroup` assigns the runs in it to;
 `OpenArchiStudio_Run` carries what has no attribute: the line its heights are at (`Justification`) and its `Category`, for the classes
 that several categories share. One table, `runs::IFC`, gives the class and predefined type of each category, and import reads it
-back (`runs::from_ifc`); the same for a family's category (`family::Category::ifc`, `from_ifc`).
+back (`runs::from_ifc`); the same for a family's category (`object::Category::ifc`, `from_ifc`).
 
 ## (e) The tabs
 
@@ -157,7 +157,7 @@ the four took a few lines in each of these places, and the tests are rows in two
    `Model::default_type`; a row in `runs::IFC` (its class and predefined type, both ways); a command with its shortcut (`chain` in
    commands.rs takes the category, so it is a few lines, a row in `ALL` and one in `command_of`). `runs::may_stand` already says a
    riser may stand; `runs::default_justify` is the middle.
-2. **Core, a fixture or a device.** A `family::Category` value, in `PLACED`, with its `ifc` row (the class, the predefined type, and
+2. **Core, a fixture or a device.** A `object::Category` value, in `PLACED`, with its `ifc` row (the class, the predefined type, and
    the object type a proxy carries where IFC has no class); `from_ifc` reads it back. Starter families in `fixtures.rs`, original,
    named through `language.rs`.
 3. **Desktop.** A `Tab` variant and a `fn xxx_tab` in `mep.rs`: buttons for `Tool::Run(category, None)` and for the `FIXTURES`

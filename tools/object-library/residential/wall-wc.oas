@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.wall-wc",
   "name":"Wall Hung Toilet",
   "names":{"en":"Wall Hung Toilet","ru":"Унитаз подвесной","de":"Wand-WC"},

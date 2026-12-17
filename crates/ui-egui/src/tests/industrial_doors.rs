@@ -4,7 +4,7 @@ const VERSION: &str = "Overwrite the existing version";
 
 /// A box with `element` of `family` in its wall, the family open as a document and its Family Category and Parameters open.
 fn category_dialog(element: &str, family: &str) -> Harness<'static, BimApp> {
-    let mut h = app(&format!("{BOX}\n{element} {{\"at\":[2000,0],\"family\":\"{family}\"}}"));
+    let mut h = app(&format!("{BOX}\n{element} {{\"at\":[2000,0],\"object\":\"{family}\"}}"));
     h.set_size(vec2(1800.0, 1200.0));
     h.state_mut().edit_family(family);
     h.run();
@@ -18,7 +18,7 @@ fn draft_operation(h: &Harness<BimApp>) -> Option<&'static str> {
 }
 
 #[test]
-fn family_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
+fn object_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
     for (label, operation) in [("Sectional", "sectional"), ("Roller", "roller")] {
         let mut h = category_dialog("door", "Single Door");
         let door = find(&h, |e| matches!(e, Element::Door(_)));
@@ -30,7 +30,7 @@ fn family_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
         if h.query_by_label(VERSION).is_some() {
             press(&mut h, VERSION);
         }
-        assert_eq!(h.state().session.model.families["Single Door"].operation.unwrap().name(), operation);
+        assert_eq!(h.state().session.model.objects["Single Door"].operation.unwrap().name(), operation);
         // The dialog shows it again, and a change it doesn't keep is put back by Cancel.
         press(&mut h, "Object Category and Parameters");
         assert_eq!(combo_value(&h, "Operation"), label, "the family displays its operation");
@@ -44,7 +44,7 @@ fn family_editor_selects_vertical_gate_operations_and_save_reopen_keeps_them() {
         h.state_mut().session.execute("save", &json!({"path": path})).unwrap();
         h.state_mut().session.execute("open", &json!({"path": path})).unwrap();
         assert_eq!(h.state().session.model.elements.guid(door), Some(guid));
-        assert_eq!(h.state().session.model.families["Single Door"].operation.unwrap().name(), operation);
+        assert_eq!(h.state().session.model.objects["Single Door"].operation.unwrap().name(), operation);
     }
 }
 

@@ -41,7 +41,7 @@ fn opening_flips_says_what_a_swing_door_a_sliding_door_and_a_window_can_turn() {
     let mut s = Session::new();
     let w = wall(&mut s);
     let door = run(&mut s, "door", json!({"wall": w, "offset": 1000}))["id"].as_u64().unwrap();
-    let sliding = run(&mut s, "door", json!({"wall": w, "offset": 3000, "family": "Sliding Door"}))["id"].as_u64().unwrap();
+    let sliding = run(&mut s, "door", json!({"wall": w, "offset": 3000, "object": "Sliding Door"}))["id"].as_u64().unwrap();
     let window = run(&mut s, "window", json!({"wall": w, "offset": 5000}))["id"].as_u64().unwrap();
     let flips = |s: &Session, id: u64| s.model.opening_flips(&s.model.elements[&id]);
     assert_eq!(flips(&s, door), Some(Flips { hand: true, facing: true }));
@@ -105,7 +105,7 @@ fn flip_turns_a_window_and_refuses_a_flag_it_does_not_have() {
     let e = fails(&mut s, "flip", json!({"ids": [window]}));
     assert!(e.contains("give `hand`, `facing` or `cycle`"), "{e}");
     // A sliding door flips nothing: `auto` leaves it as it is, and asking for its hand is refused.
-    let sliding = run(&mut s, "door", json!({"wall": w, "offset": 5000, "family": "Sliding Door"}))["id"].as_u64().unwrap();
+    let sliding = run(&mut s, "door", json!({"wall": w, "offset": 5000, "object": "Sliding Door"}))["id"].as_u64().unwrap();
     run(&mut s, "flip", json!({"ids": [sliding], "cycle": "auto"}));
     assert_eq!(flips_of(&s, sliding), (false, false));
     let e = fails(&mut s, "flip", json!({"ids": [sliding], "cycle": "hand"}));

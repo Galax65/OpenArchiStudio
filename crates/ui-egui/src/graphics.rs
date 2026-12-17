@@ -68,7 +68,7 @@ pub(crate) struct VgDialog {
     unfolded: BTreeSet<String>,
     /// Opened on a family document's view: its Model and Annotation Categories tabs alone, listing what the family's
     /// views draw, and OK hands the draft back to the document rather than running a command.
-    family: Option<crate::editor::view_graphics::FamilyView>,
+    family: Option<crate::editor::view_graphics::ObjectView>,
 }
 
 /// What the Filters dialog has picked: a filter, and the name typed for it.
@@ -180,7 +180,7 @@ impl VgDialog {
     }
 
     /// The dialog on a family document's view, titled `title`, its graphics `graphics`.
-    pub(crate) fn for_family(view: crate::editor::view_graphics::FamilyView, title: String, graphics: Graphics) -> VgDialog {
+    pub(crate) fn for_family(view: crate::editor::view_graphics::ObjectView, title: String, graphics: Graphics) -> VgDialog {
         VgDialog {
             view: Value::Null,
             template: None,
@@ -214,7 +214,7 @@ impl BimApp {
             }
             Sheet::Section(id) => Some(json!(id)),
             Sheet::View3D => Some(self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id))),
-            Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Family(..) => None,
+            Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => None,
         }
     }
 
@@ -469,7 +469,7 @@ impl BimApp {
             && let Some(view) = d.family.clone()
         {
             // A family document's view: its graphics for the session.
-            self.family_vg_done(&view, &d.draft);
+            self.object_vg_done(&view, &d.draft);
             d.own = d.draft.clone();
         } else if (ok || apply)
             && let Some(name) = &d.template

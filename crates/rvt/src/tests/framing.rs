@@ -5,9 +5,9 @@
 
 use super::walls::{base, import, level_named};
 use crate::project_fixture::Rec;
-use openarchistudio_core::family::Category;
 use openarchistudio_core::import::Imported;
 use openarchistudio_core::model::{Column, Component, Element, Justify, Run};
+use openarchistudio_core::object::Category;
 
 const FRAMING: i64 = -2_001_320;
 const FOUNDATIONS: i64 = -2_001_300;
@@ -169,7 +169,7 @@ fn the_other_known_categories_come_in_as_boxes_of_a_family_of_their_category() {
         p.recs.push(Rec::new(306, -2_001_100).at([3.0, 6.0, 0.0, 6.0, 9.0, 2.5], &[]));
         let i = import(&p);
         let mut got: Vec<(&str, Category)> =
-            components(&i).iter().map(|c| (c.family.as_str(), i.model.families[&c.family].category)).collect();
+            components(&i).iter().map(|c| (c.family.as_str(), i.model.objects[&c.family].category)).collect();
         got.sort_by_key(|(f, _)| *f);
         assert_eq!(
             got,

@@ -53,7 +53,7 @@ fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     let mut h = app(BOX);
     assert!(h.query_by_label("Stories").is_some(), "everything, at first");
     press(&mut h, "List Families");
-    assert_eq!(h.state().browser_tab, crate::browser::Tab::Families);
+    assert_eq!(h.state().browser_tab, crate::browser::Tab::Objects);
     assert!(h.query_by_label("Stories").is_none() && h.query_by_label("Schedules/Quantities (all)").is_none());
     // The family is at the top, its group's title gone, and its types under it.
     h.get_by_label("Table").click_accesskit();

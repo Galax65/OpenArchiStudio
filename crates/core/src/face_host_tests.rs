@@ -45,7 +45,7 @@ fn near(a: [f64; 3], b: [f64; 3]) -> bool {
 fn light(s: &mut Session, always_vertical: bool) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Light", "category": "generic", "types": {"A": {}},
                "options": {"work_plane_based": true, "always_vertical": always_vertical},
                "forms": [{"profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 100}]}),
@@ -71,7 +71,7 @@ fn z_of(s: &Session, id: Id) -> [f64; 3] {
 }
 
 fn on(s: &mut Session, element: Id, face: &str, at: Value) -> Id {
-    id_of(&run(s, "component", json!({"family": "Light", "at": at, "host": {"face": {"element": element, "face": face}}})))
+    id_of(&run(s, "component", json!({"object": "Light", "at": at, "host": {"face": {"element": element, "face": face}}})))
 }
 
 fn json_of(s: &mut Session, id: Id) -> Value {
@@ -142,7 +142,7 @@ fn a_component_on_a_walls_side_follows_the_wall_and_turns_with_it() {
     light(&mut s, false);
     let w = first(&run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]], "height": 3000})));
     // [x, y] isn't enough on a wall's side: it needs its height.
-    let e = err(&mut s, "component", json!({"family": "Light", "at": [2000, 0], "host": {"face": {"element": w, "face": "exterior"}}}));
+    let e = err(&mut s, "component", json!({"object": "Light", "at": [2000, 0], "host": {"face": {"element": w, "face": "exterior"}}}));
     assert!(e.contains("[x, y, z]"), "{e}");
     // The exterior is to the left of start to end, 100 out of a wall 200 thick; the point is taken onto it.
     let ext = on(&mut s, w, "exterior", json!([2000, 900, 1200]));
@@ -315,19 +315,19 @@ fn only_a_face_its_element_has_hosts_and_only_a_work_plane_based_familys_compone
     let mut s = Session::new();
     light(&mut s, true);
     let f = floor(&mut s);
-    let e = err(&mut s, "component", json!({"family": "Light", "at": [0, 0], "host": {"face": {"element": f, "face": "exterior"}}}));
+    let e = err(&mut s, "component", json!({"object": "Light", "at": [0, 0], "host": {"face": {"element": f, "face": "exterior"}}}));
     assert!(e.contains("exterior") && e.contains("top and bottom"), "{e}");
-    let e = err(&mut s, "component", json!({"family": "Light", "at": [0, 0], "host": {"face": {"element": f, "face": "side"}}}));
+    let e = err(&mut s, "component", json!({"object": "Light", "at": [0, 0], "host": {"face": {"element": f, "face": "side"}}}));
     assert!(e.contains("face"), "{e}");
     let level = s.model.levels()[0].0;
-    let e = err(&mut s, "component", json!({"family": "Light", "at": [0, 0], "host": {"face": {"element": level, "face": "top"}}}));
+    let e = err(&mut s, "component", json!({"object": "Light", "at": [0, 0], "host": {"face": {"element": level, "face": "top"}}}));
     assert!(e.contains("wall, a floor, a ceiling or a roof"), "{e}");
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "to": 100}]}),
     );
-    let e = err(&mut s, "component", json!({"family": "Box", "at": [100, 100], "host": {"face": {"element": f, "face": "top"}}}));
+    let e = err(&mut s, "component", json!({"object": "Box", "at": [100, 100], "host": {"face": {"element": f, "face": "top"}}}));
     assert!(e.contains("work_plane_based"), "{e}");
     // Changed by hand to a face that isn't there, it is refused too.
     let c = on(&mut s, f, "top", json!([100, 100]));
@@ -340,7 +340,7 @@ fn edit_work_plane_puts_components_on_a_face_and_back_on_a_level() {
     let mut s = Session::new();
     light(&mut s, true);
     let f = floor(&mut s);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Light", "at": [1500, 1500]})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Light", "at": [1500, 1500]})));
     run(&mut s, "edit_work_plane", json!({"ids": [c], "host": {"face": {"element": f, "face": "bottom"}}}));
     assert!(near(point(&s, c), [1500.0, 1500.0, 300.0]), "{:?}", point(&s, c));
     assert_eq!(json_of(&mut s, c)["work_plane"], "Floor : Generic - 200mm : Bottom");
@@ -384,17 +384,17 @@ pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
     let f = base.execute("floor", &json!({"boundary": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]]})).map_or(0, |v| id_of(&v));
     let w = base.execute("wall", &json!({"points": [[0, -1000], [6000, -1000]], "height": 3000})).map_or(0, |v| first(&v));
     let face = |element: Id, face: &str| json!({"face": {"element": element, "face": face}});
-    let c = base.execute("component", &json!({"family": "Light", "at": [1000, 1000], "host": face(f, "top")})).map_or(0, |v| id_of(&v));
+    let c = base.execute("component", &json!({"object": "Light", "at": [1000, 1000], "host": face(f, "top")})).map_or(0, |v| id_of(&v));
     let k = base
-        .execute("component", &json!({"family": "Light", "at": [1000, -1000, 1000], "host": face(w, "exterior")}))
+        .execute("component", &json!({"object": "Light", "at": [1000, -1000, 1000], "host": face(w, "exterior")}))
         .map_or(0, |v| id_of(&v));
     let p = |cmd: &'static str, v: Value| (cmd, v);
     vec![
-        p("component", json!({"family": "Light", "at": [1e300, 0], "host": face(f, "top"), "offset": 1e300})),
-        p("component", json!({"family": "Light", "at": [0, 0, -1e300], "host": face(w, "interior")})),
-        p("component", json!({"family": "Light", "at": [0, 0], "host": {"face": {"element": f}}})),
-        p("component", json!({"family": "Light", "at": [0, 0], "host": {"face": {"element": "nope", "face": "top"}}})),
-        p("component", json!({"family": "Light", "at": [0, 0], "host": {"face": 5}})),
+        p("component", json!({"object": "Light", "at": [1e300, 0], "host": face(f, "top"), "offset": 1e300})),
+        p("component", json!({"object": "Light", "at": [0, 0, -1e300], "host": face(w, "interior")})),
+        p("component", json!({"object": "Light", "at": [0, 0], "host": {"face": {"element": f}}})),
+        p("component", json!({"object": "Light", "at": [0, 0], "host": {"face": {"element": "nope", "face": "top"}}})),
+        p("component", json!({"object": "Light", "at": [0, 0], "host": {"face": 5}})),
         p("edit_work_plane", json!({"ids": [c, k], "host": face(w, "exterior")})),
         p("edit_work_plane", json!({"ids": [k], "host": face(f, "bottom")})),
         p("modify", json!({"id": c, "host": {"uv": [1e300, -1e300]}})),

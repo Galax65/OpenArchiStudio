@@ -3,7 +3,7 @@
 //! click allows move the whole selection by the drag, in the view's plane; one not selected is selected first (alone, or added
 //! with Ctrl). A lone plane of the family's own keeps its own drag, square to itself, through its constraints (`views.rs`).
 //!
-//! What moves and how: planes, reference lines and forms through the constraints (`family::constraints::Moving`, `move_by`):
+//! What moves and how: planes, reference lines and forms through the constraints (`object::constraints::Moving`, `move_by`):
 //! a form's sketch in its host plane where the view sees it flat; where it sees it edge-on, the part of the drag along the
 //! plane's normal moves an extrusion's or a blend's Start and End together; what is locked to what moves follows where the
 //! constraints let it, and a lock, a label, EQ or an Align lock to what stays refuses the move, naming it. A nested instance,
@@ -21,12 +21,12 @@
 use super::select_box::{How, Picked};
 use super::sketch::reader;
 use super::*;
-use openarchistudio_core::family::constraints::{CopyRefused, Copying, Edit, MoveRefused, Moving, Named, Stays};
-use openarchistudio_core::family::sketch::FormCurve;
-use openarchistudio_core::family::views::Which;
-use openarchistudio_core::family::{DimRef, Family, FamilyDimension, NestedInstance, Unsat, Val};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::constraints::{CopyRefused, Copying, Edit, MoveRefused, Moving, Named, Stays};
+use openarchistudio_core::object::sketch::FormCurve;
+use openarchistudio_core::object::views::Which;
+use openarchistudio_core::object::{DimRef, ObjectDefinition, ObjectDimension, PartPlacement, Unsat, Val};
 
 /// What a move may change of the draft, as it was when the drag began: what Escape and a refusal put back.
 #[derive(Clone)]
@@ -34,17 +34,17 @@ pub(super) struct Kept {
     forms: Vec<FormText>,
     planes: Vec<RefPlane>,
     lines: Vec<RefLine>,
-    dimensions: Vec<FamilyDimension>,
+    dimensions: Vec<ObjectDimension>,
     symbols: Vec<SymbolText>,
     connectors: Vec<connectors::ConnectorText>,
-    nested_instances: Vec<NestedInstance>,
+    nested_instances: Vec<PartPlacement>,
     /// The parameters and the types' values, which a lone plane's drag through a label changes.
     params: Vec<ParamText>,
     types: Vec<(String, BTreeMap<String, String>)>,
 }
 
 impl Kept {
-    pub(super) fn of(ed: &FamilyEditor) -> Kept {
+    pub(super) fn of(ed: &ObjectEditor) -> Kept {
         Kept {
             forms: ed.forms.clone(),
             planes: ed.planes.clone(),
@@ -58,7 +58,7 @@ impl Kept {
         }
     }
 
-    pub(super) fn put_back(&self, ed: &mut FamilyEditor) {
+    pub(super) fn put_back(&self, ed: &mut ObjectEditor) {
         ed.forms.clone_from(&self.forms);
         ed.planes.clone_from(&self.planes);
         ed.lines.clone_from(&self.lines);
@@ -83,9 +83,9 @@ pub(crate) struct MoveDrag {
     pub(super) items: Vec<Picked>,
     before: Kept,
     /// The family as it was: what a copy's points snap to (`snap_in_view`).
-    pub(super) began: Result<Family, String>,
+    pub(super) began: Result<ObjectDefinition, String>,
     broken: Vec<String>,
-    /// Whether the family passed its checks (`Family::check`) as it was: then a move that fails them is refused.
+    /// Whether the family passed its checks (`ObjectDefinition::check`) as it was: then a move that fails them is refused.
     sound: bool,
     last: [f64; 3],
     /// What was selected as it began: what a copy's preview, a refusal and Escape put back.
@@ -98,7 +98,7 @@ pub(crate) struct MoveDrag {
 
 impl MoveDrag {
     /// The draft and the selection put back as they were as it began.
-    fn put_back(&self, ed: &mut FamilyEditor) {
+    fn put_back(&self, ed: &mut ObjectEditor) {
         self.before.put_back(ed);
         ed.selection.apply(&self.selected, How::Replace);
     }
@@ -113,7 +113,7 @@ pub(super) fn delta(from: P2, to: P2, shift: bool) -> P2 {
 }
 
 /// What a copy's refusal says, naming what isn't copied in `f`.
-pub(super) fn copy_said(r: &CopyRefused, f: &Family) -> String {
+pub(super) fn copy_said(r: &CopyRefused, f: &ObjectDefinition) -> String {
     match r {
         CopyRefused::Datum(n) => tf("{} is a datum: it isn't copied.", &[&f.said(*n)]),
         CopyRefused::Origin(n) => tf("{} defines the origin: it isn't copied.", &[&f.said(*n)]),
@@ -165,7 +165,7 @@ impl Origin {
 
 /// How a refusal names what it is about: the family as the drag found it (before any copy) and where each copy came from.
 pub(super) struct Names<'a> {
-    pub(super) family: &'a Family,
+    pub(super) family: &'a ObjectDefinition,
     pub(super) origin: &'a Origin,
 }
 
@@ -204,7 +204,7 @@ fn shifted(e: &mut Expr, by: f64) -> bool {
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether the selection holds a connector with no place of its own (an electrical device's may have none): a move leaves
     /// it where it is, which the status bar says as the move begins.
     pub(super) fn unplaced_connector_selected(&self) -> bool {
@@ -235,7 +235,7 @@ impl FamilyEditor {
             view,
             items,
             before: Kept::of(self),
-            began: self.family(),
+            began: self.object_definition(),
             broken,
             sound: self.sound(),
             last: [0.0; 3],
@@ -271,7 +271,7 @@ impl FamilyEditor {
             return Ok(());
         }
         let mut chosen = None;
-        let as_it_was = self.family()?;
+        let as_it_was = self.object_definition()?;
         let done = if copy {
             self.copy_picked(&drag.items).and_then(|(moved, selected, origin)| {
                 chosen = Some(selected);
@@ -297,7 +297,7 @@ impl FamilyEditor {
         let done = done.and_then(|()| {
             // What it leaves must pass the family's checks, a reference line still on its plane among them, if it did before.
             if drag.sound
-                && let Err(e) = self.family().and_then(|f| f.check(&|_| true))
+                && let Err(e) = self.object_definition().and_then(|f| f.check(&|_| true))
             {
                 return Err(e);
             }
@@ -328,7 +328,7 @@ impl FamilyEditor {
     /// the dimensions that hold constraints among them too), what is selected after (the copies of `items`), and where each
     /// came from. A form's copy goes right after it, so a void's cuts what its original cuts; the rest go at the end.
     pub(super) fn copy_picked(&mut self, items: &[Picked]) -> Result<(Vec<Picked>, Vec<Picked>, Origin), String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let mut c = Copying::default();
         for p in items {
             match *p {
@@ -354,7 +354,7 @@ impl FamilyEditor {
     /// `of` names in its place (as a Ctrl+drag's, so a void's cuts what its original cuts); with none, and the rest, at the end.
     pub(super) fn add_copies(
         &mut self,
-        copies: openarchistudio_core::family::constraints::Copies,
+        copies: openarchistudio_core::object::constraints::Copies,
         of: Option<&Copying>,
     ) -> (Vec<Picked>, Vec<Picked>, Origin) {
         let none = Copying::default();
@@ -427,7 +427,7 @@ impl FamilyEditor {
     /// with it. Refused by the constraints, why and where it was going (for Constraints Not Satisfied's dialog); else what went wrong.
     #[allow(clippy::type_complexity)]
     fn plane_dragged(&mut self, g: Guid, d: [f64; 3]) -> Result<(), Result<(Unsat, f64), String>> {
-        let f = self.family().map_err(Err)?;
+        let f = self.object_definition().map_err(Err)?;
         let Some(p) = f.planes.iter().find(|p| p.guid == g) else { return Ok(()) };
         let n = p.frame().z;
         let dot = |a: [f64; 3]| a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
@@ -447,9 +447,9 @@ impl FamilyEditor {
         Ok(())
     }
 
-    /// Whether the draft passes the family's checks (`Family::check`, its materials aside): what a drag must leave it doing.
+    /// Whether the draft passes the family's checks (`ObjectDefinition::check`, its materials aside): what a drag must leave it doing.
     pub(super) fn sound(&self) -> bool {
-        self.family().is_ok_and(|f| f.check(&|_| true).is_ok())
+        self.object_definition().is_ok_and(|f| f.check(&|_| true).is_ok())
     }
 
     /// The move given up, the draft put back as it was before it: whether there was one.
@@ -467,7 +467,7 @@ impl FamilyEditor {
     /// then each type solved and built. Refused, why; the caller puts the draft back.
     /// A refusal names what it is about as `names` does.
     pub(super) fn move_picked(&mut self, items: &[Picked], d: [f64; 3], broken: &[String], names: &Names) -> Result<(), String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         let values = self.values();
         let mut moving = Moving::default();
         for p in items {
@@ -569,7 +569,7 @@ impl FamilyEditor {
 
     /// The types that don't solve or build as the draft is: an edit isn't refused for them.
     pub(super) fn broken_types(&self) -> Vec<String> {
-        self.family()
+        self.object_definition()
             .map(|f| {
                 f.types
                     .keys()
@@ -583,7 +583,7 @@ impl FamilyEditor {
     /// Each type but `broken` solved and built as the draft is now, as Finish builds a form; else why not, naming what it is
     /// about as `names` does.
     pub(super) fn builds(&self, broken: &[String], names: &Names) -> Result<(), String> {
-        let f = self.family()?;
+        let f = self.object_definition()?;
         for name in f.types.keys().filter(|n| !broken.contains(n)) {
             let values = f.values(name, &BTreeMap::new())?;
             if let Err(e) = f.solve(&values) {
@@ -602,11 +602,11 @@ impl FamilyEditor {
         &mut self,
         i: usize,
         k: usize,
-        spot: openarchistudio_core::family::Spot,
+        spot: openarchistudio_core::object::Spot,
         p: [f64; 2],
         values: &BTreeMap<String, Val>,
     ) {
-        use openarchistudio_core::family::Spot;
+        use openarchistudio_core::object::Spot;
         let Some(ft) = self.forms.get(i) else { return };
         let Ok(mut f) = ft.form() else { return };
         let Some(line) = f.plane_line_mut(k) else { return };

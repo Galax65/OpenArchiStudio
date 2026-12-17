@@ -87,12 +87,12 @@ fn cabinets(app: &mut App) -> Vec<Id> {
         "types": {"Small": {"Width": 500}},
         "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", "Depth"], [0, "Depth"]], "to": "Height"}]
     });
-    let made = app.session.execute("family", &family);
+    let made = app.session.execute("object", &family);
     assert!(made.is_ok(), "{made:?}");
     (0..2)
         .map(|i| {
             let at = json!([-40000.0 + 3000.0 * f64::from(i), -40000.0]);
-            let made = app.session.execute("component", &json!({"family": "Cabinet", "type": "Small", "at": at}));
+            let made = app.session.execute("component", &json!({"object": "Cabinet", "variant": "Small", "at": at}));
             made.ok().and_then(|v| v["id"].as_u64()).unwrap_or_default()
         })
         .collect()

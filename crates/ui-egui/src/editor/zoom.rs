@@ -2,11 +2,11 @@
 //! shown: a plan's or an elevation's frame (`Views::frames`), or {3D}'s camera (an adaptive family's modelling view's, else the
 //! preview's). Zoom to Fit, Zoom Out (2x) and Zoom In Region each leave a step that Previous Pan/Zoom goes back to, a history of
 //! each view; the wheel and the middle button leave none. Nothing here reaches the project's views.
-use super::FamilyEditor;
+use super::ObjectEditor;
 use crate::zoom::{self, Previous};
 use egui::{Pos2, Rect, Response, Ui};
-use openarchistudio_core::family::views::Which;
 use openarchistudio_core::geom::P2;
+use openarchistudio_core::object::views::Which;
 use openarchistudio_core::view3d::Camera;
 use std::collections::BTreeMap;
 
@@ -48,7 +48,7 @@ struct Armed {
 /// The tools of the document's views in hand, as far as they tell one from another: a tool picked changes it.
 type Tools = ([bool; 8], Option<(Option<openarchistudio_core::draw::Shape>, bool, bool)>, crate::adaptive_view::Draw);
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The tools in hand: a plane or a line being drawn, a pick, a dimension, Align, a pivot, a component, a sketch and its shape,
     /// the modelling view's tool.
     fn tools(&self) -> Tools {

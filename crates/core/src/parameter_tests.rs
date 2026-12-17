@@ -507,22 +507,22 @@ fn a_familys_parameters_go_to_others_with_what_their_formulas_read() {
             {"name": "Half", "kind": "length", "formula": "Width / 2"},
         ], "types": {"T": {}}})
     };
-    run(&mut s, "family", family("Source"));
-    run(&mut s, "family", json!({"name": "Target", "category": "furniture", "types": {"T": {}}}));
+    run(&mut s, "object", family("Source"));
+    run(&mut s, "object", json!({"name": "Target", "category": "furniture", "types": {"T": {}}}));
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Has Width", "category": "furniture", "parameters": [{"name": "Width", "kind": "length", "value": 1.0}], "types": {"T": {}}}),
     );
-    let r = run(&mut s, "family_parameter_transfer", json!({"from": "Source", "to": ["Target", "Has Width"], "names": ["Half"]}));
-    let names = |s: &Session, f: &str| s.model.families[f].parameters.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    let r = run(&mut s, "object_parameter_transfer", json!({"from": "Source", "to": ["Target", "Has Width"], "names": ["Half"]}));
+    let names = |s: &Session, f: &str| s.model.objects[f].parameters.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&s, "Target"), ["Half", "Width"], "its formula's too: {r}");
-    assert_eq!(r["families"][1]["skipped"], json!(["Width"]), "{r}");
-    run(&mut s, "family_parameter_transfer", json!({"from": "Source", "to": ["Target"], "names": ["Half"], "prefix": "Top "}));
-    let top = s.model.families["Target"].parameters.iter().find(|p| p.name == "Top Half").unwrap();
+    assert_eq!(r["objects"][1]["skipped"], json!(["Width"]), "{r}");
+    run(&mut s, "object_parameter_transfer", json!({"from": "Source", "to": ["Target"], "names": ["Half"], "prefix": "Top "}));
+    let top = s.model.objects["Target"].parameters.iter().find(|p| p.name == "Top Half").unwrap();
     assert_eq!(top.formula.as_deref(), Some("Top Width / 2"));
-    assert!(s.execute("family_parameter_transfer", &json!({"from": "Source", "to": ["Nope"], "names": ["Half"]})).is_err());
-    assert!(s.execute("family_parameter_transfer", &json!({"from": "Source", "to": ["Target"], "names": ["Nope"]})).is_err());
+    assert!(s.execute("object_parameter_transfer", &json!({"from": "Source", "to": ["Nope"], "names": ["Half"]})).is_err());
+    assert!(s.execute("object_parameter_transfer", &json!({"from": "Source", "to": ["Target"], "names": ["Nope"]})).is_err());
 }
 
 #[test]
@@ -691,7 +691,7 @@ fn a_type_s_values_follow_it_through_a_rename_a_delete_a_copy_and_a_file() {
 #[test]
 fn a_family_s_types_and_a_schedule_and_a_kind_change_go_by_the_type_s_value() {
     let (mut s, a, _) = two_types();
-    let family = s.model.families.keys().next().cloned();
+    let family = s.model.objects.keys().next().cloned();
     run(&mut s, "parameter", json!({"name": "Rating", "scope": "type"}));
     typed(&mut s, "A", json!("EI60"));
     let e = s.execute("parameter", &json!({"name": "Rating", "kind": "number"})).unwrap_err();
@@ -702,13 +702,13 @@ fn a_family_s_types_and_a_schedule_and_a_kind_change_go_by_the_type_s_value() {
     let _ = (a, family);
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Plinth", "category": "furniture", "parameters": [{"name": "Width", "value": 900}], "types": {"Small": {}, "Big": {"Width": 1800}},
                "forms": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "from": 0, "to": 100}]}),
     );
     run(&mut s, "parameter", json!({"name": "Code", "categories": ["component"], "scope": "type"}));
-    run(&mut s, "type_parameter", json!({"family": "Plinth", "type": "Big", "values": {"Code": "D2"}}));
-    let c = run(&mut s, "component", json!({"family": "Plinth", "type": "Big", "at": [1000, 1000]}))["id"].as_u64().unwrap();
+    run(&mut s, "type_parameter", json!({"object": "Plinth", "variant": "Big", "values": {"Code": "D2"}}));
+    let c = run(&mut s, "component", json!({"object": "Plinth", "variant": "Big", "at": [1000, 1000]}))["id"].as_u64().unwrap();
     assert_eq!(field(&s, c, "Code").as_deref(), Some("D2"));
 }
 
@@ -848,7 +848,7 @@ fn a_dictionary_counts_its_revisions_and_a_project_remembers_the_one_it_took() {
 fn desk(s: &mut Session, name: &str) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": name, "category": "furniture", "parameters": [{"name": "Width", "value": 900}], "types": {"Small": {}, "Big": {"Width": 1800}},
                "forms": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "from": 0, "to": 100}]}),
     );
@@ -861,34 +861,38 @@ fn parameters_are_added_to_families_in_bulk_a_type_s_value_going_on_all_its_type
     desk(&mut s, "Kerb");
     let r = run(
         &mut s,
-        "family_parameter_add",
-        json!({"families": ["Plinth", "Kerb"], "parameters": [
+        "object_parameter_add",
+        json!({"objects": ["Plinth", "Kerb"], "inputs": [
             {"name": "Code", "kind": "text", "value": "X1", "group": "Identity"},
             {"name": "Top", "kind": "length", "instance": true, "value": 30},
             {"name": "Twice", "kind": "length", "formula": "Width * 2"},
             {"name": "Width", "kind": "length"},
         ]}),
     );
-    assert_eq!(r["families"][0]["added"], json!(["Code", "Top", "Twice"]), "{r}");
-    assert_eq!(r["families"][0]["skipped"], json!(["Width"]), "a name it has already");
+    assert_eq!(r["objects"][0]["object"], "Plinth");
+    assert_eq!(r["objects"][0]["added"], json!(["Code", "Top", "Twice"]), "{r}");
+    assert_eq!(r["objects"][0]["skipped"], json!(["Width"]), "a name it has already");
     for (family, ty) in [("Plinth", "Small"), ("Plinth", "Big"), ("Kerb", "Big")] {
-        let f = &s.model.families[family];
+        let f = &s.model.objects[family];
         let v = f.values(ty, &Default::default()).unwrap();
-        assert_eq!(v["Code"], crate::family::Val::Text("X1".into()), "{family} {ty}");
+        assert_eq!(v["Code"], crate::object::Val::Text("X1".into()), "{family} {ty}");
     }
-    assert_eq!(s.model.families["Plinth"].values("Big", &Default::default()).unwrap()["Twice"], crate::family::Val::Number(3600.0));
-    let code = s.model.families["Plinth"].parameters.iter().find(|q| q.name == "Code").unwrap();
+    assert_eq!(s.model.objects["Plinth"].values("Big", &Default::default()).unwrap()["Twice"], crate::object::Val::Number(3600.0));
+    let code = s.model.objects["Plinth"].parameters.iter().find(|q| q.name == "Code").unwrap();
     assert_eq!((code.group.as_ref().map_or("", |u| u.label()), code.instance), ("Identity", false));
-    let top = s.model.families["Plinth"].parameters.iter().find(|q| q.name == "Top").unwrap();
+    let top = s.model.objects["Plinth"].parameters.iter().find(|q| q.name == "Top").unwrap();
     assert!(top.instance);
     // All or none: a formula that can't be worked out stops the lot.
-    let before = s.model.families["Kerb"].parameters.len();
-    let e = s.execute("family_parameter_add", &json!({"families": ["Kerb"], "parameters": [{"name": "A", "kind": "length"}, {"name": "B", "kind": "length", "formula": "Nope + 1"}]}));
+    let before = s.model.objects["Kerb"].parameters.len();
+    let e = s.execute(
+        "object_parameter_add",
+        &json!({"objects": ["Kerb"], "inputs": [{"name": "A", "kind": "length"}, {"name": "B", "kind": "length", "formula": "Nope + 1"}]}),
+    );
     assert!(e.is_err());
-    assert_eq!(s.model.families["Kerb"].parameters.len(), before);
-    assert!(s.execute("family_parameter_add", &json!({"families": ["Nope"], "parameters": [{"name": "A"}]})).is_err());
+    assert_eq!(s.model.objects["Kerb"].parameters.len(), before);
+    assert!(s.execute("object_parameter_add", &json!({"objects": ["Nope"], "inputs": [{"name": "A"}]})).is_err());
     assert!(
-        s.execute("family_parameter_add", &json!({"families": ["Plinth"], "parameters": [{"name": "Z", "kind": "text", "formula": "1"}]}))
+        s.execute("object_parameter_add", &json!({"objects": ["Plinth"], "inputs": [{"name": "Z", "kind": "text", "formula": "1"}]}))
             .is_err()
     );
 }
@@ -900,15 +904,14 @@ fn a_family_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s()
     run(&mut s, "parameter", json!({"name": "Code", "kind": "text", "categories": ["component", "wall"]}));
     let guid = s.model.library.guid(&crate::library::Kind::Parameter, "Code").unwrap();
     // Of that name and not tied, it clashes; tied, it's the same parameter.
-    let e =
-        s.execute("family_parameter_add", &json!({"families": ["Plinth"], "parameters": [{"name": "Code", "kind": "text"}]})).unwrap_err();
+    let e = s.execute("object_parameter_add", &json!({"objects": ["Plinth"], "inputs": [{"name": "Code", "kind": "text"}]})).unwrap_err();
     assert!(e.contains("Code"), "{e}");
     run(
         &mut s,
-        "family_parameter_add",
-        json!({"families": ["Plinth"], "parameters": [{"name": "Code", "kind": "text", "value": "D1", "definition": guid}]}),
+        "object_parameter_add",
+        json!({"objects": ["Plinth"], "inputs": [{"name": "Code", "kind": "text", "value": "D1", "definition": guid}]}),
     );
-    let c = run(&mut s, "component", json!({"family": "Plinth", "type": "Big", "at": [0, 0]}))["id"].as_u64().unwrap();
+    let c = run(&mut s, "component", json!({"object": "Plinth", "variant": "Big", "at": [0, 0]}))["id"].as_u64().unwrap();
     assert_eq!(field(&s, c, "Code").as_deref(), Some("D1"), "the family's value, under the one field");
     let fields = crate::schedule::fields(&s.model, "component");
     assert_eq!(fields.iter().filter(|(n, _)| n == "Code").count(), 1, "one column");
@@ -919,7 +922,7 @@ fn a_family_parameter_tied_to_a_definition_is_one_parameter_with_the_project_s()
     let path = saved(&mut s, "tied.arch");
     let mut opened = Session::new();
     run(&mut opened, "open", json!({"path": path}));
-    let q = opened.model.families["Plinth"].parameters.iter().find(|q| q.name == "Code").unwrap();
+    let q = opened.model.objects["Plinth"].parameters.iter().find(|q| q.name == "Code").unwrap();
     assert_eq!(q.shared, Some(guid));
 }
 

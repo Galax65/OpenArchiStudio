@@ -1,6 +1,6 @@
-//! The Family Editor: a family's parameters, types, forms and symbols, edited as text and tried on a
+//! The Object Editor: a family's parameters, types, forms and symbols, edited as text and tried on a
 //! preview as they're typed, then made the project's, saved to a file or kept in the Favorites.
-//! Every change to the project is a `family` command, so it's checked, and undone, like any other.
+//! Every change to the project is a `object` command, so it's checked, and undone, like any other.
 
 mod association;
 pub(crate) mod clipboard;
@@ -52,11 +52,11 @@ use egui::{
     StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use openarchistudio_core::engine::Session;
-use openarchistudio_core::family::{
-    Align as LabelAlign, CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Circle, Curve, Expr, Family, Form, IfcClass, Kind as Holds, Label,
-    Parameter, PlaneRef, REF_LEVEL, RefLine, RefPlane, Symbol,
-};
 use openarchistudio_core::model::{Model, Operation};
+use openarchistudio_core::object::{
+    Align as LabelAlign, CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Category, Circle, Curve, Expr, Form, IfcClass, Kind as Holds, Label,
+    ObjectDefinition, Parameter, PlaneRef, REF_LEVEL, RefLine, RefPlane, Symbol,
+};
 use openarchistudio_core::view3d::{AZIMUTH, ELEVATION};
 use serde_json::{Value, json};
 
@@ -244,7 +244,7 @@ impl FormText {
 
     /// What it says it is, for its heading.
     fn describe(&self) -> String {
-        use openarchistudio_core::family::forms::FormKind;
+        use openarchistudio_core::object::forms::FormKind;
         let what = match (self.mesh(), self.shape, self.revolve) {
             (true, _, _) => t("Mesh"),
             _ if self.original.kind() == FormKind::Blend => t("Blend"),
@@ -261,7 +261,7 @@ impl FormText {
     /// The icon of what it is, the one its tool has in Create > Forms; a mesh's, which no tool there makes, is Create Form's.
     fn icon(&self) -> crate::icons::Icon {
         use crate::icons::Icon;
-        use openarchistudio_core::family::forms::FormKind;
+        use openarchistudio_core::object::forms::FormKind;
         match (self.mesh(), self.original.kind(), self.revolve) {
             (true, ..) => Icon::CreateForm,
             (_, FormKind::Blend, _) => Icon::Blend,
@@ -329,7 +329,7 @@ pub(crate) fn kind_name(k: Holds) -> &'static str {
         Holds::Area => msg!("Area"),
         Holds::Volume => msg!("Volume"),
         Holds::Url => msg!("URL"),
-        Holds::FamilyType => msg!("Variant"),
+        Holds::ObjectVariant => msg!("Variant"),
     }
 }
 
@@ -345,7 +345,7 @@ const KINDS: [Holds; 11] = [
     Holds::Text,
     Holds::Url,
     Holds::Material,
-    Holds::FamilyType,
+    Holds::ObjectVariant,
 ];
 
 /// A stored value, as typed for a parameter of `kind`.
@@ -365,7 +365,7 @@ fn text_value(kind: Holds, s: &str, who: &str) -> Result<Option<Value>, String> 
         return Ok(None);
     }
     Ok(Some(match kind {
-        Holds::Material | Holds::Text | Holds::Url | Holds::FamilyType => json!(s),
+        Holds::Material | Holds::Text | Holds::Url | Holds::ObjectVariant => json!(s),
         Holds::YesNo => json!(matches!(s, "1" | "true" | "yes" | "Yes")),
         Holds::Length | Holds::Number | Holds::Angle | Holds::Integer | Holds::Area | Holds::Volume => {
             json!(s.parse::<f64>().ok().filter(|x| x.is_finite()).ok_or_else(|| tf("{}: `{}` isn't a number", &[who, s]))?)
@@ -402,7 +402,7 @@ impl ParamText {
     fn parameter(&self) -> Result<Parameter, String> {
         let value = text_value(self.kind, &self.value, &self.name)?.unwrap_or(match self.kind {
             Holds::Material | Holds::Text | Holds::Url => json!(""),
-            Holds::FamilyType => Value::Null,
+            Holds::ObjectVariant => Value::Null,
             Holds::YesNo => json!(false),
             _ => json!(0.0),
         });
@@ -450,18 +450,18 @@ struct SymbolText {
     /// The project's text type its label is drawn in; blank, the family's stroke lettering.
     text_type: String,
     /// Where its point sits in its label.
-    valign: openarchistudio_core::family::VAlign,
+    valign: openarchistudio_core::object::VAlign,
     /// A width past which its label wraps; blank, never.
     wrap: String,
     /// Its Rotation, degrees, a number or a formula; blank, level.
     angle: String,
     /// A label's parts (Edit Label); none, a text, which `value` says.
-    parts: Vec<openarchistudio_core::family::LabelPart>,
+    parts: Vec<openarchistudio_core::object::LabelPart>,
     visible: String,
     /// The subcategory it is drawn in, by its English name (`Opening`); blank, its category.
     subcategory: String,
     /// Its Visibility Settings (F8): the detail levels it is drawn at; none, Medium and Fine.
-    visibility: Option<openarchistudio_core::family::Visibility>,
+    visibility: Option<openarchistudio_core::object::Visibility>,
     /// A component fill's pattern, the project's by name; blank, solid.
     pattern: String,
     /// The colour it is drawn in; none, the element's.
@@ -485,7 +485,7 @@ impl SymbolText {
             fill: String::new(),
             fill_type: String::new(),
             text_type: String::new(),
-            valign: openarchistudio_core::family::VAlign::Middle,
+            valign: openarchistudio_core::object::VAlign::Middle,
             wrap: String::new(),
             angle: String::new(),
             parts: Vec::new(),
@@ -569,7 +569,7 @@ impl SymbolText {
             Part::Fill => {
                 let type_name = (!self.fill_type.trim().is_empty()).then(|| self.fill_type.clone());
                 let pattern = (!self.pattern.trim().is_empty()).then(|| self.pattern.trim().to_string());
-                Symbol { fill: Some(openarchistudio_core::family::Fill { rings: text_loops(&self.fill)?, type_name, pattern }), ..base }
+                Symbol { fill: Some(openarchistudio_core::object::Fill { rings: text_loops(&self.fill)?, type_name, pattern }), ..base }
             }
             Part::Line => Symbol { line: text_profile(&self.line)?, ..base },
         })
@@ -593,7 +593,7 @@ impl Drawn3d {
 }
 
 #[cfg(test)]
-impl FamilyEditor {
+impl ObjectEditor {
     /// What {3D} drew last, once it has.
     pub(crate) fn drawn_3d(&self) -> Option<Drawn3d> {
         let cam = self.orbit.camera?;
@@ -607,7 +607,7 @@ impl FamilyEditor {
 }
 
 /// What the editor shows of a family: its tabs' contents, as typed.
-pub(crate) struct FamilyEditor {
+pub(crate) struct ObjectEditor {
     /// The name the project has it under, when it has it.
     original: Option<String>,
     library_id: String,
@@ -632,10 +632,10 @@ pub(crate) struct FamilyEditor {
     pub(crate) planes: Vec<RefPlane>,
     pub(crate) lines: Vec<RefLine>,
     /// Its dimensions (F7): drawn, labelled, locked and taken away in its plans and elevations.
-    pub(crate) dimensions: Vec<openarchistudio_core::family::FamilyDimension>,
-    /// Which fixture or fitting it is, as the family has it: set with the `family` command, kept as it is here.
+    pub(crate) dimensions: Vec<openarchistudio_core::object::ObjectDimension>,
+    /// Which fixture or fitting it is, as the family has it: set with the `object` command, kept as it is here.
     kind: Option<String>,
-    /// The IFC class a generic family from IFC remembers: set with the `family` command or by the import, kept as it is here.
+    /// The IFC class a generic family from IFC remembers: set with the `object` command or by the import, kept as it is here.
     ifc: Option<IfcClass>,
     /// How a door's or a window's leaves open; none, not said.
     operation: Option<Operation>,
@@ -656,7 +656,7 @@ pub(crate) struct FamilyEditor {
     pub(crate) orbit: crate::orbit::Orbit,
     /// FE-3: Zoom In Region armed in the view shown, and each view's steps for Previous Pan/Zoom (`zoom.rs`).
     pub(crate) zoom: zoom::Zoom,
-    pub(crate) scene3d: Option<lit3d::FamilyScene>,
+    pub(crate) scene3d: Option<lit3d::ObjectScene>,
     /// Why the family can't be tried or made: shown under the preview.
     pub(crate) problem: Option<String>,
     /// The document's own state: its history, its preview's size, an association being made.
@@ -696,12 +696,12 @@ pub(crate) struct FamilyEditor {
     /// The Component choice most recently armed or placed, including Options Bar and Create Similar.
     pub(crate) last_component: Option<(String, String)>,
     /// The families loaded into it and their instances placed in it (T6a, `nested.rs`), as the family holds them.
-    pub(crate) nested: Vec<openarchistudio_core::family::NestedFamily>,
+    pub(crate) nested: Vec<openarchistudio_core::object::ObjectPart>,
     /// Manage > Purge Unused, open (FE-19).
     purging: Option<purge::Purging>,
     /// Annotate > Find/Replace, open.
     find_replace: Option<find_replace::FindReplace>,
-    pub(crate) nested_instances: Vec<openarchistudio_core::family::NestedInstance>,
+    pub(crate) nested_instances: Vec<openarchistudio_core::object::PartPlacement>,
     /// Create > Component, on: the nested family and type a click places.
     pub(crate) placing: Option<(String, String)>,
     /// Opened by Edit Family on a family nested in the document under it: its loads go into that one, not the project.
@@ -805,7 +805,7 @@ pub(crate) struct OwnStyles {
 
 impl OwnStyles {
     /// What family `f` carries.
-    pub(crate) fn of(f: &Family) -> OwnStyles {
+    pub(crate) fn of(f: &ObjectDefinition) -> OwnStyles {
         OwnStyles {
             line_styles: f.line_styles.clone(),
             line_patterns: f.line_patterns.clone(),
@@ -823,14 +823,14 @@ pub(crate) enum Manage {
     Purge,
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Its reference planes and lines, as the family has them: what an adaptive point's work plane is worked out from.
-    pub(crate) fn plane_set(&self) -> openarchistudio_core::family::Planes<'_> {
-        openarchistudio_core::family::Planes { planes: &self.planes, lines: &self.lines }
+    pub(crate) fn plane_set(&self) -> openarchistudio_core::object::Planes<'_> {
+        openarchistudio_core::object::Planes { planes: &self.planes, lines: &self.lines }
     }
 
     /// The editor of family `name` as the project has it.
-    pub(crate) fn of(name: &str, f: &Family) -> FamilyEditor {
+    pub(crate) fn of(name: &str, f: &ObjectDefinition) -> ObjectEditor {
         let own: Vec<&Parameter> = f.parameters.iter().filter(|p| !p.instance && p.formula.is_none()).collect();
         let types = f
             .types
@@ -838,12 +838,12 @@ impl FamilyEditor {
             .map(|(n, set)| (n.clone(), own.iter().filter_map(|p| Some((p.name.clone(), value_text(p.kind, set.get(&p.name)?)))).collect()))
             .collect();
         let mut params: Vec<ParamText> = f.parameters.iter().map(ParamText::of).collect();
-        if !params.iter().any(|p| p.name == openarchistudio_core::family::OPENING_AREA)
+        if !params.iter().any(|p| p.name == openarchistudio_core::object::OPENING_AREA)
             && (f.category.hosted() || f.forms.iter().any(|x| x.void && x.cuts().host()))
         {
-            params.push(ParamText::derived(openarchistudio_core::family::OPENING_AREA, Holds::Area));
+            params.push(ParamText::derived(openarchistudio_core::object::OPENING_AREA, Holds::Area));
         }
-        let mut ed = FamilyEditor {
+        let mut ed = ObjectEditor {
             original: Some(name.to_string()),
             library_id: f.library_id.clone(),
             localized_names: f.localized_names.clone(),
@@ -909,7 +909,7 @@ impl FamilyEditor {
         };
         if f.category.is_paper() {
             // Its one view is the plan, drawn in its own millimetres.
-            ed.views.show(Some(openarchistudio_core::family::views::Which::Plan));
+            ed.views.show(Some(openarchistudio_core::object::views::Which::Plan));
         }
         ed
     }
@@ -1050,8 +1050,8 @@ impl FamilyEditor {
     }
 
     /// The values of the type it previews (and the instance parameters it replays), for evaluating it.
-    pub(crate) fn values(&self) -> BTreeMap<String, openarchistudio_core::family::Val> {
-        self.family()
+    pub(crate) fn values(&self) -> BTreeMap<String, openarchistudio_core::object::Val> {
+        self.object_definition()
             .ok()
             .and_then(|f| self.types.get(self.picked).and_then(|(name, _)| f.values(name, &self.preview_params).ok()))
             .unwrap_or_default()
@@ -1089,12 +1089,12 @@ impl FamilyEditor {
 
     /// A family to start from, of `category`: a box of its width, depth and height, or a door's or window's frame of its own;
     /// a window's with a Sill plane on Ref. Level (F10c), as Revit's window template has it.
-    pub(crate) fn blank(category: Category) -> FamilyEditor {
+    pub(crate) fn blank(category: Category) -> ObjectEditor {
         let length = |name: &str, value: f64| json!({"name": name, "value": value});
         let block = |x: [&str; 2], y: [&str; 2], z: [&str; 2]| json!({"profile": [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]], "from": z[0], "to": z[1]});
         let family = if category == Category::TitleBlock {
             // The default standard's paper, border and title box; New Family starts on the open project's.
-            openarchistudio_core::family::title_block::starter(&Model::new("Title Block"))
+            openarchistudio_core::object::title_block::starter(&Model::new("Title Block"))
                 .ok()
                 .and_then(|f| serde_json::to_value(f).ok())
                 .unwrap_or_default()
@@ -1113,21 +1113,21 @@ impl FamilyEditor {
                    "types": {"1000 x 600": {}},
                    "forms": [block(["-Width / 2", "Width / 2"], ["-Depth / 2", "Depth / 2"], ["0", "Height"])]})
         };
-        let mut family: Family = serde_json::from_value(family).unwrap_or_default();
+        let mut family: ObjectDefinition = serde_json::from_value(family).unwrap_or_default();
         if category == Category::Window {
             sill_plane(&mut family);
         }
-        let mut editor = FamilyEditor::of(t("New Object"), &family);
+        let mut editor = ObjectEditor::of(t("New Object"), &family);
         editor.original = None;
         if category.is_paper() {
             // The plan is its canvas: a paper millimetre is a unit of the family there.
-            editor.views.show(Some(openarchistudio_core::family::views::Which::Plan));
+            editor.views.show(Some(openarchistudio_core::object::views::Which::Plan));
         }
         editor
     }
 
     /// The family as typed, or the first thing that isn't what it should be.
-    fn family(&self) -> Result<Family, String> {
+    fn object_definition(&self) -> Result<ObjectDefinition, String> {
         let parameters: Vec<Parameter> = self.params.iter().filter(|p| !p.derived).map(ParamText::parameter).collect::<Result<_, _>>()?;
         let own: BTreeMap<&str, Holds> =
             parameters.iter().filter(|p| !p.instance && p.formula.is_none()).map(|p| (p.name.as_str(), p.kind)).collect();
@@ -1149,7 +1149,7 @@ impl FamilyEditor {
         let forms = self.forms.iter().map(FormText::form).collect::<Result<_, _>>()?;
         let symbols = self.symbols.iter().map(SymbolText::symbol).collect::<Result<_, _>>()?;
         let operation = self.operation.filter(|_| self.category.hosted());
-        let mut family = Family {
+        let mut family = ObjectDefinition {
             library_id: self.library_id.clone(),
             localized_names: self.localized_names.clone(),
             category: self.category,
@@ -1173,27 +1173,27 @@ impl FamilyEditor {
             line_patterns: self.styles.line_patterns.clone(),
             fill_patterns: self.styles.fill_patterns.clone(),
             region_types: self.styles.region_types.clone(),
-            ..Family::default()
+            ..ObjectDefinition::default()
         };
         self.options.apply(&mut family);
         Ok(family)
     }
 
-    /// The `family` command's parameters making the project's family what's typed: its name, its own and the type it drops.
+    /// The `object` command's parameters making the project's family what's typed: its name, its own and the type it drops.
     fn command(&self, project: &Model) -> Result<Value, String> {
         if self.name.trim().is_empty() {
             return Err(t("Enter an object name").to_string());
         }
-        let mut family = self.family()?;
+        let mut family = self.object_definition()?;
         // A copy of each of the project's styles it is drawn in, so it carries them (`family/styles.rs`).
-        openarchistudio_core::family::styles::keep_used(&mut family, project);
+        openarchistudio_core::object::styles::keep_used(&mut family, project);
         let mut p = serde_json::to_value(&family).map_err(|e| e.to_string())?;
         // Said or not, so one taken off goes from the family too.
         p["operation"] = json!(family.operation.map_or("", Operation::name));
         // Its planes and lines as the command takes them, so the forms drawn on them keep their hosts; its options, all of
         // them, so the project's family keeps them as they are.
         if let Some(map) = p.as_object_mut() {
-            Family::options_from_fields(map);
+            ObjectDefinition::options_from_fields(map);
             map.insert("options".into(), family.options_json());
             // Said even when it has none, so a text type taken away goes from the family too.
             map.insert("text_types".into(), json!(family.text_types));
@@ -1213,11 +1213,11 @@ impl FamilyEditor {
                     p["rename"] = json!(self.name.trim());
                 }
                 // A type that's gone from the editor goes from the family: `types` merge into the family's.
-                for gone in project.families.get(was).iter().flat_map(|f| f.types.keys()).filter(|k| !family.types.contains_key(*k)) {
+                for gone in project.objects.get(was).iter().flat_map(|f| f.types.keys()).filter(|k| !family.types.contains_key(*k)) {
                     p["types"][gone] = Value::Null;
                 }
                 // And a value gone from a type that stays (a parameter renamed, deleted or no longer the type's) goes too.
-                for (name, set) in project.families.get(was).iter().flat_map(|f| f.types.iter()) {
+                for (name, set) in project.objects.get(was).iter().flat_map(|f| f.types.iter()) {
                     if let Some(now) = family.types.get(name) {
                         for gone in set.keys().filter(|k| !now.contains_key(*k)) {
                             p["types"][name][gone] = Value::Null;
@@ -1231,7 +1231,7 @@ impl FamilyEditor {
     }
 
     /// What the family looks like standing in a project of its own: its type, in a wall if it's a door's or a window's.
-    fn scratch(&self, base: &Model, family: &Family) -> Result<Model, String> {
+    fn scratch(&self, base: &Model, family: &ObjectDefinition) -> Result<Model, String> {
         let name = self.name.trim();
         let type_name = self.types.get(self.picked).map(|(n, _)| n.clone()).ok_or_else(|| t("Add at least one variant").to_string())?;
         let mut s = Session::new();
@@ -1239,7 +1239,7 @@ impl FamilyEditor {
             let m = s.model_mut();
             m.preview_library(base);
             // Drawn in what it carries, its own over the project's of the same name.
-            openarchistudio_core::family::styles::lay_over(m, family);
+            openarchistudio_core::object::styles::lay_over(m, family);
             // What a ghosted form is made of.
             m.materials.insert(
                 GHOST.into(),
@@ -1251,9 +1251,9 @@ impl FamilyEditor {
             if scratch.is_paper() {
                 scratch.scale_with_view = false;
             }
-            // A label's part that says nothing shows its Sample Value here, as Revit's Family Editor does.
+            // A label's part that says nothing shows its Sample Value here, as Revit's Object Editor does.
             scratch.samples = true;
-            m.families.insert(name.to_string(), scratch);
+            m.objects.insert(name.to_string(), scratch);
             // A material the project hasn't, a plain stand-in, so the family is still drawn and can be mended (#608).
             m.adopt_materials();
         }
@@ -1265,7 +1265,7 @@ impl FamilyEditor {
             place(&mut s, "wall", json!({"points": [[-2500, y], [2500, y]], "base_offset": z}))?;
             // A window's sill on Ref. Level: its forms are drawn in axes whose z is up from the sill, as its planes are.
             let kind = if family.category == Category::Door { "door" } else { "window" };
-            let mut p = json!({"at": [x, y], "family": name, "type": type_name});
+            let mut p = json!({"at": [x, y], "object": name, "variant": type_name});
             if kind == "window" {
                 p["sill"] = json!(0);
             }
@@ -1289,7 +1289,7 @@ impl FamilyEditor {
                 params: self.preview_params.clone(),
             }));
         } else {
-            let mut p = json!({"family": name, "type": type_name, "at": [0, 0], "params": self.preview_params});
+            let mut p = json!({"object": name, "variant": type_name, "at": [0, 0], "values": self.preview_params});
             at_origin(family, &mut p);
             place(&mut s, "component", p)?;
         }
@@ -1299,7 +1299,7 @@ impl FamilyEditor {
 
 /// What the editor says of family `f`'s materials that project `base` hasn't: they are drawn in a plain stand-in, and loading
 /// the family into the project will ask for them (#608). None when it has them all.
-pub(super) fn missing_materials(base: &Model, f: &Family) -> Option<String> {
+pub(super) fn missing_materials(base: &Model, f: &ObjectDefinition) -> Option<String> {
     let mut missing: Vec<&str> = f.materials().into_iter().filter(|m| !m.is_empty() && !base.materials.contains_key(*m)).collect();
     missing.sort_unstable();
     missing.dedup();
@@ -1314,7 +1314,7 @@ pub(super) fn missing_materials(base: &Model, f: &Family) -> Option<String> {
 /// `place`, the `component` command's parameters putting family `f`'s axes' zero at its `at` and `offset` (none: its Default
 /// Elevation) in the document's scratch project, moved so the family's insertion point, its origin, is where its origin is
 /// drawn (O1): so its forms stand where its planes are.
-pub(super) fn at_origin(f: &Family, place: &mut Value) {
+pub(super) fn at_origin(f: &ObjectDefinition, place: &mut Value) {
     let [x, y, z] = f.origin();
     if [x, y, z] == [0.0; 3] {
         return;
@@ -1334,7 +1334,11 @@ pub(crate) const PREVIEW_FRAME: Color32 = Color32::from_rgb(232, 128, 0);
 /// Visibility Settings leave out of {3D} at the document's Detail Level (`by_view`, F8), shown, in
 /// the ghost's material, as Revit's family editor greys a form hidden in a type so it can still be edited. A void stays as it
 /// builds: never seen, it cuts only where it is there. None when the type hides no form.
-pub(super) fn ghosted(f: &Family, values: &BTreeMap<String, openarchistudio_core::family::Val>, by_view: &[bool]) -> Option<Family> {
+pub(super) fn ghosted(
+    f: &ObjectDefinition,
+    values: &BTreeMap<String, openarchistudio_core::object::Val>,
+    by_view: &[bool],
+) -> Option<ObjectDefinition> {
     let mut g = f.clone();
     let mut any = false;
     for (i, form) in g.forms.iter_mut().enumerate().filter(|(_, form)| !form.void) {
@@ -1447,12 +1451,12 @@ fn computed(
     ui: &mut Ui,
     label: String,
     kind: Holds,
-    value: Option<&openarchistudio_core::family::Val>,
+    value: Option<&openarchistudio_core::object::Val>,
     width: f32,
     f: &crate::properties::Format,
 ) {
     let (units, show_units, display) = (f.units, f.show_units, &f.display);
-    use openarchistudio_core::family::Val;
+    use openarchistudio_core::object::Val;
     if kind == Holds::YesNo {
         let mut on = matches!(value, Some(Val::Number(x)) if *x != 0.0);
         let r = ui.add_enabled(false, egui::Checkbox::without_text(&mut on));
@@ -1460,7 +1464,7 @@ fn computed(
         return;
     }
     let mut text = match value {
-        Some(Val::Number(x)) => crate::properties::family_shown(kind, &format!("{x}"), units, show_units, display),
+        Some(Val::Number(x)) => crate::properties::object_shown(kind, &format!("{x}"), units, show_units, display),
         Some(Val::Text(t)) => t.clone(),
         None => "?".into(),
     };
@@ -1472,7 +1476,7 @@ fn computed(
 /// A form's or a symbol's Visible row, as Revit's Properties have it: a tick, and "=" at its end to tie it to a yes/no parameter;
 /// tied (or worked out by a formula), the tick shows what the type previewed comes to, greyed, the formula beside it. `name`
 /// names the tick for screen readers and tests. Whether "=" was pressed.
-fn visible_row(ui: &mut Ui, visible: &mut String, name: String, values: &BTreeMap<String, openarchistudio_core::family::Val>) -> bool {
+fn visible_row(ui: &mut Ui, visible: &mut String, name: String, values: &BTreeMap<String, openarchistudio_core::object::Val>) -> bool {
     let label = msg!("Visible");
     let l = ui.label(t(label));
     let typed = visible.trim().to_string();
@@ -1502,15 +1506,15 @@ fn visible_row(ui: &mut Ui, visible: &mut String, name: String, values: &BTreeMa
 }
 
 /// Whether a form or a symbol whose Visible is typed `visible` shows with `values`: unless it says otherwise, it does.
-fn shows(visible: &str, values: &BTreeMap<String, openarchistudio_core::family::Val>) -> bool {
+fn shows(visible: &str, values: &BTreeMap<String, openarchistudio_core::object::Val>) -> bool {
     let typed = visible.trim();
     typed.is_empty() || crate::adaptive_editor::worth(&text_expr(typed), values).is_some_and(|x| x != 0.0)
 }
 
 /// Each form of the draft as `values` (the type previewed) flex it, where that differs from how it is drawn in the shapes the
 /// Forms tab types (corners, circle, axis, From and To): what its dimensions and locks set. None for one they leave as drawn.
-fn held_forms(ed: &FamilyEditor, values: &BTreeMap<String, openarchistudio_core::family::Val>) -> Vec<Option<FormText>> {
-    let flexed = ed.family().ok().and_then(|f| f.flexed(values).ok().map(std::borrow::Cow::into_owned));
+fn held_forms(ed: &ObjectEditor, values: &BTreeMap<String, openarchistudio_core::object::Val>) -> Vec<Option<FormText>> {
+    let flexed = ed.object_definition().ok().and_then(|f| f.flexed(values).ok().map(std::borrow::Cow::into_owned));
     ed.forms
         .iter()
         .enumerate()
@@ -1570,7 +1574,7 @@ fn pick_name(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, name: St
     c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, name.as_str()));
 }
 
-fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &StyleChoices) {
+fn symbol_properties(ed: &mut ObjectEditor, ui: &mut Ui, i: usize, choices: &StyleChoices) {
     let patterns = &choices.fill_patterns;
     use crate::adaptive_editor::{Field, Slot};
     let mut links = association::Controls::new(ed);
@@ -1688,7 +1692,7 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
             field(ui, format!("{} {n}", t("Symbol Text")), &mut y.value, w);
             ui.end_row();
             // A label naming a parameter the family hasn't would draw nothing and stop the view: say which, and what there is.
-            let (missing, broken) = match openarchistudio_core::family::label_parameters(&y.value) {
+            let (missing, broken) = match openarchistudio_core::object::label_parameters(&y.value) {
                 Ok(names) => {
                     let mut missing: Vec<String> = Vec::new();
                     for name in names {
@@ -1728,9 +1732,9 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
                 format!("{} {n}", t("Symbol Vertical Align")),
                 &mut y.valign,
                 &[
-                    (openarchistudio_core::family::VAlign::Top, msg!("Top")),
-                    (openarchistudio_core::family::VAlign::Middle, msg!("Middle")),
-                    (openarchistudio_core::family::VAlign::Bottom, msg!("Bottom")),
+                    (openarchistudio_core::object::VAlign::Top, msg!("Top")),
+                    (openarchistudio_core::object::VAlign::Middle, msg!("Middle")),
+                    (openarchistudio_core::object::VAlign::Bottom, msg!("Bottom")),
                 ],
                 w,
             );
@@ -1812,7 +1816,7 @@ fn symbol_properties(ed: &mut FamilyEditor, ui: &mut Ui, i: usize, choices: &Sty
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The symbol selected, while it alone is and it is there.
     pub(crate) fn selected_symbol(&self) -> Option<usize> {
         match self.only_selected() {
@@ -1894,7 +1898,7 @@ impl FamilyEditor {
 }
 
 /// The family in the file at `path`: its name (its own, else the file's), and what it holds.
-fn read_family_file(path: &std::path::Path) -> Result<(String, Family), String> {
+fn read_family_file(path: &std::path::Path) -> Result<(String, ObjectDefinition), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let data: Value = serde_json::from_str(&text).map_err(|e| format!("{} isn't an object: {e}", path.display()))?;
     let mut v = openarchistudio_core::files::decode_object(path, data)?;
@@ -1905,15 +1909,15 @@ fn read_family_file(path: &std::path::Path) -> Result<(String, Family), String> 
 }
 
 impl BimApp {
-    /// Open the Family Editor on family `name` of the project: its document, in a tab of its own beside the project's; the one
+    /// Open the Object Editor on family `name` of the project: its document, in a tab of its own beside the project's; the one
     /// open brought forward, if it is.
     pub(crate) fn edit_family(&mut self, name: &str) {
         if let Some(id) = self.doc_of_family(name) {
             self.activate_doc(id);
             return;
         }
-        if let Some(f) = self.session.model.families.get(name) {
-            let mut editor = FamilyEditor::of(name, f);
+        if let Some(f) = self.session.model.objects.get(name) {
+            let mut editor = ObjectEditor::of(name, f);
             // As Revit's: the family as it is defined, its points on its own axes, whatever instance it was opened from; that
             // instance is remembered, for Replay Instance.
             if let Some((id, c)) = self.selection.iter().find_map(|id| match self.session.model.elements.get(id) {
@@ -1928,14 +1932,14 @@ impl BimApp {
         }
     }
 
-    /// Open the Family Editor on a new family of `category`: "Family1", "Family2" and so on.
+    /// Open the Object Editor on a new family of `category`: "Family1", "Family2" and so on.
     pub(crate) fn new_family(&mut self, category: Category) {
-        let mut editor = FamilyEditor::blank(category);
+        let mut editor = ObjectEditor::blank(category);
         // A title block starts on the open project's standard: its paper, border and title box.
         if category == Category::TitleBlock
-            && let Ok(f) = openarchistudio_core::family::title_block::starter(&self.session.model)
+            && let Ok(f) = openarchistudio_core::object::title_block::starter(&self.session.model)
         {
-            editor = FamilyEditor::of(t("New Object"), &f);
+            editor = ObjectEditor::of(t("New Object"), &f);
             editor.original = None;
         }
         editor.library_id = format!("project.{}", openarchistudio_core::ids::Guid::new());
@@ -1945,18 +1949,18 @@ impl BimApp {
 
     /// The start page's New Family and Open Family: the document over the page, which comes back when it closes unless a
     /// project is behind it (the page brought up over one, or a family loaded into the blank one meanwhile).
-    pub(crate) fn family_from_start_page(&mut self) {
+    pub(crate) fn object_from_start_page(&mut self) {
         if self.active_family().is_some() {
-            self.family_from_home = !self.home.over;
+            self.object_from_home = !self.home.over;
             self.home.shown = false;
         }
     }
 
     /// Closed, a family document opened from the start page with no project behind it goes back to the page, as Revit's goes
     /// back to Home; a family it loaded into the blank project leaves the project on screen.
-    pub(crate) fn family_closed_from_home(&mut self) {
-        if self.family_from_home && self.families.is_empty() {
-            self.family_from_home = false;
+    pub(crate) fn object_closed_from_home(&mut self) {
+        if self.object_from_home && self.objects.is_empty() {
+            self.object_from_home = false;
             if !self.dirty() {
                 self.home.shown = true;
             }
@@ -1971,7 +1975,7 @@ impl BimApp {
         self.ask_file(ctx, dialog, false, move |app, path| {
             app.open_family_file(&path);
             if home {
-                app.family_from_start_page();
+                app.object_from_start_page();
             }
         });
     }
@@ -1986,7 +1990,7 @@ impl BimApp {
         }
         match read_family_file(path) {
             Ok((name, family)) => {
-                let mut editor = FamilyEditor::of(&name, &family);
+                let mut editor = ObjectEditor::of(&name, &family);
                 editor.original = None;
                 self.open_family_document(editor, Some(path.to_path_buf()));
                 self.status = Status::default();
@@ -2026,7 +2030,7 @@ impl BimApp {
             let home = self.home.shown;
             self.new_family(picked);
             if home {
-                self.family_from_start_page();
+                self.object_from_start_page();
             }
         } else if close || r.should_close() {
             self.new_family_dialog = None;
@@ -2036,9 +2040,9 @@ impl BimApp {
     }
 
     /// The family the selection is of, else the one the Component tool places.
-    pub(crate) fn family_in_hand(&self) -> Option<String> {
+    pub(crate) fn object_in_hand(&self) -> Option<String> {
         let m = &self.session.model;
-        let selected = self.selection.iter().find_map(|id| m.elements.get(id)?.family().map(|(f, _)| f.to_string()));
+        let selected = self.selection.iter().find_map(|id| m.elements.get(id)?.object_ref().map(|(f, _)| f.to_string()));
         selected.or_else(|| if matches!(self.tool, Tool::Component | Tool::Fixture(_)) { self.placing().map(|(f, _)| f) } else { None })
     }
 
@@ -2049,7 +2053,7 @@ impl BimApp {
             .iter()
             .flat_map(|id| {
                 let Some(openarchistudio_core::model::Element::Component(c)) = base.elements.get(id) else { return Vec::new() };
-                let Some(d) = base.families.get(&c.family).and_then(|f| f.adaptive.as_ref()) else { return Vec::new() };
+                let Some(d) = base.objects.get(&c.family).and_then(|f| f.adaptive.as_ref()) else { return Vec::new() };
                 let mut points = d
                     .nodes
                     .iter()
@@ -2069,19 +2073,19 @@ impl BimApp {
 
     /// The family document, while one is open: what its ribbon asked for and the dialogs it opened, the window drawing the
     /// rest; then a step of its own history for what changed this frame.
-    pub(crate) fn family_editor_window(&mut self, ctx: &Context) {
+    pub(crate) fn object_editor_window(&mut self, ctx: &Context) {
         let Some(mut ed) = self.take_family() else { return };
         let materials: Vec<String> = self.session.model.materials.keys().cloned().collect();
         self.document_dialogs(ctx, &mut ed, &materials);
         let ask = std::mem::take(&mut ed.ask);
         ed.history(ctx, &ask);
-        self.family_asked(ctx, ed, ask);
+        self.object_asked(ctx, ed, ask);
     }
 
     /// Manage's `m` from family document `ed` (FE-19): the project's Object Styles at the family's category, the project's
     /// Materials, each saying it changes the project now; or Purge Unused on the draft, leaving out what a placed component of
     /// the project's holds a value of.
-    fn family_manage(&mut self, ed: &mut FamilyEditor, m: Manage) {
+    fn object_manage(&mut self, ed: &mut ObjectEditor, m: Manage) {
         let model = Arc::clone(&self.session.model);
         match m {
             Manage::ObjectStyles => {
@@ -2115,7 +2119,7 @@ impl BimApp {
     /// project's (Load into Project, placing the test frames), saving it to a file or the Favorites (from a session of its own,
     /// which never touches the project), then closing it on Close Family, or on Load into Project and Close when the family
     /// went in. It stays open otherwise.
-    fn family_asked(&mut self, ctx: &Context, mut ed: FamilyEditor, ask: Asked) {
+    fn object_asked(&mut self, ctx: &Context, mut ed: ObjectEditor, ask: Asked) {
         // Edit Family on a nested family: its document over this one, which waits under it.
         if let Some(name) = ed.open_nested.take() {
             self.open_nested_family(ed, &name);
@@ -2127,7 +2131,7 @@ impl BimApp {
             return;
         };
         if let Some(m) = ask.manage {
-            self.family_manage(&mut ed, m);
+            self.object_manage(&mut ed, m);
         }
         let base = Arc::clone(&self.session.model);
         let Asked {
@@ -2173,7 +2177,7 @@ impl BimApp {
             let prepared = ed.command(&base).and_then(|p| {
                 let mut draft = Session::new();
                 draft.model = Arc::clone(&base);
-                draft.execute("family", &p)?;
+                draft.execute("object", &p)?;
                 Ok(draft)
             });
             match prepared {
@@ -2181,7 +2185,7 @@ impl BimApp {
                     let name = ed.name.trim().to_string();
                     let saved = ed.draft();
                     if let Some(path) = in_place {
-                        match draft.execute("family", &json!({"name":name,"save":path.to_string_lossy()})) {
+                        match draft.execute("object_export", &json!({"objects":[name],"path":path.to_string_lossy()})) {
                             Ok(_) => ed.saved_as(saved),
                             Err(text) => self.status = Status { text, error: true },
                         }
@@ -2193,7 +2197,7 @@ impl BimApp {
                             // Use the filename as the display name while keeping the permanent ID.
                             let stem = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty());
                             let name = match stem {
-                                Some(stem) if stem != name => match draft.execute("family", &json!({"name": name, "rename": stem})) {
+                                Some(stem) if stem != name => match draft.execute("object", &json!({"name": name, "rename": stem})) {
                                     Ok(_) => stem,
                                     Err(text) => {
                                         app.status = Status { text, error: true };
@@ -2202,15 +2206,15 @@ impl BimApp {
                                 },
                                 _ => name,
                             };
-                            match draft.execute("family", &json!({"name":name,"save":path.to_string_lossy()})) {
+                            match draft.execute("object_export", &json!({"objects":[name],"path":path.to_string_lossy()})) {
                                 // Still open, the document that saved has nothing unsaved but what changed meanwhile, whichever
                                 // tab is active, and Save writes to this file from now on; closed, the file is all there is.
-                                Ok(_) => app.family_saved_to(doc, saved, path),
+                                Ok(_) => app.object_saved_to(doc, saved, path),
                                 Err(text) => app.status = Status { text, error: true },
                             }
                         });
                     } else {
-                        let p = self.favorite_params("save", "family", &name);
+                        let p = self.favorite_params("save", "object", &name);
                         match draft.execute("favorite", &p) {
                             Ok(_) => {
                                 ed.saved_as(saved);
@@ -2227,7 +2231,7 @@ impl BimApp {
         // family the project has otherwise asks first (`exists`); Load into Project and Close closes once it went in.
         if !cancel && ed.into_host && (apply || ok) {
             // A nested family's document loads into the family under it, asking as a load into the project does.
-            let family = ed.family();
+            let family = ed.object_definition();
             match family {
                 Ok(family) => {
                     let name = ed.name.trim().to_string();
@@ -2259,8 +2263,8 @@ impl BimApp {
 /// A window's Sill (F10c): a reference plane on Ref. Level, seen edge on in the elevations, Align-locked to it so a Height
 /// dimensioned from it moves its head alone. A window's axes rise from its sill, so the two lie on one another; Tab picks
 /// between them in a view.
-fn sill_plane(family: &mut Family) {
-    use openarchistudio_core::family::{DimKind, DimRef, DimView, FamilyDimension};
+fn sill_plane(family: &mut ObjectDefinition) {
+    use openarchistudio_core::object::{DimKind, DimRef, DimView, ObjectDimension};
     let guid = openarchistudio_core::ids::Guid::new();
     family.planes.push(RefPlane {
         id: 0,
@@ -2276,7 +2280,7 @@ fn sill_plane(family: &mut Family) {
         pivot: None,
         turned: None,
     });
-    family.dimensions.push(FamilyDimension {
+    family.dimensions.push(ObjectDimension {
         id: 0,
         guid: openarchistudio_core::ids::Guid::new(),
         view: DimView::Front,
@@ -2298,16 +2302,16 @@ mod tests {
 
     #[test]
     fn adaptive_editor_roundtrip_preserves_identity_and_independent_preview_frames() {
-        let family = Family {
+        let family = ObjectDefinition {
             types: [("A".into(), BTreeMap::new())].into(),
             adaptive: Some(openarchistudio_core::adaptive::four_point_panel()),
-            ..Family::default()
+            ..ObjectDefinition::default()
         };
-        let mut ed = FamilyEditor::of("Adaptive panel", &family);
-        assert_eq!(ed.family().unwrap(), family);
+        let mut ed = ObjectEditor::of("Adaptive panel", &family);
+        assert_eq!(ed.object_definition().unwrap(), family);
         ed.adaptive.as_mut().unwrap().preview.frames.insert(2, openarchistudio_core::adaptive::Frame::at([2000., 0., 100.]));
         assert_eq!(family.adaptive.as_ref().unwrap().preview.frames.len(), 0);
-        assert_eq!(ed.family().unwrap().adaptive.unwrap().nodes, family.adaptive.unwrap().nodes);
+        assert_eq!(ed.object_definition().unwrap().adaptive.unwrap().nodes, family.adaptive.unwrap().nodes);
     }
 
     #[test]
@@ -2360,17 +2364,17 @@ mod tests {
         }
         let mut m = Model::new("x");
         // And one from IFC, which remembers the class it came in as.
-        let mut panel = m.families["Table"].clone();
+        let mut panel = m.objects["Table"].clone();
         panel.category = Category::Generic;
         panel.ifc =
             Some(IfcClass { class: "IFCPLATE".into(), predefined: Some("CURTAIN_PANEL".into()), object_type: Some("Glass".into()) });
         // And its options set, none at its default.
-        panel.merge_options(&json!({"work_plane_based": true, "always_vertical": false, "cut_with_voids_when_loaded": true,
+        panel.merge_options(&json!({"work_plane_based": true, "always_vertical": false,
             "shared": true, "room_calculation_point": ["Width / 2", 0, 0], "cut_in_views": false, "omniclass": {"number": "23.30", "title": "Panel"}}))
             .unwrap();
-        m.families.insert("System Panel".into(), panel);
-        for (name, f) in &m.families {
-            let back = FamilyEditor::of(name, f).family().unwrap_or_else(|e| panic!("{name}: {e}"));
+        m.objects.insert("System Panel".into(), panel);
+        for (name, f) in &m.objects {
+            let back = ObjectEditor::of(name, f).object_definition().unwrap_or_else(|e| panic!("{name}: {e}"));
             let (back, was) = (alike(serde_json::to_value(&back).unwrap()), alike(serde_json::to_value(f).unwrap()));
             assert_eq!(first_diff(name.clone(), &back, &was), None);
         }
@@ -2380,13 +2384,13 @@ mod tests {
     fn a_new_family_is_one_that_builds_and_the_commands_params_rename_and_drop_types() {
         let m = Model::new("x");
         for category in [Category::Furniture, Category::Door, Category::Window] {
-            let ed = FamilyEditor::blank(category);
-            let family = ed.family().unwrap();
+            let ed = ObjectEditor::blank(category);
+            let family = ed.object_definition().unwrap();
             assert!(family.check(&|name| m.materials.contains_key(name)).is_ok(), "{category:?}");
             assert!(ed.scratch(&m, &family).is_ok(), "{category:?}: it stands in a model of its own");
         }
         // As the project has it: its name stays what the command finds it by, a rename says so, a dropped type is a null.
-        let mut ed = FamilyEditor::of("Table", &m.families["Table"]);
+        let mut ed = ObjectEditor::of("Table", &m.objects["Table"]);
         ed.name = "Dining Table".into();
         ed.types.retain(|(n, _)| n != "2000 x 1000");
         let p = ed.command(&m).unwrap();
@@ -2396,9 +2400,9 @@ mod tests {
         );
         // Blank types go by the family's value; what isn't a number for a number is said.
         ed.types[0].1.insert("Width".into(), "wide".into());
-        assert!(ed.family().unwrap_err().contains("isn't a number"));
+        assert!(ed.object_definition().unwrap_err().contains("isn't a number"));
         ed.types[0].1.insert("Width".into(), String::new());
-        assert!(!ed.family().unwrap().types[&ed.types[0].0].contains_key("Width"));
+        assert!(!ed.object_definition().unwrap().types[&ed.types[0].0].contains_key("Width"));
         ed.name = " ".into();
         assert_eq!(ed.command(&m).unwrap_err(), "Enter an object name");
     }
@@ -2408,8 +2412,8 @@ mod tests {
     #[test]
     fn a_window_in_its_documents_scratch_model_stands_with_its_sill_on_ref_level() {
         let m = Arc::unwrap_or_clone(Session::new().model);
-        let ed = FamilyEditor::blank(Category::Window);
-        let family = ed.family().unwrap();
+        let ed = ObjectEditor::blank(Category::Window);
+        let family = ed.object_definition().unwrap();
         let scratch = ed.scratch(&m, &family).unwrap();
         let window = scratch.elements.values().find(|e| matches!(e, openarchistudio_core::model::Element::Window(_))).unwrap();
         let low = scratch.opening_pieces(window).iter().flat_map(|p| p.tris.iter()).flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
@@ -2424,10 +2428,10 @@ mod tests {
         let mut s = Session::new();
         s.execute("new", &json!({"language": "pt"})).unwrap();
         let m = Arc::unwrap_or_clone(s.model);
-        let mut ed = FamilyEditor::blank(Category::Furniture);
-        let mut family = ed.family().unwrap();
+        let mut ed = ObjectEditor::blank(Category::Furniture);
+        let mut family = ed.object_definition().unwrap();
         family.forms[0].material = "IssueMaterial".into();
-        ed = FamilyEditor::of("MaterialTest", &family);
+        ed = ObjectEditor::of("MaterialTest", &family);
         let scratch = ed.scratch(&m, &family).unwrap();
         assert!(scratch.elements.values().any(|e| matches!(e, openarchistudio_core::model::Element::Component(_))));
         let said = missing_materials(&m, &family).unwrap();
@@ -2439,13 +2443,13 @@ mod tests {
     #[test]
     fn the_editor_keeps_a_familys_options_when_it_saves() {
         let mut s = Session::new();
-        let options = json!({"work_plane_based": true, "always_vertical": false, "default_elevation": 900.0, "cut_with_voids_when_loaded": true, "shared": true,
+        let options = json!({"work_plane_based": true, "always_vertical": false, "default_elevation": 900.0, "shared": true,
             "room_calculation_point": ["Width / 2", 100.0, 0.0], "cut_in_views": true, "omniclass": {"number": "23.40.20", "title": "Tables"}});
-        s.execute("family", &json!({"name": "Table", "options": options})).unwrap();
-        let was = s.model.families["Table"].clone();
-        let p = FamilyEditor::of("Table", &was).command(&s.model).unwrap();
-        s.execute("family", &p).unwrap();
-        assert_eq!(s.model.families["Table"].options_json(), options);
+        s.execute("object", &json!({"name": "Table", "options": options})).unwrap();
+        let was = s.model.objects["Table"].clone();
+        let p = ObjectEditor::of("Table", &was).command(&s.model).unwrap();
+        s.execute("object", &p).unwrap();
+        assert_eq!(s.model.objects["Table"].options_json(), options);
     }
 
     #[test]
@@ -2454,7 +2458,7 @@ mod tests {
         let shelf = "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8";
         let line = "2c3d4e5f-6071-4b82-9ca3-b4c5d6e7f809";
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Shelf", "types": {"A": {}},
                 "ref_planes": [{"guid": shelf, "name": "Top", "start": [0, 0, 500], "end": [1000, 0, 500], "up": [0, 1, 0]}],
                 "ref_lines": [{"guid": line, "start": [0, 0, 500], "end": [100, 0, 500], "host": {"plane": shelf}}],
@@ -2463,15 +2467,15 @@ mod tests {
                           {"plane": "xz", "profile": [[0, 0], [100, 0], [100, 50]], "to": 20}]}),
         )
         .unwrap();
-        let was = s.model.families["Shelf"].clone();
-        let mut ed = FamilyEditor::of("Shelf", &was);
+        let was = s.model.objects["Shelf"].clone();
+        let mut ed = ObjectEditor::of("Shelf", &was);
         assert_eq!(ed.forms[0].host, was.forms[0].host);
         let p = ed.command(&s.model).unwrap();
-        s.execute("family", &p).unwrap();
-        assert_eq!(s.model.families["Shelf"], was, "its planes, lines and hosts as they were");
+        s.execute("object", &p).unwrap();
+        assert_eq!(s.model.objects["Shelf"], was, "its planes, lines and hosts as they were");
         // The Plane list picks a datum.
         ed.forms[0].host = PlaneRef::Plane(REF_LEVEL);
-        assert_eq!(ed.family().unwrap().forms[0].host, PlaneRef::Plane(REF_LEVEL));
+        assert_eq!(ed.object_definition().unwrap().forms[0].host, PlaneRef::Plane(REF_LEVEL));
     }
 
     #[test]
@@ -2526,10 +2530,10 @@ mod tests {
                 value: "C{Circuit}".into(),
                 align: LabelAlign::Center,
                 text_type: None,
-                valign: openarchistudio_core::family::VAlign::Middle,
+                valign: openarchistudio_core::object::VAlign::Middle,
                 wrap: None,
                 angle: None,
-                parts: vec![openarchistudio_core::family::LabelPart {
+                parts: vec![openarchistudio_core::object::LabelPart {
                     parameter: "Circuit".into(),
                     prefix: "C".into(),
                     ..Default::default()
@@ -2553,7 +2557,7 @@ mod tests {
         // A fill of two rings with a pattern and a colour, an annotation's masking one, and a line in a colour: as they were.
         let n = Expr::Number;
         let region = Symbol {
-            fill: Some(openarchistudio_core::family::Fill {
+            fill: Some(openarchistudio_core::object::Fill {
                 rings: vec![
                     vec![[n(0.0), n(0.0)], [Expr::Formula("Width".into()), n(0.0)], [n(0.0), n(400.0)]],
                     vec![[n(10.0), n(10.0)], [n(50.0), n(10.0)], [n(10.0), n(50.0)]],
@@ -2566,7 +2570,7 @@ mod tests {
         };
         assert_eq!(SymbolText::of(&region).symbol().unwrap(), region);
         let ring = vec![[n(0.0), n(0.0)], [n(5.0), n(0.0)], [n(0.0), n(5.0)]];
-        let fill = openarchistudio_core::family::Fill { rings: vec![ring], type_name: Some("Masking".into()), pattern: None };
+        let fill = openarchistudio_core::object::Fill { rings: vec![ring], type_name: Some("Masking".into()), pattern: None };
         let masking = Symbol { fill: Some(fill), ..Symbol::default() };
         assert_eq!(SymbolText::of(&masking).symbol().unwrap(), masking);
         let red = Symbol { color: Some([200, 0, 0]), ..line.clone() };
@@ -2590,7 +2594,7 @@ mod tests {
             name: "Fire Rating".into(),
             kind: Holds::Text,
             value: json!("EI 60"),
-            group: Some(openarchistudio_core::family::Under::Group(openarchistudio_core::family::Group::IdentityData)),
+            group: Some(openarchistudio_core::object::Under::Group(openarchistudio_core::object::Group::IdentityData)),
             shared: openarchistudio_core::model::Guid::parse("6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"),
             ..Parameter::default()
         };

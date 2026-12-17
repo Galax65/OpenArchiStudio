@@ -11,7 +11,7 @@ use openarchistudio_core::model::Model;
 use openarchistudio_core::render::{self, NoteFrame, View};
 use openarchistudio_core::text::Layout;
 
-use super::{FamilyEditor, Part};
+use super::{ObjectEditor, Part};
 use crate::notes::NoteEdit;
 use crate::style::canvas_pal;
 use openarchistudio_i18n::msg;
@@ -28,7 +28,7 @@ pub(crate) struct Writing {
     new: bool,
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether its symbol `i` is written on the canvas: a text in one of its text types, which is no label.
     pub(crate) fn writable(&self, i: usize) -> bool {
         self.typed_text(i) && self.symbols.get(i).is_some_and(|y| y.part == Part::Text && y.parts.is_empty() && !y.value.contains('{'))
@@ -74,8 +74,8 @@ impl FamilyEditor {
     /// model; none while what is typed isn't a text the family can draw.
     fn writing_layout(&self, m: &Model) -> Option<(Layout, NoteFrame)> {
         let i = self.writing.as_ref()?.symbol;
-        let f = self.family().ok()?;
-        let marks = openarchistudio_core::family::annotation::marks_indexed(&f, &self.values()).ok()?;
+        let f = self.object_definition().ok()?;
+        let marks = openarchistudio_core::object::annotation::marks_indexed(&f, &self.values()).ok()?;
         let (_, mark) = marks.into_iter().find(|(j, _)| *j == i)?;
         render::annotation_label_layout(m, &f, &mark)
     }

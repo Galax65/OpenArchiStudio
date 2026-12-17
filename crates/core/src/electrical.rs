@@ -15,8 +15,8 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::family::{Category, ConnectorKind, ConnectorValues};
 use crate::model::{Component, Element, Guid, Id, MAX_TEXT, Model};
+use crate::object::{Category, ConnectorKind, ConnectorValues};
 use crate::units::Units;
 
 /// The voltages, distribution systems and wire types a project holds, each.
@@ -781,7 +781,7 @@ impl Panel {
 
 /// Whether `c` is electrical equipment: a component of a family of the equipment category.
 fn equipment(m: &Model, c: &Component) -> bool {
-    m.families.get(&c.family).is_some_and(|f| f.category == Category::Equipment)
+    m.objects.get(&c.family).is_some_and(|f| f.category == Category::Equipment)
 }
 
 /// The id and component of `id` when it is electrical equipment.
@@ -995,7 +995,7 @@ pub fn device_power(m: &Model, id: Id) -> Result<ConnectorValues, String> {
         return Err(format!("element {id} is not a device: a circuit takes components of a family with a power connector"));
     };
     let none = || format!("device {id} ({}) has no power connector: give its family one with `family` `connectors`", shown(&c.family));
-    let family = m.families.get(&c.family).ok_or_else(none)?;
+    let family = m.objects.get(&c.family).ok_or_else(none)?;
     let values = family.connector_values(&c.type_name, &c.params).map_err(|e| format!("device {id}: {e}"))?;
     values.into_iter().find(|v| v.kind == ConnectorKind::Power).ok_or_else(none)
 }

@@ -29,7 +29,8 @@ pub(super) fn index(path: &Path, label: &str, catalog: &mut Catalog, budget: &mu
         Ok(bytes)
     };
     let manifest: Value = serde_json::from_slice(&read("manifest.json")?).map_err(|e| e.to_string())?;
-    if manifest["oaslib"].as_u64() != Some(oas::VERSION) {
+    let version = manifest["oaslib"].as_u64().filter(|v| (1..=oas::VERSION).contains(v));
+    if version.is_none() {
         return Err("unsupported OAS library version".into());
     }
     let list =
@@ -60,7 +61,14 @@ pub(super) fn index(path: &Path, label: &str, catalog: &mut Catalog, budget: &mu
         if catalog.native.contains_key(&key) {
             return Err(format!("duplicate package path {key}"));
         }
-        let part = Part { version: 1, signature: "OAS".into(), placeable: true, guid: id.into(), revision, ..Default::default() };
+        let part = Part {
+            version: source["oas"].as_u64().unwrap_or_default() as u16,
+            signature: "OAS".into(),
+            placeable: true,
+            guid: id.into(),
+            revision,
+            ..Default::default()
+        };
         let entry = Entry {
             path: key,
             source: PathBuf::new(),

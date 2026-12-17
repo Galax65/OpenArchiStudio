@@ -1,11 +1,11 @@
-//! An adaptive family modelled in the Family Editor's view as in Revit's: points clicked on the work plane, a closed profile
+//! An adaptive family modelled in the Object Editor's view as in Revit's: points clicked on the work plane, a closed profile
 //! drawn through them, a solid form made of it, the points made adaptive in order, a point dragged by its gizmo, and the
 //! family applied to the project.
 
 use super::*;
 use crate::adaptive_view::Draw;
 use openarchistudio_core::adaptive::{Definition, Evaluated, Host, Operation};
-use openarchistudio_core::family::Category;
+use openarchistudio_core::object::Category;
 
 /// The app with a new family open on its Adaptive tab, made adaptive, on a screen wide enough for the view.
 fn modelling() -> Harness<'static, BimApp> {
@@ -121,7 +121,7 @@ fn points_clicked_on_the_work_plane_and_a_closed_profile_through_them_make_a_sol
     // Loaded into the project, the project has it, adaptive, with its form.
     press(&mut h, "Load into Project");
     let m = &h.state().session.model;
-    let f = m.families.values().find(|f| f.adaptive.is_some()).expect("the project has the family");
+    let f = m.objects.values().find(|f| f.adaptive.is_some()).expect("the project has the family");
     assert_eq!(f.adaptive.as_ref().map(|d| d.next_number()), Some(5));
 }
 
@@ -180,7 +180,7 @@ fn placing_the_panel() -> Harness<'static, BimApp> {
     let mut h = app("");
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
+        .execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     h.state_mut().component = Some(("Adaptive panel".into(), "A".into()));
     h.state_mut().set_tool(Tool::Component);
@@ -307,7 +307,7 @@ fn an_adaptive_family_is_a_document_with_its_own_ribbon_properties_and_browser_a
     // Load into Project and Close: the project has the family, and its document is gone.
     press(&mut h, "Load into Project and Close");
     assert!(h.state().active_family().is_none());
-    assert!(h.state().session.model.families.values().any(|f| f.adaptive.is_some()));
+    assert!(h.state().session.model.objects.values().any(|f| f.adaptive.is_some()));
     assert!(h.query_by_label("Collaborate").is_some(), "the project menu is back");
 }
 
@@ -317,10 +317,10 @@ fn edit_family_on_a_deformed_instance_shows_the_family_straight_until_it_is_repl
     h.set_size(vec2(1800., 1000.));
     h.state_mut()
         .session
-        .execute("family", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
+        .execute("object", &json!({"name":"Adaptive panel","types":{"A":{}},"adaptive":openarchistudio_core::adaptive::four_point_panel()}))
         .unwrap();
     // Point 3 raised 260 mm in this instance: the instance leans.
-    let raised = json!({"family":"Adaptive panel","at":[0,0],"adaptive":{"frames":{"3":{"origin":[1200,900,500]}}}});
+    let raised = json!({"object":"Adaptive panel","at":[0,0],"adaptive":{"frames":{"3":{"origin":[1200,900,500]}}}});
     let id = serde_json::from_value(h.state_mut().session.execute("component", &raised).unwrap()["id"].clone()).unwrap();
     h.state_mut().selection = vec![id];
     h.state_mut().edit_family("Adaptive panel");
@@ -360,8 +360,8 @@ fn a_point_drawn_on_the_placement_plane_chosen_lies_on_it_as_in_revit() {
     assert!(at[1].abs() < 1e-6 && (at[0] - 800.).abs() < 20. && (at[2] - 600.).abs() < 20., "on the plane y = 0: {at:?}");
     assert_eq!(
         d.work_plane(&id),
-        Some(openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::family::PlaneRef::Plane(
-            openarchistudio_core::family::CENTER_FRONT_BACK
+        Some(openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::object::PlaneRef::Plane(
+            openarchistudio_core::object::CENTER_FRONT_BACK
         )))
     );
     // Properties says so, as Revit's Work Plane.
@@ -389,7 +389,7 @@ fn placement_plane_lists_the_familys_own_named_planes_and_a_point_drawn_on_one_l
     let id = d.nodes.last().map(|n| n.id.clone()).expect("a point made");
     let at = d.evaluate(&Default::default(), &d.preview).origin(&id).expect("it evaluates");
     assert!((at[1] + 400.).abs() < 1e-6 && (at[0] - 800.).abs() < 20. && (at[2] - 600.).abs() < 20., "on the plane y = -400: {at:?}");
-    let face = openarchistudio_core::family::PlaneRef::Plane(
+    let face = openarchistudio_core::object::PlaneRef::Plane(
         openarchistudio_core::ids::Guid::parse("1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8").unwrap(),
     );
     assert_eq!(d.work_plane(&id), Some(openarchistudio_core::adaptive::WorkPlane::Plane(face)));
@@ -409,8 +409,8 @@ fn pick_in_placement_plane_takes_the_plane_clicked_in_the_view_as_in_revit() {
     assert!(!ed.modeller.picking_plane, "picked");
     assert_eq!(
         ed.modeller.work_plane,
-        openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::family::PlaneRef::Plane(
-            openarchistudio_core::family::CENTER_FRONT_BACK
+        openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::object::PlaneRef::Plane(
+            openarchistudio_core::object::CENTER_FRONT_BACK
         ))
     );
     assert!(definition(&h).nodes.is_empty(), "a pick places nothing");
@@ -438,7 +438,7 @@ fn a_point_clicked_near_another_snaps_onto_it_as_in_revit() {
     assert_eq!(r.origin(&child), r.origin(&parent), "snapped onto its parent");
     assert!(
         matches!(&d.nodes.last().unwrap().operation, Operation::Point { host: Host::Plane { point, .. }, transform } if *point == parent
-            && transform.offset.iter().all(|o| *o == openarchistudio_core::family::Expr::Number(0.))),
+            && transform.offset.iter().all(|o| *o == openarchistudio_core::object::Expr::Number(0.))),
         "hosted on its plane at no offset: {:?}",
         d.nodes.last()
     );
@@ -546,8 +546,8 @@ fn move_copy_and_rotate_take_the_selection_from_two_clicks_as_in_revit() {
 /// The value of `name` in the type the family document previews.
 fn parameter(h: &Harness<BimApp>, name: &str) -> Option<f64> {
     match h.state().active_family()?.values().get(name)? {
-        openarchistudio_core::family::Val::Number(x) => Some(*x),
-        openarchistudio_core::family::Val::Text(_) => None,
+        openarchistudio_core::object::Val::Number(x) => Some(*x),
+        openarchistudio_core::object::Val::Text(_) => None,
     }
 }
 
@@ -595,7 +595,7 @@ fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_a_family_parame
         Operation::Point { transform, .. } => transform.offset[2].clone(),
         _ => panic!("a point"),
     };
-    assert_eq!(tied(&h), openarchistudio_core::family::Expr::Formula("Panel Offset".into()));
+    assert_eq!(tied(&h), openarchistudio_core::object::Expr::Formula("Panel Offset".into()));
     // The type's value changed in Family Types moves the point.
     tool(&mut h, "Object Variants");
     type_into(&mut h, "Parameter Value Panel Offset", "800");
@@ -609,7 +609,7 @@ fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_a_family_parame
     equals(&mut h, "OffsetZ (mm)");
     press(&mut h, "<None>");
     press(&mut h, "OK");
-    assert_eq!(tied(&h), openarchistudio_core::family::Expr::Number(800.));
+    assert_eq!(tied(&h), openarchistudio_core::object::Expr::Number(800.));
 }
 
 #[test]
@@ -637,15 +637,15 @@ fn pick_takes_a_points_plane_even_with_a_reference_plane_in_front_of_it_as_in_re
     let ed = h.state().active_family().unwrap();
     assert_eq!(
         ed.modeller.work_plane,
-        openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::family::PlaneRef::Plane(
-            openarchistudio_core::family::CENTER_FRONT_BACK
+        openarchistudio_core::adaptive::WorkPlane::Plane(openarchistudio_core::object::PlaneRef::Plane(
+            openarchistudio_core::object::CENTER_FRONT_BACK
         ))
     );
 }
 
 #[test]
-fn family_ortho_shift_constrains_move_on_horizontal_and_vertical_3d_work_planes() {
-    use openarchistudio_core::family::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
+fn object_ortho_shift_constrains_move_on_horizontal_and_vertical_3d_work_planes() {
+    use openarchistudio_core::object::{CENTER_FRONT_BACK, PlaneRef, REF_LEVEL};
     for (plane, target) in [(REF_LEVEL, [650.0, 200.0, 0.0]), (CENTER_FRONT_BACK, [650.0, 0.0, 200.0])] {
         let mut h = modelling();
         tool(&mut h, "Line");
@@ -676,7 +676,7 @@ fn family_ortho_shift_constrains_move_on_horizontal_and_vertical_3d_work_planes(
 }
 
 #[test]
-fn family_ortho_shift_draws_past_an_existing_off_axis_point_without_moving_it() {
+fn object_ortho_shift_draws_past_an_existing_off_axis_point_without_moving_it() {
     let mut h = modelling();
     tool(&mut h, "Point");
     click_model(&mut h, [0.0, 0.0, 0.0], Modifiers::NONE);
@@ -705,7 +705,7 @@ fn family_ortho_shift_draws_past_an_existing_off_axis_point_without_moving_it() 
 }
 
 #[test]
-fn family_ortho_shift_line_from_a_raised_point_snaps_to_an_axis_point_on_the_plane() {
+fn object_ortho_shift_line_from_a_raised_point_snaps_to_an_axis_point_on_the_plane() {
     let mut h = modelling();
     let d = h.state_mut().active_family_mut().unwrap().adaptive.as_mut().unwrap();
     let raised = d.add_point([0.0, 0.0, 500.0]);
@@ -727,7 +727,7 @@ fn family_ortho_shift_line_from_a_raised_point_snaps_to_an_axis_point_on_the_pla
 }
 
 #[test]
-fn family_ortho_point_drag_uses_rotated_plane_axes_and_reads_shift_each_frame() {
+fn object_ortho_point_drag_uses_rotated_plane_axes_and_reads_shift_each_frame() {
     use openarchistudio_core::adaptive::{Frame, Plane, Transform, WorkPlane};
     let mut h = modelling();
     let d = h.state_mut().active_family_mut().unwrap().adaptive.as_mut().unwrap();
@@ -782,7 +782,7 @@ fn family_ortho_point_drag_uses_rotated_plane_axes_and_reads_shift_each_frame() 
 }
 
 #[test]
-fn family_ortho_shift_drag_moves_a_point_without_orbiting() {
+fn object_ortho_shift_drag_moves_a_point_without_orbiting() {
     let mut h = modelling();
     tool(&mut h, "Point");
     click_model(&mut h, [0.0, 0.0, 0.0], Modifiers::NONE);
@@ -816,7 +816,7 @@ fn family_ortho_shift_drag_moves_a_point_without_orbiting() {
 }
 
 #[test]
-fn family_ortho_shift_drag_on_empty_space_keeps_existing_navigation() {
+fn object_ortho_shift_drag_on_empty_space_keeps_existing_navigation() {
     let mut h = modelling();
     tool(&mut h, "Modify");
     let m = &h.state().active_family().unwrap().modeller;
@@ -1031,7 +1031,7 @@ fn profile_lit(h: &Harness<BimApp>) -> bool {
 
 #[test]
 fn tab_steps_through_the_point_the_line_and_the_form_under_the_pointer_and_a_click_takes_the_one_lit() {
-    let (mut h, points, form) = super::family_temporary_hide::adaptive();
+    let (mut h, points, form) = super::object_temporary_hide::adaptive();
     let profile = profile(&h);
     click_model(&mut h, OVERLAP, Modifiers::NONE);
     assert_eq!(selected(&h), &points[1..2]);
@@ -1050,7 +1050,7 @@ fn tab_steps_through_the_point_the_line_and_the_form_under_the_pointer_and_a_cli
 
 #[test]
 fn tab_over_the_adaptive_view_leaves_no_widget_focused() {
-    let (mut h, ..) = super::family_temporary_hide::adaptive();
+    let (mut h, ..) = super::object_temporary_hide::adaptive();
     tab_at(&mut h, OVERLAP);
     assert!(h.ctx.memory(|m| m.focused()).is_none(), "Tab over the modelling view");
     shift_key(&mut h, Key::Tab);
@@ -1059,7 +1059,7 @@ fn tab_over_the_adaptive_view_leaves_no_widget_focused() {
 
 #[test]
 fn tab_over_a_point_on_a_line_lets_point_element_host_the_new_point_on_the_line() {
-    let (mut h, ..) = super::family_temporary_hide::adaptive();
+    let (mut h, ..) = super::object_temporary_hide::adaptive();
     let curve_id = profile(&h);
     tool(&mut h, "Point");
     let at = [1970., 0., 0.];
@@ -1078,7 +1078,7 @@ fn tab_over_a_point_on_a_line_lets_point_element_host_the_new_point_on_the_line(
 
 #[test]
 fn what_is_hidden_for_now_is_no_candidate_for_tab() {
-    let (mut h, points, form) = super::family_temporary_hide::adaptive();
+    let (mut h, points, form) = super::object_temporary_hide::adaptive();
     let curve = profile(&h);
     h.state_mut().active_family_mut().unwrap().modeller.selection = vec![form];
     h.run();
@@ -1095,7 +1095,7 @@ fn what_is_hidden_for_now_is_no_candidate_for_tab() {
 
 #[test]
 fn tab_in_a_dialog_over_the_modelling_view_moves_focus_to_the_next_field() {
-    let (mut h, ..) = super::family_temporary_hide::adaptive();
+    let (mut h, ..) = super::object_temporary_hide::adaptive();
     press(&mut h, "Object Category and Parameters");
     let view = h.state().active_family().unwrap().modeller.rect;
     let field = h.get_all_by_label("OmniClass Number").find(|n| view.contains(n.rect().center())).unwrap();
@@ -1120,7 +1120,7 @@ fn adaptive_tab_screenshots() {
             ("dark", egui::ThemePreference::Dark, false),
             ("mixed", egui::ThemePreference::Dark, true),
         ] {
-            let (mut h, ..) = super::family_temporary_hide::adaptive();
+            let (mut h, ..) = super::object_temporary_hide::adaptive();
             if !profile {
                 h.state_mut().compact = profile;
                 h.state_mut().docking = Default::default();

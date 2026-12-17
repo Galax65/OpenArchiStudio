@@ -11,19 +11,19 @@ use super::sketch::{Part, flat, reader};
 use super::*;
 use egui::Pos2;
 use openarchistudio_core::curves::Curve;
-use openarchistudio_core::family::constraints::Unsat;
-use openarchistudio_core::family::views::{Staged, Which};
-use openarchistudio_core::family::{DimKind, DimRef, FamilyDimension, Val};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Lock;
+use openarchistudio_core::object::constraints::Unsat;
+use openarchistudio_core::object::views::{Staged, Which};
+use openarchistudio_core::object::{DimKind, DimRef, ObjectDimension, Val};
 use std::collections::BTreeSet;
 
-/// The sketch's dimensions as a view shows them: the family as Finish would make it now (`FamilyEditor::sketch_family`), as
+/// The sketch's dimensions as a view shows them: the family as Finish would make it now (`ObjectEditor::sketch_family`), as
 /// the type previewed flexes it and its values, and the marks of the dimensions the sketch shows (and of the one being
 /// placed, past the family's last).
 pub(super) struct SketchDims {
-    pub(super) flexed: Family,
+    pub(super) flexed: ObjectDefinition,
     pub(super) values: BTreeMap<String, Val>,
     pub(super) marks: Vec<DimMark>,
 }
@@ -50,12 +50,12 @@ pub(super) fn same(a: &Curve, b: &Curve) -> bool {
         && (a.length() - b.length()).abs() <= 1e-6
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The dimensions as Finish would write them now: the draft's, less those taken off while sketching and as they were
     /// changed then, with the locks and the dimensions made while sketching; a line of the form gone from the sketch (deleted,
     /// or taken back by Ctrl+Z) taken from those that measure to it, as `Family::forget_lines_gone` takes a line gone at
     /// Finish (one left with too few references goes).
-    pub(crate) fn sketch_dimensions(&self) -> Vec<FamilyDimension> {
+    pub(crate) fn sketch_dimensions(&self) -> Vec<ObjectDimension> {
         let Some(s) = self.sketch.as_ref() else { return self.dimensions.clone() };
         let out = self.sketch_dimensions_whole();
         let now: BTreeSet<Guid> = s.sketch.lines.iter().chain(s.parts.iter().flatten()).map(|l| l.guid).collect();
@@ -67,17 +67,17 @@ impl FamilyEditor {
                 _ => None,
             })
             .collect();
-        let mut f = Family { dimensions: out, ..Family::default() };
+        let mut f = ObjectDefinition { dimensions: out, ..ObjectDefinition::default() };
         for g in gone {
             f.forget_reference(g);
         }
         f.dimensions
     }
 
-    /// [`FamilyEditor::sketch_dimensions`] before the lines gone are taken from them: each with every reference it holds.
-    fn sketch_dimensions_whole(&self) -> Vec<FamilyDimension> {
+    /// [`ObjectEditor::sketch_dimensions`] before the lines gone are taken from them: each with every reference it holds.
+    fn sketch_dimensions_whole(&self) -> Vec<ObjectDimension> {
         let Some(s) = self.sketch.as_ref() else { return self.dimensions.clone() };
-        let mut out: Vec<FamilyDimension> = self
+        let mut out: Vec<ObjectDimension> = self
             .dimensions
             .iter()
             .filter(|d| !s.unlocked.contains(&d.guid))
@@ -99,22 +99,22 @@ impl FamilyEditor {
         }
     }
 
-    /// The dimensions in effect: the sketch's while a form is sketched ([`FamilyEditor::sketch_dimensions`]), else the draft's.
-    pub(crate) fn dimensions_now(&self) -> Vec<FamilyDimension> {
+    /// The dimensions in effect: the sketch's while a form is sketched ([`ObjectEditor::sketch_dimensions`]), else the draft's.
+    pub(crate) fn dimensions_now(&self) -> Vec<ObjectDimension> {
         self.sketch_dimensions()
     }
 
     /// The family as Finish would make it now, unchecked: the draft with the form being sketched made of its lines as they
     /// are, the dimensions in effect and the parameters made while sketching.
-    pub(crate) fn sketch_family(&self) -> Result<Family, String> {
+    pub(crate) fn sketch_family(&self) -> Result<ObjectDefinition, String> {
         let (index, form, _) = self.sketched_form()?;
-        self.family_with_form(index, form)
+        self.object_with_form(index, form)
     }
 
     /// The draft with `form` at `index` (a new one last), the dimensions in effect and the parameters made while sketching.
-    pub(crate) fn family_with_form(&self, index: Option<usize>, form: Form) -> Result<Family, String> {
+    pub(crate) fn object_with_form(&self, index: Option<usize>, form: Form) -> Result<ObjectDefinition, String> {
         let s = self.sketch.as_ref().ok_or_else(|| t("Nothing is being sketched.").to_string())?;
-        let mut f = self.family()?;
+        let mut f = self.object_definition()?;
         for p in &s.params {
             f.parameters.push(p.parameter()?);
         }
@@ -127,7 +127,7 @@ impl FamilyEditor {
     }
 
     /// The values of the type previewed for `f` (the sketch's family, with the parameters made while sketching).
-    pub(crate) fn sketch_values(&self, f: &Family) -> BTreeMap<String, Val> {
+    pub(crate) fn sketch_values(&self, f: &ObjectDefinition) -> BTreeMap<String, Val> {
         self.types.get(self.picked).and_then(|(name, _)| f.values(name, &self.preview_params).ok()).unwrap_or_default()
     }
 
@@ -147,13 +147,13 @@ impl FamilyEditor {
     /// The sketch's dimensions with `change` made to them, if the constraints still solve for the type previewed: the sketch's
     /// lines moved to where they put them (a label of another length, EQ, a lock), what changed held with the sketch. Else
     /// why not, nothing changed.
-    pub(super) fn sketch_try(&mut self, change: impl FnOnce(&mut Vec<FamilyDimension>)) -> Result<(), Unsat> {
+    pub(super) fn sketch_try(&mut self, change: impl FnOnce(&mut Vec<ObjectDimension>)) -> Result<(), Unsat> {
         let mut f = self.sketch_family().map_err(Unsat::from)?;
         let before = f.dimensions.clone();
         change(&mut f.dimensions);
         // One that has lost a line gone from the sketch keeps the references it holds until Finish: it isn't changed then.
         let whole = self.sketch_dimensions_whole();
-        let lost = |d: &FamilyDimension| whole.iter().any(|w| w.guid == d.guid && w.refs != d.refs);
+        let lost = |d: &ObjectDimension| whole.iter().any(|w| w.guid == d.guid && w.refs != d.refs);
         if f.dimensions.iter().any(|d| !before.contains(d) && lost(d)) {
             return Err(Unsat::from(
                 t("This dimension measures to a line that is gone: draw the line again (Ctrl+Z) or delete the dimension.").to_string(),
@@ -168,7 +168,7 @@ impl FamilyEditor {
 
     /// The dimensions of `after` that aren't as they are in `before` held with the sketch: one made while sketching (or an
     /// Align lock) changed where it is, one of the draft's among those changed, any other a new one.
-    fn keep_sketch_dimensions(&mut self, before: &[FamilyDimension], after: &[FamilyDimension]) {
+    fn keep_sketch_dimensions(&mut self, before: &[ObjectDimension], after: &[ObjectDimension]) {
         let draft: Vec<Guid> = self.dimensions.iter().map(|d| d.guid).collect();
         let Some(s) = self.sketch.as_mut() else { return };
         for d in after.iter().filter(|d| !before.contains(d)) {
@@ -187,7 +187,7 @@ impl FamilyEditor {
 
     /// The sketch's lines put where `flexed` (the sketch's family solved for `values`) has them: what a label, a lock or EQ
     /// moved, a step the sketch's Ctrl+Z takes back.
-    fn drive_sketch(&mut self, flexed: &Family, values: &BTreeMap<String, Val>) {
+    fn drive_sketch(&mut self, flexed: &ObjectDefinition, values: &BTreeMap<String, Val>) {
         let Some(s) = self.sketch.as_ref() else { return };
         let Some(form) = flexed.forms.iter().find(|f| f.guid == s.guid) else { return };
         let mut num = reader(values);
@@ -312,7 +312,7 @@ impl FamilyEditor {
     #[allow(clippy::too_many_arguments)]
     fn sketch_pick(
         &self,
-        f: &Family,
+        f: &ObjectDefinition,
         values: &BTreeMap<String, Val>,
         st: &Staged,
         which: Which,
@@ -457,7 +457,7 @@ impl FamilyEditor {
 
 /// The Options Bar while a dimension is selected in a sketch: its Label (as a finished one's, `dimension_options`), and for one
 /// of one segment with no label its Value, typed and taken on Enter: the sketch's lines move to it. What went wrong.
-pub(crate) fn dimension_bar(ui: &mut Ui, ed: &mut FamilyEditor, g: Guid, units: openarchistudio_core::units::Units) -> Option<String> {
+pub(crate) fn dimension_bar(ui: &mut Ui, ed: &mut ObjectEditor, g: Guid, units: openarchistudio_core::units::Units) -> Option<String> {
     ui.label(t("Dimensions"));
     ui.separator();
     let mut problem = ed.dimension_options(ui, g);

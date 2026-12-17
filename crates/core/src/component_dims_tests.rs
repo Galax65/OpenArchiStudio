@@ -29,15 +29,15 @@ fn id(v: &Value) -> Id {
 fn two_boxes(s: &mut Session) -> (Id, Id) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Box", "types": {"A": {}},
                "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 100}],
                "ref_planes": [
                    {"guid": RIGHT, "name": "Right", "start": [300, -500, 0], "end": [300, 500, 0], "up": [0, 0, 1], "reference": "strong"},
                    {"guid": LOOSE, "start": [-200, -500, 0], "end": [-200, 500, 0], "up": [0, 0, 1], "reference": "not_a_reference"}]}),
     );
-    let a = id(&run(s, "component", json!({"family": "Box", "type": "A", "at": [1000, 1000]})));
-    let b = id(&run(s, "component", json!({"family": "Box", "type": "A", "at": [3000, 1500]})));
+    let a = id(&run(s, "component", json!({"object": "Box", "variant": "A", "at": [1000, 1000]})));
+    let b = id(&run(s, "component", json!({"object": "Box", "variant": "A", "at": [3000, 1500]})));
     (a, b)
 }
 
@@ -130,14 +130,14 @@ fn where_a_weak_plane_lies_over_a_strong_one_a_point_takes_the_strong_one() {
     // The weak one comes first in the family.
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Box", "types": {"A": {}},
                "forms": [{"profile": [[-100, -100], [100, -100], [100, 100], [-100, 100]], "to": 100}],
                "ref_planes": [
                    {"guid": WEAK, "start": [300, -500, 0], "end": [300, 500, 0], "up": [0, 0, 1], "reference": "weak"},
                    {"guid": RIGHT, "name": "Right", "start": [300, -500, 0], "end": [300, 500, 0], "up": [0, 0, 1], "reference": "strong"}]}),
     );
-    let a = id(&run(&mut s, "component", json!({"family": "Box", "type": "A", "at": [1000, 1000]})));
+    let a = id(&run(&mut s, "component", json!({"object": "Box", "variant": "A", "at": [1000, 1000]})));
     let w = run(&mut s, "wall", json!({"points": [[0, -1000], [0, 4000]]}))["ids"][0].as_u64().unwrap_or_default();
     let d = id(&run(&mut s, "dimension", json!({"refs": [[0, 0], [1300, 1200]], "at": [600, -500]})));
     let plane = |g: &str| crate::model::Face::Plane(serde_json::from_value(json!(g)).unwrap_or_default());
@@ -164,7 +164,7 @@ fn cabinet(parametric: bool) -> Value {
         f["parameters"] = json!([{"name": "Width", "kind": "length", "instance": true, "value": 600}]);
         f["dimensions"] = json!([
             {"view": "plan", "refs": [{"plane": SIDE_L}, {"plane": SIDE_R}], "at": [0, -800, 0], "label": "Width"},
-            {"view": "plan", "refs": [{"plane": SIDE_L}, {"plane": crate::family::CENTER_LEFT_RIGHT}, {"plane": SIDE_R}],
+            {"view": "plan", "refs": [{"plane": SIDE_L}, {"plane": crate::object::CENTER_LEFT_RIGHT}, {"plane": SIDE_R}],
              "at": [0, -900, 0], "equal": true}
         ]);
     }
@@ -175,9 +175,9 @@ fn cabinet(parametric: bool) -> Value {
 /// (1300), and its Right to the second one's Left (1400).
 fn two_cabinets(parametric: bool) -> (Session, Id, Id, Id, Id) {
     let mut s = Session::new();
-    run(&mut s, "family", cabinet(parametric));
-    let a = id(&run(&mut s, "component", json!({"family": "Cabinet", "type": "A", "at": [1000, 1000]})));
-    let b = id(&run(&mut s, "component", json!({"family": "Cabinet", "type": "A", "at": [3000, 1000]})));
+    run(&mut s, "object", cabinet(parametric));
+    let a = id(&run(&mut s, "component", json!({"object": "Cabinet", "variant": "A", "at": [1000, 1000]})));
+    let b = id(&run(&mut s, "component", json!({"object": "Cabinet", "variant": "A", "at": [3000, 1000]})));
     let w = run(&mut s, "wall", json!({"points": [[0, -1000], [0, 4000]]}))["ids"][0].as_u64().unwrap_or_default();
     let to_wall = id(&run(&mut s, "dimension", json!({"refs": [{"id": w}, {"id": a, "face": {"plane": SIDE_R}}], "at": [600, -500]})));
     let between = id(&run(
@@ -190,7 +190,7 @@ fn two_cabinets(parametric: bool) -> (Session, Id, Id, Id, Id) {
 
 /// The family as a file holds it, to load again.
 fn cabinet_file(s: &Session) -> Value {
-    let mut v = serde_json::to_value(&s.model.families["Cabinet"]).unwrap_or_default();
+    let mut v = serde_json::to_value(&s.model.objects["Cabinet"]).unwrap_or_default();
     v["name"] = json!("Cabinet");
     v
 }
@@ -224,7 +224,7 @@ fn a_family_loaded_again_keeps_the_dimensions_to_its_planes_by_their_guids_each_
     for (overwrite, height) in [("version", 250), ("version_and_values", 400)] {
         let mut file = cabinet_file(&s);
         file["forms"][0]["to"] = json!(height);
-        let r = run(&mut s, "family", json!({"definition": file, "overwrite": overwrite}));
+        let r = run(&mut s, "object", json!({"definition": file, "overwrite": overwrite}));
         assert_eq!(r["deleted_dimensions"].as_u64().unwrap_or_default(), 0, "{overwrite}");
         assert_eq!((refs_of(&s, to_wall), refs_of(&s, between)), refs, "{overwrite}");
         assert_eq!((values(&s, to_wall), values(&s, between)), (vec![1300.0], vec![1250.0]), "{overwrite}");
@@ -254,7 +254,7 @@ fn planes_loaded_again_without_guids_take_the_ones_at_their_place_so_reordered_t
         let mut s = s.clone();
         let mut file = cabinet_file(&s);
         own_planes(&mut file, f);
-        run(&mut s, "family", json!({"definition": file, "overwrite": "version"}));
+        run(&mut s, "object", json!({"definition": file, "overwrite": "version"}));
         (values(&s, to_wall), values(&s, between))
     };
     let unnamed = |own: &mut Vec<Value>| {
@@ -288,7 +288,7 @@ fn a_load_that_takes_away_a_measured_plane_or_its_reference_is_refused_whole_and
         let before = s.model.to_json().unwrap_or_default();
         let mut file = cabinet_file(&s);
         own_planes(&mut file, f);
-        let r = s.execute("family", &json!({"definition": file, "overwrite": "version"}));
+        let r = s.execute("object", &json!({"definition": file, "overwrite": "version"}));
         let unchanged = s.model.to_json().unwrap_or_default() == before;
         (r.map(|_| (values(&s, to_wall), values(&s, between))), unchanged)
     };

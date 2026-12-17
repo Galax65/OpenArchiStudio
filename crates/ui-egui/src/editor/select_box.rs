@@ -17,7 +17,7 @@
 //! make the set what they select, as a click does. Something taken away by its place in a list (a form, a symbol, a
 //! connector, a nested instance) goes from the set and the places after it move up one (`Selection::taken_out`); what is
 //! gone from the draft otherwise (undone, redone, or changed while another tab was in front) is dropped from the set
-//! (`FamilyEditor::prune_selection`, after each undo and redo, on a tab coming to the front and at the end of every frame).
+//! (`ObjectEditor::prune_selection`, after each undo and redo, on a tab coming to the front and at the end of every frame).
 //!
 //! In a plan or an elevation, a drag of the primary button that starts on no element (nor a handle, a grip or a padlock),
 //! with no tool in hand, draws a box: left to right a window, solid, taking what lies wholly inside
@@ -27,7 +27,7 @@
 //! element is boxed by what it is drawn with on screen: a form's or a nested instance's edges as the view draws them (an L's
 //! inner corner, never the hull's chord across it, `views::outline_edges`), a plane's trace, a
 //! reference line, a dimension's line, a symbol's strokes (in the plans, where symbols are drawn), a connector's place.
-//! An annotation family's symbols are paper marks (`family::annotation::marks_indexed`), its fills included, so the scene
+//! An annotation family's symbols are paper marks (`object::annotation::marks_indexed`), its fills included, so the scene
 //! boxes and hits those by the same paper geometry the plan draws.
 //! Select Elements by Face (FE-20, `selection.rs`) says what a face does: on, a click on a form's or a nested instance's
 //! face selects it and a crossing box takes one by its faces too, so one drawn wholly inside a face takes what the face
@@ -39,16 +39,16 @@
 //! element selected first if it isn't. {3D} has no box: a drag there turns the view.
 use super::*;
 use egui::{Modifiers, Painter, Pos2, Response};
-use openarchistudio_core::family::constraints::DimMark;
-use openarchistudio_core::family::views::{self as fv, Staged, Which};
-use openarchistudio_core::family::{FamilyDimension, Val};
 use openarchistudio_core::geom::{P2, SelectBox};
 use openarchistudio_core::ids::Guid;
+use openarchistudio_core::object::constraints::DimMark;
+use openarchistudio_core::object::views::{self as fv, Staged, Which};
+use openarchistudio_core::object::{ObjectDimension, Val};
 use openarchistudio_core::render::{Drawing, View};
 
 /// One thing selected in a family document that isn't adaptive: the core's, with what any front end needs of a selection
-/// (`family::select`: Filter's kinds, Select by ID).
-pub(crate) use openarchistudio_core::family::select::Picked;
+/// (`object::select`: Filter's kinds, Select by ID).
+pub(crate) use openarchistudio_core::object::select::Picked;
 
 /// What a click or a box does with what it takes, by the keys held: Ctrl adds it, Shift takes it away, else it
 /// is the selection.
@@ -200,14 +200,14 @@ impl Selection {
 }
 
 #[cfg(test)]
-impl FamilyEditor {
+impl ObjectEditor {
     /// Whether a selection box is being dragged: what a test reads mid-drag.
     pub(crate) fn boxing(&self) -> bool {
         self.selection.boxing.is_some()
     }
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// `p` alone selected, whatever was selected let go: as a click or the Project Browser selects one.
     pub(crate) fn select_only(&mut self, p: Picked) {
         self.views.chain_clear();
@@ -349,7 +349,7 @@ impl FamilyEditor {
 /// flexes it and its values, the scratch model and drawing it is drawn from, where the drawing is on screen, and the
 /// dimensions' and connectors' marks the view draws over it.
 pub(super) struct Scene<'a> {
-    pub(super) family: &'a Family,
+    pub(super) family: &'a ObjectDefinition,
     pub(super) values: &'a BTreeMap<String, Val>,
     pub(super) staged: &'a Staged,
     pub(super) drawing: &'a Drawing,
@@ -358,7 +358,7 @@ pub(super) struct Scene<'a> {
     /// The drawing's top left corner on screen.
     pub(super) min: Pos2,
     pub(super) dims: &'a [DimMark],
-    pub(super) dimensions: &'a [FamilyDimension],
+    pub(super) dimensions: &'a [ObjectDimension],
     pub(super) connectors: &'a [super::connector_marks::Mark],
     /// The document's Detail Level, which says which symbols its plans draw.
     pub(super) detail: openarchistudio_core::graphics::Detail,
@@ -429,7 +429,7 @@ impl Scene<'_> {
                 let pts: Vec<Pos2> = m.points.iter().map(|q| self.screen(*q)).collect();
                 match (m.kind, pts.split_first()) {
                     // An angle's: from where its lines cross out along each.
-                    (openarchistudio_core::family::DimKind::Angular, Some((v, rays))) => rays.iter().map(|r| [*v, *r]).collect(),
+                    (openarchistudio_core::object::DimKind::Angular, Some((v, rays))) => rays.iter().map(|r| [*v, *r]).collect(),
                     _ => pts.windows(2).map(|w| [w[0], w[1]]).collect(),
                 }
             }
@@ -440,10 +440,10 @@ impl Scene<'_> {
                 }
                 // An annotation family draws paper marks, its fills included; the plan marks serve the other families.
                 if self.family.is_paper()
-                    && let Ok(marks) = openarchistudio_core::family::annotation::marks_indexed(self.family, self.values)
+                    && let Ok(marks) = openarchistudio_core::object::annotation::marks_indexed(self.family, self.values)
                     && let Some((_, mark)) = marks.into_iter().find(|(j, _)| *j == i)
                 {
-                    use openarchistudio_core::family::annotation::PaperMark;
+                    use openarchistudio_core::object::annotation::PaperMark;
                     return match mark {
                         PaperMark::Line { pts, .. } => open(&pts),
                         PaperMark::Fill { rings, .. } => rings
@@ -474,7 +474,7 @@ impl Scene<'_> {
                         }
                     };
                 }
-                use openarchistudio_core::family::Mark;
+                use openarchistudio_core::object::Mark;
                 match self.family.symbol_mark(i, self.values, Some(self.detail)) {
                     Ok(Some(Mark::Line(pts))) => open(&pts),
                     Ok(Some(Mark::Dot { centre, radius })) => {
@@ -487,7 +487,7 @@ impl Scene<'_> {
                         open(&ring)
                     }
                     Ok(Some(Mark::Label { at, height, text, align })) => {
-                        openarchistudio_core::family::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
+                        openarchistudio_core::object::lettering(&text, at, height, align).iter().flat_map(|stroke| open(stroke)).collect()
                     }
                     // A fill's rings, each closed: picked and boxed by its outline, as its lines would be.
                     Ok(Some(Mark::Fill { rings, .. })) => rings

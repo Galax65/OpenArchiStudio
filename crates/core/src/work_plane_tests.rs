@@ -33,7 +33,7 @@ const COS30: f64 = 0.866_025_403_784_438_6;
 fn sign(s: &mut Session, always_vertical: bool) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Sign", "category": "generic", "types": {"A": {}},
                "options": {"work_plane_based": true, "always_vertical": always_vertical},
                "forms": [{"profile": [[0, 0], [1000, 0], [1000, 1000], [0, 1000]], "to": 100}]}),
@@ -98,7 +98,7 @@ fn on_a_sloped_plane_a_component_tilts_with_it_unless_always_vertical() {
         let mut s = Session::new();
         sign(&mut s, always_vertical);
         ramp(&mut s);
-        let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}})));
+        let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}})));
         let z = 2000.0 * SIN30 / COS30;
         let n = [0.0, -SIN30, COS30];
         let base = [2000.0, 2000.0, z];
@@ -133,7 +133,7 @@ fn offset_from_host_lifts_it_along_the_planes_normal() {
     let mut s = Session::new();
     sign(&mut s, false);
     ramp(&mut s);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}, "offset": 200})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}, "offset": 200})));
     let z = 2000.0 * SIN30 / COS30;
     let base = [2000.0, 2000.0 - 200.0 * SIN30, z + 200.0 * COS30];
     let n = [0.0, -SIN30, COS30];
@@ -149,7 +149,7 @@ fn moving_or_turning_the_host_plane_moves_the_instance_and_moving_the_instance_k
     let mut s = Session::new();
     sign(&mut s, false);
     let r = ramp(&mut s);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}})));
     run(&mut s, "move", json!({"ids": [r], "by": [500, 1000]}));
     let cp = component(&s, c);
     assert!(close(cp.at.0, 2500.0) && close(cp.at.1, 3000.0), "{:?}", cp.at);
@@ -181,7 +181,7 @@ fn turning_the_host_plane_about_the_vertical_turns_the_instance_with_it() {
         let mut s = Session::new();
         sign(&mut s, always_vertical);
         let r = ramp(&mut s);
-        let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}, "angle": 10})));
+        let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}, "angle": 10})));
         let axes = |s: &Session| s.model.component_placement(component(s, c)).axes;
         let before = axes(&s);
         run(&mut s, "rotate", json!({"ids": [r], "about": [0, 0], "angle": 90}));
@@ -210,7 +210,7 @@ fn schedule_level_moves_nothing_and_a_level_moved_under_it_changes_its_elevation
     let (one, two) = (levels[0], levels[1]);
     // High up the ramp, above Level 2: that's its Schedule Level.
     let y = (two.1 + 600.0) * COS30 / SIN30;
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [1000, y], "host": {"plane": "Ramp"}})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [1000, y], "host": {"plane": "Ramp"}})));
     let cp = component(&s, c);
     assert_eq!(s.model.elements.id(cp.level), Some(two.0));
     assert!(close(cp.offset, 600.0), "{}", cp.offset);
@@ -232,25 +232,25 @@ fn only_a_work_plane_based_family_is_hosted_and_it_stays_so_while_hosted() {
     let mut s = Session::new();
     sign(&mut s, true);
     let r = ramp(&mut s);
-    run(&mut s, "family", json!({"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[0, 0], [10, 0], [10, 10]], "to": 10}]}));
-    let e = err(&mut s, "component", json!({"family": "Box", "at": [0, 0], "host": {"plane": r}}));
+    run(&mut s, "object", json!({"name": "Box", "types": {"A": {}}, "forms": [{"profile": [[0, 0], [10, 0], [10, 10]], "to": 10}]}));
+    let e = err(&mut s, "component", json!({"object": "Box", "at": [0, 0], "host": {"plane": r}}));
     assert!(e.contains("work_plane_based"), "{e}");
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [0, 1000], "host": {"plane": r}})));
-    let e = err(&mut s, "family", json!({"name": "Sign", "options": {"work_plane_based": false}}));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [0, 1000], "host": {"plane": r}})));
+    let e = err(&mut s, "object", json!({"name": "Sign", "options": {"work_plane_based": false}}));
     assert!(e.contains(&c.to_string()) && e.contains("work_plane_based"), "{e}");
     // On a level, it may go.
     run(&mut s, "edit_work_plane", json!({"ids": [c], "host": {"level": "Level 1"}}));
     assert_eq!(component(&s, c).host, None);
-    run(&mut s, "family", json!({"name": "Sign", "options": {"work_plane_based": false}}));
+    run(&mut s, "object", json!({"name": "Sign", "options": {"work_plane_based": false}}));
     // A door's or a window's family is never work plane-based.
-    let e = err(&mut s, "family", json!({"name": "Single Door", "options": {"work_plane_based": true}}));
+    let e = err(&mut s, "object", json!({"name": "Single Door", "options": {"work_plane_based": true}}));
     assert!(e.contains("work plane-based") || e.contains("work_plane_based"), "{e}");
     // A plane that isn't one.
-    run(&mut s, "family", json!({"name": "Sign", "options": {"work_plane_based": true}}));
+    run(&mut s, "object", json!({"name": "Sign", "options": {"work_plane_based": true}}));
     run(&mut s, "wall", json!({"points": [[0, 0], [5000, 0]]}));
     let wall = s.model.elements.iter().find(|(_, e)| e.category() == "wall").map(|(id, _)| *id).unwrap();
-    assert!(err(&mut s, "component", json!({"family": "Sign", "at": [0, 0], "host": {"plane": wall}})).contains("reference plane"));
-    assert!(err(&mut s, "component", json!({"family": "Sign", "at": [0, 0], "host": {"face": 3}})).contains("host"));
+    assert!(err(&mut s, "component", json!({"object": "Sign", "at": [0, 0], "host": {"plane": wall}})).contains("reference plane"));
+    assert!(err(&mut s, "component", json!({"object": "Sign", "at": [0, 0], "host": {"face": 3}})).contains("host"));
 }
 
 #[test]
@@ -258,8 +258,8 @@ fn deleting_a_host_plane_deletes_what_it_hosts() {
     let mut s = Session::new();
     sign(&mut s, false);
     let r = ramp(&mut s);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [0, 1000], "host": {"plane": r}})));
-    let free = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [5000, 5000]})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [0, 1000], "host": {"plane": r}})));
+    let free = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [5000, 5000]})));
     run(&mut s, "delete", json!({"ids": [r]}));
     assert!(s.model.elements.get(c).is_none());
     assert!(s.model.elements.get(free).is_some());
@@ -270,9 +270,9 @@ fn an_upright_plane_takes_a_point_in_space_and_the_instance_lies_on_it_when_not_
     let mut s = Session::new();
     sign(&mut s, false);
     let wallish = id_of(&run(&mut s, "reference_plane", json!({"name": "Face", "start": [0, 0, 0], "end": [5000, 0, 0]})));
-    let e = err(&mut s, "component", json!({"family": "Sign", "at": [1000, 0], "host": {"plane": wallish}}));
+    let e = err(&mut s, "component", json!({"object": "Sign", "at": [1000, 0], "host": {"plane": wallish}}));
     assert!(e.contains("[x, y, z]"), "{e}");
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [1000, 300, 1500], "host": {"plane": wallish}})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [1000, 300, 1500], "host": {"plane": wallish}})));
     let cp = component(&s, c);
     // Projected onto the plane (y = 0) along its normal.
     assert!(close(cp.at.1, 0.0) && close(cp.at.0, 1000.0) && close(cp.offset, 1500.0), "{cp:?}");
@@ -287,20 +287,20 @@ fn default_elevation_places_a_level_based_component_at_it() {
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Shelf", "types": {"A": {}}, "options": {"default_elevation": 900},
                "forms": [{"profile": [[0, 0], [10, 0], [10, 10]], "to": 10}]}),
     );
-    let c = id_of(&run(&mut s, "component", json!({"family": "Shelf", "at": [0, 0]})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Shelf", "at": [0, 0]})));
     assert_eq!(component(&s, c).offset, 900.0);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Shelf", "at": [0, 0], "offset": 0})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Shelf", "at": [0, 0], "offset": 0})));
     assert_eq!(component(&s, c).offset, 0.0);
-    assert_eq!(run(&mut s, "family", json!({"name": "Shelf"}))["options"]["default_elevation"], 900.0);
-    assert!(err(&mut s, "family", json!({"name": "Shelf", "options": {"default_elevation": 1e300}})).contains("default_elevation"));
+    assert_eq!(run(&mut s, "object", json!({"name": "Shelf"}))["options"]["default_elevation"], 900.0);
+    assert!(err(&mut s, "object", json!({"name": "Shelf", "options": {"default_elevation": 1e300}})).contains("default_elevation"));
     // A work plane-based family is placed on its plane: its Default Elevation isn't read.
     sign(&mut s, true);
-    run(&mut s, "family", json!({"name": "Sign", "options": {"default_elevation": 900}}));
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [0, 0]})));
+    run(&mut s, "object", json!({"name": "Sign", "options": {"default_elevation": 900}}));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [0, 0]})));
     assert_eq!(component(&s, c).offset, 0.0);
     let v = json_of(&mut s, c);
     assert_eq!(v["work_plane"], "Level : Level 1");
@@ -311,7 +311,7 @@ fn edit_work_plane_rehosts_components_between_levels_and_planes() {
     let mut s = Session::new();
     sign(&mut s, false);
     let r = ramp(&mut s);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [2000, 2000]})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [2000, 2000]})));
     run(&mut s, "edit_work_plane", json!({"ids": [c], "host": {"plane": r}}));
     let cp = component(&s, c);
     assert!(cp.host.is_some() && close(cp.offset, 2000.0 * SIN30 / COS30) && close(cp.at.1, 2000.0), "{cp:?}");
@@ -323,10 +323,10 @@ fn edit_work_plane_rehosts_components_between_levels_and_planes() {
 }
 
 /// The family `P`: a box on Ref. Level, and a plane `Up` 300 above it.
-fn family_with_plane(s: &mut Session) {
+fn object_with_plane(s: &mut Session) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "P", "types": {"A": {}},
                "ref_planes": [{"name": "Up", "start": [0, 0, 300], "end": [1000, 0, 300], "up": [0, 1, 0]},
                               {"name": "Down", "start": [0, 0, 300], "end": [-1000, 0, 300], "up": [0, 1, 0]},
@@ -337,7 +337,7 @@ fn family_with_plane(s: &mut Session) {
 }
 
 fn box_of(s: &Session) -> ([f64; 3], [f64; 3]) {
-    let f = &s.model.families["P"];
+    let f = &s.model.objects["P"];
     let v = f.values("A", &BTreeMap::new()).unwrap();
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for p in f.pieces(&v).unwrap().iter().flat_map(|p| p.tris.iter().flatten()) {
@@ -352,68 +352,68 @@ fn box_of(s: &Session) -> ([f64; 3], [f64; 3]) {
 #[test]
 fn a_forms_work_plane_changed_moves_it_with_the_plane_or_keeps_it_where_it_is() {
     let mut s = Session::new();
-    family_with_plane(&mut s);
-    let form = json!(s.model.families["P"].forms[0].guid);
+    object_with_plane(&mut s);
+    let form = json!(s.model.objects["P"].forms[0].guid);
     assert_eq!(box_of(&s), ([0.0, 0.0, 10.0], [100.0, 50.0, 60.0]));
     // Moved with the plane: as Revit's Edit Work Plane, it is the same on Up as it was on Ref. Level.
-    run(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": {"plane": "Up"}}));
+    run(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": {"plane": "Up"}}));
     assert_eq!(box_of(&s), ([0.0, 0.0, 310.0], [100.0, 50.0, 360.0]));
     // Kept where it is: back on Ref. Level, its start and end measured from there again.
-    run(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": {"plane": "Ref. Level"}, "keep": true}));
+    run(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": {"plane": "Ref. Level"}, "keep": true}));
     assert_eq!(box_of(&s), ([0.0, 0.0, 310.0], [100.0, 50.0, 360.0]));
-    let f = &s.model.families["P"].forms[0];
-    assert_eq!((f.from.clone(), f.to.clone()), (crate::family::Expr::Number(310.0), crate::family::Expr::Number(360.0)));
+    let f = &s.model.objects["P"].forms[0];
+    assert_eq!((f.from.clone(), f.to.clone()), (crate::object::Expr::Number(310.0), crate::object::Expr::Number(360.0)));
     // Kept on a plane facing the other way (Down's x runs to -x, its normal is -z): its profile and depth are turned.
-    run(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": {"plane": "Down"}, "keep": true}));
+    run(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": {"plane": "Down"}, "keep": true}));
     let (lo, hi) = box_of(&s);
     assert!(
         lo.iter().zip([0.0, 0.0, 310.0]).all(|(a, b)| close(*a, b)) && hi.iter().zip([100.0, 50.0, 360.0]).all(|(a, b)| close(*a, b)),
         "{lo:?} {hi:?}"
     );
     // A plane across it: it can't stay where it is.
-    let e = err(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": {"plane": "Side"}, "keep": true}));
+    let e = err(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": {"plane": "Side"}, "keep": true}));
     assert!(e.contains("parallel"), "{e}");
     // A dry run changes nothing.
-    let before = s.model.families["P"].clone();
-    run(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": {"plane": "Side"}, "dry_run": true}));
-    assert_eq!(s.model.families["P"], before);
+    let before = s.model.objects["P"].clone();
+    run(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": {"plane": "Side"}, "dry_run": true}));
+    assert_eq!(s.model.objects["P"], before);
 }
 
-/// Revit's Solid/Void on a selected form: the `family` command's `form` patch switches it, and back, the form keeping its place
+/// Revit's Solid/Void on a selected form: the `object` command's `form` patch switches it, and back, the form keeping its place
 /// and identity; a void cuts the solids listed before it.
 #[test]
 fn a_form_switches_between_solid_and_void_through_the_family_command() {
     let mut s = Session::new();
-    family_with_plane(&mut s);
+    object_with_plane(&mut s);
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "P", "forms": [{"profile": [[0, 0], [100, 0], [100, 50], [0, 50]], "from": 10, "to": 60},
                                                       {"profile": [[20, 0], [40, 0], [40, 50], [20, 50]], "from": 0, "to": 100}]}),
     );
-    let (id, guid) = (s.model.families["P"].forms[1].id, s.model.families["P"].forms[1].guid);
+    let (id, guid) = (s.model.objects["P"].forms[1].id, s.model.objects["P"].forms[1].guid);
     let solid = box_of(&s);
-    run(&mut s, "family", json!({"name": "P", "form": {"guid": guid, "void": true}}));
-    let f = &s.model.families["P"].forms[1];
+    run(&mut s, "object", json!({"name": "P", "form": {"guid": guid, "void": true}}));
+    let f = &s.model.objects["P"].forms[1];
     assert!(f.void && f.id == id && f.guid == guid);
     assert_ne!(box_of(&s), solid, "the void cuts the solid instead of adding to it");
-    run(&mut s, "family", json!({"name": "P", "form": {"id": id, "void": false}}));
-    assert!(!s.model.families["P"].forms[1].void);
+    run(&mut s, "object", json!({"name": "P", "form": {"id": id, "void": false}}));
+    assert!(!s.model.objects["P"].forms[1].void);
     assert_eq!(box_of(&s), solid);
 }
 
 #[test]
 fn a_reference_lines_work_plane_changed_takes_its_ends_and_what_is_drawn_on_it_along() {
     let mut s = Session::new();
-    family_with_plane(&mut s);
-    let line = json!(s.model.families["P"].lines[0].guid);
-    run(&mut s, "edit_work_plane", json!({"family": "P", "ref_line": line, "host": {"plane": "Up"}}));
-    let l = &s.model.families["P"].lines[0];
+    object_with_plane(&mut s);
+    let line = json!(s.model.objects["P"].lines[0].guid);
+    run(&mut s, "edit_work_plane", json!({"object": "P", "ref_line": line, "host": {"plane": "Up"}}));
+    let l = &s.model.objects["P"].lines[0];
     assert_eq!((l.start, l.end), ([0.0, 0.0, 300.0], [500.0, 0.0, 300.0]));
     // Kept: it doesn't lie on Ref. Level, so it can't stay where it is on it.
-    let e = err(&mut s, "edit_work_plane", json!({"family": "P", "ref_line": line, "host": {"plane": "Ref. Level"}, "keep": true}));
+    let e = err(&mut s, "edit_work_plane", json!({"object": "P", "ref_line": line, "host": {"plane": "Ref. Level"}, "keep": true}));
     assert!(e.contains("lie on"), "{e}");
-    assert!(err(&mut s, "edit_work_plane", json!({"family": "P", "host": {"plane": "Up"}})).contains("form"));
+    assert!(err(&mut s, "edit_work_plane", json!({"object": "P", "host": {"plane": "Up"}})).contains("form"));
 }
 
 #[test]
@@ -421,7 +421,7 @@ fn a_hosted_component_goes_through_a_file_and_ifc_tilted() {
     let mut s = Session::new();
     sign(&mut s, false);
     ramp(&mut s);
-    let c = id_of(&run(&mut s, "component", json!({"family": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}})));
+    let c = id_of(&run(&mut s, "component", json!({"object": "Sign", "at": [2000, 2000], "host": {"plane": "Ramp"}})));
     let text = s.model.to_json().unwrap();
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["format"], json!(FORMAT));
@@ -455,18 +455,18 @@ fn a_hosted_component_goes_through_a_file_and_ifc_tilted() {
 pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
     sign(base, false);
     let plane = ramp(base);
-    let c = base.execute("component", &json!({"family": "Sign", "at": [2000, 2000], "host": {"plane": plane}})).map_or(0, |v| id_of(&v));
-    let form = json!(base.model.families["Sign"].forms[0].guid);
+    let c = base.execute("component", &json!({"object": "Sign", "at": [2000, 2000], "host": {"plane": plane}})).map_or(0, |v| id_of(&v));
+    let form = json!(base.model.objects["Sign"].forms[0].guid);
     let p = |cmd: &'static str, v: Value| (cmd, v);
     vec![
-        p("component", json!({"family": "Sign", "at": [1e300, 0], "host": {"plane": plane}, "offset": 1e300})),
-        p("component", json!({"family": "Sign", "at": [0, 1e10], "host": {"plane": plane}, "offset": -1e5})),
-        p("component", json!({"family": "Sign", "at": [0, 0, 0], "host": {"plane": "Ramp"}, "level": "nope"})),
+        p("component", json!({"object": "Sign", "at": [1e300, 0], "host": {"plane": plane}, "offset": 1e300})),
+        p("component", json!({"object": "Sign", "at": [0, 1e10], "host": {"plane": plane}, "offset": -1e5})),
+        p("component", json!({"object": "Sign", "at": [0, 0, 0], "host": {"plane": "Ramp"}, "level": "nope"})),
         p("edit_work_plane", json!({"ids": [c], "host": {"plane": plane}})),
         p("edit_work_plane", json!({"ids": [c, plane], "host": {"level": "Level 1"}})),
-        p("edit_work_plane", json!({"family": "Sign", "form": form, "host": {"plane": "Ref. Level"}, "keep": true})),
-        p("edit_work_plane", json!({"family": "Sign", "form": form, "host": {"plane": "nope"}})),
-        p("edit_work_plane", json!({"family": "Sign", "form": form, "host": {"line": 5, "face": "start"}, "dry_run": "x"})),
+        p("edit_work_plane", json!({"object": "Sign", "form": form, "host": {"plane": "Ref. Level"}, "keep": true})),
+        p("edit_work_plane", json!({"object": "Sign", "form": form, "host": {"plane": "nope"}})),
+        p("edit_work_plane", json!({"object": "Sign", "form": form, "host": {"line": 5, "face": "start"}, "dry_run": "x"})),
         p("move", json!({"ids": [plane], "by": [9.99e8, 0]})),
         p("rotate", json!({"ids": [plane, c], "about": [0, 0], "angle": 1e300})),
         p("mirror", json!({"ids": [plane], "axis": [[0, 0], [1, 1]], "copy": true})),
@@ -474,8 +474,8 @@ pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
         p("modify", json!({"id": c, "host": {"host": {"plane": 100000}}})),
         p("modify", json!({"id": plane, "up": [0, 0, 0]})),
         p("modify", json!({"id": c, "at": [1e300, 0]})),
-        p("family", json!({"name": "Sign", "options": {"work_plane_based": false}})),
-        p("family", json!({"name": "Sign", "options": {"always_vertical": true}})),
+        p("object", json!({"name": "Sign", "options": {"work_plane_based": false}})),
+        p("object", json!({"name": "Sign", "options": {"always_vertical": true}})),
         p("delete", json!({"ids": [plane]})),
         p("copy", json!({"ids": [c], "by": [1000, 0]})),
         p("modify", json!({"id": base.model.levels()[0].0, "elevation": -1e9})),

@@ -95,21 +95,21 @@ fn the_default_3d_is_made_an_element_and_undo_makes_it_virtual_again() {
 }
 
 #[test]
-fn a_family_and_its_type_are_renamed_through_the_commands_that_own_them() {
+fn an_object_and_its_variant_are_renamed_through_the_commands_that_own_them() {
     let mut s = Session::new();
-    s.execute("family", &json!({"name":"Table","types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
+    s.execute("object", &json!({"name":"Table","types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
         .unwrap();
     // `Desk` is one of the starter families a project starts with; rename to a free name.
-    let reply = s.execute("rename", &json!({"family": "Table", "rename": "Atrium Bench"})).unwrap();
+    let reply = s.execute("rename", &json!({"object": "Table", "rename": "Atrium Bench"})).unwrap();
     assert_eq!(
         (reply["kind"].as_str(), reply["from"].as_str(), reply["to"].as_str()),
-        (Some("family"), Some("Table"), Some("Atrium Bench"))
+        (Some("object"), Some("Table"), Some("Atrium Bench"))
     );
-    assert!(s.model.families.contains_key("Atrium Bench") && !s.model.families.contains_key("Table"));
-    let reply = s.execute("rename", &json!({"family": "Atrium Bench", "type": "A", "rename": "B"})).unwrap();
-    assert_eq!(reply["kind"], "type");
-    assert!(s.model.families["Atrium Bench"].types.contains_key("B"));
-    assert!(!s.model.families["Atrium Bench"].types.contains_key("A"));
+    assert!(s.model.objects.contains_key("Atrium Bench") && !s.model.objects.contains_key("Table"));
+    let reply = s.execute("rename", &json!({"object": "Atrium Bench", "variant": "A", "rename": "B"})).unwrap();
+    assert_eq!(reply["kind"], "variant");
+    assert!(s.model.objects["Atrium Bench"].types.contains_key("B"));
+    assert!(!s.model.objects["Atrium Bench"].types.contains_key("A"));
     // A category's type goes through `rename_type` too.
     s.execute("type", &json!({"category":"wall", "name":"Thick", "thickness":300})).unwrap();
     s.execute("rename", &json!({"category":"wall", "type":"Thick", "rename":"Very Thick"})).unwrap();

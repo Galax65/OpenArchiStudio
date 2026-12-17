@@ -329,10 +329,10 @@ fn core_tools() -> Value {
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "query_elements", "description": "Elements with their six-digit `id` and their `guid` (never changes), fields and derived values (wall length and height, room area_m2 and enclosed, door position `at`); what an element points at (level, host, view) is a GUID, and commands take an element by id or GUID. Filter by category and level, and by a field of the category's schedule (`Type`, `Mark`, a project parameter) with the value it holds: text in any case, a number (millimetres, m² for an area), true or false, or \"\" for none; `field` without `value` finds those holding any. `host` is an element (id or GUID) whose hosted elements to list: the doors and windows in a wall, a component on a face or a reference plane, the bars in a beam, column, footing or floor, a railing along a stair or a ramp. `room` is a room (id or GUID) whose components to list, those its volume holds. Use bounds [[min x,y,z],[max x,y,z]] in internal mm to keep elements with intersecting 3D bounds. Page with limit and offset.",
          "inputSchema": {"type": "object", "properties": {"category": {"type": "string"}, "level": {"type": ["string", "integer"]}, "field": {"type": "string"}, "value": {"type": ["string", "number", "boolean"]}, "host": {"type": ["string", "integer"]}, "room": {"type": ["string", "integer"]}, "bounds": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}}},
-        {"name": "schedule", "description": "A schedule's columns, rows and totals, and the fields it could show (`available`). `category` alone reads that category's own: rooms (number, name, level, area, perimeter), doors, windows, walls, floors, levels; ceilings, roofs, columns, components, stairs, ramps and railings too. `name` and `category` make a new one; category `multicategory` lists the elements of several categories at once, as Revit's Multi-Category Schedule (`categories`: [\"walls\", \"doors\"…], none for every built one), with the fields they share: Category, Family, Type, Level, Count, Width, Height, Length, Thickness, Area, Material. `fields` (names, or {name, formula, kind, heading, total}: a calculated one such as Area * 120, lengths in mm and areas in m²), `filters` ([{field, op: equals, greater, contains, has-value…, value}]), `sort` ([field or {field, descending}]) and `grouped` change it, each list replacing the last.",
+        {"name": "schedule", "description": "A schedule's columns, rows and totals, and the fields it could show (`available`). `category` alone reads that category's own: rooms (number, name, level, area, perimeter), doors, windows, walls, floors, levels; ceilings, roofs, columns, components, stairs, ramps and railings too. `name` and `category` make a new one; category `multicategory` lists the elements of several categories at once, as Revit's Multi-Category Schedule (`categories`: [\"walls\", \"doors\"…], none for every built one), with the fields they share: Category, Object, Type, Level, Count, Width, Height, Length, Thickness, Area, Material. `fields` (names, or {name, formula, kind, heading, total}: a calculated one such as Area * 120, lengths in mm and areas in m²), `filters` ([{field, op: equals, greater, contains, has-value…, value}]), `sort` ([field or {field, descending}]) and `grouped` change it, each list replacing the last.",
          "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "category": {"type": "string"}, "categories": {"type": "array", "items": {"type": "string"}}, "fields": {"type": "array"}, "filters": {"type": "array"}, "sort": {"type": "array"}, "grouped": {"type": "boolean"}}}},
-        {"name": "render", "description": "Look at the model as a PNG: a level's floor plan (walls and columns with poché, doors with swings, windows, stairs, ramps and railings, roofs, room tags with areas, grids, dimensions, door and window tags), or with ceiling true its reflected ceiling plan, a section or elevation by name (the cut in poché, what's beyond, levels and grids), a sheet by number (its title block, unless it has none, and the views on it), or with view \"{3D}\" the 3D view, seen from azimuth degrees round from east (counter-clockwise) and elevation degrees up; by default from the south-east, 30° up. With `family`, that family alone instead of the model: its `type` (the first by default) in a model of its own — in a wall `wall_thickness` mm thick (200) if it's a door's or a window's, on a floor of its own footprint if it isn't — mode \"3d\" (default), \"plan\" (what its symbols draw) or \"elevation\" (front-on); the project is touched by none of it and keeps no elements and no undo steps from it. `path` writes a .png there instead of sending it back.",
-         "inputSchema": {"type": "object", "properties": {"view": {"type": ["string", "integer"]}, "family": {"type": "string"}, "type": {"type": "string"}, "mode": {"type": "string", "enum": ["3d", "plan", "elevation"]}, "wall_thickness": {"type": "number"}, "ceiling": {"type": "boolean"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "azimuth": {"type": "number"}, "elevation": {"type": "number"}, "path": {"type": "string"}}}},
+        {"name": "render", "description": "Render a plan, sheet, section or 3D view as PNG. Preview an object by name or library ID with an optional variant and mode (plan, elevation or 3d). Set wall_thickness in mm for doors or windows. A preview leaves the project unchanged. Provide path to save the PNG.",
+         "inputSchema": {"type": "object", "properties": {"view": {"type": ["string", "integer"]}, "object": {"type": "string"}, "variant": {"type": "string"}, "mode": {"type": "string", "enum": ["3d", "plan", "elevation"]}, "wall_thickness": {"type": "number"}, "ceiling": {"type": "boolean"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "azimuth": {"type": "number"}, "elevation": {"type": "number"}, "path": {"type": "string"}}}},
         {"name": "new_model", "description": "Start an empty project with Level 1 and Level 2, with no file (saving it asks where). For a project on disk, use `new`.",
          "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}},
         {"name": "new", "description": "Start an empty project (Level 1 at 0, Level 2 at 3000) and save it to `file`. Before replacing, the current project is saved to its own file when it has unsaved changes; a project that has never been saved is refused unless discard_current is true. Refuses to overwrite an existing file unless overwrite is true. In a window the path must be absolute.",
@@ -580,7 +580,7 @@ impl Server {
             }
             "render" => {
                 let keys =
-                    ["family", "type", "mode", "wall_thickness", "view", "ceiling", "width", "height", "azimuth", "elevation", "path"];
+                    ["object", "variant", "mode", "wall_thickness", "view", "ceiling", "width", "height", "azimuth", "elevation", "path"];
                 let view: serde_json::Map<String, Value> = keys.iter().map(|k| (k.to_string(), args[*k].clone())).collect();
                 return Ok(match b.execute("render", &Value::Object(view)) {
                     Ok(v) => {
@@ -879,12 +879,12 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         let by = |id: &str| {
             list.as_array().and_then(|a| a.iter().find(|c| c["id"] == id)).unwrap_or_else(|| panic!("no `{id}` in the catalog")).clone()
         };
-        assert_eq!(by("family")["menu"], json!("Manage > Family Editor"), "the button the agent looked for");
+        assert_eq!(by("object")["menu"], json!("Manage > Object Editor"), "the button the agent looked for");
         assert_eq!(by("door")["menu"], json!("Architecture > Door"));
         assert_eq!(by("purge")["menu"], json!("Manage > Purge Unused"));
         assert_eq!(by("undo")["menu"], json!(null), "a shortcut with no place in the ribbon");
-        let filtered = tool(&mut s, "list_commands", json!({"filter": "family"}));
-        assert!(filtered.as_array().is_some_and(|a| a.iter().any(|c| c["menu"] == json!("Manage > Family Editor"))), "{filtered}");
+        let filtered = tool(&mut s, "list_commands", json!({"filter": "object"}));
+        assert!(filtered.as_array().is_some_and(|a| a.iter().any(|c| c["menu"] == json!("Manage > Object Editor"))), "{filtered}");
     }
 
     #[test]
@@ -926,10 +926,10 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
         tool(
             &mut s,
             "execute",
-            json!({"command": "family", "params": {
-                "name": "Preview Stool", "parameters": [{"name": "Height", "value": 450}],
-                "types": {"A": {}, "B": {"Height": 460}},
-                "forms": [
+            json!({"command": "object", "params": {
+                "name": "Preview Stool", "inputs": [{"name": "Height", "value": 450}],
+                "variants": {"A": {}, "B": {"Height": 460}},
+                "body": [
                     {"profile": [[0, 0], [320, 0], [320, 320], [0, 320]], "from": 420, "to": 450, "material": "Timber"},
                     {"profile": [[20, 20], [60, 20], [60, 60], [20, 60]], "to": 420, "material": "Timber"}
                 ]
@@ -941,21 +941,21 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
                 &mut s,
                 7,
                 "tools/call",
-                json!({"name": "render", "arguments": {"family": "Preview Stool", "type": "A", "mode": mode, "width": 300, "height": 240}}),
+                json!({"name": "render", "arguments": {"object": "Preview Stool", "variant": "A", "mode": mode, "width": 300, "height": 240}}),
             );
             let content = &r["result"]["content"];
             assert_eq!(content[0]["type"], json!("image"), "{mode}: {r}");
             assert_eq!(content[0]["mimeType"], json!("image/png"), "{mode}: {r}");
-            assert_eq!(content[1]["text"], json!("Preview Stool (family 3d preview), 300 x 240 px".replace("3d", mode)), "{mode}: {r}");
+            assert_eq!(content[1]["text"], json!("Preview Stool (object 3d preview), 300 x 240 px".replace("3d", mode)), "{mode}: {r}");
         }
         // The render card says what a family's preview takes, so an agent asks for one.
         let tools = call(&mut s, 2, "tools/list", json!({}));
         let render = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "render").unwrap();
         assert_eq!(render["inputSchema"]["properties"]["mode"]["enum"], json!(["3d", "plan", "elevation"]));
-        for key in ["family", "type", "wall_thickness"] {
+        for key in ["object", "variant", "wall_thickness"] {
             assert!(render["inputSchema"]["properties"].get(key).is_some(), "{key} in the render card");
         }
-        assert!(render["description"].as_str().unwrap().contains("family"), "the card says what it draws");
+        assert!(render["description"].as_str().unwrap().contains("object"), "the card says what it draws");
         // Nothing of it stood in the project: no element, no undo step.
         let after = tool(&mut s, "inspect_model", json!({}));
         assert_eq!(after["counts"], before["counts"], "a preview makes no element");
@@ -967,15 +967,15 @@ def main(count: Annotated[int, bc.Range(1, 20)], length: bc.Length = 4000):
             &mut s,
             8,
             "tools/call",
-            json!({"name": "render", "arguments": {"family": "Preview Stool", "mode": "plan", "path": path}}),
+            json!({"name": "render", "arguments": {"object": "Preview Stool", "mode": "plan", "path": path}}),
         );
         assert_eq!(r["result"]["content"].as_array().map(|c| c.len()), Some(1), "{r}");
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("written to"), "{r}");
         assert_eq!(&std::fs::read(&path).unwrap()[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
         let _ = std::fs::remove_file(&path);
-        let r = call(&mut s, 9, "tools/call", json!({"name": "render", "arguments": {"family": "Nowhere"}}));
+        let r = call(&mut s, 9, "tools/call", json!({"name": "render", "arguments": {"object": "Nowhere"}}));
         assert!(
-            r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("there's no family `Nowhere`"),
+            r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("there's no object `Nowhere`"),
             "{r}"
         );
     }

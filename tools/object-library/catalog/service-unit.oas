@@ -1,5 +1,5 @@
 {
-  "oas":1,
+  "oas":2,
   "id":"oas.service-unit",
   "name":"Service Cabinet",
   "names":{"en":"Service Cabinet","ru":"Шкаф с зоной обслуживания","de":"Wartungsschrank"},

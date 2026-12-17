@@ -74,7 +74,7 @@ Two dialogs, each with a command under it, so the CLI, scripts and MCP get the s
 10. **Desktop: the Asset Manager.** Manage > Settings gets **Asset Manager**: a tab for each kind, a list with a preview
     (a swatch, the pattern, the picture), where each is used, and Import… and Export… (the selected ones or all).
 11. **Docs and translations.** A section in `docs/areas/views-and-graphics.md` (links, images) and one in
-    `docs/areas/families.md` or a new `docs/areas/assets.md`, the modules' lines in the maps, `cargo i18n update`.
+    `docs/areas/objects.md` or a new `docs/areas/assets.md`, the modules' lines in the maps, `cargo i18n update`.
 
 ## Open questions
 

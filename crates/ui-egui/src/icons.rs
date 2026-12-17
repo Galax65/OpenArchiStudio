@@ -161,7 +161,7 @@ icon_names! {
     GableEdge,
     Materials,
     Component,
-    LoadFamily,
+    LoadObject,
     Link,
     PointCloud,
     ImportCad,
@@ -182,7 +182,7 @@ icon_names! {
     Paint,
     Unpaint,
     Favorite,
-    FamilyEditor,
+    ObjectEditor,
     TempHide,
     Reveal,
     Fly,
@@ -264,7 +264,7 @@ icon_names! {
     ModelText,
     Connector,
     ShowWorkPlane,
-    FamilyTypes,
+    ObjectVariants,
     LoadIntoProject,
     LoadIntoProjectClose,
     DragOnSelection,
@@ -1569,7 +1569,7 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             g.line(&[(3.0, 8.0), (12.0, 13.0), (21.0, 8.0)]);
             g.line(&[(12.0, 13.0), (12.0, 21.0)]);
         }
-        Icon::LoadFamily => {
+        Icon::LoadObject => {
             // Load into an open container: entry path and arrow stay legible.
             g.line(&[(4.0, 12.0), (8.0, 12.0)]);
             g.line(&[(16.0, 12.0), (20.0, 12.0), (20.0, 21.0), (4.0, 21.0), (4.0, 12.0)]);
@@ -1857,7 +1857,7 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
                 g.line(&[(17.33, 7.0), (11.33, 17.0)]);
             }
         }
-        Icon::FamilyTypes => {
+        Icon::ObjectVariants => {
             // A sheet of a family's types: a table of their values.
             g.closed(&[(4.0, 3.0), (20.0, 3.0), (20.0, 21.0), (4.0, 21.0)]);
             g.line(&[(4.0, 8.0), (20.0, 8.0)]);
@@ -1880,7 +1880,7 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             g.line(&[(16.0, 3.0), (21.0, 8.0)]);
             g.line(&[(21.0, 3.0), (16.0, 8.0)]);
         }
-        Icon::FamilyEditor => {
+        Icon::ObjectEditor => {
             // An editable component: a small volume plus a separate pencil, distinct from View3D.
             g.closed(&[(4.0, 8.0), (11.0, 4.0), (18.0, 8.0), (11.0, 12.0)]);
             g.line(&[(4.0, 8.0), (4.0, 16.0), (11.0, 20.0)]);

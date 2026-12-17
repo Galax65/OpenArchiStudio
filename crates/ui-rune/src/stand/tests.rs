@@ -111,21 +111,21 @@ fn a_family_tool_stands_the_first_family_of_its_kind_at_the_point_and_none_where
     let at = P2(21000.0, 31000.0);
     for tool in ["component", "plumbing_fixture", "outlet", "lighting", "rack"] {
         let kinds = match crate::tooling::spec_of(tool).map(|s| s.kind) {
-            Some(crate::tooling::Kind::Family { kinds }) => kinds,
+            Some(crate::tooling::Kind::Object { kinds }) => kinds,
             other => panic!("{tool}: {other:?}"),
         };
         let shown = element(&app.session.model, &s, tool, level, at, 100.0);
-        assert_eq!(shown.is_some(), crate::tooling::family_of(&app.session.model, kinds).is_some(), "{tool}");
+        assert_eq!(shown.is_some(), crate::tooling::object_of(&app.session.model, kinds).is_some(), "{tool}");
         if let Some(Element::Component(c)) = shown {
             assert_eq!(c.at, at, "{tool}");
             assert!(
-                app.session.model.families.get(&c.family).is_some_and(|f| f.types.contains_key(&c.type_name)),
+                app.session.model.objects.get(&c.family).is_some_and(|f| f.types.contains_key(&c.type_name)),
                 "{tool}: a family and type the project has"
             );
         }
     }
     let mut none: Model = (*app.session.model).clone();
-    none.families = std::collections::BTreeMap::<String, openarchistudio_core::family::Family>::new().into();
+    none.objects = std::collections::BTreeMap::<String, openarchistudio_core::object::ObjectDefinition>::new().into();
     for tool in ["component", "plumbing_fixture", "outlet"] {
         assert!(element(&none, &s, tool, level, at, 100.0).is_none(), "{tool}: no family, no ghost");
     }

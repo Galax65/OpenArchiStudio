@@ -110,11 +110,11 @@ column {"at":[18000,2000],"height":3000}"#,
     }
 
     #[test]
-    fn family_bounds_cover_mirrored_rotated_instances_and_follow_direct_definition_edits() {
+    fn object_bounds_cover_mirrored_rotated_instances_and_follow_direct_definition_edits() {
         use serde_json::json;
         let mut s = Session::new();
         s.execute(
-            "family",
+            "object",
             &json!({"name":"Bounds box", "parameters":[{"name":"Height","instance":true,"value":750}],
             "types":{"A":{}}, "forms":[{"profile":[[0,0],[400,0],[400,800],[0,800]],"to":"Height"}]}),
         )
@@ -122,7 +122,7 @@ column {"at":[18000,2000],"height":3000}"#,
         let id = s
             .execute(
                 "component",
-                &json!({"family":"Bounds box","type":"A","at":[1000,2000],
+                &json!({"object":"Bounds box","variant":"A","at":[1000,2000],
             "angle":37,"mirrored":true,"offset":200}),
             )
             .unwrap()["id"]
@@ -140,7 +140,7 @@ column {"at":[18000,2000],"height":3000}"#,
             }
         };
         encloses(&s.model, first);
-        s.model_mut().families.get_mut("Bounds box").unwrap().parameters[0].value = json!(4000);
+        s.model_mut().objects.get_mut("Bounds box").unwrap().parameters[0].value = json!(4000);
         let next = cache.get(&s.model, id);
         encloses(&s.model, next);
         assert_ne!(next, first);

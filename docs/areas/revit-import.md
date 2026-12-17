@@ -126,7 +126,7 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   and floors' layers show their colours too. A symbol whose family **nests** others draws them in, each nested symbol's shape
   placed by its transform (`shapes::nest`, up to `MAX_NESTING` deep; one nesting itself, or one not read, leaves it a box), and a
   profile turned may be an ellipse. A shape that would take its family past the triangles one family may build
-  (`family::MAX_BUILT`) or past `MAX_FORMS` goes in a family of the same name numbered on (`Railings (2)`, a name no other family
+  (`object::MAX_BUILT`) or past `MAX_FORMS` goes in a family of the same name numbered on (`Railings (2)`, a name no other family
   has; `generic::room`, up to `MAX_OVERFLOW` of them), and a type keeps a box only where none has room. The graphics are found in the second pass and the
   symbols drawn read after it, each partition that holds one inflated again, and the symbols those nest in a round for each depth
   (`Gathered::drawn`, a `shapes::Drawing` for each element, and `Gathered::shapes`); the provenance rows say what was measured, and

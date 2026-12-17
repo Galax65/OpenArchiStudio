@@ -1,7 +1,7 @@
 //! Parametric approximations from numeric project descriptors, without
 //! consulting library names, GDL scripts, textures or external paths.
 use super::*;
-use families::Shape;
+use object_definitions::Shape;
 use std::f64::consts::TAU;
 
 impl Project<'_> {
@@ -73,7 +73,7 @@ impl Project<'_> {
                         ..Shape::default()
                     };
                     shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
-                    self.families.register("generic", "Габарит", shape, None);
+                    self.objects.register("generic", "Габарит", shape, None);
                 }
                 continue;
             };
@@ -82,9 +82,9 @@ impl Project<'_> {
             let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
             let (category, name) = obj.assemble(span);
             if name == "Габарит" {
-                self.families.proxies += 1;
+                self.objects.proxies += 1;
             }
-            self.families.register(category, name, obj.shape, Some(item));
+            self.objects.register(category, name, obj.shape, Some(item));
         }
         Ok(())
     }

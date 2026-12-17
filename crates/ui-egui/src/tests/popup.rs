@@ -113,9 +113,9 @@ fn a_click_beside_an_open_dialog_leaves_it_open_and_only_its_buttons_and_corner_
 }
 
 /// The family `Box` open as a document, `w` by `h`.
-fn family_box(w: f32, height: f32) -> Harness<'static, BimApp> {
+fn object_box(w: f32, height: f32) -> Harness<'static, BimApp> {
     let mut h = app(
-        r#"family {"name": "Box", "category": "furniture", "parameters": [{"name": "Width", "value": 1000}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", 1000], [0, 1000]], "to": 500}]}"#,
+        r#"object {"name": "Box", "category": "furniture", "parameters": [{"name": "Width", "value": 1000}], "types": {"A": {}}, "forms": [{"profile": [[0, 0], ["Width", 0], ["Width", 1000], [0, 1000]], "to": 500}]}"#,
     );
     h.set_size(vec2(w, height));
     h.state_mut().edit_family("Box");
@@ -133,7 +133,7 @@ fn heights(h: &mut Harness<BimApp>, id: egui::Id, frames: usize) -> Vec<f32> {
         .collect()
 }
 
-fn family_dialog(h: &mut Harness<BimApp>, which: crate::editor::DocDialog) -> egui::Id {
+fn object_dialog(h: &mut Harness<BimApp>, which: crate::editor::DocDialog) -> egui::Id {
     h.state_mut().active_family_mut().unwrap().dialog = Some(which);
     egui::Id::new(("family-dialog", which as u8))
 }
@@ -151,12 +151,12 @@ fn settles(h: &mut Harness<BimApp>, id: egui::Id) -> f32 {
 }
 
 #[test]
-fn family_dialogs_are_as_tall_as_what_they_hold_and_stay_so() {
+fn object_dialogs_are_as_tall_as_what_they_hold_and_stay_so() {
     use crate::editor::DocDialog;
     // Each dialog's last widget before its buttons.
     for (which, last) in [(DocDialog::Category, "Default Elevation"), (DocDialog::Types, "Descending")] {
-        let mut h = family_box(1600.0, 1000.0);
-        let id = family_dialog(&mut h, which);
+        let mut h = object_box(1600.0, 1000.0);
+        let id = object_dialog(&mut h, which);
         let height = settles(&mut h, id);
         let r = h.ctx.memory(|m| m.area_rect(id)).unwrap();
         let (end, ok) = (right(&h, last), right(&h, "OK"));
@@ -168,8 +168,8 @@ fn family_dialogs_are_as_tall_as_what_they_hold_and_stay_so() {
 
 #[test]
 fn a_dialog_shrinks_again_when_what_it_holds_does() {
-    let mut h = family_box(1600.0, 1000.0);
-    let id = family_dialog(&mut h, crate::editor::DocDialog::Category);
+    let mut h = object_box(1600.0, 1000.0);
+    let id = object_dialog(&mut h, crate::editor::DocDialog::Category);
     let base = settles(&mut h, id);
     // Room Calculation Point's three rows come and go.
     let tick = |h: &mut Harness<BimApp>| {
@@ -194,8 +194,8 @@ fn a_dialog_shrinks_again_when_what_it_holds_does() {
 
 #[test]
 fn a_long_dialog_is_capped_at_the_window_and_scrolls_with_its_buttons_in_reach() {
-    let mut h = family_box(1400.0, 480.0);
-    let id = family_dialog(&mut h, crate::editor::DocDialog::Category);
+    let mut h = object_box(1400.0, 480.0);
+    let id = object_dialog(&mut h, crate::editor::DocDialog::Category);
     let height = settles(&mut h, id);
     let r = h.ctx.memory(|m| m.area_rect(id)).unwrap();
     assert!(height <= 480.0 - 8.0 && r.top() >= 4.0 && r.bottom() <= 476.0, "within the window, a margin round it: {r:?}");
@@ -224,8 +224,8 @@ fn every_dialog_keeps_its_size_from_frame_to_frame_with_its_buttons_at_the_botto
     h.run();
     check(&mut h, egui::Id::new("type-properties"), "Type Properties");
     for which in [DocDialog::Category, DocDialog::Types] {
-        let mut h = family_box(1600.0, 1000.0);
-        let id = family_dialog(&mut h, which);
+        let mut h = object_box(1600.0, 1000.0);
+        let id = object_dialog(&mut h, which);
         check(&mut h, id, &format!("{which:?}"));
     }
 }

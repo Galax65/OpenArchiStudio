@@ -54,12 +54,12 @@ fn main() -> Result<(), String> {
     let search = measure(100, |i| {
         let query = black_box(["стол", "table", "shelf", "окно"][i % 4]);
         Ok(s.model
-            .families
+            .objects
             .iter()
             .filter(|(k, f)| f.matches_name(k, query) || f.types.keys().any(|name| name.to_lowercase().contains(query)))
             .count())
     })?;
-    let object = &s.model.families["Studio Table"];
+    let object = &s.model.objects["Studio Table"];
     let preview = measure(100, |i| {
         let values = object.values("1400 × 700", &BTreeMap::from([("Width".to_string(), json!(1400 + i))]))?;
         object.pieces(&values)

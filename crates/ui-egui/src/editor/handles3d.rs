@@ -12,10 +12,10 @@ use super::handle_params::{Drive, Target};
 use super::shape_handles::ShapeHandle;
 use super::sketch::reader;
 use super::*;
-use openarchistudio_core::family::forms::FormKind;
-use openarchistudio_core::family::handles as hs;
-use openarchistudio_core::family::sketch::{FormCurve, FormLine};
 use openarchistudio_core::geom::P2;
+use openarchistudio_core::object::forms::FormKind;
+use openarchistudio_core::object::handles as hs;
+use openarchistudio_core::object::sketch::{FormCurve, FormLine};
 
 /// How near a handle, in points, a press takes it: the plans' reach.
 pub(crate) const REACH: f32 = 10.0;
@@ -76,7 +76,7 @@ fn middle(lines: &[FormLine], num: &mut dyn FnMut(&Expr) -> Result<f64, String>)
     (!pts.is_empty()).then(|| openarchistudio_core::geom::centroid(&pts))
 }
 
-impl FamilyEditor {
+impl ObjectEditor {
     /// The selected extrusion's (or Blend's) handles in {3D}, as the type previewed flexes it; none while a tool is in hand.
     pub(crate) fn handles_3d(&self) -> Vec<Handle3d> {
         if !self.handles_shown() {
@@ -87,7 +87,7 @@ impl FamilyEditor {
         if self.temp_hidden_form(i) {
             return Vec::new();
         }
-        let Ok(drawn) = self.family() else { return Vec::new() };
+        let Ok(drawn) = self.object_definition() else { return Vec::new() };
         let Some(form) = drawn.forms.get(i) else { return Vec::new() };
         let kind = form.kind();
         if !matches!(kind, FormKind::Extrusion | FormKind::Blend) || !form.mesh.is_empty() {
@@ -180,7 +180,7 @@ impl FamilyEditor {
             (Some(why), _) => Err(why.clone()),
             (None, Grab::Edge(sh)) => {
                 let values = self.values();
-                let shown = self.family().map(|f| f.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or(f));
+                let shown = self.object_definition().map(|f| f.flexed(&values).map(std::borrow::Cow::into_owned).unwrap_or(f));
                 match shown.and_then(|f| self.edge_drag(sh, (None, None, seen), &f)) {
                     Ok(d) => {
                         self.views.edge_drag = Some(d);

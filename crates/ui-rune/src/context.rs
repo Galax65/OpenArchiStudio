@@ -1,7 +1,7 @@
 //! The right-click menu of the plan, as data: which items the moment offers (`items`) and what each is (`Action`); `App::act` does it.
 //! After the egui window's `context.rs` (`context_items` and `Action`), which is the reference and stays as it is: this is a copy of
-//! the part that is about the plan and the selection, to fold into the core when egui adopts it. Edit Family is here (the Family Editor,
-//! `app/family/`). Not here yet from that menu: Edit Type, Select All Instances, Hide and Override Graphics (a view's) and Reload CAD.
+//! the part that is about the plan and the selection, to fold into the core when egui adopts it. Edit Family is here (the Object Editor,
+//! `app/object/`). Not here yet from that menu: Edit Type, Select All Instances, Hide and Override Graphics (a view's) and Reload CAD.
 
 use openarchistudio_core::ids::Id;
 use openarchistudio_core::model::{Element, Model};
@@ -45,8 +45,8 @@ pub enum Action {
     CancelGroup,
     ExcludeMember,
     RestoreExcluded,
-    /// The Family Editor on the family of what is selected (`app/family/open.rs`).
-    EditFamily,
+    /// The Object Editor on the family of what is selected (`app/object/open.rs`).
+    EditObject,
     // The Project Browser's menu (`browser_items`): what a right click over a row, a group, a type or a linked model offers.
     /// A copy of a plan view, a copy with the annotation of the plan, a view that follows it (`duplicate_view`).
     Duplicate,
@@ -126,7 +126,7 @@ impl Action {
             Action::CancelGroup => "Cancel Edit Group",
             Action::ExcludeMember => "Exclude",
             Action::RestoreExcluded => "Restore All Excluded",
-            Action::EditFamily => "Edit Object",
+            Action::EditObject => "Edit Object",
             Action::Duplicate => "Duplicate",
             Action::DuplicateDetailing => "Duplicate with Detailing",
             Action::DuplicateDependent => "Duplicate as Dependent",
@@ -197,9 +197,9 @@ pub fn items(m: &Model, selection: &[Id], tool: bool, finishable: bool) -> Vec<V
                 None => None,
             })
             .collect();
-        // What stands as an instance of a family can open it in the Family Editor.
-        if selection.iter().any(|id| m.elements.get(*id).is_some_and(|e| e.family().is_some_and(|(f, _)| m.families.contains_key(f)))) {
-            groups.push(vec![Item::new(Action::EditFamily, true)]);
+        // What stands as an instance of a family can open it in the Object Editor.
+        if selection.iter().any(|id| m.elements.get(*id).is_some_and(|e| e.object_ref().is_some_and(|(f, _)| m.objects.contains_key(f)))) {
+            groups.push(vec![Item::new(Action::EditObject, true)]);
         }
         if !joins.is_empty() {
             groups.push(vec![

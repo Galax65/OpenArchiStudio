@@ -223,7 +223,7 @@ impl BimApp {
         let m = &self.session.model;
         let ok = |id: &openarchistudio_core::model::Id| match m.elements.get(*id) {
             Some(openarchistudio_core::model::Element::Component(c)) => {
-                m.families.get(&c.family).is_some_and(|f| f.work_plane_based) && !m.placed_by_points(c)
+                m.objects.get(&c.family).is_some_and(|f| f.work_plane_based) && !m.placed_by_points(c)
             }
             _ => false,
         };

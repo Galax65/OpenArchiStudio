@@ -251,7 +251,7 @@ fn no_fill_plan_cut_and_projection_are_independent() {
 fn no_fill_opening_keeps_floor_jambs_and_leaf_without_bridging_gaps() {
     use crate::render::Prim;
     let mut s = Session::new();
-    s.script(include_str!("../../../../ci/family-window.txt")).unwrap();
+    s.script(include_str!("../../../../ci/object-window.txt")).unwrap();
     let door = run(&mut s, "door", json!({"at":[2000,0]}))["id"].as_u64().unwrap();
     let window = 100006;
     coloured_floor(&mut s);
@@ -294,14 +294,14 @@ fn no_fill_wall_face_void_keeps_floor_and_breaks_both_wall_edges() {
     let wall = run(&mut s, "wall", json!({"points":[[0,0],[8000,0]],"height":3000}))["ids"][0].as_u64().unwrap();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name":"Recess","category":"generic","types":{"A":{}},
             "options":{"work_plane_based":true,"always_vertical":false},
             "forms":[{"void":true,"profile":[[-300,-200],[300,-200],[300,200],[-300,200]],"from":-400,"to":10}]
         }),
     );
     let component =
-        run(&mut s, "component", json!({"family":"Recess","at":[4000,100,1200],"host":{"face":{"element":wall,"face":"exterior"}}}))["id"]
+        run(&mut s, "component", json!({"object":"Recess","at":[4000,100,1200],"host":{"face":{"element":wall,"face":"exterior"}}}))["id"]
             .as_u64()
             .unwrap();
     assert!(s.model.hosted_voids(wall).iter().any(|(id, _)| *id == component));

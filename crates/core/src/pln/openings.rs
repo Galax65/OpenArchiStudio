@@ -1,6 +1,6 @@
 //! Hosted openings. Keep widths, host and sill even without usable panels.
 use super::*;
-use families::Shape;
+use object_definitions::Shape;
 const L: &str = "-Width / 2";
 const R: &str = "Width / 2";
 const A: &str = "-Width / 2 + Frame";
@@ -41,14 +41,14 @@ impl Project<'_> {
         let name = match self.panels(&mut s, p, window, width, height, host.surface) {
             Ok(label) => label,
             Err(_) => {
-                self.families.proxies += 1;
+                self.objects.proxies += 1;
                 s = Shape { dims, ..Shape::default() };
                 s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", FACE], "");
                 format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
             }
         };
         s.source = library::main_guid(self.db.one(v, "part")?);
-        self.families.register(kind, &name, s, Some(item));
+        self.objects.register(kind, &name, s, Some(item));
         Ok(())
     }
     fn panels(&self, s: &mut Shape, mut p: Params, window: bool, width: f64, height: f64, host: usize) -> Result<String> {

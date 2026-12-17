@@ -13,7 +13,7 @@ use openarchistudio_update::State;
 use serde_json::Value;
 
 use super::App;
-use crate::family::DocId;
+use crate::object::DocId;
 
 /// A step that would drop unsaved changes, waiting on the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,7 +74,7 @@ impl App {
         // The question is the project's: one dialog at a time, over the project's window.
         self.close_menu();
         self.dialogs.clear();
-        self.families.show_project();
+        self.objects.show_project();
         self.guard.asking = Some(p);
         false
     }
@@ -126,13 +126,13 @@ impl App {
             return false;
         }
         // One question at a time: the answer to the one on screen comes first.
-        if self.guard.asking.is_some() || self.families.closing.is_some() || self.families.asking.is_some() {
+        if self.guard.asking.is_some() || self.objects.closing.is_some() || self.objects.asking.is_some() {
             return false;
         }
         // The family documents with changes are asked about first, each in its own window.
-        let unsaved = self.families.names().into_iter().map(|(id, _)| id).find(|id| self.families.get(*id).is_some_and(|d| d.unsaved()));
+        let unsaved = self.objects.names().into_iter().map(|(id, _)| id).find(|id| self.objects.get(*id).is_some_and(|d| d.unsaved()));
         if let Some(id) = unsaved {
-            self.families.activate(id);
+            self.objects.activate(id);
             self.close_family(id);
             self.guard.documents = Some(id);
             return false;
@@ -144,12 +144,12 @@ impl App {
     /// window is to be closed now.
     pub fn guard_poll(&mut self) -> (bool, bool) {
         let Some(id) = self.guard.documents else { return (false, false) };
-        if self.families.closing.is_some() || self.families.asking.is_some() {
+        if self.objects.closing.is_some() || self.objects.asking.is_some() {
             return (false, false);
         }
         self.guard.documents = None;
         // The document still open (Cancel, or a load that failed) calls the close off; the others are asked about in turn, then the project.
-        let close = self.families.get(id).is_none() && self.close_asked();
+        let close = self.objects.get(id).is_none() && self.close_asked();
         (true, close)
     }
 

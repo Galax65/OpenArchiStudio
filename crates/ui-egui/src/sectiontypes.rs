@@ -222,7 +222,7 @@ impl BimApp {
                     tb.pick(t("End Marker"), &mut end, &markers);
                     let end_is_family = end == t("Annotation");
                     d.t.end_marker = section_marker_from(&end);
-                    crate::headingui::family_rows(
+                    crate::headingui::object_rows(
                         tb,
                         &model,
                         openarchistudio_i18n::msg!("Start Marker"),
@@ -231,7 +231,7 @@ impl BimApp {
                         crate::headingui::HeadingKind::Section,
                         start_is_family,
                     );
-                    crate::headingui::family_rows(
+                    crate::headingui::object_rows(
                         tb,
                         &model,
                         openarchistudio_i18n::msg!("End Marker"),

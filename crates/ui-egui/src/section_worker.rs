@@ -303,8 +303,8 @@ mod tests {
         let mut s = Session::new();
         s.script(
             r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
-component {"family":"Desk","type":"1400 x 700","at":[4000,3000],"offset":300}
-component {"family":"Desk","type":"1400 x 700","at":[30000,3000],"angle":37,"offset":300}"#,
+component {"object":"Desk","variant":"1400 x 700","at":[4000,3000],"offset":300}
+component {"object":"Desk","variant":"1400 x 700","at":[30000,3000],"angle":37,"offset":300}"#,
         )
         .unwrap();
         let id = s.execute("section", &json!({"start": [-1000,-1000], "end": [9000,-1000]})).unwrap()["id"].as_u64().unwrap();

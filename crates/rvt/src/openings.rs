@@ -94,7 +94,7 @@ const NAMED_TYPES: u32 = 2025;
 
 /// The family of a family instance as Revit 2025 writes it: the one id of the second reference list with a name entry of the
 /// instance's own category, and the name. None before 2025, where nothing says what the second list names.
-pub(crate) fn family_of(r: &Record, g: &Gathered, category: i64, release: u32) -> Option<(u32, String)> {
+pub(crate) fn object_of(r: &Record, g: &Gathered, category: i64, release: u32) -> Option<(u32, String)> {
     if release < NAMED_TYPES {
         return None;
     }
@@ -206,7 +206,7 @@ impl OpeningFamilies {
         let triangles: Vec<[[f64; 3]; 3]> =
             drawn.triangles.iter().map(|t| t.map(local)).map(|[a, b, c]| if mirrored { [a, c, b] } else { [a, b, c] }).collect();
         let category = if p.door { OST_DOORS } else { OST_WINDOWS };
-        let revit = crate::openings::family_of(r, g, category, f.release);
+        let revit = crate::openings::object_of(r, g, category, f.release);
         let name = match self.names.get(&(p.door, revit.as_ref().map(|(id, _)| *id))) {
             Some(n) => n.clone(),
             None => {
@@ -215,7 +215,7 @@ impl OpeningFamilies {
                     .map(|(_, n)| clip(n))
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or_else(|| if p.door { "Doors".to_string() } else { "Windows".to_string() });
-                let mut taken: BTreeSet<String> = cx.model.families.keys().cloned().collect();
+                let mut taken: BTreeSet<String> = cx.model.objects.keys().cloned().collect();
                 let n = crate::import::fresh(&mut taken, &base);
                 self.names.insert((p.door, revit.as_ref().map(|(id, _)| *id)), n.clone());
                 n
@@ -230,7 +230,7 @@ impl OpeningFamilies {
             }
         };
         let type_name = if k == 0 { p.name.clone() } else { clip(&format!("{} ({})", p.name, k + 1)) };
-        let family = cx.model.families.entry(name.clone()).or_insert_with(|| opening_family(p.door));
+        let family = cx.model.objects.entry(name.clone()).or_insert_with(|| opening_family(p.door));
         if family.types.contains_key(&type_name) {
             return Ok((name, type_name, flips));
         }
@@ -248,13 +248,13 @@ impl OpeningFamilies {
 
 /// A door's or a window's family whose types are Revit's: its opening's width and height, each type's own, and no form but the
 /// shapes its types show.
-fn opening_family(door: bool) -> openarchistudio_core::family::Family {
-    use openarchistudio_core::family::{Category, Family, Kind, Parameter};
+fn opening_family(door: bool) -> openarchistudio_core::object::ObjectDefinition {
+    use openarchistudio_core::object::{Category, Kind, ObjectDefinition, Parameter};
     let length = |name: &str| Parameter { name: name.to_string(), kind: Kind::Length, value: 1000.0.into(), ..Parameter::default() };
-    Family {
+    ObjectDefinition {
         category: if door { Category::Door } else { Category::Window },
         parameters: vec![length("Width"), length("Height")],
-        ..Family::default()
+        ..ObjectDefinition::default()
     }
 }
 

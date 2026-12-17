@@ -86,7 +86,7 @@ mod tests {
         // A drawing area 200 mm wide: seen horizontally, the picture 379 mm wide at 1 : 200 takes 1 : 500 to fit it.
         let mut s = building(60000.0, 40000.0);
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Area", "category": "title_block", "types": {"A3": {}},
                 "parameters": [{"name": "Sheet Width", "kind": "length", "value": 420}, {"name": "Sheet Height", "kind": "length", "value": 297}],
                 "options": {"drawing_area": [[25, 60], [225, 280]]}}),

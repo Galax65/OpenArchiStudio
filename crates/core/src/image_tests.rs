@@ -393,12 +393,12 @@ fn rings_filled_even_odd_are_wound_for_the_non_zero_rule() {
 
 #[test]
 fn a_fonts_family_is_read_from_its_postscript_name_and_found_on_the_computer() {
-    use crate::pdf_in::{family_of, system_font};
+    use crate::pdf_in::{object_of, system_font};
     use hayro::hayro_interpret::font::{FallbackFontQuery, FontQuery, StandardFont};
-    assert_eq!(family_of("ArialMT"), "Arial");
-    assert_eq!(family_of("ABCDEF+TimesNewRomanPS-BoldMT"), "Times New Roman");
-    assert_eq!(family_of("Calibri,Bold"), "Calibri");
-    assert_eq!(family_of("DejaVuSans-Oblique"), "Deja Vu Sans");
+    assert_eq!(object_of("ArialMT"), "Arial");
+    assert_eq!(object_of("ABCDEF+TimesNewRomanPS-BoldMT"), "Times New Roman");
+    assert_eq!(object_of("Calibri,Bold"), "Calibri");
+    assert_eq!(object_of("DejaVuSans-Oblique"), "Deja Vu Sans");
     // A computer with IBM Plex Mono alone: a CID font named for it is drawn in it, one named for a font it hasn't isn't, and
     // nor is Courier, whose stand-ins it isn't.
     let dir = dir("fonts");

@@ -82,7 +82,7 @@ impl BimApp {
                     };
                     let symbols = [t("Bubble").to_string(), t("Annotation").to_string(), t("None").to_string()];
                     tb.pick(t("Symbol"), &mut symbol, &symbols);
-                    let family_symbol = symbol == t("Annotation");
+                    let object_symbol = symbol == t("Annotation");
                     d.t.symbol = if symbol == t("Bubble") {
                         GridSymbol::Bubble
                     } else if symbol == t("Annotation") {
@@ -90,14 +90,14 @@ impl BimApp {
                     } else {
                         GridSymbol::None
                     };
-                    crate::headingui::family_rows(
+                    crate::headingui::object_rows(
                         tb,
                         &model,
                         openarchistudio_i18n::msg!("Heading Object"),
                         openarchistudio_i18n::msg!("Parameter Links"),
                         &mut d.t.heading.family,
                         crate::headingui::HeadingKind::Grid,
-                        family_symbol,
+                        object_symbol,
                     );
                     tb.group("Graphics");
                     let mut pattern = d.t.line_pattern.clone().unwrap_or_else(|| t(SOLID).to_string());

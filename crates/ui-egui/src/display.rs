@@ -57,7 +57,7 @@ impl BimApp {
     pub(crate) fn display_window(&mut self, ctx: &Context) {
         // Hidden Line and Wireframe draw their edges whatever the view says, as Revit's do.
         let family = self.display_dialog.as_ref().and_then(|d| d.family);
-        let style = match family.and_then(|doc| self.family_of(doc)) {
+        let style = match family.and_then(|doc| self.object_of(doc)) {
             Some(ed) => ed.views.kept.graphics_of(None).style,
             None => self.graphics_shown().style,
         };
@@ -116,7 +116,7 @@ impl BimApp {
         let Some(o) = self.display_dialog.as_ref().map(|d| d.options) else { return false };
         // A family document's {3D}: its options for the session.
         if let Some(doc) = self.display_dialog.as_ref().and_then(|d| d.family) {
-            self.family_display_done(doc, o);
+            self.object_display_done(doc, o);
             return true;
         }
         if o == self.display_now() {

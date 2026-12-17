@@ -2,8 +2,8 @@
 //! form or reference line, or a project's components, put on another plane; and the `host` a component is placed on.
 
 use super::*;
-use crate::family::{Expr, Frame, PlaneRef};
 use crate::model::{FaceRole, HostRef, Hosted, ReferencePlane};
+use crate::object::{Expr, Frame, PlaneRef};
 use crate::view3d::{P3, dot, sub};
 
 /// `[x, y]` (at `z`) or `[x, y, z]` under `key`, mm within [`MAX_COORD`]: which of the two it was given as, and the point.
@@ -143,14 +143,14 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
         c,
         p,
         &[
-            "family",
-            "type",
+            "object",
+            "variant",
             "at",
             "level",
             "angle",
             "offset",
             "mirrored",
-            "params",
+            "values",
             "adaptive",
             "host",
             "plan_pen",
@@ -160,20 +160,19 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
         ],
     )?;
     let m = &s.model;
-    let family = string(c, p, "family")?.ok_or_else(|| bad(c, "`family` is required; `inspect` lists the families"))?;
-    let family = m.library_key(&family)?.map(str::to_owned).unwrap_or(family);
-    let f = m.families.get(&family).ok_or_else(|| {
-        let names: Vec<&str> = m.families.keys().map(String::as_str).collect();
-        bad(c, format!("family `{family}` doesn't exist (there are: {})", names.join(", ")))
+    let family = placement_key(c, m, p)?.ok_or_else(|| bad(c, "`object` is required. `inspect` lists the objects"))?;
+    let f = m.objects.get(&family).ok_or_else(|| {
+        let names: Vec<&str> = m.objects.keys().map(String::as_str).collect();
+        bad(c, format!("object `{family}` doesn't exist (there are: {})", names.join(", ")))
     })?;
-    let type_name = match string(c, p, "type")? {
+    let type_name = match string(c, p, "variant")? {
         Some(t) => t,
-        None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("family `{family}` has no type")))?,
+        None => f.types.keys().next().cloned().ok_or_else(|| bad(c, format!("object `{family}` has no variant")))?,
     };
-    let params = match p.get("params") {
+    let params = match p.get("values") {
         Some(Value::Object(o)) => o.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect(),
         v if absent(v) => BTreeMap::new(),
-        v => return Err(bad(c, format!("`params` is {{parameter: value}}, not {}", v.unwrap_or(&Value::Null)))),
+        v => return Err(bad(c, format!("`values` is {{parameter: value}}, not {}", v.unwrap_or(&Value::Null)))),
     };
     let adaptive = p
         .get("adaptive")
@@ -272,7 +271,7 @@ pub(super) fn component(s: &mut Session, p: &Value) -> R {
 /// `edit_work_plane`: a family's form or reference line put on another of its planes, or the project's components put on a
 /// level or a reference plane.
 pub(super) fn edit_work_plane(s: &mut Session, p: &Value) -> R {
-    if p.get("family").is_some_and(|v| !v.is_null()) { family_work_plane(s, p) } else { components_work_plane(s, p) }
+    if p.get("object").is_some_and(|v| !v.is_null()) { object_work_plane(s, p) } else { components_work_plane(s, p) }
 }
 
 fn components_work_plane(s: &mut Session, p: &Value) -> R {
@@ -326,17 +325,17 @@ fn components_work_plane(s: &mut Session, p: &Value) -> R {
 
 /// A plane of family `f` by name (a datum's too), as the Work Plane dialog lists it (`"Reference Line 1 : Vertical"`), or
 /// as `PlaneRef` takes it.
-fn family_host(c: &str, f: &crate::family::Family, v: &Value) -> Result<PlaneRef, String> {
+fn object_host(c: &str, f: &crate::object::ObjectDefinition, v: &Value) -> Result<PlaneRef, String> {
     if let Value::String(n) = v {
         return f.plane_set().by_name(n).ok_or_else(|| {
             let names: Vec<String> = f.plane_set().listed().into_iter().map(|(_, l)| l).collect();
-            bad(c, format!("the family has no work plane named `{n}`; by name they are: {}", names.join(", ")))
+            bad(c, format!("the object has no work plane named `{n}`; by name they are: {}", names.join(", ")))
         });
     }
     if let Some(Value::String(n)) = v.get("plane")
         && Guid::parse(n).is_none()
     {
-        let plane = f.planes.iter().find(|pl| pl.name == *n).ok_or_else(|| bad(c, format!("the family has no plane named `{n}`")))?;
+        let plane = f.planes.iter().find(|pl| pl.name == *n).ok_or_else(|| bad(c, format!("the object has no plane named `{n}`")))?;
         return Ok(PlaneRef::Plane(plane.guid));
     }
     let mut host: PlaneRef = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("`host`: {e}")))?;
@@ -347,7 +346,7 @@ fn family_host(c: &str, f: &crate::family::Family, v: &Value) -> Result<PlaneRef
             PlaneRef::Plane(_) => f.planes.iter().find(|pl| pl.id == id).map(|pl| pl.guid),
             PlaneRef::Line(..) => f.lines.iter().find(|l| l.id == id).map(|l| l.guid),
         };
-        let g = found.ok_or_else(|| bad(c, format!("`host`: the family has no plane or line {id}")))?;
+        let g = found.ok_or_else(|| bad(c, format!("`host`: the object has no plane or line {id}")))?;
         host = match host {
             PlaneRef::Plane(_) => PlaneRef::Plane(g),
             PlaneRef::Line(_, face) => PlaneRef::Line(g, face),
@@ -397,21 +396,21 @@ fn reexpress(from: &Frame, to: &Frame) -> Option<([[f64; 3]; 2], f64, f64)> {
     Some(([row(to.x), row(to.y)], s.signum(), dot(o, to.z)))
 }
 
-fn family_work_plane(s: &mut Session, p: &Value) -> R {
+fn object_work_plane(s: &mut Session, p: &Value) -> R {
     let c = "edit_work_plane";
-    only(c, p, &["family", "form", "ref_line", "host", "keep", "dry_run"])?;
-    let name = string(c, p, "family")?.ok_or_else(|| bad(c, "`family` is required"))?;
-    let f = s.model.families.get(&name).ok_or_else(|| bad(c, format!("family `{name}` doesn't exist")))?;
+    only(c, p, &["object", "form", "ref_line", "host", "keep", "dry_run"])?;
+    let name = placement_key(c, &s.model, p)?.ok_or_else(|| bad(c, "`object` is required"))?;
+    let f = s.model.objects.get(&name).ok_or_else(|| bad(c, format!("object `{name}` doesn't exist")))?;
     let host_v =
         p.get("host").filter(|v| !v.is_null()).ok_or_else(|| bad(c, "`host` {\"plane\": …} or {\"line\": …, \"face\": …} is required"))?;
-    let host = family_host(c, f, host_v)?;
+    let host = object_host(c, f, host_v)?;
     let to = f.frame(&host).map_err(|e| bad(c, format!("`host`: {e}")))?;
     let keep = flag(c, p, "keep")?;
     let part = |key: &str, ids: Vec<(Id, Guid)>| -> Result<Option<usize>, String> {
         let Some(v) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
         let g: Guid = serde_json::from_value(v.clone()).map_err(|_| bad(c, format!("`{key}` is an id or a GUID, not {v}")))?;
         let at = ids.iter().position(|(id, guid)| *guid == g || g.pending() == Some(*id));
-        at.map(Some).ok_or_else(|| bad(c, format!("family `{name}` has no {key} {v}")))
+        at.map(Some).ok_or_else(|| bad(c, format!("object `{name}` has no {key} {v}")))
     };
     let form = part("form", f.forms.iter().map(|x| (x.id, x.guid)).collect())?;
     let line = part("ref_line", f.lines.iter().map(|x| (x.id, x.guid)).collect())?;
@@ -481,5 +480,5 @@ fn family_work_plane(s: &mut Session, p: &Value) -> R {
     if let Some(d) = p.get("dry_run") {
         call["dry_run"] = d.clone();
     }
-    family(s, &call).map_err(|e| e.replacen("family: ", "edit_work_plane: ", 1))
+    edit_definition(s, &call).map_err(|e| e.replacen("object: ", "edit_work_plane: ", 1))
 }

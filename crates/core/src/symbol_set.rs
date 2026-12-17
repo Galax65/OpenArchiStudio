@@ -14,10 +14,10 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::electrical::Circuit;
-use crate::family::{Category, Family};
 use crate::ids::{Changed, Guid};
 use crate::language::Language;
 use crate::model::{Element, Id, MAX_TEXT, Model};
+use crate::object::{Category, ObjectDefinition};
 
 /// The sets a project may load, by the name `symbol_set` takes.
 pub const SETS: &[&str] = &["iec60617"];
@@ -76,7 +76,7 @@ fn category(layer: &str, english: &str) -> Category {
 }
 
 /// The families of set `set`, named in `names`, as (name, family); none for a set that doesn't exist.
-pub fn families(set: &str, names: Names) -> Vec<(String, Family)> {
+pub fn families(set: &str, names: Names) -> Vec<(String, ObjectDefinition)> {
     if canonical_set(set).is_none() {
         return Vec::new();
     }
@@ -100,7 +100,7 @@ pub fn families(set: &str, names: Names) -> Vec<(String, Family)> {
                 add(&mut parameters, json!({"name": "Show Circuit 2", "kind": "yesno", "instance": true, "value": false}));
             }
             add(&mut parameters, json!({"name": "Label Position", "kind": "integer", "instance": true, "value": 0}));
-            for offset in [crate::family::SYMBOL_OFFSET_X, crate::family::SYMBOL_OFFSET_Y] {
+            for offset in [crate::object::SYMBOL_OFFSET_X, crate::object::SYMBOL_OFFSET_Y] {
                 add(&mut parameters, json!({"name": offset, "kind": "length", "instance": true, "value": 0.0}));
             }
             let types = v.get("types").cloned().unwrap_or_else(|| json!({"Standard": {}}));
@@ -171,7 +171,7 @@ pub fn circuit_label<'a>(circuits: impl IntoIterator<Item = &'a Circuit>) -> Str
 
 /// Whether components of family `name` show a circuit label of their own: an instance `Circuit` and `Show Circuit`.
 fn labelled(m: &Model, name: &str) -> bool {
-    m.families.get(name).is_some_and(|f| [CIRCUIT, SHOW_CIRCUIT].iter().all(|n| f.parameters.iter().any(|p| p.instance && p.name == *n)))
+    m.objects.get(name).is_some_and(|f| [CIRCUIT, SHOW_CIRCUIT].iter().all(|n| f.parameters.iter().any(|p| p.instance && p.name == *n)))
 }
 
 /// The devices whose circuits changed from `before` to `m` (made, changed, deleted, by whatever command) and whose label

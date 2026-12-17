@@ -8,7 +8,7 @@ use crate::model::{Element, Model};
 
 /// The materials of the forms of family `family`, in order, each with its colour and how see-through.
 fn looks(m: &Model, family: &str) -> Vec<(String, [u8; 3], u8)> {
-    let f = m.families.get(family).unwrap_or_else(|| panic!("no family {family}"));
+    let f = m.objects.get(family).unwrap_or_else(|| panic!("no family {family}"));
     let mut out: Vec<(String, [u8; 3], u8)> = f
         .forms
         .iter()
@@ -89,7 +89,7 @@ fn a_face_set_coloured_by_an_indexed_colour_map_takes_a_material_for_each_colour
     );
     let crate_ = mesh(&i.model, "Crate");
     assert!((volume(&crate_) - 1e9).abs() < 1.0, "{}", volume(&crate_));
-    let red = i.model.families["Crate"].forms.iter().find(|f| f.material.starts_with("Colour FF0000")).map(|f| f.mesh.len());
+    let red = i.model.objects["Crate"].forms.iter().find(|f| f.material.starts_with("Colour FF0000")).map(|f| f.mesh.len());
     assert_eq!(red, Some(2));
 }
 
@@ -107,7 +107,7 @@ fn a_colour_map_past_its_colours_or_faces_leaves_those_faces_as_the_element_is()
     let i = g.import();
     assert!(i.skipped.is_empty(), "{:?}", i.skipped);
     let m = &i.model;
-    let forms = &m.families["Odd"].forms;
+    let forms = &m.objects["Odd"].forms;
     assert_eq!(forms.iter().map(|f| f.mesh.len()).sum::<usize>(), 12);
     let green = forms.iter().find(|f| f.material == "Colour 00FF00").map(|f| f.mesh.len());
     assert_eq!(green, Some(9));

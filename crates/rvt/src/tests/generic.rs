@@ -2,9 +2,9 @@
 
 use super::walls::{base, import, level_named};
 use crate::project_fixture::Rec;
-use openarchistudio_core::family::Category;
 use openarchistudio_core::import::Imported;
 use openarchistudio_core::model::{Component, Element};
+use openarchistudio_core::object::Category;
 
 const PIPE_FITTINGS: i64 = -2_008_049;
 const PLUMBING_FIXTURES: i64 = -2_001_160;
@@ -50,7 +50,7 @@ fn a_placed_element_of_another_category_comes_in_as_a_box_of_a_family_of_its_cat
         assert_eq!(sizes, [[304.8, 304.8, 304.8], [609.6, 304.8, 914.4], [304.8, 609.6, 304.8]], "Revit {release}");
         // A family for each category, of the category's kind of component, and the model checks.
         let kinds: Vec<(&str, Category)> =
-            ["Pipe Fittings", "Plumbing Fixtures", "Generic Models"].into_iter().map(|n| (n, i.model.families[n].category)).collect();
+            ["Pipe Fittings", "Plumbing Fixtures", "Generic Models"].into_iter().map(|n| (n, i.model.objects[n].category)).collect();
         assert_eq!(
             kinds,
             [("Pipe Fittings", Category::PipeFitting), ("Plumbing Fixtures", Category::Plumbing), ("Generic Models", Category::Generic)]
@@ -93,7 +93,7 @@ fn a_placed_element_of_a_category_with_no_name_comes_in_as_a_box_of_a_family_nam
         let size = |c: &Component| ["Width", "Depth", "Height"].map(|n| c.params[n].as_f64().unwrap_or(f64::NAN));
         let sizes: Vec<[f64; 3]> = components(&i).iter().map(|c| size(c)).collect();
         assert_eq!(sizes, [[304.8, 304.8, 304.8], [609.6, 304.8, 914.4], [304.8, 609.6, 304.8]], "Revit {release}");
-        assert_eq!(i.model.families["Category -2008123"].category, Category::Generic);
+        assert_eq!(i.model.objects["Category -2008123"].category, Category::Generic);
         assert!(i.model.check().is_ok());
         let says = |what: &str| i.skipped.iter().any(|s| s.contains(what));
         assert!(
@@ -123,8 +123,8 @@ fn a_pipe_or_a_duct_accessory_comes_in_in_a_family_of_its_category_and_a_space_i
         let i = import(&p);
         let got: Vec<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
         assert_eq!(got, ["Pipe Accessories", "Pipe Accessories", "Duct Accessories"], "Revit {release}: {:?}", i.skipped);
-        assert_eq!(i.model.families["Pipe Accessories"].category, Category::PipeAccessory);
-        assert_eq!(i.model.families["Duct Accessories"].category, Category::Generic);
+        assert_eq!(i.model.objects["Pipe Accessories"].category, Category::PipeAccessory);
+        assert_eq!(i.model.objects["Duct Accessories"].category, Category::Generic);
         let says = |what: &str| i.skipped.iter().any(|s| s.contains(what));
         assert!(says("2 pipe accessories: comes in as a box") && says("1 duct accessory: comes in as a box"), "{:?}", i.skipped);
         assert!(!says("category -2008055") && !says("category -2008016"), "{:?}", i.skipped);
@@ -206,7 +206,7 @@ fn a_family_of_a_category_is_one_family_for_all_its_elements_and_names_a_single_
     let i = import(&p);
     assert_eq!(components(&i).len(), 6);
     assert!(components(&i).iter().all(|c| c.family == "Mechanical Equipment" && c.type_name == "Imported"));
-    assert_eq!(i.model.families.keys().filter(|n| n.as_str() == "Mechanical Equipment").count(), 1);
+    assert_eq!(i.model.objects.keys().filter(|n| n.as_str() == "Mechanical Equipment").count(), 1);
     assert!(i.model.check().is_ok());
 }
 
@@ -317,9 +317,9 @@ fn components_of_two_types_are_two_types_of_their_categorys_family() {
     let i = import(&p);
     let got: Vec<(&str, f64)> = components(&i).iter().map(|c| (c.type_name.as_str(), c.angle)).collect();
     assert_eq!(got, [("Desk", 0.0), ("Round Table", 0.0), ("Desk", 90.0)]);
-    let family = &i.model.families["Furniture"];
+    let family = &i.model.objects["Furniture"];
     assert_eq!(family.types.keys().map(String::as_str).collect::<Vec<_>>(), ["Desk", "Round Table"]);
-    assert_eq!(i.model.families.keys().filter(|n| n.starts_with("Furniture")).count(), 1);
+    assert_eq!(i.model.objects.keys().filter(|n| n.starts_with("Furniture")).count(), 1);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
 }
 
@@ -410,8 +410,8 @@ fn a_type_and_a_family_named_only_by_name_entries_make_a_family_of_that_name_wit
     );
     let at: Vec<(f64, f64)> = components(&i).iter().map(|c| (c.at.0, c.at.1)).collect();
     assert_eq!(at, [(3048.0, 1524.0), (6096.0, 1524.0), (9144.0, 1524.0), (12192.0, 1524.0)]);
-    assert_eq!(i.model.families["Table-Dining Round"].category, Category::Furniture);
-    assert!(i.model.families.keys().all(|n| n != "Furniture"), "no element fell back to the category's family");
+    assert_eq!(i.model.objects["Table-Dining Round"].category, Category::Furniture);
+    assert!(i.model.objects.keys().all(|n| n != "Furniture"), "no element fell back to the category's family");
     // Each solid stands on its record's box.
     let ids: std::collections::HashSet<_> =
         i.model.elements.iter().filter(|(_, e)| matches!(e, Element::Component(_))).map(|(id, _)| *id).collect();
@@ -614,7 +614,7 @@ fn a_component_whose_graphics_draw_a_symbol_comes_in_with_that_shape_turned_as_p
     assert_eq!([a.type_name.as_str(), b.type_name.as_str(), c.type_name.as_str()], ["Desk 60x30", "Desk 60x30 (2)", "Desk 60x30 (3)"]);
     assert!((a.angle - 30.0).abs() < 1e-3 && a.offset == 0.0, "{} {}", a.angle, a.offset);
     // The family shows its box for a type with no shape, and each type with one its own form.
-    let family = &i.model.families["Furniture"];
+    let family = &i.model.objects["Furniture"];
     let shows = |t: &str| family.types[t].get("Shape").and_then(serde_json::Value::as_u64);
     assert_eq!([shows("Desk 60x30"), shows("Desk 60x30 (2)"), shows("Desk 60x30 (3)")], [Some(1), Some(2), None]);
     assert_eq!(family.forms.len(), 3);
@@ -638,7 +638,7 @@ fn a_component_whose_symbol_placed_is_not_its_record_box_comes_in_as_a_box() {
     draws(&mut p, 300, 650, 0.0, [11.0, 5.0, 0.0], envelope(local, 0.0, [11.0, 5.0, 0.0]));
     let i = import(&p);
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    assert!(!i.model.families["Furniture"].types[&c.type_name].contains_key("Shape"));
+    assert!(!i.model.objects["Furniture"].types[&c.type_name].contains_key("Shape"));
     let notes = i.skipped.join("\n");
     assert!(notes.contains("the symbol it draws, placed, is not its record's box"), "{notes}");
 }
@@ -705,7 +705,7 @@ fn a_path_whose_own_graphics_draw_its_body_comes_in_with_that_body_whatever_its_
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.families[&c.family];
+    let family = &i.model.objects[&c.family];
     let shows = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     assert_eq!(family.forms[shows].mesh.len(), 12, "{:?}", i.skipped);
     assert!(i.skipped.iter().any(|s| s.contains("1 wall sweep: comes in with its shape")), "{:?}", i.skipped);
@@ -729,7 +729,7 @@ fn a_component_drawing_one_symbol_and_marks_past_it_comes_in_with_its_shape_wher
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.families[&c.family];
+    let family = &i.model.objects[&c.family];
     let shows = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     let mesh = &family.forms[shows].mesh;
     assert_eq!(mesh.len(), 12, "{:?}", i.skipped);
@@ -756,7 +756,7 @@ fn a_component_drawing_its_own_solid_and_a_symbol_with_none_comes_in_with_its_so
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.families[&c.family];
+    let family = &i.model.objects[&c.family];
     let shows = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     assert_eq!(family.forms[shows].mesh.len(), 12, "{:?}", i.skipped);
     assert!(i.skipped.iter().any(|s| s.contains("1 stair run: comes in with its shape")), "{:?}", i.skipped);
@@ -776,13 +776,13 @@ fn a_shape_its_family_has_no_room_for_comes_in_in_a_family_of_the_same_name_numb
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     assert_eq!(components(&i).len(), 260, "{:?}", i.skipped);
     let shown = |c: &&Component| {
-        i.model.families[&c.family].types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).is_some_and(|k| k > 0)
+        i.model.objects[&c.family].types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).is_some_and(|k| k > 0)
     };
     assert!(components(&i).iter().all(shown), "{:?}", i.skipped);
     let families: std::collections::BTreeSet<&str> = components(&i).iter().map(|c| c.family.as_str()).collect();
     assert_eq!(families, ["Railings", "Railings (2)"].into());
     // No family holds a type none of them is of.
-    let types: usize = families.iter().map(|f| i.model.families[*f].types.len()).sum();
+    let types: usize = families.iter().map(|f| i.model.objects[*f].types.len()).sum();
     assert_eq!(types, 260);
 }
 
@@ -793,8 +793,8 @@ fn the_families_numbered_on_take_the_shapes_one_has_no_room_for_until_they_too_a
     let mut families = crate::generic::Families::new(["Railings".to_string(), "Railings (3)".to_string()].into());
     let one = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
     let solid = crate::shapes::Shape {
-        triangles: vec![one; openarchistudio_core::family::MAX_TRIANGLES],
-        materials: vec![None; openarchistudio_core::family::MAX_TRIANGLES],
+        triangles: vec![one; openarchistudio_core::object::MAX_TRIANGLES],
+        materials: vec![None; openarchistudio_core::object::MAX_TRIANGLES],
         ..crate::shapes::Shape::default()
     };
     let names = std::collections::BTreeMap::new();
@@ -887,12 +887,12 @@ fn a_shapes_faces_come_in_in_the_materials_they_are_drawn_in() {
     let i = import(&p);
     assert!(i.model.check().is_ok(), "{:?}", i.model.check());
     let [c] = components(&i)[..] else { panic!("{:?}", i.skipped) };
-    let family = &i.model.families[&c.family];
+    let family = &i.model.objects[&c.family];
     let k = family.types[&c.type_name].get("Shape").and_then(serde_json::Value::as_u64).unwrap_or(0);
     let shown: Vec<(&str, usize)> = family
         .forms
         .iter()
-        .filter(|f| f.visible == Some(openarchistudio_core::family::Expr::Formula(format!("Shape = {k}"))))
+        .filter(|f| f.visible == Some(openarchistudio_core::object::Expr::Formula(format!("Shape = {k}"))))
         .map(|f| (f.material.as_str(), f.mesh.len()))
         .collect();
     assert_eq!(shown, [("", 10), ("Oak", 2)], "{:?}", i.skipped);
@@ -902,16 +902,16 @@ fn a_shapes_faces_come_in_in_the_materials_they_are_drawn_in() {
 #[test]
 fn a_family_whose_types_would_build_more_than_one_family_may_keeps_the_box_for_the_type_past_it() {
     // Types of a hundred thousand triangles each: the family takes them while its types build no more than the core allows.
-    let mut family = openarchistudio_core::family::Family::default();
+    let mut family = openarchistudio_core::object::ObjectDefinition::default();
     let one = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
     let solid = crate::shapes::Shape {
-        triangles: vec![one; openarchistudio_core::family::MAX_TRIANGLES],
-        materials: vec![None; openarchistudio_core::family::MAX_TRIANGLES],
+        triangles: vec![one; openarchistudio_core::object::MAX_TRIANGLES],
+        materials: vec![None; openarchistudio_core::object::MAX_TRIANGLES],
         ..crate::shapes::Shape::default()
     };
     let shown: Vec<bool> =
         (0..5).map(|k| crate::generic::show(&mut family, &format!("T{k}"), &solid, &std::collections::BTreeMap::new())).collect();
     assert_eq!(shown, [true, true, true, false, false]);
     let built: usize = family.forms.iter().map(|f| f.mesh.len()).sum();
-    assert!(built + 12 * family.types.len() <= openarchistudio_core::family::MAX_BUILT, "{built}");
+    assert!(built + 12 * family.types.len() <= openarchistudio_core::object::MAX_BUILT, "{built}");
 }

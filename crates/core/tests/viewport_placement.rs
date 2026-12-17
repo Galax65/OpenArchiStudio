@@ -231,7 +231,7 @@ mod tests {
                     family[k] = v.clone();
                 }
             }
-            s.execute("family", &family).unwrap();
+            s.execute("object", &family).unwrap();
         }
         let which = if name == "none" { name } else { format!("{name}: A3") };
         s.execute("sheet", &json!({"number":"A102","name":"Own","title_block":which})).unwrap();

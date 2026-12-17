@@ -267,17 +267,17 @@ fn prepare(source: Source, m: &Model, cancel: &AtomicBool) -> Reply {
             let checked = (|| -> Result<(), String> {
                 let f = validation?;
                 let key = m
-                    .families
+                    .objects
                     .iter()
                     .find(|(_, old)| !f.library_id.is_empty() && f.library_id == old.library_id)
                     .map(|(key, _)| key.as_str())
                     .unwrap_or(&label);
-                if let Some(old) = m.families.get(key) {
+                if let Some(old) = m.objects.get(key) {
                     if old.library_id != f.library_id {
                         return Err(format!("Name conflict: {key}"));
                     }
                     exists = true;
-                    let count = m.elements.values().filter(|e| e.family().is_some_and(|(k, _)| k == key)).count();
+                    let count = m.elements.values().filter(|e| e.object_ref().is_some_and(|(k, _)| k == key)).count();
                     if old.same_object_content(&f) {
                         notes.push(t(msg!("The same revision is already installed")).into());
                     } else {
@@ -645,7 +645,7 @@ impl BimApp {
                         d.thumbnails.clear();
                         d.impact = None;
                         if let Some(name) = result["loaded"][0].as_str()
-                            && let Some(f) = self.session.model.families.get(name)
+                            && let Some(f) = self.session.model.objects.get(name)
                             && let Some(ty) = f.types.keys().next()
                             && d.ids.is_empty()
                             && match d.category {

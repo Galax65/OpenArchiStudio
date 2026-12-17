@@ -726,8 +726,8 @@ pub struct Derived {
 /// Component shapes' pieces kept ([`Derived::shape`]), of one state of the families, within [`SHAPES_BYTES`].
 #[derive(Default)]
 struct KeptShapes {
-    families: Option<crate::shared::Identity<BTreeMap<String, crate::family::Family>>>,
-    pieces: HashMap<crate::component_geometry::Key, Arc<Vec<crate::family::Piece>>>,
+    objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
+    pieces: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
     bytes: usize,
 }
 
@@ -751,7 +751,7 @@ type KeptBox = (
     u64,
     u64,
     crate::shared::Identity<crate::model::Types>,
-    crate::shared::Identity<BTreeMap<String, crate::family::Family>>,
+    crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>,
     crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
     Option<([f64; 3], [f64; 3])>,
 );
@@ -766,7 +766,7 @@ type KeptAnchors = (
     u64,
     u64,
     crate::shared::Identity<crate::model::Types>,
-    crate::shared::Identity<BTreeMap<String, crate::family::Family>>,
+    crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>,
     HashMap<Id, Anchors>,
 );
 type KeptLevelTags = (u64, u64, HashMap<Guid, Arc<BTreeSet<Id>>>);
@@ -780,7 +780,7 @@ type KeptFar = (
     u64,
     u64,
     crate::shared::Identity<crate::model::Types>,
-    crate::shared::Identity<BTreeMap<String, crate::family::Family>>,
+    crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>,
     HashMap<(Id, bool), Arc<crate::snap::Far>>,
 );
 /// A wall's framing as [`crate::framing::wall`] answers it.
@@ -884,14 +884,14 @@ impl Derived {
             && let Some((t, v, types, families, materials, b)) = now.as_ref()
             && (*t, *v) == (token, version)
             && types.is_of(&m.types)
-            && families.is_of(&m.families)
+            && families.is_of(&m.objects)
             && materials.is_of(&m.materials)
         {
             return *b;
         }
         let made = make();
         if let Ok(mut now) = self.model_box.lock() {
-            *now = Some((token, version, m.types.identity(), m.families.identity(), m.materials.identity(), made));
+            *now = Some((token, version, m.types.identity(), m.objects.identity(), m.materials.identity(), made));
         }
         made
     }
@@ -928,7 +928,7 @@ impl Derived {
     pub(crate) fn anchors(&self, m: &crate::model::Model, id: Id, make: impl FnOnce() -> (crate::geom::P2, Vec<f64>)) -> Anchors {
         let (token, version) = m.elements.state();
         let kept = |t: &u64, v: &u64, types: &crate::shared::Identity<_>, families: &crate::shared::Identity<_>| {
-            (*t, *v) == (token, version) && types.is_of(&m.types) && families.is_of(&m.families)
+            (*t, *v) == (token, version) && types.is_of(&m.types) && families.is_of(&m.objects)
         };
         if let Ok(now) = self.anchors.lock()
             && let Some((t, v, types, families, all)) = now.as_ref()
@@ -940,7 +940,7 @@ impl Derived {
         let made = Arc::new(make());
         if let Ok(mut now) = self.anchors.lock() {
             if now.as_ref().is_none_or(|(t, v, types, families, _)| !kept(t, v, types, families)) {
-                *now = Some((token, version, m.types.identity(), m.families.identity(), HashMap::new()));
+                *now = Some((token, version, m.types.identity(), m.objects.identity(), HashMap::new()));
             }
             if let Some((.., all)) = now.as_mut() {
                 all.insert(id, Arc::clone(&made));
@@ -977,7 +977,7 @@ impl Derived {
         &self,
         elements: &Elements,
         types: &crate::shared::Shared<crate::model::Types>,
-        families: &crate::shared::Shared<BTreeMap<String, crate::family::Family>>,
+        families: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
         key: (Id, bool),
         make: impl FnOnce() -> crate::snap::Far,
         update: impl FnOnce(&crate::snap::Far, &BTreeSet<Id>) -> Option<crate::snap::Far>,
@@ -1065,20 +1065,20 @@ impl Derived {
     /// The pieces of component shape `key` in its own axes, of families `families`: kept, or made by `make` and kept.
     pub(crate) fn shape(
         &self,
-        families: &crate::shared::Shared<BTreeMap<String, crate::family::Family>>,
+        families: &crate::shared::Shared<BTreeMap<String, crate::object::ObjectDefinition>>,
         key: &crate::component_geometry::Key,
-        make: impl FnOnce() -> Vec<crate::family::Piece>,
-    ) -> Arc<Vec<crate::family::Piece>> {
+        make: impl FnOnce() -> Vec<crate::object::Piece>,
+    ) -> Arc<Vec<crate::object::Piece>> {
         if let Ok(kept) = self.shapes.lock()
-            && kept.families.as_ref().is_some_and(|f| f.is_of(families))
+            && kept.objects.as_ref().is_some_and(|f| f.is_of(families))
             && let Some(pieces) = kept.pieces.get(key)
         {
             return Arc::clone(pieces);
         }
         let made = Arc::new(make());
         if let Ok(mut kept) = self.shapes.lock() {
-            if !kept.families.as_ref().is_some_and(|f| f.is_of(families)) {
-                *kept = KeptShapes { families: Some(families.identity()), ..KeptShapes::default() };
+            if !kept.objects.as_ref().is_some_and(|f| f.is_of(families)) {
+                *kept = KeptShapes { objects: Some(families.identity()), ..KeptShapes::default() };
             }
             let bytes = made
                 .iter()

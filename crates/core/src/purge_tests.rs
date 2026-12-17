@@ -22,7 +22,7 @@ fn wall_types(s: &Session) -> Vec<String> {
 fn chair(s: &mut Session) {
     run(
         s,
-        "family",
+        "object",
         json!({"name": "Chair", "category": "furniture", "types": {"Small": {}, "Large": {}},
             "forms": [{"plane": "xy", "profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 450}]}),
     );
@@ -87,33 +87,33 @@ fn purge_takes_out_what_nothing_uses_but_keeps_a_type_of_each_category_and_what_
 fn a_family_keeps_its_used_type_and_goes_when_none_of_it_is_used() {
     let mut s = Session::new();
     chair(&mut s);
-    let component = run(&mut s, "component", json!({"family": "Chair", "type": "Small", "at": [1000, 1000]}))["id"].as_u64().unwrap();
+    let component = run(&mut s, "component", json!({"object": "Chair", "variant": "Small", "at": [1000, 1000]}))["id"].as_u64().unwrap();
     let r = run(&mut s, "purge", json!({}));
     let gone: Vec<&str> =
-        r["removed"].as_array().unwrap().iter().filter(|e| e["kind"] == "family type").filter_map(|e| e["name"].as_str()).collect();
+        r["removed"].as_array().unwrap().iter().filter(|e| e["kind"] == "object variant").filter_map(|e| e["name"].as_str()).collect();
     assert!(gone.contains(&"Chair: Large") && !gone.contains(&"Chair: Small"), "{gone:?}");
-    assert_eq!(s.model.families["Chair"].types.keys().collect::<Vec<_>>(), ["Small"], "the type in use is the one left");
+    assert_eq!(s.model.objects["Chair"].types.keys().collect::<Vec<_>>(), ["Small"], "the type in use is the one left");
     // The family is used, so it stays; delete the component and it goes with its types.
-    let e = s.execute("delete_type", &json!({"family": "Chair"})).unwrap_err();
+    let e = s.execute("delete_type", &json!({"object": "Chair"})).unwrap_err();
     assert!(e.contains("is used"), "{e}");
     run(&mut s, "delete", json!({"ids": [component]}));
     let r = run(&mut s, "purge", json!({}));
-    assert!(r["removed"].as_array().unwrap().iter().any(|e| e["kind"] == "family" && e["name"] == "Chair"));
-    assert!(!s.model.families.contains_key("Chair"));
+    assert!(r["removed"].as_array().unwrap().iter().any(|e| e["kind"] == "object" && e["name"] == "Chair"));
+    assert!(!s.model.objects.contains_key("Chair"));
 }
 
 #[test]
 fn one_family_type_can_be_deleted_when_unused_and_not_when_it_is_the_last() {
     let mut s = Session::new();
     chair(&mut s);
-    let others: Vec<String> = s.model.families["Chair"].types.keys().filter(|t| *t != "Small").cloned().collect();
+    let others: Vec<String> = s.model.objects["Chair"].types.keys().filter(|t| *t != "Small").cloned().collect();
     for t in &others {
-        run(&mut s, "delete_type", json!({"family": "Chair", "type": t}));
+        run(&mut s, "delete_type", json!({"object": "Chair", "variant": t}));
     }
-    let e = s.execute("delete_type", &json!({"family": "Chair", "type": "Small"})).unwrap_err();
-    assert!(e.contains("last type: delete the family"), "{e}");
-    run(&mut s, "delete_type", json!({"family": "Chair"}));
-    assert!(!s.model.families.contains_key("Chair"));
+    let e = s.execute("delete_type", &json!({"object": "Chair", "variant": "Small"})).unwrap_err();
+    assert!(e.contains("last variant. Delete the object"), "{e}");
+    run(&mut s, "delete_type", json!({"object": "Chair"}));
+    assert!(!s.model.objects.contains_key("Chair"));
 }
 
 #[test]
@@ -137,16 +137,16 @@ fn purging_materials_follows_the_types_that_use_them_and_repeats_for_what_that_f
 fn a_purged_project_is_saved_and_read_back_whole() {
     let mut s = walls();
     chair(&mut s);
-    run(&mut s, "component", json!({"family": "Chair", "type": "Small", "at": [1000, 1000]}));
-    run(&mut s, "purge", json!({"kinds": ["type", "family", "material", "picture", "filter", "template"]}));
+    run(&mut s, "component", json!({"object": "Chair", "variant": "Small", "at": [1000, 1000]}));
+    run(&mut s, "purge", json!({"kinds": ["type", "object", "material", "picture", "filter", "template"]}));
     let back = crate::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
     assert_eq!(back.elements, s.model.elements);
-    assert_eq!((back.types.wall.len(), back.families.len()), (s.model.types.wall.len(), s.model.families.len()));
+    assert_eq!((back.types.wall.len(), back.objects.len()), (s.model.types.wall.len(), s.model.objects.len()));
     assert!(back.check().is_ok());
 }
 
 #[test]
-fn rename_type_renames_a_type_or_a_family_type_and_what_uses_it_follows() {
+fn rename_type_updates_references_to_system_types_and_object_variants() {
     let mut s = walls();
     let (wall, was) =
         s.model.elements.iter().find_map(|(id, e)| if let Element::Wall(w) = e { Some((*id, w.type_name.clone())) } else { None }).unwrap();
@@ -163,12 +163,12 @@ fn rename_type_renames_a_type_or_a_family_type_and_what_uses_it_follows() {
     assert!(e.contains("`name`"), "{e}");
     // A family's type, its components following.
     chair(&mut s);
-    let c = run(&mut s, "component", json!({"family": "Chair", "type": "Small", "at": [1000, 1000]}))["id"].as_u64().unwrap();
-    run(&mut s, "rename_type", json!({"family": "Chair", "type": "Small", "name": "Child"}));
-    assert!(s.model.families["Chair"].types.contains_key("Child") && !s.model.families["Chair"].types.contains_key("Small"));
+    let c = run(&mut s, "component", json!({"object": "Chair", "variant": "Small", "at": [1000, 1000]}))["id"].as_u64().unwrap();
+    run(&mut s, "rename_type", json!({"object": "Chair", "variant": "Small", "name": "Child"}));
+    assert!(s.model.objects["Chair"].types.contains_key("Child") && !s.model.objects["Chair"].types.contains_key("Small"));
     assert!(matches!(s.model.elements.get(c), Some(Element::Component(x)) if x.type_name == "Child"));
     run(&mut s, "undo", json!({}));
-    assert!(s.model.families["Chair"].types.contains_key("Small"));
+    assert!(s.model.objects["Chair"].types.contains_key("Small"));
 }
 
 #[test]
@@ -177,21 +177,21 @@ fn purge_keeps_what_it_is_told_to_and_what_that_uses() {
     let mut s = walls();
     run(&mut s, "type", json!({"category": "wall", "name": "Spare 100", "thickness": 100}));
     chair(&mut s);
-    let keep = json!([{"kind": "wall type", "name": "Spare 100"}, {"kind": "family", "name": "Chair"}]);
-    let chair_types = s.model.families["Chair"].types.len();
+    let keep = json!([{"kind": "wall type", "name": "Spare 100"}, {"kind": "object", "name": "Chair"}]);
+    let chair_types = s.model.objects["Chair"].types.len();
     let dry = run(&mut s, "purge", json!({"keep": keep, "dry_run": true}));
     let listed: Vec<(&str, &str)> =
         dry["removed"].as_array().unwrap().iter().map(|e| (e["kind"].as_str().unwrap(), e["name"].as_str().unwrap())).collect();
-    assert!(!listed.contains(&("wall type", "Spare 100")) && !listed.contains(&("family", "Chair")), "{listed:?}");
+    assert!(!listed.contains(&("wall type", "Spare 100")) && !listed.contains(&("object", "Chair")), "{listed:?}");
     assert!(!listed.is_empty(), "the rest is still offered");
     let r = run(&mut s, "purge", json!({"keep": keep}));
     assert_eq!(r["count"], dry["count"]);
     assert!(wall_types(&s).contains(&"Spare 100".to_string()));
     // A family kept keeps its types, which only it names.
-    let after = s.model.families.get("Chair").map(|f| f.types.keys().cloned().collect::<Vec<_>>());
+    let after = s.model.objects.get("Chair").map(|f| f.types.keys().cloned().collect::<Vec<_>>());
     assert_eq!(after.as_ref().map(Vec::len), Some(chair_types), "{after:?} of {chair_types}; removed {:?}", r["removed"]);
     // What it keeps is a list of kinds and names, as `removed` lists them.
-    for bad in [json!("Chair"), json!(["Chair"]), json!([{"kind": "family"}]), json!([{"kind": "family", "name": 7}])] {
+    for bad in [json!("Chair"), json!(["Chair"]), json!([{"kind": "object"}]), json!([{"kind": "object", "name": 7}])] {
         let e = s.execute("purge", &json!({"keep": bad})).unwrap_err();
         assert!(e.contains("`keep`"), "{e}");
     }

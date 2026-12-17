@@ -348,7 +348,7 @@ impl BimApp {
     pub(crate) fn copy_to_clipboard(&mut self, ctx: &Context, cut: bool) {
         // A family tab's selection goes on the family's clipboard.
         if self.active_family().is_some() {
-            self.family_copy(ctx, cut);
+            self.object_copy(ctx, cut);
             return;
         }
         if self.selection.is_empty() {
@@ -393,11 +393,11 @@ impl BimApp {
     pub(crate) fn pasted_text(&mut self, text: Option<String>, mode: PasteMode) {
         // On a family tab, the family's clipboard.
         if self.active_family().is_some() {
-            self.family_pasted(text, mode);
+            self.object_pasted(text, mode);
             return;
         }
         // A family's copy, made since: the clipboard's last copy isn't the project's, so its older one isn't pasted.
-        if text.as_deref().is_some_and(openarchistudio_core::family::clipboard::is_family_clipboard) {
+        if text.as_deref().is_some_and(openarchistudio_core::object::clipboard::is_family_clipboard) {
             self.status = Status { text: t("Paste this copy in an object tab.").into(), error: true };
             return;
         }

@@ -130,7 +130,7 @@ fn a_floor_plan_grows_in_plan_and_keeps_its_heights_and_its_families_sizes() {
     let walls = wall(&mut s, json!([[0, 0], [4000, 0], [4000, 3000], [0, 3000], [0, 0]]));
     let door = id(&run(&mut s, "door", json!({"wall": walls[0], "offset": 1000})));
     let floor = id(&run(&mut s, "floor", json!({"boundary": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "offset": 150})));
-    let outlet = id(&run(&mut s, "component", json!({"family": "Outlet", "at": [1000, 1000]})));
+    let outlet = id(&run(&mut s, "component", json!({"object": "Outlet", "at": [1000, 1000]})));
     let column = id(&run(&mut s, "column", json!({"at": [3000, 2000]})));
     let grid = id(&run(&mut s, "grid", json!({"start": [0, -2000], "end": [4000, -2000]})));
     let section = id(&run(&mut s, "section", json!({"start": [-1000, 1500], "end": [5000, 1500]})));
@@ -215,14 +215,14 @@ fn a_family_on_a_walls_side_keeps_its_place_along_the_wall_scaled() {
     let walls = wall(&mut s, json!([[0, 0], [4000, 0]]));
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "Light", "category": "generic", "types": {"A": {}}, "options": {"work_plane_based": true},
                "forms": [{"profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 100}]}),
     );
     let outlet = id(&run(
         &mut s,
         "component",
-        json!({"family": "Light", "at": [1000, 500, 300], "host": {"face": {"element": walls[0], "face": "exterior"}}}),
+        json!({"object": "Light", "at": [1000, 500, 300], "host": {"face": {"element": walls[0], "face": "exterior"}}}),
     ));
     run(&mut s, "scale_elements", json!({"ids": [walls[0]], "about": [0, 0], "factor": 2}));
     let Some(Element::Component(c)) = s.model.elements.get(outlet) else { panic!("no outlet") };

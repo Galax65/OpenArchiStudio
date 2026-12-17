@@ -51,7 +51,7 @@ pub fn highrise(storeys: u32) -> Result<Model, String> {
             for (family, dx, dy) in
                 [("Desk", 1800, 2000), ("Chair", 1800, 1000), ("Desk", 4200, 4000), ("Chair", 4200, 3000), ("Base Cabinet", 1000, 5000)]
             {
-                s.execute("component", &json!({"family": family, "at": [x*6000+dx, y*6000+dy]}))?;
+                s.execute("component", &json!({"object": family, "at": [x*6000+dx, y*6000+dy]}))?;
             }
         }
     }

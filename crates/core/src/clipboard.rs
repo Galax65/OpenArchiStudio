@@ -337,7 +337,7 @@ pub fn is_clipboard(text: &str) -> bool {
 }
 
 /// Whether `text` is a JSON object that says early on it is a clipboard of `kind`: a project's ([`KIND`]) or a family's
-/// ([`crate::family::clipboard::KIND`]).
+/// ([`crate::object::clipboard::KIND`]).
 pub(crate) fn marked(text: &str, kind: &str) -> bool {
     let t = text.trim_start();
     t.starts_with('{') && t.get(..64).unwrap_or(t).contains(kind)

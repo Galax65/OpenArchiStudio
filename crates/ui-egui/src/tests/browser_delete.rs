@@ -11,9 +11,11 @@ const SPARE: &str = r#"type {"category": "wall", "name": "Spare 100", "thickness
 const USED: &str = r#"type {"category": "wall", "name": "Used 100", "thickness": 100}
 wall {"points": [[0, 1000], [4000, 1000]], "type": "Used 100"}"#;
 
-/// The first entry named `label` in the Project Browser: a button left of the views' tabs.
+/// The first entry named `label` in the Project Browser: a button inside the navigator.
 fn in_browser<'a>(h: &'a Harness<BimApp>, label: &'a str) -> egui_kittest::Node<'a> {
-    let entries = h.get_all_by_label(label).filter(|n| n.rect().center().x < 290.0 && n.accesskit_node().role() == Role::Button);
+    let entries = h
+        .get_all_by_label(label)
+        .filter(|n| h.state().browser_rect.x_range().contains(n.rect().center().x) && n.accesskit_node().role() == Role::Button);
     entries.min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)).unwrap()
 }
 
@@ -71,7 +73,7 @@ fn shift_picks_the_run_between_two_rows_and_del_takes_it() {
 #[test]
 fn del_deletes_a_spare_type_and_the_right_click_names_it_delete_type() {
     let mut h = app(SPARE);
-    press(&mut h, "List Families");
+    press(&mut h, "List Object Library");
     type_into(&mut h, FIND, "Spare 100");
     click_in(&mut h, "Spare 100", Modifiers::NONE);
     key(&mut h, Key::Delete);
@@ -90,7 +92,7 @@ fn del_deletes_a_spare_type_and_the_right_click_names_it_delete_type() {
 #[test]
 fn a_used_type_is_refused_and_the_model_stays() {
     let mut h = app(&format!("{BOX}\n{USED}"));
-    press(&mut h, "List Families");
+    press(&mut h, "List Object Library");
     type_into(&mut h, FIND, "Used 100");
     click_in(&mut h, "Used 100", Modifiers::NONE);
     key(&mut h, Key::Delete);
@@ -167,7 +169,8 @@ fn a_click_on_empty_browser_space_lets_the_picking_go() {
     type_into(&mut h, FIND, "A101");
     click_in(&mut h, "A101 - Plans", Modifiers::NONE);
     assert_eq!(h.state().browser_sel.len(), 1);
-    let at = pos2(h.state().browser_rect.left() + 20.0, h.state().browser_rect.bottom() - 10.0);
+    // Click below the only matching row, above the navigator's bottom toolbar.
+    let at = in_browser(&h, "A101 - Plans").rect().center_bottom() + vec2(0., 12.);
     click_at(&mut h, at);
     assert!(h.state().browser_sel.is_empty());
     key(&mut h, Key::Delete);
@@ -211,7 +214,8 @@ fn del_deletes_a_level_with_nothing_on_it_and_opens_a_safe_view() {
 fn a_sheet_and_an_unused_type_go_together_as_one_step() {
     let mut h = app(&format!("{SHEETS}\n{SPARE}"));
     click_in(&mut h, "A101 - Plans", Modifiers::NONE);
-    press(&mut h, "List Families");
+    press(&mut h, "List Object Library");
+    assert_eq!(h.state().browser_sel.len(), 1, "switching tabs keeps the sheet selected");
     type_into(&mut h, FIND, "Spare 100");
     click_in(&mut h, "Spare 100", Modifiers::COMMAND);
     assert_eq!(h.state().browser_sel.len(), 2);
@@ -228,9 +232,10 @@ fn a_sheet_and_an_unused_type_go_together_as_one_step() {
 fn a_mixed_picking_with_a_used_type_rolls_the_whole_batch_back() {
     let mut h = app(&format!("{BOX}\n{SHEETS}\n{USED}"));
     click_in(&mut h, "A101 - Plans", Modifiers::NONE);
-    press(&mut h, "List Families");
+    press(&mut h, "List Object Library");
     type_into(&mut h, FIND, "Used 100");
     click_in(&mut h, "Used 100", Modifiers::COMMAND);
+    assert_eq!(h.state().browser_sel.len(), 2);
     let steps = h.state().session.history().len();
     key(&mut h, Key::Delete);
     assert!(h.state().status.error && h.state().status.text.contains("is used"), "{}", h.state().status.text);

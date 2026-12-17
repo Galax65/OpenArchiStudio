@@ -6,7 +6,7 @@
 use openarchistudio_i18n::msg;
 
 use egui::Ui;
-use openarchistudio_core::family::Category;
+use openarchistudio_core::object::Category;
 
 use crate::icons::Icon;
 use crate::structure::same_tool;
@@ -206,7 +206,7 @@ impl BimApp {
             let tip = msg!(
                 "Load IEC 60617 plan symbols from AREI/RGIE table 2.23. Objects use the project language and only missing entries are added."
             );
-            if big_button(ui, Icon::LoadFamily, "Load IEC 60617 Symbols", false, tip).clicked() {
+            if big_button(ui, Icon::LoadObject, "Load IEC 60617 Symbols", false, tip).clicked() {
                 self.run("symbol_set", serde_json::json!({"set": "iec60617"}));
             }
         });

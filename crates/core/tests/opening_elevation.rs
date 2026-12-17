@@ -81,7 +81,7 @@ wall {"points":[[0,0],[8000,0]],"base_offset":500,"height":7200}"#,
     fn upper_level_family_window_uses_its_default_sill_in_preview_and_placement() {
         let mut s = Session::new();
         s.script(WALL).unwrap();
-        let params = json!({"at":[4000,0],"level":"Upper","family":"Fixed Window","type":"600 x 900"});
+        let params = json!({"at":[4000,0],"level":"Upper","object":"Fixed Window","variant":"600 x 900"});
         let Element::Window(preview) = openarchistudio_core::opening_of(&s.model, &params, false).unwrap() else { panic!("not a window") };
         assert_eq!(s.model.opening_frame(&preview).unwrap().2, 4500.0);
         let result = s.execute("window", &params).unwrap();

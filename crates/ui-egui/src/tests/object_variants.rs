@@ -11,7 +11,7 @@ object_place {"object":"oas.table","variant":"1200 x 800","at":[3000,0]}"#,
     h.state_mut().resize_in_box("Width", 1500., 0.);
     let width = |h: &Harness<BimApp>| openarchistudio_core::element_json(&h.state().session.model, id)["values"]["Width"].as_f64().unwrap();
     assert_eq!(width(&h), 1500.);
-    assert_eq!(h.state().session.model.families["Table"].types.len(), 3);
+    assert_eq!(h.state().session.model.objects["Table"].types.len(), 3);
     h.state_mut().open_element_settings();
     h.run();
     assert!(h.query_by_label("This object").is_some());
@@ -23,6 +23,29 @@ object_place {"object":"oas.table","variant":"1200 x 800","at":[3000,0]}"#,
     assert_eq!(width(&h), 1200.);
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert_eq!(width(&h), 1500.);
+
+    // A group change updates the inherited size without flattening the
+    // individual override. Preview does not commit, and one undo restores both.
+    let both = ids(&h, "component");
+    let other = both[1];
+    h.state_mut().selection = both;
+    h.state_mut().open_element_settings();
+    h.run();
+    choose(&mut h, "Variant", "1600 x 900");
+    press(&mut h, "Preview");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while h.query_by_label("Transferred parameters").is_none() && std::time::Instant::now() < deadline {
+        h.step();
+    }
+    h.run();
+    assert!(h.query_by_label("Transferred parameters").is_some());
+    let inherited =
+        |h: &Harness<BimApp>| openarchistudio_core::element_json(&h.state().session.model, other)["values"]["Width"].as_f64().unwrap();
+    assert_eq!(inherited(&h), 1200.);
+    press(&mut h, "Replace");
+    assert_eq!((width(&h), inherited(&h)), (1500., 1600.));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!((width(&h), inherited(&h)), (1500., 1200.));
 }
 
 #[test]
@@ -62,14 +85,14 @@ fn import_a_library_folder_from_object_settings_and_undo_the_batch() {
     assert!(h.query_by_label("3D · Editable · Width").is_some());
     assert!(h.query_by_label("Parameters · Excluded 1").is_some());
     press(&mut h, "Select All");
-    assert!(!h.state().session.model.families.contains_key("Transom"));
+    assert!(!h.state().session.model.objects.contains_key("Transom"));
     press(&mut h, "Import · 2");
-    assert!(h.state().session.model.families.contains_key("Transom"));
-    assert!(h.state().session.model.families.contains_key("Flush Door"));
-    assert!(!h.state().session.model.families.contains_key("Short Rail"));
+    assert!(h.state().session.model.objects.contains_key("Transom"));
+    assert!(h.state().session.model.objects.contains_key("Flush Door"));
+    assert!(!h.state().session.model.objects.contains_key("Short Rail"));
     h.state_mut().session.execute("undo", &json!({})).unwrap();
-    assert!(!h.state().session.model.families.contains_key("Transom"));
-    assert!(!h.state().session.model.families.contains_key("Flush Door"));
+    assert!(!h.state().session.model.objects.contains_key("Transom"));
+    assert!(!h.state().session.model.objects.contains_key("Flush Door"));
 }
 
 #[test]
@@ -83,11 +106,11 @@ fn create_a_shelf_from_the_visual_template_and_round_trip_its_source() {
     press(&mut h, "Source");
     press(&mut h, "Parameters");
     press(&mut h, "Create");
-    let f = &h.state().session.model.families["Wall Shelf 1"];
+    let f = &h.state().session.model.objects["Wall Shelf 1"];
     assert!(f.library_id.starts_with("project."));
     assert_eq!(f.forms.len(), 1);
     assert_eq!(f.types.len(), 2);
-    assert_eq!(h.state().session.model.elements.get(id).unwrap().family().unwrap().0, "Table");
+    assert_eq!(h.state().session.model.elements.get(id).unwrap().object_ref().unwrap().0, "Table");
     h.state_mut().session.execute("undo", &json!({})).unwrap();
-    assert!(!h.state().session.model.families.contains_key("Wall Shelf 1"));
+    assert!(!h.state().session.model.objects.contains_key("Wall Shelf 1"));
 }

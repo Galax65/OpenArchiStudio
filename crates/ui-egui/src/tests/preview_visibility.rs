@@ -7,7 +7,7 @@ use egui::epaint::ColorMode;
 use egui::{Color32, ImageData, Shape};
 
 /// A cabinet whose second form shows only where Show Top is ticked: in type A, not in type B.
-pub(super) const CABINET: &str = r#"family {"name": "Cabinet", "category": "generic", "parameters": [{"name": "Show Top", "kind": "yesno", "group": "visibility", "value": true}], "types": {"A": {}, "B": {"Show Top": false}}, "forms": [{"profile": [[0, 0], [1000, 0], [1000, 500], [0, 500]], "to": 500}, {"profile": [[2000, 0], [3000, 0], [3000, 500], [2000, 500]], "to": 600, "visible": "Show Top"}]}"#;
+pub(super) const CABINET: &str = r#"object {"name": "Cabinet", "category": "generic", "parameters": [{"name": "Show Top", "kind": "yesno", "group": "visibility", "value": true}], "types": {"A": {}, "B": {"Show Top": false}}, "forms": [{"profile": [[0, 0], [1000, 0], [1000, 500], [0, 500]], "to": 500}, {"profile": [[2000, 0], [3000, 0], [3000, 500], [2000, 500]], "to": 600, "visible": "Show Top"}]}"#;
 
 /// The last whole picture handed to the harness for each texture: what a renderer would draw, kept to be read.
 #[derive(Clone, Default)]

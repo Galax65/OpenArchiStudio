@@ -1,8 +1,8 @@
 //! What floats over a view keeps clear of what the view draws and of each other: a plane's name of an elevation mark,
 //! the drawing of the view-control bar and of the Options Bar's row, the refusal card of the view-control bar.
-use super::family_views::view;
+use super::object_views::view;
 use super::*;
-use openarchistudio_core::family::views::{Side, Which};
+use openarchistudio_core::object::views::{Side, Which};
 
 /// A wall and a floor through its foot.
 const WALLS: &str = r#"wall {"points": [[0, 2000], [6000, 2000]], "height": 3000}
@@ -23,7 +23,7 @@ fn a_tool_with_options_keeps_its_card() {
 
 #[test]
 fn the_refusal_card_stands_above_the_view_control_bar() {
-    use super::family_views::view;
+    use super::object_views::view;
     for (own, size) in [(true, (1400.0, 900.0)), (false, (1600.0, 1000.0)), (false, (1100.0, 800.0))] {
         let mut h = if own { openarchistudio("") } else { app("") };
         h.set_size(egui::vec2(size.0, size.1));
@@ -32,7 +32,7 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
         for which in [Some(Which::Plan), None] {
             view(&mut h, which);
             h.run();
-            super::family_selection::command(&mut h, "Move");
+            super::object_selection::command(&mut h, "Move");
             for _ in 0..3 {
                 h.run();
             }
@@ -40,7 +40,7 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
             let card = h.get_by_label("Dismiss").rect();
             let said = h.get_by_label(&h.state().status.text.clone()).rect();
             // The family's view-control bar's card, over the view's foot.
-            let bar = h.state().family_bar_top;
+            let bar = h.state().object_bar_top;
             assert!(bar.is_finite(), "the view-control bar drawn");
             assert!(
                 said.bottom().max(card.bottom()) < bar - 4.0,
@@ -54,7 +54,7 @@ fn the_refusal_card_stands_above_the_view_control_bar() {
 
 #[test]
 fn a_family_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_and_stays_put() {
-    use super::family_views::{editor, view};
+    use super::object_views::{editor, view};
     for (own, size) in [(true, (1400.0, 900.0)), (false, (1600.0, 1000.0))] {
         let mut h = if own { openarchistudio("") } else { app("") };
         h.set_size(egui::vec2(size.0, size.1));
@@ -66,7 +66,7 @@ fn a_family_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_a
                 h.run();
             }
             let drawn = editor(&h).views.drawn.expect("drawn");
-            let bar = h.state().family_bar_top;
+            let bar = h.state().object_bar_top;
             assert!(drawn.bottom() <= bar - 2.0, "{own} {which:?}: drawn down to {} over the bar at {bar}", drawn.bottom());
             // A tool's card on the Options Bar's row, over none of the drawing; the view as it was.
             if which.is_some() {
@@ -93,7 +93,7 @@ fn a_family_view_is_drawn_between_the_options_bar_row_and_the_view_control_bar_a
 
 #[test]
 fn a_family_view_in_a_window_too_small_for_it_draws_without_a_panic() {
-    use super::family_views::view;
+    use super::object_views::view;
     let mut h = app("");
     h.set_size(egui::vec2(1400.0, 900.0));
     h.run();
@@ -146,10 +146,10 @@ fn canvas_overlaps_screenshots() {
             key(&mut h, egui::Key::Escape);
             key(&mut h, egui::Key::Escape);
             view(&mut h, Some(Which::Plan));
-            super::family_selection::command(&mut h, "Move");
+            super::object_selection::command(&mut h, "Move");
             shot(&mut h, "plan-refusal");
             view(&mut h, None);
-            super::family_selection::command(&mut h, "Move");
+            super::object_selection::command(&mut h, "Move");
             shot(&mut h, "3d-refusal");
         }
     }

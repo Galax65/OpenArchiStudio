@@ -1,12 +1,11 @@
-//! Manage > Project Parameters, driven as a user does.
+//! Options > Project Parameters, driven as a user does.
 
 use egui_kittest::kittest::NodeT;
 
 use super::*;
 
 fn open(h: &mut Harness<BimApp>) {
-    super::press(h, "Manage");
-    super::press(h, "Project Parameters");
+    options_tool(h, "Project Parameters");
 }
 
 /// Clicks `label` where it's on top: the window's, over a ribbon or a browser that says the same.
@@ -224,8 +223,8 @@ fn a_table_is_exported_and_a_familys_parameters_are_transferred() {
     let mut h = app(BOX);
     h.state_mut().run("parameter", json!({"name": "Fire Rating", "categories": ["wall"]}));
     h.state_mut().run("parameter", json!({"name": "Other", "categories": ["wall"]}));
-    h.state_mut().run("family", json!({"name": "Aaa", "category": "furniture", "parameters": [{"name": "Reach", "kind": "length", "value": 10.0}], "types": {"T": {}}}));
-    h.state_mut().run("family", json!({"name": "Bbb", "category": "furniture", "types": {"T": {}}}));
+    h.state_mut().run("object", json!({"name": "Aaa", "category": "furniture", "parameters": [{"name": "Reach", "kind": "length", "value": 10.0}], "types": {"T": {}}}));
+    h.state_mut().run("object", json!({"name": "Bbb", "category": "furniture", "types": {"T": {}}}));
     open(&mut h);
     pick(&mut h, Role::CheckBox, "Check Fire Rating");
     let path = temp("out.csv");
@@ -240,7 +239,7 @@ fn a_table_is_exported_and_a_familys_parameters_are_transferred() {
     pick(&mut h, Role::CheckBox, "Check Reach");
     pick(&mut h, Role::CheckBox, "Transfer to Bbb");
     press(&mut h, "Transfer Checked");
-    assert!(h.state().session.model.families["Bbb"].parameters.iter().any(|p| p.name == "Reach"));
+    assert!(h.state().session.model.objects["Bbb"].parameters.iter().any(|p| p.name == "Reach"));
     assert!(h.query_by_label("Added: 1. Skipped because the name is already taken: 0.").is_some());
 }
 
@@ -315,7 +314,7 @@ fn many_categories_break_onto_new_lines_and_the_window_stays_its_width() {
 fn two_families(h: &mut Harness<BimApp>) {
     for name in ["Aaa", "Bbb"] {
         h.state_mut().run(
-            "family",
+            "object",
             json!({"name": name, "category": "furniture", "parameters": [{"name": "Width", "value": 900}], "types": {"Small": {}, "Big": {"Width": 1800}},
                    "forms": [{"profile": [[0, 0], [100, 0], [100, 100], [0, 100]], "from": 0, "to": 100}]}),
         );
@@ -324,17 +323,17 @@ fn two_families(h: &mut Harness<BimApp>) {
 
 #[test]
 fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
-    use openarchistudio_core::family::Val;
+    use openarchistudio_core::object::Val;
     let mut h = app(BOX);
     two_families(&mut h);
     h.state_mut().run("parameter", json!({"name": "Code", "kind": "text", "categories": ["component"]}));
     open(&mut h);
     press(&mut h, "Objects");
-    pick(&mut h, Role::CheckBox, "Check family Aaa");
-    pick(&mut h, Role::CheckBox, "Check family Bbb");
+    pick(&mut h, Role::CheckBox, "Check object Aaa");
+    pick(&mut h, Role::CheckBox, "Check object Bbb");
     press(&mut h, "New Parameter");
     press(&mut h, "Object Parameter");
-    assert!(h.query_by_label("Families checked: 2   Parameters to create: 2").is_some());
+    assert!(h.query_by_label("Objects checked · 2   New parameters · 2").is_some());
     type_role(&mut h, Role::TextInput, "Name of Parameter 1", "Mark");
     type_role(&mut h, Role::TextInput, "Group of Mark", "Identity");
     type_role(&mut h, Role::TextInput, "Value of Mark", "M1");
@@ -343,20 +342,20 @@ fn the_families_tab_adds_parameters_to_the_families_checked_in_bulk() {
     press(&mut h, "From a Project Parameter ⏵");
     press(&mut h, "Code");
     type_role(&mut h, Role::TextInput, "Value of Code", "C1");
-    assert!(h.query_by_label("Families checked: 2   Parameters to create: 4").is_some());
+    assert!(h.query_by_label("Objects checked · 2   New parameters · 4").is_some());
     press(&mut h, "Apply");
     let m = &h.state().session.model;
     for family in ["Aaa", "Bbb"] {
-        let f = &m.families[family];
+        let f = &m.objects[family];
         for ty in ["Small", "Big"] {
             assert_eq!(f.values(ty, &Default::default()).unwrap()["Mark"], Val::Text("M1".into()), "{family} {ty}: on every type");
         }
         let code = f.parameters.iter().find(|q| q.name == "Code").unwrap();
         assert_eq!(code.shared, m.library.guid(&openarchistudio_core::library::Kind::Parameter, "Code"));
     }
-    assert!(h.query_by_label("Families checked: 2   Parameters to create: 0").is_some(), "the table is empty again");
+    assert!(h.query_by_label("Objects checked · 2   New parameters · 0").is_some(), "the table is empty again");
     press(&mut h, "Clear");
-    assert!(h.query_by_label("Families checked: 0   Parameters to create: 0").is_some());
+    assert!(h.query_by_label("Objects checked · 0   New parameters · 0").is_some());
 }
 
 #[test]

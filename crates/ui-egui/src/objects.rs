@@ -5,8 +5,9 @@ mod author;
 pub(crate) mod controls;
 mod import;
 mod openings;
-use openarchistudio_core::family::{Category, Family, Kind, Mark, Piece};
+mod replace;
 use openarchistudio_core::model::Component;
+use openarchistudio_core::object::{Category, Kind, Mark, ObjectDefinition, Piece};
 pub(crate) use openings::folder_row;
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -21,6 +22,7 @@ pub(crate) struct Library {
     import: Option<import::Panel>,
     sources: Option<import::Sources>,
     author: Option<author::Draft>,
+    replacement: Option<replace::Panel>,
     pub offset: Option<f64>,
     mirror: bool,
     anchor: Option<usize>,
@@ -36,6 +38,10 @@ struct PlacementInputs {
 }
 
 impl Library {
+    pub(crate) fn settings_open(&self) -> bool {
+        self.dialog.is_some() || self.replacement.is_some()
+    }
+
     fn inputs(&self, category: &str, key: &str, variant: &str) -> Option<&BTreeMap<String, Value>> {
         self.inputs.get(category).filter(|v| v.object == key && v.variant == variant).map(|v| &v.values)
     }
@@ -45,8 +51,8 @@ pub(crate) struct Dialog {
     category: &'static str,
     ids: Vec<Id>,
     layer: Option<u32>,
-    family: String,
-    ty: String,
+    object: String,
+    variant: String,
     search: String,
     mode: u8,
     orbit: f64,
@@ -77,7 +83,7 @@ pub(crate) struct Dialog {
     favorites: Option<BTreeSet<String>>,
     reading_favorites: Option<std::sync::mpsc::Receiver<Result<BTreeSet<String>, String>>>,
     link: bool,
-    system: Option<(String, Arc<Family>)>,
+    system: Option<(String, Arc<ObjectDefinition>)>,
     sill: Option<f64>,
     hand: bool,
     facing: bool,
@@ -112,11 +118,11 @@ impl BimApp {
     }
 
     pub(crate) fn object_defaults(&self, category: &str, p: &mut Value) {
-        if let (Some(key), Some(variant)) = (p["family"].as_str(), p["type"].as_str())
+        if let (Some(key), Some(variant)) = (p["object"].as_str(), p["variant"].as_str())
             && let Some(values) = self.ac.objects.inputs(category, key, variant)
             && !values.is_empty()
         {
-            p["params"] = json!(values);
+            p["values"] = json!(values);
         }
         let Some(a) = self.ac.objects.defaults.get(category) else { return };
         if let Some(rgb) = a.pen {
@@ -134,7 +140,7 @@ impl BimApp {
     }
 
     pub(crate) fn open_element_settings(&mut self) {
-        if self.family_doc() {
+        if self.object_doc() {
             self.edit_type();
             return;
         }
@@ -148,6 +154,12 @@ impl BimApp {
             return;
         }
         let m = &self.session.model;
+        if self.selection.len() > 1
+            && let Some(panel) = replace::Panel::open(m, &self.selection)
+        {
+            self.ac.objects.replacement = Some(panel);
+            return;
+        }
         let mut system = None;
         let mut sill = None;
         let pick = match self.selection.as_slice() {
@@ -156,7 +168,7 @@ impl BimApp {
                 Tool::Door | Tool::Window => {
                     let cat = if self.tool == Tool::Door { "door" } else { "window" };
                     let (f, ty) = self.opening_pick(cat);
-                    f.zip(ty).or_else(|| m.default_family(cat).map(|(f, n)| (f.to_owned(), n.to_owned()))).map(|(f, n)| (cat, f, n))
+                    f.zip(ty).or_else(|| m.default_object(cat).map(|(f, n)| (f.to_owned(), n.to_owned()))).map(|(f, n)| (cat, f, n))
                 }
                 _ => None,
             },
@@ -168,8 +180,8 @@ impl BimApp {
                     Some(f) => Some((e.category(), f.clone(), o.type_name.clone())),
                     None => {
                         // Legacy openings stay system types. Use the project's default geometry only for a schematic preview.
-                        let (template, _) = m.default_family(e.category())?;
-                        let mut f = m.families.get(template)?.clone();
+                        let (template, _) = m.default_object(e.category())?;
+                        let mut f = m.objects.get(template)?.clone();
                         let types = if e.category() == "door" { &m.types.door } else { &m.types.window };
                         f.types = types
                             .iter()
@@ -191,7 +203,7 @@ impl BimApp {
             _ => None,
         };
         let Some((category, family, ty)) = pick.filter(|(_, f, _)| {
-            system.is_some() || m.families.get(f).is_some_and(|x| !x.is_annotation() && !x.is_paper() && x.adaptive.is_none())
+            system.is_some() || m.objects.get(f).is_some_and(|x| !x.is_annotation() && !x.is_paper() && x.adaptive.is_none())
         }) else {
             if self.type_subject().is_some() {
                 self.edit_type();
@@ -223,15 +235,15 @@ impl BimApp {
             appearance.surface = view.and_then(|v| over(v).projection.fill);
         }
         let edits = match self.selection.first().and_then(|id| m.elements.get(*id)) {
-            Some(e) => m.families.get(&family).zip(e.params()).map(|(f, p)| f.local_values(p)).unwrap_or_default(),
+            Some(e) => m.objects.get(&family).zip(e.params()).map(|(f, p)| f.local_values(p)).unwrap_or_default(),
             None => state.inputs(category, &family, &ty).cloned().unwrap_or_default(),
         };
         self.ac.objects.dialog = Some(Dialog {
             ids: self.selection.clone(),
             layer: self.selection.first().map(|id| m.project_layer(*id)).or_else(|| self.tool_layer()),
             category,
-            family,
-            ty,
+            object: family,
+            variant: ty,
             angle,
             mirror,
             offset,
@@ -279,7 +291,7 @@ impl BimApp {
         let key = if d.system.is_some() {
             Some(field.to_owned())
         } else {
-            m.families.get(&d.family).and_then(|f| {
+            m.objects.get(&d.object).and_then(|f| {
                 f.parameters
                     .iter()
                     .find(|p| {
@@ -310,24 +322,24 @@ impl BimApp {
         if self.selection != d.ids {
             return Err(t(msg!("The selection changed. Open settings again.")).to_owned());
         }
-        let system = d.system_family();
-        let f = system.as_deref().or_else(|| self.session.model.families.get(&d.family)).ok_or_else(|| t("Object").to_owned())?;
-        let original = f.types.get(&d.ty).ok_or_else(|| t("Type").to_owned())?;
-        let mut ty = d.ty.clone();
+        let system = d.system_definition();
+        let f = system.as_deref().or_else(|| self.session.model.objects.get(&d.object)).ok_or_else(|| t("Object").to_owned())?;
+        let original = f.types.get(&d.variant).ok_or_else(|| t("Type").to_owned())?;
+        let mut ty = d.variant.clone();
         let mut changes = Vec::new();
         for (key, labels) in &d.labels {
             if !labels.is_empty() {
-                changes.push(("family", json!({"name":key,"localized_names":labels})));
+                changes.push(("object", json!({"name":key,"names":labels})));
             }
         }
         if system.is_none() {
             let current = d.ids.first().and_then(|id| self.session.model.elements.get(*id));
             let changed = current.is_some_and(|e| {
-                e.family() != Some((d.family.as_str(), d.ty.as_str()))
+                e.object_ref() != Some((d.object.as_str(), d.variant.as_str()))
                     || (!d.shared && e.params().map(|p| f.local_values(p)).unwrap_or_default() != d.edits)
             });
             if changed || d.save_as.is_some() || (d.shared && !d.edits.is_empty()) {
-                let mut edit = json!({"object":d.family, "variant":d.ty, "values":d.edits, "shared":d.shared,"reset":!d.shared});
+                let mut edit = json!({"object":d.object, "variant":d.variant, "values":d.edits, "shared":d.shared,"reset":!d.shared});
                 if let Some(id) = d.ids.first() {
                     edit["id"] = json!(id);
                 }
@@ -343,7 +355,11 @@ impl BimApp {
             if values != *original {
                 if !d.shared {
                     let mut n = 2;
-                    let base = d.ty.rsplit_once(" · ").filter(|(_, s)| s.parse::<usize>().is_ok()).map_or(d.ty.as_str(), |(base, _)| base);
+                    let base = d
+                        .variant
+                        .rsplit_once(" · ")
+                        .filter(|(_, s)| s.parse::<usize>().is_ok())
+                        .map_or(d.variant.as_str(), |(base, _)| base);
                     loop {
                         ty = format!("{base} · {n}");
                         if !f.types.contains_key(&ty) {
@@ -355,7 +371,7 @@ impl BimApp {
                 {
                     let m = &self.session.model;
                     let types = if d.category == "door" { &m.types.door } else { &m.types.window };
-                    let mut definition = *types.get(&d.ty).ok_or_else(|| t("Type").to_owned())?;
+                    let mut definition = *types.get(&d.variant).ok_or_else(|| t("Type").to_owned())?;
                     for (name, value) in &d.edits {
                         let v = value.as_f64().ok_or_else(|| name.clone())?;
                         match name.as_str() {
@@ -374,7 +390,7 @@ impl BimApp {
                     }
                     changes.push(("type", p));
                     if !d.shared {
-                        changes.push(("type_parameter", json!({"category":d.category,"type":d.ty,"copy_to":ty})));
+                        changes.push(("type_parameter", json!({"category":d.category,"type":d.variant,"copy_to":ty})));
                     }
                 }
             }
@@ -437,19 +453,19 @@ impl BimApp {
                 self.ac
                     .objects
                     .inputs
-                    .insert(d.category, PlacementInputs { object: d.family.clone(), variant: ty.clone(), values: d.edits.clone() });
+                    .insert(d.category, PlacementInputs { object: d.object.clone(), variant: ty.clone(), values: d.edits.clone() });
             } else {
                 self.ac.objects.inputs.remove(d.category);
             }
             if d.category == "component" {
                 self.set_tool_layer(d.layer);
-                self.component = Some((d.family.clone(), ty));
+                self.component = Some((d.object.clone(), ty));
                 self.component_angle = d.angle;
                 self.ac.objects.anchor = d.anchor;
                 self.ac.objects.mirror = d.mirror;
                 self.ac.objects.offset = d.offset;
             } else {
-                self.opening_families.insert(d.category, d.family.clone());
+                self.opening_families.insert(d.category, d.object.clone());
                 self.types.insert(d.category, ty);
             }
             self.ac.objects.defaults.insert(d.category, d.appearance);
@@ -459,6 +475,10 @@ impl BimApp {
     }
 
     pub(crate) fn object_settings_window(&mut self, ctx: &Context) {
+        if let Some(panel) = self.ac.objects.replacement.take() {
+            self.replace_objects(ctx, panel);
+            return;
+        }
         if let Some(sources) = self.ac.objects.sources.take() {
             self.source_list(ctx, sources);
             return;
@@ -501,11 +521,11 @@ impl BimApp {
                                     self.choose_library(ctx, true);
                                 }
                                 if ui
-                                    .add_enabled(m.families.contains_key(&d.family), egui::Button::new(t(msg!("Export"))))
+                                    .add_enabled(m.objects.contains_key(&d.object), egui::Button::new(t(msg!("Export"))))
                                     .on_hover_text(t(msg!("Save object with materials")))
                                     .clicked()
                                 {
-                                    self.export_library(ctx, &d.family);
+                                    self.export_library(ctx, &d.object);
                                 }
                             });
                         }
@@ -524,10 +544,10 @@ impl BimApp {
                     controls::divider(ui, 606.);
                     ui.vertical(|ui| {
                         ui.set_width(536.);
-                        let system = d.system_family();
-                        let Some(f) = system.as_deref().or_else(|| m.families.get(&d.family)) else { return };
+                        let system = d.system_definition();
+                        let Some(f) = system.as_deref().or_else(|| m.objects.get(&d.object)) else { return };
                         ui.horizontal(|ui| {
-                            let label = if system.is_some() { t(msg!("System type · schematic preview")) } else { alias(f, &d.family) };
+                            let label = if system.is_some() { t(msg!("System type · schematic preview")) } else { alias(f, &d.object) };
                             let (r, tip) = ui.allocate_exact_size(vec2(324., 23.), Sense::hover());
                             ui.painter_at(r).text(
                                 r.left_center() + vec2(2., 0.),
@@ -538,13 +558,13 @@ impl BimApp {
                             );
                             tip.on_hover_text(label);
 
-                            let old = d.ty.clone();
-                            ComboBox::from_id_salt("object-type").width(176.).selected_text(&d.ty).show_ui(ui, |ui| {
+                            let old = d.variant.clone();
+                            ComboBox::from_id_salt("object-type").width(176.).selected_text(&d.variant).show_ui(ui, |ui| {
                                 for ty in f.types.keys() {
-                                    ui.selectable_value(&mut d.ty, ty.clone(), ty);
+                                    ui.selectable_value(&mut d.variant, ty.clone(), ty);
                                 }
                             });
-                            if old != d.ty {
+                            if old != d.variant {
                                 d.reset_type();
                             }
                         });
@@ -553,9 +573,9 @@ impl BimApp {
                             Some(Element::Door(o) | Element::Window(o)) => m.wall(o.host).map(|w| m.thickness(w)),
                             _ => None,
                         }
-                        .unwrap_or(openarchistudio_core::family::DEFAULT_WALL);
+                        .unwrap_or(openarchistudio_core::object::DEFAULT_WALL);
                         let mut params = instance
-                            .filter(|e| e.family().is_some_and(|(name, _)| name == d.family))
+                            .filter(|e| e.object_ref().is_some_and(|(name, _)| name == d.object))
                             .and_then(|e| e.params())
                             .cloned()
                             .unwrap_or_default();
@@ -579,7 +599,7 @@ impl BimApp {
                                         });
                                     }
                                     parameter_rows(ui, &m, f, &mut d, true);
-                                    if f.category.hosted() && !d.family.is_empty() {
+                                    if f.category.hosted() && !d.object.is_empty() {
                                         opening_measurements(ui, &m, f, &d);
                                         if openings::swings(f) {
                                             ui.checkbox(&mut d.opening_lines, t(msg!("Opening lines")));
@@ -618,13 +638,13 @@ impl BimApp {
                                         f
                                     } else {
                                         changed = f.clone();
-                                        if let Some(set) = changed.types.get_mut(&d.ty) {
+                                        if let Some(set) = changed.types.get_mut(&d.variant) {
                                             set.extend(edits);
                                         }
                                         &changed
                                     };
                                     let geometry =
-                                        draft.values_in(&d.ty, &params, wall).and_then(|v| Ok((draft.pieces(&v)?, draft.marks(&v)?)));
+                                        draft.values_in(&d.variant, &params, wall).and_then(|v| Ok((draft.pieces(&v)?, draft.marks(&v)?)));
                                     match geometry {
                                         Ok((pieces, marks)) => {
                                             let a = Preview {
@@ -672,7 +692,7 @@ impl BimApp {
                                         });
                                     } else if !d.ids.is_empty() {
                                         ui.horizontal(|ui| {
-                                            let flips = m.door_flips((!d.family.is_empty()).then_some(d.family.as_str()), &d.ty);
+                                            let flips = m.door_flips((!d.object.is_empty()).then_some(d.object.as_str()), &d.variant);
                                             if d.category == "door" && flips.hand {
                                                 ui.checkbox(&mut d.hand, t(msg!("Swap hinges")));
                                             }
@@ -691,11 +711,11 @@ impl BimApp {
                         };
                         section(ui, label, true, |ui| {
                             opening_controls(ui, &m, f, &mut d);
-                            if !d.family.is_empty() && m.families.get(&d.family).is_none_or(|active| !std::ptr::eq(f, active)) {
+                            if !d.object.is_empty() && m.objects.get(&d.object).is_none_or(|active| !std::ptr::eq(f, active)) {
                                 return;
                             }
                             ScrollArea::vertical()
-                                .id_salt(("object-params", &d.family, d.page))
+                                .id_salt(("object-params", &d.object, d.page))
                                 .max_height(171.)
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
@@ -735,15 +755,15 @@ impl BimApp {
                             colour_option(ui, t(msg!("Surface override")), &mut d.appearance.surface, [184, 143, 93]);
                         });
                         section(ui, msg!("Classification and properties"), false, |ui| {
-                            ui.label(format!("{} · {}", t(folder(f.category)), d.ty));
+                            ui.label(format!("{} · {}", t(folder(f.category)), d.variant));
                             object_names(ui, &mut d, f);
                             if let Some(id) = d.ids.first() {
                                 ui.monospace(format!("ID {id}"));
                             }
                         });
                         if f.category.hosted()
-                            && !d.family.is_empty()
-                            && let Some(set) = f.types.get(&d.ty)
+                            && !d.object.is_empty()
+                            && let Some(set) = f.types.get(&d.variant)
                         {
                             let value = |name: &str| {
                                 let field = f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name))?;
@@ -807,8 +827,8 @@ impl BimApp {
         if ok && valid {
             match self.accept_object(&d) {
                 Ok(()) => {
-                    if let Some(f) = m.families.get(&d.family) {
-                        let key = browser_key(&d.family, f);
+                    if let Some(f) = m.objects.get(&d.object) {
+                        let key = browser_key(&d.object, f);
                         let recent = &mut self.ac.objects.recent;
                         recent.retain(|entry| entry != key);
                         recent.insert(0, key.to_owned());
@@ -824,8 +844,8 @@ impl BimApp {
 }
 
 impl Dialog {
-    fn system_family(&self) -> Option<Arc<Family>> {
-        if self.family.is_empty() { self.system.as_ref().map(|(_, f)| Arc::clone(f)) } else { None }
+    fn system_definition(&self) -> Option<Arc<ObjectDefinition>> {
+        if self.object.is_empty() { self.system.as_ref().map(|(_, f)| Arc::clone(f)) } else { None }
     }
 
     fn reset_type(&mut self) {
@@ -842,7 +862,7 @@ impl Dialog {
     fn edit_scope(&mut self, ui: &mut Ui, model: &Model) {
         ui.horizontal_wrapped(|ui| {
             let was_shared = self.shared;
-            if self.family.is_empty() {
+            if self.object.is_empty() {
                 ui.checkbox(&mut self.shared, t(msg!("Edit shared type")));
             } else {
                 let one = if self.ids.is_empty() { msg!("Next objects") } else { msg!("This object") };
@@ -878,8 +898,8 @@ impl Dialog {
                 }
             });
         }
-        if self.shared && !self.family.is_empty() {
-            let (count, differences) = self.impact.get_or_insert_with(|| model.variant_impact(&self.family, &self.ty));
+        if self.shared && !self.object.is_empty() {
+            let (count, differences) = self.impact.get_or_insert_with(|| model.variant_impact(&self.object, &self.variant));
             ui.label(format!("{} · {count}", t(msg!("Linked objects"))));
             if !differences.is_empty() {
                 let summary = differences.iter().map(|(key, n)| format!("{} ({n})", t(key))).collect::<Vec<_>>().join(", ");
@@ -908,19 +928,19 @@ fn folder(category: Category) -> &'static str {
     }
 }
 
-pub(super) fn alias<'a>(f: &'a Family, key: &'a str) -> &'a str {
+pub(super) fn alias<'a>(f: &'a ObjectDefinition, key: &'a str) -> &'a str {
     if f.localized_names.is_empty() {
         return key;
     }
     f.display_name(key, crate::lang::get().code())
 }
-fn object_names(ui: &mut Ui, d: &mut Dialog, f: &Family) {
-    if d.family.is_empty() {
+fn object_names(ui: &mut Ui, d: &mut Dialog, f: &ObjectDefinition) {
+    if d.object.is_empty() {
         return;
     }
     ui.horizontal(|ui| {
         ui.label(t(msg!("Library ID")));
-        ui.monospace(if f.library_id.is_empty() { &d.family } else { &f.library_id });
+        ui.monospace(if f.library_id.is_empty() { &d.object } else { &f.library_id });
     });
     let lang = &mut d.name_lang;
     ui.horizontal(|ui| {
@@ -931,9 +951,9 @@ fn object_names(ui: &mut Ui, d: &mut Dialog, f: &Family) {
         });
         let locale = lang.code();
         let original = f.localized_names.get(locale).cloned().unwrap_or_default();
-        let mut name = d.labels.get(&d.family).and_then(|names| names.get(locale)).cloned().unwrap_or_else(|| original.clone());
-        if ui.add(TextEdit::singleline(&mut name).desired_width(257.).hint_text(&d.family).id_salt((&d.family, locale))).changed() {
-            let entries = d.labels.entry(d.family.clone()).or_default();
+        let mut name = d.labels.get(&d.object).and_then(|names| names.get(locale)).cloned().unwrap_or_else(|| original.clone());
+        if ui.add(TextEdit::singleline(&mut name).desired_width(257.).hint_text(&d.object).id_salt((&d.object, locale))).changed() {
+            let entries = d.labels.entry(d.object.clone()).or_default();
             if name == original {
                 entries.remove(locale);
             } else {
@@ -944,11 +964,11 @@ fn object_names(ui: &mut Ui, d: &mut Dialog, f: &Family) {
     ui.weak(t(msg!("The name applies to every instance in this project.")));
 }
 fn pick_entry(d: &mut Dialog, name: &str, ty: &str) {
-    if name == d.family {
+    if name == d.object {
         return;
     }
-    d.family = name.to_owned();
-    d.ty = ty.to_owned();
+    d.object = name.to_owned();
+    d.variant = ty.to_owned();
     d.reset_type();
     d.orbit = 0.;
     if d.ids.is_empty() {
@@ -957,7 +977,7 @@ fn pick_entry(d: &mut Dialog, name: &str, ty: &str) {
     }
 }
 
-fn browser_key<'a>(name: &'a str, f: &'a Family) -> &'a str {
+fn browser_key<'a>(name: &'a str, f: &'a ObjectDefinition) -> &'a str {
     if f.library_id.is_empty() { name } else { &f.library_id }
 }
 
@@ -975,14 +995,14 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
     });
     let search = d.search.trim().to_lowercase();
     if let Some((name, _)) = &d.system
-        && ui.selectable_label(d.family.is_empty(), format!("{} · {}", t(msg!("System type")), name)).clicked()
-        && !d.family.is_empty()
+        && ui.selectable_label(d.object.is_empty(), format!("{} · {}", t(msg!("System type")), name)).clicked()
+        && !d.object.is_empty()
     {
-        d.ty = name.clone();
-        d.family.clear();
+        d.variant = name.clone();
+        d.object.clear();
         d.reset_type();
     }
-    let families = m.families.iter().filter(|(_, f)| {
+    let families = m.objects.iter().filter(|(_, f)| {
         !f.types.is_empty()
             && match d.category {
                 "door" => f.category == Category::Door,
@@ -1038,7 +1058,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
             let path = favorites_path.cloned();
             match std::thread::Builder::new().name("object-favorites".into()).spawn(move || {
                 let found = crate::favorites::read(path.as_ref())
-                    .map(|saved| saved.families.iter().map(|(name, entry)| browser_key(name, &entry.family).to_owned()).collect());
+                    .map(|saved| saved.objects.iter().map(|(name, entry)| browser_key(name, &entry.family).to_owned()).collect());
                 let _ = send.send(found);
                 ctx.request_repaint();
             }) {
@@ -1096,7 +1116,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
                     ui.horizontal(|ui| {
                         for &(name, f) in &entries[row * columns..entries.len().min(row * columns + columns)] {
                             let Some(first) = f.types.keys().next() else { continue };
-                            let selected = d.family == *name;
+                            let selected = d.object == *name;
                             let label = alias(f, name);
                             let (rect, r) = ui.allocate_exact_size(vec2(if d.list { 311. } else { 152. }, height), Sense::click());
                             if !d.list {
@@ -1226,9 +1246,9 @@ fn field_page(m: &Model, key: &str, kind: Kind) -> &'static str {
 
 // Keep the operation and IFC type consistent with the number of door leaves.
 // The counterpart is another native definition. Preserve common dimensions and finishes.
-fn door_count(ui: &mut Ui, m: &Model, d: &mut Dialog, f: &Family) {
+fn door_count(ui: &mut Ui, m: &Model, d: &mut Dialog, f: &ObjectDefinition) {
     let names = [m.language.word("Single Door"), m.language.word("Double Door")];
-    let Some(current) = names.iter().position(|name| *name == d.family) else { return };
+    let Some(current) = names.iter().position(|name| *name == d.object) else { return };
     let mut choice = current;
     ui.horizontal(|ui| {
         ui.add_sized([194., 21.], egui::Label::new(t(msg!("Door leaves"))));
@@ -1239,19 +1259,19 @@ fn door_count(ui: &mut Ui, m: &Model, d: &mut Dialog, f: &Family) {
         return;
     }
     let name = names[choice];
-    let Some(target) = m.families.get(name).filter(|x| x.category == Category::Door) else { return };
+    let Some(target) = m.objects.get(name).filter(|x| x.category == Category::Door) else { return };
     let Some(ty) = target.types.keys().next() else { return };
-    let mut set = f.types[&d.ty].clone();
+    let mut set = f.types[&d.variant].clone();
     set.extend(d.edits.clone());
     set.retain(|key, _| target.parameters.iter().any(|p| &p.name == key && !p.instance && !p.reporting && p.formula.is_none()));
-    d.family = name.to_owned();
-    d.ty = ty.clone();
+    d.object = name.to_owned();
+    d.variant = ty.clone();
     d.reset_type();
     d.edits = set;
 }
 
-fn opening_controls(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
-    if d.category == "component" || d.family.is_empty() {
+fn opening_controls(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog) {
+    if d.category == "component" || d.object.is_empty() {
         d.page = "";
         return;
     }
@@ -1292,8 +1312,8 @@ fn opening_controls(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog) {
     }
 }
 
-fn opening_measurements(ui: &mut Ui, m: &Model, f: &Family, d: &Dialog) {
-    let Some(set) = f.types.get(&d.ty) else { return };
+fn opening_measurements(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialog) {
+    let Some(set) = f.types.get(&d.variant) else { return };
     let length = |name: &str| {
         let p = f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name))?;
         d.edits.get(&p.name).or_else(|| set.get(&p.name)).unwrap_or(&p.value).as_f64()
@@ -1342,11 +1362,11 @@ pub(crate) fn material_caption<'a>(m: &Model, key: &'a str) -> &'a str {
     m.language.find(key, NAMES).map_or(key, |english| crate::lang::get().project().word(english))
 }
 
-fn parameter_rows(ui: &mut Ui, m: &Model, f: &Family, d: &mut Dialog, dimensions: bool) {
-    let Some(set) = f.types.get(&d.ty) else { return };
-    let system = d.family.is_empty();
+fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, dimensions: bool) {
+    let Some(set) = f.types.get(&d.variant) else { return };
+    let system = d.object.is_empty();
     let fields = f.parameters.iter().filter(|p| {
-        !p.instance && !p.reporting && p.formula.is_none() && p.kind != Kind::FamilyType && (!system || set.contains_key(&p.name))
+        !p.instance && !p.reporting && p.formula.is_none() && p.kind != Kind::ObjectVariant && (!system || set.contains_key(&p.name))
     });
     let primary = fields
         .clone()
@@ -1598,7 +1618,7 @@ fn preview(ui: &mut Ui, m: &Model, d: &Preview, pieces: &[Piece], marks: &[Mark]
                     }
                 }
                 Mark::Label { at, height, text, align } => {
-                    lettering.extend(openarchistudio_core::family::lettering(text, *at, *height, *align));
+                    lettering.extend(openarchistudio_core::object::lettering(text, *at, *height, *align));
                 }
                 Mark::Fill { rings, .. } => {
                     for a in rings.iter().flatten() {

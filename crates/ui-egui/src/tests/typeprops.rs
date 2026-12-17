@@ -4,8 +4,8 @@
 
 use super::*;
 
-const CHAIR: &str = r#"family {"name": "Chair", "category": "furniture", "parameters": [{"name": "Seat", "kind": "length", "value": 450}], "types": {"Small": {}, "Large": {}}, "forms": [{"plane": "xy", "profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 450}]}
-component {"family": "Chair", "type": "Small", "at": [2000, 2000]}
+const CHAIR: &str = r#"object {"name": "Chair", "category": "furniture", "parameters": [{"name": "Seat", "kind": "length", "value": 450}], "types": {"Small": {}, "Large": {}}, "forms": [{"plane": "xy", "profile": [[-200, -200], [200, -200], [200, 200], [-200, 200]], "to": 450}]}
+component {"object": "Chair", "variant": "Small", "at": [2000, 2000]}
 text {"text": "Note", "at": [5000, 3000]}
 filled_region {"sketch": [[[1000,4000],[2000,4000]],[[2000,4000],[2000,5000]],[[2000,5000],[1000,4000]]]}"#;
 
@@ -39,7 +39,7 @@ fn every_kind_of_type_opens_in_one_dialog_of_one_size_with_family_type_duplicate
         h.key_press(Key::Escape);
         h.run();
         let s = h.state_mut();
-        (s.type_dialog, s.family_dialog, s.text_type_dialog, s.fill_patterns_dialog) = (None, None, None, None);
+        (s.type_dialog, s.object_dialog, s.text_type_dialog, s.fill_patterns_dialog) = (None, None, None, None);
         h.run();
     }
     assert!(widths.iter().all(|w| (w - widths[0]).abs() < 1.0), "one width: {widths:?}");
@@ -82,7 +82,7 @@ fn rename_in_type_properties_renames_a_wall_type_and_a_family_type_and_what_is_o
     type_into(&mut h, "New name", "Large");
     press(&mut h, "Rename");
     assert!(h.query_all_by_label_contains("already").next().is_some());
-    assert!(h.state().family_dialog.is_some());
+    assert!(h.state().object_dialog.is_some());
 }
 
 impl BimApp {

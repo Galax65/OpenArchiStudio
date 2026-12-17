@@ -5,7 +5,7 @@ use egui::{ComboBox, DragValue, RichText, TextEdit, Ui, WidgetInfo, WidgetType};
 use openarchistudio_core::adaptive::{
     self, Constrained, Definition, Evaluated, Frame, Host, Operation, OrientsTo, Placement, PointType, Show,
 };
-use openarchistudio_core::family::{Expr, Kind as Holds, Val};
+use openarchistudio_core::object::{Expr, Kind as Holds, Val};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -399,7 +399,7 @@ fn holds(kind: Holds) -> &'static str {
 pub(crate) fn worth(e: &Expr, values: &BTreeMap<String, Val>) -> Option<f64> {
     match e {
         Expr::Number(x) => Some(*x),
-        Expr::Formula(f) => openarchistudio_core::family::eval(f, &mut |n| match values.get(n) {
+        Expr::Formula(f) => openarchistudio_core::object::eval(f, &mut |n| match values.get(n) {
             Some(Val::Number(x)) => Ok(*x),
             _ => Err(format!("`{n}` is not a number")),
         })
@@ -549,7 +549,7 @@ fn measured(m: adaptive::Measurement) -> (&'static str, Holds) {
 pub(crate) fn point_properties(
     ui: &mut Ui,
     d: &mut Definition,
-    planes: openarchistudio_core::family::Planes,
+    planes: openarchistudio_core::object::Planes,
     id: &str,
     values: &BTreeMap<String, Val>,
     params: &[(String, Holds)],

@@ -1935,12 +1935,13 @@ mod tests {
             ("Inner prism", json!([[150, 0], [350, 0], [350, 50], [150, 50]]), false),
         ] {
             s.execute(
-                "family",
+                "object",
                 &json!({"name":name,"types":{"A":{}},"options":{"cut_in_views":cut},"forms":[{"profile":profile,"to":1000}]}),
             )
             .unwrap();
         }
-        let mut place = |family| s.execute("component", &json!({"family":family,"type":"A","at":[0,0]})).unwrap()["id"].as_u64().unwrap();
+        let mut place =
+            |family| s.execute("component", &json!({"object":family,"variant":"A","at":[0,0]})).unwrap()["id"].as_u64().unwrap();
         let enclosing = place("Enclosing prism");
         let inner = place("Inner prism");
         let cut = Some(([-400., -300., 100.], [400., 300., 900.]));
@@ -2141,14 +2142,14 @@ mod tests {
         let mut s = sample();
         s.execute("material", &json!({"name": "Lens", "color": [250, 250, 230], "transparency": 60})).unwrap();
         s.execute(
-            "family",
+            "object",
             &json!({"name": "Lamp", "types": {"A": {}}, "forms": [
                 {"profile": [[0,0],[600,0],[600,600],[0,600]], "from": 2400, "to": 2500, "material": "Concrete"},
                 {"profile": [[50,50],[550,50],[550,550],[50,550]], "from": 2300, "to": 2400, "material": "Lens"}]}),
         )
         .unwrap();
         for (x, angle) in [(2000, 0), (5000, 30), (8000, 90)] {
-            s.execute("component", &json!({"family": "Lamp", "at": [x, 3000], "angle": angle})).unwrap();
+            s.execute("component", &json!({"object": "Lamp", "at": [x, 3000], "angle": angle})).unwrap();
         }
         s
     }

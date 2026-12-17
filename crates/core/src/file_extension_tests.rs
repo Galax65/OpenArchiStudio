@@ -61,7 +61,11 @@ fn the_commands_say_arch_and_still_name_the_old_extension() {
     for id in ["open", "insert", "link", "save"] {
         assert!(params(id).contains(".arch"), "{id}: {}", params(id));
     }
-    assert!(params("family").contains(".bimf"), "{}", params("family"));
+    assert!(params("object").contains(".bimf"), "{}", params("object"));
+    assert!(params("object_export").contains(".oaslib"));
+    for removed in ["family", "family_parameter_add", "family_parameter_transfer"] {
+        assert!(crate::engine::find(removed).is_none());
+    }
 }
 
 #[test]

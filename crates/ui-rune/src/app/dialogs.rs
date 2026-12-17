@@ -208,7 +208,7 @@ impl App {
     pub fn found(&self) -> Vec<Hit> {
         let Some(f) = self.dialogs.find.as_ref() else { return Vec::new() };
         let mut hits = finder::find_with(&f.edit.text, &self.levels, &self.plugin_functions());
-        hits.extend(finder::family_hits(&f.edit.text, &self.families.names()));
+        hits.extend(finder::object_hits(&f.edit.text, &self.objects.names()));
         hits
     }
 
@@ -251,8 +251,8 @@ impl App {
             Found::Plugin(id) => {
                 self.press_plugin_button(&id, &hit.label);
             }
-            Found::NewFamily => self.open_start_families(),
-            Found::Family(id) => {
+            Found::NewObject => self.open_start_families(),
+            Found::Object(id) => {
                 self.show_family(id);
             }
         }

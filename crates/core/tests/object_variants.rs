@@ -14,20 +14,36 @@ fn twelve_tables_keep_identity_and_only_the_chosen_one_changes() {
             })
             .collect();
         let before = s.model.to_json().unwrap();
-        let count = s.model.families[&name].types.len();
+        let count = s.model.objects[&name].types.len();
         let id = ids[0];
         let guid = s.model.guid(id);
         s.execute("object_edit", &json!({"id":id,"values":{"Width":1500}})).unwrap();
-        assert_eq!(s.model.families[&name].types.len(), count);
+        assert_eq!(s.model.objects[&name].types.len(), count);
         assert_eq!(s.model.guid(id), guid);
         let (back, skipped) = Model::read(&s.model.to_json().unwrap()).unwrap();
         assert!(skipped.is_empty());
         for (i, &item) in ids.iter().enumerate() {
             let state = element_json(&back, item);
-            assert_eq!(state["type"], variant);
+            assert_eq!(state["variant"], variant);
             assert_eq!(state["values"]["Width"], if i == 0 { 1500.0 } else { width });
         }
         if key == "oas.studio-table" {
+            let request = json!({"ids":ids,"object":key,"variant":"1800 × 800"});
+            let preview = s.execute("object_replace", &request).unwrap();
+            assert_eq!(preview["changes"][0]["edit"]["values"]["Width"].as_f64(), Some(1500.));
+            assert_eq!(preview["changes"][1]["edit"]["values"], json!({}));
+            assert_eq!(element_json(&s.model, ids[1])["values"]["Width"], width);
+            let mut apply = request;
+            apply["apply"] = json!(true);
+            let applied = s.execute("object_replace", &apply).unwrap();
+            assert_eq!(preview["changes"], applied["changes"]);
+            for (i, &item) in ids.iter().enumerate() {
+                assert_eq!(applied["changes"][i]["edit"]["id"], item);
+                assert_eq!(element_json(&s.model, item)["values"]["Width"], if i == 0 { 1500. } else { 1800. });
+            }
+            s.execute("undo", &json!({})).unwrap();
+            assert_eq!(s.model.guid(id), guid);
+            assert_eq!(element_json(&s.model, ids[1])["values"]["Width"], width);
             let schedule = s.execute("schedule", &json!({"category":"component","fields":["Width"]})).unwrap();
             let rows = schedule["rows"].as_array().unwrap();
             assert_eq!(rows.len(), 12);
@@ -53,8 +69,8 @@ fn twelve_tables_keep_identity_and_only_the_chosen_one_changes() {
         assert!(s.model.elements.get(id).unwrap().params().unwrap().get("Width").is_none());
         s.execute("object_edit", &json!({"id":id,"values":{"Width":1620}})).unwrap();
         s.execute("object_edit", &json!({"id":id,"save_as":"Conference"})).unwrap();
-        assert_eq!(s.model.families[&name].types.len(), count + 1);
-        assert_eq!(element_json(&s.model, id)["type"], "Conference");
+        assert_eq!(s.model.objects[&name].types.len(), count + 1);
+        assert_eq!(element_json(&s.model, id)["variant"], "Conference");
         assert_eq!(element_json(&s.model, id)["values"]["Width"], 1620.0);
         assert!(s.model.elements.get(id).unwrap().params().unwrap().get("Width").is_none());
         let saved = s.model.to_json().unwrap();
@@ -95,7 +111,7 @@ fn window_overrides_resize_the_wall_cut_schedule_and_ifc_without_new_types() {
             let e = s.model.elements.get(id).unwrap();
             let size = s.model.opening_dims(e).unwrap();
             assert_eq!(size.width, if i == 0 { changed } else { original });
-            assert_eq!(e.family().unwrap().1, variant);
+            assert_eq!(e.object_ref().unwrap().1, variant);
             assert_eq!(e.params().unwrap()[transom], 300);
             assert!(s.model.opening_hole(e, 1200.).is_some());
         }
@@ -142,16 +158,44 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     let mut s = Session::new();
     s.execute("material", &json!({"name":"Studio ash","color":"#bba084"})).unwrap();
     s.execute(
-        "family",
-        &json!({"name":"Shelf","library_id":"studio.shelf","category":"furniture","types":{"90":{}},
-        "forms":[{"profile":[[0,0],[900,0],[900,300],[0,300]],"to":18,"material":"Studio ash"}]}),
+        "object",
+        &json!({"name":"Shelf","id":"studio.shelf","category":"furniture","variants":{"90":{}},
+        "body":[{"profile":[[0,0],[900,0],[900,300],[0,300]],"to":18,"material":"Studio ash"}]}),
     )
     .unwrap();
     s.execute("object_export", &json!({"objects":["studio.shelf"],"path":source})).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
-    assert_eq!(v["oas"], 1);
+    assert_eq!(v["oas"], 2);
     assert_eq!(v["id"], "studio.shelf");
     assert_eq!(v["body"][0]["material"], "Studio ash");
+    let catalogue = openarchistudio_core::engine::commands();
+    assert!(catalogue.iter().any(|c| c.id == "object"));
+    assert!(!catalogue.iter().any(|c| c.id == "family" || c.id.starts_with("family_")));
+    assert_eq!(s.execute("object", &json!({"name":"Shelf"})).unwrap()["object"], v);
+    assert_eq!(s.execute("object", &json!({"id":"studio.shelf"})).unwrap()["object"], v);
+    let found = s.execute("object", &json!({})).unwrap();
+    assert!(found["objects"].as_array().unwrap().iter().any(|entry| entry["id"] == "studio.shelf" && entry["variants"] == 1));
+    assert!(found.get("families").is_none());
+    assert!(s.execute("FAMILY", &json!({"name":"Shelf"})).is_err());
+    let old = json!({"family":"Shelf","type":"90","at":[0,0]});
+    for command in ["component", "annotation", "adaptive_place", "edit_work_plane", "object_place"] {
+        assert!(s.execute(command, &old).is_err(), "{command}");
+    }
+    let id = s.execute("component", &json!({"object":"studio.shelf","variant":"90","at":[0,0]})).unwrap()["id"].clone();
+    assert!(s.execute("modify", &json!({"id":id,"family":"Shelf"})).is_err());
+    assert!(s.execute("component", &json!({"object":"studio.shelf","type":"90","at":[0,0]})).is_err());
+    let mut native = Session::new();
+    native.execute("material", &json!({"name":"Studio ash","color":"#bba084"})).unwrap();
+    native.execute("object_load", &json!({"objects":[v]})).unwrap();
+    assert_eq!(native.model.objects["Shelf"].library_id, "studio.shelf");
+    for extension in ["json", "BIMF", "txt"] {
+        let legacy = source.with_extension(extension);
+        std::fs::write(&legacy, "original").unwrap();
+        for dry in [true, false] {
+            assert!(s.execute("object", &json!({"name":"Shelf","save":legacy,"dry_run":dry})).is_err());
+        }
+        assert_eq!(std::fs::read_to_string(legacy).unwrap(), "original");
+    }
     s.execute("object_export", &json!({"objects":["Shelf","oas.table"],"path":path,"origin":"Local studio"})).unwrap();
     let mut other = Session::new();
     other.object_reader = Some(openarchistudio_objects::read_sources);
@@ -163,13 +207,13 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     let response = other.execute("library_import", &params).unwrap();
     assert_eq!(response["loaded"], json!(["Shelf"]));
     assert_eq!(other.model.materials["Studio ash"], s.model.materials["Studio ash"]);
-    assert_eq!(other.model.families["Shelf"], s.model.families["Shelf"]);
+    assert_eq!(other.model.objects["Shelf"], s.model.objects["Shelf"]);
     other.execute("undo", &json!({})).unwrap();
     assert!(!other.model.materials.contains_key("Studio ash"));
-    assert!(!other.model.families.contains_key("Shelf"));
+    assert!(!other.model.objects.contains_key("Shelf"));
     other.execute("material", &json!({"name":"Studio ash","color":"#889977"})).unwrap();
     assert!(other.execute("library_import", &params).unwrap_err().contains("conflicting material"));
-    assert!(!other.model.families.contains_key("Shelf"));
+    assert!(!other.model.objects.contains_key("Shelf"));
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[50] ^= 0x40;
     std::fs::write(&path, bytes).unwrap();
@@ -181,7 +225,7 @@ fn starter_objects_have_stable_fields_limits_and_rebuild_from_project_data() {
     let mut s = Session::new();
     for key in ["oas.studio-table", "oas.shelf", "oas.rebated-door", "oas.transom-window"] {
         let name = s.model.library_key(key).unwrap().unwrap();
-        let f = &s.model.families[name];
+        let f = &s.model.objects[name];
         assert_eq!(f.library_id, key);
         f.check(&|n| s.model.materials.contains_key(n)).unwrap();
         for variant in f.types.keys() {
@@ -200,7 +244,7 @@ fn starter_objects_have_stable_fields_limits_and_rebuild_from_project_data() {
     assert_eq!(s.execute("object_info", &json!({"id":id})).unwrap()["local"]["Width"], 1450);
     let (model, warnings) = Model::read(&s.model.to_json().unwrap()).unwrap();
     assert!(warnings.is_empty());
-    assert_eq!(model.families["Wall Shelf"], s.model.families["Wall Shelf"]);
+    assert_eq!(model.objects["Wall Shelf"], s.model.objects["Wall Shelf"]);
 }
 
 #[test]
@@ -300,10 +344,10 @@ fn gdl_translates_parameters_macro_returns_arrays_and_visibility_offline() {
     let report = s.execute("library_scan", &params).unwrap();
     assert_eq!(report["totals"], json!({"converted":3,"dependency":3,"unsupported":2}), "{}", report["entries"]);
     assert_eq!(report["summary"]["failed"], 1);
-    assert!(!s.model.families.contains_key("Platform"));
+    assert!(!s.model.objects.contains_key("Platform"));
     s.execute("library_import", &params).unwrap();
-    assert_eq!(s.model.families["Two"].forms.len(), 2);
-    let panel = &s.model.families["Panel"];
+    assert_eq!(s.model.objects["Two"].forms.len(), 2);
+    let panel = &s.model.objects["Panel"];
     for (width, edge) in [(700, 700.), (1200, 600.), (1500, 500.)] {
         let values = panel.values("Standard", &std::collections::BTreeMap::from([("Width".to_owned(), json!(width))])).unwrap();
         let pieces = panel.pieces(&values).unwrap();
@@ -312,14 +356,14 @@ fn gdl_translates_parameters_macro_returns_arrays_and_visibility_offline() {
         assert!((bottom + edge).abs() < 1e-6);
         let marks = panel.marks(&values).unwrap();
         assert!(
-            matches!(marks.as_slice(), [openarchistudio_core::family::Mark::Line(p)] if (p[1].0 - edge).abs() < 1e-6),
+            matches!(marks.as_slice(), [openarchistudio_core::object::Mark::Line(p)] if (p[1].0 - edge).abs() < 1e-6),
             "requested {width}, resolved {values:?}, got {marks:?}"
         );
     }
-    let f = &s.model.families["Platform"];
+    let f = &s.model.objects["Platform"];
     let values = f.values("Standard", &Default::default()).unwrap();
     let marks = f.marks(&values).unwrap();
-    assert!(matches!(marks.as_slice(), [openarchistudio_core::family::Mark::Line(p)] if p.len() == 5 && p.first() == p.last()));
+    assert!(matches!(marks.as_slice(), [openarchistudio_core::object::Mark::Line(p)] if p.len() == 5 && p.first() == p.last()));
     assert_eq!(f.pieces(&values).unwrap().len(), 2);
     let values = f.values("Standard", &std::collections::BTreeMap::from([("Width".to_owned(), json!(700))])).unwrap();
     assert_eq!(f.pieces(&values).unwrap().len(), 1);
@@ -333,7 +377,7 @@ fn replace_in_one_step_uses_source_identity_and_retains_dimensions() {
     let source = "0ec2c5bd-3637-4c45-87df-826c8bd94f03";
     for (name, key, field) in [("Recovered", format!("pln.{source}.0000"), "Width"), ("Actual", format!("gsm.{source}"), "Span")] {
         s.execute(
-            "family",
+            "object",
             &json!({"name":name,"library_id":key,"types":{"Base":{}},
             "parameters":[{"name":field,"value":800,"input":{"id":"width","role":"width"}}],
             "forms":[{"profile":[[0,0],[field,0],[field,300],[0,300]],"to":40}]}),
@@ -363,17 +407,42 @@ fn replace_in_one_step_uses_source_identity_and_retains_dimensions() {
 fn the_first_save_of_an_old_or_incomplete_project_preserves_the_original() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = Session::new();
+    let id = s.execute("object_place", &json!({"object":"oas.studio-table","at":[0,0],"values":{"width":1660}})).unwrap()["id"].to_string();
+    let schedule = s
+        .execute(
+            "schedule",
+            &json!({"name":"Furniture","category":"components",
+        "fields":["Object","Width"],"sort":["Object"],
+        "filters":[{"field":"Object","op":"equals","value":"Studio Table"}]}),
+        )
+        .unwrap()["id"]
+        .to_string();
     for version in [23, 24] {
         let path = dir.path().join(format!("old{version}.arch"));
         let copy = dir.path().join(format!("copy{version}.arch"));
         let mut data: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
         data["format"] = json!(version);
+        let mut objects = data.as_object_mut().unwrap().remove("objects").unwrap();
+        for object in objects.as_object_mut().unwrap().values_mut() {
+            openarchistudio_oas::decode_fields(object).unwrap();
+        }
+        data["families"] = objects;
+        let table = &mut data["elements"][&schedule];
+        table["fields"][0]["name"] = json!("Family");
+        table["sort"][0]["field"] = json!("Family");
+        table["filters"][0]["field"] = json!("Family");
+        let placement = data["elements"][&id].as_object_mut().unwrap();
+        for (old, key) in [("family", "object"), ("type", "variant"), ("params", "values")] {
+            let value = placement.remove(key).unwrap();
+            placement.insert(old.into(), value);
+        }
+        let guid = placement["guid"].clone();
         if version == 24 {
             data["unknown_object_settings"] = json!({"retained_in_original":1});
         }
         let bytes = serde_json::to_vec(&data).unwrap();
         std::fs::write(&path, &bytes).unwrap();
-        let reply = s.execute("open", &json!({"path":path})).unwrap();
+        let reply = s.execute("open", &json!({"path":path,"discard_current":true})).unwrap();
         assert_eq!(reply["migration"]["from"], version);
         assert!(s.execute("save", &json!({})).is_err());
         assert!(s.execute("save", &json!({"path":path})).is_err());
@@ -381,6 +450,14 @@ fn the_first_save_of_an_old_or_incomplete_project_preserves_the_original() {
         s.execute("save", &json!({})).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert!(s.execute("open", &json!({"path":copy})).unwrap().get("migration").is_none());
+        let reopened: serde_json::Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
+        assert_eq!(reopened["elements"][&id]["guid"], guid);
+        let table = &reopened["elements"][&schedule];
+        assert_eq!(table["fields"][0]["name"], "Object");
+        assert_eq!(table["sort"][0]["field"], "Object");
+        assert_eq!(table["filters"][0]["field"], "Object");
+        assert_eq!(reopened["elements"][&id]["values"], data["elements"][&id]["params"]);
+        assert!(reopened.get("families").is_none());
     }
 }
 
@@ -469,13 +546,15 @@ fn packages_resolve_dependencies_and_keep_the_same_gsm_in_a_folder_or_archive() 
 fn compact_archive_embeds_placed_and_customized_objects_and_restores_every_part_id() {
     let mut s = Session::new();
     s.execute("object_place", &json!({"object":"oas.studio-table","at":[0,0]})).unwrap();
-    let size = s.model.families["Wall Shelf"].types.keys().next().unwrap().clone();
+    let size = s.model.objects["Wall Shelf"].types.keys().next().unwrap().clone();
     s.execute("object_edit", &json!({"object":"oas.shelf","variant":size,"values":{"width":1450},"shared":true})).unwrap();
     let text = s.model.to_archive_json().unwrap();
     let mut data: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert!(data["families"]["Studio Table"].is_object());
-    assert!(data["families"]["Wall Shelf"].is_object());
-    assert!(data["families"]["Chair"].is_null());
+    assert_eq!(data["format"], 25);
+    assert!(data.get("families").is_none());
+    assert!(data["objects"]["Studio Table"]["inputs"].is_array());
+    assert!(data["objects"]["Wall Shelf"]["variants"].is_object());
+    assert!(data["objects"]["Chair"].is_null());
     assert_eq!(data["catalog_refs"]["Chair"]["id"], "oas.chair");
     assert!(text.len() < s.model.to_json().unwrap().len());
     let (restored, omitted) = Model::read(&text).unwrap();
@@ -484,7 +563,7 @@ fn compact_archive_embeds_placed_and_customized_objects_and_restores_every_part_
     data["catalog_refs"]["Chair"]["revision"] = json!("unknown");
     let (missing, omitted) = Model::read(&data.to_string()).unwrap();
     assert!(omitted.iter().any(|e| e.contains("Chair")));
-    assert!(!missing.families.contains_key("Chair"));
+    assert!(!missing.objects.contains_key("Chair"));
 }
 
 #[test]
@@ -528,7 +607,7 @@ fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
     let before = s.model.elements.len();
     s.execute("object_compose", &json!({"ids":[first,next],"name":"Workspace"})).unwrap();
     assert_eq!(s.model.elements.len(), before);
-    let f = &s.model.families["Workspace"];
+    let f = &s.model.objects["Workspace"];
     assert_eq!(f.nested.len(), 1);
     let parts = serde_json::to_value(&f.nested_instances).unwrap();
     assert_eq!(parts[0]["params"]["Width"], 1660.0);
@@ -537,12 +616,30 @@ fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
     assert_eq!(parts[1]["angle"], 90.0);
     let dir = tempfile::tempdir().unwrap();
     let pack = dir.path().join("Workspace.oaslib");
+    let file = dir.path().join("Workspace.oas");
+    s.execute("object_export", &json!({"objects":["Workspace"],"path":file})).unwrap();
+    let source: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert!(source["parts"][0]["object"]["body"].is_array());
+    assert!(source["parts"][0].get("family").is_none());
+    assert_eq!(source["placements"][0]["object"], parts[0]["family"]);
+    assert_eq!(source["placements"][0]["variant"], parts[0]["type"]);
+    assert_eq!(source["placements"][0]["values"], parts[0]["params"]);
+    let mut ambiguous = source.clone();
+    ambiguous["placements"][0]["family"] = json!("Other");
+    assert!(s.execute("object_load", &json!({"objects":[ambiguous],"update":true})).is_err());
     s.execute("object_export", &json!({"objects":["Workspace"],"path":pack})).unwrap();
     let mut clean = Session::new();
     clean.object_reader = Some(openarchistudio_objects::read_sources);
     clean.execute("library_import", &json!({"paths":[pack]})).unwrap();
     clean.execute("object_place", &json!({"object":"Workspace","at":[0,0]})).unwrap();
     let text = clean.model.to_archive_json().unwrap();
+    let data: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let assembly = &data["objects"]["Workspace"];
+    assert!(assembly["parts"][0]["object"]["body"].is_array());
+    assert!(assembly["placements"][0]["variant"].is_string());
+    let placement = data["elements"].as_object().unwrap().values().find(|e| e["category"] == "component").unwrap();
+    assert!(placement["object"].is_string() && placement["variant"].is_string());
+    assert!(placement.get("family").is_none());
     let (back, skipped) = Model::read(&text).unwrap();
     assert!(skipped.is_empty());
     assert_eq!(back.to_json().unwrap(), clean.model.to_json().unwrap());
@@ -558,7 +655,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     s.object_reader = Some(openarchistudio_objects::read_sources);
     let report = s.execute("library_import", &json!({"paths":[src]})).unwrap();
     assert_eq!(report["totals"], json!({"converted":1}), "{report}");
-    let f = &s.model.families["Axles"];
+    let f = &s.model.objects["Axles"];
     let v = f.values("Standard", &Default::default()).unwrap();
     let pieces = f.pieces(&v).unwrap();
     assert_eq!(pieces.len(), 3);
@@ -575,7 +672,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     let sleeve = "addx 2\ngroup \"stock\"\nblock 1,1,1\nendgroup\ngroup \"bore\"\nadd 0.5,0.5,-0.1\ncylind 1.2,0.15\nendgroup\n";
     std::fs::write(&grouped, format!("{sleeve}placegroup subgroup(\"stock\",\"bore\")")).unwrap();
     s.execute("library_import", &json!({"paths":[grouped]})).unwrap();
-    let f = &s.model.families["Sleeve"];
+    let f = &s.model.objects["Sleeve"];
     assert_eq!(f.forms.len(), 2);
     assert!(f.forms[1].void);
     let solids = f.pieces(&f.values("Standard", &Default::default()).unwrap()).unwrap();
@@ -604,13 +701,13 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     .unwrap();
     let report = s.execute("library_import", &json!({"paths":[part],"allow_partial":true})).unwrap();
     assert_eq!(report["totals"], json!({"partial":1}), "{report}");
-    let panel = &s.model.families["Panel"];
+    let panel = &s.model.objects["Panel"];
     let values = panel.values("Standard", &Default::default()).unwrap();
     assert_eq!(panel.pieces(&values).unwrap().len(), 1);
     let outlines = panel.marks(&values).unwrap();
     assert_eq!(outlines.len(), 2);
     for line in outlines {
-        assert!(matches!(line, openarchistudio_core::family::Mark::Line(p) if p.len()==5 && p.first()==p.last()));
+        assert!(matches!(line, openarchistudio_core::object::Mark::Line(p) if p.len()==5 && p.first()==p.last()));
     }
 
     // Only the matching revision receives the recorded host values. This
@@ -655,7 +752,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     assert_eq!(imported["features"]["cut"], "not_translated");
     assert_eq!(imported["features"]["model"]["forms"], 2, "{imported}");
     s.execute("object_load", &json!({"objects":[imported["definition"]]})).unwrap();
-    let f = &s.model.families["Opening"];
+    let f = &s.model.objects["Opening"];
     let v = f.values("Standard", &Default::default()).unwrap();
     let geometry = f.pieces(&v).unwrap();
     for (axis, expected) in [[1075., 1400.], [0., 1700.], [850., 970.]].into_iter().enumerate() {
@@ -686,7 +783,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     )
     .unwrap();
     s.execute("library_import", &json!({"paths":[draft]})).unwrap();
-    let f = &s.model.families["Detail"];
+    let f = &s.model.objects["Detail"];
     for (width, x, height) in [(800, 200., 100.), (1200, 0., 300.)] {
         let v = f.values("Standard", &std::collections::BTreeMap::from([("Width".to_string(), json!(width))])).unwrap();
         let geometry = f.pieces(&v).unwrap();
@@ -811,7 +908,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     )
     .unwrap();
     let report = s.execute("library_import", &json!({"paths":[plate],"allow_partial":true})).unwrap();
-    let f = s.model.families.get("Plate").unwrap_or_else(|| panic!("{report}"));
+    let f = s.model.objects.get("Plate").unwrap_or_else(|| panic!("{report}"));
     let v = f.values("Standard", &Default::default()).unwrap();
     let shapes = f.pieces(&v).unwrap();
     assert_eq!(shapes.len(), 5);
@@ -833,7 +930,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
         }
     }
     let marks = f.marks(&v).unwrap();
-    assert!(matches!(&marks[..], [openarchistudio_core::family::Mark::Line(line)] if line.len()>=39));
+    assert!(matches!(&marks[..], [openarchistudio_core::object::Mark::Line(line)] if line.len()>=39));
 
     let bevel = dir.path().join("Bevel.xml");
     std::fs::write(
@@ -849,7 +946,7 @@ fn local_axes_survive_an_import_and_a_return_to_the_previous_frame() {
     )
     .unwrap();
     let report = s.execute("library_import", &json!({"paths":[bevel],"allow_partial":true})).unwrap();
-    let f = s.model.families.get("Bevel").unwrap_or_else(|| panic!("{report}"));
+    let f = s.model.objects.get("Bevel").unwrap_or_else(|| panic!("{report}"));
     let shapes = f.pieces(&f.values("Standard", &Default::default()).unwrap()).unwrap();
     assert_eq!(shapes.len(), 3, "{report}");
     for (i, axis, heights) in [(0, 1, [[0., 200.], [0., 300.]]), (1, 0, [[50., 500.], [150., 400.]]), (2, 1, [[150., 200.]; 2])] {
@@ -897,9 +994,9 @@ fn a_fixed_import_requires_its_own_opt_in_and_does_not_offer_dead_controls() {
     let report = s.execute("library_scan", &json!({"paths":[path]})).unwrap();
     assert_eq!(report["totals"], json!({"static":1}), "{report}");
     assert!(s.execute("library_import", &json!({"paths":[path],"allow_partial":true})).is_err());
-    assert!(!s.model.families.contains_key("Steps"));
+    assert!(!s.model.objects.contains_key("Steps"));
     s.execute("library_import", &json!({"paths":[path],"allow_static":true})).unwrap();
-    let f = &s.model.families["Steps"];
+    let f = &s.model.objects["Steps"];
     assert_eq!(f.forms.len(), 2);
     assert!(f.parameters.is_empty());
 }
@@ -942,14 +1039,14 @@ fn starter_collection_needs_no_external_reader_and_uses_project_materials() {
     let mut s = Session::new();
     s.model = std::sync::Arc::new(Model::new_in("Проба", Language::Russian));
     let p = json!({"collection":"starter"});
-    let n = s.model.families.len();
+    let n = s.model.objects.len();
     let preview = s.execute("library_scan", &p).unwrap();
     assert_eq!(preview["totals"]["converted"], 20, "{}", preview["totals"]);
-    assert_eq!(s.model.families.len(), n);
+    assert_eq!(s.model.objects.len(), n);
     let response = s.execute("library_import", &p).unwrap();
     assert_eq!(response["loaded"].as_array().unwrap().len(), 20);
-    assert_eq!(s.model.families.len(), n + 20);
+    assert_eq!(s.model.objects.len(), n + 20);
     assert!(s.execute("library_import", &json!({"collection":"starter","paths":[]})).is_err());
     s.execute("undo", &json!({})).unwrap();
-    assert_eq!(s.model.families.len(), n);
+    assert_eq!(s.model.objects.len(), n);
 }

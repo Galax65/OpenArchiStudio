@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::family::MAX_TRIANGLES;
+use crate::object::MAX_TRIANGLES;
 use crate::view3d::P3;
 
 /// Triangles by material name, as an object gathers them.

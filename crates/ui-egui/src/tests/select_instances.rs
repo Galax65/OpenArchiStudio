@@ -48,10 +48,10 @@ fn select_instances_browser_family_types_do_not_select_another_familys_same_name
     for family in ["First", "Second"] {
         h.state_mut()
             .session
-            .execute("family", &json!({"name":family,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
+            .execute("object", &json!({"name":family,"types":{"A":{}},"forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"to":100}]}))
             .unwrap();
         for x in [0, 200] {
-            placed.push(h.state_mut().session.execute("component", &json!({"family":family,"at":[x,0]})).unwrap()["id"].as_u64().unwrap());
+            placed.push(h.state_mut().session.execute("component", &json!({"object":family,"at":[x,0]})).unwrap()["id"].as_u64().unwrap());
         }
     }
     h.run();

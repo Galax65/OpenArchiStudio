@@ -43,12 +43,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 
-use openarchistudio_core::family::{Category, Expr, Family, Form, Kind, MAX_BUILT, MAX_FORMS, MAX_TYPES, Parameter};
 use openarchistudio_core::model::{Component, Element};
+use openarchistudio_core::object::{Category, Expr, Form, Kind, MAX_BUILT, MAX_FORMS, MAX_TYPES, ObjectDefinition, Parameter};
 
 use crate::import::{Facts, Import, clip, fresh, level_at, micron, mm, point};
 use crate::inventory::{Gathered, Inventory, Wants, category_name};
-use crate::openings::{family_of, symbol_of};
+use crate::openings::{object_of, symbol_of};
 use crate::placement::Transform;
 use crate::records::Record;
 use crate::shapes::Shape as Solid;
@@ -167,7 +167,7 @@ const SHOWS: &str = "Shape";
 
 /// A family of a box whose width, depth and height, and where its middle sits from the origin, are instance parameters; its types
 /// are added as its components name them.
-fn box_family(category: Category) -> Family {
+fn box_family(category: Category) -> ObjectDefinition {
     let formula = |s: &str| Expr::Formula(s.to_string());
     let length = |name: &str, value: f64| Parameter {
         name: name.to_string(),
@@ -176,7 +176,7 @@ fn box_family(category: Category) -> Family {
         value: value.into(),
         ..Parameter::default()
     };
-    Family {
+    ObjectDefinition {
         category,
         parameters: vec![
             length("Width", 100.0),
@@ -436,7 +436,7 @@ impl Families {
 }
 
 pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered, inv: &Inventory) {
-    let mut families = Families::new(cx.model.families.keys().cloned().collect());
+    let mut families = Families::new(cx.model.objects.keys().cloned().collect());
     let read = Read { f, g, inv };
     for (category, family, kind, label, shape) in KINDS {
         boxes(cx, &read, &mut families, Scope::Named, category, (family, kind, label), shape);
@@ -553,7 +553,7 @@ fn drawing<'a>(g: &'a Gathered, r: &Record, member: bool) -> Result<Drawn<'a>, S
 /// The family that shows `drawn` for type `type_name`: `family`, or where it has no room left, the first of those numbered on from it
 /// ([`MAX_OVERFLOW`] of them, made as needed) that has; none where none has. A family that refuses the shape keeps no type for it.
 pub(crate) fn room(
-    model: &mut BTreeMap<String, Family>,
+    model: &mut BTreeMap<String, ObjectDefinition>,
     families: &mut Families,
     (family, kind): (&str, Category),
     type_name: &str,
@@ -635,7 +635,7 @@ fn extent(shape: &Solid) -> [f64; 6] {
 /// has no name for: the family's own, as its category says). Whether it is drawn so. A family that would hold more than
 /// [`MAX_FORMS`] forms, or whose types would build more than [`MAX_BUILT`] triangles together (its shapes, and a box of a dozen or so
 /// for each type that may be added), keeps the box for its type.
-pub(crate) fn show(family: &mut Family, type_name: &str, solid: &Solid, names: &BTreeMap<u32, String>) -> bool {
+pub(crate) fn show(family: &mut ObjectDefinition, type_name: &str, solid: &Solid, names: &BTreeMap<u32, String>) -> bool {
     if let Some(k) = family.types.get(type_name).and_then(|t| t.get(SHOWS)) {
         return k.as_u64().is_some_and(|k| k > 0);
     }
@@ -720,7 +720,7 @@ fn boxes(
     let mut type_box: BTreeMap<u32, Option<[f64; 6]>> = BTreeMap::new();
     for r in records() {
         let Some((ty, _)) = symbol_of(r, &symbols, g, category, f.release) else { continue };
-        if let Some(fam) = family_of(r, g, category, f.release) {
+        if let Some(fam) = object_of(r, g, category, f.release) {
             let held = type_family.entry(ty).or_insert_with(|| Some(fam.clone()));
             if held.as_ref().is_some_and(|h| h.0 != fam.0) {
                 *held = None;
@@ -779,7 +779,7 @@ fn boxes(
         let symbol = symbol_of(r, &symbols, g, category, f.release);
         let type_name = symbol.as_ref().map(|(_, n)| clip(n)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| IMPORTED.to_string());
         let ty = symbol.as_ref().map(|(id, _)| *id);
-        let revit_family = family_of(r, g, category, f.release).or_else(|| ty.and_then(|t| type_family.get(&t).cloned().flatten()));
+        let revit_family = object_of(r, g, category, f.release).or_else(|| ty.and_then(|t| type_family.get(&t).cloned().flatten()));
         let family = families.name(category, revit_family.as_ref(), family);
         let type_box = TypeBox {
             known: ty.is_some(),
@@ -822,14 +822,14 @@ fn boxes(
         let v = variant(&p);
         let n = variants.get(&(p.family.clone(), p.type_name.clone())).and_then(|held| held.iter().position(|h| *h == v)).unwrap_or(0);
         let type_name = if n == 0 { p.type_name.clone() } else { clip(&format!("{} ({})", p.type_name, n + 1)) };
-        let made = cx.model.families.entry(p.family.clone()).or_insert_with(|| box_family(kind));
+        let made = cx.model.objects.entry(p.family.clone()).or_insert_with(|| box_family(kind));
         // A family past [`MAX_TYPES`] fails the model's check, and with it the whole import: the component is left out instead.
         if made.types.len() >= MAX_TYPES && !made.types.contains_key(&type_name) {
             cx.left_out(label, r.id, "its family holds as many types as one family may");
             continue;
         }
         let (drawn, family) = match &p.draws {
-            Ok(d) => match room(&mut cx.model.families, families, (&p.family, kind), &type_name, &d.shape, &g.materials) {
+            Ok(d) => match room(&mut cx.model.objects, families, (&p.family, kind), &type_name, &d.shape, &g.materials) {
                 Some(family) => (Some(d), family),
                 None => (None, p.family.clone()),
             },
@@ -842,7 +842,7 @@ fn boxes(
                 cx.left_out(label, r.id, why);
                 continue;
             }
-            cx.model.families.entry(p.family.clone()).or_insert_with(|| box_family(kind)).types.entry(type_name.clone()).or_default();
+            cx.model.objects.entry(p.family.clone()).or_insert_with(|| box_family(kind)).types.entry(type_name.clone()).or_default();
         }
         let built = (|| -> Result<Component, String> {
             let (level, elevation) = level_at(cx, f, r.bbox[2].min(p.stand.bottom))?;

@@ -203,10 +203,10 @@ fn title_blocks_read_the_projects_information() {
     let mut s = Session::new();
     run(&mut s, "project_info", json!({"client": "ACME", "number": "2026-07"}));
     let sheet = run(&mut s, "sheet", json!({}))["id"].as_u64().unwrap();
-    let said = crate::family::title_block::lettered(&s.model, sheet).unwrap();
+    let said = crate::object::title_block::lettered(&s.model, sheet).unwrap();
     assert!(said.iter().any(|t| t == "ACME") && said.iter().any(|t| t == "2026-07"), "{said:?}");
     run(&mut s, "project_info", json!({"client": "Other"}));
-    let said = crate::family::title_block::lettered(&s.model, sheet).unwrap();
+    let said = crate::object::title_block::lettered(&s.model, sheet).unwrap();
     assert!(said.iter().any(|t| t == "Other"), "{said:?}");
 }
 

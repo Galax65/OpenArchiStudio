@@ -2,7 +2,7 @@
 //! reference planes are the family's datum planes, a point drawn on one names it by GUID, a point that names a datum reads
 //! as that plane, and nothing moves.
 use super::*;
-use crate::family::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Face, Family, PlaneRef, Planes, REF_LEVEL};
+use crate::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Face, ObjectDefinition, PlaneRef, Planes, REF_LEVEL};
 use serde_json::{Value, json};
 
 fn near(a: P3, b: P3) -> bool {
@@ -22,7 +22,7 @@ type Guid = crate::ids::Guid;
 
 #[test]
 fn each_old_datums_frame_is_its_planes_frame_exactly() {
-    let family = Family::default();
+    let family = ObjectDefinition::default();
     for (name, guid, old) in old_datums() {
         let plane = PlaneRef::Plane(guid);
         // Through the family's own planes, and through planes that list none (every family holds the datums).
@@ -95,17 +95,17 @@ fn an_adaptive_family_from_before_planes_evaluates_its_points_where_it_did() {
     // A project saved now, made a file of 17 so the one step runs: its family without planes, its points naming datums
     // (read whatever the file's format).
     let mut s = crate::engine::Session::new();
-    s.execute("family", &json!({"name": "Old", "types": {"A": {}}, "adaptive": {"nodes": []}})).unwrap();
+    s.execute("object", &json!({"name": "Old", "types": {"A": {}}, "adaptive": {"nodes": []}})).unwrap();
     let mut file: Value = serde_json::from_str(&s.model.to_json().unwrap()).unwrap();
     file["format"] = json!(17);
-    let families = file["families"].as_object_mut().expect("families by name");
+    let families = file["objects"].as_object_mut().expect("families by name");
     let family = families.values_mut().find(|f| f.get("adaptive").is_some()).expect("the adaptive family");
     family.as_object_mut().unwrap().remove("planes");
     family["adaptive"]["nodes"] = Value::Array(old_nodes());
     let (model, left_out) = crate::model::Model::read(&file.to_string()).expect("a file of 17 opens");
     assert!(left_out.is_empty(), "{left_out:?}");
     model.check().expect("and is sound");
-    let f = &model.families["Old"];
+    let f = &model.objects["Old"];
     let d = f.adaptive.as_ref().unwrap();
     // Where the old evaluator put them: a point on the world at its frame, the hosted one on its host's XZ plane.
     let before: Definition = serde_json::from_value(json!({"nodes": old_nodes()})).unwrap();
@@ -137,12 +137,12 @@ fn an_adaptive_family_from_before_planes_evaluates_its_points_where_it_did() {
     assert_eq!(d.work_plane("free"), None);
     // Saved and opened again, nothing moves.
     let (again, _) = crate::model::Model::read(&model.to_json().unwrap()).unwrap();
-    assert_eq!(again.families["Old"].adaptive, f.adaptive);
+    assert_eq!(again.objects["Old"].adaptive, f.adaptive);
 }
 
 /// A family with a named plane of its own 500 mm in front of Center (Front/Back), an unnamed one, and a reference line on
 /// Ref. Level.
-fn with_planes() -> Family {
+fn with_planes() -> ObjectDefinition {
     serde_json::from_value(json!({
         "types": {"A": {}},
         "planes": [
@@ -220,7 +220,7 @@ fn a_plane_a_point_is_drawn_on_cannot_be_deleted_and_follows_a_new_guid() {
 
 #[test]
 fn renaming_a_parameter_renames_it_where_the_adaptive_definition_names_it() {
-    let mut f: Family = serde_json::from_value(json!({
+    let mut f: ObjectDefinition = serde_json::from_value(json!({
         "parameters": [{"name": "Width", "value": 1000}, {"name": "Widths", "value": 2}, {"name": "Show", "kind": "yesno", "value": true},
                        {"name": "Finish", "kind": "material", "value": ""}],
         "types": {"A": {"Width": 1200}},

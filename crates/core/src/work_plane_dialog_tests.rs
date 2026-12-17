@@ -150,15 +150,15 @@ fn a_familys_planes_are_found_by_the_names_the_dialog_lists_and_edit_work_plane_
     let mut s = Session::new();
     run(
         &mut s,
-        "family",
+        "object",
         json!({"name": "P", "types": {"A": {}},
                "ref_planes": [{"name": "Up", "start": [0, 0, 300], "end": [1000, 0, 300], "up": [0, 1, 0]}],
                "ref_lines": [{"start": [0, 0, 0], "end": [500, 0, 0]}],
                "forms": [{"profile": [[0, 0], [100, 0], [100, 50], [0, 50]], "from": 10, "to": 60}]}),
     );
-    let f = &s.model.families["P"];
+    let f = &s.model.objects["P"];
     let set = f.plane_set();
-    use crate::family::{CENTER_LEFT_RIGHT, Face, PlaneRef, REF_LEVEL};
+    use crate::object::{CENTER_LEFT_RIGHT, Face, PlaneRef, REF_LEVEL};
     assert_eq!(set.by_name("Level : Ref. Level"), Some(PlaneRef::Plane(REF_LEVEL)));
     assert_eq!(set.by_name("Center (Left/Right)"), Some(PlaneRef::Plane(CENTER_LEFT_RIGHT)), "a datum's own name");
     assert_eq!(set.by_name("Reference Line 1 : Vertical"), Some(PlaneRef::Line(f.lines[0].guid, Face::Vertical)));
@@ -166,8 +166,8 @@ fn a_familys_planes_are_found_by_the_names_the_dialog_lists_and_edit_work_plane_
     assert_eq!(set.by_name("Up"), Some(PlaneRef::Plane(up)));
     assert_eq!(set.by_name("Nowhere"), None);
     let form = json!(f.forms[0].guid);
-    run(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": "Reference Plane : Up"}));
-    assert_eq!(s.model.families["P"].forms[0].host, PlaneRef::Plane(up));
-    let e = fails(&mut s, "edit_work_plane", json!({"family": "P", "form": form, "host": "Nowhere"}));
+    run(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": "Reference Plane : Up"}));
+    assert_eq!(s.model.objects["P"].forms[0].host, PlaneRef::Plane(up));
+    let e = fails(&mut s, "edit_work_plane", json!({"object": "P", "form": form, "host": "Nowhere"}));
     assert!(e.contains("no work plane named `Nowhere`") && e.contains("Reference Line 1 : Horizontal"), "{e}");
 }
