@@ -267,7 +267,8 @@ const ADVANCE: f32 = 11.0;
 
 /// How wide `text` is at `height` px.
 pub fn width(text: &str, height: f32) -> f32 {
-    let n = text.chars().count() as f32;
+    // The stroke renderer expands uppercase forms such as ß to SS.
+    let n = if text.is_ascii() { text.len() } else { text.chars().flat_map(char::to_uppercase).count() } as f32;
     if n == 0.0 { 0.0 } else { (n * ADVANCE - 3.0) * height / 12.0 }
 }
 

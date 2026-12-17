@@ -1,0 +1,24 @@
+# A small service court and communications cupboard. Millimetres in plan.
+library_import {"collection":"starter","select":["catalog/angle-section.oas","catalog/axis-tag.oas","catalog/drawing-frame.oas","catalog/parking-car.oas","catalog/room-card.oas","catalog/service-unit.oas","catalog/site-tree.oas","catalog/standing-figure.oas"]}
+project_info {"name":"North courtyard and building services infrastructure","number":"OA-2026-03"}
+object_place {"object":"oas.parking-car","at":[1500,3000],"variant":"Sedan","mirrored":true}
+object_place {"object":"oas.site-tree","at":[4700,1500]}
+object_place {"object":"oas.standing-figure","at":[3350,3500],"angle":30}
+object_place {"object":"oas.service-unit","at":[4510,5450],"values":{"width":1200,"clearance":1100}}
+object_place {"object":"oas.angle-section","at":[3900,4900]}
+object_place {"object":"oas.rack","at":[6500,5000]}
+object_place {"object":"oas.patch-panel","at":[7700,5000],"offset":1300}
+object_place {"object":"oas.data-outlet","at":[7700,4100],"offset":300}
+object_place {"object":"oas.voice-outlet","at":[8100,4100],"offset":300}
+object_place {"object":"oas.inspection-box","at":[8200,2200]}
+object_place {"object":"oas.earthing-electrode","at":[8200,1350]}
+object_place {"object":"oas.air-terminal","at":[8200,600]}
+scale {"view":"Level 1","scale":50}
+object_place {"object":"oas.axis-tag","variant":"14 mm","view":"Level 1","at":[4500,3300],"values":{"Code":"ШУ-02.15"}}
+object_place {"object":"oas.axis-tag","variant":"14 mm","view":"Level 1","at":[6500,3500],"values":{"Code":"DATA-014"}}
+object_place {"object":"oas.room-card","view":"Level 1","at":[5900,2600],"values":{"Number":"B-07","Name":"Communications cupboard","Area label":"Service access"}}
+schedule {"name":"Equipment","category":"component","fields":["Object","Type","Count"]}
+sheet {"number":"MEP-03.1","name":"Communications and lightning protection equipment","title_block":"none"}
+object_place {"object":"oas.drawing-frame","sheet":"MEP-03.1"}
+place {"sheet":"MEP-03.1","view":"Level 1","at":[134,169],"scale":50}
+place {"sheet":"MEP-03.1","view":"Equipment","at":[333,169]}

@@ -40,6 +40,20 @@ fn tagged(types: Value, text: Value) -> (Session, Id) {
     (s, sheet)
 }
 
+#[test]
+fn a_long_stroke_label_fits_its_field_on_paper_without_changing_short_labels() {
+    let draw = |text: &str, width: Value| {
+        let (s, sheet) = tagged(json!({}), json!({"value":text,"wrap":width,"align":"center"}));
+        // Stroke labels use the fine pen. Count its antialiased grey pixels, too.
+        inked(&s, sheet, 230).expect("printed stroke label")
+    };
+    assert_eq!(draw("02", json!(8.5)), draw("02", Value::Null));
+    for code in ["ОГР-02.15", "Straße-125"] {
+        let [lo, hi] = draw(code, json!(14));
+        assert!(lo.0 >= AT.0 - 7.3 && hi.0 <= AT.0 + 7.3 && hi.0 - lo.0 > 12., "{code}: {lo:?} {hi:?}");
+    }
+}
+
 /// The box, paper mm, round the ink the sheet has within 60 mm of [`AT`]: `[lo, hi]`, none when it has none there.
 fn ink(s: &Session, sheet: Id) -> Option<[P2; 2]> {
     inked(s, sheet, 128)

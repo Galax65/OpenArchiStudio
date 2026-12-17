@@ -113,6 +113,14 @@ pub fn marks_indexed<'a>(object: &'a ObjectDefinition, values: &BTreeMap<String,
             if wrap.is_some_and(|w| w <= 0.0) {
                 return Err(said("its text wrap needs a width above zero".into()));
             }
+            // Typed text uses its own layout. Stroke labels stay on one line and keep their anchor.
+            let height = match wrap.filter(|_| l.text_type.is_none()) {
+                Some(limit) => {
+                    let width = f64::from(crate::font::width(&text, height as f32));
+                    if width > limit { height * (limit / width) } else { height }
+                }
+                None => height,
+            };
             let angle = l.angle.as_ref().map(&mut n).transpose()?.unwrap_or(0.0);
             out.push((
                 i,
@@ -158,6 +166,12 @@ pub fn bounds(object: &ObjectDefinition, values: &BTreeMap<String, Val>) -> Resu
             PaperMark::Dot { centre, radius } => {
                 at(P2(centre.0 - radius, centre.1 - radius));
                 at(P2(centre.0 + radius, centre.1 + radius));
+            }
+            PaperMark::Label { at: p, height, text, align, angle, text_type: None, .. } => {
+                let (sin, cos) = angle.to_radians().sin_cos();
+                for q in lettering(&text, P2(0., 0.), height, align).into_iter().flatten() {
+                    at(P2(p.0 + q.0 * cos - q.1 * sin, p.1 + q.0 * sin + q.1 * cos));
+                }
             }
             PaperMark::Label { at: p, height, text, wrap, .. } => {
                 let wide = wrap

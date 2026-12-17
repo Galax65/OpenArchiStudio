@@ -850,7 +850,7 @@ pub struct Label {
     /// Where `at` sits in its lettering; the middle of the line unless it says.
     #[serde(default, skip_serializing_if = "VAlign::is_middle")]
     pub valign: VAlign,
-    /// A width, in the object's units, past which its text wraps; none, it never does.
+    /// Available width. A text type wraps at this width. Single-line stroke lettering scales down to fit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<Expr>,
     /// Its Rotation, degrees counter-clockwise about `at`, a number or a formula, as a note's; none, level. An annotation

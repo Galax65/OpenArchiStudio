@@ -15,8 +15,8 @@
   "plan":[
     {"line":[[0,-6],["Width",-6],["Width",6],[0,6],[0,-6]]},
     {"line":[[10,-6],[10,6]]},
-    {"text":{"at":[5,0],"height":3,"align":"center","value":"{Number}"}},
-    {"text":{"at":[12,2.6],"height":2.5,"value":"{Name}"}},
-    {"text":{"at":[12,-2.4],"height":2,"value":"{Area label}"}}
+    {"text":{"at":[5,0],"height":3,"wrap":8,"align":"center","value":"{Number}"}},
+    {"text":{"at":[12,2.6],"height":2.5,"wrap":"Width - 14","value":"{Name}"}},
+    {"text":{"at":[12,-2.4],"height":2,"wrap":"Width - 14","value":"{Area label}"}}
   ]
 }

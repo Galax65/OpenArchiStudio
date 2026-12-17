@@ -12,6 +12,6 @@
   "variants":{"10 mm":{},"14 mm":{"Radius":7}},
   "plan":[
     {"arc":{"centre":[0,0],"radius":"Radius","from":0,"to":360}},
-    {"text":{"at":[0,0],"align":"center","height":"Radius / 2","value":"{Code}"}}
+    {"text":{"at":[0,0],"align":"center","height":"Radius / 2","wrap":"Radius * 1.7","value":"{Code}"}}
   ]
 }
