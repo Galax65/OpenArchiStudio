@@ -960,18 +960,15 @@ fn a_panel_schedule_is_in_the_browser_and_place_view_puts_it_on_a_sheet() {
     let (_, _, view) = board_with_a_circuit(&mut h);
     assert!(h.query_by_label("QD-1").is_some(), "the project browser lists it");
     assert!(h.query_by_label("Panel Schedules").is_some());
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     press(&mut h, "Panel Schedule: QD-1");
     let [vp] = ids(&h, "viewport")[..] else { panic!("one viewport") };
     assert_eq!(field(&h, vp, "view"), json!(view));
     // Placed, it is no longer offered; a double click on it opens it.
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     assert!(h.query_by_label("Panel Schedule: QD-1").is_none());
     key(&mut h, Key::Escape);
     let at = field(&h, vp, "at");

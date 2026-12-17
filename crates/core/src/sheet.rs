@@ -59,9 +59,14 @@ fn framing_in(m: &Model, work: &Work, view: impl Key, scale: f64) -> Option<View
     let k = DENSITY / scale;
     let view = m.guid(view);
     let angle = render::view_angle(m, view);
+    let mut heads = Vec::new();
     let pts: Vec<P2> = match m.elements.get(view)? {
         // A plan turned to true north takes the paper it turned takes: its points as they lie on the sheet.
-        Element::Level(_) | Element::PlanView(_) => render::plan_extent_at(m, view, scale).into_iter().map(|p| turn(p, angle)).collect(),
+        Element::Level(_) | Element::PlanView(_) => {
+            let (points, marks) = render::plan_bounds(m, view, scale, false);
+            heads = marks;
+            points.into_iter().map(|p| turn(p, angle)).collect()
+        }
         Element::Section(_) | Element::Elevation(_) => {
             render::section_extent(m, work.get_or_init(|| render::SectionWork::new(m)), view, k, 1.0)?.to_vec()
         }
@@ -85,10 +90,18 @@ fn framing_in(m: &Model, work: &Work, view: impl Key, scale: f64) -> Option<View
         }
         _ => return None,
     };
-    let (lo, hi) = match pts.first() {
+    let (mut lo, mut hi) = match pts.first() {
         Some(&first) => pts.iter().fold((first, first), |(lo, hi), p| (P2(lo.0.min(p.0), lo.1.min(p.1)), P2(hi.0.max(p.0), hi.1.max(p.1)))),
         None => (P2(-5000.0, -5000.0), P2(5000.0, 5000.0)),
     };
+    // ROOM is already reserved for symbols on every edge. Extend only the edges
+    // a head crosses, allowing one extra drawing pixel for the stroke.
+    let inset = (ROOM * DENSITY - 1.0) / k;
+    for head in heads {
+        let p = turn(head, angle);
+        lo = P2(lo.0.min(p.0 + inset), lo.1.min(p.1 + inset));
+        hi = P2(hi.0.max(p.0 - inset), hi.1.max(p.1 - inset));
+    }
     let side = |d: f64| ((d * k + 2.0 * ROOM * DENSITY).ceil().clamp(1.0, f64::from(u32::MAX))) as u32;
     let c = turn(P2((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0), -angle);
     Some(View { angle, scale: k, cx: c.0, cy: c.1, width: side(hi.0 - lo.0), height: side(hi.1 - lo.1) })

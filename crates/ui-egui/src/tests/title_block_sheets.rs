@@ -1,5 +1,4 @@
-//! Title blocks on sheets in the desktop (stage 2 of `docs/titleblock-objects-plan.md`): New Sheet asks which title block,
-//! as Revit's does; the Title Block tool (TB) puts one on the open sheet, another or none; Properties picks it; and project
+//! New Sheet asks for a title block. The Title Block tool (TB) and Properties can change it later. Project
 //! parameters for Sheets and Title Blocks, the same parameters in a title block object loaded from its file, take the values
 //! typed in the sheet's Properties and the title block's, which its labels letter.
 use super::*;
@@ -19,10 +18,7 @@ fn new_sheet_asks_which_title_block_and_the_title_block_tool_changes_it() {
     let mut h = app("sheet {\"size\": \"A1\"}");
     let first = ids(&h, "sheet")[0];
     // New Sheet: the project's title block types and None; None picked, the sheet has none.
-    press(&mut h, "View");
-    h.get_by_label("Sheet").scroll_to_me();
-    h.run();
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     assert!(h.query_by_label("Default Title Block: A3").is_some() && h.query_by_label("Default Title Block: A1").is_some());
     h.get_by_label("None").scroll_to_me();
     h.run();
@@ -87,10 +83,7 @@ fn project_parameters_for_sheets_and_title_blocks_are_filled_in_properties_and_l
     h.state_mut().load_object_file(&path);
     h.run();
     assert!(h.state().session.model.objects["Office"].is_title_block());
-    press(&mut h, "View");
-    h.get_by_label("Sheet").scroll_to_me();
-    h.run();
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     h.get_by_label("Office: A3").scroll_to_me();
     h.run();
     press(&mut h, "Office: A3");

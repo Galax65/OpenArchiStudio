@@ -92,6 +92,14 @@ fn press(h: &mut Harness<BimApp>, label: &str) {
     h.run();
 }
 
+/// Sheet tools may start outside the horizontal scroll area on a narrow display.
+fn sheet_tool(h: &mut Harness<BimApp>, label: &str) {
+    press(h, "View");
+    h.get_by_label(label).scroll_to_me();
+    h.run();
+    press(h, label);
+}
+
 fn options_tool(h: &mut Harness<BimApp>, label: &str) {
     // The toolbox also has an Options control below the menu bar.
     h.get_all_by_label("Options").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
@@ -775,12 +783,10 @@ fn a_flick_from_a_crop_regions_grip_leaves_the_crop_as_it_was() {
 #[test]
 fn a_flick_on_a_sheets_view_selects_it_and_does_not_move_it() {
     let mut h = app_at(BOX, 0.05);
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     press(&mut h, "Floor Plan: Level 1");
     let vp = ids(&h, "viewport")[0];
     let at = field(&h, vp, "at");
@@ -2874,18 +2880,17 @@ fn a_camera_view_in_a_window_of_its_own_follows_its_mark_dragged_on_the_plan() {
 #[test]
 fn sheets_take_views_from_the_view_tab_and_viewports_move_and_open() {
     let mut h = app_at(BOX, 0.05);
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
     let sheets = ids(&h, "sheet");
-    assert_eq!((sheets.len(), field(&h, sheets[0], "number")), (1, json!("A101")));
+    assert_eq!((sheets.len(), field(&h, sheets[0], "number")), (1, json!("1")));
     assert_eq!(h.state().sheet, Sheet::Paper(sheets[0]));
-    assert!(h.query_by_label("Sheets (all)").is_some());
-    assert_eq!(h.query_all_by_label("A101 - Unnamed").count(), 2, "its entry in the browser, and its tab");
+    press(&mut h, "List Layout Book");
+    let title = format!("1 - {}", h.state().session.model.sheet(sheets[0]).unwrap().name);
+    assert_eq!(h.query_all_by_label(&title).count(), 2, "its entry in the browser, and its tab");
     // Place View offers the views on no sheet yet.
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     press(&mut h, "Floor Plan: Level 1");
     let vp = ids(&h, "viewport");
     assert_eq!((vp.len(), field(&h, vp[0], "view")), (1, json!(100000)));
@@ -2894,7 +2899,8 @@ fn sheets_take_views_from_the_view_tab_and_viewports_move_and_open() {
     let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
     drag(&mut h, P2(x, y), P2(x + 40.0, y));
     assert_eq!(field(&h, vp[0], "at"), json!([x + 40.0, y]));
-    assert!(h.query_by_label("Modify | Viewports").is_some());
+    assert_eq!(h.state().selection, vp);
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Follow View Scale").is_some());
     // A double click on it opens its view.
     double_click(&mut h, P2(x + 40.0, y));
     assert_eq!(h.state().sheet, Sheet::Plan(100000));
@@ -2904,13 +2910,11 @@ fn sheets_take_views_from_the_view_tab_and_viewports_move_and_open() {
 fn a_viewport_follows_its_views_scale_until_it_is_given_one() {
     use egui_kittest::kittest::NodeT;
     let mut h = app(BOX);
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
     let sheet = ids(&h, "sheet")[0];
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     press(&mut h, "Floor Plan: Level 1");
     let vp = ids(&h, "viewport")[0];
     let size = |h: &Harness<BimApp>| field(h, vp, "size");
@@ -2933,6 +2937,8 @@ fn a_viewport_follows_its_views_scale_until_it_is_given_one() {
         "placed at the view's scale, it follows it"
     );
     // Given a scale of its own (Follow View Scale unticked): it keeps it, whatever the view's scale.
+    h.get_by_role_and_label(Role::CheckBox, "Follow View Scale").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Follow View Scale");
     assert_eq!(field(&h, vp, "follow_scale"), json!(false));
     let pinned = size(&h);
@@ -2940,6 +2946,8 @@ fn a_viewport_follows_its_views_scale_until_it_is_given_one() {
     h.run();
     assert_eq!(size(&h), pinned, "given a scale of its own, it keeps it");
     // Told to follow again, it takes the view's scale now.
+    h.get_by_role_and_label(Role::CheckBox, "Follow View Scale").scroll_to_me();
+    h.run();
     pick(&mut h, Role::CheckBox, "Follow View Scale");
     assert_eq!(field(&h, vp, "follow_scale"), json!(true));
     assert_eq!(field(&h, vp, "scale"), json!(20.0));
@@ -3591,13 +3599,11 @@ fn place_view_menu_keeps_long_view_titles_separate_on_the_sheet() {
         names[0], names[1]
     );
     let mut h = app(&script);
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
     for name in &names {
-        press(&mut h, "View");
-        press(&mut h, "Place View");
+        sheet_tool(&mut h, "Place View");
         press(&mut h, &format!("Floor Plan: {name}"));
     }
     let viewports = ids(&h, "viewport");
@@ -3627,20 +3633,17 @@ fn place_view_menu_keeps_long_view_titles_separate_on_the_sheet() {
 #[test]
 fn place_view_puts_schedules_and_the_3d_view_on_sheets() {
     let mut h = app_at(&format!("{BOX}\nroom {{\"point\": [4000, 3000], \"name\": \"Hall\"}}"), 0.05);
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
     for view in ["Schedule: Room Schedule", "3D View: {3D}"] {
-        press(&mut h, "View");
-        press(&mut h, "Place View");
+        sheet_tool(&mut h, "Place View");
         press(&mut h, view);
     }
     let (schedules, views) = (ids(&h, "schedule"), ids(&h, "view3d"));
     assert_eq!((schedules.len(), views.len(), ids(&h, "viewport").len()), (1, 1, 2));
     // Placed, they're no longer offered.
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     assert!(h.query_by_label("Schedule: Room Schedule").is_none() && h.query_by_label("Schedule: Door Schedule").is_some());
     key(&mut h, Key::Escape);
     // A double click on the schedule opens it.
@@ -5142,7 +5145,11 @@ room {"point": [6500, 3000], "name": "Kitchen"}
 room {"point": [2000, 3000], "name": "Living"}"#;
     let mut h = app_at(&format!("{BOX}\n{rooms}"), 0.05);
     press(&mut h, "View");
-    press(&mut h, "Schedules");
+    h.get_by_label("Schedules").scroll_to_me();
+    h.run();
+    let schedules = h.get_by_label("Schedules").rect().center();
+    h.hover_at(schedules);
+    h.run();
     press(&mut h, "Schedule/Quantities…");
     pick(&mut h, Role::Button, "Rooms");
     // Named after its category, as no view is yet.
@@ -5197,12 +5204,10 @@ room {"point": [2000, 3000], "name": "Living"}"#;
     assert!(h.query_by_label("3600").is_some(), "Living's cost: 30 m² at 120");
     assert!(h.query_by_label("Total").is_some());
     // On a sheet, Place View offers it; a double click on it there opens it.
-    press(&mut h, "View");
-    press(&mut h, "Sheet");
+    sheet_tool(&mut h, "Sheet");
     // New Sheet: the title block picked, the project's first.
     press(&mut h, "OK");
-    press(&mut h, "View");
-    press(&mut h, "Place View");
+    sheet_tool(&mut h, "Place View");
     press(&mut h, "Schedule: Room Areas");
     let vp = ids(&h, "viewport")[0];
     let at = field(&h, vp, "at");
@@ -5211,7 +5216,7 @@ room {"point": [2000, 3000], "name": "Living"}"#;
     // Its own name in the browser, under the schedules every project has.
     browse(&mut h, "Room Schedule");
     assert_eq!(h.state().sheet, Sheet::Schedule("room"));
-    browse_entry(&mut h, "Room Areas");
+    browse(&mut h, "Room Areas");
     assert_eq!(h.state().sheet, Sheet::Table(sc));
 }
 

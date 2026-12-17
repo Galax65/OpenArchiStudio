@@ -23,12 +23,12 @@ use crate::style::pal;
 use crate::{BimApp, SCHEDULES, Sheet, Status, Tool};
 
 /// The sheet on screen, between frames: its drawing and the pictures in it, and a view being
-/// dragged (from which paper point).
+/// dragged from a screen position at the initial zoom.
 #[derive(Default)]
 pub struct Papers {
     drawn: Option<(Arc<Model>, Id, Arc<Drawing>)>,
     pictures: Vec<TextureHandle>,
-    drag: Option<P2>,
+    drag: Option<(Pos2, f64)>,
     /// The rebar detail on screen between frames: drawn once a change, as a sheet is.
     pub(crate) detail: Option<(Arc<Model>, Id, Arc<Drawing>)>,
 }
@@ -103,14 +103,16 @@ impl BimApp {
                 matches!(model.elements.get(v), Some(Element::Viewport(_) | Element::Text(_) | Element::Annotation(_) | Element::Table(_)))
             })
         {
-            papers.drag = Some(view.mm((o.x - rect.min.x, o.y - rect.min.y)));
+            papers.drag = Some((o, view.scale));
             self.grab(vp);
         }
-        let now = ui.input(|i| i.pointer.latest_pos()).map(|q| view.mm((q.x - rect.min.x, q.y - rect.min.y)));
-        let papers = &mut self.paper;
-        let by = papers.drag.zip(now).map(|(from, to)| {
-            let d = to - from;
-            P2(d.0.round(), d.1.round())
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        let now = pointer.map(|q| view.mm((q.x - rect.min.x, q.y - rect.min.y)));
+        // Selecting a viewport can move the canvas when its contextual controls appear.
+        // Measure the pointer delta in one coordinate system throughout the drag.
+        let by = self.paper.drag.zip(pointer).map(|((from, scale), to)| {
+            let delta = to - from;
+            P2((f64::from(delta.x) / scale).round(), (-f64::from(delta.y) / scale).round())
         });
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, pal().desk);

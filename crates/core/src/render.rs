@@ -1971,17 +1971,14 @@ pub fn plan(m: &Model, level: impl Key, width: u32, height: u32) -> Drawing {
 /// What a plan of `level` takes on paper: all it shows, or cropped, its crop region and the grids'
 /// ends at its edges.
 pub(crate) fn plan_extent(m: &Model, level: impl Key) -> Vec<P2> {
-    plan_extent_at(m, m.guid(level), scale_of(m, level))
-}
-
-/// Paper annotations use the scale of the viewport, which can be independent of the working plan.
-pub(crate) fn plan_extent_at(m: &Model, key: Guid, n: f64) -> Vec<P2> {
-    let (mut points, heads) = plan_bounds(m, key, n, false);
+    let (mut points, heads) = plan_bounds(m, m.guid(level), scale_of(m, level), false);
     points.extend(heads);
     points
 }
 
-fn plan_bounds(m: &Model, key: Guid, n: f64, uncropped: bool) -> (Vec<P2>, Vec<P2>) {
+/// Model extent and annotation heads at the requested scale. Keep them separate so that
+/// heads can occupy the margins already reserved on the sheet or in the image.
+pub(crate) fn plan_bounds(m: &Model, key: Guid, n: f64, uncropped: bool) -> (Vec<P2>, Vec<P2>) {
     if !uncropped && let Some(c) = Crop::of(m, key) {
         let lookup = m.lookup();
         let grids = lookup.grids().filter_map(|id| match m.elements.get(id) {
