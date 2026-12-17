@@ -1,7 +1,7 @@
 //! Library object commands. All changes use the same placement, type and
 //! modification paths as the editor, under the calling Session transaction.
 use super::*;
-use crate::object::{Category, ObjectDefinition};
+use crate::object::{Category, ObjectDefinition, Parameter};
 
 struct Target<'a> {
     id: Option<Id>,
@@ -61,6 +61,31 @@ impl<'a> Target<'a> {
 
     fn fields(&self) -> impl Iterator<Item = &crate::object::Parameter> {
         self.object.variant_inputs().chain(self.object.parameters.iter().filter(|a| a.instance && !a.reporting && a.formula.is_none()))
+    }
+
+    /// A shared parameter is identified by its GUID even when the displayed names differ.
+    /// Never reuse a value for a different shared definition with the same spelling.
+    fn replacement_field(&self, source: &Parameter) -> Option<&Parameter> {
+        let compatible =
+            |q: &&Parameter| q.instance == source.instance && q.kind == source.kind && q.of == source.of && q.shared == source.shared;
+        let mut candidates = self.fields().filter(compatible);
+        if source.shared.is_some() {
+            return candidates.next();
+        }
+        if let Some(input) = &source.input {
+            if let Some(field) = self.fields().filter(compatible).find(|q| q.input.as_ref().is_some_and(|i| i.id == input.id)) {
+                return Some(field);
+            }
+            if input.role.is_some() {
+                let mut same_role = self.fields().filter(compatible).filter(|q| q.input.as_ref().is_some_and(|i| i.role == input.role));
+                if let Some(field) = same_role.next()
+                    && same_role.next().is_none()
+                {
+                    return Some(field);
+                }
+            }
+        }
+        candidates.find(|q| q.name == source.name)
     }
 
     fn inputs(&self, c: &str, p: &Value) -> Result<BTreeMap<String, Value>, String> {
@@ -235,13 +260,7 @@ fn edit(s: &mut Session, p: &Value, batches: Option<(&mut Batches, &[Id])>) -> R
                 continue;
             }
             if a.instance {
-                if old != key
-                    && !t
-                        .object
-                        .parameters
-                        .iter()
-                        .any(|b| b.name == a.name && b.kind == a.kind && b.instance && b.formula.is_none() && !b.reporting)
-                {
+                if old != key && t.replacement_field(a).is_none_or(|b| b.name != a.name) {
                     patch.insert(a.name.clone(), Value::Null);
                 }
             } else if !same || reset || save.is_some() {
@@ -664,7 +683,11 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
         let mut values = Map::new();
         let mut missing = Vec::new();
         let current = placement.params();
-        for field in old.object.variant_inputs() {
+        for field in old.fields() {
+            let local = current.and_then(|p| p.get(&field.name));
+            if field.instance && (local.is_none() || old.key == target.key) {
+                continue;
+            }
             // Changing the variant of the same definition keeps only explicit
             // overrides. Copying inherited defaults would pin every size to
             // the old variant and disconnect it from subsequent edits.
@@ -674,37 +697,11 @@ pub(super) fn replace(s: &mut Session, p: &Value) -> R {
                 }
                 continue;
             }
-            let matched = target
-                .object
-                .variant_inputs()
-                .find(|q| field.input.as_ref().zip(q.input.as_ref()).is_some_and(|(a, b)| a.id == b.id))
-                .or_else(|| {
-                    target
-                        .object
-                        .variant_inputs()
-                        .find(|q| field.input.as_ref().zip(q.input.as_ref()).is_some_and(|(a, b)| a.role.is_some() && a.role == b.role))
-                })
-                .or_else(|| target.object.variant_inputs().find(|q| q.name == field.name));
-            if let Some(q) = matched.filter(|q| q.kind == field.kind && !values.contains_key(&q.name)) {
-                let v = current
-                    .and_then(|p| p.get(&field.name))
-                    .or_else(|| old.object.types[old.variant].get(&field.name))
-                    .unwrap_or(&field.value);
+            if let Some(q) = target.replacement_field(field).filter(|q| !values.contains_key(&q.name)) {
+                let v = local.or_else(|| old.object.types[old.variant].get(&field.name)).unwrap_or(&field.value);
                 values.insert(q.name.clone(), v.clone());
             } else {
                 missing.push(field.name.clone());
-            }
-        }
-        if let Some(local) = old.placement.and_then(Element::params) {
-            for field in old.object.parameters.iter().filter(|a| a.instance && local.contains_key(&a.name)) {
-                if !target
-                    .object
-                    .parameters
-                    .iter()
-                    .any(|q| q.name == field.name && q.kind == field.kind && q.instance && !q.reporting && q.formula.is_none())
-                {
-                    missing.push(field.name.clone());
-                }
             }
         }
         lost += missing.len();

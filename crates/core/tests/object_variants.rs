@@ -441,6 +441,47 @@ fn gdl_translates_parameters_macro_returns_arrays_and_visibility_offline() {
 }
 
 #[test]
+fn replacement_tracks_shared_fields_by_guid_across_renames_and_refuses_a_name_collision() {
+    let mut s = Session::new();
+    let code = "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7";
+    let span = "11112222-3333-4444-8555-666677778888";
+    let other = "41112222-3333-4444-8555-666677778888";
+    for (name, label, tag, guid) in [("Source", "Code", "Tag", code), ("Target", "Code", "Марка", code), ("Other", "Lot", "Tag", other)]
+    {
+        s.execute(
+            "object",
+            &json!({"name":name,"library_id":format!("studio.{name}"),"types":{"Base":{}},
+            "parameters":[{"name":label,"kind":"text","value":"","instance":true,"shared":guid,"input":{"id":"code"}},
+                          {"name":tag,"kind":"text","value":"","instance":true,"input":{"id":"tag"}},
+                          {"name":"Span","kind":"length","value":750,"shared":span}],
+            "forms":[{"profile":[[0,0],["Span",0],["Span",300],[0,300]],"to":40}]}),
+        )
+        .unwrap();
+    }
+    let placed =
+        s.execute("object_place", &json!({"object":"Source","at":[0,0],"values":{"Code":"B-04","Tag":"Ш-02","Span":890}})).unwrap();
+    let id = placed["id"].as_u64().unwrap();
+    let identity = s.model.guid(id);
+    let before = s.model.to_json().unwrap();
+    let conflict = json!({"ids":[id],"object":"Other"});
+    let warning = s.execute("object_replace", &conflict).unwrap();
+    assert_eq!(warning["changes"][0]["unmapped"], json!(["Code"]));
+    assert!(s.execute("object_replace", &json!({"ids":[id],"object":"Other","apply":true})).is_err());
+    assert_eq!(s.model.to_json().unwrap(), before);
+    let result = s.execute("object_replace", &json!({"ids":[id],"object":"Target","apply":true})).unwrap();
+    assert_eq!(result["unmapped"], 0);
+    let (back, skipped) = Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(back.guid(id), identity);
+    let placement = element_json(&back, id);
+    assert_eq!(placement["values"]["Марка"], "Ш-02");
+    assert_eq!(placement["values"]["Code"], "B-04");
+    assert_eq!(placement["values"]["Span"], 890.);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.to_json().unwrap(), before);
+}
+
+#[test]
 fn replace_in_one_step_uses_source_identity_and_retains_dimensions() {
     let mut s = Session::new();
     let source = "0ec2c5bd-3637-4c45-87df-826c8bd94f03";

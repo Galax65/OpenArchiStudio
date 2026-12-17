@@ -120,7 +120,7 @@ pub static ALL: &[Command] = &[
         "object_replace",
         ui_msg!("Replace Objects"),
         &[],
-        "{ids:[placement,...], object?, variant?, apply?, allow_loss?} preview a batch replacement, matching inputs by ID, role and kind. If object is omitted, use the exact PLN library part ID. Set apply to commit in one undo step. Unmatched inputs require allow_loss",
+        "{ids:[placement,...], object?, variant?, apply?, allow_loss?} preview a batch replacement. Match shared parameters by GUID and other inputs by ID, unique role or name within the same kind and scope. If object is omitted, use the exact PLN library part ID. Set apply to commit in one undo step. Unmatched inputs require allow_loss",
         objects::replace,
     ),
     edit(
