@@ -227,7 +227,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Reference Tower"),
         "{storeys?: 100, plate?: reference|small, annotation?: false, sheets?: false} replace the project with the original reference tower \
          of 1–100 storeys, about 10,000 elements and 195 rooms a storey: the baseline the core is measured on \
-         (docs/spatial-core-plan.md); the `small` plate, 36 × 36 m, is the one compared with Revit (tools/revit-crosscheck). \
+         (docs/spatial-core-plan.md). The `small` plate measures 36 × 36 m. \
          With `annotation`, each storey's plan is detailed too: about 2,000 detail lines, text notes, filled regions and \
          dimensions on its walls; with `sheets`, a drawing set: each storey's floor plan, ceiling plan and two enlarged \
          halves on sheets of their own (A1-001 to A4-100), with general notes, and the project's 3D view, elevations, \
@@ -272,7 +272,7 @@ pub static ALL: &[Command] = &[
         &["LK"],
         "{path, name?, at?: [x, y], angle?: degrees, by?: manual|base|shared, location?} another project (.arch or .ifc) \
          shown in this one as a reference that \
-         can't be edited, as Revit's Link Revit: its walls, floors, roofs, columns, stairs and the rest of what it builds are \
+         can't be edited: its walls, floors, roofs, columns, stairs and the rest of what it builds are \
          drawn in the plans, sections and 3D views, halftone, and snapped to; nothing of it is selected, scheduled, checked or \
          exported. It stands with its origin at `at` (default [0, 0]) turned `angle` about it; its levels stand at their own \
          elevations, on this project's levels at the same height. `path` is read now and again by `reload`, and kept as given: \
@@ -365,8 +365,8 @@ pub static ALL: &[Command] = &[
     other_files(
         "links",
         ui_msg!("Manage Links"),
-        "{kind?: projects|ifc|cad|pdf|images|clouds|models} every file the project reads from elsewhere, as Revit's Manage Links \
-         lists them: a list for each kind (`kind` answers its own alone), one row for each file however many instances place \
+        "{kind?: projects|ifc|cad|pdf|images|clouds|models} every file the project reads from elsewhere. \
+         A list for each kind (`kind` answers its own alone), one row for each file however many instances place \
          it. A row has `name`, `path` as the project keeps it (null for what was imported and keeps no path), `path_type` \
          (relative to this project's file, or absolute), `resolved` (where that is), `status` (loaded, not loaded, not found, or \
          imported: held in the project and not read again), `instances` (how many elements place it) and their `ids` (a link's, with each one's `names`); a CAD \
@@ -577,7 +577,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Image"),
         &[],
         "{path | picture, name?, level?, view?, at?: [x, y], width?, link?, page?, front?, snaps?} places a picture (optional file stem `name`) in the plans of `level` (the \
-         first unless given), or with `view` (a plan) in that view only, as Revit's Insert > Image and Insert > PDF. A PDF's \
+         first unless given), or with `view` (a plan) in that view only. A PDF's \
          `page` (the first unless given) is drawn over white at up to 150 dpi and 4096 px a side, and placed at its paper's \
          size at the plan's scale unless `width` says, so a drawing made at that scale lies true. A PNG or JPEG file (`path`, taken into \
          the project as it is, a JPEG staying a JPEG, halved to fit 4096 px a side; one picture for the same file) or a picture the project holds (`picture`, its \
@@ -633,7 +633,7 @@ pub static ALL: &[Command] = &[
         "cad_query",
         ui_msg!("Query"),
         "{id, at: [x, y], reach?} what of a CAD import lies nearest `at`, within `reach` mm (100 unless given): its kind, layer, \
-         colour, linetype and weight, as Revit's Query, and its `z`, mm, when it has an elevation: one number, or one for \
+         colour, linetype and weight, and its `z`, mm, when it has an elevation: one number, or one for \
          each of its points (a 3D polyline)",
         cad_query,
     ),
@@ -644,8 +644,8 @@ pub static ALL: &[Command] = &[
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
          attach_base?, room_bounding?, room_area?} one wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \
-         its right). `slant`: degrees its faces lean from upright about its location line at its base (Revit's Cross-Section \
-         Slanted), toward its exterior positive, up to 60 either way; a curtain wall's grid leans with it. `location`: the line \
+         its right). `slant`: degrees its faces lean from upright about its location line at its base, \
+         toward its exterior positive, up to 60 either way; a curtain wall's grid leans with it. `location`: the line \
          of it the points are on: centre (the default), core-centre, exterior-finish, \
          interior-finish, exterior-core or interior-core; its exterior side is to the left of its start to its end, so walls \
          drawn clockwise face out. `attach_top`, `attach_base`: a roof or floor its top follows from below, or its base stands \
@@ -684,7 +684,7 @@ pub static ALL: &[Command] = &[
         &[],
         "{boundary?: [[x,y],…], openings?: [[[x,y],…],…] | sketch?: [[[x,y],[x,y]],…], level?, type?, offset?, slope?, arrow?: \
          [[x,y],[x,y]], structural?, outline?: \"centre\" | \"exterior-finish\" | \"interior-finish\" | \"exterior-core\" | \
-         \"interior-core\", outline_offset?} a slab (a structural one with `structural`, as Revit's Floor: Structural), its top at \
+         \"interior-core\", outline_offset?} a slab (a structural one with `structural`), its top at \
          the level, or `offset` mm above it, open through `openings` (holes inside it, apart); no boundary = the outline of the \
          level's walls along their centre lines, or along `outline`'s face, `outline_offset` mm out from it (a positive offset \
          moves the line away from the wall, so `interior-core` is the floor inside the finish faces and `interior-finish` is \
@@ -784,7 +784,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Add Point"),
         &[],
         "{id, at: [x,y], z?, absolute?, offset?} a point on a floor's or flat roof's top: `offset` mm over the top as it is \
-         there now (Revit's Along Surface), or `z` mm above where it would be without its shape (with `absolute`, at that \
+         there now, or `z` mm above where it would be without its shape (with `absolute`, at that \
          elevation); with neither, at the height the top has there now. Within a millimetre of a point it has, sets that \
          one's height",
         add_point,
@@ -822,7 +822,7 @@ pub static ALL: &[Command] = &[
         "mass",
         ui_msg!("Mass"),
         &["MS"],
-        "{boundary: [[x,y],…], level?, top_level?, height?, base_offset?, top?: [[x,y],…], lean?: [dx,dy], name?} a mass, Revit's \
+        "{boundary: [[x,y],…], level?, top_level?, height?, base_offset?, top?: [[x,y],…], lean?: [dx,dy], name?} a mass, a \
          conceptual volume: the footprint extruded from `base_offset` above the level up to the next level, or `height` mm, or up \
          to `top_level`. With `top`, an outline of as many points as the footprint (twin for twin, running the same way round), \
          it is lofted straight from the footprint to it; `lean` makes one by moving the footprint sideways by [dx, dy] for its \
@@ -881,7 +881,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Add/Remove Segments"),
         &["AS"],
         "{wall, parts: [{part: vertical|horizontal, column, row}, …] | part, column, row, restore?: true} takes segments of a curtain \
-         wall's grid lines off, as Revit's Add/Remove Segments: a segment is the stretch of a line beside one cell, named as `curtain_parts` \
+         wall's grid lines off: a segment is the stretch of a line beside one cell, named as `curtain_parts` \
          names the mullion on it. The cells either side make one panel, of the first cell's type, and its mullion goes. A merge must be a \
          rectangle, and what's left inside one goes too; a border can't go, nor a line beside a wall standing in a cell. `restore` puts \
          back the whole line through the merged panel, leaving two. Returns the wall's `removed`",
@@ -972,11 +972,11 @@ pub static ALL: &[Command] = &[
         "update_by_face",
         ui_msg!("Update to Face"),
         &["UF"],
-        "{mass?, ids?} rebuilds what `wall_by_face`, `floor_by_face` and `roof_by_face` made from the mass as it is now (Revit's \
-         Update to Face): the walls on its edges, as tall as it is, a floor and a roof on its top face. The ones of `mass`, or the \
+        "{mass?, ids?} rebuilds what `wall_by_face`, `floor_by_face` and `roof_by_face` made from the mass as it is now: \
+         the walls on its edges, as tall as it is, a floor and a roof on its top face. The ones of `mass`, or the \
          `ids` given, or every one in the project; what was done to them since (their type, a roof's slope) stays. A face that \
-         is gone (a footprint with fewer corners) refuses the lot and says which; a deleted mass's are ordinary elements. Revit \
-         has no default shortcut for it: UF is OpenArchiStudio's. The reply has `updated` and `unchanged`",
+         is gone (a footprint with fewer corners) refuses the lot and says which; a deleted mass's are ordinary elements. \
+         The reply has `updated` and `unchanged`",
         update_by_face,
     ),
     edit(
@@ -985,7 +985,7 @@ pub static ALL: &[Command] = &[
         &["MH"],
         "{view?, show?} hides the masses in a view if it shows them, shows them if it hides them (or as `show`, a yes or no, \
          says): the `mass` category of `graphics {hide|show}`, in one step. The reply has `shown` and `hidden`, the categories \
-         the view hides. Revit's Show Mass has no default shortcut; MH is OpenArchiStudio's",
+         the view hides",
         show_mass,
     ),
     edit(
@@ -995,7 +995,7 @@ pub static ALL: &[Command] = &[
         "{point: [x,y], level?, type?, name?, number?, top_level?, limit_offset?, base_offset?, frozen?} bounded by the walls and the \
          room separation lines around the point (walls the level's `computation_height` cuts; separation lines whatever their \
          height). Placed where nothing encloses it, or in a space another room has (two rooms can't share one; the first \
-         keeps it), it is placed unbounded, a 1000 mm square, and the reply has a `warning`. Its height is Revit's: from \
+         keeps it), it is placed unbounded, a 1000 mm square, and the reply has a `warning`. Its height runs from \
          `base_offset` mm over its level (0) up to `limit_offset` mm over its upper limit `top_level` (null: Not Bounded, \
          over its own level). Unless given, 300 mm under the level above (`top_level` that level, `limit_offset` -300), or \
          with none above, not bounded and 2500 mm tall. `elements` gives its `unbounded_height` and `volume_m3`, its area \
@@ -1023,7 +1023,7 @@ pub static ALL: &[Command] = &[
         "scope_box",
         ui_msg!("Scope Box"),
         &[],
-        "{min: [x,y], max: [x,y], rotation?, name?, bottom?, top?} a named scope box, as Revit's (View > Scope Box): always a \
+        "{min: [x,y], max: [x,y], rotation?, name?, bottom?, top?} a named scope box: always a \
          rectangle in plan, the one from corner `min` to corner `max` turned `rotation` degrees counter-clockwise about its \
          middle, standing from elevation `bottom` to `top` (mm; 1000 under the lowest level and 4000 over the highest unless \
          given), so its faces stand square to one another; it has no sketch (`edit_boundary` refuses it), and `modify \
@@ -1062,7 +1062,7 @@ pub static ALL: &[Command] = &[
         // No `TS` until the Massing tab's Toposolid tool lands: a shortcut the keyboard lists has to do something.
         &[],
         "{type?, boundary?: [[x,y],…], sketch?: […], points?: [[x,y,z],…], level?, offset?, interval?, name?} a solid \
-         topographic element (Revit's Toposolid): its boundary in plan, as `sketch` (the Editor's lines, solved into one \
+         topographic element: its boundary in plan, as `sketch` (the Editor's lines, solved into one \
          ring as a floor's are) or `boundary`, its `type` (the layers it is made of, and so how thick it is), \
          its top `offset` mm over its level (0). `points` are survey points, their z in project coordinates, stored above \
          the flat top; the top is shaped by them and by split lines as a floor's, so `add_point`, `edit_shape`, \
@@ -1275,8 +1275,8 @@ pub static ALL: &[Command] = &[
         "print_set",
         ui_msg!("View/Sheet Set"),
         &[],
-        "{name?, views?: [id, GUID, view name or sheet number, …], add?: [...], remove?: [...], rename?, delete?: true} a print set, as Revit's View/Sheet \
-         Set: a named list of views and sheets (plans, sections, elevations, 3D views, schedules and sheets, any mix) printed or \
+        "{name?, views?: [id, GUID, view name or sheet number, …], add?: [...], remove?: [...], rename?, delete?: true} a print set. \
+         A named list of views and sheets (plans, sections, elevations, 3D views, schedules and sheets, any mix) printed or \
          exported together, in the order given. `views` gives the whole list (a new set needs it, empty or not), `add` and \
          `remove` change it. A view deleted leaves every set. Without `name`, lists the sets, each its views' ids and titles",
         print_set,
@@ -1286,7 +1286,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Browser Organization"),
         &[],
         "{mode?: \"parameters\" | \"folders\", views?: scheme name or null, sheets?: ..., schedules?: ...} how the Project \
-         Browser organizes its three trees, as Revit's Browser Organization and Archicad's View Map. `parameters` groups each \
+         Browser organizes its three trees. `parameters` groups each \
          tree by the scheme in force for it (`browser_scheme`; null, the default: views and schedules by type, sheets one \
          list); `folders` is by hand (`browser_folder`, `browser_move`), the same for all three. Turned to folders, the grouping \
          in force becomes the folders; turned back to parameters, the folders go and every tree is grouped by its default again \
@@ -1399,7 +1399,7 @@ pub static ALL: &[Command] = &[
          coordinates. `reset` puts the active location back on the internal origin (shared coordinates the file's own) and both \
          points on it, and pins every link placed by base points or shared coordinates by hand where it stands, so none moves. `acquire` takes \
          the shared coordinates of a link (its id; an OpenArchiStudio project or an IFC file) or of a CAD drawing placed in the \
-         project (its coordinates taken for the map's) where it stands now, as Revit's Acquire Coordinates: this project's active \
+         project (its coordinates taken for the map's) where it stands now: this project's active \
          location is solved so that the link's origin has the link's map coordinates here and its true north agrees. Without parameters, reports them: the \
          internal origin, the Project Base Point and the Survey Point, each `internal` (the file's own mm, where geometry is) and \
          `shared` (the active location's map coordinates, mm), the `active` location and every location. `base` moves the Project \
@@ -1414,7 +1414,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Location"),
         &[],
         "{name?, east?, north?, elevation?, latitude?, longitude?, angle?, scale?, crs?, rename?, activate?: true, delete?: true, \
-         shift?: [de, dn, dz]} a named site of the project (Revit's), one position of the building in the shared coordinates: \
+         shift?: [de, dn, dz]} a named site of the project, one position of the building in the shared coordinates: \
          the Survey Point's shared `east`, `north` and `elevation` (mm), or its `latitude` and `longitude` through the site's map \
          system, the `angle` from project north to true north (degrees, east positive) and the `scale` from ground to grid (1 \
          unless a map projection's; heights are not scaled), and its map system (`crs`, as `georeference` takes it). The active \
@@ -1440,7 +1440,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Rotate Project North"),
         &["TN"],
         "{angle?: degrees, true_north?: true, about?: [x, y]} turns the whole model `angle` degrees counter-clockwise about \
-         `about` (default the Project Base Point), as Revit's Rotate Project North: every element that has a place in plan, \
+         `about` (default the Project Base Point): every element that has a place in plan, \
          the Project Base Point and the Survey Point, and links placed by hand or by base points; and turns every location's \
          angle back by as much, so nothing moves in the world, only the project's axes. `true_north: true` turns it by the \
          active location's angle, so project north is true north. Returns the `angle` turned and the elements `rotated`",
@@ -1862,7 +1862,7 @@ pub static ALL: &[Command] = &[
         "dimension_constraint",
         ui_msg!("Dimension Constraints"),
         &[],
-        "{id, equal?: bool, locked?: [segment, …]} an aligned or linear dimension's constraints, as Revit's EQ and padlocks: \
+        "{id, equal?: bool, locked?: [segment, …]} an aligned or linear dimension's constraints: \
          `equal` keeps its segments equal (what it measures to between its first and last moves to keep them so, its ends \
          staying); `locked` lists the segments (counted from 0, west to east or south to north) kept at the lengths they \
          have now. After any command, what a constrained dimension measures to moves with what the command moved, or the \
@@ -1884,7 +1884,7 @@ pub static ALL: &[Command] = &[
         "dimension_text",
         ui_msg!("Dimension Text"),
         &[],
-        "{id, segment?, prefix?, suffix?, above?, below?, replace?} a dimension's text, as Revit's Dimension Text: what goes \
+        "{id, segment?, prefix?, suffix?, above?, below?, replace?} a dimension's text: what goes \
          before and after its numbers, over and under them, or in place of them. With `segment` (its numbers counted from 0, \
          west to east or south to north, as `labels` lists them), that one's own, over the dimension's where it says \
          something; an empty text clears it, and a segment with none left goes back to the dimension's",
@@ -1894,7 +1894,7 @@ pub static ALL: &[Command] = &[
         "dimension_type",
         ui_msg!("Dimension Types"),
         &[],
-        "{name?, like?, rename?, delete?: true, …values} a dimension type of the project's, as Revit's type parameters, \
+        "{name?, like?, rename?, delete?: true, …values} a project dimension type, \
          lengths mm on paper. Graphics: `string` continuous|baseline|ordinate (Dimension String Type; baseline lines \
          `baseline_spacing` apart, 7), `tick` diagonal|arrow|open_arrow|dot|none, `tick_size` (2), `line_pen` and `tick_pen` \
          (0 to 16; 4 and 7), `color` (\"#rrggbb\" or [r, g, b]), `line_extension` past the outer witness lines (0.8), `witness` \
@@ -1913,7 +1913,7 @@ pub static ALL: &[Command] = &[
         "grid_type",
         ui_msg!("Grid Types"),
         &[],
-        "{name?, like?, rename?, delete?: true, …values} a grid type of the project's, as Revit's type parameters: `symbol` \
+        "{name?, like?, rename?, delete?: true, …values} a project grid type: `symbol` \
          bubble|annotation_object|none and `heading` {object?: {name, variant?, offset?, values?, bindings?}}; Graphics: `line_pattern` (a \
          line pattern of the project's, mm on paper; null, a solid line), `line_pen` (0 to 16; 4), `color` \
          (\"#rrggbb\" or [r, g, b]; #3c6496). Text: `font` (as text types take; Arial), `text_size` (2.5 mm), `bold`, \
@@ -1961,8 +1961,8 @@ pub static ALL: &[Command] = &[
         "spot_coordinate_type",
         ui_msg!("Spot Coordinate Types"),
         &[],
-        "{name?, like?, rename?, delete?: true, …values} a spot coordinate type of the project's, as Revit's type \
-         parameters, lengths mm on paper. Constraints: `rotate_with_component` (its text turns with the component it reads). \
+        "{name?, like?, rename?, delete?: true, …values} a project spot coordinate type, \
+         lengths mm on paper. Constraints: `rotate_with_component` (its text turns with the component it reads). \
          Graphics: `leader_arrowhead` filled|empty|dot|empty_dot|none, `arrowhead_size` (2.5), `leader_pen` and \
          `arrowhead_pen` (0 to 16; 1), `leader_color` (\"#rrggbb\" or [r, g, b]), `symbol` none|cross|target, \
          `symbol_size` (3). Text: `font` (Arial), `text_size` (2.5), `bold`, `italic`, `underline`, `width_factor` (1), \
@@ -2091,10 +2091,10 @@ pub static ALL: &[Command] = &[
         &[],
         "{number?, name?, size?: ISO A0–A4|ISO B1–B4|ARCH A–E|ARCH E1–E3|ANSI A–E|SUPER B|width x height in mm, \
          orientation?: landscape|portrait, title_block?, params?} a sheet, with a title block object placed on it at its \
-         paper's origin, as Revit's: `title_block` \"Object: Type\" (or the object's name), the project's first title block \
+         paper's origin: `title_block` \"Object: Variant\" (or the object's name), the project's first title block \
          object without one (the Default Title Block, made from the standard, when it has none), or \"none\" (or false) for \
-         none at all. Its paper is the title block type's Sheet Width and Sheet Height: `size` and `orientation` pick the \
-         object's type of that paper (the standard's by default), and make one (Revit's New Size) when it has none. A sheet \
+         none at all. Its paper is the title block variant's Sheet Width and Sheet Height: `size` and `orientation` pick the \
+         variant for that paper size or create one if missing. A sheet \
          with no title block is on paper of its own `size` and `orientation` (A3 landscape by default): named sizes \
          landscape, custom ones as given, 20 to 10000 mm a side; `portrait` swaps the paper's width and height and keeps \
          the views where they are. `params` are its values of the project parameters for sheets, which its title block's \
@@ -2106,7 +2106,7 @@ pub static ALL: &[Command] = &[
         "title_block",
         ui_msg!("Title Block"),
         &["TB"],
-        "{sheet?, type?, name?, starter?, path?, units?: auto|mm|cm|m|in|ft, sizes?} title blocks, as Revit's: objects of the \
+        "{sheet?, type?, name?, starter?, path?, units?: auto|mm|cm|m|in|ft, sizes?} title blocks, objects of the \
          `title_block` category (`object` makes and edits one in full). With `sheet` (an id or a number), puts the title block \
          `type` (\"Object: Type\", or an object's name for its type of the standard's paper, else its first) on that sheet at \
          its paper's origin, in place of the one it has, or with `type` \"none\" takes it off; the sheet's paper is the \
@@ -2194,8 +2194,8 @@ pub static ALL: &[Command] = &[
          (mm, in the view's own axes: a plan's east and north, a section's along and up) and `angle` (degrees \
          counter-clockwise) set where it is, `move` moves it by as much again, `rotate` turns it by that many degrees about \
          `about` (the internal origin's place without one), and `reset` puts it back on the internal origin. The underlay is \
-         the view's, saved with it, and a duplicate of the view has it too. It is not Revit's Underlay (a plan's range of \
-         levels), and a working aid: it is not printed, exported or put on sheets. Without any of these it only says what the \
+         the view's, saved with it, and a duplicate of the view has it too. It is a \
+         working aid: it is not printed, exported or put on sheets. Without any of these it only says what the \
          view has",
         underlay_cmd,
     ),
@@ -2310,7 +2310,7 @@ pub static ALL: &[Command] = &[
          have `grid`: its square tiles' width, mm, which reflected ceiling plans draw (0, none); a railing type, `height` (its \
          rail over what it runs along) and `spacing` (its balusters' centres, 0 for none). Floor, roof, ceiling and toposolid \
          types may have `layers` too, from the top down; a layer's `material` is one of the library's (see `material`). A \
-         toposolid type's `thickness` is how thick its toposolids are (Revit's Default Thickness)",
+         toposolid type's `thickness` is how thick its toposolids are",
         edit_type,
     ),
     edit_files(
@@ -2391,7 +2391,7 @@ pub static ALL: &[Command] = &[
         "paint",
         ui_msg!("Paint"),
         &["PT"],
-        "{id | ids, face?, material} paints a face of the elements with a material of the library, as Revit's Paint does: its \
+        "{id | ids, face?, material} paints a face of the elements with a material of the library: its \
          colour and texture show in the 3D view over what their types are made of. `face`: a wall's `exterior` or `interior`, a \
          floor's, roof's or ceiling's `top` or `bottom`, and `all` for a column, a component, a door, a window, a stair, a ramp or \
          a railing; without it, every face the elements have. `material` null takes the paint off",
@@ -2404,7 +2404,7 @@ pub static ALL: &[Command] = &[
         "{name, kind?: text|number|integer|length|area|volume|angle|yesno, categories?: [wall|floor|ceiling|roof|door|window|room|\
          column|component|stair|ramp|railing|railingrail|railingpost|railingbaluster|railingpanel|mass, …], sets?: {category: property set name|null}, classification?: {system, \
          edition?}|null, rename?, delete?: true, description?, group?, read_only?: bool, scope?: instance|type, dictionary?: null, \
-         vary_by_group?: bool} a project parameter, as Revit's Manage > Project Parameters makes one: a value of its kind each element of its \
+         vary_by_group?: bool} a project parameter: a value of its kind each element of its \
          categories may have of its own, set with `modify {id, params: {name: value}}`, or, `scope` type, each of their types, \
          set with `type_parameter`. Rooms, stairs, ramps and masses have no types. Made a type parameter, its elements' values \
          are wiped (answers `wiped`); made an instance parameter, each type's value is copied to its elements (`copied`). \
@@ -2412,9 +2412,9 @@ pub static ALL: &[Command] = &[
          category's elements lose their values of it; deleted, every element does; renamed, they follow it, as schedules, their \
          formulas, filters and tags do. `sets` names the IFC property set a category's values go in (an import keeps the one \
          they came in; none: `Project Parameters`); `classification` makes a text parameter a classification system's codes, \
-         which IFC holds as classification references. `group` (one of Revit's, or a name of the project's own) and \
+         which IFC holds as classification references. `group` (a built-in or custom heading) and \
          `read_only` are how Properties shows it. `dictionary` null makes one from a dictionary a project parameter again. \
-         `vary_by_group` true is Revit's Values can vary by group instance: a grouped element's value is its own in each group, \
+         With `vary_by_group` true, a grouped element's value is its own in each group, \
          set with `modify` without Edit Group; false (the default, Values are aligned per group type) makes it the group type's, \
          changed in Edit Group, and turned back to false each group's members take their type's value (answers `aligned`). \
          `parameter_list` lists them",
@@ -2448,7 +2448,7 @@ pub static ALL: &[Command] = &[
          shared parameter .txt. Answers each row's status: `create`, `modify`, `existing`, `conflict` or `skip`, with notes; `dry_run` \
          stops there. A row is matched by GUID first, so it follows a rename; one of a name taken by another GUID is a conflict until \
          `resolve` says `same` (the file's GUID means that parameter from now on), `separate` (it comes in as `name 2`) or `skip`. \
-         The file's categories are matched by name, Revit's among them, and `map` settles the ones listed as `unmapped` and is kept \
+         The file's categories are matched by name, and `map` settles the ones listed as `unmapped` and is kept \
          with the project; `broad` lists those that land on a wider category (all components). `categories` is for rows that name none, \
          as a shared parameter file's. A file adds categories unless `replace_categories`. A conflict stops the import unless \
          `skip_conflicts`. No element's values come from the file",
@@ -2598,7 +2598,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Project Information"),
         &[],
         "{name?, number?, client?, address?, status?, issue_date?, author?, organization?, organization_description?, building?, \
-         params?: {parameter: value | null}}: the project's information, as Revit's Project Information. Each field is text (`\"\"` \
+         params?: {parameter: value | null}}: the project's information. Each field is text (`\"\"` \
          empties it; only `address` has lines, by `\\n`); `name` is the project's name. `params` sets its values of the project \
          parameters for category `project` (null takes one away), as `modify` does on its element. With nothing, answers what it holds: \
          {id (none until something is set), name, the fields, params}. Sheets' title blocks show the number, client, status and issue \
@@ -2673,8 +2673,8 @@ pub static ALL: &[Command] = &[
         "flip",
         ui_msg!("Flip"),
         &[],
-        "{ids: [wall | stair | door | window, …], hand?, facing?, cycle?} turns walls round about their location lines, as Revit's \
-         flip arrows do: their exterior sides go to the other side, their doors and windows stay where they are. A stair climbs the \
+        "{ids: [wall | stair | door | window, …], hand?, facing?, cycle?} turns walls round about their location lines: \
+         their exterior sides go to the other side, their doors and windows stay where they are. A stair climbs the \
          other way: from where its top was, down the same runs, landings and winders, to where its foot was. A door or a window in \
          `ids` turns over as `hand` (the hinge) or `facing` (the side it opens to or faces) says, or by `cycle`: `hand` steps a \
          door's four Opens positions, `facing` turns its face, `auto` turns each opening by what it can flip (a swing door's hand, a \
@@ -2688,7 +2688,7 @@ pub static ALL: &[Command] = &[
         &[],
         "{id | ids: [id,…], …fields} change fields as `elements` shows them, of one element or several; `level` and `top_level` may be names. \
          `join: false` on a wall or a run turns off its joins: its ends stay square and it neither stretches with its neighbours nor pulls \
-         them (Revit's Disallow Join). A wall given another `location` keeps that line where it is and moves across it; with \
+         them. A wall given another `location` keeps that line where it is and moves across it; with \
          `keep: body` it stays where it is and its line moves across it instead. \
          A filled region's, a floor's or a toposolid's model pattern is set by `pattern_origin` [x, y], plan mm, where its lines start, and \
          `pattern_angle`, degrees counter-clockwise (both shown by `elements`); to put a pattern line of one on a reference \
@@ -2712,8 +2712,8 @@ pub static ALL: &[Command] = &[
         "match_properties",
         ui_msg!("Match Properties"),
         &["MA"],
-        "{from: id, ids: [id,…]} gives the elements in `ids` the type of `from` (and, for components, its object), as Revit's Match \
-         Properties does; only elements of `from`'s category take it, the rest come back in `skipped`. Returns {modified, skipped}",
+        "{from: id, ids: [id,…]} gives the elements in `ids` the type of `from` (and, for components, its object). \
+         Only elements of `from`'s category take it, the rest come back in `skipped`. Returns {modified, skipped}",
         match_properties,
     ),
     edit(
@@ -2738,7 +2738,7 @@ pub static ALL: &[Command] = &[
         &["AL"],
         "{id, reference: [[x,y],[x,y]], line: [[x,y],[x,y]], lock?: true, to?: id} aligns an element's picked line with a \
          reference in plan: turns by the smaller angle about the picked line's midpoint, then moves it onto the reference, keeping \
-         its size. Doors and windows slide along their host wall; they cannot turn independently. With `lock`, Revit's padlock: \
+         its size. Doors and windows slide along their host wall; they cannot turn independently. With `lock`, \
          the line and the reference (of element `to`, else whatever has a line along it) are kept on one line after every \
          command, as a locked dimension keeps its length; refused when that can't hold with the other locks. Returns {aligned, \
          angle, by, line} (the picked line where it went), and the lock's id",
@@ -2799,7 +2799,7 @@ pub static ALL: &[Command] = &[
     other(
         "copy_to_clipboard",
         msg!("Copy to Clipboard"),
-        "{ids: [id,…], view?} Revit's Copy to Clipboard (Ctrl+C): elements of any view (with the doors and windows of copied \
+        "{ids: [id,…], view?} Copy to Clipboard (Ctrl+C): elements of any view (with the doors and windows of copied \
          walls, a stair's railings) kept as text for `paste`, here or in another OpenArchiStudio. `view` is the one they're copied in \
          (a level's plan, a plan view, a section, an elevation, a sheet or a 3D view), which a paste by hand measures from. \
          Levels, sheets, viewports, views and schedules can't be copied and are left out. Returns {clipboard, count, left_out}; \
@@ -2810,7 +2810,7 @@ pub static ALL: &[Command] = &[
         "cut_to_clipboard",
         msg!("Cut to Clipboard"),
         &[],
-        "{ids: [id,…], view?} Revit's Cut (Ctrl+X): `copy_to_clipboard`, and the elements deleted, in one step. Returns \
+        "{ids: [id,…], view?} Cut (Ctrl+X): `copy_to_clipboard`, and the elements deleted, in one step. Returns \
          {clipboard, count, left_out, deleted}",
         cut_to_clipboard,
     ),
@@ -2818,7 +2818,7 @@ pub static ALL: &[Command] = &[
         "paste",
         msg!("Paste"),
         &[],
-        "{clipboard?, mode?, view?, at?: [x, y], by?: [dx, dy], levels?: [level,…], level?, views?: [view,…]} Revit's Paste \
+        "{clipboard?, mode?, view?, at?: [x, y], by?: [dx, dy], levels?: [level,…], level?, views?: [view,…]} Paste \
          (Ctrl+V) of what `copy_to_clipboard` kept (or the text `clipboard` gives, from another OpenArchiStudio), into `view` (the open \
          one: a level's plan, a plan view, a section, an elevation, a sheet or a 3D view). `mode`: `manual` (Paste from \
          Clipboard, the default with `at` or `by`): moved `by`, or with its middle `at`, in the view's terms (a plan's x and y; a \
@@ -2895,7 +2895,7 @@ pub static ALL: &[Command] = &[
         &["OF"],
         "{id, distance, toward: [x, y], copy?} a detail line drawn again `distance` mm beside itself on the side `toward` is, \
          arcs round the same centres, an ellipse or a spline as a spline through points within 0.05 mm of the true offset \
-         (which Revit can't): a copy (the default), or with `copy` false moved",
+         as a copy (the default), or with `copy` false moved",
         offset,
     ),
     edit(
@@ -2903,8 +2903,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Trim/Extend Single Element"),
         &[],
         "{boundary, ids: [id, …], keep: [[x, y], …]} trims or extends each detail line of `ids` (lines and arcs) to where it \
-         meets `boundary` (a detail line, a wall's location line or a grid), keeping the part of each its `keep` point is on: \
-         Revit's Trim/Extend Single Element, and Multiple Elements with several",
+         meets `boundary` (a detail line, a wall's location line or a grid), keeping the part of each its `keep` point is on. \
+         Select one or more elements",
         trim_extend,
     ),
     edit(
@@ -2958,7 +2958,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Explode Polyline"),
         &["EX"],
         "{id} takes a detail line that is a polyline apart into a line or an arc for each segment, in its view and style; \
-         the first keeps its id. Revit has no shortcut for it: EX is ours, PX being the Plumbing Fixture's on the desktop",
+         the first keeps its id.",
         explode,
     ),
     edit(
@@ -2988,7 +2988,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Line Styles"),
         &[],
         "{name?, pen?, color?: \"#rrggbb\" | [r, g, b], pattern?: name | \"Solid\", rename?, delete?: true} a line style of \
-         the project's, as Revit's: the pen (0, a hairline, to 16) its lines draw in, their colour (black unless told) and \
+         the project's: the pen (0, a hairline, to 16) its lines draw in, their colour (black unless told) and \
          their line pattern. A new one needs `pen`; one changed keeps what it isn't given. A project starts with Hairline, \
          Thin Lines, Medium Lines, Wide Lines, Hidden Lines, Centre Lines and Overhead Lines. `rename` renames it, the lines \
          drawn in it following; `delete` takes it away, while no line is drawn in it. Without `name`, it lists every style",
@@ -3000,7 +3000,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Fill Patterns"),
         &[],
         "{name?, target?: drafting|model, lines?: [{angle, spacing, origin?: [x, y], shift?, dashes?: [mm, -mm, …]}, …], \
-         drawn?: scale | null, rename?, delete?: true} a fill pattern of the project's, as Revit's (and a PAT file's): families of parallel lines, each at \
+         drawn?: scale | null, rename?, delete?: true} a fill pattern of the project's: families of parallel lines, each at \
          `angle` degrees through `origin`, its lines `spacing` apart and each `shift` along from the last, whole or dashed \
          (`dashes`: a dash's length, a space's as a negative one, 0 a dot); no lines, it fills solid. A drafting pattern's \
          lengths are mm on paper, the same at any scale; a model pattern's mm in the building. A project starts with Solid \
@@ -3017,7 +3017,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Make Fill Pattern"),
         &[],
         "{ids, from: [x, y], to: [x, y], name, target?: model|drafting} a fill pattern made of the detail lines `ids` (all of \
-         one view), as pyRevit's Make Pattern makes one: the rectangle between corners `from` and `to` (in the view's terms) \
+         one view): the rectangle between corners `from` and `to` (in the view's terms) \
          is the tile the pattern repeats, and what of the lines lies outside it is cut off. Each line becomes a family that \
          runs on into the next tiles' copies of itself; one at a slope that never meets itself again is turned to the \
          simplest slope within 0.25° that does (else the nearest, at most 48 tiles across or up). A model pattern (the \
@@ -3036,7 +3036,7 @@ pub static ALL: &[Command] = &[
         "linework",
         ui_msg!("Linework"),
         &["LW"],
-        "{view?, id, at: [x, y], style? | invisible?: true, remove?: true} Revit's Linework: the edge of element `id` that a \
+        "{view?, id, at: [x, y], style? | invisible?: true, remove?: true} Linework: the edge of element `id` that a \
          plan (`view`, a level's or a plan view; the lowest level's by default) draws nearest `at` (within 200 mm), drawn in \
          that view only in line style `style`, or not at all with `invisible`; `remove` takes the Linework nearest `at` off \
          that edge again (one edge, even where another lies within reach; where that edge has none, the nearest entry within \
@@ -3048,7 +3048,7 @@ pub static ALL: &[Command] = &[
         "import_fill_patterns",
         ui_msg!("Import Fill Patterns"),
         &[],
-        "{path | text, replace?: false} the fill patterns of a PAT file (AutoCAD's and Revit's), from the file at `path` or \
+        "{path | text, replace?: false} the fill patterns of a PAT file, from the file at `path` or \
          as `text`: each `*Name` and its families of lines, in mm unless the file says `;%UNITS=INCH`, drafting unless a \
          pattern says `;%TYPE=MODEL`. A pattern the project already has is left as it is unless `replace`; one that can't \
          be a pattern (no lines, an offset of 0, dashes that are all spaces, too many families) is left out. A file is read \
@@ -3061,7 +3061,7 @@ pub static ALL: &[Command] = &[
         "export_crosscheck",
         ui_msg!("Export Cross-Check"),
         "{path?} the project's levels, walls (by their centre lines), floors, shafts, doors, windows and rooms as plain \
-         numbers in mm, which tools/revit-crosscheck builds again in another BIM tool to hold its numbers against ours \
+         numbers in mm for external comparison \
          (compare_crosscheck): written to `path`, or returned as `description` without it",
         export_crosscheck,
         Files::Write,
@@ -3112,7 +3112,7 @@ pub static ALL: &[Command] = &[
         "create_group",
         ui_msg!("Create Group"),
         &["GP"],
-        "{ids, name?, origin?: [x,y], level?, only?: model|detail} a group made of elements `ids`, as Revit's Create Group: all model elements make a \
+        "{ids, name?, origin?: [x,y], level?, only?: model|detail} a group made of elements `ids`: all model elements make a \
          model group (walls with their doors and windows, floors, ceilings, roofs, rooms, columns, beams, pipes and the other runs, \
          stairs, ramps, railings, components on a level…), standing on the lowest level they name (or `level`); all of one view's \
          detail lines, filled regions, text notes and dimensions make a detail group in that view. Both kinds at once, or anything \
@@ -3140,7 +3140,7 @@ pub static ALL: &[Command] = &[
         &["MG"],
         "{type, at: [x,y], angle?, mirrored?, level? | levels?: [level, …], flexible?} a model group of type `type` placed \
          with its origin at `at`, turned and mirrored as `detail_group`, on `level` (the lowest by default), or one on each of \
-         `levels`, as Revit's Paste Aligned to Selected Levels. A member naming a level above the group's own names the level as \
+         `levels`. A member naming a level above the group's own names the level as \
          many storeys up from where it is placed. A group that isn't `flexible` is placed only where those storeys are as high \
          as its type's; a flexible one anywhere, its members' tops reaching the levels there. Returns {id | ids, members}",
         crate::groups::commands::model_group,
@@ -3150,8 +3150,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Repeating Detail"),
         &[],
         "{type, start: [x,y], end: [x,y], spacing, mirrored?, view?} detail group `type` repeated along the line from \
-         `start` to `end`, every `spacing` mm from `start` (at most 2000 of them), each turned along the line, as Revit's \
-         Repeating Detail Component: brick coursing, blocking, batt ties. A view draws up to 10000 group members in all (a \
+         `start` to `end`, every `spacing` mm from `start` (at most 2000 of them), each turned along the line. \
+         Use for brick coursing, blocking, batt ties. A view draws up to 10000 group members in all (a \
          repeat places each member of the type again), so a type of 100 members repeats up to 100 times. `ceiling: true` is \
          refused: a ceiling plan takes no repeating details yet. Returns {id, count}",
         repeating_detail,
@@ -3177,7 +3177,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Exclude"),
         // EX is Explode Polyline's.
         &["EM"],
-        "{ids} members of groups taken out of their groups here, as Revit's Exclude: each element goes (a wall with its doors \
+        "{ids} members of groups taken out of their groups here: each element goes (a wall with its doors \
          and windows), and its group remembers it, never a change to its type; `restore_excluded` puts it back. Returns {excluded}",
         crate::groups::commands::exclude_member,
     ),
@@ -3193,7 +3193,7 @@ pub static ALL: &[Command] = &[
         label: ui_msg!("Edit Group"),
         // Revit's EG is the Earthing Electrode's on the desktop.
         aliases: &["GE"],
-        params: "{id} starts editing group `id`, as Revit's Edit Group: its members change freely (one changed outside it is a \
+        params: "{id} starts editing group `id`: its members change freely (one changed outside it is a \
                  conflict), and what is made meanwhile of its kind (in its view, for a detail group) joins it; `add_to_group` and \
                  `remove_from_group` add elements and take members out, `finish_group` makes its type what it now is and places \
                  every other group of it again, `cancel_group` puts the project back as it was. Returns {editing, members}",
@@ -3233,7 +3233,7 @@ pub static ALL: &[Command] = &[
         "resolve_group",
         ui_msg!("Resolve Group Conflict"),
         "{fix: ungroup|new_type, command, params} runs `command` with `params` doing `fix` with every group it would change from \
-         inside (an error starting `group conflict` refuses it otherwise), as Revit asks: `ungroup` makes those groups plain \
+         inside (an error starting `group conflict` refuses it otherwise): `ungroup` makes those groups plain \
          elements first, keeping the change; `new_type` makes each a group type of its own as it now stands (Create New Type). \
          One undo step, the command's. Returns what the command returns",
         crate::groups::commands::resolve_group,
@@ -3249,7 +3249,7 @@ pub static ALL: &[Command] = &[
          with `start_tangent` and `end_tangent`)} a detail line in a view, by name or id, in the view's own terms: a \
          level's plan (the lowest by default; plan mm; `ceiling: true`, its reflected ceiling plan), a section or an \
          elevation (along its line from its start, and up) or a sheet by number (paper mm). It draws in line style `style` (Thin Lines unless told), only in its view, and \
-         goes with it; with `insulation`, a width in mm, it draws as batt insulation along its curve, as Revit's Insulation; \
+         goes with it; with `insulation`, a width in mm, it draws as batt insulation along its curve; \
          with `centre_mark` true, a small cross marks the centre of its arcs, circle or ellipse; with `cloud`, an arc length \
          in mm, it draws as a revision cloud's scallops along it (outward round a loop, a scallop ending at each corner), of \
          `revision` (any text, a label kept with the cloud and listed by `elements`; nothing else reads it); a line is \
@@ -3304,8 +3304,8 @@ pub static ALL: &[Command] = &[
         "line_weights",
         ui_msg!("Line Weights"),
         &[],
-        "{model?: [{scale, widths}, …], annotation?: [16 widths], reset?: true} the project's line weights, as Revit's \
-         Manage > Line Weights: what each pen draws on paper, mm. `model` gives, whole, the model's pens 1 to 16 at each of \
+        "{model?: [{scale, widths}, …], annotation?: [16 widths], reset?: true} the project's line weights, \
+         what each pen draws on paper, mm. `model` gives, whole, the model's pens 1 to 16 at each of \
          its scales (1 to 32 of them, 1 : `scale`): a view draws its walls, doors, patterns and the rest of the model in the \
          column of the scale nearest its own (by how many times finer or coarser; the finer of two as near). `annotation` \
          gives the 16 pens that dimensions, tags, text, grids, levels and marks draw in, at any scale. Each width is 0.01 to \
@@ -3320,7 +3320,7 @@ pub static ALL: &[Command] = &[
         "halftone",
         ui_msg!("Halftone/Underlay"),
         &[],
-        "{fade?: 1..100} how far toward the paper halftone draws, percent, as Revit's Halftone/Underlay: what Visibility/Graphics \
+        "{fade?: 1..100} how far toward the paper halftone draws, percent: what Visibility/Graphics \
          marks Halftone, a linked model, and what a plan sees between its view range's bottom and its view depth (the \
          underlay), every line and fill of it lightened, still seen. 50, as a project starts, is halfway; 100 is the paper. \
          Without `fade`, it says what it is. Says `fade`",
@@ -3331,8 +3331,8 @@ pub static ALL: &[Command] = &[
         "object_styles",
         ui_msg!("Object Styles"),
         &[],
-        "{categories?: {category: {projection?: pen, cut?: pen}, …}, reset?: true} the project's object styles, as Revit's \
-         Manage > Object Styles: the pen (0, a hairline, to 16) each model category draws its lines in where it is seen \
+        "{categories?: {category: {projection?: pen, cut?: pen}, …}, reset?: true} the project's object styles, \
+         the pen (0, a hairline, to 16) each model category draws its lines in where it is seen \
          (`projection`) and where a view cuts it (`cut`), in every plan and section; a view's Visibility/Graphics overrides \
          them. A category given keeps the pen it isn't given. The rest of an element's lines keep their own: a compound \
          wall's layers, a door's jambs, a stair's walk line. `reset` goes back to what a project starts with (cut pen 10 and \
@@ -3372,8 +3372,8 @@ pub static ALL: &[Command] = &[
         "room_area",
         ui_msg!("Area and Volume Computations"),
         &[],
-        "{at?: centre|finish|wall} where the project measures its rooms' areas, perimeters and IFC spaces, as Revit's Area and \
-         Volume Computations: at the walls' centre lines (`centre`, as a project starts), at their finish faces \
+        "{at?: centre|finish|wall} where the project measures its rooms' areas, perimeters and IFC spaces, \
+         at the walls' centre lines (`centre`, as a project starts), at their finish faces \
          (`finish`, the floor inside the walls: the área útil Brazilian codes ask for), or each wall as its own \
          `room_area` says (`wall`; a wall without one follows the last centre/finish setting). Rooms keep their points; only \
          their measured outline changes. IFC spaces carry both areas in Qto_SpaceBaseQuantities whichever is chosen",
@@ -3763,14 +3763,14 @@ pub static ALL: &[Command] = &[
         "schedule",
         ui_msg!("Schedule"),
         &[],
-        "{name?, category?, categories?, fields?, filters?, sort?, grouped?, template?, host?, level?, show?, path?} a schedule view, as Revit's View > Schedules makes one, \
+        "{name?, category?, categories?, fields?, filters?, sort?, grouped?, template?, host?, level?, show?, path?} a schedule view \
          and its table: columns, rows, the `elements` each row lists, and totals (and a .csv file with a path, or an .xlsx workbook for a path ending .xlsx). A new one needs `name` and `category`: rooms, \
          doors, windows, walls, floors, ceilings, roofs, columns, structural columns, footings, beams, strip footings, components, \
          stairs, ramps, railings, levels or sheets; `structuralframing`, a row for each framing member a plugin materialized \
          (`framing_members`), with Host, Host Type, System, Role, Section, Length, Volume, Mass, Key, Level and Count; `framingmembers`, a row for each member of every framed wall (Host, Host Type, \
          Framing Rule, Role, Section as `38 x 89` or `2 x 38 x 184`, Length cut to the mm, Stock Length, 0 when spliced; Level, \
-         Key, Count; grouped by Role, Section and Length it is the cut list); or `multicategory`, as Revit's Multi-Category \
-         Schedule: a row for each element of \
+         Key, Count; grouped by Role, Section and Length it is the cut list); or `multicategory`, \
+         a row for each element of \
          `categories` ([\"walls\", \"doors\"…]; none, every built one but rooms, levels, masses and sheets), with the fields they share \
          (Category, Object, Type, Level, Count, Width, Height, Length, Thickness, Area: a wall's length by its height, a door's \
          width by its height; Material: its type's structure layer's, a run's type's, an object's), each empty where its \
@@ -3809,7 +3809,7 @@ pub static ALL: &[Command] = &[
          background_grid?: {visible?, main?: {enabled?, color?: [r,g,b], pen?: 0..16}, sub?: {enabled?, color?, pen?}, \
          spacing?: [X,Y] (mm), divisions?: [X,Y] (1..1000), rotation?: degrees (-360..360)} | null, \
          orientation?: project_north|true_north (a plan's: which north is up; true north turns it on screen by the active \
-         location's angle to true north, never the model), reset?: true} what a view hides and how it draws the rest, as Revit's Visibility/Graphics does; with \
+         location's angle to true north, never the model), reset?: true} what a view hides and how it draws the rest; with \
          none of those, the view's settings as they are. A category hidden (walls, floors, rooms, grids, dimensions, levels…, \
          in any case, singular or plural) leaves all its elements out of that view, and `hide_elements` the elements given. \
          In a 3D view rooms are hidden unless shown (`show: [rooms]`), every new 3D view so; shown, each is a \
@@ -3837,7 +3837,7 @@ pub static ALL: &[Command] = &[
          cuts; `fill` is the cut's poché, or a 3D view's surface; in a 3D view, and in what a section sees beyond its line, a \
          projection's `color` is the colour of the edges (weight and dash draw lines, and those are vectors). Halftone draws it \
          halfway to the paper; transparency (percent) sees through it in a 3D view. `scan` is what a point cloud's points are \
-         coloured by (Revit's Color Mode): {by: normal | elevation | intensity, low?, high?}, `normal` their own colours, \
+         coloured by: {by: normal | elevation | intensity, low?, high?}, `normal` their own colours, \
          `elevation` their height from blue through green to red between `low` and `high` (mm in the model; the scan's own foot \
          and head where not given), `intensity` through the same colours by each point's rank among the scan's intensities, \
          weakest blue and strongest red (a scan whose file had none keeps its colours); a projection `fill` still colours them \
@@ -3855,7 +3855,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Section Box"),
         &[],
         "{view?: a 3D view's name or id ({3D} unless given), on?: true | false (true unless given), min?: [x, y, z], max?: \
-         [x, y, z]} the box a 3D view is cut to, as Revit's Section Box: six planes square to the axes, keeping what lies \
+         [x, y, z]} the box a 3D view is cut to: six planes square to the axes, keeping what lies \
          between `min` and `max` (mm; each at least 10 mm past the other on every axis), the model's surfaces and its point \
          clouds alike, so a scan's floors and ceilings can be cut away to show its walls. What it cuts away isn't drawn or \
          picked. A corner not given stays where it was; turned on with none, it's fitted round the model, 300 mm clear of \
@@ -3867,7 +3867,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Orient to View"),
         &[],
         "{view?: a 3D view's name or id ({3D} unless given), to: a view's name or id, ceiling?: true | false, box?: true | false \
-         (true unless given)} turns a 3D view to look as view `to` does, as Orient to View on Revit's ViewCube menu: a floor \
+         (true unless given)} turns a 3D view to look as view `to` does: a floor \
          plan from above and a ceiling plan (a level's with `ceiling: true`) from below, a degree short of straight and facing \
          north; a section or an elevation square to its line, level; another 3D view from where it looks. With `box`, it also \
          cuts the view to what `to` shows with its section box (see `section_box`): a plan's crop (the model's extent without \
@@ -3893,7 +3893,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Graphic Display Options"),
         &["GD"],
         "{view?: a 3D view's name or id ({3D} unless given), edges?: true | false, silhouette?: px, ambient_shadows?: true | \
-         false, eye_dome?: true | false} how a 3D view draws its edges and shadows, as Revit's Graphic Display Options: `edges`, the lines where its \
+         false, eye_dome?: true | false} how a 3D view draws its edges and shadows: `edges`, the lines where its \
          surfaces meet in Shaded (on unless turned off; Hidden Line always draws them); `silhouette`, an outline that many \
          pixels wide (a whole number, 0 to 10; 0, the default, for none) round what stands in front of what is further off \
          or of nothing; `ambient_shadows`, soft shadows where faces meet inside a corner (off unless turned on); `eye_dome`, \
@@ -3908,7 +3908,7 @@ pub static ALL: &[Command] = &[
         &[],
         "{view?: a 3D view's name or id ({3D} unless given), kind?: none | solid | two_color | gradient | image, color?, top?, \
          bottom?, stops?: [[percent, colour], …], path? | picture?, fit?: fill | fit | stretch, ground?: colour | false} what a \
-         3D view shows where the model doesn't, as Revit's Graphic Display Options > Background. Colours are \"#rrggbb\" or \
+         3D view shows where the model doesn't. Colours are \"#rrggbb\" or \
          [r, g, b]. `kind` fills it: `none`, the canvas's paper; `solid`, one `color`; `two_color`, `top` over the picture's \
          middle and `bottom` under it; `gradient`, blended down the view through `stops`, each a colour at a percent from 0 \
          (the top) to 100 (the bottom), 1 to 16 of them in any order; `image`, a PNG or JPEG file (`path`, taken into the \
@@ -3925,8 +3925,8 @@ pub static ALL: &[Command] = &[
         "camera",
         ui_msg!("Camera"),
         &[],
-        "{eye?: [x, y, z], target?: [x, y, z], lens?: mm, view?: a 3D view's name or id, name?} a 3D camera as Revit's \
-         Camera tool makes one: with `eye` (where the camera stands, mm) and `target` (what it looks at, mm) it makes a new \
+        "{eye?: [x, y, z], target?: [x, y, z], lens?: mm, view?: a 3D view's name or id, name?} a 3D camera. \
+         With `eye` (where the camera stands, mm) and `target` (what it looks at, mm) it makes a new \
          named perspective 3D view looking from `eye` at `target` through `lens` (35 mm unless given, 10 to 600), named \
          `name` or by number (\"Camera 1\", \"Camera 2\"…). With `view` too, it gives that 3D view the camera instead (its \
          id stays; `{3D}` may be given one): a point left out stays as that camera has it, so `lens` alone or one point \
@@ -3940,8 +3940,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Work Plane"),
         &[],
         "{view?: a 3D view's name or id ({3D} unless given), level?: a level's name or id, points?: [[x, y, z], [x, y, z], \
-         [x, y, z]], surface?: {point: [x, y, z], normal: [x, y, z]}, offset?: mm} what a 3D view sketches on, as Revit's \
-         Work Plane > Set: a level; the plane through three `points` (not along a line), facing up unless upright; or a \
+         [x, y, z]], surface?: {point: [x, y, z], normal: [x, y, z]}, offset?: mm} what a 3D view sketches on: \
+         a level; the plane through three `points` (not along a line), facing up unless upright; or a \
          surface of the model, a point of it and the way it faces (a wall's face, picked). Any of them may be moved `offset` mm \
          along its normal (up, for a level; 0 unless given), and may lie at any angle, upright too: what a tool may sketch on \
          it is up to the tool (a floor, a ceiling, a roof and a shaft need a level plane, and stand on the highest level at or \
@@ -3958,8 +3958,8 @@ pub static ALL: &[Command] = &[
         "filter",
         ui_msg!("View Filter"),
         &[],
-        "{name, categories?: [category, …], rules?: [{field, op, value}, …], delete?: true} a view filter, as Revit's parameter \
-         filters are: the elements of its categories (any a schedule can be of: walls, doors, rooms, components…) that hold \
+        "{name, categories?: [category, …], rules?: [{field, op, value}, …], delete?: true} a view filter, \
+         the elements of its categories (any a schedule can be of: walls, doors, rooms, components…) that hold \
          every rule, a schedule filter's (`field` of the category, `op`: equals, not-equals, greater, greater-or-equal, less, \
          less-or-equal, contains, not-contains, begins-with, not-begins-with, ends-with, not-ends-with, has-value, \
          has-no-value; `value`), and every element of them without rules. A view applies it with `graphics {filters}`, \
@@ -3975,7 +3975,7 @@ pub static ALL: &[Command] = &[
          kind?: plan | section | 3d | null, rename?, controls?: [categories, filters, range, \
          phase, options, scale, detail, style, background_grid, stairs], stairs?: {below?, same?, above?} | null, view_range?: {top?, cut?, bottom?, depth?, top_from?, bottom_from?, depth_from?}, phase?, phase_filter?, options?, \
          scale?: 1 | … | 100000, detail?: coarse | medium | fine, visual_style?: shaded | hidden_line | wireframe, \
-         background_grid?: grid settings as in graphics, hide?, show?, categories?, filters?, reset?, delete?: true} a view template, as Revit's: settings under a name for \
+         background_grid?: grid settings as in graphics, hide?, show?, categories?, filters?, reset?, delete?: true} a view template: settings under a name for \
          views to follow with `graphics {template}`. `kind` is the views it is for (plans, elevations and sections, or 3D \
          views; null, any), which `from` sets; `like` makes a new one a copy of another (Duplicate); `rename` names it anew, \
          and its views follow it under that name. `from` takes a view's categories (hidden and overridden), filters and, a \
@@ -3994,8 +3994,8 @@ pub static ALL: &[Command] = &[
         "phase",
         ui_msg!("Phasing"),
         &[],
-        "{name?, before?, after?, rename?, delete?, into?, now?, overrides?} the project's phases, in order, as Revit's \
-         Phasing does: a project starts with Existing and New Construction. `name` alone adds a phase at the end (or `before` \
+        "{name?, before?, after?, rename?, delete?, into?, now?, overrides?} the project's phases, in order. \
+         A project starts with Existing and New Construction. `name` alone adds a phase at the end (or `before` \
          or `after` another); with `rename`, renames it (its elements, views and templates follow); with `delete`, takes it \
          out, its elements made and taken down in `into` instead (needed while anything holds it). An element is made in a \
          phase (its `Phase Created` parameter, the first unless it says) and may be taken down in a later one (`Phase \
@@ -4042,8 +4042,8 @@ pub static ALL: &[Command] = &[
         "option",
         ui_msg!("Design Options"),
         &[],
-        "{set?, options?, primary?, option?, rename?, delete?, accept?, now?} sets of design options, as Revit's Design \
-         Options has them: `set` with `options` ([names]; no colons) makes a set or changes its options (one with elements in \
+        "{set?, options?, primary?, option?, rename?, delete?, accept?, now?} sets of design options. \
+         `set` with `options` ([names]; no colons) makes a set or changes its options (one with elements in \
          it stays), `primary` is the option a view shows unless it chooses (the first by default). An element is in an option \
          by its `Design Option` parameter, `set: option`, set with `modify {params}` (a door or window with none is in its wall's); \
          it shows only in a view that shows that option: `graphics {options: {set: option | null}}`. `now` (`set: option`, or \
@@ -4096,7 +4096,7 @@ pub static ALL: &[Command] = &[
          `breaker` (A) already chosen, which are never made smaller. Replies with the design current, the section and breaker that give \
          I_B ≤ I_n ≤ I_Z (which gives I_2 = 1.45 I_n ≤ 1.45 I_Z for the breakers of NBR NM 60898) with the drop within `drop_limit` (4 %), the current the section carries, the drop, \
          the conductors (phases, neutral, protective), the factors, and what the chosen section and breaker give. It changes nothing; \
-         aluminium, trays, several layers, short circuit and harmonics are not checked. It has no shortcut: Revit has no tool for it",
+         aluminium, trays, several layers, short circuit and harmonics are not checked",
         ),
         circuit,
     ),
@@ -4110,8 +4110,8 @@ pub static ALL: &[Command] = &[
          the smallest that fits). The dimensions are the makers' own from their catalogues, each object naming maker, document, page \
          and address; the inside diameter is the outside less twice the wall. The data covers the flexible 750 V PVC cable of 0.5 to \
          240 mm² only: there is no `insulation` key, and a section above 240 mm² is `pending`, never guessed. `sections_mm2` lists the \
-         conductors of one circuit (`circuits` of them are in the conduit). Cable trays are not sized. It has no shortcut: Revit has no \
-         tool for it. It changes nothing",
+         conductors of one circuit (`circuits` of them are in the conduit). Cable trays are not sized. \
+         It changes nothing",
         conduit_fill,
     ),
     other(
@@ -4126,7 +4126,7 @@ pub static ALL: &[Command] = &[
          carries (`capacity`) and the `minimum_dn` the fixtures ask. A blank in the standard's table means not allowed: DN 100 and 150 \
          carry nothing in a building drain at 0.5 %, and a branch or a building drain never borrows the other's table. For a `main` \
          every fixture given counts, where item 5.1.4.2 counts only the largest fixture of each bathroom in a residential building: pass `units` already \
-         reduced to follow it. It has no shortcut: Revit has no tool for it. It changes nothing",
+         reduced to follow it. It changes nothing",
         drain_size,
     ),
     other(
@@ -4135,7 +4135,7 @@ pub static ALL: &[Command] = &[
         "{units, wc?, stack_dn?, length?, trap_dn?} the DN of a sanitary vent as NBR 8160 asks, by the units (UHC) of what it vents: a \
          branch vent (ramal de ventilação, Tabela 8; `wc` says a water closet is in the group), or, with `stack_dn` (the DN of the \
          stack or drain served) and `length` (mm, from its foot to its open end), a vent stack or header (Tabela 2). `trap_dn` adds the \
-         longest run from a trap of that DN to its vent (Tabela 1). It has no shortcut: Revit has no tool for it. It changes nothing",
+         longest run from a trap of that DN to its vent (Tabela 1). It changes nothing",
         vent_size,
     ),
     other(
@@ -4151,7 +4151,7 @@ pub static ALL: &[Command] = &[
          head + the head loss of the straight pipe + the rise: it leaves out the hose, the fittings and the pressure at the source \
          (`need_covers` says so), and `ok` is only the nozzle head within 100 mca, the speed and the pipe's size (`ok_covers`), not \
          a verdict on the design. A `type` that contradicts `column` and `area` is an error. Notes 1 and 2 of Tabela 3 (a system one type lower in some cases) are not applied. `region` is SP, the only one: this is the \
-         São Paulo rule, and no other state's. It has no shortcut: Revit has no tool for it. It changes nothing",
+         São Paulo rule, and no other state's. It changes nothing",
         hydrant_size,
     ),
     other(
@@ -4165,10 +4165,10 @@ pub static ALL: &[Command] = &[
          that level's pipes and components. It replies `nodes` (`at`, what meets there: a pipe's `start` or `end`, a pipe `along` \
          which it lies, a component's `connector` and its `domain`), `edges` (a pipe's piece and its `length`, or `through` a \
          fitting), `groups` (the elements joined together, their pipes' systems and their connectors' domains), `open` (ends and \
-         connectors that meet nothing, as Revit's Show Disconnects marks) and `warnings`, which never refuse the model: \
+         connectors that meet nothing) and `warnings`, which never refuse the model: \
          `systems_meet` (pipes of two systems in one network), `domains_meet` (connectors of two domains, waste and cold water), \
          `joined_mid_run` (a pipe met along its length, with no fitting) and `smaller_downstream` (in a network with a waste \
-         connector, a pipe leaving a node downhill narrower than one coming down to it). It has no shortcut: Revit has no tool for it. \
+         connector, a pipe leaving a node downhill narrower than one coming down to it). \
          It changes nothing",
         network,
     ),
@@ -4192,7 +4192,7 @@ pub static ALL: &[Command] = &[
          100 VA for the others; elsewhere 100 VA a point; on the points a room has. Where those rooms have more than 6 points \
          together `alternative: true` takes 600 VA for the first 2 of each (`alternative_possible` says when). A kitchen or pantry \
          also needs 2 outlets over the sink's counter (`counter_outlets`). Not applied: the exceptions to the lighting point and to \
-         a veranda's outlet, the placement of the outlets and the TUE (`not_covered`). It has no shortcut: Revit has no tool for it. \
+         a veranda's outlet, the placement of the outlets and the TUE (`not_covered`). \
          It changes nothing",
         load_points,
     ),
@@ -4212,8 +4212,8 @@ pub static ALL: &[Command] = &[
          or wet internal area (outside a dwelling, only their outlets). `it_continuity` marks an IT circuit that must not be cut, for \
          the safety of persons or to keep lives, which is left out (`exempt`). `residual` is the rated residual current of the device \
          the circuit has, in mA: `ok` is whether it is 30 or less, and `missing` names the circuits that need one and have none. \
-         Not covered: the further rules for the volumes of a bathroom and for swimming pools (`not_covered`). It has no shortcut: \
-         Revit has no tool for it. It changes nothing",
+         Not covered: the further rules for the volumes of a bathroom and for swimming pools (`not_covered`). \
+         It changes nothing",
         dr_check,
     ),
     other(
@@ -4236,8 +4236,8 @@ pub static ALL: &[Command] = &[
          things that are not `ok`. In volume 0 only SELV up to 12 V; no outlet or switch in volumes 0 to 2 (a switch at SELV \
          excepted); a heater of class I or II in volume 1 and 2, a luminaire of class II in volume 2; an outlet in volume 3 by \
          separation, SELV or a residual-current device of 30 mA at most. The volumes are measured straight: the walls and \
-         partitions they go around are not seen (`not_covered`), so what stands behind one is taken as inside. It has no \
-         shortcut: Revit has no tool for it. It changes nothing",
+         partitions they go around are not seen (`not_covered`), so what stands behind one is taken as inside. \
+         It changes nothing",
         bath_volumes,
     ),
     other(
@@ -4259,7 +4259,7 @@ pub static ALL: &[Command] = &[
          neutral), in volts when `uo`, the phase-to-neutral voltage, is given. `signal_lines` are the external signal lines, each protected at the entry. Not \
          covered: the overcurrent device of the DPS (6.3.5.2.5) and coordination (`not_covered`). `before_dr` is for a DPS upstream of \
          a DR, which in TT takes scheme 3 only (6.3.5.2.6 b); with `earthing` the reply also gives the follow current between neutral \
-         and PE and the short-circuit the DPS must withstand (6.3.5.2.4 e). It has no shortcut: Revit has no tool for it. It changes nothing",
+         and PE and the short-circuit the DPS must withstand (6.3.5.2.4 e). It changes nothing",
         dps_check,
     ),
     other(
@@ -4302,7 +4302,7 @@ pub static ALL: &[Command] = &[
          installed load (kW), each term, D, and the `category` of Tabelas 1A to 1C (`system` 127/220, the default, or 220/380) with its breaker, \
          copper cable and its aluminium alternative, conduit and earthing conductor: by the installed load up to 25 kW, by D above, `null` where the table ends (75 kW; D of 76 \
          or 82 kVA). Not covered: the poles, boxes and motor limits of Tabela 1, Tabela 1D, and the starting of motors (Tabela 12) \
-         (`not_covered`). It has no shortcut: Revit has no tool for it. It changes nothing",
+         (`not_covered`). It changes nothing",
         demand,
     ),
     other(
@@ -4327,8 +4327,8 @@ pub static ALL: &[Command] = &[
          per m² (ITC-BT-10: commercial, garage_natural, garage_forced), all in the method's `unit` (kVA, or kW for ITC-BT-10). Tables \
          are as printed, with errata where other standards print the same table otherwise (`errata` says which were taken; \
          `as_printed` uses the printed values). It replies each term, the demand, the `entrance` its table gives for it (breaker and \
-         conductors; `null` without a table or outside it), the `sources`, `notes` and `not_covered`. It has no shortcut: Revit has \
-         no tool for it. It changes nothing",
+         conductors; `null` without a table or outside it), the `sources`, `notes` and `not_covered`. \
+         It changes nothing",
         building_demand,
     ),
     other(
@@ -4343,7 +4343,7 @@ pub static ALL: &[Command] = &[
          not used to choose it); with `dn`, whether that pipe keeps the speed. The head loss is Darcy-Weisbach (Colebrook, PVC at \
          20 °C) over `length` (mm) plus the equivalent length of the `fittings`; with `pressure` (kPa, dynamic, upstream) and `rise` \
          (mm, up) it replies the pressure left at the end, 10 kPa at least at a point of use, and `ok` covers both; without `pressure` \
-         `ok` is the speed alone (`ok_covers` says which). It has no shortcut: Revit has no tool for it. It changes nothing",
+         `ok` is the speed alone (`ok_covers` says which). It changes nothing",
         water_size,
     ),
     other(
@@ -4373,8 +4373,8 @@ pub static ALL: &[Command] = &[
          and the gutter's `outlet` (edge: sharp-edged, the default; funnel); 70 mm inside at least. A `horizontal` drain takes \
          Manning at two thirds full (n 0.011, PVC only, from the standard's Table 2) at its `slope` (a fraction, 0.005 at least): the inner \
          diameter it needs, and with `inside` (mm) whether that pipe carries the flow. Off the abacuses (more than 150 mm inside) \
-         nothing is read. A key that does not apply to the `kind`, or `flow` together with `area`, is an error. It has no shortcut: \
-         Revit has no tool for it. It changes nothing",
+         nothing is read. A key that does not apply to the `kind`, or `flow` together with `area`, is an error. \
+         It changes nothing",
         storm_size,
     ),
     other(
@@ -4419,7 +4419,7 @@ pub static ALL: &[Command] = &[
     other(
         "filter_selection",
         ui_msg!("Filter"),
-        "{ids: [id or GUID, …], by?, keep?: [value, …]} Revit's Filter on a selection: `groups` [{value, count, ids}, …], \
+        "{ids: [id or GUID, …], by?, keep?: [value, …]} Filter on a selection: `groups` [{value, count, ids}, …], \
          the values `by` takes among the elements (by default `Category`, whose values are categories' keys: wall, door, \
          detail_line…; else a parameter as `fields` lists them, values as schedules show them, `\"\"` for none), and \
          `fields`, the parameters every one of them has, to filter by. With `keep`, `ids`: those holding one of its values, \
