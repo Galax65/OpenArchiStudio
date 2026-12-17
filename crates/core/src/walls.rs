@@ -1515,8 +1515,14 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
                             .collect();
                     }
                     for (part, bottom, top) in pieces {
-                        // Only where it has some height.
-                        let part = geom::clip(&part, |q| top.at(q) - bottom.at(q));
+                        // Clipping includes the boundary. A door or a full-height window
+                        // can leave an entire ring on it, with no solid below or above.
+                        // A sloping wedge, on the other hand, needs just one raised vertex.
+                        let height = |q| top.at(q) - bottom.at(q);
+                        if !part.iter().any(|&q| height(q) > 1e-9) {
+                            continue;
+                        }
+                        let part = geom::clip(&part, height);
                         if part.len() >= 3 && geom::area(&part).abs() > 1.0 {
                             out.push(Prism { ring: part, bottom, top, curve });
                         }
@@ -1877,6 +1883,12 @@ mod tests {
                window {"at": [8000, 3000]}
                roof {"gable": true}"#,
         );
+        // A sill exactly at the base leaves no sliver underneath.
+        let flush = session(
+            r#"wall {"points": [[0, 0], [8000, 0]]}
+               window {"at": [4000, 0], "sill": 0}"#,
+        );
+        assert_eq!(prisms(&flush.model, 100002, true).len(), 3);
         // Unattached: below and above the window, and either side of it.
         assert_eq!(prisms(&s.model, 100003, true).len(), 4);
         assert_eq!(prisms(&s.model, 100003, false).len(), 1);

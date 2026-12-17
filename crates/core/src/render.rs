@@ -1945,48 +1945,70 @@ pub(crate) fn fit_turned(pts: &[P2], width: u32, height: u32, n: f64, angle: f64
 /// a window asks of a plan it fits, a tower's storey being a drawing of a hundred thousand primitives.
 pub fn plan_fit(m: &Model, level: impl Key, width: u32, height: u32, ceiling: bool) -> View {
     let level = m.guid(level);
-    let shows = if ceiling { plan_shows(m, level) } else { plan_extent(m, level) };
-    fit_turned(&shows, width, height, scale_of(m, level), view_angle(m, level))
+    let n = scale_of(m, level);
+    let angle = view_angle(m, level);
+    let (mut points, heads) = plan_bounds(m, level, n, ceiling);
+    let view = fit_turned(&points, width, height, n, angle);
+    // The usual margin already fits short labels. Only expand the view when a head
+    // would be clipped, so changing a small annotation leaves the model in place.
+    if heads.iter().any(|p| {
+        let (x, y) = view.px(*p);
+        x < 1.0 || y < 1.0 || x > width as f32 - 1.0 || y > height as f32 - 1.0
+    }) {
+        points.extend(heads);
+        return fit_turned(&points, width, height, n, angle);
+    }
+    view
 }
 
 /// The plan of `level` fitted into `width` x `height` px, as an image of it is made: with its name lettered at its bottom left.
 pub fn plan(m: &Model, level: impl Key, width: u32, height: u32) -> Drawing {
     let level = m.guid(level);
-    let view = fit_turned(&plan_extent(m, level), width, height, scale_of(m, level), view_angle(m, level));
+    let view = plan_fit(m, level, width, height, false);
     draw_plan(m, level, view, false, annotation(m, level, view), scale_of(m, level), true)
 }
 
 /// What a plan of `level` takes on paper: all it shows, or cropped, its crop region and the grids'
 /// ends at its edges.
 pub(crate) fn plan_extent(m: &Model, level: impl Key) -> Vec<P2> {
-    match Crop::of(m, level) {
-        None => plan_shows(m, level),
-        Some(c) => {
-            let lookup = m.lookup();
-            let grids = lookup.grids().filter_map(|id| match m.elements.get(id) {
-                Some(Element::Grid(g)) => c.clip(g.start, g.end),
-                _ => None,
-            });
-            c.corners().into_iter().chain(grids.flat_map(|(a, b)| [a, b])).collect()
-        }
-    }
+    plan_extent_at(m, m.guid(level), scale_of(m, level))
 }
 
-/// Everything a plan of `level` shows, uncropped: its walls, floors, rooms, dimensions, tags,
-/// notes and spot elevations, the grids, the marks of the sections and elevations, and its CAD imports.
-pub(crate) fn plan_shows(m: &Model, plan: impl Key) -> Vec<P2> {
-    let key = m.guid(plan);
-    let shows = plan_shows_among(m, key, true);
+/// Paper annotations use the scale of the viewport, which can be independent of the working plan.
+pub(crate) fn plan_extent_at(m: &Model, key: Guid, n: f64) -> Vec<P2> {
+    let (mut points, heads) = plan_bounds(m, key, n, false);
+    points.extend(heads);
+    points
+}
+
+fn plan_bounds(m: &Model, key: Guid, n: f64, uncropped: bool) -> (Vec<P2>, Vec<P2>) {
+    if !uncropped && let Some(c) = Crop::of(m, key) {
+        let lookup = m.lookup();
+        let grids = lookup.grids().filter_map(|id| match m.elements.get(id) {
+            Some(Element::Grid(g)) => c.clip(g.start, g.end),
+            _ => None,
+        });
+        return (c.corners().into_iter().chain(grids.flat_map(|(a, b)| [a, b])).collect(), Vec::new());
+    }
+    let shows = plan_shows_among(m, key, n, true);
     // Its twin, which tests hold it to, as [`draw_plan`]'s.
     #[cfg(test)]
     assert!(
-        shows == regions::uncounted(|| plan_shows_among(m, key, false)),
+        shows == regions::uncounted(|| plan_shows_among(m, key, n, false)),
         "a plan shows other things among the elements that may show in it"
     );
     shows
 }
 
-fn plan_shows_among(m: &Model, key: Guid, among: bool) -> Vec<P2> {
+/// The uncropped plan including the full size of section and elevation heads.
+pub(crate) fn plan_shows(m: &Model, plan: impl Key) -> Vec<P2> {
+    let (mut points, heads) = plan_bounds(m, m.guid(plan), scale_of(m, plan), true);
+    points.extend(heads);
+    points
+}
+
+fn plan_shows_among(m: &Model, key: Guid, n: f64, among: bool) -> (Vec<P2>, Vec<P2>) {
+    let mut heads = Vec::new();
     // The plan's own guid says what it is: its graphics, range and annotation; its level is what it shows of the model.
     let level = m.plan_level(key).map_or(key, |l| m.guid(l));
     let r = m.shown_range(key);
@@ -2067,7 +2089,25 @@ fn plan_shows_among(m: &Model, key: Guid, among: bool) -> Vec<P2> {
             Element::RoomSeparator(rs) if rs.level == level => extent.extend([rs.start, rs.end]),
             Element::PropertyLine(pl) if pl.level == level => extent.extend(&pl.points),
             Element::Dimension(dm) if m.annotation_in(e, key, false) => extent.push(dm.at),
-            Element::Section(v) | Element::Elevation(v) => extent.extend([v.start, v.end].into_iter().chain(v.mark)),
+            Element::Section(v) | Element::Elevation(v) => {
+                extent.extend([v.start, v.end].into_iter().chain(v.mark));
+                // Measure the actual heads at paper scale, including labels, sheet references and
+                // user-defined annotation objects. Keep just two screen-space corners for fitting.
+                let view = View { cx: v.start.0, cy: v.start.1, width: 0, height: 0, scale: sheet::DENSITY / n, angle: view_angle(m, key) };
+                let mut marks = Drawing::new(view);
+                if matches!(e, Element::Section(_)) {
+                    section_mark(&mut marks, m, *id, v, Some(key));
+                } else {
+                    elevation_mark(&mut marks, m, v, Some(key));
+                }
+                let mut lo = (0.0_f32, 0.0_f32);
+                let mut hi = lo;
+                for (x, y) in marks.prims.iter().flat_map(Prim::points) {
+                    lo = (lo.0.min(x), lo.1.min(y));
+                    hi = (hi.0.max(x), hi.1.max(y));
+                }
+                heads.extend([view.mm(lo), view.mm(hi)]);
+            }
             Element::Tag(t) if m.annotation_in(e, key, false) => extent.extend(m.anchor(t.host).map(|a| a + t.offset)),
             // A multistorey stair is on the plan of every level it passes.
             Element::Stair(st) if st.multistorey && m.storeys(st).iter().any(|s| s.0 == level) => {
@@ -2088,7 +2128,7 @@ fn plan_shows_among(m: &Model, key: Guid, among: bool) -> Vec<P2> {
             Element::Text(n) if m.annotation_in(e, key, false) => extent.extend([Some(n.at), n.leader].into_iter().flatten()),
             Element::Annotation(a) if m.annotation_in(e, key, false) => {
                 extent.push(a.at);
-                extent.extend(annotation_corners(m, a));
+                extent.extend(annotation_corners(m, a, n));
             }
             Element::Table(t) if m.annotation_in(e, key, false) => extent.push(t.at),
             Element::DetailLine(l) if m.annotation_in(e, key, false) => extent.extend(l.curve.points()),
@@ -2100,7 +2140,7 @@ fn plan_shows_among(m: &Model, key: Guid, among: bool) -> Vec<P2> {
             _ => {}
         }
     }
-    extent
+    (extent, heads)
 }
 
 /// An element that isn't in the model yet, drawn as a plan would draw it, its primitives owned
@@ -4433,7 +4473,7 @@ fn plan_box(m: &Model, id: Id, e: &Element) -> Option<[f64; 4]> {
 /// The reflected ceiling plan of `level` fitted into `width` x `height` px.
 pub fn ceiling_plan(m: &Model, level: impl Key, width: u32, height: u32) -> Drawing {
     let level = m.guid(level);
-    let view = fit_turned(&plan_shows(m, level), width, height, scale_of(m, level), view_angle(m, level));
+    let view = plan_fit(m, level, width, height, true);
     draw_plan(m, level, view, true, annotation(m, level, view), scale_of(m, level), true)
 }
 
@@ -8927,11 +8967,11 @@ fn spot_values(m: &Model, sp: &crate::model::Spot, scale: f64) -> BTreeMap<&'sta
 }
 
 /// The corners of an annotation instance's box, in the view's own terms: what its plan's extent and its picking need.
-fn annotation_corners(m: &Model, a: &Annotation) -> Vec<P2> {
+fn annotation_corners(m: &Model, a: &Annotation, n: f64) -> Vec<P2> {
     let Some(f) = m.objects.get(&a.object).filter(|f| f.is_paper()) else { return Vec::new() };
     let Ok(values) = f.values(&a.type_name, &a.params) else { return Vec::new() };
     let Ok(Some([lo, hi])) = crate::object::annotation::bounds(f, &values) else { return Vec::new() };
-    let k = if f.scale_with_view { scale_of(m, a.view) } else { 1.0 };
+    let k = if f.scale_with_view { n } else { 1.0 };
     let place = AnnotationPlace { at: a.at, angle: a.angle, mirrored: a.mirrored, k };
     [P2(lo.0, lo.1), P2(hi.0, lo.1), P2(hi.0, hi.1), P2(lo.0, hi.1)].into_iter().map(|p| place.point(p)).collect()
 }
@@ -9289,12 +9329,15 @@ fn section_mark(d: &mut Drawing, m: &Model, id: Id, v: &Section, view: Option<Gu
         }
         let ink = Rgb(t.text_color[0], t.text_color[1], t.text_color[2]);
         let size = t.text_size as f32;
-        let back = font::width(&text, size) / 2.0 + 8.0;
+        // The text stays horizontal. Project its half-size onto the section line so a
+        // vertical cut clears the flag by the text height, regardless of the name length.
+        let setback = |label: &str| (ux.abs() * font::width(label, size) + uy.abs() * size) / 2.0 + 8.0;
+        let back = setback(&text);
         let at = (a.0 - ux * back + t.heading.text_offset[0] as f32, a.1 - uy * back + t.heading.text_offset[1] as f32);
         d.text(&text, at, size, ink);
         // Keep the reference close to the head even when a long section name reaches the view edge.
         if let Some(reference) = section_reference(m, id) {
-            let back = font::width(&reference, size) / 2.0 + 8.0;
+            let back = setback(&reference);
             let line = if uy > 0.0 { -1.4 * size } else { 1.4 * size };
             d.text(&reference, (a.0 - ux * back + t.heading.text_offset[0] as f32, at.1 + line), size, ink);
         }

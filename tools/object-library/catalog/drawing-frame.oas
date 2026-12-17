@@ -11,8 +11,11 @@
   "variants":{"A3":{},"A2":{"Sheet Width":594,"Sheet Height":420},"A1":{"Sheet Width":841,"Sheet Height":594}},
   "plan":[
     {"line":[[15,8],["Sheet Width - 8",8],["Sheet Width - 8","Sheet Height - 8"],[15,"Sheet Height - 8"],[15,8]]},
-    {"line":[["Sheet Width - 160",8],["Sheet Width - 160",25],["Sheet Width - 8",25]]},
-    {"line":[["Sheet Width - 38",8],["Sheet Width - 38",25]]},
+    {"line":[["Sheet Width - 160",8],["Sheet Width - 160",37],["Sheet Width - 8",37]]},
+    {"line":[["Sheet Width - 160",25],["Sheet Width - 8",25]]},
+    {"line":[["Sheet Width - 38",8],["Sheet Width - 38",37]]},
+    {"text":{"at":["Sheet Width - 155",31],"height":3,"value":"{Project Name}"}},
+    {"text":{"at":["Sheet Width - 23",31],"height":3,"align":"center","value":"{Project Number}"}},
     {"text":{"at":["Sheet Width - 155",16.5],"height":3.5,"value":"{Sheet Name}"}},
     {"text":{"at":["Sheet Width - 23",16.5],"height":5,"align":"center","value":"{Sheet Number}"}}
   ]

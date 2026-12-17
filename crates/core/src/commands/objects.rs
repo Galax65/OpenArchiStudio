@@ -143,8 +143,8 @@ pub(super) fn place(s: &mut Session, p: &Value) -> R {
     if category == Category::TitleBlock {
         only(c, p, &["object", "variant", "sheet", "fit"])?;
         let sheet = p.get("sheet").filter(|s| !s.is_null()).ok_or("choose a sheet for the title block")?;
-        let choice = format!("{}: {}", t.key, t.variant);
-        return title_block(s, &json!({"sheet":sheet,"type":choice,"fit":flag(c,p,"fit")?}));
+        let choice = TitleChoice::Named(t.key.to_owned(), string(c, p, "variant")?);
+        return place_title_block(s, c, sheet, choice, optional_flag(c, p, "fit")?.unwrap_or(true));
     }
     let adaptive = t.object.adaptive.is_some();
     if category.hosted() {

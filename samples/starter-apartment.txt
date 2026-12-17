@@ -1,5 +1,5 @@
 # Compact apartment. Dimensions in millimetres. All eleven residential objects come from the offline catalog.
-library_import {"collection":"starter","select":["residential/bypass-door.oas","residential/dining-chair.oas","residential/entry-wardrobe.oas","residential/linear-light.oas","residential/paired-door.oas","residential/platform-bed.oas","residential/three-drawers.oas","residential/triple-pane.oas","residential/twin-pane.oas","residential/wall-basin.oas","residential/wall-wc.oas"]}
+library_import {"collection":"starter","select":["catalog/drawing-frame.oas","residential/bypass-door.oas","residential/dining-chair.oas","residential/entry-wardrobe.oas","residential/linear-light.oas","residential/paired-door.oas","residential/platform-bed.oas","residential/three-drawers.oas","residential/triple-pane.oas","residential/twin-pane.oas","residential/wall-basin.oas","residential/wall-wc.oas"]}
 
 floor {"boundary":[[-100,-100],[9100,-100],[9100,6700],[-100,6700]]}
 wall {"points":[[0,0],[9000,0],[9000,6600],[0,6600]],"closed":true,"height":3000}
@@ -37,4 +37,20 @@ schedule {"name":"Doors","category":"door","fields":["Object","Type","Width","He
 # The same rooms on a smaller overview. Keep full tags on the working plan.
 duplicate_view {"view":"Level 1","name":"Overview"}
 scale {"view":"Overview","scale":200}
-graphics {"view":"Overview","hide":["roomname","roomarea"]}
+graphics {"view":"Overview","hide":["roomname","roomarea","section"]}
+
+# Numbered cuts on the working plan. The overview keeps just the room numbers.
+section_type {"name":"Apartment sections","heading":{"label":"{number}"},"numbering":{"mode":"auto"}}
+section {"type":"Apartment sections","name":"Living and bedroom","start":[-240,3960],"end":[9240,3960],"depth":2400}
+section {"type":"Apartment sections","name":"Entry and kitchen","start":[2410,-240],"end":[2410,6840],"depth":3100}
+section {"type":"Apartment sections","name":"Bathroom and bedroom","start":[5680,6840],"end":[5680,-240],"depth":3550}
+
+# A3 issue sheet. The title block reads the project and sheet fields directly.
+project_info {"name":"Courtyard Apartment","number":"OA-01"}
+sheet {"number":"A-01","name":"Plan and sections","title_block":"none"}
+object_place {"object":"oas.drawing-frame","sheet":"A-01"}
+place {"sheet":"A-01","view":"Level 1","at":[125,177],"scale":50}
+place {"sheet":"A-01","view":"Living and bedroom","at":[323,252],"scale":100,"detail_number":1}
+place {"sheet":"A-01","view":"Entry and kitchen","at":[323,170],"scale":100,"detail_number":2}
+place {"sheet":"A-01","view":"Bathroom and bedroom","at":[323,88],"scale":100,"detail_number":3}
+place {"sheet":"A-01","view":"Doors","at":[125,53]}

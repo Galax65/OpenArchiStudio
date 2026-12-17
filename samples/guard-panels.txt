@@ -1,0 +1,26 @@
+# Three four-point panels. Point coordinates use project axes in millimetres.
+library_import {"collection":"starter","select":["catalog/axis-tag.oas","catalog/drawing-frame.oas","catalog/guard-panel.oas"]}
+project_info {"name":"Terrace stair","number":"OA-02"}
+object_place {"object":"oas.guard-panel","variant":"12 mm","at":[0,0],"adaptive":{"frames":{"1":{"origin":[0,0,50]},"2":{"origin":[1200,0,450]},"3":{"origin":[1200,0,1300]},"4":{"origin":[0,0,900]}}}}
+object_place {"object":"oas.guard-panel","variant":"12 mm","at":[1220,0],"adaptive":{"frames":{"1":{"origin":[1220,0,450]},"2":{"origin":[2420,0,850]},"3":{"origin":[2420,0,1700]},"4":{"origin":[1220,0,1300]}}}}
+object_place {"object":"oas.guard-panel","variant":"18 mm","at":[2440,0],"adaptive":{"frames":{"1":{"origin":[2440,0,850]},"2":{"origin":[3640,0,850]},"3":{"origin":[3640,0,1700]},"4":{"origin":[2440,0,1700]}}}}
+
+# Use the same printed marker diameter on both plans.
+scale {"view":"Level 1","scale":20}
+duplicate_view {"view":"Level 1","name":"Key plan"}
+scale {"view":"Key plan","scale":50}
+object_place {"object":"oas.axis-tag","view":"Level 1","at":[600,-200],"values":{"Code":"01"}}
+object_place {"object":"oas.axis-tag","view":"Level 1","at":[1820,-200],"values":{"Code":"02"}}
+object_place {"object":"oas.axis-tag","view":"Level 1","at":[3040,-200],"values":{"Code":"03"}}
+object_place {"object":"oas.axis-tag","view":"Key plan","at":[600,-500],"values":{"Code":"01"}}
+object_place {"object":"oas.axis-tag","view":"Key plan","at":[1820,-500],"values":{"Code":"02"}}
+object_place {"object":"oas.axis-tag","view":"Key plan","at":[3040,-500],"values":{"Code":"03"}}
+section {"name":"Infill panels","start":[-160,-180],"end":[3800,-180],"depth":500}
+graphics {"view":"Level 1","hide":["section"]}
+graphics {"view":"Key plan","hide":["section"]}
+
+sheet {"number":"D-01","name":"Panels","size":"A3","orientation":"portrait","title_block":"none"}
+object_place {"object":"oas.drawing-frame","sheet":"D-01"}
+place {"sheet":"D-01","view":"Infill panels","at":[151,298],"scale":25}
+place {"sheet":"D-01","view":"Level 1","at":[151,162],"scale":20}
+place {"sheet":"D-01","view":"Key plan","at":[151,88],"scale":50}

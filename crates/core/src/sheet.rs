@@ -61,7 +61,7 @@ fn framing_in(m: &Model, work: &Work, view: impl Key, scale: f64) -> Option<View
     let angle = render::view_angle(m, view);
     let pts: Vec<P2> = match m.elements.get(view)? {
         // A plan turned to true north takes the paper it turned takes: its points as they lie on the sheet.
-        Element::Level(_) | Element::PlanView(_) => render::plan_extent(m, view).into_iter().map(|p| turn(p, angle)).collect(),
+        Element::Level(_) | Element::PlanView(_) => render::plan_extent_at(m, view, scale).into_iter().map(|p| turn(p, angle)).collect(),
         Element::Section(_) | Element::Elevation(_) => {
             render::section_extent(m, work.get_or_init(|| render::SectionWork::new(m)), view, k, 1.0)?.to_vec()
         }

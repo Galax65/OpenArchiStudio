@@ -22010,28 +22010,32 @@ fn sheet_orientation(c: &str, v: &Value) -> Result<SheetOrientation, String> {
     }
 }
 
+fn place_title_block(s: &mut Session, c: &str, v: &Value, which: TitleChoice, fit: bool) -> R {
+    let m = &s.model;
+    let sheet = match v {
+        Value::String(n) => m.sheet_numbered(n).ok_or_else(|| bad(c, format!("no sheet numbered `{n}`")))?,
+        v => v.as_u64().filter(|id| m.sheet(*id).is_some()).ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
+    };
+    let paper = if fit { m.sheet(sheet).and_then(|sh| sh.paper()) } else { None };
+    if let Some(Element::Sheet(sh)) = s.model_mut().elements.get_mut(sheet) {
+        sh.master = None;
+    }
+    let placed = put_title_block(s.model_mut(), sheet, which, paper).map_err(|e| bad(c, e))?;
+    let id = s.model.title_block_on(sheet).map(|(id, _)| id);
+    Ok(json!({"sheet": sheet, "title_block": placed, "id": id}))
+}
+
 fn title_block(s: &mut Session, p: &Value) -> R {
     use crate::object::title_block as tb;
     let c = "title_block";
     only(c, p, &["sheet", "type", "name", "starter", "path", "units", "sizes", "fit"])?;
     // On a sheet: put one there, change it, or take it off.
     if let Some(v) = p.get("sheet").filter(|v| !v.is_null()) {
-        let m = &s.model;
-        let sheet = match v {
-            Value::String(n) => m.sheet_numbered(n).ok_or_else(|| bad(c, format!("no sheet numbered `{n}`")))?,
-            v => v.as_u64().filter(|id| m.sheet(*id).is_some()).ok_or_else(|| bad(c, format!("`sheet`: {v} is not a sheet")))?,
-        };
         if p.get("type").is_none_or(Value::is_null) {
             return Err(bad(c, "`type` is the title block to put on the sheet, \"Object: Type\", or \"none\" to take it off"));
         }
         let which = TitleChoice::of(c, p.get("type"))?;
-        let paper = if flag(c, p, "fit")? { m.sheet(sheet).and_then(|sh| sh.paper()) } else { None };
-        if let Some(Element::Sheet(sh)) = s.model_mut().elements.get_mut(sheet) {
-            sh.master = None;
-        }
-        let placed = put_title_block(s.model_mut(), sheet, which, paper).map_err(|e| bad(c, e))?;
-        let id = s.model.title_block_on(sheet).map(|(id, _)| id);
-        return Ok(json!({"sheet": sheet, "title_block": placed, "id": id}));
+        return place_title_block(s, c, v, which, flag(c, p, "fit")?);
     }
     // A starter's object is named for it unless told otherwise.
     let starter = string(c, p, "starter")?

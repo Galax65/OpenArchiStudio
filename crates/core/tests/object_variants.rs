@@ -669,6 +669,21 @@ fn additional_catalog_places_a_sheet_marker_adaptive_panel_and_site_objects() {
     s.execute("sheet", &json!({"number":"S10","name":"Courtyard"})).unwrap();
     let frame = s.execute("object_place", &json!({"object":"oas.drawing-frame","variant":"A3","sheet":"S10"})).unwrap();
     assert!(frame["id"].is_number());
+    assert_eq!(frame["title_block"], "Drawing Frame: A3");
+    for (number, size, orientation, dims) in [
+        ("S11", "A2", "landscape", [594., 420.]),
+        ("S12", "A3", "portrait", [297., 420.]),
+        // Custom sizes keep the entered order. Portrait swaps the two axes.
+        ("S13", "360x510", "landscape", [360., 510.]),
+        ("S14", "510x360", "portrait", [360., 510.]),
+    ] {
+        s.execute("sheet", &json!({"number":number,"name":number,"size":size,"orientation":orientation,"title_block":"none"})).unwrap();
+        let frame = s.execute("object_place", &json!({"object":"oas.drawing-frame","sheet":number})).unwrap();
+        let (_, variant) = frame["title_block"].as_str().unwrap().split_once(": ").unwrap();
+        let paper = s.model.objects["Drawing Frame"].paper(variant).unwrap();
+        assert_eq!([paper.0, paper.1], dims);
+    }
+    assert_eq!(s.model.objects["Drawing Frame"].types.len(), 5);
     let card = s.execute("object_place", &json!({"object":"oas.room-card","sheet":"S10","at":[55,48],"values":{"Name":"Hall"}})).unwrap();
     s.execute("object_edit", &json!({"id":card["id"],"values":{"Name":"Studio 01"}})).unwrap();
     assert_eq!(s.execute("object_info", &json!({"id":card["id"]})).unwrap()["local"]["Name"], "Studio 01");
