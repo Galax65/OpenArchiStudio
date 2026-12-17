@@ -5088,6 +5088,12 @@ impl Scene {
         self.render_in(cam, tints, &Look::default())
     }
 
+    /// Like [`Scene::render`], dropping partial output when a background preview is no longer needed.
+    pub fn render_cancellable(&self, cam: &Camera, tints: &[(Id, Rgb)], cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Image> {
+        let image = self.picture_cancellable(cam, None, tints, &Look::default(), cancelled);
+        (!cancelled()).then_some(image)
+    }
+
     /// The picture `cam` takes of what `look` shows, in the colours it gives.
     pub fn render_in(&self, cam: &Camera, tints: &[(Id, Rgb)], look: &Look) -> Image {
         self.picture(cam, None, tints, look)

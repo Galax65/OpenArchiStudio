@@ -6,6 +6,8 @@ use openarchistudio_i18n::msg;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -38,6 +40,17 @@ enum Thumb {
     None,
 }
 
+struct Pictures {
+    images: Receiver<(PathBuf, Option<ColorImage>)>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for Pictures {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The start page's state: whether it's up, and the pictures of the recent files.
 #[derive(Default)]
 pub struct Home {
@@ -45,7 +58,7 @@ pub struct Home {
     /// Whether it was brought up over a project, which Back goes back to.
     pub over: bool,
     thumbs: HashMap<PathBuf, Thumb>,
-    drawn: Option<Receiver<(PathBuf, Option<ColorImage>)>>,
+    drawn: Option<Pictures>,
     /// Whether each recent file is there and when it last changed, asked of the disk on a thread every [`FACTS_EVERY`]: a
     /// tile that asked as it was drawn held the window still while a network share was busy.
     facts: HashMap<PathBuf, Fact>,
@@ -76,13 +89,22 @@ impl Home {
         self.facts.get(path).map(|f| f.found)
     }
 
+    /// Keep finished textures. Unfinished tiles are eligible again if the user
+    /// returns to the start page, including after a cancelled or failed open.
+    pub(crate) fn cancel_pictures(&mut self) {
+        if self.drawn.take().is_some() {
+            self.thumbs.retain(|_, t| !matches!(t, Thumb::Drawing));
+        }
+    }
+
     /// The page put away, keeping its pictures for when it comes back.
     pub(crate) fn put_away(&mut self) -> Home {
+        self.cancel_pictures();
         Home {
             shown: false,
             over: false,
             thumbs: std::mem::take(&mut self.thumbs),
-            drawn: self.drawn.take(),
+            drawn: None,
             facts: std::mem::take(&mut self.facts),
             looking: self.looking.take(),
             looked: self.looked.take(),
@@ -97,7 +119,11 @@ impl Home {
 }
 
 /// The picture of a project file's 3D view, RGBA; none for a file that isn't a project, can't be read, or holds nothing to see.
-pub fn picture(path: &Path) -> Option<ColorImage> {
+fn picture(path: &Path, cancel: &AtomicBool) -> Option<ColorImage> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    if cancelled() {
+        return None;
+    }
     let is_project = openarchistudio_core::files::is_project(path);
     let meta = std::fs::metadata(path).ok()?;
     if !is_project || !meta.is_file() || meta.len() > MAX_THUMB_FILE {
@@ -105,11 +131,15 @@ pub fn picture(path: &Path) -> Option<ColorImage> {
     }
     // A project is zipped (`project_file.rs`): its JSON is held to the same size, which is what says how long its picture takes.
     let text = openarchistudio_core::project_file::unpack(std::fs::read(path).ok()?, MAX_THUMB_FILE).ok()?;
+    if cancelled() {
+        return None;
+    }
     std::panic::catch_unwind(|| {
         let m = Model::from_json(&text).ok()?;
-        let scene = Scene::new(&m);
+        drop(text);
+        let scene = Scene::new_cancellable(&m, &cancelled)?;
         let [w, h] = THUMB.map(|s| s * 2);
-        let image = scene.render(&scene.fit(AZIMUTH, ELEVATION, w, h), &[]);
+        let image = scene.render_cancellable(&scene.fit(AZIMUTH, ELEVATION, w, h), &[], &cancelled)?;
         // Levels alone are nothing to see.
         let seen =
             (0..h).step_by(6).any(|y| (0..w).step_by(6).any(|x| image.pick(x as f64, y as f64).is_some_and(|id| m.level(id).is_none())));
@@ -182,6 +212,7 @@ impl BimApp {
         if !self.home.shown {
             (self.home.shown, self.home.over) = (true, true);
         } else if self.home.over {
+            self.home.cancel_pictures();
             self.home.shown = false;
         }
     }
@@ -243,22 +274,26 @@ impl BimApp {
             for p in &todo {
                 self.home.thumbs.insert(p.clone(), Thumb::Drawing);
             }
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let stop = Arc::clone(&cancelled);
             let spawned = std::thread::Builder::new().name("start-page-pictures".into()).spawn(move || {
                 for p in todo {
-                    let image = picture(&p);
-                    if tx.send((p, image)).is_err() {
+                    let image = picture(&p, &stop);
+                    if stop.load(Ordering::Relaxed) || tx.send((p, image)).is_err() {
                         return;
                     }
                     wake.request_repaint();
                 }
             });
             if spawned.is_err() {
-                self.home.thumbs.values_mut().for_each(|t| *t = Thumb::None);
+                for t in self.home.thumbs.values_mut().filter(|t| matches!(t, Thumb::Drawing)) {
+                    *t = Thumb::None;
+                }
                 return;
             }
-            self.home.drawn = Some(rx);
+            self.home.drawn = Some(Pictures { images: rx, cancelled });
         }
-        let Some(rx) = &self.home.drawn else { return };
+        let Some(Pictures { images: rx, .. }) = &self.home.drawn else { return };
         loop {
             match rx.try_recv() {
                 Ok((path, image)) => {
@@ -347,7 +382,7 @@ impl BimApp {
                 self.home.thumbs.remove(&path);
                 self.keep_recent();
             }
-            Click::Back => self.home.shown = false,
+            Click::Back => self.toggle_home(),
             Click::Page(url) => ctx.open_url(OpenUrl::new_tab(url)),
             Click::Update => {
                 if let Some(u) = self.updates.as_mut() {
@@ -720,6 +755,10 @@ mod tests {
         s.execute("wall", &serde_json::json!({"points": [[0, 0], [5000, 0], [5000, 4000]]})).unwrap();
         let project = dir.join("walls.arch");
         s.execute("save", &serde_json::json!({"path": project})).unwrap();
+        let cancel = AtomicBool::new(true);
+        assert!(picture(&project, &cancel).is_none());
+        cancel.store(false, Ordering::Relaxed);
+        let picture = |path: &Path| picture(path, &cancel);
         let image = picture(&project).unwrap();
         assert_eq!(image.size, [THUMB[0] as usize * 2, THUMB[1] as usize * 2]);
         let empty = dir.join("empty.arch");
@@ -730,7 +769,8 @@ mod tests {
         assert!(picture(&junk).is_none());
         assert!(picture(&dir.join("gone.arch")).is_none());
         // A project of any of its names has one: the new ones, a template, and the old one.
-        for name in ["walls.bimc", "walls.bimt", "walls.ARCH"] {
+        // Use another stem for the uppercase extension on case-insensitive file systems.
+        for name in ["walls.bimc", "walls.bimt", "uppercase.ARCH"] {
             let named = dir.join(name);
             std::fs::copy(&project, &named).unwrap();
             assert!(picture(&named).is_some(), "{name}");

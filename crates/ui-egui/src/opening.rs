@@ -144,6 +144,7 @@ impl BimApp {
             self.status = Status { text: tf("Couldn't open {}: {}", &[&file, &e.to_string()]), error: true };
             return false;
         }
+        self.home.cancel_pictures();
         self.opening = Some(Opening { then, path: path.to_path_buf(), file, progress, answer, since: Instant::now() });
         true
     }
