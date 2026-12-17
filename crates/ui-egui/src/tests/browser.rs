@@ -52,7 +52,7 @@ fn the_search_keeps_the_tree_to_what_matches_as_it_is_typed() {
 fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     let mut h = app(BOX);
     assert!(h.query_by_label("Stories").is_some(), "everything, at first");
-    press(&mut h, "List Objects");
+    press(&mut h, "List Object Library");
     assert_eq!(h.state().browser_tab, crate::browser::Tab::Objects);
     assert!(h.query_by_label("Stories").is_none() && h.query_by_label("Schedules/Quantities (all)").is_none());
     // The object is at the top, its group's title gone, and its types under it.
@@ -75,13 +75,13 @@ fn the_tabs_keep_the_browser_to_one_kind_and_legends_list_their_own() {
     assert!(h.query_by_label("Wall Schedule").is_none(), "the schedules are on their own tab");
     assert!(h.query_by_label("Nothing here yet.").is_some(), "the box holds no tables");
     press(&mut h, "List All");
-    assert!(h.query_by_label("Stories").is_some() && h.query_by_label("Objects").is_some());
+    assert!(h.query_by_label("Stories").is_some() && h.query_by_label("Object Library").is_some());
 }
 
 #[test]
 fn the_objects_list_curtain_panels_and_mullions_under_their_system_objects() {
     let mut h = app(BOX);
-    press(&mut h, "List Objects");
+    press(&mut h, "List Object Library");
     for label in ["Curtain Panels", "Generic Panel", "Spandrel"] {
         h.get_by_label(label).click_accesskit();
         h.run();
@@ -106,7 +106,7 @@ fn f2_with_no_row_picked_is_the_shortcuts_floor_plan() {
     let mut h = app(BOX);
     h.state_mut().sheet = Sheet::View3D;
     h.run();
-    let row = h.get_by_label("Views (all)").rect().center();
+    let row = h.get_by_label("Stories").rect().center();
     click_at(&mut h, row);
     assert!(h.state().browser_ren.is_none(), "a group is no row to rename");
     h.key_press(Key::F2);
@@ -122,6 +122,7 @@ fn f2_with_no_row_picked_is_the_shortcuts_floor_plan() {
 #[test]
 fn f2_renames_the_picked_plan_view_and_one_undo_brings_the_level_name_back() {
     let mut h = app(BOX);
+    h.state_mut().shortcuts.remove_all("ui.view.last_plan");
     pick_browser_row(&mut h, "Level 1");
     h.key_press(Key::F2);
     h.run();
@@ -143,6 +144,7 @@ fn f2_renames_the_picked_plan_view_and_one_undo_brings_the_level_name_back() {
 #[test]
 fn f2_esc_leaves_the_name_and_a_duplicate_stays_in_the_row() {
     let mut h = app(BOX);
+    h.state_mut().shortcuts.remove_all("ui.view.last_plan");
     pick_browser_row(&mut h, "Level 1");
     h.key_press(Key::F2);
     h.run();
@@ -168,6 +170,7 @@ fn f2_esc_leaves_the_name_and_a_duplicate_stays_in_the_row() {
 #[test]
 fn f2_makes_a_builtin_schedule_its_own_row_and_keeps_one_row_of_it() {
     let mut h = app(BOX);
+    h.state_mut().shortcuts.remove_all("ui.view.last_plan");
     press(&mut h, "List Schedules");
     let row = h.get_by_label("Door Schedule").rect().center();
     click_at(&mut h, row);
@@ -189,8 +192,8 @@ fn the_menu_renames_the_row_it_was_opened_on() {
     // Right-click another row: Rename names it, not the row picked before.
     browser_row_node(&h, "Level 2").click_secondary();
     h.run();
-    // The item shows its shortcut beside its name, and that is its label too.
-    press(&mut h, "Rename F2");
+    // F2 opens the last plan in the default keymap.
+    press(&mut h, "Rename");
     h.run();
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "New name").value().as_deref(), Some("Level 2"));
     rename_with(&mut h, "Second");
@@ -269,7 +272,7 @@ fn a_ctrl_click_picks_a_second_view_without_opening_it() {
 fn the_objects_categories_are_listed_alphabetically_by_their_names() {
     use egui_kittest::kittest::NodeT;
     let mut h = app(&format!("{BOX}\nfloor {{\"boundary\": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]]}}\ndoor {{\"at\": [2000, 0]}}"));
-    press(&mut h, "List Objects");
+    press(&mut h, "List Object Library");
     let find = h.get_by_label(FIND).rect();
     // The categories' headers (buttons) under the search field, top to bottom; some nodes have no bounds at all.
     let mut headers: Vec<(f32, String)> = h
@@ -277,7 +280,7 @@ fn the_objects_categories_are_listed_alphabetically_by_their_names() {
         .filter(|n| n.accesskit_node().bounding_box().is_some())
         .filter(|n| n.rect().top() > find.bottom() && n.rect().left() < find.right())
         .filter_map(|n| Some((n.rect().top(), n.accesskit_node().label()?)))
-        .filter(|(_, l)| l.as_str() != "Objects")
+        .filter(|(_, l)| l.as_str() != "Object Library")
         .collect();
     headers.sort_by(|a, b| a.0.total_cmp(&b.0));
     let names: Vec<String> = headers.into_iter().map(|(_, l)| l).collect();
@@ -290,14 +293,12 @@ fn the_objects_categories_are_listed_alphabetically_by_their_names() {
     assert!(matches!((at("Washbasin"), at("WC")), (Some(a), Some(b)) if a < b), "case aside: {names:?}");
 }
 
-/// Right-click > Browser Organization…: Manual folders turns the grouping into folders, each with its folder in front; turned
-/// back to parameters, the dialog warns that the folders go, and they do.
+/// The Navigator can turn the grouping into folders and restore the default grouping.
 #[test]
 fn browser_organization_turns_the_groups_into_folders_and_back() {
     let mut h = app(BOX);
-    let row = h.get_by_label("Views (all)").rect().center();
-    right_click_at(&mut h, row);
-    press(&mut h, "Browser Organization…");
+    press(&mut h, "List Views");
+    press(&mut h, "Navigator · Browser Organization…");
     pick(&mut h, Role::RadioButton, "Manual folders");
     assert!(h.query_by_label("The groups below become folders, to rename, nest and fill by dragging. New views go at the top.").is_some());
     press(&mut h, "OK");
@@ -305,20 +306,19 @@ fn browser_organization_turns_the_groups_into_folders_and_back() {
     assert_eq!(m.browser.mode, openarchistudio_core::browser::Mode::Folders);
     assert!(h.query_by_label("Open or close Floor Plans").is_some(), "the group is a folder now, its folder its toggle");
     // A new folder at the top of the views, its name edited at once.
-    let row = h.get_by_label("Views (all)").rect().center();
-    right_click_at(&mut h, row);
+    press(&mut h, "Navigator · New");
     press(&mut h, "New Folder");
     rename_with(&mut h, "Working");
     assert!(h.state().session.model.browser.find_path(openarchistudio_core::browser::Tree::Views, &["Working"]).is_some());
     // Back to parameters: a warning, then the default again.
-    let row = h.get_by_label("Views (all)").rect().center();
-    right_click_at(&mut h, row);
-    press(&mut h, "Browser Organization…");
+    press(&mut h, "Navigator · Browser Organization…");
     pick(&mut h, Role::RadioButton, "By parameters");
     assert!(h.query_by_label("Organizing by parameters takes every folder away: the organization is reset to the default.").is_some());
     press(&mut h, "OK");
     assert_eq!(h.state().session.model.browser, openarchistudio_core::browser::Organization::default());
-    assert!(h.query_by_label("Open or close Floor Plans").is_none() && h.query_by_label("Floor Plans").is_some());
+    // Both folders and automatic groups have a disclosure button.
+    assert!(h.query_by_label("Working").is_none(), "the custom folder is gone");
+    assert!(h.query_by_label("Floor Plans").is_some(), "the automatic group is back");
 }
 
 /// A scheme made in the dialog groups the sheets by their number's first letter.
@@ -326,11 +326,7 @@ fn browser_organization_turns_the_groups_into_folders_and_back() {
 fn a_scheme_made_in_browser_organization_groups_the_sheets() {
     let mut h =
         app(&format!("{BOX}\nsheet {{\"number\": \"A101\", \"name\": \"Plans\"}}\nsheet {{\"number\": \"S201\", \"name\": \"Frame\"}}"));
-    h.get_by_label("Sheets (all)").scroll_to_me();
-    h.run();
-    let row = h.get_by_label("Sheets (all)").rect().center();
-    right_click_at(&mut h, row);
-    press(&mut h, "Browser Organization…");
+    press(&mut h, "Navigator · Browser Organization…");
     // The sheets' New: a scheme of one list, given a level by the sheet number's first character.
     // The dialog's three, one for each tree, are the lowest buttons of that name.
     let mut news: Vec<Pos2> = h.get_all_by_role_and_label(Role::Button, "New").map(|n| n.rect().center()).collect();
@@ -344,6 +340,7 @@ fn a_scheme_made_in_browser_organization_groups_the_sheets() {
     let m = &h.state().session.model;
     let scheme = m.browser.sheets.scheme.clone().expect("a scheme in force");
     assert_eq!(m.browser_schemes[&scheme].by[0].chars, 1);
+    press(&mut h, "List Layout Book");
     // A group for each letter, each holding its sheet once all are open.
     assert!(h.query_by_label("A").is_some() && h.query_by_label("S").is_some(), "a group for each letter");
     h.state_mut().browser_fold = Some(true);
@@ -453,7 +450,7 @@ fn browser_organization_screenshots() {
         h.run();
         scrolled_press(&mut h, "Open or close Floor Plans");
         save(&mut h, "folders");
-        let row = h.get_by_label("Views (all)").rect().center();
+        let row = h.get_by_label("Floor Plans").rect().center();
         right_click_at(&mut h, row);
         save(&mut h, "menu");
         press(&mut h, "Browser Organization…");

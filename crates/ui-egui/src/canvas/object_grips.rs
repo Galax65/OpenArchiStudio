@@ -1,36 +1,16 @@
 //! Dimension handles on a placed object. The model stays unchanged during the drag.
 use super::*;
-use openarchistudio_core::object::grips::PlanHandle;
+use openarchistudio_core::object::grips::PlanGrips;
 
-struct Selection {
-    id: Id,
-    plan: Id,
-    model: Weak<Model>,
-    handles: Vec<PlanHandle>,
-}
+const REACH: f64 = 7.;
 
 #[derive(Default)]
-pub(super) struct Controls {
-    selection: Option<Selection>,
-    held: Option<(usize, P2)>,
-    preview: Option<(f64, P2, P2)>,
-}
+pub(super) struct Controls(Option<PlanGrips>);
 
 impl Canvas {
     pub(crate) fn cancel_object_resize(&mut self) -> bool {
-        self.object_grips.preview = None;
-        self.object_grips.held.take().is_some()
+        self.object_grips.0.as_mut().is_some_and(PlanGrips::cancel)
     }
-}
-
-fn nearest(handles: &[PlanHandle], view: &View, point: P2) -> Option<usize> {
-    handles
-        .iter()
-        .enumerate()
-        .map(|(i, h)| (i, (h.at - point).length() * view.scale))
-        .filter(|(_, d)| *d <= 7.)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
 }
 
 impl BimApp {
@@ -41,34 +21,23 @@ impl BimApp {
             return false;
         };
         let id = *id;
-        let model = &self.session.model;
         if !enabled {
             *controls = Controls::default();
             return false;
         }
-        // Switching plan, selection, or model cancels a stale drag. Cache only the small
-        // evaluated set of handles. The weak reference never retains a project for undo.
-        if !controls.selection.as_ref().is_some_and(|s| s.id == id && s.plan == plan && s.model.as_ptr() == Arc::as_ptr(model)) {
-            let scope = self.session.group_scope();
-            let handles = if openarchistudio_core::groups::held(model, &[id], scope.as_ref()).is_none() {
-                model.object_plan_grips(id)
-            } else {
-                Vec::new()
-            };
-            controls.selection = Some(Selection { id, plan, model: Arc::downgrade(model), handles });
-            controls.held = None;
-            controls.preview = None;
+        if !controls.0.as_ref().is_some_and(|s| s.matches(&self.session, plan, id)) {
+            controls.0 = Some(PlanGrips::new(&self.session, plan, id));
         }
-        let Some(selection) = &controls.selection else { return false };
+        let Some(selection) = &mut controls.0 else { return false };
         let world = |p: Pos2| view.mm((p.x - rect.min.x, p.y - rect.min.y));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(start) = ui.input(|i| i.pointer.press_origin()).map(world)
-            && let Some(index) = nearest(&selection.handles, view, start)
         {
-            controls.held = Some((index, start));
+            selection.begin(start, REACH / view.scale);
         }
-        let Some((index, start)) = controls.held else { return false };
-        let handle = &selection.handles[index];
+        if selection.preview().is_none() {
+            return false;
+        }
         let released = response.drag_stopped_by(PointerButton::Primary);
         let at = ui.input(|i| {
             if released {
@@ -80,17 +49,19 @@ impl BimApp {
                 i.pointer.latest_pos()
             }
         });
-        controls.preview = at.map(|p| handle.preview(world(p) - start));
+        if let Some(at) = at {
+            selection.update(world(at));
+        }
         if released {
-            controls.held = None;
-            if let Some((size, _, _)) = controls.preview.take()
-                && (size - handle.value).abs() > 1e-6
-            {
-                let edit = json!({"id":id,"values":{(handle.input.clone()):size}});
-                self.run("object_edit", edit);
+            if at.is_some() {
+                if let Some(edit) = selection.finish(&self.session, plan, id) {
+                    self.run("object_edit", edit);
+                }
+            } else {
+                selection.cancel();
             }
         } else if !ui.input(|i| i.pointer.primary_down()) {
-            self.canvas.cancel_object_resize();
+            selection.cancel();
         }
         true
     }
@@ -98,16 +69,16 @@ impl BimApp {
 
 impl Controls {
     pub(super) fn paint(&self, p: &Painter, view: &View, rect: Rect, local: Option<(f32, f32)>, model: &Model) {
-        let Some(selection) = &self.selection else { return };
+        let Some(selection) = &self.0 else { return };
         let screen = |pt| pos(rect.min, view.px(pt));
-        let hot = local.and_then(|q| nearest(&selection.handles, view, view.mm(q)));
+        let hot = local.and_then(|q| selection.nearest(view.mm(q), REACH / view.scale));
         let colors = canvas_pal();
         let knob = |pt: P2, active| {
             let rect = Rect::from_center_size(screen(pt), vec2(9., 9.));
             p.rect_filled(rect, 1., if active { colors.accent } else { colors.surface });
             p.rect_stroke(rect, 1., Stroke::new(1.5, colors.accent), StrokeKind::Middle);
         };
-        if let Some((value, at, opposite)) = self.preview {
+        if let Some((value, at, opposite)) = selection.preview() {
             p.line_segment([screen(at), screen(opposite)], Stroke::new(1.5, colors.accent));
             knob(at, true);
             knob(opposite, false);
@@ -118,7 +89,7 @@ impl Controls {
             p.galley(label.min, text, colors.text);
             p.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else {
-            for (i, h) in selection.handles.iter().enumerate() {
+            for (i, h) in selection.handles().iter().enumerate() {
                 knob(h.at, hot == Some(i));
             }
             if hot.is_some() {

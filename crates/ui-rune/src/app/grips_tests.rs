@@ -80,6 +80,36 @@ fn a_cancelled_drag_and_a_press_that_does_not_move_change_nothing() {
 }
 
 #[test]
+fn a_resize_cannot_overwrite_a_newer_edit_or_follow_a_different_selection() {
+    let (mut app, wall, _) = lone_wall();
+    let placed = app
+        .session
+        .execute(
+            "object_place",
+            &serde_json::json!({
+                "object":"oas.studio-table","at":[0,0],"level":app.level
+            }),
+        )
+        .unwrap();
+    let id = placed["id"].as_u64().unwrap();
+    app.redraw();
+    app.select(vec![id]);
+    let at = app.object_grips_shown().unwrap().handles()[0].at;
+    let (x, y) = px(&app, at);
+    assert!(app.grip_down(x, y));
+    app.grip_move(x + 40., y, false);
+    app.select(vec![wall]);
+    app.grip_up(false);
+    assert_eq!(openarchistudio_core::element_json(&app.session.model, id)["values"]["Width"].as_f64(), Some(1400.));
+    app.select(vec![id]);
+    assert!(app.grip_down(x, y));
+    app.grip_move(x + 40., y, false);
+    app.session.execute("object_edit", &serde_json::json!({"id":id,"values":{"Width":1750}})).unwrap();
+    app.grip_up(false);
+    assert_eq!(openarchistudio_core::element_json(&app.session.model, id)["values"]["Width"].as_f64(), Some(1750.));
+}
+
+#[test]
 fn a_press_that_takes_a_grip_leaves_the_selection_alone() {
     let (mut app, id, ends) = lone_wall();
     let (x, y) = px(&app, ends.1);

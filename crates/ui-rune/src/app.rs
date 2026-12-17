@@ -233,6 +233,8 @@ pub struct App {
     pub square: bool,
     /// What the Draw panel has set for the tools that take a shape (`tooling.rs`).
     pub tooling: Tooling,
+    object_grips: Option<openarchistudio_core::object::grips::PlanGrips>,
+    pub(super) object_press: bool,
     pub selection: Vec<Id>,
     /// The pointer over the plan, points from its top left.
     pub cursor: Option<(f32, f32)>,
@@ -336,6 +338,8 @@ impl App {
             picked: Vec::new(),
             square: false,
             tooling: Tooling::default(),
+            object_grips: None,
+            object_press: false,
             selection: Vec::new(),
             cursor: None,
             palette: Palette::new(),
@@ -428,6 +432,7 @@ impl App {
         self.live_since = None;
         let model = self.tempview_model();
         self.drawing = views::draw(&model, self.view, self.camera.view(self.size.0, self.size.1));
+        self.refresh_object_grips();
         self.underlaid = self.underlay_drawing();
         self.revision += 1;
         if let (PlanMode::Pixels, Some(d)) = (self.mode, &self.drawing) {
@@ -441,6 +446,7 @@ impl App {
     fn refresh(&mut self) {
         self.refresh_panel();
         self.refresh_dims();
+        self.refresh_object_grips();
         // What is selected is tinted in a section's picture, and a command may have changed what a view shows.
         self.follow_view();
     }
@@ -542,7 +548,7 @@ impl App {
             return true;
         }
         // A drag of the selection is given up first, the selection as it was.
-        if self.drag_move_cancel() {
+        if self.cancel_resize() || self.drag_move_cancel() {
             return true;
         }
         if std::mem::take(&mut self.region) {

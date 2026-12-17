@@ -293,11 +293,11 @@ impl BimApp {
                             ui.separator();
                         }
                         if self.tool == Tool::Modify && self.selection.is_empty() && self.note_edit.is_none() {
-                            if mode_button(ui, Icon::Modify, "Pointer", !self.ac.marquee) {
+                            if mode_button(ui, Icon::Modify, msg!("Pointer"), !self.ac.marquee) {
                                 self.set_tool(Tool::Modify);
                                 self.ac.marquee = false;
                             }
-                            if mode_button(ui, Icon::Rectangle, "Marquee", self.ac.marquee) {
+                            if mode_button(ui, Icon::Rectangle, msg!("Marquee"), self.ac.marquee) {
                                 self.set_tool(Tool::Modify);
                                 self.ac.marquee = true;
                             }
@@ -446,11 +446,17 @@ impl BimApp {
             if self.editing_tools || !ribbon::panel_hidden("tab:Architecture/Select") {
                 ribbon::rows(ui, |ui| {
                     let arrow = self.tool == Tool::Modify;
-                    if list_row(ui, Icon::Modify, "Pointer", arrow && !self.ac.marquee, "Select").clicked() {
+                    if list_row(ui, Icon::Modify, msg!("Pointer"), arrow && !self.ac.marquee, "Select").clicked() {
                         self.set_tool(Tool::Modify);
                     }
-                    if list_row(ui, Icon::Rectangle, "Marquee", self.ac.marquee, msg!("Drag a rectangle to select elements in the plan"))
-                        .clicked()
+                    if list_row(
+                        ui,
+                        Icon::Rectangle,
+                        msg!("Marquee"),
+                        self.ac.marquee,
+                        msg!("Drag a rectangle to select elements in the plan"),
+                    )
+                    .clicked()
                     {
                         self.set_tool(Tool::Modify);
                         self.ac.marquee = true;

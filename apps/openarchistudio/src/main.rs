@@ -30,7 +30,7 @@ const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --to
   --control  let an agent work on this window's project: `openarchistudio-cli mcp --connect PORT` (0: any free port). Only this
              machine can reach it, and the port and a token are in bridge.json beside the favorites. File > Settings >
              Agents opens it too, and may let agents only read the project
-  --bench    run a scenario on the window and time its frames: steps a user takes, one a line (open, wait, zoom,
+  --bench    run a scenario on the window and time its frames: steps a user takes, one a line (open, wait, zoom, drag,
              pan, view, orbit, idle, screenshot, quit; `openarchistudio_ui_egui::bench`), the report as JSON to --bench-out
   --cowork-host  host the project in Co-Work with no window, as NAME, on every address (port 41730, seen on the LAN, guests
              may edit): it prints the code and what happens, and saves the shared project to --save as it changes

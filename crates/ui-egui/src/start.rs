@@ -229,6 +229,11 @@ impl BimApp {
     /// Draws the pictures not drawn yet on a thread, one file after another; takes what it has finished.
     fn draw_pictures(&mut self, ctx: &Context) {
         if self.home.drawn.is_none() {
+            // Opening a recent project already reads its model. Defer the
+            // thumbnails until the start page is still needed after the read.
+            if self.opening_busy() {
+                return;
+            }
             let todo: Vec<PathBuf> = self.recent.paths().iter().filter(|p| !self.home.thumbs.contains_key(*p)).cloned().collect();
             if todo.is_empty() {
                 return;

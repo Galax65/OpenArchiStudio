@@ -265,9 +265,9 @@ impl PlanCache {
         None
     }
 
-    /// The drawing to show of a view at `view` on a card: the last whole one, while a worker makes the one for `view`, so that moving never
-    /// waits for a plan. Only what the view moved over waits: another level, or an edit, is made here, and shows at once. Without a
-    /// `pipeline` (the window drawn on the processor) the worker makes the drawing alone.
+    /// While panning, keep the last drawing. A large plan with no previous
+    /// drawing is built on the same worker. Until then there is nothing to pick.
+    /// Edits use the incremental drawing path so a resize shows immediately.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn moving(
         &mut self,
@@ -278,7 +278,7 @@ impl PlanCache {
         ceiling: bool,
         pipeline: Option<&Arc<crate::retained::Pipeline>>,
         look: crate::retained::Look,
-    ) -> Arc<Drawing> {
+    ) -> Option<Arc<Drawing>> {
         // Whether it was idle first: then what it finished is all there is, and nothing can come after asking.
         let idle = !self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy);
         if let Some(done) = self.work.0.as_ref().and_then(crate::view_worker::Latest::take)
@@ -294,22 +294,22 @@ impl PlanCache {
             self.partial = false;
         }
         let open = attached(model);
-        let Some(drawing) = self
+        let drawing = self
             .shown
             .as_ref()
             .filter(|(m, id, _, up, n, _)| m.ptr_eq(&Arc::downgrade(model)) && *id == level && *up == ceiling && *n == open)
-            .map(|(.., drawing)| Arc::clone(drawing))
-        else {
-            return self.drawing(model, level, view, ceiling);
-        };
-        if drawing.view == view {
+            .map(|(.., drawing)| Arc::clone(drawing));
+        if drawing.is_none() && (self.shown.is_some() || model.elements.len() < 1_000) {
+            return Some(self.drawing(model, level, view, ceiling));
+        }
+        if drawing.as_ref().is_some_and(|d| d.view == view) {
             return drawing;
         }
         // One at a time, each for where the view is when it starts: a view that never stops still gets drawings.
         let wake = ctx.clone();
         let worker = self.work.0.get_or_insert_with(|| crate::view_worker::Latest::new(plan_job, move || wake.request_repaint()));
         if worker.take_error().is_some() {
-            return self.drawing(model, level, view, ceiling);
+            return Some(self.drawing(model, level, view, ceiling));
         }
         if idle {
             let (selected, hovered) = self.retained.tints();
@@ -325,7 +325,7 @@ impl PlanCache {
             });
         }
         if worker.start().is_err() {
-            return self.drawing(model, level, view, ceiling);
+            return Some(self.drawing(model, level, view, ceiling));
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
         drawing
@@ -512,6 +512,7 @@ pub struct Canvas {
     /// A selected framing system's box grip being dragged: the system, and which grip (4 corners, then 4 sides).
     framing_grip: Option<(Id, usize)>,
     object_grips: object_grips::Controls,
+    selected_nodes: guides::SelectedNodes,
     /// Where the primary button last went down on a view, and when.
     press: Option<(Pos2, f64)>,
     /// The primary button's release this frame: where it went down, and whether it came up within
@@ -590,6 +591,7 @@ impl Default for Canvas {
             level_grip: None,
             framing_grip: None,
             object_grips: object_grips::Controls::default(),
+            selected_nodes: guides::SelectedNodes::default(),
             press: None,
             lifted: None,
             woke: None,
@@ -2579,7 +2581,11 @@ impl BimApp {
         let d = match &pipeline {
             Some(pipeline) => c.drawing.moving(ui.ctx(), &model, key, view, up, Some(pipeline), look),
             None if processor => c.drawing.moving(ui.ctx(), &model, key, view, up, None, look),
-            None => c.drawing.drawing(&model, key, view, up),
+            None => Some(c.drawing.drawing(&model, key, view, up)),
+        };
+        let Some(d) = d else {
+            ui.painter_at(rect).text(rect.center(), Align2::CENTER_CENTER, t("Drawing…"), FontId::proportional(14.), pal().muted);
+            return;
         };
         // What a drawing left out of scans' indexes, read on the worker and shown when it comes.
         let d = c.drawing.complete(ui.ctx(), &model, key, view, up, pipeline.as_ref(), look).unwrap_or(d);
@@ -2978,11 +2984,8 @@ impl BimApp {
         let chain_members = c.chain_members();
 
         // While a note is written here, the pointer is its editor's.
-        let nodes = if self.tool == Tool::Modify && !self.ac.marquee && !sketching && !self.outline_pending {
-            guides::selected_nodes(&model, &d, &self.selection)
-        } else {
-            Vec::new()
-        };
+        let show_nodes = self.tool == Tool::Modify && !self.ac.marquee && !sketching && !self.outline_pending;
+        let nodes = self.canvas.selected_nodes.get(&model, &d.drawing, if show_nodes { &self.selection } else { &[] });
         let writing = self.writing_in(key);
         let crop = self.crop_grips(ui, &response, rect, &view, key);
         let callout = self.callout_grips(ui, &response, rect, &view, key);

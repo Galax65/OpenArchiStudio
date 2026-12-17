@@ -107,6 +107,16 @@ pub fn plan(s: &App) -> El {
         let live = g.held.map(|h| usize::from(!h.start));
         layer("plan-grips", paint::handles(g.ends, live, &s.camera.view(size.0, size.1), &pal).shape)
     });
+    let object_grips = s.object_grips_shown().map(|grips| {
+        let view = s.camera.view(size.0, size.1);
+        let painted = if let Some((_, at, opposite)) = grips.preview() {
+            paint::handles([at, opposite], Some(0), &view, &pal)
+        } else {
+            let points: Vec<_> = grips.handles().iter().map(|h| h.at).collect();
+            paint::grips_at(&points, None, &view, &pal)
+        };
+        layer("plan-object-grips", painted.shape)
+    });
     let grip_tag = s.grip_reading().and_then(|(at, words)| {
         let (x, y) = s.camera.view(size.0, size.1).px(at);
         (x.is_finite() && y.is_finite()).then(|| {
@@ -193,7 +203,12 @@ pub fn plan(s: &App) -> El {
                 }
                 (_, Phase::Down) => s.grab(),
                 (_, Phase::Move) if s.gripping() => s.grip_move(d.x, d.y, tx.mods().cmd),
-                (_, Phase::Up) if s.gripping() => s.grip_up(d.cancelled()),
+                (_, Phase::Up) if s.gripping() => {
+                    if s.object_press && !d.cancelled() {
+                        s.grip_move(d.x, d.y, false);
+                    }
+                    s.grip_up(d.cancelled());
+                }
                 (_, Phase::Move) => {
                     s.sweep(from, to);
                     settle_soon(s, tx);
@@ -216,6 +231,7 @@ pub fn plan(s: &App) -> El {
         .children(stands)
         .children(tag(s, &pal))
         .children(grips)
+        .children(object_grips)
         .children(framing_grips)
         .children(grip_tag)
         .children(tempdim::dimensions(s, &pal))

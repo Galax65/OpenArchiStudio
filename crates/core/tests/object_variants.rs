@@ -220,8 +220,57 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     assert!(other.execute("library_scan", &params).is_err());
 }
 
+/// Exercise mixed dimensions such as the shortest chair with the highest
+/// seat. A different project material for each slot catches unused finishes.
+fn check_sizes_and_materials(m: &Model, key: &str, variant: &str, has_symbol: bool) -> Result<usize, String> {
+    use openarchistudio_core::object::Kind;
+    let f = &m.objects[m.library_key(key)?.ok_or_else(|| format!("unknown object {key}"))?];
+    let mut cases = vec![std::collections::BTreeMap::new()];
+    let mut finishes = Vec::new();
+    for p in &f.parameters {
+        if p.kind == Kind::Material {
+            let material = ["Concrete", "Metal", "Timber"][finishes.len()];
+            assert!(m.materials.contains_key(material));
+            finishes.push((p.name.clone(), material));
+            continue;
+        }
+        let Some(input) = &p.input else { continue };
+        let (Some(min), Some(max)) = (input.min, input.max) else { continue };
+        let bounds = [json!(min), json!(max)];
+        let options = if input.choices.is_empty() { &bounds[..] } else { &input.choices };
+        let previous = std::mem::take(&mut cases);
+        for values in previous {
+            for option in options {
+                let mut values = values.clone();
+                values.insert(p.name.clone(), option.clone());
+                cases.push(values);
+            }
+        }
+    }
+    for local in &mut cases {
+        for (name, material) in &finishes {
+            local.insert(name.clone(), json!(material));
+        }
+        let values = f.values(variant, local).map_err(|e| format!("{key} {variant} {local:?}: {e}"))?;
+        let pieces = f.pieces(&values).map_err(|e| format!("{key} {variant} {local:?}: {e}"))?;
+        assert!(!pieces.is_empty(), "{key} {variant} {local:?}");
+        for piece in &pieces {
+            assert!(piece.top > piece.bottom && !piece.tris.is_empty(), "{key} {variant} {local:?}");
+            assert!(piece.tris.iter().flatten().flatten().all(|n| n.is_finite()), "{key} {variant} {local:?}");
+        }
+        for (name, material) in &finishes {
+            assert!(pieces.iter().any(|p| p.material == *material), "{key} {variant} {name} {local:?}");
+        }
+        if has_symbol {
+            assert!(!f.marks(&values)?.is_empty(), "{key} {variant} {local:?}");
+        }
+    }
+    Ok(cases.len())
+}
+
 #[test]
 fn starter_objects_have_stable_fields_limits_and_rebuild_from_project_data() {
+    let mut cases = 0;
     let mut s = Session::new();
     for key in ["oas.studio-table", "oas.shelf", "oas.rebated-door", "oas.transom-window"] {
         let name = s.model.library_key(key).unwrap().unwrap();
@@ -229,6 +278,7 @@ fn starter_objects_have_stable_fields_limits_and_rebuild_from_project_data() {
         assert_eq!(f.library_id, key);
         f.check(&|n| s.model.materials.contains_key(n)).unwrap();
         for variant in f.types.keys() {
+            cases += check_sizes_and_materials(&s.model, key, variant, f.category.hosted()).unwrap();
             let vals = f.values(variant, &Default::default()).unwrap();
             assert!(!f.pieces(&vals).unwrap().is_empty());
             if f.category.hosted() {
@@ -236,6 +286,7 @@ fn starter_objects_have_stable_fields_limits_and_rebuild_from_project_data() {
             }
         }
     }
+    assert_eq!(cases, 248);
     let id =
         s.execute("object_place", &json!({"object":"oas.shelf","at":[0,0],"values":{"width":1450,"thickness":22}})).unwrap()["id"].clone();
     assert!(s.execute("object_edit", &json!({"id":id,"values":{"thickness":19}})).is_err());
@@ -1039,9 +1090,11 @@ fn residential_library_places_its_variants_and_reports_wall_capacity() {
     assert_eq!(imported["totals"], json!({"converted":11}), "{imported}");
     let wall = s.execute("wall", &json!({"points":[[0,0],[65000,0]]})).unwrap()["ids"][0].clone();
     let mut hosted = vec![];
+    let mut cases = 0;
     for (i, key) in imported["loaded"].as_array().unwrap().iter().enumerate() {
         let info = s.execute("object_info", &json!({"object":key})).unwrap();
         for (j, variant) in info["variants"].as_array().unwrap().iter().enumerate() {
+            cases += check_sizes_and_materials(&s.model, key.as_str().unwrap(), variant.as_str().unwrap(), true).unwrap();
             if matches!(info["category"].as_str(), Some("door" | "window")) {
                 let id=s.execute("object_place",&json!({"object":key,"variant":variant,"wall":wall,"offset":2000+hosted.len()*3000,"flip_facing":j==1,"flip_hand":j==1})).unwrap()["id"].clone();
                 assert_eq!(s.model.object_plan_grips(id.as_u64().unwrap()).len(), 2, "{key} {variant}");
@@ -1055,6 +1108,7 @@ fn residential_library_places_its_variants_and_reports_wall_capacity() {
             }
         }
     }
+    assert_eq!(cases, 424);
     assert_eq!(hosted.len(), 8);
     let second = s.model.opening_type(s.model.elements.get(hosted[1].as_u64().unwrap()).unwrap()).unwrap();
     let room = s.execute("object_info", &json!({"id":hosted[0]})).unwrap()["clearance"].clone();

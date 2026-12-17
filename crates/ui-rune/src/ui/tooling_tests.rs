@@ -243,6 +243,54 @@ fn dragging_an_end_grip_of_the_selected_wall_moves_that_end_through_the_window()
 }
 
 #[test]
+fn a_table_resizes_on_release_and_escape_consumes_the_rest_of_the_drag() {
+    let mut rt = window();
+    let (w, h) = rt.state.size;
+    let centre = rt.state.camera.view(w, h).mm((250., 520.));
+    rt.update(move |s, _| {
+        let placed = s
+            .session
+            .execute(
+                "object_place",
+                &serde_json::json!({
+                    "object":"oas.studio-table", "variant":"1400 × 700", "at":[centre.0, centre.1], "level":s.level
+                }),
+            )
+            .expect("place the table");
+        s.redraw();
+        s.select(vec![placed["id"].as_u64().unwrap()]);
+    });
+    settle(&mut rt);
+    let id = rt.state.selection[0];
+    assert!(rt.find("plan-object-grips").is_some());
+    let width = |rt: &Runtime<App>| openarchistudio_core::element_json(&rt.state.session.model, id)["values"]["Width"].as_f64().unwrap();
+    let handle = rt.state.object_grips_shown().unwrap().handles().iter().find(|g| g.outward.0 > 0.99).unwrap();
+    let view = rt.state.camera.view(rt.state.size.0, rt.state.size.1);
+    let (x, y) = view.px(handle.at);
+    let at = spot(&rt, x, y);
+    let to = (at.0 + (view.scale * 350.) as f32, at.1);
+    for cancel in [true, false] {
+        rt.pointer_down(at.0, at.1);
+        rt.pointer_move(to.0, to.1);
+        frames(&mut rt);
+        assert!(rt.state.gripping() && rt.find("plan-grip-tag").is_some());
+        assert_eq!(width(&rt), 1400.);
+        if cancel {
+            key(&mut rt, Key::Escape);
+            assert!(rt.find("plan-grip-tag").is_none());
+        }
+        rt.pointer_up(to.0, to.1);
+        frames(&mut rt);
+        assert!(!rt.state.gripping() && rt.state.rubber.is_none());
+        assert_eq!(rt.state.selection, [id]);
+        assert_eq!(width(&rt), if cancel { 1400. } else { 2100. });
+    }
+    rt.update(|s, _| assert!(s.undo()));
+    frames(&mut rt);
+    assert_eq!(width(&rt), 1400.);
+}
+
+#[test]
 fn the_selected_wall_shows_its_temporary_dimension_and_a_tool_in_hand_takes_it_away() {
     let mut rt = Runtime::new(App::sample(), view, (1280.0, 800.0), Env::new(true, 1.0));
     for _ in 0..3 {

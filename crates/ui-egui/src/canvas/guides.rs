@@ -132,10 +132,33 @@ impl Guides {
     }
 }
 
-pub(super) fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
-    if selection.is_empty() || selection.len() > 128 {
-        return Vec::new();
+/// The points are in model coordinates. A new drawing can change visibility
+/// even if the project and selection are the same.
+#[derive(Default)]
+pub(super) struct SelectedNodes {
+    model: Weak<Model>,
+    drawing: Weak<Drawing>,
+    ids: Vec<Id>,
+    points: Arc<[(Id, P2)]>,
+}
+
+impl SelectedNodes {
+    pub(super) fn get(&mut self, model: &Arc<Model>, drawing: &Arc<Drawing>, selection: &[Id]) -> Arc<[(Id, P2)]> {
+        if selection.is_empty() || selection.len() > 128 {
+            return Arc::default();
+        }
+        if self.model.as_ptr() != Arc::as_ptr(model) || self.drawing.as_ptr() != Arc::as_ptr(drawing) || self.ids != selection {
+            self.model = Arc::downgrade(model);
+            self.drawing = Arc::downgrade(drawing);
+            self.ids.clear();
+            self.ids.extend_from_slice(selection);
+            self.points = selected_nodes(model, drawing, selection).into();
+        }
+        Arc::clone(&self.points)
     }
+}
+
+fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
     let mut out = Vec::new();
     for &id in selection {
         use openarchistudio_core::model::Face;

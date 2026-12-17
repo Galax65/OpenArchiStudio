@@ -1,8 +1,7 @@
 //! A big project opened, linked or imported on a thread of its own: the window keeps drawing, a box shows how far the read has
 //! got (the core's [`Progress`], stage by stage, the elements counted), and Cancel stops it where the read next checks its memory,
 //! the project that was open staying as it was. A file linked or imported is handed, read, to its command
-//! ([`Session::ready`]), which runs in the frame as any other. What a small file takes is less than a frame's worth of waiting,
-//! so it is still read in the frame (and the tests, which read small files, see it at once).
+//! ([`Session::ready`]), which runs in the frame as any other. Small files open synchronously.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,6 +22,9 @@ use crate::{BimApp, Status};
 
 /// Files at least this big open on a thread of their own, with the box.
 pub(crate) const IN_BACKGROUND: u64 = 16 << 20;
+/// Repetitions compress well. Even 10,000 placed tables fit in a 443 KB archive.
+/// Use the file metadata so opening a network path never needs a second read to pick the worker.
+const ARCH_IN_BACKGROUND: u64 = 256 << 10;
 /// IFC files at least this big too: an IFC file takes longer to read for its size than a project (a 5 MB one of a tower's rooms
 /// held the window still for 22 seconds).
 pub(crate) const IFC_IN_BACKGROUND: u64 = 1 << 20;
@@ -43,8 +45,12 @@ pub(crate) enum Then {
 
 /// Whether the file at `path` is read on a thread of its own, with the box.
 pub(crate) fn big(path: &Path) -> bool {
-    let ifc = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ifc"));
-    std::fs::metadata(path).is_ok_and(|m| m.len() >= if ifc { IFC_IN_BACKGROUND } else { IN_BACKGROUND })
+    let limit = match path.extension() {
+        Some(e) if e.eq_ignore_ascii_case(openarchistudio_core::files::PROJECT) => ARCH_IN_BACKGROUND,
+        Some(e) if e.eq_ignore_ascii_case("ifc") => IFC_IN_BACKGROUND,
+        _ => IN_BACKGROUND,
+    };
+    std::fs::metadata(path).is_ok_and(|m| m.len() >= limit)
 }
 
 /// A project being read.

@@ -1,4 +1,5 @@
 //! Object work on a populated project. Run once per size in a fresh process.
+//! Pass an optional new .arch path to reuse the same placements in the desktop benchmark.
 //! Times exclude fixture generation, screen rendering and filesystem I/O.
 use openarchistudio_core::{
     engine::Session,
@@ -20,11 +21,17 @@ fn measure<T>(runs: usize, mut operation: impl FnMut(usize) -> Result<T, String>
 }
 
 fn main() -> Result<(), String> {
-    let count = std::env::args()
-        .nth(1)
+    let mut args = std::env::args_os().skip(1);
+    let count = args
+        .next()
+        .and_then(|v| v.into_string().ok())
         .and_then(|s| s.parse::<usize>().ok())
         .filter(|n| matches!(n, 1 | 100 | 10000))
-        .ok_or("usage: object_performance 1|100|10000")?;
+        .ok_or("usage: object_performance 1|100|10000 [project.arch]")?;
+    let output = args.next().map(std::path::PathBuf::from);
+    if args.next().is_some() || output.as_ref().is_some_and(|p| p.extension().is_none_or(|e| !e.eq_ignore_ascii_case("arch"))) {
+        return Err("expected one new .arch project path".into());
+    }
     let start = Instant::now();
     let mut s = Session::new();
     let first_session = start.elapsed().as_secs_f64() * 1000.;
@@ -41,6 +48,10 @@ fn main() -> Result<(), String> {
         ids.push(m.insert(seed.clone()));
     }
     let bytes = project_file::pack(&m.to_archive_json()?, 6)?;
+    if let Some(path) = output {
+        use std::io::Write;
+        std::fs::File::create_new(&path).and_then(|mut file| file.write_all(&bytes)).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     let open = |_| {
         let text = project_file::unpack(bytes.clone(), 512 << 20)?;
         let (m, skipped) = Model::read(&text)?;

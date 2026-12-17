@@ -11,6 +11,7 @@
 //! wait 600                     until nothing is being made (the open, a plan, the 3D scene) for a few frames, at most 600 s
 //! zoom in 10                   ten notches of the wheel over the middle of the view, a frame apart (`out` the other way)
 //! pan 400 0 20                 a middle-button drag 400 px right over 20 frames
+//! drag 700 0 950 0 60          a primary drag between two plan points in mm over 60 frames
 //! view 3d                      the default 3D view (`view plan` the first plan)
 //! orbit 60                     Shift and the middle button dragged 6 px a frame for 60 frames
 //! view level Level 2           the plan of the level of that name (`view section`, `view elevation`: the first in id order)
@@ -34,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use egui::{Context, Event, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Vec2, vec2};
+use openarchistudio_core::geom::P2;
 use serde_json::{Value, json};
 
 use crate::BimApp;
@@ -53,6 +55,11 @@ pub enum Step {
     Pan {
         dx: f32,
         dy: f32,
+        frames: u32,
+    },
+    Drag {
+        from: P2,
+        to: P2,
         frames: u32,
     },
     View3d,
@@ -128,6 +135,10 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 };
                 Step::Zoom { notches: count(n.parse().map_err(|_| bad("a count expected"))?)?, inward }
             }
+            "drag" => {
+                let v = numbers(5)?;
+                Step::Drag { from: P2(v[0], v[1]), to: P2(v[2], v[3]), frames: count(v[4])? }
+            }
             "pan" => {
                 let v = numbers(3)?;
                 Step::Pan { dx: v[0] as f32, dy: v[1] as f32, frames: count(v[2])? }
@@ -168,7 +179,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "keys" if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphabetic()) => Step::Letters(rest.to_ascii_uppercase()),
             _ => {
                 return Err(bad(
-                    "not a step: open, wait, zoom, pan, view, orbit, hover, key, keys, click, rclick, select, idle, screenshot, command or quit",
+                    "not a step: open, wait, zoom, pan, drag, view, orbit, hover, key, keys, click, rclick, select, idle, screenshot, command or quit",
                 ));
             }
         });
@@ -326,8 +337,14 @@ impl Bench {
                     self.finish(None);
                 }
             }
-            Step::Pan { dx, dy, frames } => self.drag(pointer, vec2(dx, dy) / frames as f32, frames, Modifiers::NONE),
-            Step::Orbit(frames) => self.drag(pointer, vec2(6.0, 0.0), frames, Modifiers::SHIFT),
+            Step::Drag { from, to, frames } => {
+                let (a, b) = (app.screen(from), app.screen(to));
+                self.drag(a, (b - a) / frames as f32, frames, PointerButton::Primary, Modifiers::NONE);
+            }
+            Step::Pan { dx, dy, frames } => {
+                self.drag(pointer, vec2(dx, dy) / frames as f32, frames, PointerButton::Middle, Modifiers::NONE)
+            }
+            Step::Orbit(frames) => self.drag(pointer, vec2(6.0, 0.0), frames, PointerButton::Middle, Modifiers::SHIFT),
             Step::View3d => {
                 app.open_3d(None);
                 self.finish(None);
@@ -450,19 +467,32 @@ impl Bench {
         }
     }
 
-    /// A drag with the middle button of `frames` frames, `by` points a frame, from `from`, with `modifiers` held.
-    fn drag(&mut self, from: Pos2, by: Vec2, frames: u32, modifiers: Modifiers) {
-        let p = self.progress;
+    /// A primary drag first hovers for a frame so the plan can pick the handle.
+    fn drag(&mut self, from: Pos2, by: Vec2, frames: u32, button: PointerButton, modifiers: Modifiers) {
+        let primary = button == PointerButton::Primary;
+        if primary && self.progress == 0 {
+            self.events.push(Event::PointerMoved(from));
+            self.progress += 1;
+            return;
+        }
+        let p = self.progress - u32::from(primary);
         let at = |i: u32| from + by * i as f32;
         if p == 0 {
             self.events.push(Event::ModifiersChanged(modifiers));
             self.events.push(Event::PointerMoved(from));
-            self.events.push(Event::PointerButton { pos: from, button: PointerButton::Middle, pressed: true, modifiers });
+            self.events.push(Event::PointerButton { pos: from, button, pressed: true, modifiers });
         } else if p <= frames {
             self.events.push(Event::PointerMoved(at(p)));
-        } else {
-            self.events.push(Event::PointerButton { pos: at(frames), button: PointerButton::Middle, pressed: false, modifiers });
+        } else if p == frames + 1 {
+            self.events.push(Event::PointerButton { pos: at(frames), button, pressed: false, modifiers });
             self.events.push(Event::ModifiersChanged(Modifiers::NONE));
+            if !primary {
+                self.finish(None);
+                return;
+            }
+            self.pointer = Some(at(frames));
+        } else {
+            // Include the frame that applied the primary release.
             self.finish(None);
             return;
         }
@@ -588,7 +618,9 @@ mod tests {
             parse("command move {\"ids\": [100001], \"by\": [0, 10]}\ncommand undo").unwrap(),
             vec![Step::Command("move".into(), json!({"ids": [100001], "by": [0, 10]})), Step::Command("undo".into(), json!({}))]
         );
+        assert_eq!(parse("drag 700 -20 950 0 60").unwrap(), vec![Step::Drag { from: P2(700., -20.), to: P2(950., 0.), frames: 60 }]);
         for bad in [
+            "drag 0 0 1 1 0",
             "jump 3",
             "zoom sideways 2",
             "orbit 0",

@@ -873,7 +873,8 @@ impl BimApp {
                     let hint = if focused {
                         String::new()
                     } else {
-                        t(if self.browser_tab == Tab::Sheets { msg!("Search Layout Book…") } else { "Search Project Map…" }).to_string()
+                        t(if self.browser_tab == Tab::Sheets { msg!("Search Layout Book…") } else { msg!("Search Project Map…") })
+                            .to_string()
                     };
                     let edit = TextEdit::singleline(&mut self.browser_find)
                         .id(id)

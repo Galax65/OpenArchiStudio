@@ -162,7 +162,7 @@ msgid "3D Perspective"
 msgstr ""
 
 #: crates/core/src/shortcuts.rs:19
-#: crates/ui-egui/src/browser.rs:1928
+#: crates/ui-egui/src/browser.rs:1929
 #: crates/ui-egui/src/lib.rs:6315
 #: crates/ui-egui/src/properties.rs:3320
 #: crates/ui-rune/src/views.rs:364
@@ -365,7 +365,7 @@ msgstr "Grupa detali obejmująca linie detali, obszary, uwagi i wymiary wybrane 
 msgid "A dictionary is a file of parameter definitions that projects can share. Load one, then choose the active one to work with below."
 msgstr "Słownik to plik z definicjami parametrów, które mogą być współdzielone przez projekty. Wczytaj go, a następnie wybierz poniżej aktywny słownik."
 
-#: crates/ui-egui/src/canvas.rs:6426
+#: crates/ui-egui/src/canvas.rs:6429
 msgid "A dimension has two references at least."
 msgstr "Wymiar ma co najmniej dwa odniesienia."
 
@@ -546,11 +546,11 @@ msgstr "Sam klawisz modyfikujący nie tworzy skrótu"
 msgid "A name"
 msgstr "Nazwa"
 
-#: crates/ui-egui/src/browser.rs:1719
+#: crates/ui-egui/src/browser.rs:1720
 msgid "A name can't be empty."
 msgstr "Nazwa nie może być pusta."
 
-#: crates/ui-egui/src/browser.rs:1714
+#: crates/ui-egui/src/browser.rs:1715
 msgid "A name is at most {} characters."
 msgstr "Nazwa może mieć maksymalnie {} znaków."
 
@@ -714,7 +714,7 @@ msgstr ""
 msgid "A section's width is above zero."
 msgstr ""
 
-#: crates/ui-egui/src/browser.rs:1419
+#: crates/ui-egui/src/browser.rs:1420
 msgid "A sheet's number changes in Properties."
 msgstr "Numer arkusza można zmienić we właściwościach."
 
@@ -722,7 +722,7 @@ msgstr "Numer arkusza można zmienić we właściwościach."
 msgid "A signed feed and the archive's SHA-256 are checked even when these are on."
 msgstr "Podpisany kanał i suma kontrolna SHA-256 archiwum są sprawdzane nawet wtedy, gdy te opcje są włączone."
 
-#: crates/ui-egui/src/start.rs:392
+#: crates/ui-egui/src/start.rs:397
 msgid "A small house to look around in."
 msgstr "Mały domek do obejrzenia."
 
@@ -1598,6 +1598,10 @@ msgstr "Wszystkie elementy w widoku"
 msgid "All folders"
 msgstr ""
 
+#: crates/core/src/project_layers.rs:47
+msgid "All layers"
+msgstr ""
+
 #: crates/ui-rune/src/object/dialogs/purge.rs:71
 msgid "All parts of this object are in use."
 msgstr ""
@@ -1793,7 +1797,7 @@ msgid "An empty binding"
 msgstr "Puste wiązanie"
 
 #: crates/ui-egui/src/project_templates.rs:335
-#: crates/ui-egui/src/start.rs:379
+#: crates/ui-egui/src/start.rs:384
 msgid "An empty project to model in."
 msgstr "Pusty projekt do modelowania."
 
@@ -2597,7 +2601,7 @@ msgstr "Powrót do projektu ({}D)"
 msgid "Back to the type"
 msgstr "Powrót do typu"
 
-#: crates/ui-egui/src/start.rs:397
+#: crates/ui-egui/src/start.rs:402
 msgid "Back to {}"
 msgstr "Powrót do {}"
 
@@ -3091,7 +3095,7 @@ msgid "Browser Organization Scheme"
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs:844
-#: crates/ui-egui/src/browser.rs:2397
+#: crates/ui-egui/src/browser.rs:2398
 msgid "Browser Organization…"
 msgstr ""
 
@@ -3190,7 +3194,7 @@ msgstr "Bryła budynku"
 msgid "Building codes"
 msgstr "Przepisy budowlane"
 
-#: crates/ui-egui/src/start.rs:370
+#: crates/ui-egui/src/start.rs:375
 msgid "Building information modelling, open and free."
 msgstr "Modelowanie informacji o budynku, otwarte i darmowe."
 
@@ -3479,7 +3483,7 @@ msgstr "Kamera: kliknij miejsce, w którym stoi jej oko, a następnie to, na co 
 #: crates/ui-egui/src/objects.rs:820
 #: crates/ui-egui/src/objectstyles.rs:118
 #: crates/ui-egui/src/objectstyles.rs:122
-#: crates/ui-egui/src/opening.rs:254
+#: crates/ui-egui/src/opening.rs:260
 #: crates/ui-egui/src/parameters.rs:900
 #: crates/ui-egui/src/plugin_form.rs:278
 #: crates/ui-egui/src/plugins.rs:387
@@ -3615,7 +3619,7 @@ msgstr "Anulowano."
 
 #: crates/ui-egui/src/clouds.rs:461
 #: crates/ui-egui/src/export/worker.rs:221
-#: crates/ui-egui/src/opening.rs:240
+#: crates/ui-egui/src/opening.rs:246
 msgid "Cancelling…"
 msgstr "Anulowanie…"
 
@@ -3761,7 +3765,7 @@ msgstr "Wysokość sufitu"
 msgid "Ceiling Luminaire"
 msgstr "Oprawa sufitowa"
 
-#: crates/ui-egui/src/canvas.rs:3391
+#: crates/ui-egui/src/canvas.rs:3394
 #: crates/ui-egui/src/properties.rs:3319
 #: crates/ui-rune/src/views.rs:358
 msgid "Ceiling Plan"
@@ -3859,7 +3863,7 @@ msgstr "Szerokość środkowej belki policzkowej"
 msgid "Centre Stringer Width (Optional)"
 msgstr "Szerokość środkowej belki policzkowej (opcjonalnie)"
 
-#: crates/ui-egui/src/canvas.rs:7900
+#: crates/ui-egui/src/canvas.rs:7903
 msgid "Centreline"
 msgstr "Linia środkowa"
 
@@ -4040,7 +4044,7 @@ msgstr "Sprawdź kolizje lub otwórz widoki z pliku BCF"
 msgid "Check for update"
 msgstr "Sprawdź dostępność aktualizacji"
 
-#: crates/ui-egui/src/start.rs:573
+#: crates/ui-egui/src/start.rs:578
 msgid "Check for updates"
 msgstr "Sprawdź aktualizacje"
 
@@ -4113,7 +4117,7 @@ msgstr "Sprawdź: fyk"
 msgid "Checked by"
 msgstr "Sprawdzone przez"
 
-#: crates/ui-egui/src/start.rs:565
+#: crates/ui-egui/src/start.rs:570
 msgid "Checking for updates…"
 msgstr "Sprawdzanie aktualizacji…"
 
@@ -4167,7 +4171,7 @@ msgstr ""
 msgid "Choose a unique name and object ID"
 msgstr ""
 
-#: crates/ui-egui/src/opening.rs:67
+#: crates/ui-egui/src/opening.rs:73
 msgid "Choose an Archicad .pln file."
 msgstr ""
 
@@ -4548,7 +4552,7 @@ msgstr "Kliknij arkusz, aby umieścić blok notatek z numeracją."
 msgid "Click a stair or a ramp for a railing down each side, or the start of a path."
 msgstr "Kliknij schody lub rampę, aby dodać poręcz po obu stronach albo początek ścieżki."
 
-#: crates/ui-egui/src/canvas.rs:4167
+#: crates/ui-egui/src/canvas.rs:4170
 #: crates/ui-egui/src/lib.rs:8154
 msgid "Click a straight wall, a line or a slab's edge for the elevation to look at."
 msgstr "Kliknij prostą ścianę, linię lub krawędź płyty, na którą ma patrzeć elewacja."
@@ -4617,7 +4621,7 @@ msgstr "Kliknij z dala od środka obrotu."
 msgid "Click away from the origin."
 msgstr "Kliknij z dala od początku układu."
 
-#: crates/ui-egui/src/canvas.rs:4891
+#: crates/ui-egui/src/canvas.rs:4894
 msgid "Click both ends of each riser. A stair needs two risers at least."
 msgstr "Kliknij oba końce każdego stopnia. Schody muszą mieć co najmniej dwa stopnie."
 
@@ -5254,7 +5258,7 @@ msgstr "Kliknij miejsce nowego poziomu: na wysokości elementu pod kursorem albo
 msgid "Click where the north arrow goes. Esc cancels."
 msgstr "Kliknij miejsce strzałki północy. Esc anuluje."
 
-#: crates/ui-egui/src/canvas.rs:5330
+#: crates/ui-egui/src/canvas.rs:5333
 msgid "Click where the note goes: its top left corner."
 msgstr "Kliknij miejsce notatki: jej lewy górny narożnik."
 
@@ -5543,7 +5547,7 @@ msgid "Collaborate"
 msgstr "Współpracuj"
 
 #: crates/ui-egui/src/browser.rs:840
-#: crates/ui-egui/src/browser.rs:2406
+#: crates/ui-egui/src/browser.rs:2407
 #: crates/ui-rune/src/messages.rs:86
 msgid "Collapse All"
 msgstr "Zwiń wszystko"
@@ -6241,7 +6245,7 @@ msgstr "Lico rdzenia: wewnętrzne"
 msgid "Corner"
 msgstr "Narożnik"
 
-#: crates/ui-egui/src/browser.rs:2308
+#: crates/ui-egui/src/browser.rs:2309
 #: crates/ui-egui/src/curtain.rs:448
 #: crates/ui-egui/src/curtain.rs:636
 #: crates/ui-rune/src/discipline/curtain.rs:470
@@ -6321,7 +6325,7 @@ msgstr "Nie można nasłuchiwać na porcie {}: {}"
 msgid "Couldn't open {}: a Revit family or template is not read, only a project (.rvt)"
 msgstr "Nie można otworzyć {}: obsługiwane są tylko projekty programu Revit (.rvt), nie rodziny ani szablony"
 
-#: crates/ui-egui/src/opening.rs:138
+#: crates/ui-egui/src/opening.rs:144
 #: crates/ui-egui/src/revit.rs:152
 #: crates/ui-egui/src/revit.rs:173
 #: crates/ui-rune/src/app/revit.rs:69
@@ -6333,8 +6337,8 @@ msgstr "Nie można otworzyć {}: {}"
 msgid "Couldn't print: {}"
 msgstr "Nie udało się wydrukować: {}"
 
-#: crates/ui-egui/src/opening.rs:199
-#: crates/ui-egui/src/opening.rs:206
+#: crates/ui-egui/src/opening.rs:205
+#: crates/ui-egui/src/opening.rs:212
 msgid "Couldn't read {}: {}"
 msgstr "Nie udało się odczytać {}: {}"
 
@@ -6517,11 +6521,11 @@ msgstr "Utwórz parametr…"
 msgid "Create Print Set"
 msgstr "Utwórz zestaw wydruku"
 
-#: crates/ui-egui/src/browser.rs:2383
+#: crates/ui-egui/src/browser.rs:2384
 msgid "Create Print Set of {}…"
 msgstr "Utwórz zestaw wydruku {}…"
 
-#: crates/ui-egui/src/browser.rs:2385
+#: crates/ui-egui/src/browser.rs:2386
 #: crates/ui-rune/src/messages.rs:95
 msgid "Create Print Set…"
 msgstr "Utwórz zestaw wydruku…"
@@ -6577,11 +6581,11 @@ msgstr "Utwórz podobny: zaznacz jeden element obsługiwany przez narzędzie"
 msgid "Create Stair"
 msgstr "Utwórz schody"
 
-#: crates/ui-egui/src/archicad.rs:625
+#: crates/ui-egui/src/archicad.rs:631
 msgid "Create a section or elevation first."
 msgstr ""
 
-#: crates/ui-egui/src/archicad.rs:626
+#: crates/ui-egui/src/archicad.rs:632
 msgid "Create a sheet first."
 msgstr ""
 
@@ -7160,7 +7164,7 @@ msgstr "Stopnie, 6:12 lub 50%. Naciśnij Enter, a następnie Zastosuj. Puste pol
 #: crates/ui-egui/src/browser.rs:220
 #: crates/ui-egui/src/browser.rs:783
 #: crates/ui-egui/src/browser.rs:785
-#: crates/ui-egui/src/browser.rs:1411
+#: crates/ui-egui/src/browser.rs:1412
 #: crates/ui-egui/src/browser_org.rs:207
 #: crates/ui-egui/src/clouds.rs:188
 #: crates/ui-egui/src/codes.rs:1039
@@ -7237,7 +7241,7 @@ msgstr "Usuń segment wymiaru"
 msgid "Delete Dimension(s)"
 msgstr "Usuń wymiar(y)"
 
-#: crates/ui-egui/src/browser.rs:1246
+#: crates/ui-egui/src/browser.rs:1247
 #: crates/ui-egui/src/publisher.rs:713
 msgid "Delete Folder"
 msgstr "Usuń folder"
@@ -7246,11 +7250,11 @@ msgstr "Usuń folder"
 msgid "Delete Index"
 msgstr "Usuń indeks"
 
-#: crates/ui-egui/src/browser.rs:2253
+#: crates/ui-egui/src/browser.rs:2254
 msgid "Delete Index…"
 msgstr "Usuń indeks…"
 
-#: crates/ui-egui/src/browser.rs:2280
+#: crates/ui-egui/src/browser.rs:2281
 msgid "Delete Object"
 msgstr ""
 
@@ -7372,7 +7376,7 @@ msgstr "Usuń napięcie {}"
 msgid "Delete {}"
 msgstr "Usuń {}"
 
-#: crates/ui-egui/src/browser.rs:1515
+#: crates/ui-egui/src/browser.rs:1516
 msgid "Deleted {} items"
 msgstr "Usunięto {} elementów"
 
@@ -7494,8 +7498,8 @@ msgid "Description of {}"
 msgstr "Opis {}"
 
 #: crates/ui-egui/src/archicad.rs:64
-#: crates/ui-egui/src/archicad.rs:488
-#: crates/ui-egui/src/archicad.rs:489
+#: crates/ui-egui/src/archicad.rs:494
+#: crates/ui-egui/src/archicad.rs:495
 msgid "Design"
 msgstr ""
 
@@ -7742,12 +7746,12 @@ msgstr "Typy wymiarów"
 msgid "Dimension Value"
 msgstr "Wartość wymiaru"
 
-#: crates/ui-egui/src/canvas.rs:6192
+#: crates/ui-egui/src/canvas.rs:6195
 msgid "Dimension text"
 msgstr "Tekst wymiaru"
 
-#: crates/ui-egui/src/canvas.rs:6201
-#: crates/ui-egui/src/canvas.rs:6263
+#: crates/ui-egui/src/canvas.rs:6204
+#: crates/ui-egui/src/canvas.rs:6266
 msgid "Dimension {}"
 msgstr "Wymiar {}"
 
@@ -7932,7 +7936,7 @@ msgstr "Zadokuj w widokach"
 msgid "Dock {}"
 msgstr "Zadokuj {}"
 
-#: crates/ui-egui/src/archicad.rs:511
+#: crates/ui-egui/src/archicad.rs:517
 #: crates/ui-egui/src/export/mod.rs:152
 #: crates/ui-egui/src/publisher.rs:954
 msgid "Document"
@@ -8079,12 +8083,12 @@ msgstr "Przewód odprowadzający"
 msgid "Down Conductor (DC): click its start and its end; the same point twice and two heights stand it up a wall"
 msgstr "Przewód odprowadzający (DC): kliknij jego początek i koniec; dwukrotne kliknięcie tego samego punktu na dwóch wysokościach umieszcza go pionowo na ścianie"
 
-#: crates/ui-egui/src/start.rs:545
+#: crates/ui-egui/src/start.rs:550
 #: crates/ui-rune/src/ui/updater.rs:38
 msgid "Download"
 msgstr "Pobierz"
 
-#: crates/ui-egui/src/start.rs:552
+#: crates/ui-egui/src/start.rs:557
 #: crates/ui-egui/src/updates.rs:114
 #: crates/ui-rune/src/ui/updater.rs:56
 msgid "Downloading OpenArchiStudio {}…"
@@ -8122,7 +8126,7 @@ msgstr "Przeciągnij powierzchnię, aby przesunąć jej element, albo pusty obsz
 msgid "Drag a guide into the plan"
 msgstr ""
 
-#: crates/ui-egui/src/archicad.rs:452
+#: crates/ui-egui/src/archicad.rs:457
 msgid "Drag a rectangle to select elements in the plan"
 msgstr ""
 
@@ -8301,7 +8305,7 @@ msgstr ""
 msgid "Drawing the preview…"
 msgstr "Rysowanie podglądu…"
 
-#: crates/ui-egui/src/opening.rs:211
+#: crates/ui-egui/src/opening.rs:217
 msgid "Drawings not placed: {}."
 msgstr ""
 
@@ -8310,7 +8314,8 @@ msgstr ""
 msgid "Drawings on layout"
 msgstr ""
 
-#: crates/ui-egui/src/start.rs:492
+#: crates/ui-egui/src/canvas.rs:2587
+#: crates/ui-egui/src/start.rs:497
 msgid "Drawing…"
 msgstr "Rysowanie…"
 
@@ -8338,8 +8343,8 @@ msgid "Dummy Script"
 msgstr "Skrypt testowy"
 
 #: crates/ui-egui/src/browser.rs:779
-#: crates/ui-egui/src/browser.rs:2034
-#: crates/ui-egui/src/browser.rs:2064
+#: crates/ui-egui/src/browser.rs:2035
+#: crates/ui-egui/src/browser.rs:2065
 #: crates/ui-egui/src/materials.rs:372
 #: crates/ui-egui/src/publisher.rs:618
 #: crates/ui-egui/src/railingtype.rs:271
@@ -8374,7 +8379,7 @@ msgstr "Duplikuj widok (DP): utwórz nowy rzut tego poziomu z własnymi adnotacj
 msgid "Duplicate View: open a plan first"
 msgstr "Duplikuj widok: najpierw otwórz rzut"
 
-#: crates/ui-egui/src/browser.rs:2036
+#: crates/ui-egui/src/browser.rs:2037
 #: crates/ui-rune/src/messages.rs:115
 msgid "Duplicate as Dependent"
 msgstr "Duplikuj jako zależny"
@@ -8383,7 +8388,7 @@ msgstr "Duplikuj jako zależny"
 msgid "Duplicate standard"
 msgstr "Duplikuj normę"
 
-#: crates/ui-egui/src/browser.rs:2035
+#: crates/ui-egui/src/browser.rs:2036
 #: crates/ui-rune/src/messages.rs:116
 msgid "Duplicate with Detailing"
 msgstr "Duplikuj ze szczegółami"
@@ -8551,8 +8556,8 @@ msgid "Edge {}"
 msgstr "Krawędź {}"
 
 #: crates/ui-egui/src/browser.rs:775
-#: crates/ui-egui/src/browser.rs:2145
-#: crates/ui-egui/src/browser.rs:2147
+#: crates/ui-egui/src/browser.rs:2146
+#: crates/ui-egui/src/browser.rs:2148
 #: crates/ui-egui/src/linestyles.rs:245
 #: crates/ui-egui/src/parameters.rs:1978
 #: crates/ui-egui/src/presets.rs:308
@@ -8778,8 +8783,8 @@ msgid "Edit Top: sketch the blend's top, at its Second End"
 msgstr "Edytuj górę: naszkicuj górę bryły przejściowej przy jej drugim końcu"
 
 #: crates/core/src/commands.rs:2258
-#: crates/ui-egui/src/browser.rs:2151
-#: crates/ui-egui/src/browser.rs:2317
+#: crates/ui-egui/src/browser.rs:2152
+#: crates/ui-egui/src/browser.rs:2318
 #: crates/ui-egui/src/editor/text_types.rs:157
 #: crates/ui-egui/src/properties.rs:2701
 #: crates/ui-rune/src/ui/properties/selector.rs:90
@@ -9034,7 +9039,7 @@ msgid "Elev"
 msgstr "Elewacja"
 
 #: crates/core/src/commands.rs:2074
-#: crates/ui-egui/src/canvas.rs:7024
+#: crates/ui-egui/src/canvas.rs:7027
 #: crates/ui-egui/src/clouds.rs:516
 #: crates/ui-egui/src/coordinates.rs:576
 #: crates/ui-egui/src/coordinates.rs:793
@@ -9286,7 +9291,7 @@ msgstr "Wpis"
 msgid "Envelope and Energy"
 msgstr "Obudowa i energia"
 
-#: crates/ui-egui/src/canvas.rs:6357
+#: crates/ui-egui/src/canvas.rs:6360
 msgid "Equal"
 msgstr "Równe"
 
@@ -9424,7 +9429,7 @@ msgid "Exit Full Screen {}"
 msgstr "Wyjdź z trybu pełnoekranowego {}"
 
 #: crates/ui-egui/src/browser.rs:836
-#: crates/ui-egui/src/browser.rs:2402
+#: crates/ui-egui/src/browser.rs:2403
 #: crates/ui-rune/src/messages.rs:135
 msgid "Expand All"
 msgstr "Rozwiń wszystko"
@@ -9586,7 +9591,7 @@ msgstr "Wydłuż w ścianę (do rdzenia)"
 msgid "Extents"
 msgstr "Zasięg"
 
-#: crates/ui-egui/src/canvas.rs:7898
+#: crates/ui-egui/src/canvas.rs:7901
 #: crates/ui-egui/src/sketch.rs:93
 msgid "Exterior Face"
 msgstr "Powierzchnia zewnętrzna"
@@ -9947,7 +9952,7 @@ msgstr "Znajdź ponownie"
 msgid "Find All"
 msgstr "Znajdź wszystko"
 
-#: crates/ui-egui/src/browser.rs:2250
+#: crates/ui-egui/src/browser.rs:2251
 msgid "Find Index…"
 msgstr "Znajdź indeks…"
 
@@ -10758,7 +10763,7 @@ msgid "Framing Rule"
 msgstr "Reguła ramowania"
 
 #: crates/core/src/commands.rs:3641
-#: crates/ui-egui/src/browser.rs:2169
+#: crates/ui-egui/src/browser.rs:2170
 #: crates/ui-egui/src/framing_ui.rs:554
 #: crates/ui-egui/src/structure.rs:164
 #: crates/ui-rune/src/discipline/framing_system.rs:227
@@ -10775,7 +10780,7 @@ msgstr "Typ systemu ramowania"
 msgid "Framing System: draw a new system's contour in sketch mode (Finish then opens its dialog), or change the selected one"
 msgstr "System ramowania: narysuj kontur nowego systemu w trybie szkicu (kliknij Zakończ, aby otworzyć jego okno dialogowe) lub zmień zaznaczony system"
 
-#: crates/ui-egui/src/browser.rs:2195
+#: crates/ui-egui/src/browser.rs:2196
 msgid "Framing Systems"
 msgstr "Systemy ramowania"
 
@@ -10817,7 +10822,7 @@ msgstr "Zapisano system ramowania. Nie ma konturu ani elementu nadrzędnego, w k
 msgid "Framing: mark a Structure layer Framed for the members to stand in"
 msgstr "Ramowanie: oznacz warstwę konstrukcyjną jako oszkieletowaną, aby umieścić w niej elementy"
 
-#: crates/ui-egui/src/browser.rs:2193
+#: crates/ui-egui/src/browser.rs:2194
 msgid "Free Framing Members"
 msgstr "Niezależne elementy ramy"
 
@@ -10897,6 +10902,10 @@ msgstr "Pełny ekran {}"
 msgid "Function"
 msgstr "Funkcja"
 
+#: crates/core/src/project_layers.rs:50
+msgid "Furnishing plans"
+msgstr ""
+
 #: crates/ui-egui/src/editor.rs:1389
 #: crates/ui-rune/src/messages.rs:158
 msgid "Furniture"
@@ -10963,13 +10972,13 @@ msgstr "Ogólne"
 msgid "Generic"
 msgstr "Ogólny"
 
-#: crates/ui-egui/src/browser.rs:2348
+#: crates/ui-egui/src/browser.rs:2349
 #: crates/ui-egui/src/editor.rs:1384
 #: crates/ui-egui/src/editor.rs:1409
 msgid "Generic Annotation"
 msgstr "Opis ogólny"
 
-#: crates/ui-egui/src/browser.rs:2308
+#: crates/ui-egui/src/browser.rs:2309
 msgid "Generic Panel"
 msgstr "Panel ogólny"
 
@@ -12221,13 +12230,13 @@ msgstr "Zaimportowano. Nowe: {}. Zaktualizowane: {}."
 msgid "Imported; the old profile is in {}."
 msgstr "Zaimportowano; stary profil znajduje się w {}."
 
-#: crates/ui-egui/src/opening.rs:228
-#: crates/ui-egui/src/opening.rs:231
+#: crates/ui-egui/src/opening.rs:234
+#: crates/ui-egui/src/opening.rs:237
 msgid "Importing"
 msgstr "Importowanie"
 
-#: crates/ui-egui/src/opening.rs:228
-#: crates/ui-egui/src/opening.rs:231
+#: crates/ui-egui/src/opening.rs:234
+#: crates/ui-egui/src/opening.rs:237
 msgid "Importing {}"
 msgstr "Importowanie {}"
 
@@ -12433,7 +12442,7 @@ msgstr ""
 msgid "Inside frame · mm"
 msgstr ""
 
-#: crates/ui-egui/src/canvas.rs:6929
+#: crates/ui-egui/src/canvas.rs:6932
 #: crates/ui-egui/src/stairgrips.rs:152
 msgid "Inside the rules"
 msgstr "W regułach"
@@ -12556,7 +12565,7 @@ msgstr "Intensywność"
 msgid "Interface scale"
 msgstr "Skala interfejsu"
 
-#: crates/ui-egui/src/canvas.rs:7899
+#: crates/ui-egui/src/canvas.rs:7902
 #: crates/ui-egui/src/sketch.rs:92
 msgid "Interior Face"
 msgstr "Lico wewnętrzne"
@@ -12597,7 +12606,7 @@ msgstr "Początek wewnętrzny"
 msgid "Intersection"
 msgstr "Przecięcie"
 
-#: crates/ui-egui/src/canvas.rs:1400
+#: crates/ui-egui/src/canvas.rs:1402
 #: crates/ui-rune/src/snapping.rs:44
 msgid "Intersection: {}, {}"
 msgstr "Przecięcie: {}, {}"
@@ -13262,7 +13271,7 @@ msgid "Layout"
 msgstr "Układ"
 
 #: crates/ui-egui/src/browser.rs:46
-#: crates/ui-egui/src/browser.rs:1888
+#: crates/ui-egui/src/browser.rs:1889
 #: crates/ui-egui/src/select_title_block.rs:250
 #: crates/ui-egui/src/select_title_block.rs:252
 #: crates/ui-egui/src/select_title_block.rs:367
@@ -13283,7 +13292,7 @@ msgstr ""
 
 #: crates/ui-egui/src/browser.rs:630
 #: crates/ui-egui/src/browser.rs:641
-#: crates/ui-egui/src/browser.rs:1240
+#: crates/ui-egui/src/browser.rs:1241
 #: crates/ui-egui/src/layouts.rs:122
 msgid "Layout book settings"
 msgstr ""
@@ -13415,7 +13424,7 @@ msgid "Leg Width"
 msgstr "Szerokość stopki"
 
 #: crates/core/src/commands.rs:1820
-#: crates/ui-egui/src/browser.rs:1974
+#: crates/ui-egui/src/browser.rs:1975
 #: crates/ui-egui/src/table_edit.rs:303
 msgid "Legend"
 msgstr "Legenda"
@@ -13425,7 +13434,7 @@ msgid "Legend: click a sheet to list a category's types with a sample beside eac
 msgstr "Legenda: kliknij arkusz, aby wyświetlić typy kategorii wraz z próbką każdego z nich"
 
 #: crates/ui-egui/src/browser.rs:48
-#: crates/ui-egui/src/browser.rs:1983
+#: crates/ui-egui/src/browser.rs:1984
 msgid "Legends"
 msgstr "Legendy"
 
@@ -13866,7 +13875,7 @@ msgstr "Połączony widok 3D: widok 3D obok tego rzutu, przycięty do jego pozio
 msgid "Linked File"
 msgstr "Połączony plik"
 
-#: crates/ui-egui/src/browser.rs:2214
+#: crates/ui-egui/src/browser.rs:2215
 #: crates/ui-rune/src/views.rs:538
 msgid "Linked Models"
 msgstr "Połączone modele"
@@ -13885,11 +13894,11 @@ msgstr ""
 msgid "Linked variant"
 msgstr ""
 
-#: crates/ui-egui/src/opening.rs:230
+#: crates/ui-egui/src/opening.rs:236
 msgid "Linking"
 msgstr "Łączenie"
 
-#: crates/ui-egui/src/opening.rs:230
+#: crates/ui-egui/src/opening.rs:236
 msgid "Linking {}"
 msgstr "Łączenie {}"
 
@@ -14180,7 +14189,7 @@ msgstr "Zablokuj głębokość stopnia"
 msgid "Lock Tread Depth: keep every tread the same depth. Turn it off to let each flight stretch or squeeze its treads, within the rules, so it ends exactly where you click."
 msgstr "Zablokuj głębokość stopnia: zachowaj jednakową głębokość wszystkich stopni. Wyłącz tę opcję, aby umożliwić zmianę ich głębokości w każdym biegu, w granicach reguł, tak by kończył się dokładnie w miejscu kliknięcia."
 
-#: crates/ui-egui/src/canvas.rs:6534
+#: crates/ui-egui/src/canvas.rs:6537
 msgid "Lock alignment"
 msgstr "Zablokuj wyrównanie"
 
@@ -14188,11 +14197,11 @@ msgstr "Zablokuj wyrównanie"
 msgid "Lock locks a line picked with no Offset, in a plan or an elevation"
 msgstr "Zablokuj blokadą linię wskazaną bez odsunięcia na rzucie lub elewacji"
 
-#: crates/ui-egui/src/canvas.rs:6156
+#: crates/ui-egui/src/canvas.rs:6159
 msgid "Lock segment {}"
 msgstr "Zablokuj segment {}"
 
-#: crates/ui-egui/src/canvas.rs:6169
+#: crates/ui-egui/src/canvas.rs:6172
 msgid "Lock segment {} at its length, so what it measures to moves together"
 msgstr "Zablokuj segment {} na jego długości, aby przesuwany element poruszał się razem z nim"
 
@@ -14204,7 +14213,7 @@ msgstr "Zablokuj: każda wskazana linia zostaje zablokowana względem elementu, 
 msgid "Lock: the dimensions this parameter labels keep its value when planes are dragged"
 msgstr "Zablokuj: wymiary opisujące ten parametr zachowują jego wartość podczas przeciągania płaszczyzn"
 
-#: crates/ui-egui/src/canvas.rs:6513
+#: crates/ui-egui/src/canvas.rs:6516
 msgid "Locked segment {}"
 msgstr "Zablokowany segment {}"
 
@@ -14336,7 +14345,7 @@ msgstr "Utwórz sprawdzane wystąpienie"
 msgid "Make Checked Type"
 msgstr "Utwórz sprawdzany typ"
 
-#: crates/ui-egui/src/canvas.rs:6608
+#: crates/ui-egui/src/canvas.rs:6611
 msgid "Make Dimension Permanent"
 msgstr "Utwórz stały wymiar"
 
@@ -14539,6 +14548,11 @@ msgstr "Tabela Markdown: pierwszy wiersz określa szerokość każdej kolumny w 
 #: crates/ui-egui/src/sectiontypes.rs:351
 msgid "Marker"
 msgstr "Znacznik"
+
+#: crates/ui-egui/src/archicad.rs:300
+#: crates/ui-egui/src/archicad.rs:455
+msgid "Marquee"
+msgstr ""
 
 #: crates/core/src/fills.rs:399
 #: crates/ui-egui/src/fillpatterns.rs:479
@@ -15137,7 +15151,7 @@ msgstr ""
 msgid "Model: lines drawn are model lines"
 msgstr "Model: rysowane linie są liniami modelu"
 
-#: crates/ui-egui/src/start.rs:377
+#: crates/ui-egui/src/start.rs:382
 msgid "Models"
 msgstr "Modele"
 
@@ -15851,7 +15865,7 @@ msgid "New Filter"
 msgstr "Nowy filtr"
 
 #: crates/ui-egui/src/browser.rs:658
-#: crates/ui-egui/src/browser.rs:1237
+#: crates/ui-egui/src/browser.rs:1238
 msgid "New Folder"
 msgstr ""
 
@@ -15866,7 +15880,7 @@ msgstr "Nowe zestawienie materiałów"
 #: crates/ui-egui/src/editor.rs:1120
 #: crates/ui-egui/src/editor.rs:1942
 #: crates/ui-egui/src/editor.rs:2007
-#: crates/ui-egui/src/start.rs:405
+#: crates/ui-egui/src/start.rs:410
 #: crates/ui-rune/src/finder.rs:87
 #: crates/ui-rune/src/ui/start.rs:66
 msgid "New Object"
@@ -15900,7 +15914,7 @@ msgid "New Print Set…"
 msgstr "Nowy zestaw wydruku…"
 
 #: crates/ui-egui/src/project_templates.rs:308
-#: crates/ui-egui/src/start.rs:379
+#: crates/ui-egui/src/start.rs:384
 msgid "New Project"
 msgstr "Nowy projekt"
 
@@ -15933,7 +15947,7 @@ msgstr ""
 msgid "New Style"
 msgstr "Nowy styl"
 
-#: crates/ui-egui/src/browser.rs:2303
+#: crates/ui-egui/src/browser.rs:2304
 #: crates/ui-egui/src/editor/types_dialog.rs:247
 #: crates/ui-rune/src/object/dialogs/types.rs:243
 msgid "New Type"
@@ -16027,7 +16041,7 @@ msgstr "Nowy pokazuje pierwsze {} z nich; przesuń jeden wyżej, aby go pokazać
 msgid "New master layout"
 msgstr ""
 
-#: crates/ui-egui/src/browser.rs:1581
+#: crates/ui-egui/src/browser.rs:1582
 #: crates/ui-egui/src/printsets.rs:141
 #: crates/ui-egui/src/publisher.rs:607
 #: crates/ui-egui/src/shortcuts.rs:3259
@@ -16051,7 +16065,7 @@ msgid "New pitch: {}°"
 msgstr "Nowe nachylenie: {}°"
 
 #: crates/ui-egui/src/browser.rs:612
-#: crates/ui-egui/src/browser.rs:1237
+#: crates/ui-egui/src/browser.rs:1238
 #: crates/ui-egui/src/browser_org.rs:77
 #: crates/ui-egui/src/layouts.rs:118
 msgid "New subset"
@@ -16248,7 +16262,7 @@ msgstr "Brak drukarek"
 msgid "No printers: {}"
 msgstr "Brak drukarek: {}"
 
-#: crates/ui-egui/src/start.rs:423
+#: crates/ui-egui/src/start.rs:428
 msgid "No recent projects yet"
 msgstr "Brak ostatnich projektów"
 
@@ -16436,7 +16450,7 @@ msgstr "Brak"
 msgid "None of the chosen codes has this section yet."
 msgstr "Żaden z wybranych przepisów nie zawiera jeszcze tej sekcji."
 
-#: crates/ui-egui/src/browser.rs:1020
+#: crates/ui-egui/src/browser.rs:1021
 #: crates/ui-rune/src/app/browser.rs:148
 msgid "None of these can be printed yet."
 msgstr "Żadnego z tych elementów nie można jeszcze wydrukować."
@@ -16554,7 +16568,7 @@ msgstr "Jeszcze nie sprawdzono"
 msgid "Not enclosed: the walls around it don't close."
 msgstr "Nie jest zamknięte: otaczające ściany nie tworzą zamkniętego obrysu."
 
-#: crates/ui-egui/src/start.rs:490
+#: crates/ui-egui/src/start.rs:495
 msgid "Not found"
 msgstr "Nie znaleziono"
 
@@ -16611,7 +16625,7 @@ msgid "Note"
 msgstr "Uwaga"
 
 #: crates/core/src/commands.rs:1829
-#: crates/ui-egui/src/browser.rs:1975
+#: crates/ui-egui/src/browser.rs:1976
 #: crates/ui-egui/src/table_edit.rs:304
 msgid "Note Block"
 msgstr "Blok uwag"
@@ -16658,7 +16672,7 @@ msgstr "Nic nie skopiowano do schowka."
 msgid "Nothing has that ID or GUID: {}"
 msgstr "Żaden element nie ma tego identyfikatora ani GUID: {}"
 
-#: crates/ui-egui/src/browser.rs:914
+#: crates/ui-egui/src/browser.rs:915
 msgid "Nothing here yet."
 msgstr "Na razie nic tu nie ma."
 
@@ -16693,7 +16707,7 @@ msgstr "Nie zaznaczono żadnego elementu."
 msgid "Nothing is unused."
 msgstr "Wszystkie elementy są używane."
 
-#: crates/ui-egui/src/browser.rs:914
+#: crates/ui-egui/src/browser.rs:915
 #: crates/ui-egui/src/editor/document.rs:2781
 #: crates/ui-egui/src/editor/types_dialog.rs:303
 #: crates/ui-rune/src/object/dialogs/category.rs:261
@@ -16915,7 +16929,7 @@ msgid "OSB"
 msgstr "Płyta OSB"
 
 #: crates/core/src/schedule.rs:222
-#: crates/ui-egui/src/archicad.rs:477
+#: crates/ui-egui/src/archicad.rs:483
 #: crates/ui-egui/src/editor/document.rs:945
 #: crates/ui-egui/src/editor/tabs.rs:214
 #: crates/ui-egui/src/info_box.rs:231
@@ -16959,7 +16973,7 @@ msgid "Object Editor"
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs:47
-#: crates/ui-egui/src/browser.rs:2349
+#: crates/ui-egui/src/browser.rs:2350
 #: crates/ui-egui/src/objects/import.rs:357
 #: crates/ui-egui/src/objects/import.rs:368
 #: crates/ui-egui/src/objects/import.rs:465
@@ -17065,7 +17079,7 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/nested.rs:388
 #: crates/ui-egui/src/parameters.rs:850
-#: crates/ui-egui/src/start.rs:403
+#: crates/ui-egui/src/start.rs:408
 #: crates/ui-rune/src/views.rs:145
 msgid "Objects"
 msgstr ""
@@ -17074,7 +17088,7 @@ msgstr ""
 msgid "Objects checked · {}   New parameters · {}"
 msgstr ""
 
-#: crates/ui-egui/src/opening.rs:211
+#: crates/ui-egui/src/opening.rs:217
 msgid "Objects shown by size only: {}."
 msgstr ""
 
@@ -17346,7 +17360,7 @@ msgstr "Nieprzezroczysty"
 #: crates/ui-egui/src/lib.rs:5505
 #: crates/ui-egui/src/lib.rs:5756
 #: crates/ui-egui/src/pyaddins.rs:617
-#: crates/ui-egui/src/start.rs:439
+#: crates/ui-egui/src/start.rs:444
 #: crates/ui-rune/src/ui/start.rs:102
 #: crates/ui-rune/src/ui/start.rs:103
 #: crates/ui-rune/src/ui/topbar.rs:39
@@ -17382,11 +17396,11 @@ msgstr "Otwórz folder"
 msgid "Open Object"
 msgstr ""
 
-#: crates/ui-egui/src/start.rs:408
+#: crates/ui-egui/src/start.rs:413
 msgid "Open Object…"
 msgstr ""
 
-#: crates/ui-egui/src/start.rs:388
+#: crates/ui-egui/src/start.rs:393
 msgid "Open PLN…"
 msgstr ""
 
@@ -17428,12 +17442,12 @@ msgstr ""
 msgid "Open a view of the kind ({}) to make a template from it."
 msgstr "Otwórz widok tego rodzaju ({}), aby utworzyć z niego szablon."
 
-#: crates/ui-egui/src/start.rs:388
+#: crates/ui-egui/src/start.rs:393
 msgid "Open an Archicad file as a new project."
 msgstr ""
 
-#: crates/ui-egui/src/browser.rs:1163
-#: crates/ui-egui/src/browser.rs:1197
+#: crates/ui-egui/src/browser.rs:1164
+#: crates/ui-egui/src/browser.rs:1198
 msgid "Open or close {}"
 msgstr ""
 
@@ -17510,7 +17524,7 @@ msgstr "Standard OpenArchiStudio"
 msgid "OpenArchiStudio template"
 msgstr "Szablon OpenArchiStudio"
 
-#: crates/ui-egui/src/start.rs:548
+#: crates/ui-egui/src/start.rs:553
 msgid "OpenArchiStudio {} is available"
 msgstr "Dostępny jest OpenArchiStudio {}"
 
@@ -17519,7 +17533,7 @@ msgstr "Dostępny jest OpenArchiStudio {}"
 msgid "OpenArchiStudio {} is available. You have {}."
 msgstr "Dostępny jest OpenArchiStudio {}. Masz {}."
 
-#: crates/ui-egui/src/start.rs:558
+#: crates/ui-egui/src/start.rs:563
 msgid "OpenArchiStudio {} is ready to install"
 msgstr "OpenArchiStudio {} jest gotowy do zainstalowania"
 
@@ -17532,7 +17546,7 @@ msgstr "OpenArchiStudio {} jest gotowy, a w tym projekcie są niezapisane zmiany
 msgid "OpenArchiStudio {} is ready. It will close, update and start again."
 msgstr "OpenArchiStudio {} jest gotowy. Zamknie się, zaktualizuje i uruchomi ponownie."
 
-#: crates/ui-egui/src/start.rs:568
+#: crates/ui-egui/src/start.rs:573
 msgid "OpenArchiStudio {} is up to date"
 msgstr "OpenArchiStudio {} jest aktualny"
 
@@ -17550,14 +17564,14 @@ msgstr "OpenArchiStudioa"
 msgid "Opened from {}: {}, {} left out."
 msgstr "Otwarto z {}: {}, pominięto {}."
 
-#: crates/ui-egui/src/opening.rs:177
+#: crates/ui-egui/src/opening.rs:183
 msgid "Opened {} as a new project. Save as .arch to keep it."
 msgstr ""
 
 #: crates/core/src/graphics.rs:160
 #: crates/core/src/graphics.rs:161
 #: crates/ui-egui/src/lib.rs:6030
-#: crates/ui-egui/src/opening.rs:229
+#: crates/ui-egui/src/opening.rs:235
 #: crates/ui-egui/src/revit.rs:211
 #: crates/ui-rune/src/ui/revit.rs:25
 msgid "Opening"
@@ -17595,7 +17609,7 @@ msgstr ""
 msgid "Opening type and angles"
 msgstr ""
 
-#: crates/ui-egui/src/opening.rs:229
+#: crates/ui-egui/src/opening.rs:235
 msgid "Opening {}"
 msgstr "Otwieranie {}"
 
@@ -17628,7 +17642,7 @@ msgstr "Otwiera port sterowania teraz i przy każdym uruchomieniu OpenArchiStudi
 msgid "Opens the release page on GitHub. This copy can't update itself."
 msgstr "Otwiera stronę wydania w serwisie GitHub. Ta kopia nie może aktualizować się samodzielnie."
 
-#: crates/ui-egui/src/start.rs:384
+#: crates/ui-egui/src/start.rs:389
 msgid "Open…"
 msgstr "Otwórz…"
 
@@ -17848,7 +17862,7 @@ msgstr "Odsunięcie obrysu:"
 msgid "Outline Offset: a number in {}"
 msgstr "Odsunięcie obrysu: liczba w {}"
 
-#: crates/ui-egui/src/canvas.rs:6930
+#: crates/ui-egui/src/canvas.rs:6933
 #: crates/ui-egui/src/properties.rs:3551
 #: crates/ui-egui/src/stairgrips.rs:153
 msgid "Outside 1 rule"
@@ -17858,7 +17872,7 @@ msgstr "Poza 1 regułą"
 msgid "Outside paper"
 msgstr ""
 
-#: crates/ui-egui/src/canvas.rs:6931
+#: crates/ui-egui/src/canvas.rs:6934
 #: crates/ui-egui/src/properties.rs:3551
 #: crates/ui-egui/src/stairgrips.rs:154
 msgid "Outside {} rules"
@@ -17957,7 +17971,7 @@ msgstr "PDF: pierwsza strona pliku PDF umieszczona pod modelem na rzutach tego p
 msgid "PDFs"
 msgstr "Pliki PDF"
 
-#: crates/ui-egui/src/opening.rs:95
+#: crates/ui-egui/src/opening.rs:101
 msgid "PLN import requires a local project."
 msgstr ""
 
@@ -18543,7 +18557,7 @@ msgstr "Wskaż ponownie"
 msgid "Pick Faces"
 msgstr "Wskaż ściany"
 
-#: crates/ui-egui/src/canvas.rs:4190
+#: crates/ui-egui/src/canvas.rs:4193
 msgid "Pick Faces: click a face of a mass"
 msgstr "Wskaż ściany: kliknij ścianę bryły"
 
@@ -19210,7 +19224,7 @@ msgstr "Umieść poziom"
 msgid "Place Lighting Fixture"
 msgstr "Umieść oprawę oświetleniową"
 
-#: crates/ui-egui/src/browser.rs:2153
+#: crates/ui-egui/src/browser.rs:2154
 #: crates/ui-egui/src/structure.rs:178
 #: crates/ui-rune/src/discipline/framing_system.rs:266
 #: crates/ui-rune/src/props/panel.rs:400
@@ -19575,7 +19589,7 @@ msgstr "Indeks chmury punktów"
 msgid "Point Cloud: laser scans (PTS, XYZ, PLY, LAS, LAZ or E57) brought into the project, one file or a survey's stations as one scan, drawn in the 3D view, plans and sections and snapped to"
 msgstr "Chmura punktów: skany laserowe (PTS, XYZ, PLY, LAS, LAZ lub E57) wczytane do projektu; pojedynczy plik lub stacje pomiarowe jako jeden skan, widoczne w widoku 3D, rzutach i przekrojach, z możliwością przyciągania"
 
-#: crates/ui-egui/src/browser.rs:2260
+#: crates/ui-egui/src/browser.rs:2261
 #: crates/ui-egui/src/display.rs:88
 #: crates/ui-egui/src/manage_links.rs:21
 #: crates/ui-rune/src/messages.rs:288
@@ -19634,6 +19648,11 @@ msgstr "Wskaż ścianę lub linię: odsunięcie zostanie ustawione po stronie ku
 #: crates/ui-egui/src/coordinates.rs:1496
 msgid "Point {}"
 msgstr "Punkt {}"
+
+#: crates/ui-egui/src/archicad.rs:296
+#: crates/ui-egui/src/archicad.rs:449
+msgid "Pointer"
+msgstr ""
 
 #: crates/ui-egui/src/coordinates.rs:33
 #: crates/ui-egui/src/editor.rs:1598
@@ -19764,6 +19783,10 @@ msgstr "Prefiks"
 msgid "Prefix:"
 msgstr "Prefiks:"
 
+#: crates/core/src/project_layers.rs:51
+msgid "Presentation"
+msgstr ""
+
 #: crates/ui-egui/src/cad.rs:21
 #: crates/ui-rune/src/messages.rs:293
 msgid "Preserve"
@@ -19889,7 +19912,7 @@ msgstr "Główne ({})"
 msgid "Print"
 msgstr "Drukuj"
 
-#: crates/ui-egui/src/browser.rs:1849
+#: crates/ui-egui/src/browser.rs:1850
 #: crates/ui-rune/src/app/browser.rs:152
 msgid "Print Set {}"
 msgstr "Zestaw wydruku {}"
@@ -20039,8 +20062,8 @@ msgstr "Lokalizacja projektu"
 msgid "Project Name"
 msgstr "Nazwa projektu"
 
-#: crates/ui-egui/src/canvas.rs:7161
-#: crates/ui-egui/src/canvas.rs:7173
+#: crates/ui-egui/src/canvas.rs:7164
+#: crates/ui-egui/src/canvas.rs:7176
 #: crates/ui-egui/src/graphics.rs:671
 #: crates/ui-rune/src/messages.rs:294
 msgid "Project North"
@@ -20127,7 +20150,7 @@ msgstr ""
 msgid "Projected coordinate system"
 msgstr "Układ współrzędnych odwzorowanych"
 
-#: crates/ui-egui/src/archicad.rs:488
+#: crates/ui-egui/src/archicad.rs:494
 #: crates/ui-egui/src/camera.rs:72
 #: crates/ui-egui/src/objects/import.rs:558
 #: crates/ui-egui/src/objectstyles.rs:85
@@ -20223,7 +20246,7 @@ msgstr "Wydawca"
 msgid "Publisher key: {}"
 msgstr "Klucz wydawcy: {}"
 
-#: crates/ui-egui/src/browser.rs:2393
+#: crates/ui-egui/src/browser.rs:2394
 #: crates/ui-egui/src/lib.rs:5805
 msgid "Publisher…"
 msgstr "Wydawca…"
@@ -20589,7 +20612,7 @@ msgstr "Odczytywanie {}"
 msgid "Reading {} was cancelled."
 msgstr "Anulowano odczytywanie {}."
 
-#: crates/ui-egui/src/opening.rs:195
+#: crates/ui-egui/src/opening.rs:201
 msgid "Reading {} was cancelled; the project stays as it was."
 msgstr "Anulowano odczytywanie {}; projekt pozostał bez zmian."
 
@@ -20640,7 +20663,7 @@ msgstr "Wskaźnik zbrojenia"
 msgid "Rebar Weight"
 msgstr "Masa zbrojenia"
 
-#: crates/ui-egui/src/browser.rs:2252
+#: crates/ui-egui/src/browser.rs:2253
 msgid "Rebuild Index"
 msgstr "Przebuduj indeks"
 
@@ -20658,7 +20681,7 @@ msgid "Receiving from the host: {} of {} MB"
 msgstr "Odbieranie z hosta: {} z {} MB"
 
 #: crates/ui-egui/src/objects.rs:1039
-#: crates/ui-egui/src/start.rs:416
+#: crates/ui-egui/src/start.rs:421
 #: crates/ui-rune/src/ui/start.rs:140
 msgid "Recent"
 msgstr "Ostatnie"
@@ -20716,7 +20739,7 @@ msgstr "Prostokąt"
 msgid "Rectangle: four lines between two opposite corners"
 msgstr "Prostokąt: cztery linie między dwoma przeciwległymi narożnikami"
 
-#: crates/ui-egui/src/browser.rs:2308
+#: crates/ui-egui/src/browser.rs:2309
 msgid "Rectangular Mullion"
 msgstr "Prostokątny szpros"
 
@@ -20964,7 +20987,7 @@ msgid "Relative"
 msgstr "Względny"
 
 #: crates/core/src/shortcuts.rs:89
-#: crates/ui-egui/src/browser.rs:2207
+#: crates/ui-egui/src/browser.rs:2208
 #: crates/ui-egui/src/manage_links.rs:174
 #: crates/ui-rune/src/discipline/linkset.rs:145
 #: crates/ui-rune/src/discipline/pyaddins.rs:649
@@ -20975,7 +20998,7 @@ msgstr "Wczytaj ponownie"
 msgid "Reload 3D Model"
 msgstr "Wczytaj ponownie model 3D"
 
-#: crates/ui-egui/src/browser.rs:2214
+#: crates/ui-egui/src/browser.rs:2215
 msgid "Reload All"
 msgstr "Wczytaj ponownie wszystko"
 
@@ -20997,7 +21020,7 @@ msgstr "Wczytaj ponownie z…"
 msgid "Reload Image"
 msgstr "Wczytaj ponownie obraz"
 
-#: crates/ui-egui/src/browser.rs:2251
+#: crates/ui-egui/src/browser.rs:2252
 msgid "Reload Index"
 msgstr "Wczytaj ponownie indeks"
 
@@ -21125,7 +21148,7 @@ msgstr "Usuń z grupy"
 msgid "Remove from Group: click a member, or drag a box, to take it out of the group. Esc or Remove again stops."
 msgstr "Usuń z grupy: kliknij element lub przeciągnij ramkę, aby usunąć go z grupy. Esc lub ponowne kliknięcie Usuń kończy działanie."
 
-#: crates/ui-egui/src/start.rs:442
+#: crates/ui-egui/src/start.rs:447
 msgid "Remove from List"
 msgstr "Usuń z listy"
 
@@ -21206,7 +21229,7 @@ msgstr "Usuwanie: kliknij elementy, aby je usunąć"
 
 #: crates/core/src/commands.rs:3264
 #: crates/ui-egui/src/browser.rs:556
-#: crates/ui-egui/src/browser.rs:1245
+#: crates/ui-egui/src/browser.rs:1246
 #: crates/ui-egui/src/parameters.rs:1018
 #: crates/ui-egui/src/phasing.rs:696
 #: crates/ui-egui/src/printsets.rs:148
@@ -21538,7 +21561,7 @@ msgstr "Rozdzielczość"
 msgid "Resolve Group Conflict"
 msgstr "Rozwiąż konflikt grupy"
 
-#: crates/ui-egui/src/start.rs:555
+#: crates/ui-egui/src/start.rs:560
 #: crates/ui-rune/src/ui/updater.rs:60
 msgid "Restart and install"
 msgstr "Uruchom ponownie i zainstaluj"
@@ -22277,7 +22300,7 @@ msgstr "Taki sam jak początek"
 msgid "Sample"
 msgstr "Próbka"
 
-#: crates/ui-egui/src/start.rs:392
+#: crates/ui-egui/src/start.rs:397
 msgid "Sample Project"
 msgstr "Projekt przykładowy"
 
@@ -22616,7 +22639,7 @@ msgstr "Pola zestawienia (w kolejności):"
 msgid "Schedules"
 msgstr "Zestawienia"
 
-#: crates/ui-egui/src/browser.rs:1993
+#: crates/ui-egui/src/browser.rs:1994
 #: crates/ui-rune/src/views.rs:530
 msgid "Schedules/Quantities (all)"
 msgstr "Zestawienia/ilości (wszystkie)"
@@ -22697,6 +22720,10 @@ msgstr "Szukaj"
 msgid "Search Layout Book…"
 msgstr ""
 
+#: crates/ui-egui/src/browser.rs:876
+msgid "Search Project Map…"
+msgstr ""
+
 #: crates/ui-egui/src/materials.rs:925
 msgid "Search by code or name"
 msgstr "Szukaj według kodu lub nazwy"
@@ -22735,7 +22762,7 @@ msgstr "Szukaj parametrów"
 msgid "Search scripts…"
 msgstr "Szukaj skryptów…"
 
-#: crates/ui-egui/src/browser.rs:884
+#: crates/ui-egui/src/browser.rs:885
 msgid "Search the Project Browser"
 msgstr "Szukaj w Przeglądarce projektu"
 
@@ -22877,7 +22904,7 @@ msgstr "Odstęp segmentu {}"
 msgid "Segment {} Text"
 msgstr "Tekst segmentu {}"
 
-#: crates/ui-egui/src/canvas.rs:6167
+#: crates/ui-egui/src/canvas.rs:6170
 msgid "Segment {} is locked at its length: what it measures to moves together. Click to unlock it"
 msgstr "Segment {} jest zablokowany na swojej długości: mierzony element przesunie się razem z nim. Kliknij, aby go odblokować"
 
@@ -22919,7 +22946,7 @@ msgstr "Zaznacz wszystko"
 
 #: crates/core/src/commands.rs:4412
 #: crates/core/src/shortcuts.rs:36
-#: crates/ui-egui/src/browser.rs:2281
+#: crates/ui-egui/src/browser.rs:2282
 #: crates/ui-egui/src/context.rs:26
 #: crates/ui-egui/src/context.rs:113
 msgid "Select All Instances"
@@ -23000,7 +23027,7 @@ msgstr "Najpierw wybierz ścianę, podłogę, dach, system konstrukcji szkieleto
 msgid "Select an element first to match its properties"
 msgstr "Najpierw wybierz element, którego właściwości chcesz dopasować"
 
-#: crates/ui-egui/src/browser.rs:1680
+#: crates/ui-egui/src/browser.rs:1681
 msgid "Select an item in the Project Browser to rename."
 msgstr "Wybierz element w Przeglądarce projektu, aby zmienić jego nazwę."
 
@@ -23630,8 +23657,8 @@ msgstr ""
 msgid "Show another view under this one"
 msgstr "Pokaż inny widok pod bieżącym"
 
-#: crates/ui-egui/src/browser.rs:2039
-#: crates/ui-egui/src/browser.rs:2066
+#: crates/ui-egui/src/browser.rs:2040
+#: crates/ui-egui/src/browser.rs:2067
 #: crates/ui-rune/src/messages.rs:331
 msgid "Show as Underlay"
 msgstr "Pokaż jako podkład"
@@ -24119,15 +24146,15 @@ msgstr "Przyciągaj do prawej"
 msgid "Snap drawings to grid"
 msgstr ""
 
-#: crates/ui-egui/src/canvas.rs:7750
+#: crates/ui-egui/src/canvas.rs:7753
 msgid "Snap reference cleared"
 msgstr "Punkt przyciągania usunięty"
 
-#: crates/ui-egui/src/canvas.rs:7749
+#: crates/ui-egui/src/canvas.rs:7752
 msgid "Snap reference marked"
 msgstr "Punkt przyciągania oznaczony"
 
-#: crates/ui-egui/src/canvas.rs:7751
+#: crates/ui-egui/src/canvas.rs:7754
 msgid "Snap reference moved"
 msgstr "Punkt przyciągania przeniesiony"
 
@@ -24749,7 +24776,7 @@ msgid "Starter Library"
 msgstr ""
 
 #: crates/ui-egui/src/clouds.rs:463
-#: crates/ui-egui/src/opening.rs:242
+#: crates/ui-egui/src/opening.rs:248
 msgid "Starting"
 msgstr "Rozpoczynanie"
 
@@ -24844,7 +24871,7 @@ msgstr "Profil stopnia"
 msgid "Step in"
 msgstr "Krok do środka"
 
-#: crates/ui-egui/src/canvas.rs:6901
+#: crates/ui-egui/src/canvas.rs:6904
 msgid "Step {} of {} - {}"
 msgstr "Krok {} z {} - {}"
 
@@ -24928,7 +24955,7 @@ msgstr "Wysokość kondygnacji"
 msgid "Storey height: `{}` is not a length"
 msgstr "Wysokość kondygnacji: `{}` nie jest długością"
 
-#: crates/ui-egui/src/browser.rs:1866
+#: crates/ui-egui/src/browser.rs:1867
 msgid "Stories"
 msgstr ""
 
@@ -25006,6 +25033,10 @@ msgstr "Słup konstrukcyjny"
 msgid "Structural Column (CL): click where it stands"
 msgstr "Słup konstrukcyjny (CL): kliknij miejsce jego położenia"
 
+#: crates/core/src/project_layers.rs:49
+msgid "Structural plans"
+msgstr ""
+
 #: crates/core/src/graphics.rs:189
 #: crates/ui-egui/src/lib.rs:1989
 #: crates/ui-egui/src/properties.rs:1383
@@ -25080,7 +25111,7 @@ msgid "Subset identification"
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs:626
-#: crates/ui-egui/src/browser.rs:1240
+#: crates/ui-egui/src/browser.rs:1241
 #: crates/ui-egui/src/layouts.rs:120
 msgid "Subset settings"
 msgstr ""
@@ -25489,7 +25520,7 @@ msgstr "Karta z {}"
 msgid "Tab: select the chain, Shift+Tab: previous"
 msgstr "Tab: zaznacz łańcuch, Shift+Tab: poprzedni"
 
-#: crates/ui-egui/src/canvas.rs:6941
+#: crates/ui-egui/src/canvas.rs:6944
 msgid "Tab: {} risers of {}, treads {}"
 msgstr "Tab: {} podstopnic z {}, stopnie {}"
 
@@ -25668,7 +25699,7 @@ msgstr "Tymczasowo izoluj element"
 msgid "Temporary dimension"
 msgstr "Wymiar tymczasowy"
 
-#: crates/ui-egui/src/canvas.rs:6086
+#: crates/ui-egui/src/canvas.rs:6089
 msgid "Temporary dimension {}"
 msgstr "Wymiar tymczasowy {}"
 
@@ -25784,7 +25815,7 @@ msgid "Text: click where plain text goes, then type it in Properties"
 msgstr "Tekst: kliknij miejsce wstawienia zwykłego tekstu, a następnie wpisz go we właściwościach"
 
 #: crates/core/src/commands.rs:1809
-#: crates/ui-egui/src/browser.rs:1973
+#: crates/ui-egui/src/browser.rs:1974
 #: crates/ui-egui/src/table_edit.rs:302
 msgid "TextTable"
 msgstr "Tabela tekstowa"
@@ -26597,7 +26628,7 @@ msgstr ""
 msgid "The project scale leaves this panel out"
 msgstr "Skala projektu ukrywa ten panel"
 
-#: crates/ui-egui/src/start.rs:398
+#: crates/ui-egui/src/start.rs:403
 msgid "The project stays as you left it."
 msgstr "Projekt pozostaje w niezmienionym stanie."
 
@@ -26627,7 +26658,7 @@ msgstr "Standard projektu"
 msgid "The projected coordinate system the shared coordinates are a grid of: a UTM zone, a State Plane zone, a national grid. It shows them in its unit, and takes them to latitude and longitude for the map and the sun."
 msgstr "Odwzorowany układ współrzędnych, którego siatką są współrzędne współdzielone: strefa UTM, strefa State Plane lub siatka krajowa. Wyświetla je w swoich jednostkach i przelicza na szerokość oraz długość geograficzną na potrzeby mapy i położenia słońca."
 
-#: crates/ui-egui/src/start.rs:424
+#: crates/ui-egui/src/start.rs:429
 msgid "The projects you open or save show here."
 msgstr "Tutaj wyświetlane są otwierane i zapisywane projekty."
 
@@ -26935,7 +26966,7 @@ msgstr "Obrys ściany został naszkicowany w widoku skierowanym na tę ścianę.
 msgid "The whole project: {}"
 msgstr "Cały projekt: {}"
 
-#: crates/ui-egui/src/canvas.rs:4851
+#: crates/ui-egui/src/canvas.rs:4854
 msgid "The width \"{}\" isn't a length. Type a number, such as 1200."
 msgstr "Szerokość „{}” nie jest długością. Wpisz liczbę, na przykład 1200."
 
@@ -27219,7 +27250,7 @@ msgid "This computer is out of memory and is using its disk instead ({} swapped)
 msgstr "W komputerze brakuje pamięci, więc używany jest dysk ({} pamięci wymiany): OpenArchiStudio i inne programy będą działać wolno do czasu zwolnienia pamięci. Zamknij niepotrzebne programy lub widoki."
 
 #: crates/ui-egui/src/settings.rs:854
-#: crates/ui-egui/src/start.rs:534
+#: crates/ui-egui/src/start.rs:539
 msgid "This copy doesn't look for updates."
 msgstr "Ta kopia nie sprawdza dostępności aktualizacji."
 
@@ -27269,7 +27300,7 @@ msgstr "Ten format nie ma ustawień."
 msgid "This is a help file to read. Use .bks, .txt or .json to import."
 msgstr "To jest plik pomocy do odczytu. Do importu użyj pliku .bks, .txt lub .json."
 
-#: crates/ui-egui/src/browser.rs:1686
+#: crates/ui-egui/src/browser.rs:1687
 msgid "This item can't be renamed."
 msgstr "Nie można zmienić nazwy tego elementu."
 
@@ -27361,7 +27392,7 @@ msgstr "Projekt zawiera zmiany: zapisz go i ponownie otwórz plik przed połącz
 msgid "This project has no level."
 msgstr "Ten projekt nie ma poziomu."
 
-#: crates/ui-egui/src/archicad.rs:624
+#: crates/ui-egui/src/archicad.rs:630
 #: crates/ui-egui/src/lib.rs:3108
 msgid "This project has no levels. Add one with the Level tool."
 msgstr "Ten projekt nie zawiera poziomów. Dodaj je narzędziem Poziom."
@@ -27983,8 +28014,8 @@ msgstr "Element przycinający i warstwy nadproża"
 msgid "Trip"
 msgstr "Zadziałanie zabezpieczenia"
 
-#: crates/ui-egui/src/canvas.rs:7162
-#: crates/ui-egui/src/canvas.rs:7174
+#: crates/ui-egui/src/canvas.rs:7165
+#: crates/ui-egui/src/canvas.rs:7177
 #: crates/ui-egui/src/graphics.rs:672
 #: crates/ui-rune/src/messages.rs:376
 msgid "True North"
@@ -28026,7 +28057,7 @@ msgstr "Wyłącz nadpisanie przyciągania obrotu"
 msgid "Turn the underlay about a point picked in the view"
 msgstr "Obróć podkład wokół punktu wskazanego w widoku"
 
-#: crates/ui-egui/src/canvas.rs:6050
+#: crates/ui-egui/src/canvas.rs:6053
 msgid "Turn the wall about its {}: {}"
 msgstr "Obróć ścianę wokół jej {}: {}"
 
@@ -28524,7 +28555,7 @@ msgstr "Niewczytane"
 msgid "Unlock"
 msgstr "Odblokuj"
 
-#: crates/ui-egui/src/canvas.rs:6495
+#: crates/ui-egui/src/canvas.rs:6498
 msgid "Unlock alignment"
 msgstr "Odblokuj wyrównanie"
 
@@ -28625,7 +28656,7 @@ msgid "Update installed; restart OpenArchiStudio to run it."
 msgstr "Aktualizacja została zainstalowana; uruchom ponownie OpenArchiStudio, aby ją uruchomić."
 
 #: crates/ui-egui/src/plugins.rs:907
-#: crates/ui-egui/src/start.rs:542
+#: crates/ui-egui/src/start.rs:547
 #: crates/ui-rune/src/ui/updater.rs:35
 msgid "Update now"
 msgstr "Aktualizuj teraz"
@@ -28846,7 +28877,7 @@ msgstr "Wentylacja"
 msgid "Version"
 msgstr "Wersja"
 
-#: crates/ui-egui/src/start.rs:521
+#: crates/ui-egui/src/start.rs:526
 msgid "Version {}"
 msgstr "Wersja {}"
 
@@ -29016,7 +29047,7 @@ msgstr "Przeglądarka"
 msgid "Views"
 msgstr "Widoki"
 
-#: crates/ui-egui/src/browser.rs:1988
+#: crates/ui-egui/src/browser.rs:1989
 #: crates/ui-egui/src/editor/document.rs:1571
 msgid "Views (all)"
 msgstr "Widoki (wszystkie)"
@@ -29025,7 +29056,7 @@ msgstr "Widoki (wszystkie)"
 msgid "Views following it: {}"
 msgstr "Widoki korzystające z tego szablonu: {}"
 
-#: crates/ui-egui/src/browser.rs:1122
+#: crates/ui-egui/src/browser.rs:1123
 msgid "Views on {}"
 msgstr ""
 
@@ -29938,6 +29969,10 @@ msgstr "Przywróć płaszczyznę roboczą do poziomu"
 msgid "Work plane square to the {} axis"
 msgstr "Płaszczyzna robocza prostopadła do osi {}"
 
+#: crates/core/src/project_layers.rs:48
+msgid "Working plans"
+msgstr ""
+
 #: crates/ui-egui/src/assistant.rs:508
 #: crates/ui-rune/src/ui/assistant/thread.rs:107
 msgid "Working…"
@@ -30130,7 +30165,7 @@ msgstr "Oś Z"
 msgid "Zig Zag"
 msgstr "Zygzak"
 
-#: crates/ui-egui/src/archicad.rs:475
+#: crates/ui-egui/src/archicad.rs:481
 msgid "Zone"
 msgstr ""
 
@@ -30142,7 +30177,7 @@ msgstr "Strefa w państwowym układzie odniesienia"
 msgid "Zoom"
 msgstr "Powiększenie"
 
-#: crates/ui-egui/src/canvas.rs:3643
+#: crates/ui-egui/src/canvas.rs:3646
 #: crates/ui-egui/src/footer.rs:387
 #: crates/ui-rune/src/ui/topbar.rs:100
 msgid "Zoom In"
@@ -30157,7 +30192,7 @@ msgstr "Powiększ obszar"
 msgid "Zoom In Region: drag a rectangle over the view to fit it. Esc cancels."
 msgstr "Powiększ obszar: przeciągnij prostokąt nad widokiem, aby dopasować go do okna. Esc anuluje."
 
-#: crates/ui-egui/src/canvas.rs:3646
+#: crates/ui-egui/src/canvas.rs:3649
 #: crates/ui-egui/src/footer.rs:390
 #: crates/ui-rune/src/ui/topbar.rs:101
 msgid "Zoom Out"
@@ -30178,7 +30213,7 @@ msgstr "Pomniejsz"
 #: crates/core/src/shortcuts.rs:28
 #: crates/core/src/shortcuts.rs:29
 #: crates/core/src/shortcuts.rs:30
-#: crates/ui-egui/src/canvas.rs:3640
+#: crates/ui-egui/src/canvas.rs:3643
 #: crates/ui-egui/src/editor/document.rs:1877
 #: crates/ui-egui/src/footer.rs:393
 #: crates/ui-egui/src/footer.rs:413
@@ -30215,13 +30250,13 @@ msgstr "`{}` nie jest wysokością"
 
 #: crates/ui-egui/src/camera.rs:91
 #: crates/ui-egui/src/camera.rs:103
-#: crates/ui-egui/src/canvas.rs:5599
-#: crates/ui-egui/src/canvas.rs:6208
-#: crates/ui-egui/src/canvas.rs:6267
-#: crates/ui-egui/src/canvas.rs:6638
-#: crates/ui-egui/src/canvas.rs:6653
-#: crates/ui-egui/src/canvas.rs:6766
-#: crates/ui-egui/src/canvas.rs:6786
+#: crates/ui-egui/src/canvas.rs:5602
+#: crates/ui-egui/src/canvas.rs:6211
+#: crates/ui-egui/src/canvas.rs:6270
+#: crates/ui-egui/src/canvas.rs:6641
+#: crates/ui-egui/src/canvas.rs:6656
+#: crates/ui-egui/src/canvas.rs:6769
+#: crates/ui-egui/src/canvas.rs:6789
 #: crates/ui-egui/src/curtain.rs:171
 #: crates/ui-egui/src/curtain.rs:185
 #: crates/ui-egui/src/draw.rs:307
@@ -30327,8 +30362,8 @@ msgstr "`{}` nie jest objętością"
 msgid "`{}` is not a {}"
 msgstr "`{}` nie jest wartością typu {}"
 
-#: crates/ui-egui/src/canvas.rs:5603
-#: crates/ui-egui/src/canvas.rs:6077
+#: crates/ui-egui/src/canvas.rs:5606
+#: crates/ui-egui/src/canvas.rs:6080
 #: crates/ui-egui/src/curtain.rs:187
 #: crates/ui-egui/src/properties.rs:1030
 #: crates/ui-egui/src/properties.rs:1100
@@ -30425,7 +30460,7 @@ msgstr "element odniesienia pozostaje na miejscu: nie można go usunąć"
 msgid "a field, such as Type or Height"
 msgstr "pole, na przykład Typ lub Wysokość"
 
-#: crates/ui-egui/src/canvas.rs:4087
+#: crates/ui-egui/src/canvas.rs:4090
 msgid "a horizontal grid is placed in a section, an elevation or the 3D view"
 msgstr "siatka pozioma jest umieszczana w przekroju, elewacji lub widoku 3D"
 
@@ -30463,7 +30498,7 @@ msgstr "punkt składa się z trzech długości: `x, y, z`"
 msgid "a scale such as 50"
 msgstr "skalę, na przykład 50"
 
-#: crates/ui-egui/src/canvas.rs:4081
+#: crates/ui-egui/src/canvas.rs:4084
 msgid "a segment is picked in a section, an elevation or the 3D view"
 msgstr "odcinek jest zaznaczany w przekroju, elewacji lub widoku 3D"
 
@@ -30585,11 +30620,11 @@ msgstr "okrąg"
 msgid "click a level line"
 msgstr "kliknij linię poziomu"
 
-#: crates/ui-egui/src/canvas.rs:4460
+#: crates/ui-egui/src/canvas.rs:4463
 msgid "click a level line in a section or an elevation"
 msgstr "kliknij linię poziomu w przekroju lub elewacji"
 
-#: crates/ui-egui/src/canvas.rs:4804
+#: crates/ui-egui/src/canvas.rs:4807
 msgid "click its line's end"
 msgstr "kliknij koniec jego linii"
 
@@ -30609,20 +30644,20 @@ msgstr "kliknij górną powierzchnię stropu"
 msgid "click on the work plane, where the view doesn't run along it"
 msgstr "kliknij płaszczyznę roboczą w miejscu, w którym widok nie jest do niej równoległy"
 
-#: crates/ui-egui/src/canvas.rs:5024
+#: crates/ui-egui/src/canvas.rs:5027
 msgid "click the middle of its foot"
 msgstr "kliknij środek jego podstawy"
 
-#: crates/ui-egui/src/canvas.rs:4949
-#: crates/ui-egui/src/canvas.rs:5044
+#: crates/ui-egui/src/canvas.rs:4952
+#: crates/ui-egui/src/canvas.rs:5047
 msgid "click where its first stretch ends"
 msgstr "kliknij miejsce zakończenia pierwszego biegu"
 
-#: crates/ui-egui/src/canvas.rs:4828
+#: crates/ui-egui/src/canvas.rs:4831
 msgid "click where its run ends"
 msgstr "kliknij miejsce zakończenia biegu"
 
-#: crates/ui-egui/src/canvas.rs:5005
+#: crates/ui-egui/src/canvas.rs:5008
 msgid "click where the ramp starts"
 msgstr "kliknij miejsce początku rampy"
 
@@ -30695,7 +30730,7 @@ msgstr "nie kończy się na"
 msgid "does not equal"
 msgstr "nie jest równe"
 
-#: crates/ui-egui/src/canvas.rs:4692
+#: crates/ui-egui/src/canvas.rs:4695
 msgid "dormer: the width `{}`, the height `{}` and the slope `{}` must be numbers"
 msgstr "lukarna: szerokość `{}`, wysokość `{}` i nachylenie `{}` muszą być liczbami"
 
@@ -30858,7 +30893,7 @@ msgstr "styl linii {}"
 msgid "location"
 msgstr "lokalizacja"
 
-#: crates/ui-egui/src/canvas.rs:5317
+#: crates/ui-egui/src/canvas.rs:5320
 msgid "mass: {}"
 msgstr "bryła: {}"
 
@@ -30968,12 +31003,12 @@ msgstr ""
 msgid "object {}"
 msgstr ""
 
-#: crates/ui-egui/src/canvas.rs:4329
-#: crates/ui-egui/src/canvas.rs:5425
+#: crates/ui-egui/src/canvas.rs:4332
+#: crates/ui-egui/src/canvas.rs:5428
 msgid "offset: `{}` is not a distance"
 msgstr "przesunięcie: `{}` nie jest odległością"
 
-#: crates/ui-egui/src/canvas.rs:5421
+#: crates/ui-egui/src/canvas.rs:5424
 msgid "offset: it offsets straight walls"
 msgstr "przesunięcie: dotyczy prostych ścian"
 
@@ -31039,19 +31074,19 @@ msgstr "projekt"
 msgid "publishing set"
 msgstr "zestaw publikacji"
 
-#: crates/ui-egui/src/canvas.rs:4999
+#: crates/ui-egui/src/canvas.rs:5002
 msgid "ramp: `{}` is not a slope from 1 to 50%"
 msgstr "rampa: `{}` nie jest nachyleniem od 1 do 50%"
 
-#: crates/ui-egui/src/canvas.rs:5000
+#: crates/ui-egui/src/canvas.rs:5003
 msgid "ramp: `{}` is not a width"
 msgstr "rampa: `{}` nie jest szerokością"
 
-#: crates/ui-egui/src/canvas.rs:5027
+#: crates/ui-egui/src/canvas.rs:5030
 msgid "ramp: its centre is {} from its middle line at least, half its width"
 msgstr "rampa: jej środek jest oddalony od osi o {}; wymagane jest co najmniej pół szerokości"
 
-#: crates/ui-egui/src/canvas.rs:5001
+#: crates/ui-egui/src/canvas.rs:5004
 msgid "ramp: {}"
 msgstr "rampa: {}"
 
@@ -31063,7 +31098,7 @@ msgstr "zalecenie"
 msgid "requirement"
 msgstr "wymaganie"
 
-#: crates/ui-egui/src/canvas.rs:4805
+#: crates/ui-egui/src/canvas.rs:4808
 msgid "roof: `{}` is not a slope"
 msgstr "dach: `{}` nie jest nachyleniem"
 
@@ -31182,7 +31217,7 @@ msgstr "ustawia wszystkie pięć kart"
 msgid "shaft: {}"
 msgstr "szyb: {}"
 
-#: crates/ui-egui/src/canvas.rs:4775
+#: crates/ui-egui/src/canvas.rs:4778
 msgid "slope arrow: `{}` is not a slope"
 msgstr "strzałka nachylenia: `{}` nie jest nachyleniem"
 
@@ -31202,11 +31237,11 @@ msgstr "południowy zachód"
 msgid "spline"
 msgstr "splajn"
 
-#: crates/ui-egui/src/canvas.rs:4907
+#: crates/ui-egui/src/canvas.rs:4910
 msgid "stair: its centre is {} from its middle line at least, half its width"
 msgstr "schody: ich środek jest oddalony od osi o {}; wymagane jest co najmniej pół ich szerokości"
 
-#: crates/ui-egui/src/canvas.rs:4856
+#: crates/ui-egui/src/canvas.rs:4859
 msgid "stair: {}"
 msgstr "schody: {}"
 
@@ -31264,7 +31299,7 @@ msgstr ""
 msgid "the object has no parameter `{}`"
 msgstr ""
 
-#: crates/ui-egui/src/canvas.rs:6765
+#: crates/ui-egui/src/canvas.rs:6768
 #: crates/ui-rune/src/tempdim.rs:142
 msgid "the opening has to stay on its wall"
 msgstr "otwór musi pozostać w swojej ścianie"
@@ -31402,7 +31437,7 @@ msgstr "napięcie"
 msgid "voltages"
 msgstr "napięcia"
 
-#: crates/ui-egui/src/canvas.rs:5741
+#: crates/ui-egui/src/canvas.rs:5744
 msgid "wall: {}"
 msgstr "ściana: {}"
 
@@ -31470,11 +31505,11 @@ msgstr "{} (resetowanie HR)"
 msgid "{} (experimental)"
 msgstr "{} (eksperymentalne)"
 
-#: crates/ui-egui/src/browser.rs:2242
+#: crates/ui-egui/src/browser.rs:2243
 msgid "{} (index missing)"
 msgstr "{} (brak indeksu)"
 
-#: crates/ui-egui/src/browser.rs:2241
+#: crates/ui-egui/src/browser.rs:2242
 msgid "{} (index on host)"
 msgstr "{} (indeks na komputerze hosta)"
 
@@ -31496,7 +31531,7 @@ msgstr "{} (model połączony)"
 msgid "{} (not found)"
 msgstr "{} (nie znaleziono)"
 
-#: crates/ui-egui/src/browser.rs:2206
+#: crates/ui-egui/src/browser.rs:2207
 #: crates/ui-rune/src/views.rs:509
 msgid "{} (not loaded)"
 msgstr "{} (nie wczytano)"
@@ -31918,7 +31953,7 @@ msgstr "{} jest określany przez podglądaną instancję: zmień go w jej ustawi
 msgid "{} is still being asked to lend their key: ask again"
 msgstr "{} jest jeszcze pytany(a), czy pożyczy klucz: zapytaj ponownie"
 
-#: crates/ui-egui/src/opening.rs:87
+#: crates/ui-egui/src/opening.rs:93
 msgid "{} is still being read."
 msgstr "Trwa odczytywanie {}."
 
@@ -32050,16 +32085,16 @@ msgstr "{} z {} w projekcie"
 msgid "{} of {} pages ({} × {})"
 msgstr "Strona {} z {} ({} × {})"
 
-#: crates/ui-egui/src/canvas.rs:6904
+#: crates/ui-egui/src/canvas.rs:6907
 #: crates/ui-egui/src/stairgrips.rs:140
 msgid "{} of {} risers"
 msgstr "{} z {} podstopnic"
 
-#: crates/ui-egui/src/canvas.rs:6916
+#: crates/ui-egui/src/canvas.rs:6919
 msgid "{} of {} up, at {}"
 msgstr "{} z {} w górę, na poziomie {}"
 
-#: crates/ui-egui/src/canvas.rs:7903
+#: crates/ui-egui/src/canvas.rs:7906
 #: crates/ui-egui/src/orbit.rs:3036
 msgid "{} of {} {}"
 msgstr "{} z {} {}"
@@ -33787,12 +33822,67 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:218
 #~ msgid "45° Oblique Stroke (Tick)"
 #~ msgstr "45° ukośny odcinek (znacznik)"
+#: crates/ui-rune/src/family/tools/make.rs:68
+#~ msgid "A Shared family, or one that nests a Shared family, cannot be loaded here yet: the draft would hold two families."
+#~ msgstr "Rodziny współdzielonej lub zawierającej zagnieżdżoną rodzinę współdzieloną nie można jeszcze tutaj wczytać: szkic obejmowałby dwie rodziny."
+#: crates/ui-rune/src/family/tools/edit.rs:163
+#~ msgid "A copy is drawn on a reference plane or a reference line the family no longer has: it can't be pasted."
+#~ msgstr "Kopia narysowana na płaszczyźnie lub linii odniesienia, których rodzina już nie ma: nie można jej wkleić."
+#: crates/ui-rune/src/family/tools/reading.rs:112
+#~ msgid "A datum stays where it is: offset a reference plane of the family's own."
+#~ msgstr "Element odniesienia pozostaje na miejscu: przesuń własną płaszczyznę odniesienia rodziny."
 #: crates/ui-egui/src/parameters.rs:1620
 #~ msgid "A dictionary is a file of parameter definitions to share between projects: keep it on a shared drive or in a Git repository."
 #~ msgstr ""
+#: crates/ui-egui/src/start.rs:421
+#~ msgid "A family file, to edit."
+#~ msgstr "Plik rodziny do edycji."
+#: crates/ui-egui/src/editor/clipboard.rs:156
+#~ msgid "A family has one level, Ref. Level, which what is copied is on already: use Aligned to Same Place."
+#~ msgstr "Rodzina ma jeden poziom, Poziom odniesienia, na którym już znajduje się kopiowany element: użyj opcji Wyrównaj w tym samym miejscu."
+#: crates/ui-rune/src/family/props/own.rs:74
+#~ msgid "A family needs a name"
+#~ msgstr "Rodzina musi mieć nazwę"
+#: crates/ui-rune/src/family/dialogs/param.rs:320
+#~ msgid "A family type parameter needs the category of the families whose types it picks."
+#~ msgstr "Parametr typu rodziny wymaga kategorii rodzin, których typy wybiera."
+#: crates/ui-egui/src/editor/sketch_dims.rs:276
+#~ msgid "A labelled dimension is its parameter's value: change it in Family Types."
+#~ msgstr "Wymiar z etykietą ma wartość swojego parametru: zmień ją w oknie Typy rodzin."
 #: crates/ui-egui/src/parameters.rs:1629
 #~ msgid "A name of your own for this state, such as 2026 standard. Nothing compares it."
 #~ msgstr ""
+#: crates/ui-egui/src/lib.rs:6378
+#~ msgid "A new sheet, with a title block"
+#~ msgstr "Nowy arkusz, z ramką tytułową"
+#: crates/ui-egui/src/editor/modify.rs:574
+#: crates/ui-rune/src/family/tools/edit.rs:204
+#~ msgid "A number of {} it would change is worked out by a formula: change it in Family Types."
+#~ msgstr "Wartość {} jest obliczana za pomocą formuły: zmień ją w oknie Typy rodzin."
+#: crates/ui-egui/src/editor/drag_move.rs:185
+#: crates/ui-egui/src/editor/drag_move.rs:505
+#: crates/ui-rune/src/family/tools/edit.rs:140
+#: crates/ui-rune/src/family/tools/edit.rs:147
+#~ msgid "A number of {} the move would change is worked out by a formula: change it in Family Types."
+#~ msgstr "Wartość {} zmieniana przez przesunięcie jest obliczana za pomocą formuły: zmień ją w oknie Typy rodzin."
+#: crates/ui-egui/src/titleblocks.rs:395
+#~ msgid "A picture (PNG or JPEG) placed in the title block, under its lines and lettering: its bottom left corner and its width, in mm from the title block's bottom left corner. The project keeps each picture once."
+#~ msgstr "Obraz (PNG lub JPEG) umieszczony w tabliczce rysunkowej, pod jej liniami i opisem: lewy dolny narożnik i szerokość podane w mm względem lewego dolnego narożnika tabliczki. Każdy obraz jest przechowywany w projekcie tylko raz."
+#: crates/ui-egui/src/start.rs:391
+#~ msgid "A project or an IFC file."
+#~ msgstr "Projekt OpenArchiStudio lub plik IFC."
+#: crates/ui-egui/src/start.rs:389
+#~ msgid "A project, an IFC or a Revit file."
+#~ msgstr "Projekt OpenArchiStudio, plik IFC lub plik Revit."
+#: crates/ui-egui/src/editor.rs:963
+#~ msgid "A scan's points, which a family has none of"
+#~ msgstr "Punkty skanu, których nie ma rodzina"
+#: crates/ui-egui/src/titleblocks.rs:360
+#~ msgid "A sheet that names no title block is drawn with the first one, by name, that lists its paper."
+#~ msgstr "Arkusz bez wskazanej tabliczki rysunkowej jest rysowany z pierwszą tabliczką, której nazwa określa jego format papieru."
+#: crates/ui-egui/src/titleblocks.rs:148
+#~ msgid "A text names a field as {KEY}. A project field has one value for every sheet; a sheet field, each sheet's own, filled in under Properties. The automatic fields need no definition:"
+#~ msgstr "Tekst wskazuje pole w formacie {KEY}. Pole projektu ma jedną wartość dla wszystkich arkuszy; pole arkusza ma własną wartość dla każdego arkusza, określaną we właściwościach. Pola automatyczne nie wymagają definicji:"
 #: crates/ui-egui/src/standards.rs:162
 #~ msgid "ASME / AIA: 180 mm"
 #~ msgstr "ASME / AIA: 180 mm"
@@ -33808,15 +33898,85 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:1651
 #~ msgid "Add Checked Project Parameters"
 #~ msgstr ""
+#: crates/core/src/commands.rs:2534
+#~ msgid "Add Family Parameters"
+#~ msgstr "Dodaj parametry rodziny"
+#: crates/ui-egui/src/titleblocks.rs:187
+#~ msgid "Add Field"
+#~ msgstr "Dodaj pole"
+#: crates/ui-egui/src/titleblocks.rs:397
+#~ msgid "Add Logo…"
+#~ msgstr "Dodaj logo…"
 #: crates/ui-egui/src/parameters.rs:1400
 #~ msgid "Add Parameter makes one for the families checked. A type parameter's value goes on all their types; each type can then change it in Type Properties."
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:326
+#~ msgid "Add Rectangle"
+#~ msgstr "Dodaj prostokąt"
 #: crates/ui-egui/src/shortcuts.rs:413 crates/ui-egui/src/shortcuts.rs:434
 #~ msgid "Add Shortcut"
 #~ msgstr "Dodaj skrót"
+#: crates/ui-egui/src/titleblocks.rs:273
+#~ msgid "Add Text"
+#~ msgstr "Dodaj tekst"
+#: crates/ui-egui/src/titleblocks.rs:195
+#~ msgid "Add the Fields the Texts Name"
+#~ msgstr "Dodaj pola wskazane w nazwach tekstów"
+#: crates/ui-egui/src/editor/document.rs:954
+#~ msgid "Add to Favorites: the family to your Favorites"
+#~ msgstr "Dodaj do ulubionych: dodaj rodzinę do ulubionych"
 #: crates/ui-egui/src/parameters.rs:81
 #~ msgid "Aligned per group type: a grouped element's value is its group type's, the same in every group of it, and changes in Edit Group. Vary by group instance: each group's element holds its own, set in Properties with the element Tab-selected, without Edit Group."
 #~ msgstr ""
+#: crates/ui-rune/src/family/sketch/finish.rs:220
+#~ msgid "An adaptive family is made of points: it has no forms to sketch."
+#~ msgstr "Rodzinę adaptacyjną tworzą punkty: nie zawiera form do szkicowania."
+#: crates/ui-egui/src/editor/modify.rs:607
+#~ msgid "An adaptive family is modified in {3D}."
+#~ msgstr "Rodzina adaptacyjna jest edytowana w widoku {3D}."
+#: crates/ui-egui/src/editor/clipboard.rs:135
+#~ msgid "An adaptive family's clipboard isn't there yet."
+#~ msgstr "Schowek rodziny adaptacyjnej nie jest jeszcze dostępny."
+#: crates/ui-egui/src/editor/document.rs:2096
+#~ msgid "An adaptive family's plans and elevations show its test placement; model it in {3D}."
+#~ msgstr "Rzuty i elewacje rodziny adaptacyjnej pokazują jej położenie testowe; modeluj ją w widoku {3D}."
+#: crates/ui-egui/src/adaptive_editor.rs:166
+#~ msgid "An adaptive family's points are placed where each instance is clicked, as Revit's Generic Model Adaptive."
+#~ msgstr "Punkty rodziny adaptacyjnej umieszcza się w miejscu kliknięcia każdego wystąpienia, tak jak w rodzinie Revit Generic Model Adaptive."
+#: crates/ui-egui/src/editor/options.rs:166
+#~ msgid "An annotation family is 2D: it has no sloped host to stay upright on."
+#~ msgstr "Rodzina adnotacji jest dwuwymiarowa: nie ma pochyłego elementu bazowego, który utrzymywałby ją w pionie."
+#: crates/ui-egui/src/editor/document.rs:760
+#~ msgid "An annotation family is two-dimensional: draw it with Symbolic Line, Text and Filled Region."
+#~ msgstr "Rodzina adnotacji jest dwuwymiarowa: narysuj ją za pomocą linii symbolicznej, tekstu i wypełnionego obszaru."
+#: crates/ui-egui/src/titleblocks.rs:212
+#: crates/ui-egui/src/titleblocks.rs:539
+#~ msgid "Angle (°)"
+#~ msgstr "Kąt (°)"
+#: crates/ui-egui/src/standards.rs:742
+#~ msgid "Annotation Families"
+#~ msgstr "Rodziny adnotacji"
+#: crates/ui-egui/src/gridtypes.rs:80
+#: crates/ui-egui/src/gridtypes.rs:83
+#: crates/ui-egui/src/gridtypes.rs:85
+#: crates/ui-egui/src/gridtypes.rs:88
+#: crates/ui-egui/src/leveltypes.rs:201
+#: crates/ui-egui/src/leveltypes.rs:207
+#: crates/ui-egui/src/leveltypes.rs:210
+#: crates/ui-egui/src/leveltypes.rs:348
+#: crates/ui-egui/src/leveltypes.rs:354
+#: crates/ui-egui/src/leveltypes.rs:357
+#: crates/ui-egui/src/sectiontypes.rs:145
+#: crates/ui-egui/src/sectiontypes.rs:155
+#: crates/ui-egui/src/sectiontypes.rs:166
+#: crates/ui-egui/src/sectiontypes.rs:176
+#: crates/ui-egui/src/sectiontypes.rs:217
+#: crates/ui-egui/src/sectiontypes.rs:219
+#: crates/ui-egui/src/sectiontypes.rs:223
+#: crates/ui-egui/src/sectiontypes.rs:353
+#: crates/ui-egui/src/sectiontypes.rs:355
+#~ msgid "Annotation Family"
+#~ msgstr "Rodzina adnotacji"
 #: crates/ui-egui/src/standards.rs:106
 #~ msgid "Annotation Pens (mm on paper):"
 #~ msgstr "Pióra adnotacji (mm na papierze):"
@@ -33829,15 +33989,31 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:519
 #~ msgid "Apply copies each type's value of {} to its elements."
 #~ msgstr ""
+#: crates/ui-egui/src/editor/document.rs:1310
+#~ msgid "Apply to Instance: the instance the family was opened on takes the test placement"
+#~ msgstr "Zastosuj do wystąpienia: wystąpienie, na którym otwarto rodzinę, przyjmuje położenie testowe"
 #: crates/ui-egui/src/parameters.rs:516
 #~ msgid "Apply wipes the values {} elements have of {}."
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:872
 #~ msgid "As the project has it"
 #~ msgstr ""
+#: crates/ui-egui/src/classification.rs:691
+#~ msgid "Asking the agent sends what it classifies to {}, on your API key: each type's category, family, type name, materials, levels, hosts and sizes, and the tables' candidate codes. Nothing is sent until you ask, and nothing is written until you apply what you tick."
+#~ msgstr "Zapytanie agenta wysyła do {} dane sklasyfikowane przez agenta, używając Twojego klucza API: kategorię każdego typu, nazwę rodziny i typu, materiały, poziomy, elementy bazowe i wymiary, a także proponowane kody z tabel. Dane nie są wysyłane, dopóki nie wyślesz zapytania, a zmiany nie są wprowadzane, dopóki ich nie zastosujesz."
+#: crates/ui-rune/src/messages.rs:36
+#~ msgid "Associate Family Parameter"
+#~ msgstr "Powiąż parametr rodziny"
+#: crates/ui-egui/src/adaptive_editor.rs:426
+#: crates/ui-rune/src/ui/family/panel/rows.rs:60
+#~ msgid "Associate Family Parameter: {}"
+#~ msgstr "Powiąż parametr rodziny: {}"
 #: crates/ui-egui/src/properties.rs:310
 #~ msgid "Azimuth (°)"
 #~ msgstr "Azymut (°)"
+#: crates/ui-egui/src/mesh.rs:35
+#~ msgid "Brought in {} objects as Generic Model families."
+#~ msgstr "Wczytano {} obiektów jako rodziny Model ogólny."
 #: crates/ui-egui/src/parameters.rs:1157
 #~ msgid "Cancel Import"
 #~ msgstr ""
@@ -33847,12 +34023,27 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:1017
 #~ msgid "Category Mapping"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:247
+#: crates/ui-egui/src/titleblocks.rs:252
+#: crates/ui-egui/src/titleblocks.rs:545
+#: crates/ui-egui/src/titleblocks.rs:550
+#~ msgid "Center"
+#~ msgstr "Środek"
 #: crates/ui-egui/src/standards.rs:226
 #~ msgid "Centered in dimension line break"
 #~ msgstr "Wyśrodkowane w przerwie linii wymiarowej"
 #: crates/ui-egui/src/parameters.rs:1715
 #~ msgid "Check All Definitions"
 #~ msgstr ""
+#: crates/ui-egui/src/parameters.rs:1624
+#~ msgid "Check All Families"
+#~ msgstr "Sprawdź wszystkie rodziny"
+#: crates/ui-egui/src/parameters.rs:1723
+#~ msgid "Check families on the left, then click New Parameter to add one to them. A type parameter's value goes on all of their types. You can then change it for each type in Type Properties."
+#~ msgstr "Zaznacz rodziny po lewej stronie, a następnie kliknij Nowy parametr, aby dodać go do nich. Wartość parametru typu będzie przypisana do wszystkich ich typów. Następnie możesz zmienić ją dla każdego typu we Właściwościach typu."
+#: crates/ui-egui/src/parameters.rs:1635
+#~ msgid "Check family {}"
+#~ msgstr "Sprawdź rodzinę {}"
 #: crates/ui-egui/src/parameters.rs:1858
 #~ msgid "Check parameters to give them categories."
 #~ msgstr ""
@@ -33862,33 +34053,79 @@ msgstr "Góra"
 #: crates/ui-egui/src/editor/document.rs:1440
 #~ msgid "Click a form, a nested instance, a reference plane, a reference line or a dimension to select it; drag a selected plane to move it, a grip to turn or stretch."
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:528
+#~ msgid "Click a text on the title block to move it, change it or make it a field."
+#~ msgstr "Kliknij tekst na tabliczce rysunkowej, aby go przesunąć, zmienić lub przekształcić w pole."
+#: crates/ui-egui/src/titleblocks.rs:521
+#~ msgid "Click a text to pick it"
+#~ msgstr "Kliknij tekst, aby go wybrać"
+#: crates/ui-egui/src/titleblocks.rs:521
+#~ msgid "Click to pick the text, drag to move it"
+#~ msgstr "Kliknij tekst, aby go wybrać, a następnie przeciągnij, aby go przesunąć"
 #: crates/ui-egui/src/lib.rs:7065
 #~ msgid "Click where its run ends: past its top, one run, as high as the Options Bar says; short of it, a landing. Esc cancels."
 #~ msgstr ""
 #: crates/ui-egui/src/lib.rs:7069
 #~ msgid "Click which way the next run goes from the landing: on, left, right, or back beside it."
 #~ msgstr ""
+#: crates/ui-rune/src/ui/family/window.rs:121
+#~ msgid "Close Family"
+#~ msgstr "Zamknij rodzinę"
+#: crates/ui-egui/src/editor/document.rs:990
+#~ msgid "Close Inactive Views: keep this view and one view of every other open family"
+#~ msgstr "Zamknij nieaktywne widoki: pozostaw ten widok i po jednym widoku każdej innej otwartej rodziny"
+#: crates/ui-egui/src/titleblocks.rs:305
+#~ msgid "Closed polyline, {} points"
+#~ msgstr "Zamknięta polilinia, {} punktów"
 #: crates/ui-egui/src/shortcuts.rs:442
 #~ msgid "Command / Tool:"
 #~ msgstr ""
+#: crates/ui-egui/src/lib.rs:5972
+#~ msgid "Component (CM): a family's type, where you click; Space turns it"
+#~ msgstr "Komponent (CM): typ rodziny; kliknij, aby go umieścić; Spacja obraca go"
+#: crates/ui-egui/src/editor/document.rs:813
+#~ msgid "Component (CM): an instance of a family loaded into this one, placed by a click in a plan or an elevation"
+#~ msgstr "Komponent (CM): wystąpienie rodziny wczytanej do tej rodziny; umieść je kliknięciem w rzucie lub elewacji"
+#: crates/ui-rune/src/family/tools/hand.rs:90
+#~ msgid "Component places a family nested in this one: load one first (Load Family)."
+#~ msgstr "Komponent umieszcza rodzinę zagnieżdżoną w tej rodzinie: najpierw ją wczytaj (Wczytaj rodzinę)."
 #: crates/ui-egui/src/standards.rs:275
 #~ msgid "Configure national and international technical drawing standards (NBR, ISO, ANSI, EU). Adapting the program applies standard line weights, sheet formats, object styles, and dimensioning conventions."
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1101
 #~ msgid "Conflict"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/document.rs:2843
+#~ msgid "Connector: a pipe, power, switch, data or earthing connector, where the family joins a system"
+#~ msgstr "Złącze: przyłącze rurowe, elektryczne, przełącznika, danych lub uziemienia, które łączy rodzinę z systemem"
 #: crates/ui-egui/src/parameters.rs:1628
 #~ msgid "Counts up by itself each time the file is saved, so a project can tell it is behind."
 #~ msgstr ""
+#: crates/ui-egui/src/editor/options.rs:19
+#: crates/ui-rune/src/messages.rs:101
+#~ msgid "Cut with Voids When Loaded"
+#~ msgstr "Wycinaj pustkami po wczytaniu"
+#: crates/ui-egui/src/editor/connectors.rs:33
+#~ msgid "Data Connector: where a data cable meets the family"
+#~ msgstr "Złącze danych: miejsce, w którym kabel danych łączy się z rodziną"
 #: crates/ui-egui/src/lib.rs:6053
 #~ msgid "Decimal places"
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1090
 #~ msgid "Decision"
 #~ msgstr ""
+#: crates/ui-egui/src/browser.rs:2278
+#~ msgid "Delete Family"
+#~ msgstr "Usuń rodzinę"
 #: crates/ui-egui/src/parameters.rs:967
 #~ msgid "Delete the parameters no value, schedule, filter, tag or formula uses."
 #~ msgstr ""
+#: crates/ui-egui/src/footer.rs:447
+#~ msgid "Detail Level: the family forms the 3D view draws, as their Visibility Settings say"
+#~ msgstr "Poziom szczegółowości: określa, które bryły rodziny są wyświetlane w widoku 3D, zgodnie z ustawieniami widoczności"
+#: crates/ui-egui/src/editor/document.rs:1862
+#~ msgid "Detail Level: the forms and symbols each view of the family draws, as their Visibility Settings say"
+#~ msgstr "Poziom szczegółowości: określa, które bryły i symbole rodziny są wyświetlane w każdym widoku, zgodnie z ustawieniami widoczności"
 #: crates/ui-egui/src/orbit.rs:1861
 #~ msgid "Detail shown from {} to {}; {} elements farther away are left out to fit the memory there is."
 #~ msgstr ""
@@ -33901,27 +34138,216 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:223
 #~ msgid "Dimension Text Placement:"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/shape_handles.rs:111
+#: crates/ui-rune/src/family/handles/shape.rs:73
+#~ msgid "Dimension label {} sets this edge: change it in Family Types."
+#~ msgstr "Etykieta wymiaru {} określa tę krawędź; zmień ją w oknie Typy rodzin."
+#: crates/ui-egui/src/editor/shape_handles.rs:112
+#: crates/ui-rune/src/family/handles/shape.rs:74
+#~ msgid "Dimension label {} sets this end: change it in Family Types."
+#~ msgstr "Etykieta wymiaru {} określa ten koniec; zmień ją w oknie Typy rodzin."
 #: crates/ui-egui/src/standards.rs:210
 #~ msgid "Dimension lines, witness lines, terminators, text placement, and level marker symbols."
 #~ msgstr ""
+#: crates/ui-egui/src/editor/exists.rs:430
+#~ msgid "Dimensions of the family you are loading can't be kept: {}"
+#~ msgstr "Nie można zachować wymiarów wczytywanej rodziny: {}"
+#: crates/ui-egui/src/editor/work_plane.rs:220
+#~ msgid "Dissociate: a family's work plane is always one of its planes or lines, which forms are drawn on"
+#~ msgstr "Rozłącz: płaszczyzna robocza rodziny jest zawsze jedną z jej płaszczyzn lub linii, na których rysowane są bryły"
+#: crates/ui-egui/src/lib.rs:5648
+#~ msgid "Done keeps the tools, panels and layout in the selected preset"
+#~ msgstr "Gotowe zachowuje narzędzia, panele i układ w wybranym ustawieniu wstępnym"
+#: crates/ui-egui/src/editor/document.rs:930
+#~ msgid "Dot: a filled circle the family's plans draw"
+#~ msgstr "Kropka: wypełnione koło rysowane na rzutach rodziny"
+#: crates/ui-egui/src/settings.rs:857
+#~ msgid "Double-clicking a tab's name does the same; a click on a tab then shows its tools until one is picked"
+#~ msgstr "Dwukrotne kliknięcie nazwy karty daje ten sam efekt; kliknięcie karty wyświetla jej narzędzia do momentu wybrania jednego z nich"
+#: crates/ui-egui/src/editor/selection.rs:385
+#~ msgid "Drag Elements on Selection is of a family's plans and elevations."
+#~ msgstr "Opcja Przeciągaj elementy przy zaznaczaniu dotyczy rzutów i elewacji rodziny."
+#: crates/ui-egui/src/browser_org.rs:115
+#~ msgid "Each tree grouped by a scheme of its own, as Revit does."
+#~ msgstr ""
+#: crates/ui-egui/src/editor/connectors.rs:34
+#~ msgid "Earthing Connector: where an earthing conductor meets the family"
+#~ msgstr "Złącze uziemiające: miejsce, w którym przewód uziemiający łączy się z rodziną"
+#: crates/ui-rune/src/messages.rs:124
+#~ msgid "Edit Family"
+#~ msgstr "Edytuj rodzinę"
+#: crates/ui-egui/src/sketch.rs:1570
+#~ msgid "Edit Family: the family of what is selected, or of the component being placed"
+#~ msgstr "Edytuj rodzinę: rodzinę zaznaczonego elementu lub umieszczanego komponentu"
+#: crates/ui-egui/src/editor/nested.rs:371
+#~ msgid "Edit Family: the nested family opens over this one; its Load into Project loads it back here"
+#~ msgstr "Edytuj rodzinę: zagnieżdżona rodzina otwiera się w tym oknie; użyj jej opcji Wczytaj do projektu, aby wczytać ją z powrotem"
+#: crates/ui-egui/src/properties.rs:4881
+#~ msgid "Edit Title Blocks…"
+#~ msgstr "Edytuj tabliczki rysunkowe…"
+#: crates/ui-egui/src/editor/extrusion.rs:322
+#~ msgid "Edit Work Plane: the form onto another of the family's planes, moving with it (the Work Plane dialog)"
+#~ msgstr "Edytuj płaszczyznę roboczą: przenieś bryłę na inną płaszczyznę rodziny, aby poruszała się wraz z nią (okno dialogowe Płaszczyzna robocza)"
 #: crates/ui-egui/src/properties.rs:311
 #~ msgid "Elevation (°)"
 #~ msgstr ""
+#: crates/ui-rune/src/ui/family/panel/associate.rs:49
+#~ msgid "Existing family parameters of compatible type:"
+#~ msgstr "Istniejące parametry rodziny zgodnego typu:"
+#: crates/ui-egui/src/lib.rs:5639
+#~ msgid "Expand the Ribbon"
+#~ msgstr "Rozwiń wstążkę"
 #: crates/ui-egui/src/shortcuts.rs:232 crates/ui-egui/src/shortcuts.rs:235
 #~ msgid "Failed to read file: {}"
 #~ msgstr ""
+#: crates/ui-rune/src/views.rs:145
+#~ msgid "Families"
+#~ msgstr "Rodziny"
+#: crates/ui-egui/src/parameters.rs:907
+#~ msgid "Families checked: {}   Parameters to create: {}"
+#~ msgstr "Sprawdzone rodziny: {}   Parametry do utworzenia: {}"
+#: crates/ui-egui/src/fillpatterns.rs:520
+#~ msgid "Families of parallel lines: drafting ones mm on paper, the same at any scale; model ones mm in the building."
+#~ msgstr "Rodziny linii równoległych: linie kreślarskie mają wymiary w mm na papierze, takie same w każdej skali; linie modelu mają wymiary w mm w budynku."
+#: crates/core/src/schedule.rs:223
+#~ msgid "Family"
+#~ msgstr "Rodzina"
+#: crates/ui-rune/src/ui/family/ask.rs:57
+#~ msgid "Family Already Exists"
+#~ msgstr "Rodzina już istnieje"
+#: crates/ui-rune/src/family/dialogs/category.rs:261
+#: crates/ui-rune/src/family/dialogs/category.rs:303
+#: crates/ui-rune/src/family/dialogs/category.rs:319
+#~ msgid "Family Category"
+#~ msgstr "Kategoria rodziny"
+#: crates/ui-rune/src/family/dialogs/category.rs:248
+#~ msgid "Family Category and Parameters"
+#~ msgstr "Kategoria i parametry rodziny"
+#: crates/ui-egui/src/editor/document.rs:1279
+#~ msgid "Family Category and Parameters: the family's name and category"
+#~ msgstr "Kategoria i parametry rodziny: nazwa i kategoria rodziny"
+#: crates/ui-rune/src/messages.rs:138
+#~ msgid "Family Editor"
+#~ msgstr "Edytor rodziny"
+#: crates/ui-rune/src/family/dialogs/visibility.rs:56
+#~ msgid "Family Element Visibility Settings"
+#~ msgstr "Ustawienia widoczności elementów rodziny"
+#: crates/ui-egui/src/editor/extrusion.rs:229
+#~ msgid "Family Element Visibility Settings: the views and detail levels it is drawn in"
+#~ msgstr "Ustawienia widoczności elementów rodziny: widoki i poziomy szczegółowości, w których jest rysowana"
+#: crates/ui-egui/src/parameters.rs:1627
+#: crates/ui-egui/src/parameters.rs:1780
+#~ msgid "Family Name"
+#~ msgstr "Nazwa rodziny"
+#: crates/ui-egui/src/headingui.rs:113
+#~ msgid "Family Offset X"
+#~ msgstr "Odsunięcie rodziny X"
+#: crates/ui-egui/src/headingui.rs:114
+#~ msgid "Family Offset Y"
+#~ msgstr "Odsunięcie rodziny Y"
+#: crates/ui-egui/src/parameters.rs:1528
+#~ msgid "Family Parameter"
+#~ msgstr "Parametr rodziny"
+#: crates/ui-rune/src/family/dialogs/category.rs:303
+#~ msgid "Family Parameters"
+#~ msgstr "Parametry rodziny"
+#: crates/ui-rune/src/messages.rs:139
+#~ msgid "Family Type"
+#~ msgstr "Typ rodziny"
+#: crates/ui-rune/src/family/dialogs/types.rs:574
+#~ msgid "Family Types"
+#~ msgstr "Typy rodziny"
+#: crates/ui-egui/src/editor/document.rs:1285
+#~ msgid "Family Types: the family's parameters, their formulas, and its types"
+#~ msgstr "Typy rodziny: parametry i formuły rodziny oraz jej typy"
+#: crates/ui-egui/src/lib.rs:8449
+#~ msgid "Family document: {}"
+#~ msgstr "Dokument rodziny: {}"
+#: crates/ui-egui/src/editor/text_types.rs:123
+#~ msgid "Family lettering"
+#~ msgstr ""
+#: crates/ui-rune/src/family/dialogs/category.rs:258
+#~ msgid "Family name"
+#~ msgstr "Nazwa rodziny"
+#: crates/ui-rune/src/messages.rs:140
+#~ msgid "Family parameter"
+#~ msgstr "Parametr rodziny"
+#: crates/ui-egui/src/adaptive_editor.rs:746
+#: crates/ui-rune/src/ui/family/panel/associate.rs:47
+#~ msgid "Family parameter: {}"
+#~ msgstr "Parametr rodziny: {}"
+#: crates/ui-egui/src/parameters.rs:1739
+#: crates/ui-egui/src/typeprops.rs:71
+#~ msgid "Family:"
+#~ msgstr "Rodzina:"
+#: crates/ui-egui/src/editor/document.rs:1456
+#: crates/ui-egui/src/editor/document.rs:1467
+#: crates/ui-rune/src/family/props/own.rs:57
+#~ msgid "Family: {}"
+#~ msgstr "Rodzina: {}"
+#: crates/ui-egui/src/lib.rs:5747
+#: crates/ui-egui/src/lib.rs:5758
+#~ msgid "Family…"
+#~ msgstr "Rodzina…"
+#: crates/ui-egui/src/lib.rs:6562
+#~ msgid "Favorites: the materials and families you keep for every project; add one to this project with a click"
+#~ msgstr "Ulubione: materiały i rodziny dostępne w każdym projekcie; kliknij, aby dodać je do tego projektu"
+#: crates/ui-egui/src/titleblocks.rs:212
+#~ msgid "Field"
+#~ msgstr "Pole"
+#: crates/ui-egui/src/titleblocks.rs:559
+#~ msgid "Field key"
+#~ msgstr "Klucz pola"
 #: crates/ui-egui/src/standards.rs:219
 #~ msgid "Filled Arrowhead"
 #~ msgstr ""
 #: crates/ui-egui/src/editor.rs:1378
 #~ msgid "Filled Region Rings"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/document.rs:935
+#~ msgid "Filled Region: an area the family's plans fill, under their lines, sketched as closed loops"
+#~ msgstr "Wypełniony obszar: obszar rysowany na rzutach rodziny pod jej liniami, naszkicowany jako zamknięte pętle"
+#: crates/ui-egui/src/editor/find_replace.rs:141
+#~ msgid "Find/Replace: \"{}\" is in none of the family's text"
+#~ msgstr "Znajdź/zamień: \"{}\" nie występuje w żadnym tekście rodziny"
+#: crates/ui-egui/src/editor/document.rs:924
+#~ msgid "Find/Replace: find words in the family's text, and replace them"
+#~ msgstr "Znajdź/zamień: znajdź słowa w tekstach rodziny i zastąp je"
+#: crates/ui-egui/src/sketch.rs:1058
+#~ msgid "Finish or cancel the sketch before leaving its plan."
+#~ msgstr "Zakończ lub anuluj szkic przed opuszczeniem jego rzutu."
 #: crates/ui-egui/src/standards.rs:167
 #~ msgid "Folding Marks:"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/options.rs:141
+#~ msgid "Follow Family"
+#~ msgstr "Podążaj za rodziną"
+#: crates/ui-egui/src/titleblocks.rs:370
+#~ msgid "Font"
+#~ msgstr "Czcionka"
+#: crates/ui-egui/src/editor/document.rs:1035
+#~ msgid "Four-Point Panel: the family made adaptive, as a panel on four placement points"
+#~ msgstr "Panel czteropunktowy: rodzina adaptacyjna w formie panelu rozmieszczanego w czterech punktach"
+#: crates/ui-egui/src/gridtypes.rs:96
+#: crates/ui-egui/src/headingui.rs:85
+#: crates/ui-egui/src/headingui.rs:159
+#~ msgid "Heading Family"
+#~ msgstr "Rodzina nagłówka"
+#: crates/ui-egui/src/sectiontypes.rs:237
+#~ msgid "Heading Family (End Marker)"
+#~ msgstr "Rodzina nagłówka (znacznik końca)"
+#: crates/ui-egui/src/sectiontypes.rs:228
+#~ msgid "Heading Family (Start Marker)"
+#~ msgstr "Rodzina nagłówka (znacznik początku)"
 #: crates/ui-egui/src/parameters.rs:1090
 #~ msgid "Here"
 #~ msgstr ""
+#: crates/ui-egui/src/editor.rs:948
+#~ msgid "How far apart the coordinate grid's points are, in the family's millimetres (1 mm by default)"
+#~ msgstr "Odległość między punktami siatki współrzędnych w milimetrach rodziny (domyślnie 1 mm)"
+#: crates/ui-egui/src/graphics.rs:731
+#~ msgid "How stairs show in this view. By Type follows each stair type's Floor Plan Display."
+#~ msgstr "Sposób wyświetlania schodów w tym widoku. Opcja Według typu stosuje ustawienie Wyświetlanie na rzucie kondygnacji danego typu schodów."
 #: crates/ui-egui/src/standards.rs:86
 #~ msgid "ISO 128 / EN ISO 128 Line Series:"
 #~ msgstr ""
@@ -33931,6 +34357,12 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:161
 #~ msgid "ISO 7200: 180 mm"
 #~ msgstr ""
+#: crates/ui-egui/src/lib.rs:6502
+#~ msgid "Import 3D Model: an OBJ or glTF file's objects brought into the project as Generic Model families, each placed where the file has it on this plan's level, with its materials' colours"
+#~ msgstr "Importuj model 3D: obiekty pliku OBJ lub glTF wczytane do projektu jako rodziny Model ogólny, każdy umieszczony tam, gdzie ma go plik, na poziomie tego rzutu, z kolorami swoich materiałów"
+#: crates/ui-egui/src/titleblocks.rs:689
+#~ msgid "Import DXF…"
+#~ msgstr "Importuj DXF…"
 #: crates/ui-egui/src/parameters.rs:1168
 #~ msgid "Imported: {} made, {} changed."
 #~ msgstr ""
@@ -33940,15 +34372,33 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:1090
 #~ msgid "In the File"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/find_replace.rs:89
+#~ msgid "In the family's text; what is in braces, a parameter, is left as it is."
+#~ msgstr "W tekście rodziny; zawartość nawiasów klamrowych, czyli parametr, pozostaje bez zmian."
 #: crates/ui-egui/src/standards.rs:170
 #~ msgid "Inactive (flat storage)"
 #~ msgstr ""
+#: crates/ui-egui/src/dock.rs:194
+#~ msgid "Inspector"
+#~ msgstr "Inspektor"
+#: crates/ui-egui/src/editor/nested.rs:94
+#~ msgid "Instances of {} are placed in the family: delete them first."
+#~ msgstr "Wystąpienia {} są umieszczone w rodzinie: najpierw je usuń."
+#: crates/ui-rune/src/family/dialogs/purge.rs:87
+#~ msgid "It goes from the family's draft; Load into Project takes it out of the project's."
+#~ msgstr "Pochodzi ze szkicu rodziny; polecenie Wczytaj do projektu usuwa ją z projektu."
+#: crates/ui-egui/src/titleblocks.rs:224
+#~ msgid "It says this again, as plain text, and the field goes when no other text names it"
+#~ msgstr "Ponownie wyświetla tę treść jako zwykły tekst, a pole znika, jeśli nie odwołuje się do niego żaden inny tekst"
 #: crates/ui-egui/src/standards.rs:99
 #~ msgid "JIS Z 8310 / JIS A 0150 Line Standards:"
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1117 crates/ui-egui/src/parameters.rs:1123
 #~ msgid "Keep Separate"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:675
+#~ msgid "Keep it in your Favorites, with its logos, for every project"
+#~ msgstr "Zachowaj w ulubionych razem z logo, aby były dostępne w każdym projekcie"
 #: crates/ui-egui/src/standards.rs:131
 #~ msgid "Left Filing / Binding Margin:"
 #~ msgstr ""
@@ -33958,24 +34408,109 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:256
 #~ msgid "Level Marker Symbol:"
 #~ msgstr ""
+#: crates/ui-egui/src/mep.rs:209
+#: crates/ui-rune/src/messages.rs:205
+#~ msgid "Load AREI Symbols"
+#~ msgstr "Wczytaj symbole AREI"
+#: crates/ui-egui/src/mep.rs:207
+#~ msgid "Load AREI Symbols: the Belgian AREI/RGIE's plan symbols (Table 2.23) as families, named in the project's language; loading them again changes nothing"
+#~ msgstr "Wczytaj symbole planów belgijskich norm AREI/RGIE (tabela 2.23) jako rodziny nazwane w języku projektu; ponowne wczytanie niczego nie zmieni"
+#: crates/core/src/commands.rs:2631
+#~ msgid "Load Family"
+#~ msgstr "Wczytaj rodzinę"
+#: crates/ui-egui/src/editor/document.rs:947
+#~ msgid "Load Family: a family file loaded into this family, to place with Component"
+#~ msgstr "Wczytaj rodzinę: plik rodziny wczytany do tej rodziny, aby umieścić go za pomocą polecenia Komponent"
+#: crates/ui-egui/src/sketch.rs:1561
+#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
+#~ msgstr "Wczytaj rodzinę: rodzina zapisana jako plik .bimf (lub starszy plik .json), w natywnym formacie OpenArchiStudio"
+#: crates/ui-egui/src/select_title_block.rs:75
+#~ msgid "Load Family: a title block family saved as a .bimf file"
+#~ msgstr ""
 #: crates/ui-egui/src/shortcuts.rs:409
 #~ msgid "Load File..."
 #~ msgstr ""
+#: crates/ui-egui/src/mep.rs:207
+#~ msgid "Load IEC 60617 Symbols: IEC 60617's plan symbols, as the Belgian AREI/RGIE prints them (Table 2.23), as families named in the project's language; loading them again changes nothing"
+#~ msgstr ""
+#: crates/ui-egui/src/editor/document.rs:1240
+#~ msgid "Load into Family"
+#~ msgstr "Wczytaj do rodziny"
+#: crates/ui-egui/src/editor/document.rs:1251
+#: crates/ui-egui/src/editor/tabs.rs:338
+#~ msgid "Load into Family and Close"
+#~ msgstr "Wczytaj do rodziny i zamknij"
+#: crates/ui-egui/src/editor/document.rs:1251
+#~ msgid "Load into Family and Close: the family it is nested in takes it, and it closes"
+#~ msgstr "Wczytaj do rodziny i zamknij: zagnieżdżona rodzina przejmuje tę rodzinę, a okno zostaje zamknięte"
+#: crates/ui-egui/src/editor/document.rs:1240
+#~ msgid "Load into Family: the family it is nested in takes it as it is here, and it stays open"
+#~ msgstr "Wczytaj do rodziny: zagnieżdżona rodzina przejmuje ją w obecnym stanie, a okno pozostaje otwarte"
+#: crates/ui-egui/src/editor/document.rs:1255
+#~ msgid "Load into Project and Close: the project takes the family, and the family closes"
+#~ msgstr "Wczytaj do projektu i zamknij: projekt przejmuje rodzinę, a okno rodziny zostaje zamknięte"
+#: crates/ui-egui/src/editor/document.rs:1244
+#~ msgid "Load into Project: the project takes the family as it is here, and the family stays open"
+#~ msgstr "Wczytaj do projektu: projekt przejmuje rodzinę w obecnym stanie, a okno rodziny pozostaje otwarte"
+#: crates/ui-rune/src/family/tools/make.rs:74
+#~ msgid "Loaded {} into the family: place it with Component."
+#~ msgstr "Wczytano {} do rodziny: umieść ją za pomocą polecenia Komponent."
 #: crates/ui-egui/src/shortcuts.rs:241
 #~ msgid "Loaded {} shortcuts from file."
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1539
 #~ msgid "Loaded; nothing taken from it yet"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:23
+#~ msgid "Logos"
+#~ msgstr "Logotypy"
 #: crates/ui-egui/src/parameters.rs:1078
 #~ msgid "Make All:"
 #~ msgstr ""
+#: crates/ui-rune/src/messages.rs:208
+#~ msgid "Make Family Adaptive"
+#~ msgstr "Utwórz rodzinę adaptacyjną"
+#: crates/ui-egui/src/editor/document.rs:1025
+#~ msgid "Make Family Adaptive: its points are placed where each instance is clicked, as Revit's Generic Model Adaptive"
+#~ msgstr "Utwórz rodzinę adaptacyjną: jej punkty są umieszczane w miejscu kliknięcia każdego wystąpienia, tak jak w rodzinie adaptacyjnej Model ogólny w Revit"
+#: crates/ui-egui/src/titleblocks.rs:236
+#: crates/ui-egui/src/titleblocks.rs:569
+#~ msgid "Make Field"
+#~ msgstr "Utwórz pole"
 #: crates/ui-egui/src/parameters.rs:958
 #~ msgid "Make Project Parameters"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:225
+#~ msgid "Make Text"
+#~ msgstr "Utwórz tekst"
+#: crates/ui-egui/src/titleblocks.rs:696
+#~ msgid "Make one with New, or read one from a DXF with Import DXF…."
+#~ msgstr "Utwórz nowy za pomocą polecenia Nowy lub wczytaj z pliku DXF za pomocą Importuj DXF…."
+#: crates/ui-egui/src/adaptive_editor.rs:167
+#~ msgid "Make this family adaptive"
+#~ msgstr "Utwórz tę rodzinę jako adaptacyjną"
+#: crates/ui-egui/src/editor/document.rs:1000
+#~ msgid "Materials: the project's materials, which the family's forms and parameters name; it changes the project now"
+#~ msgstr "Materiały: materiały projektu wskazane przez bryły i parametry rodziny; zmiana zostaje zastosowana w projekcie natychmiast"
 #: crates/ui-egui/src/properties.rs:430
 #~ msgid "Max Slope (%)"
 #~ msgstr ""
+#: crates/ui-egui/src/minimap.rs:69
+#~ msgid "Minimap"
+#~ msgstr "Minimapa"
+#: crates/ui-egui/src/lib.rs:5641
+#~ msgid "Minimize the Ribbon"
+#~ msgstr "Minimalizuj wstążkę"
+#: crates/ui-egui/src/settings.rs:856
+#~ msgid "Minimize the ribbon to its tabs"
+#~ msgstr "Minimalizuj wstążkę do kart"
+#: crates/core/src/codes.rs:452
+#~ msgid "Minimum area, width, height and natural light of rooms, by the kind of room its name shows."
+#~ msgstr "Minimalna powierzchnia, szerokość, wysokość i ilość światła dziennego w pomieszczeniach, według rodzaju pomieszczenia wskazanego przez jego nazwę."
+#: crates/ui-egui/src/editor/handle_params.rs:282
+#: crates/ui-rune/src/family/handles/params.rs:270
+#~ msgid "Moving {} leaves this where it is: nothing the family sets places it."
+#~ msgstr "Przesunięcie {} nie zmienia położenia tego elementu: żadne ustawienie rodziny go nie umieszcza."
 #: crates/ui-egui/src/standards.rs:136
 #~ msgid "NBR 16752: 25 mm on all formats"
 #~ msgstr ""
@@ -33997,51 +34532,131 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:258
 #~ msgid "NBR 6492: Target in plan (±0.00), equilateral triangle in section"
 #~ msgstr ""
+#: crates/ui-rune/src/family/dialogs/purge.rs:83
+#~ msgid "Nested Families"
+#~ msgstr "Rodziny zagnieżdżone"
+#: crates/ui-rune/src/finder.rs:87
+#: crates/ui-rune/src/ui/start.rs:66
+#~ msgid "New Family"
+#~ msgstr "Nowa rodzina"
+#: crates/ui-egui/src/titleblocks.rs:679
+#~ msgid "New from starter:"
+#~ msgstr "Nowy z szablonu początkowego:"
+#: crates/ui-egui/src/titleblocks.rs:663
+#~ msgid "New title block's name"
+#~ msgstr "Nazwa nowego bloku tytułowego"
 #: crates/ui-egui/src/parameters.rs:1520
 #~ msgid "No dictionary is loaded in this project yet."
 #~ msgstr ""
+#: crates/ui-egui/src/favorites.rs:155
+#~ msgid "No favorite families yet: save one from the Family Editor."
+#~ msgstr "Brak ulubionych rodzin: zapisz rodzinę w edytorze rodzin."
+#: crates/ui-egui/src/favorites.rs:157
+#~ msgid "No favorite title blocks yet: save one from View > Title Blocks."
+#~ msgstr "Brak ulubionych bloków tytułowych: zapisz blok w menu Widok > Bloki tytułowe."
 #: crates/ui-egui/src/parameters.rs:959
 #~ msgid "No longer from a dictionary. They keep their GUIDs."
 #~ msgstr ""
+#: crates/ui-egui/src/editor.rs:1702
+#~ msgid "No parameter `{}`. Create it in Family Types, or use one of: {}"
+#~ msgstr "Brak parametru `{}`. Utwórz go w Typach rodziny lub użyj jednego z: {}"
 #: crates/ui-egui/src/parameters.rs:935
 #~ msgid "No project parameters yet: Add Parameter makes one, Import/Export brings them from a file."
 #~ msgstr ""
+#: crates/ui-egui/src/site/mod.rs:237
+#~ msgid "No site location is set. Pick on Map or enter a box of degrees to see available systems."
+#~ msgstr "Nie ustawiono lokalizacji terenu. Wskaż ją na mapie lub wprowadź zakres stopni, aby wyświetlić dostępne układy."
 #: crates/ui-egui/src/standards.rs:252
 #~ msgid "Nominal Text Height:"
 #~ msgstr ""
+#: crates/ui-rune/src/family/dialogs/purge.rs:71
+#~ msgid "Nothing in the family is unused."
+#~ msgstr "Wszystkie elementy rodziny są używane."
+#: crates/ui-egui/src/editor/document.rs:1000
+#~ msgid "Object Styles: the project's pens for each category, the family's first; it changes the project now"
+#~ msgstr "Style obiektów: pióra projektu dla każdej kategorii, zaczynając od tych rodziny; zmiana zostaje zastosowana w projekcie natychmiast"
+#: crates/ui-egui/src/start.rs:410
+#~ msgid "Of a category you pick."
+#~ msgstr "Z wybranej kategorii."
 #: crates/ui-egui/src/templates.rs:750
 #~ msgid "Offsets from the plan's level."
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1592
 #~ msgid "Open Dictionary..."
 #~ msgstr ""
+#: crates/ui-rune/src/ui/start.rs:67
+#: crates/ui-rune/src/ui/start.rs:68
+#~ msgid "Open Family"
+#~ msgstr "Otwórz rodzinę"
+#: crates/ui-egui/src/start.rs:421
+#~ msgid "Open Family…"
+#~ msgstr "Otwórz rodzinę…"
+#: crates/ui-rune/src/ui/family/tools.rs:25
+#: crates/ui-rune/src/ui/family/window.rs:53
+#: crates/ui-rune/src/ui/revit.rs:46
+#: crates/ui-rune/src/ui/start.rs:69
+#~ msgid "OpenArchiStudio family"
+#~ msgstr "Rodzina OpenArchiStudio"
+#: crates/ui-egui/src/lib.rs:5410
+#~ msgid "OpenArchiStudio project, IFC or Revit"
+#~ msgstr "Projekt OpenArchiStudio, IFC lub Revit"
+#: crates/ui-egui/src/settings.rs:777
+#~ msgid "OpenArchiStudio's own: the tools in a palette, the Inspector and the Navigator on the right"
+#~ msgstr "Własne OpenArchiStudio: narzędzia na palecie, Inspektor i Nawigator po prawej"
 #: crates/ui-egui/src/opening.rs:93
 #~ msgid "Opening {} was cancelled; the project stays as it was."
 #~ msgstr ""
 #: crates/ui-egui/src/standards.rs:143
 #~ msgid "Other Borders (Top, Right, Bottom):"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/exists.rs:533
+#~ msgid "Overwrite it with the version in this family"
+#~ msgstr "Zastąp wersją z tej rodziny"
 #: crates/ui-egui/src/standards.rs:124
 #~ msgid "Paper sizes, sheet borders, filing margins, title blocks, and folding specifications."
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:351
+#~ msgid "Papers"
+#~ msgstr "Papiery"
 #: crates/ui-egui/src/properties.rs:196
 #~ msgid "Pattern Angle (°)"
 #~ msgstr ""
+#: crates/ui-egui/src/fillpatterns.rs:628
+#~ msgid "Patterns from a PAT file, AutoCAD's and Revit's"
+#~ msgstr "Wzory z pliku PAT oraz programów AutoCAD i Revit"
 #: crates/ui-egui/src/standards.rs:187
 #~ msgid "Pen assignments by model category: how walls, columns, doors, windows, and floors draw."
 #~ msgstr ""
 #: crates/ui-egui/src/standards.rs:73
 #~ msgid "Pen widths conforming to the selected standard: fine, medium, and heavy line hierarchies on paper."
 #~ msgstr ""
+#: crates/ui-egui/src/lib.rs:8028
+#~ msgid "Pick a base and destination in this view. Move supports its annotations, straight-wall openings and unhosted components."
+#~ msgstr "Wskaż bazę i miejsce docelowe w tym widoku. Przesuwanie obsługuje opisy, otwory w prostych ścianach i niehostowane komponenty."
 #: crates/ui-egui/src/section/tools.rs:131
 #~ msgid "Pick levels, perpendicular grids or detail lines in this view."
 #~ msgstr ""
+#: crates/ui-egui/src/editor/work_plane.rs:334
+#~ msgid "Pick works in a plan or an elevation, where the family's planes and lines are drawn"
+#~ msgstr "Wskazywanie działa na rzucie lub elewacji, na których są narysowane płaszczyzny i linie rodziny"
+#: crates/ui-egui/src/titleblocks.rs:622
+#~ msgid "Pictures (PNG, JPEG)"
+#~ msgstr "Obrazy (PNG, JPEG)"
 #: crates/ui-egui/src/properties.rs:3691
 #~ msgid "Picture…"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/connectors.rs:30
+#~ msgid "Pipe Connector: where a pipe meets the family, its domain, flow and size"
+#~ msgstr "Złącze rurowe: miejsce połączenia rury z rodziną, jego domena, przepływ i rozmiar"
+#: crates/ui-egui/src/editor/document.rs:1315
+#~ msgid "Place Instance: a new instance of the family on the test placement, in the project"
+#~ msgstr "Umieść wystąpienie: nowe wystąpienie rodziny w projekcie, zgodnie z testowym sposobem umieszczania"
 #: crates/ui-egui/src/lib.rs:6332
 #~ msgid "Point Cloud: laser scans (PTS, XYZ, PLY, LAS or E57) brought into the project, one file or a survey's stations as one scan, drawn in the 3D view, plans and sections and snapped to"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:305
+#~ msgid "Polyline, {} points"
+#~ msgstr "Polilinia, {} punktów"
 #: crates/ui-egui/src/lib.rs:6040
 #~ msgid "Project Units (UN): how lengths show and read; now {}"
 #~ msgstr ""
@@ -34051,15 +34666,49 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:47
 #~ msgid "Projection Method:"
 #~ msgstr ""
+#: crates/ui-egui/src/settings.rs:762
+#~ msgid "Properties over the Project Browser on the left, every panel and tool shown again, as at first"
+#~ msgstr "Właściwości nad Przeglądarką projektu po lewej stronie, wszystkie panele i narzędzia ponownie widoczne jak na początku"
 #: crates/ui-egui/src/settings.rs:561
 #~ msgid "Properties over the Project Browser, on the left, as at first"
 #~ msgstr ""
+#: crates/ui-egui/src/lib.rs:6585
+#~ msgid "Purge Unused (PU): take out the types, families and the rest nothing in the project uses; each category keeps a type"
+#~ msgstr "Usuń nieużywane (PU): usuń typy, rodziny i inne elementy nieużywane w projekcie; w każdej kategorii pozostaw jeden typ"
+#: crates/ui-egui/src/editor/document.rs:1018
+#~ msgid "Purge Unused: take out of the family the parameters and nested families nothing in it uses"
+#~ msgstr "Usuń nieużywane: usuń z rodziny nieużywane parametry i zagnieżdżone rodziny"
+#: crates/ui-egui/src/titleblocks.rs:688
+#~ msgid "Read a title block drawn at full size (in mm on paper) in the model space of a DXF or DWG: its lines, solid hatches and texts; each {KEY} its texts name becomes a field"
+#~ msgstr "Odczytaj tabelkę rysunkową narysowaną w skali 1:1 (w mm na papierze) w przestrzeni modelu pliku DXF lub DWG: linie, wypełnienia pełne i teksty; teksty każdego {KEY} staną się polami o tej nazwie"
 #: crates/ui-egui/src/standards.rs:39
 #~ msgid "Region / Country:"
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1663
 #~ msgid "Remove Checked"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:423
+#~ msgid "Remove logo"
+#~ msgstr "Usuń logo"
+#: crates/ui-egui/src/titleblocks.rs:177
+#~ msgid "Remove the field"
+#~ msgstr "Usuń pole"
+#: crates/ui-egui/src/titleblocks.rs:383
+#~ msgid "Remove the fills"
+#~ msgstr "Usuń wypełnienia"
+#: crates/ui-egui/src/titleblocks.rs:313
+#~ msgid "Remove the line"
+#~ msgstr "Usuń linię"
+#: crates/ui-egui/src/titleblocks.rs:255
+#: crates/ui-egui/src/titleblocks.rs:553
+#~ msgid "Remove the text"
+#~ msgstr "Usuń tekst"
+#: crates/ui-egui/src/editor/document.rs:262
+#~ msgid "Repeat Last Command: no tool has been picked in this family yet."
+#~ msgstr "Powtórz ostatnie polecenie: w tej rodzinie nie wybrano jeszcze żadnego narzędzia."
+#: crates/ui-egui/src/editor/document.rs:1290
+#~ msgid "Replay Instance: the family takes the placement, type and parameters of the instance it was opened from, to see it as it is or to model from it"
+#~ msgstr "Odtwórz wystąpienie: rodzina otrzymuje sposób umieszczenia, typ i parametry wystąpienia, z którego została otwarta, aby pokazać je w obecnej postaci lub na ich podstawie utworzyć model"
 #: crates/ui-egui/src/standards.rs:325
 #~ msgid "Reset to NBR Defaults"
 #~ msgstr ""
@@ -34069,24 +34718,69 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:1627
 #~ msgid "Revision {}, changed {}"
 #~ msgstr ""
+#: crates/ui-egui/src/settings.rs:855
+#~ msgid "Ribbon"
+#~ msgstr "Wstążka"
 #: crates/ui-egui/src/editor.rs:1376
 #~ msgid "Rings (JSON)"
 #~ msgstr ""
 #: crates/ui-egui/src/properties.rs:2295
 #~ msgid "Roof's slope"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/options.rs:140
+#~ msgid "Rotate with Family"
+#~ msgstr "Obróć wraz z rodziną"
 #: crates/ui-egui/src/properties.rs:253
 #~ msgid "Rotation (°)"
 #~ msgstr ""
+#: crates/core/src/sheet.rs:616
+#~ msgid "SCALE"
+#~ msgstr "SKALA"
+#: crates/core/src/sheet.rs:618
+#~ msgid "SCALE AS INDICATED"
+#~ msgstr "SKALA ZGODNA Z OZNACZENIEM"
 #: crates/ui-egui/src/parameters.rs:1583
 #~ msgid "Save Dictionary first: there are changes not saved."
 #~ msgstr ""
+#: crates/ui-rune/src/messages.rs:318
+#~ msgid "Save Family"
+#~ msgstr "Zapisz rodzinę"
+#: crates/ui-egui/src/lib.rs:5772
+#~ msgid "Save Family As…"
+#~ msgstr "Zapisz rodzinę jako…"
+#: crates/ui-egui/src/editor/document.rs:951
+#~ msgid "Save Family: the family to a file"
+#~ msgstr "Zapisz rodzinę: zapisz rodzinę do pliku"
+#: crates/ui-egui/src/titleblocks.rs:676
+#~ msgid "Save to Favorites"
+#~ msgstr "Zapisz w ulubionych"
 #: crates/ui-egui/src/scale.rs:78
 #~ msgid "Scale takes detail lines, filled regions, dimensions, CAD drawings, images and PDFs: text, families and model elements keep their size"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:155
+#~ msgid "Scope"
+#~ msgstr "Zakres"
+#: crates/ui-egui/src/editor/selection.rs:376
+#~ msgid "Select Elements by Face is of a family's plans and elevations."
+#~ msgstr "Zaznaczanie elementów według powierzchni dotyczy rzutów i elewacji rodziny."
 #: crates/ui-egui/src/shortcuts.rs:459
 #~ msgid "Select an action to assign."
 #~ msgstr ""
+#: crates/ui-egui/src/editor/selection.rs:353
+#~ msgid "Select by ID: select what the family holds by its IDs or GUIDs, as many as you paste"
+#~ msgstr "Zaznacz według identyfikatora: zaznacz elementy zawarte w rodzinie według ich identyfikatorów lub GUID-ów; wklej dowolną liczbę"
+#: crates/ui-egui/src/properties.rs:4985
+#~ msgid "Select the title block: its own parameters and Edit Family"
+#~ msgstr ""
+#: crates/ui-egui/src/select_title_block.rs:57
+#~ msgid "Select titleblocks:"
+#~ msgstr ""
+#: crates/ui-egui/src/site/mod.rs:242
+#~ msgid "Sets Manage > Location to this area's centre using the chosen system:"
+#~ msgstr "Ustawia Lokalizację w menu Zarządzaj na środek tego obszaru przy użyciu wybranego układu:"
+#: crates/ui-egui/src/editor/exists.rs:530
+#~ msgid "Shared Family Already Loaded"
+#~ msgstr "Rodzina współdzielona jest już wczytana"
 #: crates/ui-egui/src/shortcuts.rs:468
 #~ msgid "Shortcut '{}' added for '{}'."
 #~ msgstr ""
@@ -34117,6 +34811,12 @@ msgstr "Góra"
 #: crates/ui-egui/src/properties.rs:2308
 #~ msgid "Slope: a number of degrees from 0 to {}, or blank for the roof's"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/document.rs:1014
+#~ msgid "Snaps: what this family's plans stick to while its symbols are drawn"
+#~ msgstr "Przyciąganie: określa, do czego dopasowywane są rzuty tej rodziny podczas rysowania jej symboli"
+#: crates/ui-egui/src/stairtype.rs:627
+#~ msgid "Solid all the way down to its level, as Revit's Shape: Solid. Off, it is a slab of the layers above under its slope."
+#~ msgstr "Bryła pełna aż do swojego poziomu, zgodnie z opcją Kształt: Bryła pełna w Revit. Gdy opcja jest wyłączona, pozostaje płyta z warstw powyżej dopasowana do jej nachylenia."
 #: crates/ui-egui/src/standards.rs:293
 #~ msgid "Standard Preset"
 #~ msgstr ""
@@ -34129,39 +34829,223 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:51
 #~ msgid "Suggested Units:"
 #~ msgstr ""
+#: crates/ui-egui/src/editor.rs:1537
+#~ msgid "Symbol Text Type"
+#~ msgstr "Typ tekstu symbolu"
+#: crates/ui-egui/src/editor/document.rs:908
+#~ msgid "Symbolic Line: a line or an arc the family's plans draw, not part of its forms (a door's swing)"
+#~ msgstr "Linia symboliczna: linia lub łuk rysowany na rzutach rodziny, niebędący częścią jej brył (łuk otwierania drzwi)"
+#: crates/ui-egui/src/dimtypes.rs:103
+#: crates/ui-egui/src/fillpatterns.rs:431
+#: crates/ui-egui/src/gridtypes.rs:74
+#: crates/ui-egui/src/leveltypes.rs:182
+#: crates/ui-egui/src/leveltypes.rs:328
+#: crates/ui-egui/src/notes.rs:601
+#: crates/ui-egui/src/properties.rs:5084
+#: crates/ui-egui/src/sectiontypes.rs:205
+#: crates/ui-egui/src/sectiontypes.rs:338
+#: crates/ui-egui/src/spots.rs:137
+#~ msgid "System Family: {}"
+#~ msgstr "Rodzina systemowa: {}"
+#: crates/ui-egui/src/editor/document.rs:987
+#~ msgid "Tab Windows: show one family view at a time"
+#~ msgstr "Okna kart: wyświetlaj jednocześnie jeden widok rodziny"
 #: crates/ui-egui/src/parameters.rs:1072
 #~ msgid "Take off categories the file doesn't list"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:335
+#~ msgid "Template draws the sheet border"
+#~ msgstr "Szablon rysuje obramowanie arkusza"
+#: crates/ui-egui/src/editor.rs:1536
+#~ msgid "Text Type"
+#~ msgstr "Typ tekstu"
+#: crates/ui-egui/src/editor/document.rs:918
+#~ msgid "Text: a label the family's plans draw"
+#~ msgstr "Tekst: etykieta rysowana na rzutach rodziny"
+#: crates/ui-egui/src/titleblocks.rs:23
+#~ msgid "Texts"
+#~ msgstr "Teksty"
+#: crates/ui-egui/src/editor/modify.rs:759
+#~ msgid "That point of the work plane is too far off: click nearer the family, or turn the view."
+#~ msgstr "Ten punkt płaszczyzny roboczej jest zbyt daleko: kliknij bliżej rodziny lub obróć widok."
 #: crates/ui-egui/src/parameters.rs:1116 crates/ui-egui/src/parameters.rs:1123
 #~ msgid "The Same Parameter"
 #~ msgstr ""
+#: crates/ui-egui/src/clipboard.rs:401
+#~ msgid "The clipboard holds a family's copy: paste it in a family tab."
+#~ msgstr "Schowek zawiera kopię rodziny: wklej ją na karcie rodziny."
+#: crates/ui-rune/src/family/tools/clip.rs:67
+#~ msgid "The clipboard holds a project's elements: paste them on the project's tab, or copy in the family again."
+#~ msgstr "Schowek zawiera elementy projektu: wklej je na karcie projektu albo skopiuj z powrotem do rodziny."
+#: crates/ui-egui/src/editor/clipboard.rs:526
+#: crates/ui-rune/src/family/tools/clip.rs:76
+#~ msgid "The clipboard holds what was copied in {} in another window: paste it there. Pasting from one family into another isn't done yet."
+#~ msgstr "Schowek zawiera elementy skopiowane w {} w innym oknie: wklej je w tym oknie. Wklejanie z jednej rodziny do drugiej nie jest jeszcze dostępne."
+#: crates/ui-egui/src/editor/clipboard.rs:159
+#: crates/ui-rune/src/family/tools/clip.rs:56
+#~ msgid "The clipboard holds what was copied in {}: paste it there. Pasting from one family into another isn't done yet."
+#~ msgstr "Schowek zawiera elementy skopiowane w {}: wklej je w tym oknie. Wklejanie z jednej rodziny do drugiej nie jest jeszcze dostępne."
+#: crates/ui-rune/src/family/tools/edit.rs:165
+#~ msgid "The dimensions measure what the family no longer has: they can't be pasted."
+#~ msgstr "Wymiary odnoszą się do brakujących elementów rodziny: nie można ich wkleić."
+#: crates/ui-rune/src/family/dialogs/category.rs:104
+#: crates/ui-rune/src/family/dialogs/purge.rs:25
+#: crates/ui-rune/src/family/dialogs/selection.rs:26
+#: crates/ui-rune/src/family/dialogs/types.rs:120
+#: crates/ui-rune/src/family/dialogs/visibility.rs:34
+#: crates/ui-rune/src/family/dialogs/workplane.rs:32
+#: crates/ui-rune/src/family/props.rs:391
+#: crates/ui-rune/src/family/tools/click.rs:40
+#: crates/ui-rune/src/family/tools/click.rs:63
+#: crates/ui-rune/src/family/tools/click.rs:165
+#: crates/ui-rune/src/family/tools/click.rs:213
+#: crates/ui-rune/src/family/tools/click.rs:241
+#: crates/ui-rune/src/family/tools/hand.rs:28
+#: crates/ui-rune/src/family/tools/make.rs:22
+#~ msgid "The document has no family."
+#~ msgstr "Dokument nie zawiera rodziny."
+#: crates/ui-rune/src/app/family/load.rs:115
+#~ msgid "The family document was closed before the load finished: nothing was loaded."
+#~ msgstr "Dokument rodziny został zamknięty przed zakończeniem wczytywania: niczego nie wczytano."
+#: crates/ui-egui/src/editor/edit_label.rs:167
+#~ msgid "The family has a parameter named {} already, which isn't this shared one."
+#~ msgstr ""
+#: crates/ui-egui/src/adaptive_editor.rs:743
+#: crates/ui-egui/src/editor/edit_label.rs:267
+#: crates/ui-egui/src/editor/types_dialog.rs:749
+#: crates/ui-rune/src/family/dialogs/param.rs:323
+#: crates/ui-rune/src/family/props/associate.rs:150
+#~ msgid "The family has a parameter named {} already."
+#~ msgstr "Rodzina zawiera już parametr o nazwie {}."
+#: crates/ui-egui/src/editor/types_dialog.rs:539
+#: crates/ui-rune/src/family/dialogs/types.rs:415
+#~ msgid "The family has a type named {} already."
+#~ msgstr "Rodzina zawiera już typ o nazwie {}."
+#: crates/ui-rune/src/ui/family/ask.rs:80
+#~ msgid "The family has changes that are not loaded. If you close it without loading, they are lost."
+#~ msgstr "Rodzina zawiera niezapisane zmiany. Jeśli ją zamkniesz bez wczytania, zmiany zostaną utracone."
+#: crates/ui-egui/src/editor/edit_label.rs:327
+#~ msgid "The family has no parameters yet: make one with New Parameter."
+#~ msgstr ""
+#: crates/ui-rune/src/family/handles/params.rs:147
+#~ msgid "The family has no type for a drag to set a parameter of: make one in Family Types."
+#~ msgstr "Rodzina nie ma typu, którego parametr można ustawić przez przeciągnięcie: utwórz typ w oknie Typy rodzin."
+#: crates/ui-rune/src/app/family/adaptive/place.rs:96
+#~ msgid "The family is not adaptive"
+#~ msgstr "Rodzina nie jest adaptacyjna"
+#: crates/ui-egui/src/editor/exists.rs:206
+#~ msgid "The family it was nested in is closed."
+#~ msgstr "Rodzina, w której zagnieżdżono tę rodzinę, jest zamknięta."
+#: crates/ui-egui/src/editor/exists.rs:400
+#~ msgid "The family {} you are loading is already in this family, defined differently. What would you like to do?"
+#~ msgstr "Wczytywana rodzina {} jest już w tej rodzinie, ale ma inną definicję. Co chcesz zrobić?"
+#: crates/ui-egui/src/editor/exists.rs:408
+#: crates/ui-rune/src/ui/family/ask.rs:39
+#~ msgid "The family {} you are loading is already in this project, defined differently. What would you like to do?"
+#~ msgstr "Wczytywana rodzina {} jest już w tym projekcie, ale ma inną definicję. Co chcesz zrobić?"
+#: crates/ui-rune/src/family/dialogs/types.rs:489
+#~ msgid "The last type can't be deleted: a family needs a type to place."
+#~ msgstr "Nie można usunąć ostatniego typu: rodzina musi mieć typ, który można umieścić."
 #: crates/ui-egui/src/presets.rs:217
 #~ msgid "The palettes, the tools shown, the project scale and the layout, kept under this name"
 #~ msgstr ""
+#: crates/ui-egui/src/parameters.rs:1523
+#: crates/ui-egui/src/parameters.rs:1733
+#~ msgid "The project has no families."
+#~ msgstr "Projekt nie zawiera rodzin."
+#: crates/ui-egui/src/titleblocks.rs:659
+#~ msgid "The project has no title blocks of its own; sheets draw the built-in one."
+#~ msgstr "Projekt nie zawiera własnych tabliczek rysunkowych; arkusze używają wbudowanej tabliczki."
 #: crates/ui-egui/src/parameters.rs:1598
 #~ msgid "The project stops loading this dictionary. Its file stays where it is."
 #~ msgstr ""
+#: crates/ui-egui/src/site/mod.rs:102
+#~ msgid "The project's site has no place on Earth yet: give it a map system and its latitude and longitude in Manage > Location first."
+#~ msgstr "Lokalizacja projektu nie jest jeszcze określona na Ziemi: najpierw ustaw układ mapy oraz szerokość i długość geograficzną w menu Zarządzaj > Lokalizacja."
+#: crates/ui-egui/src/settings.rs:778
+#~ msgid "The ribbon over the view, Properties and the Project Browser on the left"
+#~ msgstr "Wstążka nad widokiem, panel Właściwości i Przeglądarka projektu po lewej stronie"
+#: crates/ui-egui/src/editor/exists.rs:416
+#~ msgid "The shared family {} nested in the family you are loading is already in this family. Which version should it use?"
+#~ msgstr "Zagnieżdżona rodzina współdzielona {} wczytywanej rodziny już istnieje w tej rodzinie. Której wersji użyć?"
+#: crates/ui-egui/src/editor/exists.rs:424
+#~ msgid "The shared family {} nested in this family is already loaded in the project. Which version should the project use?"
+#~ msgstr "Zagnieżdżona rodzina współdzielona {} już jest wczytana do projektu. Której wersji ma używać projekt?"
 #: crates/ui-egui/src/shortcuts.rs:464 crates/ui-egui/src/shortcuts.rs:567
 #~ msgid "The shortcut '{}' already exists for '{}'."
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:232
+#: crates/ui-egui/src/titleblocks.rs:568
+#~ msgid "The text becomes {KEY}, and what it said becomes the field's default"
+#~ msgstr "Tekst zostanie zastąpiony przez {KEY}, a jego treść stanie się wartością domyślną pola"
+#: crates/ui-egui/src/titleblocks.rs:194
+#~ msgid "The texts name {} without defining them"
+#~ msgstr "Teksty nazywają {} bez ich definiowania"
 #: crates/ui-egui/src/settings.rs:559
 #~ msgid "The tools on the left, the Inspector over the Navigator on the right, as at first"
 #~ msgstr ""
+#: crates/ui-egui/src/settings.rs:757
+#~ msgid "The tools on the left, the Inspector over the Navigator on the right, every panel and tool shown again, as at first"
+#~ msgstr "Narzędzia po lewej stronie, Inspektor nad Nawigatorem po prawej, ponownie wyświetlone wszystkie panele i narzędzia — jak na początku"
+#: crates/ui-rune/src/family/tools/click.rs:220
+#~ msgid "The view's work plane isn't one of this family's: set another (Work Plane > Set)."
+#~ msgstr "Płaszczyzna robocza widoku nie należy do tej rodziny: ustaw inną (Płaszczyzna robocza > Ustaw)."
+#: crates/ui-rune/src/family/doc.rs:88
+#~ msgid "There is no family {} in the project"
+#~ msgstr "W projekcie nie ma rodziny {}"
+#: crates/ui-rune/src/app/family/sketch.rs:43
+#: crates/ui-rune/src/app/family/sketch.rs:67
+#: crates/ui-rune/src/family/sketch/finish.rs:218
+#: crates/ui-rune/src/family/sketch/finish.rs:237
+#: crates/ui-rune/src/family/sketch/finish.rs:284
+#~ msgid "There is no family."
+#~ msgstr "Dokument nie zawiera rodziny."
+#: crates/ui-egui/src/editor.rs:930
+#~ msgid "These apply to the lines, arcs, labels and regions drawn in this family's plan."
+#~ msgstr "Dotyczy linii, łuków, etykiet i obszarów rysowanych na rzucie tej rodziny."
 #: crates/ui-egui/src/parameters.rs:1048
 #~ msgid "These go on every component, the nearest category there is here: {}"
 #~ msgstr ""
 #: crates/ui-egui/src/editor.rs:607
 #~ msgid "This changes the project's units now, not on Load into Project; the project's Undo takes it back."
 #~ msgstr ""
+#: crates/ui-rune/src/family/handles.rs:360
+#: crates/ui-rune/src/family/sketch/form.rs:331
+#~ msgid "This end is tied to a parameter or worked out by a formula: change it in Family Types."
+#~ msgstr "Ten koniec jest powiązany z parametrem lub obliczany za pomocą wzoru: zmień go w oknie Typy rodzin."
+#: crates/ui-egui/src/presets.rs:389
+#~ msgid "This preset keeps its own palettes, panels and profile"
+#~ msgstr "To ustawienie wstępne zachowuje własne palety, panele i profil"
 #: crates/ui-egui/src/parameters.rs:1541
 #~ msgid "This project has {}, the file {}"
 #~ msgstr ""
+#: crates/ui-egui/src/lib.rs:5814
+#~ msgid "Tick the tools and panels this window shows; Done keeps them, and the palette layout, in the selected preset; Find still has the others"
+#~ msgstr "Zaznacz narzędzia i panele wyświetlane przez to okno; przycisk Gotowe zapisuje je wraz z układem palet w wybranym ustawieniu wstępnym; pozostałe nadal są dostępne w funkcji Znajdź"
 #: crates/ui-egui/src/lib.rs:4974
 #~ msgid "Tick the tools this palette shows; Find still has the others"
 #~ msgstr ""
+#: crates/ui-rune/src/family/dialogs/purge.rs:62
+#~ msgid "Tick what to take out of the family. Only what nothing in it uses is listed."
+#~ msgstr "Zaznacz elementy do usunięcia z rodziny. Wyświetlane są tylko te, których nic w niej nie używa."
+#: crates/ui-egui/src/editor/document.rs:982
+#~ msgid "Tile Windows: show this family's open views together"
+#~ msgstr "Rozmieść okna kafelkowo: pokaż jednocześnie otwarte widoki tej rodziny"
+#: crates/ui-egui/src/lib.rs:6397
+#~ msgid "Title Block (TB): put a title block family on this sheet, in place of the one it has, or none"
+#~ msgstr ""
+#: crates/core/src/commands.rs:2011
+#~ msgid "Title Block Values"
+#~ msgstr "Wartości tabliczki rysunkowej"
 #: crates/ui-egui/src/standards.rs:155
 #~ msgid "Title Block Width:"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:811
+#~ msgid "Title Block {}"
+#~ msgstr "Tabliczka rysunkowa {}"
+#: crates/ui-egui/src/lib.rs:6383
+#~ msgid "Title Blocks (TB): your own, read from a DXF or typed, with fields each sheet or the whole project fills in"
+#~ msgstr "Tabliczki rysunkowe (TB): własne, wczytane z pliku DXF lub wpisane, z polami uzupełnianymi dla arkusza lub całego projektu"
 #: crates/ui-egui/src/parameters.rs:871
 #~ msgid "To be changed"
 #~ msgstr ""
@@ -34171,12 +35055,31 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:870
 #~ msgid "To be made"
 #~ msgstr ""
+#: crates/ui-egui/src/settings.rs:779
+#~ msgid "Toolbox, Info Box and Navigator. Unmodified default shortcuts follow this profile."
+#~ msgstr ""
+#: crates/core/src/commands.rs:2526
+#~ msgid "Transfer Family Parameters"
+#~ msgstr "Przenieś parametry rodziny"
 #: crates/ui-egui/src/editor/document.rs:838
 #~ msgid "Trim/Extend"
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1703
 #~ msgid "Update Project"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:337
+#~ msgid "Use a drawing area for automatic placement"
+#~ msgstr "Użyj obszaru rysunku do automatycznego rozmieszczania"
+#: crates/ui-egui/src/editor/exists.rs:532
+#~ msgid "Use this family's version"
+#~ msgstr "Użyj wersji tej rodziny"
+#: crates/ui-egui/src/titleblocks.rs:220
+#~ msgid "What field {} says until a sheet or the project gives it a value"
+#~ msgstr "Wartość pola {}, dopóki arkusz lub projekt jej nie określi"
+#: crates/ui-egui/src/editor/selection.rs:293
+#: crates/ui-rune/src/family/dialogs/selection.rs:323
+#~ msgid "What was made since the family was opened has no ID yet: it is given one when the family is loaded into a project."
+#~ msgstr "Elementy utworzone od otwarcia rodziny nie mają jeszcze identyfikatorów: zostaną im nadane podczas wczytywania rodziny do projektu."
 #: crates/ui-egui/src/standards.rs:111
 #~ msgid "Width (mm)"
 #~ msgstr ""
@@ -34186,12 +35089,42 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:230
 #~ msgid "Witness Line Overshoot:"
 #~ msgstr ""
+#: crates/ui-egui/src/editor.rs:1179
+#~ msgid "a family needs a name"
+#~ msgstr "rodzina wymaga nazwy"
+#: crates/ui-egui/src/editor.rs:1230
+#~ msgid "a family needs a type"
+#~ msgstr "rodzina wymaga typu"
+#: crates/ui-egui/src/editor/view_graphics.rs:417
+#~ msgid "an adaptive family's views hide for now only: use Temporary Hide/Isolate"
+#~ msgstr "widoki rodziny adaptacyjnej można na razie ukrywać tylko tymczasowo: użyj opcji Ukryj/izoluj tymczasowo"
+#: crates/ui-egui/src/titleblocks.rs:234
+#~ msgid "automatic"
+#~ msgstr "automatycznie"
 #: crates/ui-egui/src/parameters.rs:1007
 #~ msgid "create {} | modify {} | existing {} | conflict {} | skip {}"
 #~ msgstr ""
+#: crates/ui-egui/src/titleblocks.rs:175
+#~ msgid "each sheet's"
+#~ msgstr "każdego arkusza"
+#: crates/core/src/library.rs:162
+#~ msgid "family"
+#~ msgstr "rodzina"
+#: crates/ui-egui/src/asset_manager.rs:77
+#~ msgid "family {}"
+#~ msgstr "rodzina {}"
+#: crates/ui-egui/src/titleblocks.rs:234
+#~ msgid "not defined"
+#~ msgstr "nie zdefiniowano"
+#: crates/ui-egui/src/lib.rs:3153
+#~ msgid "open a sheet to drop a schedule on it"
+#~ msgstr "otwórz arkusz, aby umieścić na nim zestawienie"
 #: crates/ui-egui/src/canvas.rs:3890
 #~ msgid "ramp: `{}` is not a slope"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/view_graphics.rs:426
+#~ msgid "reference planes have no category to hide in a family's view: Hide Element hides each"
+#~ msgstr "płaszczyzny odniesienia nie mają kategorii, którą można ukryć w widoku rodziny: polecenie Ukryj element ukrywa każdą z nich"
 #: crates/ui-egui/src/scale.rs:74
 #~ msgid "select the annotation, CAD drawing, image or PDF to scale first"
 #~ msgstr ""
@@ -34201,18 +35134,48 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:236
 #~ msgid "standard overshoot"
 #~ msgstr ""
+#: crates/ui-egui/src/editor/extrusion.rs:74
+#~ msgid "the family has no form {}"
+#~ msgstr "rodzina nie zawiera formy {}"
+#: crates/ui-egui/src/editor/types_dialog.rs:770
+#~ msgid "the family has no parameter `{}`"
+#~ msgstr "rodzina nie zawiera parametru `{}`"
+#: crates/ui-egui/src/properties.rs:4818
+#~ msgid "{} (by paper size)"
+#~ msgstr "{} (według rozmiaru papieru)"
 #: crates/ui-egui/src/shortcuts.rs:242
 #~ msgid "{} Skipped {}."
 #~ msgstr ""
 #: crates/ui-egui/src/parameters.rs:1192 crates/ui-egui/src/parameters.rs:1499
 #~ msgid "{} added, {} skipped: their names are taken."
 #~ msgstr ""
+#: crates/ui-egui/src/site/mod.rs:403
+#~ msgid "{} are not over the terrain: they stand at the level"
+#~ msgstr "{} nie znajdują się nad terenem: umieszczono je na poziomie"
+#: crates/ui-egui/src/editor/nested.rs:86
+#~ msgid "{} can't be loaded into itself, nor into a family it nests"
+#~ msgstr "{} nie można wczytać do samego siebie ani do rodziny, w której jest zagnieżdżony"
 #: crates/ui-egui/src/parameters.rs:1619
 #~ msgid "{} can't be read. Open Dictionary finds it again where it is now."
 #~ msgstr ""
+#: crates/ui-rune/src/app/family/dialog.rs:172
+#~ msgid "{} changes the project now: not on Load into Project, and the family's Undo leaves it."
+#~ msgstr "{} zmienia teraz projekt: nie podczas wczytywania do projektu; cofnięcie zmian w rodzinie go nie przywróci."
+#: crates/ui-egui/src/editor/handle_params.rs:182
+#: crates/ui-rune/src/family/handles/params.rs:162
+#~ msgid "{} is set by the family's types, and it has none: make one in Family Types."
+#~ msgstr "{} jest określany przez typy rodziny, a rodzina nie ma żadnego: utwórz typ w oknie Typy rodziny."
 #: crates/ui-egui/src/opening.rs:44
 #~ msgid "{} is still being opened."
 #~ msgstr ""
+#: crates/ui-egui/src/editor/handle_params.rs:173
+#: crates/ui-rune/src/family/handles/params.rs:156
+#~ msgid "{} is worked out by a formula: change the formula in Family Types."
+#~ msgstr "{} jest obliczany na podstawie formuły: zmień formułę w oknie Typy rodziny."
+#: crates/ui-egui/src/editor/handle_params.rs:170
+#: crates/ui-rune/src/family/handles/params.rs:153
+#~ msgid "{} isn't a parameter of the family: no drag sets it."
+#~ msgstr "{} nie jest parametrem rodziny: przeciąganie nie ustawi jego wartości."
 #: crates/ui-egui/src/standards.rs:147
 #~ msgid "{} mm for A0/A1"
 #~ msgstr ""
@@ -34246,6 +35209,12 @@ msgstr "Góra"
 #: crates/ui-egui/src/parameters.rs:1544
 #~ msgid "{}, up to date"
 #~ msgstr ""
+#: crates/ui-rune/src/tooling.rs:490
+#~ msgid "{}: the project has no family to place; load one first."
+#~ msgstr "{}: projekt nie zawiera rodziny do umieszczenia; najpierw ją wczytaj."
+#: crates/ui-rune/src/app/revit.rs:54
+#~ msgid "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
+#~ msgstr "{}: tę kompilację OpenArchiStudio utworzono bez obsługi Revit (`--no-default-features`); aby odczytywać pliki Revit, skompiluj program z domyślną funkcją `rvt`"
 #: crates/ui-egui/src/parameters.rs:1538
 #~ msgid "{}; the file can't be read"
 #~ msgstr ""
@@ -34300,946 +35269,3 @@ msgstr "Góra"
 #: crates/ui-egui/src/standards.rs:94
 #~ msgid "• Wide / Heavy (0.50 mm — 0.70 mm): Cut walls and structural sections."
 #~ msgstr ""
-#: crates/ui-egui/src/lib.rs:6378
-#~ msgid "A new sheet, with a title block"
-#~ msgstr "Nowy arkusz, z ramką tytułową"
-#: crates/ui-egui/src/titleblocks.rs:395
-#~ msgid "A picture (PNG or JPEG) placed in the title block, under its lines and lettering: its bottom left corner and its width, in mm from the title block's bottom left corner. The project keeps each picture once."
-#~ msgstr "Obraz (PNG lub JPEG) umieszczony w tabliczce rysunkowej, pod jej liniami i opisem: lewy dolny narożnik i szerokość podane w mm względem lewego dolnego narożnika tabliczki. Każdy obraz jest przechowywany w projekcie tylko raz."
-#: crates/ui-egui/src/titleblocks.rs:360
-#~ msgid "A sheet that names no title block is drawn with the first one, by name, that lists its paper."
-#~ msgstr "Arkusz bez wskazanej tabliczki rysunkowej jest rysowany z pierwszą tabliczką, której nazwa określa jego format papieru."
-#: crates/ui-egui/src/titleblocks.rs:148
-#~ msgid "A text names a field as {KEY}. A project field has one value for every sheet; a sheet field, each sheet's own, filled in under Properties. The automatic fields need no definition:"
-#~ msgstr "Tekst wskazuje pole w formacie {KEY}. Pole projektu ma jedną wartość dla wszystkich arkuszy; pole arkusza ma własną wartość dla każdego arkusza, określaną we właściwościach. Pola automatyczne nie wymagają definicji:"
-#: crates/ui-egui/src/titleblocks.rs:187
-#~ msgid "Add Field"
-#~ msgstr "Dodaj pole"
-#: crates/ui-egui/src/titleblocks.rs:397
-#~ msgid "Add Logo…"
-#~ msgstr "Dodaj logo…"
-#: crates/ui-egui/src/titleblocks.rs:326
-#~ msgid "Add Rectangle"
-#~ msgstr "Dodaj prostokąt"
-#: crates/ui-egui/src/titleblocks.rs:273
-#~ msgid "Add Text"
-#~ msgstr "Dodaj tekst"
-#: crates/ui-egui/src/titleblocks.rs:195
-#~ msgid "Add the Fields the Texts Name"
-#~ msgstr "Dodaj pola wskazane w nazwach tekstów"
-#: crates/ui-egui/src/titleblocks.rs:212
-#: crates/ui-egui/src/titleblocks.rs:539
-#~ msgid "Angle (°)"
-#~ msgstr "Kąt (°)"
-#: crates/ui-egui/src/titleblocks.rs:247
-#: crates/ui-egui/src/titleblocks.rs:252
-#: crates/ui-egui/src/titleblocks.rs:545
-#: crates/ui-egui/src/titleblocks.rs:550
-#~ msgid "Center"
-#~ msgstr "Środek"
-#: crates/ui-egui/src/titleblocks.rs:528
-#~ msgid "Click a text on the title block to move it, change it or make it a field."
-#~ msgstr "Kliknij tekst na tabliczce rysunkowej, aby go przesunąć, zmienić lub przekształcić w pole."
-#: crates/ui-egui/src/titleblocks.rs:521
-#~ msgid "Click a text to pick it"
-#~ msgstr "Kliknij tekst, aby go wybrać"
-#: crates/ui-egui/src/titleblocks.rs:521
-#~ msgid "Click to pick the text, drag to move it"
-#~ msgstr "Kliknij tekst, aby go wybrać, a następnie przeciągnij, aby go przesunąć"
-#: crates/ui-egui/src/titleblocks.rs:305
-#~ msgid "Closed polyline, {} points"
-#~ msgstr "Zamknięta polilinia, {} punktów"
-#: crates/ui-egui/src/properties.rs:4881
-#~ msgid "Edit Title Blocks…"
-#~ msgstr "Edytuj tabliczki rysunkowe…"
-#: crates/ui-egui/src/titleblocks.rs:212
-#~ msgid "Field"
-#~ msgstr "Pole"
-#: crates/ui-egui/src/titleblocks.rs:559
-#~ msgid "Field key"
-#~ msgstr "Klucz pola"
-#: crates/ui-egui/src/titleblocks.rs:370
-#~ msgid "Font"
-#~ msgstr "Czcionka"
-#: crates/ui-egui/src/titleblocks.rs:689
-#~ msgid "Import DXF…"
-#~ msgstr "Importuj DXF…"
-#: crates/ui-egui/src/titleblocks.rs:224
-#~ msgid "It says this again, as plain text, and the field goes when no other text names it"
-#~ msgstr "Ponownie wyświetla tę treść jako zwykły tekst, a pole znika, jeśli nie odwołuje się do niego żaden inny tekst"
-#: crates/ui-egui/src/titleblocks.rs:675
-#~ msgid "Keep it in your Favorites, with its logos, for every project"
-#~ msgstr "Zachowaj w ulubionych razem z logo, aby były dostępne w każdym projekcie"
-#: crates/ui-egui/src/mep.rs:209
-#: crates/ui-rune/src/messages.rs:205
-#~ msgid "Load AREI Symbols"
-#~ msgstr "Wczytaj symbole AREI"
-#: crates/ui-egui/src/mep.rs:207
-#~ msgid "Load AREI Symbols: the Belgian AREI/RGIE's plan symbols (Table 2.23) as families, named in the project's language; loading them again changes nothing"
-#~ msgstr "Wczytaj symbole planów belgijskich norm AREI/RGIE (tabela 2.23) jako rodziny nazwane w języku projektu; ponowne wczytanie niczego nie zmieni"
-#: crates/ui-egui/src/titleblocks.rs:23
-#~ msgid "Logos"
-#~ msgstr "Logotypy"
-#: crates/ui-egui/src/titleblocks.rs:236
-#: crates/ui-egui/src/titleblocks.rs:569
-#~ msgid "Make Field"
-#~ msgstr "Utwórz pole"
-#: crates/ui-egui/src/titleblocks.rs:225
-#~ msgid "Make Text"
-#~ msgstr "Utwórz tekst"
-#: crates/ui-egui/src/titleblocks.rs:696
-#~ msgid "Make one with New, or read one from a DXF with Import DXF…."
-#~ msgstr "Utwórz nowy za pomocą polecenia Nowy lub wczytaj z pliku DXF za pomocą Importuj DXF…."
-#: crates/ui-egui/src/titleblocks.rs:679
-#~ msgid "New from starter:"
-#~ msgstr "Nowy z szablonu początkowego:"
-#: crates/ui-egui/src/titleblocks.rs:663
-#~ msgid "New title block's name"
-#~ msgstr "Nazwa nowego bloku tytułowego"
-#: crates/ui-egui/src/favorites.rs:157
-#~ msgid "No favorite title blocks yet: save one from View > Title Blocks."
-#~ msgstr "Brak ulubionych bloków tytułowych: zapisz blok w menu Widok > Bloki tytułowe."
-#: crates/ui-egui/src/titleblocks.rs:351
-#~ msgid "Papers"
-#~ msgstr "Papiery"
-#: crates/ui-egui/src/titleblocks.rs:622
-#~ msgid "Pictures (PNG, JPEG)"
-#~ msgstr "Obrazy (PNG, JPEG)"
-#: crates/ui-egui/src/titleblocks.rs:305
-#~ msgid "Polyline, {} points"
-#~ msgstr "Polilinia, {} punktów"
-#: crates/ui-egui/src/titleblocks.rs:688
-#~ msgid "Read a title block drawn at full size (in mm on paper) in the model space of a DXF or DWG: its lines, solid hatches and texts; each {KEY} its texts name becomes a field"
-#~ msgstr "Odczytaj tabelkę rysunkową narysowaną w skali 1:1 (w mm na papierze) w przestrzeni modelu pliku DXF lub DWG: linie, wypełnienia pełne i teksty; teksty każdego {KEY} staną się polami o tej nazwie"
-#: crates/ui-egui/src/titleblocks.rs:423
-#~ msgid "Remove logo"
-#~ msgstr "Usuń logo"
-#: crates/ui-egui/src/titleblocks.rs:177
-#~ msgid "Remove the field"
-#~ msgstr "Usuń pole"
-#: crates/ui-egui/src/titleblocks.rs:383
-#~ msgid "Remove the fills"
-#~ msgstr "Usuń wypełnienia"
-#: crates/ui-egui/src/titleblocks.rs:313
-#~ msgid "Remove the line"
-#~ msgstr "Usuń linię"
-#: crates/ui-egui/src/titleblocks.rs:255
-#: crates/ui-egui/src/titleblocks.rs:553
-#~ msgid "Remove the text"
-#~ msgstr "Usuń tekst"
-#: crates/core/src/sheet.rs:616
-#~ msgid "SCALE"
-#~ msgstr "SKALA"
-#: crates/core/src/sheet.rs:618
-#~ msgid "SCALE AS INDICATED"
-#~ msgstr "SKALA ZGODNA Z OZNACZENIEM"
-#: crates/ui-egui/src/titleblocks.rs:676
-#~ msgid "Save to Favorites"
-#~ msgstr "Zapisz w ulubionych"
-#: crates/ui-egui/src/titleblocks.rs:155
-#~ msgid "Scope"
-#~ msgstr "Zakres"
-#: crates/ui-egui/src/editor.rs:1537
-#~ msgid "Symbol Text Type"
-#~ msgstr "Typ tekstu symbolu"
-#: crates/ui-egui/src/titleblocks.rs:335
-#~ msgid "Template draws the sheet border"
-#~ msgstr "Szablon rysuje obramowanie arkusza"
-#: crates/ui-egui/src/editor.rs:1536
-#~ msgid "Text Type"
-#~ msgstr "Typ tekstu"
-#: crates/ui-egui/src/titleblocks.rs:23
-#~ msgid "Texts"
-#~ msgstr "Teksty"
-#: crates/ui-egui/src/titleblocks.rs:659
-#~ msgid "The project has no title blocks of its own; sheets draw the built-in one."
-#~ msgstr "Projekt nie zawiera własnych tabliczek rysunkowych; arkusze używają wbudowanej tabliczki."
-#: crates/ui-egui/src/titleblocks.rs:232
-#: crates/ui-egui/src/titleblocks.rs:568
-#~ msgid "The text becomes {KEY}, and what it said becomes the field's default"
-#~ msgstr "Tekst zostanie zastąpiony przez {KEY}, a jego treść stanie się wartością domyślną pola"
-#: crates/ui-egui/src/titleblocks.rs:194
-#~ msgid "The texts name {} without defining them"
-#~ msgstr "Teksty nazywają {} bez ich definiowania"
-#: crates/core/src/commands.rs:2011
-#~ msgid "Title Block Values"
-#~ msgstr "Wartości tabliczki rysunkowej"
-#: crates/ui-egui/src/titleblocks.rs:811
-#~ msgid "Title Block {}"
-#~ msgstr "Tabliczka rysunkowa {}"
-#: crates/ui-egui/src/lib.rs:6383
-#~ msgid "Title Blocks (TB): your own, read from a DXF or typed, with fields each sheet or the whole project fills in"
-#~ msgstr "Tabliczki rysunkowe (TB): własne, wczytane z pliku DXF lub wpisane, z polami uzupełnianymi dla arkusza lub całego projektu"
-#: crates/ui-egui/src/titleblocks.rs:337
-#~ msgid "Use a drawing area for automatic placement"
-#~ msgstr "Użyj obszaru rysunku do automatycznego rozmieszczania"
-#: crates/ui-egui/src/titleblocks.rs:220
-#~ msgid "What field {} says until a sheet or the project gives it a value"
-#~ msgstr "Wartość pola {}, dopóki arkusz lub projekt jej nie określi"
-#: crates/ui-egui/src/titleblocks.rs:234
-#~ msgid "automatic"
-#~ msgstr "automatycznie"
-#: crates/ui-egui/src/titleblocks.rs:175
-#~ msgid "each sheet's"
-#~ msgstr "każdego arkusza"
-#: crates/ui-egui/src/titleblocks.rs:234
-#~ msgid "not defined"
-#~ msgstr "nie zdefiniowano"
-#: crates/ui-egui/src/properties.rs:4818
-#~ msgid "{} (by paper size)"
-#~ msgstr "{} (według rozmiaru papieru)"
-#: crates/ui-egui/src/graphics.rs:731
-#~ msgid "How stairs show in this view. By Type follows each stair type's Floor Plan Display."
-#~ msgstr "Sposób wyświetlania schodów w tym widoku. Opcja Według typu stosuje ustawienie Wyświetlanie na rzucie kondygnacji danego typu schodów."
-#: crates/core/src/codes.rs:452
-#~ msgid "Minimum area, width, height and natural light of rooms, by the kind of room its name shows."
-#~ msgstr "Minimalna powierzchnia, szerokość, wysokość i ilość światła dziennego w pomieszczeniach, według rodzaju pomieszczenia wskazanego przez jego nazwę."
-#: crates/ui-egui/src/site/mod.rs:237
-#~ msgid "No site location is set. Pick on Map or enter a box of degrees to see available systems."
-#~ msgstr "Nie ustawiono lokalizacji terenu. Wskaż ją na mapie lub wprowadź zakres stopni, aby wyświetlić dostępne układy."
-#: crates/ui-egui/src/lib.rs:8028
-#~ msgid "Pick a base and destination in this view. Move supports its annotations, straight-wall openings and unhosted components."
-#~ msgstr "Wskaż bazę i miejsce docelowe w tym widoku. Przesuwanie obsługuje opisy, otwory w prostych ścianach i niehostowane komponenty."
-#: crates/ui-egui/src/site/mod.rs:242
-#~ msgid "Sets Manage > Location to this area's centre using the chosen system:"
-#~ msgstr "Ustawia Lokalizację w menu Zarządzaj na środek tego obszaru przy użyciu wybranego układu:"
-#: crates/ui-egui/src/site/mod.rs:102
-#~ msgid "The project's site has no place on Earth yet: give it a map system and its latitude and longitude in Manage > Location first."
-#~ msgstr "Lokalizacja projektu nie jest jeszcze określona na Ziemi: najpierw ustaw układ mapy oraz szerokość i długość geograficzną w menu Zarządzaj > Lokalizacja."
-#: crates/ui-egui/src/site/mod.rs:403
-#~ msgid "{} are not over the terrain: they stand at the level"
-#~ msgstr "{} nie znajdują się nad terenem: umieszczono je na poziomie"
-#: crates/ui-egui/src/lib.rs:3153
-#~ msgid "open a sheet to drop a schedule on it"
-#~ msgstr "otwórz arkusz, aby umieścić na nim zestawienie"
-#: crates/ui-egui/src/start.rs:421
-#~ msgid "A family file, to edit."
-#~ msgstr "Plik rodziny do edycji."
-#: crates/ui-egui/src/start.rs:391
-#~ msgid "A project or an IFC file."
-#~ msgstr "Projekt OpenArchiStudio lub plik IFC."
-#: crates/ui-egui/src/start.rs:389
-#~ msgid "A project, an IFC or a Revit file."
-#~ msgstr "Projekt OpenArchiStudio, plik IFC lub plik Revit."
-#: crates/ui-egui/src/lib.rs:5648
-#~ msgid "Done keeps the tools, panels and layout in the selected preset"
-#~ msgstr "Gotowe zachowuje narzędzia, panele i układ w wybranym ustawieniu wstępnym"
-#: crates/ui-egui/src/settings.rs:857
-#~ msgid "Double-clicking a tab's name does the same; a click on a tab then shows its tools until one is picked"
-#~ msgstr "Dwukrotne kliknięcie nazwy karty daje ten sam efekt; kliknięcie karty wyświetla jej narzędzia do momentu wybrania jednego z nich"
-#: crates/ui-egui/src/lib.rs:5639
-#~ msgid "Expand the Ribbon"
-#~ msgstr "Rozwiń wstążkę"
-#: crates/ui-egui/src/sketch.rs:1058
-#~ msgid "Finish or cancel the sketch before leaving its plan."
-#~ msgstr "Zakończ lub anuluj szkic przed opuszczeniem jego rzutu."
-#: crates/ui-egui/src/dock.rs:194
-#~ msgid "Inspector"
-#~ msgstr "Inspektor"
-#: crates/ui-egui/src/select_title_block.rs:75
-#~ msgid "Load Family: a title block family saved as a .bimf file"
-#~ msgstr ""
-#: crates/ui-egui/src/archicad.rs:220
-#~ msgid "Marquee"
-#~ msgstr ""
-#: crates/ui-egui/src/minimap.rs:69
-#~ msgid "Minimap"
-#~ msgstr "Minimapa"
-#: crates/ui-egui/src/lib.rs:5641
-#~ msgid "Minimize the Ribbon"
-#~ msgstr "Minimalizuj wstążkę"
-#: crates/ui-egui/src/settings.rs:856
-#~ msgid "Minimize the ribbon to its tabs"
-#~ msgstr "Minimalizuj wstążkę do kart"
-#: crates/ui-egui/src/start.rs:410
-#~ msgid "Of a category you pick."
-#~ msgstr "Z wybranej kategorii."
-#: crates/ui-egui/src/start.rs:421
-#~ msgid "Open Family…"
-#~ msgstr "Otwórz rodzinę…"
-#: crates/ui-egui/src/lib.rs:5410
-#~ msgid "OpenArchiStudio project, IFC or Revit"
-#~ msgstr "Projekt OpenArchiStudio, IFC lub Revit"
-#: crates/ui-egui/src/settings.rs:777
-#~ msgid "OpenArchiStudio's own: the tools in a palette, the Inspector and the Navigator on the right"
-#~ msgstr "Własne OpenArchiStudio: narzędzia na palecie, Inspektor i Nawigator po prawej"
-#: crates/ui-egui/src/archicad.rs:220
-#~ msgid "Pointer"
-#~ msgstr ""
-#: crates/ui-egui/src/settings.rs:762
-#~ msgid "Properties over the Project Browser on the left, every panel and tool shown again, as at first"
-#~ msgstr "Właściwości nad Przeglądarką projektu po lewej stronie, wszystkie panele i narzędzia ponownie widoczne jak na początku"
-#: crates/ui-egui/src/settings.rs:855
-#~ msgid "Ribbon"
-#~ msgstr "Wstążka"
-#: crates/ui-egui/src/browser.rs:640
-#~ msgid "Search Project Map…"
-#~ msgstr ""
-#: crates/ui-egui/src/select_title_block.rs:57
-#~ msgid "Select titleblocks:"
-#~ msgstr ""
-#: crates/ui-egui/src/settings.rs:778
-#~ msgid "The ribbon over the view, Properties and the Project Browser on the left"
-#~ msgstr "Wstążka nad widokiem, panel Właściwości i Przeglądarka projektu po lewej stronie"
-#: crates/ui-egui/src/settings.rs:757
-#~ msgid "The tools on the left, the Inspector over the Navigator on the right, every panel and tool shown again, as at first"
-#~ msgstr "Narzędzia po lewej stronie, Inspektor nad Nawigatorem po prawej, ponownie wyświetlone wszystkie panele i narzędzia — jak na początku"
-#: crates/ui-egui/src/presets.rs:389
-#~ msgid "This preset keeps its own palettes, panels and profile"
-#~ msgstr "To ustawienie wstępne zachowuje własne palety, panele i profil"
-#: crates/ui-egui/src/lib.rs:5814
-#~ msgid "Tick the tools and panels this window shows; Done keeps them, and the palette layout, in the selected preset; Find still has the others"
-#~ msgstr "Zaznacz narzędzia i panele wyświetlane przez to okno; przycisk Gotowe zapisuje je wraz z układem palet w wybranym ustawieniu wstępnym; pozostałe nadal są dostępne w funkcji Znajdź"
-#: crates/ui-egui/src/settings.rs:779
-#~ msgid "Toolbox, Info Box and Navigator. Unmodified default shortcuts follow this profile."
-#~ msgstr ""
-#: crates/ui-egui/src/editor/clipboard.rs:156
-#~ msgid "A family has one level, Ref. Level, which what is copied is on already: use Aligned to Same Place."
-#~ msgstr "Rodzina ma jeden poziom, Poziom odniesienia, na którym już znajduje się kopiowany element: użyj opcji Wyrównaj w tym samym miejscu."
-#: crates/ui-egui/src/editor/sketch_dims.rs:276
-#~ msgid "A labelled dimension is its parameter's value: change it in Family Types."
-#~ msgstr "Wymiar z etykietą ma wartość swojego parametru: zmień ją w oknie Typy rodzin."
-#: crates/ui-egui/src/editor.rs:963
-#~ msgid "A scan's points, which a family has none of"
-#~ msgstr "Punkty skanu, których nie ma rodzina"
-#: crates/ui-egui/src/editor/document.rs:954
-#~ msgid "Add to Favorites: the family to your Favorites"
-#~ msgstr "Dodaj do ulubionych: dodaj rodzinę do ulubionych"
-#: crates/ui-egui/src/editor/modify.rs:607
-#~ msgid "An adaptive family is modified in {3D}."
-#~ msgstr "Rodzina adaptacyjna jest edytowana w widoku {3D}."
-#: crates/ui-egui/src/editor/clipboard.rs:135
-#~ msgid "An adaptive family's clipboard isn't there yet."
-#~ msgstr "Schowek rodziny adaptacyjnej nie jest jeszcze dostępny."
-#: crates/ui-egui/src/editor/document.rs:2096
-#~ msgid "An adaptive family's plans and elevations show its test placement; model it in {3D}."
-#~ msgstr "Rzuty i elewacje rodziny adaptacyjnej pokazują jej położenie testowe; modeluj ją w widoku {3D}."
-#: crates/ui-egui/src/adaptive_editor.rs:166
-#~ msgid "An adaptive family's points are placed where each instance is clicked, as Revit's Generic Model Adaptive."
-#~ msgstr "Punkty rodziny adaptacyjnej umieszcza się w miejscu kliknięcia każdego wystąpienia, tak jak w rodzinie Revit Generic Model Adaptive."
-#: crates/ui-egui/src/editor/options.rs:166
-#~ msgid "An annotation family is 2D: it has no sloped host to stay upright on."
-#~ msgstr "Rodzina adnotacji jest dwuwymiarowa: nie ma pochyłego elementu bazowego, który utrzymywałby ją w pionie."
-#: crates/ui-egui/src/editor/document.rs:760
-#~ msgid "An annotation family is two-dimensional: draw it with Symbolic Line, Text and Filled Region."
-#~ msgstr "Rodzina adnotacji jest dwuwymiarowa: narysuj ją za pomocą linii symbolicznej, tekstu i wypełnionego obszaru."
-#: crates/ui-egui/src/standards.rs:742
-#~ msgid "Annotation Families"
-#~ msgstr "Rodziny adnotacji"
-#: crates/ui-egui/src/gridtypes.rs:80
-#: crates/ui-egui/src/gridtypes.rs:83
-#: crates/ui-egui/src/gridtypes.rs:85
-#: crates/ui-egui/src/gridtypes.rs:88
-#: crates/ui-egui/src/leveltypes.rs:201
-#: crates/ui-egui/src/leveltypes.rs:207
-#: crates/ui-egui/src/leveltypes.rs:210
-#: crates/ui-egui/src/leveltypes.rs:348
-#: crates/ui-egui/src/leveltypes.rs:354
-#: crates/ui-egui/src/leveltypes.rs:357
-#: crates/ui-egui/src/sectiontypes.rs:145
-#: crates/ui-egui/src/sectiontypes.rs:155
-#: crates/ui-egui/src/sectiontypes.rs:166
-#: crates/ui-egui/src/sectiontypes.rs:176
-#: crates/ui-egui/src/sectiontypes.rs:217
-#: crates/ui-egui/src/sectiontypes.rs:219
-#: crates/ui-egui/src/sectiontypes.rs:223
-#: crates/ui-egui/src/sectiontypes.rs:353
-#: crates/ui-egui/src/sectiontypes.rs:355
-#~ msgid "Annotation Family"
-#~ msgstr "Rodzina adnotacji"
-#: crates/ui-egui/src/editor/document.rs:1310
-#~ msgid "Apply to Instance: the instance the family was opened on takes the test placement"
-#~ msgstr "Zastosuj do wystąpienia: wystąpienie, na którym otwarto rodzinę, przyjmuje położenie testowe"
-#: crates/ui-egui/src/parameters.rs:1624
-#~ msgid "Check All Families"
-#~ msgstr "Sprawdź wszystkie rodziny"
-#: crates/ui-egui/src/parameters.rs:1723
-#~ msgid "Check families on the left, then click New Parameter to add one to them. A type parameter's value goes on all of their types. You can then change it for each type in Type Properties."
-#~ msgstr "Zaznacz rodziny po lewej stronie, a następnie kliknij Nowy parametr, aby dodać go do nich. Wartość parametru typu będzie przypisana do wszystkich ich typów. Następnie możesz zmienić ją dla każdego typu we Właściwościach typu."
-#: crates/ui-egui/src/editor/document.rs:990
-#~ msgid "Close Inactive Views: keep this view and one view of every other open family"
-#~ msgstr "Zamknij nieaktywne widoki: pozostaw ten widok i po jednym widoku każdej innej otwartej rodziny"
-#: crates/ui-egui/src/lib.rs:5972
-#~ msgid "Component (CM): a family's type, where you click; Space turns it"
-#~ msgstr "Komponent (CM): typ rodziny; kliknij, aby go umieścić; Spacja obraca go"
-#: crates/ui-egui/src/editor/document.rs:813
-#~ msgid "Component (CM): an instance of a family loaded into this one, placed by a click in a plan or an elevation"
-#~ msgstr "Komponent (CM): wystąpienie rodziny wczytanej do tej rodziny; umieść je kliknięciem w rzucie lub elewacji"
-#: crates/ui-egui/src/editor/document.rs:2843
-#~ msgid "Connector: a pipe, power, switch, data or earthing connector, where the family joins a system"
-#~ msgstr "Złącze: przyłącze rurowe, elektryczne, przełącznika, danych lub uziemienia, które łączy rodzinę z systemem"
-#: crates/ui-egui/src/editor/connectors.rs:33
-#~ msgid "Data Connector: where a data cable meets the family"
-#~ msgstr "Złącze danych: miejsce, w którym kabel danych łączy się z rodziną"
-#: crates/ui-egui/src/browser.rs:2278
-#~ msgid "Delete Family"
-#~ msgstr "Usuń rodzinę"
-#: crates/ui-egui/src/footer.rs:447
-#~ msgid "Detail Level: the family forms the 3D view draws, as their Visibility Settings say"
-#~ msgstr "Poziom szczegółowości: określa, które bryły rodziny są wyświetlane w widoku 3D, zgodnie z ustawieniami widoczności"
-#: crates/ui-egui/src/editor/document.rs:1862
-#~ msgid "Detail Level: the forms and symbols each view of the family draws, as their Visibility Settings say"
-#~ msgstr "Poziom szczegółowości: określa, które bryły i symbole rodziny są wyświetlane w każdym widoku, zgodnie z ustawieniami widoczności"
-#: crates/ui-egui/src/editor/work_plane.rs:220
-#~ msgid "Dissociate: a family's work plane is always one of its planes or lines, which forms are drawn on"
-#~ msgstr "Rozłącz: płaszczyzna robocza rodziny jest zawsze jedną z jej płaszczyzn lub linii, na których rysowane są bryły"
-#: crates/ui-egui/src/editor/document.rs:930
-#~ msgid "Dot: a filled circle the family's plans draw"
-#~ msgstr "Kropka: wypełnione koło rysowane na rzutach rodziny"
-#: crates/ui-egui/src/editor/selection.rs:385
-#~ msgid "Drag Elements on Selection is of a family's plans and elevations."
-#~ msgstr "Opcja Przeciągaj elementy przy zaznaczaniu dotyczy rzutów i elewacji rodziny."
-#: crates/ui-egui/src/browser_org.rs:115
-#~ msgid "Each tree grouped by a scheme of its own, as Revit does."
-#~ msgstr ""
-#: crates/ui-egui/src/editor/connectors.rs:34
-#~ msgid "Earthing Connector: where an earthing conductor meets the family"
-#~ msgstr "Złącze uziemiające: miejsce, w którym przewód uziemiający łączy się z rodziną"
-#: crates/ui-egui/src/sketch.rs:1570
-#~ msgid "Edit Family: the family of what is selected, or of the component being placed"
-#~ msgstr "Edytuj rodzinę: rodzinę zaznaczonego elementu lub umieszczanego komponentu"
-#: crates/ui-egui/src/editor/nested.rs:371
-#~ msgid "Edit Family: the nested family opens over this one; its Load into Project loads it back here"
-#~ msgstr "Edytuj rodzinę: zagnieżdżona rodzina otwiera się w tym oknie; użyj jej opcji Wczytaj do projektu, aby wczytać ją z powrotem"
-#: crates/ui-egui/src/editor/extrusion.rs:322
-#~ msgid "Edit Work Plane: the form onto another of the family's planes, moving with it (the Work Plane dialog)"
-#~ msgstr "Edytuj płaszczyznę roboczą: przenieś bryłę na inną płaszczyznę rodziny, aby poruszała się wraz z nią (okno dialogowe Płaszczyzna robocza)"
-#: crates/ui-egui/src/fillpatterns.rs:520
-#~ msgid "Families of parallel lines: drafting ones mm on paper, the same at any scale; model ones mm in the building."
-#~ msgstr "Rodziny linii równoległych: linie kreślarskie mają wymiary w mm na papierze, takie same w każdej skali; linie modelu mają wymiary w mm w budynku."
-#: crates/ui-egui/src/editor/document.rs:1279
-#~ msgid "Family Category and Parameters: the family's name and category"
-#~ msgstr "Kategoria i parametry rodziny: nazwa i kategoria rodziny"
-#: crates/ui-egui/src/editor/extrusion.rs:229
-#~ msgid "Family Element Visibility Settings: the views and detail levels it is drawn in"
-#~ msgstr "Ustawienia widoczności elementów rodziny: widoki i poziomy szczegółowości, w których jest rysowana"
-#: crates/ui-egui/src/headingui.rs:113
-#~ msgid "Family Offset X"
-#~ msgstr "Odsunięcie rodziny X"
-#: crates/ui-egui/src/headingui.rs:114
-#~ msgid "Family Offset Y"
-#~ msgstr "Odsunięcie rodziny Y"
-#: crates/ui-egui/src/editor/document.rs:1285
-#~ msgid "Family Types: the family's parameters, their formulas, and its types"
-#~ msgstr "Typy rodziny: parametry i formuły rodziny oraz jej typy"
-#: crates/ui-egui/src/editor/text_types.rs:123
-#~ msgid "Family lettering"
-#~ msgstr ""
-#: crates/ui-egui/src/parameters.rs:1739
-#: crates/ui-egui/src/typeprops.rs:71
-#~ msgid "Family:"
-#~ msgstr "Rodzina:"
-#: crates/ui-egui/src/lib.rs:5747
-#: crates/ui-egui/src/lib.rs:5758
-#~ msgid "Family…"
-#~ msgstr "Rodzina…"
-#: crates/ui-egui/src/lib.rs:6562
-#~ msgid "Favorites: the materials and families you keep for every project; add one to this project with a click"
-#~ msgstr "Ulubione: materiały i rodziny dostępne w każdym projekcie; kliknij, aby dodać je do tego projektu"
-#: crates/ui-egui/src/editor/document.rs:935
-#~ msgid "Filled Region: an area the family's plans fill, under their lines, sketched as closed loops"
-#~ msgstr "Wypełniony obszar: obszar rysowany na rzutach rodziny pod jej liniami, naszkicowany jako zamknięte pętle"
-#: crates/ui-egui/src/editor/document.rs:924
-#~ msgid "Find/Replace: find words in the family's text, and replace them"
-#~ msgstr "Znajdź/zamień: znajdź słowa w tekstach rodziny i zastąp je"
-#: crates/ui-egui/src/editor/options.rs:141
-#~ msgid "Follow Family"
-#~ msgstr "Podążaj za rodziną"
-#: crates/ui-egui/src/editor/document.rs:1035
-#~ msgid "Four-Point Panel: the family made adaptive, as a panel on four placement points"
-#~ msgstr "Panel czteropunktowy: rodzina adaptacyjna w formie panelu rozmieszczanego w czterech punktach"
-#: crates/ui-egui/src/gridtypes.rs:96
-#: crates/ui-egui/src/headingui.rs:85
-#: crates/ui-egui/src/headingui.rs:159
-#~ msgid "Heading Family"
-#~ msgstr "Rodzina nagłówka"
-#: crates/ui-egui/src/sectiontypes.rs:237
-#~ msgid "Heading Family (End Marker)"
-#~ msgstr "Rodzina nagłówka (znacznik końca)"
-#: crates/ui-egui/src/sectiontypes.rs:228
-#~ msgid "Heading Family (Start Marker)"
-#~ msgstr "Rodzina nagłówka (znacznik początku)"
-#: crates/ui-egui/src/editor.rs:948
-#~ msgid "How far apart the coordinate grid's points are, in the family's millimetres (1 mm by default)"
-#~ msgstr "Odległość między punktami siatki współrzędnych w milimetrach rodziny (domyślnie 1 mm)"
-#: crates/ui-egui/src/editor/find_replace.rs:89
-#~ msgid "In the family's text; what is in braces, a parameter, is left as it is."
-#~ msgstr "W tekście rodziny; zawartość nawiasów klamrowych, czyli parametr, pozostaje bez zmian."
-#: crates/ui-egui/src/editor/document.rs:947
-#~ msgid "Load Family: a family file loaded into this family, to place with Component"
-#~ msgstr "Wczytaj rodzinę: plik rodziny wczytany do tej rodziny, aby umieścić go za pomocą polecenia Komponent"
-#: crates/ui-egui/src/sketch.rs:1561
-#~ msgid "Load Family: a family saved as a .bimf file (or an earlier .json), OpenArchiStudio's own"
-#~ msgstr "Wczytaj rodzinę: rodzina zapisana jako plik .bimf (lub starszy plik .json), w natywnym formacie OpenArchiStudio"
-#: crates/ui-egui/src/editor/document.rs:1240
-#~ msgid "Load into Family"
-#~ msgstr "Wczytaj do rodziny"
-#: crates/ui-egui/src/editor/document.rs:1251
-#: crates/ui-egui/src/editor/tabs.rs:338
-#~ msgid "Load into Family and Close"
-#~ msgstr "Wczytaj do rodziny i zamknij"
-#: crates/ui-egui/src/editor/document.rs:1251
-#~ msgid "Load into Family and Close: the family it is nested in takes it, and it closes"
-#~ msgstr "Wczytaj do rodziny i zamknij: zagnieżdżona rodzina przejmuje tę rodzinę, a okno zostaje zamknięte"
-#: crates/ui-egui/src/editor/document.rs:1240
-#~ msgid "Load into Family: the family it is nested in takes it as it is here, and it stays open"
-#~ msgstr "Wczytaj do rodziny: zagnieżdżona rodzina przejmuje ją w obecnym stanie, a okno pozostaje otwarte"
-#: crates/ui-egui/src/editor/document.rs:1255
-#~ msgid "Load into Project and Close: the project takes the family, and the family closes"
-#~ msgstr "Wczytaj do projektu i zamknij: projekt przejmuje rodzinę, a okno rodziny zostaje zamknięte"
-#: crates/ui-egui/src/editor/document.rs:1244
-#~ msgid "Load into Project: the project takes the family as it is here, and the family stays open"
-#~ msgstr "Wczytaj do projektu: projekt przejmuje rodzinę w obecnym stanie, a okno rodziny pozostaje otwarte"
-#: crates/ui-egui/src/adaptive_editor.rs:167
-#~ msgid "Make this family adaptive"
-#~ msgstr "Utwórz tę rodzinę jako adaptacyjną"
-#: crates/ui-egui/src/favorites.rs:155
-#~ msgid "No favorite families yet: save one from the Family Editor."
-#~ msgstr "Brak ulubionych rodzin: zapisz rodzinę w edytorze rodzin."
-#: crates/ui-egui/src/editor/document.rs:1000
-#~ msgid "Object Styles: the project's pens for each category, the family's first; it changes the project now"
-#~ msgstr "Style obiektów: pióra projektu dla każdej kategorii, zaczynając od tych rodziny; zmiana zostaje zastosowana w projekcie natychmiast"
-#: crates/ui-egui/src/editor/exists.rs:533
-#~ msgid "Overwrite it with the version in this family"
-#~ msgstr "Zastąp wersją z tej rodziny"
-#: crates/ui-egui/src/fillpatterns.rs:628
-#~ msgid "Patterns from a PAT file, AutoCAD's and Revit's"
-#~ msgstr "Wzory z pliku PAT oraz programów AutoCAD i Revit"
-#: crates/ui-egui/src/editor/work_plane.rs:334
-#~ msgid "Pick works in a plan or an elevation, where the family's planes and lines are drawn"
-#~ msgstr "Wskazywanie działa na rzucie lub elewacji, na których są narysowane płaszczyzny i linie rodziny"
-#: crates/ui-egui/src/editor/connectors.rs:30
-#~ msgid "Pipe Connector: where a pipe meets the family, its domain, flow and size"
-#~ msgstr "Złącze rurowe: miejsce połączenia rury z rodziną, jego domena, przepływ i rozmiar"
-#: crates/ui-egui/src/editor/document.rs:1315
-#~ msgid "Place Instance: a new instance of the family on the test placement, in the project"
-#~ msgstr "Umieść wystąpienie: nowe wystąpienie rodziny w projekcie, zgodnie z testowym sposobem umieszczania"
-#: crates/ui-egui/src/editor/document.rs:1018
-#~ msgid "Purge Unused: take out of the family the parameters and nested families nothing in it uses"
-#~ msgstr "Usuń nieużywane: usuń z rodziny nieużywane parametry i zagnieżdżone rodziny"
-#: crates/ui-egui/src/editor/document.rs:262
-#~ msgid "Repeat Last Command: no tool has been picked in this family yet."
-#~ msgstr "Powtórz ostatnie polecenie: w tej rodzinie nie wybrano jeszcze żadnego narzędzia."
-#: crates/ui-egui/src/editor/options.rs:140
-#~ msgid "Rotate with Family"
-#~ msgstr "Obróć wraz z rodziną"
-#: crates/ui-egui/src/lib.rs:5772
-#~ msgid "Save Family As…"
-#~ msgstr "Zapisz rodzinę jako…"
-#: crates/ui-egui/src/editor/document.rs:951
-#~ msgid "Save Family: the family to a file"
-#~ msgstr "Zapisz rodzinę: zapisz rodzinę do pliku"
-#: crates/ui-egui/src/editor/selection.rs:376
-#~ msgid "Select Elements by Face is of a family's plans and elevations."
-#~ msgstr "Zaznaczanie elementów według powierzchni dotyczy rzutów i elewacji rodziny."
-#: crates/ui-egui/src/editor/selection.rs:353
-#~ msgid "Select by ID: select what the family holds by its IDs or GUIDs, as many as you paste"
-#~ msgstr "Zaznacz według identyfikatora: zaznacz elementy zawarte w rodzinie według ich identyfikatorów lub GUID-ów; wklej dowolną liczbę"
-#: crates/ui-egui/src/properties.rs:4985
-#~ msgid "Select the title block: its own parameters and Edit Family"
-#~ msgstr ""
-#: crates/ui-egui/src/editor/exists.rs:530
-#~ msgid "Shared Family Already Loaded"
-#~ msgstr "Rodzina współdzielona jest już wczytana"
-#: crates/ui-egui/src/editor/document.rs:1014
-#~ msgid "Snaps: what this family's plans stick to while its symbols are drawn"
-#~ msgstr "Przyciąganie: określa, do czego dopasowywane są rzuty tej rodziny podczas rysowania jej symboli"
-#: crates/ui-egui/src/stairtype.rs:627
-#~ msgid "Solid all the way down to its level, as Revit's Shape: Solid. Off, it is a slab of the layers above under its slope."
-#~ msgstr "Bryła pełna aż do swojego poziomu, zgodnie z opcją Kształt: Bryła pełna w Revit. Gdy opcja jest wyłączona, pozostaje płyta z warstw powyżej dopasowana do jej nachylenia."
-#: crates/ui-egui/src/editor/document.rs:908
-#~ msgid "Symbolic Line: a line or an arc the family's plans draw, not part of its forms (a door's swing)"
-#~ msgstr "Linia symboliczna: linia lub łuk rysowany na rzutach rodziny, niebędący częścią jej brył (łuk otwierania drzwi)"
-#: crates/ui-egui/src/editor/document.rs:987
-#~ msgid "Tab Windows: show one family view at a time"
-#~ msgstr "Okna kart: wyświetlaj jednocześnie jeden widok rodziny"
-#: crates/ui-egui/src/editor/document.rs:918
-#~ msgid "Text: a label the family's plans draw"
-#~ msgstr "Tekst: etykieta rysowana na rzutach rodziny"
-#: crates/ui-egui/src/editor/modify.rs:759
-#~ msgid "That point of the work plane is too far off: click nearer the family, or turn the view."
-#~ msgstr "Ten punkt płaszczyzny roboczej jest zbyt daleko: kliknij bliżej rodziny lub obróć widok."
-#: crates/ui-egui/src/clipboard.rs:401
-#~ msgid "The clipboard holds a family's copy: paste it in a family tab."
-#~ msgstr "Schowek zawiera kopię rodziny: wklej ją na karcie rodziny."
-#: crates/ui-egui/src/editor/edit_label.rs:327
-#~ msgid "The family has no parameters yet: make one with New Parameter."
-#~ msgstr ""
-#: crates/ui-egui/src/editor/exists.rs:206
-#~ msgid "The family it was nested in is closed."
-#~ msgstr "Rodzina, w której zagnieżdżono tę rodzinę, jest zamknięta."
-#: crates/ui-egui/src/parameters.rs:1523
-#: crates/ui-egui/src/parameters.rs:1733
-#~ msgid "The project has no families."
-#~ msgstr "Projekt nie zawiera rodzin."
-#: crates/ui-egui/src/editor.rs:930
-#~ msgid "These apply to the lines, arcs, labels and regions drawn in this family's plan."
-#~ msgstr "Dotyczy linii, łuków, etykiet i obszarów rysowanych na rzucie tej rodziny."
-#: crates/ui-egui/src/editor/document.rs:982
-#~ msgid "Tile Windows: show this family's open views together"
-#~ msgstr "Rozmieść okna kafelkowo: pokaż jednocześnie otwarte widoki tej rodziny"
-#: crates/ui-egui/src/lib.rs:6397
-#~ msgid "Title Block (TB): put a title block family on this sheet, in place of the one it has, or none"
-#~ msgstr ""
-#: crates/ui-egui/src/editor/exists.rs:532
-#~ msgid "Use this family's version"
-#~ msgstr "Użyj wersji tej rodziny"
-#: crates/ui-egui/src/editor.rs:1179
-#~ msgid "a family needs a name"
-#~ msgstr "rodzina wymaga nazwy"
-#: crates/ui-egui/src/editor.rs:1230
-#~ msgid "a family needs a type"
-#~ msgstr "rodzina wymaga typu"
-#: crates/ui-egui/src/editor/view_graphics.rs:417
-#~ msgid "an adaptive family's views hide for now only: use Temporary Hide/Isolate"
-#~ msgstr "widoki rodziny adaptacyjnej można na razie ukrywać tylko tymczasowo: użyj opcji Ukryj/izoluj tymczasowo"
-#: crates/ui-egui/src/editor/view_graphics.rs:426
-#~ msgid "reference planes have no category to hide in a family's view: Hide Element hides each"
-#~ msgstr "płaszczyzny odniesienia nie mają kategorii, którą można ukryć w widoku rodziny: polecenie Ukryj element ukrywa każdą z nich"
-#: crates/ui-rune/src/app/revit.rs:54
-#~ msgid "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
-#~ msgstr "{}: tę kompilację OpenArchiStudio utworzono bez obsługi Revit (`--no-default-features`); aby odczytywać pliki Revit, skompiluj program z domyślną funkcją `rvt`"
-#: crates/ui-rune/src/family/tools/make.rs:68
-#~ msgid "A Shared family, or one that nests a Shared family, cannot be loaded here yet: the draft would hold two families."
-#~ msgstr "Rodziny współdzielonej lub zawierającej zagnieżdżoną rodzinę współdzieloną nie można jeszcze tutaj wczytać: szkic obejmowałby dwie rodziny."
-#: crates/ui-rune/src/family/tools/edit.rs:163
-#~ msgid "A copy is drawn on a reference plane or a reference line the family no longer has: it can't be pasted."
-#~ msgstr "Kopia narysowana na płaszczyźnie lub linii odniesienia, których rodzina już nie ma: nie można jej wkleić."
-#: crates/ui-rune/src/family/tools/reading.rs:112
-#~ msgid "A datum stays where it is: offset a reference plane of the family's own."
-#~ msgstr "Element odniesienia pozostaje na miejscu: przesuń własną płaszczyznę odniesienia rodziny."
-#: crates/ui-rune/src/family/props/own.rs:74
-#~ msgid "A family needs a name"
-#~ msgstr "Rodzina musi mieć nazwę"
-#: crates/ui-rune/src/family/dialogs/param.rs:320
-#~ msgid "A family type parameter needs the category of the families whose types it picks."
-#~ msgstr "Parametr typu rodziny wymaga kategorii rodzin, których typy wybiera."
-#: crates/ui-egui/src/editor/modify.rs:574
-#: crates/ui-rune/src/family/tools/edit.rs:204
-#~ msgid "A number of {} it would change is worked out by a formula: change it in Family Types."
-#~ msgstr "Wartość {} jest obliczana za pomocą formuły: zmień ją w oknie Typy rodzin."
-#: crates/ui-egui/src/editor/drag_move.rs:185
-#: crates/ui-egui/src/editor/drag_move.rs:505
-#: crates/ui-rune/src/family/tools/edit.rs:140
-#: crates/ui-rune/src/family/tools/edit.rs:147
-#~ msgid "A number of {} the move would change is worked out by a formula: change it in Family Types."
-#~ msgstr "Wartość {} zmieniana przez przesunięcie jest obliczana za pomocą formuły: zmień ją w oknie Typy rodzin."
-#: crates/ui-rune/src/family/sketch/finish.rs:220
-#~ msgid "An adaptive family is made of points: it has no forms to sketch."
-#~ msgstr "Rodzinę adaptacyjną tworzą punkty: nie zawiera form do szkicowania."
-#: crates/ui-egui/src/classification.rs:691
-#~ msgid "Asking the agent sends what it classifies to {}, on your API key: each type's category, family, type name, materials, levels, hosts and sizes, and the tables' candidate codes. Nothing is sent until you ask, and nothing is written until you apply what you tick."
-#~ msgstr "Zapytanie agenta wysyła do {} dane sklasyfikowane przez agenta, używając Twojego klucza API: kategorię każdego typu, nazwę rodziny i typu, materiały, poziomy, elementy bazowe i wymiary, a także proponowane kody z tabel. Dane nie są wysyłane, dopóki nie wyślesz zapytania, a zmiany nie są wprowadzane, dopóki ich nie zastosujesz."
-#: crates/ui-rune/src/messages.rs:36
-#~ msgid "Associate Family Parameter"
-#~ msgstr "Powiąż parametr rodziny"
-#: crates/ui-egui/src/adaptive_editor.rs:426
-#: crates/ui-rune/src/ui/family/panel/rows.rs:60
-#~ msgid "Associate Family Parameter: {}"
-#~ msgstr "Powiąż parametr rodziny: {}"
-#: crates/ui-egui/src/mesh.rs:35
-#~ msgid "Brought in {} objects as Generic Model families."
-#~ msgstr "Wczytano {} obiektów jako rodziny Model ogólny."
-#: crates/ui-egui/src/parameters.rs:1635
-#~ msgid "Check family {}"
-#~ msgstr "Sprawdź rodzinę {}"
-#: crates/ui-rune/src/ui/family/window.rs:121
-#~ msgid "Close Family"
-#~ msgstr "Zamknij rodzinę"
-#: crates/ui-rune/src/family/tools/hand.rs:90
-#~ msgid "Component places a family nested in this one: load one first (Load Family)."
-#~ msgstr "Komponent umieszcza rodzinę zagnieżdżoną w tej rodzinie: najpierw ją wczytaj (Wczytaj rodzinę)."
-#: crates/ui-egui/src/editor/shape_handles.rs:111
-#: crates/ui-rune/src/family/handles/shape.rs:73
-#~ msgid "Dimension label {} sets this edge: change it in Family Types."
-#~ msgstr "Etykieta wymiaru {} określa tę krawędź; zmień ją w oknie Typy rodzin."
-#: crates/ui-egui/src/editor/shape_handles.rs:112
-#: crates/ui-rune/src/family/handles/shape.rs:74
-#~ msgid "Dimension label {} sets this end: change it in Family Types."
-#~ msgstr "Etykieta wymiaru {} określa ten koniec; zmień ją w oknie Typy rodzin."
-#: crates/ui-egui/src/editor/exists.rs:430
-#~ msgid "Dimensions of the family you are loading can't be kept: {}"
-#~ msgstr "Nie można zachować wymiarów wczytywanej rodziny: {}"
-#: crates/ui-rune/src/messages.rs:124
-#~ msgid "Edit Family"
-#~ msgstr "Edytuj rodzinę"
-#: crates/ui-rune/src/ui/family/panel/associate.rs:49
-#~ msgid "Existing family parameters of compatible type:"
-#~ msgstr "Istniejące parametry rodziny zgodnego typu:"
-#: crates/ui-rune/src/views.rs:145
-#~ msgid "Families"
-#~ msgstr "Rodziny"
-#: crates/ui-egui/src/parameters.rs:907
-#~ msgid "Families checked: {}   Parameters to create: {}"
-#~ msgstr "Sprawdzone rodziny: {}   Parametry do utworzenia: {}"
-#: crates/ui-rune/src/ui/family/ask.rs:57
-#~ msgid "Family Already Exists"
-#~ msgstr "Rodzina już istnieje"
-#: crates/ui-rune/src/family/dialogs/category.rs:261
-#: crates/ui-rune/src/family/dialogs/category.rs:303
-#: crates/ui-rune/src/family/dialogs/category.rs:319
-#~ msgid "Family Category"
-#~ msgstr "Kategoria rodziny"
-#: crates/ui-rune/src/family/dialogs/category.rs:248
-#~ msgid "Family Category and Parameters"
-#~ msgstr "Kategoria i parametry rodziny"
-#: crates/ui-rune/src/messages.rs:138
-#~ msgid "Family Editor"
-#~ msgstr "Edytor rodziny"
-#: crates/ui-rune/src/family/dialogs/visibility.rs:56
-#~ msgid "Family Element Visibility Settings"
-#~ msgstr "Ustawienia widoczności elementów rodziny"
-#: crates/ui-egui/src/parameters.rs:1627
-#: crates/ui-egui/src/parameters.rs:1780
-#~ msgid "Family Name"
-#~ msgstr "Nazwa rodziny"
-#: crates/ui-egui/src/parameters.rs:1528
-#~ msgid "Family Parameter"
-#~ msgstr "Parametr rodziny"
-#: crates/ui-rune/src/family/dialogs/category.rs:303
-#~ msgid "Family Parameters"
-#~ msgstr "Parametry rodziny"
-#: crates/ui-rune/src/messages.rs:139
-#~ msgid "Family Type"
-#~ msgstr "Typ rodziny"
-#: crates/ui-rune/src/family/dialogs/types.rs:574
-#~ msgid "Family Types"
-#~ msgstr "Typy rodziny"
-#: crates/ui-egui/src/lib.rs:8449
-#~ msgid "Family document: {}"
-#~ msgstr "Dokument rodziny: {}"
-#: crates/ui-rune/src/family/dialogs/category.rs:258
-#~ msgid "Family name"
-#~ msgstr "Nazwa rodziny"
-#: crates/ui-rune/src/messages.rs:140
-#~ msgid "Family parameter"
-#~ msgstr "Parametr rodziny"
-#: crates/ui-egui/src/adaptive_editor.rs:746
-#: crates/ui-rune/src/ui/family/panel/associate.rs:47
-#~ msgid "Family parameter: {}"
-#~ msgstr "Parametr rodziny: {}"
-#: crates/ui-egui/src/editor/document.rs:1456
-#: crates/ui-egui/src/editor/document.rs:1467
-#: crates/ui-rune/src/family/props/own.rs:57
-#~ msgid "Family: {}"
-#~ msgstr "Rodzina: {}"
-#: crates/ui-egui/src/editor/find_replace.rs:141
-#~ msgid "Find/Replace: \"{}\" is in none of the family's text"
-#~ msgstr "Znajdź/zamień: \"{}\" nie występuje w żadnym tekście rodziny"
-#: crates/ui-egui/src/lib.rs:6502
-#~ msgid "Import 3D Model: an OBJ or glTF file's objects brought into the project as Generic Model families, each placed where the file has it on this plan's level, with its materials' colours"
-#~ msgstr "Importuj model 3D: obiekty pliku OBJ lub glTF wczytane do projektu jako rodziny Model ogólny, każdy umieszczony tam, gdzie ma go plik, na poziomie tego rzutu, z kolorami swoich materiałów"
-#: crates/ui-egui/src/editor/nested.rs:94
-#~ msgid "Instances of {} are placed in the family: delete them first."
-#~ msgstr "Wystąpienia {} są umieszczone w rodzinie: najpierw je usuń."
-#: crates/ui-rune/src/family/dialogs/purge.rs:87
-#~ msgid "It goes from the family's draft; Load into Project takes it out of the project's."
-#~ msgstr "Pochodzi ze szkicu rodziny; polecenie Wczytaj do projektu usuwa ją z projektu."
-#: crates/ui-egui/src/mep.rs:207
-#~ msgid "Load IEC 60617 Symbols: IEC 60617's plan symbols, as the Belgian AREI/RGIE prints them (Table 2.23), as families named in the project's language; loading them again changes nothing"
-#~ msgstr ""
-#: crates/ui-rune/src/family/tools/make.rs:74
-#~ msgid "Loaded {} into the family: place it with Component."
-#~ msgstr "Wczytano {} do rodziny: umieść ją za pomocą polecenia Komponent."
-#: crates/ui-rune/src/messages.rs:208
-#~ msgid "Make Family Adaptive"
-#~ msgstr "Utwórz rodzinę adaptacyjną"
-#: crates/ui-egui/src/editor/document.rs:1025
-#~ msgid "Make Family Adaptive: its points are placed where each instance is clicked, as Revit's Generic Model Adaptive"
-#~ msgstr "Utwórz rodzinę adaptacyjną: jej punkty są umieszczane w miejscu kliknięcia każdego wystąpienia, tak jak w rodzinie adaptacyjnej Model ogólny w Revit"
-#: crates/ui-egui/src/editor/document.rs:1000
-#~ msgid "Materials: the project's materials, which the family's forms and parameters name; it changes the project now"
-#~ msgstr "Materiały: materiały projektu wskazane przez bryły i parametry rodziny; zmiana zostaje zastosowana w projekcie natychmiast"
-#: crates/ui-egui/src/editor/handle_params.rs:282
-#: crates/ui-rune/src/family/handles/params.rs:270
-#~ msgid "Moving {} leaves this where it is: nothing the family sets places it."
-#~ msgstr "Przesunięcie {} nie zmienia położenia tego elementu: żadne ustawienie rodziny go nie umieszcza."
-#: crates/ui-rune/src/family/dialogs/purge.rs:83
-#~ msgid "Nested Families"
-#~ msgstr "Rodziny zagnieżdżone"
-#: crates/ui-rune/src/finder.rs:87
-#: crates/ui-rune/src/ui/start.rs:66
-#~ msgid "New Family"
-#~ msgstr "Nowa rodzina"
-#: crates/ui-egui/src/editor.rs:1702
-#~ msgid "No parameter `{}`. Create it in Family Types, or use one of: {}"
-#~ msgstr "Brak parametru `{}`. Utwórz go w Typach rodziny lub użyj jednego z: {}"
-#: crates/ui-rune/src/family/dialogs/purge.rs:71
-#~ msgid "Nothing in the family is unused."
-#~ msgstr "Wszystkie elementy rodziny są używane."
-#: crates/ui-rune/src/ui/start.rs:67
-#: crates/ui-rune/src/ui/start.rs:68
-#~ msgid "Open Family"
-#~ msgstr "Otwórz rodzinę"
-#: crates/ui-rune/src/ui/family/tools.rs:25
-#: crates/ui-rune/src/ui/family/window.rs:53
-#: crates/ui-rune/src/ui/revit.rs:46
-#: crates/ui-rune/src/ui/start.rs:69
-#~ msgid "OpenArchiStudio family"
-#~ msgstr "Rodzina OpenArchiStudio"
-#: crates/ui-egui/src/lib.rs:6585
-#~ msgid "Purge Unused (PU): take out the types, families and the rest nothing in the project uses; each category keeps a type"
-#~ msgstr "Usuń nieużywane (PU): usuń typy, rodziny i inne elementy nieużywane w projekcie; w każdej kategorii pozostaw jeden typ"
-#: crates/ui-egui/src/editor/document.rs:1290
-#~ msgid "Replay Instance: the family takes the placement, type and parameters of the instance it was opened from, to see it as it is or to model from it"
-#~ msgstr "Odtwórz wystąpienie: rodzina otrzymuje sposób umieszczenia, typ i parametry wystąpienia, z którego została otwarta, aby pokazać je w obecnej postaci lub na ich podstawie utworzyć model"
-#: crates/ui-rune/src/messages.rs:318
-#~ msgid "Save Family"
-#~ msgstr "Zapisz rodzinę"
-#: crates/ui-egui/src/dimtypes.rs:103
-#: crates/ui-egui/src/fillpatterns.rs:431
-#: crates/ui-egui/src/gridtypes.rs:74
-#: crates/ui-egui/src/leveltypes.rs:182
-#: crates/ui-egui/src/leveltypes.rs:328
-#: crates/ui-egui/src/notes.rs:601
-#: crates/ui-egui/src/properties.rs:5084
-#: crates/ui-egui/src/sectiontypes.rs:205
-#: crates/ui-egui/src/sectiontypes.rs:338
-#: crates/ui-egui/src/spots.rs:137
-#~ msgid "System Family: {}"
-#~ msgstr "Rodzina systemowa: {}"
-#: crates/ui-rune/src/family/tools/clip.rs:67
-#~ msgid "The clipboard holds a project's elements: paste them on the project's tab, or copy in the family again."
-#~ msgstr "Schowek zawiera elementy projektu: wklej je na karcie projektu albo skopiuj z powrotem do rodziny."
-#: crates/ui-egui/src/editor/clipboard.rs:526
-#: crates/ui-rune/src/family/tools/clip.rs:76
-#~ msgid "The clipboard holds what was copied in {} in another window: paste it there. Pasting from one family into another isn't done yet."
-#~ msgstr "Schowek zawiera elementy skopiowane w {} w innym oknie: wklej je w tym oknie. Wklejanie z jednej rodziny do drugiej nie jest jeszcze dostępne."
-#: crates/ui-egui/src/editor/clipboard.rs:159
-#: crates/ui-rune/src/family/tools/clip.rs:56
-#~ msgid "The clipboard holds what was copied in {}: paste it there. Pasting from one family into another isn't done yet."
-#~ msgstr "Schowek zawiera elementy skopiowane w {}: wklej je w tym oknie. Wklejanie z jednej rodziny do drugiej nie jest jeszcze dostępne."
-#: crates/ui-rune/src/family/tools/edit.rs:165
-#~ msgid "The dimensions measure what the family no longer has: they can't be pasted."
-#~ msgstr "Wymiary odnoszą się do brakujących elementów rodziny: nie można ich wkleić."
-#: crates/ui-rune/src/family/dialogs/category.rs:104
-#: crates/ui-rune/src/family/dialogs/purge.rs:25
-#: crates/ui-rune/src/family/dialogs/selection.rs:26
-#: crates/ui-rune/src/family/dialogs/types.rs:120
-#: crates/ui-rune/src/family/dialogs/visibility.rs:34
-#: crates/ui-rune/src/family/dialogs/workplane.rs:32
-#: crates/ui-rune/src/family/props.rs:391
-#: crates/ui-rune/src/family/tools/click.rs:40
-#: crates/ui-rune/src/family/tools/click.rs:63
-#: crates/ui-rune/src/family/tools/click.rs:165
-#: crates/ui-rune/src/family/tools/click.rs:213
-#: crates/ui-rune/src/family/tools/click.rs:241
-#: crates/ui-rune/src/family/tools/hand.rs:28
-#: crates/ui-rune/src/family/tools/make.rs:22
-#~ msgid "The document has no family."
-#~ msgstr "Dokument nie zawiera rodziny."
-#: crates/ui-rune/src/app/family/load.rs:115
-#~ msgid "The family document was closed before the load finished: nothing was loaded."
-#~ msgstr "Dokument rodziny został zamknięty przed zakończeniem wczytywania: niczego nie wczytano."
-#: crates/ui-egui/src/editor/edit_label.rs:167
-#~ msgid "The family has a parameter named {} already, which isn't this shared one."
-#~ msgstr ""
-#: crates/ui-egui/src/adaptive_editor.rs:743
-#: crates/ui-egui/src/editor/edit_label.rs:267
-#: crates/ui-egui/src/editor/types_dialog.rs:749
-#: crates/ui-rune/src/family/dialogs/param.rs:323
-#: crates/ui-rune/src/family/props/associate.rs:150
-#~ msgid "The family has a parameter named {} already."
-#~ msgstr "Rodzina zawiera już parametr o nazwie {}."
-#: crates/ui-egui/src/editor/types_dialog.rs:539
-#: crates/ui-rune/src/family/dialogs/types.rs:415
-#~ msgid "The family has a type named {} already."
-#~ msgstr "Rodzina zawiera już typ o nazwie {}."
-#: crates/ui-rune/src/ui/family/ask.rs:80
-#~ msgid "The family has changes that are not loaded. If you close it without loading, they are lost."
-#~ msgstr "Rodzina zawiera niezapisane zmiany. Jeśli ją zamkniesz bez wczytania, zmiany zostaną utracone."
-#: crates/ui-rune/src/family/handles/params.rs:147
-#~ msgid "The family has no type for a drag to set a parameter of: make one in Family Types."
-#~ msgstr "Rodzina nie ma typu, którego parametr można ustawić przez przeciągnięcie: utwórz typ w oknie Typy rodzin."
-#: crates/ui-rune/src/app/family/adaptive/place.rs:96
-#~ msgid "The family is not adaptive"
-#~ msgstr "Rodzina nie jest adaptacyjna"
-#: crates/ui-egui/src/editor/exists.rs:400
-#~ msgid "The family {} you are loading is already in this family, defined differently. What would you like to do?"
-#~ msgstr "Wczytywana rodzina {} jest już w tej rodzinie, ale ma inną definicję. Co chcesz zrobić?"
-#: crates/ui-egui/src/editor/exists.rs:408
-#: crates/ui-rune/src/ui/family/ask.rs:39
-#~ msgid "The family {} you are loading is already in this project, defined differently. What would you like to do?"
-#~ msgstr "Wczytywana rodzina {} jest już w tym projekcie, ale ma inną definicję. Co chcesz zrobić?"
-#: crates/ui-rune/src/family/dialogs/types.rs:489
-#~ msgid "The last type can't be deleted: a family needs a type to place."
-#~ msgstr "Nie można usunąć ostatniego typu: rodzina musi mieć typ, który można umieścić."
-#: crates/ui-egui/src/editor/exists.rs:416
-#~ msgid "The shared family {} nested in the family you are loading is already in this family. Which version should it use?"
-#~ msgstr "Zagnieżdżona rodzina współdzielona {} wczytywanej rodziny już istnieje w tej rodzinie. Której wersji użyć?"
-#: crates/ui-egui/src/editor/exists.rs:424
-#~ msgid "The shared family {} nested in this family is already loaded in the project. Which version should the project use?"
-#~ msgstr "Zagnieżdżona rodzina współdzielona {} już jest wczytana do projektu. Której wersji ma używać projekt?"
-#: crates/ui-rune/src/family/tools/click.rs:220
-#~ msgid "The view's work plane isn't one of this family's: set another (Work Plane > Set)."
-#~ msgstr "Płaszczyzna robocza widoku nie należy do tej rodziny: ustaw inną (Płaszczyzna robocza > Ustaw)."
-#: crates/ui-rune/src/family/doc.rs:88
-#~ msgid "There is no family {} in the project"
-#~ msgstr "W projekcie nie ma rodziny {}"
-#: crates/ui-rune/src/app/family/sketch.rs:43
-#: crates/ui-rune/src/app/family/sketch.rs:67
-#: crates/ui-rune/src/family/sketch/finish.rs:218
-#: crates/ui-rune/src/family/sketch/finish.rs:237
-#: crates/ui-rune/src/family/sketch/finish.rs:284
-#~ msgid "There is no family."
-#~ msgstr "Dokument nie zawiera rodziny."
-#: crates/ui-rune/src/family/handles.rs:360
-#: crates/ui-rune/src/family/sketch/form.rs:331
-#~ msgid "This end is tied to a parameter or worked out by a formula: change it in Family Types."
-#~ msgstr "Ten koniec jest powiązany z parametrem lub obliczany za pomocą wzoru: zmień go w oknie Typy rodzin."
-#: crates/ui-rune/src/family/dialogs/purge.rs:62
-#~ msgid "Tick what to take out of the family. Only what nothing in it uses is listed."
-#~ msgstr "Zaznacz elementy do usunięcia z rodziny. Wyświetlane są tylko te, których nic w niej nie używa."
-#: crates/ui-egui/src/editor/selection.rs:293
-#: crates/ui-rune/src/family/dialogs/selection.rs:323
-#~ msgid "What was made since the family was opened has no ID yet: it is given one when the family is loaded into a project."
-#~ msgstr "Elementy utworzone od otwarcia rodziny nie mają jeszcze identyfikatorów: zostaną im nadane podczas wczytywania rodziny do projektu."
-#: crates/ui-egui/src/asset_manager.rs:77
-#~ msgid "family {}"
-#~ msgstr "rodzina {}"
-#: crates/ui-egui/src/editor/extrusion.rs:74
-#~ msgid "the family has no form {}"
-#~ msgstr "rodzina nie zawiera formy {}"
-#: crates/ui-egui/src/editor/types_dialog.rs:770
-#~ msgid "the family has no parameter `{}`"
-#~ msgstr "rodzina nie zawiera parametru `{}`"
-#: crates/ui-egui/src/editor/nested.rs:86
-#~ msgid "{} can't be loaded into itself, nor into a family it nests"
-#~ msgstr "{} nie można wczytać do samego siebie ani do rodziny, w której jest zagnieżdżony"
-#: crates/ui-rune/src/app/family/dialog.rs:172
-#~ msgid "{} changes the project now: not on Load into Project, and the family's Undo leaves it."
-#~ msgstr "{} zmienia teraz projekt: nie podczas wczytywania do projektu; cofnięcie zmian w rodzinie go nie przywróci."
-#: crates/ui-egui/src/editor/handle_params.rs:182
-#: crates/ui-rune/src/family/handles/params.rs:162
-#~ msgid "{} is set by the family's types, and it has none: make one in Family Types."
-#~ msgstr "{} jest określany przez typy rodziny, a rodzina nie ma żadnego: utwórz typ w oknie Typy rodziny."
-#: crates/ui-egui/src/editor/handle_params.rs:173
-#: crates/ui-rune/src/family/handles/params.rs:156
-#~ msgid "{} is worked out by a formula: change the formula in Family Types."
-#~ msgstr "{} jest obliczany na podstawie formuły: zmień formułę w oknie Typy rodziny."
-#: crates/ui-egui/src/editor/handle_params.rs:170
-#: crates/ui-rune/src/family/handles/params.rs:153
-#~ msgid "{} isn't a parameter of the family: no drag sets it."
-#~ msgstr "{} nie jest parametrem rodziny: przeciąganie nie ustawi jego wartości."
-#: crates/ui-rune/src/tooling.rs:490
-#~ msgid "{}: the project has no family to place; load one first."
-#~ msgstr "{}: projekt nie zawiera rodziny do umieszczenia; najpierw ją wczytaj."
-#: crates/core/src/commands.rs:2534
-#~ msgid "Add Family Parameters"
-#~ msgstr "Dodaj parametry rodziny"
-#: crates/core/src/commands.rs:2631
-#~ msgid "Load Family"
-#~ msgstr "Wczytaj rodzinę"
-#: crates/core/src/commands.rs:2526
-#~ msgid "Transfer Family Parameters"
-#~ msgstr "Przenieś parametry rodziny"
-#: crates/ui-egui/src/editor/options.rs:19
-#: crates/ui-rune/src/messages.rs:101
-#~ msgid "Cut with Voids When Loaded"
-#~ msgstr "Wycinaj pustkami po wczytaniu"
-#: crates/core/src/library.rs:162
-#~ msgid "family"
-#~ msgstr "rodzina"
-#: crates/core/src/schedule.rs:223
-#~ msgid "Family"
-#~ msgstr "Rodzina"

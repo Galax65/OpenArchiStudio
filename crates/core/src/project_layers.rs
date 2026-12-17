@@ -1,6 +1,7 @@
 //! Project layers are separate from material plies and the layers of imported CAD files.
 //! Keys survive renames. A drawing resolves its source view; paper has one independent combination.
 use crate::model::{Changed, Element, Guid, Id, Model};
+use openarchistudio_i18n::ui_msg;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,11 +44,11 @@ impl Default for Catalogue {
         .map(|(id, name, folder)| (id, Layer { name: name.into(), folder: folder.into() }))
         .collect();
         let combinations = [
-            (0, "All layers", vec![]),
-            (1, "Working plans", vec![10]),
-            (2, "Structural plans", vec![6, 7, 10, 11]),
-            (3, "Furnishing plans", vec![3, 10, 11]),
-            (4, "Presentation", vec![8, 11]),
+            (0, ui_msg!("All layers"), vec![]),
+            (1, ui_msg!("Working plans"), vec![10]),
+            (2, ui_msg!("Structural plans"), vec![6, 7, 10, 11]),
+            (3, ui_msg!("Furnishing plans"), vec![3, 10, 11]),
+            (4, ui_msg!("Presentation"), vec![8, 11]),
         ]
         .into_iter()
         .map(|(id, name, hidden)| (id, Combination { name: name.into(), hidden: hidden.into_iter().collect(), locked: BTreeSet::new() }))
