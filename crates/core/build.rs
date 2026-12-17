@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const BUILD_ID: &str = "OPENARCHISTUDIO_BUILD_ID";
+const TEST_SOURCE_ID: &str = "OPENARCHISTUDIO_TEST_SOURCE_ID";
 const SOURCE_INPUTS: &[&str] = &[
     "Cargo.toml",
     "Cargo.lock",
@@ -15,6 +16,8 @@ const SOURCE_INPUTS: &[&str] = &[
     "crates/core/src",
     "crates/i18n/Cargo.toml",
     "crates/i18n/src",
+    "tools/object-library/catalog",
+    "tools/object-library/residential",
     "translations/project",
 ];
 
@@ -23,11 +26,16 @@ fn main() -> Result<(), String> {
     let root = Path::new(&manifest).join("../..");
     let out = std::env::var("OUT_DIR").map_err(|e| e.to_string())?;
     println!("cargo:rerun-if-env-changed={BUILD_ID}");
+    println!("cargo:rerun-if-env-changed={TEST_SOURCE_ID}");
     for path in SOURCE_INPUTS {
         watch(&root.join(path));
     }
+    // Focused tests use the same content fingerprint as an archive. Watching Git
+    // would relink the core and both editors after even a docs-only commit.
+    let local_tests = std::env::var("PROFILE").as_deref() == Ok("debug") && std::env::var(TEST_SOURCE_ID).as_deref() == Ok("1");
     let id = match std::env::var(BUILD_ID) {
         Ok(id) if (1..=128).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) => id,
+        Err(std::env::VarError::NotPresent) if local_tests => format!("test-{:032x}", source_fingerprint(&root, false)?),
         Err(std::env::VarError::NotPresent) => match git_head(&root) {
             Some(sha) => git_id(&root, sha)?,
             None => format!("source-{:032x}", source_fingerprint(&root, false)?),

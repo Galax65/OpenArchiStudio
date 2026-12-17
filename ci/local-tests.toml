@@ -1,0 +1,7 @@
+# Opt in only through the local Cargo test aliases. A new commit or a Git
+# index refresh alone should not relink the tests. Changed inputs still do.
+[env]
+OPENARCHISTUDIO_TEST_SOURCE_ID = "1"
+
+[profile.dev.package.openarchistudio-core]
+opt-level = 0

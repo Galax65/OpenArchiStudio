@@ -1,2 +1,12 @@
 [alias]
 i18n = "run --quiet -p openarchistudio-i18n --features tooling --"
+
+# From the repository root, append -- and one or more test name filters.
+# Keep the root dependency fingerprints shared with ci/fast-build.toml.
+core-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml -p openarchistudio-core --lib"
+object-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml -p openarchistudio-core --test object_variants"
+# Drop dependency debug sections at the final link only, without rebuilding dependencies.
+egui-test = "test --locked -j 4 --config ci/fast-build.toml --config ci/local-tests.toml --config profile.dev.package.openarchistudio-ui-egui.strip='debuginfo' -p openarchistudio-ui-egui --lib"
+# Rune has a separate workspace and cache. Avoid linking optional readers and debug
+# info from its graphics dependencies for native UI tests.
+rune-test = "test --locked -j 4 --manifest-path crates/ui-rune/Cargo.toml --target-dir target/oas-rune --no-default-features --config profile.dev.debug=0 --config ci/local-tests.toml --lib"

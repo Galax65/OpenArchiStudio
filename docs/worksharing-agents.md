@@ -180,6 +180,9 @@ version and build identifier. The `min_app` field holds the exact build identifi
 build uses its commit. A checkout with modified core inputs adds a fingerprint of those inputs, including new
 source files. An archive uses the source fingerprint. An explicit `OPENARCHISTUDIO_BUILD_ID` overrides either source.
 Use this only for equivalent builds. A mismatched hint, snapshot record or log entry stops the client.
+The local Cargo test aliases opt into a separate `test-` fingerprint of the core inputs, including both embedded
+object collections. Git metadata alone cannot invalidate those test artifacts. Regular clients and release builds
+keep their usual build identifiers.
 There is no automatic upgrade. Joining checks this gate before probing or cleaning staging.
 
 A client starts at the snapshot named by the hint, or at zero if the hint or its checkpoint is absent. It reads

@@ -18,7 +18,20 @@
 - Run heavy jobs sequentially on this workstation. Check for an existing run before starting another. Overlapping full suites, release builds and WSL builds can exhaust memory. Windows cannot relink a running test executable. Use the wait for independent review or documentation.
 - Reserve full suites, workspace-wide Clippy, cross-platform checks and release builds for a stable checkpoint or changes that require them. Run each required check once on that revision. Benchmark with CPU and memory available. Record the revision, failures and pending checks when handing off unfinished work.
 
-For focused core tests, keep the same fast development settings and replace the example filters with the relevant names.
+For routine work run the matching alias from the repository root. Add the relevant filters after `--` in one invocation. With no filters a test target runs in full. The aliases use the existing caches, limit Cargo to four concurrent jobs and leave release builds alone.
+
+```powershell
+cargo core-test --offline -- tests::sheets_hold_views_at_a_scale_and_print_to_pdf sheet::tests::
+cargo object-test --offline -- twelve_tables window_overrides additional_catalog
+cargo egui-test --offline -- tests::object_exit:: tests::adaptive_modelling::
+cargo rune-test --offline -- app::object::adaptive::tests:: object::adaptive::tests::
+```
+
+The first three share the root configuration. The egui alias strips dependency debug sections at link time. Rune has its own lockfile and target directory (`target/oas-rune`). Its fast alias skips optional readers and dependency debug information. Use the full feature set when changing those readers. For a build time breakdown, add `--timings` before `--`.
+
+These aliases use `ci/local-tests.toml` for a test-only source fingerprint. Staging files and committing documentation leave test artifacts reusable. Changes to core code, project translations or the bundled catalog still invalidate them. Normal builds retain the Git identity for worksharing. Avoid alternating between the two modes in one edit loop.
+
+For a focused run with the normal build identity use
 
 ```powershell
 cargo test --locked --offline --config ci/fast-build.toml --config profile.dev.package.openarchistudio-core.opt-level=0 -p openarchistudio-core --lib -- tests::sheets_hold_views_at_a_scale_and_print_to_pdf sheet::tests::
