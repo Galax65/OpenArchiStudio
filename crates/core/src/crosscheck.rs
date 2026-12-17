@@ -274,7 +274,7 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sample::tower::{Plate, tower_on};
+    use crate::sample::tower::small_tower;
 
     fn rows(m: &Model, kind: &str) -> usize {
         m.elements.values().filter(|e| e.category() == kind).count()
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_description_holds_what_another_tool_builds_the_model_again_from() {
-        let m = tower_on(Plate::SMALL, 1).unwrap();
+        let m = small_tower(1).unwrap();
         let d = describe(&m);
         assert_eq!((d["format"].as_str(), d["version"].as_u64(), d["units"].as_str()), (Some(FORMAT), Some(1), Some("mm")));
         let len = |k: &str| d[k].as_array().map_or(0, Vec::len);
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn our_numbers_are_those_the_model_shows() {
-        let m = tower_on(Plate::SMALL, 1).unwrap();
+        let m = small_tower(1).unwrap();
         let rows = ours(&m);
         let rooms = Rooms::new(&m);
         let mut n = 0;
@@ -392,7 +392,7 @@ mod tests {
     fn the_small_tower_has_the_numbers_revit_gives_it() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/revit/small-tower-2.csv");
         let theirs = read(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let m = tower_on(Plate::SMALL, 2).unwrap();
+        let m = small_tower(2).unwrap();
         let report = compare(&ours(&m), &theirs);
         assert!(report.compared > 1000, "{}", report.to_json(5));
         assert!(report.differ.is_empty(), "{}", report.to_json(20));

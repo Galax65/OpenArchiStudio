@@ -541,13 +541,13 @@ mod tests {
         }
         agree(&s.model);
         // Walls meeting on the tiles' edges (every 6 m), crossing, and ending on each other, storeys apart.
-        agree(&crate::sample::tower::tower_on(crate::sample::tower::Plate::SMALL, 2).unwrap());
+        agree(&crate::sample::tower::small_tower(2).unwrap());
     }
 
     #[test]
     fn the_runs_near_a_point_or_a_box_from_the_lookup_are_the_indexs() {
         let mut s = Session::new();
-        s.reset(crate::sample::tower::tower_on(crate::sample::tower::Plate::SMALL, 2).unwrap_or_else(|e| panic!("{e}")), None);
+        s.reset(crate::sample::tower::small_tower(2).unwrap_or_else(|e| panic!("{e}")), None);
         // Footings under walls, a sloped beam, a steep pipe the lookup doesn't band, and runs on the tiles' edges.
         for (cmd, p) in [
             ("strip_footing", json!({"points": [[0, 0], [12000, 0]]})),
@@ -588,7 +588,7 @@ mod tests {
         // Each command's model asks its index, brought up to date from the one before (`Model::wall_index` holds it to the
         // index made of every element in tests): walls moved, copied and deleted with their doors, runs, a level's
         // walls attached to a roof, undo and redo.
-        let model = crate::sample::tower::tower_on(crate::sample::tower::Plate::SMALL, 1).unwrap_or_else(|e| panic!("{e}"));
+        let model = crate::sample::tower::small_tower(1).unwrap_or_else(|e| panic!("{e}"));
         let mut s = Session::new();
         s.reset(model, None);
         crate::oracle_tests::frame_some(&mut s);

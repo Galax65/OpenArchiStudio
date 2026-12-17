@@ -1192,7 +1192,7 @@ impl fmt::Debug for Derived {
 mod tests {
     use super::*;
     use crate::engine::Session;
-    use crate::sample::tower::{Plate, tower_on};
+    use crate::sample::tower::small_tower;
     use serde_json::json;
 
     #[test]
@@ -1215,7 +1215,7 @@ mod tests {
     #[test]
     fn a_lookup_brought_up_to_date_is_the_one_made_again() {
         let mut s = Session::new();
-        s.reset(tower_on(Plate::SMALL, 1).unwrap(), None);
+        s.reset(small_tower(1).unwrap(), None);
         let first = s.model.lookup();
         assert_eq!(*first, Lookup::of(&s.model.elements));
         let wall = first.walls().nth(5).unwrap();
@@ -1251,7 +1251,7 @@ mod tests {
     #[test]
     fn the_components_near_a_point_of_a_level_are_every_one_within_reach_that_every_element_gives() {
         let mut s = Session::new();
-        s.reset(tower_on(Plate::SMALL, 2).unwrap(), None);
+        s.reset(small_tower(2).unwrap(), None);
         let lookup = s.model.lookup();
         let levels: Vec<Guid> = s.model.levels().iter().map(|(id, _)| s.model.guid(*id)).collect();
         let mut found = 0;
@@ -1296,7 +1296,7 @@ mod tests {
 
     #[test]
     fn the_walls_near_a_wall_are_every_wall_its_ends_lie_on_and_that_end_on_it() {
-        let m = tower_on(Plate::SMALL, 2).unwrap();
+        let m = small_tower(2).unwrap();
         let l = m.lookup();
         let walls: Vec<(Id, &crate::model::Wall)> = l.walls().filter_map(|id| Some((id, m.wall(id)?))).collect();
         let on = |p: crate::geom::P2, w: &crate::model::Wall| crate::walls::Axis::of(w).distance(p, 0.0) <= crate::model::TOL;
@@ -1317,7 +1317,7 @@ mod tests {
 
     #[test]
     fn the_walls_near_a_wall_at_its_heights_are_every_wall_it_meets_and_is_stacked_with() {
-        let mut m = tower_on(Plate::SMALL, 4).unwrap();
+        let mut m = small_tower(4).unwrap();
         // One wall attached at its top: the lookup doesn't know how high it goes, so it is near at any height.
         let floor = m.elements.iter().find(|(_, e)| matches!(e, Element::Floor(_))).map(|(id, _)| m.guid(*id)).unwrap();
         let attached = m.lookup().walls().next().unwrap();

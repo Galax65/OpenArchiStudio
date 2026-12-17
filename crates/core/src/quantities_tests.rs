@@ -441,10 +441,10 @@ pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
 #[test]
 #[ignore = "a timing, run by hand"]
 fn quantities_cost_per_member_at_two_sizes() {
-    use crate::sample::tower::{Plate, tower_on};
+    use crate::sample::tower::small_tower;
     for storeys in [5_u32, 20] {
         let mut s = Session::new();
-        s.reset(tower_on(Plate::SMALL, storeys).unwrap(), None);
+        s.reset(small_tower(storeys).unwrap(), None);
         let started = std::time::Instant::now();
         let r = run(&mut s, "quantities", json!({}));
         let took = started.elapsed();

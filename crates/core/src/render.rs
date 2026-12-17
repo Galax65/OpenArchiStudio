@@ -10250,7 +10250,7 @@ mod tests {
     /// 116 s for the 100-storey tower, not 2 s. Every way of making a work builds it first.
     #[test]
     fn a_works_elements_are_in_id_order_and_each_finds_its_box() {
-        let m = crate::sample::tower::drawn(crate::sample::tower::Plate::SMALL, 2, Default::default()).unwrap();
+        let m = crate::sample::tower::small_tower(2).unwrap();
         for work in [SectionWork::new(&m), SectionWork::new_deferred(&m), SectionCache::default().work(&m)] {
             assert!(work.placed.windows(2).all(|w| w[0].0 < w[1].0), "by id, as a box is searched for");
             for ((id, _), b) in work.placed.iter().zip(&work.boxes) {

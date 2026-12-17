@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::engine::Session;
 use crate::model::{Element, Id};
-use crate::sample::tower::{Plate, tower_on};
+use crate::sample::tower::{Plate, small_tower};
 
 /// xorshift64*: enough to pick edits, the same every run.
 pub(crate) struct Dice(pub(crate) u64);
@@ -106,7 +106,7 @@ pub(crate) fn edit(s: &mut Session, dice: &mut Dice) -> (String, Value) {
 
 #[test]
 fn random_edits_of_a_tower_check_the_same_by_what_changed_as_whole() {
-    let model = tower_on(Plate::SMALL, 1).unwrap();
+    let model = small_tower(1).unwrap();
     for seed in [1u64, 2, 3] {
         let mut s = Session::new();
         s.reset(model.clone(), None);
@@ -353,7 +353,7 @@ pub(crate) fn edit_more(s: &mut Session, dice: &mut Dice) -> (String, Value) {
 /// plan hold both to the same answer in tests).
 #[test]
 fn random_edits_of_the_other_kinds_check_sync_and_draw_the_same_by_what_changed_as_whole() {
-    let model = tower_on(Plate::SMALL, 2).unwrap();
+    let model = small_tower(2).unwrap();
     let mut kinds = std::collections::BTreeSet::new();
     for seed in [1u64, 2, 3] {
         let mut s = Session::new();
@@ -452,10 +452,10 @@ fn every_kind_of_element_is_edited_at_random_or_named_as_not() {
     assert!(kinds.len() > 30, "{e}");
     // What the oracles start from, and what their edits make.
     let mut framed = Session::new();
-    framed.reset(tower_on(Plate::SMALL, 1).unwrap_or_else(|e| panic!("{e}")), None);
+    framed.reset(small_tower(1).unwrap_or_else(|e| panic!("{e}")), None);
     frame_some(&mut framed);
     let annotated = crate::sample::tower::annotated(Plate::SMALL, 1).unwrap_or_else(|e| panic!("{e}"));
-    let two = tower_on(Plate::SMALL, 2).unwrap_or_else(|e| panic!("{e}"));
+    let two = small_tower(2).unwrap_or_else(|e| panic!("{e}"));
     let made = [
         "wall",
         "door",
@@ -493,9 +493,9 @@ fn random_edits_draw_a_plan_again_as_the_whole_plan_draws() {
     use crate::render::{View, draw_near_kept, plan_fit};
     type Edit = fn(&mut Session, &mut Dice) -> (String, Value);
     let towers = [
-        ("edit", tower_on(Plate::SMALL, 1).unwrap(), edit as Edit),
+        ("edit", small_tower(1).unwrap(), edit as Edit),
         ("edit_2d", crate::sample::tower::annotated(Plate::SMALL, 1).unwrap_or_else(|e| panic!("{e}")), edit_2d as Edit),
-        ("edit_more", tower_on(Plate::SMALL, 2).unwrap(), edit_more as Edit),
+        ("edit_more", small_tower(2).unwrap(), edit_more as Edit),
     ];
     for (name, model, edit) in towers {
         for seed in [1u64, 2] {
@@ -539,8 +539,7 @@ fn random_edits_bring_a_section_up_to_date_as_the_whole_section_draws() {
         SectionKept, SectionOverlay, SectionWork, png, section_fit_with, section_picture_kept_cancellable, section_picture_with,
     };
     type Edit = fn(&mut Session, &mut Dice) -> (String, Value);
-    let towers =
-        [("edit", tower_on(Plate::SMALL, 1).unwrap(), edit as Edit), ("edit_more", tower_on(Plate::SMALL, 2).unwrap(), edit_more as Edit)];
+    let towers = [("edit", small_tower(1).unwrap(), edit as Edit), ("edit_more", small_tower(2).unwrap(), edit_more as Edit)];
     for (name, model, edit) in towers {
         for seed in [1u64, 2] {
             let mut s = Session::new();

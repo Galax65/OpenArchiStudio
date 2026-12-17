@@ -1567,7 +1567,7 @@ mod tests {
 
     #[test]
     fn a_walls_openings_from_the_lookup_are_those_every_element_names_it_host_of_in_order() {
-        let m = crate::sample::tower::tower_on(crate::sample::tower::Plate::SMALL, 2).unwrap_or_else(|e| panic!("{e}"));
+        let m = crate::sample::tower::small_tower(2).unwrap_or_else(|e| panic!("{e}"));
         let (mut walls, mut holed) = (0, 0);
         for (id, e) in m.elements.iter() {
             let Element::Wall(_) = e else { continue };

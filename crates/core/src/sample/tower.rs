@@ -87,6 +87,13 @@ fn build(plate: Plate, storeys: u32, drawings: Drawings) -> Result<Model, String
         return Err(format!("tower: `storeys` must be between 1 and {MAX_STOREYS}"));
     }
     plate.check()?;
+    let source = storey(plate, drawings)?;
+    stack(&source, storeys)
+}
+
+/// Assemble one floor through the normal command handlers. Only its model
+/// survives, so the construction history is dropped before stacking the tower.
+fn storey(plate: Plate, drawings: Drawings) -> Result<std::sync::Arc<Model>, String> {
     let mut s = Session::new();
     run(&mut s, "new", json!({"name": "Reference Tower"}))?;
     objects(&mut s)?;
@@ -106,7 +113,18 @@ fn build(plate: Plate, storeys: u32, drawings: Drawings) -> Result<Model, String
         storey_sheets(&mut s, plate)?;
         project_sheets(&mut s, plate)?;
     }
-    stack(&s.model, storeys)
+    Ok(s.model)
+}
+
+/// Tests of downstream operations share one immutable input floor. Each call
+/// stacks its own model, including fresh elements, levels and remapped hosts.
+/// The tower command and tests of the generator still exercise the full build.
+#[cfg(test)]
+pub(crate) fn small_tower(storeys: u32) -> Result<Model, String> {
+    static SOURCE: std::sync::OnceLock<Result<std::sync::Arc<Model>, String>> = std::sync::OnceLock::new();
+    assert!((1..=MAX_STOREYS).contains(&storeys));
+    let source = SOURCE.get_or_init(|| storey(Plate::SMALL, Drawings::default())).as_ref().map_err(Clone::clone)?;
+    stack(source, storeys)
 }
 
 fn run(s: &mut Session, cmd: &str, p: Value) -> Result<Value, String> {

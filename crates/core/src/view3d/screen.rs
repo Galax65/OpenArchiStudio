@@ -333,7 +333,7 @@ mod tests {
                    wall {"points": [[4000,0],[4000,6000]]}"#,
             )
             .unwrap();
-        let tower = crate::sample::tower::tower_on(crate::sample::tower::Plate::SMALL, 1).unwrap();
+        let tower = crate::sample::tower::small_tower(1).unwrap();
         let look = Look::default();
         let mut asked = 0;
         // The house at every 7th pixel; the tower, whose twins look through all of it at each, at every 31st.

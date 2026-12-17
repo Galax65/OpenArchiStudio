@@ -634,7 +634,7 @@ mod tests {
             m.insert(Element::Room(Room::new(level, P2(point.0, point.1), "Odd", "9")));
         }
         agree(&s.model);
-        let tower = crate::sample::tower::tower_on(crate::sample::tower::Plate::SMALL, 2).unwrap();
+        let tower = crate::sample::tower::small_tower(2).unwrap();
         agree(&tower);
     }
 }
