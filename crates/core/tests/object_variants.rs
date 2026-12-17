@@ -92,6 +92,8 @@ fn window_overrides_resize_the_wall_cut_schedule_and_ifc_without_new_types() {
         let changed = original + 300.;
         let mut s = Session::new();
         let wall = s.execute("wall", &json!({"points":[[0,0],[40000,0]]})).unwrap()["ids"][0].clone();
+        let host = wall.as_u64().unwrap();
+        s.execute("type", &json!({"category":"wall","name":"Facade 350","thickness":350})).unwrap();
         let ids: Vec<_> = (0..12)
             .map(|i| {
                 s.execute(
@@ -133,6 +135,20 @@ fn window_overrides_resize_the_wall_cut_schedule_and_ifc_without_new_types() {
         let before = s.model.to_json().unwrap();
         assert!(s.execute("object_edit", &json!({"id":first,"values":{"Width":7500}})).is_err());
         assert_eq!(s.model.to_json().unwrap(), before);
+        // Change the actual host, then reflect only the first window. Compare its
+        // solid vertices in local coordinates independently of triangle winding.
+        assert_ne!(s.model.thickness(s.model.wall(host).unwrap()), 350.);
+        s.execute("modify", &json!({"id":host,"type":"Facade 350"})).unwrap();
+        let vertices = |m: &Model, y_sign: f64| {
+            let (pieces, _) = m.opening_local(m.elements.get(first).unwrap()).unwrap();
+            let mut points: Vec<_> = pieces.iter().flat_map(|p| p.tris.iter().flatten()).map(|&[x, y, z]| [x, y * y_sign, z]).collect();
+            points.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            points
+        };
+        let reflected = vertices(&s.model, -1.);
+        assert!(reflected.iter().any(|point| point[1] != 0.));
+        s.execute("flip", &json!({"ids":[first],"facing":true})).unwrap();
+        s.execute("modify", &json!({"id":first,"sill":950})).unwrap();
         let door = s
             .execute(
                 "object_place",
@@ -147,6 +163,26 @@ fn window_overrides_resize_the_wall_cut_schedule_and_ifc_without_new_types() {
         assert_eq!(back.opening_dims(back.elements.get(door).unwrap()).unwrap().width, 1050.);
         assert_eq!(back.opening_dims(back.elements.get(first).unwrap()).unwrap().width, changed);
         assert_eq!(back.guid(first), g);
+        assert_eq!(back.thickness(back.wall(host).unwrap()), 350.);
+        assert_eq!(vertices(&back, 1.), reflected);
+        assert_eq!(element_json(&back, door)["flip_hand"], true);
+        for &id in &ids {
+            let window = back.elements.get(id).unwrap();
+            let sill = if id == first { 950. } else { 800. };
+            let state = element_json(&back, id);
+            assert_eq!(state["host"], json!(back.guid(host)));
+            assert_eq!(state["flip_facing"], id == first);
+            assert_eq!(state["sill"], sill);
+            assert!(back.opening_hole(window, sill - 1.).is_none());
+            let hole = back.opening_hole(window, sill).unwrap();
+            assert_eq!(hole.bottom, sill);
+            assert_eq!(hole.s1 - hole.s0, if id == first { changed } else { original });
+        }
+        // Door placement, raising the sill, flipping the window and changing the host.
+        for _ in 0..4 {
+            s.execute("undo", &json!({})).unwrap();
+        }
+        assert_eq!(s.model.to_json().unwrap(), before);
     }
 }
 
