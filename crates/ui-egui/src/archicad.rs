@@ -175,7 +175,7 @@ impl BimApp {
                     if mode_button(ui, Icon::Grid, msg!("Guide Lines"), !self.ac.guides.hidden) {
                         self.ac.guides.hidden = !self.ac.guides.hidden;
                     }
-                    let options = dropdown(ui, "Snaps");
+                    let options = dropdown(ui, msg!("Quick snap options"));
                     egui::Popup::menu(&options).show(|ui| {
                         ui.checkbox(&mut self.snaps.mark_on_hover, t("Mark references on hover"));
                         ui.checkbox(&mut self.snaps.endpoint, t("Endpoint"));

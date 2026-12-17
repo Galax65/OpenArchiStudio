@@ -5,8 +5,8 @@
   "names":{"en":"Dining Chair","ru":"Обеденный стул","de":"Esszimmerstuhl"},
   "category":"furniture",
   "inputs":[
-    {"name":"Width","kind":"length","value":470,"input":{"id":"width","role":"width","min":380,"max":610}},
-    {"name":"Depth","kind":"length","value":510,"input":{"id":"depth","role":"depth","min":395,"max":620}},
+    {"name":"Width","kind":"length","value":470,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":380,"max":610}},
+    {"name":"Depth","kind":"length","value":510,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":395,"max":620}},
     {"name":"Height","kind":"length","value":810,"input":{"id":"height","role":"height","min":705,"max":1150}},
     {"name":"Seat Height","kind":"length","value":455,"input":{"id":"seat-height","min":390,"max":540,"labels":{"ru":"Высота сиденья"}}},
     {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},

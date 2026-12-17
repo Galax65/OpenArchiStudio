@@ -9018,7 +9018,10 @@ impl Model {
                 limit = Some(other);
             }
         }
-        Some((2. * space.max(0.), limit))
+        // Match the placement precision. Projection onto the wall can otherwise
+        // put an exactly touching jamb a few ulps past its own width limit.
+        let width = (space.max(0.) * 2000.).round() / 1000.;
+        Some((width, limit))
     }
 
     /// A door's or window's object's solids and the lines its plan draws, in the object's own axes, turned out with

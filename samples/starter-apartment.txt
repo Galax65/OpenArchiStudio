@@ -33,3 +33,8 @@ object_place {"object":"oas.wall-wc","variant":"370 × 545","at":[8900,720],"ang
 schedule {"name":"Furniture and equipment","category":"component","fields":["Object","Type","Width","Depth","Height"],"sort":["Object","Type"]}
 schedule {"name":"Windows","category":"window","fields":["Object","Type","Width","Height","Sill"]}
 schedule {"name":"Doors","category":"door","fields":["Object","Type","Width","Height"]}
+
+# The same rooms on a smaller overview. Keep full tags on the working plan.
+duplicate_view {"view":"Level 1","name":"Overview"}
+scale {"view":"Overview","scale":200}
+graphics {"view":"Overview","hide":["roomname","roomarea"]}

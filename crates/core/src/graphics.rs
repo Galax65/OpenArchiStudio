@@ -152,6 +152,8 @@ pub struct Sub {
 /// view's [`Look`], for a kind of element).
 pub const SUBCATEGORIES: &[Sub] = &[
     Sub { key: "roomreference", parent: "room", name: ui_msg!("Reference"), off: true },
+    Sub { key: "roomname", parent: "room", name: ui_msg!("Room Name"), off: false },
+    Sub { key: "roomarea", parent: "room", name: ui_msg!("Area"), off: false },
     Sub { key: "roomseparator", parent: "room", name: ui_msg!("Room Separation Lines"), off: false },
     // A door's swing and a window's opening lines: the object symbols that name it (`subcategory: "Opening"`), and a door
     // of the project's own type's swing.

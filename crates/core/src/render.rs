@@ -5536,6 +5536,8 @@ pub(crate) fn plan_raw(
     let stair_subs = StairSubs::of(m, key);
     // Rooms > Reference and Site's three origins: off unless the view shows them.
     let reference = !graphics.hides("roomreference");
+    let room_name = !graphics.hides("roomname");
+    let room_area = !graphics.hides("roomarea");
     // Bars seen from above that lie where another was drawn (a column's stirrups, up its height) are drawn once.
     let mut bars_seen: std::collections::HashSet<Vec<(i64, i64)>> = std::collections::HashSet::new();
     // The reference planes' names lettered so far, among every upright plane's trace: one crowded goes elsewhere.
@@ -5602,14 +5604,7 @@ pub(crate) fn plan_raw(
             Element::Room(r) if r.level == level && inside(r.point) && !up => {
                 // Its region was found for its colour, which is drawn behind the model.
                 let (region, redundant) = bounded.remove(&id).unwrap_or_default();
-                let area = region.as_ref().map_or_else(
-                    || m.language.word(if redundant { msg!("REDUNDANT") } else { msg!("NOT ENCLOSED") }).to_string(),
-                    |g| {
-                        let (area, unit) = m.area(g.area());
-                        format!("{area:.2} {unit}")
-                    },
-                );
-                // Its reference, as Revit's: a cross from the point it was placed at, out along the diagonals to its boundary
+                // The reference is a cross from the point it was placed at, out along the diagonals to its boundary
                 // (the square an unbounded room covers), the room's own lines, so a click on it picks the room.
                 if reference {
                     let square;
@@ -5629,9 +5624,20 @@ pub(crate) fn plan_raw(
                 }
                 let (x, y) = d.view.px(r.point);
                 let from = d.prims.len();
-                d.text(&r.name, (x, y - 16.0), 13.0, INK);
+                if room_name {
+                    d.text(&r.name, (x, y - 16.0), 13.0, INK);
+                }
                 d.text(&r.number, (x, y), 10.0, INK);
-                d.text(&area, (x, y + 14.0), 10.0, INK);
+                // Keep placement warnings even on a compact overview.
+                if let Some(region) = &region {
+                    if room_area {
+                        let (area, unit) = m.area(region.area());
+                        d.text(&format!("{area:.2} {unit}"), (x, y + 14.0), 10.0, INK);
+                    }
+                } else {
+                    let warning = m.language.word(if redundant { msg!("REDUNDANT") } else { msg!("NOT ENCLOSED") });
+                    d.text(warning, (x, y + 14.0), 10.0, INK);
+                }
                 d.grow(from, (x, y));
                 if let Some(bounds) = text_bounds(&d.prims[from..]) {
                     room_labels.push(bounds);

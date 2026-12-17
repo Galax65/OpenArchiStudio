@@ -90,6 +90,29 @@ fn ink_at_point(s: &Session) -> usize {
 }
 
 #[test]
+fn a_compact_room_label_does_not_change_the_working_plan_or_the_room() {
+    use crate::render::{View, draw};
+    let mut s = Session::new();
+    let id = box_with_room(&mut s, json!({"name":"Kitchen","number":"07"}));
+    let before = room(&mut s, id);
+    let view = View { angle: 0., scale: 0.1, cx: 2000., cy: 1500., width: 600, height: 500 };
+    let marks = |s: &Session, plan: u64| draw(&s.model, plan, view).owners.iter().filter(|owner| **owner == Some(id)).count();
+    let full = marks(&s, 100000);
+    let plan = run(&mut s, "duplicate_view", json!({"view":100000,"name":"Overview"}))["id"].as_u64().unwrap();
+    run(&mut s, "scale", json!({"view":plan,"scale":200}));
+    let all = marks(&s, plan);
+    run(&mut s, "graphics", json!({"view":plan,"hide":["roomname"]}));
+    let area = marks(&s, plan);
+    run(&mut s, "graphics", json!({"view":plan,"hide":["roomarea"]}));
+    let compact = marks(&s, plan);
+    assert!(all > area && area > compact && compact > 0, "{all} {area} {compact}");
+    assert_eq!(marks(&s, 100000), full);
+    assert_eq!(room(&mut s, id), before);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(marks(&s, plan), area);
+}
+
+#[test]
 fn a_plan_draws_a_rooms_reference_point_as_a_cross_when_its_graphics_show_it() {
     let mut s = Session::new();
     box_with_room(&mut s, json!({"name": "R"}));

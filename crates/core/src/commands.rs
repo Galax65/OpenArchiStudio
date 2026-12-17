@@ -140,7 +140,7 @@ pub static ALL: &[Command] = &[
     other(
         "object_info",
         ui_msg!("Object Details"),
-        "{id} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and number of overrides per input",
+        "{id} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips in model coordinates (mm)",
         objects::info,
     ),
     edit(
@@ -3814,7 +3814,7 @@ pub static ALL: &[Command] = &[
          in any case, singular or plural) leaves all its elements out of that view, and `hide_elements` the elements given. \
          In a 3D view rooms are hidden unless shown (`show: [rooms]`), every new 3D view so; shown, each is a \
          see-through solid. Subcategories are hidden and shown as categories are, and go with their category: under rooms, `roomreference` (the \
-         cross at each room's point, hidden unless shown, as Revit's Rooms > Reference) and `roomseparator` (room separation \
+         reference cross, hidden by default), `roomname` and `roomarea` (hide both to keep just the number), `roomseparator` (room separation \
          lines); under doors and windows, `dooropening` and `windowopening` (a door's swing, a window's opening lines: the \
          object symbols that name the subcategory `Opening`); under walls, `framing` (a framed wall's studs, plates and \
          headers: hidden, its structure layer is drawn whole, as an unframed wall's) and `wallstructure`, `wallsubstrate`, \

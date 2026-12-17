@@ -1,6 +1,7 @@
 //! Author a parametric object using an existing construction as a starting point.
 //! The form and source views edit the same typed draft. Only Create changes the model.
 use super::*;
+use openarchistudio_core::object::grips::{Origin, PlanGrip};
 use openarchistudio_core::{files, ids::Guid};
 
 pub(super) struct Draft {
@@ -107,7 +108,9 @@ impl Draft {
                     ui.separator();
                 });
             }
-            for p in &self.object.parameters {
+            let hosted = self.object.category.hosted();
+            let supports_grips = !self.object.category.is_paper() && self.object.adaptive.is_none();
+            for p in &mut self.object.parameters {
                 if p.instance || p.reporting || p.formula.is_some() || p.kind == Kind::ObjectVariant {
                     continue;
                 }
@@ -153,6 +156,38 @@ impl Draft {
                         if ui.add(drag).changed() {
                             value = if p.kind == Kind::Integer { json!(x.round() as i64) } else { json!(x) };
                         }
+                    }
+                    if supports_grips
+                        && let Some(input) = &mut p.input
+                        && matches!(input.role, Some(InputRole::Width | InputRole::Depth))
+                        && (!hosted || (p.name == "Width" && input.role == Some(InputRole::Width)))
+                        && input.choices.is_empty()
+                        && input.min.zip(input.max).is_some_and(|(lo, hi)| lo > 0. && hi > lo)
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(t(msg!("Plan grip"))).on_hover_text(t(msg!(
+                                "Choose where the insertion point lies along this dimension. The step applies only to dragging."
+                            )));
+                            let label = |origin| match origin {
+                                Some(Origin::Center) => t("Centre"),
+                                Some(Origin::Start) => t("Start"),
+                                Some(Origin::End) => t("End"),
+                                None => t("Off"),
+                            };
+                            let mut origin = input.grip.map(|g| g.origin);
+                            ComboBox::from_id_salt("grip").width(78.).selected_text(label(origin)).show_ui(ui, |ui| {
+                                for option in [None, Some(Origin::Center), Some(Origin::Start), Some(Origin::End)] {
+                                    if !hosted || matches!(option, None | Some(Origin::Center)) {
+                                        ui.selectable_value(&mut origin, option, label(option));
+                                    }
+                                }
+                            });
+                            input.grip = origin.map(|origin| PlanGrip { origin, step: input.grip.map_or(10., |g| g.step) });
+                            if let Some(grip) = &mut input.grip {
+                                ui.label(t("Step"));
+                                ui.add(egui::DragValue::new(&mut grip.step).range(0.001..=f64::MAX).suffix(" mm"));
+                            }
+                        });
                     }
                 });
                 if value != previous {

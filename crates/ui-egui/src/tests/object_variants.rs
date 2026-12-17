@@ -96,6 +96,72 @@ fn import_a_library_folder_from_object_settings_and_undo_the_batch() {
 }
 
 #[test]
+fn plan_grips_edit_one_placement_in_one_undo_and_escape_cancels_the_preview() {
+    let mut h = wide(
+        r#"object_place {"object":"oas.studio-table","variant":"1400 × 700","at":[0,0]}
+object_place {"object":"oas.studio-table","variant":"1400 × 700","at":[3000,0]}"#,
+    );
+    let tables = ids(&h, "component");
+    let id = tables[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let before = h.state().session.model.to_json().unwrap();
+    let a = h.state().screen(P2(700., 0.));
+    let b = h.state().screen(P2(950., 0.));
+    h.hover_at(a);
+    h.run();
+    h.event(button(a, true));
+    h.run();
+    h.hover_at(b);
+    h.run();
+    assert_eq!(h.state().session.model.to_json().unwrap(), before);
+    key(&mut h, Key::Escape);
+    h.event(button(b, false));
+    h.run();
+    assert_eq!(h.state().session.model.to_json().unwrap(), before);
+    assert_eq!(h.state().selection, [id]);
+    drag(&mut h, P2(700., 0.), P2(950., 0.));
+    let model = &h.state().session.model;
+    assert_eq!(openarchistudio_core::element_json(model, id)["values"]["Width"].as_f64(), Some(1900.));
+    assert_eq!(openarchistudio_core::element_json(model, tables[1])["values"]["Width"].as_f64(), Some(1400.));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(h.state().session.model.to_json().unwrap(), before);
+}
+
+#[test]
+fn plan_grips_resize_a_window_without_moving_its_center_or_its_neighbour() {
+    let mut h = wide(
+        r#"wall {"points":[[0,0],[6800,0]],"height":3500}
+object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[2400,0],"flip_hand":true}
+object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[4300,0]}"#,
+    );
+    let windows = ids(&h, "window");
+    let id = windows[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let before = h.state().session.model.to_json().unwrap();
+    let handles = h.state().session.model.object_plan_grips(id);
+    assert_eq!(handles.len(), 2);
+    assert_eq!(handles[1].max, 2300.);
+    drag(&mut h, P2(3150., 0.), P2(3350., 0.));
+    let m = &h.state().session.model;
+    let handles = m.object_plan_grips(id);
+    assert_eq!(handles[1].value, 1900.);
+    assert!((handles[0].at - P2(1450., 0.)).length() < 1e-6);
+    assert!((handles[1].at - P2(3350., 0.)).length() < 1e-6);
+    assert_eq!(m.object_plan_grips(windows[1])[0].value, 1500.);
+    // The jambs meet. Both openings must still be editable in the reverse direction.
+    drag(&mut h, P2(3350., 0.), P2(4000., 0.));
+    let m = &h.state().session.model;
+    assert_eq!(m.object_plan_grips(id)[1].value, 2300.);
+    assert_eq!(m.object_plan_grips(windows[1])[0].value, 1500.);
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(h.state().session.model.object_plan_grips(id)[1].value, 1900.);
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(h.state().session.model.to_json().unwrap(), before);
+}
+
+#[test]
 fn dimensions_follow_input_roles_when_an_author_changes_the_names() {
     let mut h = wide(
         r#"object {"name":"Span worktop","library_id":"local.worktop","types":{"Base":{}},"parameters":[{"name":"Width","kind":"length","value":30,"input":{"id":"gauge","role":"thickness"}},{"name":"Span","kind":"length","value":900,"input":{"id":"span","role":"width"}},{"name":"Reach","kind":"length","value":500,"instance":true,"input":{"id":"reach","role":"depth"}}],"forms":[{"profile":[[0,0],["Span",0],["Span","Reach"],[0,"Reach"]],"to":"Width"}]}
@@ -129,6 +195,7 @@ fn create_a_shelf_from_the_visual_template_and_round_trip_its_source() {
     assert!(f.library_id.starts_with("project."));
     assert_eq!(f.forms.len(), 1);
     assert_eq!(f.types.len(), 2);
+    assert_eq!(f.parameters.iter().filter_map(|p| p.input.as_ref()?.grip).count(), 2);
     assert_eq!(h.state().session.model.elements.get(id).unwrap().object_ref().unwrap().0, "Table");
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert!(!h.state().session.model.objects.contains_key("Wall Shelf 1"));

@@ -5,8 +5,8 @@
   "names":{"en":"Kitchen Drawers","ru":"Кухонная секция с ящиками","de":"Küchenunterschrank"},
   "category":"casework",
   "inputs":[
-    {"name":"Width","kind":"length","value":600,"input":{"id":"width","role":"width","min":400,"max":1200}},
-    {"name":"Depth","kind":"length","value":610,"input":{"id":"depth","role":"depth","min":460,"max":820}},
+    {"name":"Width","kind":"length","value":600,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":400,"max":1200}},
+    {"name":"Depth","kind":"length","value":610,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":460,"max":820}},
     {"name":"Height","kind":"length","value":900,"input":{"id":"height","role":"height","min":790,"max":1100}},
     {"name":"Thickness","kind":"length","value":30,"input":{"id":"thickness","role":"thickness","min":18,"max":62}},
     {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},

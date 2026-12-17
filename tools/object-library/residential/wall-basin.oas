@@ -10,8 +10,8 @@
     {"name":"Waste","domain":"waste","size":40,"at":[0,0,530],"direction":[0,1,0],"kind":"pipe","flow":"out"}
   ],
   "inputs":[
-    {"name":"Width","kind":"length","value":600,"input":{"id":"width","role":"width","min":450,"max":1050}},
-    {"name":"Depth","kind":"length","value":455,"input":{"id":"depth","role":"depth","min":360,"max":600}},
+    {"name":"Width","kind":"length","value":600,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":450,"max":1050}},
+    {"name":"Depth","kind":"length","value":455,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":360,"max":600}},
     {"name":"Height","kind":"length","value":840,"input":{"id":"height","role":"height","min":725,"max":985}},
     {"name":"Finish","kind":"material","value":"Porcelain","input":{"id":"finish","role":"finish"}},
     {"name":"Tap","kind":"material","value":"Metal","input":{"id":"tap","labels":{"ru":"Смеситель"}}}

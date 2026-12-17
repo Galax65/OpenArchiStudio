@@ -1002,6 +1002,35 @@ fn a_fixed_import_requires_its_own_opt_in_and_does_not_offer_dead_controls() {
 }
 
 #[test]
+fn plan_grips_use_local_axes_and_keep_the_insertion_point() {
+    use openarchistudio_core::geom::P2;
+    let mut s = Session::new();
+    let placed = s
+        .execute("object_place", &json!({"object":"oas.shelf","variant":"900 × 300","at":[1000,2000],"angle":90,"mirrored":true}))
+        .unwrap();
+    let id = placed["id"].as_u64().unwrap();
+    let handles = s.model.object_plan_grips(id);
+    assert_eq!(handles.len(), 3);
+    let depth = handles.iter().find(|h| h.input == "depth").unwrap();
+    assert!((depth.at - P2(700., 2000.)).dot(depth.at - P2(700., 2000.)) < 1e-8);
+    let (length, _, back) = depth.preview(P2(-76., 50.));
+    assert_eq!(length, 380.);
+    assert_eq!(back, P2(1000., 2000.));
+    assert_eq!(depth.preview(P2(-900., 0.)).0, 600.);
+    assert_eq!(depth.preview(P2(900., 0.)).0, 150.);
+    s.execute("object_edit", &json!({"id":id,"values":{"depth":length}})).unwrap();
+    let (reopened, skipped) = Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    let handles = reopened.object_plan_grips(id);
+    let width = handles.iter().find(|h| h.input == "width" && h.outward.1 > 0.).unwrap();
+    assert_eq!(width.preview(P2(0., 51.)).0, 1000.);
+    assert_eq!(width.at, P2(810., 2450.));
+    assert_eq!(s.execute("object_info", &json!({"id":id})).unwrap()["grips"].as_array().unwrap().len(), 3);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.object_plan_grips(id).iter().find(|h| h.input == "depth").unwrap().value, 300.);
+}
+
+#[test]
 fn residential_library_places_its_variants_and_reports_wall_capacity() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/object-library/residential");
     let mut s = Session::new();
@@ -1015,9 +1044,14 @@ fn residential_library_places_its_variants_and_reports_wall_capacity() {
         for (j, variant) in info["variants"].as_array().unwrap().iter().enumerate() {
             if matches!(info["category"].as_str(), Some("door" | "window")) {
                 let id=s.execute("object_place",&json!({"object":key,"variant":variant,"wall":wall,"offset":2000+hosted.len()*3000,"flip_facing":j==1,"flip_hand":j==1})).unwrap()["id"].clone();
+                assert_eq!(s.model.object_plan_grips(id.as_u64().unwrap()).len(), 2, "{key} {variant}");
                 hosted.push(id);
             } else {
-                s.execute("object_place", &json!({"object":key,"variant":variant,"at":[i*3500,4000+j*3000],"mirrored":j==1})).unwrap();
+                let placed =
+                    s.execute("object_place", &json!({"object":key,"variant":variant,"at":[i*3500,4000+j*3000],"mirrored":j==1})).unwrap();
+                let handles = s.model.object_plan_grips(placed["id"].as_u64().unwrap());
+                assert_eq!(handles.iter().filter(|h| h.input == "width").count(), 2, "{key} {variant}");
+                assert!(handles.iter().any(|h| h.input == "depth"), "{key} {variant}");
             }
         }
     }

@@ -4,6 +4,7 @@
 //! the tools' points, temporary dimensions, and previews of what a click would do.
 
 mod guides;
+mod object_grips;
 pub(crate) use guides::Guides;
 
 use std::cell::{Cell, RefCell};
@@ -510,6 +511,7 @@ pub struct Canvas {
     level_grip: Option<(Id, bool)>,
     /// A selected framing system's box grip being dragged: the system, and which grip (4 corners, then 4 sides).
     framing_grip: Option<(Id, usize)>,
+    object_grips: object_grips::Controls,
     /// Where the primary button last went down on a view, and when.
     press: Option<(Pos2, f64)>,
     /// The primary button's release this frame: where it went down, and whether it came up within
@@ -587,6 +589,7 @@ impl Default for Canvas {
             ramp_part: None,
             level_grip: None,
             framing_grip: None,
+            object_grips: object_grips::Controls::default(),
             press: None,
             lifted: None,
             woke: None,
@@ -2995,12 +2998,21 @@ impl BimApp {
         self.scope_box_grip_drag(ui, &response, rect, &view, level);
         let dragged = self.framing_grip_drag(ui, &response, rect, &view) || dragged;
         let dragged = self.shape_grip_drag(ui, &response, rect, &view, level) || dragged;
+        let object_controls = !nodes.is_empty()
+            && !writing
+            && self.roof_edge_edit.is_none()
+            && self.underlay_edit.is_none()
+            && self.ac.selection_corner.is_none()
+            && !self.passive;
+        let resizing = self.object_grip_drag(ui, &response, rect, &view, key, object_controls);
+        let dragged = resizing || dragged;
         // A drag from an element moves the selection; from empty floor, it draws a selection box. Walls' Outline's open
         // panel takes every drag as a box over the walls it picks.
         // Underlay Settings' Move or Rotate is picking here: the view's own clicks and drags wait.
         let picking = self.underlay_edit.is_some();
         if response.drag_started_by(PointerButton::Primary)
             && self.tool == Tool::Modify
+            && !resizing
             && self.canvas.framing_grip.is_none()
             && self.roof_edge_edit.is_none()
             && (!sketching || outline_walls)
@@ -3449,6 +3461,7 @@ impl BimApp {
         self.ac.guides.paint(ui, rect, key, &view, &p);
         if self.canvas.drag.is_none() {
             guides::paint_nodes(&p, rect, &nodes, &view, local);
+            self.canvas.object_grips.paint(&p, &view, rect, local, &model);
         }
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
             p.extend(box_shapes(rect, from, q));

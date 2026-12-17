@@ -24,6 +24,7 @@ mod catalog;
 pub mod clipboard;
 pub mod constraints;
 pub mod forms;
+pub mod grips;
 pub mod handles;
 mod kernel;
 #[cfg(test)]
@@ -564,6 +565,8 @@ pub struct Input {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<InputRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grip: Option<grips::PlanGrip>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -618,6 +621,9 @@ impl Input {
             || ((p.kind.text() || p.kind == Kind::YesNo) && (self.min.is_some() || self.max.is_some()))
         {
             return Err(format!("invalid range for {}", p.name));
+        }
+        if let Some(grip) = self.grip {
+            grip.check(self, &p.name)?;
         }
         if self.choices.len() > 256 || (!self.choices.is_empty() && matches!(p.kind, Kind::ObjectVariant | Kind::Material | Kind::YesNo)) {
             return Err(format!("invalid choices for {}", p.name));
@@ -2768,6 +2774,14 @@ impl ObjectDefinition {
         for p in &self.parameters {
             if let Some(input) = &p.input {
                 input.check(p)?;
+                if let Some(grip) = input.grip
+                    && (self.is_paper()
+                        || self.adaptive.is_some()
+                        || self.category.hosted()
+                            && (p.name != "Width" || input.role != Some(InputRole::Width) || grip.origin != grips::Origin::Center))
+                {
+                    return Err(format!("unsupported plan grip for {}", p.name));
+                }
                 if p.reporting
                     || p.formula.is_some()
                     || !keys.insert(&input.id)

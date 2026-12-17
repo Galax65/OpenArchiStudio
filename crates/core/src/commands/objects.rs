@@ -117,8 +117,9 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
         .collect();
     let clearance =
         t.id.and_then(|id| s.model.opening_clearance(id, 0., None, None)).map(|(width, other)| json!({"width_mm":width,"neighbour":other}));
+    let grips = t.id.filter(|_| t.same()).map(|id| s.model.object_plan_grips(id)).unwrap_or_default();
     Ok(
-        json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
+        json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"grips":grips,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
         "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":t.local(),"linked":linked,"overridden":overridden}),
     )
 }

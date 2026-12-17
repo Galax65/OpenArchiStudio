@@ -86,10 +86,9 @@ wall {"points": [[0,4000],[6000,4000]]}"#);
 }
 
 #[test]
-fn manage_snaps_switches_each_snap_and_the_angle_steps() {
+fn snap_settings_switches_each_snap_and_the_angle_steps() {
     use openarchistudio_core::snap::Kind;
     let mut h = app(BOX);
-    press(&mut h, "Manage");
     press(&mut h, "Snaps");
     // The window takes the keys while it's open: a shortcut typed does nothing.
     assert!(h.state().show_snaps && h.query_by_label("Object Snaps").is_some());
@@ -101,7 +100,6 @@ fn manage_snaps_switches_each_snap_and_the_angle_steps() {
     tool(&mut h, "Wall");
     assert_eq!(hover(&mut h, P2(4030.0, 20.0)).map(|f| f.kind), Some(Kind::Nearest), "no middle to stick to now");
     // The angle steps: off, a drawn wall goes where the cursor does.
-    press(&mut h, "Manage");
     press(&mut h, "Snaps");
     pick(&mut h, Role::ComboBox, "Angle steps");
     press(&mut h, "Off");
@@ -190,10 +188,9 @@ fn a_wall_drawn_beside_a_slanted_one_comes_out_parallel_to_it() {
 }
 
 #[test]
-fn manage_snaps_toggles_alignment_guides() {
+fn snap_settings_toggles_alignment_guides() {
     let mut h = app("");
     assert!(h.state().snaps.alignment_guides);
-    press(&mut h, "Manage");
     press(&mut h, "Snaps");
     assert!(h.query_by_label("Alignment Guides").is_some());
     pick(&mut h, Role::CheckBox, "Alignment Guides");
@@ -813,11 +810,10 @@ fn a_view_keeps_three_references_and_a_point_is_one_of_its_own() {
 }
 
 #[test]
-fn manage_snaps_picks_the_guide_style() {
+fn snap_settings_picks_the_guide_style() {
     use crate::style::GuideStyle;
     let mut h = app("");
     assert_eq!(h.state().guide_style, GuideStyle::Refined, "the refined look is the one to see");
-    press(&mut h, "Manage");
     press(&mut h, "Snaps");
     assert!(h.query_by_label("Guide style").is_some());
     choose(&mut h, "Guide style", "Classic");

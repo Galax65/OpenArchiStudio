@@ -6,7 +6,7 @@
   "category":"window",
   "operation":"fixed",
   "inputs":[
-    {"name":"Width","kind":"length","value":1200,"input":{"id":"width","role":"width","min":700,"max":2500}},
+    {"name":"Width","kind":"length","value":1200,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":700,"max":2500}},
     {"name":"Height","kind":"length","value":1500,"input":{"id":"height","role":"height","min":600,"max":2700}},
     {"name":"Sill Height","kind":"length","value":900,"input":{"id":"sill","role":"sill","min":0,"max":3200}},
     {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","min":58,"max":150}},

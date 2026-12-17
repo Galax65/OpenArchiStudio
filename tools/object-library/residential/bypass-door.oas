@@ -6,7 +6,7 @@
   "category":"door",
   "operation":"sliding",
   "inputs":[
-    {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","min":1200,"max":2400}},
+    {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":1200,"max":2400}},
     {"name":"Height","kind":"length","value":2100,"input":{"id":"height","role":"height","min":1900,"max":2900}},
     {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки"}}},
     {"name":"Thickness","kind":"length","value":44,"input":{"id":"thickness","role":"thickness","min":32,"max":55}},

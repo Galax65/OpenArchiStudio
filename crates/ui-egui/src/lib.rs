@@ -4658,6 +4658,9 @@ impl BimApp {
     /// Escape: dismiss the error, drop the chain being drawn, else leave the tool, else clear the
     /// selection.
     fn escape(&mut self) {
+        if self.canvas.cancel_object_resize() {
+            return;
+        }
         if self.ac.leave_boundary.take().is_some() {
             return;
         }

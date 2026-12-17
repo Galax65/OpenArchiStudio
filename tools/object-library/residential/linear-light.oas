@@ -8,8 +8,8 @@
     {"name":"L","kind":"power","system":"power-balanced","at":[0,0,0],"voltage":230,"load_va":"Load","power_factor":0.93,"classification":"lighting"}
   ],
   "inputs":[
-    {"name":"Width","kind":"length","value":1200,"input":{"id":"width","role":"width","min":300,"max":2400}},
-    {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","min":55,"max":225}},
+    {"name":"Width","kind":"length","value":1200,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":300,"max":2400}},
+    {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","grip":{"origin":"center","step":10},"min":55,"max":225}},
     {"name":"Height","kind":"length","value":65,"input":{"id":"height","role":"height","min":40,"max":130}},
     {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}},
     {"name":"Diffuser","kind":"material","value":"Glass","input":{"id":"diffuser","labels":{"ru":"Рассеиватель"}}},
