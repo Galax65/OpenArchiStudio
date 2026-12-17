@@ -3,14 +3,20 @@
 
 use super::*;
 
-/// Expand the toolbox group and bring its command into the visible area.
+/// Groups scroll independently of the model. A heading and a tool can share a label.
+fn toolbox_button(h: &mut Harness<BimApp>, label: &str) {
+    h.get_by_role_and_label(Role::Button, label).scroll_to_me();
+    h.run();
+    h.get_by_role_and_label(Role::Button, label).click();
+    h.run();
+}
+
 fn from_tab(h: &mut Harness<BimApp>, tab: &str, label: &str) {
-    h.get_by_label(tab).scroll_to_me();
-    h.run();
-    press(h, tab);
-    h.get_by_label(label).scroll_to_me();
-    h.run();
-    press(h, label);
+    use egui_kittest::kittest::NodeT;
+    if h.get_by_role_and_label(Role::Button, tab).accesskit_node().toggled() != Some(egui::accesskit::Toggled::True) {
+        toolbox_button(h, tab);
+    }
+    toolbox_button(h, label);
 }
 
 fn axis(h: &Harness<BimApp>, id: Id) -> Value {
@@ -282,11 +288,13 @@ fn each_discipline_tab_has_its_tools_and_none_of_the_architecture_tabs() {
     ];
     for (tab, labels) in tabs {
         let mut h = app(BOX);
-        press(&mut h, tab);
+        // The Design group stays open when another group expands.
+        let doors = h.query_all_by_role_and_label(Role::Button, "Door").count();
+        toolbox_button(&mut h, tab);
         for label in labels {
-            assert!(h.query_by_label(label).is_some(), "{tab}: {label}");
+            assert!(h.query_by_role_and_label(Role::Button, label).is_some(), "{tab}: {label}");
         }
-        assert!(h.query_by_label("Door").is_none(), "{tab} has the Architecture tab's tools");
+        assert_eq!(h.query_all_by_role_and_label(Role::Button, "Door").count(), doors, "{tab} duplicates the design tools");
     }
 }
 
@@ -295,7 +303,8 @@ fn runs_of_the_mep_go_between_two_clicks_centred_on_their_height_and_chain_on() 
     for c in RUN_TOOLS {
         let mut h = app(BOX);
         from_tab(&mut h, c.tab, c.button);
-        assert!(h.query_by_label(c.context).is_some(), "{}", c.context);
+        assert_eq!(h.state().context().as_deref(), Some(c.context));
+        assert_eq!(h.state().tool, Tool::Run(c.category, None));
         click(&mut h, P2(1000.0, 1000.0));
         click(&mut h, P2(5000.0, 1000.0));
         let made = ids(&h, c.category);
@@ -339,8 +348,7 @@ fn the_options_of_a_run_tool_set_its_justification_height_and_type_and_are_its_o
         // The options a beam was left with are not this tool's: it starts centred, at the level.
         key(&mut h, Key::Escape);
         key(&mut h, Key::Escape);
-        press(&mut h, "Structure");
-        press(&mut h, "Beam");
+        toolbox_button(&mut h, "Beam");
         assert_eq!(h.state().run_justify, openarchistudio_core::model::Justify::Top);
         key(&mut h, Key::Escape);
         from_tab(&mut h, c.tab, c.button);
@@ -449,7 +457,7 @@ fn the_fixture_tool_shows_the_fixture_a_click_would_place() {
 }
 
 #[test]
-fn revits_shortcuts_pick_the_tools_of_the_discipline_tabs() {
+fn discipline_shortcuts_pick_the_corresponding_tools() {
     let mut h = app(BOX);
     for c in RUN_TOOLS {
         shortcut(&mut h, c.letters);
@@ -557,7 +565,11 @@ fn create_similar_and_the_view_lists_know_the_categories_of_the_discipline_tabs(
 fn the_new_schedule_dialog_lists_the_categories_of_the_discipline_tabs_and_names_a_schedule_after_one() {
     let mut h = app("pipe {\"points\": [[0, 0], [4000, 0]], \"system\": \"Esgoto\"}");
     press(&mut h, "View");
-    press(&mut h, "Schedules");
+    h.get_by_label("Schedules").scroll_to_me();
+    h.run();
+    let schedules = h.get_by_label("Schedules").rect().center();
+    h.hover_at(schedules);
+    h.run();
     press(&mut h, "Schedule/Quantities…");
     // The list scrolls: its entry is there for a screen reader if not under the pointer.
     h.get_by_role_and_label(Role::Button, "Pipes").click_accesskit();
@@ -589,7 +601,9 @@ fn the_discipline_tabs_speak_portuguese_and_spanish_and_leave_no_english() {
          component {{\"object\": \"Air Terminal\", \"variant\": \"1000\", \"at\": [7000, 5000]}}\n\
          cabling {{\"points\": [[500, 5000], [2000, 5000]], \"offset\": 2400}}"
     );
-    let mut h = app(&script);
+    // The browser shows the actual project name. A default English project
+    // would be called "Project" even after the UI switches languages.
+    let mut h = app(&format!("new {{\"name\":\"MEP-09\"}}\n{script}"));
     assert!(english(&h, Lang::Spanish).contains(&"Plumbing".to_string()), "the probe finds what it looks for");
     let expected = [
         (
@@ -623,19 +637,20 @@ fn the_discipline_tabs_speak_portuguese_and_spanish_and_leave_no_english() {
     for (l, tabs) in expected {
         h.state_mut().lang = l;
         h.run();
+        assert_eq!(h.state().session.model.name, "MEP-09");
         let mut missed = english(&h, l);
         for (tab, labels) in tabs {
-            press(&mut h, tab);
+            toolbox_button(&mut h, tab);
             missed.extend(english(&h, l));
             for label in labels {
-                assert!(h.query_by_label(label).is_some(), "{label}");
-                press(&mut h, label);
+                toolbox_button(&mut h, label);
                 missed.extend(english(&h, l));
                 click(&mut h, P2(100.0, 100.0));
                 missed.extend(english(&h, l));
                 key(&mut h, Key::Escape);
                 key(&mut h, Key::Escape);
             }
+            toolbox_button(&mut h, tab);
         }
         // What they made, selected: the palette and the contextual tab; and a pipe's type dialog.
         for point in [
@@ -882,14 +897,14 @@ fn create_circuit_puts_the_selected_devices_on_the_selected_board_and_selects_it
 fn create_circuit_says_what_is_missing_and_makes_nothing() {
     let mut h = app(BOX);
     // The tab first: a selected board's palette has a group of the same name.
-    press(&mut h, "Electrical");
+    toolbox_button(&mut h, "Electrical");
     let board = board_selected(&mut h, [1000, 1000]);
-    press(&mut h, "Create Circuit");
+    toolbox_button(&mut h, "Create Circuit");
     assert!(h.state().status.error, "a board with no devices: {}", h.state().status.text);
     let r = h.state_mut().session.execute("component", &json!({"object": "Ceiling Luminaire", "at": [1000, 2000]}));
     h.state_mut().selection = vec![r.expect("a luminaire")["id"].as_u64().expect("its id")];
     h.run();
-    press(&mut h, "Create Circuit");
+    toolbox_button(&mut h, "Create Circuit");
     assert!(h.state().status.error, "devices with no board: {}", h.state().status.text);
     let n = h.state().session.model.elements.iter().filter(|(_, e)| matches!(e, Element::Circuit(_))).count();
     assert_eq!((n, board > 0), (0, true));
@@ -934,9 +949,9 @@ fn board_with_a_circuit(h: &mut Harness<BimApp>) -> (Id, Id, Id) {
 #[test]
 fn electrical_panel_schedule_makes_the_selected_boards_schedule_and_opens_it() {
     let mut h = app(BOX);
-    press(&mut h, "Electrical");
+    toolbox_button(&mut h, "Electrical");
     let board = board_selected(&mut h, [1000, 1000]);
-    press(&mut h, "Panel Schedule");
+    toolbox_button(&mut h, "Panel Schedule");
     let [view] = ids(&h, "panelschedule")[..] else { panic!("one panel schedule: {:?}", ids(&h, "panelschedule")) };
     assert_eq!(h.state().sheet, Sheet::Table(view), "it is open");
     assert_eq!(field(&h, view, "panel_id"), json!(board));
@@ -949,7 +964,7 @@ fn electrical_panel_schedule_makes_the_selected_boards_schedule_and_opens_it() {
     h.run();
     h.state_mut().sheet = Sheet::Plan(100000);
     h.run();
-    press(&mut h, "Panel Schedule");
+    toolbox_button(&mut h, "Panel Schedule");
     assert!(h.state().status.error, "{}", h.state().status.text);
     assert_eq!(ids(&h, "panelschedule").len(), 1);
 }
