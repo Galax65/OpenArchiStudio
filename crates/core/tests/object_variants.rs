@@ -629,10 +629,33 @@ fn compact_archive_embeds_placed_and_customized_objects_and_restores_every_part_
     let (restored, omitted) = Model::read(&text).unwrap();
     assert!(omitted.is_empty(), "{omitted:?}");
     assert_eq!(s.model.to_json().unwrap(), restored.to_json().unwrap());
+    let revision = data["catalog_refs"]["Chair"]["revision"].take();
     data["catalog_refs"]["Chair"]["revision"] = json!("unknown");
     let (missing, omitted) = Model::read(&data.to_string()).unwrap();
     assert!(omitted.iter().any(|e| e.contains("Chair")));
     assert!(!missing.objects.contains_key("Chair"));
+    assert!(missing.library_in_step());
+    let mut copy: serde_json::Value = serde_json::from_str(&missing.to_archive_json().unwrap()).unwrap();
+    assert_eq!(copy["catalog_refs"], data["catalog_refs"]);
+    assert_eq!(copy["library"], data["library"]);
+    let mut invalid = data.clone();
+    invalid["catalog_refs"]["Chair"]["parts"][0] = data["catalog_refs"]["Chair"]["parts"][1].clone();
+    assert!(Model::read(&invalid.to_string()).is_err());
+    let mut growing = missing.clone();
+    growing.next_id = data["catalog_refs"]["Chair"]["parts"][0][0].as_u64().unwrap();
+    let reserved = growing.next_id;
+    assert!(growing.fresh_id() > reserved);
+    let (mut reopened, warnings) = Model::read(&missing.to_json().unwrap()).unwrap();
+    assert_eq!(warnings, omitted);
+    assert_eq!(reopened.to_archive_json().unwrap(), missing.to_archive_json().unwrap());
+    copy["catalog_refs"]["Chair"]["revision"] = revision;
+    let (available, warnings) = Model::read(&copy.to_string()).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(available.to_json().unwrap(), restored.to_json().unwrap());
+    reopened.objects.insert("Chair".into(), restored.objects["Chair"].clone());
+    reopened.sync_library();
+    assert!(reopened.catalog_refs.is_empty());
+    assert!(Model::read(&reopened.to_archive_json().unwrap()).unwrap().1.is_empty());
 }
 
 #[test]

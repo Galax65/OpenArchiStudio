@@ -5865,7 +5865,7 @@ pub struct Model {
     /// Project objects keyed by name. The read alias is for projects saved before version 25.
     #[serde(default, alias = "families", serialize_with = "crate::library::write_objects")]
     pub objects: Shared<BTreeMap<String, ObjectDefinition>>,
-    /// Only in compact files. Expanded before the model enters a session.
+    /// Compact catalog links. Only unavailable revisions remain unresolved in a session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub catalog_refs: BTreeMap<String, crate::library::CatalogReference>,
     /// Its project parameters, by name: values each element of their categories may have.
@@ -8076,7 +8076,7 @@ impl Model {
     pub fn fresh_id(&mut self) -> Id {
         let mut id = self.next_id.max(FIRST_ID).max(self.elements.keys().next_back().map_or(FIRST_ID, |k| k + 1));
         // The library counts down from the top: past an id of its, on.
-        while self.library.taken(id) {
+        while self.library.taken(id) || self.unresolved_identities().any(|(held, _)| held == id) {
             id += 1;
         }
         self.next_id = id + 1;

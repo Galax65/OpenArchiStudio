@@ -29,6 +29,9 @@ pub struct CatalogReference {
     id: String,
     revision: String,
     parts: Vec<(Id, Guid)>,
+    /// Unavailable definitions keep their identities in the file, outside the live library.
+    #[serde(skip)]
+    entries: Vec<(Id, Entry)>,
 }
 
 pub(crate) struct StarterCatalog {
@@ -1226,6 +1229,10 @@ impl Model {
             self.elements.keys().copied().chain(self.library.entries().map(|(id, _)| id)).collect();
         let mut guids: std::collections::HashSet<Guid> =
             self.elements.with_guids().map(|(_, g, _)| g).chain(self.library.entries().map(|(_, e)| e.guid)).collect();
+        for (id, guid) in self.unresolved_identities() {
+            ids.insert(id);
+            guids.insert(guid);
+        }
         let place = |p: &Part| (p.what, p.of.clone(), p.index);
         // Who keeps what: first, each that held its id and GUID before at the same place; then the first of the rest.
         let mut keep = vec![(false, false); now.len()];
@@ -1360,7 +1367,8 @@ impl Model {
         for id in &old {
             self.library.parts.remove(*id);
         }
-        let (mut claimed_ids, mut claimed_guids) = (std::collections::BTreeSet::new(), std::collections::HashSet::new());
+        let (mut claimed_ids, mut claimed_guids): (std::collections::BTreeSet<Id>, std::collections::HashSet<Guid>) =
+            self.unresolved_identities().unzip();
         let id_taken = |m: &Model, claimed: &std::collections::BTreeSet<Id>, id: Id| {
             m.elements.contains_key(id) || m.library.get(id).is_some() || m.library.parts.contains_key(id) || claimed.contains(&id)
         };
@@ -1458,6 +1466,11 @@ impl Model {
     /// As [`Model::sync_library`], each new entry's GUID what `guid` makes of what it is and its name, and each new part's
     /// what it makes of none and the part's name (a GUID nothing has, or another is made).
     pub fn sync_library_with(&mut self, guid: &mut dyn FnMut(&Model, Option<&Kind>, &str) -> Guid) {
+        // Explicitly installing a replacement supersedes the unresolved catalog link.
+        if !self.catalog_refs.is_empty() {
+            let installed: std::collections::HashSet<_> = self.objects.values().map(|o| o.library_id.as_str()).collect();
+            self.catalog_refs.retain(|name, link| !self.objects.contains_key(name) && !installed.contains(link.id.as_str()));
+        }
         if self.library_in_step() {
             return;
         }
@@ -1483,7 +1496,11 @@ impl Model {
             if self.library.id(&kind, &name).is_none() {
                 let id = self.fresh_library_id();
                 let mut g = guid(self, Some(&kind), &name);
-                while self.library.by_guid(g).is_some() || self.elements.contains_key(g) || g.pending().is_some() {
+                while self.library.by_guid(g).is_some()
+                    || self.elements.contains_key(g)
+                    || g.pending().is_some()
+                    || self.unresolved_identities().any(|(_, held)| held == g)
+                {
                     g = self.elements.fresh();
                 }
                 let guid = g;
@@ -2131,7 +2148,12 @@ impl Model {
                     continue;
                 }
                 let Some(revision) = catalog.revision(name) else { continue };
-                let mut link = CatalogReference { id: original.library_id.clone(), revision: revision.clone(), parts: Vec::new() };
+                let mut link = CatalogReference {
+                    id: original.library_id.clone(),
+                    revision: revision.clone(),
+                    parts: Vec::new(),
+                    entries: Vec::new(),
+                };
                 object_parts(original, |_, _, id, guid| link.parts.push((id, guid)));
                 if catalog.instantiate(name, &link).as_ref() == Some(original) {
                     m.objects.remove(name);
@@ -2140,9 +2162,18 @@ impl Model {
             }
         }
         m.rekey_params(&|n| lib.guid(&Kind::Parameter, n).map(|g| g.to_string()));
+        for link in m.catalog_refs.values_mut() {
+            for (id, entry) in link.entries.drain(..) {
+                m.library.insert(id, entry)?;
+            }
+        }
         // Compact, its elements written on every core (`project_file::json`): pretty JSON made a file a third bigger, and slower to read.
         let elements = std::mem::take(&mut m.elements);
         crate::project_file::json(&m, &elements)
+    }
+
+    pub(crate) fn unresolved_identities(&self) -> impl Iterator<Item = (Id, Guid)> + '_ {
+        self.catalog_refs.values().flat_map(|link| link.parts.iter().copied().chain(link.entries.iter().map(|(id, e)| (*id, e.guid))))
     }
 
     pub(crate) fn restore_catalog(&mut self, left_out: &mut Vec<String>) -> Result<(), String> {
@@ -2158,6 +2189,53 @@ impl Model {
                 self.objects.insert(name, object);
             } else {
                 left_out.push(format!("unavailable catalog revision: {name} ({})", link.revision));
+                self.catalog_refs.insert(name, link);
+            }
+        }
+        if !self.catalog_refs.is_empty() {
+            // Reserve the original IDs before syncing. Missing objects must neither become
+            // selectable nor acquire the identities of unrelated objects added in the meantime.
+            for (id, entry) in self.library.entries() {
+                let owner = match entry.kind {
+                    Kind::Object => entry.name.as_str(),
+                    Kind::ObjectInput | Kind::ObjectVariant => {
+                        let Some((name, _)) = entry.name.split_once(": ") else { continue };
+                        name
+                    }
+                    _ => continue,
+                };
+                if let Some(link) = self.catalog_refs.get_mut(owner) {
+                    link.entries.push((id, entry.clone()));
+                }
+            }
+            let mut ids = std::collections::HashSet::new();
+            let mut guids = std::collections::HashSet::new();
+            for (id, guid) in self.unresolved_identities() {
+                if crate::ids::unset(&id)
+                    || id == Id::MAX
+                    || guid.is_nil()
+                    || guid.pending().is_some()
+                    || !ids.insert(id)
+                    || !guids.insert(guid)
+                    || self.elements.contains_key(id)
+                    || self.elements.contains_key(guid)
+                {
+                    return Err(format!("invalid or duplicate catalog identity {id}"));
+                }
+            }
+            if self.parts_now().iter().any(|(id, part)| ids.contains(id) || guids.contains(&part.guid)) {
+                return Err("unavailable catalog revision shares an identity with an active part".into());
+            }
+            for link in self.catalog_refs.values() {
+                for (id, _) in &link.entries {
+                    self.library.remove(*id);
+                }
+            }
+            if self.library.entries().any(|(id, e)| ids.contains(&id) || guids.contains(&e.guid)) {
+                return Err("unavailable catalog revision shares an identity with an active entry".into());
+            }
+            if let Some(lowest) = ids.into_iter().min() {
+                self.library.hold(lowest);
             }
         }
         Ok(())
