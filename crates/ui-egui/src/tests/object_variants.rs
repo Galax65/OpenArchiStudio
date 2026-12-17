@@ -183,6 +183,7 @@ object_place {"object":"local.worktop","at":[0,0]}"#,
 #[test]
 fn create_a_shelf_from_the_visual_template_and_round_trip_its_source() {
     let mut h = wide(r#"object_place {"object":"oas.table","at":[0,0]}"#);
+    h.state_mut().session.object_reader = Some(openarchistudio_objects::read_sources);
     let id = ids(&h, "component")[0];
     h.state_mut().selection = vec![id];
     h.state_mut().open_element_settings();
@@ -197,6 +198,28 @@ fn create_a_shelf_from_the_visual_template_and_round_trip_its_source() {
     assert_eq!(f.types.len(), 2);
     assert_eq!(f.parameters.iter().filter_map(|p| p.input.as_ref()?.grip).count(), 2);
     assert_eq!(h.state().session.model.elements.get(id).unwrap().object_ref().unwrap().0, "Table");
+    // Export the new object selected by Create, not the table that opened the dialog.
+    let shelf = f.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let package = dir.path().join("Studio shelf.oaslib");
+    press(&mut h, "Export");
+    let tx = crate::dialog::BEGUN.with(|b| b.borrow_mut().pop()).expect("export destination");
+    tx.send(Some(vec![package.clone()])).unwrap();
+    h.run();
+    assert!(package.is_file(), "{}", h.state().status.text);
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert!(!h.state().session.model.objects.contains_key("Wall Shelf 1"));
+
+    let mut other = Session::new();
+    other.object_reader = Some(openarchistudio_objects::read_sources);
+    let installed = other.execute("library_import", &json!({"paths":[package]})).unwrap();
+    assert_eq!(installed["loaded"], json!(["Wall Shelf 1"]));
+    dir.close().unwrap();
+    let placed = other.execute("object_place", &json!({"object":shelf.library_id,"at":[0,0],"values":{"width":1450}})).unwrap();
+    let id = placed["id"].as_u64().unwrap();
+    let (back, skipped) = openarchistudio_core::model::Model::read(&other.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(back.objects["Wall Shelf 1"], shelf);
+    assert_eq!(back.guid(id), other.model.guid(id));
+    assert_eq!(openarchistudio_core::element_json(&back, id)["values"]["Width"], 1450.);
 }
