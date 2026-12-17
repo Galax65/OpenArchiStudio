@@ -13,19 +13,19 @@
     {"name":"Width","kind":"length","value":600,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":450,"max":1050}},
     {"name":"Depth","kind":"length","value":455,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":360,"max":600}},
     {"name":"Height","kind":"length","value":840,"input":{"id":"height","role":"height","min":725,"max":985}},
-    {"name":"Finish","kind":"material","value":"Porcelain","input":{"id":"finish","role":"finish"}},
-    {"name":"Tap","kind":"material","value":"Metal","input":{"id":"tap","labels":{"ru":"Смеситель"}}}
+    {"name":"Finish","kind":"material","value":"Porcelain","input":{"id":"finish","role":"finish","labels":{"ru":"Материал чаши","de":"Beckenmaterial"}}},
+    {"name":"Tap","kind":"material","value":"Metal","input":{"id":"tap","labels":{"ru":"Смеситель","de":"Armatur"}}}
   ],
   "variants":{"500 × 400":{"Width":500,"Depth":400},"600 × 455":{},"800 × 500":{"Width":800,"Depth":500}},
   "body":[
-    {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0]],"from":"Height - 183","to":"Height - 160","material":"Finish"},
+    {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0]],"from":"Height - 175","to":"Height - 160","material":"Finish"},
     {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2","-Depth + 40"],["-Width / 2","-Depth + 40"]],"from":"Height - 160","to":"Height","material":"Finish"},
     {"profile":[["-Width / 2",-110],["Width / 2",-110],["Width / 2",0],["-Width / 2",0]],"from":"Height - 160","to":"Height","material":"Finish"},
     {"profile":[["-Width / 2","-Depth + 40"],["-Width / 2 + 40","-Depth + 40"],["-Width / 2 + 40",-110],["-Width / 2",-110]],"from":"Height - 160","to":"Height","material":"Finish"},
     {"profile":[["Width / 2 - 40","-Depth + 40"],["Width / 2","-Depth + 40"],["Width / 2",-110],["Width / 2 - 40",-110]],"from":"Height - 160","to":"Height","material":"Finish"},
     {"profile":[[-16,-65],[16,-65],[16,-33],[-16,-33]],"from":"Height","to":"Height + 112","material":"Tap"},
     {"profile":[[-16,-185],[16,-185],[16,-65],[-16,-65]],"from":"Height + 86","to":"Height + 112","material":"Tap"},
-    {"profile":[[-20,-203],[20,-203],[20,-163],[-20,-163]],"from":510,"to":"Height - 183","material":"Tap"},
+    {"profile":[[-20,-203],[20,-203],[20,-163],[-20,-163]],"from":510,"to":"Height - 175","material":"Tap"},
     {"profile":[[-20,-163],[20,-163],[20,0],[-20,0]],"from":510,"to":550,"material":"Tap"}
   ],
   "plan":[

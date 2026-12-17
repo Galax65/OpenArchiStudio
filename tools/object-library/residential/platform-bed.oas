@@ -8,9 +8,9 @@
     {"name":"Width","kind":"length","value":1600,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":800,"max":2300}},
     {"name":"Depth","kind":"length","value":2100,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":1800,"max":2600}},
     {"name":"Height","kind":"length","value":990,"input":{"id":"height","role":"height","min":700,"max":1400}},
-    {"name":"Mattress","kind":"length","value":225,"input":{"id":"mattress","min":140,"max":350,"labels":{"ru":"Высота матраса"}}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Upholstery","kind":"material","value":"Fabric","input":{"id":"upholstery","labels":{"ru":"Обивка"}}}
+    {"name":"Mattress","kind":"length","value":225,"input":{"id":"mattress","min":140,"max":350,"labels":{"ru":"Высота матраса","de":"Matratzenhöhe"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Материал каркаса","de":"Gestellmaterial"}}},
+    {"name":"Upholstery","kind":"material","value":"Fabric","input":{"id":"upholstery","labels":{"ru":"Обивка","de":"Polsterung"}}}
   ],
   "variants":{"900 × 2100":{"Width":900},"1600 × 2100":{},"1800 × 2200":{"Width":1800,"Depth":2200}},
   "body":[

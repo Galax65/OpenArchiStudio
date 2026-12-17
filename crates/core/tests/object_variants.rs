@@ -177,6 +177,10 @@ fn portable_library_transfers_selected_materials_and_rejects_conflicts() {
     assert!(found["objects"].as_array().unwrap().iter().any(|entry| entry["id"] == "studio.shelf" && entry["variants"] == 1));
     assert!(found.get("families").is_none());
     assert!(s.execute("FAMILY", &json!({"name":"Shelf"})).is_err());
+    for command in ["section_type", "grid_type", "elevation_type", "level_type", "spot_elevation_type"] {
+        assert!(s.execute(command, &json!({"name":"Test","heading":{"family":null}})).is_err());
+    }
+    assert!(s.execute("section_type", &json!({"name":"Cut","start_object":{"name":"Tag","type":"A"}})).is_err());
     let old = json!({"family":"Shelf","type":"90","at":[0,0]});
     for command in ["component", "annotation", "adaptive_place", "edit_work_plane", "object_place"] {
         assert!(s.execute(command, &old).is_err(), "{command}");
@@ -257,6 +261,20 @@ fn check_sizes_and_materials(m: &Model, key: &str, variant: &str, has_symbol: bo
         for piece in &pieces {
             assert!(piece.top > piece.bottom && !piece.tris.is_empty(), "{key} {variant} {local:?}");
             assert!(piece.tris.iter().flatten().flatten().all(|n| n.is_finite()), "{key} {variant} {local:?}");
+        }
+        // These starter parts are designed to meet at faces. Disjoint bounding boxes
+        // also rule out collisions for the chamfered pieces, without running a boolean cut.
+        let shapes = f.shapes(&values);
+        assert_eq!(shapes.len(), pieces.len(), "{key} {variant} {local:?}");
+        for (i, a) in shapes.iter().enumerate() {
+            for b in &shapes[..i] {
+                assert!(
+                    (0..3).any(|axis| a.max[axis].min(b.max[axis]) - a.min[axis].max(b.min[axis]) <= 1e-6),
+                    "{key} {variant} {local:?}: parts {} and {} overlap",
+                    a.index,
+                    b.index
+                );
+            }
         }
         for (name, material) in &finishes {
             assert!(pieces.iter().any(|p| p.material == *material), "{key} {variant} {name} {local:?}");
@@ -639,7 +657,9 @@ fn additional_catalog_places_a_sheet_marker_adaptive_panel_and_site_objects() {
     {
         let info = s.execute("object_info", &json!({"object":key})).unwrap();
         for (j, size) in info["variants"].as_array().unwrap().iter().enumerate() {
-            s.execute("object_place", &json!({"object":key,"variant":size,"at":[i*8000,j*8000],"mirrored":j%2==1})).unwrap();
+            let placed = s.execute("object_place", &json!({"object":key,"variant":size,"at":[i*8000,j*8000],"mirrored":j%2==1})).unwrap();
+            let info = s.execute("object_info", &json!({"id":placed["id"]})).unwrap();
+            assert_eq!(info["grips"].as_array().unwrap().len(), [2, 0, 4, 1, 3][i], "{key} {size}");
         }
     }
     let text = s.model.to_archive_json().unwrap();
@@ -675,6 +695,20 @@ fn an_assembly_keeps_individual_sizes_and_can_be_placed_without_its_sources() {
     assert_eq!(source["placements"][0]["object"], parts[0]["object"]);
     assert_eq!(source["placements"][0]["variant"], parts[0]["variant"]);
     assert_eq!(source["placements"][0]["values"], parts[0]["values"]);
+    let mut inline = source.clone();
+    inline.as_object_mut().unwrap().remove("oas");
+    let mut direct = Session::new();
+    let loaded = direct.execute("object", &json!({"definition":inline})).unwrap();
+    assert_eq!(loaded["object"]["variants"], source["variants"]);
+    assert_eq!(loaded["object"]["placements"], source["placements"]);
+    let mut batch = Session::new();
+    batch.execute("object_load", &json!({"objects":[inline]})).unwrap();
+    assert_eq!(batch.model.objects["Workspace"].nested_instances, direct.model.objects["Workspace"].nested_instances);
+    let part = &mut inline["parts"][0];
+    part["family"] = part["object"].take();
+    part.as_object_mut().unwrap().remove("object");
+    assert!(direct.execute("object", &json!({"definition":inline})).is_err());
+    assert!(batch.execute("object_load", &json!({"objects":[inline]})).is_err());
     let mut ambiguous = source.clone();
     ambiguous["placements"][0]["family"] = json!("Other");
     assert!(s.execute("object_load", &json!({"objects":[ambiguous],"update":true})).is_err());

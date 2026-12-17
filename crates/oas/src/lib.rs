@@ -39,11 +39,14 @@ fn map_definition(v: &mut Value, writing: bool, legacy: bool, depth: usize) -> R
     }
     fields(v, FIELDS, writing)?;
     // Older sources named the parameter kind differently. Never rename a user key or a value.
-    if legacy && let Some(inputs) = v.get_mut("parameters").and_then(Value::as_array_mut) {
+    if let Some(inputs) = v.get_mut(if writing { "inputs" } else { "parameters" }).and_then(Value::as_array_mut) {
         for input in inputs {
             if let Some(kind) = input.get_mut("kind")
                 && kind == "familytype"
             {
+                if !legacy {
+                    return Err("use variant for an object selection input".into());
+                }
                 *kind = Value::from("variant");
             }
         }
@@ -75,6 +78,16 @@ fn map_definition(v: &mut Value, writing: bool, legacy: bool, depth: usize) -> R
 /// Partial edits use the same fields as a complete definition.
 pub fn decode_fields(v: &mut Value) -> Result<(), String> {
     map_definition(v, false, false, 0)
+}
+
+/// Inline definitions can omit the source version and take their name from the command.
+/// They still use the same field names and validation as current source files.
+pub fn decode_inline(mut v: Value) -> Result<Value, String> {
+    if v.get("oas").is_some() {
+        return decode(v);
+    }
+    decode_fields(&mut v)?;
+    Ok(v)
 }
 
 /// Embedded objects inherit their name and version from the project.

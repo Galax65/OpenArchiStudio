@@ -8,10 +8,10 @@
   "inputs":[
     {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":1200,"max":2400}},
     {"name":"Height","kind":"length","value":2100,"input":{"id":"height","role":"height","min":1900,"max":2900}},
-    {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки"}}},
+    {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки","de":"Zargenbreite"}}},
     {"name":"Thickness","kind":"length","value":44,"input":{"id":"thickness","role":"thickness","min":32,"max":55}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}}
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Полотна и коробка","de":"Türblätter und Zarge"}}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки","de":"Griffe"}}}
   ],
   "variants":{"1500 × 2100":{},"1800 × 2400":{"Width":1800,"Height":2400}},
   "body":[
@@ -20,8 +20,10 @@
     {"profile":[["-Width / 2","-Wall Thickness / 2"],["Width / 2","-Wall Thickness / 2"],["Width / 2","Wall Thickness / 2"],["-Width / 2","Wall Thickness / 2"]],"from":"Height - Frame","to":"Height","material":"Finish"},
     {"profile":[["-Width / 2 + Frame","-Thickness / 2"],[-1,"-Thickness / 2"],[-1,"Thickness / 2"],["-Width / 2 + Frame","Thickness / 2"]],"from":6,"to":"Height - Frame","material":"Finish"},
     {"profile":[[1,"-Thickness / 2"],["Width / 2 - Frame","-Thickness / 2"],["Width / 2 - Frame","Thickness / 2"],[1,"Thickness / 2"]],"from":6,"to":"Height - Frame","material":"Finish"},
-    {"profile":[[-78,"-Thickness / 2 - 35"],[-58,"-Thickness / 2 - 35"],[-58,"Thickness / 2 + 35"],[-78,"Thickness / 2 + 35"]],"from":945,"to":1050,"material":"Pull"},
-    {"profile":[[58,"-Thickness / 2 - 35"],[78,"-Thickness / 2 - 35"],[78,"Thickness / 2 + 35"],[58,"Thickness / 2 + 35"]],"from":945,"to":1050,"material":"Pull"}
+    {"profile":[[-78,"-Thickness / 2 - 35"],[-58,"-Thickness / 2 - 35"],[-58,"-Thickness / 2"],[-78,"-Thickness / 2"]],"from":945,"to":1050,"material":"Pull"},
+    {"profile":[[-78,"Thickness / 2"],[-58,"Thickness / 2"],[-58,"Thickness / 2 + 35"],[-78,"Thickness / 2 + 35"]],"from":945,"to":1050,"material":"Pull"},
+    {"profile":[[58,"-Thickness / 2 - 35"],[78,"-Thickness / 2 - 35"],[78,"-Thickness / 2"],[58,"-Thickness / 2"]],"from":945,"to":1050,"material":"Pull"},
+    {"profile":[[58,"Thickness / 2"],[78,"Thickness / 2"],[78,"Thickness / 2 + 35"],[58,"Thickness / 2 + 35"]],"from":945,"to":1050,"material":"Pull"}
   ],
   "plan":[
     {"line":[["-Width / 2 + Frame","Wall Thickness / 2"],["-Width / 2 + Frame","Wall Thickness / 2 + Width / 2 - Frame"]],"subcategory":"Opening"},

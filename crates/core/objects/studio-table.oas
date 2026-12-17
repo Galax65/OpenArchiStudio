@@ -9,8 +9,8 @@
     {"name":"Depth","kind":"length","value":700,"input":{"id":"depth","role":"depth","grip":{"origin":"center","step":10},"min":400,"max":1200}},
     {"name":"Height","kind":"length","value":740,"input":{"id":"height","role":"height","min":600,"max":1200}},
     {"name":"Thickness","kind":"length","value":28,"input":{"id":"thickness","role":"thickness","min":18,"max":40,"choices":[18,22,28,40]}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Base","kind":"material","value":"Metal","input":{"id":"base"}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Столешница","de":"Tischplatte"}}},
+    {"name":"Base","kind":"material","value":"Metal","input":{"id":"base","labels":{"ru":"Опоры","de":"Untergestell"}}},
     {"name":"Top Area","kind":"area","value":0,"formula":"Width * Depth"}
   ],
   "variants": {"1400 × 700":{},"1800 × 800":{"Width":1800,"Depth":800}},

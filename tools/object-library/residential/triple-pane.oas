@@ -10,9 +10,9 @@
     {"name":"Height","kind":"length","value":1500,"input":{"id":"height","role":"height","min":600,"max":2700}},
     {"name":"Sill Height","kind":"length","value":900,"input":{"id":"sill","role":"sill","min":0,"max":3200}},
     {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","min":58,"max":150}},
-    {"name":"Frame","kind":"length","value":54,"input":{"id":"frame","min":40,"max":82,"labels":{"ru":"Ширина профиля"}}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Glazing","kind":"material","value":"Glass","input":{"id":"glazing","labels":{"ru":"Стекло"}}}
+    {"name":"Frame","kind":"length","value":54,"input":{"id":"frame","min":40,"max":82,"labels":{"ru":"Ширина профиля","de":"Profilbreite"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Материал рамы","de":"Rahmenmaterial"}}},
+    {"name":"Glazing","kind":"material","value":"Glass","input":{"id":"glazing","labels":{"ru":"Стекло","de":"Glas"}}}
   ],
   "variants":{"1800 × 1500":{},"2250 × 1600":{"Width":2250,"Height":1600}},
   "body":[

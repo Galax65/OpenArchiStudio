@@ -12,8 +12,8 @@
     {"name":"Width","kind":"length","value":370,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":320,"max":480}},
     {"name":"Depth","kind":"length","value":545,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":460,"max":760}},
     {"name":"Height","kind":"length","value":430,"input":{"id":"height","role":"height","min":385,"max":525}},
-    {"name":"Finish","kind":"material","value":"Porcelain","input":{"id":"finish","role":"finish"}},
-    {"name":"Seat","kind":"material","value":"Porcelain","input":{"id":"seat","labels":{"ru":"Сиденье"}}}
+    {"name":"Finish","kind":"material","value":"Porcelain","input":{"id":"finish","role":"finish","labels":{"ru":"Материал чаши","de":"Beckenmaterial"}}},
+    {"name":"Seat","kind":"material","value":"Porcelain","input":{"id":"seat","labels":{"ru":"Сиденье","de":"Sitz"}}}
   ],
   "variants":{"370 × 545":{},"380 × 625":{"Width":380,"Depth":625}},
   "body":[

@@ -7,7 +7,7 @@
   "text_upright":true,
   "inputs":[
     {"name":"Code","kind":"text","value":"A1","instance":true},
-    {"name":"Radius","kind":"length","value":5,"input":{"id":"radius","min":4,"max":10}}
+    {"name":"Radius","kind":"length","value":5,"input":{"id":"radius","labels":{"ru":"Радиус марки","de":"Markierungsradius"},"min":4,"max":10}}
   ],
   "variants":{"10 mm":{},"14 mm":{"Radius":7}},
   "plan":[

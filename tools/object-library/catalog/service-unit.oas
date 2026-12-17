@@ -5,11 +5,11 @@
   "names":{"en":"Service Cabinet","ru":"Шкаф с зоной обслуживания","de":"Wartungsschrank"},
   "category":"generic",
   "inputs":[
-    {"name":"Width","kind":"length","value":800,"input":{"id":"width","role":"width","min":400,"max":2000}},
-    {"name":"Depth","kind":"length","value":450,"input":{"id":"depth","role":"depth","min":240,"max":1000}},
+    {"name":"Width","kind":"length","value":800,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":400,"max":2000}},
+    {"name":"Depth","kind":"length","value":450,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":240,"max":1000}},
     {"name":"Height","kind":"length","value":1600,"input":{"id":"height","role":"height","min":600,"max":2200}},
-    {"name":"Clearance","kind":"length","value":850,"input":{"id":"clearance","min":0,"max":2500}},
-    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}}
+    {"name":"Clearance","kind":"length","value":850,"input":{"id":"clearance","labels":{"ru":"Зона обслуживания","de":"Wartungsabstand"},"min":0,"max":2500}},
+    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish","labels":{"ru":"Материал корпуса","de":"Gehäusematerial"}}}
   ],
   "variants":{"800 × 450":{},"1200 × 600":{"Width":1200,"Depth":600,"Height":1900,"Clearance":1100}},
   "body":[

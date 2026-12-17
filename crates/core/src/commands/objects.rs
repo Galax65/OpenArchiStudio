@@ -472,13 +472,7 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
     let mut kept = Vec::new();
     let mut seen = BTreeSet::new();
     for definition in objects {
-        let decoded;
-        let definition = if definition.get("oas").is_some() {
-            decoded = openarchistudio_oas::decode(definition.clone())?;
-            &decoded
-        } else {
-            definition
-        };
+        let definition = openarchistudio_oas::decode_inline(definition.clone()).map_err(|e| bad(c, e))?;
         let name = definition["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("missing object name")?;
         let source_id = definition.get("library_id").and_then(Value::as_str).filter(|id| !id.is_empty());
         let target =
@@ -524,9 +518,11 @@ pub(super) fn load(s: &mut Session, p: &Value) -> R {
                 }
             }
         }
-        let input = json!({"definition":definition,"overwrite":if update {"version_and_values"}else{"no"}});
+        let name = name.to_owned();
+        let mut input = json!({"overwrite":if update {"version_and_values"}else{"no"}});
+        input["definition"] = definition;
         // Strict definition loading strips action fields. There is no file access from here.
-        let result = edit_definition(s, &input).map_err(|e| bad(c, format!("{name}: {e}")))?;
+        let result = edit_definition_owned(s, input).map_err(|e| bad(c, format!("{name}: {e}")))?;
         loaded.push(result["name"].clone());
     }
     Ok(json!({"loaded":loaded,"kept":kept}))

@@ -5,10 +5,10 @@
   "names":{"en":"Courtyard Tree","ru":"Дерево во дворе","de":"Hofbaum"},
   "category":"generic",
   "inputs":[
-    {"name":"Crown","kind":"length","value":2800,"input":{"id":"crown","role":"width","min":1000,"max":8000}},
+    {"name":"Crown","kind":"length","value":2800,"input":{"id":"crown","role":"width","grip":{"origin":"center","step":100},"labels":{"ru":"Диаметр кроны","de":"Kronendurchmesser"},"min":1000,"max":8000}},
     {"name":"Height","kind":"length","value":4600,"input":{"id":"height","role":"height","min":3000,"max":14000}},
-    {"name":"Trunk","kind":"length","value":160,"input":{"id":"trunk","min":80,"max":450}},
-    {"name":"Bark","kind":"material","value":"Timber","input":{"id":"bark","role":"finish"}},
+    {"name":"Trunk","kind":"length","value":160,"input":{"id":"trunk","labels":{"ru":"Диаметр ствола","de":"Stammdurchmesser"},"min":80,"max":450}},
+    {"name":"Bark","kind":"material","value":"Timber","input":{"id":"bark","role":"finish","labels":{"ru":"Кора","de":"Rinde"}}},
     {"name":"Leaves","kind":"material","value":"Grass","input":{"id":"leaves","labels":{"ru":"Листва","de":"Laub"}}}
   ],
   "variants":{"4.6 m":{},"7.2 m":{"Crown":4800,"Height":7200,"Trunk":280}},

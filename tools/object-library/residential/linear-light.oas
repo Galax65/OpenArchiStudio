@@ -11,9 +11,9 @@
     {"name":"Width","kind":"length","value":1200,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":300,"max":2400}},
     {"name":"Depth","kind":"length","value":88,"input":{"id":"depth","role":"depth","grip":{"origin":"center","step":10},"min":55,"max":225}},
     {"name":"Height","kind":"length","value":65,"input":{"id":"height","role":"height","min":40,"max":130}},
-    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish"}},
-    {"name":"Diffuser","kind":"material","value":"Glass","input":{"id":"diffuser","labels":{"ru":"Рассеиватель"}}},
-    {"name":"Load","kind":"number","value":36,"input":{"id":"load","min":5,"max":120,"labels":{"ru":"Нагрузка, ВА"}}}
+    {"name":"Finish","kind":"material","value":"Metal","input":{"id":"finish","role":"finish","labels":{"ru":"Материал корпуса","de":"Gehäusematerial"}}},
+    {"name":"Diffuser","kind":"material","value":"Glass","input":{"id":"diffuser","labels":{"ru":"Рассеиватель","de":"Diffusor"}}},
+    {"name":"Load","kind":"number","value":36,"input":{"id":"load","min":5,"max":120,"labels":{"ru":"Нагрузка, ВА","de":"Scheinleistung, VA"}}}
   ],
   "variants":{"600 mm":{"Width":600,"Load":18},"1200 mm":{},"1800 mm":{"Width":1800,"Load":54}},
   "body":[

@@ -8,9 +8,9 @@
     {"name":"Width","kind":"length","value":1000,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":700,"max":1400}},
     {"name":"Depth","kind":"length","value":610,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":420,"max":800}},
     {"name":"Height","kind":"length","value":2250,"input":{"id":"height","role":"height","min":1700,"max":2900}},
-    {"name":"Shelf","kind":"length","value":350,"input":{"id":"shelf","min":250,"max":650,"labels":{"ru":"Верхний отсек"}}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}}
+    {"name":"Shelf","kind":"length","value":350,"input":{"id":"shelf","min":250,"max":650,"labels":{"ru":"Верхний отсек","de":"Oberes Fach"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Корпус и фасады","de":"Korpus und Fronten"}}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки","de":"Griffe"}}}
   ],
   "variants":{"1000 × 610":{},"1200 × 650":{"Width":1200,"Depth":650,"Height":2400}},
   "body":[

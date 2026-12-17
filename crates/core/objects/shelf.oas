@@ -8,7 +8,7 @@
     {"name":"Width","kind":"length","value":900,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":300,"max":1800}},
     {"name":"Depth","kind":"length","value":300,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":150,"max":600}},
     {"name":"Thickness","kind":"length","value":18,"input":{"id":"thickness","role":"thickness","min":16,"max":22,"choices":[16,18,22]}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Отделка","de":"Oberfläche"}}},
     {"name":"Surface Area","kind":"area","value":0,"formula":"Width * Depth"}
   ],
   "variants": {"900 × 300":{},"1200 × 400":{"Width":1200,"Depth":400}},

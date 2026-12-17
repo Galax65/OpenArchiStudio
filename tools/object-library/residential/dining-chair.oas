@@ -8,9 +8,9 @@
     {"name":"Width","kind":"length","value":470,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":380,"max":610}},
     {"name":"Depth","kind":"length","value":510,"input":{"id":"depth","role":"depth","grip":{"origin":"end","step":10},"min":395,"max":620}},
     {"name":"Height","kind":"length","value":810,"input":{"id":"height","role":"height","min":705,"max":1150}},
-    {"name":"Seat Height","kind":"length","value":455,"input":{"id":"seat-height","min":390,"max":540,"labels":{"ru":"Высота сиденья"}}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Upholstery","kind":"material","value":"Fabric","input":{"id":"upholstery","labels":{"ru":"Обивка"}}}
+    {"name":"Seat Height","kind":"length","value":455,"input":{"id":"seat-height","min":390,"max":540,"labels":{"ru":"Высота сиденья","de":"Sitzhöhe"}}},
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Материал каркаса","de":"Gestellmaterial"}}},
+    {"name":"Upholstery","kind":"material","value":"Fabric","input":{"id":"upholstery","labels":{"ru":"Обивка","de":"Polsterung"}}}
   ],
   "variants":{"470 × 510":{},"520 × 550":{"Width":520,"Depth":550,"Height":835}},
   "body":[
@@ -18,12 +18,12 @@
     {"profile":[["-Width / 2 + 18",-38],["-Width / 2 + 52",-38],["-Width / 2 + 52",-4],["-Width / 2 + 18",-4]],"from":0,"to":"Height","material":"Finish"},
     {"profile":[["Width / 2 - 52","-Depth + 24"],["Width / 2 - 18","-Depth + 24"],["Width / 2 - 18","-Depth + 58"],["Width / 2 - 52","-Depth + 58"]],"from":0,"to":"Seat Height - 48","material":"Finish"},
     {"profile":[["Width / 2 - 52",-38],["Width / 2 - 18",-38],["Width / 2 - 18",-4],["Width / 2 - 52",-4]],"from":0,"to":"Height","material":"Finish"},
-    {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",-42],["-Width / 2",-42]],"from":"Seat Height - 48","to":"Seat Height","material":"Upholstery"},
+    {"profile":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",-38],["-Width / 2",-38]],"from":"Seat Height - 48","to":"Seat Height","material":"Upholstery"},
     {"profile":[["-Width / 2 + 52",-38],["Width / 2 - 52",-38],["Width / 2 - 52",-4],["-Width / 2 + 52",-4]],"from":"Height - 128","to":"Height","material":"Finish"}
   ],
   "plan":[
     {"line":[["-Width / 2","-Depth"],["Width / 2","-Depth"],["Width / 2",0],["-Width / 2",0],["-Width / 2","-Depth"]]},
-    {"line":[["-Width / 2",-42],["Width / 2",-42]]},
+    {"line":[["-Width / 2",-38],["Width / 2",-38]]},
     {"line":[["-Width / 2 + 18",-24],["Width / 2 - 18",-24]]}
   ]
 }

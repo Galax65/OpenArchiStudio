@@ -17875,9 +17875,31 @@ fn dimension_type(s: &mut Session, p: &Value) -> R {
     Ok(json!({"name": name, "type": t}))
 }
 
+// Project readers accept the old marker spellings. Commands only consume the current
+// fields. Inspect the records themselves, never the user's bindings or input names.
+fn check_heading_fields(c: &str, p: &Value) -> Result<(), String> {
+    if p.get("start_family").is_some() || p.get("end_family").is_some() {
+        return Err(bad(c, "use start_object and end_object for section markers"));
+    }
+    if ["symbol", "marker", "start_marker", "end_marker"].iter().any(|key| p[*key] == "annotation_family") {
+        return Err(bad(c, "use annotation_object for the marker"));
+    }
+    let heading = &p["heading"];
+    if heading.get("family").is_some() {
+        return Err(bad(c, "use object for the heading"));
+    }
+    for object in [&heading["object"], &p["start_object"], &p["end_object"]] {
+        if ["family", "type", "params"].iter().any(|key| object.get(*key).is_some()) {
+            return Err(bad(c, "use name, variant and values for a heading object"));
+        }
+    }
+    Ok(())
+}
+
 fn grid_type(s: &mut Session, p: &Value) -> R {
     use crate::grids::GridType;
     let c = "grid_type";
+    check_heading_fields(c, p)?;
     let Some(name) = name_param(c, p, "name")? else {
         return Ok(json!({
             "types": s.model.grid_types,
@@ -17970,6 +17992,7 @@ fn heading_objects(m: &Model) -> Value {
 fn section_type(s: &mut Session, p: &Value) -> R {
     use crate::headings::SectionType;
     let c = "section_type";
+    check_heading_fields(c, p)?;
     let Some(name) = name_param(c, p, "name")? else {
         let definition = s.model.standard_definition();
         let owned: Vec<&String> = definition.section_types.keys().filter(|n| s.model.section_types.contains_key(*n)).collect();
@@ -18057,6 +18080,7 @@ fn section_type(s: &mut Session, p: &Value) -> R {
 fn elevation_type(s: &mut Session, p: &Value) -> R {
     use crate::headings::ElevationType;
     let c = "elevation_type";
+    check_heading_fields(c, p)?;
     let Some(name) = name_param(c, p, "name")? else {
         let definition = s.model.standard_definition();
         let owned: Vec<&String> = definition.elevation_types.keys().filter(|n| s.model.elevation_types.contains_key(*n)).collect();
@@ -18380,6 +18404,7 @@ fn spot_coordinate_type(s: &mut Session, p: &Value) -> R {
 fn spot_elevation_type(s: &mut Session, p: &Value) -> R {
     use crate::elevation_types::SpotElevationType;
     let c = "spot_elevation_type";
+    check_heading_fields(c, p)?;
     let Some(name) = name_param(c, p, "name")? else {
         let m = &s.model;
         let definition = m.standard_definition();
@@ -18468,6 +18493,7 @@ fn spot_elevation_type(s: &mut Session, p: &Value) -> R {
 fn level_type(s: &mut Session, p: &Value) -> R {
     use crate::elevation_types::LevelType;
     let c = "level_type";
+    check_heading_fields(c, p)?;
     let Some(name) = name_param(c, p, "name")? else {
         let m = &s.model;
         let definition = m.standard_definition();
@@ -23231,14 +23257,18 @@ fn same_but_ids(a: &crate::object::ObjectDefinition, b: &crate::object::ObjectDe
 }
 
 fn edit_definition(s: &mut Session, p: &Value) -> R {
+    edit_definition_owned(s, p.clone())
+}
+
+fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
     let c = "object";
     let overwrite = match p.get("overwrite") {
         None => None,
         Some(Value::String(v)) if matches!(v.as_str(), "no" | "version" | "version_and_values") => Some(v.clone()),
         Some(_) => return Err(bad(c, "`overwrite` must be no, version, or version_and_values")),
     };
-    let definition = p.get("definition").filter(|v| !v.is_null());
-    let path = string(c, p, "path")?;
+    let definition = p.get_mut("definition").filter(|v| !v.is_null()).map(Value::take);
+    let path = string(c, &p, "path")?;
     if path.is_some() && definition.is_some() {
         return Err(bad(c, "choose either `path` or `definition`"));
     }
@@ -23249,7 +23279,6 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
     // own option.
     let answers = shared_answers(c, p.get("shared_nested"))?;
     // From a file, or a definition as a file holds it: its fields under the name given, else its own, else the file's.
-    let mut p = p.clone();
     if p["name"].is_null()
         && definition.is_none()
         && path.is_none()
@@ -23282,7 +23311,7 @@ fn edit_definition(s: &mut Session, p: &Value) -> R {
         }
         // A command's own definition is read strictly, as any command's params are: a misspelled field is an error.
         (None, Some(definition)) => {
-            let data = if definition.get("oas").is_some() { openarchistudio_oas::decode(definition.clone())? } else { definition.clone() };
+            let data = openarchistudio_oas::decode_inline(definition).map_err(|e| bad(c, e))?;
             let Value::Object(mut fields) = data else {
                 return Err(bad(c, "`definition` must contain an object definition"));
             };

@@ -8,10 +8,10 @@
   "inputs":[
     {"name":"Width","kind":"length","value":1500,"input":{"id":"width","role":"width","grip":{"origin":"center","step":10},"min":1200,"max":2400}},
     {"name":"Height","kind":"length","value":2100,"input":{"id":"height","role":"height","min":1900,"max":2900}},
-    {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки"}}},
+    {"name":"Frame","kind":"length","value":42,"input":{"id":"frame","min":30,"max":72,"labels":{"ru":"Ширина коробки","de":"Zargenbreite"}}},
     {"name":"Thickness","kind":"length","value":44,"input":{"id":"thickness","role":"thickness","min":32,"max":55}},
-    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish"}},
-    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки"}}}
+    {"name":"Finish","kind":"material","value":"Timber","input":{"id":"finish","role":"finish","labels":{"ru":"Полотна и коробка","de":"Türblätter und Zarge"}}},
+    {"name":"Pull","kind":"material","value":"Metal","input":{"id":"pull","labels":{"ru":"Ручки","de":"Griffe"}}}
   ],
   "variants":{"1500 × 2100":{},"1800 × 2400":{"Width":1800,"Height":2400}},
   "body":[
