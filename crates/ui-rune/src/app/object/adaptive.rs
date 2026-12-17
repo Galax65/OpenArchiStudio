@@ -203,7 +203,7 @@ impl App {
         }
     }
 
-    /// A press of the middle button at `at` begins to move the camera: it turns the view with Shift (`orbit`, as Revit's), else pans.
+    /// A press of the middle button at `at` begins to move the camera: it turns the view with Shift (`orbit`), else pans.
     pub fn object_adaptive_grab(&mut self, at: Pt, orbit: bool) {
         let Some(doc) = self.objects.active_doc_mut().filter(|d| d.modelling()) else { return };
         doc.refresh_adaptive();

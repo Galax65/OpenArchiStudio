@@ -258,7 +258,7 @@ pub(crate) fn diagnostics(ui: &mut Ui, report: &adaptive::Evaluation) {
     }
 }
 
-/// Revit's labels for Orients to, in the order its list has them.
+/// Orientation labels in display order.
 pub(crate) const ORIENTS: [(OrientsTo, &str); 6] = [
     (OrientsTo::Instance, msg!("Instance (xyz)")),
     (OrientsTo::InstanceZThenHost, msg!("Instance (z) then Host (xy)")),
@@ -297,12 +297,12 @@ fn pick<T: Copy + PartialEq>(ui: &mut Ui, label: &str, value: &mut T, options: &
     *value != before
 }
 
-/// A value in an element's Properties that Revit's "=" ties to an object parameter.
+/// A value in an element's Properties that the "=" button ties to an object parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
-    /// A point's offset from its host along x, y or z, mm (z: off its work plane, along the normal, Revit's Offset).
+    /// A point's offset from its host along x, y or z, mm (z: off its work plane, along the normal).
     Offset(usize),
-    /// A point's turn about its x, y or z, degrees (z: about its normal, Revit's Rotation Angle).
+    /// A point's turn about its x, y or z, degrees (z: about its normal).
     Rotation(usize),
     /// Where a point is along the line or the edge it is on, as its measurement says.
     Along,
@@ -390,7 +390,7 @@ pub(crate) struct NewParameter {
 /// The largest number a row takes, mm or degrees.
 const LIMIT: f64 = 1e7;
 
-/// The name of what a parameter holds, as Revit's Parameter type says it.
+/// The name of what a parameter holds.
 fn holds(kind: Holds) -> &'static str {
     crate::editor::kind_name(kind)
 }
@@ -421,7 +421,7 @@ fn expr_mut(node: &mut adaptive::Node, field: Field) -> Option<&mut Expr> {
     }
 }
 
-/// Revit's "=" at the end of a row: Associate Object Parameter for `label`, lit while the row is tied. Whether it was pressed.
+/// Associate Object Parameter button for `label`, lit while the row is tied. Whether it was pressed.
 pub(crate) fn equals(ui: &mut Ui, label: &str, tied: bool) -> bool {
     let name = tf("Link Object Parameter · {}", &[t(label)]);
     let size = [EQUALS_WIDTH, ui.spacing().interact_size.y];
@@ -430,7 +430,7 @@ pub(crate) fn equals(ui: &mut Ui, label: &str, tied: bool) -> bool {
     r.clicked()
 }
 
-/// How wide Revit's "=" is, the same in every row, so each row's ends at the column's right edge.
+/// Width of the "=" button, the same in every row, so each row's ends at the column's right edge.
 pub(crate) const EQUALS_WIDTH: f32 = 22.0;
 
 /// The width of a row's field, the same in every row of a group: its value column less the "=" after it, whether the row
@@ -440,7 +440,7 @@ pub(crate) fn field_width(ui: &Ui) -> f32 {
     (column - EQUALS_WIDTH - ui.spacing().item_spacing.x).max(40.0)
 }
 
-/// A row of Properties holding a number, with Revit's "=" at its end when it is `editable`; tied to a parameter, it shows what
+/// A row of Properties holding a number, with "=" at its end when it is `editable`; tied to a parameter, it shows what
 /// the parameter comes to, greyed, and takes no typing. Whether "=" was pressed.
 fn number_row(ui: &mut Ui, label: &str, value: &mut Expr, values: &BTreeMap<String, Val>, editable: bool) -> bool {
     let l = ui.label(t(label));
@@ -478,7 +478,7 @@ fn number_row(ui: &mut Ui, label: &str, value: &mut Expr, values: &BTreeMap<Stri
     pressed
 }
 
-/// A Yes/No row of Properties, with Revit's "=" at its end; tied, it shows what the parameter comes to, greyed. Whether "="
+/// A Yes/No row of Properties, with "=" at its end; tied, it shows what the parameter comes to, greyed. Whether "="
 /// was pressed.
 fn yes_no_row(ui: &mut Ui, label: &str, value: &mut Option<Expr>, shown: bool, values: &BTreeMap<String, Val>) -> bool {
     let l = ui.label(t(label));
@@ -498,7 +498,7 @@ fn yes_no_row(ui: &mut Ui, label: &str, value: &mut Option<Expr>, shown: bool, v
     pressed
 }
 
-/// A form's Material row, with Revit's "=" at its end; tied to a material parameter it shows the material that has, greyed.
+/// A form's Material row, with "=" at its end; tied to a material parameter it shows the material that has, greyed.
 fn material_row(ui: &mut Ui, material: &mut String, values: &BTreeMap<String, Val>, params: &[(String, Holds)]) -> bool {
     let label = msg!("Material");
     let l = ui.label(t(label));
@@ -528,7 +528,7 @@ pub(crate) fn associating(id: &str, field: Field, kind: Holds, label: &str, now:
     Associating { id: id.to_string(), field, kind, label: label.to_string(), chosen, new: None }
 }
 
-/// The name a measurement's value goes by in Properties, as Revit's.
+/// The name a measurement's value goes by in Properties.
 fn measured(m: adaptive::Measurement) -> (&'static str, Holds) {
     use adaptive::Measurement as M;
     match m {
@@ -541,7 +541,7 @@ fn measured(m: adaptive::Measurement) -> (&'static str, Holds) {
     }
 }
 
-/// An element's properties as Revit's palette groups them, each number, Yes/No and material with Revit's "=" to tie it to one
+/// An element's properties grouped by role, each number, Yes/No and material with "=" to tie it to one
 /// of the object's `params`. A point: Constraints (its Work Plane, where it is along its line, and how it is turned as `values`
 /// evaluate it; its offsets and rotations are in its relationship, `node_properties`), Adaptive Component (Point, Number, Show Placement Number, Orients to, Constrained),
 /// Graphics (Show Reference Planes, Visible) and Identity Data (Name). A form: Materials and Finishes, Graphics, Identity Data.
@@ -709,7 +709,7 @@ fn value_now(d: &mut Definition, a: &Associating, values: &BTreeMap<String, Val>
     expr_mut(node, a.field).and_then(|e| worth(e, values)).map(crate::editor::number_text).unwrap_or_default()
 }
 
-/// Revit's Associate Object Parameter for `a`: the object's parameters holding what its row does (of `params`), <None>, and New
+/// Associate Object Parameter for `a`: the object's parameters holding what its row does (of `params`), <None>, and New
 /// Parameter, which asks a name and whether it is a type's or each instance's (Parameter Properties) and adds it. OK ties the
 /// row to the one chosen, or with <None> unties it. Whether it is done, and a parameter to add.
 pub(crate) fn associate(
@@ -798,7 +798,7 @@ fn formula(e: &Expr) -> Option<&str> {
     }
 }
 
-/// One element's properties: its name, its relationship and what that takes (a point's offsets and rotations each with Revit's
+/// One element's properties: its name, its relationship and what that takes (a point's offsets and rotations each with
 /// "=" to tie it to one of `params`), and a form's appearance. Whether Delete was pressed, and Associate Object Parameter when
 /// an "=" was.
 pub(crate) fn node_properties(
@@ -834,12 +834,12 @@ pub(crate) fn node_properties(
     }
     let mut transform = None;
     let mut hosted_frame = None;
-    // Shown as Revit's fields by point_properties, not as raw values here.
-    let mut revit_fields = Vec::new();
+    // The point editor handles these fields separately.
+    let mut point_fields = Vec::new();
     if kind == "point" {
         if let Ok(mut typed) = serde_json::from_value::<Operation>(v.clone()) {
             if let Operation::Point { host, transform: t } = &mut typed {
-                // A point on the work plane, adaptive or not, has the object's axes, as in Revit: only where it is.
+                // A point on the work plane, adaptive or not, has the object's axes. Only its position changes.
                 if let Host::Adaptive { frame: f, .. } | Host::Handle { frame: f, .. } | Host::World { frame: f, .. } = host {
                     position(ui, f);
                 }
@@ -879,7 +879,7 @@ pub(crate) fn node_properties(
             hosted_frame = map.remove("frame");
             for key in ["orients", "constrained", if world { "plane" } else { "" }] {
                 if let Some(v) = map.remove(key) {
-                    revit_fields.push((key, v));
+                    point_fields.push((key, v));
                 }
             }
         }
@@ -893,7 +893,7 @@ pub(crate) fn node_properties(
     if let Some(frame) = hosted_frame {
         v["host"]["frame"] = frame;
     }
-    for (key, value) in revit_fields {
+    for (key, value) in point_fields {
         v["host"][key] = value;
     }
     if let Some(transform) = transform {

@@ -15,7 +15,7 @@ mod placement_tests;
 #[cfg(test)]
 mod plane_tests;
 #[cfg(test)]
-mod revit_tests;
+mod point_tests;
 #[cfg(test)]
 mod tests;
 
@@ -67,7 +67,7 @@ pub enum Plane {
     Yz,
 }
 /// Where a point or a line is drawn: one of the object's planes (`ObjectDefinition::planes`, the three datums among them, or a face of one
-/// of its reference lines), or one of a point's three planes (Revit's work plane, its Placement Plane). An object's planes are
+/// of its reference lines), or one of a point's three planes. An object's planes are
 /// the object's, not the definition's, so working out where one is takes them ([`Planes`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkPlane {
@@ -75,7 +75,7 @@ pub enum WorkPlane {
     Point { point: String, plane: Plane },
 }
 impl Default for WorkPlane {
-    /// Ref. Level, as Revit's template begins.
+    /// The initial reference level.
     fn default() -> Self {
         WorkPlane::Plane(PlaneRef::Plane(crate::object::REF_LEVEL))
     }
@@ -116,7 +116,7 @@ pub enum Orientation {
     WorldVertical,
     ProjectWorldZ,
 }
-/// Where a point on a line is, as Revit's Measurement Type gives it.
+/// How distance along a line locates a point.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Measurement {
@@ -137,12 +137,11 @@ pub enum Measurement {
     /// Degrees round an arc or a circle; none of this object's lines is one, so it is refused.
     Angle,
 }
-/// How an adaptive point's axes are taken once the object is placed: Revit's Orients to, as it was measured in Revit 2025
-/// (docs/adaptive-revit-parity.md §1.4). The host is what the point was placed on; with none, the project.
+/// How to orient an adaptive point after placement. For a point without a host, use the project axes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrientsTo {
-    /// The instance's axes: one direction for the whole instance. Revit's default.
+    /// The instance's axes: one direction for the whole instance. This is the default.
     #[default]
     Instance,
     /// Z the instance's, X from the host's.
@@ -187,7 +186,7 @@ fn plane_or_datum<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Plane
         PlaneIn::Datum(OldDatum::LeftRight) => PlaneRef::Plane(CENTER_LEFT_RIGHT),
     }))
 }
-/// What a shape handle may be dragged along: Revit's Constrained, a plane or an axis of the point's own.
+/// What a shape handle may be dragged along: a plane or an axis of the point's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Constrained {
@@ -200,7 +199,7 @@ pub enum Constrained {
     AxisY,
     AxisZ,
 }
-/// When a point's number or planes show: Revit's Never, When Selected, Always.
+/// When a point's number or planes show: Never, When Selected, Always.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Show {
@@ -208,14 +207,14 @@ pub enum Show {
     WhenSelected,
     Always,
 }
-/// Revit's Point: a reference point, or an adaptive one clicked when placing (placement) or dragged after (shape handle).
+/// A reference point, or an adaptive one clicked when placing (placement) or dragged after (shape handle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointType {
     Reference,
     Placement,
     ShapeHandle,
 }
-/// What a point shows, its own settings or Revit's defaults.
+/// What a point shows, its own settings or the defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PointLook {
     /// Show Placement Number: Always by default on a placement point, Never on any other.
@@ -346,13 +345,13 @@ pub struct Appearance {
     pub void: bool,
     #[serde(default)]
     pub material: String,
-    /// A form: whether it shows (a formula; none, it shows). A point: Revit's Visible, whether it shows in a project.
+    /// A form: whether it shows (a formula; none, it shows). A point: whether it shows in a project.
     #[serde(default)]
     pub visible: Option<Expr>,
-    /// A point's Show Placement Number; none, Revit's default.
+    /// A point's Show Placement Number. Defaults to the setting for this point type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_number: Option<Show>,
-    /// A point's Show Reference Planes; none, Revit's default.
+    /// A point's Show Reference Planes. Defaults to the setting for this point type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_planes: Option<Show>,
 }
@@ -385,7 +384,7 @@ impl Node {
     pub fn is_form(&self) -> bool {
         matches!(self.operation, Operation::Patch { .. } | Operation::Extrude { .. } | Operation::Loft { .. })
     }
-    /// What this point shows, its own settings or Revit's defaults for its type.
+    /// What this point shows, its own settings or the defaults for its type.
     pub fn look(&self) -> PointLook {
         let (placement, adaptive) = match &self.operation {
             Operation::Point { host: Host::Adaptive { .. }, .. } => (true, true),
@@ -618,7 +617,7 @@ pub struct Evaluation {
     pub diagnostics: Vec<Diagnostic>,
     pub placement: Placement,
     /// The instance's own axes: the rotation that best takes the object's placement points onto the placed ones, and where
-    /// that puts the object's origin. Revit's "instance" in Orients to.
+    /// that puts the object's origin.
     #[serde(default)]
     pub instance: Frame,
     /// Which way the object's placement points wind and which way the placed ones do (each a Newell normal); none when there

@@ -1,5 +1,5 @@
 //! What the modelling view frames (egui's `adaptive_view.rs`: `room`, `extent`, `fit`), pure: the box everything the object takes up
-//! fills, the box the datums are drawn over, and the camera from Revit's default 3D orientation that shows both.
+//! fills, the box the datums are drawn over, and the camera in the default 3D orientation that shows both.
 
 use openarchistudio_core::adaptive::{Evaluated, Evaluation};
 use openarchistudio_core::view3d::{AZIMUTH, Camera, ELEVATION, P3};
@@ -25,7 +25,7 @@ pub fn extent(r: &Evaluation) -> Option<(P3, P3)> {
 }
 
 /// How far the datums reach: a box 300 mm beyond what the object takes up, and at least 1.5 m from its origin, each way but down: the
-/// reference planes stand on the level, as Revit's do, reaching below it only as far as the object does.
+/// reference planes stand on the level, reaching below it only as far as the object does.
 pub fn room(r: &Evaluation) -> (P3, P3) {
     let (lo, hi) = extent(r).unwrap_or(([-1000.; 3], [1000.; 3]));
     (
@@ -34,7 +34,7 @@ pub fn room(r: &Evaluation) -> (P3, P3) {
     )
 }
 
-/// A camera from Revit's default 3D orientation that shows all of `r` and its datums in `w` by `h` points.
+/// A camera in the default 3D orientation that shows all of `r` and its datums in `w` by `h` points.
 pub fn fit(r: &Evaluation, w: f32, h: f32) -> Camera {
     let (lo, hi) = room(r);
     let least = 1000.;

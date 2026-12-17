@@ -1,4 +1,4 @@
-//! An adaptive component in a plan, as Revit places one (egui's `adaptive_place.rs`): with Component and an adaptive object in hand, each
+//! Placing adaptive components in a plan (see egui `adaptive_place.rs`). with Component and an adaptive object in hand, each
 //! click is the next adaptive point, on the level, and the last places the instance (`adaptive_place`, its frames the project's). The
 //! points clicked so far are the chain `App::picked` already holds, so Escape and Backspace forget and give back as they do for any tool.
 //! The object is the one the Type Selector picked, else the first the machine would place (`tooling::object_of`).

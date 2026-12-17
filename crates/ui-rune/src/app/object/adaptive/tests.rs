@@ -447,7 +447,7 @@ fn edit_object_on_a_deformed_instance_shows_the_object_straight_until_it_is_repl
         Some(Evaluated::Point { frame }) => frame.z,
         other => panic!("{other:?}"),
     };
-    assert_eq!(z_of_p3(&app), [0., 0., 1.], "as Revit's: the object as defined, its points on its axes");
+    assert_eq!(z_of_p3(&app), [0., 0., 1.], "the object as defined, its points on its axes");
     // Replayed, it is the instance as it is: point 3 raised, its axes leaning with the instance's.
     assert!(app.object_replay_instance(), "{:?}", app.message);
     let z = z_of_p3(&app);

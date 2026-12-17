@@ -1,4 +1,4 @@
-//! Modelling an adaptive object as in Revit's object editor, and moving an instance's adaptive point in the project.
+//! Modelling an adaptive object, and moving an instance's adaptive point in the project.
 use super::*;
 use crate::engine::Session;
 use crate::model::Element;

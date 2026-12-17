@@ -200,7 +200,7 @@ Done: the definition and its evaluator (frames, hosts, curves, forms, diagnostic
 (`adaptive_capture`, `adaptive_place`, `adaptive_move`, `adaptive_evaluate`), the modelling view with Point, Line, Make Adaptive,
 Create Form, the gizmo, Delete and Undo, Properties, and placing and reshaping instances in a plan. Of the parity study's step 1:
 point types with shape handles, Revit's numbering, Orients to as measured in Revit, the six measurement types, and the show
-options. Each is covered by tests in `adaptive/tests.rs`, `adaptive/edit_tests.rs`, `adaptive/revit_tests.rs` (Revit's rules)
+options. Each is covered by tests in `adaptive/tests.rs`, `adaptive/edit_tests.rs`, `adaptive/point_tests.rs` (orientation, numbering and measurement)
 and the desktop's `tests/adaptive_modelling.rs`.
 
 Next: the order of work in [adaptive-revit-parity.md](../adaptive-revit-parity.md), the study of how Revit does it (with its

@@ -8,7 +8,7 @@
 //! (what a `ObjectDoc` reads of its adaptive side and the one command that changes it). The handlers are `app/object/adaptive.rs`, the
 //! canvas and the bars `ui/object/adaptive.rs`.
 //!
-//! The Properties rows of a point (Revit's Constraints, Adaptive Component and Graphics groups, the "=" Associate Object Parameter) are
+//! The Properties rows of a point (Constraints, Adaptive Component and Graphics groups, the "=" Associate Object Parameter) are
 //! slice 4's: they read `doc.adaptive.modeller.selection` and change the definition through `ObjectDoc::set_adaptive`.
 
 use std::collections::BTreeMap;

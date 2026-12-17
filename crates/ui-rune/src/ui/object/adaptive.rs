@@ -1,4 +1,4 @@
-//! The modelling view of an adaptive object's document, drawn (slice 9; egui's `adaptive_view.rs`, `draw`): a 3D view as Revit's of a
+//! The modelling view of an adaptive object's document, drawn (slice 9; egui's `adaptive_view.rs`, `draw`): a 3D view of a
 //! object, over a grey ground lighter towards the bottom, with Ref. Level a dash-dot outline, the reference planes dashed green, the forms
 //! light grey shaded by how squarely they face a light, with their edges where their faces fold, the lines, and the points (a placement
 //! point filled and numbered in blue, a shape handle a filled square, a reference point a ring) with their three planes and axes when
@@ -103,7 +103,7 @@ fn arrow(shape: Shape, from: [f32; 2], to: [f32; 2], width: f32, color: Color) -
     shape.fill(vec![to, [base[0] + px, base[1] + py], [base[0] - px, base[1] - py]], color)
 }
 
-/// The ground, as Revit's 3D view of an object has it: grey, lighter towards the bottom.
+/// The ground is grey, lighter towards the bottom.
 fn ground(w: f32, h: f32) -> Shape {
     const BANDS: u32 = 24;
     let mut shape = Shape::new();
@@ -162,7 +162,7 @@ fn work_plane(cam: &Camera, seen: &Seen, show: bool, plane: &WorkPlane) -> Shape
     shape
 }
 
-/// The datums, as Revit's template has them and draws them: Ref. Level a dash-dot outline in the ink, the two Center reference planes
+/// Datums include Ref. Level with a dash-dot outline in the ink, the two Center reference planes
 /// dashed green, and the object's own named reference planes the same; each 300 mm beyond what the object takes up, named at a corner. The
 /// work plane drawn on is drawn heavier, the plane Set is over in the hover's colour.
 fn datums(cam: &Camera, seen: &Seen, work: &WorkPlane, lit: Option<&WorkPlane>, pal: &Palette) -> (Shape, Vec<El>) {

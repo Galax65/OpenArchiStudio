@@ -1,4 +1,4 @@
-//! Modelling an adaptive object as in Revit's object editor: reference points placed on a work plane or hosted on a line, made
+//! Modelling an adaptive object: reference points placed on a work plane or hosted on a line, made
 //! adaptive in the order they are made so, lines drawn through points, forms made from profiles, points moved, elements
 //! deleted with what depends on them, and what the pointer is over in a picture of the evaluation. Each edit changes the
 //! canonical [`Definition`]; nothing here keeps state of its own.
@@ -130,7 +130,7 @@ impl Evaluation {
     /// The work plane under the pointer, for Placement Plane's Pick: of each point's three planes (squares `half` mm from it
     /// each way), the one nearest the eye where the pointer's ray meets it; with none under it, of the object's planes that
     /// Placement Plane lists (`planes`: the datums, its named planes, its reference lines' faces; as far as box `room`
-    /// reaches), the nearest. A point's planes come first, as in Revit: the object's fill the room, so one in front of a
+    /// reaches), the nearest. A point's planes come first because the object's fill the room, so one in front of a
     /// point would hide them. `hit` gives where the ray meets the plane through a point square to a direction, `depth` how
     /// near the eye a point is (larger is nearer).
     pub fn pick_plane(
@@ -176,7 +176,7 @@ impl Evaluation {
         best.map(|(_, plane)| plane)
     }
 
-    /// What a selection box from pixel `a` to pixel `b` takes, as Revit's: dragged left to right (a window), what lies wholly
+    /// What a selection box from pixel `a` to pixel `b` takes: dragged left to right (a window), what lies wholly
     /// inside it; right to left (a crossing), what it touches, by the rule every view's box goes by ([`SelectBox`]). In the
     /// order of the evaluation; `screen` as for [`Evaluation::pick`].
     pub fn in_box(&self, screen: &dyn Fn(P3) -> Option<(f64, f64, f64)>, a: (f64, f64), b: (f64, f64)) -> Vec<String> {
@@ -232,8 +232,7 @@ impl Definition {
         id
     }
 
-    /// A reference point at `at`, its axes the object's (Revit's Point Element on Ref. Level, its default work plane, for a
-    /// point at height 0); its id.
+    /// A reference point at `at`, its axes the object's. Points at height 0 use the reference level. Returns its ID.
     pub fn add_point(&mut self, at: P3) -> String {
         let plane = (at[2] == 0.).then_some(PlaneRef::Plane(REF_LEVEL));
         let host = Host::World { frame: Frame::at(at), plane };
@@ -267,7 +266,7 @@ impl Definition {
         }
     }
 
-    /// The work plane point `id` was drawn on, Revit's Work Plane, if it has one.
+    /// The work plane point `id` was drawn on, if it has one.
     pub fn work_plane(&self, id: &str) -> Option<WorkPlane> {
         match &self.nodes.iter().find(|n| n.id == id)?.operation {
             Operation::Point { host: Host::World { plane: Some(r), .. }, .. } => Some(WorkPlane::Plane(*r)),
@@ -304,8 +303,8 @@ impl Definition {
             + 1
     }
 
-    /// Point `id` made a placement point, numbered next as Revit numbers them: in the order they are made adaptive, and
-    /// oriented to the instance, Revit's default. A point on the work plane or a shape handle keeps where it is; one already a
+    /// Point `id` made a placement point, numbered in creation order, and
+    /// oriented to the instance by default. A point on the work plane or a shape handle keeps where it is; one already a
     /// placement point keeps its number. Its number.
     pub fn make_adaptive(&mut self, id: &str) -> Result<u32, String> {
         let number = self.next_number();
@@ -342,7 +341,7 @@ impl Definition {
         Ok(())
     }
 
-    /// Point `id` made a shape handle (Revit's Shape Handle Point): no number, the placement points after it closing up.
+    /// Point `id` made a shape handle: no number, the placement points after it closing up.
     fn make_handle(&mut self, id: &str) -> Result<(), String> {
         self.unnumber(id)?;
         let node = self.nodes.iter_mut().find(|n| n.id == id).ok_or_else(|| format!("No element `{id}`"))?;
@@ -382,7 +381,7 @@ impl Definition {
         Ok(Some(number))
     }
 
-    /// What kind of point `id` is, Revit's Point; none if it is not a point.
+    /// What kind of point `id` is. Returns none if it is not a point.
     pub fn point_type(&self, id: &str) -> Option<PointType> {
         match &self.nodes.iter().find(|n| n.id == id)?.operation {
             Operation::Point { host: Host::Adaptive { .. }, .. } => Some(PointType::Placement),
@@ -400,7 +399,7 @@ impl Definition {
         }
     }
 
-    /// Point `id` made a reference point, a placement point or a shape handle, as Revit's Point does.
+    /// Point `id` made a reference point, a placement point or a shape handle.
     pub fn set_point_type(&mut self, id: &str, kind: PointType) -> Result<(), String> {
         match kind {
             PointType::Reference => self.make_reference(id),
@@ -409,7 +408,7 @@ impl Definition {
         }
     }
 
-    /// Placement point `id` numbered `number`, as typing it in Revit does: the point that had it takes `id`'s, the two
+    /// Placement point `id` numbered `number`: the point that had it takes `id`'s, the two
     /// swapping (with their frames in the test placement). Numbers run 1 to the number of placement points.
     pub fn set_number(&mut self, id: &str, number: u32) -> Result<(), String> {
         let from = self.number(id).ok_or_else(|| format!("`{id}` is not a placement point"))?;
@@ -453,7 +452,7 @@ impl Definition {
         }
     }
 
-    /// Revit's Create Form from the profiles selected: one closed profile extruded `depth` mm along its normal, two or more
+    /// Create a form from the profiles selected: one closed profile extruded `depth` mm along its normal, two or more
     /// lofted in the order selected. Its id.
     pub fn create_form(&mut self, profiles: &[String], depth: f64, void: bool) -> Result<String, String> {
         let closed = |id: &String| {
@@ -562,7 +561,7 @@ impl Definition {
         })
     }
 
-    /// Revit's Move: `ids`, with what they are built on, moved `by` mm, as `evaluation` has them. A point hosted on another moves
+    /// Move: `ids`, with what they are built on, moved `by` mm, as `evaluation` has them. A point hosted on another moves
     /// within its host (its offset changes); one on a line or a form moves with it.
     pub fn move_elements(&mut self, ids: &[String], by: P3, evaluation: &Evaluation) -> Result<(), String> {
         let taken = self.closure(ids);
@@ -574,7 +573,7 @@ impl Definition {
         Ok(())
     }
 
-    /// Revit's Rotate: `ids`, with what they are built on, turned `degrees` about the axis through `centre` along `axis` (the
+    /// Rotate: `ids`, with what they are built on, turned `degrees` about the axis through `centre` along `axis` (the
     /// work plane's normal), counterclockwise seen from where the axis points.
     pub fn rotate_elements(&mut self, ids: &[String], centre: P3, axis: P3, degrees: f64, evaluation: &Evaluation) -> Result<(), String> {
         let k = super::frame::unit(axis)?;
@@ -592,7 +591,7 @@ impl Definition {
         Ok(())
     }
 
-    /// Revit's Copy: `ids`, with what they are built on, copied and the copies moved `by` mm; an adaptive point copied is a new
+    /// Copy: `ids`, with what they are built on, copied and the copies moved `by` mm; an adaptive point copied is a new
     /// placement point, numbered next. The copies' ids, in the order of the originals.
     pub fn copy_elements(&mut self, ids: &[String], by: P3, evaluation: &Evaluation) -> Result<Vec<String>, String> {
         if self.nodes.len() + ids.len() > super::MAX_NODES {
@@ -665,7 +664,7 @@ impl Definition {
         Ok(made)
     }
 
-    /// `ids` deleted, with every element that depends on them (as Revit deletes a line with its points); what was deleted.
+    /// `ids` deleted, with every element that depends on them. Returns the deleted items.
     pub fn remove(&mut self, ids: &[String]) -> Vec<String> {
         let mut gone: BTreeSet<String> = ids.iter().filter(|id| self.nodes.iter().any(|n| &n.id == *id)).cloned().collect();
         loop {

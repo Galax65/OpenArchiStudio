@@ -1,5 +1,4 @@
-//! The adaptive point as Revit has it (docs/adaptive-revit-parity.md §1.2 to §1.5): point types with shape handles, numbering,
-//! Orients to as it was measured in Revit 2025, and Revit's measurement types on a line.
+//! Placement point numbering, shape handles, orientation and measurement along curves.
 use super::*;
 use crate::object::{CENTER_FRONT_BACK, CENTER_LEFT_RIGHT, Expr, PlaneRef, Planes, REF_LEVEL};
 
@@ -66,9 +65,9 @@ fn make_adaptive_numbers_next_and_typing_a_taken_number_swaps_the_two() {
     assert_eq!(d.next_number(), 5);
     let extra = d.add_point([500., 500., 0.]);
     assert_eq!(d.make_adaptive(&extra), Ok(5), "a new adaptive point takes the next number");
-    // A new adaptive point orients to the instance, Revit's default.
+    // A new adaptive point orients to the instance by default.
     assert!(matches!(&adaptive(&d, 5).operation, Operation::Point { host: Host::Adaptive { orients: OrientsTo::Instance, .. }, .. }));
-    // Typing 1 on point 5 swaps it with point 1, as Revit does.
+    // Typing 1 on point 5 swaps it with point 1.
     let one = adaptive(&d, 1).id.clone();
     d.set_number(&extra, 1).expect("renumbered");
     assert_eq!(adaptive(&d, 1).id, extra);
@@ -133,9 +132,9 @@ fn the_instances_axes_take_the_objects_points_onto_the_placed_ones_and_flip_with
     assert!(r.instance.z[2] < 0., "placed the other way round, its Z flips: {:?}", r.instance);
 }
 
-/// What Revit gave, for each option, on the curved face of a mass: each point's host normal differs.
+/// Each point on a curved face has a different host normal.
 #[test]
-fn orients_to_gives_each_point_its_axes_as_revit_does() {
+fn orientation_resolves_each_points_axes_on_a_curved_face() {
     let (s, c) = 30f64.to_radians().sin_cos();
     let instance_z = [0., -s, c];
     // Each point's host has its own normal, leaning outward, as a curved face's do.
@@ -194,7 +193,7 @@ fn a_file_from_before_orients_to_keeps_its_points_on_their_frames() {
 }
 
 #[test]
-fn a_point_on_a_line_is_placed_by_each_of_revits_measurement_types() {
+fn a_point_on_a_line_is_placed_by_each_measurement_type() {
     let mut d = Definition::default();
     let a = d.add_point([0., 0., 0.]);
     let b = d.add_point([3000., 0., 0.]);
@@ -234,7 +233,7 @@ fn a_point_on_a_line_is_placed_by_each_of_revits_measurement_types() {
 }
 
 #[test]
-fn a_points_show_options_default_as_revits() {
+fn point_display_defaults_depend_on_the_kind_of_point() {
     let mut d = panel(OrientsTo::Instance);
     let one = adaptive(&d, 1).id.clone();
     let reference = d.add_point([0., 0., 500.]);

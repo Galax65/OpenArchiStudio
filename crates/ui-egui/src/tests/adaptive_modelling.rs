@@ -1,4 +1,4 @@
-//! An adaptive object modelled in the Object Editor's view as in Revit's: points clicked on the work plane, a closed profile
+//! An adaptive object modelled in the Object Editor's view: points clicked on the work plane, a closed profile
 //! drawn through them, a solid form made of it, the points made adaptive in order, a point dragged by its gizmo, and the
 //! object applied to the project.
 
@@ -250,7 +250,7 @@ fn an_adaptive_instance_selected_shows_grips_and_a_drag_moves_its_point() {
 }
 
 #[test]
-fn a_point_selected_shows_revits_adaptive_fields_and_make_adaptive_toggles_it() {
+fn a_point_selected_shows_adaptive_fields_and_make_adaptive_toggles_it() {
     let mut h = modelling();
     four_points_and_a_profile(&mut h);
     tool(&mut h, "Modify");
@@ -258,7 +258,7 @@ fn a_point_selected_shows_revits_adaptive_fields_and_make_adaptive_toggles_it() 
         click_model(&mut h, CORNERS[k], mods);
     }
     tool(&mut h, "Make Adaptive");
-    // Point 1 alone: Properties shows what Revit's palette does, with Revit's defaults.
+    // Point 1 alone: Properties shows the default point settings.
     click_model(&mut h, CORNERS[0], Modifiers::NONE);
     assert!(h.query_by_label("Adaptive Component").is_some());
     for (field, value) in [
@@ -282,7 +282,7 @@ fn a_point_selected_shows_revits_adaptive_fields_and_make_adaptive_toggles_it() 
 }
 
 #[test]
-fn an_adaptive_object_is_a_document_with_its_own_ribbon_properties_and_browser_as_in_revit() {
+fn an_adaptive_object_is_a_document_with_its_own_ribbon_properties_and_browser() {
     let mut h = modelling();
     // Its own ribbon, in place of the project's.
     for label in ["Create", "Point Element", "Object Variants", "Load into Project", "Load into Project and Close", "Close Object"] {
@@ -292,7 +292,7 @@ fn an_adaptive_object_is_a_document_with_its_own_ribbon_properties_and_browser_a
     // The Project Browser lists the object's views.
     assert!(h.query_all_by_label("Ref. Level").count() >= 2, "a floor plan and a ceiling plan");
     assert!(h.query_all_by_label("{3D}").next().is_some());
-    // A tool in hand, then a point selected: the contextual tab names it, as Revit's.
+    // A tool in hand, then a point selected: the contextual tab names it.
     tool(&mut h, "Point");
     assert!(h.query_all_by_label("Modify | Place Reference Point").count() >= 1, "the tab, and the Options Bar says it too");
     click_model(&mut h, [500., 500., 0.], Modifiers::NONE);
@@ -333,7 +333,7 @@ fn edit_object_on_a_deformed_instance_shows_the_object_straight_until_it_is_repl
             other => panic!("{other:?}"),
         }
     };
-    assert_eq!(z_of_p3(&h), [0., 0., 1.], "as Revit's: the object as defined, its points on its axes");
+    assert_eq!(z_of_p3(&h), [0., 0., 1.], "the object as defined, its points on its axes");
     if let Some(ed) = h.state_mut().active_object_mut() {
         ed.modeller.selection = vec!["p3".into()];
     }
@@ -347,10 +347,10 @@ fn edit_object_on_a_deformed_instance_shows_the_object_straight_until_it_is_repl
 }
 
 #[test]
-fn a_point_drawn_on_the_placement_plane_chosen_lies_on_it_as_in_revit() {
+fn a_point_drawn_on_the_placement_plane_chosen_lies_on_it() {
     let mut h = modelling();
     tool(&mut h, "Point");
-    // Ref. Level to begin with, as Revit's template; Center (Front/Back) chosen in the Options Bar.
+    // Ref. Level to begin with, then Center (Front/Back) chosen in the Options Bar.
     assert_eq!(combo_value(&h, "Placement Plane"), "Level : Ref. Level");
     choose(&mut h, "Placement Plane", "Reference Plane : Center (Front/Back)");
     click_model(&mut h, [800., 0., 600.], Modifiers::NONE);
@@ -364,7 +364,7 @@ fn a_point_drawn_on_the_placement_plane_chosen_lies_on_it_as_in_revit() {
             openarchistudio_core::object::CENTER_FRONT_BACK
         )))
     );
-    // Properties says so, as Revit's Work Plane.
+    // Properties shows the selected work plane.
     tool(&mut h, "Modify");
     assert!(h.query_by_label("Work Plane").is_some());
     assert!(h.query_all_by_label("Reference Plane : Center (Front/Back)").count() >= 1);
@@ -398,7 +398,7 @@ fn placement_plane_lists_the_objects_own_named_planes_and_a_point_drawn_on_one_l
 }
 
 #[test]
-fn pick_in_placement_plane_takes_the_plane_clicked_in_the_view_as_in_revit() {
+fn pick_in_placement_plane_takes_the_plane_clicked_in_the_view() {
     let mut h = modelling();
     tool(&mut h, "Point");
     // Pick, first in the list: the next click picks a plane rather than placing a point.
@@ -418,7 +418,7 @@ fn pick_in_placement_plane_takes_the_plane_clicked_in_the_view_as_in_revit() {
 }
 
 #[test]
-fn a_point_clicked_near_another_snaps_onto_it_as_in_revit() {
+fn a_point_clicked_near_another_snaps_onto_it() {
     let mut h = modelling();
     tool(&mut h, "Point");
     click_model(&mut h, [500., 500., 0.], Modifiers::NONE);
@@ -445,7 +445,7 @@ fn a_point_clicked_near_another_snaps_onto_it_as_in_revit() {
 }
 
 #[test]
-fn a_box_dragged_selects_what_is_inside_it_or_what_it_touches_as_in_revit() {
+fn a_box_dragged_selects_what_is_inside_it_or_what_it_touches() {
     let mut h = modelling();
     tool(&mut h, "Point");
     click_model(&mut h, [0., 0., 0.], Modifiers::NONE);
@@ -474,7 +474,7 @@ fn a_box_dragged_selects_what_is_inside_it_or_what_it_touches_as_in_revit() {
 }
 
 #[test]
-fn the_view_house_looks_from_the_side_clicked_and_home_goes_home_as_in_revit() {
+fn the_view_house_looks_from_the_side_clicked_and_home_goes_home() {
     let mut h = modelling();
     let (cam, rect) = {
         let m = &h.state().active_object().unwrap().modeller;
@@ -496,7 +496,7 @@ fn the_view_house_looks_from_the_side_clicked_and_home_goes_home_as_in_revit() {
 }
 
 #[test]
-fn move_copy_and_rotate_take_the_selection_from_two_clicks_as_in_revit() {
+fn move_copy_and_rotate_take_the_selection_from_two_clicks() {
     let mut h = modelling();
     tool(&mut h, "Line");
     click_model(&mut h, [0., 0., 0.], Modifiers::NONE);
@@ -568,7 +568,7 @@ fn equals(h: &mut Harness<BimApp>, row: &str) {
 }
 
 #[test]
-fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_an_object_parameter_as_in_revit() {
+fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_an_object_parameter() {
     let mut h = modelling();
     tool(&mut h, "Point");
     click_model(&mut h, [500., 500., 0.], Modifiers::NONE);
@@ -613,7 +613,7 @@ fn the_equals_button_ties_each_offset_and_rotation_of_a_point_to_an_object_param
 }
 
 #[test]
-fn pick_takes_a_points_plane_even_with_a_reference_plane_in_front_of_it_as_in_revit() {
+fn pick_takes_a_points_plane_even_with_a_reference_plane_in_front_of_it() {
     let mut h = modelling();
     tool(&mut h, "Point");
     click_model(&mut h, [500., 500., 0.], Modifiers::NONE);

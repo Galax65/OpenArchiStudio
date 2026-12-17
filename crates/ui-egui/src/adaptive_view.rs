@@ -1,4 +1,4 @@
-//! The Object Editor's adaptive modelling view, as Revit's: a 3D view over a work plane where Point places reference points
+//! The Object Editor's adaptive modelling view: a 3D view over a work plane where Point places reference points
 //! (on a line, hosted on it), Line draws through points (a click on the first closes the profile), Make Adaptive numbers the
 //! points selected in the order it is pressed, and Create Form makes a solid or a void of the profiles selected. A point
 //! selected shows a move gizmo: a drag of an arrow moves it along that axis, a drag of the point parallel to the work plane through its original position. The view
@@ -92,7 +92,7 @@ pub(crate) struct Modeller {
     pub(crate) nav: Orbit,
     /// The solid or void Create Form makes: its depth, mm.
     pub(crate) depth: f64,
-    /// Where Point Element and Line draw: Revit's Placement Plane, Ref. Level to begin with.
+    /// Where Point Element and Line draw: the placement plane, initially the reference level.
     pub(crate) work_plane: WorkPlane,
     /// Placement Plane's Pick: the next click in the view picks the plane under it.
     pub(crate) picking_plane: bool,
@@ -176,7 +176,7 @@ impl Modeller {
 }
 
 /// How far the datums reach: a box 300 mm beyond what the object takes up, and at least 1.5 m from its origin, each way but
-/// down: the reference planes stand on the level, as Revit's do, reaching below it only as far as the object does.
+/// down: the reference planes stand on the level, reaching below it only as far as the object does.
 fn room(r: &Evaluation) -> (P3, P3) {
     let (lo, hi) = extent(r).unwrap_or(([-1000.; 3], [1000.; 3]));
     (
@@ -203,9 +203,9 @@ fn extent(r: &Evaluation) -> Option<(P3, P3)> {
     Some((lo, hi)).filter(|(lo, hi): &(P3, P3)| lo.iter().chain(hi).all(|v| v.is_finite()))
 }
 
-/// A camera from Revit's default 3D orientation that shows all of `r` and its datums in `w` by `h` points.
+/// A camera in the default 3D orientation that shows all of `r` and its datums in `w` by `h` points.
 fn fit(r: &Evaluation, w: f32, h: f32) -> Camera {
-    // All the datums show, as in Revit's view of an object: what the object takes up and the level and reference planes round it.
+    // All the datums show: what the object takes up and the level and reference planes round it.
     let (lo, hi) = room(r);
     let least = 1000.;
     let size = (0..3).map(|i| hi[i] - lo[i]).fold(0., f64::max).max(least);
@@ -243,7 +243,7 @@ pub(crate) fn selected(d: &Definition, m: &Modeller, values: &BTreeMap<String, V
     (points, lines)
 }
 
-/// Make Adaptive, a toggle as Revit's: points all adaptive already go back to reference points; otherwise the others are made
+/// Make Adaptive toggles the selected points. Points all adaptive already go back to reference points; otherwise the others are made
 /// adaptive, numbered in the order they were selected.
 pub(crate) fn make_adaptive(d: &mut Definition, points: &[String]) {
     let all = points.iter().all(|id| matches!(d.point_type(id), Some(PointType::Placement | PointType::ShapeHandle)));
@@ -349,7 +349,7 @@ fn snap(picked: Option<Picked>, on_plane: Option<P3>, m: &Modeller, r: &Evaluati
 }
 
 /// A click of Move, Copy or Rotate at `p`: the first sets where it moves from (or where the angle starts), the second does it
-/// (Rotate about the work plane's normal `normal`, to the whole degree), and the tool goes back to Modify, as Revit's.
+/// (Rotate about the work plane's normal `normal`, to the whole degree), and the tool goes back to Modify.
 fn transform_click(d: &mut Definition, m: &mut Modeller, r: &Evaluation, p: P3, normal: P3) -> Result<(), String> {
     let sub = |a: P3, b: P3| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let dot = |a: P3, b: P3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -457,7 +457,7 @@ pub(crate) fn show(
                     let frame = m.work_plane.frame(&r, planes).unwrap_or_default();
                     Some(Drag::Plane(id, start, frame))
                 }
-                // On empty space, as Revit's: a selection box.
+                // On empty space: a selection box.
                 _ if !mods.shift => Some(Drag::Box(origin)),
                 // Shift away from a movable point keeps the existing view-navigation gesture.
                 _ => None,
@@ -545,7 +545,7 @@ pub(crate) fn show(
         r.pick_plane(planes, &|o, n| cam.on(px(at), o, n), &|p| cam.project(p).2, half, room(&r))
     };
     let lit = if m.picking_plane { canvas_hover.and_then(plane_at) } else { None };
-    // The view house: a zone clicked looks at the object from there; Home, Revit's default 3D view.
+    // The view house: a zone clicked looks at the object from there; Home restores the default 3D view.
     let corner = crate::view_house::corner(rect);
     let on_cube =
         response.clicked().then(|| response.interact_pointer_pos()).flatten().filter(|at| crate::view_house::on(rect, corner, *at));
@@ -678,7 +678,7 @@ fn draw(
     // On the drawing's own ground, as the plans and the 3D view: light in a dark interface when the user keeps the canvas light.
     let cp = crate::style::canvas_pal();
     let (ink, accent, hover_ink) = (cp.text, cp.accent, cp.hover);
-    // The ground, as Revit's 3D view of an object: grey, lighter towards the bottom.
+    // The ground is grey, lighter towards the bottom.
     let (top, bottom) = if crate::style::canvas_dark() {
         (Color32::from_rgb(40, 43, 49), Color32::from_rgb(70, 74, 82))
     } else {
@@ -736,7 +736,7 @@ fn draw(
             y += 1.;
         }
     }
-    // The datums, as Revit's template has them and draws them: Ref. Level a dash-dot outline in the ink, the two Center
+    // Datums include Ref. Level with a dash-dot outline in the ink, the two Center
     // reference planes dashed green; each 300 mm beyond what the object takes up, named at a corner. The one drawn on is
     // drawn heavier, the one Pick is over in the hover's colour.
     let (a, b) = room(all);
@@ -968,7 +968,7 @@ fn draw(
             p.arrow(base, end - base, Stroke::new(2.0, color));
         }
     }
-    // The view house, as Revit's ViewCube: the zone under the pointer lit, the sides named while it is over it; Home over its corner.
+    // View orientation control with the zone under the pointer lit, the sides named while it is over it; Home over its corner.
     let corner = crate::view_house::corner(rect);
     if let Some(house) = crate::view_house::rect(rect, corner) {
         let over = hover.filter(|h| crate::view_house::on(rect, corner, *h));

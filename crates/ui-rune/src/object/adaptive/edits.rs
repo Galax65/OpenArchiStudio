@@ -22,7 +22,7 @@ pub fn selected(r: &Evaluation, selection: &[String]) -> (Vec<String>, Vec<Strin
     (points, lines)
 }
 
-/// Make Adaptive, a toggle as Revit's: points all adaptive already go back to reference points; otherwise the others are made adaptive,
+/// Make Adaptive toggles the selected points. Points all adaptive already go back to reference points; otherwise the others are made adaptive,
 /// numbered in the order they were selected. The points the core takes are changed; when it takes none (a hosted point can't be adaptive)
 /// the edit is refused in its words.
 pub fn make_adaptive(d: &mut Definition, points: &[String]) -> Result<(), String> {

@@ -1,4 +1,4 @@
-//! An adaptive component in a plan, as Revit places and edits one: with Component and an adaptive object, each click places
+//! Placing and editing an adaptive component in a plan: with Component and an adaptive object, each click places
 //! the next adaptive point (on the level, or on another adaptive instance's point within reach) and the last places the
 //! instance (`adaptive_place`, its frames the project's); Escape forgets the points clicked. An adaptive instance selected
 //! alone has a grip on each adaptive point, which a drag moves over the plan (`adaptive_move`, one undo step).

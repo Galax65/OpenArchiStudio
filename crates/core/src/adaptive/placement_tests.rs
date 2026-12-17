@@ -1,4 +1,4 @@
-//! What an adaptive component's points decide alone: Default Elevation never lifts one, as Revit places it by its points, and
+//! What an adaptive component's points decide alone: Default Elevation never lifts one, and
 //! the cached bounds of one follow its points when `adaptive_move` moves them.
 
 use serde_json::{Value, json};

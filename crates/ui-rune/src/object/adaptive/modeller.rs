@@ -85,7 +85,7 @@ pub struct Modeller {
     pub selection: Vec<String>,
     /// The solid or void Create Form makes: its depth, mm.
     pub depth: f64,
-    /// Where Point Element and Line draw: Revit's Placement Plane, Ref. Level to begin with.
+    /// Where Point Element and Line draw: the placement plane, initially the reference level.
     pub work_plane: WorkPlane,
     /// Work Plane > Set: the next click picks the plane under it.
     pub picking_plane: bool,
@@ -205,7 +205,7 @@ fn move_point(d: &mut Definition, r: &Evaluation, id: &str, to: P3) -> bool {
 }
 
 /// A click of Move, Copy or Rotate at `p`: the first sets where it moves from (or where the angle starts), the second does it (Rotate about
-/// the work plane's normal `normal`, to the whole degree), and the tool goes back to Modify, as Revit's.
+/// the work plane's normal `normal`, to the whole degree), and the tool goes back to Modify.
 fn transform_click(d: &mut Definition, m: &mut Modeller, r: &Evaluation, p: P3, normal: P3) -> Result<(), String> {
     let sub = |a: P3, b: P3| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let dot = |a: P3, b: P3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -274,7 +274,7 @@ impl Modeller {
         true
     }
 
-    /// Zoom to Fit: the camera frames the object again, from Revit's default orientation, when the view is next made.
+    /// Zoom to Fit: the camera frames the object again, from the default orientation, when the view is next made.
     pub fn reframe(&mut self) {
         self.camera = None;
     }
@@ -358,7 +358,7 @@ impl Modeller {
                     self.drag = Some(Drag::Plane(id, start, frame));
                     return;
                 }
-                // On empty space, as Revit's: a selection box.
+                // Start a selection box on empty space.
                 _ if !shift => {
                     self.drag = Some(Drag::Box);
                     return;
@@ -533,7 +533,7 @@ impl Modeller {
         Ok(())
     }
 
-    /// A press at `at` begins to move the camera: it turns the view (Shift with the middle button, as Revit's) or pans it.
+    /// A press at `at` begins to move the camera: it turns the view (Shift with the middle button) or pans it.
     pub fn grab_camera(&mut self, r: &Evaluation, at: Pt, orbit: bool) {
         if finite(at) {
             self.grab = Some(Grab { camera: self.cam(r), at, orbit });
