@@ -12,6 +12,7 @@ serde_json = { workspace = true }
 # The SDK is the one crate of the workspace that may hold `unsafe`: a WebAssembly guest's entry points and host calls
 # are raw linear-memory pointers, which no safe Rust API reads. The block is one, at the ABI boundary, and the rest of
 # the workspace stays `unsafe`-free; `docs/areas/plugins.md` says why.
+[lints]
 
 [lib]
 # A plugin is a module: the SDK is linked into it as an ordinary library.

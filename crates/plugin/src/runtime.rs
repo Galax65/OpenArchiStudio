@@ -47,10 +47,8 @@ const MAX_TRACE: usize = 8;
 const MAX_STEP: usize = 160;
 
 /// The exports a plugin module must have.
-// Keep ABI-compatible modules installed before the SDK rename usable.
-const LEGACY_EXPORTS: [&str; 3] = ["memory", "bimcraft_alloc", "bimcraft_run"];
-const LEGACY_MODULE: &str = "bimcraft";
 const EXPORTS: [&str; 3] = ["memory", "openarchistudio_alloc", "openarchistudio_run"];
+const HOST_MODULE: &str = "openarchistudio";
 /// The host functions the ABIs provide: `execute`, `log` and `info`, and the `update_check`/`update_apply` pair a
 /// plugin that declares the `update` permission may call. ABI 2 adds panels in the answer, not an import.
 const HOST: [&str; 5] = ["execute", "log", "info", "update_check", "update_apply"];
@@ -164,8 +162,7 @@ impl Runtime {
         config.consume_fuel(true);
         let engine = Engine::new(&config);
         let module = Module::new(&engine, bytes).map_err(|e| format!("the module doesn't load: {e}"))?;
-        let exports = if module.get_export(LEGACY_EXPORTS[2]).is_some() { LEGACY_EXPORTS } else { EXPORTS };
-        for name in exports {
+        for name in EXPORTS {
             if module.get_export(name).is_none() {
                 return Err(format!("the module doesn't export `{name}`: build it with the host ABI {ABI} SDK"));
             }
@@ -174,7 +171,7 @@ impl Runtime {
             return Err("the module's `memory` export is not a linear memory".to_string());
         }
         for import in module.imports() {
-            if !matches!(import.module(), "openarchistudio" | LEGACY_MODULE) || !HOST.contains(&import.name()) {
+            if import.module() != HOST_MODULE || !HOST.contains(&import.name()) {
                 return Err(format!(
                     "the module imports `{}` `{}`; host ABI {ABI} has only {}",
                     import.module(),
@@ -292,9 +289,8 @@ impl Runtime {
         }
         let (name_ptr, name_len) = write_guest(store, instance, function.as_bytes()).map_err(Failed::halted)?;
         let (params_ptr, params_len) = write_guest(store, instance, input.as_bytes()).map_err(Failed::halted)?;
-        let run_name = if self.module.get_export(LEGACY_EXPORTS[2]).is_some() { LEGACY_EXPORTS[2] } else { EXPORTS[2] };
         let run = instance
-            .get_typed_func::<(i32, i32, i32, i32), i64>(&mut *store, run_name)
+            .get_typed_func::<(i32, i32, i32, i32), i64>(&mut *store, EXPORTS[2])
             .map_err(|e| Failed::halted(format!("`openarchistudio_run` has the wrong signature: {e}")))?;
         let packed =
             run.call(&mut *store, (name_ptr, name_len, params_ptr, params_len)).map_err(|e| Failed::halted(format!("it failed: {e}")))?;
@@ -306,7 +302,7 @@ impl Runtime {
         free_guest(store, instance, out_ptr, out_len);
         let value: Value = serde_json::from_slice(&reply).map_err(|e| Failed::halted(format!("its reply isn't JSON: {e}")))?;
         // A handler's error, as the SDK writes it: the call failed, so the transaction takes everything back.
-        if let Some(e) = value.get("openarchistudioError").or_else(|| value.get("bimcraftError")).and_then(Value::as_str) {
+        if let Some(e) = value.get("openarchistudioError").and_then(Value::as_str) {
             return Err(Failed::said(e));
         }
         Ok(value)
@@ -341,13 +337,11 @@ impl Drop for SessionGuard<'_> {
 }
 
 fn install(linker: &mut Linker<HostState>) -> Result<(), String> {
-    for module in ["openarchistudio", LEGACY_MODULE] {
-        linker.func_wrap(module, "execute", host_execute).map_err(|e| format!("openarchistudio.execute: {e}"))?;
-        linker.func_wrap(module, "log", host_log).map_err(|e| format!("openarchistudio.log: {e}"))?;
-        linker.func_wrap(module, "info", host_info).map_err(|e| format!("openarchistudio.info: {e}"))?;
-        linker.func_wrap(module, "update_check", host_update_check).map_err(|e| format!("openarchistudio.update_check: {e}"))?;
-        linker.func_wrap(module, "update_apply", host_update_apply).map_err(|e| format!("openarchistudio.update_apply: {e}"))?;
-    }
+    linker.func_wrap(HOST_MODULE, "execute", host_execute).map_err(|e| format!("openarchistudio.execute: {e}"))?;
+    linker.func_wrap(HOST_MODULE, "log", host_log).map_err(|e| format!("openarchistudio.log: {e}"))?;
+    linker.func_wrap(HOST_MODULE, "info", host_info).map_err(|e| format!("openarchistudio.info: {e}"))?;
+    linker.func_wrap(HOST_MODULE, "update_check", host_update_check).map_err(|e| format!("openarchistudio.update_check: {e}"))?;
+    linker.func_wrap(HOST_MODULE, "update_apply", host_update_apply).map_err(|e| format!("openarchistudio.update_apply: {e}"))?;
     Ok(())
 }
 
@@ -516,7 +510,6 @@ fn allocate(caller: &mut Caller<'_, HostState>, len: usize) -> Result<(i32, i32)
     }
     let alloc = caller
         .get_export(EXPORTS[1])
-        .or_else(|| caller.get_export(LEGACY_EXPORTS[1]))
         .and_then(Extern::into_func)
         .ok_or_else(|| Error::new("the plugin doesn't export `openarchistudio_alloc`"))?;
     let alloc = alloc.typed::<i32, i32>(&*caller)?;
@@ -534,7 +527,6 @@ fn write_guest(store: &mut Store<HostState>, instance: wasmi::Instance, bytes: &
     let len = i32::try_from(bytes.len()).map_err(|_| "the input is too long".to_string())?;
     let alloc = instance
         .get_export(&*store, EXPORTS[1])
-        .or_else(|| instance.get_export(&*store, LEGACY_EXPORTS[1]))
         .and_then(Extern::into_func)
         .ok_or_else(|| "the plugin doesn't export `openarchistudio_alloc`".to_string())?
         .typed::<i32, i32>(&*store)
