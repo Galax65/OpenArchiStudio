@@ -70,7 +70,7 @@ fn taken(here: Vec<Picked>, under: &[String], cycle: Option<usize>) -> Option<Pi
 #[derive(Clone, Debug)]
 enum Drag {
     /// A point dragged parallel to the work plane, through its original position, in the plane's axes.
-    Plane(String, P3, Frame),
+    Plane(String, Pos2, P3, Frame),
     /// A point dragged along a gizmo axis: which, where the drag began, and where the point was then.
     Axis(String, usize, Pos2, P3),
     /// A selection box, from where the drag began: left to right a window, right to left a crossing.
@@ -454,8 +454,7 @@ pub(crate) fn show(
                 Some(Picked::Point(id)) if movable(d, &id) => {
                     m.selection = vec![id.clone()];
                     let start = r.origin(&id).unwrap_or_default();
-                    let frame = m.work_plane.frame(&r, planes).unwrap_or_default();
-                    Some(Drag::Plane(id, start, frame))
+                    d.drag_frame(&id, &r, planes, &m.work_plane).map(|frame| Drag::Plane(id, origin, start, frame))
                 }
                 // On empty space: a selection box.
                 _ if !mods.shift => Some(Drag::Box(origin)),
@@ -471,16 +470,9 @@ pub(crate) fn show(
         && let (Some(drag), Some(now)) = (m.drag.clone(), latest)
     {
         match drag {
-            Drag::Plane(id, start, frame) => {
-                if let Some(mut to) = cam.on(px(now), start, frame.z) {
-                    if mods.shift {
-                        let (from, local) = (frame.inverse_point(start), frame.inverse_point(to));
-                        let (p, _) = openarchistudio_core::snap::orthogonal_step(
-                            openarchistudio_core::geom::P2(from[0], from[1]),
-                            openarchistudio_core::geom::P2(local[0], local[1]),
-                        );
-                        to = frame.point([p.0, p.1, from[2]]);
-                    }
+            Drag::Plane(id, from, start, frame) => {
+                let delta = now - from;
+                if let Some(to) = frame.drag_target(&cam, start, (f64::from(delta.x), f64::from(delta.y)), mods.shift) {
                     let _ = d.move_point(&id, &r, to);
                 }
             }

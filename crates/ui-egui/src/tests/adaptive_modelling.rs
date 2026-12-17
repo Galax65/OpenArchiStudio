@@ -727,6 +727,34 @@ fn object_ortho_shift_line_from_a_raised_point_snaps_to_an_axis_point_on_the_pla
 }
 
 #[test]
+fn a_drag_stays_on_the_points_sloping_plane_after_switching_placement_planes() {
+    use openarchistudio_core::adaptive::{Frame, Plane, WorkPlane};
+    let mut h = modelling();
+    let d = h.state_mut().active_object_mut().unwrap().adaptive.as_mut().unwrap();
+    let parent = d.add_point([-800., 0., 0.]);
+    let Operation::Point { host: Host::World { frame, .. }, .. } = &mut d.nodes[0].operation else { unreachable!() };
+    *frame = Frame { origin: frame.origin, x: [1., 0., 0.], y: [0., 0.8, -0.6], z: [0., 0.6, 0.8] };
+    let work = WorkPlane::Point { point: parent, plane: Plane::Xz };
+    let r = d.evaluate(&Default::default(), &d.preview);
+    let id = d.add_point_on(&work, [0.; 3], &r, Default::default()).unwrap();
+    h.run();
+    tool(&mut h, "Modify");
+    let m = &h.state().active_object().unwrap().modeller;
+    assert_eq!(m.work_plane, WorkPlane::default());
+    let target = [400., 240., 320.];
+    let (a, b) = (m.screen([0.; 3]), m.screen(target));
+    drag_screen(&mut h, a, b, PointerButton::Primary);
+    let position = |h: &Harness<BimApp>| {
+        let d = definition(h);
+        d.evaluate(&Default::default(), &d.preview).origin(&id).unwrap()
+    };
+    let moved = position(&h);
+    assert!(moved.iter().zip(target).all(|(v, t)| (v - t).abs() < 2.), "{moved:?}");
+    tool(&mut h, "Undo");
+    assert_eq!(position(&h), [0.; 3]);
+}
+
+#[test]
 fn object_ortho_point_drag_uses_rotated_plane_axes_and_reads_shift_each_frame() {
     use openarchistudio_core::adaptive::{Frame, Plane, Transform, WorkPlane};
     let mut h = modelling();

@@ -4,6 +4,27 @@ use crate::engine::Session;
 use crate::model::Element;
 use serde_json::json;
 
+#[test]
+fn moving_on_a_host_plane_uses_its_axes_and_rejects_a_locked_offset_atomically() {
+    for plane in [Plane::Xy, Plane::Xz, Plane::Yz] {
+        let mut d = Definition::default();
+        let parent = d.add_point([100., 200., 300.]);
+        let work = WorkPlane::Point { point: parent, plane };
+        let r = d.evaluate(&BTreeMap::new(), &d.preview);
+        let frame = work.frame(&r, Default::default()).unwrap();
+        let id = d.add_point_on(&work, frame.point([40., 50., 0.]), &r, Default::default()).unwrap();
+        let Operation::Point { transform, .. } = &mut d.nodes.last_mut().unwrap().operation else { unreachable!() };
+        transform.offset[2] = crate::object::Expr::Formula("0".into());
+        let r = d.evaluate(&BTreeMap::new(), &d.preview);
+        let before = d.clone();
+        assert!(d.move_point(&id, &r, frame.point([65., 80., 1.])).is_err());
+        assert_eq!(d, before);
+        let target = frame.point([65., 80., 0.]);
+        d.move_point(&id, &r, target).unwrap();
+        near(d.evaluate(&BTreeMap::new(), &d.preview).origin(&id).unwrap(), target);
+    }
+}
+
 /// A view straight down at 1 px a mm, as a test's camera: x right, y up the picture, nearer the higher.
 fn plan(p: P3) -> Option<(f64, f64, f64)> {
     Some((p[0], -p[1], p[2]))

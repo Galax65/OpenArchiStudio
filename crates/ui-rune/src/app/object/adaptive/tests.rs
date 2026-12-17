@@ -195,6 +195,32 @@ fn a_gizmo_arrow_dragged_moves_the_point_on_a_working_copy_that_is_committed_onc
 }
 
 #[test]
+fn a_drag_stays_on_the_points_sloping_plane_after_switching_placement_planes() {
+    use openarchistudio_core::adaptive::Plane;
+    let mut app = modelling();
+    let mut id = String::new();
+    assert!(app.adaptive_edit(|_, d, _| {
+        let parent = d.add_point([-800., 0., 0.]);
+        let Operation::Point { host: Host::World { frame, .. }, .. } = &mut d.nodes[0].operation else { unreachable!() };
+        *frame = Frame { origin: frame.origin, x: [1., 0., 0.], y: [0., 0.8, -0.6], z: [0., 0.6, 0.8] };
+        let work = WorkPlane::Point { point: parent, plane: Plane::Xz };
+        let r = d.evaluate(&Default::default(), &d.preview);
+        id = d.add_point_on(&work, [0.; 3], &r, Default::default())?;
+        Ok(())
+    }));
+    app.object_adaptive_tool(Draw::Modify);
+    let target = [400., 240., 320.];
+    let (a, b) = (at(&app, [0.; 3]), at(&app, target));
+    app.object_adaptive_press(a, false);
+    app.object_adaptive_drag(a, b, false);
+    app.object_adaptive_release(a, b, false, false);
+    let moved = draft_origin(&app, &id).unwrap();
+    assert!(moved.iter().zip(target).all(|(v, t)| (v - t).abs() < 2.), "{moved:?}");
+    assert!(app.object_undo());
+    assert_eq!(draft_origin(&app, &id), Some([0.; 3]));
+}
+
+#[test]
 fn a_drag_that_is_cancelled_changes_nothing() {
     let mut app = modelling();
     app.object_adaptive_tool(Draw::Point);

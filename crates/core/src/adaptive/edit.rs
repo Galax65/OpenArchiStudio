@@ -12,6 +12,21 @@ use crate::object::{Expr, PlaneRef, Planes, REF_LEVEL};
 use crate::view3d::{P3, add, dot, mul, sub};
 use std::collections::BTreeSet;
 
+impl Frame {
+    /// Resolve motion relative to the point grabbed. The canvas can resize while
+    /// selection opens the properties panel, so absolute screen positions drift.
+    pub fn drag_target(&self, camera: &crate::view3d::Camera, start: P3, delta: (f64, f64), orthogonal: bool) -> Option<P3> {
+        let (x, y, _) = camera.project(start);
+        let target = camera.on((x + delta.0, y + delta.1), start, self.z)?;
+        if !orthogonal {
+            return Some(target);
+        }
+        let (a, b) = (self.inverse_point(start), self.inverse_point(target));
+        let (p, _) = crate::snap::orthogonal_step(P2(a[0], a[1]), P2(b[0], b[1]));
+        Some(self.point([p.0, p.1, a[2]]))
+    }
+}
+
 /// What the pointer is over in a picture of an evaluation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Picked {
@@ -275,6 +290,12 @@ impl Definition {
         }
     }
 
+    /// Keep a dragged point on its own plane even after the placement tool switches planes.
+    /// A free point follows the active plane through its starting position.
+    pub fn drag_frame(&self, id: &str, evaluation: &Evaluation, planes: Planes, active: &WorkPlane) -> Option<Frame> {
+        self.work_plane(id).as_ref().unwrap_or(active).frame(evaluation, planes)
+    }
+
     /// A reference point hosted on curve `curve` at normalized parameter `t`, oriented along it; its id.
     pub fn add_hosted_point(&mut self, curve: &str, t: f64) -> Result<String, String> {
         if !self
@@ -500,16 +521,23 @@ impl Definition {
                 None => frame.origin = add(frame.origin, by),
             },
             Host::Frame { point } | Host::Plane { point, .. } => {
-                let host = evaluation.values.get(point.as_str()).and_then(|v| match v {
+                let parent = evaluation.values.get(point.as_str()).and_then(|v| match v {
                     Evaluated::Point { frame } => Some(*frame),
                     _ => None,
                 });
-                let host = host.ok_or("The host point did not evaluate")?;
-                let local = [dot(by, host.x), dot(by, host.y), dot(by, host.z)];
+                let parent = parent.ok_or("The host point did not evaluate")?;
+                // Evaluation applies offsets in the selected XY, XZ or YZ frame.
+                let axes = match host {
+                    Host::Plane { plane, .. } => plane_of(parent, *plane),
+                    _ => parent,
+                };
+                let local = [dot(by, axes.x), dot(by, axes.y), dot(by, axes.z)];
+                if transform.offset.iter().zip(local).any(|(o, d)| matches!(o, Expr::Formula(_)) && d.abs() > 1e-9) {
+                    return Err("An offset driven by a formula moves with its parameter".into());
+                }
                 for (o, d) in transform.offset.iter_mut().zip(local) {
-                    match o {
-                        Expr::Number(n) => *n += d,
-                        Expr::Formula(_) => return Err("An offset driven by a formula moves with its parameter".into()),
+                    if let Expr::Number(n) = o {
+                        *n += d;
                     }
                 }
             }

@@ -354,8 +354,7 @@ impl Modeller {
             match r.pick(&|p| screen_of(&cam, p), px(at)) {
                 Some(Picked::Point(id)) if movable(d, &id) => {
                     let start = r.origin(&id).unwrap_or_default();
-                    let frame = self.work_plane.frame(r, planes).unwrap_or_default();
-                    self.drag = Some(Drag::Plane(id, start, frame));
+                    self.drag = d.drag_frame(&id, r, planes, &self.work_plane).map(|frame| Drag::Plane(id, start, frame));
                     return;
                 }
                 // Start a selection box on empty space.
@@ -384,12 +383,7 @@ impl Modeller {
         match self.drag.clone() {
             Some(Drag::Plane(id, start, frame)) => {
                 self.selection = vec![id.clone()];
-                let Some(mut target) = cam.on(px(to), start, frame.z) else { return false };
-                if shift {
-                    let (origin, local) = (frame.inverse_point(start), frame.inverse_point(target));
-                    let (q, _) = openarchistudio_core::snap::orthogonal_step(P2(origin[0], origin[1]), P2(local[0], local[1]));
-                    target = frame.point([q.0, q.1, origin[2]]);
-                }
+                let Some(target) = frame.drag_target(&cam, start, (f64::from(dx), f64::from(dy)), shift) else { return false };
                 move_point(d, r, &id, target)
             }
             Some(Drag::Axis(id, k, press, start)) => {
