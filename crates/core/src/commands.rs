@@ -2172,8 +2172,8 @@ pub static ALL: &[Command] = &[
          or an elevation. A section or an elevation accepts only `duplicate`: a new independent one with the same cut line or \
          direction, reference, mark, depth, crop, graphics, assigned template, scale and underlay, without annotation. \
          Schedules, sheets and the 3D view aren't duplicated yet. For plans, `duplicate` (the default) has \
-         the same view range, crop and graphics and no annotation of its own; `detailing` copies the dimensions, tags, notes \
-         and spot elevations in it too, as its own; `dependent` follows its parent's view range, graphics, scale and detail \
+         the same view range, crop and graphics and no annotation of its own; `detailing` copies the view's annotations, \
+         symbols, tables and view-specific images with their layers; `dependent` follows its parent's view range, graphics, scale and detail \
          (change those in the parent), has a crop of its own and shows its parent's annotation as well as its own. Named \
          `name`, else `<view> Copy 1` (`<view> Dependent 1`). Commands that take a level or a view take it by name or id, \
          and what is drawn, dimensioned, tagged or noted there is in it",
@@ -21515,26 +21515,41 @@ fn duplicate_view(s: &mut Session, p: &Value) -> R {
         },
     };
     // With detailing, what is annotated in the source itself (not in its parent) is copied into the new view.
-    let notes: Vec<Element> =
-        m.elements.values().filter(|e| mode == "detailing" && m.annotation_plan(e) == Some(source)).cloned().collect();
+    let mut notes = Vec::new();
+    if mode == "detailing" {
+        for (original, e) in m.elements.iter() {
+            // A level-wide image already appears in every plan on that level.
+            if m.annotation_plan(e) == Some(source) || matches!(e, Element::Image(im) if im.view == Some(source)) {
+                let layer = m.project_layers.members.get(&m.guid(original)).copied();
+                notes.push((e.clone(), layer));
+            }
+        }
+    }
     let m = s.model_mut();
     let id = m.insert(Element::PlanView(new));
     let guid = m.guid(id);
     let copied = notes.len();
-    for mut e in notes {
+    for (mut e, layer) in notes {
         match &mut e {
             Element::Dimension(d) => d.view = Some(guid),
             Element::Tag(t) => t.view = Some(guid),
             Element::Text(n) => n.view = guid,
+            Element::Annotation(a) => a.view = guid,
+            Element::Table(t) => t.view = guid,
+            Element::Image(im) => im.view = Some(guid),
             Element::NorthArrow(n) => n.view = guid,
             Element::Spot(sp) => sp.view = guid,
             Element::DetailLine(l) => l.view = guid,
             Element::FilledRegion(r) => r.view = guid,
             Element::DetailGroup(g) => g.view = guid,
             Element::RepeatingDetail(r) => r.view = guid,
-            _ => {}
+            _ => return Err(bad(c, "unsupported plan annotation")),
         }
-        m.insert(e);
+        let copy = m.insert(e);
+        if let Some(layer) = layer {
+            let key = m.guid(copy);
+            m.project_layers.members.insert(key, layer);
+        }
     }
     Ok(json!({"id": id, "name": name, "level": m.elements.id(level), "annotations": copied}))
 }

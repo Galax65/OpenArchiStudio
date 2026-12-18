@@ -154,6 +154,11 @@ fn plan_images_follow_their_assigned_layer_and_undo() {
     assert_eq!(colour_at(&s, centre), Rgb(255, 255, 255));
     run(&mut s, "undo", json!({}));
     assert_eq!(colour_at(&s, centre), Rgb(RED[0], RED[1], RED[2]));
+    run(&mut s, "image", json!({"path": path, "width": 500, "at":[3000,0]}));
+    let copy = run(&mut s, "duplicate_view", json!({"view":LEVEL,"mode":"detailing"}));
+    assert_eq!(copy["annotations"], 1);
+    let view = s.model.guid(copy["id"].as_u64().unwrap());
+    assert!(s.model.elements.values().any(|e| matches!(e, crate::model::Element::Image(im) if im.view == Some(view))));
 }
 
 #[test]

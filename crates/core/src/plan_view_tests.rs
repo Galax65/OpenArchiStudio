@@ -227,6 +227,29 @@ fn detailing_copies_the_annotation_and_the_plain_duplicate_does_not() {
 }
 
 #[test]
+fn detailing_keeps_symbol_layers_and_does_not_add_symbols_to_the_source() {
+    let mut s = house();
+    run(&mut s, "library_import", json!({"collection":"starter","select":["catalog/axis-tag.oas"]}));
+    let plan = id(&run(&mut s, "duplicate_view", json!({"view":"Level 1"})));
+    let mark = id(&run(&mut s, "annotation", json!({"view":plan,"object":"oas.axis-tag","at":[2000,2000]})));
+    run(&mut s, "layers", json!({"ids":[mark],"layer":10}));
+    for combination in [1, 0] {
+        let copy = run(&mut s, "duplicate_view", json!({"view":plan,"mode":"detailing"}));
+        assert_eq!(copy["annotations"], 1);
+        let view = id(&copy);
+        let (&symbol, _) =
+            s.model.elements.iter().find(|(_, e)| matches!(e, Element::Annotation(a) if s.model.same(a.view, view))).unwrap();
+        assert_ne!(symbol, mark);
+        assert_eq!(s.model.project_layer(symbol), 10);
+        run(&mut s, "layers", json!({"view":view,"combination":combination}));
+        assert_eq!(has(&drawn(&s, view), symbol), combination == 0);
+        assert!(!has(&drawn(&s, view), mark));
+        assert!(!has(&drawn(&s, plan), symbol));
+        assert!(has(&drawn(&s, plan), mark));
+    }
+}
+
+#[test]
 fn a_dependent_follows_its_parents_range_and_graphics_has_its_own_crop_and_shows_its_parents_annotation() {
     let mut s = house();
     run(&mut s, "text", json!({"text": "parent's", "at": [1000, 1000], "view": "Level 1"}));

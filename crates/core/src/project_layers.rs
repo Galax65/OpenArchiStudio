@@ -170,7 +170,8 @@ pub(crate) fn keep(s: &mut crate::engine::Session, before: &Model, first: Id, cm
         let m = s.model_mut();
         m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
     }
-    if view.is_none() || first >= s.model.next_id || cmd == "layers" {
+    // Duplicating a view preserves the source annotations' layers, including hidden ones.
+    if view.is_none() || first >= s.model.next_id || matches!(cmd, "layers" | "duplicate_view") {
         return Ok(());
     }
     let mut add = Vec::new();
