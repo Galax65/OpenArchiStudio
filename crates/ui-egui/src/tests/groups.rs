@@ -38,7 +38,9 @@ fn ug_takes_every_group_selected_apart_in_one_undo_step() {
 fn a_spacing_that_is_not_a_length_makes_no_repeating_detail_and_says_so() {
     let mut h = app(&format!("{BOX}\ndetail_line {{\"start\": [1000, 1000], \"end\": [1000, 1200]}}"));
     grouped(&mut h, P2(1000.0, 1100.0));
-    press(&mut h, "Annotate");
+    topmost(&mut h, "Document");
+    h.get_by_label("Repeating Detail").scroll_to_me();
+    h.run();
     press(&mut h, "Repeating Detail");
     type_into(&mut h, "Spacing:", "often");
     click(&mut h, P2(1000.0, 3000.0));
@@ -103,7 +105,9 @@ fn a_regions_pattern_angle_a_groups_rotation_and_a_repeats_spacing_show_at_their
 #[test]
 fn the_materials_window_offers_the_projects_fill_patterns_besides_its_own() {
     let mut h = app(BOX);
-    press(&mut h, "Manage");
+    topmost(&mut h, "Options");
+    h.get_by_label("Materials").scroll_to_me();
+    h.run();
     press(&mut h, "Materials");
     press(&mut h, "New");
     press(&mut h, "Custom");
@@ -150,10 +154,16 @@ fn exclude_and_restore_all_excluded_from_the_group_panel() {
     h.state_mut().selection = vec![walls[0]];
     h.state_mut().tab = crate::Tab::Modify;
     h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Exclude").scroll_to_me();
+    h.run();
     press(&mut h, "Exclude");
     assert_eq!(ids(&h, "wall").len(), 2, "the excluded wall goes");
     assert_eq!(ids(&h, "modelgroup"), group, "the group stays");
     h.state_mut().selection = group.clone();
+    h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Restore All Excluded").scroll_to_me();
     h.run();
     press(&mut h, "Restore All Excluded");
     assert_eq!(ids(&h, "wall").len(), 3);
@@ -184,10 +194,13 @@ fn exclude_restore_edit_group_and_place_model_group_have_their_shortcuts() {
 }
 
 #[test]
-fn create_group_is_in_openarchistudios_tools_palette_too() {
+fn create_group_is_available_from_the_edit_menu() {
     let mut h = openarchistudio(BOX);
     let walls = ids(&h, "wall");
     h.state_mut().selection = walls.clone();
+    h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Create Group").scroll_to_me();
     h.run();
     press(&mut h, "Create Group");
     assert_eq!(ids(&h, "modelgroup").len(), 1, "{}", h.state().status.text);
@@ -202,6 +215,9 @@ fn edit_group_finish_changes_every_group_of_the_type() {
     h.state_mut().selection = vec![groups[0]];
     h.state_mut().tab = crate::Tab::Modify;
     h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Edit Group").scroll_to_me();
+    h.run();
     press(&mut h, "Edit Group");
     assert!(h.state().session.editing_group().is_some());
     // In Edit Group a click on a member takes the member.
@@ -211,6 +227,9 @@ fn edit_group_finish_changes_every_group_of_the_type() {
     assert!(h.state().session.model.wall(wall[0]).is_some());
     let r = h.state_mut().run("move", serde_json::json!({"ids": wall, "by": [0, -500]}));
     assert!(r.is_some(), "{}", h.state().status.text);
+    press(&mut h, "Edit");
+    h.get_by_label("Finish Edit Group").scroll_to_me();
+    h.run();
     press(&mut h, "Finish Edit Group");
     assert!(h.state().session.editing_group().is_none());
     // The copy's wall moved too.
@@ -284,6 +303,9 @@ fn create_group_of_a_mixed_selection_asks_which_kind_and_leaves_the_rest_out() {
     h.state_mut().selection = mixed.clone();
     h.state_mut().tab = crate::Tab::Modify;
     h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Create Group").scroll_to_me();
+    h.run();
     press(&mut h, "Create Group");
     let split = h.state().group_split.clone().unwrap_or_else(|| panic!("no question: {}", h.state().status.text));
     assert_eq!((split.model.clone(), split.detail.clone()), (walls.clone(), line.clone()));
@@ -318,6 +340,9 @@ fn in_edit_group_only_members_pick_and_add_and_remove_are_picks() {
     h.state_mut().selection = group.clone();
     h.state_mut().tab = crate::Tab::Modify;
     h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Edit Group").scroll_to_me();
+    h.run();
     press(&mut h, "Edit Group");
     // The wall outside the group doesn't pick; a member does, as itself.
     click(&mut h, P2(2000.0, -3000.0));
@@ -331,6 +356,9 @@ fn in_edit_group_only_members_pick_and_add_and_remove_are_picks() {
     h.run();
     assert_eq!(h.state().selection, [walls[1]]);
     // Add picks the loose wall into the group.
+    press(&mut h, "Edit");
+    h.get_by_label("Add").scroll_to_me();
+    h.run();
     press(&mut h, "Add");
     assert_eq!(h.state().group_pick, Some(crate::groups::GroupPick::Add));
     assert!(h.state().selection.is_empty());
@@ -341,9 +369,15 @@ fn in_edit_group_only_members_pick_and_add_and_remove_are_picks() {
     key(&mut h, Key::Escape);
     assert_eq!(h.state().group_pick, None);
     assert!(h.state().session.editing_group().is_some());
+    press(&mut h, "Edit");
+    h.get_by_label("Remove").scroll_to_me();
+    h.run();
     press(&mut h, "Remove");
     click(&mut h, P2(0.0, 1500.0));
     assert!(h.state().session.group_scope().is_some_and(|s| !s.editable(walls[0])));
+    press(&mut h, "Edit");
+    h.get_by_label("Finish Edit Group").scroll_to_me();
+    h.run();
     press(&mut h, "Finish Edit Group");
     assert_eq!(h.state().group_pick, None);
     let members = openarchistudio_core::groups::members(&h.state().session.model, group[0]);
@@ -391,7 +425,7 @@ fn in_3d_a_click_takes_a_group_lit_whole_and_edit_group_greys_and_blocks_the_res
     let mut h = app(&format!("{CORNER}\ncopy {{\"ids\": [\"$last\"], \"by\": [10000, 0]}}"));
     let groups = ids(&h, "modelgroup");
     h.state_mut().selection.clear();
-    press(&mut h, "Default 3D View");
+    key(&mut h, Key::F3);
     let mine = openarchistudio_core::groups::members(&h.state().session.model, groups[0]);
     let other = openarchistudio_core::groups::members(&h.state().session.model, groups[1]);
     let at = h.state().screen3([2000.0, -100.0, 1500.0]);
@@ -407,6 +441,9 @@ fn in_3d_a_click_takes_a_group_lit_whole_and_edit_group_greys_and_blocks_the_res
     }
     // In Edit Group the other group's walls are greyed, and a click on one takes nothing.
     h.state_mut().tab = crate::Tab::Modify;
+    h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Edit Group").scroll_to_me();
     h.run();
     press(&mut h, "Edit Group");
     h.run();
@@ -431,6 +468,9 @@ fn place_model_group_puts_one_where_clicked() {
     let mut h = app(CORNER);
     h.state_mut().selection.clear();
     h.state_mut().tab = crate::Tab::Modify;
+    h.run();
+    press(&mut h, "Edit");
+    h.get_by_label("Place Group").scroll_to_me();
     h.run();
     press(&mut h, "Place Group");
     assert_eq!(h.state().tool, Tool::ModelGroup);
@@ -470,11 +510,13 @@ fn group_screenshots() {
             close.click();
         }
         save(&mut h, "member");
-        super::press(&mut h, "Manage");
+        super::topmost(&mut h, "Options");
         h.state_mut().collapsed.clear();
         h.state_mut().selection.clear();
         h.run();
-        super::press(&mut h, "Project Parameters");
+        h.get_by_label("Project Parameters").scroll_to_me();
+        h.run();
+        press(&mut h, "Project Parameters");
         save(&mut h, "parameters");
         let closes: Vec<_> = h.query_all_by_label("Close").collect();
         if let Some(close) = closes.last() {
@@ -516,8 +558,10 @@ fn a_tab_selected_member_sets_only_what_varies_by_group_instance_in_properties()
     let group = ids(&h, "modelgroup")[0];
     let walls = ids(&h, "wall");
     // Project Parameters says, for each, whether a grouped element's value is its own or its group type's.
-    super::press(&mut h, "Manage");
-    super::press(&mut h, "Project Parameters");
+    super::topmost(&mut h, "Options");
+    h.get_by_label("Project Parameters").scroll_to_me();
+    h.run();
+    press(&mut h, "Project Parameters");
     h.get_by_role_and_label(Role::ComboBox, "Group values of Comments").click();
     h.run();
     let options: Vec<_> = h.query_all_by_label("Vary by group instance").collect();
@@ -571,7 +615,7 @@ fn moving_a_group_shows_its_members_moving_in_every_view() {
     assert!(walls.iter().all(|w| moving.contains(w)), "the group's walls move with it: {moving:?} of {walls:?}");
     key(&mut h, Key::Escape);
     // In the 3D view: a shadow for each wall, moved.
-    press(&mut h, "Default 3D View");
+    key(&mut h, Key::F3);
     h.state_mut().selection = vec![group];
     shortcut(&mut h, "MV");
     click3(&mut h, [0.0, 0.0, 0.0]);
@@ -628,7 +672,7 @@ fn group_move_previews_in_three_looks() {
         hover(&mut h, P2(1500.0, -1500.0));
         save(&mut h, "plan");
         key(&mut h, Key::Escape);
-        press(&mut h, "Default 3D View");
+        key(&mut h, Key::F3);
         h.state_mut().selection = vec![group];
         shortcut(&mut h, "MV");
         click3(&mut h, [0.0, 0.0, 0.0]);

@@ -35455,3 +35455,35 @@ msgstr "Показать на фильтре реконструкции"
 #: crates/ui-egui/src/renovation.rs
 msgid "Hide"
 msgstr "Скрыть"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Grouping"
+msgstr "Группирование"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Group selection"
+msgstr "Сгруппировать"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Ungroup selection"
+msgstr "Разгруппировать"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Suspend groups"
+msgstr "Временно разгруппировать"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Autogroup"
+msgstr "Автогруппирование"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Grouping suspended"
+msgstr "Группирование временно отключено"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Grouping active"
+msgstr "Группирование включено"
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Select at least two elements or groups"
+msgstr "Выберите не менее двух элементов или групп"

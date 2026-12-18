@@ -348,6 +348,7 @@ mod section_box_tests;
 #[cfg(test)]
 mod section_dimension_tests;
 pub mod selection;
+pub mod selection_groups;
 #[cfg(test)]
 mod shape_tests;
 pub mod shared;

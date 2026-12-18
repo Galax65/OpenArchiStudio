@@ -535,7 +535,7 @@ impl BimApp {
         let lit = crate::curtain::tinted_selection(&model, &self.lit_selection());
         let scope = self.session.group_scope();
         let mut hover_lit = match self.tool {
-            Tool::Modify => crate::groups::hover_lit(&model, hovered, scope.as_ref(), self.group_pick()),
+            Tool::Modify => self.picked_members(crate::groups::hover_lit(&model, hovered, scope.as_ref(), self.group_pick())),
             _ => hovered.into_iter().collect(),
         };
         for id in self.canvas.chain_members() {

@@ -67,6 +67,9 @@ pub(crate) enum Action {
     HideCategory,
     OverrideGraphics,
     CreateGroup,
+    GroupSelection,
+    UngroupSelection,
+    SuspendGroups,
     ComposeObject,
     Ungroup,
     /// The group selected in Edit Group.
@@ -124,6 +127,9 @@ impl Action {
             Action::HideElement => "Hide Element",
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
+            Action::GroupSelection => msg!("Group selection"),
+            Action::UngroupSelection => msg!("Ungroup selection"),
+            Action::SuspendGroups => msg!("Suspend groups"),
             Action::CreateGroup => msg!("Create Group"),
             Action::ComposeObject => msg!("Create Object from Selection"),
             Action::Ungroup => msg!("Ungroup"),
@@ -156,6 +162,9 @@ impl Action {
             Action::SelectAllInstances | Action::SelectInstances(InstanceScope::View) => Some("SA"),
             Action::HideElement => Some("EH"),
             Action::HideCategory => Some("VH"),
+            Action::GroupSelection => Some("Ctrl+G"),
+            Action::UngroupSelection => Some("Ctrl+Shift+G"),
+            Action::SuspendGroups => Some("Alt+G"),
             Action::CreateGroup => Some("GP"),
             Action::Ungroup => Some("UG"),
             Action::EditGroup => Some("GE"),
@@ -288,6 +297,13 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
+                if self.can_group_selection() || self.can_ungroup_selection() || self.group_suspended {
+                    groups.push(vec![
+                        Item::new(Action::GroupSelection, self.can_group_selection()),
+                        Item::new(Action::UngroupSelection, self.can_ungroup_selection()),
+                        Item::new(Action::SuspendGroups, true),
+                    ]);
+                }
                 let compose = !self.selection.is_empty()
                     && !self.object_doc()
                     && self
@@ -406,6 +422,9 @@ impl BimApp {
             Action::HideElement => self.hide_selection(false),
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
+            Action::GroupSelection => self.selection_group_action(true),
+            Action::UngroupSelection => self.selection_group_action(false),
+            Action::SuspendGroups => self.suspend_groups(),
             Action::CreateGroup => self.create_group(),
             Action::ComposeObject => self.compose_object(),
             Action::Ungroup => self.ungroup(),

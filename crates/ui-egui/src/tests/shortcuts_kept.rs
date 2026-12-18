@@ -100,14 +100,14 @@ fn file_new_and_open_keep_the_shortcuts_and_do_not_wipe_them_from_the_file() {
 }
 
 #[test]
-fn a_settings_file_keeps_version_two_and_migrates_the_old_object() {
+fn a_settings_file_keeps_only_edits_to_the_selected_profile() {
     let base = default_settings();
     let read = |shortcuts: Value| Settings::from_json(&json!({"shortcuts": shortcuts}), base.clone()).shortcuts;
 
     let found = read(json!({
         "version": 2,
         "profile": "custom",
-        "bindings": [
+        "overrides": [
             {"action": "cmd.wall", "keys": ["WA", "Ctrl+Shift+E"]},
             {"action": "cmd.door", "keys": ["DR"]}
         ]
@@ -116,10 +116,12 @@ fn a_settings_file_keeps_version_two_and_migrates_the_old_object() {
     assert_eq!(found.profile, crate::shortcuts::Profile::Custom);
     assert_eq!(found.bindings.len(), 2);
 
-    // The old object's keys become sequences over the base profile.
-    let old = read(json!({"ZW": "Wall"}));
-    assert_eq!(old.version, 2);
-    assert!(old.bindings.iter().any(|(action, keys)| action == "cmd.wall" && keys.iter().any(|k| k == "ZW")));
+    let stock = base.shortcuts.to_json();
+    assert_eq!(stock["overrides"], json!([]));
+    let defaults = read(stock);
+    assert_eq!(defaults.bindings, base.shortcuts.bindings);
+    let groups = Shortcuts::from_config(&defaults);
+    assert!(groups.bindings("ui.edit.group").contains(&parse_binding("Ctrl+G").unwrap()));
 
     // Something that is not an object keeps the base.
     for hostile in [json!("Wall"), json!(5), json!(null), json!(["ZW", "Wall"]), json!(true)] {
@@ -134,8 +136,8 @@ fn a_settings_file_with_thousands_of_bindings_keeps_a_bounded_few() {
     for n in 0..5000 {
         bindings.push(json!({"action": "cmd.wall", "keys": [format!("Ctrl+{}", n % 10)]}));
     }
-    let found = Settings::from_json(&json!({"shortcuts": {"version": 2, "bindings": bindings}}), base).shortcuts;
-    assert!(found.bindings.len() <= crate::settings::MAX_SHORTCUTS);
+    let found = Settings::from_json(&json!({"shortcuts": {"version": 2, "profile":"custom", "overrides": bindings}}), base).shortcuts;
+    assert!(found.bindings.len() <= crate::settings::MAX_ACTIONS);
     assert!(!found.bindings.is_empty());
 }
 

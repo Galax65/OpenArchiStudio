@@ -33,8 +33,6 @@ use crate::updates::failed;
 pub const FILE: &str = "settings.json";
 /// The most of it that's read: a full set of 4096 bindings still fits.
 const MAX_FILE: u64 = 1 << 20;
-/// The most shortcuts of the user's own that are read back: the file is the user's, but also a hand's or a damage's.
-pub const MAX_SHORTCUTS: usize = 4096;
 /// The most actions a settings file may name.
 pub const MAX_ACTIONS: usize = 512;
 
@@ -155,7 +153,7 @@ pub struct Settings {
     pub orbit_modifier: crate::orbit::OrbitModifier,
     /// Show the unit beside a dimensional value in Properties, object parameters and Object Types.
     pub show_units: bool,
-    /// The shortcuts: chords and sequences, many per action, saved as a full effective set.
+    /// The shortcuts: chords and sequences, many per action, saved as profile overrides.
     pub shortcuts: crate::shortcuts::Config,
     /// The system's title bar rather than the window's own, where the window can draw its own.
     pub system_title_bar: bool,
@@ -329,8 +327,6 @@ fn usage_from(v: &Value, base: BTreeMap<String, Usage>) -> BTreeMap<String, Usag
         .collect()
 }
 
-/// The shortcuts a settings file holds: version 2 keeps its full set; an old object of key to
-/// action is migrated over the base profile.
 fn shortcuts_from(v: &Value, base: crate::shortcuts::Config) -> crate::shortcuts::Config {
     if v.is_object() { crate::shortcuts::Config::from_json(v, &base) } else { base }
 }
@@ -514,12 +510,6 @@ impl BimApp {
     pub fn use_settings(&mut self, path: PathBuf) {
         let now = self.settings_now(ThemePreference::Light);
         let raw = read(&path);
-        // An old key-to-action object is migrated to version 2, and the file is written back.
-        let migrating = raw
-            .as_ref()
-            .and_then(|v| v.get("shortcuts"))
-            .and_then(Value::as_object)
-            .is_some_and(|o| o.get("version").and_then(Value::as_u64) != Some(2));
         let kept = match raw {
             Some(v) => Settings::from_json(&v, now),
             None => now,
@@ -572,7 +562,7 @@ impl BimApp {
             },
             None => a.remember = false,
         }
-        self.settings_kept = if migrating { None } else { Some(kept) };
+        self.settings_kept = Some(kept);
         self.settings_path = Some(path);
     }
 

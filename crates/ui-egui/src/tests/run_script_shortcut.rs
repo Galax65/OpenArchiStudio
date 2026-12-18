@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::shortcuts::{
-    ActionKind, Category, Config, Profile, Shortcuts, canonical_action, parse_binding, parse_shortcuts, publish, registry, resolve_action,
-    tip_with_shortcuts,
+    ActionKind, Category, Config, Profile, Shortcuts, parse_binding, parse_shortcuts, publish, registry, resolve_action, tip_with_shortcuts,
 };
 
 #[test]
@@ -82,15 +81,15 @@ fn the_macros_button_tooltip_shows_rs() {
 }
 
 #[test]
-fn old_legacy_run_script_ids_and_names_move_to_the_macros_action() {
+fn macro_and_addin_shortcuts_have_distinct_ids() {
     let base = Config::defaults(Profile::Archicad);
     let version_two = json!({
         "version": 2,
         "profile": "custom",
-        "bindings": [
-            {"action": "legacy.run_script", "keys": ["RS"]},
-            {"action": "legacy.run_pyaddin_script", "keys": ["ZL"]},
-            {"action": "legacy.foo", "keys": ["QQ"]}
+        "overrides": [
+            {"action": "ui.manage.run_script", "keys": ["RS"]},
+            {"action": "ui.pyaddins.run_script", "keys": ["ZL"]},
+            {"action": "unknown.foo", "keys": ["QQ"]}
         ]
     });
     let config = Config::from_json(&version_two, &base);
@@ -101,10 +100,6 @@ fn old_legacy_run_script_ids_and_names_move_to_the_macros_action() {
     let pyaddin = resolve_action("ui.pyaddins.run_script").unwrap();
     assert!(set.bindings(&manage).contains(&parse_binding("RS").unwrap()));
     assert!(set.bindings(&pyaddin).contains(&parse_binding("ZL").unwrap()));
-    assert_eq!(canonical_action("legacy.run_script"), "ui.manage.run_script");
-    assert_eq!(canonical_action("legacy.run_pyaddin_script"), "ui.pyaddins.run_script");
-    assert_eq!(canonical_action("cmd.move"), "cmd.move");
-
     let old = parse_shortcuts(r#"{"RS": "Run Script"}"#);
     assert_eq!(old.bindings.len(), 1);
     assert_eq!(old.bindings[0].0.to_string(), "ui.manage.run_script");

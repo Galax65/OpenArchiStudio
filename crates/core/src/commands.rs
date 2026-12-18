@@ -3798,6 +3798,7 @@ pub static ALL: &[Command] = &[
         Files::Write,
     ),
     edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
+    edit("selection_groups",ui_msg!("Grouping"),&[],"{ids?: element ids, action?: group | ungroup | members}. Group independent elements, dissolve one nesting level, or expand the selection. With no parameters inspect the project hierarchy.",selection_groups),
     edit("renovation_filters", ui_msg!("Renovation Filters"), &[], "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
     edit("graphic_overrides",ui_msg!("Graphic Overrides"),&[],"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
@@ -8282,6 +8283,35 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         result["placement"] = place(s, &json!({"view":id,"sheet":sheet}))?;
     }
     Ok(result)
+}
+
+fn selection_groups(s: &mut Session, p: &Value) -> R {
+    let c = "selection_groups";
+    only(c, p, &["ids", "action"])?;
+    let ids: Vec<Id> = serde_json::from_value(p.get("ids").cloned().unwrap_or_else(|| json!([]))).map_err(|e| bad(c, e))?;
+    if ids.iter().any(|&id| s.model.elements.get(id).is_none()) {
+        return Err(bad(c, "unknown group member"));
+    }
+    let expanded = s.model.selection_members(&ids);
+    match p.get("action").and_then(Value::as_str).unwrap_or("members") {
+        "group" => {
+            let key = s.model_mut().group_elements(&ids).map_err(|e| bad(c, e))?;
+            Ok(json!({"group":key,"ids":expanded}))
+        }
+        "ungroup" => {
+            s.model_mut().dissolve_groups(&ids).map_err(|e| bad(c, e))?;
+            Ok(json!({"ids":expanded}))
+        }
+        "members" => {
+            let groups = &s.model.project_layers.groups;
+            if ids.is_empty() {
+                return Ok(json!({"groups":groups.members(),"source_only":groups.unresolved()}));
+            }
+            let roots = ids.iter().map(|&id| s.model.selection_group(id)).collect::<Vec<_>>();
+            Ok(json!({"groups":roots,"ids":expanded}))
+        }
+        _ => Err(bad(c, "expected group, ungroup or members")),
+    }
 }
 
 fn renovation_filters(s: &mut Session, p: &Value) -> R {
@@ -27908,6 +27938,7 @@ fn duplicate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion) -> R {
     for (from, to) in groups {
         crate::groups::commands::copy_own(m, from, to).map_err(|e| bad(c, e))?;
     }
+    m.copy_selection_groups(&hosts);
     Ok(json!({"ids": made}))
 }
 

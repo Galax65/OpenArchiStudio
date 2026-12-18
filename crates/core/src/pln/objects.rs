@@ -4,10 +4,50 @@ use super::*;
 use object_definitions::Shape;
 use std::f64::consts::TAU;
 
+// A save can discard an object's generated bounding rectangle. Recover a
+// placement only when other instances of this very revision agree on its
+// local insertion point. Normalize the reflection before comparing anchors.
+type Anchors = HashMap<(Id, Id, bool), Option<[i8; 2]>>;
+
+fn bounds_record(v: Data<'_>, x: f64, y: f64) -> Result<[f64; 4]> {
+    let [l, r, b, t] = [v.number(48)?, v.number(56)?, v.number(64)?, v.number(72)?];
+    require((v.number(114)? - x).hypot(v.number(122)? - y) < 0.0001 && l < r && b < t, "component footprint")?;
+    Ok([l, r, b, t])
+}
+fn anchor_id(part: Data<'_>, w: f64) -> Result<(Id, Id, bool)> {
+    Ok((part.id(51)?, part.id(67)?, w.abs() < 1e-8))
+}
+fn anchors(db: &Records) -> Anchors {
+    let mut anchors = Anchors::new();
+    for &id in db.ids("object") {
+        let v = db.get(id);
+        let sample = || -> Result<_> {
+            let part = db.one(v, "part")?;
+            let [x, y, a, w, d] = [v.number(129)?, v.number(137)?, v.number(145)?, v.number(161)?, v.number(169)?];
+            let [l, r, b, t] = bounds_record(db.one(v, "bounds")?, x, y)?;
+            let (dx, dy) = ((l + r) * 0.5 - x, (b + t) * 0.5 - y);
+            let half =
+                |x: f64| -> Option<i8> { (x.is_finite() && x.abs() < 1.001 && (x - x.round()).abs() < 1e-6).then_some(x.round() as i8) };
+            let sign = if v.byte(124)? == 0 { 1. } else { -1. };
+            let u = half(2. * sign * (dx * a.cos() + dy * a.sin()) / if w.abs() < 1e-8 { d } else { w });
+            let v = half(2. * (dy * a.cos() - dx * a.sin()) / d);
+            Ok((anchor_id(part, w)?, u.zip(v).map(|(x, y)| [x, y])))
+        };
+        if let Ok((key, value)) = sample() {
+            let prior = anchors.entry(key).or_insert(value);
+            if *prior != value {
+                *prior = None;
+            }
+        }
+    }
+    anchors
+}
+
 impl Project<'_> {
     pub(super) fn objects(&mut self) -> Result<()> {
         let db = self.db;
         let mut owners = HashMap::<Id, usize>::new();
+        let known = std::cell::OnceCell::new();
         for kind in ["window", "door", "object"] {
             for &id in db.ids(kind) {
                 self.progress.check()?;
@@ -52,11 +92,25 @@ impl Project<'_> {
             let horizontal = cylinder && p.get("dist_x") > 0.001 && p.get("zzyzx") == 0.;
             let placement = || -> Result<_> {
                 let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
-                let bounds = db.one(v, "bounds")?;
                 let [x, y, a, z, w, mut d] =
                     [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
-                let [l, r, b, t] = [bounds.number(48)?, bounds.number(56)?, bounds.number(64)?, bounds.number(72)?];
-                require((bounds.number(114)? - x).hypot(bounds.number(122)? - y) < 0.0001 && l < r && b < t, "component footprint")?;
+                let [l, r, b, t] = if db.many(v, "bounds").is_empty() {
+                    let [u, j] = known
+                        .get_or_init(|| anchors(db))
+                        .get(&anchor_id(db.get(*part), w)?)
+                        .copied()
+                        .flatten()
+                        .ok_or("no verified insertion anchor")?;
+                    let width = if w.abs() < 1e-8 { d } else { w };
+                    let dx = f64::from(u) * width * if v.byte(124)? == 0 { 0.5 } else { -0.5 };
+                    let dy = f64::from(j) * d * 0.5;
+                    let (s, c) = a.sin_cos();
+                    let (cx, cy) = (x + dx * c - dy * s, y + dx * s + dy * c);
+                    let (hw, hd) = ((width * c.abs() + d * s.abs()) * 0.5, (width * s.abs() + d * c.abs()) * 0.5);
+                    [cx - hw, cx + hw, cy - hd, cy + hd]
+                } else {
+                    bounds_record(db.one(v, "bounds")?, x, y)?
+                };
                 let (w, h) = if cylinder && horizontal {
                     (w, p.get("b"))
                 } else if cylinder && w.abs() < 1e-8 {

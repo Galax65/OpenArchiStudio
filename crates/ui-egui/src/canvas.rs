@@ -2121,7 +2121,8 @@ impl BimApp {
     pub(crate) fn grab(&mut self, id: Id) {
         self.canvas.prior = None;
         if !self.selection.contains(&id) {
-            self.canvas.prior = Some(std::mem::replace(&mut self.selection, vec![id]));
+            let found = self.picked_members(vec![id]);
+            self.canvas.prior = Some(std::mem::replace(&mut self.selection, found));
             self.raise_context();
         }
     }
@@ -3303,6 +3304,15 @@ impl BimApp {
             paint_hovered(&p, place, &d, &members, self.thin);
         }
         // The rest of Tab's chain, in the hover colour under the line it hangs from; what is selected keeps the accent.
+        let mut chain_members = chain_members;
+        if !self.group_suspended
+            && self.session.group_scope().is_none()
+            && matches!(self.tool, Tool::Modify)
+            && let Some(id) = painted_hover
+            && model.selection_group(id).is_some()
+        {
+            chain_members.extend(model.selection_members(&[id]));
+        }
         let chain: HashSet<Id> = chain_members.into_iter().filter(|id| !marked.contains(id) && Some(*id) != painted_hover).collect();
         if !chain.is_empty() {
             paint_hovered(&p, place, &d, &chain, self.thin);
@@ -3468,7 +3478,7 @@ impl BimApp {
         p.extend(self.framing_grip_shapes(&model, &view, rect));
         self.ac.guides.paint(ui, rect, key, &view, &p);
         if self.canvas.drag.is_none() {
-            guides::paint_nodes(&p, rect, &nodes, &view, local);
+            guides::paint_nodes(&p, rect, &nodes, &view, local, (!self.group_suspended).then_some(model.as_ref()));
             self.canvas.object_grips.paint(&p, &view, rect, local, &model);
         }
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
@@ -3999,6 +4009,7 @@ impl BimApp {
         if self.group_pick_up(&found) {
             return;
         }
+        let found = self.picked_members(found);
         if mods.shift {
             self.selection.retain(|id| !found.contains(id));
         } else if mods.command {

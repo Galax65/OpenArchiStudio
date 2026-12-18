@@ -187,6 +187,7 @@ const COPIES: [&str; 3] = ["copy", "mirror", "rotate"];
 #[cfg_attr(test, derive(Clone))]
 pub struct Session {
     pub layer_context: (Option<Id>, Option<u32>),
+    pub auto_group: bool,
     pub model: Arc<Model>,
     /// Where the model was opened from or last saved to.
     pub path: Option<PathBuf>,
@@ -465,6 +466,7 @@ impl Session {
             path: None,
             migration_source: None,
             layer_context: Default::default(),
+            auto_group: false,
             phase: None,
             option: None,
             demolish: None,
@@ -986,6 +988,7 @@ impl Session {
                 // An object made or changed says only names it has in its formulas, which a file from before may break.
                 if cmd.undoable && !REPLACES.contains(&cmd.id) {
                     crate::project_layers::keep(self, &before, first_new, cmd.id)?;
+                    crate::selection_groups::keep(self, &before, first_new, cmd.id)?;
                 }
                 let edited = if cmd.undoable && cmd.id != "insert" {
                     self.model.check_edits(&before, cmd.id, params).and_then(|()| crate::object::check_object_edits(&self.model, &before))

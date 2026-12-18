@@ -272,6 +272,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x092a310a0071f945a0746cd90ea081eb => "graphic-assignment",
         0xfa461dd369f6424dbac2b9e67cfcf548 => "status-enumeration",
         0xbc5a56da9f4c044bac591c7ebac80cc9 => "status-option",
+        0xd94bc14a4db49e46aada209d8a7ef7e2 => "selection-group",
         0xe2230b3e9b5c974b81c4fe065523ffcd => "renovation-filter",
         0x13ed39d61f3d88449e8aca46d074a14d => "renovation-book",
         0x156c197479f87942b7a8a86b36b57ae6 => "graphic-book",

@@ -2665,8 +2665,12 @@ impl BimApp {
         // The floor or roof being shaped is drawn as it is, not in the selection's colour: edit mode's marks are what's lit.
         // A group selected lights its members, and one under the pointer (as a click would take it) does too; a curtain wall
         // selected stays as it is drawn, for the part Tab picks to be seen on it.
-        let mut hover_lit: Vec<Id> =
-            if modify { crate::groups::hover_lit(&model, hovered, scope.as_ref(), pick_mode) } else { hovered.into_iter().collect() };
+        let mut hover_lit: Vec<Id> = if modify {
+            let hits = crate::groups::hover_lit(&model, hovered, scope.as_ref(), pick_mode);
+            if self.group_suspended || scope.is_some() { hits } else { model.selection_members(&hits) }
+        } else {
+            hovered.into_iter().collect()
+        };
         for id in self.canvas.chain_members() {
             if !hover_lit.contains(&id) {
                 hover_lit.push(id);

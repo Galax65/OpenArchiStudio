@@ -316,6 +316,7 @@ pub fn copy(m: &Model, ids: &[Id], view: Option<Id>) -> Result<Copied, String> {
     let mut clip = m.clone();
     clip.elements.retain(|id, _| keep.contains(id));
     clip.trim_source_inputs();
+    clip.trim_selection_groups();
     clip.pinned.clear();
     let project = clip.to_json()?;
     let head = serde_json::to_string(&source).map_err(|e| format!("the clipboard couldn't be written: {e}"))?;

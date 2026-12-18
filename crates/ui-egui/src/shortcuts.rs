@@ -207,7 +207,6 @@ impl ShortcutPreset {
     pub fn to_shortcuts(&self) -> Shortcuts {
         let mut s = Shortcuts::empty(self.base);
         for (action, keys) in &self.bindings {
-            let action = canonical_action(action);
             if registry().get(action).is_none() {
                 continue;
             }
@@ -249,7 +248,6 @@ impl ShortcutPreset {
                 break;
             }
             let Some(action) = entry.get("action").and_then(Value::as_str).filter(|a| !a.is_empty()) else { continue };
-            let action = canonical_action(action);
             let keys: Vec<String> = entry
                 .get("keys")
                 .and_then(Value::as_array)
@@ -530,6 +528,9 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.view.perspective", msg!("3D Perspective"), Category::View, ActionKind::Immediate, "3D Perspective"),
     ("ui.view.axonometry", msg!("3D Axonometry"), Category::View, ActionKind::Immediate, "3D Axonometry"),
     ("ui.edit.rotate_copy", msg!("Rotate a Copy"), Category::Edit, ActionKind::Tool, "Rotate a Copy"),
+    ("ui.edit.group", msg!("Group selection"), Category::Edit, ActionKind::Immediate, "Group selection"),
+    ("ui.edit.ungroup", msg!("Ungroup selection"), Category::Edit, ActionKind::Immediate, "Ungroup selection"),
+    ("ui.edit.suspend_groups", msg!("Suspend groups"), Category::Edit, ActionKind::Immediate, "Suspend groups"),
     ("ui.edit.mirror", msg!("Mirror About Line"), Category::Edit, ActionKind::Tool, "Mirror About Line"),
     ("ui.edit.mirror_copy", msg!("Mirror a Copy"), Category::Edit, ActionKind::Tool, "Mirror a Copy"),
     ("ui.view.layers", msg!("Layers"), Category::View, ActionKind::Dialog, "Layers"),
@@ -614,8 +615,9 @@ const ARCHICAD_CHORDS: &[(&str, &[&str])] = &[
     ("ui.edit.rotate_copy", &["Ctrl+Shift+E"]),
     ("ui.edit.mirror", &["Ctrl+M"]),
     ("ui.edit.mirror_copy", &["Ctrl+Shift+M"]),
-    ("Create Group", &["Ctrl+G"]),
-    ("Ungroup", &["Ctrl+Shift+G"]),
+    ("ui.edit.group", &["Ctrl+G"]),
+    ("ui.edit.ungroup", &["Ctrl+Shift+G"]),
+    ("ui.edit.suspend_groups", &["Alt+G"]),
     ("ui.edit.element_settings", &["Ctrl+T"]),
     ("ui.view.layers", &["Ctrl+L"]),
     ("ui.view.last_plan", &["F2"]),
@@ -1019,17 +1021,6 @@ pub const ACTIONS: &[&str] = &[
     "Turn Snap Override Off",
 ];
 
-/// The current action ID for a saved legacy binding.
-pub(crate) fn canonical_action(action: &str) -> &str {
-    match action {
-        "legacy.run_script" => "ui.manage.run_script",
-        "legacy.run_pyaddin_script" => "ui.pyaddins.run_script",
-        "legacy.snap_to_quadrants" => "ui.snap.quadrants",
-        "legacy.snap_to_tangents" => "ui.snap.tangents",
-        _ => action,
-    }
-}
-
 /// Whether this action can override the next snap in either the project or an object.
 pub(crate) fn is_snap_override(id: &str) -> bool {
     registry().get(id).is_some_and(|action| action.category == Category::Snaps)
@@ -1037,7 +1028,7 @@ pub(crate) fn is_snap_override(id: &str) -> bool {
 
 /// The action a description names: its id, English label, localized label, or old name.
 pub fn resolve_action(desc: &str) -> Option<ActionId> {
-    registry().resolve(canonical_action(desc))
+    registry().resolve(desc)
 }
 
 /// The Cyrillic letters the Russian layout puts on the US punctuation keys and letters, keyed by
@@ -1589,91 +1580,55 @@ impl Config {
         Shortcuts::defaults(profile).to_config()
     }
 
+    /// Persist only the user's edits. In particular a stock profile must
+    /// pick up new actions without replacing the user's named presets.
     pub fn to_json(&self) -> Value {
-        let mut out = json!({
-            "version": self.version,
-            "profile": self.profile.code(),
-            "bindings": self
-                .bindings
-                .iter()
-                .map(|(action, keys)| json!({"action": action, "keys": keys}))
-                .collect::<Vec<_>>(),
-            "presets": self.presets.iter().map(ShortcutPreset::to_json).collect::<Vec<_>>(),
-        });
+        let defaults: BTreeMap<_, _> = Self::defaults(self.profile).bindings.into_iter().collect();
+        let actual: BTreeMap<_, _> = self.bindings.iter().cloned().collect();
+        let mut overrides = Vec::new();
+        for action in defaults.keys().chain(actual.keys()).collect::<std::collections::BTreeSet<_>>() {
+            if actual.get(action) != defaults.get(action) {
+                overrides.push(json!({"action":action,"keys":actual.get(action).map(Vec::as_slice).unwrap_or_default()}));
+            }
+        }
+        let mut out = json!({"version":self.version,"profile":self.profile.code(),"overrides":overrides,
+            "presets":self.presets.iter().map(ShortcutPreset::to_json).collect::<Vec<_>>()});
         if let Some(active) = &self.active_preset {
-            out["active_preset"] = json!(active);
+            out["active_preset"] = json!(active)
         }
         out
     }
 
-    /// Reads the v2 object; a legacy object (`{"WA": "Wall"}`) is migrated over `base`.
     pub fn from_json(v: &Value, base: &Config) -> Config {
-        let Some(obj) = v.as_object() else { return base.clone() };
-        if let Some(version) = obj.get("version").and_then(Value::as_u64)
-            && version != 2
-        {
+        if v.get("version").and_then(Value::as_u64) != Some(2) {
             return base.clone();
         }
-        if obj.get("version").and_then(Value::as_u64) == Some(2) {
-            let profile = obj.get("profile").and_then(Value::as_str).and_then(Profile::from_code).unwrap_or(Profile::Custom);
-            let mut bindings = Vec::new();
-            if let Some(entries) = obj.get("bindings").and_then(Value::as_array) {
-                for entry in entries.iter().take(crate::settings::MAX_ACTIONS) {
-                    let Some(action) = entry.get("action").and_then(Value::as_str) else { continue };
-                    let keys = entry
-                        .get("keys")
-                        .and_then(Value::as_array)
-                        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).take(MAX_PER_ACTION).collect())
-                        .unwrap_or_default();
-                    bindings.push((canonical_action(action).to_string(), keys));
-                }
-            }
-            let presets = read_presets(obj.get("presets"));
-            // A name that no longer exists is a label without a list: the set itself is still valid.
-            let active_preset = obj
-                .get("active_preset")
-                .and_then(Value::as_str)
-                .and_then(PresetChoice::from_key)
-                .filter(|c| match c {
-                    PresetChoice::BuiltIn(_) => true,
-                    PresetChoice::User(name) => presets.iter().any(|p| &p.name == name),
-                })
-                .map(|c| c.key());
-            // Older versions saved every binding even without user changes. Only migrate
-            // untouched built-ins. An edited set (including a named preset) stays custom.
-            let legacy_count = match obj.get("profile").and_then(Value::as_str) {
-                Some("openarchistudio" | "bimcraft") => Some(DEFAULT_CHORDS.len()),
-                Some("revit") => Some(10),
-                _ => None,
-            };
-            if let Some(count) = legacy_count
-                && active_preset.is_none()
-                && bindings == Shortcuts::initial(Profile::Archicad, &DEFAULT_CHORDS[..count], false).to_config().bindings
-            {
-                return Config { presets, ..Config::defaults(Profile::Archicad) };
-            }
-            return Config { version: 2, profile, bindings, active_preset, presets };
-        }
-        // The old format: key -> English action name. Each becomes a sequence over the base profile.
-        if obj.is_empty() {
-            return base.clone();
-        }
-        let mut migrated = Shortcuts::from_config(base);
-        for (key, action) in obj.iter().take(crate::settings::MAX_SHORTCUTS) {
-            let Some(action) = action.as_str() else { continue };
-            let Some(id) = resolve_action(action) else { continue };
-            let Ok(binding) = parse_binding(key) else { continue };
-            if !matches!(binding, Binding::Sequence(_)) {
+        let Some(profile) = v.get("profile").and_then(Value::as_str).and_then(Profile::from_code) else { return base.clone() };
+        let presets = read_presets(v.get("presets"));
+        let active_preset = v
+            .get("active_preset")
+            .and_then(Value::as_str)
+            .and_then(PresetChoice::from_key)
+            .filter(|c| match c {
+                PresetChoice::BuiltIn(_) => true,
+                PresetChoice::User(name) => presets.iter().any(|p| &p.name == name),
+            })
+            .map(|c| c.key());
+        let mut bindings: BTreeMap<_, _> = Self::defaults(profile).bindings.into_iter().collect();
+        for entry in v.get("overrides").and_then(Value::as_array).into_iter().flatten().take(crate::settings::MAX_ACTIONS) {
+            let Some(action) = entry.get("action").and_then(Value::as_str).filter(|a| registry().get(a).is_some()) else { continue };
+            let Some(keys) = entry.get("keys").and_then(Value::as_array) else { continue };
+            if keys.is_empty() {
+                bindings.remove(action);
                 continue;
             }
-            migrated.remove_binding_everywhere(binding);
-            let _ = migrated.add_binding(&id, binding, true);
+            let keys: Vec<_> =
+                keys.iter().filter_map(Value::as_str).filter(|s| s.len() <= 128).take(MAX_PER_ACTION).map(str::to_string).collect();
+            if !keys.is_empty() {
+                bindings.insert(action.to_string(), keys);
+            }
         }
-        migrated.profile = Profile::Custom;
-        let mut config = migrated.to_config();
-        config.presets = base.presets.clone();
-        config.active_preset = base.active_preset.clone();
-        config
+        Config { version: 2, profile, bindings: bindings.into_iter().collect(), active_preset, presets }
     }
 }
 
@@ -1702,21 +1657,10 @@ impl Default for Shortcuts {
 impl Shortcuts {
     /// The starting bindings of `profile`, from the registry's sequences and the profile's chords.
     pub fn defaults(profile: Profile) -> Shortcuts {
-        let chords: &[(&str, &[&str])] = match profile {
-            Profile::Archicad => DEFAULT_CHORDS,
-            Profile::Empty | Profile::Custom => &[],
-        };
-        Self::initial(profile, chords, profile == Profile::Archicad)
-    }
-
-    fn initial(profile: Profile, chords: &[(&str, &[&str])], overrides: bool) -> Shortcuts {
-        let mut s = Shortcuts {
-            profile,
-            by_action: BTreeMap::new(),
-            by_chord: HashMap::new(),
-            by_sequence: HashMap::new(),
-            by_sequence3: HashMap::new(),
-        };
+        let mut s = Shortcuts::empty(profile);
+        if profile != Profile::Archicad {
+            return s;
+        }
         for a in registry().actions() {
             if !a.kind.bindable() {
                 continue;
@@ -1729,26 +1673,12 @@ impl Shortcuts {
                 }
             }
         }
-        if profile != Profile::Empty && profile != Profile::Custom {
-            for (action, specs) in chords {
-                if let Some(id) = registry().resolve(action) {
-                    for spec in *specs {
-                        if let Ok(b) = parse_binding(spec) {
-                            s.remove_binding_everywhere(b);
-                            let _ = s.add_binding(&id, b, true);
-                        }
-                    }
-                }
-            }
-        }
-        if overrides {
-            for (action, specs) in ARCHICAD_CHORDS {
-                if let Some(id) = registry().resolve(action) {
-                    for spec in *specs {
-                        if let Ok(b) = parse_binding(spec) {
-                            s.remove_binding_everywhere(b);
-                            let _ = s.add_binding(&id, b, true);
-                        }
+        for (action, specs) in DEFAULT_CHORDS.iter().chain(ARCHICAD_CHORDS) {
+            if let Some(id) = registry().resolve(action) {
+                for spec in *specs {
+                    if let Ok(b) = parse_binding(spec) {
+                        s.remove_binding_everywhere(b);
+                        let _ = s.add_binding(&id, b, true);
                     }
                 }
             }
@@ -1960,7 +1890,6 @@ impl Shortcuts {
         }
         let mut s = Shortcuts::empty(config.profile);
         for (action, keys) in &config.bindings {
-            let action = canonical_action(action);
             if registry().get(action).is_none() {
                 continue;
             }
@@ -2813,6 +2742,14 @@ impl BimApp {
             "ui.edit.rotate_copy" => {
                 self.rotate_copy = true;
                 self.execute_shortcut_action("Rotate")
+            }
+            "ui.edit.group" | "ui.edit.ungroup" => {
+                self.selection_group_action(id == "ui.edit.group");
+                true
+            }
+            "ui.edit.suspend_groups" => {
+                self.suspend_groups();
+                true
             }
             "ui.edit.mirror" | "ui.edit.mirror_copy" => {
                 self.mirror_copy = id == "ui.edit.mirror_copy";

@@ -16,6 +16,7 @@ mod paper;
 mod publishers;
 mod resources;
 mod rof;
+mod selection_groups;
 mod shells;
 mod solids;
 mod source_parameters;
@@ -565,7 +566,8 @@ impl<'a> Project<'a> {
                 self.report.skip("arc", id, "unresolved drawing or curve");
             }
         }
-        self.project_layers()
+        self.project_layers()?;
+        self.selection_groups()
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {

@@ -2,7 +2,7 @@ use super::object_drag_move::{pick, plan, points as form_points, press_and_move,
 use super::object_views::{click_object, editor, view};
 use super::*;
 use crate::Once;
-use crate::shortcuts::{canonical_action, parse_binding};
+use crate::shortcuts::parse_binding;
 use openarchistudio_core::object::views::{Side, Which};
 use openarchistudio_core::snap::Kind;
 
@@ -53,8 +53,8 @@ fn snap_overrides_accept_custom_sequences_and_chords_in_the_project_and_object()
     let mut h = plan();
     let project = h.state().views.iter().copied().find(|sheet| matches!(sheet, Sheet::Plan(_))).unwrap();
     let object = h.state().sheet;
-    let quadrants = canonical_action("legacy.snap_to_quadrants");
-    let tangents = canonical_action("legacy.snap_to_tangents");
+    let quadrants = "ui.snap.quadrants";
+    let tangents = "ui.snap.tangents";
     for (id, binding) in [(quadrants, "JX"), (tangents, "Ctrl+Shift+Q"), (quadrants, "F12"), (tangents, "Shift+Q")] {
         h.state_mut().shortcuts.add_binding(id, parse_binding(binding).unwrap(), false).unwrap();
     }

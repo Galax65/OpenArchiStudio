@@ -160,13 +160,28 @@ impl SelectedNodes {
 
 fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
     let mut out = Vec::new();
+    let visible: HashSet<_> = d.owners.iter().flatten().copied().collect();
     for &id in selection {
         use openarchistudio_core::model::Face;
-        if !d.owners.contains(&Some(id)) {
+        if !visible.contains(&id) {
             continue;
         }
         let c = match m.elements.get(id) {
             Some(Element::Component(c)) if c.adaptive.is_none() => c,
+            Some(e) if m.selection_group(id).is_some() && e.sketch().is_some() => {
+                if let Some(lines) = e.sketch() {
+                    out.extend(lines.iter().take(128).map(|l| (id, l.start())));
+                }
+                continue;
+            }
+            Some(Element::Wall(w)) if m.selection_group(id).is_some() => {
+                out.extend([(id, w.start), (id, w.end)]);
+                continue;
+            }
+            Some(Element::DetailLine(l)) if m.selection_group(id).is_some() => {
+                out.extend([(id, l.curve.start()), (id, l.curve.end())]);
+                continue;
+            }
             Some(Element::Door(_) | Element::Window(_)) => {
                 // Use exactly the jambs and axis that dimensions and magnetic snaps use.
                 for (reference, (a, b)) in m.reference_lines(id) {
@@ -195,13 +210,19 @@ pub(super) fn near_node(nodes: &[(Id, P2)], v: &View, q: (f32, f32)) -> Option<(
     nodes.iter().copied().filter(|(_, p)| distance(*p) <= 8.).min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
 }
 
-pub(super) fn paint_nodes(p: &Painter, rect: Rect, nodes: &[(Id, P2)], v: &View, q: Option<(f32, f32)>) {
+pub(super) fn paint_nodes(p: &Painter, rect: Rect, nodes: &[(Id, P2)], v: &View, q: Option<(f32, f32)>, model: Option<&Model>) {
     let hot = q.and_then(|q| near_node(nodes, v, q));
     for &(id, pt) in nodes {
         let at = pos(rect.min, v.px(pt));
         let active = hot == Some((id, pt));
-        let ink = if active { canvas_pal().accent } else { canvas_pal().text };
-        p.circle(at, if active { 5. } else { 3.3 }, ink, Stroke::new(1., canvas_pal().surface));
+        if let Some(group) = model.and_then(|m| m.selection_group(id)) {
+            let hues = [[29, 122, 89], [169, 77, 160], [16, 111, 179], [187, 93, 15], [176, 53, 75], [86, 88, 189]];
+            let [r, g, b] = hues[(group.as_u128() % hues.len() as u128) as usize];
+            p.circle(at, if active { 5. } else { 3.75 }, canvas_pal().surface, Stroke::new(1.7, Color32::from_rgb(r, g, b)));
+        } else {
+            let ink = if active { canvas_pal().accent } else { canvas_pal().text };
+            p.circle(at, if active { 5. } else { 3.3 }, ink, Stroke::new(1., canvas_pal().surface));
+        }
         if active {
             p.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }

@@ -193,6 +193,7 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
         to.instance_origin_moved(id, by);
     }
     to.import_source_inputs(from, &out.ids);
+    to.put_selection_groups(from, &out.ids);
     tidy_graphics(to);
     Ok(out)
 }

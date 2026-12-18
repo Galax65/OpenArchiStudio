@@ -136,6 +136,7 @@ mod section_box;
 mod section_worker;
 mod sectiontypes;
 mod select_title_block;
+mod selection_groups;
 pub mod settings;
 mod shape;
 pub mod shortcuts;
@@ -1138,6 +1139,7 @@ pub struct BimApp {
     group_flexible: bool,
     /// Create Group's question for a selection that can't make one group: what each kind would take of it.
     group_split: Option<openarchistudio_core::groups::Split>,
+    group_suspended: bool,
     /// Edit Group's Add or Remove, picking.
     group_pick: Option<groups::GroupPick>,
     /// A command refused because it would change a group from inside, while the window asks what to do with it.
@@ -2267,6 +2269,7 @@ impl BimApp {
             model_group_type: String::new(),
             group_flexible: false,
             group_split: None,
+            group_suspended: false,
             group_pick: None,
             group_conflict: None,
             repeat_spacing: "200".into(),

@@ -35590,3 +35590,35 @@ msgstr ""
 #: crates/ui-egui/src/phasing.rs
 msgid "Show on renovation filter"
 msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Grouping"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Group selection"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Ungroup selection"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Suspend groups"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Autogroup"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Grouping suspended"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Grouping active"
+msgstr ""
+
+#: crates/ui-egui/src/selection_groups.rs
+msgid "Select at least two elements or groups"
+msgstr ""

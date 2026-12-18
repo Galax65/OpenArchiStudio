@@ -428,6 +428,10 @@ impl BimApp {
 
     fn ac_menu(&mut self, ui: &mut Ui, tab: Tab) {
         ui.set_width(245.0);
+        if tab == Tab::Modify {
+            egui::containers::menu::SubMenuButton::new(t(msg!("Grouping"))).ui(ui, |ui| self.grouping_menu(ui));
+            ui.separator();
+        }
         if tab == Tab::Annotate {
             egui::containers::menu::SubMenuButton::new(t(msg!("Graphic Overrides"))).ui(ui, |ui| {
                 ui.set_min_width(244.);

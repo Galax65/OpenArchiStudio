@@ -59,6 +59,8 @@ impl Default for Catalogue {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Book {
+    #[serde(skip_serializing_if = "crate::selection_groups::Groups::is_empty")]
+    pub groups: std::sync::Arc<crate::selection_groups::Groups>,
     #[serde(skip_serializing_if = "crate::graphic_overrides::Book::is_empty")]
     pub overrides: crate::graphic_overrides::Book,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -136,6 +138,7 @@ pub struct PlanSymbol {
 impl Book {
     pub fn is_default(&self) -> bool {
         self.members.is_empty()
+            && self.groups.is_empty()
             && self.overrides.is_empty()
             && self.symbols.is_empty()
             && self.plan_order.is_empty()
