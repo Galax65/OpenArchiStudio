@@ -1274,6 +1274,23 @@ fn residential_library_places_its_variants_and_reports_wall_capacity() {
 }
 
 #[test]
+fn starter_collection_keeps_project_materials_after_a_drawing_language_change() {
+    use openarchistudio_core::language::Language;
+    for (original, drawings) in [(Language::English, "ru"), (Language::Russian, "de")] {
+        let mut s = Session::new();
+        s.model = std::sync::Arc::new(Model::new_in("Studio", original));
+        let materials = s.model.materials.clone();
+        s.execute("language", &json!({"code":drawings})).unwrap();
+        let result = s.execute("library_import", &json!({"collection":"starter"})).unwrap();
+        assert_eq!(result["skipped"], json!([]));
+        assert_eq!(result["loaded"].as_array().unwrap().len(), 20);
+        assert_eq!(s.model.materials, materials);
+        let name = s.model.library_key("oas.three-drawers").unwrap().unwrap();
+        assert!(s.model.objects[name].materials().contains(&original.word("Timber")));
+    }
+}
+
+#[test]
 fn starter_collection_needs_no_external_reader_and_uses_project_materials() {
     use openarchistudio_core::language::Language;
     let mut s = Session::new();
