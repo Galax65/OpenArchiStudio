@@ -108,6 +108,7 @@ enum Kind {
     WallAreaChoice,
     /// A detail line's line style: a drop-down of the project's.
     LineStyle,
+    LineEnd,
     /// A filled region's boundary: a line style, or invisible lines (none).
     RegionLines,
     /// Which line of a run's section its heights are: a drop-down.
@@ -355,6 +356,8 @@ fn rows(category: &str) -> &'static [Row] {
         ],
         "line" => &[
             ("Graphics", "style", "Line Style", LineStyle),
+            ("Graphics", "start_marker", msg!("Start marker"), LineEnd),
+            ("Graphics", "end_marker", msg!("End marker"), LineEnd),
             ("Dimensions", "length", "Length", LengthShown),
             ("Graphics", "centre_mark", msg!("Center Mark Visible"), Flag),
             ("Dimensions", "insulation", msg!("Insulation Width"), LengthIf),
@@ -3729,6 +3732,11 @@ impl BimApp {
                                     change = Some((key, Ok(json!(a.name()))));
                                 }
                             });
+                        }
+                        LineEnd => {
+                            if let Some(head) = crate::linestyles::markers::property(ui, &model, id, label, val) {
+                                change = Some((key, Ok(head)));
+                            }
                         }
                         LineStyle => {
                             let options: Vec<String> = model.line_styles.keys().cloned().collect();

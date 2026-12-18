@@ -1,4 +1,4 @@
-//! Annotate > Detail Line, drawn in a line style, and Manage > Line Styles: the project's line styles and line patterns,
+//! Document > Detail Line, drawn in a line style, and Options > Line Styles: the project's line styles and line patterns,
 //! edited as a draft and applied as one step.
 
 use super::*;
@@ -8,11 +8,20 @@ use openarchistudio_core::pen::Pen;
 
 #[test]
 fn detail_lines_are_made_a_line_a_click_as_walls_are_or_as_one_polyline() {
-    let mut h = app(BOX);
-    press(&mut h, "Annotate");
-    press(&mut h, "Detail Line");
-    assert!(h.query_by_label("Modify | Place Detail Lines").is_some());
+    let mut h = wide(BOX);
+    document_tool(&mut h, "Detail Line");
+    assert_eq!(h.state().tool, Tool::DetailLine(Vec::new()));
     choose(&mut h, "Line Style", "Wide Lines");
+    h.get_by_label("Both ends").scroll_to_me();
+    h.run();
+    h.get_by_label("Both ends").click_accesskit();
+    h.run();
+    assert!(h.state().line_markers.iter().all(Option::is_some));
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        press(&mut h, "Start marker · 1.50 mm");
+        h.render().unwrap().save(std::path::Path::new(&folder).join("line-ends.png")).unwrap();
+        press(&mut h, "Start marker · 1.50 mm");
+    }
     // A line a click, each from the one before.
     click(&mut h, P2(1000.0, 1000.0));
     assert!(ids(&h, "line").is_empty(), "one point is no line yet");
@@ -22,6 +31,8 @@ fn detail_lines_are_made_a_line_a_click_as_walls_are_or_as_one_polyline() {
     assert_eq!(first.len(), 2);
     for id in &first {
         assert_eq!(field(&h, *id, "style"), json!("Wide Lines"));
+        assert_eq!(field(&h, *id, "start_marker")["size"], json!(1.5));
+        assert_eq!(field(&h, *id, "end_marker")["shape"], json!("disc"));
         assert!(field(&h, *id, "start").is_array() && field(&h, *id, "points").is_null(), "a line is its two ends");
     }
     assert_eq!((field(&h, first[1], "start"), field(&h, first[1], "end")), (json!([5000.0, 1000.0]), json!([5000.0, 3000.0])));
@@ -40,7 +51,8 @@ fn detail_lines_are_made_a_line_a_click_as_walls_are_or_as_one_polyline() {
         click(&mut h, p);
     }
     assert_eq!(ids(&h, "line").len(), 6);
-    assert_eq!(h.state().tool, Tool::DetailLine(vec![P2(3000.0, 4000.0)]));
+    // The widened toolbar changes the screen-to-model rounding by a micron.
+    assert!(matches!(&h.state().tool, Tool::DetailLine(p) if p.len()==1 && p[0].dist(P2(3000.,4000.))<0.002));
     key(&mut h, Key::Escape);
     // Polyline: one line through every point, made by Enter, or closed back on the first.
     press(&mut h, "Polyline");
@@ -75,7 +87,6 @@ fn detail_lines_are_made_a_line_a_click_as_walls_are_or_as_one_polyline() {
 #[test]
 fn line_styles_and_patterns_are_made_changed_and_deleted_in_one_step() {
     let mut h = harness(BOX, 0.25, true);
-    press(&mut h, "Manage");
     annotation(&mut h, "Line Styles");
     assert!(h.state().line_styles_dialog.is_some());
     press(&mut h, "Patterns");
@@ -163,9 +174,9 @@ fn linework_draws_the_edge_clicked_in_the_style_chosen_hides_it_or_puts_it_back(
     choose(&mut h, "Line Style", "<By Category>");
     click(&mut h, P2(4000.0, -60.0));
     assert!(marked(&h).is_empty());
-    // On the Modify tab, beside Split Element.
+    // The same command in the Edit menu.
     key(&mut h, Key::Escape);
-    topmost(&mut h, "Modify");
+    topmost(&mut h, "Edit");
     press(&mut h, "Linework");
     assert_eq!(h.state().tool, Tool::Linework);
 }
@@ -204,10 +215,9 @@ fn detail_lines_selected_become_a_group_placed_again_from_the_detail_panel_and_u
     assert_eq!((ids(&h, "line").len(), groups(&h).len()), (2, 1), "its lines stay, as its members");
     assert_eq!(h.state().selection, groups(&h));
     assert!(h.state().session.model.detail_groups.contains_key("Group 1"));
-    // Annotate > Detail Group places another where clicked, the Options Bar naming it.
+    // Document > Detail Group places another where clicked, the Options Bar naming it.
     key(&mut h, Key::Escape);
-    press(&mut h, "Annotate");
-    press(&mut h, "Detail Group");
+    document_tool(&mut h, "Detail Group");
     assert_eq!(h.state().tool, Tool::DetailGroup);
     assert!(h.query_by_label("Group").is_some());
     click(&mut h, P2(5000.0, 3000.0));
@@ -232,8 +242,7 @@ fn repeating_detail_lays_the_group_on_the_options_bar_along_two_clicks_every_spa
     click(&mut h, P2(1000.0, 1100.0));
     shortcut(&mut h, "GP");
     key(&mut h, Key::Escape);
-    press(&mut h, "Annotate");
-    press(&mut h, "Repeating Detail");
+    document_tool(&mut h, "Repeating Detail");
     assert_eq!(h.state().tool, Tool::RepeatingDetail(None));
     type_into(&mut h, "Spacing:", "500");
     click(&mut h, P2(1000.0, 3000.0));
@@ -267,7 +276,6 @@ fn the_default_line_style_is_thin_lines_in_a_project_of_any_language_in_the_opti
 #[test]
 fn pattern_creator_edits_every_segment_in_a_separate_draft_and_can_cancel() {
     let mut h = app(BOX);
-    press(&mut h, "Manage");
     annotation(&mut h, "Line Styles");
     press(&mut h, "Patterns");
     press(&mut h, "New Pattern");
@@ -278,13 +286,27 @@ fn pattern_creator_edits_every_segment_in_a_separate_draft_and_can_cancel() {
     for (i, kind) in ["Dot", "Offset", "Wave", "Zig Zag", "Text"].iter().enumerate() {
         press(&mut h, "Add Segment");
         let index = i + 3;
-        choose(&mut h, &format!("Segment {index}"), kind);
+        // The Properties panel can have its own Offset row. Select the
+        // option in the dropdown aligned with this segment's selector.
+        let label = format!("Segment {index}");
+        let combo = h.get_by_role_and_label(Role::ComboBox, &label);
+        let x = combo.rect().left();
+        combo.click_accesskit();
+        h.run();
+        h.get_all_by_label(kind)
+            .min_by(|a, b| (a.rect().left() - x).abs().total_cmp(&(b.rect().left() - x).abs()))
+            .unwrap()
+            .click_accesskit();
+        h.run();
+        if egui::Popup::is_any_open(&h.ctx) {
+            h.get_by_role_and_label(Role::ComboBox, &label).click_accesskit();
+            h.run();
+        }
     }
     type_into(&mut h, "Segment 7 Text", "Gas");
     assert!(!h.state().session.model.line_patterns.contains_key("Utilities"));
     press(&mut h, "Save Pattern");
-    h.get_all_by_label("Apply").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
-    h.run();
+    press_near(&mut h, "Apply", "Cancel");
     let p = &h.state().session.model.line_patterns["Utilities"].segments;
     assert!(matches!(p[2], Segment::DotLength(_)));
     assert!(matches!(p[3], Segment::Offset { count: 2, .. }));
@@ -416,7 +438,6 @@ fn the_patterns_tab_makes_a_pattern_of_the_detail_lines_selected() {
         h.state_mut().session.execute("detail_line", &json!({"start": start, "end": end})).unwrap();
     }
     h.state_mut().selection = ids(&h, "line");
-    press(&mut h, "Manage");
     annotation(&mut h, "Line Styles");
     press(&mut h, "Patterns");
     press(&mut h, "From Drawn Lines");

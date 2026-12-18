@@ -35409,3 +35409,19 @@ msgstr "Rozmiar w modelu (mm)"
 #: crates/ui-egui/src/linestyles.rs
 msgid "Dash and gap"
 msgstr "Kreska i odstęp"
+
+#: crates/ui-egui/src/linestyles/markers.rs
+msgid "Start marker"
+msgstr "Początek linii"
+
+#: crates/ui-egui/src/linestyles/markers.rs
+msgid "End marker"
+msgstr "Koniec linii"
+
+#: crates/ui-egui/src/linestyles/markers.rs
+msgid "No markers"
+msgstr "Bez zakończeń"
+
+#: crates/ui-egui/src/linestyles/markers.rs
+msgid "Both ends"
+msgstr "Oba końce"

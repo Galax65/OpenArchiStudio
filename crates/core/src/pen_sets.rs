@@ -135,7 +135,7 @@ impl Drawing {
         let mut viewport = false;
         let mut fillable = false;
         let mut boundary = None;
-        for ((p, &owner), &weight) in self.prims.iter_mut().zip(&self.owners).zip(&self.pens) {
+        for (i, ((p, &owner), &weight)) in self.prims.iter_mut().zip(&self.owners).zip(&self.pens).enumerate() {
             if prev != owner {
                 prev = owner;
                 number = owner.and_then(|id| m.element_pen(id));
@@ -149,6 +149,12 @@ impl Drawing {
                 viewport = layout && owner.is_some_and(|id| matches!(m.elements.get(id), Some(Element::Viewport(_))));
             }
             if viewport {
+                continue;
+            }
+            if let Some(crate::render::Part::LineMarker(index)) = self.parts.get(i) {
+                if let Some(pen) = set.entry(*index) {
+                    apply(p, pen, k, true);
+                }
                 continue;
             }
             // An unnumbered stroke still belongs to the line style, including

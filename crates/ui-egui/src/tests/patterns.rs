@@ -20,7 +20,7 @@ fn said(h: &Harness<BimApp>, text: &str) -> bool {
     h.query_all_by_label_contains(text).count() > 0
 }
 
-/// Manage > Annotation Settings > Fill Patterns: the patterns, all the dialog shows there.
+/// Options > Annotation Settings > Fill Patterns: the patterns, all the dialog shows there.
 fn fill_patterns(h: &mut Harness<BimApp>) {
     annotation(h, "Fill Patterns");
 }
@@ -365,7 +365,6 @@ fn a_solid_fill_is_told_solid_in_portuguese_and_spanish_not_as_a_continuous_line
 }
 
 fn line_styles(h: &mut Harness<BimApp>) {
-    press(h, "Manage");
     annotation(h, "Line Styles");
 }
 
@@ -502,13 +501,11 @@ fn an_apply_that_fails_part_way_does_nothing_and_says_why_inside_the_dialog() {
 #[test]
 fn the_detail_panels_create_group_button_groups_what_is_selected() {
     let mut h = app(&format!("{BOX}\ndetail_line {{\"start\": [1000, 1000], \"end\": [3000, 1000]}}"));
-    press(&mut h, "Annotate");
     // Nothing selected: it says what to select, and makes nothing.
-    press(&mut h, "Create Group");
+    document_tool(&mut h, "Create Group");
     assert!(h.state().status.error && ids(&h, "detailgroup").is_empty());
     click(&mut h, P2(2000.0, 1000.0));
-    press(&mut h, "Annotate");
-    press(&mut h, "Create Group");
+    document_tool(&mut h, "Create Group");
     assert_eq!((ids(&h, "detailgroup").len(), ids(&h, "line").len()), (1, 1), "the line stays, its member");
     assert_eq!(h.state().selection, ids(&h, "detailgroup"));
 }

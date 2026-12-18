@@ -115,10 +115,23 @@ fn split_cuts_a_detail_line_of_any_shape_and_opens_a_closed_one() {
     let mut s = Session::new();
     // A line: two lines, the first keeping its id.
     let l = line(&mut s, json!({"start": [0, 0], "end": [4000, 0]}));
+    let a = json!({"shape":"disc","size":1.5,"pen":120});
+    let b = json!({"shape":"filled15","size":1.0,"pen":8});
+    run(&mut s, "modify", json!({"id":l,"start_marker":a,"end_marker":b}));
+    let level = s.model.levels()[0].0;
+    let d = crate::render::draw(&s.model, level, View { angle: 0., scale: 0.1, cx: 0., cy: 0., width: 1000, height: 500 });
+    for pen in [120, 8] {
+        assert!(
+            d.parts.iter().zip(&d.prims).any(|(part, p)| *part == crate::render::Part::LineMarker(pen) && matches!(p, Prim::Fill { .. }))
+        );
+    }
     let r = run(&mut s, "split", json!({"id": l, "at": [1000, 30]}));
     let ids: Vec<Id> = r["ids"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
     assert_eq!((ids.len(), ids[0]), (2, l));
     assert!(curve(&s, ids[0]).end().dist(P2(1000.0, 0.0)) < 1e-3 && curve(&s, ids[1]).start().dist(P2(1000.0, 0.0)) < 1e-3);
+    assert_eq!(field(&s, ids[0], "start_marker"), a);
+    assert_eq!(field(&s, ids[1], "end_marker"), b);
+    assert!(field(&s, ids[0], "end_marker").is_null() && field(&s, ids[1], "start_marker").is_null());
     // A spline by its control points: exactly the same curve, in two.
     let sp = line(&mut s, json!({"control": [[0, 0], [1000, 2000], [2500, -1000], [4000, 1500], [5000, 0]], "style": "Wide Lines"}));
     let whole = curve(&s, sp);

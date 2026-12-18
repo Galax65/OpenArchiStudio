@@ -159,7 +159,18 @@ impl BimApp {
         p.rect_filled(rect, 0., Color32::WHITE);
         let hovered = local.and_then(|(u, v)| d.pick(((u - x) / at.k, (v - y) / at.k), PICK / at.k));
         paint(&p, at, &d, &self.selection, hovered, self.thin, &[]);
-        if response.clicked() {
+        if let Tool::DetailLine(path) = &self.tool {
+            if let Some((u, v)) = local {
+                let cursor = rect.min + vec2(u, v);
+                if let Some(last) = path.last() {
+                    let (a, b) = d.view.px(*last);
+                    p.line_segment([at.origin + vec2(a, b) * at.k, cursor], Stroke::new(1.4, ui.visuals().selection.stroke.color));
+                }
+                if response.clicked() {
+                    self.place_detail_line(id, d.view.mm(((u - x) / at.k, (v - y) / at.k)));
+                }
+            }
+        } else if response.clicked() {
             self.pick_up(hovered.into_iter().collect(), click_modifiers(ui));
         }
         self.nav_bar(ui, rect, id);
@@ -371,6 +382,7 @@ impl BimApp {
         if let Some(q) = self.clicked_at(&response) {
             match pick(q) {
                 found if modify => self.pick_up(found.into_iter().collect(), click_modifiers(ui)),
+                _ if matches!(self.tool, Tool::DetailLine(_)) => self.place_detail_line(id, view.mm((q.x - rect.min.x, q.y - rect.min.y))),
                 _ if self.tool == Tool::Paste => {
                     let p = view.mm((q.x - rect.min.x, q.y - rect.min.y));
                     self.paste_at(id, P2((p.0 * 2.0).round() / 2.0, (p.1 * 2.0).round() / 2.0));

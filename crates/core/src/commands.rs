@@ -3248,7 +3248,7 @@ pub static ALL: &[Command] = &[
          with `start_tangent` and `end_tangent`)} a detail line in a view, by name or id, in the view's own terms: a \
          level's plan (the lowest by default; plan mm; `ceiling: true`, its reflected ceiling plan), a section or an \
          elevation (along its line from its start, and up) or a sheet by number (paper mm). It draws in line style `style` (Thin Lines unless told), only in its view, and \
-         goes with it; with `insulation`, a width in mm, it draws as batt insulation along its curve; \
+         goes with it. Optional `start_marker` and `end_marker` each take {shape: disc|circle|cross_circle|target|band|open45|closed30|filled15|left30|right45|slash60, size: paper_mm, pen: 1..255}. Use null to clear an end. With `insulation`, a width in mm, it draws as batt insulation along its curve; \
          with `centre_mark` true, a small cross marks the centre of its arcs, circle or ellipse; with `cloud`, an arc length \
          in mm, it draws as a revision cloud's scallops along it (outward round a loop, a scallop ending at each corner), of \
          `revision` (any text, a label kept with the cloud and listed by `elements`; nothing else reads it); a line is \
@@ -28705,10 +28705,10 @@ fn split_line(s: &mut Session, id: Id, l: DetailLine, at: P2) -> R {
     }
     let (first, second) = l.curve.split(t).ok_or_else(|| bad(c, "split between the line's ends"))?;
     let m = s.model_mut();
-    m.elements.insert(id, Element::DetailLine(DetailLine { curve: first, ..l.clone() }));
+    m.elements.insert(id, Element::DetailLine(DetailLine { curve: first, end_marker: None, ..l.clone() }));
     match second {
         Some(curve) => {
-            let new = m.insert(Element::DetailLine(DetailLine { curve, ..l }));
+            let new = m.insert(Element::DetailLine(DetailLine { curve, start_marker: None, ..l }));
             Ok(json!({"ids": [id, new]}))
         }
         None => Ok(json!({"ids": [id], "opened": true})),
@@ -28749,7 +28749,15 @@ fn join_polyline(s: &mut Session, p: &Value) -> R {
         .map(|(id, _)| *id)
         .collect();
     delete(s, &json!({"ids": &ids[1..]}))?;
-    s.model_mut().elements.insert(ids[0], Element::DetailLine(DetailLine { curve, ..first }));
+    let marker = |tip: P2| {
+        lines
+            .iter()
+            .flat_map(|l| [(l.curve.start(), l.start_marker), (l.curve.end(), l.end_marker)])
+            .min_by(|a, b| a.0.dist(tip).total_cmp(&b.0.dist(tip)))
+            .and_then(|x| x.1)
+    };
+    let joined = DetailLine { start_marker: marker(curve.start()), end_marker: marker(curve.end()), curve, ..first };
+    s.model_mut().elements.insert(ids[0], Element::DetailLine(joined));
     let notes: Vec<String> = measuring
         .into_iter()
         .map(|d| match s.model.elements.get(d) {
@@ -28924,7 +28932,7 @@ fn fillet(s: &mut Session, p: &Value) -> R {
     let m = s.model_mut();
     m.elements.insert(a, Element::DetailLine(DetailLine { curve: ca, ..la.clone() }));
     m.elements.insert(b, Element::DetailLine(DetailLine { curve: cb, ..lb }));
-    let id = m.insert(Element::DetailLine(DetailLine { curve: arc, ..la }));
+    let id = m.insert(Element::DetailLine(DetailLine { curve: arc, start_marker: None, end_marker: None, ..la }));
     Ok(json!({"id": id, "ids": [a, b]}))
 }
 
@@ -28986,8 +28994,14 @@ fn explode(s: &mut Session, p: &Value) -> R {
     }
     let m = s.model_mut();
     let mut ids = vec![lid];
+    let count = parts.len();
     for (i, curve) in parts.into_iter().enumerate() {
-        let part = Element::DetailLine(DetailLine { curve, ..l.clone() });
+        let part = Element::DetailLine(DetailLine {
+            curve,
+            start_marker: if i == 0 { l.start_marker } else { None },
+            end_marker: if i + 1 == count { l.end_marker } else { None },
+            ..l.clone()
+        });
         if i == 0 {
             m.elements.insert(lid, part);
         } else {
@@ -31327,7 +31341,15 @@ fn rounded(c: crate::curves::Curve) -> crate::curves::Curve {
 
 fn detail_line(s: &mut Session, p: &Value) -> R {
     let c = "detail_line";
-    only(c, p, &[&["view", "level", "ceiling", "style", "insulation", "centre_mark", "cloud", "revision"], CURVE_KEYS].concat())?;
+    only(
+        c,
+        p,
+        &[
+            &["view", "level", "ceiling", "style", "start_marker", "end_marker", "insulation", "centre_mark", "cloud", "revision"],
+            CURVE_KEYS,
+        ]
+        .concat(),
+    )?;
     let m = &s.model;
     let curve = curve_param(c, p)?;
     let insulation = num(c, p, "insulation")?;
@@ -31343,7 +31365,20 @@ fn detail_line(s: &mut Session, p: &Value) -> R {
             .ok_or_else(|| bad(c, "the project has no line style; make one first"))?,
     };
     let ceiling = ceiling_param(c, m, p, view)?;
-    let l = DetailLine { view: m.guid(view), ceiling, curve, style, insulation, centre_mark, cloud, revision };
+    let marker =
+        |key: &str| serde_json::from_value::<Option<crate::lines::Marker>>(p[key].clone()).map_err(|e| bad(c, format!("{key}: {e}")));
+    let l = DetailLine {
+        view: m.guid(view),
+        ceiling,
+        curve,
+        style,
+        start_marker: marker("start_marker")?,
+        end_marker: marker("end_marker")?,
+        insulation,
+        centre_mark,
+        cloud,
+        revision,
+    };
     let id = s.model_mut().insert(Element::DetailLine(l));
     Ok(json!({"id": id}))
 }

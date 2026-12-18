@@ -318,7 +318,17 @@ impl Project<'_> {
                 }
             };
             let curve = crate::curves::Curve::line(P2(x, y), P2(a, b));
+            let pair = self.db.one(data, "line-marker").ok();
+            let mut read = |end| match pair.map(|v| line_marker(v, end)).transpose() {
+                Ok(marker) => marker.flatten(),
+                Err(e) => {
+                    self.report.partial(id, &e);
+                    None
+                }
+            };
             let line = crate::lines::DetailLine {
+                start_marker: read(false),
+                end_marker: read(true),
                 view,
                 ceiling: false,
                 curve,
@@ -330,9 +340,8 @@ impl Project<'_> {
             };
             self.add_paper_element(id, Element::DetailLine(line))
         })();
-        match result {
-            Err(e) => self.report.skip("detail line", id, &e),
-            Ok(()) => self.report.partial(id, "line end markers pending"),
+        if let Err(e) = result {
+            self.report.skip("detail line", id, &e);
         }
     }
 
@@ -350,4 +359,52 @@ impl Project<'_> {
         }
         Ok(())
     }
+}
+
+// The arrow record stores two independently styled heads and a visibility
+// mask. The source's linkage flag does not change the resolved per-end ink.
+fn line_marker(v: Data<'_>, end: bool) -> Result<Option<crate::lines::Marker>> {
+    use crate::lines::{Marker, MarkerShape::*};
+    let side = if end { 2 } else { 1 };
+    if v.byte(94)? & side == 0 {
+        return Ok(None);
+    }
+    let at = if end { 82 } else { 71 };
+    let shape = match v.byte(at + 2)? {
+        20 => Circle,
+        21 => CrossCircle,
+        22 => Disc,
+        23 => Slash15,
+        24 => Open15,
+        25 => Closed15,
+        26 => Filled15,
+        27 => Slash30,
+        28 => Open30,
+        29 => Closed30,
+        30 => Filled30,
+        31 => Slash45,
+        32 => Open45,
+        33 => Closed45,
+        34 => Filled45,
+        35 => Slash60,
+        36 => Open60,
+        37 => Closed60,
+        38 => Filled60,
+        39 => Slash90,
+        40 => Target,
+        41 => Band,
+        42 => Left15,
+        43 => Right15,
+        44 => Left30,
+        45 => Right30,
+        46 => Left45,
+        47 => Right45,
+        48 => Left60,
+        49 => Right60,
+        50 => Slash75,
+        _ => return Err("unknown line marker".into()),
+    };
+    let marker = Marker { shape, size: v.number(at + 3)?, pen: u8::try_from(v.short(at)?).map_err(|_| "invalid marker pen")? };
+    marker.check()?;
+    Ok(Some(marker))
 }

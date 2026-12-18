@@ -144,7 +144,8 @@ impl Project<'_> {
                     let [a, b] = point(r, 180)?;
                     extent = [extent[0].max(x).max(a), extent[1].max(y).max(b)];
                     if kind == "line" {
-                        symbols.push(json!({"line":[[x,y],[a,b]],"guid":native_guid(ref_id)}));
+                        let style = r.short(118).ok().and_then(|index| self.line_types.get(&index));
+                        symbols.push(json!({"line":[[x,y],[a,b]],"style":style,"guid":native_guid(ref_id)}));
                         if let Ok(n) = r.short(112)
                             && (1..=255).contains(&n)
                         {

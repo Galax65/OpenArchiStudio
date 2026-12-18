@@ -24,6 +24,7 @@ use crate::{BimApp, Status};
 
 /// The dialog's tabs.
 mod creator;
+pub(crate) mod markers;
 
 const TABS: [&str; 2] = [msg!("Styles"), "Patterns"];
 
@@ -476,6 +477,7 @@ impl BimApp {
         });
         c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t("Line Style")));
         c.response.labelled_by(l.id);
+        self.marker_options(ui);
         self.insulation_options(ui);
         if self.shape().chains() {
             ui.checkbox(&mut self.line_chain, t("Chain"));

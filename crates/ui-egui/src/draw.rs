@@ -681,6 +681,11 @@ impl BimApp {
 
     /// What a new detail line takes from the Options Bar: its line style, and with Insulation its width.
     pub(crate) fn line_extras(&self, p: &mut Value) {
+        for (k, head) in ["start_marker", "end_marker"].into_iter().zip(self.line_markers) {
+            if let Some(head) = head {
+                p[k] = json!(head);
+            }
+        }
         if !self.line_style.is_empty() {
             p["style"] = json!(self.line_style);
         }

@@ -1127,6 +1127,7 @@ pub struct BimApp {
     dimension_text_dialog: Option<dimtypes::DimensionTextDialog>,
     /// The line style the Detail Line tool draws in; blank for the project's Thin Lines.
     line_style: String,
+    line_markers: [Option<openarchistudio_core::lines::Marker>; 2],
     /// The Linework tool's line style: a style's name, or `<Invisible lines>` or `<By Category>` (in English).
     linework_style: String,
     /// The detail group type Place Detail Group places.
@@ -2256,6 +2257,7 @@ impl BimApp {
             grid_type_dialog: None,
             dimension_text_dialog: None,
             line_style: String::new(),
+            line_markers: [None; 2],
             linework_style: String::new(),
             group_type: String::new(),
             model_group_type: String::new(),
@@ -3547,6 +3549,18 @@ impl BimApp {
             self.finish_sketch();
             enter = false;
         }
+        if enter
+            && matches!(self.tool, Tool::DetailLine(_))
+            && self.typed_length.is_empty()
+            && let Some(view) = match self.sheet {
+                Sheet::Paper(id) => Some(id),
+                Sheet::View3D => self.vector_document(),
+                _ => None,
+            }
+        {
+            self.finish_detail_line(view);
+            enter = false;
+        }
         // Enter in an object document takes the chain Tab lit there.
         if enter && let Some(ed) = self.active_object_mut() {
             let chain = ed.views.chain_members();
@@ -3990,6 +4004,7 @@ impl BimApp {
             Some(Element::Text(_)) => Tool::Text,
             Some(Element::DetailLine(l)) => {
                 self.line_style.clone_from(&l.style);
+                self.line_markers = [l.start_marker, l.end_marker];
                 Tool::DetailLine(Vec::new())
             }
             Some(Element::Spot(sp)) if sp.slope => Tool::SpotSlope,
@@ -5059,7 +5074,7 @@ impl BimApp {
                     | Tool::Rotate { .. }
                     | Tool::Mirror { .. }
             ),
-            Sheet::Paper(_) => self.tool == Tool::Text,
+            Sheet::Paper(_) => matches!(self.tool, Tool::Text | Tool::DetailLine(_)),
             _ => false,
         };
         // (A sketch is held in its plan: it takes the window back, with its tool, [`BimApp::track_sketch`].)
@@ -7998,6 +8013,8 @@ impl BimApp {
                 );
             }
             (Sheet::Section(_), Tool::DetailLine(_) | Tool::Trim(_) | Tool::TrimTo { .. }) => {}
+            (Sheet::Paper(_), Tool::DetailLine(_)) => {}
+            (Sheet::View3D, Tool::DetailLine(_)) if self.vector_document().is_some() => {}
             // Demolish picks in these views as it does in a plan; Paint in the 3D view alone.
             (Sheet::View3D | Sheet::Section(_), Tool::Demolish) | (Sheet::View3D, Tool::Paint | Tool::Unpaint) => {}
             // Shape Editing works on the floor's top in the 3D view too.

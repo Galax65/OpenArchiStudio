@@ -148,13 +148,22 @@ fn empty_project(h: &mut Harness<BimApp>) {
     press(h, crate::lang::t("Empty Project"));
 }
 
-/// One of Manage > Annotation Settings' dialogs (Line Weights, Line Styles, Line Patterns, Fill Patterns), from its list.
+/// The annotation submenu in the project Options menu.
 fn annotation(h: &mut Harness<BimApp>, item: &str) {
-    if h.query_by_label("Annotation Settings").is_none() {
-        press(h, "Manage");
-    }
+    topmost(h, "Options");
+    h.get_by_label("Annotation Settings").scroll_to_me();
+    h.run();
     press(h, "Annotation Settings");
     press(h, item);
+}
+
+/// Lower commands of the Document menu can start outside the scrolled menu.
+fn document_tool(h: &mut Harness<BimApp>, name: &str) {
+    topmost(h, "Document");
+    h.get_by_label(name).scroll_to_me();
+    h.run();
+    h.get_by_label(name).click_accesskit();
+    h.run();
 }
 
 /// A tool from the Architecture tab: a tool's contextual tab takes the ribbon, as in Revit. With a contextual tab the tabs are

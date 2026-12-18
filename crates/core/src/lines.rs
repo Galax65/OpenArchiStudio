@@ -202,6 +202,8 @@ impl Segment {
 }
 
 pub mod make;
+mod markers;
+pub use markers::{Marker, MarkerShape};
 mod pattern;
 
 /// A line style: the pen it draws in, its colour, and its pattern by name (none, solid).
@@ -323,6 +325,8 @@ pub struct DetailLine {
     pub ceiling: bool,
     pub curve: Curve,
     pub style: String,
+    pub start_marker: Option<Marker>,
+    pub end_marker: Option<Marker>,
     /// Revit's Insulation: drawn as batt insulation this wide (mm in the view's terms) along its curve, instead of a line.
     pub insulation: Option<f64>,
     /// Revit's Center Mark Visible: a small cross drawn at the centre of each of its arcs, its circle or its ellipse.
@@ -340,6 +344,10 @@ crate::curve_struct! {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         ceiling: bool,
         style: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_marker: Option<Marker>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_marker: Option<Marker>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         insulation: Option<f64>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -359,6 +367,8 @@ impl TryFrom<RawDetailLine> for DetailLine {
             view: r.view,
             ceiling: r.ceiling,
             style: r.style,
+            start_marker: r.start_marker,
+            end_marker: r.end_marker,
             insulation: r.insulation,
             centre_mark: r.centre_mark,
             cloud: r.cloud,
@@ -373,6 +383,8 @@ impl From<DetailLine> for RawDetailLine {
             view: l.view,
             ceiling: l.ceiling,
             style: l.style,
+            start_marker: l.start_marker,
+            end_marker: l.end_marker,
             insulation: l.insulation,
             centre_mark: l.centre_mark,
             cloud: l.cloud,
@@ -397,6 +409,9 @@ impl DetailLine {
     }
 
     pub(crate) fn check_in(&self, who: &str, paper: bool) -> Result<(), String> {
+        for marker in [self.start_marker, self.end_marker].into_iter().flatten() {
+            marker.check().map_err(|why| format!("{who}: {why}"))?;
+        }
         // Model-space tolerance would reject ordinary marks shorter than
         // one millimetre on paper. Keep geometric and finite-value checks.
         if paper {

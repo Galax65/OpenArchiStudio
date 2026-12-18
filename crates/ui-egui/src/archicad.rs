@@ -395,6 +395,8 @@ impl BimApp {
         let curtain = target == draw::Target::Sketch && self.editing_curtain_profile();
         let methods: &[Method] = if profile {
             &[Method::Line, Method::Polyline]
+        } else if target == draw::Target::Detail {
+            &[Method::Line, Method::Polyline, Method::Rectangle, Method::RotatedRectangle, Method::Arc, Method::Circle]
         } else if curtain {
             &[Method::Line, Method::Rectangle, Method::RotatedRectangle]
         } else {

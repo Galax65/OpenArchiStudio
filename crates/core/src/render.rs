@@ -75,7 +75,7 @@ const MARGIN: f64 = 70.0;
 /// What a primitive draws of its element, for the view's overrides: lines and fills in projection
 /// (what lies below the cut plane, beyond a section's line, annotation) or where the view cuts
 /// it; lettering, which takes a line colour and no weight; and hatching, which takes neither.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Part {
     #[default]
     Projection,
@@ -84,6 +84,8 @@ pub enum Part {
     Pattern,
     /// Stroke-like pattern graphics: filled dots and font outlines take line colour overrides.
     LinePattern,
+    /// Indexed separately from the line, even in a drawing with its own pen set.
+    LineMarker(u8),
     /// What a placed image or PDF draws: its fills by the non-zero rule (a letter's counters and a frame's opening stay open),
     /// and kept in their own colours when it is selected or hovered, which a front end shows over the whole of it.
     Picture,
@@ -8250,6 +8252,28 @@ pub(crate) fn detail_line(d: &mut Drawing, m: &Model, l: &DetailLine) {
     }
     let [r, g, b] = st.color;
     d.styled(m, st, pts, closed);
+    if !closed && (l.start_marker.is_some() || l.end_marker.is_some()) {
+        let (first, last) = l.curve.domain();
+        for (marker, t) in [(l.start_marker, first), (l.end_marker, last)] {
+            let Some(marker) = marker else {
+                continue;
+            };
+            let p = l.curve.at(t);
+            let dir = l.curve.tangent(t);
+            let inside = p + dir * (if t == first { 1. } else { -1. });
+            let prev = std::mem::replace(&mut d.part, Part::LineMarker(marker.pen));
+            for prim in marker.shape.geometry(
+                d.view.px(p),
+                d.view.px(inside),
+                marker.size as f32 * d.paper_density(),
+                d.width(st.pen),
+                Rgb(r, g, b),
+            ) {
+                d.push(prim);
+            }
+            d.part = prev;
+        }
+    }
     // Its centre marks: a cross 3 mm across on paper, solid.
     if l.centre_mark {
         let arm = d.px((1.5 * sheet::DENSITY) as f32);
