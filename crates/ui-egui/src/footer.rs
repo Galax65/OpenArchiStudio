@@ -465,6 +465,7 @@ impl BimApp {
                         self.combination_picker(ui, view, 128.);
                         ui.separator();
                         self.pen_picker(ui);
+                        self.graphic_picker(ui);
                         ui.separator();
                     }
                     self.renovation_menu(ui);

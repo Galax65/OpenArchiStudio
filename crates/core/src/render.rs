@@ -3685,7 +3685,7 @@ fn section_base_cancellable(
                 }
             }
         }
-        for line in shown_interfaces(&geometry, layers, &look) {
+        for line in shown_interfaces(&geometry, layers, &look).filter(|_| !look.no_dividers.contains(&wall)) {
             for seg in line.windows(2) {
                 let &[p, q] = seg else { continue };
                 let Some(x) = geom::line_intersection(v.start, v.end, p, q).filter(|x| geom::dist_to_segment(*x, p, q) < 1e-6) else {
@@ -4356,6 +4356,7 @@ fn section_finish_cancellable(m: &Model, id: Id, mut d: Drawing, cancelled: &(dy
     look.dress(&mut d);
     d.weigh(|o| annotates(m, o));
     d.apply_set(m, m.pen_set(id), false);
+    d.apply_graphics(m, m.guid(id));
     let at = (24.0 + font::width(&v.name, 16.0) / 2.0, view.height as f32 - 26.0);
     d.text_turned(&v.name, at, 16.0, 0.0, INK);
     (!cancelled()).then_some(d)
@@ -5222,7 +5223,9 @@ pub(crate) fn plan_raw(
                 g => (g, false),
             },
         };
-        if let (Some([red, green, blue]), Some(g)) = (m.room_colour(r), &region) {
+        if let (Some([red, green, blue]), Some(g)) = (m.room_colour(r), &region)
+            && !look.no_fill(id, false)
+        {
             let rings: Vec<Vec<P2>> = std::iter::once(g.outer.clone()).chain(g.holes.iter().cloned()).collect();
             d.owner = Some(id);
             d.fill(&rings, Rgb(red, green, blue));
@@ -5648,7 +5651,7 @@ pub(crate) fn plan_raw(
         }
         // The lines between the layers are detail, as the hatching is: a cut's weight is its outline's.
         d.part(Part::Pattern);
-        for line in shown_interfaces(&geometry, layers, &look) {
+        for line in shown_interfaces(&geometry, layers, &look).filter(|_| !look.no_dividers.contains(&id)) {
             for part in lines_outside_columns(line, &masks) {
                 d.line(&part, Pen::PROJECTION, INK, false);
             }
@@ -6170,6 +6173,7 @@ pub(crate) fn plan_finish(
     d.fade_owned(underlay, look.fade());
     d.weigh(|o| annotates(m, o));
     d.apply_set(m, m.pen_set(key), false);
+    d.apply_graphics(m, m.guid(key));
     if !m.project_layers.plan_order.is_empty() {
         // Sort the painted copy only. Incremental redraw caches and stage
         // indices must remain in construction order. Keep ties stable.
@@ -8551,7 +8555,7 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
         } else {
             Vec::new()
         };
-        if t.masking {
+        if t.masking && over.as_ref().is_none_or(|s| s.background.is_none()) {
             d.fill(&pieces, PAPER);
             regions::mask(d, &pieces);
         }

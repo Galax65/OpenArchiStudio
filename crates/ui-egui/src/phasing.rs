@@ -53,7 +53,7 @@ pub(crate) struct OptionsDialog {
     name: String,
 }
 
-fn status_name(s: Status) -> &'static str {
+pub(crate) fn status_name(s: Status) -> &'static str {
     match s {
         Status::New => "New",
         Status::Existing => "Existing",

@@ -428,6 +428,17 @@ impl BimApp {
 
     fn ac_menu(&mut self, ui: &mut Ui, tab: Tab) {
         ui.set_width(245.0);
+        if tab == Tab::Annotate {
+            egui::containers::menu::SubMenuButton::new(t(msg!("Graphic Overrides"))).ui(ui, |ui| {
+                ui.set_min_width(244.);
+                for (rules, label) in [(false, msg!("Graphic Override Combinations")), (true, msg!("Graphic Override Rules"))] {
+                    if ui.button(t(label)).clicked() {
+                        self.open_graphic_overrides(rules);
+                        ui.close();
+                    }
+                }
+            });
+        }
         if tab == Tab::Manage || (tab == Tab::Annotate && self.layer_view().is_some()) {
             let menu = if tab == Tab::Manage { msg!("Element Attributes") } else { msg!("Layers") };
             egui::containers::menu::SubMenuButton::new(t(menu)).ui(ui, |ui| {

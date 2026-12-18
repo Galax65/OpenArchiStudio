@@ -794,6 +794,19 @@ fn view_into(
     drawn: &mut Vec<(usize, Id)>,
     placement: Option<(Id, &Viewport)>,
 ) -> Option<bool> {
+    // Only the placed copy uses a drawing-specific combination. Rebuild
+    // patterns and visibility before clipping, including an explicit opt-out.
+    let mut local;
+    let m = if let Some((key, _)) = placement
+        && let Some(&set) = m.project_layers.overrides.assigned.get(&m.guid(key))
+        && set != m.graphic_combination(id)
+    {
+        local = m.clone();
+        local.project_layers.overrides.assigned.insert(id, set);
+        &local
+    } else {
+        m
+    };
     let inner = match m.elements.get(id) {
         Some(Element::Level(_) | Element::PlanView(_)) => render::draw_at(m, id, view, 1.0),
         Some(Element::Section(_) | Element::Elevation(_)) => {
@@ -876,6 +889,7 @@ fn view_into(
         && let Some(&pen) = m.pen_sets.assigned.get(&m.guid(key))
     {
         inner.apply_set(m, pen, false);
+        inner.apply_graphics(m, m.guid(key));
     }
     let inner = if placement.is_some_and(|(_, v)| v.crop.is_some()) {
         inner.cropped((0., 0.), (view.width as f32, view.height as f32)).0

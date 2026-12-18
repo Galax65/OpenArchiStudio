@@ -11116,7 +11116,7 @@ msgstr "Параметры отображения графики..."
 
 #: crates/ui-egui/src/phasing.rs:27
 msgid "Graphic Overrides"
-msgstr "Переопределения графики"
+msgstr "Графическая замена"
 
 #: crates/ui-egui/src/linestyles.rs:232
 msgid "Graphic segments in mm on paper, repeating along the centerline."
@@ -35159,3 +35159,159 @@ msgstr "Радиальный градиент"
 #: crates/ui-egui/src/notes.rs
 msgid "Letter spacing"
 msgstr "Межбуквенный интервал"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "No Overrides"
+msgstr "Без замены"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Graphic Override Combinations"
+msgstr "Комбинации графической замены"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Graphic Override Rules"
+msgstr "Правила графической замены"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "New rule"
+msgstr "Новое правило"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Search graphic override rules"
+msgstr "Поиск правил графической замены"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Search graphic override combinations"
+msgstr "Поиск комбинаций графической замены"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Remove assignments before deleting"
+msgstr "Перед удалением снимите назначения"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Rule application order"
+msgstr "Порядок применения правил"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Higher rules take priority for each attribute."
+msgstr "Для каждого параметра приоритет имеет верхнее правило."
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Manage Rules…"
+msgstr "Управление правилами…"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Create a rule to define its criteria and style."
+msgstr "Создайте правило и задайте его критерии и стиль."
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Criteria"
+msgstr "Критерии"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Inactive source criterion. Check the criteria before enabling."
+msgstr "Правило отключено. Перед включением проверьте критерии исходного проекта."
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Match all"
+msgstr "Все условия"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Match any"
+msgstr "Любое условие"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Override Style"
+msgstr "Стиль замены"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "All element types"
+msgstr "Все типы элементов"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Element Type"
+msgstr "Тип элемента"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Renovation Status"
+msgstr "Статус реконструкции"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Is not"
+msgstr "Не совпадает"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Is"
+msgstr "Совпадает"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Add criterion"
+msgstr "Добавить критерий"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Drafting fills"
+msgstr "Штриховки чертежей"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Uncut surfaces"
+msgstr "Видимые поверхности"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Cover fills"
+msgstr "Штриховки поверхностей"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Cut surfaces"
+msgstr "Поверхности сечения"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Cut fills"
+msgstr "Штриховки сечения"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Zone category"
+msgstr "Категория зоны"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Line Type"
+msgstr "Тип линии"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Line / Marker / Text Pen"
+msgstr "Перо линий, маркеров и текста"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Hide Skin Separators"
+msgstr "Скрыть разделители слоёв"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Fill Foreground Pen"
+msgstr "Перо переднего плана штриховки"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Fill Background Pen"
+msgstr "Перо фона штриховки"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Override pen color only"
+msgstr "Заменить только цвет пера"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Override pen color and thickness"
+msgstr "Заменить цвет и толщину пера"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Hide model contours"
+msgstr "Скрыть контуры модели"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Enabled"
+msgstr "Включено"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Fill pattern override"
+msgstr "Образец штриховки"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Geometry and properties"
+msgstr "Геометрия и свойства"

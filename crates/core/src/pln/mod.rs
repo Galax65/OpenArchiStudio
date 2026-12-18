@@ -12,6 +12,7 @@ pub use library::source_report;
 mod objects;
 mod openings;
 mod paper;
+mod overrides;
 mod publishers;
 mod rof;
 mod shells;
@@ -556,6 +557,7 @@ impl<'a> Project<'a> {
         self.palettes()?;
         self.book()?;
         self.publishers()?;
+        self.graphic_attributes()?;
         for &id in db.ids("arc") {
             if self.session.model.elements.get(native_guid(id)).is_none() {
                 self.report.skip("arc", id, "unresolved drawing or curve");

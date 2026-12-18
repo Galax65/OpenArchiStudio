@@ -275,6 +275,12 @@ impl SelectTitleBlock {
                     crate::pen_sets::combo(ui, m, id, value, false);
                 });
                 ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Graphic Overrides")));
+                    let value =
+                        self.graphic_sets.entry(id).or_insert_with(|| m.project_layers.overrides.assigned.get(&m.guid(id)).copied());
+                    crate::graphic_overrides::combo(ui, m, id, value, false);
+                });
+                ui.horizontal(|ui| {
                     caption(ui, 144., t("View Scale"));
                     ui.add_enabled_ui(g.controlled_by(m, Group::Scale).is_none(), |ui| {
                         ui.add_sized([92., 22.], egui::DragValue::new(&mut entry.scale).speed(1.).range(1.0..=100000.).prefix("1:"));
@@ -400,6 +406,11 @@ impl SelectTitleBlock {
         for (&view, &key) in &self.source_combos {
             if key != m.layer_combination(view) {
                 out.push(("layers", json!({"view":view,"combination":key})));
+            }
+        }
+        for (&id, &key) in &self.graphic_sets {
+            if key != m.project_layers.overrides.assigned.get(&m.guid(id)).copied() {
+                out.push(("graphic_overrides", json!({"target":id,"set":key})));
             }
         }
         for (&id, &key) in &self.pen_sets {

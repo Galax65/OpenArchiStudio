@@ -1374,6 +1374,7 @@ pub struct Look {
     /// The layers of each CAD drawing it hides, by the drawing's name.
     layers: BTreeMap<String, BTreeSet<String>>,
     paint: Arc<BTreeMap<Id, Override>>,
+    pub(crate) no_dividers: Arc<std::collections::BTreeSet<Id>>,
     /// How element `id`'s lines in subcategory `key` are drawn where the view says so of that subcategory: its row's override
     /// over its category's, under the filters and the element's own.
     sub_paint: Arc<BTreeMap<(Id, &'static str), Override>>,
@@ -1540,6 +1541,17 @@ impl Look {
     /// What view `view` looks like: nothing hidden or painted when it isn't a view, or has no graphics.
     pub fn of(m: &Model, view: impl Key) -> Look {
         let mut look = graphics_of(m, view).map_or_else(Look::default, |own| Look::with(m, own));
+        crate::graphic_overrides::styles(m, m.guid(view), |id, o, hide_dividers| {
+            if hide_dividers {
+                Arc::make_mut(&mut look.no_dividers).insert(id);
+            }
+            if o == Override::default() {
+                return;
+            }
+            let paint = Arc::make_mut(&mut look.paint);
+            let over = paint.get(&id).map_or_else(|| o.clone(), |base| o.over(base));
+            paint.insert(id, over);
+        });
         if !m.project_layers.symbols.is_empty()
             && let Some(level) = m.plan_level(view)
         {

@@ -548,6 +548,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         drawing.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
     }
     drawing.apply_set(m, m.pen_set(id), false);
+    drawing.apply_graphics(m, m.guid(id));
     Some(drawing)
 }
 
@@ -596,9 +597,7 @@ pub(crate) fn duplicate(m: &mut Model, view: Id, name: String, detailing: bool) 
     let old = m.guid(view);
     let id = m.insert(Element::View3D(v));
     let owner = m.guid(id);
-    if let Some(key) = m.pen_sets.assigned.get(&old).copied() {
-        m.pen_sets.assigned.insert(owner, key);
-    }
+    m.copy_graphic_assignments(old, id);
     let mut references = BTreeMap::new();
     let mut remap = |from: Guid| *references.entry(from).or_insert_with(Guid::new);
     let count = notes.len();

@@ -237,6 +237,11 @@ impl BimApp {
                     let value = d.pen_sets.entry(id).or_insert_with(|| m.pen_sets.assigned.get(&m.guid(id)).copied().unwrap_or_default());
                     crate::pen_sets::combo(ui, m, id, value, true);
                 });
+                ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Graphic Overrides")));
+                    let value = d.graphic_sets.entry(id).or_insert_with(|| m.project_layers.overrides.assigned.get(&m.guid(id)).copied());
+                    crate::graphic_overrides::combo(ui, m, id, value, true);
+                });
             }
             ui.checkbox(&mut item.transparent, t(msg!("Transparent background")));
             if old != (item.scale, item.angle) {

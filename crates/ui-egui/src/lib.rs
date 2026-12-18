@@ -106,6 +106,7 @@ mod parameters;
 mod phasing;
 pub use openarchistudio_core::pln;
 mod document_3d;
+mod graphic_overrides;
 mod pen_sets;
 mod plugins;
 mod popup;
@@ -1319,6 +1320,7 @@ pub struct BimApp {
     line_styles_dialog: Option<linestyles::LineStylesDialog>,
     /// Select Title Block (New Sheet, and the Title Block tool on a sheet), while open.
     select_title_block: Option<select_title_block::SelectTitleBlock>,
+    graphic_editor: Option<graphic_overrides::Editor>,
     pens: Option<pen_sets::Editor>,
     document_draft: Option<document_3d::Draft>,
     fill_patterns_dialog: Option<fillpatterns::FillPatternsDialog>,
@@ -2374,6 +2376,7 @@ impl BimApp {
             object_styles_dialog: None,
             line_styles_dialog: None,
             select_title_block: None,
+            graphic_editor: None,
             pens: None,
             document_draft: None,
             fill_patterns_dialog: None,
@@ -3302,6 +3305,7 @@ impl BimApp {
             || self.ac.objects.settings_open()
             || self.ac.layers.dialog.is_some()
             || self.select_title_block.is_some()
+            || self.graphic_editor.is_some()
             || self.pens.is_some()
             || self.ac.book.is_some()
             || self.ac.leave_boundary.is_some()
@@ -8729,6 +8733,7 @@ impl BimApp {
         self.layout_organization_window(ctx);
         self.layers_window(ctx);
         self.pens_window(ctx);
+        self.graphic_overrides_window(ctx);
         self.document_dialog(ctx);
         self.fill_patterns_window(ctx);
         self.text_type_window(ctx);

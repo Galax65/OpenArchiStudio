@@ -59,6 +59,8 @@ impl Default for Catalogue {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Book {
+    #[serde(skip_serializing_if = "crate::graphic_overrides::Book::is_empty")]
+    pub overrides: crate::graphic_overrides::Book,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub symbols: BTreeMap<Guid, PlanSymbol>,
     pub catalogue: Catalogue,
@@ -134,12 +136,14 @@ pub struct PlanSymbol {
 impl Book {
     pub fn is_default(&self) -> bool {
         self.members.is_empty()
+            && self.overrides.is_empty()
             && self.symbols.is_empty()
             && self.plan_order.is_empty()
             && self.layout == 0
             && self.catalogue == Catalogue::default()
     }
     pub fn validate(&self, m: &Model) -> Result<(), String> {
+        self.overrides.validate()?;
         if self
             .symbols
             .values()
@@ -318,6 +322,10 @@ pub(crate) fn keep(s: &mut crate::engine::Session, before: &Model, first: Id, cm
     if !s.model.project_layers.members.is_empty() && s.model.project_layers.members.keys().any(|g| s.model.elements.id(*g).is_none()) {
         let m = s.model_mut();
         m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
+    }
+    if s.model.project_layers.overrides.assigned.keys().any(|g| s.model.elements.id(*g).is_none()) {
+        let m = s.model_mut();
+        m.project_layers.overrides.assigned.retain(|g, _| m.elements.id(*g).is_some());
     }
     // Duplicating a view preserves the source annotations' layers, including hidden ones.
     if view.is_none() || first >= s.model.next_id || matches!(cmd, "layers" | "duplicate_view") {

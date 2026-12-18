@@ -3798,6 +3798,7 @@ pub static ALL: &[Command] = &[
         Files::Write,
     ),
     edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
+    edit("graphic_overrides",ui_msg!("Graphic Overrides"),&[],"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
     edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, plan_order?: 1..14 or null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
     edit(
@@ -8266,6 +8267,9 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         let pen = from.map(|id| m.pen_set(id)).unwrap_or(m.pen_sets.model);
         let m = s.model_mut();
         let id = m.insert(Element::View3D(v));
+        if let Some(parent) = from {
+            m.copy_graphic_assignments(m.guid(parent), id);
+        }
         if pen != 0 {
             let guid = m.guid(id);
             m.pen_sets.assigned.insert(guid, pen);
@@ -8277,6 +8281,52 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         result["placement"] = place(s, &json!({"view":id,"sheet":sheet}))?;
     }
     Ok(result)
+}
+
+fn graphic_overrides(s: &mut Session, p: &Value) -> R {
+    let c = "graphic_overrides";
+    only(c, p, &["catalogue", "target", "set"])?;
+    let target = p
+        .get("target")
+        .map(|v| {
+            v.as_u64()
+                .filter(|&id| {
+                    graphics::graphics_of(&s.model, id).is_some() || matches!(s.model.elements.get(id), Some(Element::Viewport(_)))
+                })
+                .map(|id| s.model.guid(id))
+                .ok_or_else(|| bad(c, "expected a view or placed view"))
+        })
+        .transpose()?;
+    let mut book = s.model.project_layers.overrides.clone();
+    if let Some(data) = p.get("catalogue") {
+        book.catalogue = serde_json::from_value(data.clone()).map_err(|e| bad(c, e))?;
+    }
+    if let Some(v) = p.get("set") {
+        let key = target.ok_or_else(|| bad(c, "an assignment needs a target"))?;
+        if v.is_null() {
+            book.assigned.remove(&key);
+        } else {
+            let set = v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(c, "invalid combination"))?;
+            book.assigned.insert(key, set);
+        }
+    }
+    book.validate().map_err(|e| bad(c, e))?;
+    if p.get("catalogue").is_some() {
+        for r in book.catalogue.rules.values() {
+            if let Some(filter) = &r.properties {
+                filter.check(&s.model).map_err(|e| bad(c, e))?;
+            }
+        }
+    }
+    if book != s.model.project_layers.overrides {
+        s.model_mut().project_layers.overrides = book;
+    }
+    let book = &s.model.project_layers.overrides;
+    if let Some(key) = target {
+        Ok(json!({"set":book.assigned.get(&key),"effective":s.model.graphic_combination(key)}))
+    } else {
+        Ok(json!(book))
+    }
 }
 
 fn pen_sets(s: &mut Session, p: &Value) -> R {
@@ -21977,12 +22027,14 @@ fn duplicate_view(s: &mut Session, p: &Value) -> R {
         let mut new = section.clone();
         new.name = name.clone();
         let id = s.model_mut().insert(Element::Section(new));
+        s.model_mut().copy_graphic_assignments(source, id);
         return Ok(json!({"id": id, "name": name, "annotations": 0}));
     }
     if let Some(Element::Elevation(elevation)) = m.elements.get(view) {
         let mut new = elevation.clone();
         new.name = name.clone();
         let id = s.model_mut().insert(Element::Elevation(new));
+        s.model_mut().copy_graphic_assignments(source, id);
         return Ok(json!({"id": id, "name": name, "annotations": 0}));
     }
     let Some(level) = m.plan_level(view).map(|l| m.guid(l)) else {
@@ -22037,6 +22089,7 @@ fn duplicate_view(s: &mut Session, p: &Value) -> R {
     let m = s.model_mut();
     let id = m.insert(Element::PlanView(new));
     let guid = m.guid(id);
+    m.copy_graphic_assignments(source, id);
     let copied = notes.len();
     for (mut e, layer) in notes {
         match &mut e {

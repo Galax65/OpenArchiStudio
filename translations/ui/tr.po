@@ -35294,3 +35294,159 @@ msgstr ""
 #: crates/ui-egui/src/notes.rs
 msgid "Letter spacing"
 msgstr "Harf aralığı"
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "No Overrides"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Graphic Override Combinations"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Graphic Override Rules"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "New rule"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Search graphic override rules"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Search graphic override combinations"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Remove assignments before deleting"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Rule application order"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Higher rules take priority for each attribute."
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Manage Rules…"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Create a rule to define its criteria and style."
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Criteria"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Inactive source criterion. Check the criteria before enabling."
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Match all"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Match any"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Override Style"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "All element types"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Element Type"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Renovation Status"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Is not"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Is"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Add criterion"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Drafting fills"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Uncut surfaces"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Cover fills"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Cut surfaces"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Cut fills"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Zone category"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Line Type"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Line / Marker / Text Pen"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Hide Skin Separators"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Fill Foreground Pen"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Fill Background Pen"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Override pen color only"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Override pen color and thickness"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Hide model contours"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Enabled"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Fill pattern override"
+msgstr ""
+
+#: crates/ui-egui/src/graphic_overrides.rs
+msgid "Geometry and properties"
+msgstr ""

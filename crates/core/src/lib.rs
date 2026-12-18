@@ -153,6 +153,7 @@ pub mod gltf;
 pub mod glue;
 #[cfg(test)]
 mod glue_tests;
+pub mod graphic_overrides;
 pub mod graphics;
 pub mod grids;
 pub mod groups;
