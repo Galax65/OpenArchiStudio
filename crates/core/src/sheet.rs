@@ -724,7 +724,7 @@ fn view_into(
     view: View,
     (ox, oy): (f32, f32),
     drawn: &mut Vec<(usize, Id)>,
-    clip: bool,
+    placement: Option<(Id, &Viewport)>,
 ) -> Option<bool> {
     let inner = match m.elements.get(id) {
         Some(Element::Level(_) | Element::PlanView(_)) => render::draw_at(m, id, view, 1.0),
@@ -789,7 +789,17 @@ fn view_into(
         }
         _ => return None,
     };
-    let inner = if clip { inner.cropped((0., 0.), (view.width as f32, view.height as f32)).0 } else { inner };
+    let mut inner = inner;
+    if let Some((key, _)) = placement
+        && let Some(&pen) = m.pen_sets.assigned.get(&m.guid(key))
+    {
+        inner.apply_set(m, pen, false);
+    }
+    let inner = if placement.is_some_and(|(_, v)| v.crop.is_some()) {
+        inner.cropped((0., 0.), (view.width as f32, view.height as f32)).0
+    } else {
+        inner
+    };
     for note in inner.notes {
         if d.notes.len() < 32 && !d.notes.contains(&note) {
             d.notes.push(note);
@@ -824,7 +834,7 @@ pub fn draw_view(m: &Model, id: impl Key, scale: f64) -> Option<Drawing> {
     d.weights = m.line_weights().at(m.units.default_scale());
     let mut scene = None;
     let mut drawn = Vec::new();
-    view_into(&mut d, m, &work, &mut scene, guid, view, (0.0, 0.0), &mut drawn, false)?;
+    view_into(&mut d, m, &work, &mut scene, guid, view, (0.0, 0.0), &mut drawn, None)?;
     // Alone, its elements own what they draw.
     for (i, owner) in drawn {
         if let Some(o) = d.owners.get_mut(i) {
@@ -908,7 +918,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
             d.push(Prim::Fill { rings: vec![frame()], color: PAPER });
         }
         // A schedule's title is its first row; it has no view title under it.
-        let titled = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, vp.crop.is_some());
+        let titled = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, Some((vid, vp)));
         if vp.border {
             d.part(Part::Projection);
             d.push(Prim::Line { pts: frame(), width: 0.18 * DENSITY as f32, color: INK, dash: None, closed: true });
@@ -987,6 +997,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
     }
     d.own(None);
     d.weigh(|_| true);
+    d.apply_set(m, m.pen_sets.layout, true);
     if let Some(settings) = master.filter(|s| s.above) {
         d.own(m.elements.id(id));
         for im in &settings.pictures {

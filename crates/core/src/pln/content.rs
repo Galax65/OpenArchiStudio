@@ -15,6 +15,7 @@ pub(super) struct Resources {
 }
 
 struct TextBox {
+    pen: Option<u8>,
     text: String,
     font: String,
     size: f64,
@@ -128,7 +129,8 @@ impl TextBox {
             })
             .ok_or("text font")?;
         let factor = round(v.number(118)? * v.number(126)?);
-        Ok(Self { text, font, size, angle, justify, factor, bold, at: P2(x, y), width, height, horizontal, vertical })
+        let pen = u8::try_from(v.short(at + 8)?).ok().filter(|n| *n != 0);
+        Ok(Self { pen, text, font, size, angle, justify, factor, bold, at: P2(x, y), width, height, horizontal, vertical })
     }
 }
 
@@ -173,7 +175,10 @@ impl Project<'_> {
         } else if t.text.contains('<') {
             self.report.partial(id, "unresolved master field");
         }
-        symbols.push(json!({"text":label}));
+        symbols.push(json!({"text":label,"guid":native_guid(id)}));
+        if let Some(n) = t.pen {
+            self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n);
+        }
         self.report.partial(id, "base master text style only");
         Ok(())
     }
@@ -201,6 +206,9 @@ impl Project<'_> {
             runs: Vec::new(),
         };
         self.add_paper_element(id, Element::Text(note))?;
+        if let Some(n) = t.pen {
+            self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n);
+        }
         self.report.partial(id, "plain text with source anchor, run formatting pending");
         Ok(())
     }

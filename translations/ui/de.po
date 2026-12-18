@@ -35338,3 +35338,31 @@ msgstr "Zeichnungstitel anzeigen"
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Crop drawing to frame"
 msgstr "Zeichnung auf Rahmen zuschneiden"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors"
+msgstr "Stifte und Farben"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Available pen sets"
+msgstr "Verfügbare Stiftsets"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pen weight"
+msgstr "Stiftstärke"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Choose a unique pen set name"
+msgstr "Eindeutigen Namen für das Stiftset eingeben"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Assign pen to selection"
+msgstr "Stift der Auswahl zuweisen"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Model Views)"
+msgstr "Stifte und Farben (Modell)"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Layout Book)"
+msgstr "Stifte und Farben (Layoutbuch)"

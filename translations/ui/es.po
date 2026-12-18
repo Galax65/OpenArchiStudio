@@ -35339,3 +35339,31 @@ msgstr "Mostrar título del dibujo"
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Crop drawing to frame"
 msgstr "Recortar dibujo al marco"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors"
+msgstr "Plumas y colores"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Available pen sets"
+msgstr "Conjuntos de plumas disponibles"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pen weight"
+msgstr "Grosor de pluma"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Choose a unique pen set name"
+msgstr "Escriba un nombre único"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Assign pen to selection"
+msgstr "Asignar pluma a la selección"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Model Views)"
+msgstr "Plumas y colores (modelo)"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Layout Book)"
+msgstr "Plumas y colores (planos)"

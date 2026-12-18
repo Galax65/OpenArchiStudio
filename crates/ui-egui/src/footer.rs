@@ -464,6 +464,8 @@ impl BimApp {
                     if let Some(view) = self.layer_view() {
                         self.combination_picker(ui, view, 128.);
                         ui.separator();
+                        self.pen_picker(ui);
+                        ui.separator();
                     }
                     self.renovation_menu(ui);
                     self.visibility_sets(ui);

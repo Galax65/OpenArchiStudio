@@ -637,6 +637,10 @@ impl Drawing {
 
     /// Each line's width as its pen draws it in this view, as annotation where `annotation` says its owner is, else as
     /// the model: the last step of drawing a view, once its overrides have set their pens.
+    pub(crate) fn paper_density(&self) -> f32 {
+        self.paper * sheet::DENSITY as f32
+    }
+
     pub(crate) fn weigh(&mut self, annotation: impl Fn(Option<Id>) -> bool) {
         let (weights, k) = (self.weights, self.paper);
         for ((prim, owner), pen) in self.prims.iter_mut().zip(&self.owners).zip(&self.pens) {
@@ -4317,6 +4321,7 @@ fn section_finish_cancellable(m: &Model, id: Id, mut d: Drawing, cancelled: &(dy
     d.by_category(|o, sub| style_of(m, o, sub));
     look.dress(&mut d);
     d.weigh(|o| annotates(m, o));
+    d.apply_set(m, m.pen_set(id), false);
     let at = (24.0 + font::width(&v.name, 16.0) / 2.0, view.height as f32 - 26.0);
     d.text_turned(&v.name, at, 16.0, 0.0, INK);
     (!cancelled()).then_some(d)
@@ -6032,6 +6037,7 @@ pub(crate) fn plan_finish(
     }
     d.fade_owned(underlay, look.fade());
     d.weigh(|o| annotates(m, o));
+    d.apply_set(m, m.pen_set(key), false);
     if titled {
         let mut title = m.view_name(key).map_or_else(String::new, str::to_string);
         if up {
@@ -8672,7 +8678,12 @@ pub(crate) fn annotation_marks(
         }
     };
     // The colour symbol `i` gives itself, which it draws in instead of its line style's, filled region type's or text type's.
-    let own = |i: usize| object.symbols.get(i).and_then(|y| y.color);
+    let own = |i: usize| {
+        object.symbols.get(i).and_then(|y| {
+            let book = &m.pen_sets;
+            book.numbers.get(&y.guid).and_then(|&n| book.sets.get(&book.layout)?.entry(n)).map(|v| v.rgb).or(y.color)
+        })
+    };
     let place = AnnotationPlace { at, angle, mirrored, k };
     let px_per_unit = k * d.view.scale;
     // Fills first, so a mask hides the model under the rest of the symbol.

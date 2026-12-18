@@ -8,22 +8,76 @@ pub(super) struct Ink {
     patterns: HashMap<usize, [u8; 8]>,
     colors: HashMap<usize, [u8; 3]>,
 }
-fn pens(v: Data<'_>) -> Result<Vec<(usize, [u8; 3])>> {
+fn pens(v: Data<'_>) -> Result<(u32, crate::pen_sets::Set)> {
+    let name = v.text(55)?;
     let off = 96 + 2 * v.int(55)?;
-    let count = v.int(off)?;
-    require(count <= 4096, "pen count")?;
+    let key = v.int(off - 35)? as u32;
+    require(key > 0 && !name.trim().is_empty() && name.chars().count() <= crate::model::MAX_TEXT && v.int(off)? == 255, "pen set header")?;
     let mut at = off + 12;
-    let mut list = Vec::new();
-    for _ in 0..count {
+    let mut list = Vec::with_capacity(255);
+    for n in 1..=255 {
         let q = at + 4 + 2 * v.int(at)?;
         let channel = |i| v.short(q + i).map(|x| ((x + 128) / 257) as u8);
-        list.push((v.int(q)?, [channel(24)?, channel(26)?, channel(28)?]));
+        let mm = v.number(q + 16)?;
+        let description = v.text(q + 36)?;
+        require(v.int(q)? == n && (0.0..=100.0).contains(&mm) && description.chars().count() <= crate::model::MAX_TEXT, "pen value")?;
+        list.push(crate::pen_sets::Entry { mm, description, rgb: [channel(24)?, channel(26)?, channel(28)?] });
         at = q + 48 + 2 * v.int(q + 36)?;
     }
-    Ok(list)
+    Ok((key, crate::pen_sets::Set { name, pens: list }))
+}
+
+impl Project<'_> {
+    pub(super) fn palettes(&mut self) -> Result<()> {
+        let db = self.db;
+        let m = self.session.model_mut();
+        let book = &mut m.pen_sets;
+        let mut names = HashMap::new();
+        for &id in db.ids("pen-set") {
+            self.progress.check()?;
+            match pens(db.get(id)) {
+                Ok((key, set)) if !book.sets.contains_key(&key) && !names.contains_key(&set.name.trim().to_lowercase()) => {
+                    names.insert(set.name.trim().to_lowercase(), key);
+                    book.sets.insert(key, Arc::new(set));
+                }
+                Ok(_) => self.report.skip("pen set", id, "duplicate name or key"),
+                Err(e) => self.report.skip("pen set", id, &e),
+            }
+        }
+        let mut use_count = BTreeMap::<u32, usize>::new();
+        for v in &m.browser.sources {
+            if let Some(&key) = names.get(&v.pens.trim().to_lowercase()) {
+                *use_count.entry(key).or_default() += 1;
+                if m.elements.get(v.id).is_some() {
+                    book.assigned.insert(v.id, key);
+                }
+            }
+        }
+        if let Some((key, _)) = use_count.into_iter().max_by_key(|(_, n)| *n) {
+            book.model = key;
+            book.layout = key;
+            if let Some(&id) = db.ids("pen-set").iter().find(|&&id| db.get(id).text(55).ok().is_some_and(|s| s == book.sets[&key].name)) {
+                self.report.partial(id, "default model and layout pen set inferred from views");
+            }
+        }
+        for (role, at) in [("wall", 249), ("line", 112), ("floor", 177)] {
+            for &id in db.ids(role) {
+                let guid = native_guid(id);
+                if m.elements.get(guid).is_none() {
+                    continue;
+                }
+                let v = db.get(id);
+                let shift = if role == "floor" { 2 * v.int(110)? } else { 0 };
+                if let Some(n) = v.short(at + shift).ok().and_then(|n| u8::try_from(n).ok()).filter(|n| *n != 0) {
+                    book.numbers.insert(guid, n);
+                }
+            }
+        }
+        Ok(())
+    }
 }
 impl Ink {
-    pub(super) fn read(db: &Records) -> Self {
+    pub(super) fn read(db: &Records, book: &crate::pen_sets::Book) -> Self {
         let mut ink = Self::default();
         for &id in db.ids("fill-definition") {
             let v = db.get(id);
@@ -35,25 +89,16 @@ impl Ink {
                 ink.patterns.insert(k, pattern);
             }
         }
-        // A layout's active pen set isn't known yet. Prefer the most frequent
-        // swatch for each pen and flag these assignments as approximate.
-        let mut swatches: BTreeMap<usize, BTreeMap<[u8; 3], usize>> = BTreeMap::new();
-        for &id in db.ids("pen-set") {
-            if let Ok(list) = pens(db.get(id)) {
-                for (n, color) in list {
-                    *swatches.entry(n).or_default().entry(color).or_default() += 1;
-                }
-            }
-        }
-        for (n, list) in swatches {
-            if let Some((c, _)) = list.into_iter().max_by_key(|(_, votes)| *votes) {
-                ink.colors.insert(n, c);
+        if let Some(set) = book.sets.get(&book.layout).or_else(|| book.sets.values().next()) {
+            for (i, p) in set.pens.iter().enumerate() {
+                ink.colors.insert(i + 1, p.rgb);
             }
         }
         ink
     }
 }
 struct Area {
+    pen: u8,
     color: [u8; 3],
     rings: Vec<Vec<P2>>,
     edges: Vec<SketchLine>,
@@ -79,7 +124,7 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
         require(j > 0 && j < n && v.int(p + 4)? == j + 1, "fill arc indices")?;
         sweeps.insert(j, v.number(p + 8)?.to_degrees());
     }
-    let mut area = Area { rings: Vec::new(), edges: Vec::new(), color, solid: *bits == [255; 8], curved: curves > 0 };
+    let mut area = Area { pen: pen as u8, rings: Vec::new(), edges: Vec::new(), color, solid: *bits == [255; 8], curved: curves > 0 };
     let mut first = 0;
     for i in 0..loops {
         let end = v.int(ends + 4 + 4 * i)?;
@@ -110,7 +155,8 @@ impl Project<'_> {
                 let a = area(self.db.get(id), ink)?;
                 if let Some(symbols) = symbols.as_deref_mut() {
                     require(!a.curved && a.rings.iter().all(|r| r.len() >= 3), "curved master fill")?;
-                    symbols.push(json!({"fill":{"rings":a.rings,"type":crate::fills::SOLID_BLACK},"color":a.color}));
+                    symbols.push(json!({"fill":{"rings":a.rings,"type":crate::fills::SOLID_BLACK},"color":a.color,"guid":native_guid(id)}));
+                    self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 } else {
                     let m = self.session.model_mut();
                     let name = format!("PLN #{:02x}{:02x}{:02x}", a.color[0], a.color[1], a.color[2]);
@@ -123,6 +169,7 @@ impl Project<'_> {
                     let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":null});
                     let reply = construct(&mut self.session, "filled_region", &args)?;
                     identify(&mut self.session, &reply, id)?;
+                    self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 }
                 self.report.partial(
                     id,

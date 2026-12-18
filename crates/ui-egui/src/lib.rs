@@ -104,6 +104,7 @@ mod paper;
 mod parameters;
 mod phasing;
 pub use openarchistudio_core::pln;
+mod pen_sets;
 mod plugins;
 mod popup;
 mod presets;
@@ -1316,6 +1317,7 @@ pub struct BimApp {
     line_styles_dialog: Option<linestyles::LineStylesDialog>,
     /// Select Title Block (New Sheet, and the Title Block tool on a sheet), while open.
     select_title_block: Option<select_title_block::SelectTitleBlock>,
+    pens: Option<pen_sets::Editor>,
     fill_patterns_dialog: Option<fillpatterns::FillPatternsDialog>,
     /// Sketch mode: the lines of an outline being drawn, until Finish or Cancel.
     pub sketch: Option<sketch::Sketch>,
@@ -2367,6 +2369,7 @@ impl BimApp {
             object_styles_dialog: None,
             line_styles_dialog: None,
             select_title_block: None,
+            pens: None,
             fill_patterns_dialog: None,
             sketch: None,
             mode_width: 0.0,
@@ -3291,6 +3294,7 @@ impl BimApp {
             || self.ac.objects.settings_open()
             || self.ac.layers.dialog.is_some()
             || self.select_title_block.is_some()
+            || self.pens.is_some()
             || self.ac.book.is_some()
             || self.ac.leave_boundary.is_some()
             || self.ac.stair.is_some()
@@ -8705,6 +8709,7 @@ impl BimApp {
         self.select_title_block_window(ctx);
         self.layout_organization_window(ctx);
         self.layers_window(ctx);
+        self.pens_window(ctx);
         self.fill_patterns_window(ctx);
         self.text_type_window(ctx);
         self.table_editor_window(ctx);

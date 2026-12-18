@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, HashMap};
 use super::{Align, Expr, MAX_FORMULA, MAX_PROFILE, ObjectDefinition, P2, VAlign, Val, lettering, not_a_parameter, number};
 use crate::model::MAX_TEXT;
 
-/// The most rings one fill may have, and the most points one of them.
+/// A detailed outline may use the same total vertex budget as many small holes.
 pub const MAX_RINGS: usize = 256;
+pub const MAX_FILL_POINTS: usize = MAX_PROFILE * MAX_RINGS;
 /// The most text types one object may hold of its own.
 pub const MAX_TEXT_TYPES: usize = 64;
 
@@ -222,9 +223,12 @@ pub fn check(object: &ObjectDefinition) -> Result<(), String> {
             if f.rings.is_empty() || f.rings.len() > MAX_RINGS {
                 return Err(said(format!("a fill takes 1 to {MAX_RINGS} rings")));
             }
+            if f.rings.iter().map(Vec::len).sum::<usize>() > MAX_FILL_POINTS {
+                return Err(said(format!("a fill takes at most {MAX_FILL_POINTS} points")));
+            }
             for ring in &f.rings {
-                if ring.len() < 3 || ring.len() > MAX_PROFILE {
-                    return Err(said(format!("a fill ring takes 3 to {MAX_PROFILE} points")));
+                if !(3..=super::forms::MAX_RING).contains(&ring.len()) {
+                    return Err(said(format!("a fill ring takes 3 to {} points", super::forms::MAX_RING)));
                 }
                 if ring.iter().flatten().any(|e| matches!(e, Expr::Formula(f) if long(f))) {
                     return Err(said(format!("a formula of it is longer than {MAX_FORMULA} characters")));

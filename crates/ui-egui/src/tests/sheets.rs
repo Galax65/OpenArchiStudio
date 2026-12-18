@@ -3,6 +3,22 @@
 use super::*;
 
 #[test]
+fn pen_dialog() {
+    let mut h = harness(
+        r#"wall {"points":[[0,0],[8000,0]]}
+           pen_sets {"save_as":"Architectural 1:100","number":1,"entry":{"rgb":[0,0,0],"mm":0.1,"description":"General drawing"}}"#,
+        0.25,
+        true,
+    );
+    press(&mut h, "Pens and Colors");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("pens.png")).unwrap();
+    }
+    press(&mut h, "OK");
+    assert!(h.state().pens.is_none());
+}
+
+#[test]
 fn placed_drawing_settings() {
     let mut h = harness(
         r#"wall {"points":[[0,0],[8000,0],[8000,6000],[0,6000]],"closed":true}

@@ -35339,3 +35339,31 @@ msgstr "显示图纸标题"
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Crop drawing to frame"
 msgstr "按边框裁剪图纸"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors"
+msgstr "画笔和颜色"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Available pen sets"
+msgstr "可用画笔集"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pen weight"
+msgstr "画笔粗细"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Choose a unique pen set name"
+msgstr "请输入唯一的画笔集名称"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Assign pen to selection"
+msgstr "为选定对象指定画笔"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Model Views)"
+msgstr "画笔和颜色（模型视图）"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Layout Book)"
+msgstr "画笔和颜色（布局册）"

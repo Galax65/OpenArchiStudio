@@ -114,7 +114,7 @@ impl Project<'_> {
         let mut skipped = 0;
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
-        let mut ink = hatch::Ink::read(db);
+        let mut ink = hatch::Ink::read(db, &self.session.model.pen_sets);
         self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
         for &id in db.ids("master") {
             self.progress.check()?;
@@ -130,7 +130,12 @@ impl Project<'_> {
                     let [a, b] = point(r, 180)?;
                     extent = [extent[0].max(x).max(a), extent[1].max(y).max(b)];
                     if kind == "line" {
-                        symbols.push(json!({"line":[[x,y],[a,b]]}));
+                        symbols.push(json!({"line":[[x,y],[a,b]],"guid":native_guid(ref_id)}));
+                        if let Ok(n) = r.short(112)
+                            && (1..=255).contains(&n)
+                        {
+                            self.session.model_mut().pen_sets.numbers.insert(native_guid(ref_id), n as u8);
+                        }
                     } else {
                         symbols.push(json!({"line":[[x,y],[a,y],[a,b],[x,b],[x,y]]}));
                     }

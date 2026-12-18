@@ -267,6 +267,7 @@ pub mod pat;
 pub mod pdf;
 pub mod pdf_in;
 pub mod pen;
+pub mod pen_sets;
 pub mod phasing;
 pub mod places;
 pub mod pln;

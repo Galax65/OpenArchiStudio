@@ -35333,3 +35333,31 @@ msgstr "Pokaż tytuł rysunku"
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Crop drawing to frame"
 msgstr "Przytnij rysunek do ramki"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors"
+msgstr "Pióra i kolory"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Available pen sets"
+msgstr "Dostępne zestawy piór"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pen weight"
+msgstr "Grubość pióra"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Choose a unique pen set name"
+msgstr "Wybierz unikalną nazwę zestawu"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Assign pen to selection"
+msgstr "Przypisz pióro do zaznaczenia"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Model Views)"
+msgstr "Pióra i kolory (model)"
+
+#: crates/ui-egui/src/pen_sets.rs
+msgid "Pens and Colors (Layout Book)"
+msgstr "Pióra i kolory (arkusze)"

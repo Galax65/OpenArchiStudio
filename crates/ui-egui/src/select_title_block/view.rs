@@ -57,6 +57,12 @@ impl SelectTitleBlock {
                     layout_combo(ui, m, id, combo);
                 });
                 ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Pen set")));
+                    let value =
+                        self.pen_sets.entry(id).or_insert_with(|| m.pen_sets.assigned.get(&m.guid(id)).copied().unwrap_or_default());
+                    crate::pen_sets::combo(ui, m, id, value, false);
+                });
+                ui.horizontal(|ui| {
                     caption(ui, 144., t("View Scale"));
                     ui.add_enabled_ui(g.controlled_by(m, Group::Scale).is_none(), |ui| {
                         ui.add_sized([92., 22.], egui::DragValue::new(&mut entry.scale).speed(1.).range(1.0..=100000.).prefix("1:"));
@@ -142,6 +148,12 @@ impl SelectTitleBlock {
         for (&view, &key) in &self.source_combos {
             if key != m.layer_combination(view) {
                 out.push(("layers", json!({"view":view,"combination":key})));
+            }
+        }
+        for (&id, &key) in &self.pen_sets {
+            if key != m.pen_sets.assigned.get(&m.guid(id)).copied().unwrap_or_default() {
+                let target = if matches!(m.elements.get(id), Some(Element::Viewport(_) | Element::Image(_))) { "drawing" } else { "view" };
+                out.push(("pen_sets", json!({(target):id,"set":key})));
             }
         }
     }

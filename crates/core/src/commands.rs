@@ -3797,6 +3797,7 @@ pub static ALL: &[Command] = &[
         schedule,
         Files::Write,
     ),
+    edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
     edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
@@ -8032,6 +8033,108 @@ fn graphics_reply(g: &Graphics) -> Value {
         "scale": g.scale, "detail": g.detail, "visual_style": g.style,
         "background_grid": g.background_grid, "orientation": g.orientation,
     })
+}
+
+fn pen_sets(s: &mut Session, p: &Value) -> R {
+    let c = "pen_sets";
+    only(c, p, &["catalogue", "view", "drawing", "layout", "set", "ids", "number", "save_as", "rename", "remove", "entry"])?;
+    let value = |k: &str| p[k].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(c, format!("invalid {k}")));
+    let view = p
+        .get("view")
+        .map(|v| {
+            v.as_u64()
+                .filter(|i| s.model.sheet(*i).is_some() || graphics::graphics_of(&s.model, *i).is_some())
+                .ok_or_else(|| bad(c, "expected a view or layout"))
+        })
+        .transpose()?;
+    let drawing = p
+        .get("drawing")
+        .map(|v| {
+            v.as_u64()
+                .filter(|i| matches!(s.model.elements.get(*i), Some(Element::Viewport(_) | Element::Image(_))))
+                .ok_or_else(|| bad(c, "expected a placed drawing"))
+        })
+        .transpose()?;
+    let layout = flag(c, p, "layout")?;
+    if view.is_some() as u8 + drawing.is_some() as u8 + layout as u8 > 1 {
+        return Err(bad(c, "choose one target"));
+    }
+    let target = view.or(drawing);
+    let mut book = s.model.pen_sets.clone();
+    if let Some(data) = p.get("catalogue") {
+        book.sets = serde_json::from_value(data.clone()).map_err(|e| bad(c, e.to_string()))?;
+    }
+    let current = target.map_or(if layout { book.layout } else { book.model }, |id| s.model.pen_set(id));
+    let mut key = if p.get("set").is_some() { value("set")? } else { current };
+    if key != 0 && !book.sets.contains_key(&key) {
+        return Err(bad(c, "unknown pen set"));
+    }
+    let number =
+        p.get("number").map(|_| value("number").and_then(|n| u8::try_from(n).map_err(|_| bad(c, "invalid pen number")))).transpose()?;
+    if let Some(name) = name_param(c, p, "save_as")? {
+        let mut set = book.sets.get(&key).map(|s| (**s).clone()).unwrap_or_else(|| crate::pen_sets::Set::new(name.clone()));
+        set.name = name;
+        key = book.sets.keys().next_back().copied().unwrap_or(0).checked_add(1).ok_or("pen set id overflow")?;
+        book.sets.insert(key, std::sync::Arc::new(set));
+    }
+    if let Some(name) = name_param(c, p, "rename")? {
+        std::sync::Arc::make_mut(book.sets.get_mut(&key).ok_or("choose a named set")?).name = name;
+    }
+    if let Some(v) = p.get("entry") {
+        let n = number.and_then(|n| n.checked_sub(1)).ok_or("choose a pen from 1 to 255")?;
+        let set = std::sync::Arc::make_mut(book.sets.get_mut(&key).ok_or("choose a named set")?);
+        let pen = set.pens.get_mut(usize::from(n)).ok_or("missing pen")?;
+        let mut original = json!(pen);
+        merge(&mut original, v);
+        *pen = serde_json::from_value(original).map_err(|e| bad(c, e.to_string()))?;
+    }
+    if p.get("ids").is_some() {
+        let n = number.ok_or("choose a pen number")?;
+        for id in ids_param(c, &s.model, p)? {
+            let guid = s.model.guid(id);
+            if n == 0 {
+                book.numbers.remove(&guid);
+            } else {
+                book.numbers.insert(guid, n);
+            }
+        }
+    }
+    if flag(c, p, "remove")? {
+        if book.in_use(key) || book.sets.remove(&key).is_none() {
+            return Err(bad(c, "pen set is missing or in use"));
+        }
+    } else if p.get("save_as").is_some()
+        || (p.get("set").is_some() && (layout || target.is_some() || (p.get("entry").is_none() && p.get("rename").is_none())))
+    {
+        if layout || view.is_some_and(|v| s.model.sheet(v).is_some()) {
+            book.layout = key;
+        } else if let Some(id) = target {
+            let guid = s.model.guid(id);
+            if key == 0 {
+                book.assigned.remove(&guid);
+            } else {
+                book.assigned.insert(guid, key);
+            }
+        } else {
+            book.model = key;
+        }
+    }
+    book.validate().map_err(|e| bad(c, e))?;
+    if s.model.pen_sets != book {
+        s.model_mut().pen_sets = book;
+    }
+    let m = &s.model;
+    let active = target.map_or(if layout { m.pen_sets.layout } else { m.pen_sets.model }, |id| m.pen_set(id));
+    let mut result =
+        json!({"set":active,"sets":m.pen_sets.ordered().into_iter().map(|(id,v)|json!({"id":id,"name":v.name})).collect::<Vec<_>>()});
+    if let Some(set) = m.pen_sets.sets.get(&active) {
+        if let Some(n) = number {
+            result["entry"] = json!(set.entry(n));
+        } else if p.get("set").is_none() {
+            result["pens"] = json!(set.pens);
+        }
+    }
+    Ok(result)
 }
 
 fn project_layers(s: &mut Session, p: &Value) -> R {

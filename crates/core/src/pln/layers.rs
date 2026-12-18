@@ -113,6 +113,12 @@ impl Project<'_> {
                 }
                 if let Some(&key) = db.get(id).int(at).ok().and_then(|k| keys.get(&(k as u32))) {
                     m.project_layers.members.insert(guid, key);
+                    if role == "line"
+                        && let Ok(n) = db.get(id).short(112)
+                        && (1..=255).contains(&n)
+                    {
+                        m.pen_sets.numbers.insert(guid, n as u8);
+                    }
                 } else if !keys.is_empty() {
                     self.report.partial(id, "unresolved layer");
                 }

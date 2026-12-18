@@ -228,6 +228,13 @@ impl BimApp {
                     }
                 }
             });
+            if graphical {
+                ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Pen set")));
+                    let value = d.pen_sets.entry(id).or_insert_with(|| m.pen_sets.assigned.get(&m.guid(id)).copied().unwrap_or_default());
+                    crate::pen_sets::combo(ui, m, id, value, true);
+                });
+            }
             ui.checkbox(&mut item.transparent, t(msg!("Transparent background")));
             if old != (item.scale, item.angle) {
                 let size = item.dimensions(m, v);

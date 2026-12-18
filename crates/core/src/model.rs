@@ -6052,6 +6052,8 @@ pub struct Model {
     pub spatial_guids: crate::ifc::SpatialGuids,
     #[serde(default, skip_serializing_if = "crate::project_layers::Book::is_default")]
     pub project_layers: crate::project_layers::Book,
+    #[serde(default, skip_serializing_if = "crate::pen_sets::Book::is_default")]
+    pub pen_sets: crate::pen_sets::Book,
     /// The elements pinned where they are, by GUID: commands that place, draw or delete them refuse them until `unpin`. One of
     /// FORMAT 18's: a build that reads up to 17 would leave it out of a file and let them move.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -6684,6 +6686,7 @@ impl Model {
             title_blocks: BTreeMap::new(),
             title_values: BTreeMap::new(),
             project_layers: Default::default(),
+            pen_sets: Default::default(),
             pinned: BTreeSet::new(),
             reinforcement: BTreeMap::new(),
             print_sets: BTreeMap::new(),
@@ -12315,6 +12318,7 @@ impl Model {
     /// Everything that must hold between commands: references resolve, geometry is finite and
     /// not degenerate, doors and windows fit their walls and don't overlap.
     pub fn check(&self) -> Result<(), String> {
+        self.pen_sets.validate()?;
         if let Some(g) = self.pinned.iter().find(|g| self.elements.id(**g).is_none()) {
             return Err(format!("`pinned` names an element that is gone ({g})"));
         }
@@ -15188,6 +15192,7 @@ impl Model {
             spatial_guids,
             pinned,
             project_layers,
+            pen_sets,
             demand_factors,
             coordinates,
             classification,
@@ -15261,6 +15266,7 @@ impl Model {
             && *spatial_guids == o.spatial_guids
             && *pinned == o.pinned
             && *project_layers == o.project_layers
+            && *pen_sets == o.pen_sets
             && *demand_factors == o.demand_factors
             && *coordinates == o.coordinates
             && *classification == o.classification

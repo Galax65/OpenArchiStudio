@@ -395,6 +395,7 @@ impl<'a> Project<'a> {
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         self.saved_views()?;
+        self.palettes()?;
         self.book()?;
         self.project_layers()
     }
