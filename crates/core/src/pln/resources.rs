@@ -82,6 +82,11 @@ impl Project<'_> {
                 self.report.partial(id, &why);
             }
         }
+        if let [source] = self.db.ids("project-fields")
+            && let Some((key, _)) = self.session.model.project_info()
+        {
+            identify(&mut self.session, &json!({"id":key}), *source)?;
+        }
         Ok(())
     }
 

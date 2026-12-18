@@ -61,9 +61,21 @@ impl HiddenEdges {
     }
 }
 
+/// A sample of the diffuse response at a signed angle of incidence.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LightSample {
+    pub base: [u8; 3],
+    pub incidence: f64,
+    pub up: bool,
+    pub gain: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lighting: Vec<LightSample>,
     pub source: Guid,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reference: String,
@@ -80,6 +92,9 @@ pub struct Document {
 
 impl Document {
     pub(crate) fn check(&self) -> Result<(), String> {
+        if self.lighting.iter().any(|k| !(-1.0..=1.0).contains(&k.incidence) || !(0.0..=2.0).contains(&k.gain)) {
+            return Err("invalid directional light sample".into());
+        }
         if self.reference.chars().count() > crate::model::MAX_TEXT || self.reference.chars().any(char::is_control) {
             return Err("invalid document reference".into());
         }
@@ -324,7 +339,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     } else {
         super::Caps::default()
     };
-    let curves = surfaces::Curves::new(&scene, look, &k);
+    let curves = surfaces::Curves::new(&scene, look, &k, &doc.lighting);
     if look.style() != VisualStyle::Wireframe {
         let mut insert = |p: [P3; 3], tri: &super::Tri, joinable: bool| {
             let pts = p.map(project);

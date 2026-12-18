@@ -151,7 +151,7 @@ pub(super) fn projection_owner(db: &Records, v: Data<'_>) -> Result<Id> {
         .or_else(|_| db.link(v, "worksheet-db"))
 }
 
-fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid> {
+pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid> {
     for back in [149, 116, 17] {
         if let Some(i) = r.0.len().checked_sub(back)
             && let Ok(id) = r.id(i)
@@ -338,6 +338,21 @@ impl Project<'_> {
                 _ => None,
             })
             .collect();
+        // Give an unsketched slab stable edge identities only when a
+        // witness refers to it. Never straighten an existing curved sketch.
+        let m = self.session.model_mut();
+        for &id in &hosts {
+            if let Some(Element::Floor(f)) = m.elements.get_mut(id)
+                && f.sketch.is_empty()
+            {
+                let lines = crate::sketch::lines_of(&f.boundary, &f.openings);
+                if crate::sketch::draws(&lines, &f.boundary, &f.openings) {
+                    f.sketch = lines;
+                }
+            }
+        }
+        super::sync_attributes(m);
+        let m = &self.session.model;
         // In an interior elevation the marker and its offset line can both
         // be in front of the furniture. The linked, visible model parts in
         // the elevation database define the occupied depth beyond them.
@@ -353,9 +368,7 @@ impl Project<'_> {
                 interiors.push((src.id, right, ids));
             }
         }
-        let boxes = crate::view3d::bounds_among(m, &hosts);
-        let anchors: BTreeMap<_, _> =
-            boxes.iter().map(|(&id, &bounds)| (m.guid(id), crate::model::DimensionHost { element: m.guid(id), bounds })).collect();
+        let boxes = crate::view3d::witness_geometry(m, &hosts);
         for (view, right, members) in interiors {
             self.progress.check()?;
             if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(view)
@@ -363,7 +376,7 @@ impl Project<'_> {
             {
                 // Grow only away from the viewer. Keep the two lateral
                 // planes, the near plane and the original height limits.
-                for [lo, hi] in members.iter().filter_map(|id| boxes.get(id)) {
+                for [lo, hi] in members.iter().filter_map(|id| boxes.get(id).map(|h| &h.bounds)) {
                     if hi[2] < clip.min[2] || lo[2] > clip.max[2] {
                         continue;
                     }
@@ -404,10 +417,6 @@ impl Project<'_> {
                 if detached {
                     self.report.partial(last, "missing model reference, segment retained but hidden");
                 }
-                let hosts = [first, last].map(|key| match snaps.get(&key) {
-                    Some(Snap::Model(g)) => anchors.get(g).copied(),
-                    _ => None,
-                });
                 let segment = || -> Result<Dimension3D> {
                     let a = db.one(db.get(first), "witness-position")?;
                     let b = db.one(db.get(last), "witness-position")?;
@@ -422,6 +431,12 @@ impl Project<'_> {
                         }
                     };
                     let ends = [pt(a, false)?, pt(b, false)?];
+                    let origins = [pt(a, true)?, pt(b, true)?];
+                    let m = &self.session.model;
+                    let hosts = std::array::from_fn(|i| {
+                        let Snap::Model(g) = *snaps.get(&pair[i])? else { return None };
+                        Some(boxes.get(&m.elements.id(g)?)?.anchor(m, g, origins[i]))
+                    });
                     // Distinct snaps can lie at the same station. Retain the axis
                     // of their chain so moving one host can separate them again.
                     use crate::view3d::{dot, sub, unit};
@@ -447,7 +462,7 @@ impl Project<'_> {
                             axis,
                             source: native_guid(id),
                             witnesses: [native_guid(first), native_guid(last)],
-                            origins: [pt(a, true)?, pt(b, true)?],
+                            origins,
                             anchors: hosts,
                             detached,
                             value: number.value,
@@ -470,9 +485,9 @@ impl Project<'_> {
             self.report.partial(
                 id,
                 if db.is(key, "database") {
-                    "plan dimension chain, model snaps follow host bounds, exact subelement constraints pending"
+                    "plan dimension chain, subelement constraints incomplete"
                 } else {
-                    "3D dimension chain, model snaps follow host bounds, exact subelement constraints pending"
+                    "3D dimension chain, subelement constraints incomplete"
                 },
             );
         }
@@ -700,6 +715,12 @@ impl Project<'_> {
         let [r, u] = projection_axes(settings, origin)?;
         let azimuth = settings.number(origin - 107)?;
         let altitude = settings.number(origin - 99)?;
+        let sun = crate::graphics::Sun { azimuth: azimuth.rem_euclid(360.), altitude: altitude.clamp(0.1, 90.), ..Default::default() };
+        let lighting = if settings.byte(origin + 146)? != 3 {
+            super::lighting::samples(db, owner, &self.session.model, [r, u], sun.direction())
+        } else {
+            Vec::new()
+        };
         self.projected_view(id, src, [r, u], members, None)?;
         if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(id)) {
             let projection = &mut v.graphics.projection;
@@ -710,11 +731,11 @@ impl Project<'_> {
             projection.hidden_edges = settings.byte(origin + 163)? == 1;
             projection.hidden_style = self.line_types.get(&settings.short(origin + 167)?).cloned();
             projection.hidden_pen = settings.byte(origin + 171)?.max(1) as u8;
-            let sun = &mut v.graphics.sun;
-            sun.shadows = settings.byte(origin + 178)? == 1;
-            sun.contours = settings.byte(origin + 179)? == 1;
-            sun.azimuth = azimuth.rem_euclid(360.);
-            sun.altitude = altitude.clamp(0.1, 90.);
+            v.graphics.sun =
+                crate::graphics::Sun { shadows: settings.byte(origin + 178)? == 1, contours: settings.byte(origin + 179)? == 1, ..sun };
+            if let Some(doc) = &mut v.document {
+                doc.lighting = lighting;
+            }
         }
         Ok(())
     }
@@ -754,6 +775,7 @@ impl Project<'_> {
             axes: Some(axes),
             bounds,
             paper_offsets: Default::default(),
+            lighting: Vec::new(),
         };
         doc.check()?;
         let mut v = View3D::default_view();

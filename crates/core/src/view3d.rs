@@ -1297,6 +1297,10 @@ pub(crate) fn solids_and_extremes_cancellable(m: &Model, cancelled: &(dyn Fn() -
 
 /// The internal-coordinate boxes of the named elements' 3D geometry. Elements without geometry have no entry.
 pub(crate) fn bounds_among(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, [P3; 2]> {
+    witness_geometry(m, among).into_iter().map(|(id, h)| (id, h.bounds)).collect()
+}
+
+pub(crate) fn witness_geometry(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, crate::dims3d::HostGeometry> {
     if among.is_empty() {
         return BTreeMap::new();
     }
@@ -1304,7 +1308,14 @@ pub(crate) fn bounds_among(m: &Model, among: &BTreeSet<Id>) -> BTreeMap<Id, [P3;
     placed
         .into_iter()
         .zip(boxes)
-        .filter_map(|((id, _), bounds)| Some((id, bounds.filter(|b| b.iter().flatten().all(|v| v.is_finite()))?)))
+        .filter_map(|((id, points), bounds)| {
+            let bounds = bounds.filter(|b| b.iter().flatten().all(|v| v.is_finite()))?;
+            let frame = match m.elements.get(id) {
+                Some(Element::Component(c)) => crate::dims3d::ObjectFrame::new(m, c, &points),
+                _ => None,
+            };
+            Some((id, crate::dims3d::HostGeometry { bounds, frame }))
+        })
         .collect()
 }
 

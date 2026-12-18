@@ -1755,6 +1755,27 @@ pub struct DimensionChain3D {
 pub struct DimensionHost {
     pub element: Guid,
     pub bounds: [[f64; 3]; 2],
+    /// Geometry followed by this witness, in addition to the host's world extent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<WitnessAttachment>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WitnessAttachment {
+    Boundary { line: Guid, end: bool, vertex: P2 },
+    Object { at: [f64; 3], extent: [[f64; 3]; 2] },
+}
+
+impl WitnessAttachment {
+    fn valid(self) -> bool {
+        match self {
+            Self::Boundary { line, vertex: P2(x, y), .. } => !line.is_nil() && x.abs() <= MAX_COORD && y.abs() <= MAX_COORD,
+            Self::Object { at, extent } => {
+                at.iter().chain(extent.iter().flatten()).all(|v| v.abs() <= 4. * MAX_COORD) && (0..3).all(|j| extent[0][j] <= extent[1][j])
+            }
+        }
+    }
 }
 
 /// What a dimension in a 3D view measures to: a point of the model, [x, y, z] mm; on an edge, the edge's two ends too, which
@@ -13906,6 +13927,7 @@ impl Model {
                     }
                     for a in c.anchors.iter().flatten() {
                         if self.elements.get(a.element).is_none()
+                            || a.attachment.is_some_and(|s| !s.valid())
                             || (0..3).any(|j| a.bounds[0][j] > a.bounds[1][j])
                             || a.bounds.iter().flatten().any(|x| !x.is_finite() || x.abs() > MAX_COORD)
                         {

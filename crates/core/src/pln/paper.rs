@@ -242,7 +242,7 @@ impl Project<'_> {
             construct(&mut self.session, "browser_folder", &json!({"name":name,"tree":"sheets","in":parent}))?;
         }
         // browser_move resolves the destination by its durable library GUID.
-        self.session.model_mut().sync_library();
+        super::sync_attributes(self.session.model_mut());
         let mut numbers = HashSet::new();
         let mut sheets = Vec::new();
         for (id, folder) in order.sheets {
@@ -271,6 +271,13 @@ impl Project<'_> {
                 &json!({"number":number,"name":v.text(59)?,"master":master,"subset":folder,"info":{"values":{"Source Number":source}}}),
                 Some(native_guid(id)),
             )?;
+            // The master is shared. Its title block instance belongs to
+            // the individual layout, as does the layout information record.
+            if let Ok(info) = db.link(v, "layout-info")
+                && let Some((stamp, _)) = self.session.model.title_block_on(native_guid(id))
+            {
+                identify(&mut self.session, &json!({"id":stamp}), info)?;
+            }
             self.content(&mut resources, id)?;
             self.paper_fills(id, &mut ink, None)?;
             for key in db.many(v, "drawref") {

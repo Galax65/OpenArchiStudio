@@ -57,12 +57,75 @@ pub fn length(d: &Dimension3D) -> f64 {
     dist(p, q)
 }
 
-type Bounds = std::collections::BTreeMap<Id, [P3; 2]>;
+#[derive(Clone, Copy)]
+pub(crate) struct ObjectFrame {
+    origin: P3,
+    axes: [P3; 3],
+    extent: [P3; 2],
+}
+
+impl ObjectFrame {
+    pub(crate) fn new(m: &Model, c: &crate::model::Component, points: &[P3]) -> Option<Self> {
+        let placed = m.component_placement(c);
+        let mut axes = placed.axes;
+        if c.mirrored {
+            axes[1] = mul(axes[1], -1.)
+        }
+        let mut frame = Self { origin: placed.origin, axes, extent: [[0.; 3]; 2] };
+        frame.extent = crate::view3d::bounds(points.iter().map(|&p| frame.local(p)))?;
+        Some(frame)
+    }
+    fn local(&self, p: P3) -> P3 {
+        self.axes.map(|v| dot(v, sub(p, self.origin)))
+    }
+    fn world(&self, p: P3) -> P3 {
+        self.axes.into_iter().zip(p).fold(self.origin, |pos, (v, t)| add(pos, mul(v, t)))
+    }
+}
+
+pub(crate) struct HostGeometry {
+    pub bounds: [P3; 2],
+    pub frame: Option<ObjectFrame>,
+}
+
+type Bounds = std::collections::BTreeMap<Id, HostGeometry>;
+
+impl HostGeometry {
+    pub(crate) fn anchor(&self, m: &Model, element: crate::ids::Guid, p: P3) -> crate::model::DimensionHost {
+        use crate::model::WitnessAttachment;
+        // Match only the exact corner, never a nearby edge or a different
+        // host. The sketch line keeps its identity across boundary edits.
+        let attachment = match m.elements.get(element) {
+            Some(Element::Floor(f)) => {
+                let q = crate::geom::P2(p[0], p[1]);
+                f.sketch.iter().find_map(|s| {
+                    if s.guid.is_nil() {
+                        return None;
+                    }
+                    [s.start(), s.end()].into_iter().enumerate().find_map(|(i, vertex)| {
+                        (vertex.dist(q) <= 0.05).then_some(WitnessAttachment::Boundary { line: s.guid, end: i == 1, vertex })
+                    })
+                })
+            }
+            Some(Element::Component(_)) => self.frame.map(|frame| WitnessAttachment::Object { at: frame.local(p), extent: frame.extent }),
+            _ => None,
+        };
+        crate::model::DimensionHost { element, bounds: self.bounds, attachment }
+    }
+}
+
+fn extent_delta(point: P3, [old, end]: [P3; 2], [lo, hi]: [P3; 2]) -> P3 {
+    std::array::from_fn(|j| {
+        let extent = end[j] - old[j];
+        let fraction = if extent > 1e-6 { ((point[j] - old[j]) / extent).clamp(0., 1.) } else { 0.5 };
+        lo[j] - old[j] + fraction * (hi[j] - lo[j] - extent)
+    })
+}
 
 fn current_bounds<'a>(m: &Model, dims: impl Iterator<Item = &'a Dimension3D>) -> Bounds {
     let ids =
         dims.filter_map(|d| d.chain.as_deref()).flat_map(|c| c.anchors.iter().flatten()).filter_map(|a| m.elements.id(a.element)).collect();
-    crate::view3d::bounds_among(m, &ids)
+    crate::view3d::witness_geometry(m, &ids)
 }
 
 // Keep the dimension line in its construction plane. Each moving snap
@@ -73,14 +136,28 @@ fn resolved(m: &Model, d: &Dimension3D, boxes: &Bounds) -> Dimension3D {
         let direction = chain.axis.unwrap_or_else(|| unit(sub(d.refs[1].at, d.refs[0].at)));
         for (i, key) in chain.anchors.iter().enumerate() {
             let Some(a) = key else { continue };
-            let Some(&[lo, hi]) = m.elements.id(a.element).and_then(|k| boxes.get(&k)) else { continue };
-            let [old, end] = a.bounds;
+            use crate::model::WitnessAttachment;
+            let Some(k) = m.elements.id(a.element) else { continue };
+            let Some(h) = boxes.get(&k) else { continue };
             let point = chain.origins[i];
-            let delta = std::array::from_fn(|j| {
-                let extent = end[j] - old[j];
-                let fraction = if extent > 1e-6 { ((point[j] - old[j]) / extent).clamp(0., 1.) } else { 0.5 };
-                lo[j] - old[j] + fraction * (hi[j] - lo[j] - extent)
-            });
+            let mut delta = extent_delta(point, a.bounds, h.bounds);
+            match a.attachment {
+                Some(WitnessAttachment::Boundary { line, end, vertex }) => {
+                    if let Some(Element::Floor(f)) = m.elements.get(k)
+                        && let Some(s) = f.sketch.iter().find(|s| s.guid == line)
+                    {
+                        let q = if end { s.end() } else { s.start() };
+                        delta[0] = q.0 - vertex.0;
+                        delta[1] = q.1 - vertex.1;
+                    }
+                }
+                Some(WitnessAttachment::Object { at, extent }) => {
+                    if let Some(frame) = h.frame {
+                        delta = sub(frame.world(add(at, extent_delta(at, extent, frame.extent))), point);
+                    }
+                }
+                None => {}
+            }
             chain.origins[i] = add(point, delta);
             live.refs[i].at = add(d.refs[i].at, mul(direction, dot(delta, direction)));
         }

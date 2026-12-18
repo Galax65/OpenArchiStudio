@@ -6,6 +6,7 @@ mod embedded;
 mod hatch;
 mod layers;
 mod library;
+mod lighting;
 mod line_types;
 mod object_definitions;
 pub use library::source_report;
@@ -116,15 +117,27 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>, pictures: Option<crat
     progress.check()?;
     let model = project.session.model_mut();
     model.resolve();
-    model.sync_library();
+    sync_attributes(model);
     model.check().map_err(|e| format!("PLN: {e}"))?;
+    let compatibility = project.report.report(&db, model);
     Ok(Imported {
         model: project.session.model,
         proxies: project.objects.proxies,
         skipped_drawings: project.skipped_drawings,
         skipped_elements: project.report.skipped.values().map(Vec::len).sum(),
-        compatibility: project.report.report(&db),
+        compatibility,
     })
+}
+
+// A library entry without a native identifier still needs the same GUID
+// on repeated reads. Use the same namespace for early folder references,
+// sketch lines and the final library pass. Explicit identities win.
+fn sync_attributes(m: &mut Model) {
+    let seed = m.uid;
+    m.sync_library_with(&mut |_, kind, name| {
+        let key = format!("{}/{name}", kind.map_or_else(|| "part".to_owned(), ToString::to_string));
+        crate::ids::Guid::seeded(seed, crate::import::seed(key.as_bytes()))
+    });
 }
 
 struct Wall {
@@ -137,6 +150,7 @@ struct Wall {
     base_offset: f64,
 }
 struct Level {
+    source: Id,
     name: String,
     elevation: f64,
 }
@@ -232,12 +246,38 @@ impl Compatibility {
     fn partial(&mut self, id: Id, why: &str) {
         self.partial.entry(why.to_owned()).or_default().push(native_guid(id).to_string());
     }
-    fn report(&self, db: &Records) -> Value {
+    fn report(&self, db: &Records, m: &Model) -> Value {
+        use crate::model::{Element, WitnessAttachment};
+        let mut witnesses = BTreeMap::new();
+        let mut segments = 0;
+        let mut detached = 0;
+        for (_, e) in m.elements.iter() {
+            let Element::Dimension3D(d) = e else { continue };
+            let Some(chain) = d.chain.as_deref() else { continue };
+            segments += 1;
+            detached += usize::from(chain.detached);
+            for (&key, a) in chain.witnesses.iter().zip(&chain.anchors) {
+                let link = match a {
+                    None => "without_model_host",
+                    Some(a) => match a.attachment {
+                        Some(WitnessAttachment::Boundary { .. }) => "sketch_vertex",
+                        Some(WitnessAttachment::Object { .. }) => "object_axes",
+                        None => "host_bounds",
+                    },
+                };
+                witnesses.insert(key, link);
+            }
+        }
+        let mut links = BTreeMap::<_, usize>::new();
+        for kind in witnesses.into_values() {
+            *links.entry(kind).or_default() += 1;
+        }
         let mut classes = BTreeMap::new();
         for (&class, &count) in &db.classes {
             classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
         }
         json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
+            "dimensions":{"segments":segments,"detached_segments":detached,"witnesses":links},
             "skipped":self.skipped,"partial":self.partial,"missing_fonts":self.missing_fonts,
             "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
     }
@@ -436,7 +476,7 @@ impl Storeys {
                 name == db.get(database).text(49)? && !levels.contains_key(&i) && databases.insert(database, i).is_none(),
                 "storey mismatch",
             )?;
-            levels.insert(i, Level { name, elevation: f64::NAN });
+            levels.insert(i, Level { source: id, name, elevation: f64::NAN });
         }
         require(!levels.is_empty(), "no supported Archicad storeys")?;
         if let [table] = db.ids("storeys") {
@@ -497,8 +537,24 @@ impl<'a> Project<'a> {
             } else {
                 "level"
             };
-            session.execute(cmd, &p)?;
+            let reply = session.execute(cmd, &p)?;
+            // The first two levels reuse the starter elements. Bind all
+            // levels to the story, which is also the saved plan's source.
+            identify(&mut session, if i < 2 { &p } else { &reply }, level.source)?;
         }
+        // The starter template has already assigned random IDs. No
+        // imported element refers to the template at this point.
+        let model = session.model_mut();
+        let project_id = db
+            .ids("project-fields")
+            .first()
+            .copied()
+            .or_else(|| levels.values().next().map(|l| l.source))
+            .ok_or("missing project identity")?;
+        model.uid = crate::import::seed(&project_id.to_be_bytes());
+        model.library = Default::default();
+        model.forget_parts();
+        sync_attributes(model);
         Ok(Self {
             db,
             progress,

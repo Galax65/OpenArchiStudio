@@ -8206,7 +8206,7 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
     }
     let sun = previous.map_or(v.graphics.sun, |(_, old)| old.graphics.sun);
     v.graphics.sun = edited_sun(c, p, sun)?;
-    v.document = Some(Box::new(Document { source, reference, members, axes, bounds, paper_offsets: Default::default() }));
+    v.document = Some(Box::new(Document { source, reference, members, axes, bounds, paper_offsets: Default::default(), lighting: Vec::new() }));
     v.name = name;
     let scale = num(c, p, "scale")?;
     let id = if let Some((id, _)) = previous {

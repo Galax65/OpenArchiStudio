@@ -527,11 +527,11 @@ impl Project<'_> {
                 self.report.partial(
                     id,
                     if a.solid {
-                        "approximate outline and display order"
+                        "fill boundary requires visual verification"
                     } else if symbols.is_some() {
                         "master pattern approximated as a solid"
                     } else {
-                        "approximate vector hatch and display order"
+                        "vector hatch requires visual verification"
                     },
                 );
                 Ok(())

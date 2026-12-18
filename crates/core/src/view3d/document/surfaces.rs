@@ -17,6 +17,7 @@ fn towards(k: &Projector, p: P3) -> P3 {
 
 #[derive(Default)]
 pub(super) struct Curves {
+    samples: HashMap<[u8; 3], Vec<super::LightSample>>,
     corners: HashMap<(Id, Corner), Vec<(P3, Rgb)>>,
     omit: HashSet<(usize, Corner, Corner)>,
     pub(super) silhouettes: Vec<(usize, [P3; 2])>,
@@ -27,8 +28,11 @@ impl Curves {
         let (x, y) = (corner(a), corner(b));
         self.omit.contains(&(i, x.min(y), x.max(y)))
     }
-    pub(super) fn new(scene: &Scene, look: &Look, k: &Projector) -> Self {
+    pub(super) fn new(scene: &Scene, look: &Look, k: &Projector, samples: &[super::LightSample]) -> Self {
         let mut out = Self::default();
+        for &s in samples {
+            out.samples.entry(s.base).or_default().push(s);
+        }
         // Just two faces meeting along an edge can be tangent. A cap, a
         // change of material and a non-manifold junction stay sharp.
         let mut sides = Vec::new();
@@ -112,18 +116,33 @@ impl Curves {
         // Use the same world direction as cast shadows. A material on
         // a particular side of a cabinet must keep its tone as we orbit it.
         let sun = look.sun.direction();
+        // Roll off the direct term for near-white materials before combining
+        // the channels. Keep one gain for the whole face to preserve its hue.
+        let Rgb(r, g, b) = ink.color;
+        let white = (f64::from(r.min(g).min(b)) / 255. - 0.8).max(0.) * 5.;
+        let diffuse = 0.57 - 0.23 * white;
+        let response = self.samples.get(&[r, g, b]);
+        let base = |cos: f64, up: f64| AMBIENT + diffuse * cos.max(0.) + 0.065 * up;
         // Interpolate at new vertices created by the near plane and the cut box.
         let light = |p: P3| {
             let [a, b, c] = t.p;
             let bary = |a, b| dot(cross(sub(a, p), sub(b, p)), n);
             let dir = mul(unit(add(add(mul(normals[0], bary(b, c)), mul(normals[1], bary(c, a))), mul(normals[2], bary(a, b)))), sign);
-            // A grazing ray leaves ambient light alone. Account for weaker
-            // reflected illumination on the opposite side of the solid.
-            let incidence = dot(dir, sun);
-            let direct = incidence.max(0.);
-            let reflected = (-incidence).max(0.);
+            let cos = dot(dir, sun);
             let sky = dir[2].max(0.);
-            0.58 + 0.64 * direct + reflected * (0.17 + 0.18 * reflected) + 0.055 * sky
+            let fallback = base(cos, sky);
+            let Some(samples) = response else { return fallback };
+            // Blend only the residual around measured incidence angles.
+            // Rotating the sun or the surface evaluates the response anew.
+            let (mut correction, mut weight) = (0., 0.);
+            for s in samples {
+                let up = if s.up { 1. } else { 0. };
+                let distance = (cos - s.incidence).hypot(sky - up);
+                let w = (1. - distance / 0.4).max(0.).powi(3);
+                weight += w;
+                correction += w * (s.gain - base(s.incidence, up));
+            }
+            fallback + correction / weight.max(1.)
         };
         ink.light = points.map(light);
         ink
@@ -140,6 +159,9 @@ pub(super) struct Ink {
     tex: u32,
     joinable: bool,
 }
+
+// Ambient floor in display space, also used in cast shadows.
+const AMBIENT: f64 = 0.61;
 
 impl Ink {
     pub(super) fn cap(t: &super::super::CapTri, filled: bool) -> Self {
@@ -178,7 +200,7 @@ impl Ink {
         }
         // Only a surface facing the sun receives a shadow. Preserve the
         // ambient term at grazing angles and at maximum shadow strength.
-        let luminance = v - (v * shadow).min((v - 0.58).max(0.));
+        let luminance = v - (v * shadow).min((v - AMBIENT).max(0.));
         let alpha = f64::from(self.alpha) / 100.;
         let channel = |c: u8| {
             let base = 255. * (f64::from(c) / 255.).powf(0.8);
