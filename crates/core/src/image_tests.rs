@@ -102,6 +102,23 @@ fn an_image_is_drawn_in_its_levels_plan_where_it_stands_at_its_width() {
 }
 
 #[test]
+fn placed_illustrations_keep_their_full_resolution_after_reopening() {
+    let dir = dir("illustration");
+    let path = dir.join("cover.png");
+    picture(&path, 1550, 1040, RED, BLUE);
+    let mut s = Session::new();
+    let placed = run(&mut s, "image", json!({"path": path, "width": 10000, "view": LEVEL}));
+    let key = placed["picture"].as_str().unwrap();
+    let file = dir.join("album.arch");
+    run(&mut s, "save", json!({"path": file}));
+    std::fs::remove_file(path).unwrap();
+    let mut opened = Session::new();
+    run(&mut opened, "open", json!({"path": file}));
+    assert_eq!(opened.model.images[key].size(), (1550, 1040));
+    assert_eq!(opened.model.images[key].pixels(), s.model.images[key].pixels());
+}
+
+#[test]
 fn a_linked_image_is_listed_and_reloaded_and_an_imported_one_is_not() {
     let dir = dir("linked");
     let path = dir.join("logo.png");
