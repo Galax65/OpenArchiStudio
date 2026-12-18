@@ -155,6 +155,20 @@ impl ObjectDefinitions {
                 schema.push((key, kind));
             }
         }
+        // Keep the frame's reference face live when editing the wall
+        // thickness or its lining. The side is part of the schema.
+        if matches!(category, "door" | "window") {
+            let face = if dims.get("Reveal").is_some() {
+                Some("Wall Thickness / 2 - Reveal")
+            } else if dims.get("BackReveal").is_some() {
+                Some("BackReveal + Depth - Wall Thickness / 2")
+            } else {
+                None
+            };
+            if let Some(expr) = face {
+                parameters.push(json!({"name":"FrameFace","kind":"length","formula":expr}));
+            }
+        }
         let on_face = instance.as_ref().is_some_and(|(_, p)| p["host"]["face"].is_object());
         let mut structure = json!([source, category, label, schema, forms, symbols]);
         if on_face {

@@ -6,12 +6,12 @@ const R: &str = "Width / 2";
 const A: &str = "-Width / 2 + Frame";
 const B: &str = "Width / 2 - Frame";
 const TOP: &str = "Height - Frame";
-const BACK: &str = "Wall Thickness / 2 - Depth";
-const FACE: &str = "Wall Thickness / 2";
+const BACK: &str = "FrameFace - Depth";
+const FACE: &str = "FrameFace";
 const FRAME: &str = "FrameFinish";
 const PANEL: &str = "PanelFinish";
 const DEPTH: [&str; 2] = [BACK, FACE];
-const GLASS: [&str; 2] = ["Wall Thickness / 2 - Depth / 2 - Glass / 2", "Wall Thickness / 2 - Depth / 2 + Glass / 2"];
+const GLASS: [&str; 2] = ["FrameFace - Depth / 2 - Glass / 2", "FrameFace - Depth / 2 + Glass / 2"];
 
 pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
     // A zero storey-relative height is meaningful. Bytes 255..271
@@ -52,7 +52,9 @@ impl Project<'_> {
         if p.has("gs_fill_niche") && p.get("dep") > 0. {
             item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
         }
-        let display = if !window && p.get("gs_masonry_arch_int") == 5. {
+        // The cut-only door symbol uses its whole nominal opening. The window
+        // or a niche may instead have a partial cut on this storey.
+        let display = if !window && (p.get("gs_masonry_arch_int") == 5. || !p.panels.is_empty()) {
             crate::project_layers::Representation::Symbolic
         } else {
             crate::project_layers::Representation::Projected
@@ -68,10 +70,17 @@ impl Project<'_> {
                 Err(_) => {
                     self.objects.proxies += 1;
                     s = Shape { dims, ..Shape::default() };
-                    s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", FACE], "");
+                    s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", "Wall Thickness / 2"], "");
                     format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
                 }
             };
+        // The seating depth belongs to the frame. The opening, arch infill
+        // and casing still span the host, even for an inset outside the wall.
+        if s.dims.get("Depth").is_some() && s.dims.get(PANEL).is_some() {
+            let from_back = v.byte(119)? == v.byte(120)?;
+            s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(295)?);
+            item["flip_facing"] = json!((v.byte(119)? != 0) ^ host.reversed);
+        }
         s.source = library::main_guid(self.db.one(v, "part")?);
         self.report.partial(id, "reconstructed opening");
         self.objects.register(kind, &name, s, Some((id, item)));
@@ -143,7 +152,7 @@ impl Project<'_> {
             s.dims["Trim"] = json!(p.get("ifc_casingdepth"));
             let l = "-Width / 2 - Casing + Frame / 3";
             let r = "Width / 2 + Casing - Frame / 3";
-            for y in [[FACE, "Wall Thickness / 2 + Trim"], ["-Wall Thickness / 2 - Trim", "-Wall Thickness / 2"]] {
+            for y in [["Wall Thickness / 2", "Wall Thickness / 2 + Trim"], ["-Wall Thickness / 2 - Trim", "-Wall Thickness / 2"]] {
                 s.block([l, &format!("{l} + Casing")], ["0", TOP], y, FRAME);
                 s.block([&format!("{r} - Casing"), r], ["0", TOP], y, FRAME);
                 s.block([l, r], [TOP, "Height + Casing - Frame / 3"], y, FRAME);
@@ -215,7 +224,7 @@ fn curved(s: &mut Shape, window: bool, circle: bool, shallow: bool) -> &'static 
         surround.extend_from_slice(&rim);
         rim.extend(range.rev().map(|i| point(i, true)));
         s.forms.push(json!({"plane":"xz","profile":rim,"from":BACK,"to":FACE,"material":FRAME}));
-        s.forms.push(json!({"plane":"xz","profile":surround,"from":"-Wall Thickness / 2","to":FACE,"material":"Surround"}));
+        s.forms.push(json!({"plane":"xz","profile":surround,"from":"-Wall Thickness / 2","to":"Wall Thickness / 2","material":"Surround"}));
     }
     let mut glass: Vec<_> = (0..if circle { 32 } else { 17 }).map(|i| point(i, true)).collect();
     if !circle {
@@ -307,7 +316,7 @@ fn grid(s: &mut Shape, p: &Params, depth: f64) -> Result<String> {
             if !split && p.get("gs_sash_width") > 0. && p.panels[col * rows + row][0] > 0. && p.panels[col * rows + row][1] > 0. {
                 s.dims["Sash"] = json!(p.get("gs_sash_width"));
                 let [l, r, lo, hi] = [format!("{a} + Sash"), format!("{b} - Sash"), format!("{c} + Sash"), format!("{d} - Sash")];
-                let sash = ["Wall Thickness / 2 - Sash / 2", "Wall Thickness / 2 + Sash / 2"];
+                let sash = ["FrameFace - Sash / 2", "FrameFace + Sash / 2"];
                 s.block([a, &l], [&lo, &hi], sash, FRAME);
                 s.block([&r, b], [&lo, &hi], sash, FRAME);
                 s.block([a, b], [c, &lo], sash, FRAME);
@@ -338,7 +347,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
     } else {
         ("Frame", if frame == 0. { "Height" } else { TOP })
     };
-    let joint = "Wall Thickness / 2 - Depth + Leaf";
+    let joint = "FrameFace - Depth + Leaf";
     for (y, edge, top) in [([joint, FACE], "Frame", TOP), ([BACK, joint], jamb, head)] {
         if frame == 0. || (depth == leaf && y[0] == joint) {
             continue;
@@ -352,7 +361,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
         head = "Height - TransomHeight";
         let base = "Height - TransomHeight + Frame";
         s.block([A, B], [head, base], DEPTH, FRAME);
-        s.block([A, B], [base, TOP], [BACK, "Wall Thickness / 2 - Depth + Glass"], "Glazing");
+        s.block([A, B], [base, TOP], [BACK, "FrameFace - Depth + Glass"], "Glazing");
     }
     let total: f64 = p.panels.iter().map(|r| r[1]).sum();
     let mut cumulative = 0.;
@@ -367,6 +376,7 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
             s.dims[&key] = json!(cumulative / total);
             if frame == 0. { format!("{start} + Width * {key}") } else { format!("{start} + (Width - 2 * {jamb}) * {key}") }
         };
+        let panel_start = s.forms.len();
         let y = [BACK, joint];
         if s.dims["Rail"].is_null() {
             s.block([&x, &end], ["0", head], y, PANEL);
@@ -379,11 +389,16 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
             s.block(
                 [&a, &b],
                 ["Rail * 1.5", &t],
-                ["Wall Thickness / 2 - Depth + Leaf / 2 - Glass / 2", "Wall Thickness / 2 - Depth + Leaf / 2 + Glass / 2"],
+                ["FrameFace - Depth + Leaf / 2 - Glass / 2", "FrameFace - Depth + Leaf / 2 + Glass / 2"],
                 "Glazing",
             );
         }
         if r[2] == 1. && [1., 2., 3.].contains(&r[3]) {
+            // A swinging leaf is shown open in plan. Keep its closed model
+            // geometry for elevations and the 3D window.
+            for form in &mut s.forms[panel_start..] {
+                form["visibility"] = json!({"plan":false});
+            }
             let (hinge, from, to) = if r[3] == 3. { (&end, 180, 270) } else { (&x, -90, 0) };
             let radius = format!("({end}) - ({x})");
             s.symbols.push(json!({"line":[[hinge,BACK],[hinge,format!("{BACK} - ({radius})")]],"subcategory":"Opening"}));

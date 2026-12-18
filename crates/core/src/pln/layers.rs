@@ -165,15 +165,15 @@ impl Project<'_> {
         for (role, at) in [
             ("wall", 90),
             ("shell", 98),
-            ("stair", 94),
+            ("stair", 90),
             ("roof", 102),
             ("multi-roof", 102),
-            ("railing", 90),
+            ("railing", 86),
             ("opening", 90),
             ("label", 86),
             ("floor", 90),
             ("beam", 630),
-            ("morph", 96),
+            ("morph", 86),
             ("column", 626),
             ("object", 94),
             ("line", 94),
@@ -190,6 +190,11 @@ impl Project<'_> {
                 }
                 if let Ok(rank @ 1..=14) = db.get(id).byte(at - 3) {
                     m.project_layers.plan_order.insert(guid, rank as u8);
+                }
+                if role == "opening" {
+                    // A standalone wall cut inherits the host layer, even
+                    // though its own element header contains layer 1.
+                    continue;
                 }
                 if let Some(&key) = db.get(id).int(at).ok().and_then(|k| keys.get(&(k as u32))) {
                     m.project_layers.members.insert(guid, key);

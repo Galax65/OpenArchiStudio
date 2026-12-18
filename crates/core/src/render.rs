@@ -5495,23 +5495,11 @@ pub(crate) fn plan_raw(
         }
         None => layered(cut_outlines(m, &elements, range.cut, &look, index)),
     };
-    let has_symbols = !m.project_layers.symbols.is_empty();
-    let mut nominal = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
-    if has_symbols {
-        for &(id, e) in &elements {
-            if let Element::Door(o) | Element::Window(o) = e
-                && m.plan_symbol(id).is_some_and(|s| s.display == crate::project_layers::Representation::Symbolic)
-                && let Some(w) = m.wall(o.host)
-                && let Some(host) = m.elements.id(o.host)
-                && let Some(h) = walls::hole(m, w, e, o)
-                && m.spans(w, range.cut)
-            {
-                let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(range.cut)), 0.01);
-                nominal.entry(host).or_default().extend(walls::convex_pieces(&gap));
-            }
-        }
-    }
-    let clipped = |id: Id, o: &Vec<P2>| nominal.get(&id).into_iter().flatten().fold(vec![o.clone()], |v, h| walls::minus(&v, h));
+    // Remove only the host's ink. Paper over an opening would also
+    // erase the floor, any drafting below the wall and their colours.
+    let floor = m.elevation(level);
+    let gaps = outline_gaps(m, &elements, &look, range.cut, floor, 0.01);
+    let clipped = |id: Id, o: &Vec<P2>| gaps.get(&id).into_iter().flatten().fold(vec![o.clone()], |v, h| walls::minus(&v, h));
     d.stage(stage::UNION);
     // Poché first, then the outlines over it, but for where walls meet at their joins: only the edge
     // of their union is inked (`cut_edges`). The union is filled first, as one for each colour the
@@ -5541,7 +5529,7 @@ pub(crate) fn plan_raw(
         let pieces = rings.iter().skip(1).fold(clipped(*id, o), |pieces, hole| walls::minus(&pieces, hole));
         if pattern_style(&d, true).is_some() {
             d.fill(&pieces, PAPER);
-            let pattern_rings = if nominal.contains_key(id) { &pieces } else { &rings };
+            let pattern_rings = if gaps.contains_key(id) { &pieces } else { &rings };
             override_patterns(&mut d, m, pattern_rings, true, (P2(0.0, 0.0), 0.0));
         } else {
             d.fill(&pieces, POCHE);
@@ -5549,12 +5537,10 @@ pub(crate) fn plan_raw(
     }
     let mut edges = cut_edges(&outlines, 1.0 / d.view.scale, &drawn);
     let past = 3.0 / d.view.scale;
-    let gaps =
-        (has_symbols || outlines.iter().any(|(id, _)| look.no_fill(*id, true))).then(|| outline_gaps(m, &elements, &look, range.cut, past));
     d.stage(stage::CUT_EDGE);
     for (id, runs) in edges.iter_mut().filter(|(id, _)| drawn(*id)) {
         d.drawing(Some(*id));
-        if let Some(gaps) = gaps.as_ref().and_then(|gaps| gaps.get(id)) {
+        if let Some(gaps) = gaps.get(id) {
             let holes: Vec<_> = gaps.iter().map(Vec::as_slice).collect();
             *runs = runs.iter().flat_map(|run| lines_outside_columns(run, &holes)).collect();
         }
@@ -5597,10 +5583,9 @@ pub(crate) fn plan_raw(
         }
         d.owner = Some(id);
         let geometry = walls::layer_geometry_at(m, id, index, Some(range.cut));
-        // A symbolic arch takes its nominal width through every skin, including
-        // its dividers. Keep the actual tapered geometry for sections and 3D.
+        // Cut the same gap through every skin and divider.
         let mut masks = columns.clone();
-        if let Some(holes) = nominal.get(&id) {
+        if let Some(holes) = gaps.get(&id) {
             masks.extend(holes.iter().map(Vec::as_slice));
         }
         let axis = Axis::of(w);
@@ -5663,7 +5648,8 @@ pub(crate) fn plan_raw(
             let symbol = m.plan_symbol(id);
             let mode = symbol.map_or(Representation::ProjectedOverhead, |s| s.display);
             let begin = d.prims.len();
-            let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true)) && mode != Representation::Symbolic;
+            let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true))
+                && !walls::hole(m, w, e, o).is_some_and(|hole| reaches_floor(m, w, &hole, floor));
             if mode != Representation::Overhead {
                 opening(&mut d, m, e, o, w, range.cut, shown(id), &|sub| graphics.hides(sub), paint_gap);
             }
@@ -7341,16 +7327,39 @@ fn opening_gap(axis: &Axis, (s0, s1): (f64, f64), (ext, int): (f64, f64), past: 
     axis.points(s0, s1, int - past).into_iter().chain(axis.points(s1, s0, ext + past)).collect()
 }
 
-/// The gaps that must be cut out of their host's ink instead of painted over paper.
-fn outline_gaps(m: &Model, elements: &[(Id, &Element)], look: &Look, cut: f64, past: f64) -> std::collections::BTreeMap<Id, Vec<Vec<P2>>> {
+/// Heights are absolute, including the host base and the signed sill.
+/// In a raised opening the wall still covers the floor below the sill.
+fn reaches_floor(m: &Model, wall: &Wall, hole: &walls::Hole, floor: f64) -> bool {
+    hole.bottom <= floor + 1e-5 && hole.top > floor && hole.top > m.base_z(wall) && hole.bottom < m.top_z(wall)
+}
+
+/// A symbol uses the nominal width. A projection follows the actual void
+/// at this cut height (including an arch or a recess). An overhead-only
+/// symbol leaves the wall untouched.
+fn outline_gaps(
+    m: &Model,
+    elements: &[(Id, &Element)],
+    look: &Look,
+    cut: f64,
+    floor: f64,
+    past: f64,
+) -> std::collections::BTreeMap<Id, Vec<Vec<P2>>> {
     let mut gaps = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
     for &(id, e) in elements {
         let (host, wall, voids) = match e {
             Element::Door(o) | Element::Window(o) => {
-                let symbolic = m.plan_symbol(id).is_some_and(|s| s.display == crate::project_layers::Representation::Symbolic);
-                let Some(host) = m.elements.id(o.host).filter(|id| symbolic || look.no_fill(*id, true)) else { continue };
+                use crate::project_layers::Representation;
+                let mode = m.plan_symbol(id).map(|s| s.display).unwrap_or_default();
+                if mode == Representation::Overhead {
+                    continue;
+                }
+                let symbolic = mode == Representation::Symbolic;
+                let Some(host) = m.elements.id(o.host) else { continue };
                 let Some(w) = m.wall(o.host).filter(|w| m.spans(w, cut)) else { continue };
                 let Some(h) = (if symbolic { walls::hole(m, w, e, o) } else { m.opening_hole(e, cut) }) else { continue };
+                if h.bottom >= m.top_z(w) || h.top <= m.base_z(w) || (!look.no_fill(host, true) && !reaches_floor(m, w, &h, floor)) {
+                    continue;
+                }
                 let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
                 if voids.is_empty() {
                     let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(cut)), past);
@@ -7400,7 +7409,7 @@ fn opening(
     // Of an object whose voids cut the wall: where the cut plane passes through them, inside the wall's faces (a void deeper
     // than the wall clears no more than the wall), its edges across the wall the jambs.
     let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
-    let cuts = m.spans(w, cut);
+    let cuts = m.spans(w, cut) && h.bottom < m.top_z(w) && h.top > m.base_z(w);
     if cuts && voids.is_empty() {
         if paint_gap && s0 < axis.length() && s1 > 0. {
             d.fill(&[opening_gap(&axis, (s0, s1), (ext, int), past)], PAPER);

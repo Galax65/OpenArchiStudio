@@ -200,7 +200,22 @@ impl Model {
         self.project_layers.symbols.get(&self.guid(id))
     }
     pub fn layer_owner(&self, id: Id) -> Id {
-        if matches!(self.elements.get(id), Some(Element::Window(_) | Element::Door(_))) { self.host_of(id).unwrap_or(id) } else { id }
+        let on_wall = match self.elements.get(id) {
+            Some(Element::Window(_) | Element::Door(_)) => true,
+            // A pure void has no separate visible body. Follow the actual
+            // host when the wall moves between layers or the cut is rehosted.
+            Some(Element::Component(c)) if c.host.is_some() => {
+                self.objects.get(&c.object).is_some_and(|o| !o.forms.is_empty() && o.forms.iter().all(|f| f.void) && o.symbols.is_empty())
+            }
+            _ => false,
+        };
+        if on_wall
+            && let Some(host) = self.host_of(id)
+            && matches!(self.elements.get(host), Some(Element::Wall(_)))
+        {
+            return host;
+        }
+        id
     }
     pub fn project_layer(&self, id: Id) -> u32 {
         let id = self.layer_owner(id);
