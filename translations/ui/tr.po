@@ -35662,3 +35662,11 @@ msgstr ""
 #: crates/ui-egui/src/context.rs
 msgid "Separate group instance"
 msgstr ""
+
+#: crates/ui-egui/src/notes.rs
+msgid "Use type font"
+msgstr ""
+
+#: crates/ui-egui/src/notes.rs
+msgid "Clear formatting"
+msgstr ""

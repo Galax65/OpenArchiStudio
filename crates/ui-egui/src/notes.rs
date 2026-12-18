@@ -128,7 +128,7 @@ impl NoteEdit {
         let typed: Vec<char> = s.replace("\r\n", "\n").chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect();
         let room = text::MAX_NOTE.saturating_sub(self.chars.len() - (b - a));
         let typed = &typed[..typed.len().min(room)];
-        let format = a.checked_sub(1).and_then(|i| self.formats.get(i)).copied().unwrap_or_default();
+        let format = a.checked_sub(1).and_then(|i| self.formats.get(i)).cloned().unwrap_or_default();
         self.chars.splice(a..b, typed.iter().copied());
         self.formats.splice(a..b, std::iter::repeat_n(format, typed.len()));
         self.caret = a + typed.len();
@@ -332,11 +332,7 @@ impl BimApp {
     pub(crate) fn note_keys(&mut self, ctx: &Context) {
         let Some(mut e) = self.note_edit.take() else { return };
         let base = self.edited_type(&e).style();
-        let layout = text::layout(
-            &self.edited_type(&e),
-            &e.text(),
-            &text::styles(&self.edited_type(&e), &e.text(), e.note.override_format, &text::runs(&e.formats)),
-        );
+        let layout = text::note_layout(&self.edited_type(&e), &e.text(), e.note.override_format, &text::runs(&e.formats));
         let events = ctx.input_mut(|i| {
             let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut i.events)
                 .into_iter()
@@ -486,6 +482,49 @@ impl BimApp {
             let r = ui.add_enabled(fmt, Button::new(text).selected(on).min_size(vec2(24.0, 22.0))).on_hover_text(t(tip));
             if r.clicked() {
                 e.toggle(base, which);
+            }
+        }
+        let (start, end) = e.range();
+        if fmt && start < end {
+            let style = self.edited_type(&e);
+            let slice = &mut e.formats[start..end];
+            let font = |f: &Format| f.font.clone().unwrap_or_else(|| style.font.as_str().into());
+            let current = font(&slice[0]);
+            let mixed = slice.iter().any(|f| font(f) != current);
+            ComboBox::from_id_salt("note-range-font")
+                .selected_text(if mixed { "—" } else { current.as_ref() })
+                .width(142.)
+                .height(260.)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(slice.iter().all(|f| f.font.is_none()), t(msg!("Use type font"))).clicked() {
+                        for f in slice.iter_mut() {
+                            f.font = None;
+                        }
+                    }
+                    for name in text::families() {
+                        if ui.selectable_label(!mixed && name == current.as_ref(), name.as_str()).clicked() {
+                            let face: std::sync::Arc<str> = name.into();
+                            for f in slice.iter_mut() {
+                                f.font = Some(face.clone());
+                            }
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(t("Text Font"));
+            let mut size = slice[0].size.unwrap_or(style.size);
+            let mixed = slice.iter().any(|f| f.size.unwrap_or(style.size) != size);
+            let mut control = DragValue::new(&mut size).range(0.1..=100.0).speed(0.05).max_decimals(4).suffix(" mm");
+            if mixed {
+                control = control.custom_formatter(|_, _| "—".into());
+            }
+            if ui.add(control).on_hover_text(t("Text Size")).changed() {
+                for f in slice.iter_mut() {
+                    f.size = Some(size);
+                }
+            }
+            if ui.button(t(msg!("Clear formatting"))).clicked() {
+                slice.fill(Format::default());
             }
         }
         let finish = ui.button(t("Finish")).clicked();

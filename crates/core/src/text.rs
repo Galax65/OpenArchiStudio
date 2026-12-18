@@ -347,7 +347,7 @@ pub struct Style {
 
 /// What a part of a note overrides of its type's lettering: each of bold, italic and underline set either way, or left
 /// to the type. A note keeps them when its type changes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Format {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -356,6 +356,10 @@ pub struct Format {
     pub italic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<std::sync::Arc<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
 }
 
 impl Format {
@@ -375,7 +379,7 @@ impl Format {
 
 /// A part of a note's text, characters `from` up to `to` (counted in characters, a line break one), lettered as its
 /// format overrides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
     pub from: usize,
@@ -386,11 +390,15 @@ pub struct Run {
     pub italic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<std::sync::Arc<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
 }
 
 impl Run {
     pub fn format(&self) -> Format {
-        Format { bold: self.bold, italic: self.italic, underline: self.underline }
+        Format { bold: self.bold, italic: self.italic, underline: self.underline, font: self.font.clone(), size: self.size }
     }
 }
 
@@ -409,7 +417,16 @@ pub fn check_runs(who: &str, runs: &[Run], len: usize) -> Result<(), String> {
             return Err(format!("{who}: run {i} starts at {}, inside the run before it; give them in order, apart", r.from));
         }
         if r.format().is_empty() {
-            return Err(format!("{who}: run {i} overrides nothing; give it `bold`, `italic` or `underline`"));
+            return Err(format!("{who}: run {i} overrides nothing; give it `bold`, `italic`, `underline`, `font` or `size`"));
+        }
+        if r.size.is_some_and(|s| !(s > 0. && s <= 100.)) {
+            return Err(format!("{who}: run {i} needs a positive height up to 100 mm"));
+        }
+        if r.font
+            .as_deref()
+            .is_some_and(|s| s.trim().is_empty() || s.trim().chars().count() > crate::model::MAX_TEXT || s.chars().any(char::is_control))
+        {
+            return Err(format!("{who}: run {i} needs a font name"));
         }
         end = r.to;
     }
@@ -436,7 +453,15 @@ pub fn runs(formats: &[Format]) -> Vec<Run> {
         }
         match out.last_mut() {
             Some(r) if r.to == i && r.format() == *f => r.to = i + 1,
-            _ => out.push(Run { from: i, to: i + 1, bold: f.bold, italic: f.italic, underline: f.underline }),
+            _ => out.push(Run {
+                from: i,
+                to: i + 1,
+                bold: f.bold,
+                italic: f.italic,
+                underline: f.underline,
+                font: f.font.clone(),
+                size: f.size,
+            }),
         }
     }
     out
@@ -449,7 +474,7 @@ pub fn remap(old: &str, new: &str, runs_of_old: &[Run]) -> Vec<Run> {
     let before = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let after = a[before..].iter().rev().zip(b[before..].iter().rev()).take_while(|(x, y)| x == y).count();
     let was = formats(runs_of_old, a.len());
-    let typed = before.checked_sub(1).and_then(|i| was.get(i)).copied().unwrap_or_default();
+    let typed = before.checked_sub(1).and_then(|i| was.get(i)).cloned().unwrap_or_default();
     let mut now = was[..before].to_vec();
     now.extend(std::iter::repeat_n(typed, b.len() - before - after));
     now.extend_from_slice(&was[a.len() - after..]);
@@ -613,6 +638,8 @@ impl ttf_parser::OutlineBuilder for Outline {
 /// A character laid out: the `index`-th of its note's text, `x` mm from its line's left end, `advance` mm wide.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
+    /// Capital height of this character in paper mm.
+    pub size: f64,
     pub index: usize,
     /// UTF-8 byte range in the original text, separate from the character index used by the editor.
     pub text_range: std::ops::Range<usize>,
@@ -651,21 +678,39 @@ pub struct Layout {
 
 /// `text` laid out in type `t`, each character in its `styles` (as [`styles`] gives them).
 pub fn layout(t: &TextType, text: &str, styles: &[Style]) -> Layout {
+    layout_spans(t, text, styles, &[])
+}
+
+/// Keep the text type as the default. Overrides use character indices, including hard breaks.
+pub fn note_layout(t: &TextType, text: &str, enabled: bool, runs: &[Run]) -> Layout {
+    let styles = styles(t, text, enabled, runs);
+    layout_spans(t, text, &styles, if enabled { runs } else { &[] })
+}
+
+fn layout_spans(t: &TextType, text: &str, styles: &[Style], mut runs: &[Run]) -> Layout {
     let (font, size, wf) = (t.font.clone(), t.size, t.width_factor);
     let mut lines = Vec::new();
     let mut index = 0;
     let mut byte_start = 0;
-    for (i, line) in text.split('\n').enumerate() {
-        let top = i as f64 * t.line_spacing * size;
+    let mut top = 0.;
+    for line in text.split('\n') {
+        let mut line_size = size;
         let mut x = 0.0;
         let mut chars = Vec::new();
         for (byte, ch) in line.char_indices() {
             let style = styles.get(index).copied().unwrap_or_default();
-            let face = resolve(&font, style.bold, style.italic);
+            while runs.first().is_some_and(|r| r.to <= index) {
+                runs = &runs[1..];
+            }
+            let run = runs.first().filter(|r| r.from <= index);
+            let name = run.and_then(|r| r.font.as_deref()).unwrap_or(&font);
+            let size = run.and_then(|r| r.size).unwrap_or(size);
+            line_size = line_size.max(size);
+            let face = resolve(name, style.bold, style.italic);
             let shape = shape(&face, ch);
             let advance = f64::from(shape.advance) * size * wf;
             let text_range = byte_start + byte..byte_start + byte + ch.len_utf8();
-            chars.push(Placed { index, text_range, shape, slant: face.slant, ch, x, advance, style });
+            chars.push(Placed { size, index, text_range, shape, slant: face.slant, ch, x, advance, style });
             x += advance;
             index += 1;
         }
@@ -683,7 +728,8 @@ pub fn layout(t: &TextType, text: &str, styles: &[Style]) -> Layout {
                 x += c.advance;
             }
         }
-        lines.push(Line { start: index - chars.len(), end: index, top, baseline: top + size, width: x, chars });
+        lines.push(Line { start: index - chars.len(), end: index, top, baseline: top + line_size, width: x, chars });
+        top += t.line_spacing * line_size;
         index += 1;
         byte_start += line.len() + 1;
     }
@@ -709,9 +755,7 @@ impl Layout {
     /// The caret place nearest point `(x, y)` mm: on the line it's level with (the first above, the last below), before
     /// the character whose middle is past it.
     pub fn index_at(&self, (x, y): (f64, f64)) -> usize {
-        let pitch = self.lines.get(1).map_or(LINE_PITCH * self.size, |line| line.top);
-        let n = self.lines.len();
-        let i = if y.is_finite() { ((y + 0.3 * self.size) / pitch).floor().clamp(0.0, n.saturating_sub(1) as f64) as usize } else { 0 };
+        let i = if y.is_finite() { self.lines.partition_point(|l| l.top <= y + 0.3 * self.size).saturating_sub(1) } else { 0 };
         let Some(l) = self.lines.get(i) else { return 0 };
         l.chars.iter().find(|c| x < c.x + c.advance / 2.0).map_or(l.end, |c| c.index)
     }
@@ -756,6 +800,7 @@ impl Layout {
         for l in &self.lines {
             for c in &l.chars {
                 let s = &c.shape;
+                let size = c.size as f32;
                 let slant = if c.slant { SLANT } else { 0.0 };
                 let (x0, base) = (c.x as f32, l.baseline as f32);
                 let at = |&(gx, gy): &(f32, f32)| (x0 + (gx * wf + slant * gy) * size, base - gy * size);
@@ -970,25 +1015,25 @@ mod tests {
     #[test]
     fn runs_override_where_the_note_lets_them_and_keep_their_place_when_the_text_changes() {
         let t = TextType { bold: true, ..TextType::default() };
-        let r = vec![Run { from: 1, to: 3, bold: Some(false), italic: Some(true), underline: None }];
+        let r = vec![Run { from: 1, to: 3, bold: Some(false), italic: Some(true), underline: None, ..Run::default() }];
         assert!(styles(&t, "abcd", false, &r).iter().all(|s| s.bold && !s.italic));
         let s = styles(&t, "abcd", true, &r);
         assert_eq!((s[0].bold, s[1].bold, s[1].italic, s[3].bold), (true, false, true, true));
         assert_eq!(runs(&formats(&r, 4)), r);
         // Typed inside the run, it grows; typed before it, it moves along.
-        assert_eq!(remap("abcd", "abXcd", &r)[0], Run { to: 4, ..r[0] });
-        assert_eq!(remap("abcd", "XXabcd", &r)[0], Run { from: 3, to: 5, ..r[0] });
+        assert_eq!(remap("abcd", "abXcd", &r)[0], Run { to: 4, ..r[0].clone() });
+        assert_eq!(remap("abcd", "XXabcd", &r)[0], Run { from: 3, to: 5, ..r[0].clone() });
         assert!(remap("abcd", "ad", &r).is_empty());
         assert!(check_runs("t", &r, 4).is_ok());
         assert!(check_runs("t", &r, 2).is_err());
-        assert!(check_runs("t", &[r[0], r[0]], 4).is_err());
-        assert!(check_runs("t", &[Run { from: 0, to: 1, bold: None, italic: None, underline: None }], 4).is_err());
+        assert!(check_runs("t", &[r[0].clone(), r[0].clone()], 4).is_err());
+        assert!(check_runs("t", &[Run { from: 0, to: 1, ..Run::default() }], 4).is_err());
     }
 
     #[test]
     fn underlines_run_under_each_underlined_stretch() {
         let t = TextType::default();
-        let r = [Run { from: 0, to: 2, bold: None, italic: None, underline: Some(true) }];
+        let r = [Run { from: 0, to: 2, underline: Some(true), ..Run::default() }];
         let l = layout(&t, "ab cd", &styles(&t, "ab cd", true, &r));
         let d = l.drawn();
         assert_eq!(d.underlines.len(), 1);

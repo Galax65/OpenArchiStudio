@@ -1778,16 +1778,16 @@ pub static ALL: &[Command] = &[
         ui_msg!("Text"),
         &["TX"],
         "{text, at: [x, y], view?, ceiling?, type?, angle?, leader?: [x, y], leader_kind?, override_format?, runs?: [{from, to, \
-         bold?, italic?, underline?}, …]} a text note, its first line's top left at `at`, in a view by name or id: a level's \
+         bold?, italic?, underline?, font?, size?}, …]} a text note, its first line's top left at `at`, in a view by name or id: a level's \
          plan (the lowest by default; `at` in plan mm; `ceiling: true`, its reflected ceiling plan), a section or an elevation (`at` along its line from its start, and \
          up), or a sheet by number (`at` in paper mm). Lettered as its text `type` says (2.5mm unless told; `text_type` \
          lists and makes them: its font, its size, its border), turned `angle` degrees counter-clockwise; with `leader`, a \
          line to that point, `leader_kind` being how it runs there: `straight` (the default), `two_segment` (a shoulder \
          level with the note, its lettering's height long, then to the point) or `curved` (an arc bowing from that \
          shoulder's corner). Lines break at \\n. With `override_format`, each run makes characters `from` up to `to` \
-         (counted in characters, a line break one) bold, italic or underlined (true), or not (false), whatever the type \
-         says; they stay when the type changes, and `modify` with a new `text` alone keeps them on what didn't change. Font \
-         and size are the type's",
+         (counted in characters, a line break one) in a font and height (mm), bold, italic or underlined, whatever the type \
+         says; they stay when the type changes, and `modify` with a new `text` alone keeps them on what didn't change. Unspecified \
+         attributes follow the text type",
         text_note,
     ),
     edit(

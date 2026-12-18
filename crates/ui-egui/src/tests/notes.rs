@@ -5,8 +5,12 @@
 use super::*;
 
 fn text_tool(h: &mut Harness<BimApp>) {
-    press(h, "Annotate");
-    press(h, "Text");
+    // The toolbox has a second Document button. Use the main menu here.
+    h.get_all_by_label("Document").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Text").scroll_to_me();
+    h.run();
+    pick(h, Role::Button, "Text");
 }
 
 fn typed(h: &mut Harness<BimApp>, s: &str) {

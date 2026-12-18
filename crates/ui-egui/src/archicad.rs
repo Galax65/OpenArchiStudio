@@ -259,10 +259,19 @@ impl BimApp {
                 ui.allocate_ui_with_layout(vec2(width, 50.), egui::Layout::top_down(Align::Min), |ui| {
                     ui.set_min_width(width);
                     ui.spacing_mut().interact_size.y = 50.;
-                    let scroll_key =
-                        self.selection.first().and_then(|id| self.session.model.elements.get(*id)).map(|e| e.category().to_owned());
+                    let scroll_key = if self.note_edit.is_some() {
+                        Some("note-edit".to_owned())
+                    } else {
+                        self.selection.first().and_then(|id| self.session.model.elements.get(*id)).map(|e| e.category().to_owned())
+                    };
                     let mut contents = |ui: &mut Ui| {
                         ui.spacing_mut().interact_size.y = button_height;
+                        // The live text selection has its own type and formatting.
+                        // Keep it in view even after scrolling the object controls.
+                        if self.note_edit.is_some() {
+                            self.note_options(ui);
+                            return;
+                        }
                         let model = self.session.model.clone();
                         let scope = self.session.group_scope();
                         let held = openarchistudio_core::groups::held(&model, &self.selection, scope.as_ref()).is_some();

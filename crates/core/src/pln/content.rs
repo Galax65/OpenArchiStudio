@@ -16,6 +16,8 @@ pub(super) struct Resources {
 
 struct TextBox {
     pen: Option<u8>,
+    runs: Vec<crate::text::Run>,
+    full_runs: bool,
     border: bool,
     text: String,
     font: String,
@@ -32,9 +34,103 @@ struct TextBox {
     vertical: usize,
 }
 
+// The run origins are paragraph-local UTF-16 offsets. The editor uses
+// Unicode character indices, including explicit and soft line breaks.
+struct Span {
+    start: usize,
+    end: usize,
+    face: std::sync::Arc<str>,
+    size: f64,
+    bits: usize,
+    pen: usize,
+}
+
+fn paragraph_runs(v: Data<'_>, p: usize, start: usize, len: usize, lines: usize, spans: &mut Vec<Span>) -> Result<()> {
+    let end = p + 10 + v.int(p + 6)?;
+    let mut at = p + 58 + 4 * lines;
+    let count = v.int(at)?;
+    require(count > 0 && count <= len + 1 && spans.len() + count <= crate::text::MAX_NOTE * 2 + 1, "text segment count")?;
+    at += 4;
+    let mut pos = 0;
+    for _ in 0..count {
+        let from = v.int(at + 2)?;
+        let to = from + v.int(at + 6)?;
+        require(from == pos && to <= len && (to > from || len == 0), "text segment range")?;
+        pos = to;
+        let bits = v.byte(at + 18)?;
+        at += 22;
+        // The family name can differ from either platform-specific name.
+        let mut face = None;
+        for _ in 0..3 {
+            let n = v.int(at + 2)?;
+            require(n <= 128, "font length")?;
+            if face.is_none() && n > 0 {
+                face = Some(v.text(at + 2)?);
+            }
+            at += 6 + 2 * n;
+        }
+        let name = face.ok_or("missing run font")?;
+        require(!name.trim().is_empty() && !name.chars().any(char::is_control), "font name")?;
+        let n = v.int(at + 6)?;
+        require(n <= 4096, "font table length")?;
+        at += 10 + 4 * n;
+        let size = round(v.number(at)?);
+        let pen = v.short(at + 8)?;
+        require(size > 0. && size <= 100. && at + 12 <= end, "text run height")?;
+        if from < to {
+            spans.push(Span { start: start + from, end: start + to, bits, pen, face: name.into(), size });
+        }
+        at += 12;
+    }
+    let tabs = v.int(at)?;
+    require(tabs <= 4096, "tab count")?;
+    at += 14 * tabs;
+    require(pos == len && at + 8 + 8 * lines == end && v.int(at + 4)? == lines, "text line widths")?;
+    Ok(())
+}
+
+#[derive(Default)]
+struct Paragraphs {
+    text: String,
+    justify: usize,
+    bold: bool,
+    spans: Vec<Span>,
+    valid: bool,
+}
+impl Paragraphs {
+    fn formats(&self, font: &str, size: f64, pen: Option<u8>) -> (Vec<crate::text::Run>, bool) {
+        if !self.valid {
+            return (Vec::new(), false);
+        }
+        let mut runs = Vec::new();
+        let mut supported = true;
+        for s in &self.spans {
+            supported &= usize::from(pen.unwrap_or_default()) == s.pen && s.bits & !7 == 0;
+            let run = crate::text::Run {
+                from: s.start,
+                to: s.end,
+                bold: ((s.bits & 1 != 0) != self.bold).then_some(!self.bold),
+                italic: (s.bits & 2 != 0).then_some(true),
+                underline: (s.bits & 4 != 0).then_some(true),
+                font: (font != s.face.as_ref()).then(|| s.face.clone()),
+                size: (size != s.size).then_some(s.size),
+            };
+            if !run.format().is_empty() {
+                runs.push(run);
+            }
+        }
+        if crate::text::check_runs("Imported text", &runs, self.text.chars().count()).is_err() {
+            return (Vec::new(), false);
+        }
+        (runs, supported)
+    }
+}
+
 // The paragraph records count UTF-16 code units. A soft line ending
 // points at the last unit before the break, including a trailing space.
-fn paragraphs(v: Data<'_>, raw: &str) -> Result<(String, usize, bool)> {
+fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
+    let mut spans = Vec::new();
+    let mut valid = true;
     let n = v.int(141)?;
     let mut p = 145 + 2 * n;
     let justify = match v.byte(p + 18)? {
@@ -52,6 +148,9 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<(String, usize, bool)> {
         let lines = v.int(p + 54)?;
         let bytes = v.int(p + 6)?;
         require(start + len <= n && lines > 0 && lines <= len + 1 && bytes >= 52 + lines * 4, "paragraph bounds")?;
+        if valid {
+            valid = paragraph_runs(v, p, start, len, lines, &mut spans).is_ok();
+        }
         if k == 0 {
             bold = v.byte(p + 58 + 4 * lines + 22)? & 1 != 0;
         }
@@ -62,28 +161,54 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<(String, usize, bool)> {
         }
         p += 6 + bytes;
     }
-    let mut pos = 0;
     let mut text = String::new();
     let mut next = breaks.into_iter().peekable();
+    let mut starts = vec![None; n + 1];
+    let mut ends = vec![None; n + 1];
+    let mut pos = 0;
+    let mut chars = 0;
+    let mut cr = false;
     for c in raw.chars() {
         if next.peek() == Some(&pos) {
             next.next();
             if !matches!(c, '\n' | '\r') {
                 text.push('\n');
+                chars += 1;
             }
         }
-        text.push(c);
+        starts[pos] = Some(chars);
+        if !(cr && c == '\n') {
+            text.push(if c == '\r' { '\n' } else { c });
+            chars += 1;
+        }
+        cr = c == '\r';
         pos += c.len_utf16();
+        ends[pos] = Some(chars);
     }
     require(next.next().is_none(), "line offset")?;
-    Ok((text, justify, bold))
+    let mut last = 0;
+    for span in &mut spans {
+        let (Some(a), Some(b)) = (starts[span.start], ends[span.end]) else {
+            valid = false;
+            break;
+        };
+        if a < last || b <= a {
+            valid = false;
+            break;
+        }
+        span.start = a;
+        span.end = b;
+        last = b;
+    }
+    Ok(Paragraphs { text, justify, bold, spans, valid })
 }
 
 impl TextBox {
     fn read(v: Data<'_>) -> Result<Self> {
         let raw = v.text(141)?;
-        let (text, justify, bold) = paragraphs(v, &raw).unwrap_or((raw, 0, false));
-        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let parts = paragraphs(v, &raw)
+            .unwrap_or_else(|_| Paragraphs { text: raw.replace("\r\n", "\n").replace('\r', "\n"), ..Default::default() });
+        let text = &parts.text;
         require(!text.trim().is_empty() && text.chars().count() <= crate::text::MAX_NOTE, "empty or oversized text")?;
         let i = [148, 181, 214, 247, 280]
             .into_iter()
@@ -134,10 +259,14 @@ impl TextBox {
         let tracking = round(v.number(126)?);
         let pen = u8::try_from(v.short(at + 8)?).ok().filter(|n| *n != 0);
         let border = v.byte(i + 77)? == 1;
+        let (runs, full_runs) = parts.formats(&font, size, pen);
+        let (justify, bold) = (parts.justify, parts.bold);
         Ok(Self {
             border,
             pen,
-            text,
+            runs,
+            full_runs,
+            text: parts.text,
             font,
             size,
             angle,
@@ -251,7 +380,15 @@ impl Project<'_> {
         };
         let name = self.text_style(&t)?;
         let style = &self.session.model.text_types[&name];
-        let layout = crate::text::layout(style, &t.text, &crate::text::styles(style, &t.text, false, &[]));
+        let layout = crate::text::note_layout(style, &t.text, true, &t.runs);
+        for r in &t.runs {
+            if let Some(font) = &r.font {
+                let actual = crate::text::resolve(font, r.bold.unwrap_or(t.bold), r.italic.unwrap_or_default());
+                if !actual.family().eq_ignore_ascii_case(font) {
+                    self.report.missing_fonts.insert(font.to_string(), actual.family().to_owned());
+                }
+            }
+        }
         // In a document the model stores the anchor. Its offset to the top
         // left of the text is in paper units, even across sibling views.
         let document = matches!(self.session.model.elements.get(native_guid(sheet)),Some(Element::View3D(v)) if v.document.is_some());
@@ -276,8 +413,8 @@ impl Project<'_> {
             angle: angle.to_degrees().rem_euclid(360.),
             leader: None,
             leader_kind: Default::default(),
-            override_format: false,
-            runs: Vec::new(),
+            override_format: !t.runs.is_empty(),
+            runs: t.runs,
         };
         self.add_paper_element(id, Element::Text(note))?;
         if document
@@ -289,7 +426,9 @@ impl Project<'_> {
         if let Some(n) = t.pen {
             self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n);
         }
-        self.report.partial(id, "plain text with source anchor, run formatting pending");
+        if !t.full_runs {
+            self.report.partial(id, "source text includes unsupported character styles or separate pens");
+        }
         Ok(())
     }
 
