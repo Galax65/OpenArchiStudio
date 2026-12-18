@@ -264,7 +264,7 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
     }
     d.own(None);
     let gray = (255. * (1. - f64::from(look.sun.strength) / 100.)).round() as u8;
-    d.push(Prim::Fill { rings, color: Rgb(gray, gray, gray) });
+    d.push(Prim::Fill { alpha: 255, rings, color: Rgb(gray, gray, gray) });
     for pts in edges {
         d.stroke(pts.to_vec(), crate::pen::Pen::FINE, Rgb(0, 0, 0), None, false);
     }

@@ -77,6 +77,21 @@ pub(crate) fn check(m: &Model) -> Result<(), String> {
         }
     }
     for (n, x) in &m.materials {
+        if let Some(b) = &x.building {
+            if b.priority > 999
+                || b.foreground == 0
+                || !(-1..=255).contains(&b.background)
+                || [&b.code, &b.manufacturer, &b.description, &b.classification].iter().any(|s| s.chars().count() > crate::model::MAX_TEXT)
+                || [b.conductivity, b.heat_capacity, b.embodied_energy, b.embodied_carbon].iter().any(|v| !v.is_finite())
+                || b.conductivity < 0.
+                || b.heat_capacity < 0.
+            {
+                return Err(format!("invalid physical properties, priority or pens for building material `{n}`"));
+            }
+            if !m.materials.get(&b.finish).is_some_and(|f| f.building.is_none()) {
+                return Err(format!("missing surface `{}` for building material `{n}`", b.finish));
+            }
+        }
         if x.parameters.len() > MAX_VALUES {
             return Err(format!("material `{n}`: it holds {} parameter values; it holds up to {MAX_VALUES}", x.parameters.len()));
         }

@@ -115,7 +115,11 @@ impl Ink {
         let part = std::mem::replace(&mut d.part, Part::Text);
         let drawn = layout.drawn();
         for letter in &drawn.fill {
-            d.push(Prim::Fill { rings: letter.iter().map(|r| r.iter().copied().map(f).collect()).collect(), color: self.color });
+            d.push(Prim::Fill {
+                alpha: 255,
+                rings: letter.iter().map(|r| r.iter().copied().map(f).collect()).collect(),
+                color: self.color,
+            });
         }
         for (pts, width) in drawn.strokes {
             d.push(Prim::Line {

@@ -59,15 +59,93 @@ impl Default for Catalogue {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Book {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub symbols: BTreeMap<Guid, PlanSymbol>,
     pub catalogue: Catalogue,
     pub members: BTreeMap<Guid, u32>,
+    /// A shared stacking order across visible layers, independent of elevation.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub plan_order: BTreeMap<Guid, u8>,
     pub layout: u32,
 }
+/// Plan representation of a placed object or insert. This never changes the
+/// cutter in the model or the geometry used in sections.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stories {
+    Home,
+    HomeAbove,
+    HomeBelow,
+    HomeAdjacent,
+    Above,
+    Below,
+    All,
+    #[default]
+    Relevant,
+}
+impl Stories {
+    pub fn visible(self, m: &Model, home: Guid, level: Guid, relevant: bool) -> bool {
+        match self {
+            Self::Relevant => relevant,
+            Self::All => true,
+            Self::Home => home == level,
+            Self::HomeAbove | Self::HomeBelow | Self::HomeAdjacent if home == level => true,
+            other => {
+                let levels = m.levels();
+                let at = |guid| levels.iter().position(|(id, _)| m.guid(*id) == guid);
+                let (Some(a), Some(b)) = (at(home), at(level)) else {
+                    return false;
+                };
+                match other {
+                    Self::HomeAbove | Self::Above => b == a + 1,
+                    Self::HomeBelow | Self::Below => a == b + 1,
+                    Self::HomeAdjacent => a.abs_diff(b) == 1,
+                    _ => false,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Representation {
+    Projected,
+    #[default]
+    ProjectedOverhead,
+    Symbolic,
+    Overhead,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlanSymbol {
+    pub stories: Stories,
+    pub display: Representation,
+    pub fill_pen: Option<u8>,
+    pub pen: Option<u8>,
+    pub line_style: Option<String>,
+}
+
 impl Book {
     pub fn is_default(&self) -> bool {
-        self.members.is_empty() && self.layout == 0 && self.catalogue == Catalogue::default()
+        self.members.is_empty()
+            && self.symbols.is_empty()
+            && self.plan_order.is_empty()
+            && self.layout == 0
+            && self.catalogue == Catalogue::default()
     }
     pub fn validate(&self, m: &Model) -> Result<(), String> {
+        if self
+            .symbols
+            .values()
+            .any(|s| s.pen == Some(0) || s.fill_pen == Some(0) || s.line_style.as_ref().is_some_and(|k| !m.line_styles.contains_key(k)))
+        {
+            return Err("Invalid symbol pen or line style".into());
+        }
+        if self.plan_order.values().any(|k| !(1..=14).contains(k)) {
+            return Err("Plan order must be between 1 and 14".into());
+        }
         let c = &self.catalogue;
         let mut names = BTreeSet::new();
         if (0..=11).any(|k| !c.layers.contains_key(&k))
@@ -115,6 +193,12 @@ pub fn automatic(e: &Element) -> u32 {
     }
 }
 impl Model {
+    pub fn plan_symbol(&self, id: Id) -> Option<&PlanSymbol> {
+        if self.project_layers.symbols.is_empty() {
+            return None;
+        }
+        self.project_layers.symbols.get(&self.guid(id))
+    }
     pub fn layer_owner(&self, id: Id) -> Id {
         if matches!(self.elements.get(id), Some(Element::Window(_) | Element::Door(_))) { self.host_of(id).unwrap_or(id) } else { id }
     }

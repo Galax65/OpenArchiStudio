@@ -144,7 +144,7 @@ fn letter(d: &mut Drawing, t: &SpotCoordinateType, text: &str, corner: P2, angle
     let part = std::mem::replace(&mut d.part, Part::Text);
     let drawn = layout.drawn();
     for glyph in &drawn.fill {
-        d.push(Prim::Fill { rings: glyph.iter().map(|r| r.iter().copied().map(f).collect()).collect(), color });
+        d.push(Prim::Fill { alpha: 255, rings: glyph.iter().map(|r| r.iter().copied().map(f).collect()).collect(), color });
     }
     for (pts, width) in drawn.strokes {
         d.push(Prim::Line { pts: pts.into_iter().map(f).collect(), width: (width * k).max(1.0), color, dash: None, closed: false });

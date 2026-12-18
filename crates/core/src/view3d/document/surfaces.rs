@@ -395,7 +395,7 @@ impl Surfaces {
     fn draw(self, d: &mut Drawing) {
         for ((owner, _, [r, g, b]), rings) in self.groups {
             d.own(Some(owner));
-            d.push(Prim::Fill { rings, color: Rgb(r, g, b) });
+            d.push(Prim::Fill { alpha: 255, rings, color: Rgb(r, g, b) });
         }
     }
 }

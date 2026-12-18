@@ -873,7 +873,7 @@ pub fn draw(
         if rings.len() > 1 {
             d.part = crate::render::Part::Text;
         }
-        d.push(crate::render::Prim::Fill { rings, color: ink(f.color) });
+        d.push(crate::render::Prim::Fill { alpha: 255, rings, color: ink(f.color) });
         d.part = part;
     }
     for l in &tb.lines {

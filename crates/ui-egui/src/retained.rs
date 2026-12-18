@@ -947,6 +947,7 @@ mod tests {
         // In the drawing's pixels, which the canvas puts at the clip's corner.
         let (left, top) = (400.0, clip.max.y - clip.min.y + 0.3);
         d.prims.push(render::Prim::Fill {
+            alpha: 255,
             rings: vec![vec![(left, top), (left + 10.0, top), (left + 10.0, top + 10.0), (left, top + 10.0)]],
             color: render::Rgb(0, 0, 0),
         });

@@ -356,6 +356,32 @@ impl BimApp {
                                 d.error = None;
                                 d.edit = Some((Field::Layer, true));
                             }
+                            if action(ui, Icon::Copy, msg!("Create from selected layer"), true, false) {
+                                let key = next(d.catalogue.layers.keys());
+                                let mut copy = d.catalogue.layers[&d.layer].clone();
+                                let base = copy.name.clone();
+                                let names: std::collections::BTreeSet<_> =
+                                    d.catalogue.layers.values().map(|l| l.name.trim().to_lowercase()).collect();
+                                for i in 1..=names.len() + 1 {
+                                    copy.name = format!("{base} ({i})");
+                                    if !names.contains(&copy.name.to_lowercase()) {
+                                        break;
+                                    }
+                                }
+                                d.folder = copy.folder.clone();
+                                d.catalogue.layers.insert(key, copy);
+                                for combo in d.catalogue.combinations.values_mut() {
+                                    for states in [&mut combo.hidden, &mut combo.locked] {
+                                        if states.contains(&d.layer) {
+                                            states.insert(key);
+                                        }
+                                    }
+                                }
+                                d.layer = key;
+                                d.search.clear();
+                                d.error = None;
+                                d.edit = Some((Field::Layer, true));
+                            }
                             if action(ui, Icon::LibraryFolder, msg!("Move to folder"), d.layer != 0, false) {
                                 d.tree = true;
                                 d.folder.clear();

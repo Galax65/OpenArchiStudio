@@ -541,7 +541,7 @@ fn outside(prim: &Prim, view: View, rings: &[Vec<P2>], boxes: &[Option<Extent>])
     }
     match prim {
         Prim::Line { .. } => cut(prim, view, &Outside(near)),
-        Prim::Fill { rings: source, color } => {
+        Prim::Fill { alpha, rings: source, color } => {
             let source: Vec<Vec<P2>> = source.iter().map(|r| r.iter().map(|p| view.mm(*p)).collect()).collect();
             fill(
                 rings.iter().fold(source, |pieces, r| {
@@ -551,6 +551,7 @@ fn outside(prim: &Prim, view: View, rings: &[Vec<P2>], boxes: &[Option<Extent>])
                 }),
                 view,
                 *color,
+                *alpha,
             )
         }
         Prim::Text { frame, layout, fallback } => {
@@ -561,11 +562,11 @@ fn outside(prim: &Prim, view: View, rings: &[Vec<P2>], boxes: &[Option<Extent>])
     }
 }
 
-fn fill(pieces: Vec<Vec<P2>>, view: View, color: Rgb) -> Vec<Prim> {
+fn fill(pieces: Vec<Vec<P2>>, view: View, color: Rgb, alpha: u8) -> Vec<Prim> {
     if pieces.is_empty() {
         Vec::new()
     } else {
-        vec![Prim::Fill { rings: pieces.iter().map(|r| r.iter().map(|p| view.px(*p)).collect()).collect(), color }]
+        vec![Prim::Fill { alpha, rings: pieces.iter().map(|r| r.iter().map(|p| view.px(*p)).collect()).collect(), color }]
     }
 }
 
@@ -731,7 +732,7 @@ impl<'a> Area<'a> {
                     _ => Vec::new(),
                 }
             }
-            Prim::Fill { rings: source, color } => {
+            Prim::Fill { alpha, rings: source, color } => {
                 let source: Vec<Vec<P2>> = source.iter().map(|r| r.iter().map(|p| view.mm(*p)).collect()).collect();
                 let all: Vec<P2> = source.iter().flatten().copied().collect();
                 if !bounds(&all).is_some_and(|b| overlap(b, (self.lo, self.hi))) {
@@ -760,7 +761,7 @@ impl<'a> Area<'a> {
                         })
                         .collect();
                 }
-                fill(parts, view, *color)
+                fill(parts, view, *color, *alpha)
             }
             Prim::Text { frame, layout, fallback } => {
                 let fallback: Vec<_> = fallback.iter().flat_map(|p| self.clip(p, view, stroke)).collect();

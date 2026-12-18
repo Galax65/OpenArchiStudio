@@ -1079,7 +1079,7 @@ pub(crate) fn paint_prim(
         Prim::Text { .. } => {}
         // What a placed image or PDF fills (its letters, mostly): by the non-zero rule, every edge feathered, so a stroke thinner
         // than a pixel (a serif letter's bars at a plan's zoom) shades the pixels it crosses rather than missing them all.
-        Prim::Fill { rings, color: c } if part == render::Part::Picture => {
+        Prim::Fill { rings, color: c, .. } if part == render::Part::Picture => {
             let fill = color(*c);
             let mut mesh = Mesh::default();
             for tri in letter(rings).iter() {
@@ -1094,7 +1094,7 @@ pub(crate) fn paint_prim(
         }
         // Notes and compound pattern glyphs use the non-zero fill rule, preserving counters and overlapping contours.
         // Single-contour fills (including dots) keep their ordinary polygon rendering below.
-        Prim::Fill { rings, color: c } if part == render::Part::Text || (part == render::Part::LinePattern && rings.len() > 1) => {
+        Prim::Fill { rings, color: c, .. } if part == render::Part::Text || (part == render::Part::LinePattern && rings.len() > 1) => {
             let fill = accent.map_or(color(*c), |a| a.0);
             let mut mesh = Mesh::default();
             for tri in letter(rings).iter() {
@@ -1110,8 +1110,8 @@ pub(crate) fn paint_prim(
             }
         }
         // Ordinary fills are convex rings or independent polygons, triangulated without seams.
-        Prim::Fill { rings, color: c } => {
-            let fill = accent.map_or(color(*c), |a| a.1);
+        Prim::Fill { alpha, rings, color: c } => {
+            let fill = accent.map_or_else(|| color(*c).gamma_multiply(f32::from(*alpha) / 255.), |a| a.1);
             match rings.as_slice() {
                 [r] if convex(r) => {
                     out(Shape::convex_polygon(r.iter().map(|q| at.pos(*q)).collect(), fill, Stroke::NONE));

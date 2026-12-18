@@ -392,9 +392,9 @@ fn restyle(m: &Model, u: &Underlay, raw: Drawing, view: View) -> Drawing {
                 }
                 Prim::Text { frame, layout, fallback }
             }
-            Prim::Fill { rings, .. } if text => Prim::Fill { rings, color: ink },
-            Prim::Fill { rings, .. } if u.fills && pattern => Prim::Fill { rings, color: fill },
-            Prim::Fill { rings, .. } if u.fills => Prim::Fill { rings, color: fill },
+            Prim::Fill { rings, alpha, .. } if text => Prim::Fill { rings, alpha, color: ink },
+            Prim::Fill { rings, alpha, .. } if u.fills && pattern => Prim::Fill { rings, alpha, color: fill },
+            Prim::Fill { rings, alpha, .. } if u.fills => Prim::Fill { rings, alpha, color: fill },
             Prim::Fill { .. } => continue,
             Prim::Line { .. } if pattern && !u.fills => continue,
             Prim::Line { pts, width, dash, closed, .. } => Prim::Line { pts, width, color: if pattern { fill } else { ink }, dash, closed },

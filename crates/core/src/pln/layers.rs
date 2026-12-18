@@ -135,12 +135,30 @@ impl Project<'_> {
                 && let Some(chain) = &d.chain
             {
                 let source = native_guid(chain.source.as_u128()).as_u128();
-                if db.is(source, "dimension")
-                    && let Ok(layer) = db.get(source).int(98)
-                    && let Some(&key) = keys.get(&(layer as u32))
-                {
+                if db.is(source, "dimension") {
+                    let record = db.get(source);
                     let guid = m.guid(id);
-                    m.project_layers.members.insert(guid, key);
+                    if let Ok(layer) = record.int(98)
+                        && let Some(&key) = keys.get(&(layer as u32))
+                    {
+                        m.project_layers.members.insert(guid, key);
+                    }
+                    if let Ok(rank @ 1..=14) = record.byte(95) {
+                        m.project_layers.plan_order.insert(guid, rank as u8);
+                    }
+                }
+            }
+        }
+        // Door and window visibility follows the host's layer, but their
+        // symbols have their own stacking order. The priority byte precedes
+        // the layer attribute by three bytes in each typed element header.
+        for role in ["door", "window"] {
+            for &id in db.ids(role) {
+                let guid = native_guid(id);
+                if let Ok(rank @ 1..=14) = db.get(id).byte(95)
+                    && m.elements.get(guid).is_some()
+                {
+                    m.project_layers.plan_order.insert(guid, rank as u8);
                 }
             }
         }
@@ -169,6 +187,9 @@ impl Project<'_> {
                 let guid = native_guid(id);
                 if m.elements.get(guid).is_none() {
                     continue;
+                }
+                if let Ok(rank @ 1..=14) = db.get(id).byte(at - 3) {
+                    m.project_layers.plan_order.insert(guid, rank as u8);
                 }
                 if let Some(&key) = db.get(id).int(at).ok().and_then(|k| keys.get(&(k as u32))) {
                     m.project_layers.members.insert(guid, key);

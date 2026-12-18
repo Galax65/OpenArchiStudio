@@ -509,7 +509,10 @@ fn settings(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, a
                             }
                         }
                         ui.separator();
-                        for n in model.fill_patterns.keys() {
+                        for (n, p) in model.fill_patterns.iter() {
+                            if !(if row.key.starts_with("cut") { p.usage.cut } else { p.usage.cover }) && row.fill.as_ref() != Some(n) {
+                                continue;
+                            }
                             if pattern_row(ui, model, (Pattern::None, Some(n)), n, row.fill.as_ref() == Some(n), ink).clicked() {
                                 asked.run = Some(json!({"name": d.picked, row.key: n}));
                             }

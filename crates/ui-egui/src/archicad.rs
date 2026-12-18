@@ -439,6 +439,19 @@ impl BimApp {
                         self.open_pens();
                         ui.close();
                     }
+                    if ui.button(t(msg!("Fills…"))).clicked() {
+                        self.fill_patterns_dialog = Some(crate::fillpatterns::FillPatternsDialog::new(&self.session.model));
+                        ui.close();
+                    }
+                    if ui.button(t(msg!("Surfaces…"))).clicked() {
+                        self.materials_dialog =
+                            Some(crate::materials::MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref()));
+                        ui.close();
+                    }
+                    if ui.button(t(msg!("Building Materials…"))).clicked() {
+                        self.constructions = Some(crate::constructions::Dialog::new(&self.session.model));
+                        ui.close();
+                    }
                 }
             });
             ui.separator();

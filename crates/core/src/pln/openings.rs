@@ -52,6 +52,16 @@ impl Project<'_> {
         if p.has("gs_fill_niche") && p.get("dep") > 0. {
             item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
         }
+        let display = if !window && p.get("gs_masonry_arch_int") == 5. {
+            crate::project_layers::Representation::Symbolic
+        } else {
+            crate::project_layers::Representation::Projected
+        };
+        self.session
+            .model_mut()
+            .project_layers
+            .symbols
+            .insert(native_guid(id), crate::project_layers::PlanSymbol { display, ..Default::default() });
         let name =
             match opening_cut(&mut s, &p, height).map(Ok).unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface)) {
                 Ok(label) => label,

@@ -532,7 +532,7 @@ fn entities(
                     n += 1;
                 }
             }
-            Prim::Fill { rings, color } if *color != Rgb(255, 255, 255) => {
+            Prim::Fill { rings, color, .. } if *color != Rgb(255, 255, 255) => {
                 let rings = rings.iter().map(|r| r.iter().map(|q| place(*q)).filter(finite).map(written).collect()).collect();
                 if hatch(w, owner, &layer, *color, rings) {
                     n += 1;
@@ -710,8 +710,8 @@ mod tests {
         // A fill with one ring of no area, beside one that has some; and a fill of no area at all.
         let ring = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)];
         let flat = vec![(0.0, 0.0), (5.0, 0.0), (10.0, 0.0)];
-        d.prims.push(Prim::Fill { rings: vec![ring, flat.clone()], color: Rgb(0, 0, 0) });
-        d.prims.push(Prim::Fill { rings: vec![flat], color: Rgb(0, 0, 0) });
+        d.prims.push(Prim::Fill { alpha: 255, rings: vec![ring, flat.clone()], color: Rgb(0, 0, 0) });
+        d.prims.push(Prim::Fill { alpha: 255, rings: vec![flat], color: Rgb(0, 0, 0) });
         let mut w = Writer { out: String::new(), next: 0 };
         let place = |p: (f32, f32)| (f64::from(p.0), f64::from(p.1));
         let n = entities(&mut w, &d, "1F", &place, 1.0, &|_| "0".to_string(), &BTreeMap::new(), &|_| false, &[], &Ctx::quiet()).unwrap();

@@ -35723,3 +35723,235 @@ msgstr ""
 #: crates/ui-egui/src/document_3d.rs crates/ui-egui/src/select_title_block/view.rs
 msgid "Copy sun position from the 3D window"
 msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Search fills"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Fills…"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Surfaces…"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Building Materials…"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Building Materials"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "New building material"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Create a building material to start."
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Structure and appearance"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Intersection priority"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Priority"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Region pens"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Foreground pen"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Background pen"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Border pen"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Border style"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Project origin"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Element origin"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Fit to layer"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Fill orientation"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Physical properties"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Thermal conductivity"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Specific heat capacity"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Embodied energy"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Embodied carbon"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Search building materials"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Search surfaces"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Window background"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Include in collision detection"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "By type or style"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Load from catalogue…"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Choose a surface"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "The catalogue has changed. Reopen it to continue."
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Give each material a unique name."
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Symbol fill"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Availability"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Drafting fill"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Cover fill"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Cut fill"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "{}: Duplicate"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Show on stories"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home story only"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home and one story up"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home and one story down"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home and adjacent stories"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "One story up"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "One story down"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "All stories"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "All relevant stories"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Floor plan display"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Projected"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Projected with overhead"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Overhead all"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Display order"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Override symbol lines"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Symbol line pen"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Symbol background pen"
+msgstr ""
+
+#: crates/ui-egui/src/fillpatterns.rs
+msgid "Repeat size"
+msgstr ""
+
+#: crates/ui-egui/src/project_layers.rs
+msgid "Create from selected layer"
+msgstr ""

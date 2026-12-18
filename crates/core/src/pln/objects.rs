@@ -134,6 +134,12 @@ impl Project<'_> {
             if v.byte(197) == Ok(1) && (1..=255).contains(&contour) {
                 self.objects.pens.insert(id, contour);
             }
+            let background = p.get("gs_back_pen") as usize;
+            let fill_pen = (p.get("gs_fill_type") == 65. && (1..=255).contains(&background)).then_some(background as u8);
+            self.session.model_mut().project_layers.symbols.insert(
+                native_guid(id),
+                crate::project_layers::PlanSymbol { stories: crate::project_layers::Stories::Home, fill_pen, ..Default::default() },
+            );
             self.objects.register(category, name, obj.shape, Some((id, item)));
         }
         Ok(())

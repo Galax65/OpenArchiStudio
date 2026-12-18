@@ -8,6 +8,7 @@ mod openings;
 mod replace;
 use openarchistudio_core::model::Component;
 use openarchistudio_core::object::{Category, InputRole, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece};
+use openarchistudio_core::project_layers::{PlanSymbol, Representation, Stories};
 pub(crate) use openings::folder_row;
 
 /// Read and edit the same dimension, even when the author chose a different name.
@@ -92,6 +93,8 @@ pub(crate) struct Dialog {
     view: Option<Id>,
     appearance: Appearance,
     original: Appearance,
+    symbol: PlanSymbol,
+    order: Option<u8>,
     error: Option<String>,
     edits: BTreeMap<String, Value>,
     // Move the centre in the same transaction when resizing from a jamb.
@@ -272,6 +275,8 @@ impl BimApp {
             anchor: state.anchor,
             appearance,
             original: appearance,
+            symbol: self.selection.first().and_then(|id| m.plan_symbol(*id)).cloned().unwrap_or_default(),
+            order: self.selection.first().and_then(|id| m.project_layers.plan_order.get(&m.guid(*id)).copied()),
             plan,
             view,
             mode: if self.sheet == Sheet::View3D || category == "window" || category == "door" { 2 } else { 0 },
@@ -414,6 +419,17 @@ impl BimApp {
         if let Some(&id) = d.ids.first() {
             let Some(e) = self.session.model.elements.get(id) else { return Err(t("Object").to_owned()) };
             let mut params = json!({"id":id});
+            let m = &self.session.model;
+            let mut rules = json!({"ids":d.ids});
+            if d.symbol != m.plan_symbol(id).cloned().unwrap_or_default() {
+                rules["symbol"] = json!(d.symbol);
+            }
+            if d.order != m.project_layers.plan_order.get(&m.guid(id)).copied() {
+                rules["plan_order"] = json!(d.order);
+            }
+            if rules.get("symbol").is_some() || rules.get("plan_order").is_some() {
+                changes.push(("layers", rules));
+            }
             if d.category == "component" {
                 self.push_layer_change(id, d.layer, &mut changes);
             }
@@ -763,6 +779,7 @@ impl BimApp {
                             d.edit_scope(ui, &m);
                         });
                         section(ui, msg!("Floor plan and section"), false, |ui| {
+                            plan_settings(ui, &m, &mut d);
                             ui.add_enabled_ui(d.plan.is_some() || d.ids.is_empty(), |ui| {
                                 colour_option(ui, t(msg!("Plan pen")), &mut d.appearance.pen, [30, 60, 90]);
                             });
@@ -948,6 +965,75 @@ pub(super) fn alias<'a>(f: &'a ObjectDefinition, key: &'a str) -> &'a str {
     }
     f.display_name(key, crate::lang::get().code())
 }
+fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
+    if d.ids.is_empty() {
+        return;
+    }
+    let stories = [
+        (Stories::Home, msg!("Home story only")),
+        (Stories::HomeAbove, msg!("Home and one story up")),
+        (Stories::HomeBelow, msg!("Home and one story down")),
+        (Stories::HomeAdjacent, msg!("Home and adjacent stories")),
+        (Stories::Above, msg!("One story up")),
+        (Stories::Below, msg!("One story down")),
+        (Stories::All, msg!("All stories")),
+        (Stories::Relevant, msg!("All relevant stories")),
+    ];
+    let display = [
+        (Representation::Projected, msg!("Projected")),
+        (Representation::ProjectedOverhead, msg!("Projected with overhead")),
+        (Representation::Symbolic, msg!("Symbolic")),
+        (Representation::Overhead, msg!("Overhead all")),
+    ];
+    fn choice<T: Copy + PartialEq>(ui: &mut Ui, label: &str, value: &mut T, choices: &[(T, &str)]) {
+        ui.horizontal(|ui| {
+            ui.label(t(label));
+            let selected = choices.iter().find(|(k, _)| k == value).map(|(_, n)| t(n)).unwrap_or_default();
+            egui::ComboBox::from_id_salt(label).selected_text(selected).show_ui(ui, |ui| {
+                for &(k, name) in choices {
+                    ui.selectable_value(value, k, t(name));
+                }
+            });
+        });
+    }
+    fn optional(ui: &mut Ui, label: &str, slot: &mut Option<u8>, initial: u8, max: u8) {
+        ui.horizontal(|ui| {
+            let mut active = slot.is_some();
+            if ui.checkbox(&mut active, t(label)).changed() {
+                *slot = active.then_some(initial);
+            }
+            if let Some(v) = slot {
+                ui.add(egui::DragValue::new(v).range(1..=max));
+            }
+        });
+    }
+    if d.category == "component" {
+        choice(ui, msg!("Show on stories"), &mut d.symbol.stories, &stories);
+    } else {
+        choice(ui, msg!("Floor plan display"), &mut d.symbol.display, &display);
+    }
+    optional(ui, msg!("Display order"), &mut d.order, 7, 14);
+    ui.separator();
+    ui.horizontal(|ui| {
+        let style = &mut d.symbol.line_style;
+        let mut active = style.is_some();
+        if ui.add_enabled(!m.line_styles.is_empty(), egui::Checkbox::new(&mut active, t(msg!("Override symbol lines")))).changed() {
+            *style = if active { m.line_styles.keys().next().cloned() } else { None };
+        }
+        if let Some(key) = style {
+            egui::ComboBox::from_id_salt("symbol_style").selected_text(key.as_str()).show_ui(ui, |ui| {
+                for name in m.line_styles.keys() {
+                    ui.selectable_value(key, name.clone(), name.as_str());
+                }
+            });
+        }
+    });
+    optional(ui, msg!("Symbol line pen"), &mut d.symbol.pen, 1, 255);
+    if d.category == "component" {
+        optional(ui, msg!("Symbol background pen"), &mut d.symbol.fill_pen, 19, 255);
+    }
+}
+
 fn object_names(ui: &mut Ui, d: &mut Dialog, f: &ObjectDefinition) {
     if d.object.is_empty() {
         return;

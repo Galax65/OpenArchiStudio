@@ -34883,3 +34883,235 @@ msgstr "Положение солнца сохраняется с видом"
 #: crates/ui-egui/src/document_3d.rs crates/ui-egui/src/select_title_block/view.rs
 msgid "Copy sun position from the 3D window"
 msgstr "Взять положение солнца из 3D-окна"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Search fills"
+msgstr "Поиск штриховок"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Fills…"
+msgstr "Штриховки…"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Surfaces…"
+msgstr "Покрытия…"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Building Materials…"
+msgstr "Строительные материалы…"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Building Materials"
+msgstr "Строительные материалы"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "New building material"
+msgstr "Новый строительный материал"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Create a building material to start."
+msgstr "Создайте строительный материал."
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Structure and appearance"
+msgstr "Структура и внешний вид"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Intersection priority"
+msgstr "Приоритет пересечения"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Priority"
+msgstr "Приоритет"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Region pens"
+msgstr "Перья штриховки"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Foreground pen"
+msgstr "Перо переднего плана"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Background pen"
+msgstr "Перо фона"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Border pen"
+msgstr "Перо контура"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Border style"
+msgstr "Тип линии контура"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Project origin"
+msgstr "Начало проекта"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Element origin"
+msgstr "Начало элемента"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Fit to layer"
+msgstr "По размеру слоя"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Fill orientation"
+msgstr "Ориентация штриховки"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Physical properties"
+msgstr "Физические свойства"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Thermal conductivity"
+msgstr "Теплопроводность"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Specific heat capacity"
+msgstr "Теплоёмкость"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Embodied energy"
+msgstr "Энергозатраты"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Embodied carbon"
+msgstr "Выброс углерода"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Search building materials"
+msgstr "Поиск строительных материалов"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Search surfaces"
+msgstr "Поиск покрытий"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Window background"
+msgstr "Фон окна"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Include in collision detection"
+msgstr "Участвует в обнаружении коллизий"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "By type or style"
+msgstr "По типу или стилю"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Load from catalogue…"
+msgstr "Загрузить из каталога…"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Choose a surface"
+msgstr "Выберите покрытие"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "The catalogue has changed. Reopen it to continue."
+msgstr "Каталог изменился. Откройте его заново."
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Give each material a unique name."
+msgstr "Введите уникальное имя для каждого материала."
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Symbol fill"
+msgstr "Символьная штриховка"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Availability"
+msgstr "Доступность"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Drafting fill"
+msgstr "Чертёжная штриховка"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Cover fill"
+msgstr "Штриховка поверхности"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Cut fill"
+msgstr "Штриховка сечения"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "{}: Duplicate"
+msgstr "{}: Дублировать"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Show on stories"
+msgstr "Показ на этажах"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home story only"
+msgstr "Только собственный этаж"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home and one story up"
+msgstr "Собственный и этажом выше"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home and one story down"
+msgstr "Собственный и этажом ниже"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Home and adjacent stories"
+msgstr "Собственный и соседние этажи"
+
+#: crates/ui-egui/src/objects.rs
+msgid "One story up"
+msgstr "Этажом выше"
+
+#: crates/ui-egui/src/objects.rs
+msgid "One story down"
+msgstr "Этажом ниже"
+
+#: crates/ui-egui/src/objects.rs
+msgid "All stories"
+msgstr "На всех этажах"
+
+#: crates/ui-egui/src/objects.rs
+msgid "All relevant stories"
+msgstr "Все релевантные этажи"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Floor plan display"
+msgstr "Показ на плане этажа"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Projected"
+msgstr "Проекция"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Projected with overhead"
+msgstr "Проекция и верх"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Overhead all"
+msgstr "Весь контур — невидимый"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Display order"
+msgstr "Порядок отображения"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Override symbol lines"
+msgstr "Заменить тип линий символа"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Symbol line pen"
+msgstr "Перо линий символа"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Symbol background pen"
+msgstr "Перо фона символа"
+
+#: crates/ui-egui/src/fillpatterns.rs
+msgid "Repeat size"
+msgstr "Размер образца"
+
+#: crates/ui-egui/src/project_layers.rs
+msgid "Create from selected layer"
+msgstr "Создать на основе выбранного слоя"

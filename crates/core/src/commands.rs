@@ -3100,7 +3100,7 @@ pub static ALL: &[Command] = &[
         "filled_region",
         ui_msg!("Filled Region"),
         &["FR"],
-        "{sketch: [[[x,y],[x,y]],…], view?, ceiling?, type?, line_style?: name | null} a filled region in a view (a plan, a section, an \
+        "{sketch: [[[x,y],[x,y]],…], view?, ceiling?, type?, line_style?: name | null, foreground_pen?, background_pen?, border_pen?, overlay?} a filled region in a view (a plan, a section, an \
          elevation or a sheet, in its own terms; the lowest plan by default; `ceiling: true`, a plan's reflected ceiling plan): the loops its sketch closes into (see \
          `sketch`: any number of outlines, a loop inside one a hole, one inside that an island), filled as type `type` \
          (Solid Black unless told) says, its boundary in line style `line_style` (Thin Lines unless told; null, unseen: a \
@@ -3799,7 +3799,7 @@ pub static ALL: &[Command] = &[
     ),
     edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
-    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
+    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, plan_order?: 1..14 or null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
@@ -8383,7 +8383,7 @@ fn pen_sets(s: &mut Session, p: &Value) -> R {
 
 fn project_layers(s: &mut Session, p: &Value) -> R {
     let c = "layers";
-    only(c, p, &["catalogue", "view", "combination", "layer", "ids"])?;
+    only(c, p, &["catalogue", "view", "combination", "layer", "ids", "plan_order", "symbol"])?;
     if let Some(v) = p.get("catalogue") {
         let cat = serde_json::from_value(v.clone()).map_err(|e| bad(c, e))?;
         s.model_mut().project_layers.catalogue = cat;
@@ -8430,11 +8430,58 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
         }
         s.model_mut().project_layers.members.extend(add);
     }
+    if let Some(v) = p.get("symbol") {
+        for id in ids_param(c, &s.model, p)? {
+            if !matches!(s.model.elements.get(id), Some(Element::Component(_) | Element::Door(_) | Element::Window(_))) {
+                return Err(bad(c, "choose an object, door or window"));
+            }
+            if view.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {
+                return Err(bad(c, "layer locked"));
+            }
+            let guid = s.model.guid(id);
+            if v.is_null() {
+                s.model_mut().project_layers.symbols.remove(&guid);
+                continue;
+            }
+            let mut merged = serde_json::to_value(s.model.plan_symbol(id).cloned().unwrap_or_default()).map_err(|e| bad(c, e))?;
+            for (k, v) in v.as_object().ok_or_else(|| bad(c, "expected plan symbol settings"))? {
+                merged[k] = v.clone();
+            }
+            let symbol = serde_json::from_value(merged).map_err(|e| bad(c, e))?;
+            s.model_mut().project_layers.symbols.insert(guid, symbol);
+        }
+    }
+    if let Some(v) = p.get("plan_order") {
+        let rank = if v.is_null() {
+            None
+        } else {
+            Some(number("plan_order").ok().filter(|n| (1..=14).contains(n)).ok_or_else(|| bad(c, "plan_order must be between 1 and 14"))?
+                as u8)
+        };
+        for id in ids_param(c, &s.model, p)? {
+            if !s.model.elements.get(id).is_some_and(crate::project_layers::assignable) {
+                return Err(bad(c, "choose an element drawn on plan"));
+            }
+            if view.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {
+                return Err(bad(c, "layer locked"));
+            }
+            let guid = s.model.guid(id);
+            if let Some(key) = rank {
+                s.model_mut().project_layers.plan_order.insert(guid, key);
+            } else {
+                s.model_mut().project_layers.plan_order.remove(&guid);
+            }
+        }
+    }
     let m = &s.model;
     m.project_layers.validate(m).map_err(|e| bad(c, e))?;
     let ids = if p.get("ids").is_some() { ids_param(c, m, p)? } else { Vec::new() };
+    let symbols: BTreeMap<_, _> = ids.iter().map(|&id| (id, m.plan_symbol(id))).collect();
+    let order: BTreeMap<_, _> = ids.iter().map(|&id| (id, m.project_layers.plan_order.get(&m.guid(id)))).collect();
     let assigned: BTreeMap<_, _> = ids.into_iter().map(|id| (id, m.project_layer(id))).collect();
-    Ok(json!({"catalogue":m.project_layers.catalogue,"combination":view.map(|id|m.layer_combination(id)),"layers":assigned}))
+    Ok(
+        json!({"catalogue":m.project_layers.catalogue,"combination":view.map(|id|m.layer_combination(id)),"layers":assigned,"plan_order":order,"symbols":symbols}),
+    )
 }
 fn view_graphics(s: &mut Session, p: &Value) -> R {
     let c = "graphics";
@@ -21928,6 +21975,7 @@ fn duplicate_view(s: &mut Session, p: &Value) -> R {
         level,
         name: name.clone(),
         primary: false,
+        level_annotations: !dependent && matches!(held, Some(Element::PlanView(v)) if v.level_annotations),
         ceiling: false,
         view_range: if dependent { Default::default() } else { view_range },
         crop: m.crop_of(view),
@@ -22705,6 +22753,7 @@ fn material(s: &mut Session, p: &Value) -> R {
             "color",
             "transparency",
             "density",
+            "building",
             "mass_per_m2",
             "cut",
             "cut_color",
@@ -22754,6 +22803,9 @@ fn material(s: &mut Session, p: &Value) -> R {
         return Ok(json!({"deleted": name}));
     }
     let mut mat = m.materials.get(&name).cloned().unwrap_or_default();
+    if let Some(v) = p.get("building") {
+        mat.building = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("building: {e}")))?;
+    }
     match p.get("texture") {
         None => {}
         Some(Value::Null) => mat.texture = None,
@@ -22848,10 +22900,27 @@ fn material(s: &mut Session, p: &Value) -> R {
             m.library.renamed(&LibKind::Material, &name, &to);
             m.layers_mut().filter(|l| l.material == name).for_each(|l| l.material.clone_from(&to));
             m.rename_material_in_objects(&name, &to);
+            for item in m.materials.values_mut() {
+                if let Some(b) = &mut item.building
+                    && b.finish == name
+                {
+                    b.finish.clone_from(&to);
+                }
+            }
             to
         }
         None => name,
     };
+    if let Some(b) = &mat.building {
+        let finish = m.materials.get(&b.finish).filter(|x| x.building.is_none()).ok_or_else(|| bad(c, "choose an existing surface"))?;
+        mat.follow_finish(finish);
+    } else {
+        for item in m.materials.values_mut() {
+            if item.building.as_ref().is_some_and(|b| b.finish == name) {
+                item.follow_finish(&mat);
+            }
+        }
+    }
     m.materials.insert(name.clone(), mat.clone());
     prune_images(m);
     Ok(json!({"name": name, "material": mat}))
@@ -29447,6 +29516,7 @@ fn rename(s: &mut Session, p: &Value) -> R {
                     level: level_guid,
                     name: to.clone(),
                     primary: true,
+                    level_annotations: false,
                     ceiling,
                     view_range: l.view_range,
                     crop: l.crop,
@@ -31433,6 +31503,11 @@ fn line_style(s: &mut Session, p: &Value) -> R {
             }
             m.line_styles.remove(&name);
             rename_entry(m, &LibKind::LineStyle, &name, &to);
+            for symbol in m.project_layers.symbols.values_mut() {
+                if symbol.line_style.as_ref() == Some(&name) {
+                    symbol.line_style = Some(to.clone());
+                }
+            }
             to
         }
         _ => name,
@@ -31708,7 +31783,7 @@ fn export_fill_patterns(s: &mut Session, p: &Value) -> R {
 
 fn fill_pattern(s: &mut Session, p: &Value) -> R {
     let c = "fill_pattern";
-    only(c, p, &["name", "target", "lines", "drawn", "rename", "delete"])?;
+    only(c, p, &["name", "target", "lines", "drawn", "usage", "coverage", "tile", "rename", "delete"])?;
     let Some(name) = name_param(c, p, "name")? else {
         return Ok(json!({"patterns": s.model.fill_patterns}));
     };
@@ -31741,6 +31816,15 @@ fn fill_pattern(s: &mut Session, p: &Value) -> R {
         Some(v) => pattern.drawn = Some(v.as_f64().ok_or_else(|| bad(c, format!("`drawn` is a view's scale, a number, not {v}")))?),
     }
     let lines = shaped(c, p, "lines", "[{angle, spacing, origin?: [x, y], shift?, dashes?: [mm, -mm, …]}, …]")?;
+    if p.get("tile").is_some() {
+        pattern.tile = shaped(c, p, "tile", "{axes,segments} or null")?;
+    }
+    if let Some(usage) = shaped(c, p, "usage", "{drafting, cover, cut}")? {
+        pattern.usage = usage;
+    }
+    if p.get("coverage").is_some() {
+        pattern.coverage = shaped(c, p, "coverage", "fraction from zero to one or null")?;
+    }
     if let Some(t) = shaped::<Target>(c, p, "target", "drafting or model")? {
         pattern = if lines.is_none() { pattern.retargeted(t) } else { FillPattern { target: t, ..pattern } };
     }
@@ -31877,7 +31961,7 @@ fn filled_region_type(s: &mut Session, p: &Value) -> R {
 
 fn filled_region(s: &mut Session, p: &Value) -> R {
     let c = "filled_region";
-    only(c, p, &["sketch", "view", "level", "ceiling", "type", "line_style"])?;
+    only(c, p, &["sketch", "view", "level", "ceiling", "type", "line_style", "background_pen", "foreground_pen", "border_pen", "overlay"])?;
     let m = &s.model;
     let lines = sketch_param(c, p, "sketch", &[])?.ok_or_else(|| bad(c, "`sketch`, its outlines' lines, is required"))?;
     let profile = sketch::solve_region(&lines)
@@ -31900,6 +31984,10 @@ fn filled_region(s: &mut Session, p: &Value) -> R {
     };
     let ceiling = ceiling_param(c, m, p, view)?;
     let r = FilledRegion {
+        overlay: flag(c, p, "overlay")?,
+        foreground_pen: shaped(c, p, "foreground_pen", "pen 1–255")?,
+        background_pen: shaped(c, p, "background_pen", "pen 1–255")?,
+        border_pen: shaped(c, p, "border_pen", "pen 1–255")?,
         view: m.guid(view),
         ceiling,
         type_name,

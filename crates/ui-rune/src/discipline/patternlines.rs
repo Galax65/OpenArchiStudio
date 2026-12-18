@@ -166,7 +166,7 @@ impl Discipline for PatternLines {
             return None;
         }
         let lines = self.typed_lines().unwrap_or_else(|_| self.lines.clone());
-        Some(preview(&FillPattern { target: self.target, lines, drawn: None }, PREVIEW, dark))
+        Some(preview(&FillPattern { target: self.target, lines, ..Default::default() }, PREVIEW, dark))
     }
 
     fn stamp(&self, id: usize) -> u64 {
@@ -354,7 +354,7 @@ mod tests {
 
         let solid = FillPattern::default();
         assert!(solid.is_solid() && preview(&solid, PREVIEW, false) != preview(&solid, PREVIEW, true), "a solid fill is the box filled");
-        let thin = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(0.0, 0.05)], drawn: None };
+        let thin = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(0.0, 0.05)], ..Default::default() };
         assert!(preview(&thin, PREVIEW, false) != Shape::new(), "too dense to draw is paper, not a hang");
     }
 }

@@ -276,11 +276,19 @@ fn draw(surface: &mut Surface, d: &Drawing, place: Option<Place>, opaque: bool) 
     for (i, p) in d.paint_prims() {
         match p {
             Prim::Text { .. } => continue,
-            Prim::Fill { rings, color } => {
+            Prim::Fill { alpha, rings, color } => {
                 let rings: Vec<&[(f32, f32)]> = rings.iter().map(Vec::as_slice).collect();
                 let Some(path) = path(&rings, true) else { continue };
                 surface.set_stroke(None);
-                surface.set_fill(Some(Fill { paint: colour(*color).into(), rule: FillRule::NonZero, ..Fill::default() }));
+                // PDF/A-1 has no transparency. Composite on paper as for RGBA images.
+                let (ink, a) = if opaque && *alpha < 255 {
+                    let mix = |x: u8| 255 - (((255 - u16::from(x)) * u16::from(*alpha) + 127) / 255) as u8;
+                    (Rgb(mix(color.0), mix(color.1), mix(color.2)), 255)
+                } else {
+                    (*color, *alpha)
+                };
+                let opacity = krilla::num::NormalizedF32::new(f32::from(a) / 255.).unwrap();
+                surface.set_fill(Some(Fill { paint: colour(ink).into(), opacity, rule: FillRule::NonZero, ..Fill::default() }));
                 surface.draw_path(&path);
             }
             Prim::Line { pts, width, color, dash, closed } => {

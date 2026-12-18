@@ -1013,7 +1013,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
             }
         };
         if !vp.transparent {
-            d.push(Prim::Fill { rings: vec![frame()], color: PAPER });
+            d.push(Prim::Fill { alpha: 255, rings: vec![frame()], color: PAPER });
         }
         // A schedule's title is its first row; it has no view title under it.
         let titled = view_into(&mut d, m, &work, &mut scene, vp.view, view, (ox, oy), &mut drawn, Some((vid, vp)));

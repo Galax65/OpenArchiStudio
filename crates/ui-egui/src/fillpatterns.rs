@@ -58,6 +58,10 @@ struct TypeRow {
 
 /// The Fill Patterns dialog: its tab, the types and patterns as edited.
 pub(crate) struct FillPatternsDialog {
+    search: String,
+    pens: Option<([u8; 3], [u8; 3])>,
+    borders: Vec<String>,
+    border: Option<(String, String)>,
     /// Edit Type's pages: the type (0), or the patterns (1), which are all Manage's dialog shows.
     tab: usize,
     types: Vec<TypeRow>,
@@ -125,6 +129,10 @@ impl FillPatternsDialog {
         let held = (m.fill_patterns.clone(), m.region_types.clone());
         FillPatternsDialog {
             tab: 1,
+            search: String::new(),
+            pens: None,
+            borders: m.line_styles.keys().cloned().collect(),
+            border: None,
             types,
             patterns,
             gone,
@@ -206,6 +214,12 @@ impl FillPatternsDialog {
     pub(crate) fn edit(m: &Model, name: &str, elements: Vec<Id>) -> Self {
         let mut d = Self::new(m);
         let row = d.types.iter().position(|r| r.name == name).unwrap_or(0);
+        if let Some(Element::FilledRegion(r)) = elements.first().and_then(|id| m.elements.get(*id)) {
+            let pens = [r.foreground_pen.unwrap_or(0), r.background_pen.unwrap_or(0), r.border_pen.unwrap_or(0)];
+            let border = r.line_style.clone().unwrap_or_default();
+            d.pens = Some((pens, pens));
+            d.border = Some((border.clone(), border));
+        }
         (d.subject, d.tab) = (Some((row, elements)), 0);
         d
     }
@@ -335,7 +349,7 @@ pub(crate) fn paint_pattern(ui: &Ui, rect: egui::Rect, p: Option<&FillPattern>, 
     let painter = ui.painter_at(rect);
     let Some(p) = p else { return };
     if p.is_solid() {
-        painter.rect_filled(rect, 0.0, colour);
+        painter.rect_filled(rect, 0.0, colour.gamma_multiply(f32::from(p.opacity()) / 255.));
         return;
     }
     let px = if p.target == Target::Model { 0.1 } else { 5.0 };
@@ -364,13 +378,60 @@ fn pattern_pick(ui: &mut Ui, row: &mut Option<usize>, names: &[(usize, String)],
     c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, label.clone()));
 }
 
-/// The lines of pattern `d.editing`, one a row: its angle, origin and spacing; Delete; Add Line and Done, and a gap under them.
-/// Whole lines only: a dashed pattern is drawn and made with New Pattern > Custom. The rows scroll within `room`.
+// Edit the repeat vectors without making an oblique tile rectangular.
+// Express points in the old basis, then apply the edited basis once.
+fn tile_editor(ui: &mut Ui, tile: &mut fills::SymbolTile) {
+    let [a, b] = tile.axes;
+    let mut width = a.length();
+    let mut height = b.length();
+    let mut angle = a.1.atan2(a.0).to_degrees();
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t(msg!("Repeat size")));
+        for v in [&mut width, &mut height] {
+            changed |= ui.add(DragValue::new(v).speed(0.01).range(MIN_SPACING..=MAX_SPACING).suffix(" mm")).changed();
+        }
+        ui.label(t("Angle"));
+        changed |= ui.add(DragValue::new(&mut angle).speed(1.).suffix("°")).changed();
+    });
+    let det = a.0 * b.1 - a.1 * b.0;
+    if !changed || det.abs() < MIN_SPACING * MIN_SPACING {
+        return;
+    }
+    let (sin, cos) = (angle.to_radians() - a.1.atan2(a.0)).sin_cos();
+    let rotate = |q: P2| P2(q.0 * cos - q.1 * sin, q.0 * sin + q.1 * cos);
+    let x = rotate(a.unit()) * width;
+    let y = rotate(b.unit()) * height;
+    if (x.0 * y.1 - x.1 * y.0).abs() < MIN_SPACING * MIN_SPACING {
+        return;
+    }
+    let map = |q: P2| x * ((q.0 * b.1 - q.1 * b.0) / det) + y * ((q.1 * a.0 - q.0 * a.1) / det);
+    tile.axes = [x, y];
+    for point in tile.segments.iter_mut().flatten() {
+        *point = map(*point);
+    }
+}
+
+/// Edit an existing vector pattern or a repeating symbol within the same draft.
 fn families(ui: &mut Ui, d: &mut FillPatternsDialog, room: f32) {
     let Some(i) = d.editing else { return };
     let Some(r) = d.patterns.get_mut(i) else { return };
     let who = r.name.clone();
     ui.add_space(6.0);
+    if r.pattern.tile.is_some() {
+        ui.strong(&who);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(280.), (room - 42.).clamp(50., 155.)), Sense::hover());
+            paint_pattern(ui, rect, Some(&r.pattern), ui.visuals().text_color());
+            ui.vertical(|ui| {
+                tile_editor(ui, r.pattern.tile.as_mut().unwrap());
+                if ui.button(t("Done")).clicked() {
+                    d.editing = None;
+                }
+            });
+        });
+        return;
+    }
     ui.label(RichText::new(tf("Lines of {}", &[&who])).strong());
     let mut delete = None;
     // The heading above, the row of buttons and the gap below are not the rows' room.
@@ -456,7 +517,11 @@ fn edit_type(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) {
     if let Some((row, _)) = &mut d.subject {
         *row = picked;
     }
-    let pattern_names: Vec<(usize, String)> = d.live().map(|(i, p)| (i, p.name.clone())).collect();
+    let pattern_names: Vec<(usize, String)> = d
+        .live()
+        .filter(|(i, p)| p.pattern.usage.drafting || d.types[picked].foreground == Some(*i) || d.types[picked].background == Some(*i))
+        .map(|(i, p)| (i, p.name.clone()))
+        .collect();
     let mut open_patterns = false;
     let patterns = &d.patterns;
     let Some(r) = d.types.get_mut(picked) else { return };
@@ -477,6 +542,31 @@ fn edit_type(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) {
             tb.row(t(colour), |ui, _| colour_field(ui, rgb, t(colour).to_string()));
         }
         tb.check(t("Masking"), &mut r.masking);
+        if let Some((_, pens)) = &mut d.pens {
+            tb.group(msg!("Region pens"));
+            for (p, label) in pens.iter_mut().zip([msg!("Foreground pen"), msg!("Background pen"), msg!("Border pen")]) {
+                tb.row(t(label), |ui, _| {
+                    ui.add(DragValue::new(p).range(0..=255));
+                    if *p == 0 {
+                        ui.label(t(msg!("By type or style")));
+                    }
+                });
+            }
+        }
+        if let Some((_, style)) = &mut d.border {
+            tb.row(t(msg!("Border style")), |ui, _| {
+                let none = t("Invisible");
+                ComboBox::from_id_salt("region-border").selected_text(if style.is_empty() { none } else { style.as_str() }).show_ui(
+                    ui,
+                    |ui| {
+                        ui.selectable_value(style, String::new(), none);
+                        for s in &d.borders {
+                            ui.selectable_value(style, s.clone(), s);
+                        }
+                    },
+                );
+            });
+        }
         tb.group("Preview");
         tb.full(|ui| preview(ui, r, patterns));
     });
@@ -521,6 +611,9 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
     );
     ui.add_space(4.0);
     let ink = ui.visuals().text_color();
+    ui.add(TextEdit::singleline(&mut d.search).hint_text(t(msg!("Search fills"))).desired_width(ui.available_width()));
+    let filter = d.search.trim().to_lowercase();
+    let mut duplicate = None;
     let (mut delete, mut redefine) = (None, None);
     // Edit Lines and Redefine share a column: one width, the wider name's, in any language.
     let row_width = [t("Edit Lines"), t("Redefine")]
@@ -532,11 +625,14 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
     let editor = if d.editing.is_some() { room / 2.0 } else { 0.0 };
     ScrollArea::vertical().max_height(room - editor).show(ui, |ui| {
         Grid::new("fill-patterns").striped(true).num_columns(8).show(ui, |ui| {
-            for h in ["Name", "Type", msg!("Sample"), "", ""] {
+            for h in ["Name", "Type", msg!("Sample"), "", msg!("Availability"), "", ""] {
                 ui.label(RichText::new(t(h)).strong());
             }
             ui.end_row();
             for (i, r) in d.patterns.iter_mut().enumerate().filter(|(i, _)| !d.gone[*i]) {
+                if !filter.is_empty() && !r.name.to_lowercase().contains(&filter) {
+                    continue;
+                }
                 let who = r.name.clone();
                 name_field(ui, &mut r.name, tf("{}: Name", &[&who]));
                 let label = tf("{}: Type", &[&who]);
@@ -553,7 +649,9 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
                     r.pattern.target = target;
                     r.pattern = r.pattern.retargeted(to);
                 }
-                let tip = if r.pattern.is_solid() {
+                let tip = if r.pattern.tile.is_some() {
+                    t(msg!("Symbol fill")).to_owned()
+                } else if r.pattern.is_solid() {
                     t("Solid Fill").to_string()
                 } else {
                     tf("{} line families", &[&r.pattern.lines.len().to_string()])
@@ -561,21 +659,44 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
                 // The swatch says what it is to screen readers, and in its tip.
                 let sample = ui.scope(|ui| swatch(ui, Some(&r.pattern), 110.0, ink, None)).response;
                 sample.widget_info(|| WidgetInfo::labeled(WidgetType::Image, true, tip.clone()));
-                sample.on_hover_text(tip);
-                // Whole lines are edited line by line; one made of lines drawn is made again from lines picked; another (dashed,
-                // imported or a starter's) is kept as it came.
+                sample.on_hover_ui(|ui| {
+                    ui.label(&tip);
+                    let (rect, _) = ui.allocate_exact_size(vec2(260., 140.), Sense::hover());
+                    paint_pattern(ui, rect, Some(&r.pattern), ink);
+                });
+                // Retain original dash sequences while adjusting spacing and angle.
                 if r.pattern.drawn.is_some() {
                     let tip = t("Pick the lines and the tile's corners again: the pattern keeps its name");
                     if row_button(ui, t("Redefine"), tf("{}: Redefine", &[&who]), tip, row_width) {
                         redefine = Some(i);
                     }
-                } else if r.pattern.whole_lines() {
+                } else if r.pattern.tile.is_some() {
+                    if row_button(ui, t("Edit"), tf("{}: Edit", &[&who]), t(msg!("Repeat size")), row_width) {
+                        d.editing = Some(i);
+                    }
+                } else if !r.pattern.lines.is_empty() {
                     if row_button(ui, t("Edit Lines"), tf("{}: Edit Lines", &[&who]), t("Each line's angle, origin and spacing"), row_width)
                     {
                         d.editing = Some(i);
                     }
+                } else if r.pattern.is_solid() {
+                    let mut pct = r.pattern.coverage.unwrap_or(1.) * 100.;
+                    if ui.add(DragValue::new(&mut pct).range(0.0..=100.0).suffix("%")).changed() {
+                        r.pattern.coverage = Some(pct / 100.);
+                    }
                 } else {
                     ui.label("");
+                }
+                ui.horizontal(|ui| {
+                    let u = &mut r.pattern.usage;
+                    for (v, tip) in
+                        [(&mut u.drafting, msg!("Drafting fill")), (&mut u.cover, msg!("Cover fill")), (&mut u.cut, msg!("Cut fill"))]
+                    {
+                        ui.checkbox(v, "").on_hover_text(t(tip));
+                    }
+                });
+                if named_button(ui, "⧉", tf("{}: Duplicate", &[&who])) {
+                    duplicate = Some(i);
                 }
                 if named_button(ui, t("Delete"), tf("{}: Delete", &[&who])) {
                     delete = Some(i);
@@ -584,6 +705,13 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
             }
         });
     });
+    if let Some(i) = duplicate {
+        let p = &d.patterns[i];
+        let name = fresh(&p.name, &d.live().map(|(_, r)| r.name.as_str()).collect::<Vec<_>>());
+        d.patterns.push(PatternRow { was: None, name: name.clone(), pattern: p.pattern.clone() });
+        d.gone.push(false);
+        d.search = name;
+    }
     families(ui, d, editor);
     if let Some(i) = delete {
         d.gone[i] = true;
@@ -615,7 +743,8 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
         if simple {
             let taken: Vec<&str> = d.live().map(|(_, p)| p.name.as_str()).collect();
             let name = fresh(t("Pattern"), &taken);
-            let pattern = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(45.0, 2.0)], drawn: None };
+            let pattern = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(45.0, 2.0)], ..Default::default() };
+            d.search.clear();
             d.patterns.push(PatternRow { was: None, name, pattern });
             d.gone.push(false);
         }
@@ -647,7 +776,7 @@ impl FillPatternsDialog {
         for (_, r) in self.live() {
             if r.was.as_ref().and_then(|w| m.fill_patterns.get(w)) != Some(&r.pattern) {
                 let p = &r.pattern;
-                out.push(("fill_pattern", json!({"name": r.name, "target": p.target, "lines": p.lines, "drawn": p.drawn})));
+                out.push(("fill_pattern", json!({"name": r.name, "target": p.target, "lines": p.lines, "drawn": p.drawn,"usage":p.usage,"tile":p.tile,"coverage":p.coverage})));
             }
         }
         // A pattern renamed renames it in the types already: compare what the type holds read through the renames.
@@ -865,7 +994,20 @@ impl BimApp {
             if let Some((name, ids)) = &selected
                 && !ids.is_empty()
             {
-                commands.push(("modify", json!({"ids": ids, "type": name})));
+                let mut change = json!({"ids":ids,"type":name});
+                if let Some((old, pens)) = d.pens {
+                    for (i, key) in ["foreground_pen", "background_pen", "border_pen"].iter().enumerate() {
+                        if pens[i] != old[i] {
+                            change[*key] = json!((pens[i] != 0).then_some(pens[i]));
+                        }
+                    }
+                }
+                if let Some((was, style)) = &d.border
+                    && was != style
+                {
+                    change["line_style"] = json!((!style.is_empty()).then_some(style));
+                }
+                commands.push(("modify", change));
             }
             if commands.is_empty() {
                 return Ok(());

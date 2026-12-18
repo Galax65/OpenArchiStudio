@@ -122,7 +122,7 @@ impl LinePattern {
                                 )
                             })
                             .collect();
-                        made.push(Prim::Fill { rings: vec![ring], color });
+                        made.push(Prim::Fill { alpha: 255, rings: vec![ring], color });
                     }
                 }
                 Segment::Symbol { strokes, .. } => {
@@ -188,7 +188,11 @@ impl LinePattern {
                             (p.0 as f32, p.1 as f32)
                         };
                         if !shape.fill.is_empty() {
-                            made.push(Prim::Fill { rings: shape.fill.iter().map(|r| r.iter().map(at).collect()).collect(), color });
+                            made.push(Prim::Fill {
+                                alpha: 255,
+                                rings: shape.fill.iter().map(|r| r.iter().map(at).collect()).collect(),
+                                color,
+                            });
                         }
                         for stroke in &shape.strokes {
                             made.push(Prim::Line {

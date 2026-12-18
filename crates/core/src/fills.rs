@@ -61,12 +61,63 @@ impl HatchLine {
     }
 }
 
+/// Repeating linework. The two repeat vectors may form an oblique lattice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SymbolTile {
+    pub axes: [P2; 2],
+    pub segments: Vec<[P2; 2]>,
+}
+
+impl SymbolTile {
+    fn scaled(&self, k: f64) -> Self {
+        Self { axes: self.axes.map(|p| p * k), segments: self.segments.iter().map(|line| line.map(|p| p * k)).collect() }
+    }
+
+    fn valid(&self) -> bool {
+        let [a, b] = self.axes;
+        let inside = |p: P2| p.is_finite() && p.length() <= MAX_SPACING;
+        inside(a)
+            && inside(b)
+            && (a.0 * b.1 - a.1 * b.0).abs() >= MIN_SPACING * MIN_SPACING
+            && (1..=8192).contains(&self.segments.len())
+            && self.segments.iter().flatten().all(|p| inside(*p))
+    }
+}
+
+/// Project fill availability is independent of paper/model scaling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FillUsage {
+    pub drafting: bool,
+    pub cover: bool,
+    pub cut: bool,
+}
+
+impl Default for FillUsage {
+    fn default() -> Self {
+        Self { drafting: true, cover: true, cut: true }
+    }
+}
+impl FillUsage {
+    fn all(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// A fill pattern: its lines, in drafting or model lengths; none, it fills solid. One made of lines drawn in a view
 /// ([`make`]) remembers that view's scale, `drawn`: drafting, it is the drawing on paper at that scale, model, the drawing
 /// itself, so turning it from one to the other rescales it; and the desktop offers to redefine it from lines again.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FillPattern {
+    #[serde(default, skip_serializing_if = "FillUsage::all")]
+    pub usage: FillUsage,
+    /// Fraction of ink for a uniform fill. Zero leaves just the background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile: Option<SymbolTile>,
     #[serde(default)]
     pub target: Target,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -76,15 +127,21 @@ pub struct FillPattern {
 }
 
 /// The most line families a pattern has, and dashes a family has.
-pub const MAX_FAMILIES: usize = 256;
+// Dense decking and textile patterns can contain hundreds of short
+// families. The stroke budget in strokes() still bounds the rendered work.
+pub const MAX_FAMILIES: usize = 1024;
 pub const MAX_DASHES: usize = 16;
 /// The closest a family's lines may be, and the furthest apart, in the pattern's lengths; and the longest dash.
 pub const MIN_SPACING: f64 = 0.05;
 pub const MAX_SPACING: f64 = 100_000.0;
 
 impl FillPattern {
+    pub fn opacity(&self) -> u8 {
+        (255.0 * self.coverage.unwrap_or(1.)).round() as u8
+    }
+
     pub fn is_solid(&self) -> bool {
-        self.lines.is_empty()
+        self.tile.is_none() && self.lines.is_empty()
     }
 
     /// Whether it is lines alone, whole (no dashes) and not shifted along: what the Fill Patterns dialog's Simple Lines
@@ -115,7 +172,14 @@ impl FillPattern {
                 dashes: l.dashes.iter().map(|d| d * k).collect(),
             })
             .collect();
-        FillPattern { target: self.target, lines, drawn: self.drawn }
+        FillPattern {
+            target: self.target,
+            lines,
+            drawn: self.drawn,
+            usage: self.usage,
+            coverage: self.coverage,
+            tile: self.tile.as_ref().map(|s| s.scaled(k)),
+        }
     }
 
     /// Whether it's one family or two square to each other, all whole and through the origin: what the Fill Patterns
@@ -134,6 +198,12 @@ impl FillPattern {
     /// An error saying what to fix, unless its families are few enough and each is a family of lines.
     pub fn check(&self, name: &str) -> Result<(), String> {
         let who = format!("fill pattern `{name}`");
+        if self.tile.as_ref().is_some_and(|s| !s.valid() || !self.lines.is_empty()) {
+            return Err(format!("{who}: the symbol needs independent repeat directions and 1 to 8192 segments"));
+        }
+        if self.coverage.is_some_and(|x| !(0.0..=1.0).contains(&x) || !self.is_solid()) {
+            return Err(format!("{who}: coverage is a fraction from zero to one for a uniform fill"));
+        }
         if self.drawn.is_some_and(|k| !(k.is_finite() && k > 0.0 && k <= MAX_SPACING)) {
             return Err(format!("{who}: the scale it was drawn at is a number above 0, at most {MAX_SPACING}"));
         }
@@ -222,6 +292,66 @@ pub fn strokes(p: &FillPattern, rings: &[Vec<P2>], k: f64, window: (P2, P2), max
     let corners = [lo, P2(hi.0, lo.1), hi, P2(lo.0, hi.1)];
     let edges = rings.iter().map(Vec::len).sum::<usize>().max(1);
     let mut work = 0usize;
+    if let Some(tile) = &p.tile {
+        if !tile.valid() {
+            return None;
+        }
+        let [a, b] = tile.axes.map(|p| p * k);
+        let det = a.0 * b.1 - a.1 * b.0;
+        // Bound each segment separately in lattice coordinates. A motif can
+        // cross the tile edges or extend outside the first cell entirely.
+        let uv = |x: P2| [(x.0 * b.1 - x.1 * b.0) / det, (x.1 * a.0 - x.0 * a.1) / det];
+        for line in &tile.segments {
+            let [from, to] = line.map(|q| q * k);
+            let d = to - from;
+            let len = d.length();
+            if len < 1e-10 {
+                continue;
+            }
+            let dir = d * (1. / len);
+            let n = P2(-dir.1, dir.0);
+            let mut first = [f64::INFINITY; 2];
+            let mut last = [f64::NEG_INFINITY; 2];
+            for v in corners {
+                for q in [from, to] {
+                    let pos = uv(v - q);
+                    for i in 0..2 {
+                        if !pos[i].is_finite() || pos[i].abs() > 1e12 {
+                            return None;
+                        }
+                        first[i] = first[i].min(pos[i]);
+                        last[i] = last[i].max(pos[i]);
+                    }
+                }
+            }
+            let [x, y] = first.map(|p| p.ceil() as i64);
+            let [u, v] = last.map(|p| p.floor() as i64);
+            let cells = ((u + 1 - x).max(0) as usize).saturating_mul((v + 1 - y).max(0) as usize);
+            if cells == 0 {
+                continue;
+            }
+            work = work.saturating_add(cells.saturating_mul(edges));
+            if work > MAX_WORK {
+                return None;
+            }
+            for i in x..=u {
+                for j in y..=v {
+                    let base = from + a * i as f64 + b * j as f64;
+                    let Some((l, r)) = reach(base, dir, lo, hi) else { continue };
+                    for (t, s) in spans(rings, base, dir, n) {
+                        let (t, s) = (t.max(l).max(0.), s.min(r).min(len));
+                        if t < s {
+                            if out.len() >= max {
+                                return None;
+                            }
+                            out.push([base + dir * t, base + dir * s]);
+                        }
+                    }
+                }
+            }
+        }
+        return Some(out);
+    }
     for l in &p.lines {
         let (sin, cos) = l.angle.to_radians().sin_cos();
         let (u, n) = (P2(cos, sin), P2(-sin, cos));
@@ -380,6 +510,15 @@ pub struct FilledRegion {
     pub type_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground_pen: Option<u8>,
+    /// Paint over all model strokes, keeping only the actual ink opaque.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overlay: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_pen: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_pen: Option<u8>,
     pub sketch: Vec<SketchLine>,
     /// Where its patterns start, and how far they're turned, degrees: Revit's aligned and rotated model pattern.
     #[serde(default, skip_serializing_if = "at_origin")]
@@ -401,8 +540,8 @@ pub const MASKING: &str = msg!("Masking");
 /// The fill patterns a project starts with, named in `language`: our own, drafting ones mm on paper and model ones mm in the
 /// building.
 pub fn patterns(language: Language) -> BTreeMap<String, FillPattern> {
-    let drafting = |lines: Vec<HatchLine>| FillPattern { target: Target::Drafting, lines, drawn: None };
-    let model = |lines: Vec<HatchLine>| FillPattern { target: Target::Model, lines, drawn: None };
+    let drafting = |lines: Vec<HatchLine>| FillPattern { target: Target::Drafting, lines, ..Default::default() };
+    let model = |lines: Vec<HatchLine>| FillPattern { target: Target::Model, lines, ..Default::default() };
     let s = HatchLine::simple;
     [
         (SOLID_FILL, drafting(Vec::new())),
@@ -474,7 +613,7 @@ mod tests {
 
     #[test]
     fn a_placed_pattern_turns_its_lines_by_its_angle() {
-        let p = FillPattern { target: Target::Model, lines: vec![HatchLine::simple(0.0, 1000.0)], drawn: None };
+        let p = FillPattern { target: Target::Model, lines: vec![HatchLine::simple(0.0, 1000.0)], ..Default::default() };
         let rings = vec![square(0.0, 0.0, 5000.0)];
         let flat = strokes_placed(&p, &rings, 1.0, ALL, 10_000, (P2(0.0, 0.0), 0.0)).unwrap();
         let turned = strokes_placed(&p, &rings, 1.0, ALL, 10_000, (P2(0.0, 0.0), 30.0)).unwrap();
@@ -488,7 +627,7 @@ mod tests {
 
     #[test]
     fn a_family_of_lines_fills_inside_the_outline_and_not_its_hole() {
-        let p = FillPattern { target: Target::Model, lines: vec![HatchLine::simple(0.0, 100.0)], drawn: None };
+        let p = FillPattern { target: Target::Model, lines: vec![HatchLine::simple(0.0, 100.0)], ..Default::default() };
         let rings = vec![square(0.0, 0.0, 1000.0), square(400.0, 400.0, 200.0)];
         let s = strokes(&p, &rings, 1.0, ALL, 10_000).unwrap();
         // Lines at y = 0 … 900 (an edge's lower side is inside, its upper side out, so 1000 is left out); those through the
@@ -505,7 +644,7 @@ mod tests {
         let p = FillPattern {
             target: Target::Drafting,
             lines: vec![HatchLine { dashes: vec![2.0, -1.0, 0.0, -1.0], ..HatchLine::simple(0.0, 1.0) }],
-            drawn: None,
+            ..Default::default()
         };
         let ring = vec![square(0.0, 0.0, 400.0)];
         // At 1 : 100 a mm of paper is 100 mm: lines 100 apart, a 200 dash, a dot, every 400.
@@ -546,7 +685,7 @@ mod tests {
         for (n, p) in default_patterns() {
             assert_eq!(p.check(&n), Ok(()));
         }
-        let bad = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(0.0, 0.0)], drawn: None };
+        let bad = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(0.0, 0.0)], ..Default::default() };
         assert!(bad.check("x").unwrap_err().contains("apart"));
         let gapless =
             FillPattern { lines: vec![HatchLine { dashes: vec![1.0, 2.0], ..HatchLine::simple(0.0, 1.0) }], ..Default::default() };
@@ -687,7 +826,7 @@ mod tests {
         let fills: Vec<&Vec<Vec<(f32, f32)>>> = drawn
             .iter()
             .filter_map(|(_, p)| match p {
-                Prim::Fill { rings, color } if *color == crate::render::Rgb(0, 0, 0) => Some(rings),
+                Prim::Fill { rings, color, .. } if *color == crate::render::Rgb(0, 0, 0) => Some(rings),
                 _ => None,
             })
             .collect();
@@ -1024,7 +1163,7 @@ mod tests {
         let p = FillPattern {
             target: Target::Model,
             lines: (0..32).map(|i| HatchLine::simple(f64::from(i) * 5.0, 20.0)).collect(),
-            drawn: None,
+            ..Default::default()
         };
         let ring: Vec<P2> = (0..10_000)
             .map(|i| {
@@ -1043,7 +1182,7 @@ mod tests {
         let p = FillPattern {
             target: Target::Model,
             lines: vec![HatchLine { dashes: vec![0.0, -0.05], ..HatchLine::simple(0.0, 10_000.0) }],
-            drawn: None,
+            ..Default::default()
         };
         assert_eq!(p.check("dots"), Ok(()));
         let (r, steps) = counted(|| strokes(&p, &[square(0.0, 0.0, 100_000.0)], 1.0, (P2(-1.0, -1.0), P2(101_000.0, 101_000.0)), 50_000));

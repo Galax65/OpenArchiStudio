@@ -1,7 +1,137 @@
 //! AC27 paper fills. Ring offsets are one-based cumulative indices.
 //! Each circular edge refers to a pair of adjacent vertices.
 use super::*;
+use crate::fills::{FillPattern, FillUsage, HatchLine, SymbolTile, Target};
 use crate::{curves::Curve, geom::P2, sketch::SketchLine};
+
+// Attribute units are metres. Family offsets and symbol geometry live in
+// the local basis before rotation and before scaling from paper to model.
+fn pattern(v: Data<'_>) -> Result<(usize, String, FillPattern, bool)> {
+    let name = v.text(55)?.trim().to_owned();
+    require(!name.is_empty() && name.chars().count() <= crate::model::MAX_TEXT, "invalid fill name")?;
+    let at = 94 + 2 * v.int(55)?;
+    let index = v.int(at - 33)?;
+    let flags = v.short(at - 29)?;
+    let target = if flags & 1 != 0 { Target::Model } else { Target::Drafting };
+    let usage = FillUsage { drafting: flags & 4 != 0, cover: flags & 8 != 0, cut: flags & 2 != 0 };
+    let mut p = FillPattern { target, usage, ..Default::default() };
+    let kind = v.short(at + 64)?;
+    let (x, y) = (v.mm(at + 8)?, v.mm(at + 16)?);
+    let angle = v.number(at + 24)?;
+    let (sin, cos) = angle.sin_cos();
+    let rotate = |a: f64, b: f64| P2(a * x * cos - b * y * sin, a * x * sin + b * y * cos);
+    let point = |i| -> Result<P2> { Ok(rotate(v.number(i)?, v.number(i + 8)?)) };
+    let mut approximate = false;
+    match kind {
+        0 => {
+            let count = v.int(at + 74)?;
+            require((1..=crate::fills::MAX_FAMILIES).contains(&count) && x > 0. && y > 0., "invalid vector fill")?;
+            let mut i = at + 82;
+            let end = i + v.int(at + 78)?;
+            for _ in 0..count {
+                let (s, c) = v.number(i + 8)?.sin_cos();
+                let along = rotate(c, s);
+                let len = along.length();
+                let n = v.int(i + 40)?;
+                require(n <= crate::fills::MAX_DASHES && len > 0., "invalid fill dashes")?;
+                let delta = along * v.number(i + 16)? + rotate(-s, c) * v.number(i)?;
+                let mut dashes = Vec::with_capacity(n);
+                for j in 0..n {
+                    let dash = v.number(i + 48 + j * 8)? * len;
+                    dashes.push(if j % 2 == 0 { dash } else { -dash });
+                }
+                p.lines.push(HatchLine {
+                    angle: along.1.atan2(along.0).to_degrees().rem_euclid(360.),
+                    origin: point(i + 24)?,
+                    shift: if n == 0 { 0. } else { delta.dot(along) / len },
+                    spacing: (along.0 * delta.1 - along.1 * delta.0).abs() / len,
+                    dashes,
+                });
+                i += 48 + 8 * n;
+            }
+            require(i == end, "vector fill length")?;
+        }
+        1 => {
+            let (lines, arcs, polygons) = (v.int(at + 78)?, v.int(at + 82)?, v.int(at + 86)?);
+            require(v.int(at + 74)? == 0 && lines + arcs * 32 <= 8192 && polygons <= 256, "symbol fill size")?;
+            let mut segments = Vec::new();
+            let mut i = at + 90;
+            for _ in 0..lines {
+                segments.push([point(i)?, point(i + 16)?]);
+                i += 32;
+            }
+            for _ in 0..arcs {
+                let (cx, cy) = (v.number(i)?, v.number(i + 8)?);
+                let (dx, dy) = (v.number(i + 16)? - cx, v.number(i + 24)? - cy);
+                let sweep = v.number(i + 32)?;
+                let turn = std::f64::consts::TAU;
+                let sweep = if sweep.abs() < 1e-10 { turn } else { sweep };
+                require(sweep.abs() <= turn + 1e-6, "symbol arc angle")?;
+                let steps = (sweep.abs() * 32. / turn).ceil().clamp(2., 32.) as usize;
+                let mut last = point(i + 16)?;
+                for j in 1..=steps {
+                    let (s, c) = (sweep * j as f64 / steps as f64).sin_cos();
+                    let next = rotate(cx + dx * c - dy * s, cy + dx * s + dy * c);
+                    segments.push([last, next]);
+                    last = next;
+                }
+                i += 40;
+            }
+            approximate = arcs + polygons > 0;
+            for _ in 0..polygons {
+                let (size, n) = (v.int(i)?, v.int(i + 4)?);
+                require(
+                    (4..=8192).contains(&n) && segments.len() + n <= 8192 && v.int(i + 8)? == 1 && size >= 32 + 16 * n,
+                    "symbol polygon",
+                )?;
+                let mut last = point(i + 36)?;
+                for j in 1..n {
+                    let next = point(i + 36 + 16 * j)?;
+                    segments.push([last, next]);
+                    last = next;
+                }
+                i += 4 + size;
+            }
+            p.tile = Some(SymbolTile { axes: [point(at + 32)?, point(at + 48)?], segments });
+        }
+        2 => p.coverage = Some(v.number(at + 72)?),
+        4 | 5 => return Err("gradient fill".into()),
+        6 => return Err("image fill".into()),
+        _ => return Err("unknown fill kind".into()),
+    }
+    p.check(&name)?;
+    Ok((index, name, p, approximate))
+}
+
+impl Project<'_> {
+    pub(super) fn fill_attributes(&mut self) -> Result<()> {
+        for &id in self.db.ids("fill-definition") {
+            self.progress.check()?;
+            match pattern(self.db.get(id)) {
+                Ok((key, mut name, p, approximate)) => {
+                    let m = self.session.model_mut();
+                    if m.fill_patterns.contains_key(&name) {
+                        let base = name;
+                        name = format!("{base} · {key}");
+                        let mut n = 1;
+                        while m.fill_patterns.contains_key(&name) {
+                            n += 1;
+                            name = format!("{base} · {key} ({n})");
+                        }
+                    }
+                    require(self.fill_names.insert(key, name.clone()).is_none(), "duplicate fill index")?;
+                    m.fill_patterns.insert(name, p);
+                    if approximate {
+                        self.report.partial(id, "symbol arcs segmented or polygon outlined");
+                    }
+                }
+                Err(reason) => self.report.skip("fill definition", id, &reason),
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Ink {
     pub(super) seen: HashSet<Id>,
@@ -121,6 +251,8 @@ impl Ink {
 struct Area {
     pattern: usize,
     bits: [u8; 8],
+    background: Option<u8>,
+    foreground: Option<u8>,
     outline_style: usize,
     pen: u8,
     color: [u8; 3],
@@ -153,6 +285,8 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     let mut area = Area {
         pattern,
         bits: *bits,
+        foreground: u8::try_from(v.short(style)?).ok().filter(|n| *n > 0),
+        background: u8::try_from(v.short(style + 4)?).ok().filter(|n| *n > 0),
         outline_style: v.int(style - 12)?,
         outline,
         pen: pen as u8,
@@ -212,12 +346,16 @@ impl Project<'_> {
                     self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 } else {
                     let m = self.session.model_mut();
-                    let name = format!("PLN {} #{:02x}{:02x}{:02x}", a.pattern, a.color[0], a.color[1], a.color[2]);
+                    let mut name = format!("PLN {} #{:02x}{:02x}{:02x}", a.pattern, a.color[0], a.color[1], a.color[2]);
                     let mut base = crate::fills::default_region_type(&m.region_types, m.language)
                         .and_then(|k| m.region_types.get(k))
                         .ok_or("solid region type")?
                         .clone();
-                    if !a.solid {
+                    let fill = self.fill_names.get(&a.pattern);
+                    if let Some(key) = fill {
+                        name = format!("{} · {}", key, a.foreground.unwrap_or(a.pen));
+                        base.foreground = Some(key.clone());
+                    } else if !a.solid {
                         // Approximate screen percentages with editable paper hatching.
                         // Keep the gaps open for the model underneath.
                         let key = format!("PLN · {}", a.pattern);
@@ -237,13 +375,10 @@ impl Project<'_> {
                     let style = border.and_then(|_| {
                         self.line_types.get(&a.outline_style).or_else(|| crate::lines::default_style(&m.line_styles, m.language))
                     });
-                    let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":style});
+                    let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":style,
+                        "foreground_pen":a.foreground,"background_pen":a.background,"border_pen":border,"overlay":true});
                     let reply = construct(&mut self.session, "filled_region", &args)?;
                     identify(&mut self.session, &reply, id)?;
-                    if let Some(n) = border {
-                        self.session.model_mut().pen_sets.outlines.insert(native_guid(id), n);
-                    }
-                    self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 }
                 self.report.partial(
                     id,

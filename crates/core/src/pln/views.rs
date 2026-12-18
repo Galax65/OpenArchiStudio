@@ -609,6 +609,7 @@ impl Project<'_> {
             level: m.guid(level),
             name,
             primary: false,
+            level_annotations: true,
             ceiling: false,
             view_range: Default::default(),
             crop: None,

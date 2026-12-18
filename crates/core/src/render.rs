@@ -118,6 +118,7 @@ pub enum Prim {
         fallback: Vec<Prim>,
     },
     Fill {
+        alpha: u8,
         rings: Vec<Vec<(f32, f32)>>,
         color: Rgb,
     },
@@ -180,8 +181,8 @@ impl Prim {
             (Prim::Text { frame: f, layout: l, fallback: x }, Prim::Text { frame: g, layout: m, fallback: y }) => {
                 f == g && (std::sync::Arc::ptr_eq(l, m) || l == m) && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.same_as(q))
             }
-            (Prim::Fill { rings: r, color: c }, Prim::Fill { rings: s, color: e }) => {
-                c == e && r.len() == s.len() && r.iter().zip(s).all(|(x, y)| pts(x, y))
+            (Prim::Fill { rings: r, color: c, alpha: a }, Prim::Fill { rings: s, color: e, alpha: b }) => {
+                a == b && c == e && r.len() == s.len() && r.iter().zip(s).all(|(x, y)| pts(x, y))
             }
             (
                 Prim::Line { pts: p, width: w, color: c, dash: x, closed: k },
@@ -200,8 +201,9 @@ impl Prim {
     pub fn hash_paint(&self, h: &mut impl std::hash::Hasher) {
         for p in self.paint() {
             match p {
-                Prim::Fill { rings, color } => {
+                Prim::Fill { alpha, rings, color } => {
                     h.write_u8(1);
+                    h.write_u8(*alpha);
                     h.write_u32(u32::from(color.0) << 16 | u32::from(color.1) << 8 | u32::from(color.2));
                     for r in rings {
                         h.write_usize(r.len());
@@ -246,7 +248,7 @@ impl Prim {
                 frame.at = (frame.at.0 + dx, frame.at.1 + dy);
                 Prim::Text { frame, layout, fallback: fallback.into_iter().map(|p| p.moved(dx, dy)).collect() }
             }
-            Prim::Fill { rings, color } => Prim::Fill { rings: rings.into_iter().map(mv).collect(), color },
+            Prim::Fill { alpha, rings, color } => Prim::Fill { alpha, rings: rings.into_iter().map(mv).collect(), color },
             Prim::Line { pts, width, color, dash, closed } => Prim::Line { pts: mv(pts), width, color, dash, closed },
             Prim::Image { at, width, height, rgba, ink, angle } => {
                 Prim::Image { at: (at.0 + dx, at.1 + dy), width, height, rgba, ink, angle }
@@ -270,8 +272,8 @@ impl Prim {
                 frame.angle += angle;
                 Prim::Text { frame, layout, fallback: fallback.into_iter().map(|p| p.rotated(about, angle)).collect() }
             }
-            Prim::Fill { rings, color } => {
-                Prim::Fill { rings: rings.into_iter().map(|r| r.into_iter().map(&at).collect()).collect(), color }
+            Prim::Fill { alpha, rings, color } => {
+                Prim::Fill { alpha, rings: rings.into_iter().map(|r| r.into_iter().map(&at).collect()).collect(), color }
             }
             Prim::Line { pts: line, width, color, dash, closed } => Prim::Line { pts: pts(line), width, color, dash, closed },
             Prim::Image { at: corner, width, height, rgba, ink, angle: turn } => {
@@ -315,9 +317,9 @@ impl Prim {
                 let fallback: Vec<_> = fallback.into_iter().flat_map(|p| p.cropped(lo, hi)).collect();
                 if fallback.is_empty() { Vec::new() } else { vec![Prim::Text { frame, layout, fallback }] }
             }
-            Prim::Fill { rings, color } => {
+            Prim::Fill { alpha, rings, color } => {
                 let rings: Vec<Vec<(f32, f32)>> = rings.iter().map(|r| clip_ring(r, lo, hi)).filter(|r| r.len() >= 3).collect();
-                if rings.is_empty() { Vec::new() } else { vec![Prim::Fill { rings, color }] }
+                if rings.is_empty() { Vec::new() } else { vec![Prim::Fill { alpha, rings, color }] }
             }
             Prim::Line { pts, width, color, dash, closed } => {
                 let inside = |p: &(f32, f32)| (lo.0..=hi.0).contains(&p.0) && (lo.1..=hi.1).contains(&p.1);
@@ -682,6 +684,10 @@ impl Drawing {
         if !self.owners.iter().any(under) {
             return;
         }
+        self.reorder(|o, _| u8::from(!under(&o)));
+    }
+
+    fn reorder(&mut self, mut rank: impl FnMut(Option<Id>, u16) -> u8) {
         let subs = self.take_subs();
         self.mark();
         let prims = std::mem::take(&mut self.prims);
@@ -695,7 +701,7 @@ impl Drawing {
             .zip(std::mem::take(&mut self.stages).into_iter().zip(std::mem::take(&mut self.drawers)))
             .map(|(((((p, o), part), pen), sub), (stage, drawer))| (p, o, part, pen, sub, stage, drawer))
             .collect();
-        all.sort_by_key(|(_, o, ..)| !under(o));
+        all.sort_by_cached_key(|(_, o, _, _, _, stage, _)| rank(*o, *stage));
         for (p, o, part, pen, sub, stage, drawer) in all {
             self.prims.push(p);
             self.owners.push(o);
@@ -783,6 +789,13 @@ impl Drawing {
     }
     /// `rings` filled, each turned the same way round, so where they overlap or meet they fill as one.
     pub(crate) fn fill(&mut self, rings: &[Vec<P2>], color: Rgb) {
+        self.fill_alpha(rings, color, 255);
+    }
+
+    fn fill_alpha(&mut self, rings: &[Vec<P2>], color: Rgb, alpha: u8) {
+        if alpha == 0 {
+            return;
+        }
         if rings.is_empty() {
             return;
         }
@@ -794,7 +807,7 @@ impl Drawing {
                 r.iter().map(|p| self.view.px(*p)).collect()
             })
             .collect();
-        self.push(Prim::Fill { rings, color });
+        self.push(Prim::Fill { rings, color, alpha });
     }
     /// `pts` joined in `pen`, as wide as it is on the paper the view stands for.
     pub(crate) fn line(&mut self, pts: &[P2], pen: Pen, color: Rgb, closed: bool) {
@@ -1351,9 +1364,10 @@ fn plan_filter<'a>(
             Element::Component(c) => {
                 let (bottom, top) = components.heights_of(c);
                 // Its plan symbols are annotation of its level, whatever height its forms reach.
-                bottom < r.cut && top > r.depth
+                let relevant = bottom < r.cut && top > r.depth
                     || over_cut(m, e, r, bottom)
-                    || c.level == level && m.objects.get(&c.object).is_some_and(|f| !f.symbols.is_empty())
+                    || c.level == level && m.objects.get(&c.object).is_some_and(|f| !f.symbols.is_empty());
+                m.plan_symbol(*id).map_or(relevant, |s| s.stories.visible(m, c.level, level, relevant))
             }
             Element::Room(x) => x.level == level,
             Element::RoomSeparator(x) => x.level == level,
@@ -4870,7 +4884,7 @@ fn pdf_page(d: &mut Drawing, im: &crate::model::PlacedImage, h: f64, page: &crat
         match item {
             Item::Fill { rings, rgba, .. } => {
                 let rings: Vec<Vec<(f32, f32)>> = rings.iter().map(|r| r.iter().map(at).collect()).collect();
-                d.push(Prim::Fill { rings, color: rgb(*rgba) });
+                d.push(Prim::Fill { alpha: 255, rings, color: rgb(*rgba) });
             }
             Item::Stroke { lines, rgba, width, dash, .. } => {
                 let width = (width * k).max(1.0);
@@ -5295,24 +5309,42 @@ pub(crate) fn plan_raw(
     for (&id, e) in all().filter(|(id, _)| shown(**id)) {
         let Element::Component(c) = e else { continue };
         d.drawing(Some(id));
+        let symbol = m.plan_symbol(id);
+        let explicit = symbol.is_some_and(|s| s.stories != crate::project_layers::Stories::Relevant);
         let mut pieces = components.pieces(c);
+        let begin = d.prims.len();
         d.owner = Some(id);
         if !up && !pieces.is_empty() {
             let (bottom, top) = components.heights(c);
-            if bottom < range.cut && top > range.depth || over_cut(m, e, &range, bottom) {
-                if range.under(top) {
+            if explicit || bottom < range.cut && top > range.depth || over_cut(m, e, &range, bottom) {
+                if !explicit && range.under(top) {
                     underlay.insert(id);
                 }
                 // Its forms the plan's Visibility Settings leave out (F8) aren't drawn, nor hide what is under them.
                 pieces.retain(|p| plan_draws(p, d.detail, range.cut));
+                if let Some(pen) = symbol.and_then(|s| s.fill_pen)
+                    && !look.no_fill(id, false)
+                    && pattern_style(&d, false).is_none()
+                {
+                    let saved = d.part;
+                    d.part = Part::IndexedPen(pen);
+                    for piece in &pieces {
+                        let rings = piece.holes.iter().fold(vec![piece.outline.clone()], |rings, h| walls::minus(&rings, h));
+                        d.fill(&rings, PAPER);
+                    }
+                    d.part = saved;
+                }
                 component(&mut d, m, &pieces, look.no_fill(id, false));
             }
         }
         // Its symbols are annotation of its level: in that level's plan and ceiling plan, whatever height its forms reach, at
         // the detail levels their Visibility Settings say (Medium and Fine, unless they say).
-        if c.level == level {
+        if explicit || c.level == level {
             let shown = m.component_marks_in(c, d.detail);
             marks(&mut d, m, &shown);
+        }
+        if let Some(s) = symbol {
+            symbol_lines(&mut d, m, begin, s);
         }
     }
     // Walls and columns below the cut plane, as seen from it; past the bottom, faint.
@@ -5463,6 +5495,23 @@ pub(crate) fn plan_raw(
         }
         None => layered(cut_outlines(m, &elements, range.cut, &look, index)),
     };
+    let has_symbols = !m.project_layers.symbols.is_empty();
+    let mut nominal = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
+    if has_symbols {
+        for &(id, e) in &elements {
+            if let Element::Door(o) | Element::Window(o) = e
+                && m.plan_symbol(id).is_some_and(|s| s.display == crate::project_layers::Representation::Symbolic)
+                && let Some(w) = m.wall(o.host)
+                && let Some(host) = m.elements.id(o.host)
+                && let Some(h) = walls::hole(m, w, e, o)
+                && m.spans(w, range.cut)
+            {
+                let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(range.cut)), 0.01);
+                nominal.entry(host).or_default().extend(walls::convex_pieces(&gap));
+            }
+        }
+    }
+    let clipped = |id: Id, o: &Vec<P2>| nominal.get(&id).into_iter().flatten().fold(vec![o.clone()], |v, h| walls::minus(&v, h));
     d.stage(stage::UNION);
     // Poché first, then the outlines over it, but for where walls meet at their joins: only the edge
     // of their union is inked (`cut_edges`). The union is filled first, as one for each colour the
@@ -5476,7 +5525,7 @@ pub(crate) fn plan_raw(
             group
                 .into_iter()
                 .filter(|(id, _)| !look.no_fill(*id, true) && m.elements.get(*id).is_none_or(|e| m.column_holes(e).is_empty()))
-                .map(|(id, o)| (*id, o.clone())),
+                .flat_map(|(id, o)| clipped(*id, o).into_iter().map(|ring| (*id, ring))),
         ) {
             d.fill(&rings, color);
         }
@@ -5489,17 +5538,19 @@ pub(crate) fn plan_raw(
         let rings: Vec<_> = std::iter::once(o.clone()).chain(m.elements.get(*id).map(|e| m.column_holes(e)).unwrap_or_default()).collect();
         // `fill` unions same-winding pieces. Subtract holes before filling so the
         // visible material and the pickable material remain the same.
-        let pieces = rings.iter().skip(1).fold(vec![o.clone()], |pieces, hole| walls::minus(&pieces, hole));
+        let pieces = rings.iter().skip(1).fold(clipped(*id, o), |pieces, hole| walls::minus(&pieces, hole));
         if pattern_style(&d, true).is_some() {
             d.fill(&pieces, PAPER);
-            override_patterns(&mut d, m, &rings, true, (P2(0.0, 0.0), 0.0));
+            let pattern_rings = if nominal.contains_key(id) { &pieces } else { &rings };
+            override_patterns(&mut d, m, pattern_rings, true, (P2(0.0, 0.0), 0.0));
         } else {
             d.fill(&pieces, POCHE);
         }
     }
     let mut edges = cut_edges(&outlines, 1.0 / d.view.scale, &drawn);
     let past = 3.0 / d.view.scale;
-    let gaps = outlines.iter().any(|(id, _)| look.no_fill(*id, true)).then(|| outline_gaps(m, &elements, &look, range.cut, past));
+    let gaps =
+        (has_symbols || outlines.iter().any(|(id, _)| look.no_fill(*id, true))).then(|| outline_gaps(m, &elements, &look, range.cut, past));
     d.stage(stage::CUT_EDGE);
     for (id, runs) in edges.iter_mut().filter(|(id, _)| drawn(*id)) {
         d.drawing(Some(*id));
@@ -5546,9 +5597,14 @@ pub(crate) fn plan_raw(
         }
         d.owner = Some(id);
         let geometry = walls::layer_geometry_at(m, id, index, Some(range.cut));
-        // The material's pattern lies on the project's axes from its origin, not along the wall: walls of one material
-        // show one hatch, running on through their corners.
-        let along = P2(1.0, 0.0);
+        // A symbolic arch takes its nominal width through every skin, including
+        // its dividers. Keep the actual tapered geometry for sections and 3D.
+        let mut masks = columns.clone();
+        if let Some(holes) = nominal.get(&id) {
+            masks.extend(holes.iter().map(Vec::as_slice));
+        }
+        let axis = Axis::of(w);
+        let direction = axis.tangent(0.0);
         // A framed wall's structure layer is its members: those the cut plane passes through, and nothing between them.
         let framing = m.wall_framing(w).filter(|_| !look.unframed()).and_then(|_| crate::framing::wall(m, id).ok().flatten());
         let framed = framing.as_ref().and_then(|_| crate::framing::structure(m, w)).map(|(k, _)| k);
@@ -5559,7 +5615,7 @@ pub(crate) fn plan_raw(
             if let (Some(f), true) = (&framing, framed == Some(k)) {
                 // Its members are Walls > Framing's, whether or not the view shows the layer they stand in.
                 if !hidden {
-                    d.fill(&outside_columns(rings, &columns), PAPER);
+                    d.fill(&outside_columns(rings, &masks), PAPER);
                 }
                 framed_walls.push((id, std::sync::Arc::clone(f), layer.clone()));
                 continue;
@@ -5567,14 +5623,17 @@ pub(crate) fn plan_raw(
             if hidden {
                 continue;
             }
-            for piece in outside_columns(rings, &columns) {
-                cut_layer(&mut d, m, layer, &piece, along, room);
+            let along = if m.materials.get(&layer.material).is_some_and(|v| v.building.is_some()) { direction } else { P2(1., 0.) };
+            let origin = axis.at(0., 0.);
+            let offset = rings.iter().flatten().map(|q| (*q - origin).dot(along.perp())).reduce(f64::min).unwrap_or_default();
+            for piece in outside_columns(rings, &masks) {
+                cut_layer_at(&mut d, m, layer, &piece, along, room, origin + along.perp() * offset);
             }
         }
         // The lines between the layers are detail, as the hatching is: a cut's weight is its outline's.
         d.part(Part::Pattern);
         for line in shown_interfaces(&geometry, layers, &look) {
-            for part in lines_outside_columns(line, &columns) {
+            for part in lines_outside_columns(line, &masks) {
                 d.line(&part, Pen::PROJECTION, INK, false);
             }
         }
@@ -5600,10 +5659,19 @@ pub(crate) fn plan_raw(
             && (shown(id) || (m.spans(w, range.cut) && m.elements.id(o.host).is_some_and(shown)))
         {
             d.owner = Some(id);
-            let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true));
-            opening(&mut d, m, e, o, w, range.cut, shown(id), &|sub| graphics.hides(sub), paint_gap);
-            if shown(id) && !up {
-                opening_over(&mut d, m, e, o, w, &range);
+            use crate::project_layers::Representation;
+            let symbol = m.plan_symbol(id);
+            let mode = symbol.map_or(Representation::ProjectedOverhead, |s| s.display);
+            let begin = d.prims.len();
+            let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true)) && mode != Representation::Symbolic;
+            if mode != Representation::Overhead {
+                opening(&mut d, m, e, o, w, range.cut, shown(id), &|sub| graphics.hides(sub), paint_gap);
+            }
+            if shown(id) && !up && matches!(mode, Representation::ProjectedOverhead | Representation::Overhead) {
+                opening_over(&mut d, m, e, o, w, &range, mode == Representation::Overhead);
+            }
+            if let Some(s) = symbol {
+                symbol_lines(&mut d, m, begin, s);
             }
         }
         // A component on one of a wall's faces whose voids cut it (T16b): the wall cleared where the cut plane passes through
@@ -6085,6 +6153,30 @@ pub(crate) fn plan_finish(
     d.fade_owned(underlay, look.fade());
     d.weigh(|o| annotates(m, o));
     d.apply_set(m, m.pen_set(key), false);
+    if !m.project_layers.plan_order.is_empty() {
+        // Sort the painted copy only. Incremental redraw caches and stage
+        // indices must remain in construction order. Keep ties stable.
+        let mut ranks = std::collections::HashMap::new();
+        d.reorder(|id, pass| {
+            if id.is_some_and(crate::link::is_linked) {
+                return 0;
+            }
+            if let Some(id) = id
+                && let Some(n) = *ranks
+                    .entry(id)
+                    .or_insert_with(|| m.elements.get(id).and_then(|_| m.project_layers.plan_order.get(&m.guid(id)).copied()))
+            {
+                return n;
+            }
+            if pass >= stage::REGION {
+                15
+            } else if pass <= stage::ROOM_FILL {
+                0
+            } else {
+                7
+            }
+        });
+    }
     if titled {
         let mut title = m.view_name(key).map_or_else(String::new, str::to_string);
         if up {
@@ -6107,9 +6199,9 @@ fn over_cut(m: &Model, e: &Element, r: &PlanRange, bottom: f64) -> bool {
 
 /// A door or a window all of it over a plan's cut plane and under its top, in a wall the plane cuts: seen from below, its
 /// jambs across the wall and a line along it between them, in projection; the wall isn't opened.
-fn opening_over(d: &mut Drawing, m: &Model, e: &Element, o: &Opening, w: &Wall, r: &PlanRange) {
+fn opening_over(d: &mut Drawing, m: &Model, e: &Element, o: &Opening, w: &Wall, r: &PlanRange, entire: bool) {
     let Some(h) = walls::hole(m, w, e, o) else { return };
-    if !(r.cut < h.bottom && h.bottom <= r.top) {
+    if !entire && !(r.cut < h.bottom && h.bottom <= r.top) {
         return;
     }
     let (axis, (ext, int)) = (Axis::of(w), walls::faces(m, w));
@@ -6207,6 +6299,27 @@ fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str
 
 /// Whether a plan at `detail` cutting at height `cut` draws `p`, as its form's Visibility Settings say (F8): where it has
 /// none, always.
+fn symbol_lines(d: &mut Drawing, m: &Model, begin: usize, s: &crate::project_layers::PlanSymbol) {
+    use crate::project_layers::Representation;
+    let style = s.line_style.as_ref().and_then(|k| m.line_styles.get(k));
+    if style.is_none() && s.pen.is_none() && s.display != Representation::Overhead {
+        return;
+    }
+    let paper = sheet::DENSITY as f32 * d.paper;
+    for i in begin..d.prims.len() {
+        if let Prim::Line { dash, .. } = &mut d.prims[i] {
+            if let Some(st) = style {
+                *dash = st.pattern.as_ref().and_then(|n| m.line_patterns.get(n)).and_then(|p| p.dash(p.density(paper, d.view.scale)));
+            } else if s.display == Representation::Overhead {
+                *dash = Some(vec![2.8 * paper, 1.4 * paper]);
+            }
+            if let Some(pen) = s.pen {
+                d.parts[i] = Part::IndexedPen(pen);
+            }
+        }
+    }
+}
+
 fn plan_draws(p: &crate::object::Piece, detail: Detail, cut: f64) -> bool {
     p.vis.is_none_or(|v| v.in_plan(detail, p.bottom < cut && cut < p.top))
 }
@@ -6484,6 +6597,10 @@ fn leaning_layers(
 /// pattern over the paper, its courses along unit `u`; else, unless it's its element's structure
 /// (which stays poché), lighter.
 fn cut_layer(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, room: f64) {
+    cut_layer_at(d, m, layer, ring, u, room, ring.first().copied().unwrap_or_default());
+}
+
+fn cut_layer_at(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, room: f64, origin: P2) {
     let over = pattern_style(d, true);
     // The paper's pixels: the layer as wide on it, and the pattern's lines as far apart, however near the view is.
     let paper = f64::from(d.paper);
@@ -6499,7 +6616,39 @@ fn cut_layer(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, room
         .and_then(|x| x.cut_background.as_ref())
         .filter(|b| b.shows() && (gap >= 2.0 || b.fill.is_some() || b.pattern == Pattern::Solid));
     let ink = material.and_then(|x| x.cut_color).map_or(INK, |[r, g, b]| Rgb(r, g, b));
-    let along = (P2(0.0, 0.0), u.1.atan2(u.0).to_degrees());
+    let mut along = (P2(0.0, 0.0), u.1.atan2(u.0).to_degrees());
+    if let Some(b) = material.and_then(|m| m.building.as_ref())
+        && let Some(p) = fill
+    {
+        let fitted;
+        let mut p = p;
+        match b.orientation {
+            crate::model::FillOrientation::Project => along.1 = 0.,
+            crate::model::FillOrientation::Element => along.0 = origin,
+            crate::model::FillOrientation::Layer => {
+                along.0 = origin;
+                // One repeat fits the skin. Use its full width, even on a fragment
+                // clipped by a window. Convert paper lengths to model lengths once.
+                let pitch = p.tile.as_ref().map(|t| t.axes[1].1.abs()).or_else(|| p.lines.first().map(|l| l.spacing)).unwrap_or_default();
+                if pitch > 1e-8 && layer.thickness > 0. {
+                    fitted = crate::fills::FillPattern { target: crate::fills::Target::Model, ..p.scaled(layer.thickness / pitch) };
+                    p = &fitted;
+                }
+            }
+        }
+        let saved = d.part;
+        if b.background != 0 && over.as_ref().is_none_or(|s| s.background.is_none()) {
+            if b.background > 0 {
+                d.part = Part::IndexedPen(b.background as u8);
+            }
+            d.fill(&[ring.to_vec()], PAPER);
+        }
+        let at = d.parts.len();
+        fill_pattern(d, p, &[ring.to_vec()], &[ring.to_vec()], ink, along);
+        d.parts[at..].fill(Part::IndexedPen(b.foreground));
+        d.part = saved;
+        return;
+    }
     let lines = pattern != Pattern::None && gap >= 2.0;
     // A picture in place of its patterns.
     let picture = material.and_then(|x| x.cut_image.as_ref()).and_then(|t| Sampler::new(t, [128; 3], &m.images));
@@ -7198,10 +7347,11 @@ fn outline_gaps(m: &Model, elements: &[(Id, &Element)], look: &Look, cut: f64, p
     for &(id, e) in elements {
         let (host, wall, voids) = match e {
             Element::Door(o) | Element::Window(o) => {
-                let Some(host) = m.elements.id(o.host).filter(|id| look.no_fill(*id, true)) else { continue };
+                let symbolic = m.plan_symbol(id).is_some_and(|s| s.display == crate::project_layers::Representation::Symbolic);
+                let Some(host) = m.elements.id(o.host).filter(|id| symbolic || look.no_fill(*id, true)) else { continue };
                 let Some(w) = m.wall(o.host).filter(|w| m.spans(w, cut)) else { continue };
-                let Some(h) = m.opening_hole(e, cut) else { continue };
-                let voids = if o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
+                let Some(h) = (if symbolic { walls::hole(m, w, e, o) } else { m.opening_hole(e, cut) }) else { continue };
+                let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
                 if voids.is_empty() {
                     let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(cut)), past);
                     gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
@@ -7236,7 +7386,8 @@ fn opening(
     hides: &dyn Fn(&str) -> bool,
     paint_gap: bool,
 ) {
-    let Some(h) = m.opening_hole(e, cut) else { return };
+    let symbolic = d.owner.and_then(|id| m.plan_symbol(id)).is_some_and(|s| s.display == crate::project_layers::Representation::Symbolic);
+    let Some(h) = (if symbolic { walls::hole(m, w, e, o) } else { m.opening_hole(e, cut) }) else { return };
     // A slanted wall's faces where the plane cuts it.
     let (axis, (ext, int)) = (Axis::of(w), walls::faces_at(m, w, Some(cut)));
     let (s0, s1) = (h.s0, h.s1);
@@ -7248,7 +7399,7 @@ fn opening(
     }
     // Of an object whose voids cut the wall: where the cut plane passes through them, inside the wall's faces (a void deeper
     // than the wall clears no more than the wall), its edges across the wall the jambs.
-    let voids = if o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
+    let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
     let cuts = m.spans(w, cut);
     if cuts && voids.is_empty() {
         if paint_gap && s0 < axis.length() && s1 > 0. {
@@ -7612,7 +7763,7 @@ fn walk_marked(d: &mut Drawing, m: &Model, line: &[(P2, f64)], up: bool, (head, 
     let (l, r) = ((b.0 - x * long - y * wide, b.1 - y * long + x * wide), (b.0 - x * long + y * wide, b.1 - y * long - x * wide));
     let width = d.width(Pen::PROJECTION);
     match head {
-        ArrowHead::Filled => d.push(Prim::Fill { rings: vec![vec![b, l, r]], color: INK }),
+        ArrowHead::Filled => d.push(Prim::Fill { alpha: 255, rings: vec![vec![b, l, r]], color: INK }),
         ArrowHead::Open => d.stroke(vec![l, b, r], Pen::PROJECTION, INK, None, false),
         ArrowHead::Hollow => d.stroke(vec![b, l, r], Pen::PROJECTION, INK, None, true),
         ArrowHead::Tick => {
@@ -7632,7 +7783,7 @@ fn walk_marked(d: &mut Drawing, m: &Model, line: &[(P2, f64)], up: bool, (head, 
             .collect()
     };
     match foot {
-        WalkStart::Dot => d.push(Prim::Fill { rings: vec![ring(d.px(2.5))], color: INK }),
+        WalkStart::Dot => d.push(Prim::Fill { alpha: 255, rings: vec![ring(d.px(2.5))], color: INK }),
         WalkStart::Circle => d.stroke(ring(d.px(3.5)), Pen::PROJECTION, INK, None, true),
         WalkStart::None => {}
     }
@@ -8136,7 +8287,7 @@ fn arrow(d: &mut Drawing, a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
     let (x, y) = ((b.0 - a.0) / len, (b.1 - a.1) / len);
     let (long, wide) = (d.px(10.0), d.px(4.0));
     let head = vec![b, (b.0 - x * long - y * wide, b.1 - y * long + x * wide), (b.0 - x * long + y * wide, b.1 - y * long - x * wide)];
-    d.push(Prim::Fill { rings: vec![head], color: INK });
+    d.push(Prim::Fill { alpha: 255, rings: vec![head], color: INK });
     (x, y)
 }
 
@@ -8193,7 +8344,7 @@ fn figure(x: f64) -> String {
 fn fill_pattern(d: &mut Drawing, p: &crate::fills::FillPattern, rings: &[Vec<P2>], pieces: &[Vec<P2>], color: Rgb, placed: (P2, f64)) {
     let part = std::mem::replace(&mut d.part, Part::Pattern);
     if p.is_solid() {
-        d.fill(pieces, color);
+        d.fill_alpha(pieces, color, p.opacity());
         d.part = part;
         return;
     }
@@ -8250,21 +8401,21 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
     let part = std::mem::replace(&mut d.part, Part::Pattern);
     // A view's override of the type's foreground or background replaces that layer's pattern and colour.
     let over = pattern_style(d, false);
-    let layers: Vec<(&crate::fills::FillPattern, Rgb)> = [
-        (&t.background, t.background_color, over.as_ref().and_then(|s| s.background.as_ref())),
-        (&t.foreground, t.foreground_color, over.as_ref().and_then(|s| s.foreground.as_ref())),
+    let layers: Vec<(&crate::fills::FillPattern, Rgb, Option<u8>)> = [
+        (&t.background, t.background_color, over.as_ref().and_then(|s| s.background.as_ref()), r.background_pen),
+        (&t.foreground, t.foreground_color, over.as_ref().and_then(|s| s.foreground.as_ref()), r.foreground_pen),
     ]
     .into_iter()
-    .filter_map(|(name, color, layer)| {
+    .filter_map(|(name, color, layer, pen)| {
         let (name, [cr, cg, cb]) = layer.map_or((name, color), |p| (&p.pattern, p.color));
-        Some((name.as_ref().and_then(|n| m.fill_patterns.get(n))?, Rgb(cr, cg, cb)))
+        Some((name.as_ref().and_then(|n| m.fill_patterns.get(n))?, Rgb(cr, cg, cb), if layer.is_some() { None } else { pen }))
     })
     .collect();
     for region in &profile.regions {
         let rings: Vec<Vec<P2>> = std::iter::once(region.outer.clone()).chain(region.holes.iter().cloned()).collect();
         // Its outline less its holes, as convex pieces: a solid fill and a mask need them, and they cost more than a
         // pattern's lines do, which run through the rings as they are.
-        let pieces = if t.masking || layers.iter().any(|(p, _)| p.is_solid()) {
+        let pieces = if t.masking || r.background_pen.is_some() || layers.iter().any(|(p, _, _)| p.is_solid()) {
             region.holes.iter().fold(vec![region.outer.clone()], |ps, hole| walls::minus(&ps, hole))
         } else {
             Vec::new()
@@ -8273,11 +8424,22 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
             d.fill(&pieces, PAPER);
             regions::mask(d, &pieces);
         }
-        let before_patterns = d.prims.len();
-        for (p, color) in &layers {
-            fill_pattern(d, p, &rings, &pieces, *color, (r.pattern_origin, r.pattern_angle));
+        if let Some(pen) = r.background_pen
+            && over.as_ref().is_none_or(|s| s.background.is_none())
+        {
+            d.part = Part::IndexedPen(pen);
+            d.fill(&pieces, PAPER);
+            d.part = Part::Pattern;
         }
-        if !t.masking && d.prims.len() > before_patterns {
+        let before_patterns = d.prims.len();
+        for (p, color, index) in &layers {
+            let at = d.parts.len();
+            fill_pattern(d, p, &rings, &pieces, *color, (r.pattern_origin, r.pattern_angle));
+            if let Some(pen) = index {
+                d.parts[at..].fill(Part::IndexedPen(*pen));
+            }
+        }
+        if !r.overlay && !t.masking && d.prims.len() > before_patterns {
             regions::foreground(d, m, &rings);
         }
     }
@@ -8287,7 +8449,11 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
     for l in r.sketch.iter().filter(|l| !l.invisible) {
         let Some(st) = l.style.as_ref().or(r.line_style.as_ref()).and_then(|n| m.line_styles.get(n)) else { continue };
         let pts = l.points().into_iter().map(|p| d.view.px(p)).collect();
+        let at = d.parts.len();
         d.styled(m, st, pts, false);
+        if let Some(pen) = r.border_pen {
+            d.parts[at..].fill(Part::IndexedPen(pen));
+        }
     }
 }
 
@@ -9150,7 +9316,7 @@ fn lettering_fallback(d: &mut Drawing, layout: &crate::text::Layout, frame: Note
     let part = std::mem::replace(&mut d.part, Part::Text);
     let drawn = layout.drawn();
     for letter in &drawn.fill {
-        d.push(Prim::Fill { rings: letter.iter().map(|r| r.iter().copied().map(f).collect()).collect(), color });
+        d.push(Prim::Fill { alpha: 255, rings: letter.iter().map(|r| r.iter().copied().map(f).collect()).collect(), color });
     }
     for (pts, width) in drawn.strokes {
         d.push(Prim::Line { pts: pts.into_iter().map(f).collect(), width: (width * k).max(1.0), color, dash: None, closed: false });
@@ -9191,7 +9357,7 @@ fn spot_mark(d: &mut Drawing, m: &Model, sp: &crate::model::Spot, (x, y): (f32, 
     let half = if triangle { t.symbol_size as f32 } else { 0.0 };
     let rise = t.symbol_size as f32 * 1.6;
     if triangle {
-        d.push(Prim::Fill { rings: vec![vec![(x, y), (x + half, y - rise), (x - half, y - rise)]], color: INK });
+        d.push(Prim::Fill { alpha: 255, rings: vec![vec![(x, y), (x + half, y - rise), (x - half, y - rise)]], color: INK });
     }
     let tt = crate::elevation_types::ElevationLettering::lettering(&t);
     let layout = crate::text::layout(&tt, &text, &crate::text::styles(&tt, &text, false, &[]));
@@ -9243,7 +9409,7 @@ fn draw_label(d: &mut Drawing, layout: &crate::text::Layout, text: &str, center:
     let drawn = layout.drawn();
     for glyph in &drawn.fill {
         let rings = glyph.iter().map(|ring| ring.iter().copied().map(at).collect()).collect();
-        d.push(Prim::Fill { rings, color: ink });
+        d.push(Prim::Fill { alpha: 255, rings, color: ink });
     }
     for (pts, width) in &drawn.strokes {
         let pts: Vec<(f32, f32)> = pts.iter().copied().map(at).collect();
@@ -9293,6 +9459,7 @@ fn slope_mark(d: &mut Drawing, at: P2, read: Option<(f64, Option<P2>)>) {
             let back = (tip.0 - ux * 6.0, tip.1 - uy * 6.0);
             let side = (-uy * 3.0, ux * 3.0);
             d.push(Prim::Fill {
+                alpha: 255,
                 rings: vec![vec![tip, (back.0 + side.0, back.1 + side.1), (back.0 - side.0, back.1 - side.1)]],
                 color: INK,
             });
@@ -9345,7 +9512,7 @@ fn tag(d: &mut Drawing, m: &Model, t: &Tag, rooms: &crate::rooms::Rooms) {
     } else {
         vec![(x - w, y - h), (x + w, y - h), (x + w, y + h), (x - w, y + h)]
     };
-    d.push(Prim::Fill { rings: vec![ring.clone()], color: PAPER });
+    d.push(Prim::Fill { alpha: 255, rings: vec![ring.clone()], color: PAPER });
     // Openings' marks sit in a box or a hexagon; anything else's label is plain text.
     if matches!(m.elements.get(t.host), Some(Element::Door(_) | Element::Window(_))) {
         d.stroke(ring, Pen::PROJECTION, INK, None, true);
@@ -9373,7 +9540,7 @@ fn circuit_mark(d: &mut Drawing, m: &Model, c: &crate::electrical::Circuit) {
     let text = c.number.to_string();
     let (x, y) = (b.0 + ux * 16.0, b.1 + uy * 16.0);
     let (w, h) = ((font::width(&text, 10.0) / 2.0 + 5.0).max(8.0), 8.0);
-    d.push(Prim::Fill { rings: vec![vec![(x - w, y - h), (x + w, y - h), (x + w, y + h), (x - w, y + h)]], color: PAPER });
+    d.push(Prim::Fill { alpha: 255, rings: vec![vec![(x - w, y - h), (x + w, y - h), (x + w, y + h), (x - w, y + h)]], color: PAPER });
     d.text(&text, (x, y), 10.0, INK);
     d.grow(from_prim, (x, y));
 }
@@ -9424,6 +9591,7 @@ fn section_mark(d: &mut Drawing, m: &Model, id: Id, v: &Section, view: Option<Gu
         match t.start_marker {
             crate::headings::SectionMarker::Flag | crate::headings::SectionMarker::AnnotationObject => {
                 d.push(Prim::Fill {
+                    alpha: 255,
                     rings: vec![vec![a, (a.0 + ux * 12.0, a.1 + uy * 12.0), (a.0 + lx * 12.0, a.1 + ly * 12.0)]],
                     color: INK,
                 });
@@ -9457,6 +9625,7 @@ fn section_mark(d: &mut Drawing, m: &Model, id: Id, v: &Section, view: Option<Gu
             }
             crate::headings::SectionMarker::Flag => {
                 d.push(Prim::Fill {
+                    alpha: 255,
                     rings: vec![vec![b, (b.0 + ux * 12.0, b.1 + uy * 12.0), (b.0 + lx * 12.0, b.1 + ly * 12.0)]],
                     color: INK,
                 });
@@ -9503,7 +9672,7 @@ fn detail_mark(d: &mut Drawing, v: &crate::model::DetailView) {
             (at.0 + r * t.cos() as f32, at.1 + r * t.sin() as f32)
         })
         .collect();
-    d.push(Prim::Fill { rings: vec![ring.clone()], color: PAPER });
+    d.push(Prim::Fill { alpha: 255, rings: vec![ring.clone()], color: PAPER });
     d.stroke(ring, Pen::BUBBLE, INK, None, true);
     // Its name, shrunk to fit the circle when it is long.
     let text = v.label();
@@ -9597,18 +9766,18 @@ fn elevation_mark(d: &mut Drawing, m: &Model, v: &Section, view: Option<Guid>) {
                     (c.0 + R * t.cos() as f32, c.1 + R * t.sin() as f32)
                 })
                 .collect();
-            d.push(Prim::Fill { rings: vec![ring.clone()], color: PAPER });
+            d.push(Prim::Fill { alpha: 255, rings: vec![ring.clone()], color: PAPER });
             d.stroke(ring, Pen::BUBBLE, INK, None, true);
             let side = (-ly * R * 0.8, lx * R * 0.8);
             let tip = R + MARK_ARROW;
             let flag = vec![(c.0 + side.0, c.1 + side.1), (c.0 + lx * tip, c.1 + ly * tip), (c.0 - side.0, c.1 - side.1)];
-            d.push(Prim::Fill { rings: vec![flag], color: INK });
+            d.push(Prim::Fill { alpha: 255, rings: vec![flag], color: INK });
         }
         crate::headings::ElevationMarker::Arrow => {
             let side = (-ly * R * 0.6, lx * R * 0.6);
             let tip = R + MARK_ARROW;
             let arrow = vec![(c.0 + lx * tip, c.1 + ly * tip), (c.0 + side.0, c.1 + side.1), (c.0 - side.0, c.1 - side.1)];
-            d.push(Prim::Fill { rings: vec![arrow], color: INK });
+            d.push(Prim::Fill { alpha: 255, rings: vec![arrow], color: INK });
         }
         crate::headings::ElevationMarker::None => {}
     }
@@ -9762,14 +9931,14 @@ fn camera_mark(d: &mut Drawing, v: &View3D) {
         (c.0 + ux * depth - px * half, c.1 + uy * depth - py * half),
         (c.0 - ux * depth - px * half, c.1 - uy * depth - py * half),
     ];
-    d.push(Prim::Fill { rings: vec![body.clone()], color: PAPER });
+    d.push(Prim::Fill { alpha: 255, rings: vec![body.clone()], color: PAPER });
     d.stroke(body, Pen::BUBBLE, INK, None, true);
     // The lens: a small dark circle at the front, toward the target.
     let lc = (c.0 + ux * (depth + 3.0), c.1 + uy * (depth + 3.0));
     let ring: Vec<(f32, f32)> = (0..16)
         .map(|i| (lc.0 + 3.5 * (f64::from(i) * PI / 8.0).cos() as f32, lc.1 + 3.5 * (f64::from(i) * PI / 8.0).sin() as f32))
         .collect();
-    d.push(Prim::Fill { rings: vec![ring], color: INK });
+    d.push(Prim::Fill { alpha: 255, rings: vec![ring], color: INK });
     // Its name behind the eye, against the way it looks.
     let name_at = (a.0 - ux * (14.0 + font::width(&v.name, 10.0) / 2.0), a.1 - uy * (14.0 + font::width(&v.name, 10.0) / 2.0));
     d.text(&v.name, name_at, 10.0, INK);
@@ -9871,9 +10040,10 @@ pub fn svg(d: &Drawing) -> String {
     for (i, p) in d.paint_prims() {
         let _ = match p {
             Prim::Text { .. } => continue,
-            Prim::Fill { rings, color } => {
+            Prim::Fill { alpha, rings, color } => {
                 let data: Vec<String> = rings.iter().map(|r| path_data(r, true)).collect();
-                write!(s, r#"<path d="{}" fill="{}"/>"#, data.join(" "), hex(*color))
+                let opacity = if *alpha == 255 { String::new() } else { format!(r#" fill-opacity="{}""#, f32::from(*alpha) / 255.) };
+                write!(s, r#"<path d="{}" fill="{}"{opacity}/>"#, data.join(" "), hex(*color))
             }
             Prim::Line { pts, width, color, dash, closed } => {
                 let dash = dash.as_ref().map_or_else(String::new, |d| format!(r#" stroke-dasharray="{}""#, spaced(d)));
@@ -10053,8 +10223,8 @@ fn paint(pm: &mut Pixmap, d: &Drawing, t: Transform, clip: Option<&tiny_skia::Ma
         let mut paint = Paint { anti_alias: true, ..Paint::default() };
         match p {
             Prim::Text { .. } => continue,
-            Prim::Fill { rings, color } => {
-                paint.set_color_rgba8(color.0, color.1, color.2, 255);
+            Prim::Fill { alpha, rings, color } => {
+                paint.set_color_rgba8(color.0, color.1, color.2, *alpha);
                 let rings: Vec<&[(f32, f32)]> = rings.iter().map(Vec::as_slice).collect();
                 if let Some(path) = path(&rings, true) {
                     pm.fill_path(&path, &paint, FillRule::Winding, t, clip);
@@ -10200,7 +10370,7 @@ mod tests {
             let make = |wrapped| {
                 let mut d = Drawing::new(view);
                 d.own(Some(100010));
-                d.push(Prim::Fill { rings: vec![vec![(0.0, 0.0), (220.0, 0.0), (220.0, 150.0), (0.0, 150.0)]], color: POCHE });
+                d.push(Prim::Fill { alpha: 255, rings: vec![vec![(0.0, 0.0), (220.0, 0.0), (220.0, 150.0), (0.0, 150.0)]], color: POCHE });
                 d.own(Some(id));
                 if wrapped {
                     super::lettering(&mut d, &layout, frame, INK);

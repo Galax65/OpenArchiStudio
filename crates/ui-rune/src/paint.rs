@@ -282,12 +282,13 @@ fn paint(
                         }
                     }
                 }
-                Prim::Fill { rings, color: c } => {
+                Prim::Fill { alpha, rings, color: c } => {
                     let flat: Vec<(f32, f32)> = rings.iter().flatten().copied().collect();
                     if !reaches_at(&flat, size, 1.0, by) {
                         continue;
                     }
-                    let c = color(*c, true);
+                    let mut c = color(*c, true);
+                    c.a *= f32::from(*alpha) / 255.;
                     // Ordinary fills are independent polygons; lettering and compound patterns are non-zero fills, with counters.
                     if matches!(part, Part::Text | Part::Picture) || (*part == Part::LinePattern && rings.len() > 1) {
                         for tri in openarchistudio_core::text::triangles(rings) {

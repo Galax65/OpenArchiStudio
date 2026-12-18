@@ -64,7 +64,7 @@ pub fn from_segments(segments: &[[P2; 2]], a: P2, b: P2) -> Result<FillPattern, 
         return Err(format!("{} lines inside the tile; a pattern holds at most {MAX_FAMILIES}", lines.len()));
     }
     let lines = lines.into_iter().map(|(i, j, origin, len)| family(i, j, origin, len, w, h)).collect();
-    let pattern = FillPattern { target: Target::Model, lines, drawn: None };
+    let pattern = FillPattern { target: Target::Model, lines, ..Default::default() };
     pattern.check("made").map_err(|e| e.replace("fill pattern `made`", "the pattern"))?;
     Ok(pattern)
 }

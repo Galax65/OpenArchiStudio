@@ -70,6 +70,7 @@ mod stairtype;
 mod viewrange;
 pub use gpu::{features_for, limits_for, points_drawn_by};
 mod asset_manager;
+mod constructions;
 mod coordination;
 mod graphics;
 mod gridtypes;
@@ -1249,6 +1250,7 @@ pub struct BimApp {
     deleting_rooms: Option<Vec<Id>>,
     type_dialog: Option<properties::TypeDialog>,
     materials_dialog: Option<materials::MaterialsDialog>,
+    constructions: Option<constructions::Dialog>,
     object_dialog: Option<properties::ObjectDialog>,
     /// The Favorites window, while it's open; where the favorites file is, when the app was told (else the usual place).
     favorites_dialog: Option<favorites::FavoritesDialog>,
@@ -2329,6 +2331,7 @@ impl BimApp {
             deleting_rooms: None,
             type_dialog: None,
             materials_dialog: None,
+            constructions: None,
             object_dialog: None,
             favorites_dialog: None,
             objects: Vec::new(),
@@ -2549,6 +2552,7 @@ impl BimApp {
             (self.line_styles_dialog.is_some(), "Line Styles"),
             (self.fill_patterns_dialog.is_some(), "Fill Patterns"),
             (self.materials_dialog.is_some(), "Materials"),
+            (self.constructions.is_some(), "Building Materials"),
             (self.parameter_manager.is_some(), "Project Parameters"),
             (self.phasing_dialog.is_some(), "Phasing"),
             (self.options_dialog.is_some(), "Design Options"),
@@ -3250,6 +3254,7 @@ impl BimApp {
             || self.grid_type_dialog.is_some()
             || self.dimension_text_dialog.is_some()
             || self.materials_dialog.is_some()
+            || self.constructions.is_some()
             || self.object_dialog.is_some()
             || self.favorites_dialog.is_some()
             || self.parameter_manager.is_some()
@@ -6260,7 +6265,7 @@ impl BimApp {
     /// ceiling) on screen.
     pub(crate) fn duplicate_view_of(&mut self, key: Id, mode: &'static str) {
         if let Some(id) = self.run("duplicate_view", json!({"view": key, "mode": mode})).and_then(|r| r["id"].as_u64()) {
-            if matches!(self.session.model.elements.get(id),Some(Element::View3D(_))){
+            if matches!(self.session.model.elements.get(id), Some(Element::View3D(_))) {
                 self.open_3d(Some(id));
                 return;
             }
@@ -8682,6 +8687,7 @@ impl BimApp {
         self.stair_settings_window(ctx);
         self.object_type_properties(ctx);
         self.materials_window(ctx);
+        self.construction_window(ctx);
         if self.house_colours_open {
             self.house_colours_open = crate::view_house::colours_dialog(ctx, &mut self.house_colours);
         }

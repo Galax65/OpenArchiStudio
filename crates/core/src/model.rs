@@ -800,12 +800,58 @@ pub const GLASS_TRANSPARENCY: u8 = 70;
 /// And its water.
 pub const WATER_TRANSPARENCY: u8 = 50;
 
+/// A construction has its own cut and physical properties. Its exposed
+/// faces follow a named finish shared with any number of other constructions.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BuildingMaterial {
+    pub code: String,
+    pub finish: String,
+    pub priority: u16,
+    pub foreground: u8,
+    /// -1 is the paper, 0 transparent, positive values address the palette.
+    pub background: i16,
+    pub orientation: FillOrientation,
+    pub manufacturer: String,
+    pub description: String,
+    pub classification: String,
+    pub collisions: bool,
+    pub conductivity: f64,
+    pub heat_capacity: f64,
+    pub embodied_energy: f64,
+    pub embodied_carbon: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillOrientation {
+    #[default]
+    Project,
+    Element,
+    Layer,
+}
+
+impl Material {
+    pub(crate) fn follow_finish(&mut self, finish: &Self) {
+        self.color = finish.color;
+        self.transparency = finish.transparency;
+        self.texture = finish.texture.clone();
+        self.surface = finish.surface;
+        self.surface_pattern.clone_from(&finish.surface_pattern);
+        self.surface_color = finish.surface_color;
+        self.surface_background.clone_from(&finish.surface_background);
+        self.surface_image = finish.surface_image.clone();
+    }
+}
+
 /// A material of the project's library: its colour in shaded views, the patterns its cut shows in plans and sections, and the
 /// ones its surfaces show where a plan looks down on a floor or a ceiling plan up at a ceiling: each a foreground over a
 /// background, as Revit's. Its parameters are in [`crate::materials`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub building: Option<BuildingMaterial>,
     pub color: [u8; 3],
     #[serde(default)]
     pub cut: Pattern,
@@ -871,6 +917,7 @@ fn is_clear(x: &u8) -> bool {
 impl Default for Material {
     fn default() -> Material {
         Material {
+            building: None,
             color: [200, 200, 200],
             cut: Pattern::None,
             surface: Pattern::None,
@@ -2203,6 +2250,10 @@ pub struct PlanView {
     /// with a name of its own. `plan_views` leaves it out, so the browser lists it once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
+    /// Show the underlying storey's editable annotations while keeping this
+    /// plan's own visibility, graphics, scale and cutting plane.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub level_annotations: bool,
     /// A primary plan's kind: the level's reflected ceiling plan rather than its floor plan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ceiling: bool,
@@ -7114,6 +7165,9 @@ impl Model {
 
     /// What names material `name` besides the types' layers: an object, or a component of one.
     pub fn material_user(&self, name: &str) -> Option<String> {
+        if let Some((n, _)) = self.materials.iter().find(|(_, m)| m.building.as_ref().is_some_and(|b| b.finish == name)) {
+            return Some(format!("building material `{n}`"));
+        }
         if let Some((n, _)) = self.objects.iter().find(|(_, f)| f.materials().contains(&name)) {
             return Some(format!("object `{n}`"));
         }
@@ -8814,6 +8868,7 @@ impl Model {
                 return true;
             }
             match self.elements.get(key) {
+                Some(Element::PlanView(v)) if v.level_annotations && v.level == at => return true,
                 Some(Element::PlanView(PlanView { parent: Some(p), .. })) => key = *p,
                 _ => return false,
             }
@@ -12209,6 +12264,9 @@ impl Model {
                 }
             }
             Element::FilledRegion(r) => {
+                if [r.foreground_pen, r.background_pen, r.border_pen].contains(&Some(0)) {
+                    return Err(format!("{who}: pen indices run from 1 to 255"));
+                }
                 point(&format!("{who} pattern origin"), r.pattern_origin)?;
                 coord(&format!("{who} pattern angle"), r.pattern_angle)?;
                 crate::sketch::check(who, &r.sketch)?;

@@ -815,7 +815,7 @@ pub fn draw(d: &mut Drawing, m: &Model, t: &Table) {
     for (i, ((row, heading), height)) in rows.iter().zip(&heights).enumerate() {
         if *heading && t.style.heading_fill {
             let ring = vec![point(0.0, top), point(width, top), point(width, top + height), point(0.0, top + height)];
-            d.push(Prim::Fill { rings: vec![ring], color: Rgb(238, 238, 238) });
+            d.push(Prim::Fill { alpha: 255, rings: vec![ring], color: Rgb(238, 238, 238) });
         }
         let mut left = 0.0;
         let heading_rows = usize::from(!sh.headings.is_empty());

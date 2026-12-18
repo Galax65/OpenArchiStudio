@@ -75,7 +75,7 @@ impl MarkerShape {
         let k = size * 0.5 / length;
         let point = |x: f32, y: f32| (tip.0 + (dx * x + dy * y) * k, tip.1 + (dy * x - dx * y) * k);
         let line = |pts, closed| Prim::Line { pts, width, dash: None, color, closed };
-        let fill = |ring| Prim::Fill { rings: vec![ring], color };
+        let fill = |ring| Prim::Fill { alpha: 255, rings: vec![ring], color };
         let angle: f32 = match self {
             Disc | Circle | CrossCircle | Target => {
                 let arc = |i: usize| {

@@ -141,6 +141,8 @@ struct Project<'a> {
     levels: BTreeMap<i32, Level>,
     databases: HashMap<Id, i32>,
     line_types: HashMap<usize, String>,
+    fill_names: HashMap<usize, String>,
+    building_names: HashMap<usize, String>,
     surfaces: HashMap<usize, String>,
     materials: HashMap<usize, usize>,
     types: HashSet<String>,
@@ -498,6 +500,8 @@ impl<'a> Project<'a> {
             levels,
             databases,
             line_types: HashMap::new(),
+            fill_names: HashMap::new(),
+            building_names: HashMap::new(),
             surfaces: HashMap::new(),
             materials: HashMap::new(),
             types: HashSet::new(),
@@ -514,6 +518,7 @@ impl<'a> Project<'a> {
             ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
+        self.fill_attributes()?;
         self.attributes()?;
         self.line_types()?;
         self.objects()?;
@@ -571,17 +576,68 @@ impl<'a> Project<'a> {
                     let alpha = v.short(start + 49)?;
                     require(alpha <= 100 && self.surfaces.insert(index, name.clone()).is_none(), "invalid surface")?;
                     construct(&mut self.session, "material", &json!({"name":name,"color":color,"transparency":alpha}))?;
+                    if let Ok(key) = v.int(start + 71)
+                        && let Some(fill) = self.fill_names.get(&key)
+                    {
+                        self.session.model_mut().materials.get_mut(&name).unwrap().surface_pattern = Some(fill.clone());
+                    }
                     self.progress.step(1);
                 } else {
                     let surface = building_surface(v, start)?;
+                    if let Err(why) = self.building_attribute(v, start, index, surface, name) {
+                        self.report.partial(id, &why);
+                    }
                     require(self.materials.insert(index, surface).is_none(), "ambiguous material")?;
                 }
             }
         }
         Ok(())
     }
+    fn building_attribute(&mut self, v: Data<'_>, start: usize, index: usize, surface: usize, mut name: String) -> Result<()> {
+        let finish = self.finish(surface)?.to_owned();
+        let m = self.session.model_mut();
+        let mut mat = m.materials.get(&finish).ok_or("building surface")?.clone();
+        let pos = start + 41 + 2 * v.int(start + 37)?;
+        let key = v.int(pos + 6)?;
+        mat.cut_pattern = Some(self.fill_names.get(&key).ok_or("missing cut fill")?.clone());
+        mat.density = v.number(pos + 32)?;
+        // The serialized intersection rank is a linear internal scale.
+        let priority = ((v.int(pos)? as f64 - 4298.) / 1.613).round().clamp(0., 999.) as u16;
+        let foreground = u8::try_from(v.short(pos + 10)?).map_err(|_| "building pen")?;
+        let background = v.short(pos + 12)? as i16;
+        require(
+            foreground > 0 && (-1..=255).contains(&background) && (0.0..=crate::takeoff::MAX_DENSITY).contains(&mat.density),
+            "building properties",
+        )?;
+        mat.building = Some(crate::model::BuildingMaterial {
+            code: v.text(start + 37)?,
+            finish,
+            priority,
+            foreground,
+            background,
+            orientation: match v.short(pos + 14)? {
+                2 => crate::model::FillOrientation::Element,
+                3 => crate::model::FillOrientation::Layer,
+                _ => crate::model::FillOrientation::Project,
+            },
+            conductivity: v.number(pos + 24)?,
+            heat_capacity: v.number(pos + 40)?,
+            collisions: v.byte(pos + 61)? != 0,
+            embodied_energy: v.number(pos + 62)?,
+            embodied_carbon: v.number(pos + 70)?,
+            ..Default::default()
+        });
+        if m.materials.contains_key(&name) {
+            name = format!("{name} · {index}");
+        }
+        require(!m.materials.contains_key(&name), "duplicate construction name")?;
+        self.building_names.insert(index, name.clone());
+        m.materials.insert(name, mat);
+        Ok(())
+    }
     fn base(&self, v: Data<'_>, at: usize) -> Result<usize> {
-        self.materials.get(&v.int(at)?).copied().ok_or_else(|| "unknown building material".into())
+        let key = v.int(at)?;
+        self.materials.contains_key(&key).then_some(key).ok_or_else(|| "unknown building material".into())
     }
     fn finish(&self, i: usize) -> Result<&str> {
         self.surfaces.get(&i).map(String::as_str).ok_or_else(|| "unknown surface".into())
@@ -628,7 +684,7 @@ impl<'a> Project<'a> {
                 p["height"] = json!(height);
                 p["base_offset"] = json!(v.mm(at + 161)?);
                 let base = self.base(v, fields + 215)?;
-                let mut surfaces = [base; 3];
+                let mut surfaces = [self.materials[&base]; 3];
                 for (n, i) in [56, 62, 68].into_iter().enumerate() {
                     if v.byte(at + i)? == 1 {
                         surfaces[n] = v.int(at + i + 2)?;
@@ -742,7 +798,7 @@ impl<'a> Project<'a> {
         let section = if circular { "Ø" } else { "" };
         let name = format!("PLN {kind} {section}{size} · {base}");
         if !self.types.contains(&name) {
-            let mat = self.finish(base)?;
+            let mat = self.building_names.get(&base).map(String::as_str).unwrap_or(self.finish(self.materials[&base])?);
             let mut ty = json!({"category":kind,"name":name});
             if dims.len() == 1 {
                 ty["layers"] = json!([{"function":"structure","material":mat,"thickness":dims[0]}]);
@@ -773,14 +829,14 @@ impl<'a> Project<'a> {
                     level: floor,
                     length: hosting.as_ref().map_or_else(|| (x - u).hypot(y - w), |axis| (axis.ends[1] - axis.ends[0]).length()),
                     offsets: hosting.map(|axis| axis.offsets).unwrap_or_default(),
-                    surface: base,
+                    surface: self.materials[&base],
                     reversed,
                     base_offset: v.mm(at + 161)?,
                 },
             );
         }
         if kind == "column" && finishes.is_empty() {
-            finishes.push(("all", base));
+            finishes.push(("all", self.materials[&base]));
         }
         let shared = finishes.len() == 3 && finishes.iter().all(|x| x.1 == finishes[0].1);
         if shared {

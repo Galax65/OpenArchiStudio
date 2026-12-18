@@ -34,7 +34,7 @@ impl FrameMask {
         let at = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1));
         match prim {
             Prim::Text { fallback, .. } => fallback.into_iter().flat_map(|p| self.clip(p)).collect(),
-            Prim::Fill { rings, color } => {
+            Prim::Fill { alpha, rings, color } => {
                 let mut out = Vec::new();
                 for mut ring in rings {
                     for side in self.sides() {
@@ -58,7 +58,7 @@ impl FrameMask {
                         out.push(ring);
                     }
                 }
-                if out.is_empty() { vec![] } else { vec![Prim::Fill { rings: out, color }] }
+                if out.is_empty() { vec![] } else { vec![Prim::Fill { alpha, rings: out, color }] }
             }
             Prim::Line { mut pts, width, color, dash, closed } => {
                 if self.sides().all(|side| pts.iter().all(|&p| side(p) >= 0.)) {
@@ -238,7 +238,7 @@ impl Drawing {
                         keep(&mut d, i, Prim::Line { pts, width: *width, color: *color, dash: dash.clone(), closed: false });
                     }
                 }
-                Prim::Fill { rings, color } => {
+                Prim::Fill { alpha, rings, color } => {
                     let rings: Vec<Vec<(f32, f32)>> = rings
                         .iter()
                         .map(|r| clip_ring(r, lo, hi))
@@ -246,7 +246,7 @@ impl Drawing {
                         .map(|r| r.into_iter().map(shift).collect())
                         .collect();
                     if !rings.is_empty() {
-                        keep(&mut d, i, Prim::Fill { rings, color: *color });
+                        keep(&mut d, i, Prim::Fill { alpha: *alpha, rings, color: *color });
                     }
                 }
                 Prim::Image { at, width, height, rgba, ink, angle } => {
@@ -295,8 +295,12 @@ mod tests {
         let mut d = Drawing::new(view);
         // A line across the whole drawing, a square half in, and one wholly out.
         d.push(Prim::Line { pts: vec![(0.0, 150.0), (400.0, 150.0)], width: 1.0, color: Rgb(0, 0, 0), dash: None, closed: false });
-        d.push(Prim::Fill { rings: vec![vec![(50.0, 50.0), (150.0, 50.0), (150.0, 150.0), (50.0, 150.0)]], color: Rgb(9, 9, 9) });
-        d.push(Prim::Fill { rings: vec![vec![(350.0, 0.0), (390.0, 0.0), (390.0, 40.0)]], color: Rgb(9, 9, 9) });
+        d.push(Prim::Fill {
+            alpha: 255,
+            rings: vec![vec![(50.0, 50.0), (150.0, 50.0), (150.0, 150.0), (50.0, 150.0)]],
+            color: Rgb(9, 9, 9),
+        });
+        d.push(Prim::Fill { alpha: 255, rings: vec![vec![(350.0, 0.0), (390.0, 0.0), (390.0, 40.0)]], color: Rgb(9, 9, 9) });
         let (c, from) = d.cropped((100.0, 100.0), (300.0, 200.0));
         assert_eq!(from, vec![0, 1], "what lies outside is gone");
         assert_eq!((c.view.width, c.view.height), (200, 100));

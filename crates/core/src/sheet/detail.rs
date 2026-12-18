@@ -655,7 +655,7 @@ pub fn draw(d: &mut Drawing, m: &Model, rd: &RebarDetail, k: f64, (x, y): (f32, 
             Op::Line { pts, pen, dashed, closed } => {
                 d.stroke(pts.into_iter().map(by).collect(), pen, INK, dashed.then(|| vec![10.0, 5.0]), closed)
             }
-            Op::Dot { ring } => d.push(Prim::Fill { rings: vec![ring.into_iter().map(by).collect()], color: INK }),
+            Op::Dot { ring } => d.push(Prim::Fill { alpha: 255, rings: vec![ring.into_iter().map(by).collect()], color: INK }),
             Op::Text { text, at, height } => d.text(&text, by(at), height, INK),
         }
     }

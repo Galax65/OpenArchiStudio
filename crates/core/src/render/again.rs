@@ -77,7 +77,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
                     Some(Prim::Line { pts, width, color, dash, .. }) => {
                         format!("line {} pts w {width} {color:?} dash {dash:?} {:?}", pts.len(), pts.first())
                     }
-                    Some(Prim::Fill { rings, color }) => {
+                    Some(Prim::Fill { rings, color, .. }) => {
                         format!("fill {} rings {color:?} {:?}", rings.len(), rings.first().and_then(|r| r.first()))
                     }
                     Some(Prim::Text { .. }) => "text".into(),

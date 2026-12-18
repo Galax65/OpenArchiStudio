@@ -139,7 +139,7 @@ mod tests {
     /// What the fill `rings` of a placed PDF paints, `selected` or not: each mesh vertex's colour, and whether its triangles
     /// cover `q`.
     fn painted(rings: Vec<Vec<(f32, f32)>>, selected: bool, q: Pos2) -> (Vec<Color32>, bool) {
-        let prim = Prim::Fill { rings, color: Rgb(10, 10, 10) };
+        let prim = Prim::Fill { alpha: 255, rings, color: Rgb(10, 10, 10) };
         let set: std::collections::HashSet<Id> = if selected { [7].into() } else { Default::default() };
         let mut shapes = Vec::new();
         let clip = Rect::from_min_max(pos2(-100.0, -100.0), pos2(100.0, 100.0));
