@@ -206,7 +206,9 @@ impl Project<'_> {
         // In a document the model stores the anchor. Its offset to the top
         // left of the text is in paper units, even across sibling views.
         let document = matches!(self.session.model.elements.get(native_guid(sheet)),Some(Element::View3D(v)) if v.document.is_some());
-        let flip = document && t.angle.cos() < -1e-8;
+        // Readable notes retain the same text box when turned through half
+        // a turn. Invert both anchor coordinates for sheets and plans too.
+        let flip = t.angle.cos() < -1e-8;
         let angle = if flip { t.angle - std::f64::consts::PI } else { t.angle };
         let anchor = |x: usize| if flip { (2 - x) as f64 } else { x as f64 };
         let dx = ((t.width - layout.width) * t.justify as f64 - t.width * anchor(t.horizontal)) * 0.5;

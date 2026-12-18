@@ -136,9 +136,19 @@ impl Project<'_> {
             }
             let background = p.get("gs_back_pen") as usize;
             let fill_pen = (p.get("gs_fill_type") == 65. && (1..=255).contains(&background)).then_some(background as u8);
+            let display = if obj.shape.symbols.is_empty() {
+                crate::project_layers::Representation::ProjectedOverhead
+            } else {
+                crate::project_layers::Representation::Symbolic
+            };
             self.session.model_mut().project_layers.symbols.insert(
                 native_guid(id),
-                crate::project_layers::PlanSymbol { stories: crate::project_layers::Stories::Home, fill_pen, ..Default::default() },
+                crate::project_layers::PlanSymbol {
+                    stories: crate::project_layers::Stories::Home,
+                    display,
+                    fill_pen,
+                    ..Default::default()
+                },
             );
             self.objects.register(category, name, obj.shape, Some((id, item)));
         }
@@ -441,6 +451,56 @@ impl Object<'_> {
         }
         "Стол"
     }
+    // Chair symbols are plan geometry. Their unit profiles are converted
+    // to the same Width and Depth expressions as the solids, then rotated
+    // and mirrored by the component placement.
+    fn seat_symbol(&mut self, kind: u8) {
+        let mut path = vec![[0.5, 0.]];
+        let mut curve = |c: [f64; 2], d: [f64; 2], end: [f64; 2], steps: usize| {
+            let from = *path.last().unwrap();
+            for i in 1..=steps {
+                let t = i as f64 / steps as f64;
+                let u = 1. - t;
+                path.push([0, 1].map(|k| u * u * u * from[k] + 3. * u * t * (u * c[k] + t * d[k]) + t * t * t * end[k]));
+            }
+        };
+        match kind {
+            8 => {
+                // A wrap-around shell with two breaks at the backrest.
+                curve([0.75, 0.], [1., 0.03], [1., 0.33], 8);
+                curve([1., 0.48], [0.91, 0.63], [0.78, 0.74], 6);
+                curve([0.94, 0.68], [0.97, 0.75], [0.87, 0.87], 6);
+                curve([0.78, 0.97], [0.63, 1.], [0.5, 1.], 5);
+            }
+            4 => {
+                curve([0.73, 0.], [0.86, 0.], [0.93, 0.045], 4);
+                curve([1., 0.085], [1., 0.12], [1., 0.3], 3);
+                curve([1., 0.58], [1., 0.78], [0.94, 0.89], 5);
+                curve([0.88, 1.], [0.7, 1.], [0.5, 1.], 5);
+            }
+            _ => return,
+        }
+        let count = path.len();
+        for i in (1..count - 1).rev() {
+            let [x, y] = path[i];
+            path.push([1. - x, y]);
+        }
+        let mut ring: Vec<_> = path.iter().map(|&[x, y]| [coord("Width", x), coord("Depth", y)]).collect();
+        if self.p.get("gs_fill_type") == 65. && self.p.get("gs_back_pen") != 0. {
+            self.shape.symbols.push(json!({"fill":{"rings":[ring]}, "color":[255,255,255],"visibility":{}}));
+        }
+        ring.push(ring[0].clone());
+        self.shape.symbols.push(json!({"line":ring,"visibility":{}}));
+        if kind == 4 {
+            let line: Vec<_> = (0..=12)
+                .map(|i| {
+                    let a = i as f64 / 6. - 1.;
+                    [coord("Width", 0.5 + a * 0.473), coord("Depth", 0.84 - 0.045 * a * a)]
+                })
+                .collect();
+            self.shape.symbols.push(json!({"line":line,"visibility":{}}));
+        }
+    }
     fn seat(&mut self) -> &'static str {
         let p = self.p;
         let frame = self.finish("SupportFinish", &["gs_frame_mat", "legmat"]);
@@ -484,6 +544,7 @@ impl Object<'_> {
             self.block([0.96, 1., 0., 1.], "SeatHeight", 1, back);
             return "Угловая скамья";
         }
+        self.seat_symbol(p.get("ichairsymboltype") as u8);
         let office = p.has("rollmat");
         let z = "SeatHeight * 0.85";
         if office {

@@ -99,6 +99,7 @@ pub(crate) struct Dialog {
     edits: BTreeMap<String, Value>,
     // Move the centre in the same transaction when resizing from a jamb.
     opening_shift: f64,
+    frame_offset: f64,
     shared: bool,
     save_as: Option<String>,
     other_scope: BTreeMap<String, Value>,
@@ -187,6 +188,7 @@ impl BimApp {
         }
         let mut system = None;
         let mut sill = None;
+        let mut frame_offset = 0.;
         let pick = match self.selection.as_slice() {
             [] => match self.tool {
                 Tool::Component => self.placing().map(|(f, ty)| ("component", f, ty)),
@@ -250,9 +252,8 @@ impl BimApp {
                 plan = plan.or_else(|| m.elements.id(c.level));
             } else if let Some(Element::Door(o) | Element::Window(o)) = m.elements.get(id) {
                 (hand, facing) = (o.flip_hand, o.flip_facing);
-                if category == "window" {
-                    sill = Some(o.sill);
-                }
+                sill = Some(o.sill);
+                frame_offset = o.frame_offset;
                 plan = plan.or_else(|| m.wall(o.host).and_then(|w| m.elements.id(w.level)));
             }
             let over = |v: Id| self.graphics_for(v).elements.get(&m.guid(id)).cloned().unwrap_or_default();
@@ -292,6 +293,7 @@ impl BimApp {
             error: None,
             edits,
             opening_shift: 0.,
+            frame_offset,
             shared: false,
             save_as: None,
             other_scope: BTreeMap::new(),
@@ -449,6 +451,9 @@ impl BimApp {
             } else if let Element::Door(o) | Element::Window(o) = e {
                 if d.opening_shift != 0. {
                     params["offset"] = json!(o.offset + d.opening_shift);
+                }
+                if d.frame_offset != o.frame_offset {
+                    params["frame_offset"] = json!(d.frame_offset);
                 }
                 if let Some(z) = d.sill.filter(|s| *s != o.sill) {
                     params["sill"] = json!(z);
@@ -631,6 +636,9 @@ impl BimApp {
                                         });
                                     }
                                     parameter_rows(ui, &m, f, &mut d, true);
+                                    if let Some(Element::Door(o) | Element::Window(o)) = instance {
+                                        opening_position(ui, f, &mut d, o.offset, wall);
+                                    }
                                     if f.category.hosted() && !d.object.is_empty() {
                                         opening_measurements(ui, &m, f, &d);
                                         if openings::swings(f) {
@@ -751,14 +759,6 @@ impl BimApp {
                                 .max_height(171.)
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
-                                    if (d.page.is_empty() || d.page == SHAPE)
-                                        && let Some(z) = &mut d.sill
-                                    {
-                                        ui.horizontal(|ui| {
-                                            ui.add_sized([194., 21.], egui::Label::new(t(msg!("Sill of selected window"))));
-                                            ui.add(egui::DragValue::new(z).speed(1.).suffix(" mm"));
-                                        });
-                                    }
                                     if matches!(d.page, SHAPE | TRIM_IN | TRIM_OUT)
                                         && f.parameters.iter().any(|p| p.name == m.language.word("Top Transom Height"))
                                     {
@@ -1412,6 +1412,62 @@ fn opening_controls(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog
     }
 }
 
+/// The station follows the axis, the sill follows the host base, and the
+/// frame depth follows its reference face. Only the first two move the cut.
+fn opening_position(ui: &mut Ui, f: &ObjectDefinition, d: &mut Dialog, station: f64, thickness: f64) {
+    fn distance(ui: &mut Ui, label: &str, value: &mut f64) -> bool {
+        ui.horizontal(|ui| {
+            ui.add_sized([129., 21.], egui::Label::new(label).wrap());
+            ui.add_sized([96., 21.], egui::DragValue::new(value).speed(1.).suffix(" mm")).changed()
+        })
+        .inner
+    }
+    let mut along = station + d.opening_shift;
+    if distance(ui, t(msg!("Along wall")), &mut along) {
+        d.opening_shift = along - station;
+    }
+    if let Some(z) = &mut d.sill {
+        let label = if d.category == "window" { t(msg!("Sill of selected window")) } else { t(msg!("From wall base")) };
+        distance(ui, label, z);
+    }
+    let reveal = f
+        .parameters
+        .iter()
+        .find(|p| matches!(p.name.as_str(), "Reveal" | "BackReveal") && p.kind == Kind::Length && !p.instance && p.formula.is_none())
+        .filter(|_| f.parameters.iter().any(|p| p.name == "FrameFace"));
+    if let Some(field) = reveal {
+        let key = &field.name;
+        let base = f.types.get(&d.variant).and_then(|v| v.get(key)).unwrap_or(&field.value).as_f64().unwrap_or_default();
+        let mut depth = d.edits.get(key).and_then(Value::as_f64).unwrap_or(base);
+        let back = key == "BackReveal";
+        let label = if back ^ d.facing { t(msg!("Reveal from inside")) } else { t(msg!("Reveal from outside")) };
+        if distance(ui, label, &mut depth) {
+            if depth == base {
+                d.edits.remove(key);
+            } else {
+                d.edits.insert(key.clone(), json!(depth));
+            }
+        }
+        let lining = d.edits.get("Depth").or_else(|| f.types.get(&d.variant)?.get("Depth")).and_then(Value::as_f64).unwrap_or_default();
+        let face = if back ^ d.facing { thickness - depth - lining } else { depth };
+        let a = face - d.frame_offset;
+        let b = a + lining;
+        let left = a.min(0.);
+        let span = b.max(thickness) - left;
+        if span.is_finite() && span > 0. {
+            let (r, _) = ui.allocate_exact_size(vec2(225., 15.), egui::Sense::hover());
+            let x = |pos: f64| r.left() + r.width() * ((pos - left) / span) as f32;
+            let block =
+                |lo: f64, hi: f64, v: f32| egui::Rect::from_min_max(egui::pos2(x(lo), r.top() + v), egui::pos2(x(hi), r.bottom() - v));
+            ui.painter().rect_filled(block(0., thickness, 3.), 1., ui.visuals().widgets.noninteractive.bg_fill);
+            ui.painter().rect_filled(block(a, b, 0.), 1., ui.visuals().selection.bg_fill);
+        }
+    }
+    if reveal.is_none() || d.frame_offset != 0. {
+        distance(ui, t(msg!("Frame offset")), &mut d.frame_offset);
+    }
+}
+
 fn opening_measurements(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialog) {
     let Some(set) = f.types.get(&d.variant) else { return };
     let length = |name: &str| {
@@ -1548,6 +1604,13 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
     }
     for p in visible {
         let key = &p.name;
+        if !d.ids.is_empty()
+            && f.category.hosted()
+            && matches!(key.as_str(), "Reveal" | "BackReveal")
+            && f.parameters.iter().any(|p| p.name == "FrameFace")
+        {
+            continue;
+        }
         if !dimensions && !d.page.is_empty() && field_page(m, key, p.kind) != d.page {
             continue;
         }

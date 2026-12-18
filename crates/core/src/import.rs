@@ -4750,6 +4750,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             host: Guid::of_id(host),
             offset: micron(P2((s0 + s1) / 2.0, 0.0)).0,
             merge_cut: false,
+            frame_offset: 0.,
             sill,
             mark,
             flip_facing,

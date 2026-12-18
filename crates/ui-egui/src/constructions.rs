@@ -202,9 +202,9 @@ impl Dialog {
             ui.add_space(42.);
             for (key, w, k) in [(1, name_w, "Name"), (2, 56., "ID"), (3, 88., msg!("Priority"))] {
                 let arrow = if self.sort == key {
-                    " ▴"
+                    " ↑"
                 } else if self.sort == -key {
-                    " ▾"
+                    " ↓"
                 } else {
                     ""
                 };

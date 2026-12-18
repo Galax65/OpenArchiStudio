@@ -35769,3 +35769,23 @@ msgstr ""
 #: crates/ui-egui/src/project_layers.rs
 msgid "Create from selected layer"
 msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Along wall"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "From wall base"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Frame offset"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Reveal from inside"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Reveal from outside"
+msgstr ""

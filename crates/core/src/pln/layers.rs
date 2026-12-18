@@ -191,6 +191,14 @@ impl Project<'_> {
                 if let Ok(rank @ 1..=14) = db.get(id).byte(at - 3) {
                     m.project_layers.plan_order.insert(guid, rank as u8);
                 }
+                // Shell profiles and morphs are components in the native model.
+                // Do not mistake an upper-storey shell or a morph with manual
+                // home-story visibility for a generic overhead plan object.
+                let source = db.get(id);
+                let home = role == "shell" || role == "morph" && source.0.len().checked_sub(292).is_some_and(|p| source.byte(p) == Ok(0));
+                if home {
+                    m.project_layers.symbols.entry(guid).or_default().stories = crate::project_layers::Stories::Home;
+                }
                 if role == "opening" {
                     // A standalone wall cut inherits the host layer, even
                     // though its own element header contains layer 1.

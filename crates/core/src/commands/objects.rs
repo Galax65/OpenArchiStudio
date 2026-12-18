@@ -188,6 +188,7 @@ pub(super) fn place(s: &mut Session, p: &Value) -> R {
                 "offset",
                 "level",
                 "sill",
+                "frame_offset",
                 "mark",
                 "flip_facing",
                 "flip_hand",

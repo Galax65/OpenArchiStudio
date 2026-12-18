@@ -59,11 +59,14 @@ impl Project<'_> {
         } else {
             crate::project_layers::Representation::Projected
         };
+        // A library's opening lines may have a separate, very fine pen.
+        let symbol_pen = if !p.panels.is_empty() { p.get(if window { "gs_frame_pen" } else { "or_oplinepen" }) as usize } else { 0 };
+        let pen = (1..=255).contains(&symbol_pen).then_some(symbol_pen as u8);
         self.session
             .model_mut()
             .project_layers
             .symbols
-            .insert(native_guid(id), crate::project_layers::PlanSymbol { display, ..Default::default() });
+            .insert(native_guid(id), crate::project_layers::PlanSymbol { display, pen, ..Default::default() });
         let name =
             match opening_cut(&mut s, &p, height).map(Ok).unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface)) {
                 Ok(label) => label,

@@ -1289,7 +1289,11 @@ pub struct Opening {
     /// overlapping cuts only. Inserts always retain their full dimensions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub merge_cut: bool,
-    /// Height of its bottom above the wall's base (0 for doors).
+    /// Extra displacement of the insert along the wall's exterior normal.
+    /// The cut keeps its own placement and depth, including custom voids.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub frame_offset: f64,
+    /// Height of its bottom above the wall's base.
     #[serde(default)]
     pub sill: f64,
     #[serde(default)]
@@ -9236,25 +9240,25 @@ impl Model {
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
         let mirrored = fx * fy < 0.0;
-        let flip = |p: [f64; 3]| [fx * p[0] + 0.0, fy * p[1] + 0.0, p[2]];
+        let flip = |p: [f64; 3]| [fx * p[0] + 0.0, fy * p[1] + o.frame_offset, p[2]];
         let pieces = pieces
             .into_iter()
             .map(|pc| {
                 let tris =
                     pc.tris.iter().map(|[a, b, c]| if mirrored { [flip(*a), flip(*c), flip(*b)] } else { [flip(*a), flip(*b), flip(*c)] });
-                let outline: Vec<P2> = pc.outline.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + 0.0)).collect();
+                let outline: Vec<P2> = pc.outline.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)).collect();
                 let holes = pc
                     .holes
                     .iter()
                     .map(|h| {
-                        let h: Vec<P2> = h.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + 0.0)).collect();
+                        let h: Vec<P2> = h.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)).collect();
                         if mirrored { h.into_iter().rev().collect() } else { h }
                     })
                     .collect();
                 Piece { tris: tris.collect(), outline: if mirrored { outline.into_iter().rev().collect() } else { outline }, holes, ..pc }
             })
             .collect();
-        let marks = marks.iter().map(|(k, sub, color)| (k.map(|q| P2(fx * q.0 + 0.0, fy * q.1 + 0.0)), *sub, *color)).collect();
+        let marks = marks.iter().map(|(k, sub, color)| (k.map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)), *sub, *color)).collect();
         Some((pieces, marks))
     }
 
@@ -16134,6 +16138,7 @@ mod tests {
             host,
             offset,
             merge_cut: false,
+            frame_offset: 0.,
             sill: 0.0,
             mark: String::new(),
             flip_facing: false,

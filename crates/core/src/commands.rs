@@ -127,7 +127,7 @@ pub static ALL: &[Command] = &[
         "object_place",
         ui_msg!("Place Object"),
         &[],
-        "{object, variant?, values?: {input: value}, at?: [x,y], level?, angle?, offset?, mirrored?, wall?, sill?, flip_hand?, flip_facing?, sheet?, view?, fit?, adaptive?} place by permanent ID or name. A hosted object takes a wall and offset or a point on a wall. An annotation takes a sheet or view. A title block takes a sheet and optional fit. Adaptive frames use project coordinates. Values apply to this placement only",
+        "{object, variant?, values?: {input: value}, at?: [x,y], level?, angle?, offset?, mirrored?, wall?, sill?, frame_offset?, flip_hand?, flip_facing?, sheet?, view?, fit?, adaptive?} place by permanent ID or name. A hosted object takes a wall and offset or a point on a wall. An annotation takes a sheet or view. A title block takes a sheet and optional fit. Adaptive frames use project coordinates. Values apply to this placement only",
         objects::place,
     ),
     edit(
@@ -660,7 +660,7 @@ pub static ALL: &[Command] = &[
         "door",
         ui_msg!("Door"),
         &["DR"],
-        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
+        "{at: [x,y] | wall: id, offset?, sill?, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `object`, choose its `variant` (the first by default), \
          which sizes the opening and draws the door; an explicit `level` different from the wall's places it at that \
@@ -673,7 +673,7 @@ pub static ALL: &[Command] = &[
         "window",
         ui_msg!("Window"),
         &["WN"],
-        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
+        "{at: [x,y] | wall: id, offset?, sill?, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
          type's (an object's `Sill Height`) and must be under the wall's top. The head may rise above it \
          (the wall is cut up to its top)",
         window,
@@ -15281,7 +15281,9 @@ fn flip(s: &mut Session, p: &Value) -> R {
         } else {
             (!o.flip_hand, !o.flip_facing)
         };
-        if (offset.to_bits(), h, f) != (o.offset.to_bits(), o.flip_hand, o.flip_facing) {
+        if (offset.to_bits(), h, f) != (o.offset.to_bits(), o.flip_hand, o.flip_facing)
+            || (o.frame_offset != 0. && lengths.contains_key(&o.host))
+        {
             turned.push((id, offset, h, f));
         }
     }
@@ -15308,6 +15310,9 @@ fn flip(s: &mut Session, p: &Value) -> R {
     }
     for (id, offset, h, f) in turned {
         if let Some(Element::Door(o) | Element::Window(o)) = m.elements.get_mut(id) {
+            if lengths.contains_key(&o.host) {
+                o.frame_offset = -o.frame_offset;
+            }
             (o.offset, o.flip_hand, o.flip_facing) = (offset, h, f);
         }
     }
@@ -15461,6 +15466,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
         offset,
         sill,
         mark,
+        frame_offset: num(c, p, "frame_offset")?.unwrap_or_default(),
         flip_facing: flag(c, p, "flip_facing")?,
         flip_hand: flag(c, p, "flip_hand")?,
         merge_cut: flag(c, p, "merge_cut")?,
@@ -26021,6 +26027,7 @@ const PLACED_BY: &[&str] = &[
     "limit_offset",
     "upper_limit",
     "flip_facing",
+    "frame_offset",
     "flip_hand",
     "slanted",
     "slant",

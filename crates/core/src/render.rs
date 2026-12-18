@@ -5314,7 +5314,12 @@ pub(crate) fn plan_raw(
         let mut pieces = components.pieces(c);
         let begin = d.prims.len();
         d.owner = Some(id);
-        if !up && !pieces.is_empty() {
+        let has_marks = m.objects.get(&c.object).is_some_and(|o| !o.symbols.is_empty());
+        let symbol_only = has_marks
+            && symbol.is_some_and(|s| {
+                matches!(s.display, crate::project_layers::Representation::Symbolic | crate::project_layers::Representation::Overhead)
+            });
+        if !up && !symbol_only && !pieces.is_empty() {
             let (bottom, top) = components.heights(c);
             if explicit || bottom < range.cut && top > range.depth || over_cut(m, e, &range, bottom) {
                 if !explicit && range.under(top) {
@@ -5339,9 +5344,20 @@ pub(crate) fn plan_raw(
         }
         // Its symbols are annotation of its level: in that level's plan and ceiling plan, whatever height its forms reach, at
         // the detail levels their Visibility Settings say (Medium and Fine, unless they say).
-        if explicit || c.level == level {
-            let shown = m.component_marks_in(c, d.detail);
+        if has_marks && (explicit || c.level == level) && (symbol_only || symbol.is_none() || pieces.is_empty()) {
+            let mut shown = m.component_marks_in(c, d.detail);
+            if look.no_fill(id, false) {
+                shown.retain(|(mark, _)| !matches!(mark, crate::object::Mark::Fill { .. }));
+            }
+            let start = d.prims.len();
             marks(&mut d, m, &shown);
+            if let Some(pen) = symbol.and_then(|s| s.fill_pen) {
+                for (prim, part) in d.prims[start..].iter().zip(&mut d.parts[start..]) {
+                    if matches!(prim, Prim::Fill { .. }) {
+                        *part = Part::IndexedPen(pen);
+                    }
+                }
+            }
         }
         if let Some(s) = symbol {
             symbol_lines(&mut d, m, begin, s);
@@ -7530,7 +7546,7 @@ fn opening(
         }
         // Swinging to the wall's left (its exterior side), or flipped, its right; hung on the jamb
         // toward its start, or flipped, its end.
-        let side = if o.flip_facing { int } else { ext };
+        let side = (if o.flip_facing { int } else { ext }) + o.frame_offset;
         let (hinge, free) = if o.flip_hand { (s1, s0) } else { (s0, s1) };
         let pivot = axis.at(hinge, side);
         let out = axis.tangent(hinge).perp() * if o.flip_facing { -1.0 } else { 1.0 };
@@ -7548,7 +7564,7 @@ fn opening(
         }
     } else {
         for across in [int, (ext + int) / 2.0, ext] {
-            d.line(&axis.points(s0, s1, across), Pen::PROJECTION, INK, false);
+            d.line(&axis.points(s0, s1, across + o.frame_offset), Pen::PROJECTION, INK, false);
         }
     }
 }

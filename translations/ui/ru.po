@@ -35115,3 +35115,23 @@ msgstr "Размер образца"
 #: crates/ui-egui/src/project_layers.rs
 msgid "Create from selected layer"
 msgstr "Создать на основе выбранного слоя"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Along wall"
+msgstr "Вдоль стены"
+
+#: crates/ui-egui/src/objects.rs
+msgid "From wall base"
+msgstr "От низа стены"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Frame offset"
+msgstr "Сдвиг поперёк"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Reveal from inside"
+msgstr "От внутренней грани"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Reveal from outside"
+msgstr "От наружной грани"
