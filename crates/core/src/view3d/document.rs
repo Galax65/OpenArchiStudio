@@ -234,20 +234,24 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         }
     }
     let mut drawing = Drawing::new(view);
-    if shaded {
-        surfaces::paint_faces(&mut drawing, &faces, &bins, &inks, size);
-    }
+    let contacts = surfaces::paint_faces(&mut drawing, &faces, &bins, &inks, size, shaded);
     let mut seen = vec![usize::MAX; faces.len()];
     let mut spans = Vec::new();
     let mut joins = surfaces::Joins::default();
-    for (serial, &(i, [a, b])) in scene.edges().iter().chain(&curves.silhouettes).enumerate() {
+    let edges = scene.edges();
+    let projected = edges.iter().chain(&curves.silhouettes).filter_map(|&(i, [a, b])| {
         let tri = scene.tris.get(i)?;
         if !tri.seen_in(look) || curves.hidden(i, a, b) {
-            continue;
+            return None;
         }
-        let Some([a, b]) = bx.map_or(Some([a, b]), |bx| within(a, b, bx)) else { continue };
-        let Some([a, b]) = k.line_in_front(a, b) else { continue };
-        let [a, b] = [a, b].map(project);
+        let [a, b] = bx.map_or(Some([a, b]), |bx| within(a, b, bx))?;
+        let line = k.line_in_front(a, b)?;
+        Some((tri.owner, tri.edge(look, Rgb(0, 0, 0)), line.map(project), true))
+    });
+    // The supporting face extends to both sides of an intersection by
+    // definition. Only an original mesh edge can be a coplanar join.
+    let contacts = contacts.into_iter().map(|(id, ink, line)| (id, ink, line, false));
+    for (serial, (owner, color, [a, b], mesh)) in projected.chain(contacts).enumerate() {
         let mut t = [0., 1.];
         if !keep(&mut t, a[0], b[0])
             || !keep(&mut t, size.0 - a[0], size.0 - b[0])
@@ -264,21 +268,24 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                     continue;
                 }
                 seen[j] = serial;
-                joins.collect(j, &faces[j], [a, b], t);
+                if mesh {
+                    joins.collect(j, &faces[j], [a, b], t);
+                }
                 if let Some(s) = faces[j].covers([a, b], t) {
                     spans.push(s);
                 }
             }
         }
-        joins.hide(tri.owner, &faces, &inks, &mut spans);
+        if mesh {
+            joins.hide(owner, &faces, &inks, &mut spans);
+        }
         spans.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
         let mut start = t[0];
-        let color = tri.edge(look, Rgb(0, 0, 0));
         for [end, next] in spans.iter().copied().chain([[t[1], t[1]]]) {
             if end > start {
                 let [p, q] = [start, end].map(pos);
                 if (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-4 {
-                    drawing.own(Some(tri.owner));
+                    drawing.own(Some(owner));
                     drawing.push(Prim::Line {
                         pts: vec![(p[0] as f32, p[1] as f32), (q[0] as f32, q[1] as f32)],
                         width: 0.13 * crate::sheet::DENSITY as f32,
@@ -350,6 +357,12 @@ mod tests {
         assert!((a - 0.2).abs() < 1e-6 && (b - 0.8).abs() < 1e-6);
         let [a, b] = face.covers([[0., 1., 0.], [3., 1., 2.]], [0., 1.]).unwrap();
         assert!(a == 0. && (b - 0.4995).abs() < 1e-6);
+        let side = Face::new([[0., 0., 0.], [4., 0., 2.], [0., 4., 0.]]).unwrap();
+        let [p, q] = face.crossing(&side).unwrap();
+        assert_eq!([p[0], q[0], p[2], q[2]], [2., 2., 1., 1.]);
+        assert!(((p[1] - q[1]).abs() - 2.).abs() < 1e-6);
+        assert!(face.crossing(&face).is_none());
+        assert!(face.crossing(&Face::new([[5., 0., 0.], [9., 0., 2.], [5., 4., 0.]]).unwrap()).is_none());
     }
     #[test]
     fn document_is_vector_and_keeps_dimensions_and_placements_on_redefinition() {

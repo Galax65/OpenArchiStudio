@@ -895,11 +895,15 @@ impl Curve {
 
     /// [`Curve::check`] but for its length: what it holds is a curve, however small.
     pub fn sound(&self, who: &str) -> Result<(), String> {
+        self.sound_with_radius(who, TOL)
+    }
+
+    pub(crate) fn sound_with_radius(&self, who: &str, minimum: f64) -> Result<(), String> {
         let fine = |p: &P2| p.is_finite() && p.0.abs() <= MAX_COORD && p.1.abs() <= MAX_COORD;
         let all_fine = |ps: &[P2]| ps.iter().all(fine);
         let size = |r: f64, what: &str| {
-            if !(r.is_finite() && r > TOL && r <= MAX_COORD) {
-                Err(format!("{who}: its {what} is {r} mm; it's more than {TOL} mm and at most {MAX_COORD}"))
+            if !(r.is_finite() && r > minimum && r <= MAX_COORD) {
+                Err(format!("{who}: its {what} is {r} mm; it's more than {minimum} mm and at most {MAX_COORD}"))
             } else {
                 Ok(())
             }

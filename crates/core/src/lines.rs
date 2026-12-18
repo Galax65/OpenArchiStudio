@@ -415,7 +415,7 @@ impl DetailLine {
         // Model-space tolerance would reject ordinary marks shorter than
         // one millimetre on paper. Keep geometric and finite-value checks.
         if paper {
-            self.curve.sound(who)?;
+            self.curve.sound_with_radius(who, 0.01)?;
             if self.curve.length() <= 0.01 {
                 return Err(format!("{who}: a paper line must be longer than 0.01 mm"));
             }

@@ -82,8 +82,22 @@ impl Curves {
     }
 
     pub(super) fn ink(&self, t: &Tri, joinable: bool, look: &Look, k: &Projector, points: [P3; 3], shaded: bool) -> Ink {
-        let mut ink = Ink { owner: t.owner, color: t.surface(look), light: [0.; 3], alpha: t.alpha(look), tex: t.tex, joinable };
+        let mut ink = Ink {
+            owner: t.owner,
+            edge: t.edge(look, Rgb(0, 0, 0)),
+            color: t.surface(look),
+            light: [0.; 3],
+            alpha: t.alpha(look),
+            tex: t.tex,
+            joinable,
+        };
         if !shaded {
+            return ink;
+        }
+        // A straight-on elevation takes its tone from the surface, even
+        // when neither side nor top lighting reaches that face.
+        if k.eye.is_none() && k.up[0].abs() + k.up[1].abs() < 1e-8 {
+            ink.light = [1.; 3];
             return ink;
         }
         let n = normal(t);
@@ -115,6 +129,7 @@ impl Curves {
 
 pub(super) struct Ink {
     owner: Id,
+    edge: Rgb,
     color: Rgb,
     light: P3,
     alpha: u8,
@@ -221,6 +236,35 @@ fn clip_to_page(mut p: Ring, size: P2) -> Ring {
 }
 
 impl Face {
+    // Interpenetrating solids have no mesh edge at the change of material.
+    // Intersect one triangle with the other plane, then clip to that triangle.
+    // Shared mesh edges and coplanar faces belong to the regular edge pass.
+    pub(super) fn crossing(&self, other: &Self) -> Option<[P3; 2]> {
+        let distances = |a: &Self, b: &Self| a.p.map(|p| dot(b.normal, sub(p, b.p[0])));
+        let straddles = |d: [f64; 3]| d.iter().any(|&v| v < -1e-5) && d.iter().any(|&v| v > 1e-5);
+        let d = distances(self, other);
+        let (a, b, d) = if straddles(d) {
+            (self, other, d)
+        } else {
+            let e = distances(other, self);
+            if !straddles(e) {
+                return None;
+            }
+            (other, self, e)
+        };
+        let mut points = (0..3).filter_map(|i| {
+            let j = (i + 1) % 3;
+            if (d[i] < 0.) == (d[j] < 0.) {
+                return None;
+            }
+            Some(add(a.p[i], mul(sub(a.p[j], a.p[i]), d[i] / (d[i] - d[j]))))
+        });
+        let line = [points.next()?, points.next()?];
+        let t = b.inside(line, [0., 1.])?;
+        let delta = sub(line[1], line[0]);
+        ((t[1] - t[0]) * delta[0].hypot(delta[1]) > 1e-4).then(|| t.map(|s| add(line[0], mul(delta, s))))
+    }
+
     fn subtract(&self, mut ring: Ring, out: &mut Vec<Ring>, coincident: bool) {
         let depth = |p| dot(self.normal, sub(self.p[0], p)) + if coincident { 1e-6 } else { -1e-6 };
         if ring.iter().all(|&p| depth(p) <= 0.) {
@@ -275,7 +319,15 @@ impl Surfaces {
     }
 }
 
-pub(super) fn paint_faces(d: &mut Drawing, faces: &[Face], bins: &[Vec<usize>], inks: &[Ink], size: P2) {
+pub(super) fn paint_faces(
+    d: &mut Drawing,
+    faces: &[Face],
+    bins: &[Vec<usize>],
+    inks: &[Ink],
+    size: P2,
+    shaded: bool,
+) -> Vec<(Id, Rgb, [P3; 2])> {
+    let mut contacts = Vec::new();
     let mut surfaces = Surfaces::default();
     let mut seen = vec![usize::MAX; faces.len()];
     let mut pieces = Vec::new();
@@ -288,11 +340,11 @@ pub(super) fn paint_faces(d: &mut Drawing, faces: &[Face], bins: &[Vec<usize>], 
         }
         let low = |j: usize| f.p.iter().map(|p| p[j]).fold(f64::INFINITY, f64::min);
         let high = |j: usize| f.p.iter().map(|p| p[j]).fold(f64::NEG_INFINITY, f64::max);
-        let (x0, y0, z0, x1, y1) = (low(0), low(1), low(2), high(0), high(1));
+        let (x0, y0, z0, x1, y1, z1) = (low(0), low(1), low(2), high(0), high(1), high(2));
         candidates.clear();
         for cell in cells(f.p, size) {
             for &j in &bins[cell] {
-                if i == j || seen[j] == i {
+                if i == j || (!shaded && j < i) || seen[j] == i {
                     continue;
                 }
                 seen[j] = i;
@@ -305,6 +357,17 @@ pub(super) fn paint_faces(d: &mut Drawing, faces: &[Face], bins: &[Vec<usize>], 
                 {
                     continue;
                 }
+                if j > i
+                    && inks[i].owner != inks[j].owner
+                    && !inks[i].joins(&inks[j])
+                    && !other.iter().all(|p| p[2] > z1 + 1e-6)
+                    && let Some(segment) = f.crossing(&faces[j])
+                {
+                    contacts.push((inks[i].owner, inks[i].edge, segment));
+                }
+                if !shaded {
+                    continue;
+                }
                 // Two separation tests in depth avoid slicing a front face
                 // by the infinite extension of triangles entirely behind it.
                 let bias = if j < i { -1e-6 } else { 1e-6 };
@@ -315,6 +378,9 @@ pub(super) fn paint_faces(d: &mut Drawing, faces: &[Face], bins: &[Vec<usize>], 
                 }
                 candidates.push(j);
             }
+        }
+        if !shaded {
+            continue;
         }
         // Large nearby occluders usually eliminate the face immediately.
         candidates.sort_unstable_by(|&a, &b| {
@@ -342,6 +408,7 @@ pub(super) fn paint_faces(d: &mut Drawing, faces: &[Face], bins: &[Vec<usize>], 
         inks[i].paint(&mut surfaces, f, &mut pieces);
     }
     surfaces.draw(d);
+    contacts
 }
 
 // An edge may only be covered along part of its length (a T junction).

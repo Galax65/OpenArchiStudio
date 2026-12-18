@@ -103,7 +103,7 @@ impl HostIndex {
         {
             data["wall_thickness_mm"] = json!(thickness);
             data["wall_height_mm"] = json!(height);
-            if let Ok(material) = wall_start(wall).and_then(|at| wall.int(at + 215))
+            if let Ok(material) = wall_start(wall).and_then(|at| wall_fields(wall, at)).and_then(|at| wall.int(at + 215))
                 && let Some(surface) = self.materials.get(&material)
             {
                 data["building_material"] = json!(material);

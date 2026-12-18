@@ -292,14 +292,25 @@ impl Project<'_> {
         self.annotations_on(sheet, sheet, 1.)
     }
 
-    pub(super) fn plan_lines(&mut self) -> Result<()> {
+    pub(super) fn plan_annotations(&mut self, ink: &mut hatch::Ink) -> Result<()> {
         let m = &self.session.model;
-        let levels: HashMap<_, _> = m.levels().into_iter().map(|(id, l)| (l.name.clone(), m.guid(id))).collect();
-        for &id in self.db.ids("line") {
-            let Ok(database) = self.db.link(self.db.get(id), "database") else { continue };
-            let Some(level) = self.databases.get(&database).and_then(|n| levels.get(&self.levels[n].name)) else { continue };
-            self.progress.check()?;
-            self.detail_line(id, *level);
+        let mut plans = Vec::new();
+        for (&database, n) in &self.databases {
+            let Some(id) = m.view_named(&self.levels[n].name) else { continue };
+            let level = m.guid(id);
+            let mut scales = BTreeMap::<u64, usize>::new();
+            for view in &m.browser.sources {
+                if matches!(m.elements.get(view.id),Some(Element::PlanView(p)) if p.level==level) {
+                    *scales.entry(view.scale.to_bits()).or_default() += 1;
+                }
+            }
+            let scale = scales.into_iter().max_by_key(|(_, n)| *n).map_or(100., |(k, _)| f64::from_bits(k));
+            plans.push((*n, database, level, scale));
+        }
+        plans.sort_by_key(|p| p.0);
+        for (_, database, level, scale) in plans {
+            self.fills_on(database, level, ink, None)?;
+            self.annotations_on(database, native_guid(level.as_u128()).as_u128(), scale)?;
         }
         Ok(())
     }
@@ -307,8 +318,8 @@ impl Project<'_> {
     fn detail_line(&mut self, id: Id, view: crate::ids::Guid) {
         let result = (|| -> Result<()> {
             let data = self.db.get(id);
-            let [x, y, a, b] = data.point(164)?;
-            let index = data.short(118)?;
+            let arc = self.db.is(id, "arc");
+            let index = data.short(if arc { 114 } else { 118 })?;
             let m = &self.session.model;
             let style = match self.line_types.get(&index) {
                 Some(name) => name.clone(),
@@ -317,7 +328,12 @@ impl Project<'_> {
                     crate::lines::default_style(&m.line_styles, m.language).ok_or("missing line style")?.clone()
                 }
             };
-            let curve = crate::curves::Curve::line(P2(x, y), P2(a, b));
+            let curve = if arc {
+                circular_arc(data)?
+            } else {
+                let [x, y, a, b] = data.point(164)?;
+                crate::curves::Curve::line(P2(x, y), P2(a, b))
+            };
             let pair = self.db.one(data, "line-marker").ok();
             let mut read = |end| match pair.map(|v| line_marker(v, end)).transpose() {
                 Ok(marker) => marker.flatten(),
@@ -338,7 +354,13 @@ impl Project<'_> {
                 cloud: None,
                 revision: None,
             };
-            self.add_paper_element(id, Element::DetailLine(line))
+            self.add_paper_element(id, Element::DetailLine(line))?;
+            if let Ok(n) = data.short(if arc { 108 } else { 112 })
+                && (1..=255).contains(&n)
+            {
+                self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n as u8);
+            }
+            Ok(())
         })();
         if let Err(e) = result {
             self.report.skip("detail line", id, &e);
@@ -347,7 +369,7 @@ impl Project<'_> {
 
     pub(super) fn annotations_on(&mut self, owner: Id, sheet: Id, scale: f64) -> Result<()> {
         let v = self.db.get(owner);
-        for id in self.db.many(v, "line") {
+        for id in self.db.many(v, "line").into_iter().chain(self.db.many(v, "arc")) {
             self.progress.check()?;
             self.detail_line(id, native_guid(sheet));
         }
@@ -359,6 +381,24 @@ impl Project<'_> {
         }
         Ok(())
     }
+}
+
+fn circular_arc(v: Data<'_>) -> Result<crate::curves::Curve> {
+    use crate::curves::Curve;
+    let [x, y] = v.point(160)?;
+    let centre = P2(x, y);
+    let radius = v.mm(176)?;
+    require(radius > 0. && (v.number(192)? - 1.).abs() < 1e-8, "unsupported elliptical arc")?;
+    if v.byte(249)? == 1 {
+        return Ok(Curve::Circle { centre, radius });
+    }
+    let [x, y, a, b] = v.point(216)?;
+    let begin = v.number(200)?;
+    let end = v.number(208)?;
+    let sign = if v.byte(248)? == 1 { -1. } else { 1. };
+    let sweep = sign * ((end - begin) * sign).to_degrees().rem_euclid(360.);
+    require(sweep.abs() > 1e-6, "empty circular arc")?;
+    Ok(Curve::arc(P2(x, y), P2(a, b), sweep))
 }
 
 // The arrow record stores two independently styled heads and a visibility

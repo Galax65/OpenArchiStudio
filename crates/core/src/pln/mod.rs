@@ -234,11 +234,57 @@ fn wall_start(v: Data<'_>) -> Result<usize> {
     Ok(126 + 2 * len)
 }
 
+// A polygonal wall has an extra variable-length contour before the usual
+// section fields. Its two station indices are not the wall flip flag.
+fn wall_fields(v: Data<'_>, at: usize) -> Result<usize> {
+    if v.byte(at + 209)? != 1 {
+        return Ok(at);
+    }
+    let n = v.int(at + 249)?;
+    require(
+        (4..=100_000).contains(&n)
+            && v.short(at + 215)? == 31
+            && v.int(at + 253)? == 0
+            && v.int(at + 257)? == 1
+            && v.int(at + 210)? == 127 + 24 * n,
+        "unsupported wall contour",
+    )?;
+    Ok(at + 14 + v.int(at + 210)?)
+}
+
+fn wall_outline(v: Data<'_>, at: usize) -> Result<Vec<crate::geom::P2>> {
+    use crate::geom::P2;
+    let [x, y, a, b] = v.point(at)?;
+    let start = P2(x, y);
+    let axis = P2(a, b) - start;
+    let len = axis.length();
+    require(len > 0.001, "wall length")?;
+    let mut profile = Vec::new();
+    for j in 0..v.int(at + 249)? {
+        let [x, y] = v.point(at + 277 + 16 * j)?;
+        let delta = P2(x, y) - start;
+        profile.push(P2(delta.dot(axis) / (len * len), axis.cross(delta) / len));
+    }
+    require(profile.first() == profile.last(), "open wall outline")?;
+    profile.pop();
+    Ok(profile)
+}
+
 fn wall_section(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
     let i = wall_start(v)?;
     let [t, other] = v.point(i + 77)?;
     let height = v.mm(i + 153)?;
-    require(v.short(i + 225)? == 1 && matches!(v.int(i + 40)?, 1 | 3) && v.int(i + 215)? <= 65535, "profile or polygonal wall")?;
+    let fields = wall_fields(v, i)?;
+    require(matches!(v.short(fields + 225)?, 1 | 3) && v.int(fields + 215)? <= 65535, "wall structure")?;
+    if fields != i {
+        let ring = wall_outline(v, i)?;
+        // The reference thickness for inserts and schedules is the mean
+        // section. The body itself always uses the actual polygon.
+        let thickness = round(crate::geom::area(&ring).abs());
+        require(thickness > 0. && height > 0., "degenerate polygonal wall")?;
+        return Ok((thickness, height));
+    }
+    require(matches!(v.int(i + 40)?, 1 | 3), "wall axis")?;
     require(t > 0. && t == other && height > 0., "wall section")?;
     Ok((t, height))
 }
@@ -408,9 +454,11 @@ impl<'a> Project<'a> {
         self.attributes()?;
         self.line_types()?;
         self.objects()?;
-        for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "arc", "elevation", "interior-elevation"] {
+        for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
-                if kind == "dimension" && db.link(db.get(id), "document-db").is_ok() {
+                if (kind == "dimension" && views::projection_owner(db, db.get(id)).is_ok())
+                    || (kind == "interior-elevation" && db.link(db.get(id), "interior-plane").is_ok())
+                {
                     continue;
                 }
                 self.report.skip(kind, id, "unsupported class");
@@ -429,11 +477,15 @@ impl<'a> Project<'a> {
         }
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
-        self.plan_lines()?;
         self.saved_views()?;
         self.document_dimensions()?;
         self.palettes()?;
         self.book()?;
+        for &id in db.ids("arc") {
+            if self.session.model.elements.get(native_guid(id)).is_none() {
+                self.report.skip("arc", id, "unresolved drawing or curve");
+            }
+        }
         self.project_layers()
     }
     fn attributes(&mut self) -> Result<()> {
@@ -478,8 +530,15 @@ impl<'a> Project<'a> {
                 let [x, y, u, w] = v.point(at)?;
                 let (t, height) = wall_section(db, v)?;
                 require((x - u).hypot(y - w) > 0.001, "wall length")?;
-                let reversed = v.int(at + 40)? == 1;
-                p["location"] = json!(match v.byte(at + 245)? {
+                let fields = wall_fields(v, at)?;
+                let reversed = fields == at && v.int(at + 40)? == 1;
+                if fields != at {
+                    p["plan_profile"] = json!(wall_outline(v, at)?);
+                    self.report.partial(id, "polygonal wall with mean nominal thickness");
+                } else if v.short(fields + 225)? == 3 {
+                    self.report.partial(id, "profiled wall approximated by rectangular section");
+                }
+                p["location"] = json!(match v.byte(fields + 245)? {
                     0 => "exterior-finish",
                     1 => "centre",
                     2 => "interior-finish",
@@ -488,7 +547,23 @@ impl<'a> Project<'a> {
                 p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
                 p["height"] = json!(height);
                 p["base_offset"] = json!(v.mm(at + 161)?);
-                (self.base(v, at + 215)?, vec![t])
+                let base = self.base(v, fields + 215)?;
+                let mut surfaces = [base; 3];
+                for (n, i) in [56, 62, 68].into_iter().enumerate() {
+                    if v.byte(at + i)? == 1 {
+                        surfaces[n] = v.int(at + i + 2)?;
+                    }
+                }
+                let [outside, inside, side] = surfaces;
+                if side != outside && side != inside {
+                    self.report.partial(id, "independent wall end finish");
+                }
+                if outside == inside && side == outside {
+                    finishes.push(("all", outside));
+                } else {
+                    finishes.extend([("exterior", outside), ("interior", inside)]);
+                }
+                (base, vec![t])
             }
             "floor" => {
                 let (shift, thickness, side) = slab(v, &mut p)?;
@@ -570,7 +645,7 @@ impl<'a> Project<'a> {
         if kind == "wall" {
             let at = wall_start(v)?;
             let [x, y, u, w] = v.point(at)?;
-            let reversed = v.int(at + 40)? == 1;
+            let reversed = wall_fields(v, at)? == at && v.int(at + 40)? == 1;
             self.walls.insert(
                 id,
                 Wall {
@@ -592,8 +667,9 @@ impl<'a> Project<'a> {
         }
         for (face, surface) in finishes {
             if let Some(material) = self.surfaces.get(&surface) {
-                let mut args = json!({"id":reply["id"],"material":material});
-                if !shared {
+                let target = if kind == "wall" { &reply["ids"][0] } else { &reply["id"] };
+                let mut args = json!({"id":target,"material":material});
+                if !shared && face != "all" {
                     args["face"] = json!(face);
                 }
                 if let Err(e) = construct(&mut self.session, "paint", &args) {

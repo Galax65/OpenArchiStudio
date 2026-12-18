@@ -490,6 +490,10 @@ pub struct Wall {
     /// Ends of the location line.
     pub start: P2,
     pub end: P2,
+    /// Optional polygon in wall coordinates. X is the fraction along the
+    /// location line and Y is the signed distance to its left in mm.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan_profile: Vec<P2>,
     /// Top constraint: a level, or none for an unconnected wall `height` tall.
     #[serde(default)]
     pub top_level: Option<Guid>,
@@ -13535,6 +13539,12 @@ impl Model {
                 known(&who, &w.type_name, &self.types.wall)?;
                 level_ok(w.level)?;
                 line(&who, w.start, w.end)?;
+                if !w.plan_profile.is_empty() {
+                    if w.arc != 0. || w.slant != 0. || self.types.wall[&w.type_name].curtain.is_some() {
+                        return Err(format!("{who}: a plan profile needs a straight upright basic wall"));
+                    }
+                    boundary(&who, &walls::footprint(w))?;
+                }
                 coord(&format!("{who} base_offset"), w.base_offset)?;
                 // An arc within reach: all of its circle inside the model's limits.
                 let axis = walls::Axis::of(w);
@@ -15996,6 +16006,7 @@ mod tests {
             join: true,
             curtain: None,
             panel_of: None,
+            plan_profile: Vec::new(),
             slant: 0.0,
             profile: Vec::new(),
             framing_edits: Vec::new(),

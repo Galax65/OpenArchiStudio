@@ -84,17 +84,71 @@ enum Snap {
     Model(crate::ids::Guid),
     Lost,
 }
-fn snap(db: &Records, w: Id) -> Snap {
-    let Ok(r) = db.one(db.get(w), "document-element") else { return Snap::Fixed };
+/// A section is bounded by the two ends of the sight line, its depth
+/// line, and the lower and upper limits. The view's x is the coordinate
+/// along the right vector in project space, not distance from the left end.
+#[derive(Clone, Copy)]
+struct Elevation {
+    right: [f64; 3],
+    near: P2,
+    clip: crate::model::SectionBox,
+}
+
+impl Elevation {
+    fn read(b: Data<'_>) -> Result<Self> {
+        let [x, y, a, z] = b.point(390)?;
+        let [p, q, c, d] = b.point(466)?;
+        let [lo, hi] = b.point(297)?;
+        let delta = P2(p - x, q - y);
+        let width = (a - x).hypot(z - y);
+        let depth = delta.0.hypot(delta.1);
+        require(width > 0.1 && depth > 0.1 && hi > lo, "invalid elevation volume")?;
+        require(
+            (P2(c - a, d - z) - delta).length() < 0.1 && delta.dot(P2(a - x, z - y)).abs() < 0.01 * width * depth,
+            "invalid elevation direction",
+        )?;
+        // Section boxes in the native scene are axis-aligned. Use the tight
+        // enclosing box here, with the original element set and projection.
+        // The end plane may be drawn directly on a cabinet facade. Rounded
+        // insertion points and rotations differ by a few microns.
+        let tolerance = 0.05;
+        let min = [x.min(a).min(p).min(c) - tolerance, y.min(z).min(q).min(d) - tolerance, lo - tolerance];
+        let max = [x.max(a).max(p).max(c) + tolerance, y.max(z).max(q).max(d) + tolerance, hi + tolerance];
+        Ok(Self { right: [delta.1 / depth, -delta.0 / depth, 0.], near: P2(x, y), clip: crate::model::SectionBox { min, max, on: true } })
+    }
+    fn project_back(self, [s, h]: [f64; 2]) -> [f64; 3] {
+        let r = P2(self.right[0], self.right[1]);
+        let p = self.near + r * (s - self.near.dot(r));
+        [p.0, p.1, h]
+    }
+}
+
+pub(super) fn projection_owner(db: &Records, v: Data<'_>) -> Result<Id> {
+    db.link(v, "document-db").or_else(|_| db.link(v, "interior-db")).or_else(|_| db.link(v, "worksheet-db"))
+}
+
+fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid> {
     for back in [149, 116, 17] {
         if let Some(i) = r.0.len().checked_sub(back)
             && let Ok(id) = r.id(i)
-            && ["floor", "object", "wall", "column", "beam", "roof", "window", "door"].iter().any(|k| db.is(id, k))
+            && ["floor", "object", "wall", "column", "beam", "roof", "window", "door", "morph", "stair"].iter().any(|k| db.is(id, k))
         {
-            return Snap::Model(native_guid(id));
+            return Some(native_guid(id));
         }
     }
-    if r.0.len() >= 116 && r.id(r.0.len() - 17).is_ok_and(|id| db.is(id, "document-db")) { Snap::Lost } else { Snap::Fixed }
+    None
+}
+
+fn snap(db: &Records, w: Id) -> Snap {
+    let Ok(r) = db.one(db.get(w), "document-element") else { return Snap::Fixed };
+    if let Some(g) = linked_model(db, r) {
+        return Snap::Model(g);
+    }
+    if r.0.len() >= 116 && r.id(r.0.len() - 17).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db")) {
+        Snap::Lost
+    } else {
+        Snap::Fixed
+    }
 }
 
 #[derive(Default)]
@@ -151,18 +205,19 @@ impl Project<'_> {
         let mut owners = BTreeMap::new();
         let m = &self.session.model;
         let type_name = m.dimension_type_for_new(DimKind::Aligned);
-        for &base in db.ids("document-3d") {
-            if let Ok(key) = db.link(db.get(base), "document-db")
+        for &base in db.ids("document-3d").iter().chain(db.ids("interior-source")).chain(db.ids("worksheet")) {
+            if let Ok(key) = projection_owner(db, db.get(base))
                 && let Some(src) = m
                     .browser
                     .sources
                     .iter()
                     .find(|v| v.source == native_guid(base) && matches!(m.elements.get(v.id), Some(Element::View3D(_))))
             {
-                owners.insert(key, (src.id, src.scale));
+                let plane = db.one(db.get(base), "interior-plane").ok().and_then(|b| Elevation::read(b).ok());
+                owners.insert(key, (src.id, src.scale, plane));
             }
         }
-        for (&owner, &(view, scale)) in &owners {
+        for (&owner, &(view, scale, _)) in &owners {
             self.annotations_on(owner, native_guid(view.as_u128()).as_u128(), scale)?;
         }
         let snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
@@ -180,8 +235,8 @@ impl Project<'_> {
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);
-            let Ok(key) = db.link(record, "document-db") else { continue };
-            let Some(&(view, _)) = owners.get(&key) else {
+            let Ok(key) = projection_owner(db, record) else { continue };
+            let Some(&(view, _, plane)) = owners.get(&key) else {
                 self.report.skip("3D dimension", id, "missing 3D document");
                 continue;
             };
@@ -207,7 +262,17 @@ impl Project<'_> {
                 let segment = || -> Result<Dimension3D> {
                     let a = db.one(db.get(first), "witness-position")?;
                     let b = db.one(db.get(last), "witness-position")?;
-                    let ends = [a.point(127)?, b.point(127)?];
+                    let pt = |v: Data, origin| -> Result<[f64; 3]> {
+                        match plane {
+                            Some(p) => Ok(p.project_back(v.point(if origin { 71 } else { 87 })?)),
+                            None if db.is(key, "worksheet-db") => {
+                                let [x, y] = v.point(if origin { 71 } else { 87 })?;
+                                Ok([x, y, 0.])
+                            }
+                            None => v.point(if origin { 103 } else { 127 }),
+                        }
+                    };
+                    let ends = [pt(a, false)?, pt(b, false)?];
                     let d = Dimension3D {
                         view,
                         at: ends[0],
@@ -216,7 +281,7 @@ impl Project<'_> {
                         chain: Some(Box::new(DimensionChain3D {
                             source: native_guid(id),
                             witnesses: [native_guid(first), native_guid(last)],
-                            origins: [a.point(103)?, b.point(103)?],
+                            origins: [pt(a, true)?, pt(b, true)?],
                             anchors: hosts,
                             detached,
                             value: number.value,
@@ -275,6 +340,25 @@ impl Project<'_> {
                             self.report.partial(id, "saved plan without complete overrides");
                         }
                         Err(e) => self.report.skip("plan view", id, &e),
+                    }
+                } else if data.kind == "worksheet" {
+                    let result = db
+                        .one(db.get(base), "worksheet-db")
+                        .and_then(|_| self.projected_view(id, &data, [[1., 0., 0.], [0., 1., 0.]], Some(Default::default()), None));
+                    match result {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "vector worksheet with partial decoration");
+                        }
+                        Err(e) => self.report.skip("worksheet", id, &e),
+                    }
+                } else if data.kind == "interior-source" {
+                    match self.interior_view(id, &data, base) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "interior elevation with partial host geometry and annotations");
+                        }
+                        Err(e) => self.report.skip("interior elevation", id, &e),
                     }
                 } else if data.kind == "document-3d" {
                     match self.document_view(id, &data, base) {
@@ -336,12 +420,6 @@ impl Project<'_> {
     }
 
     fn document_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
-        use crate::model::{ParallelFrame, View3D};
-        use crate::view3d::{
-            cross,
-            document::{Document, centre},
-            dot, unit,
-        };
         let db = self.db;
         let owner = db.one(db.get(base), "document-db")?;
         let settings = db.one(owner, "document-settings")?;
@@ -366,20 +444,49 @@ impl Project<'_> {
             r[i] = factor * angle.cos();
             u[i] = -factor * angle.sin();
         }
-        let axes = [r, u];
+        self.projected_view(id, src, [r, u], members, None)
+    }
+    fn interior_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
+        let v = self.db.get(base);
+        let db = self.db;
+        let elevation = Elevation::read(db.one(v, "interior-plane")?)?;
+        let owner = db.one(v, "interior-db")?;
+        let members: std::collections::BTreeSet<_> =
+            db.many(owner, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
+        require(!members.is_empty(), "no elevation elements")?;
+        self.projected_view(id, src, [elevation.right, [0., 0., 1.]], Some(members), Some(elevation.clip))
+    }
+
+    fn projected_view(
+        &mut self,
+        id: Id,
+        src: &SourceView,
+        axes: [[f64; 3]; 2],
+        members: Option<std::collections::BTreeSet<crate::ids::Guid>>,
+        clip: Option<crate::model::SectionBox>,
+    ) -> Result<()> {
+        use crate::model::{ParallelFrame, View3D};
+        use crate::view3d::{
+            cross,
+            document::{Document, centre},
+            dot, unit,
+        };
+        let [r, u] = axes;
+
         let back = unit(cross(r, u));
         let bounds = src.zoom.ok_or("no saved bounds for 3D document")?;
         let doc = Document { source: src.source, members, axes: Some(axes), bounds, paper_offsets: Default::default() };
         doc.check()?;
         let mut v = View3D::default_view();
-        v.name = src.name.clone();
+        v.section_box = clip;
+        v.name = if src.kind == "worksheet" || clip.is_some() { format!("{} {}", src.code, src.name) } else { src.name.clone() };
         let mut n = 1;
         while self.session.model.view_named(&v.name).is_some() {
             v.name = format!("{} · {n}", src.name);
             n += 1;
         }
         v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
-        v.elevation = back[2].clamp(-1., 1.).asin().to_degrees();
+        v.elevation = back[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.);
         v.parallel_frame = Some(ParallelFrame {
             target: centre(axes, (bounds[0] + bounds[1]) * 0.5),
             height: (bounds[1] - bounds[0]).1 / dot(u, u).sqrt(),

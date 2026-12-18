@@ -2907,6 +2907,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             join: true,
             curtain: None,
             panel_of: None,
+            plan_profile: Vec::new(),
             slant: 0.0,
             profile: Vec::new(),
             framing_edits: Vec::new(),

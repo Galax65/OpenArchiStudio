@@ -115,8 +115,9 @@ impl Project<'_> {
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
         let mut ink = hatch::Ink::read(db, &self.session.model.pen_sets);
-        for &base in db.ids("document-3d") {
-            if let Ok(key) = db.link(db.get(base), "document-db")
+        self.plan_annotations(&mut ink)?;
+        for &base in db.ids("document-3d").iter().chain(db.ids("interior-source")).chain(db.ids("worksheet")) {
+            if let Ok(key) = views::projection_owner(db, db.get(base))
                 && let Some(view) = self
                     .session
                     .model

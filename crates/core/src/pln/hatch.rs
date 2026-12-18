@@ -6,6 +6,7 @@ use crate::{curves::Curve, geom::P2, sketch::SketchLine};
 pub(super) struct Ink {
     pub(super) seen: HashSet<Id>,
     patterns: HashMap<usize, [u8; 8]>,
+    hatch: HashMap<usize, crate::fills::HatchLine>,
     colors: HashMap<usize, [u8; 3]>,
 }
 fn pens(v: Data<'_>) -> Result<(u32, crate::pen_sets::Set)> {
@@ -60,14 +61,14 @@ impl Project<'_> {
                 self.report.partial(id, "default model and layout pen set inferred from views");
             }
         }
-        for (role, at) in [("wall", 249), ("line", 112), ("floor", 177)] {
+        for (role, at) in [("wall", 107), ("floor", 177)] {
             for &id in db.ids(role) {
                 let guid = native_guid(id);
                 if m.elements.get(guid).is_none() {
                     continue;
                 }
                 let v = db.get(id);
-                let shift = if role == "floor" { 2 * v.int(110)? } else { 0 };
+                let shift = if role == "floor" { 2 * v.int(110)? } else { wall_start(v)? };
                 if let Some(n) = v.short(at + shift).ok().and_then(|n| u8::try_from(n).ok()).filter(|n| *n != 0) {
                     book.numbers.insert(guid, n);
                 }
@@ -87,6 +88,12 @@ impl Ink {
                 let mut pattern = [0; 8];
                 pattern.copy_from_slice(bits);
                 ink.patterns.insert(k, pattern);
+                let at = 94 + 2 * n;
+                if let (Ok(step), Ok(angle)) = (v.mm(at + 8), v.number(at + 24))
+                    && (crate::fills::MIN_SPACING..=crate::fills::MAX_SPACING).contains(&step)
+                {
+                    ink.hatch.insert(k, crate::fills::HatchLine::simple(angle.to_degrees().rem_euclid(360.), step));
+                }
             }
         }
         if let Some(set) = book.sets.get(&book.layout).or_else(|| book.sets.values().next()) {
@@ -98,6 +105,9 @@ impl Ink {
     }
 }
 struct Area {
+    pattern: usize,
+    bits: [u8; 8],
+    outline_style: usize,
     pen: u8,
     color: [u8; 3],
     rings: Vec<Vec<P2>>,
@@ -115,8 +125,8 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     let ends = start + 16 * n + if curves == 0 { 0 } else { 16 * (curves + 1) };
     let style = ends + 142 + 8 * n + 16 * loops;
     let pattern = v.int(style - 4)?;
-    let pen = v.short(style)?;
     let bits = ink.patterns.get(&pattern).ok_or("fill definition")?;
+    let pen = v.short(if *bits == [0; 8] { style + 4 } else { style })?;
     let color = *ink.colors.get(&pen).ok_or("fill pen")?;
     let mut sweeps = HashMap::new();
     for i in 0..curves {
@@ -126,8 +136,18 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
         sweeps.insert(j, v.number(p + 8)?.to_degrees());
     }
     let outline = u8::try_from(v.short(style - 18)?).ok().filter(|n| *n > 0);
-    let mut area =
-        Area { outline, pen: pen as u8, rings: Vec::new(), edges: Vec::new(), color, solid: *bits == [255; 8], curved: curves > 0 };
+    let mut area = Area {
+        pattern,
+        bits: *bits,
+        outline_style: v.int(style - 12)?,
+        outline,
+        pen: pen as u8,
+        rings: Vec::new(),
+        edges: Vec::new(),
+        color,
+        solid: *bits == [255; 8] || *bits == [0; 8],
+        curved: curves > 0,
+    };
     let mut first = 0;
     for i in 0..loops {
         let end = v.int(ends + 4 + 4 * i)?;
@@ -178,15 +198,31 @@ impl Project<'_> {
                     self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 } else {
                     let m = self.session.model_mut();
-                    let name = format!("PLN #{:02x}{:02x}{:02x}", a.color[0], a.color[1], a.color[2]);
-                    let base = crate::fills::default_region_type(&m.region_types, m.language)
+                    let name = format!("PLN {} #{:02x}{:02x}{:02x}", a.pattern, a.color[0], a.color[1], a.color[2]);
+                    let mut base = crate::fills::default_region_type(&m.region_types, m.language)
                         .and_then(|k| m.region_types.get(k))
                         .ok_or("solid region type")?
                         .clone();
+                    if !a.solid {
+                        // Approximate screen percentages with editable paper hatching.
+                        // Keep the gaps open for the model underneath.
+                        let key = format!("PLN · {}", a.pattern);
+                        let coverage = a.bits.iter().map(|b| b.count_ones()).sum::<u32>() as f64 / 64.;
+                        let line =
+                            ink.hatch.get(&a.pattern).cloned().unwrap_or_else(|| crate::fills::HatchLine::simple(45., 0.1 / coverage));
+                        m.fill_patterns
+                            .entry(key.clone())
+                            .or_insert_with(|| crate::fills::FillPattern { lines: vec![line], ..Default::default() });
+                        base.foreground = Some(key);
+                    }
                     m.region_types.entry(name.clone()).or_insert(crate::fills::FilledRegionType { foreground_color: a.color, ..base });
                     let view = m.elements.id(target).ok_or("missing drawing plane")?;
-                    let border = a.outline.filter(|_| matches!(m.elements.get(target), Some(crate::model::Element::View3D(_))));
-                    let style = border.and_then(|_| crate::lines::default_style(&m.line_styles, m.language));
+                    let border = a.outline.filter(|_| {
+                        matches!(m.elements.get(target), Some(crate::model::Element::View3D(_) | crate::model::Element::Level(_)))
+                    });
+                    let style = border.and_then(|_| {
+                        self.line_types.get(&a.outline_style).or_else(|| crate::lines::default_style(&m.line_styles, m.language))
+                    });
                     let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":style});
                     let reply = construct(&mut self.session, "filled_region", &args)?;
                     identify(&mut self.session, &reply, id)?;
@@ -197,7 +233,13 @@ impl Project<'_> {
                 }
                 self.report.partial(
                     id,
-                    if a.solid { "approximate outline and display order" } else { "pattern retained as a solid approximation" },
+                    if a.solid {
+                        "approximate outline and display order"
+                    } else if symbols.is_some() {
+                        "master pattern approximated as a solid"
+                    } else {
+                        "approximate vector hatch and display order"
+                    },
                 );
                 Ok(())
             })();

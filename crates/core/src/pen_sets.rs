@@ -159,7 +159,11 @@ impl Drawing {
             }
             // An unnumbered stroke still belongs to the line style, including
             // any custom RGB, scale-dependent weight or graphic override.
-            let index = if matches!(p, Prim::Line { .. }) { boundary.or(number) } else { number };
+            let index = if matches!(p, Prim::Line { .. }) && !matches!(self.parts.get(i), Some(crate::render::Part::Pattern)) {
+                boundary.or(number)
+            } else {
+                number
+            };
             if let Some(pen) = index.and_then(|i| set.entry(i)) {
                 apply(p, pen, k, fillable || weight.is_some());
             }

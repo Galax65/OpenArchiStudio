@@ -23,7 +23,8 @@ fn unique(mut name: String, used: &mut HashSet<String>) -> String {
 impl Project<'_> {
     pub(super) fn project_layers(&mut self) -> Result<()> {
         let db = self.db;
-        let c = &mut self.session.model_mut().project_layers.catalogue;
+        let m = self.session.model_mut();
+        let c = &mut m.project_layers.catalogue;
         let mut keys = HashMap::new();
         let mut used: HashSet<_> = c.layers.values().map(|l| l.name.trim().to_lowercase()).collect();
         for &id in db.ids("layer") {
@@ -46,11 +47,34 @@ impl Project<'_> {
         }
         let mut used: HashSet<_> = c.combinations.values().map(|l| l.name.trim().to_lowercase()).collect();
         let mut names = HashMap::new();
-        for &id in db.ids("layer-combination") {
+        let mut custom = HashMap::new();
+        let mut combinations = db.ids("layer-combination").to_vec();
+        // Resolve named attributes first. Local snapshots have neither a
+        // public name nor an attribute index and refer to a single view.
+        combinations.sort_unstable_by_key(|&id| (db.get(id).int(59) == Ok(0), id));
+        for id in combinations {
             self.progress.check()?;
             let v = db.get(id);
             let parse = || -> Result<_> {
-                let (name, key, index) = attribute(v, 59)?;
+                let local = v.int(59)? == 0 && v.int(65)? == 0;
+                let (name, key, index, owner) = if local {
+                    let settings = db.one(v, "view-layers")?;
+                    let options = db.one(settings, "view-options")?;
+                    let view = db.one(options, "view-source")?;
+                    let owner = db.link(view, "saved-view").ok().map(native_guid);
+                    let label = m
+                        .browser
+                        .sources
+                        .iter()
+                        .find(|s| Some(s.id) == owner)
+                        .map_or_else(|| format!("{:08x}", id >> 96), |s| s.name.clone());
+                    let next =
+                        c.combinations.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
+                    (format!("PLN · {label}"), next, 65, owner)
+                } else {
+                    let (name, key, index) = attribute(v, 59)?;
+                    (name, key.checked_add(5).ok_or("combination overflow")?, index, None)
+                };
                 require(!name.trim().is_empty(), "empty layer combination")?;
                 let count = v.int(index + 35)?;
                 let start = index + 41;
@@ -71,11 +95,17 @@ impl Project<'_> {
                     }
                     partial |= v.byte(p + 6)? != 0 || v.int(p + 7)? != 1;
                 }
-                Ok((name, key.checked_add(5).ok_or("combination overflow")?, combo, partial))
+                Ok((name, key, combo, partial, local, owner))
             };
             match parse() {
-                Ok((name, key, mut combo, partial)) if !c.combinations.contains_key(&key) => {
-                    names.insert(name.clone(), key);
+                Ok((name, key, mut combo, partial, local, owner)) if !c.combinations.contains_key(&key) => {
+                    if let Some(view) = owner {
+                        custom.insert(view, key);
+                    } else if local {
+                        self.report.partial(id, "layer snapshot without a public view");
+                    } else {
+                        names.insert(name.clone(), key);
+                    }
                     combo.name = unique(name, &mut used);
                     c.combinations.insert(key, combo);
                     if partial {
@@ -86,9 +116,11 @@ impl Project<'_> {
                 Err(e) => self.report.skip("layer combination", id, &e),
             }
         }
-        let m = self.session.model_mut();
-        for source in &m.browser.sources {
-            if let Some(&key) = names.get(&source.layers) {
+        for source in &mut m.browser.sources {
+            if let Some(&key) = custom.get(&source.id).or_else(|| names.get(&source.layers)) {
+                if source.layers.is_empty() {
+                    source.layers = c.combinations[&key].name.clone();
+                }
                 match m.elements.get_mut(source.id) {
                     Some(crate::model::Element::PlanView(p)) => p.graphics.layer_combination = key,
                     Some(crate::model::Element::View3D(v)) => v.graphics.layer_combination = key,
@@ -100,9 +132,11 @@ impl Project<'_> {
             ("wall", 90),
             ("floor", 90),
             ("beam", 630),
+            ("morph", 96),
             ("column", 626),
             ("object", 94),
             ("line", 94),
+            ("arc", 90),
             ("note", 86),
             ("picture", 86),
             ("drawing", 86),
@@ -115,12 +149,6 @@ impl Project<'_> {
                 }
                 if let Some(&key) = db.get(id).int(at).ok().and_then(|k| keys.get(&(k as u32))) {
                     m.project_layers.members.insert(guid, key);
-                    if role == "line"
-                        && let Ok(n) = db.get(id).short(112)
-                        && (1..=255).contains(&n)
-                    {
-                        m.pen_sets.numbers.insert(guid, n as u8);
-                    }
                     if role == "object" {
                         let record = db.get(id);
                         let instance = || record.int(212).and_then(|len| record.short(223 + len * 2)).ok();

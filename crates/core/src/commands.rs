@@ -642,7 +642,8 @@ pub static ALL: &[Command] = &[
         msg!("Wall"),
         &["WA"],
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
-         attach_base?, room_bounding?, room_area?} one wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
+         attach_base?, room_bounding?, room_area?, plan_profile?} For a straight upright wall, `plan_profile` is an optional unclosed ring \
+         of [fraction along the location line, mm to its left]. One wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \
          its right). `slant`: degrees its faces lean from upright about its location line at its base, \
          toward its exterior positive, up to 60 either way; a curtain wall's grid leans with it. `location`: the line \
@@ -14862,6 +14863,10 @@ fn convert_coordinates(s: &mut Session, p: &Value) -> R {
 fn wall(s: &mut Session, p: &Value) -> R {
     let c = "wall";
     let mut pts = points(c, p, "points")?;
+    let plan_profile = if p.get("plan_profile").is_some() { points(c, p, "plan_profile")? } else { Vec::new() };
+    if !plan_profile.is_empty() && (pts.len() != 2 || flag(c, p, "closed")?) {
+        return Err(bad(c, "a wall with a plan profile needs one location line"));
+    }
     if pts.len() < 2 {
         return Err(bad(c, "`points` needs at least 2 points"));
     }
@@ -14945,9 +14950,10 @@ fn wall(s: &mut Session, p: &Value) -> R {
                 attach_base,
                 room_bounding,
                 room_area,
-                join: true,
+                join: plan_profile.is_empty(),
                 curtain: None,
                 panel_of: None,
+                plan_profile: plan_profile.clone(),
                 slant,
                 profile: Vec::new(),
                 framing_edits: Vec::new(),
@@ -15137,6 +15143,9 @@ fn flip(s: &mut Session, p: &Value) -> R {
         if let Some(Element::Wall(w)) = m.elements.get_mut(id) {
             std::mem::swap(&mut w.start, &mut w.end);
             w.arc = -w.arc + 0.0;
+            for p in &mut w.plan_profile {
+                *p = P2(1. - p.0, -p.1);
+            }
         }
     }
     for (id, offset, h, f) in turned {
@@ -15928,6 +15937,7 @@ fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
     let new = Wall {
         type_name,
         panel_of,
+        plan_profile: Vec::new(),
         curtain: None,
         room_bounding: false,
         location: Location::Centre,
@@ -20611,6 +20621,7 @@ fn dormer(s: &mut Session, p: &Value) -> R {
             join: true,
             curtain: None,
             panel_of: None,
+            plan_profile: Vec::new(),
             slant: 0.0,
             profile: Vec::new(),
             framing_edits: Vec::new(),
@@ -26523,7 +26534,17 @@ pub(crate) fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion,
             }
         }
         // A mirror image runs back the other way, so its exterior side is the mirror image of the old one.
-        Element::Wall(w) => (w.start, w.end) = if mo.mirror { (f(w.end), f(w.start)) } else { (f(w.start), f(w.end)) },
+        Element::Wall(w) => {
+            if mo.mirror {
+                for p in &mut w.plan_profile {
+                    p.0 = 1. - p.0;
+                }
+                w.plan_profile.reverse();
+                (w.start, w.end) = (f(w.end), f(w.start));
+            } else {
+                (w.start, w.end) = (f(w.start), f(w.end));
+            }
+        }
         Element::Grid(g) => (g.start, g.end) = (f(g.start), f(g.end)),
         // Its line goes as a grid's, each end keeping its height; its `up` turns with it (a mirror image's too).
         Element::RefPlane(rp) => {
@@ -28677,6 +28698,20 @@ fn split(s: &mut Session, p: &Value) -> R {
     }
     let (mut first, mut second) = (w.clone(), w);
     (first.end, second.start) = (cut, cut);
+    if !first.plan_profile.is_empty() {
+        let fraction = along / len;
+        first.plan_profile = geom::clip(&first.plan_profile, |p| fraction - p.0);
+        second.plan_profile = geom::clip(&second.plan_profile, |p| p.0 - fraction);
+        if first.plan_profile.len() < 3 || second.plan_profile.len() < 3 {
+            return Err(bad(c, "the cut misses the wall footprint"));
+        }
+        for p in &mut first.plan_profile {
+            p.0 /= fraction;
+        }
+        for p in &mut second.plan_profile {
+            p.0 = (p.0 - fraction) / (1. - fraction);
+        }
+    }
     // Neither piece is the mass's face now.
     massing::detach(&mut first.params);
     massing::detach(&mut second.params);

@@ -827,6 +827,9 @@ pub fn outline_at(m: &Model, id: Id, z: f64) -> Vec<P2> {
 
 pub(crate) fn outline_at_in(m: &Model, id: Id, index: Option<&Index>, z: f64) -> Vec<P2> {
     let Some(w) = m.wall(id) else { return Vec::new() };
+    if !w.plan_profile.is_empty() {
+        return footprint(w);
+    }
     let axis = Axis::of(w);
     let (ext, int) = faces_at(m, w, Some(z));
     let len = axis.length();
@@ -885,9 +888,22 @@ pub(crate) fn outline_in(m: &Model, id: Id, index: Option<&Index>) -> Vec<P2> {
     outline_filtered(m, id, index, &|_| true)
 }
 
+pub(crate) fn footprint(w: &Wall) -> Vec<P2> {
+    let d = w.end - w.start;
+    let left = d.unit().perp();
+    let mut ring: Vec<_> = w.plan_profile.iter().map(|p| w.start + d * p.0 + left * p.1).collect();
+    if geom::area(&ring) < 0. {
+        ring.reverse();
+    }
+    ring
+}
+
 /// An outline whose caps join only walls kept by the caller; physical wall geometry still uses every overlapping wall.
 pub(crate) fn outline_filtered(m: &Model, id: Id, index: Option<&Index>, keep: &impl Fn(&Wall) -> bool) -> Vec<P2> {
     let Some(w) = m.wall(id) else { return Vec::new() };
+    if !w.plan_profile.is_empty() {
+        return footprint(w);
+    }
     let axis = Axis::of(w);
     let (ext, int) = faces(m, w);
     let len = axis.length();
@@ -1431,6 +1447,19 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     for pair in cuts.windows(2) {
         let &[a, b] = pair else { continue };
         let ring_at = |z: Option<f64>| {
+            if !w.plan_profile.is_empty() {
+                let mut ring = footprint(w);
+                let axis = (w.end - w.start).unit();
+                // Only trim at interior stations. An angled end may overhang
+                // the start or end of the location line.
+                if a > 0. {
+                    ring = geom::clip(&ring, |p| (p - w.start).dot(axis) - a);
+                }
+                if b < len {
+                    ring = geom::clip(&ring, |p| b - (p - w.start).dot(axis));
+                }
+                return ring;
+            }
             let cap = |at_end: bool, whole: &Vec<P2>| match z {
                 Some(z) if !bands.is_empty() => cap_at_in(m, id, at_end, index, z),
                 _ => whole.clone(),
@@ -1441,6 +1470,9 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         };
         let ends = a <= 0.0 || b >= len;
         let ring = ring_at(None);
+        if ring.len() < 3 {
+            continue;
+        }
         // Up from its base to its top, past the openings over its middle.
         let mid = (a + b) / 2.0;
         let mut gaps: Vec<(f64, f64)> = holes.iter().filter(|h| h.s0 <= mid && mid <= h.s1).map(|h| (h.bottom, h.top)).collect();
@@ -1878,6 +1910,15 @@ mod tests {
 
     #[test]
     fn walls_split_into_prisms_around_their_openings_and_under_what_they_follow() {
+        let tapered = session(
+            r#"wall {"points":[[0,0],[0,4000]],"height":3000,"plan_profile":[[0,0],[1,0],[1,300],[0,200]]}
+            window {"at":[0,2000],"sill":800}"#,
+        );
+        let model = &tapered.model;
+        assert_eq!(geom::area(&outline(model, 100002)), 1_000_000.);
+        let gross: f64 = prisms(model, 100002, false).iter().map(prism_volume).sum();
+        let net: f64 = prisms(model, 100002, true).iter().map(prism_volume).sum();
+        assert!((gross - 3e9).abs() < 0.01 && net > 0. && net < gross);
         let s = session(
             r#"wall {"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true}
                window {"at": [8000, 3000]}
