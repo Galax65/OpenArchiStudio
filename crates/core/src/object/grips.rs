@@ -165,7 +165,7 @@ impl Model {
             }
             Element::Door(o) | Element::Window(o) => {
                 let (at, along, _) = self.opening_frame(o)?;
-                (at, along, along.perp(), Some(self.opening_clearance(id, 0., None, None)?.0))
+                (at, along, along.perp(), Some(self.opening_limit(id, 0., None, None).map_or(f64::INFINITY, |(gap, _)| gap)))
             }
             _ => return None,
         };

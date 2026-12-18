@@ -108,17 +108,23 @@ impl Axis {
     /// How far along it the point nearest `p` is (from 0 to its length), and how far to its left
     /// `p` lies.
     pub fn project(&self, p: P2) -> (f64, f64) {
+        let (s, d) = self.station(p);
+        (s.clamp(0., self.length()), d)
+    }
+
+    /// The signed station on the continued axis, including points beyond either end.
+    pub(crate) fn station(&self, p: P2) -> (f64, f64) {
         match self.arc {
             Some((c, r, a0, sweep)) => {
                 // Turned from its start the way it turns, counted from its middle so a point past
                 // either end goes to the nearer one.
                 let mid = sweep.abs() / 2.0;
                 let t = (sweep.signum() * ((p.1 - c.1).atan2(p.0 - c.0) - a0) - mid + PI).rem_euclid(TAU) - PI + mid;
-                (t.clamp(0.0, sweep.abs()) * r, sweep.signum() * (r - p.dist(c)))
+                (t * r, sweep.signum() * (r - p.dist(c)))
             }
             None => {
                 let u = (self.end - self.start).unit();
-                ((p - self.start).dot(u).clamp(0.0, self.length()), (p - self.start).dot(u.perp()))
+                ((p - self.start).dot(u), (p - self.start).dot(u.perp()))
             }
         }
     }
@@ -1343,7 +1349,7 @@ pub fn notches(m: &Model, id: Id) -> Vec<[P2; 2]> {
         let (Element::Door(o) | Element::Window(o)) = e else { continue };
         let Some(h) = hole(m, w, e, o).filter(|_| o.host == guid) else { continue };
         for s in [h.s0, h.s1] {
-            if h.top >= top_at(m, w, s) - 1e-6 {
+            if (0.0..=axis.length()).contains(&s) && h.bottom < top_at(m, w, s) && h.top >= top_at(m, w, s) - 1e-6 {
                 out.push([axis.at(s, int), axis.at(s, ext)]);
             }
         }
@@ -1483,6 +1489,16 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
             gaps.extend(edges.into_iter().map(|z| (z, z)));
         }
         gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
+        // Coincident or nested voids remove their union only. Leaving
+        // either internal boundary would restore material inside the cut.
+        gaps.dedup_by(|next, prev| {
+            if next.0 <= prev.1 {
+                prev.1 = prev.1.max(next.1);
+                true
+            } else {
+                false
+            }
+        });
         if !w.profile.is_empty() {
             // Each stretch the profile covers here, from its edge below to its edge above, less the openings. At its ends, each
             // band of height between where the walls it joins stop has its own caps: the band's limits are gaps too.

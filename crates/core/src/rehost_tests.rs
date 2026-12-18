@@ -57,7 +57,6 @@ fn pick_new_host_rejects_invalid_targets_atomically() {
         (json!({"id": id, "wall": id, "offset": 3000}), "wall"),
         (json!({"id": a, "wall": b, "offset": 3000}), "door or window"),
         (json!({"id": 999, "wall": b, "offset": 3000}), "no element"),
-        (json!({"id": id, "wall": b, "offset": 0}), "fit"),
         (json!({"id": id, "wall": b, "offset": 1e100}), "offset"),
         (json!({"id": id, "wall": b, "offset": null}), "offset"),
         (json!({"id": id, "wall": b, "offset": "NaN"}), "offset"),
@@ -94,7 +93,7 @@ fn pick_new_host_limits_levels_bases_curves_and_groups() {
 fn pick_new_host_keeps_raised_sill_and_existing_top_notch_policy() {
     let (mut s, a, b, id) = fixture();
     run(&mut s, "modify", json!({"ids": [a,b], "base_offset": 400}));
-    // Existing policy permits the head above the wall, provided the sill is within it.
+    // The full opening follows the new host even if only part intersects.
     run(&mut s, "modify", json!({"id": b, "height": 1000}));
     run(&mut s, "pick_new_host", json!({"id": id, "wall": b, "offset": 3000}));
     let Element::Window(o) = s.model.elements.get(id).unwrap() else { panic!("expected the original opening category") };
@@ -102,7 +101,8 @@ fn pick_new_host_keeps_raised_sill_and_existing_top_notch_policy() {
     assert_eq!(s.model.opening_frame(o).unwrap().2, 1200.0);
     run(&mut s, "undo", json!({}));
     run(&mut s, "modify", json!({"id": b, "height": 700}));
-    refused(&mut s, json!({"id": id, "wall": b, "offset": 3000}), "sill");
+    run(&mut s, "pick_new_host", json!({"id": id, "wall": b, "offset": 3000}));
+    assert!(matches!(s.model.elements.get(id),Some(Element::Window(o)) if o.sill==800.));
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn pick_new_host_refuses_curtain_hosts_and_preserves_redo_after_refusal() {
     let (mut s, _, b, id) = fixture();
     run(&mut s, "pick_new_host", json!({"id": id, "wall": b, "offset": 3000}));
     run(&mut s, "undo", json!({}));
-    refused(&mut s, json!({"id": id, "wall": b, "offset": 0}), "fit");
+    refused(&mut s, json!({"id": id, "wall": b, "offset": 1e100}), "offset");
     run(&mut s, "redo", json!({}));
     assert!(matches!(s.model.elements.get(id), Some(Element::Window(o)) if s.model.same(o.host, b)));
     run(&mut s, "undo", json!({}));
@@ -296,7 +296,8 @@ fn pick_new_host_preserves_moved_origins_on_mirrored_and_rotated_targets() {
                 run(&mut s, "open", json!({"path": path}));
                 assert_eq!(s.model.elements.get(id), after.elements.get(id));
                 assert_eq!(points(&s.model), now);
-                refused(&mut s, json!({"id": id, "wall": a, "offset": 0}), "fit");
+                run(&mut s, "pick_new_host", json!({"id": id, "wall": a, "offset": 0}));
+                assert!(matches!(s.model.elements.get(id),Some(Element::Window(o)|Element::Door(o)) if o.offset==0.));
             }
         }
     }

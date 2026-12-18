@@ -6764,13 +6764,12 @@ impl BimApp {
             let size = p.layout_no_wrap(text.clone(), FontId::proportional(12.0), pal().accent).size() + vec2(10.0, 4.0);
             let Some(typed) = self.dimension_number(ui, Rect::from_center_size(middle, size), (id, n), &text) else { continue };
             match typed.map(|t| (m.units.parse(&t), t)) {
-                Some((Some(len), _)) if (0.0..=end - start).contains(&len) => {
+                Some((Some(len), _)) => {
                     let offset = if n == 0 { start + len } else { end - len };
                     if (offset - o.offset).abs() > 1e-6 {
                         self.run("modify", json!({"id": id, "offset": offset}));
                     }
                 }
-                Some((Some(_), _)) => self.status = Status { text: t("the opening has to stay on its wall").into(), error: true },
                 Some((None, typed)) => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
                 None => {}
             }

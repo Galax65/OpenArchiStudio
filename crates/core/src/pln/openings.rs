@@ -36,10 +36,7 @@ impl Project<'_> {
         } else {
             v.mm(247)?
         };
-        // A full-width opening may differ from its wall by a few
-        // micrometres after coordinate conversion. Keep its actual dimensions.
-        const EPS: f64 = 0.001;
-        require(offset + EPS >= width / 2. && offset <= host.length - width / 2. + EPS, "opening extent")?;
+        require(width > 0. && height > 0., "opening size")?;
         let window = kind == "window";
         let level = &self.levels[&host.level];
         let mut item = json!({"wall":host.id,"offset":offset,"level":level.name});
@@ -52,15 +49,19 @@ impl Project<'_> {
             item["flip_hand"] = json!(true);
         }
         let mut s = Shape { dims: dims.clone(), ..Shape::default() };
-        let name = match self.panels(&mut s, p, window, width, height, host.surface) {
-            Ok(label) => label,
-            Err(_) => {
-                self.objects.proxies += 1;
-                s = Shape { dims, ..Shape::default() };
-                s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", FACE], "");
-                format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
-            }
-        };
+        if p.has("gs_fill_niche") && p.get("dep") > 0. {
+            item["flip_facing"] = json!((v.byte(119)? != 0) ^ host.reversed);
+        }
+        let name =
+            match opening_cut(&mut s, &p, height).map(Ok).unwrap_or_else(|| self.panels(&mut s, p, window, width, height, host.surface)) {
+                Ok(label) => label,
+                Err(_) => {
+                    self.objects.proxies += 1;
+                    s = Shape { dims, ..Shape::default() };
+                    s.block([L, R], ["0", "Height"], ["-Wall Thickness / 2", FACE], "");
+                    format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
+                }
+            };
         s.source = library::main_guid(self.db.one(v, "part")?);
         self.report.partial(id, "reconstructed opening");
         self.objects.register(kind, &name, s, Some((id, item)));
@@ -131,6 +132,47 @@ impl Project<'_> {
         }
         Ok(if sliding { "Раздвижная дверь".into() } else { format!("Дверь · {}", p.panels.len()) })
     }
+}
+
+/// A library opening without a frame is a cut, not an opaque panel.
+/// Keep its rise relative to the head so edits to Width and Height
+/// rebuild the cut in the hosted object's own XZ plane.
+fn opening_cut(s: &mut Shape, p: &Params, height: f64) -> Option<String> {
+    let niche = p.has("gs_fill_niche") && p.get("dep") > 0.;
+    let no_frame = p.has("gs_frame_thk") && p.get("gs_frame_thk") == 0.;
+    let empty = p.panels.is_empty()
+        && p.has("gs_window_frame")
+        && ["gs_window_frame", "gs_window_sash", "gs_door_frame", "gs_door_panel"].iter().all(|n| p.get(n) == 0.);
+    if !niche && (!(no_frame || empty) || !p.has("ac_wallhole_width")) {
+        return None;
+    }
+    let rise = p.get("openingarchheight").min(height);
+    let mut profile = Vec::new();
+    if rise < height - 0.01 {
+        profile.extend([json!([L, 0]), json!([R, 0])]);
+    }
+    let name = if rise > 0.01 {
+        // A half ellipse covers the semicircle and a crown compressed
+        // in height. Three-centred arches are still approximate.
+        s.dims["RatioRise"] = json!(rise / height);
+        for i in 0..=32 {
+            let a = std::f64::consts::PI * f64::from(i) / 32.;
+            let x = format!("{}Width * {:.9}", if i > 16 { "-" } else { "" }, a.cos().abs() * 0.5);
+            let z = format!("Height - Height * RatioRise * {:.9}", 1. - a.sin());
+            profile.push(json!([x, z]));
+        }
+        "Арочный проём"
+    } else {
+        profile.extend([json!([R, "Height"]), json!([L, "Height"])]);
+        "Прямоугольный проём"
+    };
+    if niche {
+        s.dims["Depth"] = json!(p.get("dep"));
+    }
+    let from = if niche { "Wall Thickness / 2 - Depth" } else { "-Wall Thickness / 2 - 1" };
+    s.forms.push(json!({"void":true,"plane":"xz","profile":profile,
+        "from":from,"to":"Wall Thickness / 2 + 1"}));
+    Some(if niche { "Ниша" } else { name }.into())
 }
 
 fn curved(s: &mut Shape, window: bool, circle: bool) -> &'static str {

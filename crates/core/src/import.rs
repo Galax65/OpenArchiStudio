@@ -4706,7 +4706,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let size = |x: f64| (x * 100.0).round() / 100.0;
         let width = size(r.len(o.args.get(9)).filter(|w| *w > 0.0).unwrap_or(s1 - s0));
         let height = size(r.len(o.args.get(8)).filter(|h| *h > 0.0).unwrap_or(z1 - z0));
-        let sill = size((z0 - base).max(0.0));
+        let sill = size(z0 - base);
         let fallback = format!("Imported {} x {}", num(width), num(height));
         let base_name = label(id).unwrap_or(fallback);
         // How a door opens: its own operation type (IFC4), else its type's (IfcDoorType, IFC4) or its style's
@@ -4745,6 +4745,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             type_name,
             host: Guid::of_id(host),
             offset: micron(P2((s0 + s1) / 2.0, 0.0)).0,
+            merge_cut: false,
             sill,
             mark,
             flip_facing,
@@ -5520,26 +5521,6 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     }
     let leave_out = |m: &mut Model, skipped: &mut Vec<String>, id: Id, error: &str| {
         let why = error.split_once(": ").map_or(error, |(_, why)| why);
-        // A door or a window whose sill is at or over its wall's top (one only rising past the top comes in, as Revit lets
-        // it): said with the file's wall, not OpenArchiStudio's id for it, and its height there.
-        let why = match m.elements.get(id) {
-            Some(e @ (Element::Door(o) | Element::Window(o))) if why.starts_with("sill ") && why.contains(" top ") => {
-                match (m.wall(o.host), m.opening_dims(e)) {
-                    (Some(w), Ok(t)) => {
-                        let along = [o.offset - t.width / 2.0, o.offset, o.offset + t.width / 2.0];
-                        let top = along.map(|s| crate::walls::top_at(m, w, s)).into_iter().fold(f64::INFINITY, f64::min);
-                        let wall = m.elements.id(o.host).and_then(|k| from.get(&k)).cloned().unwrap_or_default();
-                        format!(
-                            "sill {} is at or over the top of its wall {wall}, {} mm high there, so nothing of it is in the wall",
-                            num(o.sill),
-                            num(top - m.own_base(w))
-                        )
-                    }
-                    _ => why.to_string(),
-                }
-            }
-            _ => why.to_string(),
-        };
         skipped.push(format!("{}: {why}", from.get(&id).cloned().unwrap_or_default()));
         let gone = m.guid(id);
         m.elements.remove(id);

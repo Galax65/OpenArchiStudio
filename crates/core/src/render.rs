@@ -5580,8 +5580,7 @@ pub(crate) fn plan_raw(
         // The opening is the wall's: with neither the wall nor the opening shown, there is nothing to leave a gap in.
         if let Element::Door(o) | Element::Window(o) = e
             && let Some(w) = m.wall(o.host)
-            && m.spans(w, range.cut)
-            && (shown(id) || m.elements.id(o.host).is_some_and(shown))
+            && (shown(id) || (m.spans(w, range.cut) && m.elements.id(o.host).is_some_and(shown)))
         {
             d.owner = Some(id);
             let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true));
@@ -7161,11 +7160,18 @@ fn below_tris(tris: &[[view3d::P3; 3]], cut: f64) -> Vec<[view3d::P3; 3]> {
 
 fn void_gap(axis: &Axis, (ext, int): (f64, f64), past: f64, ring: &[P2]) -> Vec<P2> {
     let off = |q: P2| axis.project(q).1;
-    geom::clip(&geom::clip(ring, |q| ext + past - off(q)), |q| off(q) - (int - past))
+    let r = geom::clip(&geom::clip(ring, |q| ext + past - off(q)), |q| off(q) - (int - past));
+    let end = axis.length();
+    let r = geom::clip(&r, |q| axis.station(q).0);
+    geom::clip(&r, |q| end - axis.station(q).0)
 }
 
 /// Clear a little past the faces, where the outlines' outer halves are; along an arc, an arc.
 fn opening_gap(axis: &Axis, (s0, s1): (f64, f64), (ext, int): (f64, f64), past: f64) -> Vec<P2> {
+    let (s0, s1) = (s0.max(0.), s1.min(axis.length()));
+    if s1 <= s0 {
+        return Vec::new();
+    }
     axis.points(s0, s1, int - past).into_iter().chain(axis.points(s1, s0, ext + past)).collect()
 }
 
@@ -7226,14 +7232,15 @@ fn opening(
     // Of an object whose voids cut the wall: where the cut plane passes through them, inside the wall's faces (a void deeper
     // than the wall clears no more than the wall), its edges across the wall the jambs.
     let voids = if o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
-    if voids.is_empty() {
-        if paint_gap {
+    let cuts = m.spans(w, cut);
+    if cuts && voids.is_empty() {
+        if paint_gap && s0 < axis.length() && s1 > 0. {
             d.fill(&[opening_gap(&axis, (s0, s1), (ext, int), past)], PAPER);
         }
-        for s in [s0, s1] {
+        for s in [s0, s1].into_iter().filter(|s| (0.0..=axis.length()).contains(s)) {
             d.line(&[axis.at(s, int), axis.at(s, ext)], Pen::HEAVY, INK, false);
         }
-    } else {
+    } else if cuts {
         wall_voids(d, &axis, (ext, int), past, &voids, cut, paint_gap);
     }
     d.own(owner);
@@ -7282,7 +7289,7 @@ fn opening(
         let wall_covers = |q: P2| {
             let (s, off) = axis.project(q);
             let cleared = if voids.is_empty() { s0 < s && s < s1 } else { void_rings.iter().any(|r| r.len() >= 3 && geom::contains(r, q)) };
-            lo < off && off < hi && !cleared
+            cuts && s > 0. && s < axis.length() && lo < off && off < hi && !cleared
         };
         // Where the wall's cover starts and stops: its faces, and the opening's sides or its voids' slices.
         let mut edges: Vec<(P2, P2)> = Vec::new();
@@ -9975,9 +9982,18 @@ pub fn rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String>
 }
 
 pub fn png(d: &Drawing) -> Result<Vec<u8>, String> {
-    let mut pm = Pixmap::new(d.view.width, d.view.height).ok_or("the image size is out of range")?;
+    fitted_png(d, d.view.width, d.view.height)
+}
+
+/// Fit a complete drawing into a preview without changing the source
+/// scale used to place text, dashes, pens and markers on paper.
+pub(crate) fn fitted_png(d: &Drawing, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let (a, b) = (d.view.width as f32, d.view.height as f32);
+    let (w, h) = (width as f32, height as f32);
+    let k = (w / a).min(h / b);
+    let mut pm = Pixmap::new(width, height).ok_or("the image size is out of range")?;
     pm.fill(Color::from_rgba8(PAPER.0, PAPER.1, PAPER.2, 255));
-    paint(&mut pm, d, Transform::identity(), None);
+    paint(&mut pm, d, Transform::from_row(k, 0., 0., k, (w - a * k) * 0.5, (h - b * k) * 0.5), None);
     pm.encode_png().map_err(|e| e.to_string())
 }
 

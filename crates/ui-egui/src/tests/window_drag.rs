@@ -96,7 +96,9 @@ fn hosted_window_drag_shift_escape_and_invalid_release() {
     h.run();
     let now = Arc::clone(&h.state().session.model);
     let from = at(&h, w.offset, 1500.0);
-    for to in [at(&h, 6200.0, 1500.0), at(&h, 90.0, 1500.0), at(&h, 4000.0, 400.0)] {
+    // The existing door still blocks an overlapping cut.
+    {
+        let to = at(&h, 6200., 1500.);
         capture(&mut h, from, to);
         assert!(h.state().status.error, "{}", h.state().status.text);
         h.event(button(to, false));
@@ -104,6 +106,14 @@ fn hosted_window_drag_shift_escape_and_invalid_release() {
         assert!(Arc::ptr_eq(&now, &h.state().session.model));
         assert_eq!(h.state().session.history().len(), n + 1);
     }
+    // Crossing the end or the base leaves the insert at its new position.
+    let to = at(&h, 90., 400.);
+    capture(&mut h, from, to);
+    h.event(button(to, false));
+    h.run();
+    let moved = opening(&h.state().session.model, id);
+    assert!((moved.offset - 90.).abs() < 2. && moved.sill < 0., "{moved:?}");
+    assert_eq!(h.state().session.history().len(), n + 2);
 }
 
 #[test]

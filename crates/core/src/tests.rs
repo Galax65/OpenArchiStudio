@@ -465,8 +465,8 @@ fn a_failed_command_changes_nothing() {
     let mut s = Session::new();
     let ids = house(&mut s);
     let before = s.model.clone();
-    let e = s.execute("door", &json!({"wall": ids[0], "offset": 100})).unwrap_err();
-    assert!(e.contains("fit"), "{e}");
+    let e = s.execute("door", &json!({"wall": ids[0], "offset": 1e100})).unwrap_err();
+    assert!(e.contains("offset"), "{e}");
     assert_eq!(*s.model, *before);
     // The first wall of this chain is fine, the second one has no length.
     assert!(s.execute("wall", &json!({"points": [[0, 0], [1000, 0], [1000, 0]]})).is_err());

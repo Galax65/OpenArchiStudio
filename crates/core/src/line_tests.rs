@@ -452,19 +452,15 @@ fn insert_from_file_brings_the_line_styles_and_patterns_a_detail_line_is_drawn_i
 }
 
 #[test]
-fn fillet_leaves_a_wall_s_doors_where_they_are_in_the_plan_and_refuses_to_cut_one_off() {
+fn fillet_keeps_doors_at_their_world_positions_even_past_the_new_end() {
     let mut s = Session::new();
     // Wall a starts at the corner, so a fillet moves its start along it by 1500.
     let a = run(&mut s, "wall", json!({"points": [[0, 0], [-6000, 0]]}))["ids"][0].as_u64().unwrap_or_default();
     let b = run(&mut s, "wall", json!({"points": [[0, 0], [0, 6000]]}))["ids"][0].as_u64().unwrap_or_default();
     let d = run(&mut s, "door", json!({"wall": a, "offset": 3000}))["id"].as_u64().unwrap_or_default();
     let near = run(&mut s, "door", json!({"wall": b, "offset": 500}))["id"].as_u64().unwrap_or_default();
-    let before = s.model.clone();
-    let e = s.execute("fillet", &json!({"ids": [a, b], "radius": 1500})).unwrap_err();
-    assert!(e.contains(&format!("door {near}")) && e.contains("cuts away"), "{e}");
-    assert_eq!(*s.model, *before, "refused, nothing changed");
-    run(&mut s, "delete", json!({"ids": [near]}));
     run(&mut s, "fillet", json!({"ids": [a, b], "radius": 1500}));
+    assert!(matches!(s.model.elements.get(near),Some(Element::Door(o)) if (o.offset+1000.).abs()<1e-6));
     let (Some(Element::Door(o)), Some(w)) = (s.model.elements.get(d), s.model.wall(a)) else { panic!("the door and its wall") };
     assert_eq!(w.start, P2(-1500.0, 0.0), "the wall's start moved");
     let spot = crate::walls::Axis::of(w).at(o.offset, 0.0);

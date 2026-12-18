@@ -88,6 +88,8 @@ fn a_clearance_typed_moves_the_element_toward_the_line_by_the_difference_and_an_
             .expect("a length")
             .is_some_and(|(_, p)| p["offset"].as_f64().is_some_and(|x| (x - 2500.0).abs() < 1.0))
     );
-    let err = apply(m, &opening, &m.field(4000.0)).expect_err("past its wall");
-    assert!(err.contains("wall"), "{err}");
+    for (dim, expected) in [(&opening, 4000.), (&from_end, -1000.)] {
+        let (_, args) = apply(m, dim, &m.field(4000.)).expect("a length").expect("past the wall end");
+        assert!((args["offset"].as_f64().unwrap() - expected).abs() < 1.);
+    }
 }

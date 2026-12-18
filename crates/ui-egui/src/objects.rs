@@ -786,13 +786,10 @@ impl BimApp {
                             if !d.shared
                                 && let Some(&id) = d.ids.first()
                                 && let Some(w) = value("Width")
-                                && let Some((available, other)) = m.opening_clearance(id, d.opening_shift, d.sill, value("Height"))
+                                && let Some((available, other)) = m.opening_limit(id, d.opening_shift, d.sill, value("Height"))
                                 && w > available + 0.001
                             {
-                                let why = match other {
-                                    Some(n) => format!("{} {n}", t(msg!("Conflicts with opening"))),
-                                    None => t(msg!("Opening extends beyond the wall")).to_string(),
-                                };
+                                let why = format!("{} {other}", t(msg!("Conflicts with opening")));
                                 geometry_error = Some(format!("{why} · {} {available:.1} {}", t(msg!("Available width")), t("mm")));
                             }
                             if let (Some(h), Some(w), Some(b), Some(top)) =

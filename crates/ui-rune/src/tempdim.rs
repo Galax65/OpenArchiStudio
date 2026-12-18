@@ -13,7 +13,7 @@ use openarchistudio_core::model::{Element, Model, Opening, TOL, Wall};
 use openarchistudio_core::walls::Axis;
 use serde_json::json;
 
-use crate::lang::{t, tf};
+use crate::lang::tf;
 use crate::tooling::Command;
 
 /// What typing a length into a dimension does.
@@ -135,11 +135,10 @@ pub fn apply(m: &Model, dim: &Dim, text: &str) -> Result<Option<Command>, String
             let by = toward * (distance - len);
             Ok((by.length() > 1e-6).then(|| ("move", json!({"ids": [id], "by": [by.0, by.1]}))))
         }
-        Edit::Opening { id, start, end, from_start, offset } if (0.0..=end - start).contains(&len) => {
+        Edit::Opening { id, start, end, from_start, offset } => {
             let to = if from_start { start + len } else { end - len };
             Ok(((to - offset).abs() > 1e-6).then(|| ("modify", json!({"id": id, "offset": to}))))
         }
-        Edit::Opening { .. } => Err(t("the opening has to stay on its wall").to_string()),
         _ => Err(tf("`{}` is not a length", &[typed])),
     }
 }

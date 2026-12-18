@@ -660,12 +660,12 @@ pub static ALL: &[Command] = &[
         "door",
         ui_msg!("Door"),
         &["DR"],
-        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?} in the wall under `at`, \
+        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `object`, choose its `variant` (the first by default), \
          which sizes the opening and draws the door; an explicit `level` different from the wall's places it at that \
-         level's elevation, otherwise at the wall's base. `sill` raises its threshold from there. It may extend above a low wall. In a slanted \
-         wall it stands upright unless `slanted`, when it leans with the wall; the wall is cut the same",
+         level's elevation, otherwise at the wall's base. `sill` raises its threshold from there. Extended inserts only cut the part that intersects this wall. In a slanted \
+         wall it stands upright unless `slanted`, when it leans with the wall. `merge_cut` permits an overlapping cut in the same wall",
         door,
     )
     .menu("Architecture > Door"),
@@ -673,7 +673,7 @@ pub static ALL: &[Command] = &[
         "window",
         ui_msg!("Window"),
         &["WN"],
-        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?} like door; `sill` defaults to the \
+        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
          type's (an object's `Sill Height`) and must be under the wall's top. The head may rise above it \
          (the wall is cut up to its top)",
         window,
@@ -4828,9 +4828,9 @@ fn level_name(m: &Model, id: impl Key) -> String {
     m.level(id).map_or_else(|| format!("level {}", m.shown(id)), |l| l.name.clone())
 }
 
-/// How far along a wall's location line the point nearest `p` lies, in mm.
+/// An insert's signed offset, including the continuation of the location line.
 fn along(w: &Wall, p: P2) -> f64 {
-    Axis::of(w).project(p).0
+    Axis::of(w).station(p).0
 }
 
 /// How far `p` is from a wall's centre line.
@@ -7318,13 +7318,33 @@ fn render_view(s: &mut Session, p: &Value) -> R {
         Some(Value::String(v)) if Guid::parse(v).is_none() => {
             m.elements.iter().find_map(|(id, e)| matches!(e, Element::View3D(v3) if v3.name == *v).then_some(*id)).map(Some)
         }
-        Some(v) => serde_json::from_value::<Guid>(v.clone())
-            .ok()
-            .and_then(|g| m.elements.id(g))
+        Some(v) => v
+            .as_u64()
+            .or_else(|| serde_json::from_value::<Guid>(v.clone()).ok().and_then(|g| m.elements.id(g)))
             .filter(|id| matches!(m.elements.get(id), Some(Element::View3D(_))))
             .map(Some),
         _ => None,
     };
+    // A 3D document owns its projection and its annotations. The orbit
+    // renderer would drop both its isolation and its drawing elements.
+    if let Some(Some(id)) = three_d
+        && let Some(Element::View3D(v)) = m.elements.get(id)
+        && v.document.is_some()
+    {
+        let d =
+            sheet::draw_view(m, id, v.graphics.scale.unwrap_or(100.)).ok_or_else(|| bad(c, format!("{} has nothing to draw", v.name)))?;
+        if let Some(path) = string(c, p, "path")?
+            && ext(Path::new(&path)) == "svg"
+        {
+            write_plan(&d, Path::new(&path))?;
+            return Ok(with_notes(
+                json!({"path":path,"width":d.view.width,"height":d.view.height,"view":v.name,"kind":"3D document"}),
+                &d.notes,
+            ));
+        }
+        let info = with_notes(json!({"width":w,"height":h,"view":v.name,"kind":"3D document"}), &d.notes);
+        return png_reply(c, p, render::fitted_png(&d, w, h)?, info);
+    }
     if let Some(three) = three_d {
         let (azimuth, elevation) = (num(c, p, "azimuth")?.unwrap_or(view3d::AZIMUTH), num(c, p, "elevation")?.unwrap_or(view3d::ELEVATION));
         let scene = view3d::Scene::new(m);
@@ -15371,6 +15391,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
         mark,
         flip_facing: flag(c, p, "flip_facing")?,
         flip_hand: flag(c, p, "flip_hand")?,
+        merge_cut: flag(c, p, "merge_cut")?,
         slanted: flag(c, p, "slanted")?,
     };
     Ok(o)
@@ -27366,7 +27387,7 @@ fn relocate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion, end: Option<bool>
         let at = if along { f(spot) } else { spot };
         let mut o = o.clone();
         let (axis, straight) = (Axis::of(after), after.arc == 0.0);
-        o.offset = if straight { (at - after.start).dot(axis.tangent(0.0)) } else { axis.project(at).0 };
+        o.offset = if straight { (at - after.start).dot(axis.tangent(0.0)) } else { axis.station(at).0 };
         // Its mirror image runs back the other way: the door hangs on the other jamb, toward the same side.
         if mo.mirror && carried(o.host) {
             o.flip_hand = !o.flip_hand;
@@ -28950,8 +28971,8 @@ fn trim_extend(s: &mut Session, p: &Value) -> R {
 }
 
 /// The doors and windows of straight wall `id` as they are once it is `before` becomes `after` (cut back at an end): each
-/// where it was in the plan, so its offset along the wall moves by what the start moved. An error if one would be cut off.
-fn keep_openings(c: &str, m: &Model, id: Id, before: &Wall, after: &Wall) -> Result<Vec<(Id, Element)>, String> {
+/// where it was in the plan, so its offset along the wall moves by what the start moved.
+fn keep_openings(m: &Model, id: Id, before: &Wall, after: &Wall) -> Vec<(Id, Element)> {
     let (was, now) = (Axis::of(before), Axis::of(after));
     let mut out = Vec::new();
     for (&oid, e) in &m.elements {
@@ -28959,18 +28980,11 @@ fn keep_openings(c: &str, m: &Model, id: Id, before: &Wall, after: &Wall) -> Res
         if !m.same(o.host, id) {
             continue;
         }
-        let half = m.opening_type(e).map_or(0.0, |t| t.width / 2.0);
         let along = ((was.at(o.offset, 0.0) - after.start).dot(now.tangent(0.0)) * 1e3).round() / 1e3;
-        if along - half < -TOL || along + half > now.length() + TOL {
-            return Err(bad(
-                c,
-                format!("{} {oid} is in the part of wall {id} the fillet cuts away; move it along the wall first", e.category()),
-            ));
-        }
         let o = Opening { offset: along, ..o.clone() };
         out.push((oid, if matches!(e, Element::Door(_)) { Element::Door(o) } else { Element::Window(o) }));
     }
-    Ok(out)
+    out
 }
 
 fn fillet(s: &mut Session, p: &Value) -> R {
@@ -29003,9 +29017,9 @@ fn fillet(s: &mut Session, p: &Value) -> R {
         massing::detach(&mut round.params);
         let (cut_a, cut_b) =
             (Wall { start: micron(a0), end: micron(a1), ..wa.clone() }, Wall { start: micron(b0), end: micron(b1), ..wb.clone() });
-        // Doors and windows stay where they are in the plan, as `corner` leaves them, or the fillet is refused if it cuts one off.
-        let mut hosted = keep_openings(c, m, a, &wa, &cut_a)?;
-        hosted.extend(keep_openings(c, m, b, &wb, &cut_b)?);
+        // Each opening keeps its world position, even beyond the new end.
+        let mut hosted = keep_openings(m, a, &wa, &cut_a);
+        hosted.extend(keep_openings(m, b, &wb, &cut_b));
         let m = s.model_mut();
         m.elements.insert(a, Element::Wall(cut_a));
         m.elements.insert(b, Element::Wall(cut_b));

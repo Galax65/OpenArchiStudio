@@ -12,6 +12,7 @@ mod objects;
 mod openings;
 mod paper;
 mod rof;
+mod shells;
 mod solids;
 mod stored;
 mod views;
@@ -502,13 +503,13 @@ impl<'a> Project<'a> {
     }
     fn build(&mut self) -> Result<()> {
         let db = self.db;
-        let kinds = ["wall", "floor", "stair", "roof", "column", "morph", "beam", "window", "door"];
+        let kinds = ["wall", "floor", "stair", "roof", "column", "morph", "shell", "beam", "window", "door"];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
         self.attributes()?;
         self.line_types()?;
         self.objects()?;
-        for kind in ["opening", "multi-roof", "shell", "railing", "label", "elevation", "interior-elevation"] {
+        for kind in ["opening", "multi-roof", "railing", "label", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 if kind == "interior-elevation" && db.link(db.get(id), "interior-plane").is_ok() {
                     continue;
@@ -679,6 +680,7 @@ impl<'a> Project<'a> {
             }
             "window" | "door" => return self.opening(id, v, kind, floor),
             "morph" => return self.solid(id, v, floor),
+            "shell" => return self.shell(id, v, floor),
             "stair" => return self.stair(v, floor),
             _ => return Err("unsupported element".into()),
         };

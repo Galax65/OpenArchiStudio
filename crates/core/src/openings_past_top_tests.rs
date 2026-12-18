@@ -1,6 +1,5 @@
-//! A door or window whose head rises past its wall's top, as Revit lets one (issue #215): the wall is cut up to its top, a
-//! notch open at the top, and the door or window keeps its full size; one whose sill is at or above the top, so that nothing of
-//! it would be in the wall, is refused.
+//! Inserts retain their size across the host's limits. Only material
+//! inside the host may be removed by the opening.
 
 use serde_json::{Value, json};
 
@@ -12,13 +11,6 @@ use crate::view3d::{P3, Scene};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, p: Value) -> String {
-    let before = s.model.clone();
-    let e = s.execute(id, &p).expect_err(&format!("{id} {p} should fail"));
-    assert_eq!(*s.model, *before, "a refused {id} changes nothing");
-    e
 }
 
 fn element(s: &mut Session, id: Id) -> Value {
@@ -54,23 +46,28 @@ fn a_window_whose_head_passes_its_walls_top_is_made_and_keeps_its_size() {
 }
 
 #[test]
-fn an_opening_whose_sill_is_at_or_above_its_walls_top_is_refused_saying_what_to_do() {
+fn openings_beyond_the_host_retain_geometry_and_cut_only_their_own_wall() {
     let (mut s, wall, window) = low_wall();
-    for sill in [1060.0, 1059.5, 1500.0] {
-        let e = fails(&mut s, "window", json!({"wall": wall, "offset": 1000, "type": "Tall", "sill": sill}));
-        assert!(e.contains("sill") && e.contains("top") && e.contains(&format!("wall {wall}")), "{sill}: {e}");
-        assert!(e.contains("lower") && e.contains("raise"), "says what to do: {e}");
-        assert!(e.contains("1060 mm up"), "says how high the wall is there: {e}");
-        assert!(e.contains("sill to 1059 or less"), "and the highest sill it takes: {e}");
+    let neighbour = run(&mut s, "wall", json!({"points":[[-3000,0],[0,0]],"height":1060}))["ids"][0].as_u64().unwrap();
+    // Only the last 500 mm of this window intersect the first wall.
+    run(&mut s, "modify", json!({"id":window,"offset":-100,"sill":-400}));
+    let w = element(&mut s, window);
+    assert_eq!(w["sill"], -400.);
+    assert_eq!(w["width"], 1200.);
+    let scene = Scene::new(&s.model);
+    let look = crate::graphics::Look::of_3d(&s.model);
+    let touched = |id, p| scene.facets(&look).any(|f| f.owner == id && on(&f.corners, p));
+    assert!(!touched(wall, [200., -100., 400.]));
+    assert!(touched(wall, [200., -100., 750.]));
+    assert!(touched(neighbour, [-200., -100., 400.]));
+    for (offset, sill) in [(3000., 1060.), (3000., -2000.), (7000., 0.)] {
+        run(&mut s, "modify", json!({"id":window,"offset":offset,"sill":sill}));
+        let scene = Scene::new(&s.model);
+        let look = crate::graphics::Look::of_3d(&s.model);
+        let tris: Vec<_> = scene.facets(&look).filter(|f| f.owner == wall).map(|f| f.corners).collect();
+        assert!(tris.iter().any(|t| on(t, [3000., -100., 500.])));
+        assert!(scene.facets(&look).any(|f| f.owner == window));
     }
-    // The same rule whichever moves: the window up, or the wall down under it.
-    let e = fails(&mut s, "modify", json!({"id": window, "sill": 1200}));
-    assert!(e.contains(&format!("window {window}")) && e.contains("lower"), "{e}");
-    let e = fails(&mut s, "modify", json!({"id": wall, "height": 20}));
-    assert!(e.contains(&format!("window {window}")) && e.contains("raise"), "{e}");
-    // Under its base, as before.
-    let e = fails(&mut s, "modify", json!({"id": window, "sill": -10}));
-    assert!(e.contains("sill") && e.contains("base"), "{e}");
 }
 
 /// Whether `p` lies on triangle `t`, within half a millimetre of its plane.
@@ -250,7 +247,7 @@ fn an_ifc_with_a_window_past_its_walls_top_opens_with_it_and_saves_and_opens_aga
 }
 
 #[test]
-fn an_ifc_window_whose_sill_is_over_its_walls_top_is_left_out_naming_the_files_wall() {
+fn an_ifc_window_above_its_host_preserves_the_original_sill() {
     // The wall cut down to 20 mm in the file: the window's sill, 30, is over its top.
     let file = file_with_window(1100.0);
     let file: String = file
@@ -265,9 +262,8 @@ fn an_ifc_window_whose_sill_is_over_its_walls_top_is_left_out_naming_the_files_w
         .collect::<Vec<_>>()
         .join("\n");
     let i = crate::import::ifc(file.as_bytes(), "x").unwrap();
-    assert!(i.model.elements.values().all(|e| !matches!(e, Element::Window(_))), "{:?}", i.skipped);
-    let note = i.skipped.iter().find(|n| n.starts_with("IFCWINDOW")).unwrap();
-    assert!(note.contains("its wall IFCWALL #"), "names the file's wall, not OpenArchiStudio's id for it: {note}");
-    assert!(note.contains("sill 30") && note.contains("20 mm"), "says the sill and the wall's height: {note}");
-    assert!(note.contains("nothing of it is in the wall") && !note.contains("Revit"), "says why, which isn't Revit's leave: {note}");
+    let w = i.model.elements.values().find_map(|e| if let Element::Window(o) = e { Some(o) } else { None }).unwrap();
+    assert_eq!(w.sill, 30.);
+    assert_eq!(i.model.wall(w.host).unwrap().height, 20.);
+    assert!(i.model.check().is_ok());
 }

@@ -445,6 +445,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
             object: family,
             host: cx.model.guid(p.host),
             offset,
+            merge_cut: false,
             sill: p.sill,
             mark: String::new(),
             flip_facing: flipped.facing,

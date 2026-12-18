@@ -165,6 +165,8 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
     };
     let mut rings = Vec::new();
     let mut edges = Vec::new();
+    let mut candidates = Vec::new();
+    let mut spans = Vec::new();
     let pixel = |mut p: P3| {
         p[2] = base;
         let [x, y, _] = map.world(p);
@@ -182,10 +184,32 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
                 if len < 0.01 {
                     continue;
                 }
-                let mut mid = mul(add(a, b), 0.5);
-                mid[2] = base;
-                if !map.occluded(map.world(add(mid, mul([y, -x, 0.], 0.025 / len)))) {
-                    edges.push([pixel(a), pixel(b)]);
+                // Follow the *outside* of this counter-clockwise edge.
+                // Another caster can hide just one end, or its middle.
+                // Split at those crossings to outline the union only.
+                let side = mul([y, -x, 0.], 0.001 / len);
+                let probe = [a, b].map(|p| add([p[0], p[1], base - 0.01], side));
+                map.candidates(&probe, &mut candidates);
+                spans.clear();
+                for &j in &candidates {
+                    if let Some(t) = map.faces[j].inside(probe, [0., 1.]) {
+                        spans.push(t);
+                        if t == [0., 1.] {
+                            break;
+                        }
+                    }
+                }
+                spans.sort_unstable_by(|u, v| u[0].total_cmp(&v[0]));
+                let at = |t| pixel(add(a, mul(sub(b, a), t)));
+                let mut from: f64 = 0.;
+                for &[start, end] in &spans {
+                    if (start - from) * len > 0.005 {
+                        edges.push([at(from), at(start)]);
+                    }
+                    from = from.max(end);
+                }
+                if (1. - from) * len > 0.005 {
+                    edges.push([at(from), at(1.)]);
                 }
             }
         }
@@ -194,7 +218,7 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
     let gray = (255. * (1. - f64::from(look.sun.strength) / 100.)).round() as u8;
     d.push(Prim::Fill { rings, color: Rgb(gray, gray, gray) });
     for pts in edges {
-        d.push(Prim::Line { pts: pts.to_vec(), width: (d.view.scale * 0.1) as f32, color: Rgb(0, 0, 0), dash: None, closed: false });
+        d.stroke(pts.to_vec(), crate::pen::Pen::FINE, Rgb(0, 0, 0), None, false);
     }
 }
 

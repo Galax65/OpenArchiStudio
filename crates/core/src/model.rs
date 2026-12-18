@@ -1235,6 +1235,10 @@ pub struct Opening {
     pub object: Option<String>,
     pub host: Guid,
     pub offset: f64,
+    /// Allow a void to join another cut in the same wall. This concerns
+    /// overlapping cuts only. Inserts always retain their full dimensions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merge_cut: bool,
     /// Height of its bottom above the wall's base (0 for doors).
     #[serde(default)]
     pub sill: f64,
@@ -9078,10 +9082,22 @@ impl Model {
         (o.offset - x, o.sill - z)
     }
 
-    /// Horizontal space at the proposed centre and elevation, including both
-    /// wall ends. Stacked openings occupy disjoint height intervals. This is
-    /// a preview aid; the transaction still checks the exact cut and host.
+    /// Width that fits entirely inside the wall. This measurement is
+    /// informational: wall ends never constrain the size of the insert.
     pub fn opening_clearance(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Option<Id>)> {
+        let (end, neighbour) = self.opening_space(id, shift, sill, height)?;
+        Some(match neighbour {
+            Some((width, other)) if width < end => (width, Some(other)),
+            _ => (end, None),
+        })
+    }
+
+    /// The first overlapping neighbour, ignoring the ends of the wall.
+    pub fn opening_limit(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Id)> {
+        self.opening_space(id, shift, sill, height)?.1
+    }
+
+    fn opening_space(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Option<(f64, Id)>)> {
         let e = self.elements.get(id)?;
         let (Element::Door(o) | Element::Window(o)) = e else { return None };
         let wall = self.wall(o.host)?;
@@ -9093,7 +9109,10 @@ impl Model {
                 Some(h) => h,
                 None => self.opening_type(e)?.height,
             };
-        let mut space = middle.min(walls::Axis::of(wall).length() - middle);
+        let mut space = crate::model::MAX_COORD;
+        let length = walls::Axis::of(wall).length();
+        let bottom = bottom.max(self.base_z(wall));
+        let top = top.min(self.top_z(wall));
         let mut limit = None;
         for &other in self.wall_index().openings(o.host) {
             if other == id {
@@ -9101,11 +9120,15 @@ impl Model {
             }
             let e = self.elements.get(other)?;
             let (Element::Door(opening) | Element::Window(opening)) = e else { continue };
-            let hole = walls::hole(self, wall, e, opening)?;
-            if hole.top <= bottom + TOL || top <= hole.bottom + TOL {
+            if o.merge_cut || opening.merge_cut || top <= bottom + TOL {
                 continue;
             }
-            let gap = (middle - hole.s1).max(hole.s0 - middle);
+            let hole = walls::hole(self, wall, e, opening)?;
+            let (left, right) = (hole.s0.max(0.), hole.s1.min(length));
+            if right <= left + TOL || hole.top <= bottom + TOL || top <= hole.bottom + TOL {
+                continue;
+            }
+            let gap = (middle - right).max(left - middle);
             if gap < space {
                 space = gap;
                 limit = Some(other);
@@ -9114,7 +9137,8 @@ impl Model {
         // Match the placement precision. Projection onto the wall can otherwise
         // put an exactly touching jamb a few ulps past its own width limit.
         let width = (space.max(0.) * 2000.).round() / 1000.;
-        Some((width, limit))
+        let end = (middle.min(length - middle).max(0.) * 2000.).round() / 1000.;
+        Some((end, limit.map(|id| (width, id))))
     }
 
     /// A door's or window's object's solids and the lines its plan draws, in the object's own axes, turned out with
@@ -13716,35 +13740,17 @@ impl Model {
                 let (middle, sill) = self.opening_middle(o);
                 let (a, b) = (middle - t.width / 2.0, middle + t.width / 2.0);
                 let length = crate::walls::Axis::of(w).length();
-                if a < -TOL || b > length + TOL {
-                    return Err(format!(
-                        "{who}: {} mm wide at offset {} doesn't fit wall {}, {length} mm long",
-                        t.width,
-                        o.offset,
-                        self.shown(o.host)
-                    ));
+                // The insertion point and the sill may both be outside the
+                // wall. Only have the cuts compete for space *inside* it.
+                let (a, b) = (a.max(0.), b.min(length));
+                let base = self.own_base(w);
+                let (sill, head) = ((sill + base).max(self.base_z(w)), (sill + base + t.height).min(self.top_z(w)));
+                if !o.merge_cut && b - a > TOL && head - sill > TOL {
+                    let span = OpeningSpan { start: a, end: b, sill, head, id };
+                    let list = spans.entry(o.host).or_default();
+                    let at = list.partition_point(|held| held.start <= a);
+                    list.insert(at, span);
                 }
-                // Its sill in the wall: on or over its base, and under its top all across it (which a roof it's attached to may
-                // raise). Its head may rise past the top, as Revit lets it: the wall is cut up to its top, a notch open there.
-                if sill < 0.0 {
-                    return Err(format!("{who}: sill {} is under wall {}'s base; give it a sill of 0 or more", sill, self.shown(o.host)));
-                }
-                let top =
-                    [a, middle, b].map(|s| crate::walls::top_at(self, w, s)).into_iter().fold(f64::INFINITY, f64::min) - self.own_base(w);
-                if sill > top - TOL {
-                    return Err(format!(
-                        "{who}: sill {} is at or over the top of wall {}, {} mm up from its base there, so nothing of it is in the \
-                         wall; lower its sill to {} or less, or raise the wall's top",
-                        sill,
-                        self.shown(o.host),
-                        (top * 100.0).round() / 100.0,
-                        ((top - TOL) * 100.0).round() / 100.0
-                    ));
-                }
-                let span = OpeningSpan { start: a, end: b, sill, head: sill + t.height, id };
-                let list = spans.entry(o.host).or_default();
-                let at = list.partition_point(|held| held.start <= a);
-                list.insert(at, span);
             }
             Element::Room(r) => {
                 level_ok(r.level)?;
@@ -16036,6 +16042,7 @@ mod tests {
             type_name: "Single 900 x 2100".into(),
             host,
             offset,
+            merge_cut: false,
             sill: 0.0,
             mark: String::new(),
             flip_facing: false,
@@ -16173,12 +16180,13 @@ mod tests {
     }
 
     #[test]
-    fn check_refuses_doors_that_do_not_fit_their_wall() {
+    fn an_opening_can_extend_beyond_either_end_of_its_wall() {
         let mut m = Model::new("t");
         let host = m.insert(wall(m.guid(100000), P2(0.0, 0.0), P2(5000.0, 0.0)));
-        m.insert(door(m.guid(host), 300.0));
-        let e = m.check().unwrap_err();
-        assert!(e.contains("fit"), "{e}");
+        for x in [-1200., -50., 5100.] {
+            m.insert(door(m.guid(host), x));
+        }
+        assert_eq!(m.check(), Ok(()));
     }
 
     #[test]
@@ -16188,9 +16196,21 @@ mod tests {
         m.insert(door(m.guid(host), 1000.0));
         m.insert(door(m.guid(host), 2000.0));
         assert_eq!(m.check(), Ok(()));
-        m.insert(door(m.guid(host), 2600.0));
+        let last = m.insert(door(m.guid(host), 2600.0));
         let e = m.check().unwrap_err();
         assert!(e.contains("overlap"), "{e}");
+        if let Some(Element::Door(o)) = m.elements.get_mut(last) {
+            o.merge_cut = true;
+        }
+        assert_eq!(m.check(), Ok(()));
+        if let Some(Element::Door(o)) = m.elements.get_mut(last) {
+            o.offset = 100.;
+            o.sill = -200.;
+        }
+        assert_eq!(m.check(), Ok(()));
+        let wall = crate::walls::prisms(&m, host, true);
+        assert!(!wall.is_empty());
+        assert!(wall.iter().flat_map(|p| &p.ring).all(|p| p.0 >= -TOL && p.0 <= 5000. + TOL));
     }
 
     #[test]
