@@ -144,7 +144,7 @@ impl Project<'_> {
                         m.project_layers.members.insert(guid, key);
                     }
                     if let Ok(rank @ 1..=14) = record.byte(95) {
-                        m.project_layers.plan_order.insert(guid, rank as u8);
+                        m.project_layers.display_order.insert(guid, rank as u8);
                     }
                 }
             }
@@ -158,7 +158,7 @@ impl Project<'_> {
                 if let Ok(rank @ 1..=14) = db.get(id).byte(95)
                     && m.elements.get(guid).is_some()
                 {
-                    m.project_layers.plan_order.insert(guid, rank as u8);
+                    m.project_layers.display_order.insert(guid, rank as u8);
                 }
             }
         }
@@ -189,7 +189,7 @@ impl Project<'_> {
                     continue;
                 }
                 if let Ok(rank @ 1..=14) = db.get(id).byte(at - 3) {
-                    m.project_layers.plan_order.insert(guid, rank as u8);
+                    m.project_layers.display_order.insert(guid, rank as u8);
                 }
                 // The linked visibility block is shared across structural classes.
                 // Automatically computed spans also carry neighbouring counts.

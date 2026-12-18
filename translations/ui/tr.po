@@ -35634,3 +35634,31 @@ msgstr ""
 #: crates/ui-egui/src/objects.rs
 msgid "Program values"
 msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Bring to Front"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Bring Forward"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Send Backward"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Send to Back"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Restore Default Order"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Create group type…"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Separate group instance"
+msgstr ""

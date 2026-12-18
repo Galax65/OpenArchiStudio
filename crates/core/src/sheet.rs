@@ -1007,6 +1007,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
             render::placed_picture(&mut d, m, im);
         }
     }
+    let content_start = d.prims.len();
     for &(nid, e) in &on {
         if let Element::Image(im) = e
             && im.level == guid
@@ -1119,6 +1120,7 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
     d.own(None);
     d.weigh(|_| true);
     d.apply_set(m, m.pen_sets.layout, true);
+    d.stack_paper(m, content_start, &mut drawn);
     if let Some(settings) = master.filter(|s| s.above) {
         d.own(m.elements.id(id));
         for im in &settings.pictures {

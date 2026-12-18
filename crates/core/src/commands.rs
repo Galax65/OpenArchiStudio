@@ -3802,7 +3802,7 @@ pub static ALL: &[Command] = &[
     edit("renovation_filters", ui_msg!("Renovation Filters"), &[], "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
     edit("graphic_overrides",ui_msg!("Graphic Overrides"),&[],"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
-    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, plan_order?: 1..14 or null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
+    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
@@ -8533,7 +8533,7 @@ fn pen_sets(s: &mut Session, p: &Value) -> R {
 
 fn project_layers(s: &mut Session, p: &Value) -> R {
     let c = "layers";
-    only(c, p, &["catalogue", "view", "combination", "layer", "ids", "plan_order", "symbol"])?;
+    only(c, p, &["catalogue", "view", "combination", "layer", "ids", "display_order", "symbol"])?;
     if let Some(v) = p.get("catalogue") {
         let cat = serde_json::from_value(v.clone()).map_err(|e| bad(c, e))?;
         s.model_mut().project_layers.catalogue = cat;
@@ -8609,25 +8609,41 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
             s.model_mut().project_layers.symbols.insert(guid, symbol);
         }
     }
-    if let Some(v) = p.get("plan_order") {
-        let rank = if v.is_null() {
-            None
-        } else {
-            Some(number("plan_order").ok().filter(|n| (1..=14).contains(n)).ok_or_else(|| bad(c, "plan_order must be between 1 and 14"))?
-                as u8)
-        };
-        for id in ids_param(c, &s.model, p)? {
+    if let Some(v) = p.get("display_order") {
+        let ids = ids_param(c, &s.model, p)?;
+        if ids.is_empty() {
+            return Err(bad(c, "select at least one element"));
+        }
+        let active = view.or(s.layer_context.0);
+        for &id in &ids {
             if !s.model.elements.get(id).is_some_and(crate::project_layers::assignable) {
-                return Err(bad(c, "choose an element drawn on plan"));
+                return Err(bad(c, "choose a drawable element"));
             }
-            if view.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {
+            if active.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {
                 return Err(bad(c, "layer locked"));
             }
-            let guid = s.model.guid(id);
-            if let Some(key) = rank {
-                s.model_mut().project_layers.plan_order.insert(guid, key);
+        }
+        if v.is_string() {
+            let action = serde_json::from_value(v.clone()).map_err(|e| bad(c, e))?;
+            s.model_mut().stack_move(&ids, active, action);
+        } else {
+            let rank = if v.is_null() {
+                None
             } else {
-                s.model_mut().project_layers.plan_order.remove(&guid);
+                Some(
+                    number("display_order")
+                        .ok()
+                        .filter(|n| (1..=14).contains(n))
+                        .ok_or_else(|| bad(c, "display_order must be between 1 and 14"))? as u8,
+                )
+            };
+            for id in ids {
+                let guid = s.model.guid(id);
+                if let Some(key) = rank {
+                    s.model_mut().project_layers.display_order.insert(guid, key);
+                } else {
+                    s.model_mut().project_layers.display_order.remove(&guid);
+                }
             }
         }
     }
@@ -8635,10 +8651,10 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
     m.project_layers.validate(m).map_err(|e| bad(c, e))?;
     let ids = if p.get("ids").is_some() { ids_param(c, m, p)? } else { Vec::new() };
     let symbols: BTreeMap<_, _> = ids.iter().map(|&id| (id, m.plan_symbol(id))).collect();
-    let order: BTreeMap<_, _> = ids.iter().map(|&id| (id, m.project_layers.plan_order.get(&m.guid(id)))).collect();
+    let order: BTreeMap<_, _> = ids.iter().map(|&id| (id, m.project_layers.display_order.get(&m.guid(id)))).collect();
     let assigned: BTreeMap<_, _> = ids.into_iter().map(|id| (id, m.project_layer(id))).collect();
     Ok(
-        json!({"catalogue":m.project_layers.catalogue,"combination":view.map(|id|m.layer_combination(id)),"layers":assigned,"plan_order":order,"symbols":symbols}),
+        json!({"catalogue":m.project_layers.catalogue,"combination":view.map(|id|m.layer_combination(id)),"layers":assigned,"display_order":order,"effective_order":order.keys().map(|&id|(id,m.display_level(id))).collect::<BTreeMap<_,_>>(),"symbols":symbols}),
     )
 }
 fn view_graphics(s: &mut Session, p: &Value) -> R {
@@ -27937,6 +27953,11 @@ fn duplicate(c: &str, s: &mut Session, ids: &[Id], mo: &Motion) -> R {
         .collect();
     for (from, to) in groups {
         crate::groups::commands::copy_own(m, from, to).map_err(|e| bad(c, e))?;
+    }
+    for (from, to) in &hosts {
+        if let Some(&v) = m.project_layers.display_order.get(from) {
+            m.project_layers.display_order.insert(*to, v);
+        }
     }
     m.copy_selection_groups(&hosts);
     Ok(json!({"ids": made}))

@@ -193,6 +193,12 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
         to.instance_origin_moved(id, by);
     }
     to.import_source_inputs(from, &out.ids);
+    for (&there, &here) in &out.ids {
+        if let Some(&level) = from.project_layers.display_order.get(&from.guid(there)) {
+            let g = to.guid(here);
+            to.project_layers.display_order.insert(g, level);
+        }
+    }
     to.put_selection_groups(from, &out.ids);
     tidy_graphics(to);
     Ok(out)

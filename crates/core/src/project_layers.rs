@@ -69,7 +69,7 @@ pub struct Book {
     pub members: BTreeMap<Guid, u32>,
     /// A shared stacking order across visible layers, independent of elevation.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub plan_order: BTreeMap<Guid, u8>,
+    pub display_order: BTreeMap<Guid, u8>,
     pub layout: u32,
 }
 /// Plan representation of a placed object or insert. This never changes the
@@ -141,7 +141,7 @@ impl Book {
             && self.groups.is_empty()
             && self.overrides.is_empty()
             && self.symbols.is_empty()
-            && self.plan_order.is_empty()
+            && self.display_order.is_empty()
             && self.layout == 0
             && self.catalogue == Catalogue::default()
     }
@@ -154,8 +154,8 @@ impl Book {
         {
             return Err("Invalid symbol pen or line style".into());
         }
-        if self.plan_order.values().any(|k| !(1..=14).contains(k)) {
-            return Err("Plan order must be between 1 and 14".into());
+        if self.display_order.values().any(|k| !(1..=14).contains(k)) {
+            return Err("Display order must be between 1 and 14".into());
         }
         let c = &self.catalogue;
         let mut names = BTreeSet::new();
@@ -297,7 +297,10 @@ pub fn assignable(e: &Element) -> bool {
     !matches!(e, Element::Sheet(_))
         && crate::graphics::graphics_of_element(e).is_none()
         && (crate::graphics::drawn(e.category())
-            || matches!(e, Element::Viewport(_) | Element::Component(_) | Element::Annotation(_) | Element::Image(_)))
+            || matches!(
+                e,
+                Element::Viewport(_) | Element::Component(_) | Element::Annotation(_) | Element::Image(_) | Element::Dimension3D(_)
+            ))
 }
 
 // Locks are scoped to the view in which the user is editing. Validate actual changes,
@@ -325,6 +328,10 @@ pub(crate) fn keep(s: &mut crate::engine::Session, before: &Model, first: Id, cm
     if !s.model.project_layers.members.is_empty() && s.model.project_layers.members.keys().any(|g| s.model.elements.id(*g).is_none()) {
         let m = s.model_mut();
         m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
+    }
+    if s.model.project_layers.display_order.keys().any(|g| s.model.elements.id(*g).is_none()) {
+        let m = s.model_mut();
+        m.project_layers.display_order.retain(|g, _| m.elements.id(*g).is_some());
     }
     if s.model.project_layers.overrides.element_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
         let m = s.model_mut();

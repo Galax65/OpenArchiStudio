@@ -35499,3 +35499,31 @@ msgstr "Действующие значения"
 #: crates/ui-egui/src/objects.rs
 msgid "Program values"
 msgstr "Программные значения"
+
+#: crates/ui-egui/src/context.rs
+msgid "Bring to Front"
+msgstr "На передний план"
+
+#: crates/ui-egui/src/context.rs
+msgid "Bring Forward"
+msgstr "Переместить вперёд"
+
+#: crates/ui-egui/src/context.rs
+msgid "Send Backward"
+msgstr "Переместить назад"
+
+#: crates/ui-egui/src/context.rs
+msgid "Send to Back"
+msgstr "На задний план"
+
+#: crates/ui-egui/src/context.rs
+msgid "Restore Default Order"
+msgstr "Восстановить стандартный порядок"
+
+#: crates/ui-egui/src/context.rs
+msgid "Create group type…"
+msgstr "Создать тип группы…"
+
+#: crates/ui-egui/src/context.rs
+msgid "Separate group instance"
+msgstr "Разобрать экземпляр группы"

@@ -430,6 +430,15 @@ impl BimApp {
         ui.set_width(245.0);
         if tab == Tab::Modify {
             egui::containers::menu::SubMenuButton::new(t(msg!("Grouping"))).ui(ui, |ui| self.grouping_menu(ui));
+            let mut action = None;
+            ui.add_enabled_ui(self.order_available(), |ui| {
+                egui::containers::menu::SubMenuButton::new(t(msg!("Display order"))).ui(ui, |ui| {
+                    action = crate::context::order_menu(ui, true);
+                });
+            });
+            if let Some(crate::context::Action::Order(Some(op))) = action {
+                self.order_action(op)
+            }
             ui.separator();
         }
         if tab == Tab::Annotate {

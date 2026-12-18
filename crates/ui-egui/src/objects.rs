@@ -278,7 +278,7 @@ impl BimApp {
             appearance,
             original: appearance,
             symbol: self.selection.first().and_then(|id| m.plan_symbol(*id)).cloned().unwrap_or_default(),
-            order: self.selection.first().and_then(|id| m.project_layers.plan_order.get(&m.guid(*id)).copied()),
+            order: self.selection.first().and_then(|id| m.project_layers.display_order.get(&m.guid(*id)).copied()),
             plan,
             view,
             mode: if self.sheet == Sheet::View3D || category == "window" || category == "door" { 2 } else { 0 },
@@ -428,10 +428,10 @@ impl BimApp {
             if d.symbol != m.plan_symbol(id).cloned().unwrap_or_default() {
                 rules["symbol"] = json!(d.symbol);
             }
-            if d.order != m.project_layers.plan_order.get(&m.guid(id)).copied() {
-                rules["plan_order"] = json!(d.order);
+            if d.order != m.project_layers.display_order.get(&m.guid(id)).copied() {
+                rules["display_order"] = json!(d.order);
             }
-            if rules.get("symbol").is_some() || rules.get("plan_order").is_some() {
+            if rules.get("symbol").is_some() || rules.get("display_order").is_some() {
                 changes.push(("layers", rules));
             }
             if d.category == "component" {
@@ -1018,7 +1018,7 @@ fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
     } else {
         choice(ui, msg!("Floor plan display"), &mut d.symbol.display, &display);
     }
-    optional(ui, msg!("Display order"), &mut d.order, 7, 14);
+    optional(ui, msg!("Display order"), &mut d.order, if d.category == "component" { 8 } else { 7 }, 14);
     ui.separator();
     ui.horizontal(|ui| {
         let style = &mut d.symbol.line_style;

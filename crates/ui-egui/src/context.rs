@@ -6,7 +6,7 @@
 
 use openarchistudio_i18n::msg;
 
-use egui::{Button, Response};
+use egui::{Button, Response, Ui};
 
 use crate::lang::t;
 use crate::{BimApp, Sheet, Tool};
@@ -39,6 +39,75 @@ pub(crate) fn instances_menu(ui: &mut egui::Ui, enabled: bool, shortcut: bool) -
     chosen
 }
 
+/// A menu row uses vector marks so its arrows have the same appearance
+/// at every DPI and with fonts that lack arrow glyphs.
+pub(crate) fn order_menu(ui: &mut Ui, reset: bool) -> Option<Action> {
+    ui.set_min_width(240.);
+    let mut picked = None;
+    for (op, label, up, limit) in [
+        ("front", msg!("Bring to Front"), true, true),
+        ("forward", msg!("Bring Forward"), true, false),
+        ("backward", msg!("Send Backward"), false, false),
+        ("back", msg!("Send to Back"), false, true),
+    ] {
+        let r = ui
+            .add_sized([ui.available_width(), 25.], Button::new(format!("       {}", t(label))).right_text("").frame_when_inactive(false));
+        let c = r.rect.left_center() + egui::vec2(12., 0.);
+        let y = if up { -1. } else { 1. };
+        let ink = ui.visuals().widgets.inactive.fg_stroke;
+        let p = ui.painter();
+        p.add(egui::Shape::closed_line(vec![c + egui::vec2(-5., -3. * y), c + egui::vec2(5., -3. * y), c + egui::vec2(0., 4. * y)], ink));
+        if limit {
+            p.line_segment([c + egui::vec2(-6., 7. * y), c + egui::vec2(6., 7. * y)], ink);
+        }
+        if r.clicked() {
+            picked = Some(Action::Order(Some(op)));
+            ui.close()
+        }
+    }
+    if reset {
+        ui.separator();
+        if ui.button(t(msg!("Restore Default Order"))).clicked() {
+            picked = Some(Action::Order(Some("reset")));
+            ui.close()
+        }
+    }
+    picked
+}
+
+impl BimApp {
+    pub(crate) fn order_available(&self) -> bool {
+        let m = &self.session.model;
+        let Some(view) = self.layer_id() else { return false };
+        if self.sheet == crate::Sheet::View3D
+            && !matches!(m.elements.get(view),Some(openarchistudio_core::model::Element::View3D(v)) if v.document.is_some())
+        {
+            return false;
+        }
+        !self.selection.is_empty()
+            && self.selection.iter().all(|&id| {
+                let Some(e) = m.elements.get(id) else { return false };
+                if matches!(self.sheet, crate::Sheet::Section(_) | crate::Sheet::View3D)
+                    && m.annotation_plan(e).is_none()
+                    && !matches!(e, openarchistudio_core::model::Element::Dimension3D(_))
+                {
+                    return false;
+                }
+                openarchistudio_core::project_layers::assignable(e)
+                    && !m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))
+            })
+    }
+    pub(crate) fn order_action(&mut self, operation: &str) {
+        if !self.order_available() {
+            return;
+        }
+        self.run(
+            "layers",
+            serde_json::json!({"view":self.layer_id(),"ids":self.selection,"display_order":(operation!="reset").then_some(operation)}),
+        );
+    }
+}
+
 /// What an item of the menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -67,6 +136,7 @@ pub(crate) enum Action {
     HideCategory,
     OverrideGraphics,
     CreateGroup,
+    Order(Option<&'static str>),
     GroupSelection,
     UngroupSelection,
     SuspendGroups,
@@ -127,12 +197,13 @@ impl Action {
             Action::HideElement => "Hide Element",
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
+            Action::Order(_) => msg!("Display order"),
             Action::GroupSelection => msg!("Group selection"),
             Action::UngroupSelection => msg!("Ungroup selection"),
             Action::SuspendGroups => msg!("Suspend groups"),
-            Action::CreateGroup => msg!("Create Group"),
+            Action::CreateGroup => msg!("Create group type…"),
             Action::ComposeObject => msg!("Create Object from Selection"),
-            Action::Ungroup => msg!("Ungroup"),
+            Action::Ungroup => msg!("Separate group instance"),
             Action::EditGroup => msg!("Edit Group"),
             Action::ExcludeMember => msg!("Exclude"),
             Action::RestoreExcluded => msg!("Restore All Excluded"),
@@ -206,6 +277,16 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                 ui.separator();
             }
             for item in group {
+                if item.action == Action::Order(None) {
+                    ui.add_enabled_ui(item.enabled, |ui| {
+                        ui.menu_button(t(item.action.label()), |ui| {
+                            if let Some(action) = order_menu(ui, false) {
+                                *chosen = Some(action);
+                            }
+                        });
+                    });
+                    continue;
+                }
                 if item.action == Action::SelectAllInstances {
                     if let Some(scope) = instances_menu(ui, item.enabled, true) {
                         *chosen = Some(Action::SelectInstances(scope));
@@ -227,7 +308,11 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                     continue;
                 }
                 let mut button = Button::new(t(item.action.label()));
-                let live = crate::shortcuts::hint_for_label(item.action.label());
+                let live = crate::shortcuts::hint_for_label(match item.action {
+                    Action::CreateGroup => "Create Group",
+                    Action::Ungroup => "Ungroup",
+                    _ => item.action.label(),
+                });
                 if !live.is_empty() {
                     button = button.shortcut_text(live.join(", "));
                 } else if let Some(keys) = item.action.shortcut() {
@@ -297,6 +382,9 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
+                if self.order_available() {
+                    groups.push(vec![Item::new(Action::Order(None), true)]);
+                }
                 if self.can_group_selection() || self.can_ungroup_selection() || self.group_suspended {
                     groups.push(vec![
                         Item::new(Action::GroupSelection, self.can_group_selection()),
@@ -422,6 +510,11 @@ impl BimApp {
             Action::HideElement => self.hide_selection(false),
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
+            Action::Order(op) => {
+                if let Some(op) = op {
+                    self.order_action(op)
+                }
+            }
             Action::GroupSelection => self.selection_group_action(true),
             Action::UngroupSelection => self.selection_group_action(false),
             Action::SuspendGroups => self.suspend_groups(),

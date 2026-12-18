@@ -508,6 +508,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         drawing.push(Prim::Line { pts, width: 0.13 * crate::sheet::DENSITY as f32, color, dash: None, closed: false });
     }
     drawing.part(Part::Projection);
+    let model_end = drawing.prims.len();
     // Notes, 2D additions and dimensions belong to the document plane, so
     // sibling views share them even at different page scales.
     use crate::{model::Element, render};
@@ -549,6 +550,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     }
     drawing.apply_set(m, m.pen_set(id), false);
     drawing.apply_graphics(m, m.guid(id));
+    drawing.stack_projection(m, model_end);
     Some(drawing)
 }
 
@@ -620,6 +622,9 @@ pub(crate) fn duplicate(m: &mut Model, view: Id, name: String, detailing: bool) 
         let to = m.guid(copy);
         if let Some(delta) = offset {
             offsets.insert(to, delta);
+        }
+        if let Some(&level) = m.project_layers.display_order.get(&from) {
+            m.project_layers.display_order.insert(to, level);
         }
         if let Some(layer) = m.project_layers.members.get(&from).copied() {
             m.project_layers.members.insert(to, layer);

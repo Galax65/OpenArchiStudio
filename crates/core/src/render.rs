@@ -450,6 +450,9 @@ pub struct Drawing {
     pattern_styles: std::collections::BTreeMap<Id, [crate::graphics::Style; 2]>,
     /// What a pick takes before anything under it: Site's points, which stand on walls' corners and the like.
     pub(crate) on_top: Vec<Id>,
+    /// Floor-level openings are clear paper. Their original wall and insert
+    /// remain pickable through the void, without adding any ink to exports.
+    apertures: Vec<([Id; 2], Vec<P2>)>,
     /// The pixels its image fills cover so far, held to [`MAX_IMAGE_FILL`].
     pictured: usize,
     /// Where its primitives are, for picking: made when it is first picked from, once it is finished.
@@ -483,6 +486,7 @@ impl Drawing {
         d.owners = self.owners.clone();
         d.parts = self.parts.clone();
         d.pens = self.pens.clone();
+        d.apertures = self.apertures.clone();
         d.notes = self.notes.clone();
         d
     }
@@ -525,6 +529,7 @@ impl Drawing {
             detail: Detail::Fine,
             pattern_styles: std::collections::BTreeMap::new(),
             on_top: Vec::new(),
+            apertures: Vec::new(),
             pictured: 0,
             grid: std::sync::OnceLock::new(),
             stages: Vec::new(),
@@ -550,6 +555,7 @@ impl Drawing {
         (d.weights, d.part, d.k, d.paper, d.detail) = (self.weights, self.part, self.k, self.paper, self.detail);
         d.pattern_styles = self.pattern_styles.clone();
         d.on_top = self.on_top.clone();
+        d.apertures = self.apertures.clone();
         d.pictured = self.pictured;
         if self.regions.on() {
             d.regions = regions::Layers::new(self.regions.end(), None);
@@ -687,31 +693,95 @@ impl Drawing {
         self.reorder(|o, _| u8::from(!under(&o)));
     }
 
-    fn reorder(&mut self, mut rank: impl FnMut(Option<Id>, u16) -> u8) {
-        let subs = self.take_subs();
+    fn reorder(&mut self, rank: impl FnMut(Option<Id>, u16) -> u8) {
+        self.stack(0, &mut [], rank)
+    }
+
+    /// The cached model drawing is in construction order. Permute only the
+    /// final display list. A placed viewport, its clip and title travel as
+    /// a unit. Export still needs the source owner for each nested primitive.
+    fn stack(&mut self, start: usize, traces: &mut [(usize, Id)], mut rank: impl FnMut(Option<Id>, u16) -> u8) {
+        let n = self.prims.len();
+        if start >= n {
+            return;
+        }
         self.mark();
-        let prims = std::mem::take(&mut self.prims);
-        type Kept = (Prim, Option<Id>, Part, Option<Pen>, Option<&'static str>, u16, Option<Id>);
-        let mut all: Vec<Kept> = prims
-            .into_iter()
-            .zip(std::mem::take(&mut self.owners))
-            .zip(std::mem::take(&mut self.parts))
-            .zip(std::mem::take(&mut self.pens))
-            .zip(subs)
-            .zip(std::mem::take(&mut self.stages).into_iter().zip(std::mem::take(&mut self.drawers)))
-            .map(|(((((p, o), part), pen), sub), (stage, drawer))| (p, o, part, pen, sub, stage, drawer))
+        let mut counts = [0usize; 256];
+        let mut sorted = true;
+        let mut last = 0;
+        let keys: Vec<u8> = (start..n)
+            .map(|i| {
+                let k = rank(self.owners[i], self.stages[i]);
+                counts[k as usize] += 1;
+                sorted &= last <= k;
+                last = k;
+                k
+            })
             .collect();
-        all.sort_by_cached_key(|(_, o, _, _, _, stage, _)| rank(*o, *stage));
-        for (p, o, part, pen, sub, stage, drawer) in all {
-            self.prims.push(p);
-            self.owners.push(o);
-            self.parts.push(part);
-            self.pens.push(pen);
-            self.subs.push(sub);
-            self.stages.push(stage);
-            self.drawers.push(drawer);
+        if sorted {
+            return;
+        }
+        let mut pos = start;
+        for count in &mut counts {
+            let next = pos + *count;
+            *count = pos;
+            pos = next;
+        }
+        let mut target: Vec<_> = keys
+            .into_iter()
+            .map(|k| {
+                let slot = &mut counts[k as usize];
+                *slot += 1;
+                *slot - 1
+            })
+            .collect();
+        for (i, _) in traces {
+            if *i >= start && *i < n {
+                *i = target[*i - start];
+            }
+        }
+        self.subs.resize(n, None);
+        for i in start..n {
+            while target[i - start] != i {
+                let j = target[i - start];
+                self.prims.swap(i, j);
+                self.owners.swap(i, j);
+                self.parts.swap(i, j);
+                self.pens.swap(i, j);
+                self.subs.swap(i, j);
+                self.stages.swap(i, j);
+                self.drawers.swap(i, j);
+                target.swap(i - start, j - start);
+            }
         }
     }
+
+    pub(crate) fn stack_paper(&mut self, m: &Model, start: usize, traces: &mut [(usize, Id)]) {
+        if m.project_layers.display_order.is_empty() {
+            return;
+        }
+        let mut ranks = std::collections::HashMap::new();
+        self.stack(start, traces, |owner, _| owner.map_or(0, |id| *ranks.entry(id).or_insert_with(|| m.draw_key(id).unwrap_or(0))));
+    }
+
+    /// Model visibility was resolved by the depth calculation. Preserve it as
+    /// one layer. Only marks and geometry belonging to the document are 2D.
+    pub(crate) fn stack_projection(&mut self, m: &Model, model_end: usize) {
+        if m.project_layers.display_order.is_empty() || model_end == self.prims.len() {
+            return;
+        }
+        let mut ranks = std::collections::HashMap::new();
+        let model_key = crate::display_order::sort_key(7, 3);
+        let mut at = 0;
+        self.reorder(|owner, _| {
+            at += 1;
+            if at <= model_end {
+                return model_key;
+            }
+            owner.map_or(u8::MAX, |id| *ranks.entry(id).or_insert_with(|| m.draw_key(id).unwrap_or(u8::MAX)))
+        });
+    }
+
     /// Every line and fill of the elements in `ids` lightened toward the paper as `fade` says: a plan's underlay.
     fn fade_owned(&mut self, ids: &std::collections::BTreeSet<Id>, fade: crate::graphics::Fade) {
         if ids.is_empty() {
@@ -1023,6 +1093,21 @@ impl Drawing {
             };
             if d <= f64::from(tol) && near.get(&id).is_none_or(|&(b, _)| d <= b) {
                 near.insert(id, (d, order));
+            }
+        }
+        // Use the final stack, so hidden symbols have no hit target and
+        // drafting fills brought to the front still take precedence.
+        let at_mm = self.view.mm(at);
+        for (pair, polygon) in &self.apertures {
+            if !geom::contains(polygon, at_mm) {
+                continue;
+            }
+            for &id in pair {
+                if (linked || !crate::link::is_linked(id))
+                    && let Some(order) = self.owners.iter().rposition(|&o| o == Some(id))
+                {
+                    near.insert(id, (-1., order));
+                }
             }
         }
         let mut found: Vec<(Id, (f64, usize))> = near.into_iter().collect();
@@ -3382,6 +3467,7 @@ impl SectionOverlay {
             detail: b.detail,
             pattern_styles: b.pattern_styles.clone(),
             on_top: b.on_top.clone(),
+            apertures: b.apertures.clone(),
             pictured: b.pictured,
             grid: std::sync::OnceLock::new(),
             stages: Vec::new(),
@@ -4306,6 +4392,7 @@ fn section_finish_cancellable(m: &Model, id: Id, mut d: Drawing, cancelled: &(dy
     // What is drawn in it, from what points at it: its regions, notes, details and spot elevations.
     let own: Vec<(Id, &Element)> =
         lookup.referrers(&m.guid(id)).filter(|id| look.shows(*id)).filter_map(|id| Some((id, m.elements.get(id)?))).collect();
+    let model_end = d.prims.len();
     // Filled regions over the model, under the annotation.
     for &(nid, e) in &own {
         if cancelled() {
@@ -4357,6 +4444,7 @@ fn section_finish_cancellable(m: &Model, id: Id, mut d: Drawing, cancelled: &(dy
     d.weigh(|o| annotates(m, o));
     d.apply_set(m, m.pen_set(id), false);
     d.apply_graphics(m, m.guid(id));
+    d.stack_projection(m, model_end);
     let at = (24.0 + font::width(&v.name, 16.0) / 2.0, view.height as f32 - 26.0);
     d.text_turned(&v.name, at, 16.0, 0.0, INK);
     (!cancelled()).then_some(d)
@@ -5553,7 +5641,7 @@ pub(crate) fn plan_raw(
     // Remove only the host's ink. Paper over an opening would also
     // erase the floor, any drafting below the wall and their colours.
     let floor = m.elevation(level);
-    let gaps = outline_gaps(m, &elements, &look, range.cut, floor, 0.01, &absent);
+    let gaps = outline_gaps(m, &elements, &look, range.cut, floor, 0.01, &absent, &mut d.apertures);
     let clipped = |id: Id, o: &Vec<P2>| gaps.get(&id).into_iter().flatten().fold(vec![o.clone()], |v, h| walls::minus(&v, h));
     d.stage(stage::UNION);
     // Poché first, then the outlines over it, but for where walls meet at their joins: only the edge
@@ -6213,27 +6301,23 @@ pub(crate) fn plan_finish(
     d.weigh(|o| annotates(m, o));
     d.apply_set(m, m.pen_set(key), false);
     d.apply_graphics(m, m.guid(key));
-    if !m.project_layers.plan_order.is_empty() {
-        // Sort the painted copy only. Incremental redraw caches and stage
-        // indices must remain in construction order. Keep ties stable.
+    if !m.project_layers.display_order.is_empty() {
         let mut ranks = std::collections::HashMap::new();
         d.reorder(|id, pass| {
-            if id.is_some_and(crate::link::is_linked) {
-                return 0;
-            }
-            if let Some(id) = id
-                && let Some(n) = *ranks
-                    .entry(id)
-                    .or_insert_with(|| m.elements.get(id).and_then(|_| m.project_layers.plan_order.get(&m.guid(id)).copied()))
-            {
-                return n;
+            if let Some(id) = id {
+                if crate::link::is_linked(id) || underlay.contains(&id) {
+                    return 0;
+                }
+                if let Some(k) = *ranks.entry(id).or_insert_with(|| m.draw_key(id)) {
+                    return k;
+                }
             }
             if pass >= stage::REGION {
-                15
+                u8::MAX
             } else if pass <= stage::ROOM_FILL {
                 0
             } else {
-                7
+                crate::display_order::sort_key(7, 3)
             }
         });
     }
@@ -7418,6 +7502,7 @@ fn outline_gaps(
     floor: f64,
     past: f64,
     absent: &impl Fn(Id, &Element) -> bool,
+    apertures: &mut Vec<([Id; 2], Vec<P2>)>,
 ) -> std::collections::BTreeMap<Id, Vec<Vec<P2>>> {
     let mut gaps = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
     for &(id, e) in elements {
@@ -7441,7 +7526,10 @@ fn outline_gaps(
                 let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
                 if voids.is_empty() {
                     let gap = opening_gap(&Axis::of(w), (h.s0, h.s1), walls::faces_at(m, w, Some(cut)), past);
-                    gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
+                    if gap.len() >= 3 {
+                        gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
+                        apertures.push(([host, id], gap));
+                    }
                 }
                 (host, w, voids)
             }
@@ -7453,7 +7541,11 @@ fn outline_gaps(
         let axis = Axis::of(wall);
         let faces = walls::faces_at(m, wall, Some(cut));
         for ring in voids.iter().flat_map(|v| view3d::level_slice(v, cut)) {
-            gaps.entry(host).or_default().extend(walls::convex_pieces(&void_gap(&axis, faces, past, &ring)));
+            let gap = void_gap(&axis, faces, past, &ring);
+            gaps.entry(host).or_default().extend(walls::convex_pieces(&gap));
+            if host != id && gap.len() >= 3 {
+                apertures.push(([host, id], gap));
+            }
         }
     }
     gaps

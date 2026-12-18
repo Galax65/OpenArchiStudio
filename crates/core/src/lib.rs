@@ -81,6 +81,7 @@ pub mod demand;
 pub mod derived;
 pub mod dims;
 pub mod dims3d;
+mod display_order;
 mod doors;
 pub mod dps;
 pub mod dr;
