@@ -1,6 +1,8 @@
 //! Project parameter tables and reuse of native objects and variants.
 use super::*;
 
+pub(super) const MAX_BARS: usize = 64;
+
 #[derive(Default)]
 pub(super) struct Params {
     fields: HashMap<String, f64>,
@@ -131,6 +133,17 @@ impl ObjectDefinitions {
         let mut schema = Vec::new();
         if let Some(fields) = dims.as_object() {
             for (key, value) in fields {
+                if matches!(key.as_str(), "BarsAcross" | "BarsAlong") {
+                    let (id, label) = if key == "BarsAcross" {
+                        ("bars_across", "Число стержней по ширине")
+                    } else {
+                        ("bars_along", "Число поперечных стержней")
+                    };
+                    parameters.push(json!({"name":key,"kind":"integer","value":value,
+                        "input":{"id":id,"min":2,"max":MAX_BARS,"labels":{"ru":label}}}));
+                    schema.push((key, "integer"));
+                    continue;
+                }
                 let kind = if value.is_string() {
                     "material"
                 } else if key.starts_with("Ratio") {

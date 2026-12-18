@@ -212,26 +212,33 @@ impl Object<'_> {
         let bar = p.get("thickframe");
         let vertical = p.get("istyle") == 2.;
         let span = if vertical { self.h } else { self.d };
-        if !(2..=64).contains(&a) || !(2..=64).contains(&b) || bar <= 1. || bar * a as f64 >= self.w || bar * b as f64 >= span {
+        let counts = 2..=object_definitions::MAX_BARS;
+        if !counts.contains(&a) || !counts.contains(&b) || bar <= 1. || bar * a as f64 >= self.w || bar * b as f64 >= span {
             return false;
         }
         self.shape.dims["BarWidth"] = json!(bar);
+        self.shape.dims["BarsAcross"] = json!(a);
+        self.shape.dims["BarsAlong"] = json!(b);
         let mat = self.finish("Finish", &["gs_frame_mat"]);
-        let band = |axis: &str, i: usize, count: usize| {
+        // Both directions use the same end-to-end rule. A count edit moves
+        // all the intermediate bars and keeps the two outer faces flush.
+        for (axis, count) in [("Width", "BarsAcross"), (if vertical { "Height" } else { "Depth" }, "BarsAlong")] {
             let base = if axis == "Height" { "0".into() } else { format!("-{axis} / 2") };
-            let start = format!("{base} + ({axis} - BarWidth) * {i} / {}", count - 1);
-            [start.clone(), format!("{start} + BarWidth")]
-        };
-        for i in 0..a {
-            let [x, y] = band("Width", i, a);
-            self.shape.block([&x, &y], ["0", "Height"], ["-Depth / 2", "Depth / 2"], mat);
-        }
-        for i in 0..b {
-            let [x, y] = band(if vertical { "Height" } else { "Depth" }, i, b);
-            if vertical {
-                self.shape.block(["-Width / 2", "Width / 2"], [&x, &y], ["-Depth / 2", "Depth / 2"], mat);
-            } else {
-                self.shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], [&x, &y], mat);
+            for i in 0..object_definitions::MAX_BARS {
+                let x = format!("{base} + ({axis} - BarWidth) * {i} / ({count} - 1)");
+                let y = format!("{x} + BarWidth");
+                let bar = [x.as_str(), y.as_str()];
+                let width = ["-Width / 2", "Width / 2"];
+                let height = ["0", "Height"];
+                let depth = ["-Depth / 2", "Depth / 2"];
+                match axis {
+                    "Width" => self.shape.block(bar, height, depth, mat),
+                    "Height" => self.shape.block(width, bar, depth, mat),
+                    _ => self.shape.block(width, height, bar, mat),
+                }
+                if i >= 2 {
+                    self.shape.forms.last_mut().unwrap()["visible"] = json!(format!("{count} > {i}"));
+                }
             }
         }
         true

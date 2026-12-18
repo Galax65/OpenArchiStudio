@@ -124,6 +124,16 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.miniz_oxide]
 opt-level = 2
+# A layout book can contain hundreds of megapixels of placed images.
+# Parsing the model also builds their mip levels on each open.
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.fdeflate]
+opt-level = 2
+[profile.dev.package.tiny-skia]
+opt-level = 2
 [profile.dev.package.memchr]
 opt-level = 2
 [profile.dev.package.cfb]
