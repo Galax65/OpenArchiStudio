@@ -34731,3 +34731,27 @@ msgstr "Показать выборку"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "Разместить на макете"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "Поиск линий"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "Символьная"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "Линии…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "Размер на бумаге (мм)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "Размер в модели (мм)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "Штрих и пробел"

@@ -387,7 +387,7 @@ fn a_line_pattern_or_style_deleted_and_made_again_under_its_name_is_the_new_one(
     let m = &h.state().session.model;
     assert_eq!(
         m.line_patterns["Long Dash"],
-        LinePattern(vec![Segment::Dash(3.0), Segment::Space(1.5)]),
+        LinePattern::paper(vec![Segment::Dash(3.0), Segment::Space(1.5)]),
         "the new one, not gone with the old"
     );
     assert_eq!(m.line_styles["Medium Lines"].pen, Pen::FINE, "the new style, not the old one");
@@ -409,8 +409,8 @@ fn line_style_and_pattern_renames_that_chain_or_swap_are_done_in_an_order_the_co
     assert!(h.state().line_styles_dialog.is_none(), "{}", h.state().status.text);
     let m = &h.state().session.model;
     assert_eq!((m.line_styles["Heavy"].pen, m.line_styles["Wide Lines"].pen), (Pen::CUT, Pen::PROJECTION));
-    assert_eq!(m.line_patterns["Dot"], LinePattern(vec![Segment::Dash(3.0), Segment::Space(1.5)]));
-    assert_eq!(m.line_patterns["Dash"], LinePattern(vec![Segment::Dot, Segment::Space(1.0)]));
+    assert_eq!(m.line_patterns["Dot"], LinePattern::paper(vec![Segment::Dash(3.0), Segment::Space(1.5)]));
+    assert_eq!(m.line_patterns["Dash"], LinePattern::paper(vec![Segment::Dot, Segment::Space(1.0)]));
     assert_eq!(m.line_styles["Overhead Lines"].pattern.as_deref(), Some("Dot"), "it follows its pattern");
     assert!(m.line_patterns.keys().all(|n| !n.contains("renaming")), "{:?}", m.line_patterns.keys().collect::<Vec<_>>());
 }

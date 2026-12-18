@@ -5,6 +5,7 @@ mod content;
 mod hatch;
 mod layers;
 mod library;
+mod line_types;
 mod object_definitions;
 pub use library::source_report;
 mod objects;
@@ -134,6 +135,7 @@ struct Project<'a> {
     session: Session,
     levels: BTreeMap<i32, Level>,
     databases: HashMap<Id, i32>,
+    line_types: HashMap<usize, String>,
     surfaces: HashMap<usize, String>,
     materials: HashMap<usize, usize>,
     types: HashSet<String>,
@@ -388,6 +390,7 @@ impl<'a> Project<'a> {
             session,
             levels,
             databases,
+            line_types: HashMap::new(),
             surfaces: HashMap::new(),
             materials: HashMap::new(),
             types: HashSet::new(),
@@ -403,6 +406,7 @@ impl<'a> Project<'a> {
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
         self.attributes()?;
+        self.line_types()?;
         self.objects()?;
         for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "arc", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
@@ -425,6 +429,7 @@ impl<'a> Project<'a> {
         }
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
+        self.plan_lines()?;
         self.saved_views()?;
         self.document_dimensions()?;
         self.palettes()?;

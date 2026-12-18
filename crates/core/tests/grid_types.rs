@@ -303,7 +303,7 @@ fn a_file_of_format_twenty_opens_with_every_grid_in_the_default_type() {
         ),
         ("Grid - Compact Dash Dot", vec![Segment::Dash(6.0), Segment::Space(1.5), Segment::Dot, Segment::Space(1.5)]),
     ] {
-        assert_eq!(m.line_patterns.get(name), Some(&LinePattern(segments)), "{name}");
+        assert_eq!(m.line_patterns.get(name), Some(&LinePattern::paper(segments)), "{name}");
     }
     assert_eq!(m.line_patterns.len(), OLD_PATTERNS.len() + 5, "nothing else is added");
     assert_eq!(m.grid_types, openarchistudio_core::grids::default_types(), "the starter set is put back");
@@ -319,7 +319,7 @@ fn a_grid_pattern_the_project_has_is_kept() {
     v["line_patterns"]["Grid - ASME Chain"] = json!([{"dash": 1.0}, {"space": 1.0}]);
     let (m, left_out) = Model::read(&v.to_string()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
-    assert_eq!(m.line_patterns["Grid - ASME Chain"], LinePattern(vec![Segment::Dash(1.0), Segment::Space(1.0)]));
+    assert_eq!(m.line_patterns["Grid - ASME Chain"], LinePattern::paper(vec![Segment::Dash(1.0), Segment::Space(1.0)]));
     assert_eq!(m.line_patterns.len(), OLD_PATTERNS.len() + 5, "the other four are added");
     assert_eq!(m.check(), Ok(()));
 }

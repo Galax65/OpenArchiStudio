@@ -74,12 +74,21 @@ fn detail_lines_are_made_a_line_a_click_as_walls_are_or_as_one_polyline() {
 
 #[test]
 fn line_styles_and_patterns_are_made_changed_and_deleted_in_one_step() {
-    let mut h = app(BOX);
+    let mut h = harness(BOX, 0.25, true);
     press(&mut h, "Manage");
     annotation(&mut h, "Line Styles");
     assert!(h.state().line_styles_dialog.is_some());
-    // A pattern of its own: two dashes, the second shorter, then a dot.
     press(&mut h, "Patterns");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("lines.png")).unwrap();
+    }
+    press(&mut h, "Dash: Edit");
+    press(&mut h, "Model size (mm)");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("dash.png")).unwrap();
+    }
+    press(&mut h, "Save Pattern");
+    // A pattern of its own: two dashes, the second shorter, then a dot.
     press(&mut h, "New Pattern");
     type_into(&mut h, "Pattern Name", "Fence");
     press(&mut h, "Add Segment");
@@ -102,8 +111,10 @@ fn line_styles_and_patterns_are_made_changed_and_deleted_in_one_step() {
     press(&mut h, "OK");
     assert!(h.state().line_styles_dialog.is_none(), "OK closes it");
     let m = &h.state().session.model;
+    assert!(m.line_patterns["Dash"].model_size);
+    assert!(!m.line_patterns["Fence"].model_size);
     assert_eq!(
-        m.line_patterns["Fence"].0,
+        m.line_patterns["Fence"].segments,
         [Segment::Dash(3.0), Segment::Space(0.5), Segment::DotLength(3.0), Segment::Space(1.5)],
         "a new pattern starts as a straight and a gap; added segments can be freely changed"
     );
@@ -274,7 +285,7 @@ fn pattern_creator_edits_every_segment_in_a_separate_draft_and_can_cancel() {
     press(&mut h, "Save Pattern");
     h.get_all_by_label("Apply").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
     h.run();
-    let p = &h.state().session.model.line_patterns["Utilities"].0;
+    let p = &h.state().session.model.line_patterns["Utilities"].segments;
     assert!(matches!(p[2], Segment::DotLength(_)));
     assert!(matches!(p[3], Segment::Offset { count: 2, .. }));
     assert!(matches!(p[4], Segment::Wave { .. }));
@@ -291,7 +302,7 @@ fn pattern_creator_edits_every_segment_in_a_separate_draft_and_can_cancel() {
     press(&mut h, "Save Pattern");
     press(&mut h, "Cancel");
     assert!(!h.state().session.model.line_patterns.contains_key("Discard me"));
-    assert_eq!(h.state().session.model.line_patterns["Utilities"].0.len(), 7, "parent Cancel drops saved creator changes");
+    assert_eq!(h.state().session.model.line_patterns["Utilities"].segments.len(), 7, "parent Cancel drops saved creator changes");
 }
 
 #[test]
@@ -318,8 +329,11 @@ fn pattern_text_counters_remain_open_on_the_canvas_and_on_paper_when_selected_or
             _ => false,
         }
     }
-    let pattern =
-        LinePattern(vec![Segment::Text { length: 30.0, size: 4.0, text: "OB8".into() }, Segment::DotLength(3.0), Segment::Space(2.0)]);
+    let pattern = LinePattern::paper(vec![
+        Segment::Text { length: 30.0, size: 4.0, text: "OB8".into() },
+        Segment::DotLength(3.0),
+        Segment::Space(2.0),
+    ]);
     for curved in [false, true] {
         let path: Vec<_> = (0..=120)
             .map(|i| {
@@ -411,6 +425,6 @@ fn the_patterns_tab_makes_a_pattern_of_the_detail_lines_selected() {
     press(&mut h, "OK");
     let m = &h.state().session.model;
     let p = &m.line_patterns["Drawn"];
-    assert_eq!(p.0.len(), 4, "{p:?}");
-    assert!(matches!(p.0[0], Segment::Dash(_)) && matches!(p.0[3], Segment::Space(_)), "{p:?}");
+    assert_eq!(p.segments.len(), 4, "{p:?}");
+    assert!(matches!(p.segments[0], Segment::Dash(_)) && matches!(p.segments[3], Segment::Space(_)), "{p:?}");
 }

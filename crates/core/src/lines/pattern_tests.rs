@@ -51,7 +51,7 @@ fn new_segment_parameters_are_validated_atomically() {
 fn graphic_segments_render_as_pixels_and_keep_their_paper_size() {
     use super::{LinePattern, Segment};
     use crate::render::{Drawing, View};
-    let pattern = LinePattern(vec![
+    let pattern = LinePattern::paper(vec![
         Segment::Space(2.0),
         Segment::Dash(6.0),
         Segment::DotLength(2.0),
@@ -94,7 +94,7 @@ fn graphic_segments_render_as_pixels_and_keep_their_paper_size() {
 fn text_rotates_with_the_curve_and_offset_count_is_bounded_and_symmetric() {
     use super::{LinePattern, Segment};
     let ink = Rgb(0, 0, 0);
-    let p = LinePattern(vec![Segment::Text { length: 12.0, size: 2.0, text: "Gas".into() }]);
+    let p = LinePattern::paper(vec![Segment::Text { length: 12.0, size: 2.0, text: "Gas".into() }]);
     let vertical = p.draw(&[(100.0, 0.0), (100.0, 120.0)], 10.0, 2.0, ink);
     let points: Vec<_> = vertical.iter().flat_map(Prim::points).collect();
     let (lo, hi) = points
@@ -103,14 +103,14 @@ fn text_rotates_with_the_curve_and_offset_count_is_bounded_and_symmetric() {
     assert!(hi.1 - lo.1 > hi.0 - lo.0, "glyphs rotate along a vertical tangent");
     assert!(lo.0 < 100.0 && hi.0 > 100.0, "cap-height midpoint sits on the axis");
     for count in [2, 9] {
-        let p = LinePattern(vec![Segment::Offset { length: 10.0, count, distance: 0.5 }]);
+        let p = LinePattern::paper(vec![Segment::Offset { length: 10.0, count, distance: 0.5 }]);
         let lines = p.draw(&[(0.0, 100.0), (100.0, 100.0)], 10.0, 2.0, ink);
         assert_eq!(lines.len(), count as usize);
         let ys: Vec<_> = lines.iter().map(|p| p.points()[0].1).collect();
         assert_eq!((ys[0] + ys[ys.len() - 1]) * 0.5, 100.0);
         assert!(ys.windows(2).all(|w| (w[1] - w[0] - 5.0).abs() < 1e-5));
     }
-    assert!(LinePattern(vec![Segment::Space(0.1)]).draw(&[(0.0, 0.0), (1e8, 0.0)], 0.01, 2.0, ink).is_empty());
+    assert!(LinePattern::paper(vec![Segment::Space(0.1)]).draw(&[(0.0, 0.0), (1e8, 0.0)], 0.01, 2.0, ink).is_empty());
     assert_eq!(p.draw(&[(0.0, 0.0), (1e8, 0.0)], 1.0, 2.0, ink).len(), 1, "extreme density has bounded output");
 }
 
@@ -156,7 +156,7 @@ fn pattern_dots_and_lettering_take_line_overrides_and_exports_keep_outlines() {
 #[test]
 fn offsets_stay_parallel_on_both_sides_of_a_polyline_corner() {
     use super::{LinePattern, Segment};
-    let p = LinePattern(vec![Segment::Offset { length: 20.0, count: 2, distance: 1.0 }]);
+    let p = LinePattern::paper(vec![Segment::Offset { length: 20.0, count: 2, distance: 1.0 }]);
     let out = p.draw(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)], 10.0, 2.0, Rgb(0, 0, 0));
     assert_eq!(out.len(), 2);
     for prim in out {
@@ -165,7 +165,7 @@ fn offsets_stay_parallel_on_both_sides_of_a_polyline_corner() {
         assert!((points[0].1 - points[1].1).abs() < 1e-5, "first side stays horizontal");
         assert!((points[1].0 - points[2].0).abs() < 1e-5, "second side stays vertical");
     }
-    let p = LinePattern(vec![Segment::Offset { length: 40.0, count: 2, distance: 1.0 }]);
+    let p = LinePattern::paper(vec![Segment::Offset { length: 40.0, count: 2, distance: 1.0 }]);
     let out = p.draw(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0), (0.0, 0.0)], 10.0, 2.0, Rgb(0, 0, 0));
     for prim in out {
         let points = prim.points();

@@ -35391,3 +35391,27 @@ msgstr "顯示選取項目"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "放置在圖紙上"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "搜尋線型"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "符號線"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "線型…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "紙面尺寸 (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "模型尺寸 (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "短劃與間距"

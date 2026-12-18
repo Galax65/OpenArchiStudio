@@ -12,13 +12,17 @@ pub(in crate::linestyles) struct PatternEditor {
     row: Option<usize>,
     name: String,
     pub(in crate::linestyles) segments: Vec<Segment>,
+    model_size: bool,
+    paired: bool,
     curved: bool,
     zoom: f32,
     error: Option<String>,
 }
 impl PatternEditor {
-    pub(super) fn new(row: Option<usize>, name: String, segments: Vec<Segment>) -> Self {
-        Self { row, name, segments, curved: false, zoom: 8.0, error: None }
+    pub(super) fn new(row: Option<usize>, name: String, segments: Vec<Segment>, model_size: bool) -> Self {
+        let paired = row.is_some() && segments.len() <= 12 && LinePattern::paper(segments.clone()).is_dash();
+        let zoom = preview_density(&segments, 8.);
+        Self { row, name, segments, model_size, paired, curved: false, zoom, error: None }
     }
 }
 
@@ -37,8 +41,17 @@ pub(super) fn paint_in(ui: &Ui, segments: &[Segment], rect: Rect, k: f32, ink: e
     }
 }
 
+fn preview_density(segments: &[Segment], k: f32) -> f32 {
+    let length = segments.iter().map(Segment::length).sum::<f64>() as f32;
+    if length > 0. { k.min(110. / length).max(0.0001) } else { k }
+}
+
 fn paint_with(ui: &Ui, segments: &[Segment], rect: Rect, k: f32, curved: bool, ink: egui::Color32) {
-    let painter = ui.painter().with_clip_rect(rect);
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let k = if rect.height() <= 30. { preview_density(segments, k) } else { k };
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let pts: Vec<_> = (0..=120)
         .map(|i| {
             let f = i as f32 / 120.0;
@@ -54,7 +67,8 @@ fn paint_with(ui: &Ui, segments: &[Segment], rect: Rect, k: f32, curved: bool, i
             Stroke::new(1.0, ui.visuals().weak_text_color().gamma_multiply(0.35)),
         ));
     }
-    for prim in LinePattern(segments.to_vec()).draw(&pts, k, 1.8, Rgb(ink.r(), ink.g(), ink.b())) {
+    let pattern = LinePattern { segments: segments.to_vec(), model_size: segments.iter().any(|s| s.length() > MAX_SEGMENT) };
+    for prim in pattern.draw(&pts, k, 1.8, Rgb(ink.r(), ink.g(), ink.b())) {
         match prim {
             Prim::Line { pts, width, .. } => {
                 painter.add(egui::Shape::line(pts.into_iter().map(|(x, y)| pos2(x, y)).collect(), Stroke::new(width, ink)));
@@ -84,9 +98,10 @@ fn kind(segment: &Segment) -> usize {
         Segment::Wave { .. } => 4,
         Segment::Zigzag { .. } => 5,
         Segment::Text { .. } => 6,
+        Segment::Symbol { .. } => 7,
     }
 }
-const KINDS: [&str; 7] = [msg!("Gap"), msg!("Straight"), "Dot", msg!("Offset"), msg!("Wave"), msg!("Zig Zag"), "Text"];
+const KINDS: [&str; 8] = [msg!("Gap"), msg!("Straight"), "Dot", msg!("Offset"), msg!("Wave"), msg!("Zig Zag"), "Text", msg!("Symbolic")];
 fn replacement(index: usize, length: f64) -> Segment {
     match index {
         0 => Segment::Space(length),
@@ -95,12 +110,88 @@ fn replacement(index: usize, length: f64) -> Segment {
         3 => Segment::Offset { length, count: 2, distance: 0.5 },
         4 => Segment::Wave { length, frequency: 2.0, amplitude: 1.0 },
         5 => Segment::Zigzag { length, frequency: 2.0, amplitude: 1.0 },
+        7 => Segment::Symbol { length, strokes: vec![[[0., 0.], [length, 0.]], [[length * 0.5, -1.], [length * 0.5, 1.]]] },
         _ => Segment::Text { length: length.max(12.0), size: 2.5, text: "GAS".into() },
     }
 }
 fn number(ui: &mut Ui, value: &mut f64, label: String, min: f64, max: f64, suffix: &str) {
     let r = ui.add(DragValue::new(value).range(min..=max).speed(0.05).suffix(suffix));
     r.widget_info(|| WidgetInfo::labeled(WidgetType::DragValue, true, label.clone()));
+}
+
+fn ruler(ui: &mut Ui, rect: Rect, k: f32) {
+    let paint = ui.painter().with_clip_rect(rect);
+    let ink = ui.visuals().text_color();
+    let unit = [1., 2., 5., 10., 20., 50., 100., 200., 500., 1000., 2000., 5000., 10000.]
+        .into_iter()
+        .find(|step| *step * k >= 4.)
+        .unwrap_or(10000.);
+    let step = k * unit;
+    paint.hline(rect.x_range(), rect.top(), Stroke::new(1., ink));
+    for n in 0..=(rect.width() / step).min(300.) as usize {
+        let x = rect.left() + step * n as f32;
+        let h = if n % 10 == 0 {
+            8.
+        } else if n % 5 == 0 {
+            5.
+        } else {
+            3.
+        };
+        paint.vline(x, rect.top()..=rect.top() + h, Stroke::new(1., ink));
+        if n % 10 == 0 {
+            paint.text(
+                pos2(x, rect.top() + 9.),
+                egui::Align2::LEFT_TOP,
+                format!("{:.0}", unit * n as f32),
+                egui::FontId::proportional(11.),
+                ink,
+            );
+        }
+    }
+}
+
+fn pairs(ui: &mut Ui, segments: &mut Vec<Segment>, max: f64) {
+    let count = segments.len() / 2;
+    ScrollArea::horizontal().id_salt("dash-pairs").show(ui, |ui| {
+        Grid::new("dash-gaps").show(ui, |ui| {
+            for i in 0..2 {
+                let name = t(if i == 0 { msg!("Dash") } else { msg!("Gap") });
+                ui.label(name);
+                for (j, pair) in segments.chunks_exact_mut(2).enumerate() {
+                    let s = &mut pair[i];
+                    let mut mm = if matches!(s, Segment::Dot) { 0. } else { s.length() };
+                    let r = ui.add_sized(
+                        [72., 22.],
+                        DragValue::new(&mut mm)
+                            .range(if i == 0 { 0. } else { MIN_SEGMENT }..=max)
+                            .speed(0.01)
+                            .min_decimals(2)
+                            .max_decimals(4),
+                    );
+                    r.widget_info(|| WidgetInfo::labeled(WidgetType::DragValue, true, format!("{name} {}", j + 1)));
+                    if r.changed() {
+                        *s = if i == 1 {
+                            Segment::Space(mm)
+                        } else if mm < MIN_SEGMENT {
+                            Segment::Dot
+                        } else {
+                            Segment::Dash(mm)
+                        };
+                    }
+                }
+                ui.label("mm");
+                ui.end_row();
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        if ui.add_enabled(count < 6, Button::new("+")).clicked() {
+            segments.extend_from_within(segments.len() - 2..);
+        }
+        if ui.add_enabled(count > 1, Button::new("−")).clicked() {
+            segments.truncate((count - 1) * 2);
+        }
+    });
 }
 
 pub(super) fn window(ctx: &Context, d: &mut LineStylesDialog) {
@@ -115,111 +206,133 @@ pub(super) fn window(ctx: &Context, d: &mut LineStylesDialog) {
             });
             ui.add_space(8.0);
             ui.label(RichText::new(t("Preview")).strong());
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 108.0), Sense::hover());
             ui.painter().rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
-            paint(ui, &editor.segments, rect.shrink(10.0), editor.zoom, editor.curved);
+            let mut plot = rect.shrink2(vec2(10., 4.));
+            plot.max.y -= 24.;
+            paint(ui, &editor.segments, plot, editor.zoom, editor.curved);
+            ruler(ui, Rect::from_min_max(plot.left_bottom(), pos2(plot.right(), rect.bottom())), editor.zoom);
             ui.horizontal(|ui| {
                 ui.checkbox(&mut editor.curved, t("Curve preview"));
                 ui.label(t("Zoom"));
-                ui.add(egui::Slider::new(&mut editor.zoom, 2.0..=20.0).show_value(false));
+                ui.add(egui::Slider::new(&mut editor.zoom, 0.0001..=20.0).logarithmic(true).show_value(false));
             });
-            ui.label(t("Lengths and sizes are mm on paper. The centerline defines geometry and dimensions."));
-            let mut remove = None;
-            let mut swap = None;
-            let room = dialog_room(ui, 110.0 + if editor.error.is_some() { ERROR_HEIGHT + 6.0 } else { 0.0 }).clamp(80.0, 300.0);
-            ScrollArea::vertical().id_salt("creator-segments").stick_to_bottom(true).max_height(room).show(ui, |ui| {
-                let last = editor.segments.len();
-                for (i, s) in editor.segments.iter_mut().enumerate() {
-                    ui.push_id(i, |ui| {
-                        ui.separator();
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{}.", i + 1));
-                            let old = kind(s);
-                            let mut next = old;
-                            let c = ComboBox::from_id_salt("kind").selected_text(t(KINDS[old])).width(110.0).show_ui(ui, |ui| {
-                                for (k, n) in KINDS.iter().enumerate() {
-                                    ui.selectable_value(&mut next, k, t(n));
-                                }
-                            });
-                            c.response
-                                .widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, tf("Segment {}", &[&(i + 1).to_string()])));
-                            if next != old {
-                                *s = replacement(next, s.length().max(MIN_SEGMENT));
-                            }
-                            ui.label(t("Length"));
-                            // A legacy instantaneous dot gains a reserved length only when its field is changed.
-                            let mut length = s.length().max(MIN_SEGMENT);
-                            let before = length;
-                            number(ui, &mut length, tf("Segment {} Length", &[&(i + 1).to_string()]), MIN_SEGMENT, MAX_SEGMENT, " mm");
-                            if length != before {
-                                *s = match s {
-                                    Segment::Dot => Segment::DotLength(length),
-                                    Segment::Dash(_) => Segment::Dash(length),
-                                    Segment::Space(_) => Segment::Space(length),
-                                    Segment::DotLength(_) => Segment::DotLength(length),
-                                    Segment::Offset { count, distance, .. } => {
-                                        Segment::Offset { length, count: *count, distance: *distance }
-                                    }
-                                    Segment::Wave { frequency, amplitude, .. } => {
-                                        Segment::Wave { length, frequency: *frequency, amplitude: *amplitude }
-                                    }
-                                    Segment::Zigzag { frequency, amplitude, .. } => {
-                                        Segment::Zigzag { length, frequency: *frequency, amplitude: *amplitude }
-                                    }
-                                    Segment::Text { size, text, .. } => Segment::Text { length, size: *size, text: text.clone() },
-                                };
-                            }
-                            let n = (i + 1).to_string();
-                            ui.add_enabled_ui(i > 0, |ui| {
-                                if named_button(ui, t("Up"), tf("Segment {}: Up", &[&n])) {
-                                    swap = Some((i, i - 1));
-                                }
-                            });
-                            ui.add_enabled_ui(i + 1 < last, |ui| {
-                                if named_button(ui, t("Down"), tf("Segment {}: Down", &[&n])) {
-                                    swap = Some((i, i + 1));
-                                }
-                            });
-                            if named_button(ui, t("Delete"), tf("Segment {}: Delete", &[&n])) {
-                                remove = Some(i);
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            let n = (i + 1).to_string();
-                            match s {
-                                Segment::Offset { count, distance, .. } => {
-                                    ui.label(t("Count"));
-                                    let r = ui.add(DragValue::new(count).range(2..=9));
-                                    r.widget_info(|| WidgetInfo::labeled(WidgetType::DragValue, true, tf("Segment {} Count", &[&n])));
-                                    ui.label(t("Spacing"));
-                                    number(ui, distance, tf("Segment {} Spacing", &[&n]), MIN_SEGMENT, MAX_SEGMENT, " mm");
-                                }
-                                Segment::Wave { frequency, amplitude, .. } | Segment::Zigzag { frequency, amplitude, .. } => {
-                                    ui.label(t("Frequency (cycles per segment)"));
-                                    number(ui, frequency, tf("Segment {} Frequency", &[&n]), 0.1, 100.0, "");
-                                    ui.label(t("Amplitude"));
-                                    number(ui, amplitude, tf("Segment {} Amplitude", &[&n]), MIN_SEGMENT, MAX_SEGMENT, " mm");
-                                }
-                                Segment::Text { size, text, .. } => {
-                                    ui.label(t("Size"));
-                                    number(ui, size, tf("Segment {} Size", &[&n]), MIN_SEGMENT, MAX_SEGMENT, " mm");
-                                    let r = ui.add_sized([240.0, 24.0], TextEdit::singleline(text).char_limit(256));
-                                    r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, tf("Segment {} Text", &[&n])));
-                                }
-                                _ => {}
-                            }
-                        });
-                    });
+            ui.horizontal_wrapped(|ui| {
+                ui.radio_value(&mut editor.model_size, false, t(msg!("Paper size (mm)")));
+                ui.radio_value(&mut editor.model_size, true, t(msg!("Model size (mm)")));
+                if editor.segments.len() <= 12 && LinePattern::paper(editor.segments.clone()).is_dash() {
+                    ui.checkbox(&mut editor.paired, t(msg!("Dash and gap")));
                 }
             });
-            if let Some(i) = remove {
-                editor.segments.remove(i);
-            }
-            if let Some((a, b)) = swap {
-                editor.segments.swap(a, b);
-            }
-            if ui.add_enabled(editor.segments.len() < MAX_SEGMENTS, Button::new(t("Add Segment"))).clicked() {
-                editor.segments.push(Segment::Dash(3.0));
+            let max = if editor.model_size { openarchistudio_core::lines::MAX_MODEL_SEGMENT } else { MAX_SEGMENT };
+            if editor.paired {
+                pairs(ui, &mut editor.segments, max);
+            } else {
+                let mut remove = None;
+                let mut swap = None;
+                let room = dialog_room(ui, 110.0 + if editor.error.is_some() { ERROR_HEIGHT + 6.0 } else { 0.0 }).clamp(80.0, 300.0);
+                ScrollArea::vertical().id_salt("creator-segments").stick_to_bottom(true).max_height(room).show(ui, |ui| {
+                    let last = editor.segments.len();
+                    for (i, s) in editor.segments.iter_mut().enumerate() {
+                        ui.push_id(i, |ui| {
+                            ui.separator();
+                            ui.horizontal(|ui| {
+                                ui.label(format!("{}.", i + 1));
+                                let old = kind(s);
+                                let mut next = old;
+                                let c = ComboBox::from_id_salt("kind").selected_text(t(KINDS[old])).width(110.0).show_ui(ui, |ui| {
+                                    for (k, n) in KINDS.iter().enumerate() {
+                                        ui.selectable_value(&mut next, k, t(n));
+                                    }
+                                });
+                                c.response.widget_info(|| {
+                                    WidgetInfo::labeled(WidgetType::ComboBox, true, tf("Segment {}", &[&(i + 1).to_string()]))
+                                });
+                                if next != old {
+                                    *s = replacement(next, s.length().max(MIN_SEGMENT));
+                                }
+                                ui.label(t("Length"));
+                                // A legacy instantaneous dot gains a reserved length only when its field is changed.
+                                let mut length = s.length().max(MIN_SEGMENT);
+                                let before = length;
+                                number(ui, &mut length, tf("Segment {} Length", &[&(i + 1).to_string()]), MIN_SEGMENT, max, " mm");
+                                if length != before {
+                                    *s = match s {
+                                        Segment::Dot => Segment::DotLength(length),
+                                        Segment::Dash(_) => Segment::Dash(length),
+                                        Segment::Space(_) => Segment::Space(length),
+                                        Segment::DotLength(_) => Segment::DotLength(length),
+                                        Segment::Offset { count, distance, .. } => {
+                                            Segment::Offset { length, count: *count, distance: *distance }
+                                        }
+                                        Segment::Wave { frequency, amplitude, .. } => {
+                                            Segment::Wave { length, frequency: *frequency, amplitude: *amplitude }
+                                        }
+                                        Segment::Zigzag { frequency, amplitude, .. } => {
+                                            Segment::Zigzag { length, frequency: *frequency, amplitude: *amplitude }
+                                        }
+                                        Segment::Symbol { length: prior, strokes } => {
+                                            let mut strokes = strokes.clone();
+                                            for xy in strokes.iter_mut().flatten() {
+                                                xy[0] *= length / *prior;
+                                            }
+                                            Segment::Symbol { length, strokes }
+                                        }
+                                        Segment::Text { size, text, .. } => Segment::Text { length, size: *size, text: text.clone() },
+                                    };
+                                }
+                                let n = (i + 1).to_string();
+                                ui.add_enabled_ui(i > 0, |ui| {
+                                    if named_button(ui, t("Up"), tf("Segment {}: Up", &[&n])) {
+                                        swap = Some((i, i - 1));
+                                    }
+                                });
+                                ui.add_enabled_ui(i + 1 < last, |ui| {
+                                    if named_button(ui, t("Down"), tf("Segment {}: Down", &[&n])) {
+                                        swap = Some((i, i + 1));
+                                    }
+                                });
+                                if named_button(ui, t("Delete"), tf("Segment {}: Delete", &[&n])) {
+                                    remove = Some(i);
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                let n = (i + 1).to_string();
+                                match s {
+                                    Segment::Offset { count, distance, .. } => {
+                                        ui.label(t("Count"));
+                                        let r = ui.add(DragValue::new(count).range(2..=9));
+                                        r.widget_info(|| WidgetInfo::labeled(WidgetType::DragValue, true, tf("Segment {} Count", &[&n])));
+                                        ui.label(t("Spacing"));
+                                        number(ui, distance, tf("Segment {} Spacing", &[&n]), MIN_SEGMENT, max, " mm");
+                                    }
+                                    Segment::Wave { frequency, amplitude, .. } | Segment::Zigzag { frequency, amplitude, .. } => {
+                                        ui.label(t("Frequency (cycles per segment)"));
+                                        number(ui, frequency, tf("Segment {} Frequency", &[&n]), 0.1, 100.0, "");
+                                        ui.label(t("Amplitude"));
+                                        number(ui, amplitude, tf("Segment {} Amplitude", &[&n]), MIN_SEGMENT, max, " mm");
+                                    }
+                                    Segment::Text { size, text, .. } => {
+                                        ui.label(t("Size"));
+                                        number(ui, size, tf("Segment {} Size", &[&n]), MIN_SEGMENT, max, " mm");
+                                        let r = ui.add_sized([240.0, 24.0], TextEdit::singleline(text).char_limit(256));
+                                        r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, tf("Segment {} Text", &[&n])));
+                                    }
+                                    _ => {}
+                                }
+                            });
+                        });
+                    }
+                });
+                if let Some(i) = remove {
+                    editor.segments.remove(i);
+                }
+                if let Some((a, b)) = swap {
+                    editor.segments.swap(a, b);
+                }
+                if ui.add_enabled(editor.segments.len() < MAX_SEGMENTS, Button::new(t("Add Segment"))).clicked() {
+                    editor.segments.push(Segment::Dash(3.0));
+                }
             }
             ui.label(t("Text: IBM Plex Sans (bundled). Text scales down to fit its segment."));
             if let Some(error) = &editor.error {
@@ -243,7 +356,7 @@ pub(super) fn window(ctx: &Context, d: &mut LineStylesDialog) {
         } else if editor.name == SOLID || d.live().any(|(i, p)| Some(i) != editor.row && p.name.trim() == editor.name) {
             Some(tf("The name `{}` is already in use.", &[&editor.name]))
         } else {
-            LinePattern(editor.segments.clone()).check(&editor.name).err()
+            LinePattern { segments: editor.segments.clone(), model_size: editor.model_size }.check(&editor.name).err()
         };
         if let Some(error) = error {
             editor.error = Some(error);
@@ -251,8 +364,10 @@ pub(super) fn window(ctx: &Context, d: &mut LineStylesDialog) {
             if let Some(i) = editor.row {
                 d.patterns[i].name = editor.name;
                 d.patterns[i].segments = editor.segments;
+                d.patterns[i].model_size = editor.model_size;
             } else {
-                d.patterns.push(PatternRow { was: None, name: editor.name, segments: editor.segments });
+                d.filter.clear();
+                d.patterns.push(PatternRow { was: None, name: editor.name, segments: editor.segments, model_size: editor.model_size });
                 d.gone.push(false);
             }
             return;

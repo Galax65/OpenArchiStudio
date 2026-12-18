@@ -1,6 +1,6 @@
 //! Line patterns, line styles and detail lines, as Revit's Manage > Additional Settings and Annotate > Detail Line.
 //!
-//! A [`LinePattern`] is a sequence of graphic segments in millimetres of paper, so it reads the same at any scale; a [`LineStyle`]
+//! A [`LinePattern`] is a sequence of graphic segments in paper or model millimetres; a [`LineStyle`]
 //! is a pen, a colour and a pattern (or none, solid); a [`DetailLine`] is a line drawn in one view, in a style. Both are
 //! entries of the project's library: a style names its pattern, a line its style, and a file holds their GUIDs.
 
@@ -15,7 +15,7 @@ use crate::ids::Guid;
 use crate::language::Language;
 use crate::pen::{MAX_PEN, Pen};
 
-/// A piece of a line pattern. Lengths, spacing, amplitude and text size are millimetres on paper.
+/// A piece of a repeating pattern in the pattern's own millimetres.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Segment {
@@ -41,6 +41,11 @@ pub enum Segment {
         frequency: f64,
         amplitude: f64,
     },
+    /// Vector motif in local coordinates (x along the path, y to its left).
+    Symbol {
+        length: f64,
+        strokes: Vec<[[f64; 2]; 2]>,
+    },
     Text {
         length: f64,
         size: f64,
@@ -49,9 +54,43 @@ pub enum Segment {
 }
 
 /// A repeating, freely ordered sequence of graphic segments along an unchanged centerline.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct LinePattern(pub Vec<Segment>);
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(from = "StoredPattern")]
+pub struct LinePattern {
+    pub segments: Vec<Segment>,
+    pub model_size: bool,
+}
+
+// Paper patterns stay plain arrays in project files and command results.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum StoredPattern {
+    Paper(Vec<Segment>),
+    Sized { segments: Vec<Segment>, model_size: bool },
+}
+
+impl From<StoredPattern> for LinePattern {
+    fn from(value: StoredPattern) -> Self {
+        match value {
+            StoredPattern::Paper(segments) => Self::paper(segments),
+            StoredPattern::Sized { segments, model_size } => Self { segments, model_size },
+        }
+    }
+}
+
+impl Serialize for LinePattern {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.model_size {
+            use serde::ser::SerializeStruct;
+            let mut s = serializer.serialize_struct("LinePattern", 2)?;
+            s.serialize_field("segments", &self.segments)?;
+            s.serialize_field("model_size", &true)?;
+            s.end()
+        } else {
+            self.segments.serialize(serializer)
+        }
+    }
+}
 
 /// What a line with no pattern is: not an entry, a name no pattern may take.
 pub const SOLID: &str = "Solid";
@@ -60,6 +99,7 @@ pub const SOLID: &str = "Solid";
 pub const MAX_SEGMENTS: usize = 32;
 pub const MIN_SEGMENT: f64 = 0.05;
 pub const MAX_SEGMENT: f64 = 100.0;
+pub const MAX_MODEL_SEGMENT: f64 = 100_000.0;
 
 /// How long a dot draws, mm on paper: next to nothing, its round ends make it a dot as wide as the line.
 const DOT: f64 = 0.01;
@@ -68,22 +108,35 @@ const DOT: f64 = 0.01;
 const SMALLEST_REPEAT: f32 = 2.0;
 
 impl LinePattern {
+    pub fn paper(segments: Vec<Segment>) -> Self {
+        Self { segments, model_size: false }
+    }
+
+    pub fn density(&self, paper: f32, model: f64) -> f32 {
+        if self.model_size { model as f32 } else { paper }
+    }
+
     /// Validate lengths and the bounded parameters of each segment in one place.
     pub fn check(&self, name: &str) -> Result<(), String> {
         let who = format!("line pattern `{name}`");
-        if !(1..=MAX_SEGMENTS).contains(&self.0.len()) {
+        if !(1..=MAX_SEGMENTS).contains(&self.segments.len()) {
             return Err(format!("{who}: a pattern needs 1 to {MAX_SEGMENTS} segments"));
         }
-        for (i, s) in self.0.iter().enumerate() {
-            let valid = |v: f64| v.is_finite() && (MIN_SEGMENT..=MAX_SEGMENT).contains(&v);
+        for (i, s) in self.segments.iter().enumerate() {
+            let max = if self.model_size { MAX_MODEL_SEGMENT } else { MAX_SEGMENT };
+            let valid = |v: f64| (MIN_SEGMENT..=max).contains(&v);
             if !matches!(s, Segment::Dot) && !valid(s.length()) {
-                return Err(format!(
-                    "{who}: segment {} is {} mm; a segment is {MIN_SEGMENT} to {MAX_SEGMENT} mm on paper",
-                    i + 1,
-                    s.length()
-                ));
+                return Err(format!("{who}: segment {} is {} mm; a segment is {MIN_SEGMENT} to {max} mm", i + 1, s.length()));
             }
             let bad = match s {
+                Segment::Symbol { strokes, .. } => {
+                    if !(1..=1024).contains(&strokes.len())
+                        || strokes.iter().flatten().flatten().any(|n| !n.is_finite() || n.abs() > max * 2.)
+                    {
+                        return Err(format!("{who}: invalid vector symbol"));
+                    }
+                    false
+                }
                 Segment::Offset { count, distance, .. } => !(2..=9).contains(count) || !valid(*distance),
                 Segment::Wave { frequency, amplitude, .. } | Segment::Zigzag { frequency, amplitude, .. } => {
                     !(frequency.is_finite() && (0.1..=100.0).contains(frequency) && valid(*amplitude))
@@ -105,9 +158,13 @@ impl LinePattern {
 
     /// Whether the native dash renderer can draw this unchanged (including legacy dots).
     pub fn is_dash(&self) -> bool {
-        !self.0.is_empty()
-            && self.0.len().is_multiple_of(2)
-            && self.0.iter().enumerate().all(|(i, s)| matches!((i % 2, s), (0, Segment::Dash(_) | Segment::Dot) | (1, Segment::Space(_))))
+        !self.segments.is_empty()
+            && self.segments.len().is_multiple_of(2)
+            && self
+                .segments
+                .iter()
+                .enumerate()
+                .all(|(i, s)| matches!((i % 2, s), (0, Segment::Dash(_) | Segment::Dot) | (1, Segment::Space(_))))
     }
 
     /// Its on and off lengths, px, where a mm of paper is `px_per_mm` pixels: none when its repeat is too small to see, so
@@ -117,7 +174,7 @@ impl LinePattern {
             return None;
         }
         let px: Vec<f32> = self
-            .0
+            .segments
             .iter()
             .map(|s| match s {
                 Segment::Dash(l) | Segment::Space(l) => *l as f32 * px_per_mm,
@@ -135,7 +192,11 @@ impl Segment {
         match self {
             Self::Dash(l) | Self::Space(l) | Self::DotLength(l) => *l,
             Self::Dot => DOT,
-            Self::Offset { length, .. } | Self::Wave { length, .. } | Self::Zigzag { length, .. } | Self::Text { length, .. } => *length,
+            Self::Symbol { length, .. }
+            | Self::Offset { length, .. }
+            | Self::Wave { length, .. }
+            | Self::Zigzag { length, .. }
+            | Self::Text { length, .. } => *length,
         }
     }
 }
@@ -183,7 +244,7 @@ pub fn patterns(language: Language) -> BTreeMap<String, LinePattern> {
         (msg!("Centre"), vec![D(10.0), S(1.5), D(2.0), S(1.5)]),
     ]
     .into_iter()
-    .map(|(n, s)| (language.word(n).to_string(), LinePattern(s)))
+    .map(|(n, s)| (language.word(n).to_string(), LinePattern::paper(s)))
     .collect();
     patterns.extend(grid_patterns(language));
     patterns
@@ -201,7 +262,7 @@ pub fn grid_patterns(language: Language) -> BTreeMap<String, LinePattern> {
         (msg!("Grid - Compact Dash Dot"), vec![D(6.0), S(1.5), Dot, S(1.5)]),
     ]
     .into_iter()
-    .map(|(n, s)| (language.word(n).to_string(), LinePattern(s)))
+    .map(|(n, s)| (language.word(n).to_string(), LinePattern::paper(s)))
     .collect()
 }
 
@@ -709,7 +770,7 @@ mod tests {
 
     #[test]
     fn a_pattern_too_small_to_see_draws_solid() {
-        let p = LinePattern(vec![Segment::Dash(1.0), Segment::Space(0.5)]);
+        let p = LinePattern::paper(vec![Segment::Dash(1.0), Segment::Space(0.5)]);
         assert_eq!(p.dash(2.0), Some(vec![2.0, 1.0]));
         assert_eq!(p.dash(1.0), None);
         assert_eq!(p.dash(f32::INFINITY), None);

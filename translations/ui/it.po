@@ -35391,3 +35391,27 @@ msgstr "Mostra selezione"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "Posiziona sulla tavola"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "Cerca linee"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "Simbolica"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "Linee…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "Dimensione su carta (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "Dimensione nel modello (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "Tratto e spazio"

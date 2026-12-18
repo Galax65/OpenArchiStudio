@@ -35385,3 +35385,27 @@ msgstr "Hiện vùng chọn"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "Đặt trên tờ"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "Tìm đường"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "Ký hiệu"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "Đường…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "Kích thước trên giấy (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "Kích thước mô hình (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "Nét và khoảng trống"

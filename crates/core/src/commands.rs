@@ -2974,9 +2974,8 @@ pub static ALL: &[Command] = &[
         "line_pattern",
         ui_msg!("Line Patterns"),
         &[],
-        "{name?, segments?: [{dash: mm} | {space: mm} | \"dot\" | {dot_length: mm} | {offset: {length, count, distance}} | {wave: {length, frequency, amplitude}} | {zigzag: {length, frequency, amplitude}} | {text: {length, size, text}}, …], rename?, delete?: true} a line pattern of the project's: \
-         1–32 freely ordered graphic segments, each 0.05–100 mm long on paper, so it reads the \
-         same at any scale. Offsets have 2–9 lines spaced symmetrically; frequency is cycles per segment, 0.1–100; \
+        "{name?, segments?: [{dash: mm} | {space: mm} | \"dot\" | {dot_length: mm} | {offset: {length, count, distance}} | {wave: {length, frequency, amplitude}} | {zigzag: {length, frequency, amplitude}} | {text: {length, size, text}} | {symbol: {length, strokes: [[[x,y],[x,y]], …]}}, …], model_size?: bool, rename?, delete?: true} a line pattern of the project's: \
+         1–32 graphic segments, each 0.05–100 mm on paper, or up to 100000 mm in the model with model_size. Offsets have 2–9 lines spaced symmetrically; frequency is cycles per segment, 0.1–100; \
          amplitude and spacing are mm. Text uses bundled IBM Plex Sans, size is maximum capital height (shrinks to fit length), \
          1–256 single-line characters, following the curve. All graphics preserve the centerline. A project starts with Dash, Long Dash, Dot, Dash Dot, Hidden and Centre; Solid is a line with \
          none. `rename` renames it, the line styles using it following; `delete` takes it away, while no style uses it. \
@@ -31148,7 +31147,7 @@ pub(crate) fn name_param(c: &str, p: &Value, key: &str) -> Result<Option<String>
 
 fn line_pattern(s: &mut Session, p: &Value) -> R {
     let c = "line_pattern";
-    only(c, p, &["name", "segments", "rename", "delete"])?;
+    only(c, p, &["name", "segments", "model_size", "rename", "delete"])?;
     let Some(name) = name_param(c, p, "name")? else {
         return Ok(json!({"patterns": s.model.line_patterns}));
     };
@@ -31165,8 +31164,10 @@ fn line_pattern(s: &mut Session, p: &Value) -> R {
         }
         return Ok(json!({"deleted": name}));
     }
-    let pattern = match (p.get("segments"), m.line_patterns.get(&name)) {
-        (v, Some(was)) if absent(v) => was.clone(),
+    let model_size =
+        if p.get("model_size").is_some() { flag(c, p, "model_size")? } else { m.line_patterns.get(&name).is_some_and(|p| p.model_size) };
+    let segments = match (p.get("segments"), m.line_patterns.get(&name)) {
+        (v, Some(was)) if absent(v) => was.segments.clone(),
         (v, None) if absent(v) => {
             let there: Vec<&str> = m.line_patterns.keys().map(String::as_str).collect();
             return Err(bad(c, format!("there's no line pattern `{name}`; make one with `segments`{}", known_names(&there))));
@@ -31174,6 +31175,7 @@ fn line_pattern(s: &mut Session, p: &Value) -> R {
         (v, _) => serde_json::from_value(v.cloned().unwrap_or_default())
             .map_err(|e| bad(c, format!("`segments` is [{{\"dash\": mm}} | {{\"space\": mm}} | \"dot\", …]: {e}")))?,
     };
+    let pattern = crate::lines::LinePattern { segments, model_size };
     let name = match name_param(c, p, "rename")? {
         Some(to) if to != name => {
             if m.line_patterns.contains_key(&to) {

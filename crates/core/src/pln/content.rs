@@ -292,31 +292,55 @@ impl Project<'_> {
         self.annotations_on(sheet, sheet, 1.)
     }
 
+    pub(super) fn plan_lines(&mut self) -> Result<()> {
+        let m = &self.session.model;
+        let levels: HashMap<_, _> = m.levels().into_iter().map(|(id, l)| (l.name.clone(), m.guid(id))).collect();
+        for &id in self.db.ids("line") {
+            let Ok(database) = self.db.link(self.db.get(id), "database") else { continue };
+            let Some(level) = self.databases.get(&database).and_then(|n| levels.get(&self.levels[n].name)) else { continue };
+            self.progress.check()?;
+            self.detail_line(id, *level);
+        }
+        Ok(())
+    }
+
+    fn detail_line(&mut self, id: Id, view: crate::ids::Guid) {
+        let result = (|| -> Result<()> {
+            let data = self.db.get(id);
+            let [x, y, a, b] = data.point(164)?;
+            let index = data.short(118)?;
+            let m = &self.session.model;
+            let style = match self.line_types.get(&index) {
+                Some(name) => name.clone(),
+                None => {
+                    self.report.partial(id, "missing line type");
+                    crate::lines::default_style(&m.line_styles, m.language).ok_or("missing line style")?.clone()
+                }
+            };
+            let curve = crate::curves::Curve::line(P2(x, y), P2(a, b));
+            let line = crate::lines::DetailLine {
+                view,
+                ceiling: false,
+                curve,
+                style,
+                insulation: None,
+                centre_mark: false,
+                cloud: None,
+                revision: None,
+            };
+            self.add_paper_element(id, Element::DetailLine(line))
+        })();
+        match result {
+            Err(e) => self.report.skip("detail line", id, &e),
+            Ok(()) => self.report.partial(id, "line end markers pending"),
+        }
+    }
+
     pub(super) fn annotations_on(&mut self, owner: Id, sheet: Id, scale: f64) -> Result<()> {
         let v = self.db.get(owner);
         for id in self.db.many(v, "line") {
             self.progress.check()?;
-            let result = (|| -> Result<()> {
-                let [x, y, a, b] = self.db.get(id).point(164)?;
-                let m = &self.session.model;
-                let style = crate::lines::default_style(&m.line_styles, m.language).ok_or("missing line style")?.clone();
-                let curve = crate::curves::Curve::line(P2(x, y), P2(a, b));
-                let line = crate::lines::DetailLine {
-                    view: native_guid(sheet),
-                    ceiling: false,
-                    curve,
-                    style,
-                    insulation: None,
-                    centre_mark: false,
-                    cloud: None,
-                    revision: None,
-                };
-                self.add_paper_element(id, Element::DetailLine(line))
-            })();
-            match result {
-                Err(e) => self.report.skip("detail line", id, &e),
-                Ok(()) => self.report.partial(id, "line markers and pattern pending"),
-            }
+            self.detail_line(id, native_guid(sheet));
         }
         for id in self.db.many(v, "note") {
             self.progress.check()?;

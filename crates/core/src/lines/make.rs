@@ -86,7 +86,7 @@ pub fn from_segments(segments: &[[P2; 2]], a: P2, b: P2, scale: f64) -> Result<L
     if out.len() > MAX_SEGMENTS {
         return Err(format!("the lines make {} dashes, dots and spaces; a pattern has at most {MAX_SEGMENTS}", out.len()));
     }
-    let pattern = LinePattern(out);
+    let pattern = LinePattern::paper(out);
     pattern.check("made").map_err(|e| e.replace("line pattern `made`", "the pattern"))?;
     Ok(pattern)
 }
@@ -188,7 +188,8 @@ mod tests {
     use super::*;
 
     fn lengths(p: &LinePattern) -> Vec<String> {
-        p.0.iter()
+        p.segments
+            .iter()
             .map(|s| match s {
                 Segment::Dash(l) => format!("dash {l:.3}"),
                 Segment::Space(l) => format!("space {l:.3}"),
@@ -199,7 +200,7 @@ mod tests {
     }
 
     fn repeat(p: &LinePattern) -> f64 {
-        p.0.iter().map(Segment::length).sum()
+        p.segments.iter().map(Segment::length).sum()
     }
 
     #[test]

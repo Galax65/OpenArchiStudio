@@ -35390,3 +35390,27 @@ msgstr "Zobrazit výběr"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "Umístit na výkres"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "Hledat čáry"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "Symbolická"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "Čáry…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "Velikost na papíře (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "Velikost v modelu (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "Čárka a mezera"

@@ -621,6 +621,7 @@ impl Drawing {
     fn styled(&mut self, m: &Model, st: &crate::lines::LineStyle, mut pts: Vec<(f32, f32)>, closed: bool) {
         let k = sheet::DENSITY as f32 * self.paper;
         let pattern = st.pattern.as_ref().and_then(|n| m.line_patterns.get(n));
+        let k = pattern.map_or(k, |p| p.density(k, self.view.scale));
         let color = Rgb(st.color[0], st.color[1], st.color[2]);
         if let Some(p) = pattern.filter(|p| !p.is_dash()) {
             if closed && let Some(first) = pts.first().copied() {
@@ -8358,7 +8359,7 @@ fn linework(d: &mut Drawing, m: &Model, items: &[crate::graphics::Linework]) {
     for l in items {
         let Some(id) = m.elements.id(l.element) else { continue };
         let style = l.style.as_ref().and_then(|n| m.line_styles.get(n)).map(|st| {
-            let dash = st.pattern.as_ref().and_then(|p| m.line_patterns.get(p)).and_then(|p| p.dash(px_per_mm));
+            let dash = st.pattern.as_ref().and_then(|p| m.line_patterns.get(p)).and_then(|p| p.dash(p.density(px_per_mm, d.view.scale)));
             EdgeStyle {
                 pen: st.pen,
                 color: Rgb(st.color[0], st.color[1], st.color[2]),
@@ -8409,7 +8410,7 @@ fn linework(d: &mut Drawing, m: &Model, items: &[crate::graphics::Linework]) {
                     Some((style.pattern.as_ref()?, style.color, edge.k))
                 });
             if let (Some((pattern, color, k)), Prim::Line { pts, .. }, Some(pen)) = (pattern, &prim, pen) {
-                for graphic in pattern.geometry(pts, k, d.width(pen), color) {
+                for graphic in pattern.geometry(pts, pattern.density(k, d.view.scale), d.width(pen), color) {
                     keep(d, graphic.prim, owner, Part::LinePattern, graphic.weighted.then_some(pen));
                 }
             } else {
@@ -9554,7 +9555,7 @@ fn grid(d: &mut Drawing, m: &Model, g: &Grid, start: P2, end: P2, view: Option<G
     // Pixels to a mm of paper: the pattern's and the bubble's lengths are paper mm, as a detail line's are.
     let px_per_mm = sheet::DENSITY as f32 * d.paper;
     let (a, b) = (d.view.px(start), d.view.px(end));
-    let dash = t.line_pattern.as_ref().and_then(|n| m.line_patterns.get(n)).and_then(|p| grid_dash(p, px_per_mm));
+    let dash = t.line_pattern.as_ref().and_then(|n| m.line_patterns.get(n)).and_then(|p| grid_dash(p, p.density(px_per_mm, d.view.scale)));
     d.stroke(vec![a, b], t.line_pen, color, dash, false);
     let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-3);
     let dir = ((b.0 - a.0) / len, (b.1 - a.1) / len);
@@ -11613,7 +11614,7 @@ mod tests {
     /// A grid's chain (F4): lengths scale with the paper, and its dot never falls below 2 px.
     #[test]
     fn a_grid_dash_scales_with_the_paper_and_keeps_its_dot_visible() {
-        let chain = crate::lines::LinePattern(vec![
+        let chain = crate::lines::LinePattern::paper(vec![
             crate::lines::Segment::Dash(12.7),
             crate::lines::Segment::Space(3.2),
             crate::lines::Segment::Dot,
@@ -11626,7 +11627,7 @@ mod tests {
         assert!((small[0] - 31.75).abs() < 1e-3 && small[2] >= 2.0, "{small:?}");
         // A pattern too fine to see draws solid, as any line's does.
         assert_eq!(
-            grid_dash(&crate::lines::LinePattern(vec![crate::lines::Segment::Dash(0.1), crate::lines::Segment::Space(0.05)]), 1.0),
+            grid_dash(&crate::lines::LinePattern::paper(vec![crate::lines::Segment::Dash(0.1), crate::lines::Segment::Space(0.05)]), 1.0),
             None
         );
     }

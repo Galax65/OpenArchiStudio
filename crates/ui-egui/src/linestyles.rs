@@ -32,6 +32,7 @@ struct PatternRow {
     was: Option<String>,
     name: String,
     segments: Vec<Segment>,
+    model_size: bool,
 }
 
 /// A style as edited: the name it had (none, new), the name it has, and its pattern, as its row in the patterns (none,
@@ -47,6 +48,7 @@ struct StyleRow {
 /// The Line Styles dialog: its tab, the styles and patterns as edited, and the pattern whose segments show.
 pub(crate) struct LineStylesDialog {
     tab: usize,
+    filter: String,
     styles: Vec<StyleRow>,
     patterns: Vec<PatternRow>,
     /// Patterns deleted: their rows stay, so the styles' indices do, and are skipped.
@@ -61,8 +63,11 @@ pub(crate) struct LineStylesDialog {
 impl LineStylesDialog {
     /// Open on the project's line styles and patterns.
     pub(crate) fn new(m: &Model) -> LineStylesDialog {
-        let patterns: Vec<PatternRow> =
-            m.line_patterns.iter().map(|(n, p)| PatternRow { was: Some(n.clone()), name: n.clone(), segments: p.0.clone() }).collect();
+        let patterns: Vec<PatternRow> = m
+            .line_patterns
+            .iter()
+            .map(|(n, p)| PatternRow { was: Some(n.clone()), name: n.clone(), segments: p.segments.clone(), model_size: p.model_size })
+            .collect();
         let styles = (m.line_styles.iter())
             .map(|(n, s)| StyleRow {
                 was: Some(n.clone()),
@@ -74,7 +79,7 @@ impl LineStylesDialog {
             .collect();
         let gone = vec![false; patterns.len()];
         let held = (m.line_patterns.clone(), m.line_styles.clone());
-        LineStylesDialog { tab: 0, styles, patterns, gone, creator: None, error: None, held }
+        LineStylesDialog { tab: 0, filter: String::new(), styles, patterns, gone, creator: None, error: None, held }
     }
 
     /// Open on the Patterns tab, as Manage > Annotation Settings > Line Patterns does.
@@ -146,7 +151,7 @@ fn sample(ui: &mut Ui, segments: &[Segment], width: f32, k: f32) {
 /// (Invisible) or by something else (By Category), which has a blank where the sample goes.
 pub(crate) fn style_row(ui: &mut Ui, m: &Model, style: Option<&LineStyle>, current: bool, name: &str) -> bool {
     let sample = style.map(|s| {
-        let segments = s.pattern.as_ref().and_then(|p| m.line_patterns.get(p)).map_or(&[][..], |p| p.0.as_slice());
+        let segments = s.pattern.as_ref().and_then(|p| m.line_patterns.get(p)).map_or(&[][..], |p| p.segments.as_slice());
         // A style's own colour, but black, which is the paper's ink in whichever theme.
         let ink = match s.color {
             [0, 0, 0] => ui.visuals().text_color(),
@@ -163,7 +168,7 @@ pub(crate) fn sample_row(ui: &mut Ui, sample: Option<(&[Segment], egui::Color32)
     ui.horizontal(|ui| {
         let (rect, hit) = ui.allocate_exact_size(vec2(SAMPLE.0, SAMPLE.1), Sense::click());
         if let Some((segments, ink)) = sample {
-            creator::paint_in(ui, segments, rect, 3.0, ink);
+            creator::paint_in(ui, segments, rect, 4.5, ink);
         }
         // The sample is part of the row: a click on it picks too.
         ui.selectable_label(current, name).clicked() || hit.clicked()
@@ -172,12 +177,22 @@ pub(crate) fn sample_row(ui: &mut Ui, sample: Option<(&[Segment], egui::Color32)
 }
 
 /// How wide and tall a Line Style list's sample is.
-const SAMPLE: (f32, f32) = (56.0, 16.0);
+const SAMPLE: (f32, f32) = (92.0, 18.0);
+
+fn search(ui: &mut Ui, filter: &mut String) -> String {
+    ui.horizontal(|ui| {
+        ui.add(TextEdit::singleline(filter).hint_text(t(msg!("Search lines"))).desired_width((ui.available_width() - 40.).max(60.)));
+        if !filter.is_empty() && ui.small_button("×").clicked() {
+            filter.clear();
+        }
+    });
+    filter.trim().to_lowercase()
+}
 
 /// The styles: a row each, its name, pen, colour and pattern, and its Delete; then New Style. The rows scroll in what the window
 /// has left over `below`, the dialog's own notes and buttons.
 fn styles_tab(ui: &mut Ui, d: &mut LineStylesDialog, below: f32) {
-    ui.label(t("What detail lines draw in: a pen, a colour and a line pattern."));
+    let query = search(ui, &mut d.filter);
     ui.add_space(4.0);
     let names: Vec<(usize, String)> = d.live().map(|(i, p)| (i, p.name.clone())).collect();
     let mut delete = None;
@@ -188,6 +203,9 @@ fn styles_tab(ui: &mut Ui, d: &mut LineStylesDialog, below: f32) {
             }
             ui.end_row();
             for (i, s) in d.styles.iter_mut().enumerate() {
+                if !query.is_empty() && !s.name.to_lowercase().contains(&query) {
+                    continue;
+                }
                 let who = s.name.clone();
                 name_field(ui, &mut s.name, tf("{}: Name", &[&who]));
                 pen_field(ui, &mut s.pen, tf("{}: Line Weight", &[&who]));
@@ -223,27 +241,32 @@ fn styles_tab(ui: &mut Ui, d: &mut LineStylesDialog, below: f32) {
     if ui.button(t("New Style")).clicked() {
         let taken: Vec<&str> = d.styles.iter().map(|s| s.name.as_str()).collect();
         let name = fresh(t("Style"), &taken);
+        d.filter.clear();
         d.styles.push(StyleRow { was: None, name, pen: Pen::FINE, color: [0, 0, 0], pattern: None });
     }
 }
 
 /// The pattern library. New and Edit open an independent creator draft.
 fn patterns_tab(ui: &mut Ui, d: &mut LineStylesDialog, drawn: &Result<LinePattern, String>, below: f32) {
-    ui.label(t("Graphic segments in mm on paper, repeating along the centerline."));
+    let query = search(ui, &mut d.filter);
     ui.add_space(4.0);
     let mut delete = None;
     ScrollArea::vertical().id_salt("line-patterns-rows").max_height(dialog_room(ui, below + dialog_row(ui))).show(ui, |ui| {
-        Grid::new("line-patterns").striped(true).num_columns(4).show(ui, |ui| {
-            for h in ["Name", "Sample", "", ""] {
+        Grid::new("line-patterns").striped(true).num_columns(5).show(ui, |ui| {
+            for h in ["Name", "Sample", "Type", "", ""] {
                 ui.label(RichText::new(t(h)).strong());
             }
             ui.end_row();
             for (i, p) in d.patterns.iter_mut().enumerate().filter(|(i, _)| !d.gone[*i]) {
+                if !query.is_empty() && !p.name.to_lowercase().contains(&query) {
+                    continue;
+                }
                 let who = p.name.clone();
                 name_field(ui, &mut p.name, tf("{}: Name", &[&who]));
-                sample(ui, &p.segments, 160.0, 6.0);
+                sample(ui, &p.segments, 130.0, 6.0);
+                ui.label(t(if LinePattern::paper(p.segments.clone()).is_dash() { msg!("Dashed") } else { msg!("Symbolic") }));
                 if named_button(ui, t("Edit"), tf("{}: Edit", &[&who])) {
-                    d.creator = Some(creator::PatternEditor::new(Some(i), p.name.clone(), p.segments.clone()));
+                    d.creator = Some(creator::PatternEditor::new(Some(i), p.name.clone(), p.segments.clone(), p.model_size));
                 }
                 if named_button(ui, t("Delete"), tf("{}: Delete", &[&who])) {
                     delete = Some(i);
@@ -270,13 +293,13 @@ fn patterns_tab(ui: &mut Ui, d: &mut LineStylesDialog, drawn: &Result<LinePatter
             Err(why) => r.on_disabled_hover_text(why),
         };
         if let (true, Ok(p)) = (r.clicked(), drawn) {
-            segments = Some(p.0.clone());
+            segments = Some(p.segments.clone());
         }
     });
     if let Some(segments) = segments {
         let taken: Vec<&str> = d.live().map(|(_, p)| p.name.as_str()).collect();
         let name = fresh(t("Pattern"), &taken);
-        d.creator = Some(creator::PatternEditor::new(None, name, segments));
+        d.creator = Some(creator::PatternEditor::new(None, name, segments, false));
     }
 }
 
@@ -291,8 +314,10 @@ impl LineStylesDialog {
         let patterns = renames::plan(&m.line_patterns.keys().cloned().collect(), &rows);
         out.extend(patterns.renames.iter().map(|(from, to)| ("line_pattern", json!({"name": from, "rename": to}))));
         for (_, r) in self.live() {
-            if r.was.as_ref().and_then(|w| m.line_patterns.get(w)) != Some(&LinePattern(r.segments.clone())) {
-                out.push(("line_pattern", json!({"name": r.name, "segments": r.segments})));
+            if r.was.as_ref().and_then(|w| m.line_patterns.get(w))
+                != Some(&LinePattern { segments: r.segments.clone(), model_size: r.model_size })
+            {
+                out.push(("line_pattern", json!({"name": r.name, "segments": r.segments, "model_size": r.model_size})));
             }
         }
         let kept: BTreeSet<&str> = self.styles.iter().filter_map(|s| s.was.as_deref()).collect();
@@ -433,12 +458,21 @@ impl BimApp {
             self.line_style = openarchistudio_core::lines::default_style(&m.line_styles, m.language).cloned().unwrap_or_default();
         }
         let l = ui.label(t("Line Style:"));
-        let c = ComboBox::from_id_salt("detail-line-style").selected_text(&self.line_style).width(160.0).show_ui(ui, |ui| {
+        let c = ComboBox::from_id_salt("detail-line-style").selected_text(&self.line_style).width(185.0).show_ui(ui, |ui| {
+            let id = ui.make_persistent_id("line-search");
+            let mut filter = ui.data_mut(|d| d.get_temp::<String>(id).unwrap_or_default());
+            let query = search(ui, &mut filter);
             for (n, style) in &m.line_styles {
+                if !query.is_empty() && !n.to_lowercase().contains(&query) {
+                    continue;
+                }
                 if style_row(ui, m, Some(style), self.line_style == *n, n) {
                     self.line_style.clone_from(n);
+                    filter.clear();
+                    ui.close();
                 }
             }
+            ui.data_mut(|d| d.insert_temp(id, filter));
         });
         c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t("Line Style")));
         c.response.labelled_by(l.id);

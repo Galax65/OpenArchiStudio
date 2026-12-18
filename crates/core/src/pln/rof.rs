@@ -243,6 +243,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x4a793f7f092ff24aa19ff99210247ae2 => "drawing-data",
         0xae7ec0e62a5a974595a973e7543ac91e => "note",
         0x737dfebd781cca4a809b1b25747e3126 => "line",
+        0x6ee7b99d473f6a4182d9f63a9de807e7 => "line-type",
         0x228bdcb06dadf14b97335077b6588fc4 => "border",
         0x8245654faf33524eabfcc35d46765ec4 => "wall",
         0x0d9d7c5f4ba84042a67df1458abafd0e => "foot",

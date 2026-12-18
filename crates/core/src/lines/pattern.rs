@@ -83,7 +83,7 @@ impl LinePattern {
         if pts.len() < 2 || !px_per_mm.is_finite() || px_per_mm <= 0.0 {
             return Vec::new();
         }
-        if self.0.iter().all(|s| matches!(s, Segment::Space(_))) {
+        if self.segments.iter().all(|s| matches!(s, Segment::Space(_))) {
             return Vec::new();
         }
         let path = Path::new(pts);
@@ -92,14 +92,14 @@ impl LinePattern {
         }
         let line = |pts| Prim::Line { pts, width, color, dash: None, closed: false };
         let k = px_per_mm as f64;
-        let repeat = self.0.iter().map(Segment::length).sum::<f64>() * k;
-        if self.check("preview").is_err() || repeat < 2.0 || path.total / repeat * self.0.len() as f64 > MAX_STEPS as f64 {
+        let repeat = self.segments.iter().map(Segment::length).sum::<f64>() * k;
+        if self.check("preview").is_err() || repeat < 2.0 || path.total / repeat * self.segments.len() as f64 > MAX_STEPS as f64 {
             return vec![Graphic { prim: line(pts.to_vec()), weighted: true }];
         }
         let mut out = Vec::new();
         let mut used = 0;
         let mut start = 0.0;
-        for segment in self.0.iter().cycle().take(MAX_STEPS) {
+        for segment in self.segments.iter().cycle().take(MAX_STEPS) {
             if start >= path.total {
                 break;
             }
@@ -123,6 +123,26 @@ impl LinePattern {
                             })
                             .collect();
                         made.push(Prim::Fill { rings: vec![ring], color });
+                    }
+                }
+                Segment::Symbol { strokes, .. } => {
+                    for &[[a, y], [b, z]] in strokes {
+                        let x0 = start + a * k;
+                        let x1 = start + b * k;
+                        // Terminal repeats are clipped to the actual curve, including oblique strokes.
+                        if x0.min(x1) > path.total || x0.max(x1) < 0. {
+                            continue;
+                        }
+                        let point = |x: f64, h: f64| {
+                            let s = x.clamp(0., path.total);
+                            let delta = if x0 == x1 { 0. } else { (z - y) * (s - x) / (x1 - x0) };
+                            path.offset(s, -(h + delta) * k)
+                        };
+                        if y == z && x0 != x1 {
+                            made.push(line(path.span(x0.min(x1).max(0.), x0.max(x1).min(path.total), -y * k)));
+                        } else {
+                            made.push(line(vec![point(x0, y), point(x1, z)]));
+                        }
                     }
                 }
                 Segment::Offset { count, distance, .. } => {

@@ -421,12 +421,22 @@ impl BimApp {
 
     fn ac_menu(&mut self, ui: &mut Ui, tab: Tab) {
         ui.set_width(245.0);
-        if matches!(tab, Tab::Annotate | Tab::Manage) && self.layer_view().is_some() {
+        if tab == Tab::Manage || (tab == Tab::Annotate && self.layer_view().is_some()) {
             let menu = if tab == Tab::Manage { msg!("Element Attributes") } else { msg!("Layers") };
             egui::containers::menu::SubMenuButton::new(t(menu)).ui(ui, |ui| {
-                if ui.button(format!("{}    Ctrl+L", t(msg!("Layers")))).clicked() {
+                if self.layer_view().is_some() && ui.button(format!("{}    Ctrl+L", t(msg!("Layers")))).clicked() {
                     self.layer_settings();
                     ui.close();
+                }
+                if tab == Tab::Manage {
+                    if ui.button(t(msg!("Lines…"))).clicked() {
+                        self.line_styles_dialog = Some(crate::linestyles::LineStylesDialog::patterns(&self.session.model));
+                        ui.close();
+                    }
+                    if ui.button(t(msg!("Pens and Colors"))).clicked() {
+                        self.open_pens();
+                        ui.close();
+                    }
                 }
             });
             ui.separator();

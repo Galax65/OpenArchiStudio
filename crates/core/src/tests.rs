@@ -8669,10 +8669,10 @@ fn make_line_pattern_makes_a_pattern_of_the_detail_lines_drawn_along_a_repeat_on
     assert_eq!(made["name"], "Long Short");
     let p = &s.model.line_patterns["Long Short"];
     let want = [800.0, 200.0, 200.0, 300.0].map(|l| l / scale);
-    let got: Vec<f64> = p.0.iter().map(crate::lines::Segment::length).collect();
+    let got: Vec<f64> = p.segments.iter().map(crate::lines::Segment::length).collect();
     assert_eq!(got.len(), 4, "{p:?}");
     assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9), "{got:?} {want:?}");
-    assert!(matches!(p.0[0], crate::lines::Segment::Dash(_)) && matches!(p.0[1], crate::lines::Segment::Space(_)));
+    assert!(matches!(p.segments[0], crate::lines::Segment::Dash(_)) && matches!(p.segments[1], crate::lines::Segment::Space(_)));
     // A line style draws with it.
     run(&mut s, "line_style", json!({"name": "Made", "pen": 1, "pattern": "Long Short"}));
     // A name in use, Solid, a wall, nothing along the repeat: refused, and the project as it was.

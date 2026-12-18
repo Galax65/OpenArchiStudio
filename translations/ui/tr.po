@@ -34866,3 +34866,27 @@ msgstr "Seçimi göster"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "Paftaya yerleştir"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "Çizgi ara"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "Sembolik"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "Çizgiler…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "Kâğıttaki boyut (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "Model boyutu (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "Çizgi ve boşluk"

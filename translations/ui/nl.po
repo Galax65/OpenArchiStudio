@@ -35571,3 +35571,27 @@ msgstr "Selectie tonen"
 #: crates/ui-egui/src/document_3d.rs
 msgid "Place on Sheet"
 msgstr "Op blad plaatsen"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Search lines"
+msgstr "Lijnen zoeken"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Symbolic"
+msgstr "Symbolisch"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Lines…"
+msgstr "Lijnen…"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Paper size (mm)"
+msgstr "Papiermaat (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Model size (mm)"
+msgstr "Modelmaat (mm)"
+
+#: crates/ui-egui/src/linestyles.rs
+msgid "Dash and gap"
+msgstr "Streep en ruimte"
