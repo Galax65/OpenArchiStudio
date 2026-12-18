@@ -67,7 +67,7 @@ pub(crate) fn status_name(s: Status) -> &'static str {
 /// by its name, which a project may change or have in its own language.
 const RENOVATION: [(&str, &str, bool, PhaseFilter); 5] = {
     use Presentation::{ByCategory as B, NotDisplayed as N, Overridden as O};
-    const ALL: PhaseFilter = PhaseFilter { new: B, existing: B, demolished: B, temporary: B };
+    const ALL: PhaseFilter = PhaseFilter { new: B, existing: B, demolished: B, temporary: B, renovation: None };
     [
         (msg!("All"), msg!("Everything the project has, as its categories draw it"), false, ALL),
         ("Existing", msg!("What stands before the work: the project's first phase"), true, ALL),
@@ -75,13 +75,13 @@ const RENOVATION: [(&str, &str, bool, PhaseFilter); 5] = {
             msg!("Demolition"),
             msg!("What stands before the work and what it takes down, drawn as the phases' overrides say"),
             false,
-            PhaseFilter { new: N, existing: B, demolished: O, temporary: N },
+            PhaseFilter { new: N, existing: B, demolished: O, temporary: N, renovation: None },
         ),
         (
             "New",
             msg!("What the work builds, over what stood before"),
             false,
-            PhaseFilter { new: B, existing: O, demolished: N, temporary: B },
+            PhaseFilter { new: B, existing: O, demolished: N, temporary: B, renovation: None },
         ),
         (
             msg!("Comparative"),
@@ -216,6 +216,15 @@ impl BimApp {
     pub(crate) fn renovation_menu(&mut self, ui: &mut Ui) {
         let Some(view) = self.graphic_view().filter(|_| !crate::ribbon::scale_hides("Phasing")) else { return };
         let m = Arc::clone(&self.session.model);
+        if m.phase_filters.values().any(|f| f.renovation.is_some()) {
+            let now = self.layer_id().and_then(|id| m.renovation_name(m.guid(id))).unwrap_or(t(msg!("No renovation filter")));
+            let r = ui
+                .add_sized([143., 21.], Button::new(now).frame_when_inactive(false).truncate())
+                .on_hover_text(format!("{} · {now}", t(msg!("Renovation"))));
+            Popup::menu(&r).show(|ui| self.renovation_choices(ui));
+            ui.separator();
+            return;
+        }
         let now = renovation(&m, &self.graphics_shown());
         let tip =
             msg!("Renovation: which phase of the work this view shows: all of it, what stood before, what comes down, or what is built");
@@ -230,6 +239,11 @@ impl BimApp {
                 if item.on_hover_text(t(tip)).on_disabled_hover_text(note).clicked() {
                     picked = Some(i);
                 }
+            }
+            ui.separator();
+            if ui.button(t(crate::renovation::TITLE)).clicked() {
+                self.edit_renovation();
+                ui.close();
             }
         });
         if let Some(i) = picked {
@@ -326,8 +340,30 @@ impl BimApp {
                     }
                 }
                 ui.separator();
+                if !selection.is_empty() && m.phase_filters.values().any(|f| f.renovation.is_some()) {
+                    let only = |id: Id| m.project_layers.overrides.element_filters.get(&m.guid(id)).map(String::as_str);
+                    let active = only(selection[0]);
+                    let mixed = selection.iter().any(|&id| only(id) != active);
+                    let all = t(msg!("All relevant filters"));
+                    ui.label(t(msg!("Show on renovation filter")));
+                    egui::ComboBox::from_id_salt("element-renovation")
+                        .width(ui.available_width() - 2.)
+                        .selected_text(if mixed { t(msg!("Mixed")) } else { active.unwrap_or(all) })
+                        .show_ui(ui, |ui| {
+                            for v in std::iter::once(None).chain(m.phase_filters.keys().map(|n| Some(n.as_str()))) {
+                                if ui.selectable_label(!mixed && active == v, v.unwrap_or(all)).clicked() {
+                                    self.run("renovation_filters", json!({"ids":selection,"set":v}));
+                                }
+                            }
+                        });
+                    ui.separator();
+                }
                 ui.label(RichText::new(t("The view shows")).strong());
                 if let Some(view) = self.graphic_view() {
+                    if m.phase_filters.values().any(|f| f.renovation.is_some()) {
+                        self.renovation_choices(ui);
+                        return;
+                    }
                     let shown = renovation(&m, &self.graphics_shown());
                     let set_by = self.controlled_by(Group::Phase);
                     for (i, (word, tip, _, f)) in RENOVATION.iter().enumerate() {

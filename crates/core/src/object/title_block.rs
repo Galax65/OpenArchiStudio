@@ -177,6 +177,8 @@ pub const BUILT_IN: &[(&str, &str)] = &[
     ("Sheet Issue Date", "DATE"),
     ("Paper Size", "PAPER"),
     ("Sheet Index", "SHEET_INDEX"),
+    ("Sheet Subset", "SHEET_SUBSET"),
+    ("Long Date", "DATE_LONG"),
     ("Sheet Count", "SHEET_COUNT"),
     ("Current Revision", "REVISION"),
     ("Project Name", "PROJECT"),

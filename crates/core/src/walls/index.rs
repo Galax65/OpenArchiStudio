@@ -322,6 +322,9 @@ impl Index {
 
     /// The walls that may meet wall `id` at `node`, one of its ends: those that overlap it in height and whose bodies reach
     /// the node's tile, by id. Every wall that ends there or that the node lies in is among them.
+    pub(crate) fn isolate_wall(&mut self, id: Id) {
+        self.take(id);
+    }
     pub(crate) fn neighbours_at(&self, id: Id, node: P2) -> Vec<Id> {
         let Some((lo, hi)) = self.span(id) else { return Vec::new() };
         let mut ids = (*self.everywhere).clone();

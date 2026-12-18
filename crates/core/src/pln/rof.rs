@@ -272,8 +272,14 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x092a310a0071f945a0746cd90ea081eb => "graphic-assignment",
         0xfa461dd369f6424dbac2b9e67cfcf548 => "status-enumeration",
         0xbc5a56da9f4c044bac591c7ebac80cc9 => "status-option",
+        0xe2230b3e9b5c974b81c4fe065523ffcd => "renovation-filter",
+        0x13ed39d61f3d88449e8aca46d074a14d => "renovation-book",
         0x156c197479f87942b7a8a86b36b57ae6 => "graphic-book",
         0x6c13b115d5559d489a8f05a216460e56 => "graphic-group",
+        0xa29eeecf2eca1b46833c0ab3b7a24f3c => "schedule-item",
+        0xd45234e2b28afa47b6f198c2e65722ee => "list-item",
+        0x0e4ce346847e0d49adcfbc13605e2224 => "list-definition",
+        0xea2d06e2fbcfe6488b07a0eefac20d71 => "project-fields",
         0x313297c1cebd0d418ab87d628b449087 => "zone-category",
         0x93a4ef5691439649a0561f18c2e4efdf => "library-entry",
         0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
@@ -334,6 +340,9 @@ impl Records {
     }
     pub fn get(&self, id: Id) -> Data<'_> {
         Data(&self.objects[&id].1)
+    }
+    pub(super) fn contains_record(&self, id: Id) -> bool {
+        self.objects.contains_key(&id)
     }
     pub fn is(&self, id: Id, kind: &str) -> bool {
         self.objects.get(&id).is_some_and(|r| r.0 == kind)

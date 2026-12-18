@@ -3,6 +3,78 @@
 use super::*;
 use crate::graphic_overrides::{Book, Combination, Criterion, Ink, Rule, Scope, Test, ZoneType};
 
+fn status_table(db: &Records, owner: Id) -> Option<([Id; 3], crate::phasing::Status)> {
+    use crate::phasing::Status;
+    let v = db.get(owner);
+    let offset = v.0.windows(68).position(|w| {
+        w.starts_with(&4u32.to_le_bytes()) && (0..4).all(|i| Data(w).id(4 + 16 * i).is_ok_and(|id| db.is(id, "status-option")))
+    })?;
+    let ids = [v.id(offset + 20).ok()?, v.id(offset + 36).ok()?, v.id(offset + 52).ok()?];
+    let choice = v.id(offset.checked_sub(56)?).ok()?;
+    let default = [Status::Existing, Status::Demolished, Status::New][ids.iter().position(|&id| id == choice)?];
+    Some((ids, default))
+}
+
+fn element_statuses(db: &Records, model: &mut crate::model::Model) -> Vec<(Id, String)> {
+    use crate::phasing::{self, Status};
+    let mut warnings = Vec::new();
+    let Some(at) = model.phases.len().checked_sub(1).filter(|n| *n > 0) else { return warnings };
+    for &owner in db.ids("status-enumeration") {
+        let Some((ids, default)) = status_table(db, owner) else {
+            warnings.push((owner, "unresolved renovation status table".into()));
+            continue;
+        };
+        // Most elements inherit the enumeration default. Non-default links
+        // live on the option, after the record header. Only consider IDs
+        // belonging to actual project elements, never names or enum labels.
+        let mut explicit = HashMap::new();
+        for (option, s) in ids.into_iter().zip([Status::Existing, Status::Demolished, Status::New]) {
+            let v = db.get(option);
+            for bytes in v.0.get(100..).unwrap_or_default().windows(16) {
+                let source = Id::from_be_bytes(bytes.try_into().unwrap());
+                if let Some(id) = model.elements.id(native_guid(source))
+                    && model.elements.get(id).is_some_and(|e| e.params().is_some())
+                {
+                    explicit.insert(id, s);
+                }
+            }
+        }
+        let mut assignments = Vec::new();
+        for (&id, e) in model.elements.iter().filter(|(_, e)| e.params().is_some()) {
+            let status = explicit.get(&id).copied().unwrap_or(default);
+            let host = match e {
+                crate::model::Element::Door(o) | crate::model::Element::Window(o) => model.elements.id(o.host),
+                _ => None,
+            };
+            if status != Status::Existing || host.is_some_and(|k| explicit.get(&k).copied().unwrap_or(default) != status) {
+                assignments.push((id, status));
+            }
+        }
+        for (id, s) in assignments {
+            if let Err(why) = phasing::give_status(model, id, s, at) {
+                warnings.push((owner, why))
+            }
+        }
+    }
+    warnings
+}
+
+fn renovation_filter(v: Data<'_>, id: Id) -> Result<(String, crate::phasing::PhaseFilter)> {
+    let name = v.text(64)?;
+    let p = 68 + 2 * v.int(64)?;
+    require(!name.trim().is_empty() && v.int(p)? == 3 && v.int(p + 7)? == 3, "invalid renovation filter")?;
+    let mut options = crate::renovation::Options { source: Some(native_guid(id)), ..Default::default() };
+    let mut codes = [0; 3];
+    for (i, c) in codes.iter_mut().enumerate() {
+        *c = v.byte(p + 4 + i)?;
+        let q = p + 11 + 8 * i;
+        require(v.int(q)? == 2, "renovation option pair")?;
+        options.available[i] = v.short(q + 4)? as u16;
+        options.checked[i] = v.short(q + 6)? as u16;
+    }
+    Ok((name, crate::phasing::PhaseFilter::from_codes(codes, options)?))
+}
+
 fn zone(v: Data<'_>, id: Id) -> Result<(String, [u8; 3], ZoneType)> {
     let name = v.text(55)?;
     require(!name.trim().is_empty(), "empty zone category")?;
@@ -99,13 +171,9 @@ impl Project<'_> {
             if self.db.is(option, "status-option")
                 && let Ok(owner) = self.db.link(self.db.get(option), "status-enumeration")
             {
-                let table = self.db.get(owner);
-                if let Some(offset) = table.0.windows(68).position(|w| {
-                    w.starts_with(&4u32.to_le_bytes())
-                        && (0..4).all(|i| Data(w).id(4 + 16 * i).is_ok_and(|id| self.db.is(id, "status-option")))
-                }) {
-                    for (i, s) in [Status::Existing, Status::Demolished, Status::New].into_iter().enumerate() {
-                        if table.id(offset + 20 + i * 16)? == option {
+                if let Some((ids, _)) = status_table(self.db, owner) {
+                    for (id, s) in ids.into_iter().zip([Status::Existing, Status::Demolished, Status::New]) {
+                        if id == option {
                             criteria.push(Criterion { test: Test::Status(s), exclude: false });
                         }
                     }
@@ -117,7 +185,7 @@ impl Project<'_> {
         Ok(Rule {
             name,
             source: Some(native_guid(id)),
-            inactive: tests.is_err(),
+            inactive: tests.is_err() && !(renovation && criteria.len() == 1 && matches!(criteria[0].test, Test::Status(_))),
             renovation,
             criteria,
             any: false,
@@ -208,6 +276,57 @@ impl Project<'_> {
             }
             book.catalogue = Default::default();
             book.assigned.clear();
+        }
+        let mut filters = std::collections::BTreeMap::new();
+        let system = db
+            .ids("renovation-book")
+            .iter()
+            .filter_map(|&owner| db.many(db.get(owner), "renovation-filter").into_iter().next())
+            .collect::<Vec<_>>();
+        for &id in db.ids("renovation-filter") {
+            if system.contains(&id) {
+                continue;
+            }
+            match renovation_filter(db.get(id), id) {
+                Ok((name, f)) if !filters.contains_key(&name) && filters.len() < crate::phasing::MAX_PHASE_FILTERS => {
+                    filters.insert(name, f);
+                }
+                Ok(_) => self.report.partial(id, "duplicate or excessive renovation filters"),
+                Err(reason) => self.report.partial(id, &reason),
+            }
+        }
+        if !filters.is_empty() {
+            let m = self.session.model_mut();
+            for src in &m.browser.sources {
+                if filters.contains_key(&src.renovation)
+                    && let Some(g) = m.elements.get_mut(src.id).and_then(crate::graphics::graphics_mut)
+                {
+                    g.phase_filter = Some(src.renovation.clone());
+                }
+            }
+            // The assignment is bidirectional. Exclude navigator records
+            // that only name a filter in their saved display settings.
+            for (name, f) in &filters {
+                let Some(src) = f.renovation.as_ref().and_then(|o| o.source) else { continue };
+                let Some(&id) = db.ids("renovation-filter").iter().find(|&&id| native_guid(id) == src) else { continue };
+                let v = db.get(id);
+                let offset = 68 + 2 * v.int(64)? + 35;
+                for bytes in v.0.get(offset..).unwrap_or_default().windows(16) {
+                    let source = Id::from_be_bytes(bytes.try_into().unwrap());
+                    let key = native_guid(source);
+                    if db.contains_record(source)
+                        && let Some(e) = m.elements.get(key)
+                        && crate::graphics::drawn(crate::graphics::category_of(m, e))
+                        && db.many(db.get(source), "renovation-filter").contains(&id)
+                    {
+                        book.element_filters.insert(key, name.clone());
+                    }
+                }
+            }
+            m.phase_filters = filters;
+        }
+        for (id, why) in element_statuses(db, self.session.model_mut()) {
+            self.report.partial(id, &why);
         }
         self.session.model_mut().project_layers.overrides = book;
         Ok(())

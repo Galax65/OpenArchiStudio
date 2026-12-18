@@ -123,6 +123,7 @@ mod rebar_detail;
 pub mod recent;
 mod reinforce;
 mod renames;
+mod renovation;
 mod retained;
 pub mod revit;
 mod ribbon;
@@ -1321,6 +1322,7 @@ pub struct BimApp {
     /// Select Title Block (New Sheet, and the Title Block tool on a sheet), while open.
     select_title_block: Option<select_title_block::SelectTitleBlock>,
     graphic_editor: Option<graphic_overrides::Editor>,
+    renovation_editor: Option<renovation::Editor>,
     pens: Option<pen_sets::Editor>,
     document_draft: Option<document_3d::Draft>,
     fill_patterns_dialog: Option<fillpatterns::FillPatternsDialog>,
@@ -2377,6 +2379,7 @@ impl BimApp {
             line_styles_dialog: None,
             select_title_block: None,
             graphic_editor: None,
+            renovation_editor: None,
             pens: None,
             document_draft: None,
             fill_patterns_dialog: None,
@@ -3306,6 +3309,7 @@ impl BimApp {
             || self.ac.layers.dialog.is_some()
             || self.select_title_block.is_some()
             || self.graphic_editor.is_some()
+            || self.renovation_editor.is_some()
             || self.pens.is_some()
             || self.ac.book.is_some()
             || self.ac.leave_boundary.is_some()
@@ -8733,6 +8737,7 @@ impl BimApp {
         self.layout_organization_window(ctx);
         self.layers_window(ctx);
         self.pens_window(ctx);
+        self.renovation_window(ctx);
         self.graphic_overrides_window(ctx);
         self.document_dialog(ctx);
         self.fill_patterns_window(ctx);

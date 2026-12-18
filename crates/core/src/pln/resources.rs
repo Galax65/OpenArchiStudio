@@ -1,0 +1,129 @@
+//! Source report definitions and project information. The navigator entry
+//! is not a calculated table. Never substitute arbitrary default columns.
+use super::*;
+use crate::{
+    browser::{ReportSubject, SourceReport},
+    project_info::ProjectInfo,
+};
+
+fn report(db: &Records, id: Id, list: bool) -> Result<SourceReport> {
+    use ReportSubject::*;
+    let definition = db.link(db.get(id), if list { "list-definition" } else { "sheet-index" })?;
+    let b = db.get(definition);
+    let mut entry = SourceReport {
+        id: native_guid(id),
+        definition: native_guid(definition),
+        code: String::new(),
+        name: String::new(),
+        library: String::new(),
+        subject: Elements,
+        list,
+        text: false,
+    };
+    if list {
+        entry.library = b.text(58)?;
+        let p = 62 + 2 * b.int(58)?;
+        entry.subject = match b.int(p)? {
+            0 => Elements,
+            1 => Components,
+            2 => Zones,
+            _ => return Err("unknown list group".into()),
+        };
+        entry.name = b.text(p + 6)?;
+        let q = p + 10 + 2 * b.int(p + 6)?;
+        entry.text = match b.byte(q)? {
+            0 => true,
+            1 => false,
+            _ => return Err("unknown list style".into()),
+        };
+    } else {
+        entry.subject = match b.bytes(72, 4)? {
+            b"ELED" => Elements,
+            b"MOCD" => Components,
+            b"RUSD" => Surfaces,
+            b"COTD" => ProjectIndex,
+            _ => return Err("unknown report subject".into()),
+        };
+        entry.name = b.text(83)?;
+        entry.code = b.text(89 + 2 * b.int(83)?)?;
+    }
+    require(!entry.name.trim().is_empty(), "empty report name")?;
+    Ok(entry)
+}
+
+fn fields(v: Data<'_>, pos: &mut usize) -> Result<Vec<(String, String)>> {
+    let n = v.int(*pos)?;
+    require(n <= 4096, "project field count")?;
+    *pos += 4;
+    let mut text = || -> Result<String> {
+        let s = v.text(*pos + 2)?;
+        *pos += 6 + 2 * v.int(*pos + 2)?;
+        Ok(s)
+    };
+    (0..n).map(|_| Ok((text()?, text()?))).collect()
+}
+
+impl Project<'_> {
+    pub(super) fn project_resources(&mut self) -> Result<()> {
+        for (role, list) in [("schedule-item", false), ("list-item", true)] {
+            for &id in self.db.ids(role) {
+                self.progress.check()?;
+                match report(self.db, id, list) {
+                    Ok(item) => {
+                        self.session.model_mut().browser.source_reports.push(item);
+                        self.report.partial(id, "source report index without calculated fields or criteria");
+                    }
+                    Err(reason) => self.report.partial(id, &reason),
+                }
+            }
+        }
+        for &id in self.db.ids("project-fields") {
+            if let Err(why) = self.project_fields(self.db.get(id)) {
+                self.report.partial(id, &why);
+            }
+        }
+        Ok(())
+    }
+
+    fn project_fields(&mut self, data: Data<'_>) -> Result<()> {
+        let mut p = 116;
+        let names = fields(data, &mut p)?;
+        p += 2;
+        let values = fields(data, &mut p)?;
+        let labels: BTreeMap<_, _> = names.into_iter().map(|(name, key)| (key, name)).collect();
+        let m = self.session.model_mut();
+        let mut native = ProjectInfo::default();
+        for (key, value) in values {
+            let field = match key.as_str() {
+                "PROJECTNAME" if !value.trim().is_empty() && value.chars().count() <= 255 && !value.contains(['\n', '\r']) => {
+                    m.name = value;
+                    continue;
+                }
+                "PROJECTNUMBER" => "number",
+                "PROJECTSTATUS" => "status",
+                "CONTACTCOMPANY" => "organization",
+                "CLIENTCOMPANY" => "client",
+                "SITEFULLADDRESS" => "address",
+                "CONTACTFULLNAME" => "author",
+                _ => "",
+            };
+            if !field.is_empty()
+                && let Some(slot) = native.get_mut(field)
+            {
+                *slot = value.clone();
+                if native.check("project information").is_ok() {
+                    if !value.is_empty() {
+                        m.set_info(field, value);
+                    }
+                    continue;
+                }
+                *native.get_mut(field).unwrap() = String::new();
+            }
+            if !key.is_empty() {
+                let label = labels.get(&key).cloned().unwrap_or_default();
+                m.browser.source_fields.insert(key, [label, value]);
+            }
+        }
+        Ok(())
+    }
+}

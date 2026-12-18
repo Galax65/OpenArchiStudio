@@ -35315,3 +35315,143 @@ msgstr "Образец штриховки"
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Geometry and properties"
 msgstr "Геометрия и свойства"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Renovation Filter Options"
+msgstr "Параметры фильтров реконструкции"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Renovation Filters"
+msgstr "Фильтры реконструкции"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "No renovation filter"
+msgstr "Без фильтра реконструкции"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Existing elements"
+msgstr "Существующие элементы"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Elements to demolish"
+msgstr "Демонтируемые элементы"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "New elements"
+msgstr "Новые элементы"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide opening dimension markers"
+msgstr "Скрыть маркеры размеров проёмов"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide door, window, skylight and opening symbols"
+msgstr "Скрыть символы дверей, окон, фонарей и проёмов"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide zones"
+msgstr "Скрыть зоны"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide objects"
+msgstr "Скрыть объекты"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Solid cut fill"
+msgstr "Сплошная штриховка сечения"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Transparent cut fill"
+msgstr "Прозрачная штриховка"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Do not intersect"
+msgstr "Не пересекать"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Mark openings with an X"
+msgstr "Отметить проёмы знаком X"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Draw infill outlines as demolished"
+msgstr "Контуры заполнений проёмов как демонтируемые"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Keep original dimensions, text and labels"
+msgstr "Не заменять размеры, тексты и выноски"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Keep original lines and drafting fills"
+msgstr "Не заменять линии и штриховки чертежей"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "All elements"
+msgstr "Все элементы"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Filter settings"
+msgstr "Параметры фильтра"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Additional filter options"
+msgstr "Дополнительные параметры фильтра"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Annotation elements"
+msgstr "Элементы аннотирования"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Choose a unique filter name"
+msgstr "Задайте уникальное имя фильтра"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Override"
+msgstr "Заменить"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source definition only. Calculation rules are unavailable."
+msgstr "Сохранена запись каталога. Правила расчёта недоступны."
+
+#: crates/ui-egui/src/browser.rs
+msgid "Element schedules"
+msgstr "Каталоги элементов"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Component schedules"
+msgstr "Каталоги компонентов"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Surface schedules"
+msgstr "Каталоги покрытий"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Project indexes"
+msgstr "Указатели проекта"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Element lists"
+msgstr "Ведомости элементов"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Component lists"
+msgstr "Ведомости компонентов"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Zone lists"
+msgstr "Ведомости зон"
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedules and lists"
+msgstr "Исходные каталоги и ведомости"
+
+#: crates/ui-egui/src/phasing.rs
+msgid "All relevant filters"
+msgstr "Все релевантные фильтры"
+
+#: crates/ui-egui/src/phasing.rs
+msgid "Show on renovation filter"
+msgstr "Показать на фильтре реконструкции"
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide"
+msgstr "Скрыть"

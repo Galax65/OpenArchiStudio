@@ -1966,6 +1966,10 @@ impl<'a> Each<'a> {
 
     /// What graphics `g` say of element `id`, `e`, written into `look`.
     fn put(&self, m: &Model, g: &Graphics, id: Id, e: &Element, look: &mut Into) {
+        if m.restricted_in(id, g) {
+            look.hidden.insert(id);
+            return;
+        }
         if g.layer_combination != 0
             && m.project_layers
                 .catalogue
@@ -1987,13 +1991,37 @@ impl<'a> Each<'a> {
         // What isn't in its phase isn't there; what its phase filter doesn't display is hidden; what it
         // overrides is drawn as the project's override says, under whatever else the view says.
         let mut base = Override::default();
+        if let Some(filter) = self.filter.filter(|f| f.renovation.is_some()) {
+            let host = if let Element::Tag(t) = e {
+                m.elements.get(t.host).filter(|host| matches!(host, Element::Door(_) | Element::Window(_)))
+            } else {
+                None
+            };
+            if let Some(s) = crate::phasing::status(m, host.unwrap_or(e), self.at)
+                && (filter.disallows(s, e) || filter.of(s) == crate::phasing::Presentation::NotDisplayed)
+            {
+                look.hidden.insert(id);
+                return;
+            }
+        }
         if let Some(status) = crate::phasing::status(m, e, self.at) {
             match self.filter.map_or(crate::phasing::Presentation::ByCategory, |f| f.of(status)) {
                 crate::phasing::Presentation::NotDisplayed => {
                     look.hidden.insert(id);
                     return;
                 }
-                crate::phasing::Presentation::Overridden => base = m.phase_overrides.get(&status).cloned().unwrap_or_default(),
+                crate::phasing::Presentation::Overridden => {
+                    let custom = self.filter.is_some_and(|f| f.renovation.is_some())
+                        && m.project_layers
+                            .overrides
+                            .catalogue
+                            .rules
+                            .values()
+                            .any(|r| !r.inactive && r.renovation_status() == Some(status));
+                    if !custom {
+                        base = m.phase_overrides.get(&status).cloned().unwrap_or_default()
+                    }
+                }
                 crate::phasing::Presentation::ByCategory => {}
             }
         } else if e.params().is_some() {

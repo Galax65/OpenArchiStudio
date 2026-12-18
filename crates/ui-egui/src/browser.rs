@@ -236,6 +236,7 @@ enum Act {
     BookSettings(Option<openarchistudio_core::ids::Guid>),
     LayoutSettings(Id),
     ViewSettings(openarchistudio_core::ids::Guid),
+    ReportInfo(openarchistudio_core::ids::Guid),
     AssignMaster(Id, String),
     /// A group: it folds.
     Group,
@@ -969,6 +970,14 @@ impl BimApp {
             Some(Act::BookSettings(folder)) => self.layout_organization(folder, false),
             Some(Act::LayoutSettings(id)) => self.open_select_title_block(Some(id)),
             Some(Act::ViewSettings(source)) => self.edit_source_view(source),
+            Some(Act::ReportInfo(id)) => {
+                if let Some(r) = self.session.model.browser.source_reports.iter().find(|r| r.id == id) {
+                    self.status = crate::Status {
+                        text: format!("{} · {} · {}", r.name, t(msg!("Source definition only. Calculation rules are unavailable.")), r.id),
+                        error: false,
+                    };
+                }
+            }
             Some(Act::AssignMaster(id, name)) => {
                 self.run("master_layout", serde_json::json!({"sheets":[id],"name":name}));
             }
@@ -1901,6 +1910,47 @@ impl BimApp {
         }
         if wants(Tab::Schedules) {
             out.push(self.schedules_node());
+            let m = &self.session.model;
+            if !m.browser.source_reports.is_empty() {
+                use openarchistudio_core::browser::ReportSubject;
+                let mut groups = Vec::new();
+                for (subject, list, label) in [
+                    (ReportSubject::Elements, false, msg!("Element schedules")),
+                    (ReportSubject::Components, false, msg!("Component schedules")),
+                    (ReportSubject::Surfaces, false, msg!("Surface schedules")),
+                    (ReportSubject::ProjectIndex, false, msg!("Project indexes")),
+                    (ReportSubject::Elements, true, msg!("Element lists")),
+                    (ReportSubject::Components, true, msg!("Component lists")),
+                    (ReportSubject::Zones, true, msg!("Zone lists")),
+                ] {
+                    let mut kids = Vec::new();
+                    for entry in m.browser.source_reports.iter().filter(|e| e.subject == subject && e.list == list) {
+                        let mut title = entry.name.clone();
+                        if !entry.code.is_empty() {
+                            title = format!("{}  {title}", entry.code);
+                        }
+                        if !entry.library.is_empty() {
+                            title.push_str(&format!(" ({})", entry.library));
+                        }
+                        let live = m
+                            .browser
+                            .sources
+                            .iter()
+                            .find(|s| s.source == entry.definition)
+                            .and_then(|s| m.elements.id(s.id))
+                            .filter(|&id| matches!(m.elements.get(id), Some(Element::Schedule(_))));
+                        let act = live.map_or(Act::ReportInfo(entry.id), |id| Act::Open(Sheet::Table(id)));
+                        let mut row = Node::leaf(&title, act, false).not_deletable();
+                        row.icon = Some((if live.is_some() { Icon::Schedule } else { Icon::Parameters }, false));
+                        kids.push(row);
+                    }
+                    kids.sort_by_cached_key(|row| row.label.to_lowercase());
+                    if !kids.is_empty() {
+                        groups.push(Node::group(t(label), false, kids));
+                    }
+                }
+                out.push(Node::group(t(msg!("Source schedules and lists")), false, groups));
+            }
         }
         let m = &self.session.model;
         if wants(Tab::Sheets) && (tab == Tab::Sheets || !m.sheets().is_empty() || !m.browser.sheets.folders.is_empty()) {

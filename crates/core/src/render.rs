@@ -5160,10 +5160,31 @@ pub(crate) fn plan_raw(
 ) -> Raw {
     // The plan's own guid says what it is: its graphics, range, crop and annotation; its level is what it shows of the model.
     let level = m.plan_level(key).map_or(key, |l| m.guid(l));
-    let index = match m.derived.made(&m.elements) {
-        Some(_) if among => None,
+    let graphics = crate::graphics::graphics_of(m, key).map_or_else(Default::default, |g| g.resolved(m).into_owned());
+    let phase = m.renovation_for(key).filter(|f| f.renovation.is_some());
+    let isolated = !m.project_layers.overrides.element_filters.is_empty()
+        || phase.is_some_and(|f| {
+            crate::renovation::ORDER
+                .iter()
+                .any(|&s| f.flags(s) & crate::renovation::NO_JOIN != 0 || f.of(s) == crate::phasing::Presentation::NotDisplayed)
+        });
+    let mut index = match m.derived.made(&m.elements) {
+        Some(_) if among && !isolated => None,
         _ => Some(walls::Index::new(m)),
     };
+    let at = graphics.phase.as_deref().and_then(|n| crate::phasing::index(m, n)).unwrap_or(m.phases.len().saturating_sub(1));
+    let absent = |id: Id, e: &Element| {
+        m.restricted_in(id, &graphics) || {
+            phase.is_some_and(|f| crate::phasing::status(m, e, at).is_none_or(|s| f.of(s) == crate::phasing::Presentation::NotDisplayed))
+        }
+    };
+    if isolated && let Some(index) = &mut index {
+        for (&id, e) in m.elements.iter() {
+            if matches!(e, Element::Wall(_)) && (absent(id, e) || m.renovation_flags(&graphics, e) & crate::renovation::NO_JOIN != 0) {
+                index.isolate_wall(id)
+            }
+        }
+    }
     let index = index.as_ref();
     let mut d = Drawing::new(view);
     (d.k, d.paper, d.detail, d.weights) = (k, paper_of(n, view.scale), detail_of(m, key), m.line_weights().at(n));
@@ -5532,7 +5553,7 @@ pub(crate) fn plan_raw(
     // Remove only the host's ink. Paper over an opening would also
     // erase the floor, any drafting below the wall and their colours.
     let floor = m.elevation(level);
-    let gaps = outline_gaps(m, &elements, &look, range.cut, floor, 0.01);
+    let gaps = outline_gaps(m, &elements, &look, range.cut, floor, 0.01, &absent);
     let clipped = |id: Id, o: &Vec<P2>| gaps.get(&id).into_iter().flatten().fold(vec![o.clone()], |v, h| walls::minus(&v, h));
     d.stage(stage::UNION);
     // Poché first, then the outlines over it, but for where walls meet at their joins: only the edge
@@ -5667,14 +5688,13 @@ pub(crate) fn plan_raw(
             }
         }
     }
-    // What the view's Visibility/Graphics says, as its template has it: the subcategories it hides.
-    let graphics = crate::graphics::graphics_of(m, key).map_or_else(Default::default, |g| g.resolved(m).into_owned());
     d.stage(stage::OPENING);
     for (&id, e) in all() {
         d.drawing(Some(id));
         // The opening is the wall's: with neither the wall nor the opening shown, there is nothing to leave a gap in.
         if let Element::Door(o) | Element::Window(o) = e
             && let Some(w) = m.wall(o.host)
+            && !absent(id, e)
             && (shown(id) || (m.spans(w, range.cut) && m.elements.id(o.host).is_some_and(shown)))
         {
             d.owner = Some(id);
@@ -5684,10 +5704,29 @@ pub(crate) fn plan_raw(
             let begin = d.prims.len();
             let paint_gap = m.elements.id(o.host).is_none_or(|id| !look.no_fill(id, true))
                 && !walls::hole(m, w, e, o).is_some_and(|hole| reaches_floor(m, w, &hole, floor));
+            let flags = m.renovation_flags(&graphics, e);
+            let visible = shown(id) && flags & crate::renovation::HIDE_SYMBOL == 0;
             if mode != Representation::Overhead {
-                opening(&mut d, m, e, o, w, range.cut, shown(id), &|sub| graphics.hides(sub), paint_gap);
+                opening(&mut d, m, e, o, w, range.cut, visible, &|sub| graphics.hides(sub), paint_gap);
+                if shown(id)
+                    && flags & (crate::renovation::CROSS | crate::renovation::DEMOLISH_INFILL) != 0
+                    && let Some(h) = walls::hole(m, w, e, o)
+                {
+                    let a = Axis::of(w);
+                    let (u, v) = walls::faces_at(m, w, Some(range.cut));
+                    let (s, t) = (h.s0.max(0.), h.s1.min(a.length()));
+                    if s < t {
+                        if flags & crate::renovation::CROSS != 0 {
+                            d.line(&[a.at(s, u), a.at(t, v)], BY_CATEGORY, INK, false);
+                            d.line(&[a.at(s, v), a.at(t, u)], BY_CATEGORY, INK, false);
+                        }
+                        if flags & crate::renovation::DEMOLISH_INFILL != 0 {
+                            d.line(&[a.at(s, u), a.at(t, u), a.at(t, v), a.at(s, v)], BY_CATEGORY, INK, true);
+                        }
+                    }
+                }
             }
-            if shown(id) && !up && matches!(mode, Representation::ProjectedOverhead | Representation::Overhead) {
+            if visible && !up && matches!(mode, Representation::ProjectedOverhead | Representation::Overhead) {
                 opening_over(&mut d, m, e, o, w, &range, mode == Representation::Overhead);
             }
             if let Some(s) = symbol {
@@ -7378,11 +7417,15 @@ fn outline_gaps(
     cut: f64,
     floor: f64,
     past: f64,
+    absent: &impl Fn(Id, &Element) -> bool,
 ) -> std::collections::BTreeMap<Id, Vec<Vec<P2>>> {
     let mut gaps = std::collections::BTreeMap::<Id, Vec<Vec<P2>>>::new();
     for &(id, e) in elements {
         let (host, wall, voids) = match e {
             Element::Door(o) | Element::Window(o) => {
+                if absent(id, e) {
+                    continue;
+                }
                 use crate::project_layers::Representation;
                 let mode = m.plan_symbol(id).map(|s| s.display).unwrap_or_default();
                 if mode == Representation::Overhead {

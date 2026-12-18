@@ -708,8 +708,21 @@ pub fn check_values(who: &str, values: &BTreeMap<String, String>) -> Result<(), 
 
 /// Today's date, as `language` writes dates: day, month and year, ISO's year, month and day in English and Swedish.
 pub fn today(language: Language) -> String {
+    let (y, m, d) = current_date();
+    date(language, y, m, d)
+}
+fn current_date() -> (i64, u32, u32) {
     let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
-    let (y, m, d) = civil(i64::try_from(days).unwrap_or(0));
+    civil(i64::try_from(days).unwrap_or(0))
+}
+
+fn long_date(language: Language) -> String {
+    let (y, m, d) = current_date();
+    if language == Language::Russian {
+        let month = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+            [(m - 1) as usize];
+        return format!("{d} {month} {y} г.");
+    }
     date(language, y, m, d)
 }
 
@@ -791,6 +804,15 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
         ("SCALE", scale.to_string()),
         ("PAPER", crate::model::paper_name(&sheet.size)),
         ("DATE", today(m.language)),
+        ("DATE_LONG", long_date(m.language)),
+        (
+            "SHEET_SUBSET",
+            m.browser
+                .folders(crate::browser::Tree::Sheets)
+                .into_iter()
+                .find(|f| f.items.contains(&crate::browser::Item::View(guid)))
+                .map_or_else(String::new, |f| f.name.clone()),
+        ),
         ("SHEET_INDEX", format!("{index:02}")),
         ("SHEET_COUNT", format!("{:02}", numbers.len())),
         ("REVISION", revision.unwrap_or_default().to_string()),

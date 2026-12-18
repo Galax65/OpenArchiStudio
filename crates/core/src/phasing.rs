@@ -81,6 +81,8 @@ pub struct PhaseFilter {
     pub existing: Presentation,
     pub demolished: Presentation,
     pub temporary: Presentation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renovation: Option<crate::renovation::Options>,
 }
 
 impl PhaseFilter {
@@ -129,13 +131,14 @@ pub const COMPARATIVE_FILTER: PhaseFilter = PhaseFilter {
     existing: Presentation::Overridden,
     demolished: Presentation::Overridden,
     temporary: Presentation::Overridden,
+    renovation: None,
 };
 pub const COMPARATIVE: &str = msg!("Comparative");
 
 /// The phase filters a project starts with, in `language`.
 pub fn filters(language: Language) -> BTreeMap<String, PhaseFilter> {
     use Presentation::{ByCategory as B, NotDisplayed as N, Overridden as O};
-    let f = |new, existing, demolished, temporary| PhaseFilter { new, existing, demolished, temporary };
+    let f = |new, existing, demolished, temporary| PhaseFilter { new, existing, demolished, temporary, renovation: None };
     [
         (msg!("Show All"), f(B, B, B, B)),
         (msg!("Show Complete"), f(B, B, N, B)),
@@ -329,6 +332,11 @@ pub(crate) fn check_project(m: &Model) -> Result<(), String> {
     }
     if m.phase_filters.len() > MAX_PHASE_FILTERS {
         return Err(format!("the project has {} phase filters; it holds up to {MAX_PHASE_FILTERS}", m.phase_filters.len()));
+    }
+    for n in m.project_layers.overrides.drawing_filters.values().chain(m.project_layers.overrides.element_filters.values()) {
+        if !n.is_empty() && !m.phase_filters.contains_key(n) {
+            return Err(format!("unknown drawing renovation filter {n}"));
+        }
     }
     for n in m.phase_filters.keys() {
         named("phase filter", n)?;

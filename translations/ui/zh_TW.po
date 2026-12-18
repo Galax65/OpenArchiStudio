@@ -35975,3 +35975,143 @@ msgstr ""
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Geometry and properties"
 msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Renovation Filter Options"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Renovation Filters"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "No renovation filter"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Existing elements"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Elements to demolish"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "New elements"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide opening dimension markers"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide door, window, skylight and opening symbols"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide zones"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide objects"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Solid cut fill"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Transparent cut fill"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Do not intersect"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Mark openings with an X"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Draw infill outlines as demolished"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Keep original dimensions, text and labels"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Keep original lines and drafting fills"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "All elements"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Filter settings"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Additional filter options"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Annotation elements"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Choose a unique filter name"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Override"
+msgstr ""
+
+#: crates/ui-egui/src/renovation.rs
+msgid "Hide"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source definition only. Calculation rules are unavailable."
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Element schedules"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Component schedules"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Surface schedules"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Project indexes"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Element lists"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Component lists"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Zone lists"
+msgstr ""
+
+#: crates/ui-egui/src/browser.rs
+msgid "Source schedules and lists"
+msgstr ""
+
+#: crates/ui-egui/src/phasing.rs
+msgid "All relevant filters"
+msgstr ""
+
+#: crates/ui-egui/src/phasing.rs
+msgid "Show on renovation filter"
+msgstr ""

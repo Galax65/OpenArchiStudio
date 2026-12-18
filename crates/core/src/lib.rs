@@ -311,6 +311,7 @@ pub mod relevel;
 #[cfg(test)]
 mod relevel_tests;
 pub mod render;
+pub mod renovation;
 #[cfg(test)]
 mod renovation_tests;
 pub mod reservoir;

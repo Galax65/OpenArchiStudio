@@ -438,6 +438,9 @@ impl BimApp {
                     }
                 }
             });
+            egui::containers::menu::SubMenuButton::new(t(msg!("Renovation"))).ui(ui, |ui| {
+                self.renovation_choices(ui);
+            });
         }
         if tab == Tab::Manage || (tab == Tab::Annotate && self.layer_view().is_some()) {
             let menu = if tab == Tab::Manage { msg!("Element Attributes") } else { msg!("Layers") };

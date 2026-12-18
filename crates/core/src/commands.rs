@@ -3798,6 +3798,7 @@ pub static ALL: &[Command] = &[
         Files::Write,
     ),
     edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
+    edit("renovation_filters", ui_msg!("Renovation Filters"), &[], "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
     edit("graphic_overrides",ui_msg!("Graphic Overrides"),&[],"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
     edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, plan_order?: 1..14 or null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
@@ -8283,6 +8284,75 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
     Ok(result)
 }
 
+fn renovation_filters(s: &mut Session, p: &Value) -> R {
+    let c = "renovation_filters";
+    only(c, p, &["catalogue", "renamed", "target", "set", "ids"])?;
+    if let Some(data) = p.get("ids") {
+        only(c, p, &["ids", "set"])?;
+        let ids: Vec<Id> = serde_json::from_value(data.clone()).map_err(|e| bad(c, e))?;
+        if ids.is_empty()
+            || ids.iter().any(|&id| s.model.elements.get(id).is_none_or(|e| !graphics::drawn(graphics::category_of(&s.model, e))))
+        {
+            return Err(bad(c, "expected drawable elements"));
+        }
+        if let Some(v) = p.get("set") {
+            let name: Option<String> = serde_json::from_value(v.clone()).map_err(|e| bad(c, e))?;
+            if name.as_ref().is_some_and(|n| !s.model.phase_filters.contains_key(n)) {
+                return Err(bad(c, "unknown renovation filter"));
+            }
+            let m = s.model_mut();
+            for &id in &ids {
+                let key = m.guid(id);
+                let map = &mut m.project_layers.overrides.element_filters;
+                if let Some(n) = &name {
+                    map.insert(key, n.clone());
+                } else {
+                    map.remove(&key);
+                }
+            }
+        }
+        return Ok(
+            json!({"ids":ids,"filters":ids.iter().map(|&id|s.model.project_layers.overrides.element_filters.get(&s.model.guid(id))).collect::<Vec<_>>()}),
+        );
+    }
+    let target = p
+        .get("target")
+        .map(|v| {
+            v.as_u64()
+                .filter(|&id| {
+                    graphics::graphics_of(&s.model, id).is_some() || matches!(s.model.elements.get(id), Some(Element::Viewport(_)))
+                })
+                .map(|id| s.model.guid(id))
+                .ok_or_else(|| bad(c, "expected view or drawing"))
+        })
+        .transpose()?;
+    if p.get("catalogue").is_some() || p.get("renamed").is_some() || p.get("set").is_some() {
+        let filters = p.get("catalogue").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|e| bad(c, e))?;
+        let renamed = p.get("renamed").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|e| bad(c, e))?.unwrap_or_default();
+        let assignment = if let Some(value) = p.get("set") {
+            let name = serde_json::from_value(value.clone()).map_err(|e| bad(c, e))?;
+            Some((target.ok_or_else(|| bad(c, "missing view or drawing"))?, name))
+        } else {
+            None
+        };
+        s.model_mut().set_renovation(filters, renamed, assignment).map_err(|e| bad(c, e))?;
+    }
+    let m = &s.model;
+    if let Some(id) = target {
+        let name = m.renovation_name(id);
+        let own = if matches!(m.elements.get(id), Some(Element::Viewport(_))) {
+            m.project_layers.overrides.drawing_filters.get(&id).map(String::as_str)
+        } else {
+            name
+        };
+        Ok(json!({"set":own,"effective":name}))
+    } else {
+        Ok(
+            json!({"catalogue":m.phase_filters,"drawings":m.project_layers.overrides.drawing_filters,"elements":m.project_layers.overrides.element_filters}),
+        )
+    }
+}
+
 fn graphic_overrides(s: &mut Session, p: &Value) -> R {
     let c = "graphic_overrides";
     only(c, p, &["catalogue", "target", "set"])?;
@@ -9626,6 +9696,15 @@ fn view_phase_filter(s: &mut Session, p: &Value) -> R {
         }
         if let Some(t) = m.view_templates.iter().find(|(_, t)| t.graphics.phase_filter.as_ref() == Some(&name)) {
             return Err(bad(c, format!("`{name}` is the phase filter of view template `{}`; give it another first", t.0)));
+        }
+        if m.project_layers
+            .overrides
+            .drawing_filters
+            .values()
+            .chain(m.project_layers.overrides.element_filters.values())
+            .any(|n| n == &name)
+        {
+            return Err(bad(c, "renovation filter used by a drawing"));
         }
         s.model_mut().phase_filters.remove(&name);
         return Ok(json!({"name": name, "deleted": true}));

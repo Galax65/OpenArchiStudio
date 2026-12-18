@@ -192,7 +192,7 @@ fn menu_shows(h: &Harness<BimApp>) -> String {
 #[test]
 fn the_comparative_shows_every_status_overridden_and_makes_its_filter_once() {
     use openarchistudio_core::phasing::{PhaseFilter, Presentation::Overridden as O};
-    let all = PhaseFilter { new: O, existing: O, demolished: O, temporary: O };
+    let all = PhaseFilter { new: O, existing: O, demolished: O, temporary: O, renovation: None };
     let mut h = palette(BOX, false);
     let filters = |h: &Harness<BimApp>| h.state().session.model.phase_filters.len();
     let before = filters(&h);

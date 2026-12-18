@@ -798,11 +798,20 @@ fn view_into(
     // patterns and visibility before clipping, including an explicit opt-out.
     let mut local;
     let m = if let Some((key, _)) = placement
-        && let Some(&set) = m.project_layers.overrides.assigned.get(&m.guid(key))
-        && set != m.graphic_combination(id)
+        && (m.graphic_combination(m.guid(key)) != m.graphic_combination(id) || m.renovation_name(m.guid(key)) != m.renovation_name(id))
     {
         local = m.clone();
-        local.project_layers.overrides.assigned.insert(id, set);
+        local.project_layers.overrides.assigned.insert(id, m.graphic_combination(m.guid(key)));
+        if let Some(g) = crate::graphics::graphics_of(m, id)
+            && m.renovation_name(m.guid(key)) != m.renovation_name(id)
+        {
+            let mut effective = g.resolved(m).into_owned();
+            effective.template = None;
+            effective.phase_filter = m.renovation_name(m.guid(key)).map(str::to_owned);
+            if let Some(view) = local.elements.get_mut(id).and_then(crate::graphics::graphics_mut) {
+                *view = effective;
+            }
+        }
         &local
     } else {
         m

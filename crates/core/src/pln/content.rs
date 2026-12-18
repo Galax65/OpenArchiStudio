@@ -203,15 +203,25 @@ impl Project<'_> {
         let (sin, cos) = t.angle.sin_cos();
         let P2(x, y) = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let mut label = json!({"at":[x,y],"height":t.size,"angle":t.angle.to_degrees(),"align":(["left","center","right"][t.justify]),"valign":"middle","text_type":name,"value":t.text});
-        let parameter = match t.text.trim() {
+        // Soft wraps in narrow title fields may split even a single token.
+        let token = t.text.trim().replace(['\n', '\r'], "");
+        let parameter = match token.as_str() {
             "<LAYOUTNAME>" => Some("Sheet Name"),
             "<LAYOUTID>" => Some("Sheet Number"),
             "<DRAWINGSCALE>" => Some("Scale"),
             "<PROJECTNAME>" => Some("Project Name"),
             "<PROJECTNUMBER>" => Some("Project Number"),
+            "<PROJECTSTATUS>" => Some("Project Status"),
+            "<CONTACTCOMPANY>" => Some("Organization Name"),
+            "<CLIENTCOMPANY>" => Some("Client Name"),
+            "<SITEFULLADDRESS>" => Some("Project Address"),
+            "<LAYOUTNUMBER>" => Some("Sheet Index"),
+            "<SHORTDATE>" => Some("Sheet Issue Date"),
+            "<LONGDATE>" => Some("Long Date"),
+            "<SUBSETNAME>" => Some("Sheet Subset"),
             _ => None,
         };
-        if t.text.trim() == "<LAYOUTID>. <LAYOUTNAME>" {
+        if token == "<LAYOUTID>. <LAYOUTNAME>" {
             label["value"] = json!("");
             label["parts"] = json!([{"parameter":"Sheet Number","suffix":". ","sample":""},{"parameter":"Sheet Name","sample":""}]);
         } else if let Some(parameter) = parameter {

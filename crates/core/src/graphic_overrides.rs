@@ -23,6 +23,10 @@ pub struct Book {
     /// if the drawing's source view has a combination.
     pub assigned: BTreeMap<Guid, u32>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub drawing_filters: BTreeMap<Guid, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub element_filters: BTreeMap<Guid, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub zone_types: BTreeMap<String, ZoneType>,
 }
 
@@ -127,7 +131,12 @@ pub struct ZoneType {
 
 impl Book {
     pub fn is_empty(&self) -> bool {
-        self.zone_types.is_empty() && self.assigned.is_empty() && self.catalogue.rules.is_empty() && self.catalogue.combinations.is_empty()
+        self.element_filters.is_empty()
+            && self.drawing_filters.is_empty()
+            && self.zone_types.is_empty()
+            && self.assigned.is_empty()
+            && self.catalogue.rules.is_empty()
+            && self.catalogue.combinations.is_empty()
     }
     pub fn validate(&self) -> Result<(), String> {
         let c = &self.catalogue;
@@ -170,6 +179,15 @@ impl Book {
 }
 
 impl Rule {
+    pub fn renovation_status(&self) -> Option<crate::phasing::Status> {
+        if self.renovation
+            && let [Criterion { test: Test::Status(s), exclude: false }] = self.criteria.as_slice()
+        {
+            Some(*s)
+        } else {
+            None
+        }
+    }
     fn matches(&self, m: &Model, key: Guid, id: Id, e: &Element, properties: Option<&BTreeSet<Id>>) -> bool {
         if self.inactive {
             return false;
@@ -189,7 +207,11 @@ impl Rule {
                         .and_then(|g| g.phase.as_deref())
                         .and_then(|n| crate::phasing::index(m, n))
                         .unwrap_or(m.phases.len().saturating_sub(1));
-                    crate::phasing::status(m, e, at) == Some(*s)
+                    if self.renovation && e.params().is_none() {
+                        *s == crate::phasing::Status::Existing
+                    } else {
+                        crate::phasing::status(m, e, at) == Some(*s)
+                    }
                 }
             };
             yes != c.exclude
@@ -208,6 +230,9 @@ impl Model {
         if let Some(key) = self.project_layers.overrides.assigned.get(&source).copied() {
             self.project_layers.overrides.assigned.insert(target, key);
         }
+        if let Some(name) = self.project_layers.overrides.drawing_filters.get(&source).cloned() {
+            self.project_layers.overrides.drawing_filters.insert(target, name);
+        }
         if let Some(key) = self.pen_sets.assigned.get(&source).copied() {
             self.pen_sets.assigned.insert(target, key);
         }
@@ -224,13 +249,26 @@ impl Model {
     }
     fn graphic_rules(&self, key: Guid) -> Vec<Prepared<'_>> {
         let c = &self.project_layers.overrides.catalogue;
-        let Some(combo) = c.combinations.get(&self.graphic_combination(key)) else { return Vec::new() };
-        combo
-            .rules
-            .iter()
+        let filter = self.renovation_for(key).filter(|f| f.renovation.is_some());
+        // Per-attribute priority belongs to explicit combination rules. A
+        // renovation style supplies attributes the combination leaves alone.
+        let regular = c
+            .combinations
+            .get(&self.graphic_combination(key))
+            .into_iter()
+            .flat_map(|combo| &combo.rules)
             .filter_map(|k| c.rules.get(k))
-            .filter(|r| !r.inactive)
-            .map(|rule| Prepared { rule, properties: rule.properties.as_ref().map(|filter| filter.matching(self)) })
+            .filter(|r| !r.renovation)
+            .map(|rule| (rule, 0));
+        let phase = c.rules.values().filter_map(|r| {
+            let f = filter?;
+            let s = r.renovation_status()?;
+            (f.of(s) == crate::phasing::Presentation::Overridden).then_some((r, f.flags(s)))
+        });
+        regular
+            .chain(phase)
+            .filter(|(r, _)| !r.inactive)
+            .map(|(rule, flags)| Prepared { rule, flags, properties: rule.properties.as_ref().map(|filter| filter.matching(self)) })
             .collect()
     }
 }
@@ -238,10 +276,16 @@ impl Model {
 /// Evaluate schedule fields once per view, never per stroke.
 struct Prepared<'a> {
     rule: &'a Rule,
+    flags: u16,
     properties: Option<BTreeSet<Id>>,
 }
 impl<'a> Prepared<'a> {
     fn pick(&self, m: &Model, key: Guid, id: Id, e: &Element) -> Option<&'a Rule> {
+        if self.flags & crate::renovation::KEEP_NOTES != 0 && matches!(e, Element::Dimension(_) | Element::Tag(_) | Element::Text(_))
+            || self.flags & crate::renovation::KEEP_DRAFTING != 0 && matches!(e, Element::DetailLine(_) | Element::FilledRegion(_))
+        {
+            return None;
+        }
         self.rule.matches(m, key, id, e, self.properties.as_ref()).then_some(self.rule)
     }
 }
@@ -263,7 +307,10 @@ impl Ink {
 
 pub(crate) fn styles(m: &Model, key: Guid, mut add: impl FnMut(Id, Override, bool)) {
     let rules = m.graphic_rules(key);
-    if rules.is_empty() {
+    let extra = m.renovation_for(key).is_some_and(|f| {
+        crate::renovation::ORDER.iter().any(|&s| f.flags(s) & (crate::renovation::SOLID | crate::renovation::TRANSPARENT) != 0)
+    });
+    if rules.is_empty() && !extra {
         return;
     }
     for (&id, e) in m.elements.iter() {
@@ -323,6 +370,21 @@ pub(crate) fn styles(m: &Model, key: Guid, mut add: impl FnMut(Id, Override, boo
                         }
                     }
                 }
+            }
+        }
+        if extra && let Some(g) = graphics::graphics_of(m, key) {
+            let flags = m.renovation_flags(&g.resolved(m), e);
+            if flags & crate::renovation::TRANSPARENT != 0 {
+                out.cut.no_fill = Some(true);
+                out.cut.foreground = None;
+                out.cut.background = None;
+                out.cut.fill = None;
+            } else if flags & crate::renovation::SOLID != 0 {
+                let color = out.cut.foreground.as_ref().map(|f| f.color).or(out.cut.color).unwrap_or([0; 3]);
+                out.cut.no_fill = Some(false);
+                out.cut.fill = Some(color);
+                out.cut.foreground =
+                    Some(PatternFill { color, pattern: m.fill_patterns.iter().find(|(_, p)| p.is_solid()).map(|(n, _)| n.clone()) });
             }
         }
         if hide || out != Override::default() {

@@ -43,6 +43,7 @@ pub(crate) struct SelectTitleBlock {
     placements: std::collections::BTreeMap<Id, drawing::Placement>,
     source_combos: std::collections::BTreeMap<Id, u32>,
     graphic_sets: std::collections::BTreeMap<Id, Option<u32>>,
+    renovation_sets: std::collections::BTreeMap<Id, Option<String>>,
     pen_sets: std::collections::BTreeMap<Id, u32>,
 }
 
@@ -194,6 +195,7 @@ impl BimApp {
             layout_combo: m.project_layers.layout,
             source_combos: Default::default(),
             graphic_sets: Default::default(),
+            renovation_sets: Default::default(),
             pen_sets: Default::default(),
         };
         if sheet.is_none() {

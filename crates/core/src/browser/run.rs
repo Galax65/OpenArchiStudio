@@ -27,6 +27,12 @@ pub(crate) fn state(m: &Model) -> Value {
         .iter()
         .map(|(name, s)| json!({"name": name, "id": m.library.id(&LibKind::BrowserScheme, name), "tree": s.tree, "by": s.by}))
         .collect();
+    if !m.browser.source_reports.is_empty() {
+        out.insert("source_reports".into(), json!(m.browser.source_reports));
+    }
+    if !m.browser.source_fields.is_empty() {
+        out.insert("source_fields".into(), json!(m.browser.source_fields));
+    }
     out.insert("schemes".into(), json!(schemes));
     Value::Object(out)
 }

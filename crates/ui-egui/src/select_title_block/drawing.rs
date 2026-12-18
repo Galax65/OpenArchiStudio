@@ -242,6 +242,12 @@ impl BimApp {
                     let value = d.graphic_sets.entry(id).or_insert_with(|| m.project_layers.overrides.assigned.get(&m.guid(id)).copied());
                     crate::graphic_overrides::combo(ui, m, id, value, true);
                 });
+                ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Renovation")));
+                    let value =
+                        d.renovation_sets.entry(id).or_insert_with(|| m.project_layers.overrides.drawing_filters.get(&m.guid(id)).cloned());
+                    crate::renovation::combo(ui, m, id, value, true);
+                });
             }
             ui.checkbox(&mut item.transparent, t(msg!("Transparent background")));
             if old != (item.scale, item.angle) {

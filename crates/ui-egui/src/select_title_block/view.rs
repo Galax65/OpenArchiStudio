@@ -281,6 +281,11 @@ impl SelectTitleBlock {
                     crate::graphic_overrides::combo(ui, m, id, value, false);
                 });
                 ui.horizontal(|ui| {
+                    caption(ui, 144., t(msg!("Renovation")));
+                    let value = self.renovation_sets.entry(id).or_insert_with(|| m.renovation_name(m.guid(id)).map(str::to_owned));
+                    ui.add_enabled_ui(g.controlled_by(m, Group::Phase).is_none(), |ui| crate::renovation::combo(ui, m, id, value, false));
+                });
+                ui.horizontal(|ui| {
                     caption(ui, 144., t("View Scale"));
                     ui.add_enabled_ui(g.controlled_by(m, Group::Scale).is_none(), |ui| {
                         ui.add_sized([92., 22.], egui::DragValue::new(&mut entry.scale).speed(1.).range(1.0..=100000.).prefix("1:"));
@@ -406,6 +411,16 @@ impl SelectTitleBlock {
         for (&view, &key) in &self.source_combos {
             if key != m.layer_combination(view) {
                 out.push(("layers", json!({"view":view,"combination":key})));
+            }
+        }
+        for (&id, value) in &self.renovation_sets {
+            let old = if matches!(m.elements.get(id), Some(Element::Viewport(_))) {
+                m.project_layers.overrides.drawing_filters.get(&m.guid(id)).map(String::as_str)
+            } else {
+                m.renovation_name(m.guid(id))
+            };
+            if value.as_deref() != old {
+                out.push(("renovation_filters", json!({"target":id,"set":value})));
             }
         }
         for (&id, &key) in &self.graphic_sets {

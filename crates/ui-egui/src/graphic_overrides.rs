@@ -80,6 +80,13 @@ impl BimApp {
         let rule = c.combinations.get(&set).and_then(|v| v.rules.first()).or_else(|| c.rules.keys().next()).copied().unwrap_or_default();
         self.graphic_editor = Some(Editor { target, c, set, rule, rules, ..Default::default() });
     }
+    pub(super) fn open_renovation_rules(&mut self, c: &Catalogue) {
+        self.open_graphic_overrides(true);
+        if let Some(editor) = &mut self.graphic_editor {
+            editor.c = c.clone();
+            editor.rule = c.rules.iter().find(|(_, r)| r.renovation).map_or(0, |(id, _)| *id);
+        }
+    }
     pub(crate) fn graphic_picker(&mut self, ui: &mut Ui) {
         let m = Arc::clone(&self.session.model);
         let Some(id) = self.layer_id().filter(|&v| graphics::graphics_of(&m, v).is_some()) else { return };
@@ -195,6 +202,9 @@ impl BimApp {
                 d.rules = false;
                 d.error = None;
                 d.add_on_accept = false;
+            } else if let Some(editor) = &mut self.renovation_editor {
+                editor.rules = d.c;
+                return;
             } else {
                 let mut args = json!({"catalogue":d.c});
                 if !rules
@@ -234,7 +244,7 @@ fn swatch(ui: &mut Ui, c: Color32) {
     let (r, _) = ui.allocate_exact_size(vec2(22., 16.), Sense::hover());
     ui.painter().rect(r, 0., c, egui::Stroke::new(1., ui.visuals().text_color()), egui::StrokeKind::Inside);
 }
-fn rgb(m: &Model, key: u32, c: Ink) -> Color32 {
+pub(super) fn rgb(m: &Model, key: u32, c: Ink) -> Color32 {
     let rgb = match c {
         Ink::Color(rgb) => rgb,
         Ink::Category => return crate::pal().accent,
@@ -382,7 +392,8 @@ impl Editor {
                 self.focus = true;
             }
             let used = if self.rules {
-                self.c.combinations.values().any(|c| c.rules.contains(&self.rule))
+                self.c.rules.get(&self.rule).is_some_and(|r| r.renovation)
+                    || self.c.combinations.values().any(|c| c.rules.contains(&self.rule))
             } else {
                 m.project_layers.overrides.assigned.values().any(|k| *k == self.set)
             };
@@ -486,7 +497,7 @@ impl Editor {
                     }
                     ui.separator();
                     egui::ScrollArea::vertical().max_height(280.).show(ui, |ui| {
-                        let mut v: Vec<_> = self.c.rules.iter().collect();
+                        let mut v: Vec<_> = self.c.rules.iter().filter(|(_, r)| !r.renovation).collect();
                         v.sort_by_cached_key(|(_, r)| r.name.to_lowercase());
                         for (&k, r) in v {
                             if ui.add_enabled(!c.rules.contains(&k), Button::new(&r.name).frame(false)).clicked() {
@@ -538,6 +549,10 @@ impl Editor {
         title(ui, &mut r.name, &mut self.focus, true);
         ui.add_space(4.);
         section(ui, msg!("Criteria"), true, |ui| {
+            if let Some(status) = r.renovation_status() {
+                ui.label(format!("{} · {}", t(msg!("Renovation")), t(crate::phasing::status_name(status))));
+                return;
+            }
             if r.inactive {
                 ui.colored_label(crate::pal().error, t(msg!("Inactive source criterion. Check the criteria before enabling.")));
             }

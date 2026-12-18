@@ -323,6 +323,14 @@ pub(crate) fn keep(s: &mut crate::engine::Session, before: &Model, first: Id, cm
         let m = s.model_mut();
         m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
     }
+    if s.model.project_layers.overrides.element_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
+        let m = s.model_mut();
+        m.project_layers.overrides.element_filters.retain(|g, _| m.elements.id(*g).is_some());
+    }
+    if s.model.project_layers.overrides.drawing_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
+        let m = s.model_mut();
+        m.project_layers.overrides.drawing_filters.retain(|g, _| m.elements.id(*g).is_some());
+    }
     if s.model.project_layers.overrides.assigned.keys().any(|g| s.model.elements.id(*g).is_none()) {
         let m = s.model_mut();
         m.project_layers.overrides.assigned.retain(|g, _| m.elements.id(*g).is_some());

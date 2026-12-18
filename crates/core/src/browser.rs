@@ -302,12 +302,41 @@ pub struct SourcePlacement {
     pub angle: f64,
 }
 
+/// A report's original identity and purpose. A native schedule may link
+/// this entry once the layout and criteria can be evaluated.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceReport {
+    pub id: Guid,
+    pub definition: Guid,
+    pub code: String,
+    pub name: String,
+    pub library: String,
+    pub subject: ReportSubject,
+    pub list: bool,
+    pub text: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportSubject {
+    Elements,
+    Components,
+    Surfaces,
+    ProjectIndex,
+    Zones,
+}
+
 /// The project's browser organization.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Organization {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<SourceView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub source_reports: Vec<SourceReport>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub source_fields: BTreeMap<String, [String; 2]>,
     pub book: layouts::Book,
     pub masters: BTreeMap<String, MasterLayout>,
     #[serde(skip_serializing_if = "Mode::is_parameters")]
@@ -351,6 +380,8 @@ impl Default for Organization {
             mode: Mode::default(),
             views: Branch::default(),
             sources: Vec::new(),
+            source_reports: Vec::new(),
+            source_fields: BTreeMap::new(),
             schedules: Branch::default(),
             sheets: Branch::default(),
             masters,
