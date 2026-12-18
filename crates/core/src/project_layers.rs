@@ -108,7 +108,7 @@ pub fn automatic(e: &Element) -> u32 {
         "component" | "furniture" => 6,
         "pipe" | "duct" | "conduit" | "equipment" | "wire" => 7,
         "text" | "note" | "dimension" | "tag" | "line" | "detail" | "region" | "annotation" | "grid" | "spot" | "leader" => 8,
-        "viewport" => 9,
+        "viewport" | "image" => 9,
         "topography" | "toposolid" | "site" | "terrain" => 10,
         "room" | "space" => 11,
         _ => 0,
@@ -140,7 +140,8 @@ impl Model {
 pub fn assignable(e: &Element) -> bool {
     !matches!(e, Element::Sheet(_))
         && crate::graphics::graphics_of_element(e).is_none()
-        && (crate::graphics::drawn(e.category()) || matches!(e, Element::Viewport(_) | Element::Component(_) | Element::Annotation(_)))
+        && (crate::graphics::drawn(e.category())
+            || matches!(e, Element::Viewport(_) | Element::Component(_) | Element::Annotation(_) | Element::Image(_)))
 }
 
 // Locks are scoped to the view in which the user is editing. Validate actual changes,

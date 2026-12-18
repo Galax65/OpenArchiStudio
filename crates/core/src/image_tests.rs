@@ -140,6 +140,23 @@ fn a_linked_image_is_listed_and_reloaded_and_an_imported_one_is_not() {
 }
 
 #[test]
+fn plan_images_follow_their_assigned_layer_and_undo() {
+    let path = dir("layers").join("picture.png");
+    picture(&path, 4, 4, RED, RED);
+    let mut s = Session::new();
+    let placed = run(&mut s, "image", json!({"path": path, "width": 2000, "view": LEVEL, "front": true}));
+    let id = placed["id"].as_u64().unwrap();
+    run(&mut s, "layers", json!({"view":LEVEL,"combination":1}));
+    assert_eq!(s.model.project_layer(id), 9);
+    let centre = P2(0., 0.);
+    assert_eq!(colour_at(&s, centre), Rgb(RED[0], RED[1], RED[2]));
+    run(&mut s, "layers", json!({"ids":[id],"layer":10}));
+    assert_eq!(colour_at(&s, centre), Rgb(255, 255, 255));
+    run(&mut s, "undo", json!({}));
+    assert_eq!(colour_at(&s, centre), Rgb(RED[0], RED[1], RED[2]));
+}
+
+#[test]
 fn an_image_in_one_view_only_and_hostile_ones() {
     let dir = dir("view");
     let path = dir.join("a.png");
