@@ -16,6 +16,7 @@ pub(super) struct Resources {
 
 struct TextBox {
     pen: Option<u8>,
+    border: bool,
     text: String,
     font: String,
     size: f64,
@@ -130,7 +131,8 @@ impl TextBox {
             .ok_or("text font")?;
         let factor = round(v.number(118)? * v.number(126)?);
         let pen = u8::try_from(v.short(at + 8)?).ok().filter(|n| *n != 0);
-        Ok(Self { pen, text, font, size, angle, justify, factor, bold, at: P2(x, y), width, height, horizontal, vertical })
+        let border = v.byte(i + 77)? == 1;
+        Ok(Self { border, pen, text, font, size, angle, justify, factor, bold, at: P2(x, y), width, height, horizontal, vertical })
     }
 }
 
@@ -138,6 +140,13 @@ impl Project<'_> {
     fn text_style(&mut self, t: &TextBox) -> Result<String> {
         let mut name = format!("PLN · {} · {} · {}{}", t.font, t.size, t.factor, if t.bold { " B" } else { "" });
         let mut style = TextType { font: t.font.clone(), size: t.size, width_factor: t.factor, bold: t.bold, ..TextType::default() };
+        if t.border {
+            let size = [round(t.width), round(t.height)];
+            name.push_str(&format!(" · □ {}×{}", size[0], size[1]));
+            style.border = true;
+            style.border_offset = 0.;
+            style.border_size = Some(size);
+        }
         let lines = t.text.split('\n').count();
         let pitch = round(t.height / lines as f64 / t.size);
         if lines > 1 && (0.5..=10.).contains(&pitch) {
@@ -212,7 +221,8 @@ impl Project<'_> {
         let angle = if flip { t.angle - std::f64::consts::PI } else { t.angle };
         let anchor = |x: usize| if flip { (2 - x) as f64 } else { x as f64 };
         let dx = ((t.width - layout.width) * t.justify as f64 - t.width * anchor(t.horizontal)) * 0.5;
-        let dy = (layout.height + t.height * (1. - anchor(t.vertical))) * 0.5;
+        let caps = layout.height - if t.border { 0.3 * t.size } else { 0. };
+        let dy = (caps + t.height * (1. - anchor(t.vertical))) * 0.5;
         let (sin, cos) = angle.sin_cos();
         let offset = P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let at = if document { t.at } else { t.at + offset * scale };

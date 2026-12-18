@@ -35135,3 +35135,15 @@ msgstr "От внутренней грани"
 #: crates/ui-egui/src/objects.rs
 msgid "Reveal from outside"
 msgstr "От наружной грани"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Rebate width"
+msgstr "Ширина притвора"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Glass thickness"
+msgstr "Толщина стекла"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Cumulative leaf ratio"
+msgstr "Доля ширины до стыка"

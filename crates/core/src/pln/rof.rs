@@ -305,6 +305,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xcbb8a72f33eed6488daa8a3fe02bddea => "storeys",
         0xd3858d46688b6d48903456beaad7ad95 => "bounds",
         0x67acb6252b597048912d3fd0d55006c9 => "story",
+        0x9561abecf585e04bbec93316bd3d3a76 => "story-visibility",
         0x7b3c36e60e94eb4daf958b3b39e86bd2 => "morph",
         0xad8c58f158255c49820bf3bcf4651007 => "body",
         0x157f0ffab429054980fac6769109847b => "stair",

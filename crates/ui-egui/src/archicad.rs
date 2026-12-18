@@ -286,7 +286,12 @@ impl BimApp {
                                 .all(|id| matches!(model.elements.get(*id), Some(Element::Door(_) | Element::Window(_))));
                         {
                             ui.separator();
-                            ui.add_enabled_ui(!held, |ui| self.layer_selector(ui));
+                            ui.add_enabled_ui(!held, |ui| {
+                                self.layer_selector(ui);
+                                if selected {
+                                    self.story_selector(ui);
+                                }
+                            });
                         }
                         if self.target().is_some() || (self.sketch.is_some() && matches!(self.tool, Tool::SketchPick | Tool::Modify)) {
                             ui.scope(|ui| self.geometry_methods(ui));

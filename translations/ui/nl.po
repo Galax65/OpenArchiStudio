@@ -35975,3 +35975,15 @@ msgstr ""
 #: crates/ui-egui/src/objects.rs
 msgid "Reveal from outside"
 msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Rebate width"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Glass thickness"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Cumulative leaf ratio"
+msgstr ""

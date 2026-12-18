@@ -567,7 +567,7 @@ impl TextTypeDialog {
         let t = &self.t;
         json!({"name": name, "like": self.name, "font": t.font, "size": t.size, "bold": t.bold, "italic": t.italic,
                "underline": t.underline, "width_factor": t.width_factor, "line_spacing":t.line_spacing, "color": t.color, "border": t.border,
-               "border_offset": t.border_offset, "border_pen": t.border_pen.0})
+               "border_offset": t.border_offset, "border_pen": t.border_pen.0, "border_size": t.border_size})
     }
 }
 
@@ -616,6 +616,22 @@ impl BimApp {
                             DragValue::new(&mut d.t.border_pen.0).range(0..=openarchistudio_core::pen::MAX_PEN),
                         );
                         tb.check(t("Show Border"), &mut d.t.border);
+                        if d.t.border {
+                            let mut fixed = d.t.border_size.is_some();
+                            tb.check(t(msg!("Paper size (mm)")), &mut fixed);
+                            if fixed {
+                                let size = d.t.size;
+                                let dims = d.t.border_size.get_or_insert([size * 3., size * 1.6]);
+                                for (i, key) in ["Width", "Height"].into_iter().enumerate() {
+                                    tb.drag(
+                                        t(key),
+                                        DragValue::new(&mut dims[i]).range(0.01..=20000.).speed(0.1).max_decimals(3).suffix(" mm"),
+                                    );
+                                }
+                            } else {
+                                d.t.border_size = None;
+                            }
+                        }
                         tb.drag(
                             t("Leader/Border Offset"),
                             DragValue::new(&mut d.t.border_offset).range(0.0..=50.0).speed(0.1).max_decimals(2).suffix(" mm"),

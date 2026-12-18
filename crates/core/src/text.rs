@@ -206,6 +206,9 @@ pub struct TextType {
     pub border: bool,
     #[serde(default = "default_offset")]
     pub border_offset: f64,
+    /// Minimum label frame on paper, centred on the printed caps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_size: Option<[f64; 2]>,
     #[serde(default = "default_pen")]
     pub border_pen: crate::pen::Pen,
 }
@@ -248,6 +251,7 @@ impl Default for TextType {
             color: [0, 0, 0],
             border: false,
             border_offset: default_offset(),
+            border_size: None,
             border_pen: default_pen(),
         }
     }
@@ -274,6 +278,9 @@ impl TextType {
         }
         if !(0.1..=10.0).contains(&self.width_factor) {
             return Err(format!("{who}: its width factor, {}, isn't from 0.1 to 10", self.width_factor));
+        }
+        if self.border_size.is_some_and(|size| size.iter().any(|a| !a.is_finite() || *a <= 0. || *a > 20000.)) {
+            return Err(format!("{who}: invalid label frame dimensions"));
         }
         if !(0.0..=50.0).contains(&self.border_offset) {
             return Err(format!("{who}: its border offset, {} mm, isn't from 0 to 50", self.border_offset));
@@ -705,6 +712,14 @@ impl Layout {
             }
         }
         out
+    }
+
+    pub fn border_frame(&self, style: &TextType) -> [f64; 4] {
+        let Some([w, h]) = style.border_size else { return self.frame(style.border_offset) };
+        let caps = self.height - 0.3 * self.size;
+        let x = (w - self.width).max(0.) * 0.5 + style.border_offset;
+        let y = (h - caps).max(0.) * 0.5 + style.border_offset;
+        [-x, -y, self.width + x, caps + y]
     }
 
     /// The box its text takes, grown `by` mm all round: left, top, right, bottom.

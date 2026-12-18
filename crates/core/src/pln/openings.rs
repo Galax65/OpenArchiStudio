@@ -402,8 +402,12 @@ fn leaves(s: &mut Shape, p: &Params, frame: f64, depth: f64) -> Result<()> {
             for form in &mut s.forms[panel_start..] {
                 form["visibility"] = json!({"plan":false});
             }
-            let (hinge, from, to) = if r[3] == 3. { (&end, 180, 270) } else { (&x, -90, 0) };
-            let radius = format!("({end}) - ({x})");
+            // The closed leaf overlaps the rebate. Its swing is dimensioned
+            // from the reveal of the full jamb, along the clear opening.
+            let clear = |v: &str| v.replace("(Frame - Rebate)", "Frame");
+            let (x0, x1) = (clear(&x), clear(&end));
+            let (hinge, from, to) = if r[3] == 3. { (&x1, 180, 270) } else { (&x0, -90, 0) };
+            let radius = format!("({x1}) - ({x0})");
             s.symbols.push(json!({"line":[[hinge,BACK],[hinge,format!("{BACK} - ({radius})")]],"subcategory":"Opening"}));
             s.symbols.push(json!({"arc":{"centre":[hinge,BACK],"radius":radius,"from":from,"to":to},"subcategory":"Opening"}));
         }

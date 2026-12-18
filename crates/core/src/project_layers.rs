@@ -121,6 +121,10 @@ pub enum Representation {
 #[serde(default, deny_unknown_fields)]
 pub struct PlanSymbol {
     pub stories: Stories,
+    /// Only for global plan markers without a model level (e.g. a grid).
+    /// A wall or opening always follows the current level of its owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker_level: Option<Guid>,
     pub display: Representation,
     pub fill_pen: Option<u8>,
     pub pen: Option<u8>,
@@ -198,6 +202,52 @@ impl Model {
             return None;
         }
         self.project_layers.symbols.get(&self.guid(id))
+    }
+    pub fn plan_home(&self, id: Id, view: Option<Id>) -> Option<Guid> {
+        let e = self.elements.get(id)?;
+        match e {
+            Element::PlanView(_) => None,
+            Element::Dimension3D(d) => self.plan_level(d.view).map(|l| self.guid(l)),
+            Element::Grid(_)
+            | Element::RefPlane(_)
+            | Element::Section(_)
+            | Element::Elevation(_)
+            | Element::ScopeBox(_)
+            | Element::Link(_) => self
+                .plan_symbol(id)
+                .and_then(|s| s.marker_level)
+                .filter(|l| self.level(*l).is_some())
+                .or_else(|| view.and_then(|v| self.plan_level(v)).map(|l| self.guid(l))),
+            Element::Tag(_) => self.annotation_plan(e).and_then(|v| self.plan_level(v)).map(|l| self.guid(l)).or_else(|| self.level_of(e)),
+            _ => self.level_of(e),
+        }
+    }
+
+    pub fn plan_stories(&self, id: Id) -> Stories {
+        self.plan_symbol(id).map(|s| s.stories).unwrap_or_else(|| match self.elements.get(id) {
+            Some(Element::Floor(f)) if f.home_plan_only => Stories::Home,
+            _ => Stories::Relevant,
+        })
+    }
+
+    /// Apply story restrictions after view filters and before drawing and picking.
+    /// Restrict the wall's inserts too, without changing geometry, layers or 3D views.
+    pub(crate) fn hidden_on_story(&self, level: Guid) -> BTreeSet<Id> {
+        let mut hidden = BTreeSet::new();
+        for (guid, s) in &self.project_layers.symbols {
+            if matches!(s.stories, Stories::Relevant | Stories::All) {
+                continue;
+            }
+            let Some(id) = self.elements.id(*guid) else { continue };
+            let Some(home) = self.plan_home(id, None) else { continue };
+            if !s.stories.visible(self, home, level, true) {
+                hidden.insert(id);
+                if matches!(self.elements.get(id), Some(Element::Wall(_) | Element::Stair(_) | Element::Ramp(_))) {
+                    hidden.extend(self.lookup().referrers(guid).filter(|&child| self.host_of(child) == Some(id)));
+                }
+            }
+        }
+        hidden
     }
     pub fn layer_owner(&self, id: Id) -> Id {
         let on_wall = match self.elements.get(id) {

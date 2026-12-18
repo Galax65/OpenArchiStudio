@@ -1540,6 +1540,14 @@ impl Look {
     /// What view `view` looks like: nothing hidden or painted when it isn't a view, or has no graphics.
     pub fn of(m: &Model, view: impl Key) -> Look {
         let mut look = graphics_of(m, view).map_or_else(Look::default, |own| Look::with(m, own));
+        if !m.project_layers.symbols.is_empty()
+            && let Some(level) = m.plan_level(view)
+        {
+            let hidden = m.hidden_on_story(m.guid(level));
+            if !hidden.is_empty() {
+                Arc::make_mut(&mut look.hidden).extend(hidden);
+            }
+        }
         if let Some(Element::View3D(v)) = m.elements.get(view)
             && let Some(members) = v.document.as_ref().and_then(|d| d.members.as_ref())
         {

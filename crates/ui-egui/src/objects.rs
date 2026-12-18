@@ -965,11 +965,8 @@ pub(super) fn alias<'a>(f: &'a ObjectDefinition, key: &'a str) -> &'a str {
     }
     f.display_name(key, crate::lang::get().code())
 }
-fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
-    if d.ids.is_empty() {
-        return;
-    }
-    let stories = [
+pub(crate) fn story_options() -> [(Stories, &'static str); 8] {
+    [
         (Stories::Home, msg!("Home story only")),
         (Stories::HomeAbove, msg!("Home and one story up")),
         (Stories::HomeBelow, msg!("Home and one story down")),
@@ -978,7 +975,14 @@ fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
         (Stories::Below, msg!("One story down")),
         (Stories::All, msg!("All stories")),
         (Stories::Relevant, msg!("All relevant stories")),
-    ];
+    ]
+}
+
+fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
+    if d.ids.is_empty() {
+        return;
+    }
+    let stories = story_options();
     let display = [
         (Representation::Projected, msg!("Projected")),
         (Representation::ProjectedOverhead, msg!("Projected with overhead")),
@@ -1662,6 +1666,20 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                     ],
                     egui::Label::new(if let Some(label) = p.input.as_ref().and_then(|i| i.labels.get(crate::lang::get().code())) {
                         label.as_str()
+                    } else if f.category.hosted() && f.parameters.iter().any(|q| q.name == "FrameFace") && !dimensions {
+                        match key.as_str() {
+                            "Frame" => t("Frame Width"),
+                            "Depth" => t("Frame Depth"),
+                            "Leaf" => t("Leaf Thickness"),
+                            "TransomHeight" => t("Top Transom Height"),
+                            "Rail" => t("Mullion Width"),
+                            "Reveal" => t(msg!("Reveal from outside")),
+                            "BackReveal" => t(msg!("Reveal from inside")),
+                            "Rebate" => t(msg!("Rebate width")),
+                            "Glass" => t(msg!("Glass thickness")),
+                            _ if key.starts_with("RatioLeaf") => t(msg!("Cumulative leaf ratio")),
+                            _ => t(key),
+                        }
                     } else if key == "Sill Height" && d.sill.is_none() {
                         t(msg!("Sill level"))
                     } else if key == "Sill Height" && d.sill.is_some() {

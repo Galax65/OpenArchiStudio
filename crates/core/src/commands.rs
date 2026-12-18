@@ -1845,7 +1845,7 @@ pub static ALL: &[Command] = &[
         "text_type",
         ui_msg!("Text Types"),
         &[],
-        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, line_spacing?, color?, border?, border_offset?, border_pen?, \
+        "{name?, font?, size?, bold?, italic?, underline?, width_factor?, line_spacing?, color?, border?, border_offset?, border_pen?, border_size?: [width_mm,height_mm] or null, \
          like?, rename?, delete?: true} a text type of the project's: its `font`, any the system has, or one OpenArchiStudio carries \
          (IBM Plex Sans, IBM Plex Mono, OpenArchiStudio Lettering: single-stroke capitals); Arial, the default, letters on any system \
          (where it isn't installed, Liberation Sans, Arimo, Helvetica or the like stands in, else IBM Plex Sans), and a font a \
@@ -3799,7 +3799,7 @@ pub static ALL: &[Command] = &[
     ),
     edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
-    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, plan_order?: 1..14 or null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
+    edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key, plan_order?: 1..14 or null, symbol?: {stories?, display?, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
@@ -8432,9 +8432,16 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
     }
     if let Some(v) = p.get("symbol") {
         for id in ids_param(c, &s.model, p)? {
-            if !matches!(s.model.elements.get(id), Some(Element::Component(_) | Element::Door(_) | Element::Window(_))) {
-                return Err(bad(c, "choose an object, door or window"));
+            let e = s.model.elements.get(id).ok_or_else(|| bad(c, "missing element"))?;
+            let object = matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_));
+            let home = s.model.plan_home(id, view);
+            if !object
+                && !v.is_null()
+                && (home.is_none() || v.as_object().is_none_or(|fields| fields.len() != 1 || !fields.contains_key("stories")))
+            {
+                return Err(bad(c, "choose an element on a story and set its stories"));
             }
+            let global = s.model.level_of(e).is_none() && !matches!(e, Element::Dimension3D(_));
             if view.and_then(|k| s.model.layer_state(k)).is_some_and(|x| x.locked.contains(&s.model.project_layer(id))) {
                 return Err(bad(c, "layer locked"));
             }
@@ -8447,7 +8454,8 @@ fn project_layers(s: &mut Session, p: &Value) -> R {
             for (k, v) in v.as_object().ok_or_else(|| bad(c, "expected plan symbol settings"))? {
                 merged[k] = v.clone();
             }
-            let symbol = serde_json::from_value(merged).map_err(|e| bad(c, e))?;
+            let mut symbol: crate::project_layers::PlanSymbol = serde_json::from_value(merged).map_err(|e| bad(c, e))?;
+            symbol.marker_level = if global && symbol.stories != crate::project_layers::Stories::Relevant { home } else { None };
             s.model_mut().project_layers.symbols.insert(guid, symbol);
         }
     }
@@ -18050,8 +18058,20 @@ fn refresh_table(s: &mut Session, p: &Value) -> R {
 
 fn text_type(s: &mut Session, p: &Value) -> R {
     let c = "text_type";
-    let keys =
-        ["font", "size", "bold", "italic", "underline", "width_factor", "line_spacing", "color", "border", "border_offset", "border_pen"];
+    let keys = [
+        "font",
+        "size",
+        "bold",
+        "italic",
+        "underline",
+        "width_factor",
+        "line_spacing",
+        "color",
+        "border",
+        "border_offset",
+        "border_pen",
+        "border_size",
+    ];
     only(c, p, &[&["name", "like", "rename", "delete"][..], &keys[..]].concat())?;
     let Some(name) = name_param(c, p, "name")? else {
         // What letters each type here: its font, or what stands in for it.
@@ -18122,6 +18142,9 @@ fn text_type(s: &mut Session, p: &Value) -> R {
     }
     if let Some(v) = p.get("color").filter(|v| !v.is_null()) {
         t.color = colour(v).ok_or_else(|| bad(c, format!("`color` is \"#rrggbb\" or [r, g, b], each 0 to 255, not {v}")))?;
+    }
+    if let Some(v) = p.get("border_size") {
+        t.border_size = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("border_size: {e}")))?;
     }
     if let Some(v) = p.get("border_pen").filter(|v| !v.is_null()) {
         t.border_pen = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("`border_pen`: {e}")))?;

@@ -191,13 +191,25 @@ impl Project<'_> {
                 if let Ok(rank @ 1..=14) = db.get(id).byte(at - 3) {
                     m.project_layers.plan_order.insert(guid, rank as u8);
                 }
-                // Shell profiles and morphs are components in the native model.
-                // Do not mistake an upper-storey shell or a morph with manual
-                // home-story visibility for a generic overhead plan object.
-                let source = db.get(id);
-                let home = role == "shell" || role == "morph" && source.0.len().checked_sub(292).is_some_and(|p| source.byte(p) == Ok(0));
-                if home {
-                    m.project_layers.symbols.entry(guid).or_default().stories = crate::project_layers::Stories::Home;
+                // The linked visibility block is shared across structural classes.
+                // Automatically computed spans also carry neighbouring counts.
+                // Only interpret them as a manual range with the home flag set.
+                if matches!(role, "wall" | "column" | "beam" | "roof" | "multi-roof" | "morph" | "floor" | "shell" | "stair" | "railing")
+                    && let Ok(v) = db.one(db.get(id), "story-visibility")
+                    && v.byte(47) == Ok(1)
+                {
+                    use crate::project_layers::Stories;
+                    let stories = match (v.byte(48), v.byte(49), v.short(50), v.short(52)) {
+                        (Ok(0), Ok(0), Ok(0), Ok(0)) => Some(Stories::Home),
+                        (Ok(0), Ok(0), Ok(0), Ok(1)) => Some(Stories::HomeAbove),
+                        (Ok(0), Ok(0), Ok(1), Ok(0)) => Some(Stories::HomeBelow),
+                        (Ok(0), Ok(0), Ok(1), Ok(1)) => Some(Stories::HomeAdjacent),
+                        (Ok(1), Ok(1), _, _) => Some(Stories::All),
+                        _ => None,
+                    };
+                    if let Some(stories) = stories {
+                        m.project_layers.symbols.entry(guid).or_default().stories = stories;
+                    }
                 }
                 if role == "opening" {
                     // A standalone wall cut inherits the host layer, even

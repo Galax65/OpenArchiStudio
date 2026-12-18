@@ -74,6 +74,67 @@ impl BimApp {
             self.open_layers(view);
         }
     }
+    pub(crate) fn story_selector(&mut self, ui: &mut Ui) {
+        use openarchistudio_core::project_layers::Stories;
+        let m = Arc::clone(&self.session.model);
+        let Some(&first) = self.selection.first() else { return };
+        let view = self.layer_id();
+        if self.selection.iter().any(|&id| m.plan_home(id, view).is_none()) {
+            return;
+        }
+        let current = m.plan_stories(first);
+        let shared = self.selection.iter().all(|&id| m.plan_stories(id) == current);
+        let choices = crate::objects::story_options();
+        let detailed = self.selection.iter().all(|&id| {
+            matches!(
+                m.elements.get(id),
+                Some(
+                    Element::Component(_)
+                        | Element::Door(_)
+                        | Element::Window(_)
+                        | Element::Floor(_)
+                        | Element::Grid(_)
+                        | Element::RefPlane(_)
+                )
+            )
+        });
+        let label = if shared {
+            choices.iter().find(|(k, _)| *k == current).map(|(_, n)| t(n)).unwrap_or_default().to_string()
+        } else {
+            "—".to_string()
+        };
+        let mut next = None;
+        ui.separator();
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.;
+            ui.spacing_mut().interact_size.y = 22.;
+            ui.small(t(msg!("Show on stories")));
+            egui::ComboBox::from_id_salt("show-on-stories")
+                .width(187.)
+                .truncate()
+                .selected_text(&label)
+                .show_ui(ui, |ui| {
+                    for (story, name) in choices {
+                        if (detailed || matches!(story, Stories::Home | Stories::Relevant))
+                            && ui.selectable_label(shared && current == story, t(name)).clicked()
+                        {
+                            next = Some(story);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(label);
+        });
+        if let Some(stories) = next.filter(|s| !shared || *s != current) {
+            let mut args = json!({"ids":self.selection,"symbol":{"stories":stories}});
+            if let Some(v) = self.layer_view() {
+                args["view"] = v;
+            }
+            self.run("layers", args);
+            self.keep_visible_selection();
+        }
+    }
+
     pub(crate) fn layer_selector(&mut self, ui: &mut Ui) {
         let Some(view) = self.layer_view() else { return };
         let m = Arc::clone(&self.session.model);
@@ -127,7 +188,8 @@ impl BimApp {
     pub(crate) fn keep_visible_selection(&mut self) {
         if let Some(view) = self.layer_id() {
             let m = &self.session.model;
-            self.selection.retain(|id| m.layer_visible(view, *id));
+            let look = openarchistudio_core::graphics::Look::of(m, view);
+            self.selection.retain(|id| m.layer_visible(view, *id) && look.shows(*id));
         }
     }
     pub(crate) fn combination_picker(&mut self, ui: &mut Ui, view: Value, width: f32) {

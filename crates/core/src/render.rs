@@ -1307,6 +1307,17 @@ fn plan_candidates<'a>(
         };
         out.extend(found);
     }
+    // A symbol explicitly shown on a different story need not intersect
+    // this plan's height interval, so it may be absent from the spatial lookup.
+    for (guid, s) in &m.project_layers.symbols {
+        if s.stories != crate::project_layers::Stories::Relevant
+            && let Some(id) = m.elements.id(*guid)
+            && let Some(Element::Component(c)) = m.elements.get(id)
+            && s.stories.visible(m, c.level, level, false)
+        {
+            out.insert(id);
+        }
+    }
     out.extend(lookup.referrers(&key));
     if let Some(Element::PlanView(crate::model::PlanView { parent: Some(p), .. })) = m.elements.get(key) {
         out.extend(lookup.referrers(p));
@@ -5233,10 +5244,11 @@ pub(crate) fn plan_raw(
         d.drawing(Some(id));
         let top = m.floor_top(f);
         let (lo, hi) = f.boundary.iter().map(|q| top.at(*q)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
-        if if f.home_plan_only { f.level != level } else { hi < range.depth - TOL || lo > range.cut } {
+        let stories = m.plan_stories(id);
+        if !stories.visible(m, f.level, level, hi >= range.depth - TOL && lo <= range.cut) {
             continue;
         }
-        if !f.home_plan_only && range.under(hi) {
+        if stories == crate::project_layers::Stories::Relevant && range.under(hi) {
             underlay.insert(id);
         }
         d.owner = Some(id);
@@ -5344,7 +5356,10 @@ pub(crate) fn plan_raw(
         }
         // Its symbols are annotation of its level: in that level's plan and ceiling plan, whatever height its forms reach, at
         // the detail levels their Visibility Settings say (Medium and Fine, unless they say).
-        if has_marks && (explicit || c.level == level) && (symbol_only || symbol.is_none() || pieces.is_empty()) {
+        if has_marks
+            && (explicit || c.level == level)
+            && (symbol.is_none_or(|s| s.display != crate::project_layers::Representation::Projected) || pieces.is_empty())
+        {
             let mut shown = m.component_marks_in(c, d.detail);
             if look.no_fill(id, false) {
                 shown.retain(|(mark, _)| !matches!(mark, crate::object::Mark::Fill { .. }));
@@ -8829,7 +8844,7 @@ pub(crate) fn note(d: &mut Drawing, m: &Model, n: &Note) {
     lettering(d, &layout, frame, color);
     let off = if t.border { t.border_offset } else { 0.4 * t.size };
     if t.border {
-        let [l, top, r, b] = layout.frame(t.border_offset);
+        let [l, top, r, b] = layout.border_frame(&t);
         let ring = [(l, top), (r, top), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
         d.stroke(ring, t.border_pen, color, None, true);
     }
@@ -9042,7 +9057,7 @@ pub(crate) fn annotation_marks(
                         let frame = NoteFrame { at: at.px((-along, -down)), ..at };
                         lettering(d, &layout, frame, color);
                         if t.border {
-                            let [l, top, r, b] = layout.frame(t.border_offset);
+                            let [l, top, r, b] = layout.border_frame(&t);
                             let ring = [(l, top), (r, top), (r, b), (l, b)].into_iter().map(|p| frame.px(p)).collect();
                             d.stroke(ring, t.border_pen, color, None, true);
                         }
@@ -11421,7 +11436,23 @@ mod tests {
         let (coarse, door, window, floor) = all(&s);
         assert_eq!((coarse, floor), ((0, 0), 0), "one poché");
         assert!(door < fine_door && window < fine_window, "an opening is its gap and jambs: {door} {window}");
-        assert!(door >= 3 && window >= 3, "which are still there");
+        let coarse = draw(&s.model, 100000, view);
+        let marks = |id| {
+            let mut lines = 0;
+            let mut fills = 0;
+            for (p, owner) in coarse.prims.iter().zip(&coarse.owners) {
+                if *owner == Some(id) {
+                    match p {
+                        Prim::Line { .. } => lines += 1,
+                        Prim::Fill { .. } => fills += 1,
+                        _ => {}
+                    }
+                }
+            }
+            (lines, fills)
+        };
+        assert_eq!(marks(100006), (2, 0), "both jambs, with the floor visible through the door");
+        assert_eq!(marks(100007), (2, 1), "both jambs and the sill below the window");
         // The ceiling plan is the same level's.
         assert!(drawn_by(&ceiling_plan(&s.model, 100000, 800, 600), 100002) > 0);
     }
