@@ -35539,3 +35539,7 @@ msgstr ""
 #: crates/ui-egui/src/notes.rs
 msgid "Line spacing"
 msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Shade surface colours"
+msgstr ""

@@ -930,6 +930,9 @@ impl Pattern {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Floor {
+    /// A projected footprint belongs only to its storey, regardless of the model height of a tread or soffit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub home_plan_only: bool,
     #[serde(rename = "type")]
     pub type_name: String,
     pub level: Guid,
@@ -1672,6 +1675,10 @@ pub struct Dimension3D {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DimensionChain3D {
+    /// Projected axis supplied by another span when the two witness
+    /// points currently coincide. Moving one host can expose the span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<[f64; 3]>,
     pub source: Guid,
     pub witnesses: [Guid; 2],
     pub origins: [[f64; 3]; 2],
@@ -9562,6 +9569,7 @@ impl Model {
     /// a floor's; `roof_faces` lays its underside the thickness below.
     pub fn roof_as_floor(&self, r: &Roof) -> Floor {
         Floor {
+            home_plan_only: false,
             imported: None,
             type_name: String::new(),
             level: r.level,
@@ -9586,6 +9594,7 @@ impl Model {
     /// thickness under.
     pub fn toposolid_as_floor(&self, t: &Toposolid) -> Floor {
         Floor {
+            home_plan_only: false,
             imported: None,
             type_name: String::new(),
             level: t.level,
@@ -12203,7 +12212,7 @@ impl Model {
                 if r.sketch.is_empty() {
                     return Err(format!("{who}: a region's sketch has no lines; it needs a loop of them (a circle is one)"));
                 }
-                if let Err(problems) = crate::sketch::solve(&r.sketch) {
+                if let Err(problems) = crate::sketch::solve_contours(&r.sketch) {
                     let said = crate::sketch::say(&problems, &crate::sketch::namer(&r.sketch));
                     return Err(format!("{who}: its sketch doesn't close into loops: {said}"));
                 }
@@ -13809,6 +13818,11 @@ impl Model {
                     }
                 }
                 if let Some(c) = &d.chain {
+                    if let Some(axis) = c.axis
+                        && (!axis.iter().all(|v| v.is_finite()) || (crate::view3d::dot(axis, axis) - 1.).abs() > 1e-6)
+                    {
+                        return Err(format!("{who}: invalid dimension chain direction"));
+                    }
                     if c.label.is_some_and(|p| p.iter().any(|x| !x.is_finite() || x.abs() > MAX_COORD))
                         || c.value.as_ref().is_some_and(|s| s.chars().count() > crate::dims::MAX_DIM_TEXT)
                     {
@@ -13826,7 +13840,8 @@ impl Model {
                 if d.refs.iter().any(|r| r.edge.is_some_and(|[a, b]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt() <= TOL)) {
                     return Err(format!("{who}: an edge it measures to has its two ends in one place"));
                 }
-                if crate::dims3d::length(d) <= if d.chain.is_some() { 1e-5 } else { TOL } {
+                if d.chain.as_ref().and_then(|c| c.axis).is_none() && crate::dims3d::length(d) <= if d.chain.is_some() { 1e-5 } else { TOL }
+                {
                     return Err(format!("{who}: it measures nothing: its references are in one place, or one lies on the other's edge"));
                 }
                 if !self.dimension_types.contains_key(&d.type_name) {

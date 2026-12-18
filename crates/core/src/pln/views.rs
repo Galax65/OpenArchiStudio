@@ -351,6 +351,7 @@ impl Project<'_> {
                 self.report.skip("3D dimension", id, "missing witnesses");
                 continue;
             }
+            let chain_axis = std::cell::OnceCell::new();
             for pair in witnesses.windows(2) {
                 let [first, last] = [pair[0], pair[1]];
                 let number = read_number(db, record, last, self.session.model_mut()).unwrap_or_else(|e| {
@@ -379,12 +380,29 @@ impl Project<'_> {
                         }
                     };
                     let ends = [pt(a, false)?, pt(b, false)?];
+                    // Distinct snaps can lie at the same station. Retain the axis
+                    // of their chain so moving one host can separate them again.
+                    use crate::view3d::{dot, sub, unit};
+                    let delta = sub(ends[1], ends[0]);
+                    let axis = if dot(delta, delta) <= 1e-10 {
+                        *chain_axis.get_or_init(|| {
+                            witnesses
+                                .iter()
+                                .filter_map(|&id| pt(db.one(db.get(id), "witness-position").ok()?, false).ok())
+                                .map(|at| sub(at, ends[0]))
+                                .find(|&v| dot(v, v) > 1e-10)
+                                .map(unit)
+                        })
+                    } else {
+                        None
+                    };
                     let d = Dimension3D {
                         view,
                         at: ends[0],
                         type_name: number.name,
                         refs: ends.map(|at| Ref3 { at, edge: None }),
                         chain: Some(Box::new(DimensionChain3D {
+                            axis,
                             source: native_guid(id),
                             witnesses: [native_guid(first), native_guid(last)],
                             origins: [pt(a, true)?, pt(b, true)?],
@@ -395,7 +413,7 @@ impl Project<'_> {
                         })),
                     };
                     let len = crate::dims3d::length(&d);
-                    require(len > 1e-5, "coincident 3D witnesses")?;
+                    require(len > 1e-5 || axis.is_some(), "coincident 3D witnesses")?;
                     require((len - b.mm(151)?).abs() < 0.001, "inconsistent 3D dimension value")?;
                     Ok(d)
                 };
@@ -637,6 +655,8 @@ impl Project<'_> {
         self.projected_view(id, src, [r, u], members, None)?;
         if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(id)) {
             let projection = &mut v.graphics.projection;
+            // 2 = illuminated colour, 3 = native surface colour without lighting.
+            projection.shaded_fill = settings.byte(origin + 146)? != 3;
             projection.cut_pen = Some(1);
             projection.outline_pen = (settings.byte(origin + 150)? == 1).then_some(settings.byte(origin + 151)?.max(1) as u8);
             projection.hidden_edges = settings.byte(origin + 163)? == 1;

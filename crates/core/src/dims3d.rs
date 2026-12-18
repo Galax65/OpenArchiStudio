@@ -70,7 +70,7 @@ fn current_bounds<'a>(m: &Model, dims: impl Iterator<Item = &'a Dimension3D>) ->
 fn resolved(m: &Model, d: &Dimension3D, boxes: &Bounds) -> Dimension3D {
     let mut live = d.clone();
     if let Some(chain) = &mut live.chain {
-        let direction = unit(sub(d.refs[1].at, d.refs[0].at));
+        let direction = chain.axis.unwrap_or_else(|| unit(sub(d.refs[1].at, d.refs[0].at)));
         for (i, key) in chain.anchors.iter().enumerate() {
             let Some(a) = key else { continue };
             let Some(&[lo, hi]) = m.elements.id(a.element).and_then(|k| boxes.get(&k)) else { continue };
@@ -211,6 +211,9 @@ pub(crate) fn projected_marks(
     let mut out = Vec::new();
     for (id, d) in dims {
         let live = resolved(m, d, &boxes);
+        if live.chain.is_some() && length(&live) <= 1e-5 {
+            continue;
+        }
         out.extend(projected(m, id, &live, cam, mm, paper.as_deref_mut()));
     }
     out

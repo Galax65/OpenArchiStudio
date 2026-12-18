@@ -735,6 +735,8 @@ impl Sun {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Projection {
+    /// Modulate visible surface colours by the lighting of the projection.
+    pub shaded_fill: bool,
     pub cut_fill: bool,
     pub cut_pen: Option<u8>,
     pub outline_pen: Option<u8>,
@@ -746,6 +748,7 @@ pub struct Projection {
 impl Default for Projection {
     fn default() -> Self {
         Self {
+            shaded_fill: true,
             cut_fill: true,
             cut_pen: None,
             outline_pen: None,

@@ -643,6 +643,7 @@ impl<'a> Project<'a> {
             }
             "floor" => {
                 let (shift, thickness, side) = slab(v, &mut p)?;
+                p["home_plan_only"] = json!(true);
                 self.floor_styles.insert(id, (shift, side));
                 for (face, at) in [("top", shift + 144), ("bottom", shift + 153), ("sides", side)] {
                     if v.byte(at - 3) == Ok(1)

@@ -5219,10 +5219,10 @@ pub(crate) fn plan_raw(
         d.drawing(Some(id));
         let top = m.floor_top(f);
         let (lo, hi) = f.boundary.iter().map(|q| top.at(*q)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
-        if hi < range.depth - TOL || lo > range.cut {
+        if if f.home_plan_only { f.level != level } else { hi < range.depth - TOL || lo > range.cut } {
             continue;
         }
-        if range.under(hi) {
+        if !f.home_plan_only && range.under(hi) {
             underlay.insert(id);
         }
         d.owner = Some(id);
@@ -5231,13 +5231,12 @@ pub(crate) fn plan_raw(
         // The holes the voids of what is on its faces cut it with, where they are just under its top (T16b).
         let cut_by = slab_holes(m, id, crate::hosting::FaceRole::Top);
         if !look.no_fill(id, false) {
+            let mut cover = Vec::new();
             for (face, rise) in m.floor_slabs(f) {
                 for piece in less_holes(m.less_shafts(&face, rise).0, &cut_by) {
                     let replaced = override_patterns(&mut d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
-                    if !replaced && let Some(pen) = m.element_pen(id) {
-                        let prev = std::mem::replace(&mut d.part, Part::IndexedPen(pen));
-                        d.fill(std::slice::from_ref(&piece), PAPER);
-                        d.part = prev;
+                    if !replaced && m.element_pen(id).is_some() {
+                        cover.push(piece);
                     } else if !replaced
                         && d.detail == Detail::Fine
                         && let Some(x) = material
@@ -5245,6 +5244,15 @@ pub(crate) fn plan_raw(
                         material_surface(&mut d, m, x, &piece, FAINT, (f.pattern_origin, f.pattern_angle));
                     }
                 }
+            }
+            // Paint all fragments with one nonzero winding fill. Separate
+            // antialiased fills leave pale seams between adjacent triangles.
+            if let Some(pen) = m.element_pen(id)
+                && !cover.is_empty()
+            {
+                let prev = std::mem::replace(&mut d.part, Part::IndexedPen(pen));
+                d.fill(&cover, PAPER);
+                d.part = prev;
             }
         }
         for ring in std::iter::once(&f.boundary).chain(&f.openings).chain(&cut_by) {
@@ -8238,7 +8246,7 @@ fn override_patterns(d: &mut Drawing, m: &Model, pieces: &[Vec<P2>], cut: bool, 
 /// their style, unless it has none. A sketch that doesn't close draws nothing.
 pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
     let Some(t) = m.region_types.get(&r.type_name) else { return };
-    let Ok(profile) = crate::sketch::solve(&r.sketch) else { return };
+    let Ok(profile) = crate::sketch::solve_contours(&r.sketch) else { return };
     let part = std::mem::replace(&mut d.part, Part::Pattern);
     // A view's override of the type's foreground or background replaces that layer's pattern and colour.
     let over = pattern_style(d, false);

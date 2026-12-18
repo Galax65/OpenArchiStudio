@@ -48,31 +48,43 @@ fn macros(data: &[u8], budget: &mut Budget) -> Result<Vec<Dependency>> {
     Ok(refs)
 }
 
-fn parameters(data: &[u8], part: &mut Part) -> Result<()> {
-    if short(data, 6)? != 27 {
-        return Err("unknown parameter table version".into());
-    }
-    let count = int(data, 65)?;
+// Offsets in records are relative to the beginning of the table, not
+// the enclosing section. The 25/26 header also repeats the version after
+// the count. Keep the two readers on the same validated slice.
+fn parameter_block(data: &[u8]) -> Result<(&[u8], usize)> {
+    let version = short(data, 6)?;
+    let start = match version {
+        25 | 26 if short(data, 116)? == version => 112,
+        27 => 65,
+        _ => return Err("unknown parameter table version".into()),
+    };
+    let count = int(data, start)?;
     if count > 65536 {
         return Err("bad parameter table length".into());
     }
-    let end = 81 + count as usize * 72;
-    if end > data.len() {
+    let end = 16 + count as usize * 72;
+    if start + end > data.len() {
         return Err("bad parameter table length".into());
     }
-    part.parameters = Some(count);
-    for record in data[81..end].as_chunks::<72>().0 {
+    Ok((&data[start..], end))
+}
+
+fn parameters(data: &[u8], part: &mut Part) -> Result<()> {
+    let (block, end) = parameter_block(data)?;
+    let records = block[16..end].as_chunks::<72>().0;
+    part.parameters = Some(records.len() as u32);
+    for record in records {
         if short(record, 0)? != 2 || record[2] != 0 {
             continue;
         }
         let name = &record[24..56];
         let name = &name[..name.iter().position(|u| *u == 0).unwrap_or(name.len())];
-        if matches!(name, b"A" | b"B" | b"ZZYZX") {
+        if let Some(key) = ["A", "B", "ZZYZX"].iter().find(|k| name.eq_ignore_ascii_case(k.as_bytes())) {
             let mm = f64::from_le_bytes(array(record, 16)?) * 1000.;
             if !mm.is_finite() {
                 return Err("non-finite dimension".into());
             }
-            part.sizes_mm.insert(String::from_utf8_lossy(name).into_owned(), mm);
+            part.sizes_mm.insert((*key).to_owned(), mm);
         }
     }
     Ok(())
@@ -148,14 +160,11 @@ pub(super) fn part(r: &mut (impl Read + Seek), offset: u64, length: u64, budget:
 }
 
 pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> {
-    if bytes.get(..4) != Some(b"DRAP") || short(bytes, 6)? != 27 || int(bytes, 8)? as usize != bytes.len() {
+    if bytes.get(..4) != Some(b"DRAP") || int(bytes, 8)? as usize != bytes.len() {
         return Err("unavailable parameter table".into());
     }
-    let n = int(bytes, 65)? as usize;
-    if n > 65536 || 81 + n * 72 > bytes.len() {
-        return Err("invalid parameter count".into());
-    }
-    for record in bytes[81..81 + n * 72].as_chunks::<72>().0 {
+    let (bytes, end) = parameter_block(bytes)?;
+    for record in bytes[16..end].as_chunks::<72>().0 {
         let raw = record[24..56].split(|x| *x == 0).next().unwrap_or_default();
         let Ok(name) = std::str::from_utf8(raw) else { continue };
         if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
@@ -163,13 +172,12 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
         }
         let tag = short(record, 0)?;
         if tag == 12 || record[2] != 0 {
-            // PARD v27 data offsets are relative to the parameter block, including its 16-byte header.
-            let offset = 65_u64 + u64::from(int(record, 56)?);
+            let offset = u64::from(int(record, 56)?);
             let size = u64::from(int(record, 60)?);
             if size == 0 {
                 continue;
             }
-            if offset < (81 + n * 72) as u64 || offset + size > bytes.len() as u64 {
+            if offset < end as u64 || offset + size > bytes.len() as u64 {
                 return Err("invalid parameter data range".into());
             }
             let data = &bytes[offset as usize..(offset + size) as usize];
@@ -186,7 +194,7 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
                 if scripts.constants.len() + count + 1 > 4096 {
                     continue;
                 }
-                // PARD 27 aligns the entire value block, then appends the
+                // PARD aligns the entire value block, then appends the
                 // parameter descriptions. Never interpret that tail as cells.
                 let Some(len) = data.len().checked_sub(int(record, 64)? as usize) else {
                     return Err("invalid parameter array size".into());
@@ -244,7 +252,7 @@ pub(super) fn inputs(bytes: &[u8], scripts: &mut source::Scripts) -> Result<()> 
             2 => ("length", f64::from_le_bytes(array(record, 16)?) * 1000.),
             3 => ("angle", f64::from_le_bytes(array(record, 16)?)),
             4 => ("number", f64::from_le_bytes(array(record, 16)?)),
-            // PARD 27 surface, pen and fill indices belong to the source
+            // PARD surface, pen and fill indices belong to the source
             // project. Preserve their numeric values in expressions without
             // claiming to have found the corresponding target attributes.
             8..=11 => {

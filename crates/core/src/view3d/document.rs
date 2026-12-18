@@ -291,7 +291,10 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 for i in cells(pts, size) {
                     bins[i].push(faces.len());
                 }
-                let mut ink = curves.ink(tri, joinable, look, &k, p, shaded);
+                let mut ink = curves.ink(tri, joinable, look, &k, p, shaded && settings.shaded_fill);
+                if !settings.shaded_fill {
+                    ink.surface_colour();
+                }
                 if !settings.transparency {
                     ink.opaque();
                 }

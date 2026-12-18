@@ -87,6 +87,7 @@ impl Curves {
             edge: t.edge(look, Rgb(0, 0, 0)),
             color: t.surface(look),
             light: [0.; 3],
+            unlit: false,
             alpha: t.alpha(look),
             tex: t.tex,
             joinable,
@@ -132,6 +133,7 @@ pub(super) struct Ink {
     edge: Rgb,
     color: Rgb,
     light: P3,
+    unlit: bool,
     alpha: u8,
     tex: u32,
     joinable: bool,
@@ -144,10 +146,15 @@ impl Ink {
             edge: Rgb(0, 0, 0),
             color: if filled { t.color } else { Rgb(255, 255, 255) },
             light: [1.; 3],
+            unlit: true,
             alpha: 0,
             tex: 0,
             joinable: false,
         }
+    }
+    pub(super) fn surface_colour(&mut self) {
+        self.unlit = true;
+        self.light = [1.; 3];
     }
     pub(super) fn opaque(&mut self) {
         self.alpha = 0;
@@ -163,6 +170,10 @@ impl Ink {
     }
     fn color_at(&self, v: f64, shadow: f64) -> Rgb {
         let Rgb(r, g, b) = self.color;
+        if self.unlit {
+            let channel = |c: u8| (f64::from(c) * (1. - shadow)).round() as u8;
+            return Rgb(channel(r), channel(g), channel(b));
+        }
         let intensity = f64::from(r.max(g).max(b)) / 255.;
         // Compress bright highlights on upright surfaces. Paper glass takes
         // a light tint rather than the specular highlight of an opaque face.

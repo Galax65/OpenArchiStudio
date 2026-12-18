@@ -350,6 +350,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                 }
                 for p in &s.pieces {
                     let floor = Floor {
+                        home_plan_only: false,
                         imported: None,
                         type_name: s.type_name.clone(),
                         level: s.level,

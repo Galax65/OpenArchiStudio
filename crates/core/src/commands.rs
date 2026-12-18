@@ -5783,7 +5783,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             extra.insert("level".into(), json!(m.level_of(e)));
         }
         Element::FilledRegion(r) => {
-            let area = sketch::solve(&r.sketch).map_or(0.0, |p| p.area());
+            let area = sketch::solve_contours(&r.sketch).map_or(0.0, |p| p.area());
             extra.insert("area_m2".into(), json!(m2(area)));
             extra.insert("level".into(), json!(m.level_of(e)));
             extra.insert("pattern_origin".into(), json!(r.pattern_origin));
@@ -15456,6 +15456,7 @@ pub(crate) fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R 
     // Its openings lie inside it and apart, or the model refuses it.
     let area = m2(geom::area(&boundary) - openings.iter().map(|o| geom::area(o).abs()).sum::<f64>());
     let id = s.model_mut().insert(Element::Floor(Floor {
+        home_plan_only: flag(c, p, "home_plan_only")?,
         imported: None,
         params: Default::default(),
         type_name,
@@ -31854,7 +31855,7 @@ fn filled_region(s: &mut Session, p: &Value) -> R {
     only(c, p, &["sketch", "view", "level", "ceiling", "type", "line_style"])?;
     let m = &s.model;
     let lines = sketch_param(c, p, "sketch", &[])?.ok_or_else(|| bad(c, "`sketch`, its outlines' lines, is required"))?;
-    let profile = sketch::solve(&lines)
+    let profile = sketch::solve_contours(&lines)
         .map_err(|e| bad(c, format!("the sketch doesn't close into loops: {}", sketch::say(&e, &sketch::namer(&lines)))))?;
     let view = view_param(c, m, p, true)?;
     // Solid Black, in the project's language or in English, or its first type.

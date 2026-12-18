@@ -34879,3 +34879,7 @@ msgstr "Азимут вида"
 #: crates/ui-egui/src/notes.rs
 msgid "Line spacing"
 msgstr "Межстрочный интервал"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Shade surface colours"
+msgstr "Учитывать освещение при заливке покрытий"

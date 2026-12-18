@@ -215,6 +215,10 @@ impl SelectTitleBlock {
                     });
                     if v.document.is_some() {
                         ui.push_id("visible", |ui| {
+                            ui.add_enabled(
+                                entry.style == graphics::VisualStyle::Shaded,
+                                egui::Checkbox::new(&mut entry.projection.shaded_fill, t(msg!("Shade surface colours"))),
+                            );
                             projection_pen(ui, m, key, msg!("Uniform outline pen"), &mut entry.projection.outline_pen);
                             ui.checkbox(&mut entry.projection.transparency, t("Transparency"));
                         });

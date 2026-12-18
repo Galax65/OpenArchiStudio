@@ -3027,6 +3027,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 lines: creases.into_iter().map(|(a, b)| crate::model::SplitLine { a: flat(a), b: flat(b), ..Default::default() }).collect(),
             };
             let floor = Floor {
+                home_plan_only: false,
                 imported: None,
                 params: Default::default(),
                 sketch: Vec::new(),
@@ -3091,6 +3092,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let z = top.at(tail);
         let level = level_near(z).unwrap_or_else(|| level_for(id, z));
         let floor = Floor {
+            home_plan_only: false,
             imported: None,
             params: Default::default(),
             sketch: Vec::new(),
