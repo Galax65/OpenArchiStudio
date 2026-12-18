@@ -183,7 +183,7 @@ impl Project<'_> {
         Ok(())
     }
 
-    fn add_note(&mut self, id: Id, sheet: Id) -> Result<()> {
+    fn add_note(&mut self, id: Id, sheet: Id, scale: f64) -> Result<()> {
         let t = TextBox::read(self.db.get(id))?;
         let name = self.text_style(&t)?;
         let style = &self.session.model.text_types[&name];
@@ -191,7 +191,7 @@ impl Project<'_> {
         let dx = ((t.width - layout.width) * t.justify as f64 - t.width * t.horizontal as f64) * 0.5;
         let dy = (layout.height + t.height * (1. - t.vertical as f64)) * 0.5;
         let (sin, cos) = t.angle.sin_cos();
-        let at = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
+        let at = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos) * scale;
         let note = Note {
             view: native_guid(sheet),
             ceiling: false,
@@ -270,6 +270,17 @@ impl Project<'_> {
 
     pub(super) fn content(&mut self, resources: &mut Resources, sheet: Id) -> Result<()> {
         let v = self.db.get(sheet);
+        for id in self.db.many(v, "picture") {
+            self.progress.check()?;
+            if let Err(e) = self.add_picture(resources, id, sheet) {
+                self.report.skip("picture", id, &e);
+            }
+        }
+        self.annotations_on(sheet, sheet, 1.)
+    }
+
+    pub(super) fn annotations_on(&mut self, owner: Id, sheet: Id, scale: f64) -> Result<()> {
+        let v = self.db.get(owner);
         for id in self.db.many(v, "line") {
             self.progress.check()?;
             let result = (|| -> Result<()> {
@@ -290,20 +301,14 @@ impl Project<'_> {
                 self.add_paper_element(id, Element::DetailLine(line))
             })();
             match result {
-                Err(e) => self.report.skip("sheet line", id, &e),
-                Ok(()) => self.report.partial(id, "source pen and line markers pending"),
-            }
-        }
-        for id in self.db.many(v, "picture") {
-            self.progress.check()?;
-            if let Err(e) = self.add_picture(resources, id, sheet) {
-                self.report.skip("picture", id, &e);
+                Err(e) => self.report.skip("detail line", id, &e),
+                Ok(()) => self.report.partial(id, "line markers and pattern pending"),
             }
         }
         for id in self.db.many(v, "note") {
             self.progress.check()?;
-            if let Err(e) = self.add_note(id, sheet) {
-                self.report.skip("sheet text", id, &e);
+            if let Err(e) = self.add_note(id, sheet, scale) {
+                self.report.skip("text note", id, &e);
             }
         }
         Ok(())

@@ -34842,3 +34842,27 @@ msgstr "Kalemler ve renkler (model)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Kalemler ve renkler (paftalar)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "3B belge"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Pencereden yeni 3B belge"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "3B belgeyi yeniden tanımla"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Yalnızca seçim"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Seçimi göster"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Paftaya yerleştir"

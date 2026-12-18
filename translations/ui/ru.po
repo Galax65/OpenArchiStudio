@@ -34707,3 +34707,27 @@ msgstr "Перья и цвет (модельные виды)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Перья и цвет (книга макетов)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "3D-документ"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Новый 3D-документ на основе 3D-окна"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "Переопределить 3D-документ"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Только выбранные элементы"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Показать выборку"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Разместить на макете"

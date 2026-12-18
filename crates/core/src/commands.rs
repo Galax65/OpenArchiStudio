@@ -3797,6 +3797,7 @@ pub static ALL: &[Command] = &[
         schedule,
         Files::Write,
     ),
+    edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, ids?: [id], azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?}. Capture a live vector projection, optionally restricted to ids. Replace keeps the document's views, dimensions and drawings.",document_3d),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
     edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
     edit(
@@ -8033,6 +8034,157 @@ fn graphics_reply(g: &Graphics) -> Value {
         "scale": g.scale, "detail": g.detail, "visual_style": g.style,
         "background_grid": g.background_grid, "orientation": g.orientation,
     })
+}
+
+fn document_3d(s: &mut Session, p: &Value) -> R {
+    use crate::model::{ParallelFrame, Perspective, ViewCamera};
+    use crate::view3d::{Camera, document::Document, dot};
+    let c = "document_3d";
+    only(
+        c,
+        p,
+        &["name", "view", "replace", "ids", "azimuth", "elevation", "target", "width", "height", "scale", "lens", "section_box", "sheet"],
+    )?;
+    let m = &s.model;
+    let from = if p.get("view").is_some() { Some(view_param(c, m, p, false)?) } else { m.default_3d() };
+    let mut v = match from.map(|id| m.elements.get(id)) {
+        Some(Some(Element::View3D(v))) => v.clone(),
+        None => View3D::default_view(),
+        _ => return Err(bad(c, "expected a 3D view")),
+    };
+    let previous = if let Some(value) = p.get("replace") {
+        let id = view_param(c, m, &json!({"view":value}), false)?;
+        match m.elements.get(id) {
+            Some(Element::View3D(old)) if old.document.is_some() => Some((id, old)),
+            _ => return Err(bad(c, "expected a 3D document")),
+        }
+    } else {
+        None
+    };
+    let name = name_param(c, p, "name")?.or_else(|| previous.map(|(_, v)| v.name.clone())).ok_or("give the document a name")?;
+    if m.view_named(&name).is_some_and(|id| previous.is_none_or(|(key, _)| key != id)) || name == "{3D}" {
+        return Err(bad(c, "a view already has this name"));
+    }
+    let source = previous.and_then(|(_, v)| v.document.as_ref().map(|d| d.source)).unwrap_or_else(Guid::new);
+    let members = if p.get("ids").is_some() {
+        let ids = ids_param_with_limit(c, m, p, m.elements.len())?;
+        if ids.is_empty() {
+            return Err(bad(c, "the selection is empty"));
+        }
+        Some(ids.into_iter().map(|id| m.guid(id)).collect())
+    } else {
+        v.document.as_ref().and_then(|d| d.members.clone())
+    };
+    let width = num(c, p, "width")?.unwrap_or(12000.);
+    let height = num(c, p, "height")?.unwrap_or(8000.);
+    if !(0.001..=MAX_COORD).contains(&width) || !(0.001..=MAX_COORD).contains(&height) {
+        return Err(bad(c, "invalid document size"));
+    }
+    let target = if p.get("target").is_some() {
+        point3_req(c, p, "target")?
+    } else {
+        v.parallel_frame.map(|f| f.target).or_else(|| v.camera.map(|c| c.target)).unwrap_or([0.; 3])
+    };
+    v.azimuth = num(c, p, "azimuth")?.unwrap_or(v.azimuth);
+    v.elevation = num(c, p, "elevation")?.unwrap_or(v.elevation);
+    let lens = if p.get("lens").is_some_and(Value::is_null) { None } else { num(c, p, "lens")?.or(v.lens()) };
+    let cam = Camera {
+        azimuth: v.azimuth,
+        elevation: v.elevation,
+        target,
+        width: 10000,
+        height: ((height / width) * 10000.).round() as u32,
+        scale: 10000. / width,
+        lens,
+    };
+    let (_, r, u) = cam.axes();
+    let center = if let Some(lens) = lens {
+        v.camera = Some(ViewCamera { eye: cam.eye().ok_or("invalid lens")?, target });
+        v.parallel_frame = None;
+        v.perspective = Some(Perspective { lens, on: true });
+        P2(0., 0.)
+    } else {
+        v.camera = None;
+        v.perspective = None;
+        v.parallel_frame = Some(ParallelFrame { target, height });
+        P2(dot(r, target), dot(u, target))
+    };
+    if let Some(b) = p.get("section_box") {
+        v.section_box = serde_json::from_value(b.clone()).map_err(|e| bad(c, e.to_string()))?;
+        v.scope_box = None;
+    }
+    let half = P2(width, height) * 0.5;
+    let bounds = [center - half, center + half];
+    v.document = Some(Box::new(Document { source, members, axes: None, bounds }));
+    v.name = name;
+    let scale = num(c, p, "scale")?;
+    let id = if let Some((id, _)) = previous {
+        // Sibling views share geometry, while names, view graphics, dimensions
+        // and placement IDs belong to the respective view.
+        let siblings: Vec<_> = m
+            .elements
+            .iter()
+            .filter_map(|(&key, e)| match e {
+                Element::View3D(old) if old.document.as_ref().is_some_and(|d| d.source == source) => Some(key),
+                _ => None,
+            })
+            .collect();
+        let m = s.model_mut();
+        let mut shift = std::collections::BTreeMap::new();
+        for key in siblings {
+            let guid = m.guid(key);
+            if let Some(Element::View3D(old)) = m.elements.get_mut(key) {
+                if let Some(doc) = &old.document {
+                    let [a, b] = doc.bounds;
+                    shift.insert(guid, center - (a + b) * 0.5);
+                }
+                old.document = v.document.clone();
+                old.azimuth = v.azimuth;
+                old.elevation = v.elevation;
+                old.camera = v.camera;
+                old.parallel_frame = v.parallel_frame;
+                old.perspective = v.perspective;
+                old.section_box = v.section_box;
+                old.scope_box = v.scope_box;
+                if key == id {
+                    old.name = v.name.clone();
+                    if let Some(sc) = scale {
+                        old.graphics.scale = Some(sc);
+                    }
+                }
+            }
+        }
+        let frames: Vec<_> = m
+            .elements
+            .iter()
+            .filter_map(|(&key, e)| match e {
+                Element::Viewport(vp) if vp.crop.is_some() && shift.contains_key(&vp.view) => Some(key),
+                _ => None,
+            })
+            .collect();
+        for key in frames {
+            if let Some(Element::Viewport(vp)) = m.elements.get_mut(key) {
+                vp.crop = vp.crop.map(|r| r.map(|p| p + shift[&vp.view]));
+            }
+        }
+        id
+    } else {
+        v.graphics.style = graphics::VisualStyle::HiddenLine;
+        v.graphics.scale = scale.or(v.graphics.scale).or(Some(100.));
+        let pen = from.map(|id| m.pen_set(id)).unwrap_or(m.pen_sets.model);
+        let m = s.model_mut();
+        let id = m.insert(Element::View3D(v));
+        if pen != 0 {
+            let guid = m.guid(id);
+            m.pen_sets.assigned.insert(guid, pen);
+        }
+        id
+    };
+    let mut result = json!({"id":id,"source":source,"bounds":bounds});
+    if let Some(sheet) = p.get("sheet") {
+        result["placement"] = place(s, &json!({"view":id,"sheet":sheet}))?;
+    }
+    Ok(result)
 }
 
 fn pen_sets(s: &mut Session, p: &Value) -> R {
@@ -16999,7 +17151,7 @@ fn dimension_3d(s: &mut Session, p: &Value) -> R {
         Some(v) => v,
         None => s.model_mut().insert(Element::View3D(View3D::default_view())),
     };
-    let d = Dimension3D { view: s.model.guid(view), refs, at, type_name };
+    let d = Dimension3D { chain: None, view: s.model.guid(view), refs, at, type_name };
     let length = crate::dims3d::length(&d);
     let id = s.model_mut().insert(Element::Dimension3D(d));
     Ok(json!({"id": id, "view": view, "length": hundredth(length)}))
@@ -22338,6 +22490,11 @@ fn place(s: &mut Session, p: &Value) -> R {
         .transpose()?;
     let anchor = u8::try_from(count_opt(c, p, "anchor", 4)?).map_err(|_| bad(c, "invalid anchor"))?;
     let mut placement = Viewport {
+        polygon: p
+            .get("polygon")
+            .map(|v| serde_json::from_value(v.clone()).map_err(|e| bad(c, e.to_string())))
+            .transpose()?
+            .unwrap_or_default(),
         sheet: s.model.guid(sheet),
         view: s.model.guid(view),
         at: P2(0., 0.),

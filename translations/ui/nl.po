@@ -35547,3 +35547,27 @@ msgstr "Pennen en kleuren (model)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Pennen en kleuren (lay-outs)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "3D-document"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Nieuw 3D-document vanuit venster"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "3D-document opnieuw definiëren"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Alleen selectie"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Selectie tonen"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Op blad plaatsen"

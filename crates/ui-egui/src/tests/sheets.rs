@@ -3,6 +3,31 @@
 use super::*;
 
 #[test]
+fn document_from_3d_window() {
+    let mut h = harness(BOX, 0.25, true);
+    h.state_mut().open_3d(None);
+    h.run();
+    let one = ids(&h, "wall")[0];
+    h.state_mut().selection = vec![one];
+    h.state_mut().act(crate::context::Action::Isolate3D);
+    h.run();
+    h.state_mut().act(crate::context::Action::NewDocument);
+    h.run();
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("document.png")).unwrap();
+    }
+    press(&mut h, "OK");
+    let key = h.state().active_3d().unwrap();
+    let m = &h.state().session.model;
+    let Some(openarchistudio_core::model::Element::View3D(view)) = m.elements.get(key) else { panic!() };
+    assert_eq!(view.document.as_ref().unwrap().members.as_ref().unwrap(), &std::collections::BTreeSet::from([m.guid(one)]));
+    h.state_mut().act(crate::context::Action::ReplaceDocument);
+    h.run();
+    press(&mut h, "OK");
+    assert_eq!(h.state().active_3d(), Some(key));
+}
+
+#[test]
 fn pen_dialog() {
     let mut h = harness(
         r#"wall {"points":[[0,0],[8000,0]]}

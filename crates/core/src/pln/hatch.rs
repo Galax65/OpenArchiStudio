@@ -147,14 +147,30 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     Ok(area)
 }
 impl Project<'_> {
-    pub(super) fn paper_fills(&mut self, owner: Id, ink: &mut Ink, mut symbols: Option<&mut Vec<Value>>) -> Result<()> {
+    pub(super) fn paper_fills(&mut self, owner: Id, ink: &mut Ink, symbols: Option<&mut Vec<Value>>) -> Result<()> {
+        self.fills_on(owner, native_guid(owner), ink, symbols)
+    }
+
+    pub(super) fn fills_on(
+        &mut self,
+        owner: Id,
+        target: crate::ids::Guid,
+        ink: &mut Ink,
+        mut symbols: Option<&mut Vec<Value>>,
+    ) -> Result<()> {
         for id in self.db.many(self.db.get(owner), "hatch") {
             ink.seen.insert(id);
             self.progress.check()?;
             let result = (|| -> Result<()> {
                 let a = area(self.db.get(id), ink)?;
                 if let Some(symbols) = symbols.as_deref_mut() {
-                    require(!a.curved && a.rings.iter().all(|r| r.len() >= 3), "curved master fill")?;
+                    require(
+                        !a.curved
+                            && a.rings.len() <= crate::object::annotation::MAX_RINGS
+                            && a.rings.iter().map(Vec::len).sum::<usize>() <= crate::object::annotation::MAX_FILL_POINTS
+                            && a.rings.iter().all(|r| (3..=crate::object::forms::MAX_RING).contains(&r.len())),
+                        "unsupported master fill outline",
+                    )?;
                     symbols.push(json!({"fill":{"rings":a.rings,"type":crate::fills::SOLID_BLACK},"color":a.color,"guid":native_guid(id)}));
                     self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 } else {
@@ -165,7 +181,7 @@ impl Project<'_> {
                         .ok_or("solid region type")?
                         .clone();
                     m.region_types.entry(name.clone()).or_insert(crate::fills::FilledRegionType { foreground_color: a.color, ..base });
-                    let view = m.elements.id(native_guid(owner)).ok_or("sheet")?;
+                    let view = m.elements.id(target).ok_or("missing drawing plane")?;
                     let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":null});
                     let reply = construct(&mut self.session, "filled_region", &args)?;
                     identify(&mut self.session, &reply, id)?;

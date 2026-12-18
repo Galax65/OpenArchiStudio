@@ -1647,6 +1647,10 @@ pub struct Dimension {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Dimension3D {
+    /// Two adjacent witnesses of a projected dimension chain. Their model
+    /// points need not be collinear with the measured direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Box<DimensionChain3D>>,
     /// The 3D view that holds it.
     pub view: Guid,
     pub refs: [Ref3; 2],
@@ -1655,6 +1659,14 @@ pub struct Dimension3D {
     /// Its dimension type (`crate::dims`), as a plan's dimensions have: how it draws and letters its number.
     #[serde(rename = "type", default)]
     pub type_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DimensionChain3D {
+    pub source: Guid,
+    pub witnesses: [Guid; 2],
+    pub origins: [[f64; 3]; 2],
 }
 
 /// What a dimension in a 3D view measures to: a point of the model, [x, y, z] mm; on an edge, the edge's two ends too, which
@@ -2237,6 +2249,9 @@ impl DetailView {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View3D {
+    /// Vector document with its own membership, plane and saved rectangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<Box<crate::view3d::document::Document>>,
     pub name: String,
     pub azimuth: f64,
     pub elevation: f64,
@@ -2307,6 +2322,7 @@ impl View3D {
     /// The default 3D view, `{3D}`, as it is before anything changes it.
     pub fn default_view() -> View3D {
         View3D {
+            document: None,
             name: "{3D}".into(),
             azimuth: crate::view3d::AZIMUTH,
             elevation: crate::view3d::ELEVATION,
@@ -3293,6 +3309,9 @@ pub fn paper(size: &str) -> Option<P2> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Viewport {
+    /// Convex clip in fractions of the frame, from its bottom left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub polygon: Vec<P2>,
     /// Bounds in the source view's coordinates, in mm. Each placement can show a different region.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<[P2; 2]>,
@@ -13730,7 +13749,9 @@ impl Model {
                 if !matches!(self.elements.get(d.view), Some(Element::View3D(_))) {
                     return Err(format!("{who}: view {} isn't a 3D view", self.shown(d.view)));
                 }
-                for q in std::iter::once(d.at).chain(d.refs.iter().flat_map(|r| std::iter::once(r.at).chain(r.edge.into_iter().flatten())))
+                for q in std::iter::once(d.at)
+                    .chain(d.refs.iter().flat_map(|r| std::iter::once(r.at).chain(r.edge.into_iter().flatten())))
+                    .chain(d.chain.iter().flat_map(|c| c.origins))
                 {
                     for v in q {
                         coord(&format!("{who} point"), v)?;
@@ -13739,7 +13760,7 @@ impl Model {
                 if d.refs.iter().any(|r| r.edge.is_some_and(|[a, b]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt() <= TOL)) {
                     return Err(format!("{who}: an edge it measures to has its two ends in one place"));
                 }
-                if crate::dims3d::length(d) <= TOL {
+                if crate::dims3d::length(d) <= if d.chain.is_some() { 1e-5 } else { TOL } {
                     return Err(format!("{who}: it measures nothing: its references are in one place, or one lies on the other's edge"));
                 }
                 if !self.dimension_types.contains_key(&d.type_name) {
@@ -13921,7 +13942,11 @@ impl Model {
             | Element::Table(crate::table::Table { view, .. })
             | Element::DetailLine(DetailLine { view, .. })
             | Element::FilledRegion(FilledRegion { view, .. }) => {
-                view_ok(*view, true)?;
+                let document = matches!(self.elements.get(*view),Some(Element::View3D(v)) if v.document.is_some())
+                    && matches!(e, Element::Text(_) | Element::DetailLine(_) | Element::FilledRegion(_));
+                if !document {
+                    view_ok(*view, true)?;
+                }
                 self.annotation_ok(&who, e)?;
                 // One title block a sheet.
                 if let Element::Annotation(a) = e
@@ -14257,7 +14282,12 @@ impl Model {
                     return Err(format!("{who}: a view needs a name"));
                 }
                 coord(&format!("{who} azimuth"), v.azimuth)?;
-                if !(-89.0..=89.0).contains(&v.elevation) {
+                if let Some(doc) = &v.document {
+                    doc.check()?;
+                    if !(-90.0..=90.0).contains(&v.elevation) {
+                        return Err(format!("{who}: invalid projection elevation"));
+                    }
+                } else if !(-89.0..=89.0).contains(&v.elevation) {
                     return Err(format!("{who}: elevation {}° isn't between -89° and 89°", v.elevation));
                 }
                 v.graphics.check(self).map_err(|e| format!("{who}: {e}"))?;
@@ -14843,14 +14873,48 @@ impl Model {
                 if v.anchor > 8 {
                     return Err(format!("{who}: anchor must be between 0 and 8"));
                 }
+                if !v.polygon.is_empty() {
+                    let shape = &v.polygon;
+                    if !matches!(self.elements.get(v.view),Some(Element::View3D(view)) if view.document.is_some())
+                        || !(3..=128).contains(&shape.len())
+                        || shape.iter().any(|p| !(0.0..=1.0).contains(&p.0) || !(0.0..=1.0).contains(&p.1))
+                    {
+                        return Err(format!("{who}: invalid 3D document clip"));
+                    }
+                    let mut sign = 0.;
+                    for (&a, &b) in shape.iter().zip(shape.iter().cycle().skip(1)) {
+                        if a.dist(b) < 1e-8 {
+                            return Err(format!("{who}: empty polygon edge"));
+                        }
+                        for p in shape {
+                            let side = (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
+                            if side.abs() < 1e-10 {
+                                continue;
+                            }
+                            if sign * side < 0. {
+                                return Err(format!("{who}: the drawing frame must be convex"));
+                            }
+                            sign = side.signum();
+                        }
+                    }
+                    if sign == 0. {
+                        return Err(format!("{who}: empty drawing frame"));
+                    }
+                }
                 if let Some([a, b]) = v.crop {
                     point(&who, a)?;
                     point(&who, b)?;
                     if !matches!(
                         self.elements.get(v.view),
-                        Some(Element::Level(_) | Element::PlanView(_) | Element::Section(_) | Element::Elevation(_))
+                        Some(
+                            Element::Level(_)
+                                | Element::PlanView(_)
+                                | Element::Section(_)
+                                | Element::Elevation(_)
+                                | Element::View3D(View3D { document: Some(_), .. })
+                        )
                     ) {
-                        return Err(format!("{who}: a frame needs a plan, section or elevation"));
+                        return Err(format!("{who}: a frame needs a plan, section, elevation or 3D document"));
                     }
                     let size = (b - a) * (crate::sheet::DENSITY / v.scale);
                     if size.0 < 0.5 || size.1 < 0.5 || size.0.ceil() * size.1.ceil() > 64_000_000. {

@@ -161,6 +161,8 @@ impl ObjectDefinitions {
             .map(|k| dims[k].as_f64().unwrap_or_default().to_string())
             .collect::<Vec<_>>()
             .join(" x ");
+        let size =
+            if let (Some(d), Some(l)) = (dims["Diameter"].as_f64(), dims["Length"].as_f64()) { format!("Ø{d} x {l}") } else { size };
         let mut name = size.clone();
         let mut n = 1;
         while !def["types"][&name].is_null() && def["types"][&name] != dims {

@@ -231,6 +231,7 @@ impl ObjectEditor {
         super::view_graphics::lay_over(&mut graphics, &own);
         graphics.elements.extend(parted);
         m.insert(Element::View3D(View3D {
+            document: None,
             name: "{3D}".into(),
             azimuth: AZIMUTH,
             elevation: ELEVATION,

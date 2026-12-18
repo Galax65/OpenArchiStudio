@@ -115,6 +115,20 @@ impl Project<'_> {
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
         let mut ink = hatch::Ink::read(db, &self.session.model.pen_sets);
+        for &base in db.ids("document-3d") {
+            if let Ok(key) = db.link(db.get(base), "document-db")
+                && let Some(view) = self
+                    .session
+                    .model
+                    .browser
+                    .sources
+                    .iter()
+                    .find(|v| v.source == native_guid(base) && self.session.model.elements.get(v.id).is_some())
+                    .map(|v| v.id)
+            {
+                self.fills_on(key, view, &mut ink, None)?;
+            }
+        }
         self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
         for &id in db.ids("master") {
             self.progress.check()?;

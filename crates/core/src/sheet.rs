@@ -85,6 +85,9 @@ fn framing_in(m: &Model, work: &Work, view: impl Key, scale: f64) -> Option<View
             return Some(View { angle: 0.0, scale: k, cx: 0.0, cy: 0.0, width, height });
         }
         Element::View3D(v) => {
+            if let Some(doc) = &v.document {
+                return Some(doc.frame(k));
+            }
             let cam = view3d::camera_in(m, v.azimuth, v.elevation, k, ROOM * DENSITY, &Look::of(m, view));
             return Some(View { angle: 0.0, scale: k, cx: 0.0, cy: 0.0, width: cam.width, height: cam.height });
         }
@@ -237,6 +240,16 @@ pub fn placed_size(m: &Model, vp: &Viewport, scale: f64) -> Option<P2> {
         Some([a, b]) => Some((b - a) * (1. / scale)),
         None => size(m, vp.view, scale),
     }
+}
+
+/// Fractions of a drawing frame. The vertices at the four extrema are exact.
+pub fn ellipse_frame() -> Vec<P2> {
+    (0..128)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / 128.;
+            P2(0.5 + 0.5 * a.cos(), 0.5 + 0.5 * a.sin())
+        })
+        .collect()
 }
 
 pub fn source_frame(m: &Model, vp: &Viewport) -> Option<[P2; 2]> {
@@ -770,6 +783,9 @@ fn view_into(
             detail::draw(d, m, rd, view.scale, (ox, oy));
             return Some(true);
         }
+        Some(Element::View3D(v)) if v.document.is_some() => {
+            view3d::document::draw(m, m.elements.id(id)?, v, v.document.as_deref()?, view, &Look::of(m, id))?
+        }
         Some(Element::View3D(v)) => {
             let look = Look::of(m, id);
             let cam = view3d::camera_of(m, v, view.scale, ROOM * DENSITY, &look);
@@ -806,8 +822,17 @@ fn view_into(
         }
     }
     // Its own title, owned by no element, gives way to the viewport's.
+    let mask = placement.filter(|(_, vp)| !vp.polygon.is_empty()).map(|(_, vp)| render::FrameMask::new(view, &vp.polygon));
     for ((prim, owner), part) in inner.prims.into_iter().zip(inner.owners).zip(inner.parts) {
         if let Some(owner) = owner {
+            if let Some(mask) = &mask {
+                for p in mask.clip(prim) {
+                    drawn.push((d.prims.len(), owner));
+                    d.part(part);
+                    d.push(p.moved(ox, oy));
+                }
+                continue;
+            }
             drawn.push((d.prims.len(), owner));
             d.part(part);
             d.push(prim.moved(ox, oy));
@@ -913,7 +938,13 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
         let (w, h) = (view.width as f32, view.height as f32);
         let middle = (ox + w / 2.0, oy + h / 2.0);
         let start = d.prims.len();
-        let frame = || vec![(ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h)];
+        let frame = || {
+            if vp.polygon.is_empty() {
+                vec![(ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h)]
+            } else {
+                render::FrameMask::new(view, &vp.polygon).border(ox, oy)
+            }
+        };
         if !vp.transparent {
             d.push(Prim::Fill { rings: vec![frame()], color: PAPER });
         }

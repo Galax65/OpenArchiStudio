@@ -1452,7 +1452,14 @@ impl Look {
 
     /// What view `view` looks like: nothing hidden or painted when it isn't a view, or has no graphics.
     pub fn of(m: &Model, view: impl Key) -> Look {
-        let look = graphics_of(m, view).map_or_else(Look::default, |own| Look::with(m, own));
+        let mut look = graphics_of(m, view).map_or_else(Look::default, |own| Look::with(m, own));
+        if let Some(Element::View3D(v)) = m.elements.get(view)
+            && let Some(members) = v.document.as_ref().and_then(|d| d.members.as_ref())
+        {
+            Arc::make_mut(&mut look.hidden).extend(
+                m.elements.iter().filter_map(|(&id, e)| (is_model(category_of(m, e)) && !members.contains(&m.guid(id))).then_some(id)),
+            );
+        }
         let display = match m.elements.get(view) {
             Some(Element::View3D(v)) => v.display,
             _ => Default::default(),

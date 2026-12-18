@@ -12,7 +12,7 @@ fn pair(v: Data<'_>, at: usize) -> Result<[P2; 2]> {
     Ok([P2(x, y), P2(a, b)])
 }
 
-fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>)> {
+fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, Id)> {
     let node = db.get(id);
     let source = db.one(node, "view-source")?;
     let options = db.one(source, "view-options")?;
@@ -72,10 +72,77 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>)>
             placements: Vec::new(),
         },
         level,
+        base,
     ))
 }
 
 impl Project<'_> {
+    pub(super) fn document_dimensions(&mut self) -> Result<()> {
+        use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
+        let db = self.db;
+        // A chain is owned by a document, including when several views of it
+        // have different scale, zoom and layers. Store its geometry once.
+        let mut owners = BTreeMap::new();
+        let m = &self.session.model;
+        let type_name = m.dimension_type_for_new(DimKind::Aligned);
+        for &base in db.ids("document-3d") {
+            if let Ok(key) = db.link(db.get(base), "document-db")
+                && let Some(src) = m
+                    .browser
+                    .sources
+                    .iter()
+                    .find(|v| v.source == native_guid(base) && matches!(m.elements.get(v.id), Some(Element::View3D(_))))
+            {
+                owners.insert(key, (src.id, src.scale));
+            }
+        }
+        for (&owner, &(view, scale)) in &owners {
+            self.annotations_on(owner, native_guid(view.as_u128()).as_u128(), scale)?;
+        }
+        for &id in db.ids("dimension") {
+            self.progress.check()?;
+            let record = db.get(id);
+            let Ok(key) = db.link(record, "document-db") else { continue };
+            let Some(&(view, _)) = owners.get(&key) else {
+                self.report.skip("3D dimension", id, "missing 3D document");
+                continue;
+            };
+            let witnesses = db.many(record, "witness");
+            if witnesses.len() < 2 {
+                self.report.skip("3D dimension", id, "missing witnesses");
+                continue;
+            }
+            for pair in witnesses.windows(2) {
+                let [first, last] = [pair[0], pair[1]];
+                let segment = || -> Result<Dimension3D> {
+                    let a = db.one(db.get(first), "witness-position")?;
+                    let b = db.one(db.get(last), "witness-position")?;
+                    let ends = [a.point(127)?, b.point(127)?];
+                    let d = Dimension3D {
+                        view,
+                        at: ends[0],
+                        type_name: type_name.clone(),
+                        refs: ends.map(|at| Ref3 { at, edge: None }),
+                        chain: Some(Box::new(DimensionChain3D {
+                            source: native_guid(id),
+                            witnesses: [native_guid(first), native_guid(last)],
+                            origins: [a.point(103)?, b.point(103)?],
+                        })),
+                    };
+                    let len = crate::dims3d::length(&d);
+                    require(len > 1e-5, "coincident 3D witnesses")?;
+                    require((len - b.mm(151)?).abs() < 0.001, "inconsistent 3D dimension value")?;
+                    Ok(d)
+                };
+                if let Err(e) = segment().and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {
+                    self.report.skip("3D dimension segment", last, &e);
+                }
+            }
+            self.report.partial(id, "3D dimension chain with fixed witness points and native text style");
+        }
+        Ok(())
+    }
+
     pub(super) fn saved_views(&mut self) -> Result<()> {
         let db = self.db;
         let mut seen = HashSet::new();
@@ -96,7 +163,7 @@ impl Project<'_> {
                     continue;
                 }
                 self.progress.check()?;
-                let (data, level) = match read(db, id, &folder) {
+                let (data, level, base) = match read(db, id, &folder) {
                     Ok(pair) => pair,
                     Err(e) => {
                         self.report.skip("saved view", id, &e);
@@ -110,6 +177,14 @@ impl Project<'_> {
                             self.report.partial(id, "saved plan without complete overrides");
                         }
                         Err(e) => self.report.skip("plan view", id, &e),
+                    }
+                } else if data.kind == "document-3d" {
+                    match self.document_view(id, &data, base) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "vector 3D document with incomplete model and annotations");
+                        }
+                        Err(e) => self.report.skip("3D document", id, &e),
                     }
                 } else {
                     self.report.partial(id, "saved view settings retained without a live projection");
@@ -162,6 +237,61 @@ impl Project<'_> {
         self.add_paper_element(id, Element::PlanView(plan))
     }
 
+    fn document_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
+        use crate::model::{ParallelFrame, View3D};
+        use crate::view3d::{
+            cross,
+            document::{Document, centre},
+            dot, unit,
+        };
+        let db = self.db;
+        let owner = db.one(db.get(base), "document-db")?;
+        let settings = db.one(owner, "document-settings")?;
+        let count = settings.int(510)?;
+        let length = count.checked_mul(16).ok_or("selection size")?;
+        require(settings.0.len().checked_sub(1031) == Some(length), "unknown projection layout")?;
+        let members = if settings.byte(508)? == 1 {
+            let mut ids = std::collections::BTreeSet::new();
+            for i in 0..count {
+                ids.insert(native_guid(settings.id(514 + 16 * i)?));
+            }
+            Some(ids)
+        } else {
+            None
+        };
+        let origin = settings.0.len() - 305;
+        let mut r = [0.; 3];
+        let mut u = [0.; 3];
+        for i in 0..3 {
+            let factor = settings.number(origin + 16 * i)?;
+            let angle = settings.number(origin + 16 * i + 8)?.to_radians();
+            r[i] = factor * angle.cos();
+            u[i] = -factor * angle.sin();
+        }
+        let axes = [r, u];
+        let back = unit(cross(r, u));
+        let bounds = src.zoom.ok_or("no saved bounds for 3D document")?;
+        let doc = Document { source: src.source, members, axes: Some(axes), bounds };
+        doc.check()?;
+        let mut v = View3D::default_view();
+        v.name = src.name.clone();
+        let mut n = 1;
+        while self.session.model.view_named(&v.name).is_some() {
+            v.name = format!("{} · {n}", src.name);
+            n += 1;
+        }
+        v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
+        v.elevation = back[2].clamp(-1., 1.).asin().to_degrees();
+        v.parallel_frame = Some(ParallelFrame {
+            target: centre(axes, (bounds[0] + bounds[1]) * 0.5),
+            height: (bounds[1] - bounds[0]).1 / dot(u, u).sqrt(),
+        });
+        v.document = Some(Box::new(doc));
+        v.graphics.scale = Some(src.scale);
+        v.graphics.style = crate::graphics::VisualStyle::HiddenLine;
+        self.add_paper_element(id, Element::View3D(v))
+    }
+
     pub(super) fn linked_drawing(&mut self, sheet: Id, key: Id) -> Result<bool> {
         let db = self.db;
         let id = db.link(db.get(key), "drawing")?;
@@ -180,12 +310,37 @@ impl Project<'_> {
         require((1.0..=100000.).contains(&scale), "source scale")?;
         let sheet = native_guid(sheet);
         info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });
-        require(m.plan_view(source).is_some(), "missing live projection")?;
-        require(extra == 0, "non-rectangular clipping polygon")?;
+        require(
+            m.plan_view(source).is_some() || matches!(m.elements.get(source),Some(Element::View3D(v)) if v.document.is_some()),
+            "missing live projection",
+        )?;
+        let mut polygon = Vec::new();
+        let n = v.int(177)?;
+        require(n == 5 && v.int(185)? == 1, "unsupported drawing polygon")?;
+        if extra != 0 {
+            require(v.int(181)? == 4 && v.int(189)? == 0, "unsupported drawing arcs")?;
+            let P2(w, h) = frame[1] - frame[0];
+            for i in 0..4 {
+                let [x, y] = v.point(205 + 16 * i)?;
+                let (x, y) = ((x - frame[0].0) / w - 0.5, (y - frame[0].1) / h - 0.5);
+                let at = 301 + 16 * i;
+                let start = v.int(at)?;
+                require(
+                    (1..=4).contains(&start)
+                        && v.int(at + 4)? == start + 1
+                        && (v.number(at + 8)? - std::f64::consts::FRAC_PI_2).abs() < 1e-8
+                        && (x.hypot(y) - 0.5).abs() < 1e-6
+                        && (w - h).abs() < 0.0001,
+                    "noncircular drawing arcs",
+                )?;
+            }
+            polygon = crate::sheet::ellipse_frame();
+        }
         require(angle == 0., "rotated plan frame")?;
         let at = (frame[0] + frame[1]) * 0.5;
         let crop = frame.map(|p| (p - origin) * scale);
         let vp = Viewport {
+            polygon,
             sheet,
             view: source,
             at,
@@ -200,7 +355,7 @@ impl Project<'_> {
             anchor: 4,
         };
         self.add_paper_element(id, Element::Viewport(vp))?;
-        self.report.partial(id, "linked plan with approximate view graphics");
+        self.report.partial(id, "linked drawing with approximate view graphics");
         Ok(true)
     }
 }

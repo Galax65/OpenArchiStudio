@@ -2758,6 +2758,7 @@ impl BimApp {
                         let type_name =
                             openarchistudio_core::dims::default_type(&model.dimension_types, openarchistudio_core::model::DimKind::Aligned);
                         let d = Dimension3D {
+                            chain: None,
                             view: Default::default(),
                             refs: [a, b],
                             at: on,

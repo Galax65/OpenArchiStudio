@@ -44,6 +44,12 @@ impl Project<'_> {
                     continue;
                 }
             };
+            let cylinder = p.has("radius_1")
+                && p.has("length")
+                && p.has("dist_x")
+                && (p.get("radius_1") * 2. - p.get("b")).abs() < 0.001
+                && p.get("length") > 0.;
+            let horizontal = cylinder && p.get("dist_x") > 0.001 && p.get("zzyzx") == 0.;
             let placement = || -> Result<_> {
                 let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
                 let bounds = db.one(v, "bounds")?;
@@ -51,12 +57,21 @@ impl Project<'_> {
                     [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
                 let [l, r, b, t] = [bounds.number(48)?, bounds.number(56)?, bounds.number(64)?, bounds.number(72)?];
                 require((bounds.number(114)? - x).hypot(bounds.number(122)? - y) < 0.0001 && l < r && b < t, "component footprint")?;
-                let h = p.first(&["fullheight", "zzyzx"], 0.);
+                let (w, h) = if cylinder && horizontal {
+                    (w, p.get("b"))
+                } else if cylinder && w.abs() < 1e-8 {
+                    (d, p.get("length"))
+                } else {
+                    (w, p.first(&["fullheight", "zzyzx"], 0.))
+                };
                 require(w > 0.001 && w < 100. && d > 0.001 && d < 100. && h > 1. && h < 1e5, "component size")?;
                 let mirrored = v.byte(124)? != 0;
                 let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
                 let lo = p.get("ac_bottomlevel");
                 let mut offset = z * 1000. + if (p.get("ac_toplevel") - lo - h).abs() < 0.1 { lo } else { 0. };
+                if horizontal {
+                    offset -= h * 0.5;
+                }
                 let mut centre = [500. * (l + r), 500. * (b + t)];
                 if p.get("ifc_subtype") == 33. {
                     match p.get("ifc_predefinedtype") as u32 {
@@ -93,7 +108,24 @@ impl Project<'_> {
             let shape =
                 Shape { source: library::main_guid(db.get(*part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
             let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
-            let (category, name) = obj.assemble(span);
+            let mat = v
+                .int(212)
+                .and_then(|len| v.int(219 + 2 * len))
+                .ok()
+                .filter(|_| v.byte(196) == Ok(0))
+                .unwrap_or(p.get("gs_prim_mat") as usize);
+            let (category, name) = if cylinder && (horizontal || p.get("dist_x") < 0.001) {
+                obj.cylinder(horizontal, mat);
+                ("generic", if horizontal { "Цилиндр горизонтальный" } else { "Цилиндр" })
+            } else if p.has("drawrubik") && p.get("drawrubik") == 0. && p.get("gs_rotation") == 0. {
+                let finish = obj.surface(mat);
+                obj.block([0., 1., 0., 1.], 0, 1, finish);
+                ("generic", "Блок")
+            } else if obj.grille() {
+                ("generic", "Решётка")
+            } else {
+                obj.assemble(span)
+            };
             if name == "Габарит" {
                 self.objects.proxies += 1;
             }
@@ -134,6 +166,72 @@ fn ellipse(x: f64, y: f64, rx: f64, ry: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 impl Object<'_> {
+    fn surface(&mut self, mat: usize) -> &'static str {
+        if let Some(name) = self.surfaces.get(&mat) {
+            self.shape.dims["Finish"] = json!(name);
+            "Finish"
+        } else {
+            ""
+        }
+    }
+
+    fn cylinder(&mut self, horizontal: bool, mat: usize) {
+        let finish = self.surface(mat);
+        let steps = (self.p.get("gs_resol") as usize).clamp(12, crate::object::MAX_PROFILE);
+        let profile: Vec<_> = (0..steps)
+            .map(|i| {
+                let a = TAU * i as f64 / steps as f64;
+                let x = (a.cos() * 5e6).round() / 1e7;
+                let y = (a.sin() * 5e6).round() / 1e7;
+                let term = |v: f64| format!("{}Diameter * {}", if v < 0. { "-" } else { "" }, v.abs());
+                [term(x), term(if horizontal { y + 0.5 } else { y })]
+            })
+            .collect();
+        let mut form = if horizontal {
+            json!({"plane":"yz","profile":profile,"from":"-Length / 2","to":"Length / 2"})
+        } else {
+            json!({"profile":profile,"from":0,"to":"Length"})
+        };
+        if !finish.is_empty() {
+            form["material"] = json!(finish);
+        }
+        self.shape.dims = json!({"Diameter":self.d,"Length":self.p.get("length"),"Finish":self.shape.dims["Finish"]});
+        if finish.is_empty() {
+            self.shape.dims.as_object_mut().unwrap().remove("Finish");
+        }
+        self.shape.forms.push(form);
+    }
+
+    fn grille(&mut self) -> bool {
+        let p = self.p;
+        let (a, b) = (p.get("inumframesa") as usize, p.get("inumframesb") as usize);
+        let bar = p.get("thickframe");
+        let vertical = p.get("istyle") == 2.;
+        let span = if vertical { self.h } else { self.d };
+        if !(2..=64).contains(&a) || !(2..=64).contains(&b) || bar <= 1. || bar * a as f64 >= self.w || bar * b as f64 >= span {
+            return false;
+        }
+        self.shape.dims["BarWidth"] = json!(bar);
+        let mat = self.finish("Finish", &["gs_frame_mat"]);
+        let band = |axis: &str, i: usize, count: usize| {
+            let base = if axis == "Height" { "0".into() } else { format!("-{axis} / 2") };
+            let start = format!("{base} + ({axis} - BarWidth) * {i} / {}", count - 1);
+            [start.clone(), format!("{start} + BarWidth")]
+        };
+        for i in 0..a {
+            let [x, y] = band("Width", i, a);
+            self.shape.block([&x, &y], ["0", "Height"], ["-Depth / 2", "Depth / 2"], mat);
+        }
+        for i in 0..b {
+            let [x, y] = band(if vertical { "Height" } else { "Depth" }, i, b);
+            if vertical {
+                self.shape.block(["-Width / 2", "Width / 2"], [&x, &y], ["-Depth / 2", "Depth / 2"], mat);
+            } else {
+                self.shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], [&x, &y], mat);
+            }
+        }
+        true
+    }
     fn finish(&mut self, name: &'static str, keys: &[&str]) -> &'static str {
         for &k in keys {
             if self.p.has(k)

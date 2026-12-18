@@ -35367,3 +35367,27 @@ msgstr "Stylos et couleurs (modèle)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Stylos et couleurs (mises en page)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "Document 3D"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Nouveau document 3D depuis la fenêtre"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "Redéfinir le document 3D"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Sélection uniquement"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Afficher la sélection"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Placer sur la feuille"

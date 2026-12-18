@@ -1,0 +1,337 @@
+//! A live projection of part of the building. A document may feed several
+//! saved views. Each drawing clips the projection in its own paper frame.
+use super::{Camera, P3, Projector, Scene, add, cross, dot, mul, sub, unit, within};
+use crate::{
+    geom::P2,
+    graphics::{Look, VisualStyle},
+    model::{Guid, Id, Model, View3D},
+    render::{Drawing, Prim, Rgb, View},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    pub source: Guid,
+    /// None means the whole live model, including future elements.
+    pub members: Option<BTreeSet<Guid>>,
+    /// For an imported axonometry the three axes can be foreshortened
+    /// independently. A pair of Euler angles would lose that information.
+    pub axes: Option<[P3; 2]>,
+    pub bounds: [P2; 2],
+}
+
+impl Document {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let [a, b] = self.bounds;
+        if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite() && v.abs() <= crate::model::MAX_COORD)
+            || b.0 - a.0 < 0.001
+            || b.1 - a.1 < 0.001
+        {
+            return Err("invalid 3D document bounds".into());
+        }
+        if let Some([r, u]) = self.axes {
+            let n = cross(r, u);
+            if !(1e-10..1e8).contains(&dot(n, n)) || dot(r, r) > 1e4 || dot(u, u) > 1e4 {
+                return Err("invalid projection axes".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn frame(&self, scale: f64) -> View {
+        let [a, b] = self.bounds;
+        let P2(cx, cy) = (a + b) * 0.5;
+        let P2(w, h) = (b - a) * scale;
+        View { cx, cy, width: w.round().max(1.) as u32, height: h.round().max(1.) as u32, scale, angle: 0. }
+    }
+}
+
+/// Solve the two projection equations on the plane through the origin.
+pub(crate) fn centre([r, u]: [P3; 2], p: P2) -> P3 {
+    let n = cross(r, u);
+    mul(add(mul(cross(u, n), p.0), mul(cross(n, r), p.1)), 1. / dot(n, n))
+}
+
+// Endpoints have affine depth on the projection plane, including for the
+// perspective projector. Clip a parameter interval to one half-plane.
+fn keep(range: &mut [f64; 2], a: f64, b: f64) -> bool {
+    if a < 0. && b < 0. {
+        return false;
+    }
+    if a < 0. {
+        range[0] = range[0].max(a / (a - b));
+    }
+    if b < 0. {
+        range[1] = range[1].min(a / (a - b));
+    }
+    range[0] < range[1]
+}
+
+struct Face {
+    p: [P3; 3],
+    normal: P3,
+}
+impl Face {
+    fn new(p: [P3; 3]) -> Option<Self> {
+        let mut normal = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+        if normal[2].abs() < 1e-9 {
+            return None;
+        }
+        normal = mul(normal, 1. / normal[2]);
+        Some(Self { p, normal })
+    }
+    fn covers(&self, [a, b]: [P3; 2], mut t: [f64; 2]) -> Option<[f64; 2]> {
+        let depth = |p| dot(self.normal, sub(self.p[0], p)) - 0.001;
+        if !keep(&mut t, depth(a), depth(b)) {
+            return None;
+        }
+        let sign = cross(sub(self.p[1], self.p[0]), sub(self.p[2], self.p[0]))[2].signum();
+        for j in 0..3 {
+            let o = self.p[j];
+            let v = sub(self.p[(j + 1) % 3], o);
+            let side = |p| sign * cross(v, sub(p, o))[2] + 1e-9;
+            if !keep(&mut t, side(a), side(b)) {
+                return None;
+            }
+        }
+        Some(t)
+    }
+}
+
+// Cutting a solid to the section box must also cut its occluding faces.
+fn cut(p: [P3; 3], bx: Option<(P3, P3)>, k: &Projector, mut emit: impl FnMut([P3; 3])) {
+    let mut ring = Vec::from(p);
+    let mut next = Vec::with_capacity(10);
+    let mut plane = |distance: &dyn Fn(P3) -> f64| {
+        next.clear();
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let (x, y) = (distance(a), distance(b));
+            if x >= 0. {
+                next.push(a);
+            }
+            if (x >= 0.) != (y >= 0.) {
+                next.push(add(a, mul(sub(b, a), x / (x - y))));
+            }
+        }
+        std::mem::swap(&mut next, &mut ring);
+    };
+    if let Some((lo, hi)) = bx {
+        for j in 0..3 {
+            plane(&|p| p[j] - lo[j]);
+            plane(&|p| hi[j] - p[j]);
+        }
+    }
+    if k.eye.is_some() {
+        plane(&|p| k.ahead(p) - super::NEAR);
+    }
+    for i in 2..ring.len() {
+        emit([ring[0], ring[i - 1], ring[i]]);
+    }
+}
+
+const GRID: usize = 32;
+fn cells<const N: usize>(pts: [P3; N], size: P2) -> impl Iterator<Item = usize> {
+    let span = |j: usize, extent: f64| {
+        let cells = pts.map(|p| ((p[j] * GRID as f64 / extent) as usize).min(GRID - 1));
+        *cells.iter().min().unwrap()..=*cells.iter().max().unwrap()
+    };
+    let x = span(0, size.0);
+    span(1, size.1).flat_map(move |y| x.clone().map(move |i| y * GRID + i))
+}
+
+pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, look: &Look) -> Option<Drawing> {
+    let members = doc.members.as_ref().map(|keys| keys.iter().filter_map(|&g| m.elements.id(g)).collect::<BTreeSet<_>>());
+    let scene = Scene::new_among_cancellable(m, members.as_ref(), &|| false)?;
+    let size = P2(f64::from(view.width), f64::from(view.height));
+    let mut cam = Camera {
+        width: view.width,
+        height: view.height,
+        azimuth: v.azimuth,
+        elevation: v.elevation,
+        target: [0.; 3],
+        scale: view.scale,
+        lens: v.lens(),
+    };
+    let (_, r, u) = cam.axes();
+    let axes = doc.axes.unwrap_or([r, u]);
+    let mut k = if let (Some(c), Some(lens)) = (v.camera, v.lens()) {
+        let full = doc.frame(view.scale);
+        cam = Camera::at(c.eye, c.target, lens, full.width, full.height);
+        let mut k = cam.projector();
+        k.middle = (size.0 * 0.5 - view.cx * view.scale, size.1 * 0.5 + view.cy * view.scale);
+        k
+    } else {
+        cam.target = centre(axes, P2(view.cx, view.cy));
+        cam.projector()
+    };
+    k.right = axes[0];
+    k.up = axes[1];
+    k.back = unit(cross(k.right, k.up));
+    let project = |p| {
+        let (x, y, z) = k.at(p);
+        [x, y, z]
+    };
+    let bx = look.section_box();
+    let mut bins = vec![Vec::<usize>::new(); GRID * GRID];
+    let mut faces = Vec::new();
+    if look.style() != VisualStyle::Wireframe {
+        let mut insert = |p: [P3; 3]| {
+            let pts = p.map(project);
+            if pts.iter().all(|p| p[0] < 0.)
+                || pts.iter().all(|p| p[1] < 0.)
+                || pts.iter().all(|p| p[0] > size.0)
+                || pts.iter().all(|p| p[1] > size.1)
+            {
+                return;
+            }
+            if let Some(face) = Face::new(pts) {
+                for i in cells(pts, size) {
+                    bins[i].push(faces.len());
+                }
+                faces.push(face);
+            }
+        };
+        for tri in scene.tris.iter().filter(|t| t.seen_in(look)) {
+            if bx.is_none() && k.eye.is_none() {
+                insert(tri.p);
+            } else {
+                cut(tri.p, bx, &k, &mut insert);
+            }
+        }
+    }
+    let mut drawing = Drawing::new(view);
+    let mut seen = vec![usize::MAX; faces.len()];
+    let mut spans = Vec::new();
+    for (serial, &(i, [a, b])) in scene.edges().iter().enumerate() {
+        let tri = scene.tris.get(i)?;
+        if !tri.seen_in(look) {
+            continue;
+        }
+        let Some([a, b]) = bx.map_or(Some([a, b]), |bx| within(a, b, bx)) else { continue };
+        let Some([a, b]) = k.line_in_front(a, b) else { continue };
+        let [a, b] = [a, b].map(project);
+        let mut t = [0., 1.];
+        if !keep(&mut t, a[0], b[0])
+            || !keep(&mut t, size.0 - a[0], size.0 - b[0])
+            || !keep(&mut t, a[1], b[1])
+            || !keep(&mut t, size.1 - a[1], size.1 - b[1])
+        {
+            continue;
+        }
+        let pos = |x| add(a, mul(sub(b, a), x));
+        spans.clear();
+        for bin in cells(t.map(pos), size) {
+            for &j in &bins[bin] {
+                if seen[j] == serial {
+                    continue;
+                }
+                seen[j] = serial;
+                if let Some(s) = faces[j].covers([a, b], t) {
+                    spans.push(s);
+                }
+            }
+        }
+        spans.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut start = t[0];
+        let color = tri.edge(look, Rgb(0, 0, 0));
+        for [end, next] in spans.iter().copied().chain([[t[1], t[1]]]) {
+            if end > start {
+                let [p, q] = [start, end].map(pos);
+                if (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-4 {
+                    drawing.own(Some(tri.owner));
+                    drawing.push(Prim::Line {
+                        pts: vec![(p[0] as f32, p[1] as f32), (q[0] as f32, q[1] as f32)],
+                        width: 0.13 * crate::sheet::DENSITY as f32,
+                        color,
+                        dash: None,
+                        closed: false,
+                    });
+                }
+            }
+            start = start.max(next);
+            if start >= t[1] {
+                break;
+            }
+        }
+    }
+    // Notes, 2D additions and dimensions belong to the document plane, so
+    // sibling views share them even at different page scales.
+    use crate::{model::Element, render};
+    let lookup = m.lookup();
+    drawing.weights = m.line_weights().at(crate::sheet::DENSITY / view.scale);
+    for key in lookup.rare("view3d") {
+        if !matches!(m.elements.get(key),Some(Element::View3D(s)) if s.document.as_ref().is_some_and(|d|d.source==doc.source)) {
+            continue;
+        }
+        let guid = m.guid(key);
+        for owner in lookup.referrers(&guid).filter(|&i| look.shows(i)) {
+            drawing.own(Some(owner));
+            match m.elements.get(owner) {
+                Some(Element::DetailLine(l)) if l.view == guid => render::detail_line(&mut drawing, m, l),
+                Some(Element::Text(t)) if t.view == guid => render::note(&mut drawing, m, t),
+                Some(Element::FilledRegion(r)) if r.view == guid => render::filled_region(&mut drawing, m, r),
+                _ => {}
+            }
+        }
+    }
+    drawing.weigh(|_| true);
+    for mk in crate::dims3d::projected_marks(m, id, &k, look, crate::sheet::DENSITY) {
+        drawing.own(Some(mk.owner));
+        drawing.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
+    }
+    drawing.apply_set(m, m.pen_set(id), false);
+    Some(drawing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{engine::Session, model::Element};
+    use serde_json::json;
+    #[test]
+    fn visibility_splits_edges_at_silhouettes_and_depth_crossings() {
+        let face = Face::new([[0., 0., 1.], [4., 0., 1.], [0., 4., 1.]]).unwrap();
+        assert_eq!(face.covers([[0., 1., 2.], [3., 1., 2.]], [0., 1.]), None);
+        let [a, b] = face.covers([[-1., 1., 0.], [4., 1., 0.]], [0., 1.]).unwrap();
+        assert!((a - 0.2).abs() < 1e-6 && (b - 0.8).abs() < 1e-6);
+        let [a, b] = face.covers([[0., 1., 0.], [3., 1., 2.]], [0., 1.]).unwrap();
+        assert!(a == 0. && (b - 0.4995).abs() < 1e-6);
+    }
+    #[test]
+    fn document_is_vector_and_keeps_dimensions_and_placements_on_redefinition() {
+        let mut s = Session::new();
+        s.script(
+            r#"wall {"points":[[0,0],[3000,0]]}
+        wall {"points":[[0,1500],[3000,1500]]}
+        sheet {"name":"Paper","title_block":"none"}"#,
+        )
+        .unwrap();
+        let walls: Vec<_> = s.model.elements.iter().filter_map(|(&k, e)| matches!(e, Element::Wall(_)).then_some(k)).collect();
+        let args = json!({"name":"Assembly","target":[1500,0,1000],"width":6000,"height":4500,"ids":[walls[0]],"scale":50});
+        let reply = s.execute("document_3d", &args).unwrap();
+        let id = reply["id"].as_u64().unwrap();
+        let dim = s.execute("dimension_3d", &json!({"view":id,"refs":[{"at":[0,0,0]},{"at":[3000,0,0]}],"at":[0,-500,0]})).unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        s.execute("place", &json!({"sheet":"A101","view":"Assembly","at":[160,110],"hide_title":true})).unwrap();
+        let page = s.model.sheet_numbered("A101").unwrap();
+        let vp = s.model.on_sheet(page)[0];
+        let first = crate::sheet::draw_view(&s.model, id, 50.).unwrap();
+        assert!(first.owners.contains(&Some(walls[0])) && !first.owners.contains(&Some(walls[1])));
+        assert!(first.owners.contains(&Some(dim)));
+        let paper = crate::sheet::draw(&s.model, page).unwrap();
+        assert!(paper.prims.iter().any(|p| matches!(p, Prim::Line { .. })));
+        assert!(!paper.prims.iter().any(|p| matches!(p, Prim::Image { .. })));
+        let again = s.execute("document_3d", &json!({"replace":id,"ids":[walls[1]],"azimuth":30,"elevation":40})).unwrap();
+        assert_eq!(reply["source"], again["source"]);
+        let (m, _) = Model::read(&s.model.to_json().unwrap()).unwrap();
+        assert_eq!(m.on_sheet(page), vec![vp]);
+        assert_eq!(m.view_named("Assembly"), Some(id));
+        let next = crate::sheet::draw_view(&m, id, 50.).unwrap();
+        assert!(next.owners.contains(&Some(walls[1])) && !next.owners.contains(&Some(walls[0])));
+        assert!(next.owners.contains(&Some(dim)));
+    }
+}

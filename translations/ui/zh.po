@@ -35367,3 +35367,27 @@ msgstr "画笔和颜色（模型视图）"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "画笔和颜色（布局册）"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "三维文档"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "从窗口新建三维文档"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "重新定义三维文档"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "仅所选对象"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "显示所选对象"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "放置到图纸"

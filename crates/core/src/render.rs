@@ -38,6 +38,7 @@ use crate::{font, massing, sheet, stairs, table};
 
 mod again;
 mod crop;
+pub(crate) use crop::FrameMask;
 mod dimensions;
 mod pick;
 use dimensions::dimension;

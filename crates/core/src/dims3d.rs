@@ -124,14 +124,31 @@ pub fn line_through(cam: &Camera, p: P3, q: P3, at: (f64, f64)) -> Option<P3> {
 
 /// What the 3D dimensions of `view` that `look` shows draw through `cam`, `mm` pixels to a millimetre of paper.
 pub fn marks(m: &Model, view: impl Key, cam: &Camera, look: &Look, mm: f64) -> Vec<Mark> {
+    projected_marks(m, view, &cam.projector(), look, mm)
+}
+
+pub(crate) fn projected_marks(m: &Model, view: impl Key, cam: &crate::view3d::Projector, look: &Look, mm: f64) -> Vec<Mark> {
     let Some(g) = m.elements.guid(view) else { return Vec::new() };
+    let lookup = m.lookup();
+    let mut views = std::collections::BTreeSet::from([g]);
+    if let Some(Element::View3D(v)) = m.elements.get(g)
+        && let Some(doc) = &v.document
+    {
+        views.extend(lookup.rare("view3d").filter_map(|id| match m.elements.get(id) {
+            Some(Element::View3D(v)) if v.document.as_ref().is_some_and(|d| d.source == doc.source) => Some(m.guid(id)),
+            _ => None,
+        }));
+    }
     let mine = |id: Id, e: &'_ Element| match e {
-        Element::Dimension3D(d) if d.view == g && look.shows(id) => Some(id),
+        Element::Dimension3D(d) if views.contains(&d.view) && look.shows(id) => Some(id),
         _ => None,
     };
     // A dimension points at its view: the view's referrers, in the order of their ids, are its dimensions and more.
-    let lookup = m.lookup();
-    let found: Vec<Id> = lookup.referrers(&g).filter_map(|id| mine(id, m.elements.get(id)?)).collect();
+    let mut found: Vec<Id> = views.iter().flat_map(|key| lookup.referrers(key)).filter_map(|id| mine(id, m.elements.get(id)?)).collect();
+    if views.len() > 1 {
+        found.sort_unstable();
+        found.dedup();
+    }
     #[cfg(test)]
     assert_eq!(
         found,
@@ -141,7 +158,7 @@ pub fn marks(m: &Model, view: impl Key, cam: &Camera, look: &Look, mm: f64) -> V
     found
         .into_iter()
         .filter_map(|id| match m.elements.get(id) {
-            Some(Element::Dimension3D(d)) => Some(marks_of(m, id, d, cam, mm)),
+            Some(Element::Dimension3D(d)) => Some(projected(m, id, d, cam, mm)),
             _ => None,
         })
         .flatten()
@@ -151,6 +168,10 @@ pub fn marks(m: &Model, view: impl Key, cam: &Camera, look: &Look, mm: f64) -> V
 /// What dimension `d` (element `owner`, or one being placed) draws through `cam`, `mm` pixels to a millimetre of paper: its
 /// witness lines, its line, its ticks and its number, as its type says. Nothing where an end of it is behind the eye.
 pub fn marks_of(m: &Model, owner: Id, d: &Dimension3D, cam: &Camera, mm: f64) -> Vec<Mark> {
+    projected(m, owner, d, &cam.projector(), mm)
+}
+
+fn projected(m: &Model, owner: Id, d: &Dimension3D, cam: &crate::view3d::Projector, mm: f64) -> Vec<Mark> {
     let t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
     let color = Rgb(t.color[0], t.color[1], t.color[2]);
     let weights = m.line_weights().at(m.units.default_scale());
@@ -158,11 +179,12 @@ pub fn marks_of(m: &Model, owner: Id, d: &Dimension3D, cam: &Camera, mm: f64) ->
     let (p, q) = measured(d);
     let (a, b) = line(d);
     let at = |x: P3| -> Option<(f64, f64)> {
-        cam.in_front(x, x)?;
-        let (x, y, _) = cam.project(x);
+        cam.line_in_front(x, x)?;
+        let (x, y, _) = cam.at(x);
         (x.is_finite() && y.is_finite()).then_some((x, y))
     };
-    let (Some(sp), Some(sq), Some(sa), Some(sb)) = (at(p), at(q), at(a), at(b)) else { return Vec::new() };
+    let [wp, wq] = d.chain.as_ref().map_or([p, q], |c| c.origins);
+    let (Some(sp), Some(sq), Some(sa), Some(sb)) = (at(wp), at(wq), at(a), at(b)) else { return Vec::new() };
     let v2 = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0, b.1 - a.1);
     let len = |v: (f64, f64)| v.0.hypot(v.1);
     let norm = |v: (f64, f64), or: (f64, f64)| {

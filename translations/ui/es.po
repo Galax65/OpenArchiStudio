@@ -35367,3 +35367,27 @@ msgstr "Plumas y colores (modelo)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Plumas y colores (planos)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "Documento 3D"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Nuevo documento 3D desde la ventana"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "Redefinir documento 3D"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Solo selección"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Mostrar selección"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Colocar en plano"

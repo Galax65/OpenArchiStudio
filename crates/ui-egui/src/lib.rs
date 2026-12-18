@@ -104,6 +104,7 @@ mod paper;
 mod parameters;
 mod phasing;
 pub use openarchistudio_core::pln;
+mod document_3d;
 mod pen_sets;
 mod plugins;
 mod popup;
@@ -1318,6 +1319,7 @@ pub struct BimApp {
     /// Select Title Block (New Sheet, and the Title Block tool on a sheet), while open.
     select_title_block: Option<select_title_block::SelectTitleBlock>,
     pens: Option<pen_sets::Editor>,
+    document_draft: Option<document_3d::Draft>,
     fill_patterns_dialog: Option<fillpatterns::FillPatternsDialog>,
     /// Sketch mode: the lines of an outline being drawn, until Finish or Cancel.
     pub sketch: Option<sketch::Sketch>,
@@ -2370,6 +2372,7 @@ impl BimApp {
             line_styles_dialog: None,
             select_title_block: None,
             pens: None,
+            document_draft: None,
             fill_patterns_dialog: None,
             sketch: None,
             mode_width: 0.0,
@@ -8710,6 +8713,7 @@ impl BimApp {
         self.layout_organization_window(ctx);
         self.layers_window(ctx);
         self.pens_window(ctx);
+        self.document_dialog(ctx);
         self.fill_patterns_window(ctx);
         self.text_type_window(ctx);
         self.table_editor_window(ctx);

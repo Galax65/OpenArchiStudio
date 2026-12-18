@@ -378,6 +378,9 @@ impl<'a> Project<'a> {
         self.objects()?;
         for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "arc", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
+                if kind == "dimension" && db.link(db.get(id), "document-db").is_ok() {
+                    continue;
+                }
                 self.report.skip(kind, id, "unsupported class");
             }
         }
@@ -395,6 +398,7 @@ impl<'a> Project<'a> {
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         self.saved_views()?;
+        self.document_dimensions()?;
         self.palettes()?;
         self.book()?;
         self.project_layers()
@@ -433,6 +437,7 @@ impl<'a> Project<'a> {
         let db = self.db;
         let level = &self.levels[&floor].name;
         let mut p = json!({"level":level});
+        let mut circular = false;
         let (base, dims) = match kind {
             "wall" => {
                 let at = wall_start(v)?;
@@ -467,7 +472,13 @@ impl<'a> Project<'a> {
             "column" | "beam" => {
                 let col = kind == "column";
                 let segment = db.one(v, if col { "colseg" } else { "beamseg" })?;
-                let profile = db.one(segment, "profile")?;
+                let profile = if col && let Ok(circle) = db.one(segment, "circle-profile") {
+                    require((circle.mm(79)? - circle.mm(87)?).abs() < 0.001, "elliptical column")?;
+                    circular = true;
+                    circle
+                } else {
+                    db.one(segment, "profile")?
+                };
                 let [x, y, z, u, w, h] = v.point(if col { 119 } else { 123 })?;
                 if col {
                     require(x == u && y == w, "sloping column")?;
@@ -483,7 +494,8 @@ impl<'a> Project<'a> {
             _ => return Err("unsupported element".into()),
         };
         let size = dims.iter().map(f64::to_string).collect::<Vec<_>>().join("x");
-        let name = format!("PLN {kind} {size} · {base}");
+        let section = if circular { "Ø" } else { "" };
+        let name = format!("PLN {kind} {section}{size} · {base}");
         if !self.types.contains(&name) {
             let mat = self.finish(base)?;
             let mut ty = json!({"category":kind,"name":name});
@@ -492,6 +504,9 @@ impl<'a> Project<'a> {
             } else {
                 ty["width"] = json!(dims[0]);
                 ty["depth"] = json!(dims[1]);
+                if circular {
+                    ty["round"] = json!(true);
+                }
                 if kind == "beam" {
                     ty["material"] = json!(mat);
                 }

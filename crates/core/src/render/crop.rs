@@ -4,6 +4,102 @@
 
 use super::{Drawing, Prim, View};
 
+/// A convex drawing frame expressed in fractions of the placed rectangle.
+/// The frame follows the placement on resize and rotates with its border.
+pub(crate) struct FrameMask(Vec<(f32, f32)>);
+
+impl FrameMask {
+    pub(crate) fn new(view: View, polygon: &[crate::geom::P2]) -> Self {
+        let mut points =
+            polygon.iter().map(|p| (view.width as f32 * p.0 as f32, view.height as f32 * (1. - p.1 as f32))).collect::<Vec<_>>();
+        let area: f32 = points.iter().zip(points.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - a.1 * b.0).sum();
+        if area < 0. {
+            points.reverse();
+        }
+        Self(points)
+    }
+
+    pub(crate) fn border(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
+        self.0.iter().map(|p| (x + p.0, y + p.1)).collect()
+    }
+
+    fn sides(&self) -> impl Iterator<Item = impl Fn((f32, f32)) -> f32> + '_ {
+        self.0
+            .iter()
+            .zip(self.0.iter().cycle().skip(1))
+            .map(|(&a, &b)| move |p: (f32, f32)| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0))
+    }
+
+    pub(crate) fn clip(&self, prim: Prim) -> Vec<Prim> {
+        let at = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1));
+        match prim {
+            Prim::Text { fallback, .. } => fallback.into_iter().flat_map(|p| self.clip(p)).collect(),
+            Prim::Fill { rings, color } => {
+                let mut out = Vec::new();
+                for mut ring in rings {
+                    for side in self.sides() {
+                        let Some(mut a) = ring.last().copied() else { break };
+
+                        let mut next = Vec::with_capacity(ring.len() + 1);
+                        for b in ring {
+                            let x = side(a);
+                            let y = side(b);
+                            if (x < 0.) != (y < 0.) {
+                                next.push(at(a, b, x / (x - y)));
+                            }
+                            if y >= 0. {
+                                next.push(b);
+                            }
+                            a = b;
+                        }
+                        ring = next;
+                    }
+                    if ring.len() >= 3 {
+                        out.push(ring);
+                    }
+                }
+                if out.is_empty() { vec![] } else { vec![Prim::Fill { rings: out, color }] }
+            }
+            Prim::Line { mut pts, width, color, dash, closed } => {
+                if self.sides().all(|side| pts.iter().all(|&p| side(p) >= 0.)) {
+                    return vec![Prim::Line { pts, width, color, dash, closed }];
+                }
+                if closed && let Some(&a) = pts.first() {
+                    pts.push(a);
+                }
+                let mut parts = Vec::new();
+                'edge: for pair in pts.windows(2) {
+                    let (mut lo, mut hi) = (0f32, 1f32);
+                    for side in self.sides() {
+                        let (x, y) = (side(pair[0]), side(pair[1]));
+                        if x < 0. && y < 0. {
+                            continue 'edge;
+                        }
+                        if x < 0. {
+                            lo = lo.max(x / (x - y));
+                        }
+                        if y < 0. {
+                            hi = hi.min(x / (x - y));
+                        }
+                    }
+                    if lo < hi {
+                        parts.push(Prim::Line {
+                            pts: vec![at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
+                            width,
+                            color,
+                            dash: dash.clone(),
+                            closed: false,
+                        });
+                    }
+                }
+                parts
+            }
+            // Only 3D documents (vector primitives) accept this clip.
+            Prim::Image { .. } => Vec::new(),
+        }
+    }
+}
+
 /// The part of segment `a`–`b` inside the box, as fractions along it (Liang–Barsky); none when none of it is.
 fn clip_segment(a: (f32, f32), b: (f32, f32), lo: (f32, f32), hi: (f32, f32)) -> Option<(f32, f32)> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);

@@ -88,10 +88,12 @@ impl Project<'_> {
         }
         let m = self.session.model_mut();
         for source in &m.browser.sources {
-            if let Some(&key) = names.get(&source.layers)
-                && let Some(crate::model::Element::PlanView(p)) = m.elements.get_mut(source.id)
-            {
-                p.graphics.layer_combination = key;
+            if let Some(&key) = names.get(&source.layers) {
+                match m.elements.get_mut(source.id) {
+                    Some(crate::model::Element::PlanView(p)) => p.graphics.layer_combination = key,
+                    Some(crate::model::Element::View3D(v)) => v.graphics.layer_combination = key,
+                    _ => {}
+                }
             }
         }
         for (role, at) in [
@@ -118,6 +120,14 @@ impl Project<'_> {
                         && (1..=255).contains(&n)
                     {
                         m.pen_sets.numbers.insert(guid, n as u8);
+                    }
+                    if role == "object" {
+                        let record = db.get(id);
+                        if let Ok(n) = record.int(212).and_then(|len| record.short(223 + len * 2))
+                            && (1..=255).contains(&n)
+                        {
+                            m.pen_sets.numbers.insert(guid, n as u8);
+                        }
                     }
                 } else if !keys.is_empty() {
                     self.report.partial(id, "unresolved layer");

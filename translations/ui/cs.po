@@ -35366,3 +35366,27 @@ msgstr "Pera a barvy (model)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Pera a barvy (výkresy)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "3D dokument"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Nový 3D dokument z okna"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "Předefinovat 3D dokument"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Pouze výběr"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Zobrazit výběr"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Umístit na výkres"

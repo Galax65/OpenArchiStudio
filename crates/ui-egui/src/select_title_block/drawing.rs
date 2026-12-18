@@ -11,6 +11,7 @@ pub(super) struct Placement {
     at: P2,
     anchor: u8,
     crop: Option<[P2; 2]>,
+    polygon: Vec<P2>,
     transparent: bool,
     border: bool,
     title: bool,
@@ -41,6 +42,7 @@ impl Placement {
             || self.angle != v.angle
             || self.anchor != v.anchor
             || self.crop != v.crop
+            || self.polygon != v.polygon
             || self.transparent != v.transparent
             || self.border != v.border
             || self.title == v.hide_title
@@ -48,7 +50,7 @@ impl Placement {
             out.push((
                 "modify",
                 json!({"id":id,"scale":self.scale,"follow_scale":self.follow,"angle":self.angle,"at":self.at,
-                    "anchor":self.anchor,"crop":self.crop,"transparent":self.transparent,"border":self.border,"hide_title":!self.title}),
+                    "anchor":self.anchor,"crop":self.crop,"polygon":self.polygon,"transparent":self.transparent,"border":self.border,"hide_title":!self.title}),
             ));
         }
         app.push_layer_change(id, self.layer, out);
@@ -87,6 +89,7 @@ impl BimApp {
             at: v.at,
             anchor: v.anchor,
             crop: v.crop,
+            polygon: v.polygon.clone(),
             transparent: v.transparent,
             border: v.border,
             title: !v.hide_title,
@@ -246,7 +249,15 @@ impl BimApp {
             if matches!(
                 m.elements.get(v.view),
                 Some(Element::Level(_) | Element::PlanView(_) | Element::Section(_) | Element::Elevation(_))
-            ) {
+            ) || matches!(m.elements.get(v.view),Some(Element::View3D(d)) if d.document.is_some())
+            {
+                if matches!(m.elements.get(v.view), Some(Element::View3D(_))) {
+                    ui.horizontal(|ui| {
+                        let ellipse = sheet::ellipse_frame();
+                        ui.radio_value(&mut item.polygon, Vec::new(), t("Rectangle"));
+                        ui.radio_value(&mut item.polygon, ellipse, t("Ellipse"));
+                    });
+                }
                 let old = item.crop;
                 let mut manual = old.is_some();
                 ui.horizontal(|ui| {

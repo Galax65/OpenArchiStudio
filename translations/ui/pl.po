@@ -35361,3 +35361,27 @@ msgstr "Pióra i kolory (model)"
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors (Layout Book)"
 msgstr "Pióra i kolory (arkusze)"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "3D Document"
+msgstr "Dokument 3D"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "New 3D Document from Window"
+msgstr "Nowy dokument 3D z okna"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Redefine 3D Document"
+msgstr "Przedefiniuj dokument 3D"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Selection only"
+msgstr "Tylko zaznaczenie"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Show Selection"
+msgstr "Pokaż zaznaczenie"
+
+#: crates/ui-egui/src/document_3d.rs
+msgid "Place on Sheet"
+msgstr "Umieść na arkuszu"

@@ -53,6 +53,10 @@ pub(crate) enum Action {
     ZoomOut,
     /// The 3D view's default orientation.
     HomeView,
+    NewDocument,
+    ReplaceDocument,
+    Isolate3D,
+    Reset3D,
     /// The Object Editor on the object of what is selected.
     EditObject,
     EditType,
@@ -107,6 +111,10 @@ impl Action {
             Action::ZoomIn => "Zoom In",
             Action::ZoomOut => "Zoom Out",
             Action::HomeView => "Home View",
+            Action::NewDocument => msg!("New 3D Document from Window"),
+            Action::ReplaceDocument => msg!("Redefine 3D Document"),
+            Action::Isolate3D => msg!("Show Selection"),
+            Action::Reset3D => msg!("Show All"),
             Action::EditObject => "Edit Object",
             Action::EditType => "Edit Type",
             Action::PickNewHost => msg!("Pick New Host"),
@@ -353,6 +361,15 @@ impl BimApp {
         match self.sheet {
             Sheet::Plan(_) | Sheet::Ceiling(_) | Sheet::Section(_) | Sheet::Paper(_) => groups.push(zoom),
             Sheet::View3D => {
+                let ready = self.orbit.camera.is_some() && self.sketch.is_none();
+                let m = &self.session.model;
+                let documents =
+                    m.elements.iter().any(|(_, e)| matches!(e,openarchistudio_core::model::Element::View3D(v) if v.document.is_some()));
+                groups.insert(1, vec![Item::new(Action::NewDocument, ready), Item::new(Action::ReplaceDocument, ready && documents)]);
+                groups.insert(
+                    2,
+                    vec![Item::new(Action::Isolate3D, some), Item::new(Action::Reset3D, self.temporary().is_some_and(|v| v.hides()))],
+                );
                 groups.push(vec![Item::new(Action::WorkPlane, self.sketch.is_none())]);
                 groups.push([vec![Item::new(Action::HomeView, true)], zoom].concat());
             }
@@ -374,6 +391,10 @@ impl BimApp {
             Action::ZoomIn => self.zoom_view(1.25),
             Action::ZoomOut => self.zoom_view(0.8),
             Action::HomeView => self.home3d(),
+            Action::NewDocument => self.document_from_window(false),
+            Action::ReplaceDocument => self.document_from_window(true),
+            Action::Isolate3D => self.temp_isolate(false),
+            Action::Reset3D => self.temp_reset(),
             Action::EditObject => {
                 if let Some(f) = self.object_in_hand() {
                     self.edit_object(&f);

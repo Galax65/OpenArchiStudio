@@ -19,6 +19,7 @@ use crate::texture::Sampler;
 use crate::walls::{self, Axis, Plane};
 
 pub mod background;
+pub mod document;
 pub mod gpu;
 
 // Tests turn the pool off, on their own thread, to compare a picture drawn on every core with one drawn on one.
@@ -6487,7 +6488,7 @@ impl Projector {
     /// The pixel `p` shows at, and how near the camera it is (larger is nearer): mm toward the camera from the target in a
     /// parallel view; in perspective, `d² / a - d` for a point `a` in front of an eye `d` from the target, which is as near as
     /// that is at the target and, as `1 / a` is, runs straight across the picture of a plane. Behind the eye, not a number.
-    fn at(&self, p: P3) -> (f64, f64, f64) {
+    pub(crate) fn at(&self, p: P3) -> (f64, f64, f64) {
         let d = sub(p, self.target);
         let (x, y, z) = (dot(d, self.right), dot(d, self.up), dot(d, self.back));
         match self.eye {
@@ -6503,7 +6504,7 @@ impl Projector {
     }
 
     /// [`Camera::in_front`], through this projector.
-    fn line_in_front(&self, a: P3, b: P3) -> Option<[P3; 2]> {
+    pub(crate) fn line_in_front(&self, a: P3, b: P3) -> Option<[P3; 2]> {
         let (da, db) = (self.ahead(a) - NEAR, self.ahead(b) - NEAR);
         match (da >= 0.0, db >= 0.0) {
             (true, true) => Some([a, b]),
@@ -6568,7 +6569,7 @@ pub(crate) fn weighed(p: &[P3; 3], w: &[P3; 3]) -> [P3; 3] {
 impl Camera {
     /// Toward the camera, and the picture's right and up, in the model.
     pub(crate) fn axes(&self) -> (P3, P3, P3) {
-        let (a, e) = (self.azimuth.to_radians(), self.elevation.clamp(-89.0, 89.0).to_radians());
+        let (a, e) = (self.azimuth.to_radians(), self.elevation.clamp(-90.0, 90.0).to_radians());
         let back = [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()];
         let right = [-a.sin(), a.cos(), 0.0];
         (back, right, cross(back, right))
