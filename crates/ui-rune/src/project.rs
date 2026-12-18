@@ -56,6 +56,10 @@ pub fn opens_later(path: &Path) -> bool {
 fn fresh() -> Session {
     let mut session = Session::new();
     session.object_reader = Some(openarchistudio_objects::read_sources);
+    #[cfg(feature = "archicad")]
+    {
+        session.picture_reader = Some(openarchistudio_objects::library_pictures);
+    }
     #[cfg(feature = "archicad-live")]
     {
         session.object_sources = Some(openarchistudio_objects::discover);

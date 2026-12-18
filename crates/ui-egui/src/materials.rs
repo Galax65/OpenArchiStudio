@@ -225,6 +225,7 @@ fn paint_star(p: &Painter, c: Pos2, r: f32, filled: bool, colour: Color32) {
 /// A pattern over `rect`: one of the project's fill patterns by its name, else one drawn in code.
 pub(crate) fn paint_choice(ui: &Ui, rect: Rect, model: &Model, (pattern, fill): (Pattern, Option<&String>), colour: Color32) {
     if let Some(p) = fill.and_then(|n| model.fill_patterns.get(n)) {
+        crate::fillpatterns::prepare_picture(ui, p, &model.images);
         crate::fillpatterns::paint_pattern(ui, rect, Some(p), colour);
         return;
     }

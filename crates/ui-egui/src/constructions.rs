@@ -57,6 +57,9 @@ fn color(m: &Model, n: i16) -> Color32 {
 }
 
 fn sample(ui: &mut Ui, m: &Model, key: &str, width: f32, fg: i16, bg: i16) {
+    if let Some(p) = m.fill_patterns.get(key) {
+        crate::fillpatterns::prepare_picture(ui, p, &m.images);
+    }
     crate::fillpatterns::swatch(ui, m.fill_patterns.get(key), width, color(m, fg), Some(color(m, bg)));
 }
 

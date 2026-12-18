@@ -33,6 +33,93 @@ pub(super) fn catalogue(
     budget: &mut Budget,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
+    walk(r, size, prefix, budget, cancelled, |r, path, offset, length, stored, budget| {
+        if path.to_ascii_lowercase().ends_with(".gsm") {
+            if length == stored {
+                index.add(r, path, offset, length, budget)?;
+            } else {
+                budget.take(path.len())?;
+                index.entries.push(Entry {
+                    source: PathBuf::new(),
+                    embedded: None,
+                    path,
+                    offset,
+                    length,
+                    part: None,
+                    error: Some("compressed or inconsistent library part".into()),
+                });
+            }
+        } else {
+            index.resources += 1;
+        }
+        Ok(())
+    })
+}
+
+/// Read only named pictures. Never extract paths or treat a file name supplied by
+/// the project as an OS path. All records must fit the container, including those
+/// skipped, and the search and returned bytes share one budget across libraries.
+pub fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, cancelled: &dyn Fn() -> bool) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+    let mut found = BTreeMap::new();
+    for path in paths {
+        if found.len() == names.len() || budget.exhausted {
+            break;
+        }
+        if cancelled() {
+            return Err("cancelled".into());
+        }
+        let Ok(file) = File::open(path) else { continue };
+        let Ok(meta) = file.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let mut r = BufReader::new(file);
+        let mut pending = BTreeMap::new();
+        let ok = walk(&mut r, meta.len(), "", &mut budget, cancelled, |r, path, offset, length, stored, budget| {
+            let leaf = path.rsplit('/').next().unwrap_or_default();
+            let Some((base, ext)) = leaf.rsplit_once('.') else { return Ok(()) };
+            if !matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "bmp" | "tif" | "tiff") {
+                return Ok(());
+            }
+            let key = base.to_lowercase();
+            if !names.contains(&key)
+                || found.contains_key(&key)
+                || pending.contains_key(&key)
+                || stored == 0
+                || stored > length
+                || length - stored > 128
+                || stored > MAX_INPUT as u64
+            {
+                return Ok(());
+            }
+            // Picture records may carry a short ASCII MIME prefix.
+            let prefix = length - stored;
+            if prefix != 0 && !read_at(r, offset, prefix as usize)?.starts_with(b"image/") {
+                return Ok(());
+            }
+            budget.take(stored as usize)?;
+            pending.insert(key, read_at(r, offset + prefix, stored as usize)?);
+            Ok(())
+        });
+        if ok.is_ok() {
+            found.extend(pending);
+        }
+    }
+    if cancelled() {
+        return Err("cancelled".into());
+    }
+    Ok(found)
+}
+
+fn walk<R: Read + Seek>(
+    r: &mut R,
+    size: u64,
+    prefix: &str,
+    budget: &mut Budget,
+    cancelled: &dyn Fn() -> bool,
+    mut file: impl FnMut(&mut R, String, u64, u64, u64, &mut Budget) -> Result<()>,
+) -> Result<()> {
     let header = read_at(r, 0, 44)?;
     if &header[..4] != b"GLCF" || header[8..10] != [0, 1] || &header[24..28] != b"MAIN" || u64::from(be(&header, 40)?) + 24 != size {
         return Err("unsupported LCF header or size".into());
@@ -83,25 +170,7 @@ pub(super) fn catalogue(
                 pos = offset;
             }
             b"FILE" if meta == 56 => {
-                if path.to_ascii_lowercase().ends_with(".gsm") {
-                    let length = end - offset;
-                    if length == u64::from(be(&block, 44)?) {
-                        index.add(r, path, offset, length, budget)?;
-                    } else {
-                        budget.take(path.len())?;
-                        index.entries.push(Entry {
-                            source: PathBuf::new(),
-                            embedded: None,
-                            path,
-                            offset,
-                            length,
-                            part: None,
-                            error: Some("compressed or inconsistent library part".into()),
-                        });
-                    }
-                } else {
-                    index.resources += 1;
-                }
+                file(r, path, offset, end - offset, u64::from(be(&block, 44)?), budget)?;
                 pos = end;
             }
             _ => return Err(format!("unknown LCF record at {pos}")),

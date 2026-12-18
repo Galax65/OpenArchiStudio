@@ -111,6 +111,8 @@ impl FillUsage {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FillPattern {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<Paint>,
     #[serde(default, skip_serializing_if = "FillUsage::all")]
     pub usage: FillUsage,
     /// Fraction of ink for a uniform fill. Zero leaves just the background.
@@ -124,6 +126,39 @@ pub struct FillPattern {
     pub lines: Vec<HatchLine>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn: Option<f64>,
+}
+
+/// Continuous colour over a bounded region. Missing image resources keep
+/// their logical name and tile size so that a user can relink them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Paint {
+    Linear,
+    Radial,
+    Image {
+        source: String,
+        size: [f64; 2],
+        #[serde(default)]
+        angle: f64,
+        #[serde(default)]
+        picture: Option<String>,
+    },
+}
+
+impl Paint {
+    pub fn picture(&self) -> Option<&str> {
+        match self {
+            Self::Image { picture, .. } => picture.as_deref(),
+            _ => None,
+        }
+    }
+    fn scaled(&self, k: f64) -> Self {
+        let mut out = self.clone();
+        if let Self::Image { size, .. } = &mut out {
+            *size = size.map(|v| v * k)
+        }
+        out
+    }
 }
 
 /// The most line families a pattern has, and dashes a family has.
@@ -141,7 +176,7 @@ impl FillPattern {
     }
 
     pub fn is_solid(&self) -> bool {
-        self.tile.is_none() && self.lines.is_empty()
+        self.paint.is_none() && self.tile.is_none() && self.lines.is_empty()
     }
 
     /// Whether it is lines alone, whole (no dashes) and not shifted along: what the Fill Patterns dialog's Simple Lines
@@ -179,6 +214,7 @@ impl FillPattern {
             usage: self.usage,
             coverage: self.coverage,
             tile: self.tile.as_ref().map(|s| s.scaled(k)),
+            paint: self.paint.as_ref().map(|s| s.scaled(k)),
         }
     }
 
@@ -198,6 +234,18 @@ impl FillPattern {
     /// An error saying what to fix, unless its families are few enough and each is a family of lines.
     pub fn check(&self, name: &str) -> Result<(), String> {
         let who = format!("fill pattern `{name}`");
+        if self.paint.is_some() && (self.tile.is_some() || !self.lines.is_empty() || self.coverage.is_some()) {
+            return Err(format!("{who}: choose one kind of fill"));
+        }
+        if let Some(Paint::Image { source, size, angle, .. }) = &self.paint
+            && (source.is_empty()
+                || source.chars().count() > 4096
+                || size.iter().any(|v| !(MIN_SPACING..=MAX_SPACING).contains(v))
+                || !angle.is_finite()
+                || angle.abs() > 1e6)
+        {
+            return Err(format!("{who}: invalid image pattern dimensions or name"));
+        }
         if self.tile.as_ref().is_some_and(|s| !s.valid() || !self.lines.is_empty()) {
             return Err(format!("{who}: the symbol needs independent repeat directions and 1 to 8192 segments"));
         }

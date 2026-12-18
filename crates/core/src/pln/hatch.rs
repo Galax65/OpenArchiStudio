@@ -1,7 +1,7 @@
 //! AC27 paper fills. Ring offsets are one-based cumulative indices.
 //! Each circular edge refers to a pair of adjacent vertices.
 use super::*;
-use crate::fills::{FillPattern, FillUsage, HatchLine, SymbolTile, Target};
+use crate::fills::{FillPattern, FillUsage, HatchLine, Paint, SymbolTile, Target};
 use crate::{curves::Curve, geom::P2, sketch::SketchLine};
 
 // Attribute units are metres. Family offsets and symbol geometry live in
@@ -95,16 +95,69 @@ fn pattern(v: Data<'_>) -> Result<(usize, String, FillPattern, bool)> {
             p.tile = Some(SymbolTile { axes: [point(at + 32)?, point(at + 48)?], segments });
         }
         2 => p.coverage = Some(v.number(at + 72)?),
-        4 | 5 => return Err("gradient fill".into()),
-        6 => return Err("image fill".into()),
+        4 => p.paint = Some(Paint::Linear),
+        5 => p.paint = Some(Paint::Radial),
+        6 => {
+            let n = v.int(at + 74)?;
+            require((1..=4096).contains(&n), "image fill name")?;
+            let source = v.text(at + 74)?;
+            let pos = at + 80 + 2 * n;
+            p.paint =
+                Some(Paint::Image { source, size: [v.mm(pos)?, v.mm(pos + 8)?], angle: v.number(pos + 16)?.to_degrees(), picture: None });
+        }
         _ => return Err("unknown fill kind".into()),
     }
     p.check(&name)?;
     Ok((index, name, p, approximate))
 }
 
+// Never derive a filesystem path from a name embedded in a PLN. Local
+// companion archives win. A machine with no vendor installation can use
+// exactly the same LCFs next to the file or in its Libraries directory.
+fn picture_sources(source: &Path) -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    fn collect(dir: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut children = Vec::new();
+        for entry in entries.flatten() {
+            if *budget == 0 || files.len() >= 128 {
+                break;
+            }
+            *budget -= 1;
+            let Ok(t) = entry.file_type() else { continue };
+            let path = entry.path();
+            if t.is_file() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("lcf")) {
+                files.push(path);
+            } else if depth > 0 && t.is_dir() {
+                children.push(path);
+            }
+        }
+        children.sort();
+        for child in children {
+            if *budget == 0 || files.len() >= 128 {
+                break;
+            }
+            collect(&child, depth - 1, files, budget);
+        }
+    }
+    let mut files = Vec::new();
+    if let Some(parent) = source.parent() {
+        collect(parent, 0, &mut files, &mut 4096);
+        collect(&parent.join("Libraries"), 2, &mut files, &mut 8192);
+        files.sort();
+    }
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("ProgramFiles") {
+        let start = files.len();
+        collect(&PathBuf::from(root).join("Graphisoft/Archicad 27"), 3, &mut files, &mut 32768);
+        files[start..].sort();
+    }
+    files
+}
+
 impl Project<'_> {
-    pub(super) fn fill_attributes(&mut self) -> Result<()> {
+    pub(super) fn fill_attributes(&mut self, source: &Path) -> Result<()> {
+        let mut requests: BTreeMap<String, Vec<(Id, String)>> = BTreeMap::new();
         for &id in self.db.ids("fill-definition") {
             self.progress.check()?;
             match pattern(self.db.get(id)) {
@@ -120,12 +173,45 @@ impl Project<'_> {
                         }
                     }
                     require(self.fill_names.insert(key, name.clone()).is_none(), "duplicate fill index")?;
+                    if let Some(Paint::Image { source, .. }) = &p.paint {
+                        requests.entry(source.to_lowercase()).or_default().push((id, name.clone()));
+                    }
                     m.fill_patterns.insert(name, p);
                     if approximate {
                         self.report.partial(id, "symbol arcs segmented or polygon outlined");
                     }
                 }
                 Err(reason) => self.report.skip("fill definition", id, &reason),
+            }
+        }
+        if !requests.is_empty() {
+            let bytes = match self.session.picture_reader {
+                Some(read) => read(&picture_sources(source), &requests.keys().cloned().collect(), &|| self.progress.cancelled())?,
+                None => BTreeMap::new(),
+            };
+            let mut pixels = 0usize;
+            for (resource, patterns) in requests {
+                self.progress.check()?;
+                let m = self.session.model_mut();
+                let picture = bytes
+                    .get(&resource)
+                    .filter(|_| m.images.len() < crate::texture::MAX_IMAGES && pixels < 64 * 1024 * 1024)
+                    .and_then(|b| crate::texture::Picture::import(&resource, b).ok())
+                    .map(|pic| {
+                        let (w, h) = pic.size();
+                        pixels += w * h;
+                        let key = pic.id();
+                        m.images.entry(key.clone()).or_insert(pic);
+                        key
+                    });
+                for (id, name) in patterns {
+                    if let Some(Paint::Image { picture: slot, .. }) = m.fill_patterns.get_mut(&name).and_then(|p| p.paint.as_mut()) {
+                        *slot = picture.clone();
+                    }
+                    if picture.is_none() {
+                        self.report.partial(id, "image fill retained without its library picture");
+                    }
+                }
             }
         }
         Ok(())

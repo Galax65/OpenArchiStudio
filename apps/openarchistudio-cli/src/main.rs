@@ -91,6 +91,10 @@ fn cli(args: &[String], out: &mut impl Write) -> Result<(), String> {
     s.object_reader = Some(openarchistudio_objects::read_sources);
     #[cfg(feature = "archicad")]
     {
+        s.picture_reader = Some(openarchistudio_objects::library_pictures);
+    }
+    #[cfg(feature = "archicad")]
+    {
         s.object_sources = Some(openarchistudio_objects::discover);
     }
     dwg_writer(&mut s);

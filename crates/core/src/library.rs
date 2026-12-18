@@ -1981,6 +1981,11 @@ impl Model {
                 f(&Kind::Object, &mut h.name);
             }
         }
+        for p in self.fill_patterns.values_mut() {
+            if let Some(crate::fills::Paint::Image { picture: Some(id), .. }) = &mut p.paint {
+                f(&Kind::Picture, id);
+            }
+        }
         for m in self.materials.values_mut() {
             for tx in m.pictures_mut().filter(|tx| !tx.image.is_empty()) {
                 f(&Kind::Picture, &mut tx.image);

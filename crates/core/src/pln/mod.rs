@@ -100,13 +100,14 @@ fn records_with_cancel(source: &Path, progress: &Progress, cancelled: &dyn Fn() 
     rof::decode(input, progress, cancelled)
 }
 
-pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
+pub(crate) fn read(source: &Path, progress: Arc<Progress>, pictures: Option<crate::engine::PictureReader>) -> Result<Imported> {
     let db = records(source, &progress)?;
     let mut project = Project::new(&db, &progress)?;
+    project.session.picture_reader = pictures;
     if let Some(name) = source.file_stem().and_then(|s| s.to_str()) {
         project.session.model_mut().name = name.to_owned();
     }
-    project.build()?;
+    project.build(source)?;
     progress.check()?;
     let model = project.session.model_mut();
     model.resolve();
@@ -512,13 +513,13 @@ impl<'a> Project<'a> {
             report: Compatibility::default(),
         })
     }
-    fn build(&mut self) -> Result<()> {
+    fn build(&mut self, source: &Path) -> Result<()> {
         let db = self.db;
         let kinds =
             ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
-        self.fill_attributes()?;
+        self.fill_attributes(source)?;
         self.attributes()?;
         self.line_types()?;
         self.objects()?;

@@ -35147,3 +35147,11 @@ msgstr "Толщина стекла"
 #: crates/ui-egui/src/objects.rs
 msgid "Cumulative leaf ratio"
 msgstr "Доля ширины до стыка"
+
+#: crates/ui-egui/src/fillpatterns.rs
+msgid "Linear gradient"
+msgstr "Линейный градиент"
+
+#: crates/ui-egui/src/fillpatterns.rs
+msgid "Radial gradient"
+msgstr "Радиальный градиент"

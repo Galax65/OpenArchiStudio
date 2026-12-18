@@ -17,11 +17,13 @@ use egui::{
     Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use openarchistudio_core::engine::Session;
+use openarchistudio_core::fills::Paint;
 use openarchistudio_core::fills::make::{self, Made};
 use openarchistudio_core::fills::{self, FillPattern, FilledRegionType, HatchLine, MAX_SPACING, MIN_SPACING, Target};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::model::{Element, Id, Model};
 use openarchistudio_core::render::{PAPER, Rgb};
+use openarchistudio_core::texture::{Picture, Sampler, Texture};
 use serde_json::{Value, json};
 
 use crate::lang::{t, tf};
@@ -58,6 +60,7 @@ struct TypeRow {
 
 /// The Fill Patterns dialog: its tab, the types and patterns as edited.
 pub(crate) struct FillPatternsDialog {
+    pictures: BTreeMap<String, Picture>,
     search: String,
     pens: Option<([u8; 3], [u8; 3])>,
     borders: Vec<String>,
@@ -128,6 +131,7 @@ impl FillPatternsDialog {
         let gone = vec![false; patterns.len()];
         let held = (m.fill_patterns.clone(), m.region_types.clone());
         FillPatternsDialog {
+            pictures: m.images.clone(),
             tab: 1,
             search: String::new(),
             pens: None,
@@ -348,6 +352,29 @@ pub(crate) fn paint_pattern(ui: &Ui, rect: egui::Rect, p: Option<&FillPattern>, 
     }
     let painter = ui.painter_at(rect);
     let Some(p) = p else { return };
+    if let Some(paint) = &p.paint {
+        if let Paint::Image { picture, .. } = paint {
+            if let Some(tile) =
+                picture.as_ref().and_then(|id| ui.data(|d| d.get_temp::<egui::TextureHandle>(UiId::new(("pattern-image", id)))))
+            {
+                painter.image(tile.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, pos2(1., 1.)), Color32::WHITE);
+            } else {
+                painter.line_segment([rect.left_top(), rect.right_bottom()], Stroke::new(1., colour));
+                painter.line_segment([rect.left_bottom(), rect.right_top()], Stroke::new(1., colour));
+            }
+        } else {
+            for i in (1..=48).rev() {
+                let k = i as f32 / 48.;
+                let ink = colour.gamma_multiply(1. / i as f32);
+                if matches!(paint, Paint::Radial) {
+                    painter.circle_filled(rect.center(), rect.size().length() * 0.5 * k, ink);
+                } else {
+                    painter.rect_filled(egui::Rect::from_min_size(rect.min, vec2(rect.width() * k, rect.height())), 0., ink);
+                }
+            }
+        }
+        return;
+    }
     if p.is_solid() {
         painter.rect_filled(rect, 0.0, colour.gamma_multiply(f32::from(p.opacity()) / 255.));
         return;
@@ -412,12 +439,75 @@ fn tile_editor(ui: &mut Ui, tile: &mut fills::SymbolTile) {
     }
 }
 
+fn paint_name(p: &Paint) -> &'static str {
+    match p {
+        Paint::Image { .. } => "Image",
+        Paint::Radial => msg!("Radial gradient"),
+        Paint::Linear => msg!("Linear gradient"),
+    }
+}
+pub(crate) fn prepare_picture(ui: &Ui, pattern: &FillPattern, pictures: &BTreeMap<String, Picture>) {
+    let Some(id) = pattern.paint.as_ref().and_then(Paint::picture) else { return };
+    let Some(pic) = pictures.get(id) else { return };
+    let key = UiId::new(("pattern-image", id));
+    if ui.data(|d| d.get_temp::<egui::TextureHandle>(key).is_some()) {
+        return;
+    }
+    let tex = Texture::image_fill(id.to_owned(), pic.size());
+    if let Some(s) = Sampler::new(&tex, [255; 3], pictures) {
+        let tile = ui.ctx().load_texture("pattern", egui::ColorImage::from_rgb([96, 96], &s.swatch(96)), egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(key, tile));
+    }
+}
+
 /// Edit an existing vector pattern or a repeating symbol within the same draft.
 fn families(ui: &mut Ui, d: &mut FillPatternsDialog, room: f32) {
     let Some(i) = d.editing else { return };
     let Some(r) = d.patterns.get_mut(i) else { return };
     let who = r.name.clone();
     ui.add_space(6.0);
+    if r.pattern.paint.is_some() {
+        ui.strong(&who);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(250.), (room - 42.).clamp(55., 143.)), Sense::hover());
+            prepare_picture(ui, &r.pattern, &d.pictures);
+            paint_pattern(ui, rect, Some(&r.pattern), ui.visuals().text_color());
+            ui.vertical(|ui| {
+                match r.pattern.paint.as_mut().unwrap() {
+                    Paint::Image { source, size, angle, picture } => {
+                        ComboBox::from_id_salt("tile-picture").selected_text(source.as_str()).show_ui(ui, |ui| {
+                            for (id, pic) in &d.pictures {
+                                if ui.selectable_label(picture.as_ref() == Some(id), pic.name()).clicked() {
+                                    *picture = Some(id.clone());
+                                    *source = pic.name().to_owned();
+                                }
+                            }
+                        });
+                        for (v, key) in size.iter_mut().zip(["Tile Width", "Tile Height"]) {
+                            ui.horizontal(|ui| {
+                                ui.label(t(key));
+                                ui.add(DragValue::new(v).speed(0.1).range(MIN_SPACING..=MAX_SPACING).suffix(" mm"));
+                            });
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(t("Angle"));
+                            ui.add(DragValue::new(angle).speed(0.25).range(-360.0..=360.0).suffix("°"));
+                        });
+                    }
+                    p => {
+                        for kind in [Paint::Linear, Paint::Radial] {
+                            let label = t(paint_name(&kind));
+                            ui.radio_value(p, kind, label);
+                        }
+                    }
+                }
+                if ui.button(t("Done")).clicked() {
+                    d.editing = None
+                }
+            });
+        });
+        return;
+    }
     if r.pattern.tile.is_some() {
         ui.strong(&who);
         ui.horizontal(|ui| {
@@ -649,7 +739,12 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
                     r.pattern.target = target;
                     r.pattern = r.pattern.retargeted(to);
                 }
-                let tip = if r.pattern.tile.is_some() {
+                let tip = if let Some(paint) = &r.pattern.paint {
+                    if ui.is_rect_visible(ui.available_rect_before_wrap()) {
+                        prepare_picture(ui, &r.pattern, &d.pictures);
+                    }
+                    t(paint_name(paint)).to_owned()
+                } else if r.pattern.tile.is_some() {
                     t(msg!("Symbol fill")).to_owned()
                 } else if r.pattern.is_solid() {
                     t("Solid Fill").to_string()
@@ -670,7 +765,7 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
                     if row_button(ui, t("Redefine"), tf("{}: Redefine", &[&who]), tip, row_width) {
                         redefine = Some(i);
                     }
-                } else if r.pattern.tile.is_some() {
+                } else if r.pattern.tile.is_some() || r.pattern.paint.is_some() {
                     if row_button(ui, t("Edit"), tf("{}: Edit", &[&who]), t(msg!("Repeat size")), row_width) {
                         d.editing = Some(i);
                     }
@@ -732,18 +827,38 @@ fn patterns_tab(ui: &mut Ui, d: &mut FillPatternsDialog, below: f32) -> Option<F
     }
     ui.horizontal(|ui| {
         let mut simple = false;
+        let mut paint = None;
         ui.menu_button(t("New Pattern"), |ui| {
             simple =
                 ui.button(t("Simple Lines")).on_hover_text(t("Parallel lines at an angle and a spacing, crosshatched or not")).clicked();
+            for kind in [Paint::Linear, Paint::Radial] {
+                if ui.button(t(paint_name(&kind))).clicked() {
+                    paint = Some(kind);
+                }
+            }
+            if ui.add_enabled(!d.pictures.is_empty(), Button::new(t("Image"))).clicked()
+                && let Some((id, pic)) = d.pictures.first_key_value()
+            {
+                paint = Some(Paint::Image { source: pic.name().to_owned(), picture: Some(id.clone()), size: [100., 100.], angle: 0. });
+            }
             let tip = t("Made of detail lines picked in the plan, repeating the rectangle between two corners");
             if ui.button(t("Custom")).on_hover_text(tip).clicked() {
                 (d.redefine, ask) = (None, Some(FileAsk::Custom));
             }
         });
-        if simple {
+        if simple || paint.is_some() {
             let taken: Vec<&str> = d.live().map(|(_, p)| p.name.as_str()).collect();
-            let name = fresh(t("Pattern"), &taken);
-            let pattern = FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(45.0, 2.0)], ..Default::default() };
+            let name = fresh(t(paint.as_ref().map(paint_name).unwrap_or("Pattern")), &taken);
+            let pattern = if let Some(paint) = paint {
+                d.editing = Some(d.patterns.len());
+                FillPattern {
+                    target: if matches!(paint, Paint::Image { .. }) { Target::Model } else { Target::Drafting },
+                    paint: Some(paint),
+                    ..Default::default()
+                }
+            } else {
+                FillPattern { target: Target::Drafting, lines: vec![HatchLine::simple(45.0, 2.0)], ..Default::default() }
+            };
             d.search.clear();
             d.patterns.push(PatternRow { was: None, name, pattern });
             d.gone.push(false);
@@ -776,7 +891,7 @@ impl FillPatternsDialog {
         for (_, r) in self.live() {
             if r.was.as_ref().and_then(|w| m.fill_patterns.get(w)) != Some(&r.pattern) {
                 let p = &r.pattern;
-                out.push(("fill_pattern", json!({"name": r.name, "target": p.target, "lines": p.lines, "drawn": p.drawn,"usage":p.usage,"tile":p.tile,"coverage":p.coverage})));
+                out.push(("fill_pattern", json!({"name": r.name, "target": p.target, "lines": p.lines, "drawn": p.drawn,"usage":p.usage,"tile":p.tile,"coverage":p.coverage,"paint":p.paint})));
             }
         }
         // A pattern renamed renames it in the types already: compare what the type holds read through the renames.

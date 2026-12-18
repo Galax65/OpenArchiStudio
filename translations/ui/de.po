@@ -35806,3 +35806,11 @@ msgstr ""
 #: crates/ui-egui/src/objects.rs
 msgid "Cumulative leaf ratio"
 msgstr ""
+
+#: crates/ui-egui/src/fillpatterns.rs
+msgid "Linear gradient"
+msgstr ""
+
+#: crates/ui-egui/src/fillpatterns.rs
+msgid "Radial gradient"
+msgstr ""

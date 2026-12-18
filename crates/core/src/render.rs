@@ -6308,7 +6308,7 @@ fn fill_mark(d: &mut Drawing, m: &Model, rings: &[Vec<P2>], pattern: Option<&str
         if p.is_solid() {
             d.fill(&pieces, color);
         } else {
-            fill_pattern(d, p, &rings, &pieces, color, (origin, angle));
+            fill_pattern(d, m, p, &rings, &pieces, color, (origin, angle));
         }
     }
     d.part = part;
@@ -6661,7 +6661,7 @@ fn cut_layer_at(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, r
             d.fill(&[ring.to_vec()], PAPER);
         }
         let at = d.parts.len();
-        fill_pattern(d, p, &[ring.to_vec()], &[ring.to_vec()], ink, along);
+        fill_pattern(d, m, p, &[ring.to_vec()], &[ring.to_vec()], ink, along);
         d.parts[at..].fill(Part::IndexedPen(b.foreground));
         d.part = saved;
         return;
@@ -6680,13 +6680,13 @@ fn cut_layer_at(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, r
         if let Some(b) = back {
             let tint = b.color.map_or(INK, |[r, g, b]| Rgb(r, g, b));
             match b.fill.as_ref().and_then(|n| m.fill_patterns.get(n)) {
-                Some(p) => fill_pattern(d, p, &[ring.to_vec()], &[ring.to_vec()], tint, along),
+                Some(p) => fill_pattern(d, m, p, &[ring.to_vec()], &[ring.to_vec()], tint, along),
                 None => hatch(d, ring, b.pattern, u, tint, gap / d.view.scale, P2(0.0, 0.0)),
             }
         }
         // A fill pattern of the project's, its courses along the layer; else one drawn in code.
         if let Some(p) = fill {
-            fill_pattern(d, p, &[ring.to_vec()], &[ring.to_vec()], ink, along);
+            fill_pattern(d, m, p, &[ring.to_vec()], &[ring.to_vec()], ink, along);
         } else if lines {
             hatch(d, ring, pattern, u, ink, gap / d.view.scale, P2(0.0, 0.0));
         }
@@ -6768,12 +6768,12 @@ fn material_surface(d: &mut Drawing, m: &Model, x: &Material, piece: &[P2], ink:
     let piece = piece.to_vec();
     if let Some(b) = x.surface_background.as_ref().filter(|b| b.shows()) {
         match b.fill.as_ref().and_then(|n| m.fill_patterns.get(n)) {
-            Some(p) => fill_pattern(d, p, one(&piece), one(&piece), tint(b.color), placed),
+            Some(p) => fill_pattern(d, m, p, one(&piece), one(&piece), tint(b.color), placed),
             None => surface(d, &piece, b.pattern, tint(b.color), placed),
         }
     }
     match x.surface_pattern.as_ref().and_then(|n| m.fill_patterns.get(n)) {
-        Some(p) => fill_pattern(d, p, one(&piece), one(&piece), tint(x.surface_color), placed),
+        Some(p) => fill_pattern(d, m, p, one(&piece), one(&piece), tint(x.surface_color), placed),
         None => surface(d, &piece, x.surface, tint(x.surface_color), placed),
     }
 }
@@ -7887,7 +7887,7 @@ fn flights(d: &mut Drawing, m: &Model, st: &Stair, l: &stairs::Layout, cut: f64,
             return;
         }
         if let (Some(p), Shown::Full) = (look.fill, if over { look.above } else { look.below }) {
-            fill_pattern(d, p, std::slice::from_ref(&ring), std::slice::from_ref(&ring), INK, (P2(0.0, 0.0), 0.0));
+            fill_pattern(d, m, p, std::slice::from_ref(&ring), std::slice::from_ref(&ring), INK, (P2(0.0, 0.0), 0.0));
         }
     };
     let kind = m.types.stair.get(&st.type_name);
@@ -8152,7 +8152,7 @@ fn ramp(d: &mut Drawing, m: &Model, r: &Ramp, level: impl Key, no_fill: bool) ->
         for (k, part) in parts.iter().enumerate() {
             let over = (part.z.0 + part.z.1) / 2.0 > cut + 1e-6;
             if let (Some(f), Shown::Full) = (fill, if over { above } else { below }) {
-                fill_pattern(d, f, std::slice::from_ref(&part.ring), std::slice::from_ref(&part.ring), INK, (P2(0.0, 0.0), 0.0));
+                fill_pattern(d, m, f, std::slice::from_ref(&part.ring), std::slice::from_ref(&part.ring), INK, (P2(0.0, 0.0), 0.0));
             }
             if part.landing || part.left.len() < 2 {
                 for (a, b) in geom::ring_edges(&part.ring) {
@@ -8378,11 +8378,102 @@ fn figure(x: f64) -> String {
     format!("{}", (x * 100.0).round() / 100.0 + 0.0)
 }
 
+// Layer nested, clipped vector contours. The increasing source opacity adds
+// an equal amount of the foreground pen at each step, independently of its
+// final palette and of the background visible through the hatch.
+fn gradient_fill(d: &mut Drawing, pieces: &[Vec<P2>], color: Rgb, angle: f64, radial: bool) {
+    let (s, c) = angle.to_radians().sin_cos();
+    let axis = P2(c, s);
+    let mut lo = P2(f64::INFINITY, f64::INFINITY);
+    let mut hi = P2(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut count = 0usize;
+    for &p in pieces.iter().flatten() {
+        lo = P2(lo.0.min(p.0), lo.1.min(p.1));
+        hi = P2(hi.0.max(p.0), hi.1.max(p.1));
+        min = min.min(p.dot(axis));
+        max = max.max(p.dot(axis));
+        count += 1;
+    }
+    if count < 3 || max <= min {
+        return;
+    }
+    let centre = (lo + hi) * 0.5;
+    let radius = pieces.iter().flatten().map(|p| p.dist(centre)).fold(0., f64::max);
+    let sides = if radial { 40 } else { 1 };
+    let steps = (2_000_000 / (sides * count)).min(96);
+    if steps < 2 {
+        d.fill_alpha(pieces, color, 128);
+        return;
+    }
+    let normals: Vec<_> = (0..sides)
+        .map(|i| {
+            let (s, c) = (std::f64::consts::TAU * i as f64 / sides as f64).sin_cos();
+            P2(c, s)
+        })
+        .collect();
+    for n in (1..=steps).rev() {
+        let t = (n as f64 - 0.5) / steps as f64;
+        let mut layer = Vec::new();
+        for piece in pieces {
+            let ring = if radial {
+                let mut ring = piece.clone();
+                for &normal in &normals {
+                    if ring.len() < 3 {
+                        break;
+                    }
+                    ring = geom::clip(&ring, |p| radius * t - (p - centre).dot(normal));
+                }
+                ring
+            } else {
+                geom::clip(piece, |p| min + (max - min) * t - p.dot(axis))
+            };
+            if ring.len() >= 3 {
+                layer.push(ring);
+            }
+        }
+        d.fill_alpha(&layer, color, (255. / n as f64).round() as u8);
+    }
+}
+
 /// Fill pattern `p` over `rings` (model mm; `pieces`, the same with their holes cut out, for a solid one) in `color`, its
 /// lines thin, started at `placed`'s origin and turned its angle. Lines closer than a pixel are too dense to read: left out,
 /// and so are all of them when there would be more than a drawing can hold, which `d.notes` says.
-fn fill_pattern(d: &mut Drawing, p: &crate::fills::FillPattern, rings: &[Vec<P2>], pieces: &[Vec<P2>], color: Rgb, placed: (P2, f64)) {
+fn fill_pattern(
+    d: &mut Drawing,
+    m: &Model,
+    p: &crate::fills::FillPattern,
+    rings: &[Vec<P2>],
+    pieces: &[Vec<P2>],
+    color: Rgb,
+    placed: (P2, f64),
+) {
     let part = std::mem::replace(&mut d.part, Part::Pattern);
+    if let Some(paint) = &p.paint {
+        use crate::fills::Paint;
+        match paint {
+            Paint::Image { picture: Some(picture), size, angle, .. } => {
+                let mut tx = crate::texture::Texture::new(crate::texture::Kind::Image);
+                tx.image = picture.clone();
+                let k = match p.target {
+                    crate::fills::Target::Model => 1.,
+                    _ => f64::from(sheet::DENSITY as f32 * d.paper) / d.view.scale,
+                };
+                tx.size = size.map(|v| v * k);
+                tx.angle = *angle;
+                if let Some(s) = Sampler::new(&tx, [255; 3], &m.images) {
+                    for piece in pieces {
+                        image_fill(d, &s, piece, placed);
+                    }
+                }
+            }
+            Paint::Image { picture: None, .. } => {}
+            Paint::Linear | Paint::Radial => gradient_fill(d, pieces, color, placed.1, matches!(paint, Paint::Radial)),
+        }
+        d.part = part;
+        return;
+    }
     if p.is_solid() {
         d.fill_alpha(pieces, color, p.opacity());
         d.part = part;
@@ -8427,7 +8518,7 @@ fn override_patterns(d: &mut Drawing, m: &Model, pieces: &[Vec<P2>], cut: bool, 
     for layer in [&s.background, &s.foreground].into_iter().flatten() {
         let Some(p) = layer.pattern.as_ref().and_then(|n| m.fill_patterns.get(n)) else { continue };
         let [r, g, b] = layer.color;
-        fill_pattern(d, p, pieces, pieces, Rgb(r, g, b), placed);
+        fill_pattern(d, m, p, pieces, pieces, Rgb(r, g, b), placed);
     }
     s.foreground.is_some()
 }
@@ -8455,7 +8546,7 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
         let rings: Vec<Vec<P2>> = std::iter::once(region.outer.clone()).chain(region.holes.iter().cloned()).collect();
         // Its outline less its holes, as convex pieces: a solid fill and a mask need them, and they cost more than a
         // pattern's lines do, which run through the rings as they are.
-        let pieces = if t.masking || r.background_pen.is_some() || layers.iter().any(|(p, _, _)| p.is_solid()) {
+        let pieces = if t.masking || r.background_pen.is_some() || layers.iter().any(|(p, _, _)| p.is_solid() || p.paint.is_some()) {
             region.holes.iter().fold(vec![region.outer.clone()], |ps, hole| walls::minus(&ps, hole))
         } else {
             Vec::new()
@@ -8474,7 +8565,7 @@ pub(crate) fn filled_region(d: &mut Drawing, m: &Model, r: &FilledRegion) {
         let before_patterns = d.prims.len();
         for (p, color, index) in &layers {
             let at = d.parts.len();
-            fill_pattern(d, p, &rings, &pieces, *color, (r.pattern_origin, r.pattern_angle));
+            fill_pattern(d, m, p, &rings, &pieces, *color, (r.pattern_origin, r.pattern_angle));
             if let Some(pen) = index {
                 d.parts[at..].fill(Part::IndexedPen(*pen));
             }
@@ -9000,7 +9091,7 @@ pub(crate) fn annotation_marks(
             d.fill(&pieces, Rgb(r, g, b));
         }
         for (p, color) in layers {
-            fill_pattern(d, p, &rings, &pieces, color, (P2(0.0, 0.0), 0.0));
+            fill_pattern(d, m, p, &rings, &pieces, color, (P2(0.0, 0.0), 0.0));
         }
         d.part = part;
     }

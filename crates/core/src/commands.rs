@@ -3000,7 +3000,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("Fill Patterns"),
         &[],
         "{name?, target?: drafting|model, lines?: [{angle, spacing, origin?: [x, y], shift?, dashes?: [mm, -mm, …]}, …], \
-         drawn?: scale | null, rename?, delete?: true} a fill pattern of the project's: families of parallel lines, each at \
+         drawn?: scale | null, paint?: {kind: linear|radial|image, source?, picture?, size?, angle?} | null, rename?, delete?: true} a fill pattern of the project's: families of parallel lines, each at \
          `angle` degrees through `origin`, its lines `spacing` apart and each `shift` along from the last, whole or dashed \
          (`dashes`: a dash's length, a space's as a negative one, 0 a dot); no lines, it fills solid. A drafting pattern's \
          lengths are mm on paper, the same at any scale; a model pattern's mm in the building. A project starts with Solid \
@@ -6185,7 +6185,7 @@ fn open_file(s: &mut Session, p: &Value) -> R {
     let size = std::fs::metadata(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?.len();
     let ifc = ext(&path) == "ifc";
     if crate::pln::is_pln(&path) {
-        let imported = crate::pln::read(&path, s.progress.clone().unwrap_or_default())?;
+        let imported = crate::pln::read(&path, s.progress.clone().unwrap_or_default(), s.picture_reader)?;
         let mut counts = BTreeMap::<&str, usize>::new();
         for element in imported.model.elements.values() {
             *counts.entry(element.category()).or_default() += 1;
@@ -31813,7 +31813,7 @@ fn export_fill_patterns(s: &mut Session, p: &Value) -> R {
 
 fn fill_pattern(s: &mut Session, p: &Value) -> R {
     let c = "fill_pattern";
-    only(c, p, &["name", "target", "lines", "drawn", "usage", "coverage", "tile", "rename", "delete"])?;
+    only(c, p, &["name", "target", "lines", "drawn", "usage", "coverage", "tile", "paint", "rename", "delete"])?;
     let Some(name) = name_param(c, p, "name")? else {
         return Ok(json!({"patterns": s.model.fill_patterns}));
     };
@@ -31846,6 +31846,12 @@ fn fill_pattern(s: &mut Session, p: &Value) -> R {
         Some(v) => pattern.drawn = Some(v.as_f64().ok_or_else(|| bad(c, format!("`drawn` is a view's scale, a number, not {v}")))?),
     }
     let lines = shaped(c, p, "lines", "[{angle, spacing, origin?: [x, y], shift?, dashes?: [mm, -mm, …]}, …]")?;
+    if p.get("paint").is_some() {
+        pattern.paint = shaped(c, p, "paint", "{kind: linear|radial|image, source?, size?, picture?, angle?} or null")?;
+        if pattern.paint.as_ref().and_then(crate::fills::Paint::picture).is_some_and(|id| !m.images.contains_key(id)) {
+            return Err(bad(c, "unknown image of fill pattern"));
+        }
+    }
     if p.get("tile").is_some() {
         pattern.tile = shaped(c, p, "tile", "{axes,segments} or null")?;
     }

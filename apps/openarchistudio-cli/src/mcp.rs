@@ -351,6 +351,10 @@ impl Server {
         session.object_reader = Some(openarchistudio_objects::read_sources);
         #[cfg(feature = "archicad")]
         {
+            session.picture_reader = Some(openarchistudio_objects::library_pictures);
+        }
+        #[cfg(feature = "archicad")]
+        {
             session.object_sources = Some(openarchistudio_objects::discover);
         }
         crate::dwg_writer(&mut session);

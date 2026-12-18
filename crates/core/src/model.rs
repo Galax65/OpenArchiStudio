@@ -12613,6 +12613,9 @@ impl Model {
         }
         for (n, p) in &self.fill_patterns {
             p.check(n)?;
+            if p.paint.as_ref().and_then(crate::fills::Paint::picture).is_some_and(|id| !self.images.contains_key(id)) {
+                return Err(format!("missing image of fill pattern {n}"));
+            }
         }
         for (n, t) in &self.region_types {
             t.check(n, &self.fill_patterns)?;

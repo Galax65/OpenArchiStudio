@@ -5,6 +5,8 @@
 mod binary;
 #[cfg(feature = "archicad")]
 mod container;
+#[cfg(feature = "archicad")]
+pub use container::pictures as library_pictures;
 mod convert;
 #[cfg(feature = "archicad")]
 mod libpack;

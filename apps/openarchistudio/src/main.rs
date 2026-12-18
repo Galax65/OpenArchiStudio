@@ -122,6 +122,10 @@ fn main() -> ExitCode {
     session.object_reader = Some(openarchistudio_objects::read_sources);
     #[cfg(feature = "archicad")]
     {
+        session.picture_reader = Some(openarchistudio_objects::library_pictures);
+    }
+    #[cfg(feature = "archicad")]
+    {
         session.object_sources = Some(openarchistudio_objects::discover);
     }
     // OpenStreetMap, when the user asks for them: none where the network is not wanted

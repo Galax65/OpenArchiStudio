@@ -169,7 +169,9 @@ impl Project<'_> {
         let t = TextBox::read(self.db.get(id))?;
         let name = self.text_style(&t)?;
         let dx = t.width * (t.justify as f64 - t.horizontal as f64) * 0.5;
-        let dy = t.height * (1. - t.vertical as f64) * 0.5;
+        // Native middle alignment includes a descender allowance below
+        // the last baseline. The source centres the capital-height block.
+        let dy = (t.height * (1. - t.vertical as f64) - 0.3 * t.size) * 0.5;
         let (sin, cos) = t.angle.sin_cos();
         let P2(x, y) = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let mut label = json!({"at":[x,y],"height":t.size,"angle":t.angle.to_degrees(),"align":(["left","center","right"][t.justify]),"valign":"middle","text_type":name,"value":t.text});
@@ -221,7 +223,7 @@ impl Project<'_> {
         let angle = if flip { t.angle - std::f64::consts::PI } else { t.angle };
         let anchor = |x: usize| if flip { (2 - x) as f64 } else { x as f64 };
         let dx = ((t.width - layout.width) * t.justify as f64 - t.width * anchor(t.horizontal)) * 0.5;
-        let caps = layout.height - if t.border { 0.3 * t.size } else { 0. };
+        let caps = layout.height - 0.3 * t.size;
         let dy = (caps + t.height * (1. - anchor(t.vertical))) * 0.5;
         let (sin, cos) = angle.sin_cos();
         let offset = P2(dx * cos - dy * sin, dx * sin + dy * cos);
