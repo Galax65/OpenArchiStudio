@@ -35279,3 +35279,63 @@ msgstr "Dessus"
 #: crates/ui-egui/src/standards.rs:94
 #~ msgid "• Wide / Heavy (0.50 mm — 0.70 mm): Cut walls and structural sections."
 #~ msgstr "• Large / forte (0,50 mm à 0,70 mm): murs coupés et sections structurelles."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "Paramètres de la vue"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "Paramètres des vues enregistrées"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "Seuls les paramètres de la vue source sont disponibles."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "Paramètres d’origine"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "Jeu de stylos"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "Retour au dessin"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "Enregistré dans le projet"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "Devant les dessins"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "Fond transparent"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "Adapter le cadre au dessin"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "Cadre manuel"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "Coordonnées du cadre dans la vue source"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "Imprimer le contour"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "Afficher le titre du dessin"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "Recadrer le dessin"

@@ -5633,7 +5633,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
         }
         Element::Viewport(v) => {
             extra.insert("title".into(), json!(m.view_name(v.view)));
-            extra.insert("size".into(), json!(sheet::size(m, v.view, v.scale)));
+            extra.insert("size".into(), json!(sheet::placed_size(m, v, v.scale)));
             extra.insert("follow_scale".into(), json!(v.follow_scale));
         }
         Element::Section(v) => {
@@ -12674,6 +12674,7 @@ fn image(s: &mut Session, p: &Value) -> R {
     }
     let crop = serde_json::from_value(p["crop"].clone()).map_err(|e| bad(c, e.to_string()))?;
     let placed = crate::model::PlacedImage {
+        angle: angle_param(c, p, "angle")?.map_or(0., crate::model::normalize_angle),
         crop,
         picture: id.clone(),
         level,
@@ -22227,10 +22228,31 @@ fn place(s: &mut Session, p: &Value) -> R {
     // The view's own scale, unless told another; an unscaled 3D view's, one that fits the paper.
     let own = scale.is_none();
     let scale = scale.unwrap_or_else(|| sheet::default_scale(&s.model, sheet, view, angle));
+    let crop = p
+        .get("crop")
+        .filter(|v| !v.is_null())
+        .map(|v| serde_json::from_value::<[P2; 2]>(v.clone()).map_err(|e| bad(c, format!("crop: {e}"))))
+        .transpose()?;
+    let anchor = u8::try_from(count_opt(c, p, "anchor", 4)?).map_err(|_| bad(c, "invalid anchor"))?;
+    let mut placement = Viewport {
+        sheet: s.model.guid(sheet),
+        view: s.model.guid(view),
+        at: P2(0., 0.),
+        scale,
+        angle,
+        follow_scale: own,
+        detail_number,
+        crop,
+        anchor,
+        transparent: flag(c, p, "transparent")?,
+        hide_title: flag(c, p, "hide_title")?,
+        border: flag(c, p, "border")?,
+    };
     let at = match at {
         Some(at) => at,
-        None => sheet::automatic_center(&s.model, sheet, view, scale, angle, detail_number).map_err(|why| bad(c, why))?,
+        None => sheet::placement_centre(&s.model, &placement).map_err(|why| bad(c, why))?,
     };
+    placement.at = at;
     // Off the paper, by hand or for want of room on it, it goes there all the same, and the reply says so. A detail placed
     // at another scale than its own is drawn so, but its callout says the detail's scale: say that too.
     let own_detail = match s.model.elements.get(view) {
@@ -22239,10 +22261,8 @@ fn place(s: &mut Session, p: &Value) -> R {
         }
         _ => None,
     };
-    let warning = own_detail.or_else(|| sheet::off_paper(&s.model, sheet, view, scale, at, angle, detail_number));
-    let (sheet, view) = (s.model.guid(sheet), s.model.guid(view));
-    // Told another, it keeps that one: only a viewport at its view's scale follows the view.
-    let id = s.model_mut().insert(Element::Viewport(Viewport { sheet, view, at, scale, angle, follow_scale: own, detail_number }));
+    let warning = own_detail.or_else(|| sheet::placement_warning(&s.model, &placement));
+    let id = s.model_mut().insert(Element::Viewport(placement));
     let mut out = json!({"id": id, "at": at, "scale": scale, "angle": angle});
     if let Some(w) = warning {
         out["warning"] = json!(w);
@@ -25909,7 +25929,7 @@ fn modify(s: &mut Session, p: &Value) -> R {
     }
     // A turned viewport may reach past the paper, as `place` says; report the first that does.
     let warning = edited.iter().find_map(|(_, e)| match e {
-        Element::Viewport(v) => sheet::off_paper(&s.model, v.sheet, v.view, v.scale, v.at, v.angle, v.detail_number),
+        Element::Viewport(v) => sheet::placement_warning(&s.model, v),
         _ => None,
     });
     let m = s.model_mut();
@@ -28170,7 +28190,7 @@ fn rotate(s: &mut Session, p: &Value) -> R {
     }
     relocate(c, s, &crate::groups::with_members(&s.model, &ids), &mo, None)?;
     let warning = ids.iter().find_map(|id| match s.model.elements.get(*id) {
-        Some(Element::Viewport(v)) => sheet::off_paper(&s.model, v.sheet, v.view, v.scale, v.at, v.angle, v.detail_number),
+        Some(Element::Viewport(v)) => sheet::placement_warning(&s.model, v),
         _ => None,
     });
     let mut out = json!({"rotated": ids});

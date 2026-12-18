@@ -3,6 +3,36 @@
 use super::*;
 
 #[test]
+fn placed_drawing_settings() {
+    let mut h = harness(
+        r#"wall {"points":[[0,0],[8000,0],[8000,6000],[0,6000]],"closed":true}
+           sheet {"name":"Ground floor","title_block":"none"}
+           place {"sheet":"A101","view":"Level 1","at":[195,148],"scale":50}"#,
+        0.25,
+        true,
+    );
+    let sheet = ids(&h, "sheet")[0];
+    let vp = ids(&h, "viewport")[0];
+    h.state_mut().open_sheet(Sheet::Paper(sheet));
+    h.run();
+    h.state_mut().selection = vec![vp];
+    assert!(h.state_mut().edit_drawing());
+    h.run();
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("drawing.png")).unwrap();
+    }
+    press(&mut h, "View Settings");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("view.png")).unwrap();
+    }
+    press(&mut h, "Back to drawing");
+    press(&mut h, "Transparent background");
+    press(&mut h, "OK");
+    assert!(h.state().select_title_block.is_none());
+    assert!(matches!(h.state().session.model.elements.get(vp),Some(Element::Viewport(v)) if v.transparent));
+}
+
+#[test]
 fn a_sheets_size_and_orientation_are_chosen_from_dropdowns_and_custom_takes_numbers() {
     // A sheet with a title block is on its type's paper: Size and Orientation are a sheet's of none, as Revit's.
     let mut h = harness("sheet {\"size\": \"A4\"}", 0.25, false);

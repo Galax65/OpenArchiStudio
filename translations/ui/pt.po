@@ -35279,3 +35279,63 @@ msgstr "Superior"
 #: crates/ui-egui/src/standards.rs:94
 #~ msgid "• Wide / Heavy (0.50 mm — 0.70 mm): Cut walls and structural sections."
 #~ msgstr "• Largo / Grosso (0,50 mm — 0,70 mm): Paredes cortadas e seções estruturais."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "Definições da vista"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "Definições das vistas guardadas"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "Só estão disponíveis as definições originais desta vista."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "Definições originais"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "Conjunto de canetas"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "Voltar ao desenho"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "Guardado no projeto"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "À frente dos desenhos"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "Fundo transparente"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "Ajustar moldura ao desenho"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "Moldura manual"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "Coordenadas da moldura na vista original"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "Imprimir contorno"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "Mostrar título do desenho"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "Recortar desenho à moldura"

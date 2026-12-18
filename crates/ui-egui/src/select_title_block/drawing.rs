@@ -9,7 +9,11 @@ pub(super) struct Placement {
     pub(super) scale: f64,
     pub(super) angle: f64,
     at: P2,
-    anchor: usize,
+    anchor: u8,
+    crop: Option<[P2; 2]>,
+    transparent: bool,
+    border: bool,
+    title: bool,
     follow: bool,
     pub(super) layer: Option<u32>,
     // Sheet framing can be expensive on a large plan. Recompute only when its denominator changes.
@@ -22,22 +26,29 @@ impl Placement {
         {
             return p;
         }
-        let p = sheet::size(m, v.view, self.scale).unwrap_or(P2(0., 0.));
+        let p = sheet::placed_size(m, &Viewport { crop: self.crop, ..v.clone() }, self.scale).unwrap_or(P2(0., 0.));
         self.size = Some((self.scale, p));
         p
     }
     fn delta(&self, size: P2) -> P2 {
-        let (sin, cos) = self.angle.to_radians().sin_cos();
-        let dx = (self.anchor % 3) as f64 - 1.;
-        let dy = 1. - (self.anchor / 3) as f64;
-        P2((dx * size.0 * cos - dy * size.1 * sin) / 2., (dx * size.0 * sin + dy * size.1 * cos) / 2.)
+        sheet::anchor_offset(self.anchor, self.angle, size)
     }
     pub(super) fn commands(&self, id: Id, app: &BimApp, out: &mut Vec<(&str, serde_json::Value)>) {
         let Some(Element::Viewport(v)) = app.session.model.elements.get(id) else { return };
-        if self.at != v.at || self.scale != v.scale || self.follow != v.follow_scale || self.angle != v.angle {
+        if self.at != v.at
+            || self.scale != v.scale
+            || self.follow != v.follow_scale
+            || self.angle != v.angle
+            || self.anchor != v.anchor
+            || self.crop != v.crop
+            || self.transparent != v.transparent
+            || self.border != v.border
+            || self.title == v.hide_title
+        {
             out.push((
                 "modify",
-                json!({"id":id,"scale":self.scale,"follow_scale":self.follow,"angle":self.angle,"at":[self.at.0,self.at.1]}),
+                json!({"id":id,"scale":self.scale,"follow_scale":self.follow,"angle":self.angle,"at":self.at,
+                    "anchor":self.anchor,"crop":self.crop,"transparent":self.transparent,"border":self.border,"hide_title":!self.title}),
             ));
         }
         app.push_layer_change(id, self.layer, out);
@@ -47,7 +58,10 @@ impl BimApp {
     pub(crate) fn edit_drawing(&mut self) -> bool {
         let (Sheet::Paper(sheet), [id]) = (self.sheet, self.selection.as_slice()) else { return false };
         let id = *id;
-        if !matches!(self.session.model.elements.get(id),Some(Element::Viewport(v)) if v.sheet==self.session.model.guid(sheet)) {
+        let m = &self.session.model;
+        if !matches!(m.elements.get(id),Some(Element::Viewport(v)) if v.sheet==m.guid(sheet))
+            && !matches!(m.elements.get(id),Some(Element::Image(v)) if v.level==m.guid(sheet))
+        {
             return false;
         }
         self.open_select_title_block(Some(sheet));
@@ -59,6 +73,10 @@ impl BimApp {
     }
     pub(super) fn drawing_panel(&self, ui: &mut Ui, d: &mut SelectTitleBlock, id: Id) {
         let m = &self.session.model;
+        if let Some(Element::Image(im)) = m.elements.get(id) {
+            self.picture_panel(ui, d, id, im);
+            return;
+        }
         let Some(Element::Viewport(v)) = m.elements.get(id) else { return };
         let src = m.elements.id(v.view);
         let source_scale = graphics::scale_of(m, v.view);
@@ -67,14 +85,25 @@ impl BimApp {
             scale: v.scale,
             angle: v.angle,
             at: v.at,
-            anchor: 4,
+            anchor: v.anchor,
+            crop: v.crop,
+            transparent: v.transparent,
+            border: v.border,
+            title: !v.hide_title,
             follow: v.follow_scale,
             layer: Some(m.project_layer(id)),
             size: None,
         });
         section(ui, msg!("Identification"), true, |ui| {
             field(ui, msg!("Drawing ID"), &v.detail_number.map_or_else(|| format!("#{id}"), |n| n.to_string()));
-            field(ui, msg!("Source view"), m.view_name(v.view).unwrap_or("—"));
+            ui.horizontal(|ui| {
+                caption(ui, 144., t(msg!("Source view")));
+                let name = m.view_name(v.view).unwrap_or("—");
+                caption(ui, (ui.available_width() - 154.).max(60.), name);
+                if graphical && ui.button(t(msg!("View Settings"))).clicked() {
+                    d.source = Some(v.view);
+                }
+            });
             if let Some(layout) = m.elements.id(v.sheet).and_then(|id| m.sheet(id)) {
                 field(ui, msg!("Layout ID"), &format!("{} · {}", layout.number, layout.name));
             }
@@ -119,7 +148,7 @@ impl BimApp {
                                 .changed()
                             {
                                 // Printed margins remain fixed. Measure the scalable span at twice the magnification.
-                                if let Some(double) = sheet::size(m, v.view, item.scale / 2.) {
+                                if let Some(double) = sheet::placed_size(m, &Viewport { crop: item.crop, ..v.clone() }, item.scale / 2.) {
                                     let span = (if vertical { double.1 } else { double.0 }) - before;
                                     if span > 0. {
                                         let factor = 1. + (length - before) / span;
@@ -199,12 +228,56 @@ impl BimApp {
                     }
                 }
             });
+            ui.checkbox(&mut item.transparent, t(msg!("Transparent background")));
             if old != (item.scale, item.angle) {
                 let size = item.dimensions(m, v);
                 let offset = item.delta(size);
                 item.at = P2(anchor.0 - offset.0, anchor.1 - offset.1);
             }
         });
+        section(ui, msg!("Frame"), v.crop.is_some(), |ui| {
+            if matches!(
+                m.elements.get(v.view),
+                Some(Element::Level(_) | Element::PlanView(_) | Element::Section(_) | Element::Elevation(_))
+            ) {
+                let old = item.crop;
+                let mut manual = old.is_some();
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut manual, false, t(msg!("Fit frame to drawing")));
+                    ui.radio_value(&mut manual, true, t(msg!("Manual frame")));
+                });
+                if manual != old.is_some() {
+                    item.crop =
+                        if manual { sheet::source_frame(m, &Viewport { crop: None, scale: item.scale, ..v.clone() }) } else { None };
+                }
+                if let Some([a, b]) = &mut item.crop {
+                    for ((x, y), labels) in [((&mut a.0, &mut b.0), ["Left", "Right"]), ((&mut a.1, &mut b.1), ["Bottom", "Top"])] {
+                        ui.horizontal(|ui| {
+                            for (v, key) in [x, y].into_iter().zip(labels) {
+                                caption(ui, 72., t(key));
+                                ui.add_sized([128., 22.], DragValue::new(v).speed(item.scale * 0.1).max_decimals(3).suffix(" mm"));
+                            }
+                        });
+                    }
+                    ui.weak(t(msg!("Frame coordinates in the source view")));
+                }
+                if item.crop != old {
+                    if let (Some([a, b]), Some([c, d])) = (old, item.crop) {
+                        // Moving an edge clips in place. Keep the model origin stationary.
+                        let P2(x, y) = (c + d - a - b) * (0.5 / item.scale);
+                        let (s, k) = item.angle.to_radians().sin_cos();
+                        item.at = item.at + P2(x * k - y * s, x * s + y * k);
+                    }
+                    item.size = None;
+                }
+            }
+            ui.checkbox(&mut item.border, t(msg!("Print border")));
+        });
+        if graphical {
+            section(ui, msg!("Title"), false, |ui| {
+                ui.checkbox(&mut item.title, t(msg!("Show drawing title")));
+            });
+        }
         section(ui, msg!("Placement on layout"), true, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

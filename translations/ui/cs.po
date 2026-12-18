@@ -35278,3 +35278,63 @@ msgstr "Horní"
 #: crates/ui-egui/src/standards.rs:94
 #~ msgid "• Wide / Heavy (0.50 mm — 0.70 mm): Cut walls and structural sections."
 #~ msgstr "• Široká / silná (0,50 mm — 0,70 mm): řezané stěny a konstrukční řezy."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "Nastavení pohledu"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "Nastavení uložených pohledů"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "K dispozici je pouze původní nastavení pohledu."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "Původní nastavení"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "Sada per"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "Zpět na výkres"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "Uloženo v projektu"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "Před výkresy"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "Průhledné pozadí"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "Rám podle výkresu"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "Ruční rám"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "Souřadnice rámu ve zdrojovém pohledu"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "Tisknout okraj"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "Zobrazit název výkresu"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "Oříznout výkres podle rámu"

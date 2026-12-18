@@ -35278,3 +35278,63 @@ msgstr "Oben"
 #: crates/ui-egui/src/standards.rs:94
 #~ msgid "• Wide / Heavy (0.50 mm — 0.70 mm): Cut walls and structural sections."
 #~ msgstr "• Breit / Schwer (0,50 mm — 0,70 mm): geschnittene Wände und Tragwerksschnitte."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "Ausschnitt-Einstellungen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "Gespeicherte Ausschnitte"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "Für diesen Ausschnitt sind nur die ursprünglichen Einstellungen verfügbar."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "Ursprüngliche Einstellungen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "Stiftset"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "Zurück zur Zeichnung"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "Im Projekt gespeichert"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "Vor Zeichnungen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "Transparenter Hintergrund"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "Rahmen an Zeichnung anpassen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "Manueller Rahmen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "Rahmenkoordinaten im Quellausschnitt"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "Rand drucken"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "Zeichnungstitel anzeigen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "Zeichnung auf Rahmen zuschneiden"

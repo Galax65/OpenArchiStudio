@@ -1,5 +1,7 @@
 //! Layout properties and drawing references shared by creation and editing.
 mod drawing;
+mod picture;
+mod view;
 use crate::{
     P2,
     objects::{controls, section},
@@ -34,6 +36,9 @@ pub(crate) struct SelectTitleBlock {
     layout_combo: u32,
     drawing: Option<Id>,
     only_drawing: bool,
+    source: Option<openarchistudio_core::ids::Guid>,
+    view_edits: std::collections::BTreeMap<Id, view::Edit>,
+    pictures: std::collections::BTreeMap<Id, picture::Picture>,
     placements: std::collections::BTreeMap<Id, drawing::Placement>,
     source_combos: std::collections::BTreeMap<Id, u32>,
 }
@@ -59,7 +64,12 @@ fn field(ui: &mut egui::Ui, name: &str, text: &str) {
     });
 }
 fn visible(m: &Model, d: &SelectTitleBlock, id: Id) -> bool {
-    let layer = d.placements.get(&id).and_then(|v| v.layer).unwrap_or_else(|| m.project_layer(id));
+    let layer = d
+        .placements
+        .get(&id)
+        .and_then(|v| v.layer)
+        .or_else(|| d.pictures.get(&id).and_then(|v| v.layer))
+        .unwrap_or_else(|| m.project_layer(id));
     m.project_layers.catalogue.combinations.get(&d.layout_combo).is_none_or(|c| !c.hidden.contains(&layer))
 }
 pub(crate) fn choices(m: &Model) -> Vec<String> {
@@ -173,6 +183,9 @@ impl BimApp {
             fit: false,
             drawing: None,
             only_drawing: false,
+            source: None,
+            view_edits: Default::default(),
+            pictures: Default::default(),
             placements: Default::default(),
             layout_combo: m.project_layers.layout,
             source_combos: Default::default(),
@@ -204,7 +217,9 @@ impl BimApp {
         let m = self.session.model.clone();
         let all = choices(&m);
         let (mut ok, mut cancel, mut load) = (false, false, false);
-        let title = if d.drawing.is_some() {
+        let title = if d.source.is_some() {
+            t(msg!("View Settings"))
+        } else if d.drawing.is_some() {
             t(msg!("Drawing Settings"))
         } else if let Some(name) = &d.editor {
             if name.is_empty() { t(msg!("New master layout")) } else { t(msg!("Master layout settings")) }
@@ -214,10 +229,17 @@ impl BimApp {
             t(msg!("New layout"))
         };
         let r = Modal::new(UiId::new(("select-title-block", d.editor.is_some())), title).width(536.).show(ctx, |ui| {
-            crate::popup::body_salted(ui, d.drawing, |ui| {
+            crate::popup::body_salted(ui, (d.drawing, d.source), |ui| {
                 ui.spacing_mut().item_spacing.y = 4.;
                 ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(1);
                 ui.visuals_mut().widgets.noninteractive.corner_radius = egui::CornerRadius::same(1);
+                if let Some(key) = d.source {
+                    d.view_panel(ui, &m, key);
+                    if let Some(err) = &d.error {
+                        ui.colored_label(crate::pal().error, err);
+                    }
+                    return;
+                }
                 if let Some(id) = d.drawing {
                     self.drawing_panel(ui, &mut d, id);
                     if let Some(err) = &d.error {
@@ -381,6 +403,28 @@ impl BimApp {
                             ui.separator();
                             ScrollArea::vertical().id_salt("drawing-list").max_height(102.).auto_shrink([false, false]).show(ui, |ui| {
                                 for key in m.on_sheet(id) {
+                                    if let Some(Element::Image(original)) = m.elements.get(key) {
+                                        let im = d.pictures.get(&key).map_or(original, |x| &x.image);
+                                        let name = m.images.get(&im.picture).map_or("—", |a| a.name());
+                                        ui.push_id(key, |ui| {
+                                            ui.horizontal(|ui| {
+                                                if ui
+                                                    .add_sized([130., 23.], egui::Button::new(name).frame(false).truncate())
+                                                    .on_hover_text(name)
+                                                    .clicked()
+                                                {
+                                                    d.drawing = Some(key);
+                                                }
+                                                for (text, width) in
+                                                    [(format!("{:.1} mm", im.width), 64.), (format!("{:.1}°", im.angle), 62.)]
+                                                {
+                                                    ui.add_sized([width, 22.], egui::Label::new(text).truncate());
+                                                }
+                                                ui.label(if im.page.is_some() { "PDF" } else { t("Image") });
+                                            })
+                                        });
+                                        continue;
+                                    }
                                     let Some(Element::Viewport(v)) = m.elements.get(key) else { continue };
                                     let name = m.view_name(v.view).unwrap_or("—");
                                     let shown = visible(&m, &d, key);
@@ -425,7 +469,7 @@ impl BimApp {
                             let keys = m
                                 .on_sheet(id)
                                 .into_iter()
-                                .filter(|&k| matches!(m.elements.get(k), Some(Element::Viewport(_))))
+                                .filter(|&k| matches!(m.elements.get(k), Some(Element::Viewport(_) | Element::Image(_))))
                                 .collect::<Vec<_>>();
                             field(ui, msg!("Drawings on layout"), &keys.len().to_string());
                             field(ui, msg!("Hidden drawings"), &keys.iter().filter(|&&key| !visible(&m, &d, key)).count().to_string());
@@ -439,10 +483,14 @@ impl BimApp {
             });
             crate::popup::footer(ui, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let valid = d.paper().is_some_and(|paper| d.editor.is_none() || (!d.name.trim().is_empty() && d.settings.valid(paper)));
+                    let valid = d.source.is_some()
+                        || d.paper().is_some_and(|paper| d.editor.is_none() || (!d.name.trim().is_empty() && d.settings.valid(paper)));
                     ok = ui.add_enabled(valid, egui::Button::new(t("OK")).min_size(egui::vec2(90., 24.))).clicked();
                     cancel = ui.add_sized([90., 24.], egui::Button::new(t("Cancel"))).clicked();
-                    if d.drawing.is_some() && !d.only_drawing && ui.button(t(msg!("Back to layout"))).clicked() {
+                    if d.source.is_some() && d.drawing.is_some() && ui.button(t(msg!("Back to drawing"))).clicked() {
+                        d.source = None;
+                    }
+                    if d.source.is_none() && d.drawing.is_some() && !d.only_drawing && ui.button(t(msg!("Back to layout"))).clicked() {
                         d.drawing = None;
                     }
                 });
@@ -454,6 +502,17 @@ impl BimApp {
         if load {
             let dialog = rfd::AsyncFileDialog::new().add_filter(t("Title Block"), &openarchistudio_core::files::OBJECT_SOURCES);
             self.ask_file(ctx, dialog, false, |app, path| app.load_object_file(&path));
+        }
+        if ok && d.source.is_some() && d.sheet.is_none() {
+            let mut commands = Vec::new();
+            d.view_commands(&m, &mut commands);
+            if !commands.is_empty()
+                && let Err(e) = self.exec_batch(title, &commands)
+            {
+                d.error = Some(e);
+                self.select_title_block = Some(d);
+            }
+            return;
         }
         if ok {
             let which = match &d.picked {
@@ -510,6 +569,10 @@ impl BimApp {
                 for (&key, item) in &d.placements {
                     item.commands(key, self, &mut cmds);
                 }
+                for (&key, item) in &d.pictures {
+                    item.commands(key, self, &mut cmds);
+                }
+                d.view_commands(&m, &mut cmds);
                 let old = m.title_block_on(id).map(|(_, a)| format!("{}: {}", a.object, a.type_name));
                 let master = m.sheet(id).and_then(|s| s.master.as_ref());
                 if !d.only_drawing && master != d.master.as_ref() {
@@ -530,10 +593,8 @@ impl BimApp {
                 if !d.only_drawing && m.sheet(id).and_then(|s| s.info.as_deref()).cloned().unwrap_or_default() != d.info {
                     cmds.push(("layout_settings", json!({"sheet":id,"info":d.info})));
                 }
-                for (&view, &key) in d.source_combos.iter().chain(std::iter::once((&id, &d.layout_combo))) {
-                    if key != m.layer_combination(view) {
-                        cmds.push(("layers", json!({"view":view,"combination":key})));
-                    }
+                if d.layout_combo != m.layer_combination(id) {
+                    cmds.push(("layers", json!({"view":id,"combination":d.layout_combo})));
                 }
                 if cmds.is_empty() {
                     return;

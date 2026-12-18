@@ -2,6 +2,8 @@
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
 mod content;
+mod hatch;
+mod layers;
 mod library;
 mod object_definitions;
 pub use library::source_report;
@@ -11,6 +13,7 @@ mod paper;
 mod rof;
 mod solids;
 mod stored;
+mod views;
 
 use crate::{engine::Session, model::Model, progress::Progress};
 use object_definitions::{ObjectDefinitions, Params};
@@ -176,6 +179,7 @@ fn construct(s: &mut Session, name: &'static str, p: &Value) -> Result<Value> {
                 | "column"
                 | "beam"
                 | "paint"
+                | "filled_region"
                 | "object"
                 | "window"
                 | "door"
@@ -372,7 +376,7 @@ impl<'a> Project<'a> {
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
         self.attributes()?;
         self.objects()?;
-        for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "hatch", "arc", "elevation", "interior-elevation"] {
+        for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "arc", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 self.report.skip(kind, id, "unsupported class");
             }
@@ -390,7 +394,9 @@ impl<'a> Project<'a> {
         }
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
-        self.book()
+        self.saved_views()?;
+        self.book()?;
+        self.project_layers()
     }
     fn attributes(&mut self) -> Result<()> {
         for role in ["surface", "building"] {

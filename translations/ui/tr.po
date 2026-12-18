@@ -34754,3 +34754,63 @@ msgstr "Üst"
 #: crates/ui-rune/src/app/revit.rs:54
 #~ msgid "{}: this build of OpenArchiStudio was made without Revit support (`--no-default-features`); build with the default `rvt` feature to read Revit files"
 #~ msgstr "{}: OpenArchiStudio'ın bu derlemesi Revit desteği olmadan yapıldı (`--no-default-features`); Revit dosyalarını okumak için varsayılan `rvt` özelliğiyle derleyin"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "Görünüm ayarları"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "Kayıtlı görünüm ayarları"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "Bu görünüm için yalnızca kaynak ayarları mevcut."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "Özgün ayarlar"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "Kalem seti"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "Çizime dön"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "Projede saklanıyor"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "Çizimlerin önünde"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "Saydam arka plan"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "Çerçeveyi çizime sığdır"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "Elle ayarlanan çerçeve"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "Kaynak görünümde çerçeve koordinatları"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "Kenarlığı yazdır"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "Çizim başlığını göster"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "Çizimi çerçeveye kırp"

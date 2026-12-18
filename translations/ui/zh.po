@@ -35279,3 +35279,63 @@ msgstr "上"
 #: crates/ui-egui/src/standards.rs:94
 #~ msgid "• Wide / Heavy (0.50 mm — 0.70 mm): Cut walls and structural sections."
 #~ msgstr "• 粗线 (0.50 mm — 0.70 mm)：剖切墙体与结构剖面。"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "视图设置"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "已保存的视图设置"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "此视图仅提供源设置。"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "原始设置"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "画笔集"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "返回图纸"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "已存储在项目中"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "置于图纸前方"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "透明背景"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "边框适应图纸"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "手动边框"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "源视图中的边框坐标"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "打印边框"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "显示图纸标题"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "按边框裁剪图纸"

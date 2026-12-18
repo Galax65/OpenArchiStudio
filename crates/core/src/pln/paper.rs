@@ -114,12 +114,14 @@ impl Project<'_> {
         let mut skipped = 0;
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
+        let mut ink = hatch::Ink::read(db);
         self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
         for &id in db.ids("master") {
             self.progress.check()?;
             let v = db.get(id);
             let name = v.text(59)?;
             let mut symbols = Vec::new();
+            self.paper_fills(id, &mut ink, Some(&mut symbols))?;
             let mut extent = [0.0_f64; 2];
             for kind in ["line", "border"] {
                 for ref_id in db.many(v, kind) {
@@ -211,6 +213,7 @@ impl Project<'_> {
                 Some(native_guid(id)),
             )?;
             self.content(&mut resources, id)?;
+            self.paper_fills(id, &mut ink, None)?;
             for key in db.many(v, "drawref") {
                 match self.stored_drawing(&mut stored, id, None, key) {
                     Ok(true) => continue,
@@ -219,6 +222,16 @@ impl Project<'_> {
                         self.progress.check()?;
                         skipped += 1;
                         self.report.skip("drawing", key, &e);
+                        continue;
+                    }
+                }
+                match self.linked_drawing(id, key) {
+                    Ok(true) => continue,
+                    Ok(false) => {}
+                    Err(e) => {
+                        self.progress.check()?;
+                        skipped += 1;
+                        self.report.skip("drawing", db.link(db.get(key), "drawing").unwrap_or(key), &e);
                         continue;
                     }
                 }
@@ -256,6 +269,11 @@ impl Project<'_> {
             self.progress.step(1);
         }
         self.skipped_drawings = skipped;
+        for &id in db.ids("hatch") {
+            if !ink.seen.contains(&id) {
+                self.report.skip("hatch", id, "model fill");
+            }
+        }
         Ok(())
     }
 }

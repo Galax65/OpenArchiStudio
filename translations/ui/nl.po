@@ -35459,3 +35459,63 @@ msgstr "Boven"
 #: crates/core/src/schedule.rs:223
 #~ msgid "Family"
 #~ msgstr "Familie"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "View Settings"
+msgstr "Weergave-instellingen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Saved view settings"
+msgstr "Instellingen van opgeslagen weergaven"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Only the source settings are available for this view."
+msgstr "Alleen de oorspronkelijke instellingen van deze weergave zijn beschikbaar."
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Original settings"
+msgstr "Oorspronkelijke instellingen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Pen set"
+msgstr "Pennenset"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Back to drawing"
+msgstr "Terug naar tekening"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Stored in project"
+msgstr "Opgeslagen in project"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "In front of drawings"
+msgstr "Voor tekeningen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Transparent background"
+msgstr "Transparante achtergrond"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Fit frame to drawing"
+msgstr "Kader aan tekening aanpassen"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Manual frame"
+msgstr "Handmatig kader"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Frame coordinates in the source view"
+msgstr "Kadercoördinaten in bronweergave"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Print border"
+msgstr "Rand afdrukken"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Show drawing title"
+msgstr "Tekeningtitel weergeven"
+
+#: crates/ui-egui/src/select_title_block.rs
+msgid "Crop drawing to frame"
+msgstr "Tekening bijsnijden tot kader"

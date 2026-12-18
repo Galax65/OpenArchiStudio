@@ -4751,6 +4751,7 @@ fn images(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::ids::
 
 pub(crate) fn placed_picture(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage) {
     let Some(h) = im.height(m) else { return };
+    let start = d.prims.len();
     let part = std::mem::replace(&mut d.part, Part::Picture);
     let paint = |dest: &mut Drawing| match m.pdfs.get(&im.picture) {
         Some(doc) if !doc.drawing().items.is_empty() => pdf_page(dest, im, h, doc.drawing()),
@@ -4768,6 +4769,9 @@ pub(crate) fn placed_picture(d: &mut Drawing, m: &Model, im: &crate::model::Plac
         }
     } else {
         paint(d);
+    }
+    if im.angle != 0. {
+        d.rotate_from(start, d.view.px(im.at), im.angle);
     }
     d.part = part;
 }

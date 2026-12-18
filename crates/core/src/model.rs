@@ -1907,6 +1907,9 @@ pub struct CadImport {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacedImage {
+    /// Counter-clockwise paper rotation, around the centre of the full source.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f64,
     /// Visible rectangle as fractions of the source from its lower left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<[f64; 4]>,
@@ -1940,7 +1943,8 @@ pub const MAX_IMAGE_WIDTH: f64 = 1e7;
 
 impl PlacedImage {
     pub(crate) fn valid_crop(&self) -> bool {
-        self.crop.is_none_or(|[x, y, r, t]| 0. <= x && x < r && r <= 1. && 0. <= y && y < t && t <= 1.)
+        (0.0..360.0).contains(&self.angle)
+            && self.crop.is_none_or(|[x, y, r, t]| 0. <= x && x < r && r <= 1. && 0. <= y && y < t && t <= 1.)
     }
 
     /// Its PDF page's size on paper, mm, when it is one the project holds as a drawing.
@@ -3289,6 +3293,18 @@ pub fn paper(size: &str) -> Option<P2> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Viewport {
+    /// Bounds in the source view's coordinates, in mm. Each placement can show a different region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[P2; 2]>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transparent: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_title: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub border: bool,
+    /// Reference point for size, rotation and coordinate edits, row major from upper left.
+    #[serde(default = "centre_anchor", skip_serializing_if = "is_centre_anchor")]
+    pub anchor: u8,
     pub sheet: Guid,
     pub view: Guid,
     pub at: P2,
@@ -3305,6 +3321,13 @@ pub struct Viewport {
     /// A section's number on this sheet, if given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail_number: Option<u64>,
+}
+
+fn centre_anchor() -> u8 {
+    4
+}
+fn is_centre_anchor(value: &u8) -> bool {
+    *value == centre_anchor()
 }
 
 /// `degrees` brought into `[0, 360)`, counter-clockwise: what a viewport's `angle` is kept as. A number that isn't
@@ -13971,6 +13994,9 @@ impl Model {
                 }
                 if self.sheet(im.level).is_none() {
                     level_ok(im.level)?;
+                    if im.angle != 0. {
+                        return Err(format!("{who}: image rotation requires a layout"));
+                    }
                 }
                 point(&format!("{who} at"), im.at)?;
                 if !im.valid_crop() {
@@ -14810,7 +14836,23 @@ impl Model {
                 if !(v.angle.is_finite() && (0.0..360.0).contains(&v.angle)) {
                     return Err(format!("{who}: rotation {}° isn't between 0° and 360°", v.angle));
                 }
-                if let Some(other) = placed.insert(v.view, v.sheet) {
+                if v.anchor > 8 {
+                    return Err(format!("{who}: anchor must be between 0 and 8"));
+                }
+                if let Some([a, b]) = v.crop {
+                    point(&who, a)?;
+                    point(&who, b)?;
+                    if !matches!(
+                        self.elements.get(v.view),
+                        Some(Element::Level(_) | Element::PlanView(_) | Element::Section(_) | Element::Elevation(_))
+                    ) {
+                        return Err(format!("{who}: a frame needs a plan, section or elevation"));
+                    }
+                    let size = (b - a) * (crate::sheet::DENSITY / v.scale);
+                    if size.0 < 0.5 || size.1 < 0.5 || size.0.ceil() * size.1.ceil() > 64_000_000. {
+                        return Err(format!("{who}: invalid drawing frame at this scale"));
+                    }
+                } else if let Some(other) = placed.insert(v.view, v.sheet) {
                     let number = self.sheet(other).map_or("", |s| s.number.as_str());
                     return Err(format!("{who}: {name} is on sheet {number} already; a view goes on one sheet"));
                 }

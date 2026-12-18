@@ -269,10 +269,45 @@ impl Branch {
     }
 }
 
+/// Original settings for imported views. Retained independently of the
+/// live view, including when a projection has no editable equivalent yet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceView {
+    pub id: Guid,
+    pub source: Guid,
+    pub folder: String,
+    pub name: String,
+    pub code: String,
+    pub kind: String,
+    pub scale: f64,
+    pub zoom: Option<[crate::geom::P2; 2]>,
+    pub layers: String,
+    pub pens: String,
+    pub model_options: String,
+    pub overrides: String,
+    pub dimensions: String,
+    pub renovation: String,
+    pub placements: Vec<SourcePlacement>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourcePlacement {
+    pub id: Guid,
+    pub sheet: Guid,
+    pub origin: crate::geom::P2,
+    pub frame: [crate::geom::P2; 2],
+    pub scale: f64,
+    pub angle: f64,
+}
+
 /// The project's browser organization.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Organization {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceView>,
     pub book: layouts::Book,
     pub masters: BTreeMap<String, MasterLayout>,
     #[serde(skip_serializing_if = "Mode::is_parameters")]
@@ -315,6 +350,7 @@ impl Default for Organization {
             book: Default::default(),
             mode: Mode::default(),
             views: Branch::default(),
+            sources: Vec::new(),
             schedules: Branch::default(),
             sheets: Branch::default(),
             masters,

@@ -164,7 +164,10 @@ impl Project<'_> {
             "<PROJECTNUMBER>" => Some("Project Number"),
             _ => None,
         };
-        if let Some(parameter) = parameter {
+        if t.text.trim() == "<LAYOUTID>. <LAYOUTNAME>" {
+            label["value"] = json!("");
+            label["parts"] = json!([{"parameter":"Sheet Number","suffix":". ","sample":""},{"parameter":"Sheet Name","sample":""}]);
+        } else if let Some(parameter) = parameter {
             label["value"] = json!("");
             label["parts"] = json!([{"parameter":parameter,"sample":""}]);
         } else if t.text.contains('<') {
@@ -237,6 +240,7 @@ impl Project<'_> {
             name
         };
         let im = PlacedImage {
+            angle: 0.,
             crop: None,
             picture,
             level: native_guid(sheet),

@@ -100,7 +100,10 @@ impl BimApp {
             && modify
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some(vp) = pick(o).filter(|v| {
-                matches!(model.elements.get(v), Some(Element::Viewport(_) | Element::Text(_) | Element::Annotation(_) | Element::Table(_)))
+                matches!(
+                    model.elements.get(v),
+                    Some(Element::Viewport(_) | Element::Image(_) | Element::Text(_) | Element::Annotation(_) | Element::Table(_))
+                )
             })
         {
             papers.drag = Some((o, view.scale));
@@ -206,6 +209,13 @@ impl BimApp {
             },
             _ => None,
         };
+        if response.double_clicked()
+            && let Some(im) = hovered.filter(|h| matches!(model.elements.get(*h), Some(Element::Image(_))))
+        {
+            self.selection = vec![im];
+            self.edit_drawing();
+            return;
+        }
         if response.double_clicked()
             && let Some(note) = hovered.filter(|h| crate::notes::is_note(&model, *h))
         {
@@ -426,7 +436,7 @@ fn placed_schedule_frames(m: &Model, sheet: Id) -> Vec<[P2; 2]> {
             if !matches!(m.elements.get(vp.view), Some(Element::Schedule(_))) {
                 return None;
             }
-            let size = sheet::size(m, vp.view, vp.scale)?;
+            let size = sheet::placed_size(m, vp, vp.scale)?;
             let half = P2(size.0 / 2.0, size.1 / 2.0);
             Some([P2(vp.at.0 - half.0, vp.at.1 - half.1), P2(vp.at.0 + half.0, vp.at.1 + half.1)])
         })

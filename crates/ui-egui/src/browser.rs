@@ -235,6 +235,7 @@ enum BrowserDelete {
 enum Act {
     BookSettings(Option<openarchistudio_core::ids::Guid>),
     LayoutSettings(Id),
+    ViewSettings(openarchistudio_core::ids::Guid),
     AssignMaster(Id, String),
     /// A group: it folds.
     Group,
@@ -967,6 +968,7 @@ impl BimApp {
         match act {
             Some(Act::BookSettings(folder)) => self.layout_organization(folder, false),
             Some(Act::LayoutSettings(id)) => self.open_select_title_block(Some(id)),
+            Some(Act::ViewSettings(source)) => self.edit_source_view(source),
             Some(Act::AssignMaster(id, name)) => {
                 self.run("master_layout", serde_json::json!({"sheets":[id],"name":name}));
             }
@@ -1880,6 +1882,22 @@ impl BimApp {
             } else {
                 out.push(self.views_node());
             }
+            let m = &self.session.model;
+            let mut retained = Vec::<Node>::new();
+            for v in m.browser.sources.iter().filter(|v| m.elements.get(v.id).is_none()) {
+                let label = if v.code.is_empty() { v.name.clone() } else { format!("{}  {}", v.code, v.name) };
+                let mut leaf = Node::leaf(&label, Act::ViewSettings(v.id), false).not_deletable();
+                leaf.icon = Some((Icon::Parameters, false));
+                if retained.last().is_none_or(|n| n.label != v.folder) {
+                    retained.push(Node::group(&v.folder, false, Vec::new()));
+                }
+                if let Some(group) = retained.last_mut() {
+                    group.kids.push(leaf);
+                }
+            }
+            if !retained.is_empty() {
+                out.push(Node::group(t(msg!("Saved view settings")), false, retained));
+            }
         }
         if wants(Tab::Schedules) {
             out.push(self.schedules_node());
@@ -2097,6 +2115,11 @@ impl BimApp {
             RowKind::Sheet => Some(Icon::Sheet),
         };
         node.icon = icon.map(|i| (i, org::on_sheet(m, r)));
+        if let Some(id) = r.element
+            && openarchistudio_core::graphics::graphics_of(m, id).is_some()
+        {
+            node.menu.insert(0, (msg!("View Settings"), Act::ViewSettings(m.guid(id))));
+        }
         node.moves = Some(match &r.item {
             Item::Builtin(b) => serde_json::json!(b),
             Item::Ceiling(_) => serde_json::json!({"ceiling": r.element}),

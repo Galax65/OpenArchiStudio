@@ -770,7 +770,24 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
     for (k, v) in [
         ("PROJECT", m.name.clone()),
         ("SHEET_NAME", sheet.name.clone()),
-        ("SHEET_NUMBER", sheet.number.clone()),
+        (
+            "SHEET_NUMBER",
+            sheet
+                .info
+                .as_ref()
+                .and_then(|i| i.values.get("Source Number"))
+                .filter(|s| {
+                    !s.is_empty()
+                        && sheet
+                            .number
+                            .strip_prefix(s.as_str())
+                            .and_then(|x| x.strip_prefix(" ("))
+                            .and_then(|x| x.strip_suffix(')'))
+                            .is_some_and(|x| x.parse::<usize>().is_ok())
+                })
+                .unwrap_or(&sheet.number)
+                .clone(),
+        ),
         ("SCALE", scale.to_string()),
         ("PAPER", crate::model::paper_name(&sheet.size)),
         ("DATE", today(m.language)),

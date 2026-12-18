@@ -1,0 +1,123 @@
+//! AC27 project layers, layer combinations and the view-specific visibility they drive.
+use super::*;
+use crate::project_layers::{Combination, Layer};
+
+fn attribute(v: Data<'_>, at: usize) -> Result<(String, u32, usize)> {
+    let name = v.text(at)?;
+    let index = at + 6 + 2 * v.int(at)?;
+    let key = u32::try_from(v.int(index)?).map_err(|_| "layer index")?;
+    require(key > 0, "invalid attribute index")?;
+    Ok((name, key, index))
+}
+
+fn unique(mut name: String, used: &mut HashSet<String>) -> String {
+    let original = name.clone();
+    let mut i = 1;
+    while !used.insert(name.trim().to_lowercase()) {
+        i += 1;
+        name = format!("{original} ({i})");
+    }
+    name
+}
+
+impl Project<'_> {
+    pub(super) fn project_layers(&mut self) -> Result<()> {
+        let db = self.db;
+        let c = &mut self.session.model_mut().project_layers.catalogue;
+        let mut keys = HashMap::new();
+        let mut used: HashSet<_> = c.layers.values().map(|l| l.name.trim().to_lowercase()).collect();
+        for &id in db.ids("layer") {
+            self.progress.check()?;
+            let Ok((name, key, _)) = attribute(db.get(id), 55) else {
+                self.report.skip("layer", id, "attribute");
+                continue;
+            };
+            let Some(target) = key.checked_add(12) else {
+                self.report.skip("layer", id, "index overflow");
+                continue;
+            };
+            if keys.insert(key, target).is_some() {
+                self.report.skip("layer", id, "duplicate index");
+                continue;
+            }
+            // The product's always available layer has a control character as its stored name.
+            let name = if name.trim().is_empty() || name.chars().any(char::is_control) { format!("Layer {key}") } else { name };
+            c.layers.insert(target, Layer { name: unique(name, &mut used), folder: "PLN".into() });
+        }
+        let mut used: HashSet<_> = c.combinations.values().map(|l| l.name.trim().to_lowercase()).collect();
+        let mut names = HashMap::new();
+        for &id in db.ids("layer-combination") {
+            self.progress.check()?;
+            let v = db.get(id);
+            let parse = || -> Result<_> {
+                let (name, key, index) = attribute(v, 59)?;
+                require(!name.trim().is_empty(), "empty layer combination")?;
+                let count = v.int(index + 35)?;
+                let start = index + 41;
+                v.bytes(start, count.checked_mul(13).ok_or("layer list overflow")?)?;
+                let mut combo = Combination::default();
+                let mut partial = false;
+                for i in 0..count {
+                    let p = start + 13 * i;
+                    let Some(&k) = keys.get(&(v.int(p)? as u32)) else {
+                        partial = true;
+                        continue;
+                    };
+                    if v.byte(p + 4)? == 1 {
+                        combo.hidden.insert(k);
+                    }
+                    if v.byte(p + 5)? == 1 {
+                        combo.locked.insert(k);
+                    }
+                    partial |= v.byte(p + 6)? != 0 || v.int(p + 7)? != 1;
+                }
+                Ok((name, key.checked_add(5).ok_or("combination overflow")?, combo, partial))
+            };
+            match parse() {
+                Ok((name, key, mut combo, partial)) if !c.combinations.contains_key(&key) => {
+                    names.insert(name.clone(), key);
+                    combo.name = unique(name, &mut used);
+                    c.combinations.insert(key, combo);
+                    if partial {
+                        self.report.partial(id, "layer wireframe, intersection group or missing layer");
+                    }
+                }
+                Ok(_) => self.report.skip("layer combination", id, "duplicate index"),
+                Err(e) => self.report.skip("layer combination", id, &e),
+            }
+        }
+        let m = self.session.model_mut();
+        for source in &m.browser.sources {
+            if let Some(&key) = names.get(&source.layers)
+                && let Some(crate::model::Element::PlanView(p)) = m.elements.get_mut(source.id)
+            {
+                p.graphics.layer_combination = key;
+            }
+        }
+        for (role, at) in [
+            ("wall", 90),
+            ("floor", 90),
+            ("beam", 630),
+            ("column", 626),
+            ("object", 94),
+            ("line", 94),
+            ("note", 86),
+            ("picture", 86),
+            ("drawing", 86),
+            ("hatch", 86),
+        ] {
+            for &id in db.ids(role) {
+                let guid = native_guid(id);
+                if m.elements.get(guid).is_none() {
+                    continue;
+                }
+                if let Some(&key) = db.get(id).int(at).ok().and_then(|k| keys.get(&(k as u32))) {
+                    m.project_layers.members.insert(guid, key);
+                } else if !keys.is_empty() {
+                    self.report.partial(id, "unresolved layer");
+                }
+            }
+        }
+        Ok(())
+    }
+}

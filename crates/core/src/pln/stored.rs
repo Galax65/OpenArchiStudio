@@ -136,6 +136,7 @@ impl Project<'_> {
             (P2((l + r) / 2., (b + t) / 2.), None)
         };
         let image = PlacedImage {
+            angle: 0.,
             picture: asset.picture.clone(),
             level: native_guid(owner),
             at,
