@@ -295,6 +295,28 @@ impl Project<'_> {
             self.progress.step(1);
         }
         self.skipped_drawings = skipped;
+        // Follow future changes to a subset only if its full ordered
+        // membership was confirmed by the stored index.
+        let m = self.session.model_mut();
+        let folders = m.browser.folders(crate::browser::Tree::Sheets);
+        for (_, element) in m.elements.iter_mut() {
+            if let crate::model::Element::Schedule(sc) = element
+                && let Some(index) = &mut sc.sheet_index
+            {
+                index.folder = folders
+                    .iter()
+                    .find(|f| {
+                        f.items
+                            .iter()
+                            .filter_map(|item| match item {
+                                crate::browser::Item::View(g) => Some(*g),
+                                _ => None,
+                            })
+                            .eq(index.sheets.iter().copied())
+                    })
+                    .map(|f| f.guid);
+            }
+        }
         for &id in db.ids("hatch") {
             if !ink.seen.contains(&id) {
                 self.report.skip("hatch", id, "model fill");

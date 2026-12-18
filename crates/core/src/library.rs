@@ -1610,6 +1610,9 @@ pub(crate) fn graphics_refs(g: &mut crate::graphics::Graphics, f: &mut dyn FnMut
     if let Some(p) = &mut g.phase_filter {
         f(&Kind::PhaseFilter, p);
     }
+    if let Some(s) = &mut g.projection.hidden_style {
+        f(&Kind::LineStyle, s);
+    }
     for l in &mut g.linework {
         if let Some(s) = &mut l.style {
             f(&Kind::LineStyle, s);

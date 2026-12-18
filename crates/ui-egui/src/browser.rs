@@ -2118,7 +2118,13 @@ impl BimApp {
         if let Some(id) = r.element
             && openarchistudio_core::graphics::graphics_of(m, id).is_some()
         {
-            node.menu.insert(0, (msg!("View Settings"), Act::ViewSettings(m.guid(id))));
+            let settings = if matches!(m.elements.get(id),Some(openarchistudio_core::model::Element::View3D(v)) if v.document.is_some()) {
+                node.menu.insert(0, (msg!("Duplicate 3D Document"), Act::Duplicate(id, "detailing")));
+                msg!("3D Document Settings")
+            } else {
+                msg!("View Settings")
+            };
+            node.menu.insert(0, (settings, Act::ViewSettings(m.guid(id))));
         }
         node.moves = Some(match &r.item {
             Item::Builtin(b) => serde_json::json!(b),

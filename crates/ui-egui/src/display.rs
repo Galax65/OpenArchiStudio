@@ -4,9 +4,10 @@
 //! painters (the processor's and the card's) draw as it says.
 
 use egui::{Align, Checkbox, ComboBox, Context, Id as UiId, Layout, RichText};
-use openarchistudio_core::graphics::VisualStyle;
+use openarchistudio_core::graphics::{Sun, VisualStyle};
 use openarchistudio_core::model::Element;
 use openarchistudio_core::view3d::{DisplayOptions, MAX_SILHOUETTE};
+use openarchistudio_i18n::msg;
 use serde_json::json;
 
 use crate::lang::{t, tf};
@@ -17,6 +18,7 @@ use crate::{BimApp, Sheet, Status};
 /// The options as the dialog has them, until OK, Apply or Cancel; and why the last Apply was refused.
 pub(crate) struct DisplayDialog {
     pub(crate) options: DisplayOptions,
+    sun: Sun,
     error: Option<String>,
     /// Opened on an object document's {3D}: OK and Apply hand the options back to it rather than run a command.
     object: Option<crate::editor::tabs::DocId>,
@@ -25,8 +27,33 @@ pub(crate) struct DisplayDialog {
 impl DisplayDialog {
     /// The dialog on object document `doc`'s {3D}, its options `options`.
     pub(crate) fn for_object(options: DisplayOptions, doc: crate::editor::tabs::DocId) -> DisplayDialog {
-        DisplayDialog { options, error: None, object: Some(doc) }
+        DisplayDialog { options, sun: Sun::default(), error: None, object: Some(doc) }
     }
+}
+
+/// Shared by the navigator and the 3D window. Local edits live in the
+/// dialog until Apply or OK, including the angle when shadows are off.
+pub(crate) fn solar(ui: &mut egui::Ui, sun: &mut Sun) {
+    ui.horizontal(|ui| {
+        ui.strong(t(msg!("Sun settings")));
+        ui.separator();
+        ui.label(t(msg!("Sun azimuth")));
+        ui.add(egui::DragValue::new(&mut sun.azimuth).range(0.0..=360.0).speed(0.5).suffix("°"));
+        ui.label(t("Altitude"));
+        ui.add(egui::DragValue::new(&mut sun.altitude).range(0.1..=90.0).speed(0.25).suffix("°"));
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut sun.shadows, t(msg!("Cast shadows")));
+        ui.add_enabled_ui(sun.shadows, |ui| {
+            ui.checkbox(&mut sun.contours, t(msg!("Shadow contours")));
+        });
+    });
+    ui.add_enabled_ui(sun.shadows, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(t(msg!("Shadow intensity")));
+            ui.add(egui::Slider::new(&mut sun.strength, 0..=100).suffix(" %"));
+        });
+    });
 }
 
 /// A silhouette's width as the list shows it.
@@ -47,7 +74,8 @@ impl BimApp {
     /// Graphic Display Options (GD) for the 3D view; in another view, says they are the 3D view's.
     pub(crate) fn open_display(&mut self) {
         if self.sheet == Sheet::View3D {
-            self.display_dialog = Some(DisplayDialog { options: self.display_now(), error: None, object: None });
+            self.display_dialog =
+                Some(DisplayDialog { options: self.display_now(), sun: self.graphics_shown().sun, error: None, object: None });
         } else {
             let text = t("graphic display options are for the 3D view: open it from the Project Browser");
             self.status = Status { text: text.into(), error: true };
@@ -85,6 +113,10 @@ impl BimApp {
                 ui.checkbox(&mut d.options.ambient_shadows, t("Show Ambient Shadows"))
                     .on_hover_text(t("Soft shadows where faces meet inside a corner"));
                 ui.add_space(8.0);
+                if d.object.is_none() {
+                    ui.add_enabled_ui(style != VisualStyle::Wireframe, |ui| solar(ui, &mut d.sun));
+                    ui.add_space(8.);
+                }
                 ui.label(RichText::new(t("Point Clouds")).strong());
                 ui.checkbox(&mut d.options.eye_dome, t("Eye-Dome Lighting"))
                     .on_hover_text(t("A scan's points darkened where they lie behind their neighbours, so its edges read"));
@@ -113,18 +145,18 @@ impl BimApp {
     /// Runs `graphic_display_options` on the 3D view with what the dialog has, unless that is what the view has: whether the
     /// view has it now. A refusal is said in the dialog.
     fn apply_display(&mut self) -> bool {
-        let Some(o) = self.display_dialog.as_ref().map(|d| d.options) else { return false };
+        let Some((o, sun)) = self.display_dialog.as_ref().map(|d| (d.options, d.sun)) else { return false };
         // An object document's {3D}: its options for the session.
         if let Some(doc) = self.display_dialog.as_ref().and_then(|d| d.object) {
             self.object_display_done(doc, o);
             return true;
         }
-        if o == self.display_now() {
+        if o == self.display_now() && sun == self.graphics_shown().sun {
             return true;
         }
         let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
         let p = json!({
-            "view": view, "edges": o.edges, "silhouette": o.silhouette, "ambient_shadows": o.ambient_shadows, "eye_dome": o.eye_dome,
+            "view": view, "edges": o.edges, "silhouette": o.silhouette, "ambient_shadows": o.ambient_shadows, "eye_dome": o.eye_dome, "sun":sun,
         });
         if self.run("graphic_display_options", p).is_some() {
             return true;

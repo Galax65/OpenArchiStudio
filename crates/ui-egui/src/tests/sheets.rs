@@ -22,12 +22,24 @@ fn document_from_3d_window() {
     let Some(openarchistudio_core::model::Element::View3D(view)) = m.elements.get(key) else { panic!() };
     assert_eq!(view.document.as_ref().unwrap().members.as_ref().unwrap(), &std::collections::BTreeSet::from([m.guid(one)]));
     assert_eq!(h.state().vector_document(), Some(key));
+    let source = m.guid(key);
+    h.state_mut().edit_source_view(source);
+    h.run();
+    press(&mut h, "Cast shadows");
+    press(&mut h, "Shadow contours");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("document-display.png")).unwrap();
+    }
+    press(&mut h, "OK");
+    let sun = openarchistudio_core::graphics::graphics_of(&h.state().session.model, key).unwrap().sun;
+    assert!(sun.shadows && sun.contours);
     h.state_mut().paper.orbit_of = Some(key);
     h.run();
     h.state_mut().act(crate::context::Action::ReplaceDocument);
     h.run();
     press(&mut h, "OK");
     assert_eq!(h.state().active_3d(), Some(key));
+    assert_eq!(openarchistudio_core::graphics::graphics_of(&h.state().session.model, key).unwrap().sun, sun);
 }
 
 #[test]

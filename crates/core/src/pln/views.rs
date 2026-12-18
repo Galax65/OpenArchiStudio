@@ -6,6 +6,18 @@ use crate::{
     model::{Element, PlanView, Viewport},
 };
 
+fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
+    let mut r = [0.; 3];
+    let mut u = [0.; 3];
+    for i in 0..3 {
+        let factor = settings.number(origin + 16 * i)?;
+        let angle = settings.number(origin + 16 * i + 8)?.to_radians();
+        r[i] = factor * angle.cos();
+        u[i] = -factor * angle.sin();
+    }
+    Ok([r, u])
+}
+
 fn pair(v: Data<'_>, at: usize) -> Result<[P2; 2]> {
     let [x, y, a, b] = v.point(at)?;
     require(a > x && b > y, "empty frame")?;
@@ -140,7 +152,14 @@ fn linked_model(db: &Records, r: Data<'_>) -> Option<crate::ids::Guid> {
 }
 
 fn snap(db: &Records, w: Id) -> Snap {
-    let Ok(r) = db.one(db.get(w), "document-element") else { return Snap::Fixed };
+    let Ok(r) = db.one(db.get(w), "document-element") else {
+        for kind in ["wall", "floor", "column", "beam", "door", "window", "object", "morph", "roof", "stair"] {
+            if let Ok(id) = db.link(db.get(w), kind) {
+                return Snap::Model(native_guid(id));
+            }
+        }
+        return Snap::Fixed;
+    };
     if let Some(g) = linked_model(db, r) {
         return Snap::Model(g);
     }
@@ -220,6 +239,12 @@ impl Project<'_> {
         for (&owner, &(view, scale, _)) in &owners {
             self.annotations_on(owner, native_guid(view.as_u128()).as_u128(), scale)?;
         }
+        let m = &self.session.model;
+        for (&db_id, floor) in &self.databases {
+            if let Some(level) = m.view_named(&self.levels[floor].name) {
+                owners.insert(db_id, (m.guid(level), 1., None));
+            }
+        }
         let snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
         let m = &self.session.model;
         let hosts = snaps
@@ -235,7 +260,10 @@ impl Project<'_> {
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);
-            let Ok(key) = projection_owner(db, record) else { continue };
+            let Ok(key) = projection_owner(db, record).or_else(|_| db.link(record, "database")) else {
+                self.report.skip("dimension", id, "missing source database");
+                continue;
+            };
             let Some(&(view, _, plane)) = owners.get(&key) else {
                 self.report.skip("3D dimension", id, "missing 3D document");
                 continue;
@@ -265,7 +293,7 @@ impl Project<'_> {
                     let pt = |v: Data, origin| -> Result<[f64; 3]> {
                         match plane {
                             Some(p) => Ok(p.project_back(v.point(if origin { 71 } else { 87 })?)),
-                            None if db.is(key, "worksheet-db") => {
+                            None if db.is(key, "worksheet-db") || db.is(key, "database") => {
                                 let [x, y] = v.point(if origin { 71 } else { 87 })?;
                                 Ok([x, y, 0.])
                             }
@@ -301,7 +329,14 @@ impl Project<'_> {
                     self.session.model_mut().pen_sets.numbers.insert(native_guid(last), pen);
                 }
             }
-            self.report.partial(id, "3D dimension chain, model snaps follow host bounds, exact subelement constraints pending");
+            self.report.partial(
+                id,
+                if db.is(key, "database") {
+                    "plan dimension chain, model snaps follow host bounds, exact subelement constraints pending"
+                } else {
+                    "3D dimension chain, model snaps follow host bounds, exact subelement constraints pending"
+                },
+            );
         }
         Ok(())
     }
@@ -341,6 +376,10 @@ impl Project<'_> {
                         }
                         Err(e) => self.report.skip("plan view", id, &e),
                     }
+                } else if data.kind == "sheet-index" {
+                    if let Err(e) = self.sheet_index(id, &data) {
+                        self.report.skip("sheet index", id, &e);
+                    }
                 } else if data.kind == "worksheet" {
                     let result = db
                         .one(db.get(base), "worksheet-db")
@@ -359,6 +398,14 @@ impl Project<'_> {
                             self.report.partial(id, "interior elevation with partial host geometry and annotations");
                         }
                         Err(e) => self.report.skip("interior elevation", id, &e),
+                    }
+                } else if data.kind == "axonometry" {
+                    match self.axonometry(id, &data) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "live axonometry with fitted frame and partial display settings");
+                        }
+                        Err(e) => self.report.skip("axonometry", id, &e),
                     }
                 } else if data.kind == "document-3d" {
                     match self.document_view(id, &data, base) {
@@ -391,6 +438,51 @@ impl Project<'_> {
         Ok(())
     }
 
+    // Two-column sheet lists carry ordered sheet references. The title,
+    // field headings, column widths and text attributes precede the rows.
+    fn sheet_index(&mut self, id: Id, source: &SourceView) -> Result<()> {
+        use crate::schedule::{Field, SheetIndex};
+        let db = self.db;
+        let mut choices =
+            db.ids("index-definition").iter().map(|&g| db.get(g)).filter(|v| v.text(81).as_deref() == Ok(source.name.as_str()));
+        let v = choices.next().ok_or("missing index definition")?;
+        require(choices.next().is_none(), "ambiguous index definition")?;
+        let shift = 2 * v.int(81)?;
+        let mut font = v.text(shift + 494)?;
+        let font_units = v.int(shift + 494)?;
+        if let Some((name, _)) = font.split_once(" Кириллический") {
+            font = name.into();
+        }
+        let row = v.number(shift + 500 + 2 * font_units)?;
+        let size = v.number(shift + 484)?;
+        let title_at = shift + 2009;
+        let title = v.text(title_at)?;
+        let number = title_at + 456 + 2 * v.int(title_at)?;
+        let first_source = number + 144 + 2 * v.int(number)?;
+        let name = first_source + 312 + 2 * v.int(first_source)?;
+        let heading = |at| v.text(at);
+        let width = |at| v.number(at + 12 + 2 * v.int(at)?);
+        let widths = [width(number)?, width(name)?];
+        let sheets: Vec<_> = db.many(v, "layout").into_iter().map(native_guid).collect();
+        let count_at = name + 451 + 2 * v.int(name)?;
+        require(!sheets.is_empty() && sheets.len() == v.int(count_at)?, "unsupported project index columns or selection")?;
+        let fields = vec![
+            Field { name: "Number".into(), heading: Some(heading(number)?), ..Default::default() },
+            Field { name: "Name".into(), heading: Some(heading(name)?), ..Default::default() },
+        ];
+        let index = SheetIndex { title, font, size, row, widths, sheets, folder: None };
+        let sc = crate::model::Schedule {
+            name: source.name.clone(),
+            of: "sheet".into(),
+            fields,
+            sheet_index: Some(index),
+            ..Default::default()
+        };
+        self.add_paper_element(id, Element::Schedule(sc))?;
+        self.report.partial(id, "live sheet list with inferred column breaks");
+        Ok(())
+    }
+
     fn plan_view(&mut self, id: Id, data: &SourceView, floor: i32) -> Result<()> {
         let m = &self.session.model;
         let level = &self.levels.get(&floor).ok_or("missing storey")?.name;
@@ -419,6 +511,31 @@ impl Project<'_> {
         self.add_paper_element(id, Element::PlanView(plan))
     }
 
+    fn axonometry(&mut self, id: Id, src: &SourceView) -> Result<()> {
+        use crate::view3d::{cross, dot, unit};
+        let db = self.db;
+        let source = db.one(db.get(id), "view-source")?;
+        let options = db.one(source, "view-options")?;
+        let settings = db.one(options, "view-projection")?;
+        require(settings.byte(90)? == 0, "perspective camera in axonometry")?;
+        let [r, u] = projection_axes(settings, 158)?;
+        let back = cross(r, u);
+        require(dot(back, back) > 1e-10, "invalid view direction")?;
+        let mut v = crate::model::View3D::default_view();
+        v.name = src.name.clone();
+        let mut n = 1;
+        while self.session.model.view_named(&v.name).is_some() {
+            n += 1;
+            v.name = format!("{} · {n}", src.name);
+        }
+        v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
+        v.elevation = unit(back)[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.);
+        v.graphics.scale = Some(src.scale);
+        v.graphics.sun.azimuth = settings.number(51)?.rem_euclid(360.);
+        v.graphics.sun.altitude = settings.number(59)?.clamp(0.1, 90.);
+        self.add_paper_element(id, Element::View3D(v))
+    }
+
     fn document_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
         let db = self.db;
         let owner = db.one(db.get(base), "document-db")?;
@@ -436,15 +553,24 @@ impl Project<'_> {
             None
         };
         let origin = settings.0.len() - 305;
-        let mut r = [0.; 3];
-        let mut u = [0.; 3];
-        for i in 0..3 {
-            let factor = settings.number(origin + 16 * i)?;
-            let angle = settings.number(origin + 16 * i + 8)?.to_radians();
-            r[i] = factor * angle.cos();
-            u[i] = -factor * angle.sin();
+        let [r, u] = projection_axes(settings, origin)?;
+        let azimuth = settings.number(origin - 107)?;
+        let altitude = settings.number(origin - 99)?;
+        self.projected_view(id, src, [r, u], members, None)?;
+        if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(id)) {
+            let projection = &mut v.graphics.projection;
+            projection.cut_pen = Some(1);
+            projection.outline_pen = (settings.byte(origin + 150)? == 1).then_some(settings.byte(origin + 151)?.max(1) as u8);
+            projection.hidden_edges = settings.byte(origin + 163)? == 1;
+            projection.hidden_style = self.line_types.get(&settings.short(origin + 167)?).cloned();
+            projection.hidden_pen = settings.byte(origin + 171)?.max(1) as u8;
+            let sun = &mut v.graphics.sun;
+            sun.shadows = settings.byte(origin + 178)? == 1;
+            sun.contours = settings.byte(origin + 179)? == 1;
+            sun.azimuth = azimuth.rem_euclid(360.);
+            sun.altitude = altitude.clamp(0.1, 90.);
         }
-        self.projected_view(id, src, [r, u], members, None)
+        Ok(())
     }
     fn interior_view(&mut self, id: Id, src: &SourceView, base: Id) -> Result<()> {
         let v = self.db.get(base);
@@ -475,7 +601,14 @@ impl Project<'_> {
 
         let back = unit(cross(r, u));
         let bounds = src.zoom.ok_or("no saved bounds for 3D document")?;
-        let doc = Document { source: src.source, members, axes: Some(axes), bounds, paper_offsets: Default::default() };
+        let doc = Document {
+            source: src.source,
+            reference: src.code.clone(),
+            members,
+            axes: Some(axes),
+            bounds,
+            paper_offsets: Default::default(),
+        };
         doc.check()?;
         let mut v = View3D::default_view();
         v.section_box = clip;
@@ -516,7 +649,9 @@ impl Project<'_> {
         let sheet = native_guid(sheet);
         info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });
         require(
-            m.plan_view(source).is_some() || matches!(m.elements.get(source),Some(Element::View3D(v)) if v.document.is_some()),
+            m.plan_view(source).is_some()
+                || matches!(m.elements.get(source), Some(Element::Schedule(_)))
+                || matches!(m.elements.get(source),Some(Element::View3D(v)) if v.document.is_some()),
             "missing live projection",
         )?;
         let mut polygon = Vec::new();

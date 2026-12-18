@@ -218,7 +218,8 @@ impl Renderer {
         if rebuilt {
             self.base = None;
             // The drawing over the picture beside the picture, which uses the render threads.
-            let device = request.card.as_ref().filter(|_| !self.card_failed);
+            let cast = openarchistudio_core::graphics::graphics_of(m, request.id).is_some_and(|g| g.sun.enabled());
+            let device = request.card.as_ref().filter(|_| !self.card_failed && !cast);
             // The card's scene of this state and section, where it is made or being made: a pan or a zoom is drawn from it.
             let card = match (device, &mut self.card) {
                 (Some(_), Some(making)) if making.is_of(m, request.id) => making.wait(cancelled)?,

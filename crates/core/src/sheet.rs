@@ -665,6 +665,49 @@ fn table_size(name: &str, t: &Table) -> (u32, u32) {
     (width.ceil() as u32, (TITLE_ROW + ROW * (t.rows.len() + 1) as f32).ceil() as u32)
 }
 
+/// Continue a sheet index across the width of its paper frame and repeat
+/// the title and headings at each column break.
+fn sheet_index(d: &mut Drawing, m: &Model, id: Option<Id>, sc: &Schedule, index: &schedule::SheetIndex, (x, y): (f32, f32), [lo, hi]: [P2; 2]) {
+    let t = table_of(m, id, sc);
+    let k = DENSITY as f32;
+    let row = index.row as f32 * k;
+    let [a, b] = index.widths.map(|w| w as f32 * k);
+    // Use the paper crop before outward pixel rounding. Even a fraction of
+    // a millimetre changes which row should start the next column.
+    let width = ((hi.0 - lo.0) * DENSITY) as f32;
+    let across = ((width + 0.5) / (a + b)).floor().max(1.) as usize;
+    let per_column = (((hi.1 - lo.1) / index.row + 1e-8).floor() as usize).saturating_sub(2).max(1);
+    let gap = (width - (a + b) * across as f32) / (across.saturating_sub(1).max(1) as f32);
+    let style = crate::text::TextType { font: index.font.clone(), size: index.size, ..Default::default() };
+    let write = |d: &mut Drawing, text: &str, cx: f32, cy: f32, room: f32| {
+        let layout = crate::text::layout(&style, text, &[]);
+        let k = k.min((room - 2.).max(1.) / (layout.width as f32).max(0.01));
+        let at = (cx - k * layout.width as f32 * 0.5, cy - k * layout.height as f32 * 0.5);
+        render::lettering(d, &layout, render::NoteFrame { at, k, angle: 0. }, INK);
+    };
+    if t.rows.len() > across.saturating_mul(per_column) {
+        d.notes.push(format!("{}: sheet index exceeds its drawing frame", sc.name));
+    }
+    for (i, chunk) in t.rows.chunks(per_column).take(across).enumerate() {
+        let left = x + i as f32 * (a + b + gap);
+        let rule = |d: &mut Drawing, r: usize| {
+            let top = y + r as f32 * row;
+            d.stroke(vec![(left, top), (left + a + b, top)], Pen::FINE, INK, None, false);
+        };
+        rule(d, 0);
+        write(d, &index.title, left + (a + b) * 0.5, y + 0.5 * row, a + b);
+        rule(d, 1);
+        for (r, cells) in std::iter::once(&t.headings).chain(chunk.iter()).enumerate() {
+            let cy = y + (r as f32 + 1.5) * row;
+            if let [number, name] = cells.as_slice() {
+                write(d, number, left + 0.5 * a, cy, a);
+                write(d, name, left + a + 0.5 * b, cy, b);
+            }
+            rule(d, r + 2);
+        }
+    }
+}
+
 /// Schedule `sc` as a ruled table from its top left corner at `(x, y)` px: its title, then its
 /// headings and its rows, a column each, its totals under a heavier rule.
 fn table(d: &mut Drawing, m: &Model, view: Option<Id>, sc: &Schedule, (x, y): (f32, f32)) {
@@ -771,6 +814,13 @@ fn view_into(
         }
         // Its title is its first row; it has no view title under it.
         Some(Element::Schedule(sc)) => {
+            if let Some(index) = &sc.sheet_index
+                && sc.fields.len() == 2
+                && let Some(crop) = placement.and_then(|(_, v)| v.crop)
+            {
+                sheet_index(d, m, m.elements.id(id), sc, index, (ox, oy), crop);
+                return Some(false);
+            }
             table(d, m, m.elements.id(id), sc, (ox, oy));
             return Some(false);
         }

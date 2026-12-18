@@ -118,6 +118,7 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
 }
 
 struct Wall {
+    offsets: HashMap<Id, f64>,
     id: Value,
     level: i32,
     length: f64,
@@ -268,6 +269,59 @@ fn wall_outline(v: Data<'_>, at: usize) -> Result<Vec<crate::geom::P2>> {
     require(profile.first() == profile.last(), "open wall outline")?;
     profile.pop();
     Ok(profile)
+}
+
+/// The reference line of a polygonal wall need not follow any particular
+/// face. Door and window positions use its local axes. Align the editable
+/// stations with the common opening direction, preserving every vertex.
+struct HostingAxis {
+    ends: [crate::geom::P2; 2],
+    profile: Vec<crate::geom::P2>,
+    thickness: f64,
+    offsets: HashMap<Id, f64>,
+}
+fn hosting_axis(db: &Records, v: Data<'_>, at: usize) -> Result<HostingAxis> {
+    use crate::geom::P2;
+    let [x, y, a, b] = v.point(at)?;
+    let origin = P2(x, y);
+    let u = (P2(a, b) - origin).unit();
+    let world = |p: P2| origin + u * p.0 + u.perp() * p.1;
+    let length = (P2(a, b) - origin).length();
+    let ring = wall_outline(v, at)?.into_iter().map(|p| P2(p.0 * length, p.1)).collect::<Vec<_>>();
+    let mut basis: Option<(P2, P2)> = None;
+    let mut positions = Vec::new();
+    for id in db.many(v, "door").into_iter().chain(db.many(v, "window")) {
+        let d = db.get(id);
+        let [x, y] = d.point(255)?;
+        let p = P2(x, y);
+        let n = P2(d.number(271)?, d.number(279)?);
+        require((n.length() - 1.).abs() < 1e-5, "opening normal")?;
+        let (start, normal) = *basis.get_or_insert((p, n.unit()));
+        require(normal.cross(n).abs() < 1e-5 && (p - start).dot(normal).abs() < 0.1, "multiple hosting planes")?;
+        positions.push((id, p));
+    }
+    let (p, n) = basis.ok_or("no polygonal inserts")?;
+    let tangent = n.perp();
+    let station = |q: P2| (q - p).dot(tangent);
+    let min = ring.iter().map(|&q| station(q)).fold(f64::INFINITY, f64::min);
+    let max = ring.iter().map(|&q| station(q)).fold(f64::NEG_INFINITY, f64::max);
+    require(max - min > 0.001, "wall length")?;
+    let mut depth = f64::INFINITY;
+    for (a, b) in crate::geom::ring_edges(&ring) {
+        let (x, y) = (station(a), station(b));
+        if (x > 0.) != (y > 0.) {
+            let hit = (a + (b - a) * (x / (x - y)) - p).dot(n);
+            if hit > 0.1 {
+                depth = depth.min(hit);
+            }
+        }
+    }
+    require(depth.is_finite(), "missing opposite face")?;
+    let center = p + n * (depth / 2.);
+    let ends = [min, max].map(|s| world(center + tangent * s));
+    let profile = ring.iter().map(|&q| P2((station(q) - min) / (max - min), tangent.cross(q - center))).collect();
+    let offsets = positions.into_iter().map(|(id, q)| (id, station(q) - min)).collect();
+    Ok(HostingAxis { ends, profile, thickness: round(depth), offsets })
 }
 
 fn wall_section(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
@@ -454,11 +508,9 @@ impl<'a> Project<'a> {
         self.attributes()?;
         self.line_types()?;
         self.objects()?;
-        for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "elevation", "interior-elevation"] {
+        for kind in ["opening", "multi-roof", "shell", "railing", "label", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
-                if (kind == "dimension" && views::projection_owner(db, db.get(id)).is_ok())
-                    || (kind == "interior-elevation" && db.link(db.get(id), "interior-plane").is_ok())
-                {
+                if kind == "interior-elevation" && db.link(db.get(id), "interior-plane").is_ok() {
                     continue;
                 }
                 self.report.skip(kind, id, "unsupported class");
@@ -524,17 +576,25 @@ impl<'a> Project<'a> {
         let mut p = json!({"level":level});
         let mut circular = false;
         let mut finishes = Vec::new();
+        let mut hosting = None;
         let (base, dims) = match kind {
             "wall" => {
                 let at = wall_start(v)?;
                 let [x, y, u, w] = v.point(at)?;
-                let (t, height) = wall_section(db, v)?;
+                let (mut t, height) = wall_section(db, v)?;
                 require((x - u).hypot(y - w) > 0.001, "wall length")?;
                 let fields = wall_fields(v, at)?;
                 let reversed = fields == at && v.int(at + 40)? == 1;
                 if fields != at {
-                    p["plan_profile"] = json!(wall_outline(v, at)?);
-                    self.report.partial(id, "polygonal wall with mean nominal thickness");
+                    hosting = hosting_axis(db, v, at).ok();
+                    if let Some(axis) = &hosting {
+                        t = axis.thickness;
+                        p["plan_profile"] = json!(axis.profile);
+                        self.report.partial(id, "polygonal wall with opening-aligned reference axis");
+                    } else {
+                        p["plan_profile"] = json!(wall_outline(v, at)?);
+                        self.report.partial(id, "polygonal wall with mean nominal thickness");
+                    }
                 } else if v.short(fields + 225)? == 3 {
                     self.report.partial(id, "profiled wall approximated by rectangular section");
                 }
@@ -545,6 +605,10 @@ impl<'a> Project<'a> {
                     _ => return Err("wall reference".into()),
                 });
                 p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
+                if let Some(axis) = &hosting {
+                    p["points"] = json!(axis.ends);
+                    p["location"] = json!("centre");
+                }
                 p["height"] = json!(height);
                 p["base_offset"] = json!(v.mm(at + 161)?);
                 let base = self.base(v, fields + 215)?;
@@ -651,7 +715,8 @@ impl<'a> Project<'a> {
                 Wall {
                     id: reply["ids"][0].clone(),
                     level: floor,
-                    length: (x - u).hypot(y - w),
+                    length: hosting.as_ref().map_or_else(|| (x - u).hypot(y - w), |axis| (axis.ends[1] - axis.ends[0]).length()),
+                    offsets: hosting.map(|axis| axis.offsets).unwrap_or_default(),
                     surface: base,
                     reversed,
                     base_offset: v.mm(at + 161)?,

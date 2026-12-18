@@ -5653,6 +5653,24 @@ impl Scene {
         // a section's picture draws as ever. Hidden Line draws its edges whatever the view says.
         let display = if clip.is_some() { DisplayOptions::default() } else { look.display() };
         let shadows = display.ambient_shadows.then(|| ambient(&depth, (w, h), cam, cancelled));
+        let solar = if look.sun.enabled() {
+            let camera = cam.projector();
+            document::sun::Map::new(self, look, &camera, cancelled).map(|map| {
+                let mut mask = vec![false; w * h];
+                for (i, &z) in depth.iter().enumerate() {
+                    if i % 4096 == 0 && cancelled() {
+                        break;
+                    }
+                    if z.is_finite() {
+                        let p = [(i % w) as f64 + 0.5, (i / w) as f64 + 0.5, f64::from(z)];
+                        mask[i] = map.occluded(document::sun::unproject(&camera, p));
+                    }
+                }
+                mask
+            })
+        } else {
+            None
+        };
         let outlined = (display.silhouette > 0).then(|| {
             let plane = |k: usize| hit.get(k).and_then(|t| self.planes.get(*t as usize)).map(|p| *p as usize);
             outlines(&depth, &plane, (w, h), cam, display.silhouette.min(MAX_SILHOUETTE), cancelled)
@@ -5781,6 +5799,17 @@ impl Scene {
                 (true, ..) => tint.copied().unwrap_or_else(edge_of),
                 (false, _, Some(s)) => {
                     let s = shadows.as_ref().and_then(|v| v.get(k)).map_or(s, |l| paint(s, f64::from(*l)));
+                    let s = match &solar {
+                        Some(mask) if mask[k] => {
+                            let border = look.sun.contours
+                                && (k % w != 0 && !mask[k - 1]
+                                    || k % w + 1 < w && !mask[k + 1]
+                                    || k >= w && !mask[k - w]
+                                    || k + w < w * h && !mask[k + w]);
+                            if border { EDGE } else { paint(s, 1. - f64::from(look.sun.strength) / 100.) }
+                        }
+                        _ => s,
+                    };
                     tint.map_or(s, |c| mix(s, *c))
                 }
                 (false, _, None) => PAPER,

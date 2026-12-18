@@ -6281,6 +6281,10 @@ impl BimApp {
     /// ceiling) on screen.
     pub(crate) fn duplicate_view_of(&mut self, key: Id, mode: &'static str) {
         if let Some(id) = self.run("duplicate_view", json!({"view": key, "mode": mode})).and_then(|r| r["id"].as_u64()) {
+            if matches!(self.session.model.elements.get(id),Some(Element::View3D(_))){
+                self.open_3d(Some(id));
+                return;
+            }
             self.open_sheet(if matches!(self.session.model.elements.get(id), Some(Element::Section(_) | Element::Elevation(_))) {
                 Sheet::Section(id)
             } else if matches!(self.sheet, Sheet::Ceiling(_)) {

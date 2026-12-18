@@ -122,7 +122,7 @@ fn split_cuts_a_detail_line_of_any_shape_and_opens_a_closed_one() {
     let d = crate::render::draw(&s.model, level, View { angle: 0., scale: 0.1, cx: 0., cy: 0., width: 1000, height: 500 });
     for pen in [120, 8] {
         assert!(
-            d.parts.iter().zip(&d.prims).any(|(part, p)| *part == crate::render::Part::LineMarker(pen) && matches!(p, Prim::Fill { .. }))
+            d.parts.iter().zip(&d.prims).any(|(part, p)| *part == crate::render::Part::IndexedPen(pen) && matches!(p, Prim::Fill { .. }))
         );
     }
     let r = run(&mut s, "split", json!({"id": l, "at": [1000, 30]}));

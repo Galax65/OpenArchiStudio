@@ -151,7 +151,7 @@ impl Drawing {
             if viewport {
                 continue;
             }
-            if let Some(crate::render::Part::LineMarker(index)) = self.parts.get(i) {
+            if let Some(crate::render::Part::IndexedPen(index)) = self.parts.get(i) {
                 if let Some(pen) = set.entry(*index) {
                     apply(p, pen, k, true);
                 }

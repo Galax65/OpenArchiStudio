@@ -22,19 +22,11 @@ pub(crate) struct Draft {
 }
 
 impl BimApp {
-    pub(crate) fn document_from_window(&mut self, replace: bool) {
-        let Some(camera) = self.orbit.camera else { return };
+    pub(crate) fn projection_from_window(&mut self) -> Option<(Value, Vec<Id>)> {
+        let camera = self.orbit.camera?;
         let source = self.active_3d();
         let working = self.view_model();
         let m = &self.session.model;
-        let documents: Vec<_> = m
-            .elements
-            .iter()
-            .filter_map(|(&id, e)| match e {
-                Element::View3D(v) if v.document.is_some() => Some((id, v.name.clone())),
-                _ => None,
-            })
-            .collect();
         let mut frame = json!({"azimuth":camera.azimuth,"elevation":camera.elevation,"lens":camera.lens,
             "target":camera.target,"width":f64::from(camera.width)/camera.scale,"height":f64::from(camera.height)/camera.scale});
         if let Some(key) = source {
@@ -59,6 +51,23 @@ impl BimApp {
             .copied()
             .filter(|&key| m.elements.get(key).is_some_and(|e| graphics::is_model(graphics::category_of(m, e)) && look.shows(key)))
             .collect::<Vec<_>>();
+        Some((frame, selected))
+    }
+
+    pub(crate) fn document_from_window(&mut self, replace: bool) {
+        let Some((frame, selected)) = self.projection_from_window() else {
+            return;
+        };
+        let source = self.active_3d();
+        let m = &self.session.model;
+        let documents: Vec<_> = m
+            .elements
+            .iter()
+            .filter_map(|(&id, e)| match e {
+                Element::View3D(v) if v.document.is_some() => Some((id, v.name.clone())),
+                _ => None,
+            })
+            .collect();
         let mut n = documents.len() + 1;
         let mut name = format!("{} {n}", t(msg!("3D Document")));
         while m.view_named(&name).is_some() {

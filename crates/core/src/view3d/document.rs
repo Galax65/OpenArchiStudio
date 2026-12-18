@@ -4,18 +4,21 @@ use super::{Camera, P3, Projector, Scene, add, cross, dot, mul, sub, unit, withi
 use crate::{
     geom::P2,
     graphics::{Look, VisualStyle},
-    model::{Guid, Id, Model, View3D},
+    model::{Element, Guid, Id, Model, View3D},
     render::{Drawing, Prim, Rgb, View},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) mod sun;
 mod surfaces;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
     pub source: Guid,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reference: String,
     /// None means the whole live model, including future elements.
     pub members: Option<BTreeSet<Guid>>,
     /// For an imported axonometry the three axes can be foreshortened
@@ -29,6 +32,9 @@ pub struct Document {
 
 impl Document {
     pub(crate) fn check(&self) -> Result<(), String> {
+        if self.reference.chars().count() > crate::model::MAX_TEXT || self.reference.chars().any(char::is_control) {
+            return Err("invalid document reference".into());
+        }
         if self.paper_offsets.values().any(|p| ![p.0, p.1].iter().all(|v| v.is_finite() && v.abs() <= crate::model::MAX_COORD)) {
             return Err("invalid paper offset".into());
         }
@@ -143,6 +149,55 @@ fn cut(p: [P3; 3], bx: Option<(P3, P3)>, k: &Projector, mut emit: impl FnMut([P3
     }
 }
 
+/// Project the visible storey onto its reference plane. Keeping one
+/// winding for all facets gives a union without darkening overlaps.
+pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, look: &Look, base: f64, top: f64) {
+    if top <= base || members.is_empty() {
+        return;
+    }
+    let Some(scene) = Scene::new_among_cancellable(m, Some(members), &|| false) else {
+        return;
+    };
+    let k = Camera { width: 1, height: 1, azimuth: 0., elevation: 90., target: [0.; 3], scale: 1., lens: None }.projector();
+    let bounds = Some(([-f64::MAX, -f64::MAX, base + 0.01], [f64::MAX, f64::MAX, top]));
+    let Some(map) = sun::Map::within(&scene, look, &k, bounds, &|| false) else {
+        return;
+    };
+    let mut rings = Vec::new();
+    let mut edges = Vec::new();
+    let pixel = |mut p: P3| {
+        p[2] = base;
+        let [x, y, _] = map.world(p);
+        d.view.px(P2(x, y))
+    };
+    for face in &map.faces {
+        let [a, b, c] = face.p;
+        let forward = cross(sub(b, a), sub(c, a))[2] > 0.;
+        let ring = if forward { [a, b, c] } else { [a, c, b] };
+        rings.push(ring.map(pixel).to_vec());
+        if look.sun.contours {
+            for [a, b] in [[ring[0], ring[1]], [ring[1], ring[2]], [ring[2], ring[0]]] {
+                let [x, y, _] = sub(b, a);
+                let len = x.hypot(y);
+                if len < 0.01 {
+                    continue;
+                }
+                let mut mid = mul(add(a, b), 0.5);
+                mid[2] = base;
+                if !map.occluded(map.world(add(mid, mul([y, -x, 0.], 0.025 / len)))) {
+                    edges.push([pixel(a), pixel(b)]);
+                }
+            }
+        }
+    }
+    d.own(None);
+    let gray = (255. * (1. - f64::from(look.sun.strength) / 100.)).round() as u8;
+    d.push(Prim::Fill { rings, color: Rgb(gray, gray, gray) });
+    for pts in edges {
+        d.push(Prim::Line { pts: pts.to_vec(), width: (d.view.scale * 0.1) as f32, color: Rgb(0, 0, 0), dash: None, closed: false });
+    }
+}
+
 const GRID: usize = 64;
 fn cells<const N: usize>(pts: [P3; N], size: P2) -> impl Iterator<Item = usize> {
     let span = |j: usize, extent: f64| {
@@ -190,6 +245,13 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let mut faces = Vec::new();
     let mut inks = Vec::new();
     let shaded = look.style() == VisualStyle::Shaded;
+    let settings = &v.graphics.projection;
+    let show_hidden = settings.hidden_edges && look.style() != VisualStyle::Wireframe;
+    let caps = if bx.is_some() && look.style() != VisualStyle::Wireframe {
+        super::CapSource::new(m).caps_in(m, Some(id), look)
+    } else {
+        super::Caps::default()
+    };
     let curves = surfaces::Curves::new(&scene, look, &k);
     if look.style() != VisualStyle::Wireframe {
         let mut insert = |p: [P3; 3], tri: &super::Tri, joinable: bool| {
@@ -205,13 +267,17 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 for i in cells(pts, size) {
                     bins[i].push(faces.len());
                 }
-                inks.push(curves.ink(tri, joinable, look, &k, p, shaded));
+                let mut ink = curves.ink(tri, joinable, look, &k, p, shaded);
+                if !settings.transparency {
+                    ink.opaque();
+                }
+                inks.push(ink);
                 faces.push(face);
             }
         };
         let mut prev = None;
         let mut joinable = false;
-        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && t.alpha(look) < 100) {
+        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && (!settings.transparency || t.alpha(look) < 100)) {
             if prev != Some(tri.owner) {
                 prev = Some(tri.owner);
                 joinable = matches!(
@@ -233,8 +299,20 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             }
         }
     }
+    for cap in &caps.tris {
+        cut(cap.p, None, &k, |p| {
+            let pts = p.map(project);
+            if let Some(face) = Face::new(pts) {
+                for i in cells(pts, size) {
+                    bins[i].push(faces.len());
+                }
+                inks.push(surfaces::Ink::cap(cap, settings.cut_fill));
+                faces.push(face);
+            }
+        });
+    }
     let mut drawing = Drawing::new(view);
-    let contacts = surfaces::paint_faces(&mut drawing, &faces, &bins, &inks, size, shaded);
+    let contacts = surfaces::paint_faces(&mut drawing, &faces, &bins, &inks, size, shaded, &k, &scene, look);
     let mut seen = vec![usize::MAX; faces.len()];
     let mut spans = Vec::new();
     let mut joins = surfaces::Joins::default();
@@ -246,12 +324,18 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         }
         let [a, b] = bx.map_or(Some([a, b]), |bx| within(a, b, bx))?;
         let line = k.line_in_front(a, b)?;
-        Some((tri.owner, tri.edge(look, Rgb(0, 0, 0)), line.map(project), true))
+        Some((tri.owner, tri.edge(look, Rgb(0, 0, 0)), line.map(project), true, false))
     });
     // The supporting face extends to both sides of an intersection by
     // definition. Only an original mesh edge can be a coplanar join.
-    let contacts = contacts.into_iter().map(|(id, ink, line)| (id, ink, line, false));
-    for (serial, (owner, color, [a, b], mesh)) in projected.chain(contacts).enumerate() {
+    let contacts = contacts.into_iter().map(|(id, ink, line)| (id, ink, line, false, false));
+    let cut_lines =
+        caps.lines.iter().filter_map(|&([a, b], ink, owner)| Some((owner, ink, k.line_in_front(a, b)?.map(project), false, true)));
+    let mut hidden_lines = Vec::new();
+    let mut visible = Vec::new();
+    let show_edges = look.display().edges || !shaded;
+    let model = projected.chain(contacts).filter(|_| show_edges);
+    for (serial, (owner, color, [a, b], mesh, section)) in model.chain(cut_lines).enumerate() {
         let mut t = [0., 1.];
         if !keep(&mut t, a[0], b[0])
             || !keep(&mut t, size.0 - a[0], size.0 - b[0])
@@ -271,29 +355,58 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 if mesh {
                     joins.collect(j, &faces[j], [a, b], t);
                 }
-                if let Some(s) = faces[j].covers([a, b], t) {
+                if !inks[j].transparent()
+                    && let Some(s) = faces[j].covers([a, b], t)
+                {
                     spans.push(s);
                 }
             }
         }
+        // Suppressed coplanar joins are not hidden edges. Draw only the
+        // portions behind another face, then paint visible lines above them.
+        let hidden_count = spans.len();
         if mesh {
             joins.hide(owner, &faces, &inks, &mut spans);
+        }
+        let edge = |start: f64, end: f64| {
+            let [p, q] = [start, end].map(pos);
+            ((q[0] - p[0]).hypot(q[1] - p[1]) > 1e-4).then(|| vec![(p[0] as f32, p[1] as f32), (q[0] as f32, q[1] as f32)])
+        };
+        if show_hidden && mesh && hidden_count != 0 {
+            spans[..hidden_count].sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+            spans[hidden_count..].sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+            let mut last = t[0];
+            for &[x, y] in &spans[..hidden_count] {
+                let mut from = x.max(last);
+                last = last.max(y);
+                if from >= y {
+                    continue;
+                }
+                for &[lo, hi] in &spans[hidden_count..] {
+                    if lo >= y {
+                        break;
+                    }
+                    if from < lo
+                        && let Some(pts) = edge(from, lo)
+                    {
+                        hidden_lines.push((owner, pts));
+                    }
+                    from = from.max(hi);
+                }
+                if from < y
+                    && let Some(pts) = edge(from, y)
+                {
+                    hidden_lines.push((owner, pts));
+                }
+            }
         }
         spans.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
         let mut start = t[0];
         for [end, next] in spans.iter().copied().chain([[t[1], t[1]]]) {
-            if end > start {
-                let [p, q] = [start, end].map(pos);
-                if (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-4 {
-                    drawing.own(Some(owner));
-                    drawing.push(Prim::Line {
-                        pts: vec![(p[0] as f32, p[1] as f32), (q[0] as f32, q[1] as f32)],
-                        width: 0.13 * crate::sheet::DENSITY as f32,
-                        color,
-                        dash: None,
-                        closed: false,
-                    });
-                }
+            if end > start
+                && let Some(pts) = edge(start, end)
+            {
+                visible.push((owner, pts, color, if section { settings.cut_pen } else { settings.outline_pen }));
             }
             start = start.max(next);
             if start >= t[1] {
@@ -301,6 +414,32 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             }
         }
     }
+    use crate::render::Part;
+    if !hidden_lines.is_empty() {
+        drawing.part(Part::IndexedPen(settings.hidden_pen));
+        let pattern = settings
+            .hidden_style
+            .as_ref()
+            .and_then(|s| m.line_styles.get(s))
+            .and_then(|s| s.pattern.as_ref())
+            .and_then(|key| m.line_patterns.get(key));
+        let density = crate::sheet::DENSITY as f32;
+        let dash = match pattern {
+            Some(p) => p.dash(p.density(density, view.scale)),
+            None if settings.hidden_style.is_none() => Some(vec![density * 2., density]),
+            None => None,
+        };
+        for (owner, pts) in hidden_lines {
+            drawing.own(Some(owner));
+            drawing.push(Prim::Line { pts, width: 0.1 * density, color: Rgb(0, 0, 0), dash: dash.clone(), closed: false });
+        }
+    }
+    for (owner, pts, color, pen) in visible {
+        drawing.own(Some(owner));
+        drawing.part(pen.map_or(Part::Projection, Part::IndexedPen));
+        drawing.push(Prim::Line { pts, width: 0.13 * crate::sheet::DENSITY as f32, color, dash: None, closed: false });
+    }
+    drawing.part(Part::Projection);
     // Notes, 2D additions and dimensions belong to the document plane, so
     // sibling views share them even at different page scales.
     use crate::{model::Element, render};
@@ -342,6 +481,95 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     }
     drawing.apply_set(m, m.pen_set(id), false);
     Some(drawing)
+}
+
+/// A duplicate is a new document with its own references to the original
+/// model elements. No sheet placement or source database identity is copied.
+pub(crate) fn duplicate(m: &mut Model, view: Id, name: String, detailing: bool) -> Result<(Id, usize), String> {
+    let Some(Element::View3D(mut v)) = m.elements.get(view).cloned() else {
+        return Err("missing view".into());
+    };
+    let Some(doc) = &mut v.document else {
+        return Err("missing document".into());
+    };
+    let old_source = doc.source;
+    v.name = name;
+    doc.source = Guid::new();
+    doc.paper_offsets.clear();
+    let mut notes = Vec::new();
+    if detailing {
+        let lookup = m.lookup();
+        for key in lookup.rare("view3d") {
+            let Some(Element::View3D(sibling)) = m.elements.get(key) else {
+                continue;
+            };
+            let Some(d) = sibling.document.as_ref().filter(|d| d.source == old_source) else {
+                continue;
+            };
+            let owner = m.guid(key);
+            for id in lookup.referrers(&owner) {
+                let Some(e) = m.elements.get(id) else {
+                    continue;
+                };
+                let parent = match e {
+                    Element::Dimension3D(d) => d.view,
+                    Element::Text(t) => t.view,
+                    Element::DetailLine(l) => l.view,
+                    Element::FilledRegion(r) => r.view,
+                    _ => continue,
+                };
+                if parent == owner {
+                    let from = m.guid(id);
+                    notes.push((from, e.clone(), d.paper_offsets.get(&from).copied()));
+                }
+            }
+        }
+    }
+    let old = m.guid(view);
+    let id = m.insert(Element::View3D(v));
+    let owner = m.guid(id);
+    if let Some(key) = m.pen_sets.assigned.get(&old).copied() {
+        m.pen_sets.assigned.insert(owner, key);
+    }
+    let mut references = BTreeMap::new();
+    let mut remap = |from: Guid| *references.entry(from).or_insert_with(Guid::new);
+    let count = notes.len();
+    let mut offsets = BTreeMap::new();
+    for (from, mut note, offset) in notes {
+        match &mut note {
+            Element::Dimension3D(d) => {
+                d.view = owner;
+                if let Some(chain) = &mut d.chain {
+                    chain.source = remap(chain.source);
+                    chain.witnesses = chain.witnesses.map(&mut remap);
+                }
+            }
+            Element::Text(t) => t.view = owner,
+            Element::DetailLine(l) => l.view = owner,
+            Element::FilledRegion(r) => r.view = owner,
+            _ => continue,
+        }
+        let copy = m.insert(note);
+        let to = m.guid(copy);
+        if let Some(delta) = offset {
+            offsets.insert(to, delta);
+        }
+        if let Some(layer) = m.project_layers.members.get(&from).copied() {
+            m.project_layers.members.insert(to, layer);
+        }
+        if let Some(pen) = m.pen_sets.numbers.get(&from).copied() {
+            m.pen_sets.numbers.insert(to, pen);
+        }
+        if let Some(pen) = m.pen_sets.outlines.get(&from).copied() {
+            m.pen_sets.outlines.insert(to, pen);
+        }
+    }
+    if let Some(Element::View3D(v)) = m.elements.get_mut(id)
+        && let Some(doc) = &mut v.document
+    {
+        doc.paper_offsets = offsets;
+    }
+    Ok((id, count))
 }
 
 #[cfg(test)]
@@ -390,6 +618,11 @@ mod tests {
         assert!(paper.prims.iter().any(|p| matches!(p, Prim::Line { .. })));
         assert!(paper.prims.iter().any(|p| matches!(p, Prim::Fill { .. })));
         assert!(!paper.prims.iter().any(|p| matches!(p, Prim::Image { .. })));
+        let copy = s.execute("duplicate_view", &json!({"view":id,"mode":"detailing","name":"Assembly 2"})).unwrap();
+        assert_eq!(copy["annotations"], 1);
+        let second = copy["id"].as_u64().unwrap();
+        s.execute("graphics", &json!({"view":id,"sun":{"shadows":true,"azimuth":305.0,"altitude":50.0}})).unwrap();
+        s.execute("graphics", &json!({"view":id,"sun":{"contours":true}})).unwrap();
         let again = s.execute("document_3d", &json!({"replace":id,"ids":[walls[1]],"azimuth":30,"elevation":40})).unwrap();
         assert_eq!(reply["source"], again["source"]);
         let (m, _) = Model::read(&s.model.to_json().unwrap()).unwrap();
@@ -398,5 +631,10 @@ mod tests {
         let next = crate::sheet::draw_view(&m, id, 50.).unwrap();
         assert!(next.owners.contains(&Some(walls[1])) && !next.owners.contains(&Some(walls[0])));
         assert!(next.owners.contains(&Some(dim)));
+        let sun = crate::graphics::graphics_of(&m, id).unwrap().sun;
+        assert!(sun.shadows && sun.contours && sun.azimuth == 305.);
+        assert!(!crate::graphics::graphics_of(&m, second).unwrap().sun.shadows);
+        let copy = crate::sheet::draw_view(&m, second, 50.).unwrap();
+        assert!(copy.owners.contains(&Some(walls[0])) && !copy.owners.contains(&Some(walls[1])) && !copy.owners.contains(&Some(dim)));
     }
 }

@@ -34771,3 +34771,111 @@ msgstr "Без окончаний"
 #: crates/ui-egui/src/linestyles/markers.rs
 msgid "Both ends"
 msgstr "С двух сторон"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sun settings"
+msgstr "Параметры солнца"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sun azimuth"
+msgstr "Азимут"
+
+#: crates/ui-egui/src/display.rs
+msgid "Cast shadows"
+msgstr "Падающие тени"
+
+#: crates/ui-egui/src/display.rs
+msgid "Shadow contours"
+msgstr "Контуры теней"
+
+#: crates/ui-egui/src/display.rs
+msgid "Shadow intensity"
+msgstr "Интенсивность тени"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D Document Settings"
+msgstr "Параметры 3D-документа"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "General data"
+msgstr "Общие данные"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Axonometry"
+msgstr "Аксонометрия"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Automatically rebuilt model"
+msgstr "Автоматически перестраиваемая модель"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D Projection"
+msgstr "3D-проекция"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Isolated elements"
+msgstr "Элементов в выборке"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Entire model"
+msgstr "Вся модель"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Redefine projection and visible elements from the 3D window"
+msgstr "Переопределить проекцию и видимые элементы по текущему 3D-окну"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Visible elements"
+msgstr "Видимые элементы"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Cut elements"
+msgstr "Элементы в сечении"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Uniform cut pen"
+msgstr "Единое перо сечения"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Cut surface fill"
+msgstr "Заливка поверхности сечения"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Uniform outline pen"
+msgstr "Единое перо контура"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Hidden edges"
+msgstr "Невидимые рёбра"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Duplicate 3D Document"
+msgstr "Дублировать 3D-документ"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Rebuild from model"
+msgstr "Перестроить из модели"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Open source 3D view"
+msgstr "Открыть исходный 3D-вид"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Projection settings"
+msgstr "Параметры проекции"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Reference ID"
+msgstr "Ссылочный ID"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Show entire model"
+msgstr "Показать всю модель"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "View azimuth"
+msgstr "Азимут вида"
+
+#: crates/ui-egui/src/notes.rs
+msgid "Line spacing"
+msgstr "Межстрочный интервал"

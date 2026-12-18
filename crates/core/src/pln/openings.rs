@@ -14,9 +14,14 @@ const DEPTH: [&str; 2] = [BACK, FACE];
 const GLASS: [&str; 2] = ["Wall Thickness / 2 - Depth / 2 - Glass / 2", "Wall Thickness / 2 - Depth / 2 + Glass / 2"];
 
 pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
-    // The sill can be tied to a different storey than its host.
-    let sill = v.mm(287)?;
-    if sill == 0. { v.mm(255) } else { Ok(round(sill + floor - host_floor)) }
+    // A zero storey-relative height is meaningful. Bytes 255..271
+    // are the insertion point for a polygonal host, not a sill height.
+    let z = v.mm(287)?;
+    match v.byte(336)? {
+        0 => Ok(z),
+        2 => Ok(round(z + floor - host_floor)),
+        _ => Err("unsupported opening height reference".into()),
+    }
 }
 
 impl Project<'_> {
@@ -24,8 +29,17 @@ impl Project<'_> {
         let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
         let host = self.walls.get(&self.db.link(v, "wall")?).ok_or("missing host wall")?;
         let [width, height] = v.point(123)?;
-        let offset = if host.reversed { host.length - v.mm(247)? } else { v.mm(247)? };
-        require(offset >= width / 2. && offset <= host.length - width / 2., "opening extent")?;
+        let offset = if let Some(&station) = host.offsets.get(&id) {
+            station
+        } else if host.reversed {
+            host.length - v.mm(247)?
+        } else {
+            v.mm(247)?
+        };
+        // A full-width opening may differ from its wall by a few
+        // micrometres after coordinate conversion. Keep its actual dimensions.
+        const EPS: f64 = 0.001;
+        require(offset + EPS >= width / 2. && offset <= host.length - width / 2. + EPS, "opening extent")?;
         let window = kind == "window";
         let level = &self.levels[&host.level];
         let mut item = json!({"wall":host.id,"offset":offset,"level":level.name});

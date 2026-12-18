@@ -35431,3 +35431,111 @@ msgstr "无标记"
 #: crates/ui-egui/src/linestyles/markers.rs
 msgid "Both ends"
 msgstr "两端"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sun settings"
+msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Sun azimuth"
+msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Cast shadows"
+msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Shadow contours"
+msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Shadow intensity"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D Document Settings"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "General data"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Axonometry"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Automatically rebuilt model"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D Projection"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Isolated elements"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Entire model"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Redefine projection and visible elements from the 3D window"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Visible elements"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Cut elements"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Uniform cut pen"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Cut surface fill"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Uniform outline pen"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Hidden edges"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Duplicate 3D Document"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Rebuild from model"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Open source 3D view"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Projection settings"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Reference ID"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Show entire model"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "View azimuth"
+msgstr ""
+
+#: crates/ui-egui/src/notes.rs
+msgid "Line spacing"
+msgstr ""

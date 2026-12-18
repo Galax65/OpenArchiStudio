@@ -84,8 +84,8 @@ pub enum Part {
     Pattern,
     /// Stroke-like pattern graphics: filled dots and font outlines take line colour overrides.
     LinePattern,
-    /// Indexed separately from the line, even in a drawing with its own pen set.
-    LineMarker(u8),
+    /// A marker or projection stroke with its own index, including on a placed drawing.
+    IndexedPen(u8),
     /// What a placed image or PDF draws: its fills by the non-zero rule (a letter's counters and a frame's opening stay open),
     /// and kept in their own colours when it is selected or hovered, which a front end shows over the whole of it.
     Picture,
@@ -5157,7 +5157,7 @@ pub(crate) fn plan_raw(
     let all = || mine.iter().map(|(id, e)| (id, *e));
     // What it sees between its bottom and its view depth: drawn as the rest is, then lightened (its underlay).
     let mut underlay: std::collections::BTreeSet<Id> = std::collections::BTreeSet::new();
-    let mut whole = false;
+    let mut whole = look.sun.enabled();
     // The scans it sees, under all the rest; then its CAD drawings.
     d.stage(stage::BEHIND);
     if !up && under_again {
@@ -5266,6 +5266,10 @@ pub(crate) fn plan_raw(
     }
     if coloured {
         d.solid_fills_under(under, stage::FLOOR_SOLID);
+    }
+    if look.sun.enabled() {
+        let ids = all().filter(|(id, _)| shown(**id)).map(|(id, _)| *id).collect();
+        crate::view3d::document::plan_shadows(m, &ids, &mut d, &look, m.elevation(level).max(range.depth), range.cut);
     }
     // Components it sees, in projection, as Revit draws furniture: whole while any of one is under
     // the cut plane and over the view depth, or over the cut and under the top where a plan shows its category there
@@ -6007,6 +6011,28 @@ pub(crate) fn plan_finish(
 ) -> Drawing {
     let view = d.view;
     let look = Look::of(m, key);
+    // Paper chains on the storey's XY plane share their witness points
+    // across its plans. Project after incremental model redraws so moving
+    // a referenced wall or opening updates both ticks and text.
+    let level = m.plan_level(key).map_or(key, |l| m.guid(l));
+    if !up && m.lookup().referrers(&level).any(|id| matches!(m.elements.get(id),Some(Element::Dimension3D(d)) if d.view==level)) {
+        let k = Camera {
+            width: view.width,
+            height: view.height,
+            azimuth: -90.,
+            elevation: 90.,
+            target: [view.cx, view.cy, 0.],
+            scale: view.scale,
+            lens: None,
+        }
+        .projector();
+        let mm = f64::from(d.paper_density());
+        for mk in crate::dims3d::projected_marks(m, level, &k, &look, mm, Some(&mut d)) {
+            d.own(Some(mk.owner));
+            d.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
+        }
+        d.own(None);
+    }
     let crop = Crop::of(m, key).filter(|_| !up);
     // Grids stop at the crop's edge on their own, and annotation is whole or not there: the rest is cut. Turned with its scope
     // box, the plan is turned on screen as much, so its corners stand square there too.
@@ -6021,6 +6047,7 @@ pub(crate) fn plan_finish(
                     Element::Grid(_)
                         | Element::Room(_)
                         | Element::Dimension(_)
+                        | Element::Dimension3D(_)
                         | Element::Tag(_)
                         | Element::Circuit(_)
                         | Element::Text(_)
@@ -8261,7 +8288,7 @@ pub(crate) fn detail_line(d: &mut Drawing, m: &Model, l: &DetailLine) {
             let p = l.curve.at(t);
             let dir = l.curve.tangent(t);
             let inside = p + dir * (if t == first { 1. } else { -1. });
-            let prev = std::mem::replace(&mut d.part, Part::LineMarker(marker.pen));
+            let prev = std::mem::replace(&mut d.part, Part::IndexedPen(marker.pen));
             for prim in marker.shape.geometry(
                 d.view.px(p),
                 d.view.px(inside),

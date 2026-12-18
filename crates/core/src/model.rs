@@ -2147,6 +2147,9 @@ pub struct Placed {
 pub struct Schedule {
     pub name: String,
     pub of: String,
+    /// Ordered live sheets and the paper formatting of a layout index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_index: Option<crate::schedule::SheetIndex>,
     /// The schedule of category `of` every project has (`schedule::VIEWS`), once it has been made the project's own:
     /// renamed, or given fields, filters or a sort. Kept so a renamed built-in schedule stays its category's, and the
     /// browser lists it once.
@@ -13784,7 +13787,8 @@ impl Model {
                 }
             }
             Element::Dimension3D(d) => {
-                if !matches!(self.elements.get(d.view), Some(Element::View3D(_))) {
+                let plan_chain = d.chain.is_some() && self.level(d.view).is_some();
+                if !plan_chain && !matches!(self.elements.get(d.view), Some(Element::View3D(_))) {
                     return Err(format!("{who}: view {} isn't a 3D view", self.shown(d.view)));
                 }
                 for q in std::iter::once(d.at)
@@ -14965,9 +14969,10 @@ impl Model {
                                 | Element::Section(_)
                                 | Element::Elevation(_)
                                 | Element::View3D(View3D { document: Some(_), .. })
+                                | Element::Schedule(Schedule { sheet_index: Some(_), .. })
                         )
                     ) {
-                        return Err(format!("{who}: a frame needs a plan, section, elevation or 3D document"));
+                        return Err(format!("{who}: a frame needs a plan, section, elevation, sheet index or 3D document"));
                     }
                     let size = (b - a) * (crate::sheet::DENSITY / v.scale);
                     if size.0 < 0.5 || size.1 < 0.5 || size.0.ceil() * size.1.ceil() > 64_000_000. {

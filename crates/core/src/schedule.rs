@@ -105,6 +105,39 @@ pub struct Column {
     pub kind: Kind,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetIndex {
+    pub title: String,
+    pub font: String,
+    pub size: f64,
+    pub row: f64,
+    pub widths: [f64; 2],
+    pub sheets: Vec<crate::ids::Guid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<crate::ids::Guid>,
+}
+
+impl SheetIndex {
+    fn order(&self, m: &Model) -> BTreeMap<Id, usize> {
+        let current = self.folder.and_then(|g| m.browser.find(g)).and_then(|(tree, path)| m.browser.at(tree, &path));
+        if let Some(folder) = current {
+            folder
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::browser::Item::View(g) => m.elements.id(*g),
+                    _ => None,
+                })
+                .enumerate()
+                .map(|(i, id)| (id, i))
+                .collect()
+        } else {
+            self.sheets.iter().filter_map(|g| m.elements.id(*g)).enumerate().map(|(i, id)| (id, i)).collect()
+        }
+    }
+}
+
 pub struct Table {
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Value>>,
@@ -953,6 +986,18 @@ pub(crate) fn holding(k: Kind) -> &'static str {
 /// or calculated from them (each once, formulas reading numbers, none coming back to itself), its
 /// totals of numbers; filtering and sorting by its fields, filters comparing what the field holds.
 pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
+    if let Some(index) = &sc.sheet_index {
+        if sc.category() != "sheet"
+            || index.title.chars().count() > MAX_TEXT
+            || index.font.chars().count() > MAX_TEXT
+            || !(0.1..=100.).contains(&index.size)
+            || !(index.size..=500.).contains(&index.row)
+            || index.widths.iter().any(|w| !(1.0..=5000.).contains(w))
+            || index.sheets.len() > 100_000
+        {
+            return Err("invalid sheet index".into());
+        }
+    }
     if let Some(t) = &sc.takeoff {
         if category(&sc.of) != "takeoff" {
             return Err(format!("a takeoff's `of` is `takeoff`, not `{}`", sc.of));
@@ -1436,6 +1481,10 @@ fn curtain_parts<'a>(m: &'a Model, cat: &str) -> Vec<(Id, &'a Element, Value)> {
 /// the schedule `sc` is: the element's id, or `None` for a schedule every project has. A command's copy of the model makes
 /// the table again.
 pub fn table_kept(m: &Model, view: Option<Id>, sc: &Schedule) -> Result<Arc<Table>, String> {
+    // A folder move can change the rows without changing any element.
+    if sc.sheet_index.as_ref().is_some_and(|i| i.folder.is_some()) {
+        return table(m, sc).map(Arc::new);
+    }
     // A takeoff reads the materials' densities and the types' layers, which an edit to them doesn't reach through the
     // elements' state the cache is kept by: it is worked out each time.
     if let Some(t) = &sc.takeoff {
@@ -1520,14 +1569,39 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
     };
     // Each element its filters keep: its cells, its sort fields' values, and itself.
     let mut rows: Vec<(Vec<Value>, Vec<Value>, Id)> = Vec::new();
-    for (id, e, json) in sources(m, sc, &cat) {
+    let order = sc.sheet_index.as_ref().map(|i| i.order(m));
+    for (id, e, mut json) in sources(m, sc, &cat) {
+        if let Some(index) = &order {
+            if !index.contains_key(&id) {
+                continue;
+            }
+            // Drop only the disambiguator introduced for the global number.
+            if let Element::Sheet(sheet) = e
+                && let Some(local) = sheet.info.as_ref().and_then(|i| i.values.get("Source Number"))
+                && !local.is_empty()
+                && sheet
+                    .number
+                    .strip_prefix(local)
+                    .and_then(|s| s.strip_prefix(" ("))
+                    .and_then(|s| s.strip_suffix(')'))
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .is_some()
+            {
+                json["number"] = Value::String(local.clone());
+            }
+        }
         let mut row = Row { m, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new() };
         if sc.filters.iter().all(|f| keeps(f, &row.get(&f.field), kind_of(&f.field), m.units)) {
             let cells = fields.iter().map(|f| row.get(&f.name)).collect();
             rows.push((cells, sort.iter().map(|(n, _)| sorts_as(m, &cat, n, row.get(n))).collect(), id));
         }
     }
-    rows.sort_by(|(_, a, _), (_, b, _)| {
+    rows.sort_by(|(_, a, i), (_, b, j)| {
+        if sc.sort.is_empty()
+            && let Some(index) = &order
+        {
+            return index.get(i).cmp(&index.get(j));
+        }
         for ((_, down), (x, y)) in sort.iter().zip(a.iter().zip(b)) {
             let o = natural(x, y);
             if o != Ordering::Equal {

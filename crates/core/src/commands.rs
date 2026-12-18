@@ -2172,7 +2172,7 @@ pub static ALL: &[Command] = &[
         "{view, mode?: duplicate|detailing|dependent, name?} duplicates a plan (a level's own plan, or a plan view), a section \
          or an elevation. A section or an elevation accepts only `duplicate`: a new independent one with the same cut line or \
          direction, reference, mark, depth, crop, graphics, assigned template, scale and underlay, without annotation. \
-         Schedules, sheets and the 3D view aren't duplicated yet. For plans, `duplicate` (the default) has \
+         A 3D document gets a separate projection linked to the same model. Use detailing to copy its notes and dimensions. For plans, `duplicate` (the default) has \
          the same view range, crop and graphics and no annotation of its own; `detailing` copies the view's annotations, \
          symbols, tables and view-specific images with their layers; `dependent` follows its parent's view range, graphics, scale and detail \
          (change those in the parent), has a crop of its own and shows its parent's annotation as well as its own. Named \
@@ -3797,7 +3797,7 @@ pub static ALL: &[Command] = &[
         schedule,
         Files::Write,
     ),
-    edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, ids?: [id], azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?}. Capture a live vector projection, optionally restricted to ids. Replace keeps the document's views, dimensions and drawings.",document_3d),
+    edit("document_3d",ui_msg!("3D Document"),&[],"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?}. Capture a live vector projection, optionally restricted to ids. Replace keeps the document's views, dimensions and drawings.",document_3d),
     edit("pen_sets",ui_msg!("Pen set"),&[],"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
     edit("layers",ui_msg!("Layers"),&[],"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations}, ids?: [id], layer?: key} reads or changes project layers and saved view settings. Layouts share one independent combination.",project_layers),
     edit(
@@ -3808,6 +3808,8 @@ pub static ALL: &[Command] = &[
          …], show?: […], hide_elements?: [id, …], show_elements?: […], categories?: {category: override | null, …}, elements?: \
          {id: override | null, …}, filters?: [{filter, hidden?, projection?, cut?, halftone?, transparency?, scan?}, …], phase?: name \
          | null, phase_filter?: name | null, options?: {set: option | null, …}, layers?: {drawing: [layer, …] | null, …}, template?: name | null, \
+         projection?: {cut_fill?, cut_pen?, outline_pen?, transparency?, hidden_edges?, hidden_pen?, hidden_style?}, \
+         sun?: {shadows?, contours?, azimuth?: 0..360, altitude?: 0.1..90, strength?: 0..100}, \
          background_grid?: {visible?, main?: {enabled?, color?: [r,g,b], pen?: 0..16}, sub?: {enabled?, color?, pen?}, \
          spacing?: [X,Y] (mm), divisions?: [X,Y] (1..1000), rotation?: degrees (-360..360)} | null, \
          orientation?: project_north|true_north (a plan's: which north is up; true north turns it on screen by the active \
@@ -7869,6 +7871,24 @@ fn edit_graphics(c: &str, m: &Model, p: &Value, g: &mut Graphics, of_template: b
         Some(v) => return Err(bad(c, format!("`orientation` is project_north or true_north, not {v}"))),
         None => {}
     }
+    if let Some(patch) = p.get("projection") {
+        if patch.is_null() {
+            g.projection = Default::default();
+        } else {
+            let mut now = json!(g.projection);
+            merge(&mut now, patch);
+            g.projection = serde_json::from_value(now).map_err(|e| bad(c, format!("projection: {e}")))?;
+        }
+    }
+    if let Some(patch) = p.get("sun") {
+        if patch.is_null() {
+            g.sun = Default::default();
+        } else {
+            let mut now = json!(g.sun);
+            merge(&mut now, patch);
+            g.sun = serde_json::from_value(now).map_err(|e| bad(c, format!("sun: {e}")))?;
+        }
+    }
     if let Some(patch) = p.get("background_grid") {
         if patch.is_null() {
             g.background_grid = Default::default();
@@ -8032,7 +8052,7 @@ fn graphics_reply(g: &Graphics) -> Value {
         "hidden": hidden, "categories": g.categories, "filters": g.filters, "layers": g.layers,
         "phase": g.phase, "phase_filter": g.phase_filter, "options": g.options,
         "scale": g.scale, "detail": g.detail, "visual_style": g.style,
-        "background_grid": g.background_grid, "orientation": g.orientation,
+        "background_grid": g.background_grid, "orientation": g.orientation, "projection":g.projection, "sun":g.sun,
     })
 }
 
@@ -8043,7 +8063,22 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
     only(
         c,
         p,
-        &["name", "view", "replace", "ids", "azimuth", "elevation", "target", "width", "height", "scale", "lens", "section_box", "sheet"],
+        &[
+            "name",
+            "view",
+            "replace",
+            "reference",
+            "ids",
+            "azimuth",
+            "elevation",
+            "target",
+            "width",
+            "height",
+            "scale",
+            "lens",
+            "section_box",
+            "sheet",
+        ],
     )?;
     let m = &s.model;
     let from = if p.get("view").is_some() { Some(view_param(c, m, p, false)?) } else { m.default_3d() };
@@ -8066,7 +8101,11 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         return Err(bad(c, "a view already has this name"));
     }
     let source = previous.and_then(|(_, v)| v.document.as_ref().map(|d| d.source)).unwrap_or_else(Guid::new);
-    let members = if p.get("ids").is_some() {
+    let old_doc = previous.and_then(|(_, v)| v.document.as_deref());
+    let reference = string(c, p, "reference")?.unwrap_or_else(|| old_doc.map(|d| d.reference.clone()).unwrap_or_default());
+    let members = if p.get("ids").is_some_and(Value::is_null) {
+        None
+    } else if p.get("ids").is_some() {
         let ids = ids_param_with_limit(c, m, p, m.elements.len())?;
         if ids.is_empty() {
             return Err(bad(c, "the selection is empty"));
@@ -8115,7 +8154,26 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
     }
     let half = P2(width, height) * 0.5;
     let bounds = [center - half, center + half];
-    v.document = Some(Box::new(Document { source, members, axes: None, bounds, paper_offsets: Default::default() }));
+    let (axes, bounds, center) = if from.is_some()
+        && previous.map(|(id, _)| id) == from
+        && ["azimuth", "elevation", "target", "lens", "width", "height"].iter().all(|key| p.get(key).is_none())
+        && let Some(old) = old_doc
+    {
+        let [a, b] = old.bounds;
+        (old.axes, old.bounds, (a + b) * 0.5)
+    } else {
+        (None, bounds, center)
+    };
+    if from.is_some()
+        && previous.map(|(id, _)| id) == from
+        && ["azimuth", "elevation", "target", "lens", "width", "height"].iter().all(|key| p.get(key).is_none())
+        && let Some((_, prior)) = previous
+    {
+        v.parallel_frame = prior.parallel_frame;
+        v.camera = prior.camera;
+        v.perspective = prior.perspective;
+    }
+    v.document = Some(Box::new(Document { source, reference, members, axes, bounds, paper_offsets: Default::default() }));
     v.name = name;
     let scale = num(c, p, "scale")?;
     let id = if let Some((id, _)) = previous {
@@ -8585,18 +8643,26 @@ fn graphic_display_options(s: &mut Session, p: &Value) -> R {
         ambient_shadows: on("ambient_shadows")?.unwrap_or(was.ambient_shadows),
         eye_dome: on("eye_dome")?.unwrap_or(was.eye_dome),
     };
+    let mut graphics = view.and_then(|id| graphics::graphics_of(m, id)).cloned().unwrap_or_default();
+    let before = graphics.sun;
+    if let Some(sun) = p.get("sun") {
+        edit_graphics(c, m, &json!({"sun":sun}), &mut graphics, false)?;
+        graphics.check(m).map_err(|why| bad(c, why))?;
+    }
+    let changed = now != was || before != graphics.sun;
     let view = match view {
-        None if now != was => Some(s.model_mut().insert(Element::View3D(View3D::default_view()))),
+        None if changed => Some(s.model_mut().insert(Element::View3D(View3D::default_view()))),
         v => v,
     };
-    if let (true, Some(v)) = (now != was, view)
+    if let (true, Some(v)) = (changed, view)
         && let Some(Element::View3D(v3)) = s.model_mut().elements.get_mut(v)
     {
+        v3.graphics.sun = graphics.sun;
         v3.display = now;
     }
     Ok(json!({
         "view": view, "edges": now.edges, "silhouette": now.silhouette, "ambient_shadows": now.ambient_shadows,
-        "eye_dome": now.eye_dome,
+        "eye_dome": now.eye_dome, "sun":graphics.sun,
     }))
 }
 
@@ -21763,6 +21829,13 @@ fn duplicate_view(s: &mut Session, p: &Value) -> R {
             m.free_view_name(&format!("{} {word}", view_title(m, view)), true)
         }
     };
+    if matches!(m.elements.get(view),Some(Element::View3D(v)) if v.document.is_some()) {
+        if mode == "dependent" {
+            return Err(bad(c, "a 3D document has no dependent duplicates"));
+        }
+        let (id, annotations) = view3d::document::duplicate(s.model_mut(), view, name.clone(), mode == "detailing")?;
+        return Ok(json!({"id":id,"name":name,"annotations":annotations}));
+    }
     if let Some(Element::Section(section)) = m.elements.get(view) {
         let mut new = section.clone();
         new.name = name.clone();

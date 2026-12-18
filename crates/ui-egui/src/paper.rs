@@ -138,6 +138,10 @@ impl BimApp {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut orbit, false, t("3D Document"));
             ui.selectable_value(&mut orbit, true, t("3D View"));
+            ui.separator();
+            if ui.button(t(openarchistudio_i18n::msg!("3D Document Settings"))).clicked() {
+                self.edit_source_view(self.session.model.guid(id));
+            }
         });
         self.paper.orbit_of = orbit.then_some(id);
         if orbit {
@@ -146,6 +150,25 @@ impl BimApp {
         }
         let model = Arc::clone(&self.session.model);
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        response.context_menu(|ui| {
+            if ui.button(t(openarchistudio_i18n::msg!("3D Document Settings"))).clicked() {
+                self.edit_source_view(model.guid(id));
+                ui.close();
+            }
+            if ui.button(t(openarchistudio_i18n::msg!("Duplicate 3D Document"))).clicked() {
+                self.duplicate_view_of(id, "detailing");
+                ui.close();
+            }
+            if ui.button(t(openarchistudio_i18n::msg!("Rebuild from model"))).clicked() {
+                self.paper.drawn = None;
+                self.paper.pending = None;
+                ui.close();
+            }
+            if ui.button(t(openarchistudio_i18n::msg!("Open source 3D view"))).clicked() {
+                self.paper.orbit_of = Some(id);
+                ui.close();
+            }
+        });
         let Some(d) = self.paper.request(ui, rect, &model, id) else { return };
         let size = P2(f64::from(d.view.width) / DENSITY, f64::from(d.view.height) / DENSITY);
         let fit = |width, height| {

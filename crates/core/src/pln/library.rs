@@ -115,7 +115,8 @@ impl HostIndex {
         if kind == "window"
             && let Some(storeys) = &self.storeys
             && let (Ok(floor), Ok(base)) = (storeys.elevation(db, owner), storeys.elevation(db, wall))
-            && let Ok(sill) = openings::sill(owner, floor, base)
+            && let Ok(offset) = wall_start(wall).and_then(|at| wall.mm(at + 161))
+            && let Ok(sill) = openings::sill(owner, floor, base + offset)
         {
             data["sill_mm"] = json!(sill);
         }

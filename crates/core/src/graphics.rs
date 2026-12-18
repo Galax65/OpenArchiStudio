@@ -705,11 +705,72 @@ impl From<Applied> for AppliedJson {
     }
 }
 
+/// Parallel sunlight. Azimuth in the XY plane counterclockwise from +X,
+/// altitude above the horizon and the percentage of light removed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sun {
+    pub shadows: bool,
+    pub contours: bool,
+    pub azimuth: f64,
+    pub altitude: f64,
+    pub strength: u8,
+}
+impl Default for Sun {
+    fn default() -> Self {
+        Self { shadows: false, contours: false, azimuth: 315., altitude: 45., strength: 30 }
+    }
+}
+impl Sun {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+    pub fn enabled(self) -> bool {
+        self.shadows && self.strength != 0
+    }
+}
+
+/// Pens are indices in the palette chosen by the view or its placement.
+/// The model's own outline remains in force when there is no override.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Projection {
+    pub cut_fill: bool,
+    pub cut_pen: Option<u8>,
+    pub outline_pen: Option<u8>,
+    pub transparency: bool,
+    pub hidden_edges: bool,
+    pub hidden_pen: u8,
+    pub hidden_style: Option<String>,
+}
+impl Default for Projection {
+    fn default() -> Self {
+        Self {
+            cut_fill: true,
+            cut_pen: None,
+            outline_pen: None,
+            transparency: true,
+            hidden_edges: false,
+            hidden_pen: 1,
+            hidden_style: None,
+        }
+    }
+}
+impl Projection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// A view's visibility and graphics: overrides by category (`categories`, the category's name),
 /// by the project's view filters, and by element (`elements`, its GUID); the template it follows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Graphics {
+    #[serde(skip_serializing_if = "Projection::is_default")]
+    pub projection: Projection,
+    #[serde(skip_serializing_if = "Sun::is_default")]
+    pub sun: Sun,
     #[serde(skip_serializing_if = "is_zero_layer")]
     pub layer_combination: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -892,6 +953,18 @@ impl Graphics {
     /// there are.
     pub fn check(&self, m: &Model) -> Result<(), String> {
         self.background_grid.check()?;
+        if !(0.0..=360.0).contains(&self.sun.azimuth) || !(0.1..=90.0).contains(&self.sun.altitude) || self.sun.strength > 100 {
+            return Err("sun azimuth, altitude or shadow strength out of range".into());
+        }
+        let projection = &self.projection;
+        if projection.hidden_pen == 0 || projection.outline_pen == Some(0) || projection.cut_pen == Some(0) {
+            return Err("a projection pen must be in 1..255".into());
+        }
+        if let Some(key) = &projection.hidden_style
+            && !m.line_styles.contains_key(key)
+        {
+            return Err(format!("unknown hidden edge line style {key}"));
+        }
         if self.categories.len() > MAX_ENTRIES || self.elements.len() > MAX_ENTRIES {
             return Err(format!("it has more than {MAX_ENTRIES} overrides"));
         }
@@ -1283,6 +1356,7 @@ pub fn graphics_of(m: &Model, view: impl Key) -> Option<&Graphics> {
 /// model ([`crate::derived::Derived::look`]) and brought up to date by what an edit changed.
 #[derive(Clone, Default, PartialEq)]
 pub struct Look {
+    pub sun: Sun,
     hidden: Arc<BTreeSet<Id>>,
     /// The layers of each CAD drawing it hides, by the drawing's name.
     layers: BTreeMap<String, BTreeSet<String>>,
@@ -1576,6 +1650,7 @@ impl Look {
         let forms = crate::object::visibility::FormView { detail: g.detail, ..Default::default() };
         let mut look = Look {
             style: g.style,
+            sun: g.sun,
             layers: own.layers.clone(),
             forms,
             parts_hidden: Some(parts_mask(Some(g))),

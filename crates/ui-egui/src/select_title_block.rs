@@ -37,6 +37,7 @@ pub(crate) struct SelectTitleBlock {
     drawing: Option<Id>,
     only_drawing: bool,
     source: Option<openarchistudio_core::ids::Guid>,
+    projection: Option<(serde_json::Value, Vec<Id>)>,
     view_edits: std::collections::BTreeMap<Id, view::Edit>,
     pictures: std::collections::BTreeMap<Id, picture::Picture>,
     placements: std::collections::BTreeMap<Id, drawing::Placement>,
@@ -185,6 +186,7 @@ impl BimApp {
             drawing: None,
             only_drawing: false,
             source: None,
+            projection: None,
             view_edits: Default::default(),
             pictures: Default::default(),
             placements: Default::default(),
@@ -219,7 +221,13 @@ impl BimApp {
         let m = self.session.model.clone();
         let all = choices(&m);
         let (mut ok, mut cancel, mut load) = (false, false, false);
-        let title = if d.source.is_some() {
+        let document = matches!(d.source.and_then(|key|m.elements.get(key)),Some(Element::View3D(v)) if v.document.is_some());
+        if document && d.projection.is_none() {
+            d.projection = self.projection_from_window();
+        }
+        let title = if document {
+            t(msg!("3D Document Settings"))
+        } else if d.source.is_some() {
             t(msg!("View Settings"))
         } else if d.drawing.is_some() {
             t(msg!("Drawing Settings"))
@@ -230,7 +238,8 @@ impl BimApp {
         } else {
             t(msg!("New layout"))
         };
-        let r = Modal::new(UiId::new(("select-title-block", d.editor.is_some())), title).width(536.).show(ctx, |ui| {
+        let width = if document { 608. } else { 536. };
+        let r = Modal::new(UiId::new(("select-title-block", d.editor.is_some())), title).width(width).show(ctx, |ui| {
             crate::popup::body_salted(ui, (d.drawing, d.source), |ui| {
                 ui.spacing_mut().item_spacing.y = 4.;
                 ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(1);
