@@ -64,17 +64,14 @@ pub(crate) struct Opening {
 }
 
 impl BimApp {
-    /// Choose a PLN first. Only replacing the project needs the unsaved-changes guard.
-    pub(crate) fn pln_dialog(&mut self, ctx: &Context, insert: bool) {
+    /// Insert into the current project. Opening a PLN uses the regular project dialog.
+    pub(crate) fn import_pln_dialog(&mut self, ctx: &Context) {
         let dialog = rfd::AsyncFileDialog::new().add_filter("Archicad PLN", &["pln"]);
-        let later = ctx.clone();
-        self.ask_file(ctx, dialog, false, move |app, path| {
+        self.ask_file(ctx, dialog, false, |app, path| {
             if !crate::pln::is_pln(&path) {
                 app.status = Status { text: t(msg!("Choose an Archicad .pln file.")).into(), error: true };
-            } else if insert {
-                app.read_in_background(&path, Then::Import);
             } else {
-                app.guard(crate::Pending::OpenPath(path), &later);
+                app.read_in_background(&path, Then::Import);
             }
         });
     }

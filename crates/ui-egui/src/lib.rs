@@ -493,8 +493,6 @@ enum Pending {
     /// A new project from the template at the path (`project_templates.rs`).
     Template(PathBuf),
     Open,
-    /// The sample house, as a project nobody has saved ([`openarchistudio_core::sample::SAMPLE`]).
-    Sample,
     /// A file the system asked to open ([`OsEvent::Open`]).
     OpenPath(PathBuf),
     Close,
@@ -5358,21 +5356,6 @@ impl BimApp {
         }
     }
 
-    /// The sample house, the model `openarchistudio --sample` builds, as a project with no file: Save asks where to put it. Built
-    /// all or nothing (a line that fails leaves the project as it was), and its steps are not undo steps, as with `--sample`.
-    fn open_sample(&mut self) {
-        match self.session.script_atomic(openarchistudio_core::sample::SAMPLE) {
-            Ok(_) => {
-                let model = (*self.session.model).clone();
-                self.session.reset(model, None);
-                self.retire_autosave();
-                self.reopened();
-                self.autosave_document();
-            }
-            Err(e) => self.status = Status { text: e, error: true },
-        }
-    }
-
     /// Start over on the model the session holds now (after New and Open), keeping how the
     /// window is set up.
     fn reopened(&mut self) {
@@ -5502,7 +5485,6 @@ impl BimApp {
             Pending::Template(path) => {
                 self.open_template(&path);
             }
-            Pending::Sample => self.open_sample(),
             Pending::OpenPath(path) => {
                 self.open_path(&path);
             }
@@ -5793,16 +5775,13 @@ impl BimApp {
             if item(ui, msg!("Project…"), cmd(Key::O)) {
                 self.guard(Pending::Open, ctx);
             }
-            if item(ui, "Archicad PLN…", None) {
-                self.pln_dialog(ctx, false);
-            }
             if item(ui, msg!("Object…"), None) {
                 self.open_object(ctx);
             }
         });
         self.recent_menu(ui, ctx);
         if !self.object_doc() && item(ui, msg!("Import PLN into Project…"), None) {
-            self.pln_dialog(ctx, true);
+            self.import_pln_dialog(ctx);
         }
         // On an object tab, Save and Save As are the object document's, and say so: the project is never saved from there.
         let save_as = Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S));
@@ -6555,7 +6534,7 @@ impl BimApp {
             }
             let tip = msg!("Insert the elements of an Archicad PLN file into this project. Undo removes the import.");
             if big_button(ui, Icon::ImportCad, msg!("Import PLN"), self.opening_busy(), tip).clicked() {
-                self.pln_dialog(ui.ctx(), true);
+                self.import_pln_dialog(ui.ctx());
             }
             let tip = msg!(
                 "Image: a PNG or JPEG picture placed under the model in the plans of this plan's level, moved and sized as an element"

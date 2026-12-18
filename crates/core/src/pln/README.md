@@ -1,6 +1,6 @@
 # Native Archicad PLN import
 
-OpenArchiStudio reads a subset of Archicad 27 project records offline. Use **Open PLN** to start a new unsaved project, or **File → Import PLN into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
+OpenArchiStudio reads a subset of Archicad 27 project records offline. Choose **Open…** (Ctrl+O) and select the PLN to start a new unsaved project, or **File → Import PLN into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
 
 ## Compatibility
 

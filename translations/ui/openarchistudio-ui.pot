@@ -722,10 +722,6 @@ msgstr ""
 msgid "A signed feed and the archive's SHA-256 are checked even when these are on."
 msgstr ""
 
-#: crates/ui-egui/src/start.rs:397
-msgid "A small house to look around in."
-msgstr ""
-
 #: crates/ui-rune/src/discipline/patternlines.rs:138
 msgid "A solid fill has no lines."
 msgstr ""
@@ -17400,10 +17396,6 @@ msgstr ""
 msgid "Open Object…"
 msgstr ""
 
-#: crates/ui-egui/src/start.rs:393
-msgid "Open PLN…"
-msgstr ""
-
 #: crates/ui-egui/src/recent.rs:136
 #: crates/ui-egui/src/recent.rs:140
 msgid "Open Recent"
@@ -17440,10 +17432,6 @@ msgstr ""
 
 #: crates/ui-egui/src/templates.rs:502
 msgid "Open a view of the kind ({}) to make a template from it."
-msgstr ""
-
-#: crates/ui-egui/src/start.rs:393
-msgid "Open an Archicad file as a new project."
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs:1164
@@ -22298,10 +22286,6 @@ msgstr ""
 
 #: crates/ui-egui/src/fillpatterns.rs:535
 msgid "Sample"
-msgstr ""
-
-#: crates/ui-egui/src/start.rs:397
-msgid "Sample Project"
 msgstr ""
 
 #: crates/ui-egui/src/editor/edit_label.rs:102

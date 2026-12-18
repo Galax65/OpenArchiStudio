@@ -1,4 +1,4 @@
-//! The start page, which the window opens on when it is given no project: New, Open and the sample house, the recent files as tiles with a picture of
+//! The start page, which the window opens on when it is given no project: New, Open, the recent files as tiles with a picture of
 //! each (its 3D view, drawn on a thread of its own), and along the bottom the version and update status. The
 //! quick access bar's Home brings it back over a project, which it leaves as it was.
 
@@ -189,9 +189,6 @@ enum Click {
     Open,
     NewObject,
     OpenObject,
-    Pln,
-    /// The sample house, as an unsaved project.
-    Sample,
     Recent(PathBuf),
     Forget(PathBuf),
     Back,
@@ -374,8 +371,6 @@ impl BimApp {
             Click::NewObject => self.new_object_dialog = Some(openarchistudio_core::object::Category::Generic),
             Click::OpenObject => self.open_object(&ctx),
             Click::Open => self.guard(Pending::Open, &ctx),
-            Click::Pln => self.pln_dialog(&ctx, false),
-            Click::Sample => self.guard(Pending::Sample, &ctx),
             Click::Recent(path) => self.guard(Pending::OpenPath(path), &ctx),
             Click::Forget(path) => {
                 self.recent.remove(&path);
@@ -423,14 +418,6 @@ impl BimApp {
         let what = if self.revit.is_some() { "OpenArchiStudio, PLN, IFC, Revit" } else { "OpenArchiStudio, PLN, IFC" };
         if action(ui, Icon::Open, msg!("Open…"), what, &shortcut("cmd.open")).clicked() {
             *click = Some(Click::Open);
-        }
-        ui.add_space(10.0);
-        if action(ui, Icon::ImportCad, msg!("Open PLN…"), msg!("Open an Archicad file as a new project."), "").clicked() {
-            *click = Some(Click::Pln);
-        }
-        ui.add_space(10.0);
-        if action(ui, Icon::Plan, msg!("Sample Project"), msg!("A small house to look around in."), "").clicked() {
-            *click = Some(Click::Sample);
         }
         if self.home.over {
             ui.add_space(10.0);

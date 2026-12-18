@@ -239,11 +239,8 @@ fn view_house_window_screenshots() {
     std::fs::create_dir_all(folder).unwrap();
     for rev in [true, false] {
         for (look, dark, light_canvas) in [("light", false, false), ("dark", true, false), ("dark-light-canvas", true, true)] {
-            let mut h = if rev { app("") } else { openarchistudio("") };
+            let mut h = if rev { app(SAMPLE) } else { openarchistudio(SAMPLE) };
             h.set_size(vec2(1500., 950.));
-            h.state_mut().show_start_page();
-            h.run();
-            press(&mut h, "Sample Project");
             h.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
             h.state_mut().light_canvas = light_canvas;
             h.state_mut().open_sheet(Sheet::View3D);
