@@ -1,0 +1,385 @@
+# Birch Court • millimetres. Run in a new project with garden.arch beside it.
+language {"code":"ru"}
+library_import {"collection":"starter"}
+parameter {"name":"Корпус","kind":"text","categories":["project"]}
+parameter {"name":"Комплект","kind":"text","categories":["sheet"]}
+parameter {"name":"Код отделки","kind":"text","categories":["component"],"sets":{"component":"Studio_Finishes"}}
+parameter {"name":"Контур","kind":"text","categories":["component"],"sets":{"component":"Studio_Electrical"}}
+project_info {"name":"Берёзовый двор","building":"Жилой дом с мастерской","number":"БД-26","client":"Семья Лавровых","address":"Учебный участок 18","status":"Эскизный проект","issue_date":"18.12.2026","author":"А. Лесова","organization":"Бюро СЕВЕР","params":{"Корпус":"Дом 01"}}
+modify {"id":100000,"name":"Первый этаж"}
+modify {"id":100001,"name":"Второй этаж"}
+level {"name":"Кровля","elevation":6000}
+layers {"catalogue":{"layers":{"0":{"folder":"","name":"Общие"},"1":{"folder":"Архитектура","name":"Стены и проёмы"},"2":{"folder":"Архитектура","name":"Перекрытия"},"3":{"folder":"Архитектура","name":"Кровли"},"4":{"folder":"Архитектура","name":"Лестницы"},"5":{"folder":"Архитектура","name":"Конструкции"},"6":{"folder":"Архитектура","name":"Мебель"},"7":{"folder":"Архитектура","name":"Инженерные сети"},"8":{"folder":"Документация","name":"Оси и обозначения"},"9":{"folder":"Документация","name":"Чертежи"},"10":{"folder":"Архитектура","name":"Участок"},"11":{"folder":"Архитектура","name":"Помещения"},"12":{"folder":"Документация","name":"Размеры"},"13":{"folder":"ЭОМ","name":"Свет и управление"},"14":{"folder":"ЭОМ","name":"Розетки и щит"},"15":{"folder":"ЭОМ","name":"Трассы розеток"},"16":{"folder":"Документация","name":"Иллюстрации"},"17":{"folder":"Архитектура","name":"Сантехника"},"18":{"folder":"ЭОМ","name":"Марки ЭОМ"},"19":{"name":"Трассы света","folder":"ЭОМ"}},"combinations":{"0":{"name":"Все слои","hidden":[],"locked":[]},"1":{"name":"АР • Обмеры","hidden":[3,6,7,10,13,14,15,16,17,18,19],"locked":[]},"2":{"name":"АР • Мебель и размеры","hidden":[3,7,10,13,14,15,16,18,19],"locked":[]},"3":{"name":"ЭОМ • Координация","hidden":[3,6,7,10,11,12,16,17],"locked":[]},"4":{"name":"АР • Фасады","hidden":[6,7,10,11,12,13,14,15,16,17,18,19],"locked":[]},"5":{"name":"АР • Разрезы","hidden":[7,10,11,12,13,14,15,16,18,19],"locked":[]},"6":{"name":"ГП • Участок","hidden":[6,7,11,12,13,14,15,16,17,18,19],"locked":[]},"7":{"name":"АР • Визуализация","hidden":[7,8,11,12,13,14,15,16,18,19],"locked":[]},"8":{"name":"Лист • Изображения","hidden":[1,2,3,4,5,6,7,8,10,11,12,13,14,15,17,18,19],"locked":[]},"9":{"name":"ЭОМ • Освещение","hidden":[3,6,7,10,11,12,14,16,17,15],"locked":[]},"10":{"name":"ЭОМ • Розеточные группы","hidden":[3,6,7,10,11,12,13,16,17,19],"locked":[]}}}}
+
+# Shared axes and storeys. The upper slab leaves a clear stairwell.
+@x0 = grid {"name":"1","start":[0,-1560],"end":[0,9120]}
+@x6000 = grid {"name":"2","start":[6000,-1560],"end":[6000,9120]}
+@x12000 = grid {"name":"3","start":[12000,-1560],"end":[12000,9120]}
+@y0 = grid {"name":"А","start":[-1580,0],"end":[12700,0]}
+@y4900 = grid {"name":"Б","start":[-1580,4900],"end":[12700,4900]}
+@y8400 = grid {"name":"В","start":[-1580,8400],"end":[12700,8400]}
+floor {"level":"Первый этаж","boundary":[[-100,-100],[12100,-100],[12100,8500],[-100,8500]]}
+@shell0 = wall {"level":"Первый этаж","points":[[0,0],[0,8400],[12000,8400],[12000,0]],"closed":true,"height":2800}
+@bath0 = wall {"level":"Первый этаж","points":[[9350,8400],[9350,4900]],"height":2800}
+@hall0 = wall {"level":"Первый этаж","points":[[7900,4900],[12000,4900]],"height":2800}
+@part0 = wall {"level":"Первый этаж","points":[[7900,0],[7900,4900]],"height":2800}
+floor {"level":"Второй этаж","boundary":[[-100,-100],[12100,-100],[12100,8500],[-100,8500]],"openings":[[[3290,6770],[8150,6770],[8150,8100],[3290,8100]]]}
+@shell1 = wall {"level":"Второй этаж","points":[[0,0],[0,8400],[12000,8400],[12000,0]],"closed":true,"height":3000}
+@bath1 = wall {"level":"Второй этаж","points":[[9350,8400],[9350,4900]],"height":2800}
+@hall1 = wall {"level":"Второй этаж","points":[[0,4900],[12000,4900]],"height":2800}
+@part1 = wall {"level":"Второй этаж","points":[[6000,0],[6000,4900]],"height":2800}
+@stairs = stair {"level":"Первый этаж","top_level":"Второй этаж","start":[3370,7460],"angle":0,"width":1100,"tread":270,"riser":170,"railings":true}
+railing {"level":"Второй этаж","path":[[3290,8060],[3290,6770],[8100,6770]]}
+roof {"level":"Кровля","boundary":[[-530,-530],[12530,-530],[12530,8930],[-530,8930]],"slope":24}
+
+# Openings, room tags and furniture.
+object_place {"object":"oas.paired-door","level":"Первый этаж","at":[5450,0]}
+object_place {"object":"oas.rebated-door","level":"Первый этаж","at":[7900,1260]}
+object_place {"object":"oas.rebated-door","level":"Второй этаж","at":[4800,4900]}
+object_place {"object":"oas.rebated-door","level":"Второй этаж","at":[7640,4900],"flip_hand":true}
+object_place {"object":"oas.rebated-door","level":"Первый этаж","at":[9350,5790],"flip_facing":true}
+object_place {"object":"oas.triple-pane","level":"Первый этаж","at":[2280,0]}
+object_place {"object":"oas.triple-pane","level":"Первый этаж","at":[9880,0]}
+object_place {"object":"oas.triple-pane","level":"Первый этаж","at":[0,2920]}
+object_place {"object":"oas.triple-pane","level":"Первый этаж","at":[12000,3030]}
+object_place {"object":"oas.twin-pane","level":"Первый этаж","at":[1780,8400],"variant":"1200 × 1500"}
+object_place {"object":"oas.twin-pane","level":"Первый этаж","at":[10600,8400],"variant":"1200 × 1500"}
+@wc0 = object_place {"object":"oas.wall-wc","level":"Первый этаж","at":[11900,5690],"angle":270}
+@basin0 = object_place {"object":"oas.wall-basin","level":"Первый этаж","at":[11900,7050],"angle":270}
+object_place {"object":"oas.rebated-door","level":"Второй этаж","at":[9350,5790],"flip_facing":true}
+object_place {"object":"oas.triple-pane","level":"Второй этаж","at":[2280,0]}
+object_place {"object":"oas.triple-pane","level":"Второй этаж","at":[9880,0]}
+object_place {"object":"oas.triple-pane","level":"Второй этаж","at":[0,2920]}
+object_place {"object":"oas.triple-pane","level":"Второй этаж","at":[12000,3030]}
+object_place {"object":"oas.twin-pane","level":"Второй этаж","at":[1780,8400],"variant":"1200 × 1500"}
+object_place {"object":"oas.twin-pane","level":"Второй этаж","at":[10600,8400],"variant":"1200 × 1500"}
+@wc1 = object_place {"object":"oas.wall-wc","level":"Второй этаж","at":[11900,5690],"angle":270}
+@basin1 = object_place {"object":"oas.wall-basin","level":"Второй этаж","at":[11900,7050],"angle":270}
+layers {"layer":17,"ids":["@wc0","@basin0","@wc1","@basin1"]}
+object_place {"object":"oas.twin-pane","level":"Второй этаж","at":[5930,8400],"variant":"1500 × 1600"}
+room_area {"at":"finish"}
+room_separator {"points":[[3290,6770],[8150,6770],[8150,8100],[3290,8100]],"level":"Второй этаж","closed":true}
+room_separator {"points":[[0,4900],[7900,4900]]}
+room {"name":"Кухня и холл","number":"104","point":[4840,5670]}
+room {"level":"Первый этаж","number":"101","name":"Гостиная","point":[3770,4070]}
+room {"level":"Первый этаж","number":"102","name":"Мастерская","point":[9800,3670]}
+room {"level":"Первый этаж","number":"103","name":"Санузел","point":[10480,6500]}
+room {"level":"Второй этаж","number":"201","name":"Спальня","point":[3180,3540]}
+room {"level":"Второй этаж","number":"202","name":"Детская","point":[8890,3380]}
+room {"level":"Второй этаж","number":"203","name":"Галерея","point":[2360,5720]}
+room {"level":"Второй этаж","number":"204","name":"Ванная","point":[10480,6500]}
+@drawer0 = object_place {"object":"oas.three-drawers","level":"Первый этаж","at":[350,8300],"values":{"width":500}}
+modify {"id":"@drawer0","params":{"Код отделки":"ЯС-01"}}
+@drawer1 = object_place {"object":"oas.three-drawers","level":"Первый этаж","at":[850,8300],"values":{"width":500}}
+modify {"id":"@drawer1","params":{"Код отделки":"ЯС-01"}}
+@drawer2 = object_place {"object":"oas.three-drawers","level":"Первый этаж","at":[1350,8300],"values":{"width":500}}
+modify {"id":"@drawer2","params":{"Код отделки":"ЯС-01"}}
+@drawer3 = object_place {"object":"oas.three-drawers","level":"Первый этаж","at":[1990,8300],"values":{"width":780}}
+modify {"id":"@drawer3","params":{"Код отделки":"ЯС-07"}}
+object_place {"object":"oas.studio-table","level":"Первый этаж","at":[2250,2880]}
+object_place {"object":"oas.dining-chair","level":"Первый этаж","at":[1900,1900],"angle":180}
+object_place {"object":"oas.dining-chair","level":"Первый этаж","at":[1900,3850]}
+object_place {"object":"oas.dining-chair","level":"Первый этаж","at":[2600,1900],"angle":180}
+object_place {"object":"oas.dining-chair","level":"Первый этаж","at":[2600,3850]}
+object_place {"object":"oas.entry-wardrobe","level":"Первый этаж","at":[100,5410],"angle":90}
+object_place {"object":"oas.studio-table","level":"Первый этаж","at":[9910,1110],"variant":"1800 × 800"}
+object_place {"object":"oas.dining-chair","level":"Первый этаж","at":[9910,2170]}
+object_place {"object":"oas.shelf","level":"Первый этаж","at":[11900,4080],"angle":270,"offset":1400}
+object_place {"object":"oas.platform-bed","level":"Второй этаж","at":[3100,100],"angle":180}
+object_place {"object":"oas.platform-bed","level":"Второй этаж","at":[8290,100],"angle":180,"variant":"900 × 2100"}
+object_place {"object":"oas.studio-table","level":"Второй этаж","at":[10820,1790]}
+object_place {"object":"oas.dining-chair","level":"Второй этаж","at":[10820,2850]}
+object_place {"object":"oas.entry-wardrobe","level":"Второй этаж","at":[100,4180],"angle":90}
+object_place {"object":"oas.entry-wardrobe","level":"Второй этаж","at":[11900,3890],"angle":270}
+
+# Porch, fitted furniture and bathroom equipment.
+type {"category":"column","name":"Стойка навеса","width":160,"depth":160,"material":"Timber"}
+column {"at":[4010,-1620],"type":"Стойка навеса","height":2550,"base_offset":-130}
+column {"at":[6730,-1620],"type":"Стойка навеса","height":2550,"base_offset":-130}
+roof {"level":"Второй этаж","offset":-580,"boundary":[[3730,-1900],[6970,-1900],[6970,-100],[3730,-100]],"slope":6}
+@sink = object_place {"object":"oas.kitchen-sink","at":[2840,8040],"variant":"800 x 500","level":"Первый этаж","angle":0}
+@tub = object_place {"object":"oas.bathtub","at":[10400,7800],"level":"Второй этаж","angle":0}
+@shower = object_place {"object":"oas.shower","at":[9980,7800],"level":"Первый этаж","angle":0}
+@sofa = object_place {"object":"oas.sofa","at":[6220,4210],"level":"Первый этаж","angle":0}
+@table = object_place {"object":"oas.coffee-table","at":[6210,2640],"level":"Первый этаж","angle":0}
+@night = object_place {"object":"oas.bedside-table","at":[1660,550],"level":"Второй этаж","angle":0}
+@nightB = object_place {"object":"oas.bedside-table","at":[4530,550],"level":"Второй этаж","angle":0}
+@books = object_place {"object":"oas.bookcase","at":[5700,3300],"level":"Второй этаж","angle":90}
+layers {"layer":17,"ids":["@sink","@shower","@tub"]}
+floor {"level":"Кровля","boundary":[[100,100],[11900,100],[11900,8300],[100,8300]]}
+
+# Electrical coordination model. Nominal loads in VA. Not a construction specification.
+object {"id":"oas.outlet","connectors":[{"classification":"receptacle","kind":"power","load_va":"Load","poles":1,"power_factor":0.8,"system":"power-balanced","voltage":230}]}
+object {"id":"oas.ceiling-luminaire","connectors":[{"classification":"lighting","kind":"power","load_va":"Load","poles":1,"power_factor":0.95,"system":"power-balanced","voltage":230}]}
+@board = object_place {"object":"oas.distribution-board","at":[7220,165]}
+panel {"id":"@board","distribution":"230/400 V","mains":32,"slots":12}
+modify {"id":"@board","params":{"Контур":"ЩР-01"}}
+@light1d0 = object_place {"object":"oas.ceiling-luminaire","level":"Первый этаж","at":[2340,2380],"values":{"Mounting Height":2780}}
+modify {"id":"@light1d0","params":{"Контур":"L1"}}
+@light1d1 = object_place {"object":"oas.ceiling-luminaire","level":"Первый этаж","at":[2350,5630],"values":{"Mounting Height":2780}}
+modify {"id":"@light1d1","params":{"Контур":"L1"}}
+@light1d2 = object_place {"object":"oas.ceiling-luminaire","level":"Первый этаж","at":[5990,3350],"values":{"Mounting Height":2780}}
+modify {"id":"@light1d2","params":{"Контур":"L1"}}
+@light1d3 = object_place {"object":"oas.ceiling-luminaire","level":"Первый этаж","at":[9940,2600],"values":{"Mounting Height":2780}}
+modify {"id":"@light1d3","params":{"Контур":"L1"}}
+@light1d4 = object_place {"object":"oas.ceiling-luminaire","level":"Первый этаж","at":[10550,6400],"values":{"Mounting Height":2780}}
+modify {"id":"@light1d4","params":{"Контур":"L1"}}
+circuit {"panel":"@board","name":"L1 / Освещение","devices":["@light1d0","@light1d1","@light1d2","@light1d3","@light1d4"],"rating":10}
+@runL1x0 = wire {"level":"Первый этаж","points":[[7200,520],[7200,3350],[2340,3350],[2340,2380]],"offset":2670,"system":"L1"}
+@runL1x1 = wire {"level":"Первый этаж","points":[[2350,3350],[2350,5630]],"offset":2670,"system":"L1"}
+@runL1x2 = wire {"level":"Первый этаж","points":[[7200,3350],[9940,3350],[9940,2600]],"offset":2670,"system":"L1"}
+@runL1x3 = wire {"level":"Первый этаж","points":[[9940,3350],[10550,3350],[10550,6400]],"offset":2670,"system":"L1"}
+@socket1d0 = object_place {"object":"oas.outlet","level":"Первый этаж","at":[160,1720],"angle":90}
+modify {"id":"@socket1d0","params":{"Контур":"P1"}}
+@socket1d1 = object_place {"object":"oas.outlet","level":"Первый этаж","at":[160,4420],"angle":90}
+modify {"id":"@socket1d1","params":{"Контур":"P1"}}
+@socket1d2 = object_place {"object":"oas.outlet","level":"Первый этаж","at":[3450,8230],"angle":0}
+modify {"id":"@socket1d2","params":{"Контур":"P1"}}
+@socket1d3 = object_place {"object":"oas.outlet","level":"Первый этаж","at":[8160,160],"angle":0}
+modify {"id":"@socket1d3","params":{"Контур":"P1"}}
+@socket1d4 = object_place {"object":"oas.outlet","level":"Первый этаж","at":[11500,160],"angle":0}
+modify {"id":"@socket1d4","params":{"Контур":"P1"}}
+@socket1d5 = object_place {"object":"oas.outlet","level":"Первый этаж","at":[11840,4280],"angle":270}
+modify {"id":"@socket1d5","params":{"Контур":"P1"}}
+circuit {"panel":"@board","name":"P1 / Розетки","devices":["@socket1d0","@socket1d1","@socket1d2","@socket1d3","@socket1d4","@socket1d5"],"rating":16}
+@runP1x0 = wire {"level":"Первый этаж","points":[[7200,520],[620,520],[620,4420],[160,4420]],"offset":300,"system":"P1"}
+@runP1x1 = wire {"level":"Первый этаж","points":[[620,1720],[160,1720]],"offset":300,"system":"P1"}
+@runP1x2 = wire {"level":"Первый этаж","points":[[620,4420],[620,7830],[3450,7830],[3450,8230]],"offset":300,"system":"P1"}
+@runP1x3 = wire {"level":"Первый этаж","points":[[7200,520],[11500,520],[11500,160]],"offset":300,"system":"P1"}
+@runP1x4 = wire {"level":"Первый этаж","points":[[8160,520],[8160,160]],"offset":300,"system":"P1"}
+@runP1x5 = wire {"level":"Первый этаж","points":[[11500,520],[11500,4280],[11840,4280]],"offset":300,"system":"P1"}
+@sw1n0 = object_place {"level":"Первый этаж","at":[6550,180],"object":"oas.switch"}
+@sw1n1 = object_place {"level":"Первый этаж","at":[8110,2020],"object":"oas.switch"}
+@sw1n2 = object_place {"level":"Первый этаж","at":[9120,6550],"object":"oas.switch"}
+@light2d0 = object_place {"object":"oas.ceiling-luminaire","level":"Второй этаж","at":[2850,2510],"values":{"Mounting Height":2780}}
+modify {"id":"@light2d0","params":{"Контур":"L2"}}
+@light2d1 = object_place {"object":"oas.ceiling-luminaire","level":"Второй этаж","at":[8950,2490],"values":{"Mounting Height":2780}}
+modify {"id":"@light2d1","params":{"Контур":"L2"}}
+@light2d2 = object_place {"object":"oas.ceiling-luminaire","level":"Второй этаж","at":[4650,5810],"values":{"Mounting Height":2780}}
+modify {"id":"@light2d2","params":{"Контур":"L2"}}
+@light2d3 = object_place {"object":"oas.ceiling-luminaire","level":"Второй этаж","at":[10550,6400],"values":{"Mounting Height":2780}}
+modify {"id":"@light2d3","params":{"Контур":"L2"}}
+circuit {"panel":"@board","name":"L2 / Освещение","devices":["@light2d0","@light2d1","@light2d2","@light2d3"],"rating":10}
+@runL2x0 = wire {"level":"Второй этаж","points":[[7200,520],[7200,5810],[2850,5810],[2850,2510]],"offset":2670,"system":"L2"}
+@runL2x1 = wire {"level":"Второй этаж","points":[[7200,5810],[10550,5810],[10550,6400]],"offset":2670,"system":"L2"}
+@runL2x2 = wire {"level":"Второй этаж","points":[[8950,5810],[8950,2490]],"offset":2670,"system":"L2"}
+@socket2d0 = object_place {"object":"oas.outlet","level":"Второй этаж","at":[1200,160],"angle":0}
+modify {"id":"@socket2d0","params":{"Контур":"P2"}}
+@socket2d1 = object_place {"object":"oas.outlet","level":"Второй этаж","at":[4940,160],"angle":0}
+modify {"id":"@socket2d1","params":{"Контур":"P2"}}
+@socket2d2 = object_place {"object":"oas.outlet","level":"Второй этаж","at":[6900,160],"angle":0}
+modify {"id":"@socket2d2","params":{"Контур":"P2"}}
+@socket2d3 = object_place {"object":"oas.outlet","level":"Второй этаж","at":[11790,1610],"angle":270}
+modify {"id":"@socket2d3","params":{"Контур":"P2"}}
+@socket2d4 = object_place {"object":"oas.outlet","level":"Второй этаж","at":[11790,3950],"angle":270}
+modify {"id":"@socket2d4","params":{"Контур":"P2"}}
+circuit {"panel":"@board","name":"P2 / Розетки","devices":["@socket2d0","@socket2d1","@socket2d2","@socket2d3","@socket2d4"],"rating":16}
+@runP2x0 = wire {"level":"Второй этаж","points":[[7200,520],[1200,520],[1200,160]],"offset":300,"system":"P2"}
+@runP2x1 = wire {"level":"Второй этаж","points":[[4940,520],[4940,160]],"offset":300,"system":"P2"}
+@runP2x2 = wire {"level":"Второй этаж","points":[[6900,520],[6900,160]],"offset":300,"system":"P2"}
+@runP2x3 = wire {"level":"Второй этаж","points":[[7200,520],[11350,520],[11350,3950],[11790,3950]],"offset":300,"system":"P2"}
+@runP2x4 = wire {"level":"Второй этаж","points":[[11350,1610],[11790,1610]],"offset":300,"system":"P2"}
+@sw2n0 = object_place {"level":"Второй этаж","at":[4050,4700],"object":"oas.switch"}
+@sw2n1 = object_place {"level":"Второй этаж","at":[6850,4700],"object":"oas.switch"}
+@sw2n2 = object_place {"level":"Второй этаж","at":[9120,6550],"object":"oas.switch"}
+layers {"layer":13,"ids":["@light1d0","@light1d1","@light1d2","@light1d3","@light1d4","@sw1n0","@sw1n1","@sw1n2","@light2d0","@light2d1","@light2d2","@light2d3","@sw2n0","@sw2n1","@sw2n2"]}
+layers {"layer":14,"ids":["@board","@socket1d0","@socket1d1","@socket1d2","@socket1d3","@socket1d4","@socket1d5","@socket2d0","@socket2d1","@socket2d2","@socket2d3","@socket2d4"]}
+layers {"layer":19,"ids":["@runL1x0.ids.0","@runL1x0.ids.1","@runL1x0.ids.2","@runL1x1.ids.0","@runL1x2.ids.0","@runL1x2.ids.1","@runL1x3.ids.0","@runL1x3.ids.1","@runL2x0.ids.0","@runL2x0.ids.1","@runL2x0.ids.2","@runL2x1.ids.0","@runL2x1.ids.1","@runL2x2.ids.0"]}
+layers {"layer":15,"ids":["@runP1x0.ids.0","@runP1x0.ids.1","@runP1x0.ids.2","@runP1x1.ids.0","@runP1x2.ids.0","@runP1x2.ids.1","@runP1x2.ids.2","@runP1x3.ids.0","@runP1x3.ids.1","@runP1x4.ids.0","@runP1x5.ids.0","@runP1x5.ids.1","@runP2x0.ids.0","@runP2x0.ids.1","@runP2x1.ids.0","@runP2x2.ids.0","@runP2x3.ids.0","@runP2x3.ids.1","@runP2x3.ids.2","@runP2x4.ids.0"]}
+panel_schedule {"panel":"@board","name":"ЩР-01","template":"list","show_spare":false,"show_space":false,"notes":"БД-26 / Учебная схема"}
+
+# Plans and documentation. Layer combinations belong to views, not sheets.
+text_type {"name":"Код группы","size":2.6,"bold":true,"font":"IBM Plex Sans","color":"#006c70"}
+text_type {"name":"Раздел","size":4.3,"bold":true,"font":"IBM Plex Sans","color":"#145055"}
+text_type {"name":"Заголовок","size":8.6,"bold":true,"font":"IBM Plex Sans","color":"#16383F"}
+text_type {"name":"Примечание","size":2.5,"font":"IBM Plex Sans","color":"#314654"}
+text_type {"name":"Номер","size":3.3,"bold":true,"font":"IBM Plex Mono","color":"#A2512C"}
+layers {"view":100000,"combination":2}
+scale {"view":"Первый этаж","scale":50}
+graphics {"view":"Первый этаж","hide":["elevation","section","circuit","roomseparator"]}
+crop {"view":"Первый этаж","region":[[-1780,-1720],[13190,9370]]}
+@south1 = dimension {"level":"Первый этаж","refs":[{"id":"@x0"},{"id":"@x6000"},{"id":"@x12000"}],"at":[5200,-890]}
+layers {"layer":12,"ids":["@south1"]}
+@width1 = dimension {"level":"Первый этаж","refs":[{"id":"@x0"},{"id":"@x12000"}],"at":[5500,-1260]}
+layers {"layer":12,"ids":["@width1"]}
+@west1 = dimension {"level":"Первый этаж","refs":[{"id":"@y0"},{"id":"@y4900"},{"id":"@y8400"}],"at":[-770,3350]}
+layers {"layer":12,"ids":["@west1"]}
+@length1 = dimension {"level":"Первый этаж","refs":[{"id":"@y0"},{"id":"@y8400"}],"at":[-1180,4020]}
+layers {"layer":12,"ids":["@length1"]}
+@rooms1 = dimension {"level":"Первый этаж","refs":[{"id":"@shell0.ids.0"},{"id":"@bath0.ids.0"},{"id":"@shell0.ids.2"}],"at":[7600,8750]}
+layers {"layer":12,"ids":["@rooms1"]}
+@setout1 = duplicate_view {"view":"Первый этаж","mode":"detailing","name":"Разбивка 01"}
+layers {"view":"@setout1","combination":1}
+graphics {"view":"Разбивка 01","show":["section"],"hide":["roomarea","roomname"]}
+@el1 = duplicate_view {"view":"Первый этаж","name":"Электрика 01"}
+layers {"view":"@el1","combination":3}
+graphics {"view":"Электрика 01","hide":["section","elevation","grid","circuit","dimension","roomseparator"],"categories":{"wall":{"halftone":true},"window":{"halftone":true},"door":{"halftone":true},"wire":{"projection":{"color":"#027D83","weight":8,"dash":"dashed"},"cut":{"color":"#027D83","weight":8,"dash":"dashed"}}}}
+crop {"view":"Электрика 01","region":[[-1150,-1050],[13150,9450]]}
+@notelamp1 = text {"text":"L1","view":"Электрика 01","type":"Код группы","at":[2650,2780]}
+layers {"layer":13,"ids":["@notelamp1"]}
+@notepower1 = text {"text":"P1","view":"Электрика 01","type":"Код группы","at":[910,1320]}
+layers {"layer":14,"ids":["@notepower1"]}
+@notefeed1 = text {"text":"ЩР-01","view":"Электрика 01","type":"Код группы","at":[6670,-310]}
+layers {"layer":18,"ids":["@notefeed1"]}
+schedule {"category":"room","name":"Экспликация 01","fields":[{"name":"Number","heading":"Код"},{"name":"Name","heading":"Помещение"},{"name":"Area","heading":"м²","total":true}],"sort":["Number"],"filters":[{"field":"Level","op":"equals","value":"Первый этаж"}]}
+layers {"view":100001,"combination":2}
+scale {"view":"Второй этаж","scale":50}
+graphics {"view":"Второй этаж","hide":["elevation","section","circuit","roomseparator"]}
+crop {"view":"Второй этаж","region":[[-1780,-1720],[13190,9370]]}
+@south2 = dimension {"level":"Второй этаж","refs":[{"id":"@x0"},{"id":"@x6000"},{"id":"@x12000"}],"at":[5200,-890]}
+layers {"layer":12,"ids":["@south2"]}
+@width2 = dimension {"level":"Второй этаж","refs":[{"id":"@x0"},{"id":"@x12000"}],"at":[5500,-1260]}
+layers {"layer":12,"ids":["@width2"]}
+@west2 = dimension {"level":"Второй этаж","refs":[{"id":"@y0"},{"id":"@y4900"},{"id":"@y8400"}],"at":[-770,3350]}
+layers {"layer":12,"ids":["@west2"]}
+@length2 = dimension {"level":"Второй этаж","refs":[{"id":"@y0"},{"id":"@y8400"}],"at":[-1180,4020]}
+layers {"layer":12,"ids":["@length2"]}
+@rooms2 = dimension {"level":"Второй этаж","refs":[{"id":"@shell1.ids.0"},{"id":"@bath1.ids.0"},{"id":"@shell1.ids.2"}],"at":[7600,8750]}
+layers {"layer":12,"ids":["@rooms2"]}
+@setout2 = duplicate_view {"view":"Второй этаж","mode":"detailing","name":"Разбивка 02"}
+layers {"view":"@setout2","combination":1}
+graphics {"view":"Разбивка 02","show":["section"],"hide":["roomarea","roomname"]}
+@el2 = duplicate_view {"view":"Второй этаж","name":"Электрика 02"}
+layers {"view":"@el2","combination":3}
+graphics {"view":"Электрика 02","hide":["section","elevation","grid","circuit","dimension","roomseparator"],"categories":{"wall":{"halftone":true},"window":{"halftone":true},"door":{"halftone":true},"wire":{"projection":{"color":"#027D83","weight":8,"dash":"dashed"},"cut":{"color":"#027D83","weight":8,"dash":"dashed"}}}}
+crop {"view":"Электрика 02","region":[[-1150,-1050],[13150,9450]]}
+@notelamp2 = text {"text":"L2","view":"Электрика 02","type":"Код группы","at":[3210,2890]}
+layers {"layer":13,"ids":["@notelamp2"]}
+@notepower2 = text {"text":"P2","view":"Электрика 02","type":"Код группы","at":[1550,930]}
+layers {"layer":14,"ids":["@notepower2"]}
+@notefeed2 = text {"text":"↑  ЩР-01","view":"Электрика 02","type":"Код группы","at":[6670,-310]}
+layers {"layer":18,"ids":["@notefeed2"]}
+schedule {"category":"room","name":"Экспликация 02","fields":[{"name":"Number","heading":"Код"},{"name":"Name","heading":"Помещение"},{"name":"Area","heading":"м²","total":true}],"sort":["Number"],"filters":[{"field":"Level","op":"equals","value":"Второй этаж"}]}
+
+# Elevations and orthogonal cuts.
+@south = elevation {"name":"Южный фасад","depth":14500,"start":[-900,-2600],"end":[12900,-2600]}
+layers {"view":"@south","combination":4}
+scale {"view":"Южный фасад","scale":100}
+graphics {"view":"Южный фасад","hide":["section","elevation","grid"]}
+@north = elevation {"name":"Северный фасад","depth":14500,"start":[12900,10900],"end":[-900,10900]}
+layers {"view":"@north","combination":4}
+scale {"view":"Северный фасад","scale":100}
+graphics {"view":"Северный фасад","hide":["section","elevation","grid"]}
+@east = elevation {"name":"Восточный фасад","depth":15400,"start":[13850,-2400],"end":[13850,9600]}
+layers {"view":"@east","combination":4}
+scale {"view":"Восточный фасад","scale":100}
+graphics {"view":"Восточный фасад","hide":["section","elevation","grid"]}
+@west = elevation {"name":"Западный фасад","depth":15400,"start":[-1900,9600],"end":[-1900,-2400]}
+layers {"view":"@west","combination":4}
+scale {"view":"Западный фасад","scale":100}
+graphics {"view":"Западный фасад","hide":["section","elevation","grid"]}
+section_type {"name":"Разрезы дома","heading":{"label":"{number}"},"numbering":{"mode":"auto"}}
+@cut1 = section {"name":"Разрез 1–1","start":[-300,7460],"end":[12300,7460],"depth":1580,"type":"Разрезы дома"}
+layers {"view":"@cut1","combination":5}
+scale {"view":"Разрез 1–1","scale":75}
+graphics {"view":"Разрез 1–1","hide":["section","elevation"]}
+@cut2 = section {"name":"Разрез 2–2","start":[5250,-300],"end":[5250,8700],"depth":5550,"type":"Разрезы дома"}
+layers {"view":"@cut2","combination":5}
+scale {"view":"Разрез 2–2","scale":75}
+graphics {"view":"Разрез 2–2","hide":["section","elevation"]}
+schedule {"name":"Спецификация окон","category":"window","fields":["Type","Width","Height","Sill","Count"],"sort":["Type"],"grouped":true}
+schedule {"name":"Спецификация дверей","category":"door","fields":["Type","Width","Height","Count"],"sort":["Type"],"grouped":true}
+schedule {"name":"Отделка кухни","category":"component","fields":["Код отделки","Width","Depth","Count"],"filters":[{"field":"Код отделки","op":"has-value"}],"sort":["Код отделки"],"grouped":true}
+schedule {"name":"Ведомость цепей","category":"component","fields":["Контур","Object","Count"],"filters":[{"field":"Контур","op":"has-value"}],"sort":["Контур"],"grouped":true}
+
+# Two embedded raster illustrations, both derived from this model.
+graphics {"view":"{3D}","hide":["grid","level","section","elevation"]}
+layers {"view":"{3D}","combination":7}
+render {"view":"{3D}","path":"exterior.png","width":1550,"height":1040,"azimuth":-54,"elevation":24}
+section_box {"on":true,"min":[-450,-450,-300],"max":[12450,8850,1500]}
+render {"view":"{3D}","path":"cutaway.png","width":1280,"height":950,"azimuth":-66,"elevation":57}
+section_box {"on":false}
+@pic0 = duplicate_view {"view":"Первый этаж","name":"Общий вид"}
+layers {"view":"@pic0","combination":8}
+crop {"view":"Общий вид","region":[[30000,0],[40000,6710]]}
+@raster0 = image {"view":"Общий вид","path":"exterior.png","at":[35000,3355],"width":10000,"front":true}
+layers {"ids":["@raster0"],"layer":16}
+@pic1 = duplicate_view {"view":"Первый этаж","name":"Первый этаж в разрезе"}
+layers {"view":"@pic1","combination":8}
+crop {"view":"Первый этаж в разрезе","region":[[30000,0],[40000,7422]]}
+@raster1 = image {"view":"Первый этаж в разрезе","path":"cutaway.png","at":[35000,3711],"width":10000,"front":true}
+layers {"ids":["@raster1"],"layer":16}
+
+# Detached garden pavilion, paving, approach and planting.
+@garden = link {"path":"garden.arch","name":"Садовый павильон"}
+@site = duplicate_view {"view":"Первый этаж","name":"Схема участка"}
+layers {"view":"@site","combination":6}
+graphics {"view":"Схема участка","hide":["grid","section","elevation","dimension","circuit","roomseparator"]}
+crop {"view":"Схема участка","region":[[-5900,-7080],[23750,13550]]}
+scale {"view":"Схема участка","scale":100}
+@porch = floor {"boundary":[[3800,-1900],[6950,-1900],[6950,-100],[3800,-100]],"offset":-130}
+@walk = floor {"boundary":[[4660,-6100],[6030,-6100],[6030,-1900],[4660,-1900]],"offset":-130}
+@entry = floor {"boundary":[[14000,-5900],[20100,-5900],[20100,3350],[14000,3350]],"offset":-130}
+@tree0 = object_place {"object":"oas.site-tree","at":[-2550,1530]}
+@tree1 = object_place {"object":"oas.site-tree","at":[-2600,6410]}
+@tree2 = object_place {"object":"oas.site-tree","at":[3600,10850]}
+@tree3 = object_place {"object":"oas.site-tree","at":[10630,10800]}
+@tree4 = object_place {"object":"oas.site-tree","at":[16800,10700]}
+@tree5 = object_place {"object":"oas.site-tree","at":[20700,9860]}
+@tree6 = object_place {"object":"oas.site-tree","at":[10120,-3570]}
+@car = object_place {"object":"oas.parking-car","at":[16650,-2930],"angle":0}
+@person = object_place {"object":"oas.standing-figure","at":[4250,-1400]}
+layers {"layer":10,"ids":["@porch","@walk","@entry","@tree0","@tree1","@tree2","@tree3","@tree4","@tree5","@tree6","@car","@person"]}
+text {"type":"Код группы","text":"01","view":"Схема участка","at":[3380,3900]}
+text {"type":"Код группы","text":"02","view":"Схема участка","at":[16500,6400]}
+text {"type":"Код группы","text":"03","view":"Схема участка","at":[19100,-4600]}
+text {"type":"Код группы","text":"ВЪЕЗД","view":"Схема участка","at":[15200,-6450]}
+
+# Paper symbols for the device locations on each electrical plan.
+object {"id":"bd.lamp","name":"БД • Светильник","category":"annotation","variants":{"ЭОМ":{}},"plan":[{"arc":{"centre":[0,0],"radius":3.1,"from":0,"to":360}},{"line":[[-2.2,-2.2],[2.2,2.2]]},{"line":[[-2.2,2.2],[2.2,-2.2]]}]}
+object {"id":"bd.power","name":"БД • Розетка","category":"annotation","variants":{"ЭОМ":{}},"plan":[{"arc":{"centre":[0,0],"radius":2.6,"from":0,"to":180}},{"line":[[-2.6,0],[2.6,0]]},{"line":[[-0.7,2.5],[-0.7,4.1]]},{"line":[[0.7,2.5],[0.7,4.1]]}]}
+object {"id":"bd.key","name":"БД • Выключатель","category":"annotation","variants":{"ЭОМ":{}},"plan":[{"arc":{"centre":[0,0],"radius":1.55,"from":0,"to":360}},{"line":[[1.1,1.1],[3.5,3.5],[4.6,2.4]]}]}
+object {"id":"bd.board","name":"БД • Щит","category":"annotation","variants":{"ЭОМ":{}},"plan":[{"line":[[-4,-2.4],[4,-2.4],[4,2.4],[-4,2.4],[-4,-2.4],[4,2.4]]}]}
+@tagboard = annotation {"object":"bd.board","view":"Электрика 01","at":[7220,165],"angle":0}
+@taglight1d0 = annotation {"object":"bd.lamp","view":"Электрика 01","at":[2340,2380],"angle":0}
+@taglight1d1 = annotation {"object":"bd.lamp","view":"Электрика 01","at":[2350,5630],"angle":0}
+@taglight1d2 = annotation {"object":"bd.lamp","view":"Электрика 01","at":[5990,3350],"angle":0}
+@taglight1d3 = annotation {"object":"bd.lamp","view":"Электрика 01","at":[9940,2600],"angle":0}
+@taglight1d4 = annotation {"object":"bd.lamp","view":"Электрика 01","at":[10550,6400],"angle":0}
+@tagsocket1d0 = annotation {"object":"bd.power","view":"Электрика 01","at":[160,1720],"angle":-90}
+@tagsocket1d1 = annotation {"object":"bd.power","view":"Электрика 01","at":[160,4420],"angle":-90}
+@tagsocket1d2 = annotation {"object":"bd.power","view":"Электрика 01","at":[3450,8230],"angle":180}
+@tagsocket1d3 = annotation {"object":"bd.power","view":"Электрика 01","at":[8160,160],"angle":0}
+@tagsocket1d4 = annotation {"object":"bd.power","view":"Электрика 01","at":[11500,160],"angle":0}
+@tagsocket1d5 = annotation {"object":"bd.power","view":"Электрика 01","at":[11840,4280],"angle":90}
+@tagsw1n0 = annotation {"object":"bd.key","view":"Электрика 01","at":[6550,180],"angle":0}
+@tagsw1n1 = annotation {"object":"bd.key","view":"Электрика 01","at":[8110,2020],"angle":0}
+@tagsw1n2 = annotation {"object":"bd.key","view":"Электрика 01","at":[9120,6550],"angle":0}
+@taglight2d0 = annotation {"object":"bd.lamp","view":"Электрика 02","at":[2850,2510],"angle":0}
+@taglight2d1 = annotation {"object":"bd.lamp","view":"Электрика 02","at":[8950,2490],"angle":0}
+@taglight2d2 = annotation {"object":"bd.lamp","view":"Электрика 02","at":[4650,5810],"angle":0}
+@taglight2d3 = annotation {"object":"bd.lamp","view":"Электрика 02","at":[10550,6400],"angle":0}
+@tagsocket2d0 = annotation {"object":"bd.power","view":"Электрика 02","at":[1200,160],"angle":0}
+@tagsocket2d1 = annotation {"object":"bd.power","view":"Электрика 02","at":[4940,160],"angle":0}
+@tagsocket2d2 = annotation {"object":"bd.power","view":"Электрика 02","at":[6900,160],"angle":0}
+@tagsocket2d3 = annotation {"object":"bd.power","view":"Электрика 02","at":[11790,1610],"angle":90}
+@tagsocket2d4 = annotation {"object":"bd.power","view":"Электрика 02","at":[11790,3950],"angle":90}
+@tagsw2n0 = annotation {"object":"bd.key","view":"Электрика 02","at":[4050,4700],"angle":0}
+@tagsw2n1 = annotation {"object":"bd.key","view":"Электрика 02","at":[6850,4700],"angle":0}
+@tagsw2n2 = annotation {"object":"bd.key","view":"Электрика 02","at":[9120,6550],"angle":0}
+layers {"layer":13,"ids":["@taglight1d0","@taglight1d1","@taglight1d2","@taglight1d3","@taglight1d4","@tagsw1n0","@tagsw1n1","@tagsw1n2","@taglight2d0","@taglight2d1","@taglight2d2","@taglight2d3","@tagsw2n0","@tagsw2n1","@tagsw2n2"]}
+layers {"layer":14,"ids":["@tagboard","@tagsocket1d0","@tagsocket1d1","@tagsocket1d2","@tagsocket1d3","@tagsocket1d4","@tagsocket1d5","@tagsocket2d0","@tagsocket2d1","@tagsocket2d2","@tagsocket2d3","@tagsocket2d4"]}
+property_line {"points":[[-4600,-6250],[23100,-6250],[23100,12900],[-4600,12900]],"name":"ГП-18"}
+layers {"ids":["$last"],"layer":10}
+north_arrow {"view":"Схема участка","at":[-3100,10900]}
+crop {"view":"Разрез 1–1","region":[[-1130,-740],[14380,9770]]}
+crop {"view":"Разрез 2–2","region":[[-1960,-740],[12500,9770]]}
+crop {"view":"Южный фасад","region":[[-780,-490],[14500,9440]]}
+crop {"view":"Северный фасад","region":[[-780,-490],[14500,9440]]}
+crop {"view":"Восточный фасад","region":[[-780,-490],[13700,9440]]}
+crop {"view":"Западный фасад","region":[[-780,-490],[13700,9440]]}
+line_style {"name":"Покрытия","pen":4,"color":"#678A82"}
+detail_line {"view":"Схема участка","style":"Покрытия","points":[[3800,-120],[3800,-1900],[6950,-1900],[6950,-120]]}
+detail_line {"view":"Схема участка","style":"Покрытия","points":[[4660,-1900],[4660,-6250]]}
+detail_line {"view":"Схема участка","style":"Покрытия","points":[[6030,-1900],[6030,-6250]]}
+detail_line {"view":"Схема участка","style":"Покрытия","points":[[14000,-6250],[14000,3350],[20100,3350],[20100,-6250]]}
+detail_line {"view":"Схема участка","style":"Покрытия","points":[[6950,-1040],[14000,-1040]]}
+detail_line {"view":"Схема участка","style":"Покрытия","points":[[6950,-1840],[14000,-1840]]}
+@lamps1 = duplicate_view {"view":"Электрика 01","name":"Свет 01","mode":"detailing"}
+layers {"view":"@lamps1","combination":9}
+@power1 = duplicate_view {"view":"Электрика 01","name":"Розетки 01","mode":"detailing"}
+layers {"view":"@power1","combination":10}
+@lamps2 = duplicate_view {"view":"Электрика 02","name":"Свет 02","mode":"detailing"}
+layers {"view":"@lamps2","combination":9}
+@power2 = duplicate_view {"view":"Электрика 02","name":"Розетки 02","mode":"detailing"}
+layers {"view":"@power2","combination":10}

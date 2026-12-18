@@ -1,0 +1,9 @@
+# Linked service pavilion. Its origin is the south-west corner of the main house.
+language {"code":"ru"}
+library_import {"collection":"starter","select":["residential/paired-door.oas"]}
+project_info {"name":"Берёзовый двор • Садовый павильон","number":"БД-26-ГП"}
+floor {"boundary":[[14800,3700],[19400,3700],[19400,8300],[14800,8300]],"offset":-100}
+wall {"points":[[14900,3800],[14900,8200],[19300,8200],[19300,3800],[14900,3800]],"height":2600}
+object_place {"object":"oas.paired-door","at":[17100,3800]}
+object_place {"object":"oas.transom-window","at":[14900,5900]}
+roof {"level":"Level 2","boundary":[[14600,3500],[19600,3500],[19600,8500],[14600,8500]],"offset":-400,"slope":16}

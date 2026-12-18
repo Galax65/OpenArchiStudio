@@ -1,0 +1,32 @@
+{
+  "oas":2,
+  "id":"bd.frame",
+  "name":"Берёзовый двор • Рамка",
+  "category":"title_block",
+  "inputs":[
+    {"name":"Sheet Width","kind":"length","value":420},
+    {"name":"Sheet Height","kind":"length","value":297}
+  ],
+  "variants":{"A3":{}},
+  "plan":[
+    {"line":[[10,8],[412,8],[412,289],[10,289],[10,8]]},
+    {"line":[[10,34],[412,34]]},
+    {"line":[[80,8],[80,34]]},
+    {"line":[[163,8],[163,34]]},
+    {"line":[[299,8],[299,34]]},
+    {"line":[[347,8],[347,34]]},
+    {"line":[[378,8],[378,34]]},
+    {"text":{"at":[15,27],"height":1.85,"wrap":60,"value":"ОРГАНИЗАЦИЯ"}},
+    {"text":{"at":[15,17],"height":3.7,"wrap":60,"value":"{Organization Name}"}},
+    {"text":{"at":[85,27],"height":1.85,"wrap":72,"value":"ОБЪЕКТ"}},
+    {"text":{"at":[85,17],"height":3.7,"wrap":72,"value":"{Project Name}"}},
+    {"text":{"at":[168,27],"height":1.85,"wrap":126,"value":"НАИМЕНОВАНИЕ ЛИСТА"}},
+    {"text":{"at":[168,17],"height":3.7,"wrap":126,"value":"{Sheet Name}"}},
+    {"text":{"at":[304,27],"height":1.85,"wrap":37,"value":"ПРОЕКТ"}},
+    {"text":{"at":[304,17],"height":3.5,"wrap":37,"value":"{Project Number}"}},
+    {"text":{"at":[351,27],"height":1.85,"wrap":24,"value":"ЛИСТ"}},
+    {"text":{"at":[351,17],"height":3.2,"wrap":24,"value":"{Sheet Index} / {Sheet Count}"}},
+    {"text":{"at":[382,27],"height":1.85,"wrap":27,"value":"МАРКА"}},
+    {"text":{"at":[382,17],"height":3.9,"wrap":27,"value":"{Sheet Number}"}}
+  ]
+}
