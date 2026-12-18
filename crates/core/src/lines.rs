@@ -332,7 +332,20 @@ pub const BULGE: f64 = 0.5;
 impl DetailLine {
     /// An error saying what to fix, unless its curve is one (see [`Curve::check`]) and its insulation, if any, a width.
     pub fn check(&self, who: &str) -> Result<(), String> {
-        self.curve.check(who)?;
+        self.check_in(who, false)
+    }
+
+    pub(crate) fn check_in(&self, who: &str, paper: bool) -> Result<(), String> {
+        // Model-space tolerance would reject ordinary marks shorter than
+        // one millimetre on paper. Keep geometric and finite-value checks.
+        if paper {
+            self.curve.sound(who)?;
+            if self.curve.length() <= 0.01 {
+                return Err(format!("{who}: a paper line must be longer than 0.01 mm"));
+            }
+        } else {
+            self.curve.check(who)?;
+        }
         match self.insulation {
             Some(w) if !(w.is_finite() && w > crate::model::TOL && w <= MAX_INSULATION) => {
                 Err(format!("{who}: its insulation is {w} mm wide; it's more than 1 mm and at most {MAX_INSULATION}"))

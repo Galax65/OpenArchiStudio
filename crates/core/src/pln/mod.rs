@@ -1,6 +1,7 @@
 //! Experimental, read-only import of the observed Archicad 27 project layout.
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
+mod content;
 mod library;
 mod object_definitions;
 pub use library::source_report;
@@ -196,6 +197,7 @@ fn construct(s: &mut Session, name: &'static str, p: &Value) -> Result<Value> {
 
 #[derive(Default)]
 struct Compatibility {
+    missing_fonts: BTreeMap<String, String>,
     skipped: BTreeMap<String, Vec<String>>,
     partial: BTreeMap<String, Vec<String>>,
 }
@@ -213,7 +215,7 @@ impl Compatibility {
             classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
         }
         json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
-            "skipped":self.skipped,"partial":self.partial,
+            "skipped":self.skipped,"partial":self.partial,"missing_fonts":self.missing_fonts,
             "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
     }
 }
@@ -369,19 +371,7 @@ impl<'a> Project<'a> {
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
         self.attributes()?;
         self.objects()?;
-        for kind in [
-            "opening",
-            "multi-roof",
-            "shell",
-            "railing",
-            "dimension",
-            "label",
-            "hatch",
-            "arc",
-            "elevation",
-            "interior-elevation",
-            "picture",
-        ] {
+        for kind in ["opening", "multi-roof", "shell", "railing", "dimension", "label", "hatch", "arc", "elevation", "interior-elevation"] {
             for &id in db.ids(kind) {
                 self.report.skip(kind, id, "unsupported class");
             }

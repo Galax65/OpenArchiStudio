@@ -576,7 +576,7 @@ pub static ALL: &[Command] = &[
         "image",
         ui_msg!("Image"),
         &[],
-        "{path | picture, name?, level?, view?, at?: [x, y], width?, link?, page?, front?, snaps?} places a picture (optional file stem `name`) in the plans of `level` (the \
+        "{path | picture, name?, level?, view?, sheet?, at?: [x, y], width?, link?, page?, front?, snaps?} places a picture on a `sheet` in paper mm, or in the plans of `level` (the \
          first unless given), or with `view` (a plan) in that view only. A PDF's \
          `page` (the first unless given) is drawn over white at up to 150 dpi and 4096 px a side, and placed at its paper's \
          size at the plan's scale unless `width` says, so a drawing made at that scale lies true. A PNG or JPEG file (`path`, taken into \
@@ -12618,7 +12618,13 @@ fn page_param(c: &str, p: &Value) -> Result<Option<u32>, String> {
 fn image(s: &mut Session, p: &Value) -> R {
     let c = "image";
     let m = &s.model;
-    let (level, view) = if absent(p.get("view")) {
+    let sheet = !absent(p.get("sheet"));
+    let (level, view) = if sheet {
+        if !absent(p.get("view")) || !absent(p.get("level")) {
+            return Err(bad(c, "a sheet picture takes only `sheet` for its placement"));
+        }
+        (table_view(c, m, p)?, None)
+    } else if absent(p.get("view")) {
         (level_param(c, m, p, "level")?, None)
     } else {
         let (level, plan) = plan_param(c, m, p, "view")?;
@@ -12653,6 +12659,7 @@ fn image(s: &mut Session, p: &Value) -> R {
     // A PDF's page at its paper's size at the plan's scale, so a drawing made at that scale lies true; a picture, 10 mm a pixel.
     let width = match (num(c, p, "width")?, paper) {
         (Some(w), _) => w,
+        (None, Some([mm, _])) if sheet => mm,
         (None, Some([mm, _])) => mm * crate::graphics::scale_of(&s.model, view.unwrap_or(level)),
         (None, None) => w as f64 * 10.0,
     };
@@ -29255,6 +29262,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 Some(Element::Dimension3D(d)) => gone.contains(&d.view),
                 Some(Element::Viewport(v)) => gone.contains(&v.sheet) || gone.contains(&v.view),
                 Some(Element::Text(n)) => gone.contains(&n.view),
+                Some(Element::Image(im)) => gone.contains(&im.level) || im.view.is_some_and(|g| gone.contains(&g)),
                 Some(Element::Annotation(a)) => gone.contains(&a.view),
                 Some(Element::NorthArrow(n)) => gone.contains(&n.view),
                 Some(Element::DetailLine(l)) => gone.contains(&l.view),
@@ -29469,6 +29477,7 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
                         Element::Viewport(v) => gone.contains(&v.sheet) || gone.contains(&v.view),
                         // Notes and spot elevations go with their view, spots with what they read.
                         Element::Text(n) => gone.contains(&n.view),
+                        Element::Image(im) => gone.contains(&im.level) || im.view.is_some_and(|g| gone.contains(&g)),
                         Element::Annotation(a) => gone.contains(&a.view),
                         Element::NorthArrow(n) => gone.contains(&n.view),
                         Element::DetailLine(l) => gone.contains(&l.view),

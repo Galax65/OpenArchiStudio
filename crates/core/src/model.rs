@@ -1908,6 +1908,7 @@ pub struct CadImport {
 #[serde(deny_unknown_fields)]
 pub struct PlacedImage {
     pub picture: String,
+    /// The plan's level, or the sheet GUID for an image in paper coordinates.
     pub level: Guid,
     pub at: P2,
     pub width: f64,
@@ -9248,7 +9249,7 @@ impl Model {
         match e {
             Element::PointCloud(pc) => Some(pc.level),
             Element::CadImport(ci) => Some(ci.level),
-            Element::Image(im) => Some(im.level),
+            Element::Image(im) => self.level(im.level).map(|_| im.level),
             Element::ModelGroup(g) => Some(g.level),
             Element::Wall(w) => Some(w.level),
             Element::Floor(f) => Some(f.level),
@@ -12067,7 +12068,7 @@ impl Model {
                 crate::object::annotation::marks(f, &values).map_err(|e| format!("{who}: {e}"))?;
             }
             Element::DetailLine(l) => {
-                l.check(who)?;
+                l.check_in(who, self.sheet(l.view).is_some())?;
                 if !self.line_styles.contains_key(&l.style) {
                     let there: Vec<&str> = self.line_styles.keys().map(String::as_str).collect();
                     return Err(format!("{who}: there's no line style `{}` (there are: {})", l.style, there.join(", ")));
@@ -13953,7 +13954,9 @@ impl Model {
                 if !self.images.contains_key(&im.picture) {
                     return Err(format!("{who}: the project holds no picture `{}`", im.picture));
                 }
-                level_ok(im.level)?;
+                if self.sheet(im.level).is_none() {
+                    level_ok(im.level)?;
+                }
                 point(&format!("{who} at"), im.at)?;
                 if !(im.width.is_finite() && im.width > 0.0 && im.width <= MAX_IMAGE_WIDTH) {
                     return Err(format!("{who}: its width is above 0 and up to {MAX_IMAGE_WIDTH} mm, not {}", im.width));

@@ -10,7 +10,9 @@ OpenArchiStudio reads a subset of Archicad 27 project records offline. Use **Ope
 - `families.rs`, `openings.rs` and `objects.rs` use numeric descriptors, placements and surface references. Frames, leaves, furniture and plumbing fixtures are approximations. Curved openings keep a rectangular wall cut. Unsupported objects can appear as bounding boxes. An unverified placement may contribute only a size type. Stair parts and markers are excluded from free placements.
 - `paper.rs` follows the navigator's layout nodes to their databases, groups sheets into subsets and reads the linked master paper dimensions. Where the link is missing it estimates paper from ISO names and geometry. Duplicate numbers retain the source value in the sheet's information. Master graphics, text and placed views are partial. Inspect layouts and dimensions before relying on them.
 
-The reader ignores embedded pictures, textures, external libraries and GDL programs. The previous diagnostic converter's optional image extraction is outside the desktop import. A successful read does not guarantee complete geometry or compatibility with other versions.
+- `content.rs` reads paper coordinates, paragraph line ends in UTF-16, base font, angle, alignment and placement. Line breaks are retained in native notes. Mixed styles, letter spacing, automatic fields and leader marks remain partial. Direct PNG figures share resources by source ID and keep independent placements. The `image` command also accepts `sheet` for ordinary projects.
+
+Textures, external libraries and GDL programs are unresolved. A successful read does not guarantee complete geometry or compatibility with other versions.
 
 ## Provenance
 

@@ -1,0 +1,298 @@
+//! AC27 text boxes and embedded pictures on the actual paper. Coordinates
+//! are metres on paper, text dimensions are millimetres. No external paths.
+use super::*;
+use crate::{
+    geom::P2,
+    model::{Element, Note, PlacedImage},
+    text::TextType,
+    texture::Picture,
+};
+
+#[derive(Default)]
+pub(super) struct Resources {
+    pictures: HashMap<Id, String>,
+    pixels: usize,
+}
+
+struct TextBox {
+    text: String,
+    font: String,
+    size: f64,
+    angle: f64,
+    at: P2,
+    width: f64,
+    height: f64,
+    justify: usize,
+    factor: f64,
+    bold: bool,
+    horizontal: usize,
+    vertical: usize,
+}
+
+// The paragraph records count UTF-16 code units. A soft line ending
+// points at the last unit before the break, including a trailing space.
+fn paragraphs(v: Data<'_>, raw: &str) -> Result<(String, usize, bool)> {
+    let n = v.int(141)?;
+    let mut p = 145 + 2 * n;
+    let justify = match v.byte(p + 18)? {
+        1 => 1,
+        255 => 2,
+        _ => 0,
+    };
+    let mut breaks = Vec::new();
+    let mut bold = false;
+    let count = v.int(p)?;
+    require(count > 0 && count <= n + 1, "paragraph count")?;
+    for k in 0..count {
+        let start = v.int(p + 10)?;
+        let len = v.int(p + 14)?;
+        let lines = v.int(p + 54)?;
+        let bytes = v.int(p + 6)?;
+        require(start + len <= n && lines > 0 && lines <= len + 1 && bytes >= 52 + lines * 4, "paragraph bounds")?;
+        if k == 0 {
+            bold = v.byte(p + 58 + 4 * lines + 22)? & 1 != 0;
+        }
+        for j in 0..lines - 1 {
+            let at = start + 1 + v.int(p + 58 + 4 * j)?;
+            require(at <= start + len && breaks.last().is_none_or(|&b| b < at), "paragraph lines")?;
+            breaks.push(at);
+        }
+        p += 6 + bytes;
+    }
+    let mut pos = 0;
+    let mut text = String::new();
+    let mut next = breaks.into_iter().peekable();
+    for c in raw.chars() {
+        if next.peek() == Some(&pos) {
+            next.next();
+            if !matches!(c, '\n' | '\r') {
+                text.push('\n');
+            }
+        }
+        text.push(c);
+        pos += c.len_utf16();
+    }
+    require(next.next().is_none(), "line offset")?;
+    Ok((text, justify, bold))
+}
+
+impl TextBox {
+    fn read(v: Data<'_>) -> Result<Self> {
+        let raw = v.text(141)?;
+        let (text, justify, bold) = paragraphs(v, &raw).unwrap_or((raw, 0, false));
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        require(!text.trim().is_empty() && text.chars().count() <= crate::text::MAX_NOTE, "empty or oversized text")?;
+        let i = [148, 181, 214, 247, 280]
+            .into_iter()
+            .filter_map(|len| v.0.len().checked_sub(len))
+            .find(|&at| {
+                at > 181
+                    && v.real(at - 8).is_ok_and(|s| (s - 1.).abs() < 1e-8)
+                    && [at + 16, at + 24].into_iter().all(|p| v.real(p).is_ok_and(|x| (0.0001..=20000.).contains(&x)))
+                    && [at + 39, at + 47].into_iter().all(|p| v.byte(p).is_ok_and(|n| n < 3))
+            })
+            .ok_or("text box position")?;
+        let [x, y] = v.point(i)?;
+        let width = v.number(i + 16)?;
+        let height = v.number(i + 24)?;
+        let angle = v.number(110)?;
+        let horizontal = v.byte(i + 47)?;
+        let vertical = v.byte(i + 39)?;
+        // A variable run table ends in a counted array of line widths.
+        let mut size = None;
+        for extra in [0, 14] {
+            for n in 0..256 {
+                let Some(at) = i.checked_sub(36 + extra + 8 * n).filter(|at| *at >= 145) else { break };
+                let h = v.real(at)?;
+                if (0.1..=100.).contains(&h) && v.int(i - 20 - 8 * n)? == n + 1 {
+                    size = Some((round(h), at));
+                    break;
+                }
+            }
+            if size.is_some() {
+                break;
+            }
+        }
+        let (size, at) = size.ok_or("text height")?;
+        // The last font field before the line table is the base face.
+        let font = (at.saturating_sub(512).max(145 + 2 * v.int(141)?)..at)
+            .rev()
+            .find_map(|p| {
+                let n = v.int(p).ok()?;
+                if !(1..=128).contains(&n) || p + 4 + n * 2 > at {
+                    return None;
+                }
+                let value = v.text(p).ok()?;
+                (value.chars().any(char::is_alphabetic) && value.chars().all(|ch| ch.is_alphanumeric() || " ._()-".contains(ch)))
+                    .then_some(value)
+            })
+            .ok_or("text font")?;
+        let factor = round(v.number(118)? * v.number(126)?);
+        Ok(Self { text, font, size, angle, justify, factor, bold, at: P2(x, y), width, height, horizontal, vertical })
+    }
+}
+
+impl Project<'_> {
+    fn text_style(&mut self, t: &TextBox) -> Result<String> {
+        let name = format!("PLN · {} · {} · {}{}", t.font, t.size, t.factor, if t.bold { " B" } else { "" });
+        let style = TextType { font: t.font.clone(), size: t.size, width_factor: t.factor, bold: t.bold, ..TextType::default() };
+        style.check(&name)?;
+        if !self.session.model.text_types.contains_key(&name) {
+            require(self.session.model.text_types.len() < 4096, "text types limit")?;
+            let actual = crate::text::resolve(&t.font, t.bold, false);
+            if !actual.family().eq_ignore_ascii_case(&t.font) {
+                self.report.missing_fonts.insert(t.font.clone(), actual.family().to_owned());
+            }
+            self.session.model_mut().text_types.insert(name.clone(), style);
+        }
+        Ok(name)
+    }
+
+    pub(super) fn master_text(&mut self, id: Id, symbols: &mut Vec<Value>) -> Result<()> {
+        let t = TextBox::read(self.db.get(id))?;
+        let name = self.text_style(&t)?;
+        let dx = t.width * (t.justify as f64 - t.horizontal as f64) * 0.5;
+        let dy = t.height * (1. - t.vertical as f64) * 0.5;
+        let (sin, cos) = t.angle.sin_cos();
+        let P2(x, y) = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
+        let mut label = json!({"at":[x,y],"height":t.size,"angle":t.angle.to_degrees(),"align":(["left","center","right"][t.justify]),"valign":"middle","text_type":name,"value":t.text});
+        let parameter = match t.text.trim() {
+            "<LAYOUTNAME>" => Some("Sheet Name"),
+            "<LAYOUTID>" => Some("Sheet Number"),
+            "<DRAWINGSCALE>" => Some("Scale"),
+            "<PROJECTNAME>" => Some("Project Name"),
+            "<PROJECTNUMBER>" => Some("Project Number"),
+            _ => None,
+        };
+        if let Some(parameter) = parameter {
+            label["value"] = json!("");
+            label["parts"] = json!([{"parameter":parameter,"sample":""}]);
+        } else if t.text.contains('<') {
+            self.report.partial(id, "unresolved master field");
+        }
+        symbols.push(json!({"text":label}));
+        self.report.partial(id, "base master text style only");
+        Ok(())
+    }
+
+    fn add_note(&mut self, id: Id, sheet: Id) -> Result<()> {
+        let t = TextBox::read(self.db.get(id))?;
+        let name = self.text_style(&t)?;
+        let style = &self.session.model.text_types[&name];
+        let layout = crate::text::layout(style, &t.text, &crate::text::styles(style, &t.text, false, &[]));
+        let dx = ((t.width - layout.width) * t.justify as f64 - t.width * t.horizontal as f64) * 0.5;
+        let dy = (layout.height + t.height * (1. - t.vertical as f64)) * 0.5;
+        let (sin, cos) = t.angle.sin_cos();
+        let at = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
+        let note = Note {
+            view: native_guid(sheet),
+            ceiling: false,
+            at,
+            text: t.text,
+            type_name: name,
+            size: None,
+            angle: t.angle.to_degrees(),
+            leader: None,
+            leader_kind: Default::default(),
+            override_format: false,
+            runs: Vec::new(),
+        };
+        self.add_paper_element(id, Element::Text(note))?;
+        self.report.partial(id, "plain text with source anchor, run formatting pending");
+        Ok(())
+    }
+
+    fn add_paper_element(&mut self, id: Id, item: Element) -> Result<()> {
+        let m = self.session.model_mut();
+        let key = m.fresh_id();
+        m.elements.insert_as(key, native_guid(id), item)?;
+        if let Err(e) = m.check_import_element(key) {
+            m.elements.remove(key);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn add_picture(&mut self, resources: &mut Resources, id: Id, sheet: Id) -> Result<()> {
+        let v = self.db.get(id);
+        let [x, y, r, t] = v.point(112)?;
+        let width = round(r - x);
+        require(width > 0. && t > y && v.real(144)? == 0., "unsupported picture transform")?;
+        let key = self.db.link(v, "photo")?;
+        let picture = if let Some(name) = resources.pictures.get(&key) {
+            name.clone()
+        } else {
+            let photo = self.db.get(key);
+            let bytes = photo.bytes(48, photo.int(44)?)?;
+            require(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "picture encoding")?;
+            let dim =
+                |p| -> Result<usize> { Ok(u32::from_be_bytes(Data(bytes).bytes(p, 4)?.try_into().map_err(|_| "PNG header")?) as usize) };
+            let pixels = dim(16)?.checked_mul(dim(20)?).ok_or("picture size")?;
+            resources.pixels = resources.pixels.checked_add(pixels).ok_or("picture size")?;
+            require(resources.pixels <= 64_000_000, "picture pixel budget")?;
+            let img = Picture::import_at(&format!("PLN {}", native_guid(key)), bytes, crate::texture::MAX_PLACED_SIDE)?;
+            let name = img.id();
+            self.session.model_mut().images.entry(name.clone()).or_insert(img);
+            resources.pictures.insert(key, name.clone());
+            name
+        };
+        let im = PlacedImage {
+            picture,
+            level: native_guid(sheet),
+            view: None,
+            at: P2((x + r) / 2., (y + t) / 2.),
+            width,
+            path: None,
+            page: None,
+            front: true,
+            flip_x: false,
+            flip_y: false,
+            snaps: false,
+        };
+        if !im.height(&self.session.model).is_some_and(|h| (t - y - h).abs() < 0.1) {
+            self.report.partial(id, "picture height follows embedded aspect ratio");
+        }
+        self.add_paper_element(id, Element::Image(im))
+    }
+
+    pub(super) fn content(&mut self, resources: &mut Resources, sheet: Id) -> Result<()> {
+        let v = self.db.get(sheet);
+        for id in self.db.many(v, "line") {
+            self.progress.check()?;
+            let result = (|| -> Result<()> {
+                let [x, y, a, b] = self.db.get(id).point(164)?;
+                let m = &self.session.model;
+                let style = crate::lines::default_style(&m.line_styles, m.language).ok_or("missing line style")?.clone();
+                let curve = crate::curves::Curve::line(P2(x, y), P2(a, b));
+                let line = crate::lines::DetailLine {
+                    view: native_guid(sheet),
+                    ceiling: false,
+                    curve,
+                    style,
+                    insulation: None,
+                    centre_mark: false,
+                    cloud: None,
+                    revision: None,
+                };
+                self.add_paper_element(id, Element::DetailLine(line))
+            })();
+            match result {
+                Err(e) => self.report.skip("sheet line", id, &e),
+                Ok(()) => self.report.partial(id, "source pen and line markers pending"),
+            }
+        }
+        for id in self.db.many(v, "picture") {
+            self.progress.check()?;
+            if let Err(e) = self.add_picture(resources, id, sheet) {
+                self.report.skip("picture", id, &e);
+            }
+        }
+        for id in self.db.many(v, "note") {
+            self.progress.check()?;
+            if let Err(e) = self.add_note(id, sheet) {
+                self.report.skip("sheet text", id, &e);
+            }
+        }
+        Ok(())
+    }
+}

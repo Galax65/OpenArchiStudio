@@ -215,6 +215,13 @@ impl BimApp {
     }
 
     fn pln_notes(&mut self, reply: &Value) {
+        if let Some(fonts) = reply["compatibility"]["missing_fonts"].as_object() {
+            for (name, substitute) in fonts {
+                if let Some(face) = substitute.as_str() {
+                    self.status.text.push_str(&format!("  {name} → {face}."));
+                }
+            }
+        }
         for (key, message) in [
             ("skipped_elements", msg!("Elements not converted: {}.")),
             ("proxies", msg!("Objects shown by size only: {}.")),

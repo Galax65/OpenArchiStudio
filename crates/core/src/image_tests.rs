@@ -49,6 +49,33 @@ const BLUE: [u8; 3] = [20, 20, 220];
 const GREEN: [u8; 3] = [20, 200, 20];
 
 #[test]
+fn pictures_on_paper_survive_reopening_without_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mark.png");
+    let project = dir.path().join("album.arch");
+    picture(&path, 40, 20, RED, BLUE);
+    let mut s = Session::new();
+    let sheet = run(&mut s, "sheet", json!({}))["id"].as_u64().unwrap();
+    assert!(s.execute("image", &json!({"sheet":sheet,"level":LEVEL,"path":path})).is_err());
+    for front in [true, false] {
+        run(&mut s, "image", json!({"sheet":sheet,"path":path,"at":[if front {100} else {200},100],"width":40,"front":front}));
+    }
+    run(&mut s, "save", json!({"path":project}));
+    std::fs::remove_file(path).unwrap();
+    let mut opened = Session::new();
+    run(&mut opened, "open", json!({"path":project}));
+    let drawing = crate::sheet::draw(&opened.model, sheet).unwrap();
+    let pm = tiny_skia::Pixmap::decode_png(&render::png(&drawing).unwrap()).unwrap();
+    for x in [100., 200.] {
+        let (u, v) = drawing.view.px(P2(x - 10., 100.));
+        let pixel = pm.pixel(u as u32, v as u32).unwrap();
+        assert_eq!([pixel.red(), pixel.green(), pixel.blue()], RED);
+    }
+    run(&mut opened, "delete", json!({"ids":[sheet]}));
+    assert!(!opened.model.elements.iter().any(|(_, e)| matches!(e, crate::model::Element::Image(_))));
+}
+
+#[test]
 fn material_edits_keep_placed_pictures_and_pdf_pages() {
     let dir = tempfile::tempdir().unwrap();
     let png = dir.path().join("site.png");

@@ -801,6 +801,16 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
     }
     d.own(m.elements.id(id));
     folding_marks(&mut d, m, id, paper);
+    for &(nid, e) in &on {
+        if let Element::Image(im) = e
+            && im.level == guid
+            && !im.front
+        {
+            d.own(Some(nid));
+            render::placed_picture(&mut d, m, im);
+        }
+    }
+
     let mut scene = None;
     let mut drawn = Vec::new();
     let work = Work::new();
@@ -853,6 +863,13 @@ pub(crate) fn draw_traced(m: &Model, id: impl Key) -> Option<(Drawing, Vec<(usiz
         {
             d.own(Some(nid));
             render::detail_members(&mut d, m, &r.members(m));
+        }
+        if let Element::Image(im) = e
+            && im.level == guid
+            && im.front
+        {
+            d.own(Some(nid));
+            render::placed_picture(&mut d, m, im);
         }
         if let Element::Text(n) = e
             && n.view == guid

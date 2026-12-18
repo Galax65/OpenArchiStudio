@@ -6,69 +6,6 @@ fn point(v: Data<'_>, at: usize) -> Result<[f64; 2]> {
     require(p.iter().all(|x| x.abs() < 20000.), "drawing extent")?;
     Ok(p.map(|x| (x * 1e4).round() / 1e4))
 }
-fn annotations(v: Data<'_>, symbols: &mut Vec<Value>) -> Result<()> {
-    let mut at = None;
-    for offset in [181, 214] {
-        if let Some(i) = v.0.len().checked_sub(offset)
-            && i >= 8
-            && (v.real(i - 8)? - 1.).abs() < 1e-8
-            && [v.real(i)?, v.real(i + 8)?].iter().all(|&x| x > 0. && x < 1.25)
-        {
-            at = Some(i);
-            break;
-        }
-    }
-    let i = at.ok_or("title block text position")?;
-    let [x, y] = point(v, i)?;
-    let wide = v.real(i + 16)? >= 100.;
-    let value = v.text(141)?;
-    let lines: Vec<_> = value.trim().split('\r').collect();
-    for (j, &s) in lines.iter().enumerate() {
-        let parameter = match s.trim_matches(['<', '>']) {
-            "LAYOUTNAME" => "Sheet Name",
-            "LAYOUTID" => "Sheet Number",
-            "DRAWINGSCALE" => "Scale",
-            "PROJECTNAME" => "Project Name",
-            "PROJECTNUMBER" => "Project Number",
-            _ => "",
-        };
-        let height = if s.starts_with("ПРОЕКТНАЯ") {
-            5.
-        } else if wide {
-            3.2
-        } else {
-            2.2
-        };
-        let row = y - (j as f64 - (lines.len() - 1) as f64 / 2.) * if wide { 6. } else { 4. };
-        let mut text = json!({"at":[x,row],"height":height,"align":"center","valign":"middle","value":""});
-        if parameter.is_empty() {
-            let mut inside = false;
-            let literal: String = s
-                .chars()
-                .filter(|&c| match c {
-                    '<' => {
-                        inside = true;
-                        false
-                    }
-                    '>' => {
-                        inside = false;
-                        false
-                    }
-                    _ => !inside,
-                })
-                .collect();
-            let literal = literal.trim_matches([' ', '-']);
-            if literal.is_empty() {
-                continue;
-            }
-            text["value"] = json!(literal);
-        } else {
-            text["parts"] = json!([{"parameter":parameter,"sample":""}]);
-        }
-        symbols.push(json!({"text":text}));
-    }
-    Ok(())
-}
 fn paper_size(name: &str, [x, y]: [f64; 2]) -> [usize; 2] {
     let sizes = [[841, 1189], [594, 841], [420, 594], [297, 420], [210, 297]];
     let sheet = name.match_indices(['A', 'А']).find_map(|(i, a)| {
@@ -198,7 +135,7 @@ impl Project<'_> {
                 }
             }
             for note in db.many(v, "note") {
-                if let Err(e) = annotations(db.get(note), &mut symbols) {
+                if let Err(e) = self.master_text(note, &mut symbols) {
                     self.report.skip("master text", note, &e);
                 }
             }
@@ -248,6 +185,7 @@ impl Project<'_> {
             sheets.push((folder, number, id, source));
         }
         let mut views = HashSet::new();
+        let mut resources = content::Resources::default();
         for (folder, number, id, source) in sheets {
             self.progress.check()?;
             let v = db.get(id);
@@ -258,6 +196,7 @@ impl Project<'_> {
                 &json!({"number":number,"name":v.text(59)?,"master":master,"subset":folder,"info":{"values":{"Source Number":source}}}),
                 Some(native_guid(id)),
             )?;
+            self.content(&mut resources, id)?;
             for key in db.many(v, "drawref") {
                 let drawing = || -> Result<_> {
                     let item = db.get(key);

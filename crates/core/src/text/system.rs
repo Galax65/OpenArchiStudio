@@ -129,7 +129,12 @@ fn faces(path: &Arc<Path>) -> Option<Vec<SystemFace>> {
     };
     let mut out = Vec::new();
     for (index, start) in starts.into_iter().enumerate() {
-        if let Some(face) = face(&mut f, start, path, index as u32) {
+        if let Some((face, legacy)) = face(&mut f, start, path, index as u32) {
+            // Some applications reference the Windows family (name 1)
+            // instead of the typographic family (16), e.g. Roboto Light.
+            if let Some(family) = legacy.filter(|n| !n.eq_ignore_ascii_case(&face.family)) {
+                out.push(SystemFace { family, ..face.clone() });
+            }
             out.push(face);
         }
     }
@@ -137,7 +142,7 @@ fn faces(path: &Arc<Path>) -> Option<Vec<SystemFace>> {
 }
 
 /// The face whose table directory starts at `start`.
-fn face(f: &mut std::fs::File, start: u32, path: &Arc<Path>, index: u32) -> Option<SystemFace> {
+fn face(f: &mut std::fs::File, start: u32, path: &Arc<Path>, index: u32) -> Option<(SystemFace, Option<String>)> {
     let head = read_at(f, start, 12)?;
     let version = be32(&head, 0)?;
     if !matches!(version, 0x0001_0000 | 0x4F54_544F | 0x7472_7565) {
@@ -167,7 +172,10 @@ fn face(f: &mut std::fs::File, start: u32, path: &Arc<Path>, index: u32) -> Opti
     if width == 5 && ["narrow", "condensed", "compressed", "cond"].iter().any(|w| sub.split_whitespace().any(|x| x == *w)) {
         width = 3;
     }
-    Some(SystemFace { family, path: path.clone(), index, weight, italic, variable: tables.contains_key(b"fvar"), width })
+    Some((
+        SystemFace { family, path: path.clone(), index, weight, italic, variable: tables.contains_key(b"fvar"), width },
+        name_of(&name, &[1]),
+    ))
 }
 
 /// The first of the names `ids` a `name` table has, in English where it says which: Windows' or Unicode's (UTF-16), else
