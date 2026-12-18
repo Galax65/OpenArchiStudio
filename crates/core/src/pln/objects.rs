@@ -20,9 +20,15 @@ impl Project<'_> {
             self.progress.check()?;
             self.progress.step(1);
             let v = db.get(id);
+            if db.many(v, "database").is_empty() {
+                continue;
+            }
             let parts = db.many(v, "part");
-            let [part] = parts.as_slice() else { continue };
-            if owners[part] != 1 || ["master", "marker", "stair"].iter().any(|k| !db.many(v, k).is_empty()) {
+            let [part] = parts.as_slice() else {
+                self.report.skip("object", id, "ambiguous part");
+                continue;
+            };
+            if owners[part] != 1 || ["master", "stair"].iter().any(|k| !db.many(v, k).is_empty()) {
                 continue;
             }
             if ["tread", "riser", "stair-member", "stair-plate"]
@@ -31,7 +37,13 @@ impl Project<'_> {
             {
                 continue;
             }
-            let p = Params::load(db, *part, "object")?;
+            let p = match Params::load(db, *part, "object") {
+                Ok(p) => p,
+                Err(e) => {
+                    self.report.skip("object", id, &e);
+                    continue;
+                }
+            };
             let placement = || -> Result<_> {
                 let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
                 let bounds = db.one(v, "bounds")?;
@@ -64,6 +76,7 @@ impl Project<'_> {
                 Ok((item, round(w * 1000.), round(d * 1000.), h, span))
             };
             let Ok((item, w, d, h, span)) = placement() else {
+                self.report.skip("object", id, "unverified placement or dimensions");
                 // Retain a size type without inventing a position.
                 let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
                 if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
@@ -84,7 +97,8 @@ impl Project<'_> {
             if name == "Габарит" {
                 self.objects.proxies += 1;
             }
-            self.objects.register(category, name, obj.shape, Some(item));
+            self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
+            self.objects.register(category, name, obj.shape, Some((id, item)));
         }
         Ok(())
     }

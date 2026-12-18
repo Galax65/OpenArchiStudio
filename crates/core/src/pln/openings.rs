@@ -20,20 +20,20 @@ pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
 }
 
 impl Project<'_> {
-    pub(super) fn opening(&mut self, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
+    pub(super) fn opening(&mut self, id: Id, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
         let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
         let host = self.walls.get(&self.db.link(v, "wall")?).ok_or("missing host wall")?;
         let [width, height] = v.point(123)?;
-        let offset = host.length - v.mm(247)?;
+        let offset = if host.reversed { host.length - v.mm(247)? } else { v.mm(247)? };
         require(offset >= width / 2. && offset <= host.length - width / 2., "opening extent")?;
         let window = kind == "window";
         let level = &self.levels[&host.level];
         let mut item = json!({"wall":host.id,"offset":offset,"level":level.name});
         let mut dims = json!({"Width":width,"Height":height});
+        let z = sill(v, self.levels[&floor].elevation, level.elevation + host.base_offset)?;
+        item["sill"] = json!(z);
         if window {
-            let z = sill(v, self.levels[&floor].elevation, level.elevation)?;
             dims["Sill Height"] = json!(z);
-            item["sill"] = json!(z);
         } else if v.byte(118)? != 0 {
             item["flip_hand"] = json!(true);
         }
@@ -48,7 +48,8 @@ impl Project<'_> {
             }
         };
         s.source = library::main_guid(self.db.one(v, "part")?);
-        self.objects.register(kind, &name, s, Some(item));
+        self.report.partial(id, "reconstructed opening");
+        self.objects.register(kind, &name, s, Some((id, item)));
         Ok(())
     }
     fn panels(&self, s: &mut Shape, mut p: Params, window: bool, width: f64, height: f64, host: usize) -> Result<String> {

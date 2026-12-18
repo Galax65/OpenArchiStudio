@@ -43,12 +43,40 @@ mod tests {
         progress.cancel();
         assert_eq!(records(file.path(), &progress).err().unwrap(), crate::progress::CANCELLED);
     }
+
+    #[test]
+    fn a_thin_slab_retains_four_vertices_and_the_external_guid() {
+        let mut s = Session::new();
+        let source = 0x78563412bc9af0de9123456789abcdef;
+        let reply = construct(&mut s, "floor", &json!({"boundary":[[0,0],[600,0],[600,1],[0,1]],"offset":32})).unwrap();
+        identify(&mut s, &reply, source).unwrap();
+        let id = reply["id"].as_u64().unwrap();
+        assert_eq!(s.model.guid(id).to_string(), "12345678-9abc-def0-9123-456789abcdef");
+        let Some(crate::model::Element::Floor(f)) = s.model.elements.get(id) else { panic!("missing floor") };
+        assert_eq!((f.boundary.len(), f.offset), (4, 32.));
+        s.model.check().unwrap();
+    }
+
+    #[test]
+    fn the_host_rejects_an_overlapping_import_without_losing_the_first_opening() {
+        let mut s = Session::new();
+        let wall = s.execute("wall", &json!({"points":[[0,0],[4000,0]],"height":5200})).unwrap()["ids"][0].clone();
+        for (index, sill) in [0., 2600., 2500.].into_iter().enumerate() {
+            let reply = construct(&mut s, "door", &json!({"wall":wall,"offset":2000,"sill":sill})).unwrap();
+            let result = identify(&mut s, &reply, 0x78563412bc9af0de9123456789abcdef + index as u128);
+            assert_eq!(result.is_ok(), index != 2, "{result:?}");
+        }
+        assert_eq!(s.model.rare("door").len(), 2);
+        s.model.check().unwrap();
+    }
 }
 
 pub(crate) struct Imported {
     pub model: Arc<Model>,
     pub proxies: usize,
     pub skipped_drawings: usize,
+    pub skipped_elements: usize,
+    pub compatibility: Value,
 }
 
 fn records(source: &Path, progress: &Progress) -> Result<Records> {
@@ -70,7 +98,17 @@ pub(crate) fn read(source: &Path, progress: Arc<Progress>) -> Result<Imported> {
     }
     project.build()?;
     progress.check()?;
-    Ok(Imported { model: project.session.model, proxies: project.objects.proxies, skipped_drawings: project.skipped_drawings })
+    let model = project.session.model_mut();
+    model.resolve();
+    model.sync_library();
+    model.check().map_err(|e| format!("PLN: {e}"))?;
+    Ok(Imported {
+        model: project.session.model,
+        proxies: project.objects.proxies,
+        skipped_drawings: project.skipped_drawings,
+        skipped_elements: project.report.skipped.values().map(Vec::len).sum(),
+        compatibility: project.report.report(&db),
+    })
 }
 
 struct Wall {
@@ -78,6 +116,8 @@ struct Wall {
     level: i32,
     length: f64,
     surface: usize,
+    reversed: bool,
+    base_offset: f64,
 }
 struct Level {
     name: String,
@@ -95,25 +135,137 @@ struct Project<'a> {
     walls: HashMap<Id, Wall>,
     objects: ObjectDefinitions,
     skipped_drawings: usize,
+    report: Compatibility,
 }
 
-/// Read the same straight-wall section for reconstruction and library previews.
-fn wall_section(db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
-    let [x, y, u, w] = v.point(140)?;
-    let [t, other] = v.point(217)?;
-    let [a, b, c, d] = db.one(v, "foot")?.point(55)?;
-    require(t == other && (x == u || y == w) && (t - (c - a).min(d - b)).abs() < 0.0001, "wall extent")?;
-    let h = v.mm(293)?;
-    let height = match db.many(v, "vertical").as_slice() {
-        [] => h,
-        [key] => {
-            let [cut, top] = db.get(*key).point(110)?;
-            h - (top - cut)
+// The ROF identifier uses Windows GUID field order. Assign it before a
+// dependent element can hold a reference to the newly built host.
+fn native_guid(id: Id) -> crate::ids::Guid {
+    let mut b = id.to_be_bytes();
+    b[..4].reverse();
+    b[4..6].reverse();
+    b[6..8].reverse();
+    crate::ids::Guid::from_u128(u128::from_be_bytes(b))
+}
+
+fn identify(session: &mut Session, reply: &Value, id: Id) -> Result<()> {
+    let key = reply["id"].as_u64().or_else(|| reply["ids"][0].as_u64()).ok_or("PLN: no created element")?;
+    let elements = &mut session.model_mut().elements;
+    let element = elements.get(key).cloned().ok_or("PLN: missing created element")?;
+    let result = elements.insert_as(key, native_guid(id), element).and_then(|()| session.model.check_import_element(key));
+    if result.is_err() {
+        session.model_mut().elements.remove(key);
+    }
+    result
+}
+
+// Only for the private session discarded on failure. The enclosing open
+// command commits a single checked model. Thousands of undo snapshots and
+// whole-model validations here would make loading a project quadratic.
+fn construct(s: &mut Session, name: &'static str, p: &Value) -> Result<Value> {
+    require(
+        matches!(
+            name,
+            "type"
+                | "material"
+                | "wall"
+                | "floor"
+                | "roof"
+                | "column"
+                | "beam"
+                | "paint"
+                | "object"
+                | "window"
+                | "door"
+                | "component"
+                | "sheet"
+                | "master_layout"
+                | "place"
+                | "elevation"
+                | "browser_folder"
+                | "browser_organization"
+        ),
+        "unsupported construction",
+    )?;
+    if name == "floor" {
+        return crate::commands::floor_with_vertices(s, p, true);
+    }
+    let command = crate::engine::find(name).ok_or("PLN: missing constructor")?;
+    (command.run)(s, p)
+}
+
+#[derive(Default)]
+struct Compatibility {
+    skipped: BTreeMap<String, Vec<String>>,
+    partial: BTreeMap<String, Vec<String>>,
+}
+
+impl Compatibility {
+    fn skip(&mut self, kind: &str, id: Id, why: &str) {
+        self.skipped.entry(format!("{kind}: {why}")).or_default().push(native_guid(id).to_string());
+    }
+    fn partial(&mut self, id: Id, why: &str) {
+        self.partial.entry(why.to_owned()).or_default().push(native_guid(id).to_string());
+    }
+    fn report(&self, db: &Records) -> Value {
+        let mut classes = BTreeMap::new();
+        for (&class, &count) in &db.classes {
+            classes.insert(native_guid(class).to_string(), json!({"records":count, "role":rof::role(class)}));
         }
-        _ => return Err("wall constraints".into()),
-    };
-    require(height > 0. && height <= h, "wall height")?;
+        json!({"records":db.classes.values().sum::<usize>(), "classes":classes,
+            "skipped":self.skipped,"partial":self.partial,
+            "unresolved": ["library scripts and dependencies", "view settings and layers", "dimensions and annotations", "layout graphics and external files"]})
+    }
+}
+
+// AC27 stores a variable UTF-16 user ID immediately before the wall axis.
+fn wall_start(v: Data<'_>) -> Result<usize> {
+    let len = v.int(122)?;
+    require(len <= 65536, "wall id length")?;
+    Ok(126 + 2 * len)
+}
+
+fn wall_section(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
+    let i = wall_start(v)?;
+    let [t, other] = v.point(i + 77)?;
+    let height = v.mm(i + 153)?;
+    require(v.short(i + 225)? == 1 && matches!(v.int(i + 40)?, 1 | 3) && v.int(i + 215)? <= 65535, "profile or polygonal wall")?;
+    require(t > 0. && t == other && height > 0., "wall section")?;
     Ok((t, height))
+}
+
+// Two AC27 slab layouts are in use. A texture transform can precede
+// the polygon table. Verify closed contours and cumulative ends for both.
+fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64)> {
+    let n = v.int(110)?;
+    require(n <= 65536, "slab id length")?;
+    let shift = n * 2;
+    let thickness = v.mm(shift + 131)?;
+    require(thickness > 0., "slab thickness")?;
+    p["offset"] = json!(round(v.mm(shift + 114)? + v.mm(shift + 123)?));
+    let contour = |at: usize| -> Result<Vec<Vec<[f64; 2]>>> {
+        let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
+        require((4..=65536).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
+        require(arcs == 0, "curved slab boundary")?;
+        let points = at + 28;
+        let ends = points + 16 * n;
+        let mut start = v.int(ends)?;
+        require(start == 0 && v.int(ends + 4 * k)? == n, "contour limits")?;
+        let mut loops = Vec::new();
+        for j in 1..=k {
+            let end = v.int(ends + 4 * j)?;
+            require(end >= start + 4 && end <= n, "slab contour")?;
+            let mut ring = (start..end).map(|i| v.point::<2>(points + 16 * i)).collect::<Result<Vec<_>>>()?;
+            require(ring.pop() == ring.first().copied(), "open contour")?;
+            loops.push(ring);
+            start = end;
+        }
+        Ok(loops)
+    };
+    let loops = contour(shift + 323).or_else(|_| contour(shift + 427))?;
+    p["boundary"] = json!(loops[0]);
+    p["openings"] = json!(loops[1..]);
+    Ok((shift, thickness))
 }
 
 struct Storeys {
@@ -207,6 +359,7 @@ impl<'a> Project<'a> {
             walls: HashMap::new(),
             objects: ObjectDefinitions::default(),
             skipped_drawings: 0,
+            report: Compatibility::default(),
         })
     }
     fn build(&mut self) -> Result<()> {
@@ -216,17 +369,36 @@ impl<'a> Project<'a> {
         self.progress.stage("Archicad PLN", (count + db.ids("surface").len() + db.ids("object").len()) as u64);
         self.attributes()?;
         self.objects()?;
+        for kind in [
+            "opening",
+            "multi-roof",
+            "shell",
+            "railing",
+            "dimension",
+            "label",
+            "hatch",
+            "arc",
+            "elevation",
+            "interior-elevation",
+            "picture",
+        ] {
+            for &id in db.ids(kind) {
+                self.report.skip(kind, id, "unsupported class");
+            }
+        }
         for kind in kinds {
             for &id in db.ids(kind) {
                 self.progress.check()?;
                 let v = db.get(id);
                 let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
-                self.element(kind, id, v, floor).map_err(|e| format!("PLN · {kind}: {e}"))?;
+                if let Err(e) = self.element(kind, id, v, floor) {
+                    self.report.skip(kind, id, &e);
+                }
                 self.progress.step(1);
             }
         }
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
-        self.objects.install(&mut self.session, self.progress)?;
+        self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         self.book()
     }
     fn attributes(&mut self) -> Result<()> {
@@ -243,7 +415,7 @@ impl<'a> Project<'a> {
                     let color = format!("#{:02x}{:02x}{:02x}", channel(37)?, channel(39)?, channel(41)?);
                     let alpha = v.short(start + 49)?;
                     require(alpha <= 100 && self.surfaces.insert(index, name.clone()).is_none(), "invalid surface")?;
-                    self.session.execute("material", &json!({"name":name,"color":color,"transparency":alpha}))?;
+                    construct(&mut self.session, "material", &json!({"name":name,"color":color,"transparency":alpha}))?;
                     self.progress.step(1);
                 } else {
                     let surface = building_surface(v, start)?;
@@ -259,37 +431,31 @@ impl<'a> Project<'a> {
     fn finish(&self, i: usize) -> Result<&str> {
         self.surfaces.get(&i).map(String::as_str).ok_or_else(|| "unknown surface".into())
     }
-    fn element(&mut self, kind: &str, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+    fn element(&mut self, kind: &'static str, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let db = self.db;
         let level = &self.levels[&floor].name;
         let mut p = json!({"level":level});
         let (base, dims) = match kind {
             "wall" => {
-                let [x, y, u, w] = v.point(140)?;
+                let at = wall_start(v)?;
+                let [x, y, u, w] = v.point(at)?;
                 let (t, height) = wall_section(db, v)?;
-                p["location"] = json!("exterior-finish");
-                p["points"] = json!([[u, w], [x, y]]);
+                require((x - u).hypot(y - w) > 0.001, "wall length")?;
+                let reversed = v.int(at + 40)? == 1;
+                p["location"] = json!(match v.byte(at + 245)? {
+                    0 => "exterior-finish",
+                    1 => "centre",
+                    2 => "interior-finish",
+                    _ => return Err("wall reference".into()),
+                });
+                p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
                 p["height"] = json!(height);
-                (self.base(v, 355)?, vec![t])
+                p["base_offset"] = json!(v.mm(at + 161)?);
+                (self.base(v, at + 215)?, vec![t])
             }
             "floor" => {
-                let (n, k) = (v.int(337)?, v.int(345)?);
-                require((4..200).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
-                let ends = 365 + 16 * n;
-                let mut start = v.int(ends)?;
-                require(start == 0 && v.int(ends + 4 * k)? == n, "contour limits")?;
-                let mut loops = Vec::new();
-                for j in 1..=k {
-                    let end = v.int(ends + 4 * j)?;
-                    require(end >= start + 4 && end <= n, "slab contour")?;
-                    let mut points = (start..end).map(|i| v.point::<2>(365 + 16 * i)).collect::<Result<Vec<_>>>()?;
-                    require(points.pop() == points.first().copied(), "open contour")?;
-                    loops.push(points);
-                    start = end;
-                }
-                p["boundary"] = json!(loops[0]);
-                p["openings"] = json!(loops[1..]);
-                (self.base(v, 201)?, vec![v.mm(145)?])
+                let (shift, thickness) = slab(v, &mut p)?;
+                (self.base(v, shift + 187)?, vec![thickness])
             }
             "roof" => {
                 let pts = (0..5).map(|i| v.point::<2>(462 + i * 16)).collect::<Result<Vec<_>>>()?;
@@ -313,14 +479,14 @@ impl<'a> Project<'a> {
                 }
                 (self.base(segment, 119)?, vec![profile.mm(79)?, profile.mm(87)?])
             }
-            "window" | "door" => return self.opening(v, kind, floor),
-            "morph" => return self.solid(v, floor),
+            "window" | "door" => return self.opening(id, v, kind, floor),
+            "morph" => return self.solid(id, v, floor),
             "stair" => return self.stair(v, floor),
             _ => return Err("unsupported element".into()),
         };
         let size = dims.iter().map(f64::to_string).collect::<Vec<_>>().join("x");
         let name = format!("PLN {kind} {size} · {base}");
-        if self.types.insert(name.clone()) {
+        if !self.types.contains(&name) {
             let mat = self.finish(base)?;
             let mut ty = json!({"category":kind,"name":name});
             if dims.len() == 1 {
@@ -332,18 +498,38 @@ impl<'a> Project<'a> {
                     ty["material"] = json!(mat);
                 }
             }
-            self.session.execute("type", &ty)?;
+            construct(&mut self.session, "type", &ty)?;
+            self.types.insert(name.clone());
         }
         p["type"] = json!(name);
-        let reply = self.session.execute(kind, &p)?;
+        let reply = construct(&mut self.session, kind, &p)?;
+        identify(&mut self.session, &reply, id)?;
         if kind == "wall" {
-            let [x, y, u, w] = v.point(140)?;
-            self.walls.insert(id, Wall { id: reply["ids"][0].clone(), level: floor, length: (x - u).hypot(y - w), surface: base });
+            let at = wall_start(v)?;
+            let [x, y, u, w] = v.point(at)?;
+            let reversed = v.int(at + 40)? == 1;
+            self.walls.insert(
+                id,
+                Wall {
+                    id: reply["ids"][0].clone(),
+                    level: floor,
+                    length: (x - u).hypot(y - w),
+                    surface: base,
+                    reversed,
+                    base_offset: v.mm(at + 161)?,
+                },
+            );
         }
-        let surface = if kind == "floor" && v.byte(155)? != 0 { v.int(158)? } else { base };
+        let surface = if kind == "floor" && v.byte(141 + 2 * v.int(110)?)? != 0 { v.int(144 + 2 * v.int(110)?)? } else { base };
         if kind == "column" || surface != base {
             let face = if kind == "column" { "all" } else { "top" };
-            self.session.execute("paint", &json!({"id":reply["id"],"face":face,"material":self.finish(surface)?}))?;
+            if let Some(material) = self.surfaces.get(&surface) {
+                if let Err(e) = construct(&mut self.session, "paint", &json!({"id":reply["id"],"face":face,"material":material})) {
+                    self.report.partial(id, &e);
+                }
+            } else {
+                self.report.partial(id, "unknown finish");
+            }
         }
         Ok(())
     }

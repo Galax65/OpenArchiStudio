@@ -81,15 +81,107 @@ fn paper_size(name: &str, [x, y]: [f64; 2]) -> [usize; 2] {
     if x > y { [h, w] } else { [w, h] }
 }
 
+// In AC27 paper belongs to the master navigator item. Layout and master
+// databases have different GUIDs from their corresponding navigator nodes.
+fn paper(db: &Records, v: Data<'_>) -> Result<([f64; 2], [f64; 4])> {
+    let mut r = v;
+    for kind in ["master-info", "master-link", "master-node", "navigator-data"] {
+        r = db.one(r, kind)?;
+    }
+    let size = r.point::<2>(94)?;
+    let [left, top, right, bottom] = r.point::<4>(110)?;
+    let margins = [top, bottom, left, right];
+    require(
+        size.into_iter().all(|v| (crate::model::MIN_PAPER..=crate::model::MAX_PAPER).contains(&v))
+            && margins.into_iter().all(|v| v >= 0.)
+            && left + right < size[0]
+            && top + bottom < size[1],
+        "master paper",
+    )?;
+    Ok((size, margins))
+}
+
+struct BookOrder {
+    folders: Vec<(String, Option<String>)>,
+    sheets: Vec<(Id, Option<String>)>,
+    seen: HashSet<Id>,
+}
+
+impl BookOrder {
+    fn visit(&mut self, db: &Records, id: Id, folder: Option<&str>, depth: usize) -> Result<()> {
+        require(depth < 32, "layout nesting")?;
+        if !self.seen.insert(id) {
+            return Ok(());
+        }
+        let v = db.get(id);
+        let mut children = Vec::new();
+        for kind in ["subset", "layout-node"] {
+            for child in db.many(v, kind) {
+                if !self.seen.contains(&child) {
+                    children.push((child, kind));
+                }
+            }
+        }
+        // Links may include the parent. Walk children once and keep the
+        // serialized order even when sheets and subsets are interleaved.
+        let positions: HashMap<_, _> = children.into_iter().collect();
+        for bytes in v.0.windows(16) {
+            let Ok(key) = bytes.try_into() else { continue };
+            let child = Id::from_be_bytes(key);
+            let Some(&kind) = positions.get(&child) else { continue };
+            if self.seen.contains(&child) {
+                continue;
+            }
+            let node = db.get(child);
+            if kind == "subset" {
+                let code = node.text(58)?;
+                let name = node.text(65 + 2 * node.int(58)?)?;
+                let label = if name.is_empty() { code } else { name };
+                let label = label.replace('/', "∕");
+                if label.trim().is_empty() {
+                    continue;
+                }
+                let path = folder.map_or_else(|| label.clone(), |p| format!("{p}/{label}"));
+                self.folders.push((label, folder.map(str::to_owned)));
+                self.visit(db, child, Some(&path), depth + 1)?;
+            } else {
+                self.seen.insert(child);
+                let layout =
+                    db.one(node, "layout-link").and_then(|link| db.one(link, "layout-info")).and_then(|info| db.link(info, "layout"));
+                if let Ok(layout) = layout
+                    && self.seen.insert(layout)
+                {
+                    self.sheets.push((layout, folder.map(str::to_owned)));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn read(db: &Records) -> Result<Self> {
+        let mut order = Self { folders: Vec::new(), sheets: Vec::new(), seen: HashSet::new() };
+        for &id in db.ids("book") {
+            order.visit(db, id, None, 0)?;
+        }
+        for &id in db.ids("layout") {
+            if order.seen.insert(id) {
+                order.sheets.push((id, None));
+            }
+        }
+        Ok(order)
+    }
+}
+
 impl Project<'_> {
     pub(super) fn book(&mut self) -> Result<()> {
         let db = self.db;
         let mut skipped = 0;
+        let mut masters = HashMap::new();
         self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
         for &id in db.ids("master") {
             self.progress.check()?;
             let v = db.get(id);
             let name = v.text(59)?;
+            skipped += db.many(v, "drawref").len();
             let mut symbols = Vec::new();
             let mut extent = [0.0_f64; 2];
             for kind in ["line", "border"] {
@@ -106,15 +198,42 @@ impl Project<'_> {
                 }
             }
             for note in db.many(v, "note") {
-                annotations(db.get(note), &mut symbols)?;
+                if let Err(e) = annotations(db.get(note), &mut symbols) {
+                    self.report.skip("master text", note, &e);
+                }
             }
-            let [w, h] = paper_size(&name, extent);
-            self.session.execute("object",&json!({"category":"title_block","name":name,"types":{"PLN":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols}))?;
+            let ([w, h], margins) = paper(db, v).unwrap_or_else(|_| {
+                self.report.partial(id, "estimated paper");
+                (paper_size(&name, extent).map(|v| v as f64), [5.; 4])
+            });
+            construct(
+                &mut self.session,
+                "object",
+                &json!({"category":"title_block","name":name,"types":{"PLN":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols}),
+            )?;
+            let mut master = name.clone();
+            let mut suffix = 1;
+            while self.session.model.browser.masters.contains_key(&master) {
+                suffix += 1;
+                master = format!("{name} ({suffix})");
+            }
+            construct(
+                &mut self.session,
+                "master_layout",
+                &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: PLN"),"settings":{"margins":margins}}}),
+            )?;
+            masters.insert(id, master);
             self.progress.step(1);
         }
+        let order = BookOrder::read(db)?;
+        for (name, parent) in order.folders {
+            construct(&mut self.session, "browser_folder", &json!({"name":name,"tree":"sheets","in":parent}))?;
+        }
+        // browser_move resolves the destination by its durable library GUID.
+        self.session.model_mut().sync_library();
         let mut numbers = HashSet::new();
         let mut sheets = Vec::new();
-        for &id in db.ids("layout") {
+        for (id, folder) in order.sheets {
             let v = db.get(id);
             let source = v.text(65 + 2 * v.int(59)?)?;
             let mut number = if source.is_empty() { (sheets.len() + 1).to_string() } else { source.clone() };
@@ -123,15 +242,22 @@ impl Project<'_> {
                 n += 1;
                 number = format!("{source} ({n})");
             }
-            sheets.push((number.len() > 1 && number.chars().all(|x| x.is_ascii_digit()), number, id));
+            if number != source {
+                self.report.partial(id, "sheet number made unique");
+            }
+            sheets.push((folder, number, id, source));
         }
-        sheets.sort();
         let mut views = HashSet::new();
-        for (_, number, id) in sheets {
+        for (folder, number, id, source) in sheets {
             self.progress.check()?;
             let v = db.get(id);
-            let master = db.one(v, "master")?.text(59)?;
-            self.session.execute("sheet", &json!({"number":number,"name":v.text(59)?,"title_block":format!("{master}: PLN")}))?;
+            let master = masters.get(&db.link(v, "master")?).ok_or("missing sheet master")?;
+            self.report.partial(id, "incomplete sheet graphics");
+            crate::commands::sheet_with_guid(
+                &mut self.session,
+                &json!({"number":number,"name":v.text(59)?,"master":master,"subset":folder,"info":{"values":{"Source Number":source}}}),
+                Some(native_guid(id)),
+            )?;
             for key in db.many(v, "drawref") {
                 let drawing = || -> Result<_> {
                     let item = db.get(key);
@@ -156,10 +282,13 @@ impl Project<'_> {
                         skipped += 1;
                         continue;
                     }
-                    self.session.execute("elevation", &json!({"facing":facing,"name":name}))?;
+                    construct(&mut self.session, "elevation", &json!({"facing":facing,"name":name}))?;
                     views.insert(name.clone());
                 }
-                self.session.execute("place", &json!({"sheet":number,"view":name,"at":at,"scale":scale}))?;
+                if let Err(e) = construct(&mut self.session, "place", &json!({"sheet":number,"view":name,"at":at,"scale":scale})) {
+                    self.report.partial(key, &e);
+                    skipped += 1;
+                }
             }
             self.progress.step(1);
         }

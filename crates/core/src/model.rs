@@ -13141,6 +13141,25 @@ impl Model {
         self.check_ids_of(affected.iter().filter_map(|id| Some((*id, self.elements.get(*id)?))), self.library_in_step_since(before))
     }
 
+    /// Validate one newly imported element before accepting dependent records.
+    /// Cross-element constraints still run in the final whole-model check.
+    pub(crate) fn check_import_element(&self, id: Id) -> Result<(), String> {
+        let element = self.elements.get(id).ok_or("missing import element")?;
+        let mut tally = Tally::default();
+        self.check_element(id, element, &mut tally)?;
+        if let Element::Door(o) | Element::Window(o) = element {
+            for other in self.lookup().referrers(&o.host) {
+                if other != id
+                    && let Some(e @ (Element::Door(_) | Element::Window(_))) = self.elements.get(other)
+                {
+                    self.check_element(other, e, &mut tally)?;
+                }
+            }
+            self.check_shared(&tally)?;
+        }
+        Ok(())
+    }
+
     /// [`Model::check`], where [`Model::check_changed`] can't tell what an edit reaches; tests count how often.
     fn check_all(&self) -> Result<(), String> {
         #[cfg(test)]

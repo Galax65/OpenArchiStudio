@@ -8305,6 +8305,10 @@ msgid "Drawing the preview…"
 msgstr ""
 
 #: crates/ui-egui/src/opening.rs:217
+msgid "Elements not converted: {}."
+msgstr "Nepřevedené prvky: {}."
+
+#: crates/ui-egui/src/opening.rs:219
 msgid "Drawings not placed: {}."
 msgstr ""
 

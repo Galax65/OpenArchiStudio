@@ -173,8 +173,28 @@ fn payload(x: Data<'_>, remaining: &mut usize, check: &dyn Fn() -> Result<()>) -
     Ok(out)
 }
 
-fn role(id: Id) -> Option<&'static str> {
+pub(super) fn role(id: Id) -> Option<&'static str> {
     Some(match id {
+        0x66743b9812b0db43a637bc6f93076c34 => "book",
+        0xc19717cfec694846b5c557f898ab530b => "subset",
+        0xc9dc3b97f6e24f4685fb833be20f5de5 => "layout-node",
+        0xa5450eaf37fb8e4d9132d739c85efb91 => "layout-link",
+        0x736fb13919c440468ceb682d7a0e8ff9 => "layout-info",
+        0x5111de930adce64fb39454d7430988b5 => "master-info",
+        0xaace92200d502045b62a63403a643735 => "master-link",
+        0xf2ee769dcfa7b243b09b6d83d9607baa => "master-node",
+        0x77c780f02e1ddf4091b4c6169b14e516 => "navigator-data",
+        0xb6524e7ff2b9c541866844dc0c515ad9 => "shell",
+        0x79aa46679874ea4bbad8191cdad31d05 => "opening",
+        0x99090647a4070c4a9ce88f5ec70d87fb => "multi-roof",
+        0x1ae65a4c17af854b93e0005c987d5f5b => "railing",
+        0xe5385d96ad0ce44bb5024f5e907815dc => "dimension",
+        0x0cb501161fa67c448b740f578c003d88 => "label",
+        0x346130666af70f41991dc9ee97b541ec => "hatch",
+        0x2b7b49f3fc11ae498424d933780bacce => "arc",
+        0x968caa7416467747bdeb2f1b056d78cd => "elevation",
+        0xf7e137d2bc4d544e8cce9f1c3c7d2a8c => "interior-elevation",
+        0xdb598755ea6a804bb47ffcd070b825cd => "picture",
         0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
         0x9b5e0c2b5e608f4baaaecc166f03bee5 => "building",
         0x057dc524136d20458ffae7542785ab12 => "photo",
@@ -219,6 +239,7 @@ fn role(id: Id) -> Option<&'static str> {
 pub(super) struct Records {
     objects: HashMap<Id, (&'static str, Vec<u8>)>,
     groups: HashMap<&'static str, Vec<Id>>,
+    pub classes: std::collections::BTreeMap<Id, usize>,
 }
 impl Records {
     pub fn ids(&self, kind: &str) -> &[Id] {
@@ -342,7 +363,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     let mut remaining = expanded;
     let mut retained = budget.left().unwrap_or(1 << 30);
     let mut seen = HashSet::new();
-    let mut db = Records { objects: HashMap::new(), groups: HashMap::new() };
+    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
     progress.stage("Reading elements", rows.len() as u64);
     for (i, size, tag, expected) in rows {
         require(i >= pos, "overlapping allocations")?;
@@ -370,6 +391,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
             let class = classes.id(ty * 16)?;
             let data = payload(raw, &mut remaining, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
             require(Data(&data).id(0)? == class, "class mismatch")?;
+            *db.classes.entry(class).or_default() += 1;
             if let Some(kind) = role(class) {
                 retained = retained.checked_sub(data.len() as u64).ok_or("PLN: decoded data exceeds available memory")?;
                 db.groups.entry(kind).or_default().push(guid);

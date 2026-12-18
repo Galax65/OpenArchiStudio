@@ -8306,6 +8306,10 @@ msgid "Drawing the preview…"
 msgstr "Rysowanie podglądu…"
 
 #: crates/ui-egui/src/opening.rs:217
+msgid "Elements not converted: {}."
+msgstr "Nieprzekonwertowane elementy: {}."
+
+#: crates/ui-egui/src/opening.rs:219
 msgid "Drawings not placed: {}."
 msgstr ""
 

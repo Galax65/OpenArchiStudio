@@ -90,7 +90,7 @@ pub(super) struct ObjectDefinitions {
     names: HashSet<String>,
     shapes: HashMap<String, usize>,
     definitions: Vec<Value>,
-    pub instances: Vec<(&'static str, Value)>,
+    pub instances: Vec<(&'static str, Id, Value)>,
     pub proxies: usize,
 }
 
@@ -114,7 +114,7 @@ impl Shape {
 impl ObjectDefinitions {
     // One formula graph can serve many sizes. Do not mix geometries just
     // because their measured dimensions happen to be equal.
-    pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<Value>) {
+    pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<(Id, Value)>) {
         let Shape { source, dims, forms, symbols } = shape;
         let mut parameters = Vec::new();
         let mut schema = Vec::new();
@@ -168,23 +168,25 @@ impl ObjectDefinitions {
             name = format!("{size} ({n})");
         }
         def["types"][&name] = dims;
-        if let Some(mut item) = instance {
+        if let Some((id, mut item)) = instance {
             item["object"] = def["name"].clone();
             item["variant"] = json!(name);
-            self.instances.push((cmd, item));
+            self.instances.push((cmd, id, item));
         }
     }
 
-    pub fn install(&mut self, session: &mut Session, progress: &Progress) -> Result<()> {
+    pub fn install(&mut self, session: &mut Session, progress: &Progress, report: &mut Compatibility) -> Result<()> {
         progress.stage("OpenArchiStudio", (self.definitions.len() + self.instances.len()) as u64);
         for object in self.definitions.drain(..) {
             progress.check()?;
-            session.execute("object", &object).map_err(|e| format!("{}: {e}", object["name"]))?;
+            construct(session, "object", &object).map_err(|e| format!("{}: {e}", object["name"]))?;
             progress.step(1);
         }
-        for (cmd, item) in self.instances.drain(..) {
+        for (cmd, id, item) in self.instances.drain(..) {
             progress.check()?;
-            session.execute(cmd, &item)?;
+            if let Err(e) = construct(session, cmd, &item).and_then(|reply| identify(session, &reply, id)) {
+                report.skip(cmd, id, &e);
+            }
             progress.step(1);
         }
         Ok(())

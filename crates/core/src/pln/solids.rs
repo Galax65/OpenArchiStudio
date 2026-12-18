@@ -150,13 +150,13 @@ impl Solid {
     }
 }
 impl Project<'_> {
-    pub(super) fn solid(&mut self, v: Data<'_>, floor: i32) -> Result<()> {
+    pub(super) fn solid(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let solid = Solid::decode(self.db.one(v, "body")?, v)?;
         let centre = |i: usize| (solid.low[i] + solid.high[i]) / 2.;
         let [x, y, z] = [centre(0), centre(1), solid.low[2]];
         let surface = v.int(v.0.len().checked_sub(193).ok_or("morph surface")?)?;
         let (label, shape) = solid.shape(self.finish(surface)?, [x, y, z]);
-        self.objects.register("generic", &label, shape, Some(json!({"level":self.levels[&floor].name,"at":[x,y],"offset":z})));
+        self.objects.register("generic", &label, shape, Some((id, json!({"level":self.levels[&floor].name,"at":[x,y],"offset":z}))));
         Ok(())
     }
 }

@@ -215,8 +215,11 @@ impl BimApp {
     }
 
     fn pln_notes(&mut self, reply: &Value) {
-        for (key, message) in [("proxies", msg!("Objects shown by size only: {}.")), ("skipped_drawings", msg!("Drawings not placed: {}."))]
-        {
+        for (key, message) in [
+            ("skipped_elements", msg!("Elements not converted: {}.")),
+            ("proxies", msg!("Objects shown by size only: {}.")),
+            ("skipped_drawings", msg!("Drawings not placed: {}.")),
+        ] {
             if let Some(n) = reply[key].as_u64().filter(|n| *n != 0) {
                 self.status.text.push(' ');
                 self.status.text.push_str(&tf(message, &[&n.to_string()]));

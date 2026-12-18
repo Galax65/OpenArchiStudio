@@ -659,11 +659,11 @@ pub static ALL: &[Command] = &[
         "door",
         ui_msg!("Door"),
         &["DR"],
-        "{at: [x,y] | wall: id, offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?} in the wall under `at`, \
+        "{at: [x,y] | wall: id, offset?, sill?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `object`, choose its `variant` (the first by default), \
          which sizes the opening and draws the door; an explicit `level` different from the wall's places it at that \
-         level's elevation, otherwise at the wall's base; it may extend above a low wall. In a slanted \
+         level's elevation, otherwise at the wall's base. `sill` raises its threshold from there. It may extend above a low wall. In a slanted \
          wall it stands upright unless `slanted`, when it leans with the wall; the wall is cut the same",
         door,
     )
@@ -6187,7 +6187,8 @@ fn open_file(s: &mut Session, p: &Value) -> R {
             *counts.entry(element.category()).or_default() += 1;
         }
         let reply = json!({"path": path, "name": imported.model.name, "format": "PLN", "elements": counts,
-            "proxies": imported.proxies, "skipped_drawings": imported.skipped_drawings});
+            "proxies": imported.proxies, "skipped_drawings": imported.skipped_drawings,
+            "skipped_elements": imported.skipped_elements, "compatibility": imported.compatibility});
         s.reset_shared(imported.model, None);
         return Ok(reply);
     }
@@ -14988,7 +14989,7 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
         Some(_) => 900.0,
         None => types.get(&type_name).map_or(0.0, |t| t.sill),
     });
-    let sill = if is_door { 0.0 } else { num(c, p, "sill")?.unwrap_or(default_sill) };
+    let sill = num(c, p, "sill")?.unwrap_or(if is_door { 0.0 } else { default_sill });
     // Files and all geometry keep the sill relative to the host's own base. Only an explicitly requested different
     // level changes the placement datum; same-level raised walls keep their host-relative placement.
     let sill = if let Some(level) = requested_level
@@ -15023,6 +15024,12 @@ fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Opening, String>
 }
 
 fn floor(s: &mut Session, p: &Value) -> R {
+    floor_with_vertices(s, p, false)
+}
+
+/// Imported polygon tables already have explicit starts and ends. Snapping
+/// consecutive vertices like interactive input would collapse thin finishes.
+pub(crate) fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R {
     let c = "floor";
     let m = &s.model;
     let level = level_param(c, m, p, "level")?;
@@ -15053,9 +15060,11 @@ fn floor(s: &mut Session, p: &Value) -> R {
                     None => floor_outline(m, level)
                         .ok_or_else(|| bad(c, format!("no walls enclose an area on {}; give `boundary`", level_name(m, level))))?,
                 },
+                false if exact => (points(c, p, "boundary")?, Vec::new()),
                 false => (ring(points(c, p, "boundary")?), Vec::new()),
             };
-            (boundary, rings(c, p, "openings")?.unwrap_or(found), Vec::new())
+            let openings = if exact { shaped::<Vec<Vec<P2>>>(c, p, "openings", "a list of outlines")? } else { rings(c, p, "openings")? };
+            (boundary, openings.unwrap_or(found), Vec::new())
         }
     };
     if geom::area(&boundary) < 0.0 {
@@ -21839,6 +21848,10 @@ fn view_title(m: &Model, id: impl Key) -> String {
 }
 
 fn new_sheet(s: &mut Session, p: &Value) -> R {
+    sheet_with_guid(s, p, None)
+}
+
+pub(crate) fn sheet_with_guid(s: &mut Session, p: &Value, guid: Option<Guid>) -> R {
     let c = "sheet";
     only(c, p, &["number", "name", "size", "orientation", "title_block", "params", "master", "subset", "info"])?;
     let m = &s.model;
@@ -21868,7 +21881,13 @@ fn new_sheet(s: &mut Session, p: &Value) -> R {
         .flatten();
     let sheet = Sheet { number: number.clone(), name, size, orientation, params, info, ..Sheet::default() };
     let paper = sheet.paper().filter(|_| sized);
-    let id = s.model_mut().insert(Element::Sheet(sheet));
+    let id = if let Some(guid) = guid {
+        let id = s.model_mut().fresh_id();
+        s.model_mut().elements.insert_as(id, guid, Element::Sheet(sheet))?;
+        id
+    } else {
+        s.model_mut().insert(Element::Sheet(sheet))
+    };
     let placed = if let Some(name) = string(c, p, "master")?.or(default_master) {
         apply_master(s.model_mut(), id, &name)?
     } else {

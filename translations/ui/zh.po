@@ -8306,6 +8306,10 @@ msgid "Drawing the preview…"
 msgstr ""
 
 #: crates/ui-egui/src/opening.rs:217
+msgid "Elements not converted: {}."
+msgstr "未转换的图元：{}。"
+
+#: crates/ui-egui/src/opening.rs:219
 msgid "Drawings not placed: {}."
 msgstr ""
 
