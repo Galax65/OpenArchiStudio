@@ -97,7 +97,16 @@ impl Format for Pdf {
                 };
                 let marks = if options.pdf.cut_marks { cut_marks(layout, tile) } else { Vec::new() };
                 let picture = pictures.as_mut().and_then(Iterator::next);
-                pages.push(Page { drawing, paper: layout.paper, place: Some(paged.place(layout, tile)), title, marks, picture });
+                // An unchanged sheet has a master print origin. An explicit placement,
+                // region, rescale or tile instead belongs to the export page setup.
+                let setup = &options.page;
+                let natural = drawing.rounded_print_origin
+                    && setup.paper.is_none() && setup.size.is_none() && setup.region.is_none()
+                    && matches!(setup.scale, crate::export::page::Scale::Original)
+                    && layout.margin == 0. && layout.cols == 1 && layout.rows == 1
+                    && paged.own == Some(layout.paper);
+                let place = (!natural).then(|| paged.place(layout, tile));
+                pages.push(Page { drawing, paper: layout.paper, place, title, marks, picture });
             }
         }
         // No bookmarks for a single page: there is nothing to go to.

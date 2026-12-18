@@ -15,6 +15,7 @@ pub(super) struct Resources {
 }
 
 struct TextBox {
+    line_widths: Vec<f64>,
     pen: Option<u8>,
     runs: Vec<crate::text::Run>,
     full_runs: bool,
@@ -91,6 +92,7 @@ fn paragraph_runs(v: Data<'_>, p: usize, start: usize, len: usize, lines: usize,
 
 #[derive(Default)]
 struct Paragraphs {
+    line_widths: Vec<f64>,
     text: String,
     justify: usize,
     bold: bool,
@@ -139,6 +141,7 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
         _ => 0,
     };
     let mut breaks = Vec::new();
+    let mut line_widths = Vec::new();
     let mut bold = false;
     let count = v.int(p)?;
     require(count > 0 && count <= n + 1, "paragraph count")?;
@@ -150,6 +153,12 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
         require(start + len <= n && lines > 0 && lines <= len + 1 && bytes >= 52 + lines * 4, "paragraph bounds")?;
         if valid {
             valid = paragraph_runs(v, p, start, len, lines, &mut spans).is_ok();
+            if valid {
+                let base = p + 10 + bytes - 8 * lines;
+                for line in 0..lines {
+                    line_widths.push(v.number(base + line * 8).unwrap_or_default());
+                }
+            }
         }
         if k == 0 {
             bold = v.byte(p + 58 + 4 * lines + 22)? & 1 != 0;
@@ -200,7 +209,7 @@ fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
         span.end = b;
         last = b;
     }
-    Ok(Paragraphs { text, justify, bold, spans, valid })
+    Ok(Paragraphs { text, justify, bold, spans, valid, line_widths })
 }
 
 impl TextBox {
@@ -267,6 +276,7 @@ impl TextBox {
             runs,
             full_runs,
             text: parts.text,
+            line_widths: parts.line_widths,
             font,
             size,
             angle,
@@ -358,6 +368,19 @@ impl Project<'_> {
             label["parts"] = json!([{"parameter":parameter,"sample":""}]);
         } else if t.text.contains('<') {
             self.report.partial(id, "unresolved master field");
+        } else if let Some(style) = self.session.model.text_types.get(&name) {
+            // Derive tracking, not a fixed width. Title fields with auto-text
+            // substitutions must use the width of their live value.
+            let layout = crate::text::layout(style, &t.text, &crate::text::styles(style, &t.text, false, &[]));
+            if layout.lines.len() == t.line_widths.len() {
+                let spacing: Vec<_> = layout.lines.iter().zip(&t.line_widths).map(|(line, &width)| {
+                    if line.chars.len() < 2 || !(0.9..=1.1).contains(&(width / line.width)) { return 0. }
+                    round((width - line.width) / (line.chars.len() - 1) as f64 / t.size).clamp(-1., 1.)
+                }).collect();
+                if spacing.iter().any(|s| s.abs() > 1e-5) {
+                    label["letter_spacing"] = json!(spacing);
+                }
+            }
         }
         symbols.push(json!({"text":label,"guid":native_guid(id)}));
         if let Some(n) = t.pen {

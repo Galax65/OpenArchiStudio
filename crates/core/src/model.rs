@@ -851,6 +851,9 @@ impl Material {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
+    /// Original surface order for multi-surface schedules. New materials follow in name order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub building: Option<BuildingMaterial>,
     pub color: [u8; 3],
@@ -921,6 +924,7 @@ impl Default for Material {
     fn default() -> Material {
         Material {
             building: None,
+            surface_index: None,
             color: [200, 200, 200],
             cut: Pattern::None,
             surface: Pattern::None,
@@ -10194,7 +10198,8 @@ impl Model {
                 holes.push(ring);
             }
         }
-        let mut parts = solid(&[outline], &holes);
+        let make = || solid(std::slice::from_ref(&outline), &holes);
+        let mut parts = if holes.len() >= 4 { self.derived.pierced_slab(&outline, &holes, make) } else { make() };
         for trim in trims { parts = walls::minus(&parts, &trim); }
         parts.into_iter().map(|ring| (ring, top)).collect()
     }

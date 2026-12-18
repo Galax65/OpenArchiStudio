@@ -1348,12 +1348,14 @@ impl Faces {
         out
     }
 
-    fn value(&self, field: &str) -> Value {
+    fn value(&self, m: &Model, field: &str) -> Value {
         if field == "All Surfaces" {
             return if self.names.is_empty() {
                 Value::Null
             } else {
-                Value::String(self.names.iter().cloned().collect::<Vec<_>>().join("; "))
+                let mut names: Vec<_> = self.names.iter().cloned().collect();
+                names.sort_by_key(|name| m.materials.get(name).and_then(|a| a.surface_index).unwrap_or(usize::MAX));
+                Value::String(names.join("; "))
             };
         }
         self.values.get(field).map_or(Value::Null, |&v| serde_json::json!(fine(v)))
@@ -1442,7 +1444,7 @@ impl Row<'_> {
                 },
                 From::Category => Value::String(self.e.category().to_string()),
                 From::Material => self.material(),
-                From::Faces => self.faces.get_or_init(|| Faces::of(m, self.e)).value(name),
+                From::Faces => self.faces.get_or_init(|| Faces::of(m, self.e)).value(m, name),
                 From::ObjectArea(k) => {
                     j.get("values").and_then(|v| v.get(k)).and_then(Value::as_f64).map_or(Value::Null, |x| serde_json::json!(fine(x / 1e6)))
                 }

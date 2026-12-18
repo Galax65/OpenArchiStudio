@@ -449,6 +449,7 @@ struct SymbolText {
     fill_type: String,
     /// The project's text type its label is drawn in; blank, the object's stroke lettering.
     text_type: String,
+    letter_spacing: Vec<f64>,
     /// Where its point sits in its label.
     valign: openarchistudio_core::object::VAlign,
     /// A width past which its label wraps; blank, never.
@@ -485,6 +486,7 @@ impl SymbolText {
             fill: String::new(),
             fill_type: String::new(),
             text_type: String::new(),
+            letter_spacing: Vec::new(),
             valign: openarchistudio_core::object::VAlign::Middle,
             wrap: String::new(),
             angle: String::new(),
@@ -521,6 +523,7 @@ impl SymbolText {
             (t.part, t.centre, t.radius, t.value, t.align) =
                 (Part::Text, [ex(&l.at[0]), ex(&l.at[1])], ex(&l.height), l.value.clone(), l.align);
             t.text_type = l.text_type.clone().unwrap_or_default();
+            t.letter_spacing = l.letter_spacing.clone();
             t.valign = l.valign;
             t.wrap = l.wrap.as_ref().map(expr_text).unwrap_or_default();
             t.angle = l.angle.as_ref().map(expr_text).unwrap_or_default();
@@ -559,6 +562,7 @@ impl SymbolText {
                     parts: self.parts.clone(),
                     align: self.align,
                     text_type: (!self.text_type.trim().is_empty()).then(|| self.text_type.clone()),
+                    letter_spacing: self.letter_spacing.clone(),
                     valign: self.valign,
                     wrap: (!self.wrap.trim().is_empty()).then(|| text_expr(&self.wrap)),
                     angle: (!self.angle.trim().is_empty()).then(|| text_expr(&self.angle)),
@@ -2532,6 +2536,7 @@ mod tests {
                 value: "C{Circuit}".into(),
                 align: LabelAlign::Center,
                 text_type: None,
+                letter_spacing: Vec::new(),
                 valign: openarchistudio_core::object::VAlign::Middle,
                 wrap: None,
                 angle: None,

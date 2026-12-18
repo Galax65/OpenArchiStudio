@@ -649,6 +649,7 @@ impl<'a> Project<'a> {
                     // An individual material edit would drop tiles needed by later surfaces.
                     let mat = self.session.model_mut().materials.entry(name.clone()).or_default();
                     mat.color = color;
+                    mat.surface_index = Some(index);
                     mat.transparency = alpha as u8;
                     if let Some((reference, texture)) = pictures.remove(&id) {
                         mat.texture_reference = Some(reference);

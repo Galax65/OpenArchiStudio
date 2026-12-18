@@ -285,13 +285,27 @@ pub(crate) fn projected_marks(
         })
         .collect();
     let boxes = current_bounds(m, dims.iter().map(|(_, d)| *d));
-    let mut out = Vec::new();
-    for (id, d) in dims {
+    // A witness shared with the next visible span has just one slash and
+    // no line extension. Derive this at view time so filtering and moving a
+    // coincident pair can change which end is free.
+    let mut starts = std::collections::BTreeSet::new();
+    let mut ends = std::collections::BTreeSet::new();
+    let spans: Vec<_> = dims.into_iter().filter_map(|(id, d)| {
         let live = resolved(m, d, &boxes);
-        if live.chain.is_some() && length(&live) <= 1e-5 {
-            continue;
+        if let Some(chain) = &live.chain {
+            if length(&live) <= 1e-5 { return None }
+            starts.insert((chain.source, chain.witnesses[0]));
+            ends.insert((chain.source, chain.witnesses[1]));
         }
-        out.extend(projected(m, id, &live, cam, mm, paper.as_deref_mut()));
+        Some((id, live))
+    }).collect();
+    let mut out = Vec::new();
+    for (id, live) in spans {
+        let neighbours = live.chain.as_ref().map_or([false; 2], |c| [
+            ends.contains(&(c.source, c.witnesses[0])),
+            starts.contains(&(c.source, c.witnesses[1])),
+        ]);
+        out.extend(projected(m, id, &live, cam, mm, neighbours, paper.as_deref_mut()));
     }
     out
 }
@@ -299,7 +313,7 @@ pub(crate) fn projected_marks(
 /// What dimension `d` (element `owner`, or one being placed) draws through `cam`, `mm` pixels to a millimetre of paper: its
 /// witness lines, its line, its ticks and its number, as its type says. Nothing where an end of it is behind the eye.
 pub fn marks_of(m: &Model, owner: Id, d: &Dimension3D, cam: &Camera, mm: f64) -> Vec<Mark> {
-    projected(m, owner, d, &cam.projector(), mm, None)
+    projected(m, owner, d, &cam.projector(), mm, [false; 2], None)
 }
 
 fn projected(
@@ -308,6 +322,7 @@ fn projected(
     d: &Dimension3D,
     cam: &crate::view3d::Projector,
     mm: f64,
+    neighbours: [bool; 2],
     paper: Option<&mut crate::render::Drawing>,
 ) -> Vec<Mark> {
     let t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
@@ -359,10 +374,13 @@ fn projected(
         }
     }
     let line_ext = t.line_extension * mm;
-    put(vec![plus(sa, along, -line_ext), plus(sb, along, line_ext)], pen(t.line_pen));
+    let left = if neighbours[0] { sa } else { plus(sa, along, -line_ext) };
+    let right = if neighbours[1] { sb } else { plus(sb, along, line_ext) };
+    put(vec![left, right], pen(t.line_pen));
     // A tick at each end, as the type's.
     let size = t.tick_size * mm;
-    for (end, inward) in [(sa, along), (sb, (-along.0, -along.1))] {
+    for (i, (end, inward)) in [(sa, along), (sb, (-along.0, -along.1))].into_iter().enumerate() {
+        if i == 0 && neighbours[0] && matches!(t.tick, Tick::Diagonal | Tick::Dot) { continue }
         match t.tick {
             Tick::None => {}
             Tick::Diagonal => {
@@ -399,6 +417,18 @@ fn projected(
     let middle = ((sa.0 + sb.0) / 2.0, (sa.1 + sb.1) / 2.0);
     let off = t.text_offset * mm;
     let base = if away.0 * up.0 + away.1 * up.1 >= 0.0 { plus(middle, up, off) } else { plus(middle, up, -(off + h)) };
+    // Move a short, automatic number outside its ticks. Between two
+    // neighbours it occupies the opposite row, after the second tick in
+    // chain order, even when the text itself reads in the other direction.
+    let automatic = |width: f64| {
+        if d.chain.is_none() { return base }
+        let span = len(v2(sa, sb));
+        let gap = size * 0.4;
+        if width + 2. * gap <= span { return plus(middle, up, off) }
+        let side = if !neighbours[0] && neighbours[1] { -1. } else { 1. };
+        let row = if neighbours == [true, true] { -(off + h) } else { off };
+        plus(plus(middle, along, side * ((span + width) / 2. + gap)), up, row)
+    };
     if let Some(drawing) = paper {
         let ty = t.lettering();
         let layout = crate::text::layout(&ty, &text, &crate::text::styles(&ty, &text, false, &[]));
@@ -408,7 +438,7 @@ fn projected(
             plus(center, up, layout.height * mm * 0.5)
         } else {
             let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
-            plus(if d.chain.is_some() { plus(middle, up, off) } else { base }, up, baseline * mm)
+            plus(automatic(layout.width * mm), up, baseline * mm)
         };
         let (x, y) = plus(at, read, -layout.width * mm * 0.5);
         let frame = crate::render::NoteFrame { at: (x as f32, y as f32), k: mm as f32, angle: read.1.atan2(read.0) as f32 };
@@ -417,6 +447,7 @@ fn projected(
         return out;
     }
     let w = f64::from(font::width(&text, h as f32));
+    let base = if d.chain.as_ref().is_some_and(|c| c.label.is_some()) { base } else { automatic(w) };
     for stroke in font::strokes(&text, (-w / 2.0) as f32, 0.0, h as f32) {
         let pts = stroke.into_iter().map(|(x, y)| {
             let (x, y) = (f64::from(x), f64::from(y));

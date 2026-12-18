@@ -3236,8 +3236,42 @@ struct Ready {
     textures: BTreeSet<u32>,
 }
 
+/// A slab with openings is built of closed prisms for measurement and
+/// boolean operations. In a scene the two opposite side walls between a
+/// pair of those prisms are internal, even in a hidden-line projection.
+/// Match the entire quad, since the two faces use opposite diagonals.
+fn exterior_slab_faces(tris: &mut Vec<Tri>) {
+    let point = |p: P3| p.map(|x| (x * 1e3).round() as i64);
+    let mut walls = HashMap::new();
+    let mut skip = vec![false; tris.len()];
+    let mut i = 0;
+    while i + 1 < tris.len() {
+        let [a, b, q] = tris[i].p;
+        let [u, v, p] = tris[i + 1].p;
+        if a != u || q != v || b[..2] != q[..2] || a[..2] != p[..2] || q[2] <= b[2] || p[2] <= a[2] {
+            i += 1;
+            continue;
+        }
+        let (a, b, p, q) = (point(a), point(b), point(p), point(q));
+        if let Some(j) = walls.remove(&(b, a, q, p)) {
+            skip[j] = true;
+            skip[j + 1] = true;
+            skip[i] = true;
+            skip[i + 1] = true;
+        } else {
+            walls.insert((a, b, p, q), i);
+        }
+        i += 2;
+    }
+    let mut hidden = skip.into_iter();
+    tris.retain(|_| !hidden.next().unwrap_or_default());
+}
+
 /// [`Ready`] of an element's triangles `own`, whose owner is `id`.
 fn ready(m: &Model, rules: &HashMap<Id, Rule>, id: Id, mut own: Vec<Tri>) -> Ready {
+    if matches!(m.elements.get(id), Some(Element::Floor(_))) {
+        exterior_slab_faces(&mut own);
+    }
     local_surfaces(&mut own);
     let faces: Vec<&'static str> = own.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
     painted(m, &mut own, &faces);

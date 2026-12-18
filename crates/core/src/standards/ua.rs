@@ -230,6 +230,7 @@ fn label(value: &str, at: [f64; 2]) -> Symbol {
             value: value.to_string(),
             align: Align::Left,
             text_type: None,
+            letter_spacing: Vec::new(),
             valign: VAlign::Middle,
             wrap: None,
             angle: None,

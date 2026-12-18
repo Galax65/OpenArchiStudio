@@ -9272,6 +9272,7 @@ pub(crate) fn annotation_marks(
                 text,
                 align,
                 text_type,
+                letter_spacing,
                 valign,
                 wrap,
                 angle: own_angle,
@@ -9282,7 +9283,7 @@ pub(crate) fn annotation_marks(
                 let color = own(*i).or(typed.map(|t| t.color)).map_or(INK, |[r, g, b]| Rgb(r, g, b));
                 match typed {
                     Some(t) => {
-                        let (layout, along, down) = typed_label(t, text, *wrap, *align, *valign);
+                        let (layout, along, down) = typed_label(t, text, *wrap, *align, *valign, letter_spacing);
                         let at = NoteFrame { at: d.view.px(anchor), k: px_per_unit as f32, angle: -(turned.to_radians() as f32) };
                         let frame = NoteFrame { at: at.px((-along, -down)), ..at };
                         lettering(d, &layout, frame, color);
@@ -9323,12 +9324,28 @@ fn typed_label(
     wrap: Option<f64>,
     align: crate::object::Align,
     valign: crate::object::VAlign,
+    letter_spacing: &[f64],
 ) -> (crate::text::Layout, f64, f64) {
     let shown = match wrap {
         Some(w) => wrap_text(t, text, w),
         None => text.to_string(),
     };
     let mut layout = crate::text::layout(t, &shown, &crate::text::styles(t, &shown, false, &[]));
+    if !letter_spacing.is_empty() && wrap.is_none() {
+        for (line, spacing) in layout.lines.iter_mut().zip(letter_spacing) {
+            let gaps = line.chars.len().saturating_sub(1);
+            let mut x = 0.;
+            for (i, glyph) in line.chars.iter_mut().enumerate() {
+                glyph.x = x;
+                if i < gaps {
+                    glyph.advance = (glyph.advance + spacing * glyph.size).max(glyph.advance * 0.1);
+                }
+                x += glyph.advance;
+            }
+            line.width = x;
+        }
+        layout.width = layout.lines.iter().map(|l| l.width).fold(0., f64::max);
+    }
     let along = align_lines(&mut layout, align);
     let down = match valign {
         crate::object::VAlign::Top => 0.0,
@@ -9385,11 +9402,11 @@ pub fn annotation_label_layout(
     object: &crate::object::ObjectDefinition,
     mark: &crate::object::annotation::PaperMark,
 ) -> Option<(crate::text::Layout, NoteFrame)> {
-    let crate::object::annotation::PaperMark::Label { at, text, align, text_type, valign, wrap, angle, .. } = mark else {
+    let crate::object::annotation::PaperMark::Label { at, text, align, text_type, letter_spacing, valign, wrap, angle, .. } = mark else {
         return None;
     };
     let t = text_type.as_deref().and_then(|n| object.text_type(m, n))?;
-    let (layout, along, down) = typed_label(t, text, *wrap, *align, *valign);
+    let (layout, along, down) = typed_label(t, text, *wrap, *align, *valign, letter_spacing);
     let point = NoteFrame { at: (at.0 as f32, -at.1 as f32), k: 1.0, angle: -(angle.to_radians() as f32) };
     Some((layout, NoteFrame { at: point.px((-along, -down)), ..point }))
 }

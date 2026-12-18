@@ -700,6 +700,7 @@ pub struct Derived {
     plans: Mutex<Option<KeptPlans>>,
     /// Each schedule's table, with the token and version of the elements it is of.
     tables: Mutex<Option<KeptTables>>,
+    pierced: Mutex<PiercedSlabs>,
     /// Each dimension's direction and where its references stand along it ([`crate::model::Model::stations`]), with what they
     /// were found from: a snap asks every dimension of the view at each move of the pointer.
     anchors: Mutex<Option<KeptAnchors>>,
@@ -759,6 +760,7 @@ type KeptBox = (
 type KeptShafts = (u64, u64, Arc<Vec<ShaftReach>>);
 type KeptIndex = (u64, u64, crate::shared::Identity<crate::model::Types>, Arc<crate::walls::Index>);
 type KeptPlans = (u64, u64, HashMap<(Guid, crate::model::RoomArea, crate::model::WallArea), Arc<crate::rooms::Plan>>);
+type PiercedSlabs = HashMap<Vec<Vec<[u64; 2]>>, Vec<Vec<crate::geom::P2>>>;
 type KeptTables = (u64, u64, HashMap<crate::schedule::TableKey, Arc<crate::schedule::Table>>);
 /// A dimension's direction and its references' places along it, from its line's point.
 pub(crate) type Anchors = Arc<(crate::geom::P2, Vec<f64>)>;
@@ -1012,6 +1014,28 @@ impl Derived {
         made
     }
 
+    /// Cache tessellation by its planar inputs. The caller also requests
+    /// temporary copies of a slab (gross quantities, previews); those may
+    /// share a GUID with the net slab, but have different holes.
+    pub(crate) fn pierced_slab(
+        &self,
+        outline: &[crate::geom::P2],
+        holes: &[Vec<crate::geom::P2>],
+        make: impl FnOnce() -> Vec<Vec<crate::geom::P2>>,
+    ) -> Vec<Vec<crate::geom::P2>> {
+        let key = std::iter::once(outline).chain(holes.iter().map(Vec::as_slice))
+            .map(|r| r.iter().map(|p| [p.0.to_bits(),p.1.to_bits()]).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        if let Ok(cache) = self.pierced.lock() && let Some(parts) = cache.get(&key) {
+            return parts.clone();
+        }
+        let parts = make();
+        if let Ok(mut cache) = self.pierced.lock() {
+            cache.insert(key, parts.clone());
+        }
+        parts
+    }
+
     /// Wall `id`'s framing in `m`, worked out by `make` and kept until the elements or the types change.
     pub(crate) fn framing(
         &self,
@@ -1164,6 +1188,7 @@ impl Clone for Derived {
             model_box: Mutex::new(None),
             plans: Mutex::new(None),
             tables: Mutex::new(None),
+            pierced: Mutex::default(),
             anchors: Mutex::new(None),
             level_tags: Mutex::new(None),
             snap_far: Arc::clone(&self.snap_far),

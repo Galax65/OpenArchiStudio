@@ -40,6 +40,7 @@ pub enum PaperMark {
         text: String,
         align: Align,
         text_type: Option<String>,
+        letter_spacing: Vec<f64>,
         valign: VAlign,
         wrap: Option<f64>,
         angle: f64,
@@ -125,7 +126,7 @@ pub fn marks_indexed<'a>(object: &'a ObjectDefinition, values: &BTreeMap<String,
             let angle = l.angle.as_ref().map(&mut n).transpose()?.unwrap_or(0.0);
             out.push((
                 i,
-                PaperMark::Label { at, height, text, align: l.align, text_type: l.text_type.clone(), valign: l.valign, wrap, angle },
+                PaperMark::Label { at, height, text, align: l.align, text_type: l.text_type.clone(), letter_spacing: l.letter_spacing.clone(), valign: l.valign, wrap, angle },
             ));
             continue;
         }
@@ -246,6 +247,9 @@ pub fn check(object: &ObjectDefinition) -> Result<(), String> {
             return Err(said("its line style is a name of up to 1024 characters on one line".into()));
         }
         if let Some(l) = &sym.text {
+            if l.letter_spacing.len() > crate::text::MAX_NOTE || l.letter_spacing.iter().any(|s| !s.is_finite() || s.abs() > 1.) {
+                return Err(said("letter spacing must be within one capital height".into()));
+            }
             if let Some(t) = &l.text_type
                 && (t.trim().is_empty() || t.chars().count() > MAX_TEXT || t.chars().any(char::is_control))
             {

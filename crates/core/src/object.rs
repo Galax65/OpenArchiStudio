@@ -848,6 +848,10 @@ pub struct Label {
     /// none, the object's stroke lettering at `height`, as before. With a type, the type's size is its height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_type: Option<String>,
+    /// Additional space between adjacent letters on each line, in cap heights.
+    /// The text remains editable and its width follows the current letters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub letter_spacing: Vec<f64>,
     /// Where `at` sits in its lettering; the middle of the line unless it says.
     #[serde(default, skip_serializing_if = "VAlign::is_middle")]
     pub valign: VAlign,
