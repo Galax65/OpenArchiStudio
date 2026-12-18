@@ -58,7 +58,11 @@ fn pictures_on_paper_survive_reopening_without_the_source() {
     let sheet = run(&mut s, "sheet", json!({}))["id"].as_u64().unwrap();
     assert!(s.execute("image", &json!({"sheet":sheet,"level":LEVEL,"path":path})).is_err());
     for front in [true, false] {
-        run(&mut s, "image", json!({"sheet":sheet,"path":path,"at":[if front {100} else {200},100],"width":40,"front":front}));
+        run(
+            &mut s,
+            "image",
+            json!({"sheet":sheet,"path":path,"at":[if front {100} else {200},100],"width":40,"front":front,"crop":[0.,0.,0.5,1.]}),
+        );
     }
     run(&mut s, "save", json!({"path":project}));
     std::fs::remove_file(path).unwrap();
@@ -70,6 +74,8 @@ fn pictures_on_paper_survive_reopening_without_the_source() {
         let (u, v) = drawing.view.px(P2(x - 10., 100.));
         let pixel = pm.pixel(u as u32, v as u32).unwrap();
         assert_eq!([pixel.red(), pixel.green(), pixel.blue()], RED);
+        let pixel = pm.pixel(u as u32 + 100, v as u32).unwrap();
+        assert_ne!([pixel.red(), pixel.green(), pixel.blue()], BLUE);
     }
     run(&mut opened, "delete", json!({"ids":[sheet]}));
     assert!(!opened.model.elements.iter().any(|(_, e)| matches!(e, crate::model::Element::Image(_))));

@@ -12,6 +12,8 @@ OpenArchiStudio reads a subset of Archicad 27 project records offline. Use **Ope
 
 - `content.rs` reads paper coordinates, paragraph line ends in UTF-16, base font, angle, alignment and placement. Line breaks are retained in native notes. Mixed styles, letter spacing, automatic fields and leader marks remain partial. Direct PNG figures share resources by source ID and keep independent placements. The `image` command also accepts `sheet` for ordinary projects.
 
+- `stored.rs` opens compressed embedded drawing data in bounded chunks and extracts length-prefixed JPEG, PNG and single-page PDF sources. Frames are normalized to the source, with blank outer margins clipped. Shared master pictures follow the master assignment. Rotated placements, multi-page PDF selection and updating an external file remain unsupported. Only image codecs and the existing PDF reader process the bytes.
+
 Textures, external libraries and GDL programs are unresolved. A successful read does not guarantee complete geometry or compatibility with other versions.
 
 ## Provenance

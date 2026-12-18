@@ -439,6 +439,18 @@ impl Organization {
             if !master.settings.valid(page) {
                 return Err(format!("invalid printable area or grid for master layout {name}"));
             }
+            if master.settings.pictures.len() > 1024
+                || master.settings.pictures.iter().any(|im| {
+                    !im.valid_crop()
+                        || !im.at.is_finite()
+                        || !(im.width > 0. && im.width <= crate::model::MAX_IMAGE_WIDTH)
+                        || im.path.is_some()
+                        || im.view.is_some()
+                        || !m.images.contains_key(&im.picture)
+                })
+            {
+                return Err(format!("invalid picture on master layout {name}"));
+            }
         }
         if self.masters.values().filter(|v| v.settings.default_master).count() > 1 {
             return Err("only one default master layout is allowed".into());

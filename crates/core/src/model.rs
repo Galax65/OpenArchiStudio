@@ -1907,6 +1907,9 @@ pub struct CadImport {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacedImage {
+    /// Visible rectangle as fractions of the source from its lower left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[f64; 4]>,
     pub picture: String,
     /// The plan's level, or the sheet GUID for an image in paper coordinates.
     pub level: Guid,
@@ -1936,6 +1939,10 @@ pub struct PlacedImage {
 pub const MAX_IMAGE_WIDTH: f64 = 1e7;
 
 impl PlacedImage {
+    pub(crate) fn valid_crop(&self) -> bool {
+        self.crop.is_none_or(|[x, y, r, t]| 0. <= x && x < r && r <= 1. && 0. <= y && y < t && t <= 1.)
+    }
+
     /// Its PDF page's size on paper, mm, when it is one the project holds as a drawing.
     pub fn paper(&self, m: &Model) -> Option<[f64; 2]> {
         let d = m.pdfs.get(&self.picture)?.drawing();
@@ -1958,7 +1965,15 @@ impl PlacedImage {
     /// Its corners, lower left and upper right, in plan.
     pub fn bounds(&self, m: &Model) -> Option<[P2; 2]> {
         let h = self.height(m)?;
-        Some([P2(self.at.0 - self.width / 2.0, self.at.1 - h / 2.0), P2(self.at.0 + self.width / 2.0, self.at.1 + h / 2.0)])
+        let [mut x, mut y, mut a, mut b] = self.crop.unwrap_or([0., 0., 1., 1.]);
+        if self.flip_x {
+            (x, a) = (1. - a, 1. - x);
+        }
+        if self.flip_y {
+            (y, b) = (1. - b, 1. - y);
+        }
+        let at = |u: f64, v: f64| self.at + P2((u - 0.5) * self.width, (v - 0.5) * h);
+        Some([at(x, y), at(a, b)])
     }
 }
 
@@ -13958,6 +13973,9 @@ impl Model {
                     level_ok(im.level)?;
                 }
                 point(&format!("{who} at"), im.at)?;
+                if !im.valid_crop() {
+                    return Err(format!("{who}: invalid image crop"));
+                }
                 if !(im.width.is_finite() && im.width > 0.0 && im.width <= MAX_IMAGE_WIDTH) {
                     return Err(format!("{who}: its width is above 0 and up to {MAX_IMAGE_WIDTH} mm, not {}", im.width));
                 }

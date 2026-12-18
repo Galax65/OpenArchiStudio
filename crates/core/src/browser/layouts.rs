@@ -79,10 +79,14 @@ pub struct Settings {
     pub columns: u8,
     pub rows: u8,
     pub default_master: bool,
+    /// Shared, embedded artwork in paper coordinates. Each placement's
+    /// level field identifies its source master database.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<crate::model::PlacedImage>,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { margins: [5.; 4], anchor: 8, above: false, grid: false, columns: 2, rows: 2, default_master: false }
+        Self { margins: [5.; 4], anchor: 8, above: false, grid: false, columns: 2, rows: 2, default_master: false, pictures: Vec::new() }
     }
 }
 impl Settings {

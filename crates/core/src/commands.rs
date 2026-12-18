@@ -576,7 +576,7 @@ pub static ALL: &[Command] = &[
         "image",
         ui_msg!("Image"),
         &[],
-        "{path | picture, name?, level?, view?, sheet?, at?: [x, y], width?, link?, page?, front?, snaps?} places a picture on a `sheet` in paper mm, or in the plans of `level` (the \
+        "{path | picture, name?, level?, view?, sheet?, at?: [x, y], width?, crop?: [left,bottom,right,top], link?, page?, front?, snaps?} places a picture (crop in source fractions) on a `sheet` in paper mm, or in the plans of `level` (the \
          first unless given), or with `view` (a plan) in that view only. A PDF's \
          `page` (the first unless given) is drawn over white at up to 150 dpi and 4096 px a side, and placed at its paper's \
          size at the plan's scale unless `width` says, so a drawing made at that scale lies true. A PNG or JPEG file (`path`, taken into \
@@ -12672,8 +12672,21 @@ fn image(s: &mut Session, p: &Value) -> R {
     if let Some(doc) = pdf {
         m.pdfs.entry(id.clone()).or_insert(doc);
     }
-    let placed =
-        crate::model::PlacedImage { picture: id.clone(), level, at, width, view, path, page, front, flip_x: false, flip_y: false, snaps };
+    let crop = serde_json::from_value(p["crop"].clone()).map_err(|e| bad(c, e.to_string()))?;
+    let placed = crate::model::PlacedImage {
+        crop,
+        picture: id.clone(),
+        level,
+        at,
+        width,
+        view,
+        path,
+        page,
+        front,
+        flip_x: false,
+        flip_y: false,
+        snaps,
+    };
     let height = placed.height(m);
     let missing = m.pdfs.get(&id).map(|d| d.missing_fonts().to_vec()).unwrap_or_default();
     let new = m.insert(Element::Image(placed));

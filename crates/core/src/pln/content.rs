@@ -202,7 +202,7 @@ impl Project<'_> {
         Ok(())
     }
 
-    fn add_paper_element(&mut self, id: Id, item: Element) -> Result<()> {
+    pub(super) fn add_paper_element(&mut self, id: Id, item: Element) -> Result<()> {
         let m = self.session.model_mut();
         let key = m.fresh_id();
         m.elements.insert_as(key, native_guid(id), item)?;
@@ -237,6 +237,7 @@ impl Project<'_> {
             name
         };
         let im = PlacedImage {
+            crop: None,
             picture,
             level: native_guid(sheet),
             view: None,

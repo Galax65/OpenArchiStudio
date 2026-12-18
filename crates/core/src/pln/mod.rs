@@ -10,6 +10,7 @@ mod openings;
 mod paper;
 mod rof;
 mod solids;
+mod stored;
 
 use crate::{engine::Session, model::Model, progress::Progress};
 use object_definitions::{ObjectDefinitions, Params};

@@ -4752,9 +4752,22 @@ fn images(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::ids::
 pub(crate) fn placed_picture(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage) {
     let Some(h) = im.height(m) else { return };
     let part = std::mem::replace(&mut d.part, Part::Picture);
-    match m.pdfs.get(&im.picture) {
-        Some(doc) if !doc.drawing().items.is_empty() => pdf_page(d, im, h, doc.drawing()),
-        _ => picture_image(d, m, im, h),
+    let paint = |dest: &mut Drawing| match m.pdfs.get(&im.picture) {
+        Some(doc) if !doc.drawing().items.is_empty() => pdf_page(dest, im, h, doc.drawing()),
+        _ => picture_image(dest, m, im, h),
+    };
+    if im.crop.is_some()
+        && let Some([a, b]) = im.bounds(m)
+    {
+        let lo = d.view.px(P2(a.0, b.1));
+        let hi = d.view.px(P2(b.0, a.1));
+        let mut full = Drawing::new(d.view);
+        paint(&mut full);
+        for prim in full.cropped(lo, hi).0.prims {
+            d.push(prim.moved(lo.0, lo.1));
+        }
+    } else {
+        paint(d);
     }
     d.part = part;
 }

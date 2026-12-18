@@ -113,12 +113,12 @@ impl Project<'_> {
         let db = self.db;
         let mut skipped = 0;
         let mut masters = HashMap::new();
+        let mut stored = stored::Stored::new()?;
         self.progress.stage("Archicad PLN", (db.ids("master").len() + db.ids("layout").len()) as u64);
         for &id in db.ids("master") {
             self.progress.check()?;
             let v = db.get(id);
             let name = v.text(59)?;
-            skipped += db.many(v, "drawref").len();
             let mut symbols = Vec::new();
             let mut extent = [0.0_f64; 2];
             for kind in ["line", "border"] {
@@ -159,6 +159,20 @@ impl Project<'_> {
                 "master_layout",
                 &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: PLN"),"settings":{"margins":margins}}}),
             )?;
+            for key in db.many(v, "drawref") {
+                match self.stored_drawing(&mut stored, id, Some(&master), key) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        skipped += 1;
+                        self.report.skip("master drawing", key, "unresolved view");
+                    }
+                    Err(e) => {
+                        self.progress.check()?;
+                        skipped += 1;
+                        self.report.skip("master drawing", key, &e);
+                    }
+                }
+            }
             masters.insert(id, master);
             self.progress.step(1);
         }
@@ -198,6 +212,16 @@ impl Project<'_> {
             )?;
             self.content(&mut resources, id)?;
             for key in db.many(v, "drawref") {
+                match self.stored_drawing(&mut stored, id, None, key) {
+                    Ok(true) => continue,
+                    Ok(false) => {}
+                    Err(e) => {
+                        self.progress.check()?;
+                        skipped += 1;
+                        self.report.skip("drawing", key, &e);
+                        continue;
+                    }
+                }
                 let drawing = || -> Result<_> {
                     let item = db.get(key);
                     let view = db.one(item, "drawing")?;

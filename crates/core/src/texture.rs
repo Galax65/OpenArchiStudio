@@ -15,7 +15,7 @@ use crate::model::{MAX_COORD, MAX_TEXT, mix};
 use crate::render::Rgb;
 
 /// Pictures one project may hold: the five of the starter library's Grass, Gravel, Wood, Paving and Water among them.
-pub const MAX_IMAGES: usize = 32;
+pub const MAX_IMAGES: usize = 1024;
 /// The longest side a material's picture is kept at, px: a larger one is halved down to it.
 pub const MAX_SIDE: usize = 1024;
 /// The longest side a picture placed in a view is kept at, px: a drawing needs more than a texture does.

@@ -153,7 +153,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
                 return Err("cancelled".into());
             }
             let owner = db.get(id);
-            if kind == "object" && ["master", "marker", "stair"].iter().any(|k| !db.many(owner, k).is_empty()) {
+            if kind == "object" && db.many(owner, "database").is_empty() {
                 continue;
             }
             let parts = db.many(owner, "part");
