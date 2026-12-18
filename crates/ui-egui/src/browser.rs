@@ -1938,6 +1938,7 @@ impl BimApp {
                             .iter()
                             .find(|s| s.source == entry.definition)
                             .and_then(|s| m.elements.id(s.id))
+                            .or_else(|| m.elements.id(entry.definition))
                             .filter(|&id| matches!(m.elements.get(id), Some(Element::Schedule(_))));
                         let act = live.map_or(Act::ReportInfo(entry.id), |id| Act::Open(Sheet::Table(id)));
                         let mut row = Node::leaf(&title, act, false).not_deletable();

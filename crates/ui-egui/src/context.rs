@@ -97,6 +97,38 @@ impl BimApp {
                     && !m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))
             })
     }
+    /// With a slab and columns selected, offer the join or removal of the join.
+    /// Keep other joins (including columns currently hidden in this view).
+    fn column_join(&self) -> Option<(u64, Vec<u64>, bool)> {
+        use openarchistudio_core::model::Element;
+        if self.selection.len() < 2 { return None }
+        let m = &self.session.model;
+        let mut slab = None;
+        let mut columns = Vec::new();
+        for &id in &self.selection {
+            match m.elements.get(id)? {
+                Element::Floor(f) if slab.is_none() && !m.is_pinned(id) => {
+                    if self.layer_id().is_some_and(|view| m.layer_state(view).is_some_and(|s| s.locked.contains(&m.project_layer(id)))) {
+                        return None;
+                    }
+                    slab = Some((id, f))
+                }
+                Element::Column(_) | Element::StructuralColumn(_) => columns.push(id),
+                _ => return None,
+            }
+        }
+        let (id, f) = slab?;
+        let mut cuts: Vec<_> = f.column_cuts.iter().filter_map(|&g| m.elements.id(g)).collect();
+        let join = columns.iter().any(|id| !cuts.contains(id));
+        if join {
+            for id in columns {
+                if !cuts.contains(&id) { cuts.push(id) }
+            }
+        } else {
+            cuts.retain(|id| !columns.contains(id));
+        }
+        Some((id, cuts, join))
+    }
     pub(crate) fn order_action(&mut self, operation: &str) {
         if !self.order_available() {
             return;
@@ -137,6 +169,7 @@ pub(crate) enum Action {
     OverrideGraphics,
     CreateGroup,
     Order(Option<&'static str>),
+    ColumnCut(bool),
     GroupSelection,
     UngroupSelection,
     SuspendGroups,
@@ -198,6 +231,8 @@ impl Action {
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
             Action::Order(_) => msg!("Display order"),
+            Action::ColumnCut(true) => msg!("Cut slab with columns"),
+            Action::ColumnCut(false) => msg!("Remove column cuts"),
             Action::GroupSelection => msg!("Group selection"),
             Action::UngroupSelection => msg!("Ungroup selection"),
             Action::SuspendGroups => msg!("Suspend groups"),
@@ -382,6 +417,9 @@ impl BimApp {
                     !split.model.is_empty() || !split.detail.is_empty()
                 };
                 let (grouped, members) = (self.groups_selected(), self.members_selected());
+                if let Some((_, _, join)) = self.column_join() {
+                    groups.push(vec![Item::new(Action::ColumnCut(join), true)]);
+                }
                 if self.order_available() {
                     groups.push(vec![Item::new(Action::Order(None), true)]);
                 }
@@ -510,6 +548,13 @@ impl BimApp {
             Action::HideElement => self.hide_selection(false),
             Action::HideCategory => self.hide_selection(true),
             Action::OverrideGraphics => self.override_selection(),
+            Action::ColumnCut(join) => {
+                if let Some((id, cuts, active)) = self.column_join() {
+                    if active == join {
+                        self.run("modify", serde_json::json!({"id": id, "column_cuts": cuts}));
+                    }
+                }
+            }
             Action::Order(op) => {
                 if let Some(op) = op {
                     self.order_action(op)

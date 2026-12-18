@@ -1,0 +1,83 @@
+//! User-visible instance marks are independent of the database GUID.
+//! An assembly identifier can be shared by hundreds of different parts.
+use super::{Project, Result, native_guid};
+use crate::model::{Element, MAX_TEXT, ProjectParameter};
+
+pub(super) const ELEMENT_ID: &str = "Element ID";
+
+impl Project<'_> {
+    pub(super) fn element_marks(&mut self) -> Result<()> {
+        let db = self.db;
+        let m = self.session.model_mut();
+        let mut categories = std::collections::BTreeSet::new();
+        // AC27 instance headers. The fixed prefix ends in a counted UTF-16
+        // string, including on an unnamed item or one with a numeric mark.
+        for (role, pos) in [
+            ("wall", 122),
+            ("floor", 110),
+            ("stair", 110),
+            ("railing", 106),
+            ("roof", 122),
+            ("multi-roof", 122),
+            ("column", 658),
+            ("beam", 662),
+            ("object", 212),
+            ("morph", 106),
+            ("shell", 118),
+            ("opening", 110),
+            ("window", 207),
+            ("door", 207),
+        ] {
+            for &id in db.ids(role) {
+                self.progress.check()?;
+                let Some(e) = m.elements.get_mut(native_guid(id)) else { continue };
+                let Some(mark) = db.get(id).text(pos).ok().filter(|s| s.chars().count() <= MAX_TEXT && !s.chars().any(char::is_control))
+                else {
+                    self.report.partial(id, "unreadable element ID");
+                    continue;
+                };
+                if let Element::Door(o) | Element::Window(o) = e {
+                    o.mark = mark;
+                    continue;
+                }
+                let category = e.category().to_owned();
+                if let Some(params) = e.params_mut() {
+                    categories.insert(category);
+                    if !mark.is_empty() {
+                        params.insert(ELEMENT_ID.to_owned(), mark.into());
+                    }
+                } else {
+                    self.report.partial(id, "element ID without instance parameters");
+                }
+            }
+        }
+        if !categories.is_empty() {
+            m.parameters.insert(ELEMENT_ID.into(), ProjectParameter { categories: categories.into_iter().collect(), ..Default::default() });
+        }
+        Ok(())
+    }
+
+    pub(super) fn column_joins(&mut self) -> Result<()> {
+        let db = self.db;
+        let m = self.session.model_mut();
+        for &id in db.ids("slab-column") {
+            self.progress.check()?;
+            let junction = db.get(id);
+            let pair = db.link(junction, "floor").and_then(|floor| {
+                let segment = db.one(junction, "colseg")?;
+                Ok((native_guid(floor), native_guid(db.link(segment, "column")?)))
+            });
+            if let Ok((slab, col)) = pair
+                && matches!(m.elements.get(col), Some(Element::Column(_) | Element::StructuralColumn(_)))
+                && let Some(Element::Floor(f)) = m.elements.get_mut(slab)
+            {
+                if !f.column_cuts.contains(&col) {
+                    f.column_cuts.push(col);
+                }
+            } else {
+                self.report.partial(id, "unresolved slab-column connection");
+            }
+        }
+        Ok(())
+    }
+}

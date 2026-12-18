@@ -1019,6 +1019,10 @@ pub struct Floor {
     /// The way its joists run, degrees from +x; none, square to its outline's longest edge (spanning the short way).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub framing_angle: Option<f64>,
+    /// Columns joined through this slab. Moving a column moves its cut;
+    /// changing the editable slab outline neither bakes nor erases the join.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_cuts: Vec<Guid>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,
@@ -3560,7 +3564,11 @@ macro_rules! visit_refs {
                 if let Some(g) = & $($m)? w.attach_base { f(g) }
                 if let Some(p) = & $($m)? w.panel_of { f(& $($m)? p.host) }
             }
-            Element::Floor(Floor { level, .. }) | Element::Ceiling(Ceiling { level, .. }) => f(level),
+            Element::Floor(Floor { level,column_cuts, .. }) => {
+                f(level);
+                for g in column_cuts { f(g); }
+            }
+            Element::Ceiling(Ceiling { level, .. }) => f(level),
             Element::Room(Room { level, top_level, floor, ceiling, .. }) => {
                 f(level);
                 if let Some(g) = top_level { f(g) }
@@ -9672,6 +9680,7 @@ impl Model {
             shape: r.shape.clone(),
             framing: None,
             framing_angle: None,
+            column_cuts: Vec::new(),
             params: BTreeMap::new(),
         }
     }
@@ -9697,6 +9706,7 @@ impl Model {
             shape: t.shape.clone(),
             framing: None,
             framing_angle: None,
+            column_cuts: Vec::new(),
             params: BTreeMap::new(),
         }
     }
@@ -10031,6 +10041,7 @@ impl Model {
         }
         let mut whole = f.clone();
         whole.openings.clear();
+        whole.column_cuts.clear();
         let gross: f64 =
             self.floor_prisms(&whole).into_iter().map(|(ring, _, top)| geom::area(&ring).abs() * (1.0 + top.g.dot(top.g)).sqrt()).sum();
         Quantities { areas: Areas { net, openings: (gross - net).max(0.0) }, plan: Some(plan), volume }
@@ -10170,7 +10181,63 @@ impl Model {
             return planes.into_iter().flat_map(|(loops, plane)| solid(&loops, &[]).into_iter().map(move |r| (r, plane))).collect();
         }
         let top = self.floor_top(f);
-        solid(&[ccw(&f.boundary)], &f.openings).into_iter().map(|ring| (ring, top)).collect()
+        let outline = ccw(&f.boundary);
+        if f.column_cuts.is_empty() {
+            return solid(&[outline], &f.openings).into_iter().map(|ring| (ring, top)).collect();
+        }
+        let mut holes = f.openings.clone();
+        let mut trims = Vec::new();
+        for (ring, crossing) in self.floor_column_cuts(f) {
+            if crossing {
+                trims.push(ring);
+            } else {
+                holes.push(ring);
+            }
+        }
+        let mut parts = solid(&[outline], &holes);
+        for trim in trims { parts = walls::minus(&parts, &trim); }
+        parts.into_iter().map(|ring| (ring, top)).collect()
+    }
+
+    /// Through columns meeting the current slab footprint, including ones whose axis falls outside it.
+    /// The flag distinguishes a trim across an edge from a hole inside the outline.
+    pub(crate) fn floor_column_cuts(&self, f: &Floor) -> Vec<(Vec<P2>, bool)> {
+        let mut cuts = Vec::new();
+        if f.column_cuts.is_empty() || !f.shape.is_empty() { return cuts }
+        let depth = self.floor_depth(f);
+        let top = self.floor_top(f);
+        for &g in &f.column_cuts {
+            let Some(e) = self.elements.get(g) else { continue };
+            let Some(c) = e.column() else { continue };
+            // Attached columns can stop at the very face being evaluated.
+            // Avoid following their attachment back into this same floor.
+            if c.attach_top.is_some() || c.attach_base.is_some() || self.column_type(e).is_none_or(|t| t.profile.is_some()) {
+                continue;
+            }
+            let (lo, hi) = (self.column_own_base(c), self.column_own_top(c));
+            let ring = self.column_outline(e);
+            if ring.len() < 3 || !ring.iter().all(|&p| lo <= top.at(p) - depth + 1e-5 && hi >= top.at(p) - 1e-5) {
+                continue;
+            }
+            let crosses = |outline: &[P2]| {
+                geom::ring_edges(outline).any(|(a, b)| geom::ring_edges(&ring).any(|(p, q)| geom::crossing(a, b, p, q).is_some()))
+            };
+            let through_edge = crosses(&f.boundary);
+            if !through_edge && !geom::contains(&f.boundary, c.at) && !f.boundary.iter().any(|&p| geom::contains(&ring, p)) {
+                continue;
+            }
+            let mut trim = through_edge || f.boundary.iter().any(|&p| geom::contains(&ring, p));
+            let hidden = f.openings.iter().any(|hole| {
+                if crosses(hole) || hole.iter().any(|&p| geom::contains(&ring, p)) {
+                    trim = true;
+                    false
+                } else {
+                    geom::contains(hole, c.at)
+                }
+            });
+            if !hidden { cuts.push((ring, trim)) }
+        }
+        cuts
     }
 
     /// A shaped floor's planes: its top triangulated (`shape_mesh`), and neighbouring triangles in one plane (within
@@ -13767,6 +13834,12 @@ impl Model {
                 coord(&format!("{who} pattern angle"), f.pattern_angle)?;
                 known(&who, &f.type_name, &self.types.floor)?;
                 level_ok(f.level)?;
+                let mut cuts = std::collections::BTreeSet::new();
+                for &g in &f.column_cuts {
+                    if !matches!(self.elements.get(g), Some(Element::Column(_) | Element::StructuralColumn(_))) || !cuts.insert(g) {
+                        return Err(format!("{who}: each column cut must refer to a different column"));
+                    }
+                }
                 boundary(&who, &f.boundary)?;
                 openings(&who, &f.boundary, &f.openings)?;
                 crate::sketch::check(&who, e.sketch().map_or(&[][..], Vec::as_slice))?;

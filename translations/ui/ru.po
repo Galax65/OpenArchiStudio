@@ -35535,3 +35535,59 @@ msgstr "Шрифт типа текста"
 #: crates/ui-egui/src/notes.rs
 msgid "Clear formatting"
 msgstr "Сбросить форматирование"
+
+#: crates/core/src/schedule.rs
+msgid "All Surfaces"
+msgstr "Покрытия (все)"
+
+#: crates/core/src/schedule.rs
+msgid "Top Surface Area"
+msgstr "Площадь верхней поверхности"
+
+#: crates/core/src/schedule.rs
+msgid "Bottom Surface Area"
+msgstr "Площадь нижней поверхности"
+
+#: crates/core/src/schedule.rs
+msgid "Edge Surface Area"
+msgstr "Площадь торцов"
+
+#: crates/core/src/schedule.rs
+msgid "Net Volume"
+msgstr "Чистый объём"
+
+#: crates/core/src/schedule.rs
+msgid "Gross Top Surface Area"
+msgstr "Полная площадь верхней поверхности"
+
+#: crates/core/src/schedule.rs
+msgid "Gross Bottom Surface Area"
+msgstr "Полная площадь нижней поверхности"
+
+#: crates/core/src/schedule.rs
+msgid "Gross Edge Surface Area"
+msgstr "Полная площадь торцов"
+
+#: crates/core/src/schedule.rs
+msgid "Gross Volume"
+msgstr "Полный объём"
+
+#: crates/core/src/schedule.rs
+msgid "Surface Area"
+msgstr "Площадь поверхности"
+
+#: crates/ui-egui/src/context.rs
+msgid "Cut slab with columns"
+msgstr "Вырезать проёмы в перекрытии по колоннам"
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove column cuts"
+msgstr "Убрать проёмы от колонн"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Subtotals by this field"
+msgstr "Промежуточные итоги по полю"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Round before summing"
+msgstr "Округлять до суммирования"

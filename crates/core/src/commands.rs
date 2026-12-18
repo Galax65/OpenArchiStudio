@@ -3778,8 +3778,10 @@ pub static ALL: &[Command] = &[
          alone reads its own (Room Schedule, Door Schedule, Window Schedule, Wall Schedule, Floor Schedule, Level Schedule, \
          Sheet List, each the project's once changed). `fields`: its columns, in order, each a field's name (`available` lists them: its \
          category's own, Count, project parameters, a component's object's parameters) or {name, formula?, kind?: \
-         number|length|area|yesno, heading?, total?}; with a formula, a calculated field worked out from the row's other \
+         number|length|area|volume|yesno, heading?, total?, subtotal?, precision?}; with a formula, a calculated field worked out from the row's other \
          fields as an object's formulas are (lengths in mm, areas in m²; `Area * 120`); `total` sums it in a totals row. \
+         Select one field for `subtotal` to add sums at each change in ungrouped rows. A subtotal has no element IDs. \
+         `precision` rounds a number, area or volume to 0–6 decimal places in project units before summing. \
          `filters`: [{field, op: equals|not-equals|greater|greater-or-equal|less|less-or-equal|contains|not-contains|\
          begins-with|not-begins-with|ends-with|not-ends-with|has-value|has-no-value, value}, …], the elements all of them \
          keep (text in any case, numbers as the schedule shows them, an unset yes or no as no). `sort`: [field or {field, descending?}, …], in turn (its first column unless it says; Phase Created \
@@ -8206,7 +8208,8 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
     }
     let sun = previous.map_or(v.graphics.sun, |(_, old)| old.graphics.sun);
     v.graphics.sun = edited_sun(c, p, sun)?;
-    v.document = Some(Box::new(Document { source, reference, members, axes, bounds, paper_offsets: Default::default(), lighting: Vec::new() }));
+    v.document =
+        Some(Box::new(Document { source, reference, members, axes, bounds, paper_offsets: Default::default(), lighting: Vec::new() }));
     v.name = name;
     let scale = num(c, p, "scale")?;
     let id = if let Some((id, _)) = previous {
@@ -15732,6 +15735,7 @@ pub(crate) fn floor_with_vertices(s: &mut Session, p: &Value, exact: bool) -> R 
         shape: Default::default(),
         framing: None,
         framing_angle: None,
+        column_cuts: Vec::new(),
         pattern_origin: P2(0.0, 0.0),
         pattern_angle: 0.0,
     }));
@@ -26409,6 +26413,11 @@ fn modify(s: &mut Session, p: &Value) -> R {
         for (k, val) in fields {
             let val = match k.as_str() {
                 "id" | "ids" | "roof_slope_mode" | "allow_eave_change" => continue,
+                "column_cuts" if matches!(e, Element::Floor(_)) => {
+                    let cuts = val.as_array().ok_or_else(|| bad(c, "column_cuts requires a list of columns"))?;
+                    let columns = cuts.iter().map(|q| element_id(c, m, q).map(|id| m.guid(id))).collect::<Result<Vec<_>, _>>()?;
+                    json!(columns)
+                }
                 // A wall put on another of its lines: what stays where it is ([`modify`]'s notes).
                 "keep" if matches!(e, Element::Wall(_)) => match val.as_str() {
                     Some("line" | "body") => continue,
@@ -30100,6 +30109,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
                 col.attach_top.is_some_and(|g| gone.contains(&g)) || col.attach_base.is_some_and(|g| gone.contains(&g))
             }
             Some(Element::Roof(r)) => r.join.is_some_and(|g| gone.contains(&g)),
+            Some(Element::Floor(f)) => f.column_cuts.iter().any(|g| gone.contains(g)),
             // A railing loses the hosts that go, beyond the one it is made along.
             Some(Element::Railing(r)) => r.hosts.iter().any(|g| gone.contains(g)),
             // A 3D view whose work plane's level goes sketches on the lowest level again.
@@ -30168,6 +30178,7 @@ fn delete_indexed(s: &mut Session, p: &Value) -> R {
     }
     for id in ties {
         match m.elements.get_mut(id) {
+            Some(Element::Floor(f)) => f.column_cuts.retain(|g| !gone.contains(g)),
             Some(Element::Wall(w)) => {
                 if w.attach_top.is_some_and(|g| gone.contains(&g)) {
                     w.attach_top = None;
@@ -30369,6 +30380,10 @@ fn delete_from_scratch(s: &mut Session, p: &Value) -> R {
             Element::Wall(w) => vec![&mut w.attach_top, &mut w.attach_base],
             Element::Column(col) | Element::StructuralColumn(col) => vec![&mut col.attach_top, &mut col.attach_base],
             Element::Roof(r) => vec![&mut r.join],
+            Element::Floor(f) => {
+                f.column_cuts.retain(|g| !gone.contains(g));
+                Vec::new()
+            }
             Element::Railing(r) => {
                 r.hosts.retain(|g| !gone.contains(g));
                 Vec::new()

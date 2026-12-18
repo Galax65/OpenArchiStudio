@@ -36375,3 +36375,59 @@ msgstr ""
 #: crates/ui-egui/src/notes.rs
 msgid "Clear formatting"
 msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "All Surfaces"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Top Surface Area"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Bottom Surface Area"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Edge Surface Area"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Net Volume"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Gross Top Surface Area"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Gross Bottom Surface Area"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Gross Edge Surface Area"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Gross Volume"
+msgstr ""
+
+#: crates/core/src/schedule.rs
+msgid "Surface Area"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Cut slab with columns"
+msgstr ""
+
+#: crates/ui-egui/src/context.rs
+msgid "Remove column cuts"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Subtotals by this field"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Round before summing"
+msgstr ""

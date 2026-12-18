@@ -6284,7 +6284,30 @@ impl BimApp {
                                     change = Some(json!({"fields": fields}));
                                 }
                                 ui.end_row();
-                                if matches!(kind, schedule::Kind::Number | schedule::Kind::Length | schedule::Kind::Area) {
+                                if !sc.grouped {
+                                    let label = ui.label(t(msg!("Subtotals by this field")));
+                                    let mut on = fields[i].subtotal;
+                                    if ui.checkbox(&mut on, "").labelled_by(label.id).changed() {
+                                        for (j, f) in fields.iter_mut().enumerate() { f.subtotal = i == j && on }
+                                        change = Some(json!({"fields": fields}));
+                                    }
+                                    ui.end_row();
+                                }
+                                if matches!(kind, schedule::Kind::Number | schedule::Kind::Area | schedule::Kind::Volume) {
+                                    let mut on = fields[i].precision.is_some();
+                                    let label = ui.label(t(msg!("Round before summing")));
+                                    ui.horizontal(|ui| {
+                                        let mut places = fields[i].precision.unwrap_or(2);
+                                        let toggled = ui.checkbox(&mut on, "").labelled_by(label.id).changed();
+                                        let edited = ui.add_enabled(on, egui::DragValue::new(&mut places).range(0..=6)).changed();
+                                        if toggled || edited {
+                                            fields[i].precision = on.then_some(places);
+                                            change = Some(json!({"fields": fields}));
+                                        }
+                                    });
+                                    ui.end_row();
+                                }
+                                if matches!(kind, schedule::Kind::Number | schedule::Kind::Length | schedule::Kind::Area | schedule::Kind::Volume) {
                                     let l = ui.label(t("Calculate totals"));
                                     let mut on = fields[i].total;
                                     let r = ui.checkbox(&mut on, "");

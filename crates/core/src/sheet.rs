@@ -616,8 +616,8 @@ fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
     let empty = schedule::Table { columns: Vec::new(), rows: Vec::new(), ids: Vec::new(), totals: None };
     let kept = schedule::table_kept(m, view, sc).ok();
     let t = kept.as_deref().unwrap_or(&empty);
-    let said = |c: &schedule::Column, v: &serde_json::Value| {
-        let s = schedule::shown_style(
+    let said = |i: usize, c: &schedule::Column, v: &serde_json::Value| {
+        let s = schedule::shown_field(
             schedule::Show {
                 units: m.units,
                 display: &m.display,
@@ -628,12 +628,13 @@ fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
             },
             c.kind,
             v,
+            sc.fields.get(i),
         );
         if v.is_boolean() { m.language.word(&s).to_string() } else { s }
     };
-    let mut rows: Vec<Vec<String>> = t.rows.iter().map(|r| r.iter().zip(&t.columns).map(|(v, c)| said(c, v)).collect()).collect();
+    let mut rows: Vec<Vec<String>> = t.rows.iter().map(|r| r.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect()).collect();
     if let Some(totals) = &t.totals {
-        let mut row: Vec<String> = totals.iter().zip(&t.columns).map(|(v, c)| said(c, v)).collect();
+        let mut row: Vec<String> = totals.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect();
         if let Some(first) = row.first_mut().filter(|f| f.is_empty()) {
             *first = m.language.word("Total").to_string();
         }

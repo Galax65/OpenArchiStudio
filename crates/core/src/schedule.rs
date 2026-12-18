@@ -55,6 +55,12 @@ pub struct Field {
     /// Summed in a totals row under the rows, and over each group.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub total: bool,
+    /// Sum totalled columns at each change of this field without merging detail rows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtotal: bool,
+    /// Round each quantity to this many places before summing, in the project's display units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precision: Option<u8>,
 }
 
 /// How a filter holds a field's value up to its own.
@@ -141,7 +147,7 @@ impl SheetIndex {
 pub struct Table {
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Value>>,
-    /// The elements each row lists: one, or a group's.
+    /// The elements each row lists: one, a group's, or none for an intermediate total.
     pub ids: Vec<Vec<Id>>,
     /// Its total fields' sums, each under its column, `null` under the rest; none without one.
     pub totals: Option<Vec<Value>>,
@@ -223,6 +229,7 @@ pub fn standard(m: &Model, cat: &str) -> (Option<Id>, Schedule) {
 /// 1, to count it.
 #[derive(Clone, Copy)]
 enum From {
+    Faces,
     Key(&'static str),
     /// The id of the element it points at under a key (by GUID in its JSON).
     Ref(&'static str),
@@ -446,6 +453,15 @@ const OWN: &[(&str, usize, &[Own])] = &[
             OPENINGS_AREA,
             OFFSET,
             COUNT,
+            (msg!("All Surfaces"), Kind::Text, From::Faces),
+            (msg!("Top Surface Area"), Kind::Area, From::Faces),
+            (msg!("Bottom Surface Area"), Kind::Area, From::Faces),
+            (msg!("Edge Surface Area"), Kind::Area, From::Faces),
+            (msg!("Net Volume"), Kind::Volume, From::Faces),
+            (msg!("Gross Top Surface Area"), Kind::Area, From::Faces),
+            (msg!("Gross Bottom Surface Area"), Kind::Area, From::Faces),
+            (msg!("Gross Edge Surface Area"), Kind::Area, From::Faces),
+            (msg!("Gross Volume"), Kind::Volume, From::Faces),
             (ui_msg!("Structural"), Kind::YesNo, From::Flag("structural")),
             PHASE_CREATED,
             PHASE_DEMOLISHED,
@@ -717,6 +733,9 @@ const OWN: &[(&str, usize, &[Own])] = &[
             DESIGN_OPTION,
             ROOM_NUMBER,
             ROOM_NAME,
+            (msg!("All Surfaces"), Kind::Text, From::Faces),
+            (msg!("Surface Area"), Kind::Area, From::Faces),
+            (msg!("Net Volume"), Kind::Volume, From::Faces),
             // Its height over its level (its Schedule Level, for one on a plane), what it is on, and how far off that.
             ("Elevation from Level", Kind::Length, From::Key("offset")),
             ("Work Plane", Kind::Text, From::Key("work_plane")),
@@ -945,7 +964,8 @@ pub(crate) fn field_value_with(m: &Model, id: impl crate::ids::Key, name: &str, 
     let cat = e.category();
     let kind = fields(m, cat).into_iter().find(|(n, _)| n == name)?.1;
     let formulas = BTreeMap::new();
-    let mut row = Row { m, e, cat, json: element_json_with(m, id, rooms), formulas: &formulas, done: BTreeMap::new() };
+    let mut row =
+        Row { m, e, cat, json: element_json_with(m, id, rooms), formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
     match row.get(name) {
         Value::Null => None,
         v => Some((kind, v)),
@@ -1040,8 +1060,14 @@ pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
         format!("`{n}` isn't a field of {cat}s; there are: {}", names.join(", "))
     };
     let fields = chosen(sc, &cat);
+    if fields.iter().filter(|f| f.subtotal).count() > 1 {
+        return Err("select one field for subtotals".into());
+    }
     let mut names = BTreeSet::new();
     for f in &fields {
+        if f.precision.is_some_and(|p| p > 6) {
+            return Err(format!("field `{}`: use between 0 and 6 decimal places", f.name));
+        }
         if !names.insert(f.name.as_str()) {
             return Err(format!("field `{}` is in it twice", f.name));
         }
@@ -1163,7 +1189,15 @@ pub fn picks(m: &Model, cats: &[String], rules: &[Filter]) -> BTreeSet<Id> {
     let rooms = Rooms::new(m);
     for (&id, e) in &m.elements {
         let Some(of) = kinds.get(e.category()) else { continue };
-        let mut row = Row { m, e, cat: e.category(), json: element_json_with(m, id, &rooms), formulas: &formulas, done: BTreeMap::new() };
+        let mut row = Row {
+            m,
+            e,
+            cat: e.category(),
+            json: element_json_with(m, id, &rooms),
+            formulas: &formulas,
+            done: BTreeMap::new(),
+            faces: Default::default(),
+        };
         if rules.iter().all(|f| keeps(f, &row.get(&f.field), of.get(&f.field).copied(), m.units)) {
             out.insert(id);
         }
@@ -1222,6 +1256,108 @@ struct Row<'a> {
     json: Value,
     formulas: &'a BTreeMap<&'a str, (&'a str, Kind)>,
     done: BTreeMap<String, Value>,
+    faces: std::cell::OnceCell<Faces>,
+}
+
+/// Surface quantities are expensive on placed objects. Compute only after
+/// the row passes the other filters, and only once for all of its fields.
+#[derive(Default)]
+struct Faces {
+    names: BTreeSet<String>,
+    values: BTreeMap<&'static str, f64>,
+}
+impl Faces {
+    fn of(m: &Model, e: &Element) -> Self {
+        use crate::view3d::{cross, dot, sub};
+        let mut out = Self::default();
+        match e {
+            Element::Floor(f) => {
+                let mut whole = f.clone();
+                whole.column_cuts.clear();
+                whole.openings.clear();
+                for (gross, slab, upper, lower, side, vol) in [
+                    (false, f, "Top Surface Area", "Bottom Surface Area", "Edge Surface Area", "Net Volume"),
+                    (true, &whole, "Gross Top Surface Area", "Gross Bottom Surface Area", "Gross Edge Surface Area", "Gross Volume"),
+                ] {
+                    let (mut top, mut bottom, mut volume) = (0., 0., 0.);
+                    for (ring, under, over) in m.floor_prisms(slab) {
+                        let rise = ring.iter().map(|&p| over.at(p) - under.at(p)).fold(0., f64::max);
+                        let pieces = if gross { vec![ring] } else { m.less_shafts(&under.lift(&ring), rise).0 };
+                        for part in pieces {
+                            let a = crate::geom::area(&part).abs();
+                            let p = crate::geom::centroid(&part);
+                            top += a * (1. + over.g.dot(over.g)).sqrt();
+                            bottom += a * (1. + under.g.dot(under.g)).sqrt();
+                            volume += a * (over.at(p) - under.at(p));
+                        }
+                    }
+                    // Sides are the extruded outline and explicit voids.
+                    // Faces in contact with joined columns are internal.
+                    let edges = std::iter::once(&slab.boundary)
+                        .chain(&slab.openings)
+                        .flat_map(|r| crate::geom::ring_edges(r))
+                        .map(|(a, b)| a.dist(b))
+                        .sum::<f64>()
+                        * m.floor_depth(slab);
+                    out.values.extend([(upper, top / 1e6), (lower, bottom / 1e6), (side, edges / 1e6), (vol, volume / 1e9)]);
+                }
+                let paint = f.params.get(crate::paint::KEY);
+                for key in ["top", "bottom", "sides"] {
+                    if let Some(name) = paint.and_then(|v| v.get(key).or_else(|| v.get("all"))).and_then(Value::as_str) {
+                        out.names.insert(name.to_owned());
+                    }
+                }
+                // The joined column exposes the building material of the cut.
+                // Its finish is independent of the paint on the original rim.
+                if (out.names.is_empty() || !m.floor_column_cuts(f).is_empty())
+                    && let Some(t) = m.types.floor.get(&f.type_name)
+                {
+                    for layer in &t.layers {
+                        let finish = m.materials.get(&layer.material).and_then(|mat| mat.building.as_ref())
+                            .map(|building| &building.finish).filter(|s| !s.is_empty()).unwrap_or(&layer.material);
+                        out.names.insert(finish.clone());
+                    }
+                }
+            }
+            Element::Component(c) => {
+                let mut parts = crate::component_geometry::Components::new(m);
+                let (mut area, mut volume) = (0., 0.);
+                for part in parts.solids(c) {
+                    if part.tris.is_empty() {
+                        continue;
+                    }
+                    out.names.insert(part.material.clone());
+                    // Sum signed tetrahedra per solid. Translate to a
+                    // nearby origin before multiplying world coordinates.
+                    let origin = part.tris[0][0];
+                    let mut signed = 0.;
+                    for [p, q, r] in &part.tris {
+                        let n = cross(sub(*q, *p), sub(*r, *p));
+                        area += dot(n, n).sqrt() / 2.;
+                        signed += dot(sub(*p, origin), n) / 6.;
+                    }
+                    volume += signed.abs();
+                }
+                if area > 0. {
+                    out.values.extend([("Surface Area", area / 1e6), ("Net Volume", volume / 1e9)]);
+                }
+            }
+            _ => {}
+        }
+        out.names.retain(|n| !n.trim().is_empty());
+        out
+    }
+
+    fn value(&self, field: &str) -> Value {
+        if field == "All Surfaces" {
+            return if self.names.is_empty() {
+                Value::Null
+            } else {
+                Value::String(self.names.iter().cloned().collect::<Vec<_>>().join("; "))
+            };
+        }
+        self.values.get(field).map_or(Value::Null, |&v| serde_json::json!(fine(v)))
+    }
 }
 
 impl Row<'_> {
@@ -1306,6 +1442,7 @@ impl Row<'_> {
                 },
                 From::Category => Value::String(self.e.category().to_string()),
                 From::Material => self.material(),
+                From::Faces => self.faces.get_or_init(|| Faces::of(m, self.e)).value(name),
                 From::ObjectArea(k) => {
                     j.get("values").and_then(|v| v.get(k)).and_then(Value::as_f64).map_or(Value::Null, |x| serde_json::json!(fine(x / 1e6)))
                 }
@@ -1590,9 +1727,20 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
                 json["number"] = Value::String(local.clone());
             }
         }
-        let mut row = Row { m, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new() };
+        let mut row = Row { m, e, cat: &cat, json, formulas: &formulas, done: BTreeMap::new(), faces: Default::default() };
         if sc.filters.iter().all(|f| keeps(f, &row.get(&f.field), kind_of(&f.field), m.units)) {
-            let cells = fields.iter().map(|f| row.get(&f.name)).collect();
+            let cells = fields.iter().zip(&columns).map(|(f, c)| {
+                let v = row.get(&f.name);
+                let (Some(places), Some(x)) = (f.precision, v.as_f64()) else { return v };
+                let unit = match c.kind {
+                    Kind::Area => m.display.area(m.units, 1e6).0,
+                    Kind::Volume => m.display.volume(m.units, 1e9).0,
+                    Kind::Number => 1.,
+                    _ => return v,
+                };
+                let scale = unit * 10_f64.powi(i32::from(places.min(6)));
+                serde_json::json!((x * scale).round() / scale)
+            }).collect();
             rows.push((cells, sort.iter().map(|(n, _)| sorts_as(m, &cat, n, row.get(n))).collect(), id));
         }
     }
@@ -1614,7 +1762,7 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
     let totals = fields.iter().any(|f| f.total).then(|| {
         fields.iter().enumerate().map(|(i, f)| if f.total { sum(rows.iter().map(|(cells, ..)| &cells[i])) } else { Value::Null }).collect()
     });
-    let (rows, ids) = if sc.grouped {
+    let (rows, ids): (Vec<Vec<Value>>, Vec<Vec<Id>>) = if sc.grouped {
         let mut groups: Vec<(Vec<Vec<Value>>, Vec<Id>)> = Vec::new();
         let mut last: Option<&Vec<Value>> = None;
         for (cells, keys, id) in &rows {
@@ -1651,7 +1799,32 @@ pub fn table(m: &Model, sc: &Schedule) -> Result<Table, String> {
     } else {
         rows.into_iter().map(|(cells, _, id)| (cells, vec![id])).unzip()
     };
+    if !sc.grouped && totals.is_some() && let Some(key) = fields.iter().position(|f| f.subtotal) {
+        let mut detail: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
+        let mut targets = Vec::with_capacity(rows.len());
+        let mut start = 0;
+        for (i, (cells, elements)) in rows.into_iter().zip(ids).enumerate() {
+            if i > 0 && natural(&detail[detail.len() - 1][key], &cells[key]) != Ordering::Equal {
+                detail.push(subtotal(&fields, &detail[start..]));
+                targets.push(Vec::new());
+                start = detail.len();
+            }
+            detail.push(cells);
+            targets.push(elements);
+        }
+        if !detail.is_empty() {
+            detail.push(subtotal(&fields, &detail[start..]));
+            targets.push(Vec::new());
+        }
+        return Ok(Table { columns, rows: detail, ids: targets, totals });
+    }
     Ok(Table { columns, rows, ids, totals })
+}
+
+fn subtotal(fields: &[Field], rows: &[Vec<Value>]) -> Vec<Value> {
+    fields.iter().enumerate().map(|(i, f)| {
+        if f.total { sum(rows.iter().map(|r| &r[i])) } else { Value::Null }
+    }).collect()
 }
 
 /// What field `name` of category `cat` sorts and groups by, where a row's value for it is `v`: a phase, its place
@@ -1752,6 +1925,12 @@ pub struct Show<'a> {
 
 /// [`shown_to`] as the user's setting and the project's signs have it: with the unit beside the number, and lengths signed.
 pub fn shown_style(show: Show<'_>, kind: Kind, v: &Value) -> String {
+    shown_field(show, kind, v, None)
+}
+
+/// Use the column's precision on screen and on paper, including totals.
+pub fn shown_field(show: Show<'_>, kind: Kind, v: &Value, field: Option<&Field>) -> String {
+    let places = field.and_then(|f| f.precision).map(|n| usize::from(n.min(6)));
     let Show { units, display, decimals, show_units, signs, rounding } = show;
     let signed = |x: f64| {
         let x = rounding.map_or(x, |digits| units.round_before(x, digits));
@@ -1765,12 +1944,13 @@ pub fn shown_style(show: Show<'_>, kind: Kind, v: &Value) -> String {
         (v, Kind::Length) if v.is_number() => signed(v.as_f64().unwrap_or(0.0)),
         (v, Kind::Area) if v.is_number() => {
             let (area, unit) = display.area(units, v.as_f64().unwrap_or(0.0) * 1e6);
-            with_unit(format!("{area:.2}"), unit, show_units)
+            with_unit(format!("{area:.prec$}", prec = places.unwrap_or(2)), unit, show_units)
         }
         (v, Kind::Volume) if v.is_number() => {
             let (volume, unit) = display.volume(units, v.as_f64().unwrap_or(0.0) * 1e9);
-            with_unit(format!("{volume:.3}"), unit, show_units)
+            with_unit(format!("{volume:.prec$}", prec = places.unwrap_or(3)), unit, show_units)
         }
+        (Value::Number(x), _) if places.is_some() => format!("{:.prec$}", x.as_f64().unwrap_or(0.), prec = places.unwrap_or(2)),
         (Value::Number(x), _) => format!("{}", (x.as_f64().unwrap_or(0.0) * 100.0).round() / 100.0 + 0.0),
         (v, _) => cell(v),
     }
