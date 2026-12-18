@@ -649,6 +649,7 @@ fn a_circuit_or_device_set_on_many_products_is_read_once_however_many_the_file_n
 fn a_devices_connector_comes_back_from_ifc_with_the_load_of_its_type_in_each_pole() {
     let mut s = Session::new();
     let lamp = lamps(&mut s, 1)[0];
+    let switch = place(&mut s, "Switch", [3000, 3000]);
     let outlet = run(&mut s, "component", json!({"object": "Three-Phase Outlet", "variant": "Unbalanced 1100", "at": [4000, 2000]}))["id"]
         .as_u64()
         .unwrap();
@@ -656,6 +657,12 @@ fn a_devices_connector_comes_back_from_ifc_with_the_load_of_its_type_in_each_pol
     let (t, r) = read(&file, "connectors");
     assert_eq!(r["skipped"], json!([]), "{r}");
     let there = |id: Id| t.model.elements.id(s.model.guid(id)).expect("it came back");
+    let control = element_json(&t.model, there(switch));
+    let connector = &control["connectors"][0];
+    assert_eq!(connector["kind"], "switch");
+    assert_eq!(connector["system"], "switch");
+    assert_eq!(connector["classification"], "switching");
+    assert_eq!(connector["load_va"].as_f64(), Some(0.0));
     let (a, b) = (element_json(&t.model, there(lamp)), element_json(&t.model, there(outlet)));
     let (x, y) = (&a["connectors"][0], &b["connectors"][0]);
     assert_eq!(

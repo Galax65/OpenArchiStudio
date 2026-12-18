@@ -3737,6 +3737,8 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
                 .and_then(|p| if p.name == "IFCPROPERTYBOUNDEDVALUE" { real(p.args.get(5)) } else { real(p.args.get(2)) });
             // The systems OpenArchiStudio writes: any other is no connector of its.
             let system = text(value("System")).and_then(|s| ["power-balanced", "power-unbalanced", "switch"].into_iter().find(|k| *k == s));
+            // Control switches carry no power rating. Only a power connector needs a voltage in the file.
+            let voltage = voltage.or_else(|| (system == Some("switch")).then_some(0.0));
             let (Some(system), Some(poles), Some(voltage)) = (system, real(value("NumberOfPoles")), voltage) else {
                 continue;
             };
