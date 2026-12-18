@@ -35487,3 +35487,15 @@ msgstr "Группирование включено"
 #: crates/ui-egui/src/selection_groups.rs
 msgid "Select at least two elements or groups"
 msgstr "Выберите не менее двух элементов или групп"
+
+#: crates/ui-egui/src/objects.rs
+msgid "User inputs"
+msgstr "Заданные значения"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Effective values"
+msgstr "Действующие значения"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Program values"
+msgstr "Программные значения"

@@ -21,7 +21,10 @@ impl Params {
     }
     pub fn load(db: &Records, part: Id, kind: &str) -> Result<Self> {
         let mut p = Self::default();
-        let refs = db.many(db.get(part), "params");
+        let mut refs = db.many(db.get(part), "current-inputs");
+        if refs.is_empty() {
+            refs = db.many(db.get(part), "params");
+        }
         let [id] = refs.as_slice() else { return Ok(p) };
         let v = db.get(*id);
         let count = v.int(57)?;

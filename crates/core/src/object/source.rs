@@ -20,10 +20,26 @@ pub struct Field {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TableRef {
+    /// Source identity is independent of the shared native data.
+    pub source: Guid,
+    pub data: Guid,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Origin {
     pub object: Guid,
     pub revision: Guid,
-    pub table: Guid,
+    pub user: TableRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<TableRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<TableRef>,
+}
+impl Origin {
+    pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
+        std::iter::once(&self.user).chain(&self.current).chain(&self.program)
+    }
 }
 
 /// Tables are shared between instances and between history snapshots.
@@ -39,7 +55,7 @@ impl Source {
         self.placements.is_empty() && self.tables.is_empty()
     }
     pub(crate) fn check(&self) -> Result<(), String> {
-        if self.placements.values().any(|o| !self.tables.contains_key(&o.table)) {
+        if self.placements.values().any(|o| o.tables().any(|t| !self.tables.contains_key(&t.data))) {
             return Err("Missing source parameter table".into());
         }
         for f in self.tables.values().flatten() {
@@ -74,20 +90,23 @@ impl Model {
         }
         let mut mapped = BTreeMap::new();
         for (&old, &new) in ids {
-            let Some((source, fields)) = from.source_parameters(old) else { continue };
+            let Some((source, _)) = from.source_parameters(old) else { continue };
             let mut entry = source.clone();
             let key = self.guid(new);
             let book = std::sync::Arc::make_mut(&mut self.source_inputs);
-            entry.table = *mapped.entry(entry.table).or_insert_with(|| {
-                let mut table = source.table;
-                if book.tables.get(&table).is_some_and(|prior| prior.as_slice() != fields) {
-                    while book.tables.contains_key(&table) || from.source_inputs.tables.contains_key(&table) {
-                        table = self.elements.fresh();
+            for row in std::iter::once(&mut entry.user).chain(&mut entry.current).chain(&mut entry.program) {
+                let Some(fields) = from.source_inputs.tables.get(&row.data) else { continue };
+                row.data = *mapped.entry(row.data).or_insert_with(|| {
+                    let mut table = row.data;
+                    if book.tables.get(&table).is_some_and(|prior| prior != fields) {
+                        while book.tables.contains_key(&table) || from.source_inputs.tables.contains_key(&table) {
+                            table = self.elements.fresh();
+                        }
                     }
-                }
-                book.tables.entry(table).or_insert_with(|| fields.to_vec());
-                table
-            });
+                    book.tables.entry(table).or_insert_with(|| fields.clone());
+                    table
+                });
+            }
             book.placements.insert(key, entry);
         }
     }
@@ -99,11 +118,13 @@ impl Model {
         }
         let mut out = Source::default();
         for (&guid, entry) in &self.source_inputs.placements {
-            if self.elements.contains_key(guid)
-                && let Some(data) = self.source_inputs.tables.get(&entry.table)
-            {
+            if self.elements.contains_key(guid) {
                 out.placements.insert(guid, entry.clone());
-                out.tables.entry(entry.table).or_insert_with(|| data.clone());
+                for t in entry.tables() {
+                    if let Some(fields) = self.source_inputs.tables.get(&t.data) {
+                        out.tables.entry(t.data).or_insert_with(|| fields.clone());
+                    }
+                }
             }
         }
         self.source_inputs = std::sync::Arc::new(out);
@@ -118,6 +139,6 @@ impl Model {
         }
         let key = self.elements.guid(id)?;
         let origin = source.placements.get(&key)?;
-        Some((origin, source.tables.get(&origin.table)?))
+        Some((origin, source.tables.get(&origin.user.data)?))
     }
 }

@@ -77,6 +77,7 @@ pub(crate) struct Dialog {
     variant: String,
     search: String,
     source_search: String,
+    source_table: u8,
     mode: u8,
     orbit: f64,
     opening_lines: bool,
@@ -290,6 +291,7 @@ impl BimApp {
             opening_lines: true,
             search: String::new(),
             source_search: String::new(),
+            source_table: 0,
             error: None,
             edits,
             opening_shift: 0.,
@@ -1529,6 +1531,21 @@ fn source_parameters(ui: &mut Ui, m: &Model, d: &mut Dialog) {
     let Some((origin, fields)) = m.source_parameters(*id) else { return };
     section(ui, msg!("Original parameters"), false, |ui| {
         ui.weak(t(msg!("Values at import · read only")));
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut d.source_table, 0, t(msg!("User inputs")));
+            if origin.current.is_some() {
+                ui.selectable_value(&mut d.source_table, 1, t(msg!("Effective values")));
+            }
+            if origin.program.is_some() {
+                ui.selectable_value(&mut d.source_table, 2, t(msg!("Program values")));
+            }
+        });
+        let chosen = match d.source_table {
+            1 => origin.current.as_ref(),
+            2 => origin.program.as_ref(),
+            _ => None,
+        };
+        let fields = chosen.and_then(|r| m.source_inputs.tables.get(&r.data)).map_or(fields, Vec::as_slice);
         ui.horizontal(|ui| {
             controls::search(ui, &mut d.source_search, msg!("Search parameters"), ui.available_width() - 62.);
             ui.label(fields.len().to_string()).on_hover_text(format!("{}\n{}", origin.object, origin.revision));

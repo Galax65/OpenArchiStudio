@@ -411,6 +411,10 @@ pub struct Table {
     /// The file it was read from, as a name.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// Imported row identities indicate an explicit tree. An absent parent
+    /// in this case means a root, even when another code is a prefix.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub item_ids: BTreeMap<String, Guid>,
     pub items: Vec<Item>,
 }
 
@@ -426,6 +430,10 @@ impl Table {
 
     /// Each row's parent, as an index: its own `parent`, or the longest other code its own begins with.
     pub fn parents(&self) -> Vec<Option<usize>> {
+        if !self.item_ids.is_empty() {
+            let index: HashMap<_, _> = self.items.iter().enumerate().map(|(i, row)| (row.code.as_str(), i)).collect();
+            return self.items.iter().enumerate().map(|(i, row)| index.get(row.parent.as_deref()?).copied().filter(|&j| j != i)).collect();
+        }
         let keys: Vec<String> = self.items.iter().map(|i| normal(&i.code)).collect();
         let by: HashMap<&str, usize> = keys.iter().enumerate().map(|(n, k)| (k.as_str(), n)).collect();
         self.items
@@ -934,6 +942,7 @@ pub(crate) fn load_table(s: &mut Session, p: &Value) -> R {
         key: def.map_or(key, |t| t.key.to_string()),
         edition,
         source,
+        item_ids: BTreeMap::new(),
         items: read.items,
     };
     // Its id and GUID come with the library's next sync.

@@ -38,6 +38,7 @@ fn field(v: Data<'_>, at: usize, end: usize) -> Result<Field> {
         12 => "text",
         13 => "boolean",
         15 => "heading",
+        16 => "building_material",
         _ => return Err(format!("parameter type {code}")),
     };
     let shape = match v.byte(at + 2)? {
@@ -87,6 +88,7 @@ fn field(v: Data<'_>, at: usize, end: usize) -> Result<Field> {
 impl Project<'_> {
     pub(super) fn source_parameters(&mut self) -> Result<()> {
         let mut book = Source::default();
+        let mut mapped = HashMap::new();
         for kind in ["object", "door", "window"] {
             for &id in self.db.ids(kind) {
                 self.progress.check()?;
@@ -96,23 +98,58 @@ impl Project<'_> {
                 }
                 let mut read = || -> Result<Origin> {
                     let part = self.db.one(self.db.get(id), "part")?;
-                    let record = self.db.link(part, "params")?;
-                    let table = native_guid(record);
-                    if let std::collections::btree_map::Entry::Vacant(slot) = book.tables.entry(table) {
-                        let data = self.db.get(record);
-                        let count = data.int(57)?;
-                        require(count <= data.0.len().saturating_sub(73) / 72, "object input count")?;
-                        let end = 73 + 72 * count;
-                        let mut fields = Vec::new();
-                        for i in 0..count {
-                            match field(data, 73 + i * 72, end) {
-                                Ok(row) => fields.push(row),
-                                Err(e) => self.report.partial(record, &format!("parameter {}: {e}", i + 1)),
+                    let mut read_table =
+                        |record: Id, known: Option<&crate::object::source::TableRef>| -> Result<crate::object::source::TableRef> {
+                            let source = native_guid(record);
+                            if let Some(&key) = mapped.get(&source) {
+                                return Ok(crate::object::source::TableRef { source, data: key });
                             }
+                            let data = self.db.get(record);
+                            let count = data.int(57)?;
+                            require(count <= data.0.len().saturating_sub(73) / 72, "object input count")?;
+                            let end = 73 + 72 * count;
+                            let mut fields = Vec::with_capacity(count);
+                            for i in 0..count {
+                                match field(data, 73 + i * 72, end) {
+                                    Ok(row) => fields.push(row),
+                                    Err(e) => self.report.partial(record, &format!("parameter {}: {e}", i + 1)),
+                                }
+                            }
+                            let key = if let Some(reference) = known
+                                && book.tables.get(&reference.data) == Some(&fields)
+                            {
+                                reference.data
+                            } else {
+                                book.tables.insert(source, fields);
+                                source
+                            };
+                            mapped.insert(source, key);
+                            Ok(crate::object::source::TableRef { source, data: key })
+                        };
+                    let user = read_table(self.db.link(part, "params")?, None)?;
+                    let mut optional = |role, known: &crate::object::source::TableRef| -> Result<Option<crate::object::source::TableRef>> {
+                        match self.db.many(part, role).as_slice() {
+                            [] => Ok(None),
+                            [record] => read_table(*record, Some(known)).map(Some),
+                            _ => Err(format!("ambiguous {role}")),
                         }
-                        slot.insert(fields);
-                    }
-                    Ok(Origin { object: native_guid(part.id(51)?), revision: native_guid(part.id(67)?), table })
+                    };
+                    let current = optional("current-inputs", &user);
+                    let program = optional("program-inputs", current.as_ref().ok().and_then(|v| v.as_ref()).unwrap_or(&user));
+                    let mut valid = |r: Result<Option<_>>| match r {
+                        Ok(v) => v,
+                        Err(why) => {
+                            self.report.partial(id, &why);
+                            None
+                        }
+                    };
+                    Ok(Origin {
+                        object: native_guid(part.id(51)?),
+                        revision: native_guid(part.id(67)?),
+                        user,
+                        current: valid(current),
+                        program: valid(program),
+                    })
                 };
                 match read() {
                     Ok(entry) => {

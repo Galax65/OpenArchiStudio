@@ -147,7 +147,10 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
         "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":t.local(),"linked":linked,"overridden":overridden});
     if flag(c, p, "source")? {
         let id = t.id.ok_or("source values require a placement id")?;
-        result["source"] = s.model.source_parameters(id).map_or(Value::Null, |(origin, fields)| json!({"origin":origin,"fields":fields}));
+        result["source"]=s.model.source_parameters(id).map_or(Value::Null,|(origin,fields)|{
+            let table=|row:&crate::object::source::TableRef|s.model.source_inputs.tables.get(&row.data);
+            json!({"origin":origin,"fields":fields,"current":origin.current.as_ref().and_then(table),"program":origin.program.as_ref().and_then(table)})
+        });
     }
     Ok(result)
 }

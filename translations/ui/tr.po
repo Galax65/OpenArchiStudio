@@ -35622,3 +35622,15 @@ msgstr ""
 #: crates/ui-egui/src/selection_groups.rs
 msgid "Select at least two elements or groups"
 msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "User inputs"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Effective values"
+msgstr ""
+
+#: crates/ui-egui/src/objects.rs
+msgid "Program values"
+msgstr ""

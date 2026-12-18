@@ -9,6 +9,7 @@ mod library;
 mod line_types;
 mod object_definitions;
 pub use library::source_report;
+mod classifications;
 mod objects;
 mod openings;
 mod overrides;
@@ -567,7 +568,8 @@ impl<'a> Project<'a> {
             }
         }
         self.project_layers()?;
-        self.selection_groups()
+        self.selection_groups()?;
+        self.classifications()
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {
