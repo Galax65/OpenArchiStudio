@@ -14,6 +14,7 @@ mod paper;
 mod rof;
 mod shells;
 mod solids;
+mod source_parameters;
 mod stored;
 mod views;
 mod wall_cuts;
@@ -541,6 +542,7 @@ impl<'a> Project<'a> {
         }
         require(count > 0 || !self.objects.instances.is_empty() || !db.ids("layout").is_empty(), "no supported project elements")?;
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
+        self.source_parameters()?;
         self.saved_views()?;
         self.document_dimensions()?;
         self.palettes()?;

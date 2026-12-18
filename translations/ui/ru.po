@@ -34883,3 +34883,11 @@ msgstr "Межстрочный интервал"
 #: crates/ui-egui/src/select_title_block/view.rs
 msgid "Shade surface colours"
 msgstr "Учитывать освещение при заливке покрытий"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Original parameters"
+msgstr "Исходные параметры"
+
+#: crates/ui-egui/src/objects.rs
+msgid "Values at import · read only"
+msgstr "Значения при импорте · только чтение"

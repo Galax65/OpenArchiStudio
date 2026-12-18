@@ -140,7 +140,7 @@ pub static ALL: &[Command] = &[
     other(
         "object_info",
         ui_msg!("Object Details"),
-        "{id} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips in model coordinates (mm)",
+        "{id, source?} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips in model coordinates (mm). With source:true, read the original parameter table, object and revision GUIDs at import. Source values are independent of later edits",
         objects::info,
     ),
     edit(
@@ -5783,7 +5783,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             extra.insert("level".into(), json!(m.level_of(e)));
         }
         Element::FilledRegion(r) => {
-            let area = sketch::solve_contours(&r.sketch).map_or(0.0, |p| p.area());
+            let area = sketch::solve_region(&r.sketch).map_or(0.0, |p| p.area());
             extra.insert("area_m2".into(), json!(m2(area)));
             extra.insert("level".into(), json!(m.level_of(e)));
             extra.insert("pattern_origin".into(), json!(r.pattern_origin));
@@ -31855,7 +31855,7 @@ fn filled_region(s: &mut Session, p: &Value) -> R {
     only(c, p, &["sketch", "view", "level", "ceiling", "type", "line_style"])?;
     let m = &s.model;
     let lines = sketch_param(c, p, "sketch", &[])?.ok_or_else(|| bad(c, "`sketch`, its outlines' lines, is required"))?;
-    let profile = sketch::solve_contours(&lines)
+    let profile = sketch::solve_region(&lines)
         .map_err(|e| bad(c, format!("the sketch doesn't close into loops: {}", sketch::say(&e, &sketch::namer(&lines)))))?;
     let view = view_param(c, m, p, true)?;
     // Solid Black, in the project's language or in English, or its first type.

@@ -130,7 +130,7 @@ pub(super) fn compose(s: &mut Session, p: &Value) -> R {
 
 pub(super) fn info(s: &mut Session, p: &Value) -> R {
     let c = "object_info";
-    only(c, p, &["object", "variant", "id"])?;
+    only(c, p, &["object", "variant", "id", "source"])?;
     let t = Target::resolve(c, &s.model, p)?;
     let (linked, overridden) = s.model.variant_impact(t.key, t.variant);
     let set = &t.object.types[t.variant];
@@ -143,10 +143,13 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
     let clearance =
         t.id.and_then(|id| s.model.opening_clearance(id, 0., None, None)).map(|(width, other)| json!({"width_mm":width,"neighbour":other}));
     let grips = t.id.filter(|_| t.same()).map(|id| s.model.object_plan_grips(id)).unwrap_or_default();
-    Ok(
-        json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"grips":grips,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
-        "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":t.local(),"linked":linked,"overridden":overridden}),
-    )
+    let mut result = json!({"object":t.key,"library_id":t.object.library_id,"variant":t.variant,"grips":grips,"variants":t.object.types.keys().collect::<Vec<_>>(),"clearance":clearance,
+        "category":t.object.category,"adaptive":t.object.adaptive.is_some(),"inputs": inputs,"local":t.local(),"linked":linked,"overridden":overridden});
+    if flag(c, p, "source")? {
+        let id = t.id.ok_or("source values require a placement id")?;
+        result["source"] = s.model.source_parameters(id).map_or(Value::Null, |(origin, fields)| json!({"origin":origin,"fields":fields}));
+    }
+    Ok(result)
 }
 
 fn identify(s: &mut Session, key: &str) -> Result<(), String> {

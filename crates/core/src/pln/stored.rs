@@ -20,29 +20,33 @@ struct Asset {
 pub(super) struct Stored {
     assets: HashMap<Id, Asset>,
     budget: crate::memory::Budget,
-    remaining: usize,
 }
 
 impl Stored {
     pub(super) fn new() -> Result<Self> {
         let budget = crate::memory::Budget::start(0, 1)?.unwrap_or_else(crate::memory::Budget::none);
-        let remaining = budget.left().unwrap_or(1 << 30).min(usize::MAX as u64) as usize;
-        Ok(Self { assets: HashMap::new(), budget, remaining })
+        Ok(Self { assets: HashMap::new(), budget })
     }
 
     fn inflate(&mut self, v: Data<'_>, progress: &Progress) -> Result<Vec<u8>> {
         let n = v.int(69)?;
-        require(n <= 32, "drawing clip count")?;
+        require(n <= v.0.len().saturating_sub(73) / 6, "drawing clip count")?;
         let mut i = 73;
-        for _ in 0..n {
+        for k in 0..n {
+            if k % 1024 == 0 {
+                progress.check()?;
+            }
             let len = v.int(i + 2)?;
             v.bytes(i + 6, len)?;
             i += 6 + len;
         }
         let size = v.int(i)?.checked_sub(i - 47).ok_or("drawing size")?;
-        require(size <= 128 << 20 && size <= self.remaining && v.byte(i + 8)? == 1, "drawing decompression budget or codec")?;
-        self.remaining -= size;
-        let mut stream = ZlibDecoder::new(v.bytes(i + 13, v.int(i + 9)?)?);
+        require(v.byte(i + 8)? == 1, "unsupported drawing compression")?;
+        let packed = v.bytes(i + 13, v.int(i + 9)?)?;
+        // DEFLATE can encode at most 258 bytes per length/distance pair
+        // (at least two bits). Do not allocate the declared size up front.
+        require(size <= packed.len().saturating_mul(1032), "impossible drawing expansion")?;
+        let mut stream = ZlibDecoder::new(packed);
         let mut decoded = Vec::new();
         let mut page = [0u8; 65536];
         loop {
@@ -52,7 +56,13 @@ impl Stored {
             if n == 0 {
                 break;
             }
-            require(decoded.len() + n <= size, "drawing overflow")?;
+            require(n <= size.saturating_sub(decoded.len()), "drawing overflow")?;
+            if decoded.capacity() - decoded.len() < n {
+                let more = (size - decoded.len()).min(decoded.len().max(page.len()));
+                let more = more.min(self.budget.left().unwrap_or(u64::MAX).min(usize::MAX as u64) as usize);
+                require(more >= n, "drawing memory budget")?;
+                decoded.try_reserve_exact(more).map_err(|e| e.to_string())?;
+            }
             decoded.extend_from_slice(&page[..n]);
         }
         require(decoded.len() == size, "truncated drawing")?;
@@ -62,9 +72,11 @@ impl Stored {
 
 // A length-prefixed source follows a variable style table. Check signatures,
 // byte extents and its own local bounds before asking a codec to read it.
-fn source(v: Data<'_>) -> Result<(&[u8], [f64; 4])> {
-    let limit = v.0.len().min(1 << 20);
-    for p in 44..limit {
+fn source<'a>(v: Data<'a>, progress: &Progress) -> Result<(&'a [u8], [f64; 4])> {
+    for p in 44..v.0.len() {
+        if p % 65536 == 0 {
+            progress.check()?;
+        }
         let rest = &v.0[p..];
         if !rest.starts_with(b"%PDF-") && !rest.starts_with(b"\x89PNG\r\n\x1a\n") && !rest.starts_with(b"\xff\xd8\xff") {
             continue;
@@ -83,7 +95,7 @@ fn source(v: Data<'_>) -> Result<(&[u8], [f64; 4])> {
 impl Project<'_> {
     fn load_asset(&mut self, stored: &mut Stored, key: Id) -> Result<Asset> {
         let data = stored.inflate(self.db.get(key), self.progress)?;
-        let (file, bounds) = source(Data(&data))?;
+        let (file, bounds) = source(Data(&data), self.progress)?;
         let title = format!("PLN {}", native_guid(key));
         let (pic, doc) = if file.starts_with(b"%PDF-") {
             let (pic, _, count) = crate::pdf_in::page(&title, file.to_vec(), 1)?;
@@ -97,8 +109,7 @@ impl Project<'_> {
         let m = self.session.model_mut();
         if !m.images.contains_key(&picture) {
             require(m.images.len() < crate::texture::MAX_IMAGES, "picture count")?;
-            let (w, h) = pic.size();
-            stored.remaining = stored.remaining.checked_sub(w * h * 4).ok_or("drawing pixel budget")?;
+            stored.budget.check()?;
             m.images.insert(picture.clone(), pic);
         }
         if let Some(doc) = doc {

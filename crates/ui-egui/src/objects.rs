@@ -75,6 +75,7 @@ pub(crate) struct Dialog {
     object: String,
     variant: String,
     search: String,
+    source_search: String,
     mode: u8,
     orbit: f64,
     opening_lines: bool,
@@ -282,6 +283,7 @@ impl BimApp {
             transoms: Default::default(),
             opening_lines: true,
             search: String::new(),
+            source_search: String::new(),
             error: None,
             edits,
             opening_shift: 0.,
@@ -768,6 +770,7 @@ impl BimApp {
                         section(ui, msg!("Model · 3D"), false, |ui| {
                             colour_option(ui, t(msg!("Surface override")), &mut d.appearance.surface, [184, 143, 93]);
                         });
+                        source_parameters(ui, &m, &mut d);
                         section(ui, msg!("Classification and properties"), false, |ui| {
                             ui.label(format!("{} · {}", t(folder(f.category)), d.variant));
                             object_names(ui, &mut d, f);
@@ -1371,6 +1374,57 @@ pub(crate) fn material_caption<'a>(m: &Model, key: &'a str) -> &'a str {
         "Marble",
     ];
     m.language.find(key, NAMES).map_or(key, |english| crate::lang::get().project().word(english))
+}
+
+/// Source fields are a record of the imported placement. Keep them out
+/// of the editor's draft and show units even where the name is abbreviated.
+fn source_parameters(ui: &mut Ui, m: &Model, d: &mut Dialog) {
+    let [id] = d.ids.as_slice() else { return };
+    let Some((origin, fields)) = m.source_parameters(*id) else { return };
+    section(ui, msg!("Original parameters"), false, |ui| {
+        ui.weak(t(msg!("Values at import · read only")));
+        ui.horizontal(|ui| {
+            controls::search(ui, &mut d.source_search, msg!("Search parameters"), ui.available_width() - 62.);
+            ui.label(fields.len().to_string()).on_hover_text(format!("{}\n{}", origin.object, origin.revision));
+        });
+        let query = d.source_search.trim().to_lowercase();
+        let rows: Vec<_> = fields
+            .iter()
+            .filter(|f| {
+                query.is_empty()
+                    || f.name.to_lowercase().contains(&query)
+                    || f.descriptions.iter().any(|s| s.to_lowercase().contains(&query))
+                    || f.value.as_str().is_some_and(|s| s.to_lowercase().contains(&query))
+            })
+            .collect();
+        egui::ScrollArea::vertical().id_salt(("original", id)).max_height(211.).auto_shrink([false, true]).show_rows(
+            ui,
+            21.,
+            rows.len(),
+            |ui, range| {
+                for row in &rows[range] {
+                    let unit = match row.kind.as_str() {
+                        "length_mm" => " mm",
+                        "angle_deg" => "°",
+                        _ => "",
+                    };
+                    let value = match &row.value {
+                        Value::String(s) => s.clone(),
+                        Value::Bool(v) => t(if *v { "Yes" } else { "No" }).to_owned(),
+                        v => v.to_string(),
+                    };
+                    let label = row.descriptions.iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(", ");
+                    let text =
+                        if label.is_empty() || label == value { format!("{value}{unit}") } else { format!("{value}{unit} · {label}") };
+                    ui.horizontal(|ui| {
+                        let width = ui.available_width() * 0.49;
+                        ui.add_sized([width, 21.], egui::Label::new(&row.name).truncate()).on_hover_text(&row.name);
+                        ui.add_sized([ui.available_width(), 21.], egui::Label::new(&text).truncate().selectable(true)).on_hover_text(text);
+                    });
+                }
+            },
+        );
+    });
 }
 
 fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, dimensions: bool) {

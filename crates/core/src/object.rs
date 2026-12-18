@@ -37,6 +37,7 @@ pub mod purge;
 pub(crate) mod reload;
 pub mod select;
 pub mod sketch;
+pub mod source;
 pub mod styles;
 pub mod title_block;
 mod validate;

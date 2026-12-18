@@ -417,13 +417,23 @@ fn spent(n: usize) {
 /// The lines solved into loops, nested into regions; or every problem found (up to [`MAX_PROBLEMS`]), what to fix first
 /// first ([`Problem::rank`]).
 pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
-    solve_with_tolerance(lines, TOL)
+    solve_with_tolerance(lines, TOL, false)
 }
 
 /// An ordered, already closed profile needs no interactive snap. In particular
 /// short chords of a circular fillet are distinct even below a millimetre.
 /// Keep all range, crossing, nesting, area and work limits of the sketch solver.
 pub(crate) fn solve_contours(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
+    closed_profile(lines, false)
+}
+
+/// Filled regions are annotations: a small but genuine aperture on paper
+/// must not invalidate an otherwise complete drawing.
+pub(crate) fn solve_region(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
+    closed_profile(lines, true)
+}
+
+fn closed_profile(lines: &[SketchLine], paper: bool) -> Result<Profile, Vec<Problem>> {
     const PRECISION: f64 = 1e-6;
     let mut first = None;
     let mut last: Option<P2> = None;
@@ -440,10 +450,10 @@ pub(crate) fn solve_contours(lines: &[SketchLine]) -> Result<Profile, Vec<Proble
             last = Some(end);
         }
     }
-    solve_with_tolerance(lines, if last.is_none() { PRECISION } else { TOL })
+    if last.is_none() { solve_with_tolerance(lines, PRECISION, paper) } else { solve(lines) }
 }
 
-fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64) -> Result<Profile, Vec<Problem>> {
+fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64, paper: bool) -> Result<Profile, Vec<Problem>> {
     if lines.is_empty() {
         return Err(vec![Problem::Empty]);
     }
@@ -465,7 +475,10 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64) -> Result<Profile,
         return Err(cap(problems));
     }
     // Not too many pieces, before any is made: a line is as many as it is drawn through points less one.
-    let count: usize = lines.iter().map(|l| l.curve.drawn_len().saturating_sub(1)).sum();
+    // A very shallow arc and its chord still enclose a sliver of paper.
+    // Charge its midpoint to the same piece limit as every other vertex.
+    let curved = |l: &SketchLine| paper && matches!(&l.curve,Curve::Poly{arcs,..} if arcs.iter().any(|a|*a!=0.));
+    let count: usize = lines.iter().map(|l| l.curve.drawn_len().saturating_sub(1).max(if curved(l) { 2 } else { 0 })).sum();
     if count > MAX_PIECES {
         return Err(vec![Problem::TooMany { count, what: "pieces" }]);
     }
@@ -486,7 +499,11 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64) -> Result<Profile,
             problems.push(Problem::Malformed { line: i, why });
             continue;
         }
-        let pts = l.points();
+        let mut pts = l.points();
+        if pts.len() == 2 && curved(l) {
+            let (lo, hi) = l.curve.domain();
+            pts.insert(1, l.curve.at((lo + hi) * 0.5));
+        }
         let nodes: Vec<usize> = pts.iter().map(|p| welder.weld(*p, tolerance)).collect();
         for (w, n) in pts.windows(2).zip(nodes.windows(2)) {
             // A chord of a small curve that welds to a point is no piece.
@@ -600,7 +617,13 @@ fn solve_with_tolerance(lines: &[SketchLine], tolerance: f64) -> Result<Profile,
             from = to;
             piece = at_point(to).iter().copied().find(|&p| p != piece).unwrap_or(piece);
         }
-        if geom::area(&ring).abs() <= TOL * TOL {
+        let small = if paper {
+            let p = ring[0];
+            geom::ring_edges(&ring).map(|(a, b)| (a - p).cross(b - p)).sum::<f64>().abs() <= 2. * tolerance * tolerance
+        } else {
+            geom::area(&ring).abs() <= TOL * TOL
+        };
+        if small {
             problems.push(Problem::NoArea { lines: members.clone() });
         }
         loops.push((ring, members));

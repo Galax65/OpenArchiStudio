@@ -282,32 +282,31 @@ fn neighbours_that_overlap_a_little_are_narrowed_to_fit_and_ones_that_overlap_mu
 }
 
 #[test]
-fn an_opening_whose_box_overruns_its_wall_comes_in_as_far_as_the_wall_goes() {
+fn full_insert_is_retained_above_the_head_and_before_the_start_of_its_host() {
     let mut p = project(2024);
     door(&mut p, 200, 5.0, &[100]);
     door(&mut p, 201, -0.5, &[100]); // half of it before the wall starts
     p.recs.push(Rec::new(202, WINDOWS).at([10.0, -0.4, 9.0, 12.0, 0.4, 12.0], &[100, 601, 202])); // above its wall's top
     let i = import(&p);
-    // Revit draws these with their frames a little past the wall's box: each comes in as far as the wall goes, and says so.
-    assert_eq!(openings(&i).len(), 3, "{:?}", i.skipped);
-    let said = i.skipped.iter().find(|s| s.contains("overruns its wall")).cloned().unwrap_or_default();
-    assert!(said.contains("2 openings") && said.contains("ids 201, 202"), "{:?}", i.skipped);
-    let window = openings(&i).into_iter().find(|(_, door, _)| !door).map(|(_, _, o)| o).expect("the window");
-    assert!(i.model.types.window[&window.type_name].height <= 3048.0, "no taller than its wall");
+    let entries = openings(&i);
+    assert_eq!(entries.len(), 3, "{:?}", i.skipped);
+    assert!(!i.skipped.iter().any(|s| s.contains("overruns its wall")));
+    let window = entries.iter().find(|(_, door, _)| !door).unwrap().2;
+    assert_eq!((window.sill, i.model.types.window[&window.type_name].height), (2743.2, 914.4));
+    let door = entries.iter().find(|(_, door, o)| *door && o.offset < 0.).unwrap().2;
+    assert_eq!((door.offset, i.model.types.door[&door.type_name].width), (-152.4, 914.4));
 }
 
 #[test]
-fn what_the_reader_cuts_down_to_fit_is_told_as_a_count_of_its_kind_with_the_ids() {
-    // Two doors whose boxes overrun their wall the same way: one note, both ids.
+fn the_same_station_can_hold_a_window_below_the_wall_and_a_door_at_its_base() {
     let mut p = project(2024);
-    door(&mut p, 200, 5.0, &[100]);
-    door(&mut p, 201, -0.5, &[100]);
-    p.recs.push(Rec::new(203, WINDOWS).at([10.0, -0.4, 9.0, 12.0, 0.4, 12.0], &[100, 601, 203]));
+    door(&mut p, 200, 5., &[100]);
+    p.recs.push(Rec::new(203, WINDOWS).at([4., -0.4, -5., 6., 0.4, -1.], &[100, 601, 203]));
     let i = import(&p);
-    let said: Vec<&String> = i.skipped.iter().filter(|s| s.contains("overruns its wall")).collect();
-    assert_eq!(said.len(), 1, "{:?}", i.skipped);
-    assert!(said[0].starts_with("2 openings: ") && said[0].ends_with("(ids 201, 203)"), "{said:?}");
-    assert_eq!(openings(&i).len(), 3);
+    let entries = openings(&i);
+    assert_eq!(entries.len(), 2, "{:?}", i.skipped);
+    let window = entries.iter().find(|(_, door, _)| !door).unwrap().2;
+    assert_eq!((window.offset, window.sill, i.model.types.window[&window.type_name].height), (1524., -1524., 1219.2));
 }
 
 #[test]

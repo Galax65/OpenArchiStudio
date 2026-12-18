@@ -6117,6 +6117,8 @@ pub struct Model {
     pub spatial_guids: crate::ifc::SpatialGuids,
     #[serde(default, skip_serializing_if = "crate::project_layers::Book::is_default")]
     pub project_layers: crate::project_layers::Book,
+    #[serde(default, skip_serializing_if = "crate::object::source::Source::is_empty")]
+    pub source_inputs: Arc<crate::object::source::Source>,
     #[serde(default, skip_serializing_if = "crate::pen_sets::Book::is_default")]
     pub pen_sets: crate::pen_sets::Book,
     /// The elements pinned where they are, by GUID: commands that place, draw or delete them refuse them until `unpin`. One of
@@ -6751,6 +6753,7 @@ impl Model {
             title_blocks: BTreeMap::new(),
             title_values: BTreeMap::new(),
             project_layers: Default::default(),
+            source_inputs: Default::default(),
             pen_sets: crate::pen_sets::Book::starter(language),
             pinned: BTreeSet::new(),
             reinforcement: BTreeMap::new(),
@@ -12212,7 +12215,7 @@ impl Model {
                 if r.sketch.is_empty() {
                     return Err(format!("{who}: a region's sketch has no lines; it needs a loop of them (a circle is one)"));
                 }
-                if let Err(problems) = crate::sketch::solve_contours(&r.sketch) {
+                if let Err(problems) = crate::sketch::solve_region(&r.sketch) {
                     let said = crate::sketch::say(&problems, &crate::sketch::namer(&r.sketch));
                     return Err(format!("{who}: its sketch doesn't close into loops: {said}"));
                 }
@@ -12409,6 +12412,7 @@ impl Model {
     /// not degenerate, doors and windows fit their walls and don't overlap.
     pub fn check(&self) -> Result<(), String> {
         self.pen_sets.validate()?;
+        self.source_inputs.check()?;
         if let Some(g) = self.pinned.iter().find(|g| self.elements.id(**g).is_none()) {
             return Err(format!("`pinned` names an element that is gone ({g})"));
         }
@@ -15347,6 +15351,7 @@ impl Model {
             spatial_guids,
             pinned,
             project_layers,
+            source_inputs,
             pen_sets,
             demand_factors,
             coordinates,
@@ -15421,6 +15426,7 @@ impl Model {
             && *spatial_guids == o.spatial_guids
             && *pinned == o.pinned
             && *project_layers == o.project_layers
+            && (Arc::ptr_eq(source_inputs, &o.source_inputs) || *source_inputs == o.source_inputs)
             && *pen_sets == o.pen_sets
             && *demand_factors == o.demand_factors
             && *coordinates == o.coordinates

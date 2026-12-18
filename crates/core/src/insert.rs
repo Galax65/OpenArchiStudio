@@ -192,6 +192,7 @@ pub(crate) fn insert_as(to: &mut Model, from: &Model, ids: &[Id], linked: bool, 
     for (id, by) in moved {
         to.instance_origin_moved(id, by);
     }
+    to.import_source_inputs(from, &out.ids);
     tidy_graphics(to);
     Ok(out)
 }

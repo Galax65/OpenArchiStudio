@@ -13,6 +13,54 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod sun;
 mod surfaces;
 
+// Different shelves, backs and joints can share a projected axis even
+// when their 3D edges are unrelated. Paint coincident hidden segments once.
+// Restarting the dash phase at every occluder makes a dashed line solid.
+#[derive(Default)]
+struct HiddenEdges {
+    runs: BTreeMap<(i32, i64), Vec<(f64, f64, Id, [(f32, f32); 2])>>,
+}
+
+impl HiddenEdges {
+    fn record(&mut self, owner: Id, [a, b]: [P3; 2], start: f64, end: f64) {
+        let [dx, dy, _] = sub(b, a);
+        let len = dx.hypot(dy);
+        if len * (end - start) <= 1e-4 {
+            return;
+        }
+        // Orient horizontal runs to the right and vertical runs upwards.
+        let flip = if dx.abs() >= dy.abs() { dx < 0. } else { dy > 0. };
+        let m = if flip { -len } else { len };
+        let (x, y) = (dx / m, dy / m);
+        let key = ((y.atan2(x) * 1e7).round() as i32, ((a[1] * x - a[0] * y) * 1000.).round() as i64);
+        let station = a[0] * x + a[1] * y;
+        let (l, r) = if flip { (end, start) } else { (start, end) };
+        let line = [l, r].map(|u| ((a[0] + u * dx) as f32, (a[1] + u * dy) as f32));
+        self.runs.entry(key).or_default().push((station + l * m, station + r * m, owner, line));
+    }
+    fn draw(self, drawing: &mut Drawing, dash: Option<Vec<f32>>, density: f32) {
+        let paint = |drawing: &mut Drawing, owner: Id, pts: [(f32, f32); 2]| {
+            drawing.own(Some(owner));
+            drawing.push(Prim::Line { pts: pts.to_vec(), width: 0.1 * density, color: Rgb(0, 0, 0), dash: dash.clone(), closed: false });
+        };
+        for mut spans in self.runs.into_values() {
+            spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+            let mut rows = spans.into_iter();
+            let Some((_, mut right, mut owner, mut pts)) = rows.next() else { continue };
+            for (lo, hi, id, pair) in rows {
+                if lo > right + 1e-4 {
+                    paint(drawing, owner, pts);
+                    (right, owner, pts) = (hi, id, pair);
+                } else if hi > right {
+                    right = hi;
+                    pts[1] = pair[1];
+                }
+            }
+            paint(drawing, owner, pts);
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
@@ -358,7 +406,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let contacts = contacts.into_iter().map(|(id, ink, line)| (id, ink, line, false, false));
     let cut_lines =
         caps.lines.iter().filter_map(|&([a, b], ink, owner)| Some((owner, ink, k.line_in_front(a, b)?.map(project), false, true)));
-    let mut hidden_lines = Vec::new();
+    let mut hidden_lines = HiddenEdges::default();
     let mut visible = Vec::new();
     let show_edges = look.display().edges || !shaded;
     let model = projected.chain(contacts).filter(|_| show_edges);
@@ -413,17 +461,13 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                     if lo >= y {
                         break;
                     }
-                    if from < lo
-                        && let Some(pts) = edge(from, lo)
-                    {
-                        hidden_lines.push((owner, pts));
+                    if from < lo {
+                        hidden_lines.record(owner, [a, b], from, lo);
                     }
                     from = from.max(hi);
                 }
-                if from < y
-                    && let Some(pts) = edge(from, y)
-                {
-                    hidden_lines.push((owner, pts));
+                if from < y {
+                    hidden_lines.record(owner, [a, b], from, y);
                 }
             }
         }
@@ -442,7 +486,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
         }
     }
     use crate::render::Part;
-    if !hidden_lines.is_empty() {
+    if !hidden_lines.runs.is_empty() {
         drawing.part(Part::IndexedPen(settings.hidden_pen));
         let pattern = settings
             .hidden_style
@@ -456,10 +500,7 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
             None if settings.hidden_style.is_none() => Some(vec![density * 2., density]),
             None => None,
         };
-        for (owner, pts) in hidden_lines {
-            drawing.own(Some(owner));
-            drawing.push(Prim::Line { pts, width: 0.1 * density, color: Rgb(0, 0, 0), dash: dash.clone(), closed: false });
-        }
+        hidden_lines.draw(&mut drawing, dash, density);
     }
     for (owner, pts, color, pen) in visible {
         drawing.own(Some(owner));

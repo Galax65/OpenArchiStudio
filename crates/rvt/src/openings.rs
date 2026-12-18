@@ -134,8 +134,6 @@ struct Pending {
     span: (f64, f64),
     height: f64,
     sill: f64,
-    /// Whether the hole was cut down to what its wall gives, its box overrunning it.
-    clamped: bool,
 }
 
 /// The families the doors and windows that draw a shape come in with: by category and Revit family, the model's name of each, and
@@ -295,9 +293,8 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                     }
                     return Err("its record names no wall".into());
                 }
-                // The host is the nearest wall the list names (rvt-rs RE-23, RE-85) that the opening fits in; failing one, the
-                // nearest it names, and then the hole is cut down to what that wall gives. A wall whose box cuts the opening
-                // short is the file's own inconsistency: Revit draws the frame a little past the wall's box.
+                // Prefer a complete fit to resolve ambiguous host lists. When
+                // none fits, the nearest reference still owns the full insert.
                 // The nearest a curtain wall: it is the host, and a OpenArchiStudio curtain wall holds a door or a window only in a wall
                 // set in its cell, so it is set in no other wall.
                 if named.first().is_some_and(|w| cx.curtain.contains(w)) {
@@ -321,7 +318,6 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                     };
                     let height = micron(mm(r.bbox[5]) - mm(r.bbox[2]));
                     let sill = micron(mm(r.bbox[2]) - cx.model.own_base(wall));
-                    let sill = if (-2.0..2.0).contains(&sill) { 0.0 } else { sill };
                     let (long, tall) = (wall.start.dist(wall.end), cx.model.top_z(wall) - cx.model.own_base(wall));
                     let fits_here =
                         offset - width / 2.0 >= -1.0 && offset + width / 2.0 <= long + 1.0 && sill >= 0.0 && sill + height <= tall + 1.0;
@@ -332,7 +328,7 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                         break;
                     }
                 }
-                let (host, host_id, width, mut offset, height, sill) = match fits.or(first) {
+                let (host, host_id, width, offset, height, sill) = match fits.or(first) {
                     Some(c) => c,
                     None => {
                         if let Some(why) = unreadable {
@@ -345,20 +341,8 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                         });
                     }
                 };
-                let wall = cx.model.wall(host_id).ok_or("its host wall is gone")?;
-                let (long, tall) = (wall.start.dist(wall.end), cx.model.top_z(wall) - cx.model.own_base(wall));
-                let sill = sill.max(0.0);
-                let overruns = (offset - width / 2.0) < -1.0 || (offset + width / 2.0) > long + 1.0 || sill + height > tall + 1.0;
-                let width = width.min(long);
-                if offset - width / 2.0 < 0.0 {
-                    offset = width / 2.0;
-                }
-                if offset + width / 2.0 > long {
-                    offset = long - width / 2.0;
-                }
-                let height = height.min((tall - sill).max(0.0));
                 if width <= 0.0 || height <= 0.0 {
-                    return Err(format!("its host wall {host} leaves no room for it"));
+                    return Err(format!("invalid opening size on host {host}"));
                 }
                 let name = symbol_name(r, &symbols, g, category, f.release).unwrap_or_else(|| format!("Imported {label}"));
                 Ok(Pending {
@@ -369,7 +353,6 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
                     span: (offset - width / 2.0, offset + width / 2.0),
                     height,
                     sill,
-                    clamped: overruns,
                 })
             })();
             match read {
@@ -391,6 +374,19 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
     for pair in order.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         if pending[a].host != pending[b].host {
+            continue;
+        }
+        let Some(wall) = cx.model.wall(pending[a].host) else { continue };
+        let length = wall.start.dist(wall.end);
+        let height = cx.model.top_z(wall) - cx.model.own_base(wall);
+        let (left, right) = (&pending[a], &pending[b]);
+        // Normalising nearly touching boxes makes sense only when both
+        // boxes are inside the host and their actual cuts intersect.
+        if left.span.0 < 0.
+            || right.span.1 > length
+            || left.span.1 > length
+            || left.sill.max(right.sill).max(0.) >= (left.sill + left.height).min(right.sill + right.height).min(height)
+        {
             continue;
         }
         let overlap = pending[a].span.1 - pending[b].span.0;
@@ -453,9 +449,6 @@ pub(crate) fn import(cx: &mut Import, f: &Facts, g: &Gathered) {
             slanted: false,
             params: Default::default(),
         };
-        if p.clamped {
-            cx.note("opening", p.id, "its box overruns its wall, and it comes in as far as the wall goes");
-        }
         let (element, label) = if p.door { (Element::Door(opening), "Door") } else { (Element::Window(opening), "Window") };
         let id = cx.model.insert(element);
         cx.from.insert(id, format!("{label} {}", p.id));
