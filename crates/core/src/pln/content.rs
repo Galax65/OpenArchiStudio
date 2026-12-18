@@ -188,10 +188,17 @@ impl Project<'_> {
         let name = self.text_style(&t)?;
         let style = &self.session.model.text_types[&name];
         let layout = crate::text::layout(style, &t.text, &crate::text::styles(style, &t.text, false, &[]));
-        let dx = ((t.width - layout.width) * t.justify as f64 - t.width * t.horizontal as f64) * 0.5;
-        let dy = (layout.height + t.height * (1. - t.vertical as f64)) * 0.5;
-        let (sin, cos) = t.angle.sin_cos();
-        let at = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos) * scale;
+        // In a document the model stores the anchor. Its offset to the top
+        // left of the text is in paper units, even across sibling views.
+        let document = matches!(self.session.model.elements.get(native_guid(sheet)),Some(Element::View3D(v)) if v.document.is_some());
+        let flip = document && t.angle.cos() < -1e-8;
+        let angle = if flip { t.angle - std::f64::consts::PI } else { t.angle };
+        let anchor = |x: usize| if flip { (2 - x) as f64 } else { x as f64 };
+        let dx = ((t.width - layout.width) * t.justify as f64 - t.width * anchor(t.horizontal)) * 0.5;
+        let dy = (layout.height + t.height * (1. - anchor(t.vertical))) * 0.5;
+        let (sin, cos) = angle.sin_cos();
+        let offset = P2(dx * cos - dy * sin, dx * sin + dy * cos);
+        let at = if document { t.at } else { t.at + offset * scale };
         let note = Note {
             view: native_guid(sheet),
             ceiling: false,
@@ -199,13 +206,19 @@ impl Project<'_> {
             text: t.text,
             type_name: name,
             size: None,
-            angle: t.angle.to_degrees(),
+            angle: angle.to_degrees().rem_euclid(360.),
             leader: None,
             leader_kind: Default::default(),
             override_format: false,
             runs: Vec::new(),
         };
         self.add_paper_element(id, Element::Text(note))?;
+        if document
+            && let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(sheet))
+            && let Some(doc) = &mut v.document
+        {
+            doc.paper_offsets.insert(native_guid(id), offset);
+        }
         if let Some(n) = t.pen {
             self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n);
         }

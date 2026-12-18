@@ -8,7 +8,9 @@ use crate::{
     render::{Drawing, Prim, Rgb, View},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod surfaces;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,10 +22,16 @@ pub struct Document {
     /// independently. A pair of Euler angles would lose that information.
     pub axes: Option<[P3; 2]>,
     pub bounds: [P2; 2],
+    /// From the insertion point in model space to the text origin in paper mm.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paper_offsets: BTreeMap<Guid, P2>,
 }
 
 impl Document {
     pub(crate) fn check(&self) -> Result<(), String> {
+        if self.paper_offsets.values().any(|p| ![p.0, p.1].iter().all(|v| v.is_finite() && v.abs() <= crate::model::MAX_COORD)) {
+            return Err("invalid paper offset".into());
+        }
         let [a, b] = self.bounds;
         if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite() && v.abs() <= crate::model::MAX_COORD)
             || b.0 - a.0 < 0.001
@@ -87,6 +95,9 @@ impl Face {
         if !keep(&mut t, depth(a), depth(b)) {
             return None;
         }
+        self.inside([a, b], t)
+    }
+    fn inside(&self, [a, b]: [P3; 2], mut t: [f64; 2]) -> Option<[f64; 2]> {
         let sign = cross(sub(self.p[1], self.p[0]), sub(self.p[2], self.p[0]))[2].signum();
         for j in 0..3 {
             let o = self.p[j];
@@ -132,7 +143,7 @@ fn cut(p: [P3; 3], bx: Option<(P3, P3)>, k: &Projector, mut emit: impl FnMut([P3
     }
 }
 
-const GRID: usize = 32;
+const GRID: usize = 64;
 fn cells<const N: usize>(pts: [P3; N], size: P2) -> impl Iterator<Item = usize> {
     let span = |j: usize, extent: f64| {
         let cells = pts.map(|p| ((p[j] * GRID as f64 / extent) as usize).min(GRID - 1));
@@ -177,8 +188,11 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let bx = look.section_box();
     let mut bins = vec![Vec::<usize>::new(); GRID * GRID];
     let mut faces = Vec::new();
+    let mut inks = Vec::new();
+    let shaded = look.style() == VisualStyle::Shaded;
+    let curves = surfaces::Curves::new(&scene, look, &k);
     if look.style() != VisualStyle::Wireframe {
-        let mut insert = |p: [P3; 3]| {
+        let mut insert = |p: [P3; 3], tri: &super::Tri, joinable: bool| {
             let pts = p.map(project);
             if pts.iter().all(|p| p[0] < 0.)
                 || pts.iter().all(|p| p[1] < 0.)
@@ -191,23 +205,44 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                 for i in cells(pts, size) {
                     bins[i].push(faces.len());
                 }
+                inks.push(curves.ink(tri, joinable, look, &k, p, shaded));
                 faces.push(face);
             }
         };
-        for tri in scene.tris.iter().filter(|t| t.seen_in(look)) {
+        let mut prev = None;
+        let mut joinable = false;
+        for tri in scene.tris.iter().filter(|t| t.seen_in(look) && t.alpha(look) < 100) {
+            if prev != Some(tri.owner) {
+                prev = Some(tri.owner);
+                joinable = matches!(
+                    m.elements.get(tri.owner),
+                    Some(
+                        Element::Floor(_)
+                            | Element::Wall(_)
+                            | Element::Beam(_)
+                            | Element::Column(_)
+                            | Element::Roof(_)
+                            | Element::Ceiling(_)
+                    )
+                );
+            }
             if bx.is_none() && k.eye.is_none() {
-                insert(tri.p);
+                insert(tri.p, &tri, joinable);
             } else {
-                cut(tri.p, bx, &k, &mut insert);
+                cut(tri.p, bx, &k, |p| insert(p, &tri, joinable));
             }
         }
     }
     let mut drawing = Drawing::new(view);
+    if shaded {
+        surfaces::paint_faces(&mut drawing, &faces, &bins, &inks, size);
+    }
     let mut seen = vec![usize::MAX; faces.len()];
     let mut spans = Vec::new();
-    for (serial, &(i, [a, b])) in scene.edges().iter().enumerate() {
+    let mut joins = surfaces::Joins::default();
+    for (serial, &(i, [a, b])) in scene.edges().iter().chain(&curves.silhouettes).enumerate() {
         let tri = scene.tris.get(i)?;
-        if !tri.seen_in(look) {
+        if !tri.seen_in(look) || curves.hidden(i, a, b) {
             continue;
         }
         let Some([a, b]) = bx.map_or(Some([a, b]), |bx| within(a, b, bx)) else { continue };
@@ -229,11 +264,13 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
                     continue;
                 }
                 seen[j] = serial;
+                joins.collect(j, &faces[j], [a, b], t);
                 if let Some(s) = faces[j].covers([a, b], t) {
                     spans.push(s);
                 }
             }
         }
+        joins.hide(tri.owner, &faces, &inks, &mut spans);
         spans.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
         let mut start = t[0];
         let color = tri.edge(look, Rgb(0, 0, 0));
@@ -263,22 +300,36 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     let lookup = m.lookup();
     drawing.weights = m.line_weights().at(crate::sheet::DENSITY / view.scale);
     for key in lookup.rare("view3d") {
-        if !matches!(m.elements.get(key),Some(Element::View3D(s)) if s.document.as_ref().is_some_and(|d|d.source==doc.source)) {
-            continue;
-        }
+        let Some(Element::View3D(s)) = m.elements.get(key) else { continue };
+        let Some(other) = s.document.as_ref().filter(|d| d.source == doc.source) else { continue };
         let guid = m.guid(key);
-        for owner in lookup.referrers(&guid).filter(|&i| look.shows(i)) {
+        let mut additions: Vec<_> = lookup.referrers(&guid).filter(|&i| look.shows(i)).collect();
+        // Leader lines end under a marker's opaque disc, followed by its lettering.
+        additions.sort_by_key(|&i| match m.elements.get(i) {
+            Some(Element::Text(_)) => 2,
+            Some(Element::FilledRegion(_)) => 1,
+            _ => 0,
+        });
+        for owner in additions {
             drawing.own(Some(owner));
             match m.elements.get(owner) {
                 Some(Element::DetailLine(l)) if l.view == guid => render::detail_line(&mut drawing, m, l),
-                Some(Element::Text(t)) if t.view == guid => render::note(&mut drawing, m, t),
+                Some(Element::Text(t)) if t.view == guid => {
+                    if let Some(offset) = other.paper_offsets.get(&m.guid(owner)) {
+                        let mut note = t.clone();
+                        note.at = note.at + *offset * (crate::sheet::DENSITY / view.scale);
+                        render::note(&mut drawing, m, &note);
+                    } else {
+                        render::note(&mut drawing, m, t);
+                    }
+                }
                 Some(Element::FilledRegion(r)) if r.view == guid => render::filled_region(&mut drawing, m, r),
                 _ => {}
             }
         }
     }
     drawing.weigh(|_| true);
-    for mk in crate::dims3d::projected_marks(m, id, &k, look, crate::sheet::DENSITY) {
+    for mk in crate::dims3d::projected_marks(m, id, &k, look, crate::sheet::DENSITY, Some(&mut drawing)) {
         drawing.own(Some(mk.owner));
         drawing.push(Prim::Line { pts: mk.pts, width: mk.width, color: mk.color, dash: None, closed: false });
     }
@@ -324,6 +375,7 @@ mod tests {
         assert!(first.owners.contains(&Some(dim)));
         let paper = crate::sheet::draw(&s.model, page).unwrap();
         assert!(paper.prims.iter().any(|p| matches!(p, Prim::Line { .. })));
+        assert!(paper.prims.iter().any(|p| matches!(p, Prim::Fill { .. })));
         assert!(!paper.prims.iter().any(|p| matches!(p, Prim::Image { .. })));
         let again = s.execute("document_3d", &json!({"replace":id,"ids":[walls[1]],"azimuth":30,"elevation":40})).unwrap();
         assert_eq!(reply["source"], again["source"]);

@@ -123,7 +123,8 @@ impl Project<'_> {
                     }
                     if role == "object" {
                         let record = db.get(id);
-                        if let Ok(n) = record.int(212).and_then(|len| record.short(223 + len * 2))
+                        let instance = || record.int(212).and_then(|len| record.short(223 + len * 2)).ok();
+                        if let Some(n) = self.objects.pens.get(&id).copied().or_else(instance)
                             && (1..=255).contains(&n)
                         {
                             m.pen_sets.numbers.insert(guid, n as u8);

@@ -1667,6 +1667,24 @@ pub struct DimensionChain3D {
     pub source: Guid,
     pub witnesses: [Guid; 2],
     pub origins: [[f64; 3]; 2],
+    /// Snapshot of the referenced extents. A translated or resized host
+    /// moves the same working point on its 3D bounding box.
+    #[serde(default)]
+    pub anchors: [Option<DimensionHost>; 2],
+    #[serde(default)]
+    pub detached: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Manual label centre relative to the midpoint along / above the line, mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<[f64; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DimensionHost {
+    pub element: Guid,
+    pub bounds: [[f64; 3]; 2],
 }
 
 /// What a dimension in a 3D view measures to: a point of the model, [x, y, z] mm; on an edge, the edge's two ends too, which
@@ -3477,7 +3495,14 @@ macro_rules! visit_refs {
                 f(& $($m)? t.host);
                 if let Some(g) = & $($m)? t.view { f(g) }
             }
-            Element::Dimension3D(d) => f(& $($m)? d.view),
+            Element::Dimension3D(d) => {
+                f(& $($m)? d.view);
+                if let Some(chain)=& $($m)? d.chain {
+                    for anchor in & $($m)? chain.anchors {
+                        if let Some(a)=anchor{ f(& $($m)? a.element); }
+                    }
+                }
+            },
             Element::Viewport(v) => {
                 f(& $($m)? v.sheet);
                 f(& $($m)? v.view);
@@ -6705,7 +6730,7 @@ impl Model {
             title_blocks: BTreeMap::new(),
             title_values: BTreeMap::new(),
             project_layers: Default::default(),
-            pen_sets: Default::default(),
+            pen_sets: crate::pen_sets::Book::starter(language),
             pinned: BTreeSet::new(),
             reinforcement: BTreeMap::new(),
             print_sets: BTreeMap::new(),
@@ -12128,7 +12153,10 @@ impl Model {
                 crate::object::annotation::marks(f, &values).map_err(|e| format!("{who}: {e}"))?;
             }
             Element::DetailLine(l) => {
-                l.check_in(who, self.sheet(l.view).is_some())?;
+                l.check_in(
+                    who,
+                    self.sheet(l.view).is_some() || matches!(self.elements.get(l.view), Some(Element::View3D(v)) if v.document.is_some()),
+                )?;
                 if !self.line_styles.contains_key(&l.style) {
                     let there: Vec<&str> = self.line_styles.keys().map(String::as_str).collect();
                     return Err(format!("{who}: there's no line style `{}` (there are: {})", l.style, there.join(", ")));
@@ -13755,6 +13783,21 @@ impl Model {
                 {
                     for v in q {
                         coord(&format!("{who} point"), v)?;
+                    }
+                }
+                if let Some(c) = &d.chain {
+                    if c.label.is_some_and(|p| p.iter().any(|x| !x.is_finite() || x.abs() > MAX_COORD))
+                        || c.value.as_ref().is_some_and(|s| s.chars().count() > crate::dims::MAX_DIM_TEXT)
+                    {
+                        return Err(format!("{who}: invalid dimension label"));
+                    }
+                    for a in c.anchors.iter().flatten() {
+                        if self.elements.get(a.element).is_none()
+                            || (0..3).any(|j| a.bounds[0][j] > a.bounds[1][j])
+                            || a.bounds.iter().flatten().any(|x| !x.is_finite() || x.abs() > MAX_COORD)
+                        {
+                            return Err(format!("{who}: invalid dimension anchor"));
+                        }
                     }
                 }
                 if d.refs.iter().any(|r| r.edge.is_some_and(|[a, b]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt() <= TOL)) {

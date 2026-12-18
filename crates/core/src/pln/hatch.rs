@@ -104,6 +104,7 @@ struct Area {
     edges: Vec<SketchLine>,
     solid: bool,
     curved: bool,
+    outline: Option<u8>,
 }
 fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     // Extra UTF-16 code units in a custom element ID shift the geometry.
@@ -112,7 +113,7 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     require(n >= 3 && n <= 100000 && curves <= n && loops > 0 && loops <= n / 3, "paper fill counts")?;
     let arc = start + 16 * n + 16;
     let ends = start + 16 * n + if curves == 0 { 0 } else { 16 * (curves + 1) };
-    let style = start + 142 + 24 * n + 16 * loops + 24 * curves;
+    let style = ends + 142 + 8 * n + 16 * loops;
     let pattern = v.int(style - 4)?;
     let pen = v.short(style)?;
     let bits = ink.patterns.get(&pattern).ok_or("fill definition")?;
@@ -124,7 +125,9 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
         require(j > 0 && j < n && v.int(p + 4)? == j + 1, "fill arc indices")?;
         sweeps.insert(j, v.number(p + 8)?.to_degrees());
     }
-    let mut area = Area { pen: pen as u8, rings: Vec::new(), edges: Vec::new(), color, solid: *bits == [255; 8], curved: curves > 0 };
+    let outline = u8::try_from(v.short(style - 18)?).ok().filter(|n| *n > 0);
+    let mut area =
+        Area { outline, pen: pen as u8, rings: Vec::new(), edges: Vec::new(), color, solid: *bits == [255; 8], curved: curves > 0 };
     let mut first = 0;
     for i in 0..loops {
         let end = v.int(ends + 4 + 4 * i)?;
@@ -182,14 +185,19 @@ impl Project<'_> {
                         .clone();
                     m.region_types.entry(name.clone()).or_insert(crate::fills::FilledRegionType { foreground_color: a.color, ..base });
                     let view = m.elements.id(target).ok_or("missing drawing plane")?;
-                    let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":null});
+                    let border = a.outline.filter(|_| matches!(m.elements.get(target), Some(crate::model::Element::View3D(_))));
+                    let style = border.and_then(|_| crate::lines::default_style(&m.line_styles, m.language));
+                    let args = json!({"view":view,"type":name,"sketch":a.edges,"line_style":style});
                     let reply = construct(&mut self.session, "filled_region", &args)?;
                     identify(&mut self.session, &reply, id)?;
+                    if let Some(n) = border {
+                        self.session.model_mut().pen_sets.outlines.insert(native_guid(id), n);
+                    }
                     self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
                 }
                 self.report.partial(
                     id,
-                    if a.solid { "approximate paper pen and no outline" } else { "pattern retained as a solid approximation" },
+                    if a.solid { "approximate outline and display order" } else { "pattern retained as a solid approximation" },
                 );
                 Ok(())
             })();

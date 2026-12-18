@@ -2393,7 +2393,7 @@ pub static ALL: &[Command] = &[
         &["PT"],
         "{id | ids, face?, material} paints a face of the elements with a material of the library: its \
          colour and texture show in the 3D view over what their types are made of. `face`: a wall's `exterior` or `interior`, a \
-         floor's, roof's or ceiling's `top` or `bottom`, and `all` for a column, a component, a door, a window, a stair, a ramp or \
+         floor's `sides`, a floor's, roof's or ceiling's `top` or `bottom`, and `all` for a column, a component, a door, a window, a stair, a ramp or \
          a railing; without it, every face the elements have. `material` null takes the paint off",
         paint,
     ),
@@ -5839,7 +5839,7 @@ pub fn element_json_with(m: &Model, id: Id, rooms: &crate::rooms::Rooms) -> Valu
             );
         }
         Element::Dimension3D(d) => {
-            extra.insert("length".into(), json!(hundredth(crate::dims3d::length(d))));
+            extra.insert("length".into(), json!(hundredth(crate::dims3d::live_length(m, d))));
         }
         Element::Circuit(c) => {
             extra.insert("panel_id".into(), json!(m.elements.id(c.panel)));
@@ -8115,7 +8115,7 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
     }
     let half = P2(width, height) * 0.5;
     let bounds = [center - half, center + half];
-    v.document = Some(Box::new(Document { source, members, axes: None, bounds }));
+    v.document = Some(Box::new(Document { source, members, axes: None, bounds, paper_offsets: Default::default() }));
     v.name = name;
     let scale = num(c, p, "scale")?;
     let id = if let Some((id, _)) = previous {
@@ -8138,7 +8138,11 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
                     let [a, b] = doc.bounds;
                     shift.insert(guid, center - (a + b) * 0.5);
                 }
+                let previous_offsets = old.document.take().map(|d| d.paper_offsets).unwrap_or_default();
                 old.document = v.document.clone();
+                if let Some(doc) = &mut old.document {
+                    doc.paper_offsets = previous_offsets;
+                }
                 old.azimuth = v.azimuth;
                 old.elevation = v.elevation;
                 old.camera = v.camera;
@@ -8169,7 +8173,6 @@ fn document_3d(s: &mut Session, p: &Value) -> R {
         }
         id
     } else {
-        v.graphics.style = graphics::VisualStyle::HiddenLine;
         v.graphics.scale = scale.or(v.graphics.scale).or(Some(100.));
         let pen = from.map(|id| m.pen_set(id)).unwrap_or(m.pen_sets.model);
         let m = s.model_mut();

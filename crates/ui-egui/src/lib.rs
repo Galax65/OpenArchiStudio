@@ -3113,7 +3113,7 @@ impl BimApp {
             Sheet::Plan(_) | Sheet::Ceiling(_) => {
                 ui.centered_and_justified(|ui| ui.label(t("This project has no levels. Add one with the Level tool.")));
             }
-            Sheet::View3D => self.view3d(ui),
+            Sheet::View3D => self.document_or_orbit(ui),
             Sheet::Section(id) => self.section_view(ui, id),
             Sheet::Paper(id) => self.paper_view(ui, id),
             Sheet::Schedule(_) | Sheet::Table(_) => self.schedule(ui),
@@ -4878,7 +4878,9 @@ impl BimApp {
         match self.sheet {
             Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) | Sheet::Paper(id) => self.canvas.zoom(id, factor),
             Sheet::View3D => {
-                if let Some(c) = self.orbit.camera {
+                if let Some(id) = self.vector_document() {
+                    self.canvas.zoom(id, factor);
+                } else if let Some(c) = self.orbit.camera {
                     self.orbit.camera = Some(c.zoom(factor, (f64::from(c.width) / 2.0, f64::from(c.height) / 2.0)));
                 }
             }
@@ -4896,7 +4898,13 @@ impl BimApp {
     fn fit(&mut self) {
         match self.sheet {
             Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) | Sheet::Paper(id) => self.canvas.fit(id),
-            Sheet::View3D => self.fit3d(),
+            Sheet::View3D => {
+                if let Some(id) = self.vector_document() {
+                    self.canvas.fit(id);
+                } else {
+                    self.fit3d();
+                }
+            }
             // An object's view, whichever is shown (`editor/zoom.rs`).
             Sheet::Object(..) => {
                 if let Some(ed) = self.active_object_mut() {
@@ -4923,7 +4931,12 @@ impl BimApp {
             && self.cloud_reading.is_none()
             && !(matches!(self.sheet, Sheet::Section(_)) && self.cut.busy())
             // The 3D view's picture is of the model as it is now, with what its links build: its scene made, on the card and drawn.
-            && (self.sheet != Sheet::View3D || self.orbit.shows(&self.session.model) || self.orbit.shows(&self.session.seen()))
+            && !self.paper.busy()
+            && match self.sheet{
+                Sheet::View3D => self.vector_document().map_or_else(||self.orbit.shows(&self.session.model)||self.orbit.shows(&self.session.seen()),|id|self.paper.shows(&self.session.model,id)),
+                Sheet::Paper(id)=>self.paper.shows(&self.session.model,id),
+                _=>true,
+            }
     }
 
     /// The first plan in a tab, as the Project Browser opens it.
@@ -4949,6 +4962,7 @@ impl BimApp {
     /// it looks from the next time it is drawn.
     pub(crate) fn open_3d(&mut self, id: Option<Id>) {
         self.active_3d = id;
+        self.paper.orbit_of = None;
         self.orbit.camera = None;
         self.orbit.built = None;
         self.open_sheet(Sheet::View3D);

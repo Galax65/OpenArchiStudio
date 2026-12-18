@@ -376,6 +376,7 @@ impl BimApp {
                 "interior" => msg!("Interior face"),
                 "top" => msg!("Top face"),
                 "bottom" => msg!("Bottom face"),
+                "sides" => msg!("Sides"),
                 _ => msg!("Finishes"),
             };
             let mut values = self.selection.iter().filter_map(|id| model.elements.get(*id)).filter_map(|e| {

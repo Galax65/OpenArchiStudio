@@ -62,7 +62,7 @@ impl Params {
                 continue;
             }
             let value = match code {
-                0 | 9 | 13 => v.int(at - 8)? as f64,
+                0 | 9 | 11 | 13 => v.int(at - 8)? as f64,
                 2 | 4 => {
                     let x = v.real(at - 8)?;
                     if !(0.0..1e5).contains(&x) {
@@ -92,6 +92,7 @@ pub(super) struct ObjectDefinitions {
     definitions: Vec<Value>,
     pub instances: Vec<(&'static str, Id, Value)>,
     pub proxies: usize,
+    pub pens: HashMap<Id, usize>,
 }
 
 #[derive(Default)]

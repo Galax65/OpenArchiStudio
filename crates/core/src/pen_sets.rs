@@ -1,5 +1,6 @@
-//! Named indexed ink palettes. Line weights remain the fallback when no
-//! set is active. The layout book never recolours the contents of a viewport.
+//! Named indexed ink palettes. A pen number and a native line weight are
+//! distinct. The layout book never recolours the contents of a viewport.
+mod starters;
 use crate::{
     model::{Element, Guid, Id, Key, MAX_TEXT, Model},
     render::{Drawing, Prim, Rgb},
@@ -26,16 +27,8 @@ pub struct Set {
 }
 
 impl Set {
-    /// An original neutral palette for projects that start with line weights.
     pub fn new(name: String) -> Self {
-        let pens = (1..=255u8)
-            .map(|i| {
-                let weight = crate::pen::Pen((i - 1) % 16 + 1);
-                let shade = if i <= 16 { 25 } else { (i - 17).saturating_add(16) };
-                Entry { rgb: [shade; 3], mm: weight.mm(), description: String::new() }
-            })
-            .collect();
-        Self { name, pens }
+        starters::plan(name)
     }
     pub fn entry(&self, index: u8) -> Option<&Entry> {
         self.pens.get(usize::from(index.checked_sub(1)?))
@@ -53,11 +46,19 @@ pub struct Book {
     pub assigned: BTreeMap<Guid, u32>,
     /// Optional explicit colour pen for an element, independent of the set.
     pub numbers: BTreeMap<Guid, u8>,
+    /// A filled region can stroke its boundary independently of its fill.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub outlines: BTreeMap<Guid, u8>,
 }
 
 impl Book {
     pub fn is_default(&self) -> bool {
-        self.sets.is_empty() && self.model == 0 && self.layout == 0 && self.assigned.is_empty() && self.numbers.is_empty()
+        self.sets.is_empty()
+            && self.model == 0
+            && self.layout == 0
+            && self.assigned.is_empty()
+            && self.numbers.is_empty()
+            && self.outlines.is_empty()
     }
     pub fn validate(&self) -> Result<(), String> {
         let mut names = BTreeSet::new();
@@ -73,7 +74,7 @@ impl Book {
         }
         if [self.model, self.layout].into_iter().any(|key| key != 0 && !self.sets.contains_key(&key))
             || self.assigned.values().any(|key| !self.sets.contains_key(key))
-            || self.numbers.values().any(|n| *n == 0)
+            || self.numbers.values().chain(self.outlines.values()).any(|n| *n == 0)
         {
             return Err("Unknown pen or pen set in use".into());
         }
@@ -133,19 +134,27 @@ impl Drawing {
         let mut number = None;
         let mut viewport = false;
         let mut fillable = false;
+        let mut boundary = None;
         for ((p, &owner), &weight) in self.prims.iter_mut().zip(&self.owners).zip(&self.pens) {
             if prev != owner {
                 prev = owner;
                 number = owner.and_then(|id| m.element_pen(id));
+                boundary = owner.and_then(|id| m.pen_sets.outlines.get(&m.guid(id)).copied());
                 fillable = owner.is_some_and(|id| {
-                    matches!(m.elements.get(id), Some(Element::FilledRegion(_) | Element::Text(_) | Element::DetailLine(_)))
+                    matches!(
+                        m.elements.get(id),
+                        Some(Element::FilledRegion(_) | Element::Text(_) | Element::DetailLine(_) | Element::Dimension3D(_))
+                    )
                 });
                 viewport = layout && owner.is_some_and(|id| matches!(m.elements.get(id), Some(Element::Viewport(_))));
             }
             if viewport {
                 continue;
             }
-            if let Some(pen) = number.or_else(|| weight.map(|w| w.0)).and_then(|i| set.entry(i)) {
+            // An unnumbered stroke still belongs to the line style, including
+            // any custom RGB, scale-dependent weight or graphic override.
+            let index = if matches!(p, Prim::Line { .. }) { boundary.or(number) } else { number };
+            if let Some(pen) = index.and_then(|i| set.entry(i)) {
                 apply(p, pen, k, fillable || weight.is_some());
             }
         }
@@ -183,17 +192,19 @@ mod tests {
                 .iter()
                 .any(|p| matches!(p,Prim::Line{color,width,..} if *color==Rgb(r,g,b)&&(*width-mm*5.).abs()<0.001))
         };
-        assert_eq!(s.model.pen_set(vp), 1);
+        let plan = s.model.pen_set(view);
+        assert_eq!(s.model.pen_set(vp), plan);
         assert!(has(&s, 201, 25, 55, 0.55));
         s.execute("pen_sets", &json!({"layout":true,"save_as":"Book"})).unwrap();
         assert!(has(&s, 201, 25, 55, 0.55));
         s.execute("pen_sets", &json!({"drawing":vp,"save_as":"Detail","number":222,"entry":{"rgb":[17,131,192],"mm":0.2}})).unwrap();
         assert!(has(&s, 17, 131, 192, 0.2));
-        assert_eq!(s.model.pen_set(view), 1);
+        assert_eq!(s.model.pen_set(view), plan);
+        let detail = s.model.pen_set(vp);
         let (m, _) = Model::read(&s.model.to_json().unwrap()).unwrap();
         assert_eq!(m.pen_sets, s.model.pen_sets);
-        assert!(s.execute("pen_sets", &json!({"set":3,"remove":true})).is_err());
-        assert!(s.execute("pen_sets", &json!({"set":1,"number":222,"entry":{"mm":-1}})).is_err());
+        assert!(s.execute("pen_sets", &json!({"set":detail,"remove":true})).is_err());
+        assert!(s.execute("pen_sets", &json!({"set":plan,"number":222,"entry":{"mm":-1}})).is_err());
         s.execute("undo", &json!({})).unwrap();
         assert!(has(&s, 201, 25, 55, 0.55));
         s.execute("redo", &json!({})).unwrap();

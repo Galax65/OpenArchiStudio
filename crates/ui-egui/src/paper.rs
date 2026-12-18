@@ -27,10 +27,143 @@ use crate::{BimApp, SCHEDULES, Sheet, Status, Tool};
 #[derive(Default)]
 pub struct Papers {
     drawn: Option<(Arc<Model>, Id, Arc<Drawing>)>,
+    worker: Option<crate::view_worker::Latest<PaperKey, PaperOutput>>,
+    pending: Option<PaperKey>,
+    error: Option<String>,
+    pub(crate) orbit_of: Option<Id>,
     pictures: Vec<TextureHandle>,
     drag: Option<(Pos2, f64)>,
     /// The rebar detail on screen between frames: drawn once a change, as a sheet is.
     pub(crate) detail: Option<(Arc<Model>, Id, Arc<Drawing>)>,
+}
+
+type PaperKey = (Arc<Model>, Id);
+type PaperOutput = (Arc<Model>, Id, Option<Arc<Drawing>>);
+fn render_paper((m, id): PaperKey, cancel: &crate::view_worker::Cancel) -> Option<PaperOutput> {
+    if cancel.cancelled() {
+        return None;
+    }
+    let drawing = match m.elements.get(id) {
+        Some(Element::View3D(v)) if v.document.is_some() => sheet::draw_view(&m, id, v.graphics.scale.unwrap_or(100.)),
+        _ => sheet::draw(&m, id),
+    };
+    (!cancel.cancelled()).then(|| (m, id, drawing.map(Arc::new)))
+}
+
+impl Papers {
+    pub(crate) fn busy(&self) -> bool {
+        self.worker.as_ref().is_some_and(|w| w.busy())
+    }
+    pub(crate) fn shows(&self, m: &Arc<Model>, id: Id) -> bool {
+        self.drawn.as_ref().is_some_and(|(active, key, _)| *key == id && Arc::ptr_eq(m, active))
+    }
+    fn request(&mut self, ui: &mut Ui, rect: Rect, model: &Arc<Model>, id: Id) -> Option<Arc<Drawing>> {
+        if self.shows(model, id) {
+            // Returning to a cached frame can supersede an unfinished request.
+            if self.pending.take().is_some() {
+                self.worker = None;
+            }
+            return self.drawn.as_ref().map(|(_, _, d)| Arc::clone(d));
+        }
+        let done = if cfg!(test) {
+            render_paper((Arc::clone(model), id), &Default::default())
+        } else {
+            let wake = ui.ctx().clone();
+            let worker = self.worker.get_or_insert_with(|| crate::view_worker::Latest::new(render_paper, move || wake.request_repaint()));
+            if !self.pending.as_ref().is_some_and(|(m, key)| *key == id && Arc::ptr_eq(m, model)) {
+                self.error = None;
+                self.pending = Some((Arc::clone(model), id));
+                worker.request((Arc::clone(model), id));
+            }
+            if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
+                self.error = Some(error);
+            }
+            worker.take()
+        };
+        if let Some((m, key, drawing)) = done
+            && key == id
+            && Arc::ptr_eq(&m, model)
+        {
+            if let Some(d) = drawing {
+                self.pending = None;
+                self.pictures = d
+                    .prims
+                    .iter()
+                    .filter_map(|p| match p {
+                        Prim::Image { width, height, rgba, .. } => {
+                            let pixels = ColorImage::from_rgba_unmultiplied([*width as usize, *height as usize], rgba);
+                            Some(ui.ctx().load_texture("sheet picture", pixels, TextureOptions::LINEAR))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                self.drawn = Some((m, key, Arc::clone(&d)));
+                return Some(d);
+            }
+            self.error = Some(crate::lang::t("Error").into());
+        }
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0., pal().desk);
+        if self.error.is_none() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            self.error.as_deref().unwrap_or_else(|| crate::lang::t("Drawing…")),
+            egui::FontId::proportional(14.),
+            pal().muted,
+        );
+        None
+    }
+}
+
+impl BimApp {
+    pub(crate) fn vector_document(&self) -> Option<Id> {
+        let id = self.active_3d()?;
+        (self.paper.orbit_of != Some(id) && matches!(self.session.model.elements.get(id),Some(Element::View3D(v)) if v.document.is_some()))
+            .then_some(id)
+    }
+    // A placed document and its navigator entry open on the same projection.
+    // Orbit remains available for changing the camera or measuring in 3D.
+    pub(crate) fn document_or_orbit(&mut self, ui: &mut Ui) {
+        use crate::lang::t;
+        let Some(id) =
+            self.active_3d().filter(|&key| matches!(self.session.model.elements.get(key),Some(Element::View3D(v)) if v.document.is_some()))
+        else {
+            self.view3d(ui);
+            return;
+        };
+        let mut orbit = self.paper.orbit_of == Some(id);
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut orbit, false, t("3D Document"));
+            ui.selectable_value(&mut orbit, true, t("3D View"));
+        });
+        self.paper.orbit_of = orbit.then_some(id);
+        if orbit {
+            self.view3d(ui);
+            return;
+        }
+        let model = Arc::clone(&self.session.model);
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let Some(d) = self.paper.request(ui, rect, &model, id) else { return };
+        let size = P2(f64::from(d.view.width) / DENSITY, f64::from(d.view.height) / DENSITY);
+        let fit = |width, height| {
+            let room = |n: u32, mm: f64| (f64::from(n) - 48.).max(1.) / mm.max(1.);
+            View { width, height, scale: room(width, size.0).min(room(height, size.1)), angle: 0., cx: size.0 / 2., cy: size.1 / 2. }
+        };
+        let Some((view, local)) = self.canvas.navigate(ui, &response, rect, id, fit) else { return };
+        let (x, y) = view.px(P2(0., size.1));
+        let at = Place { origin: rect.min + vec2(x, y), k: (view.scale / DENSITY) as f32, paper: true, hide: None };
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0., Color32::WHITE);
+        let hovered = local.and_then(|(u, v)| d.pick(((u - x) / at.k, (v - y) / at.k), PICK / at.k));
+        paint(&p, at, &d, &self.selection, hovered, self.thin, &[]);
+        if response.clicked() {
+            self.pick_up(hovered.into_iter().collect(), click_modifiers(ui));
+        }
+        self.nav_bar(ui, rect, id);
+    }
 }
 
 impl BimApp {
@@ -66,23 +199,7 @@ impl BimApp {
         self.cowork_seen.pointer = local.map(|q| (id, view.mm(q)));
         let writing = self.writing();
         let papers = &mut self.paper;
-        if !matches!(&papers.drawn, Some((m, s, _)) if Arc::ptr_eq(m, &model) && *s == id) {
-            let d = sheet::draw(&model, id).unwrap_or_else(|| Drawing::new(view));
-            papers.pictures = d
-                .prims
-                .iter()
-                .filter_map(|p| match p {
-                    Prim::Image { width, height, rgba, .. } => {
-                        let pixels = ColorImage::from_rgba_unmultiplied([*width as usize, *height as usize], rgba);
-                        Some(ui.ctx().load_texture("sheet picture", pixels, TextureOptions::LINEAR))
-                    }
-                    _ => None,
-                })
-                .collect();
-            papers.drawn = Some((Arc::clone(&model), id, Arc::new(d)));
-        }
-        let Some((_, _, d)) = &papers.drawn else { return };
-        let d = Arc::clone(d);
+        let Some(d) = papers.request(ui, rect, &model, id) else { return };
         let pictures: Vec<TextureId> = papers.pictures.iter().map(TextureHandle::id).collect();
         // The drawing's pixels on screen: the paper's top left corner, k screen px a drawing px.
         let at = Place {

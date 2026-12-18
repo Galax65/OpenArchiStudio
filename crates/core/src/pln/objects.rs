@@ -130,6 +130,10 @@ impl Project<'_> {
                 self.objects.proxies += 1;
             }
             self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
+            let contour = p.get("gs_cont_pen") as usize;
+            if v.byte(197) == Ok(1) && (1..=255).contains(&contour) {
+                self.objects.pens.insert(id, contour);
+            }
             self.objects.register(category, name, obj.shape, Some((id, item)));
         }
         Ok(())

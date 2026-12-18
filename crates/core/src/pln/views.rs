@@ -76,6 +76,72 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
     ))
 }
 
+// AC27 stores a fixed point directly. A model snap has an additional
+// reference whose final link table can also indicate a deleted host.
+#[derive(Clone, Copy)]
+enum Snap {
+    Fixed,
+    Model(crate::ids::Guid),
+    Lost,
+}
+fn snap(db: &Records, w: Id) -> Snap {
+    let Ok(r) = db.one(db.get(w), "document-element") else { return Snap::Fixed };
+    for back in [149, 116, 17] {
+        if let Some(i) = r.0.len().checked_sub(back)
+            && let Ok(id) = r.id(i)
+            && ["floor", "object", "wall", "column", "beam", "roof", "window", "door"].iter().any(|k| db.is(id, k))
+        {
+            return Snap::Model(native_guid(id));
+        }
+    }
+    if r.0.len() >= 116 && r.id(r.0.len() - 17).is_ok_and(|id| db.is(id, "document-db")) { Snap::Lost } else { Snap::Fixed }
+}
+
+#[derive(Default)]
+struct Number {
+    name: String,
+    pen: Option<u8>,
+    value: Option<String>,
+    label: Option<[f64; 2]>,
+}
+
+fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Result<Number> {
+    let t = db.one(db.get(last), "witness-text")?;
+    let size = round(t.number(100)?);
+    let font = t.text(118)?;
+    // Three counted font names precede the optional literal replacement.
+    let mut at = 118;
+    for _ in 0..3 {
+        at += 6 + 2 * t.int(at)?;
+    }
+    let at = at + 15;
+    let literal = t.text(at)?;
+    require(literal.chars().count() <= crate::dims::MAX_DIM_TEXT, "dimension text length")?;
+    let i = at + 4 + 2 * t.int(at)?;
+    let pen = u8::try_from(t.short(i)?).ok().filter(|&p| p != 0);
+    let label = if t.byte(i + 3)? == 1 { Some(t.point(i + 30)?) } else { None };
+    let tick_size = round(record.number(149)?);
+    let name = format!("PLN · {font} · {size} · {tick_size}");
+    if !m.dimension_types.contains_key(&name) {
+        require(m.dimension_types.len() < 4096, "dimension types limit")?;
+        let style = crate::dims::DimensionType {
+            font,
+            text_size: size,
+            tick_size,
+            line_extension: 1.,
+            witness: crate::dims::Witness::Fixed,
+            witness_length: 0.,
+            witness_extension: 0.,
+            text_offset: 0.4,
+            background: crate::dims::Background::Transparent,
+            ..Default::default()
+        };
+        style.check(&name)?;
+        m.dimension_types.insert(name.clone(), style);
+    }
+    Ok(Number { name, pen, label, value: (!literal.is_empty()).then_some(literal) })
+}
+
 impl Project<'_> {
     pub(super) fn document_dimensions(&mut self) -> Result<()> {
         use crate::model::{DimKind, Dimension3D, DimensionChain3D, Ref3};
@@ -99,6 +165,18 @@ impl Project<'_> {
         for (&owner, &(view, scale)) in &owners {
             self.annotations_on(owner, native_guid(view.as_u128()).as_u128(), scale)?;
         }
+        let snaps: BTreeMap<_, _> = db.ids("witness").iter().map(|&w| (w, snap(db, w))).collect();
+        let m = &self.session.model;
+        let hosts = snaps
+            .values()
+            .filter_map(|s| match *s {
+                Snap::Model(g) => m.elements.id(g),
+                _ => None,
+            })
+            .collect();
+        let boxes = crate::view3d::bounds_among(m, &hosts);
+        let anchors: BTreeMap<_, _> =
+            boxes.iter().map(|(&id, &bounds)| (m.guid(id), crate::model::DimensionHost { element: m.guid(id), bounds })).collect();
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);
@@ -114,6 +192,18 @@ impl Project<'_> {
             }
             for pair in witnesses.windows(2) {
                 let [first, last] = [pair[0], pair[1]];
+                let number = read_number(db, record, last, self.session.model_mut()).unwrap_or_else(|e| {
+                    self.report.partial(last, &e);
+                    Number { name: type_name.clone(), ..Number::default() }
+                });
+                let detached = pair.iter().any(|key| matches!(snaps.get(key), Some(Snap::Lost)));
+                if detached {
+                    self.report.partial(last, "missing model reference, segment retained but hidden");
+                }
+                let hosts = [first, last].map(|key| match snaps.get(&key) {
+                    Some(Snap::Model(g)) => anchors.get(g).copied(),
+                    _ => None,
+                });
                 let segment = || -> Result<Dimension3D> {
                     let a = db.one(db.get(first), "witness-position")?;
                     let b = db.one(db.get(last), "witness-position")?;
@@ -121,12 +211,16 @@ impl Project<'_> {
                     let d = Dimension3D {
                         view,
                         at: ends[0],
-                        type_name: type_name.clone(),
+                        type_name: number.name,
                         refs: ends.map(|at| Ref3 { at, edge: None }),
                         chain: Some(Box::new(DimensionChain3D {
                             source: native_guid(id),
                             witnesses: [native_guid(first), native_guid(last)],
                             origins: [a.point(103)?, b.point(103)?],
+                            anchors: hosts,
+                            detached,
+                            value: number.value,
+                            label: number.label,
                         })),
                     };
                     let len = crate::dims3d::length(&d);
@@ -136,9 +230,13 @@ impl Project<'_> {
                 };
                 if let Err(e) = segment().and_then(|d| self.add_paper_element(last, Element::Dimension3D(d))) {
                     self.report.skip("3D dimension segment", last, &e);
+                } else if let Some(pen) =
+                    number.pen.or_else(|| record.short(162).ok().and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0))
+                {
+                    self.session.model_mut().pen_sets.numbers.insert(native_guid(last), pen);
                 }
             }
-            self.report.partial(id, "3D dimension chain with fixed witness points and native text style");
+            self.report.partial(id, "3D dimension chain, model snaps follow host bounds, exact subelement constraints pending");
         }
         Ok(())
     }
@@ -271,7 +369,7 @@ impl Project<'_> {
         let axes = [r, u];
         let back = unit(cross(r, u));
         let bounds = src.zoom.ok_or("no saved bounds for 3D document")?;
-        let doc = Document { source: src.source, members, axes: Some(axes), bounds };
+        let doc = Document { source: src.source, members, axes: Some(axes), bounds, paper_offsets: Default::default() };
         doc.check()?;
         let mut v = View3D::default_view();
         v.name = src.name.clone();
@@ -288,7 +386,7 @@ impl Project<'_> {
         });
         v.document = Some(Box::new(doc));
         v.graphics.scale = Some(src.scale);
-        v.graphics.style = crate::graphics::VisualStyle::HiddenLine;
+        v.graphics.style = crate::graphics::VisualStyle::Shaded;
         self.add_paper_element(id, Element::View3D(v))
     }
 
@@ -351,7 +449,7 @@ impl Project<'_> {
             crop: Some(crop),
             transparent: true,
             hide_title: true,
-            border: false,
+            border: extra != 0,
             anchor: 4,
         };
         self.add_paper_element(id, Element::Viewport(vp))?;

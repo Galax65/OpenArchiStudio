@@ -243,36 +243,62 @@ fn wall_section(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
 
 // Two AC27 slab layouts are in use. A texture transform can precede
 // the polygon table. Verify closed contours and cumulative ends for both.
-fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64)> {
+fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64, usize)> {
     let n = v.int(110)?;
     require(n <= 65536, "slab id length")?;
     let shift = n * 2;
     let thickness = v.mm(shift + 131)?;
     require(thickness > 0., "slab thickness")?;
     p["offset"] = json!(round(v.mm(shift + 114)? + v.mm(shift + 123)?));
-    let contour = |at: usize| -> Result<Vec<Vec<[f64; 2]>>> {
+    let contour = |at: usize| -> Result<(Value, usize)> {
         let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
         require((4..=65536).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
-        require(arcs == 0, "curved slab boundary")?;
+        require(arcs <= n, "slab arc count")?;
         let points = at + 28;
-        let ends = points + 16 * n;
+        let data = points + 16 * n;
+        let ends = data + if arcs > 0 { 16 * (arcs + 1) } else { 0 };
+        let mut sweeps = HashMap::new();
+        for i in 1..=arcs {
+            let p = data + i * 16;
+            let j = v.int(p)?;
+            let angle = v.number(p + 8)?.to_degrees();
+            require(
+                j > 0 && j < n && v.int(p + 4)? == j + 1 && angle.abs() < 360. && sweeps.insert(j, angle).is_none(),
+                "slab arc indices",
+            )?;
+        }
         let mut start = v.int(ends)?;
         require(start == 0 && v.int(ends + 4 * k)? == n, "contour limits")?;
         let mut loops = Vec::new();
+        let mut sketch = Vec::<crate::sketch::SketchLine>::new();
         for j in 1..=k {
             let end = v.int(ends + 4 * j)?;
             require(end >= start + 4 && end <= n, "slab contour")?;
             let mut ring = (start..end).map(|i| v.point::<2>(points + 16 * i)).collect::<Result<Vec<_>>>()?;
+            if arcs > 0 {
+                for (i, pair) in ring.windows(2).enumerate() {
+                    let [x, y] = pair[0];
+                    let [a, b] = pair[1];
+                    let angle = sweeps.remove(&(start + i + 1)).unwrap_or(0.);
+                    sketch.push(crate::curves::Curve::arc(crate::geom::P2(x, y), crate::geom::P2(a, b), angle).into());
+                }
+            }
             require(ring.pop() == ring.first().copied(), "open contour")?;
             loops.push(ring);
             start = end;
         }
-        Ok(loops)
+        require(sweeps.is_empty(), "unused slab arc")?;
+        let fields = if arcs > 0 { json!({"sketch":sketch}) } else { json!({"boundary":loops[0],"openings":loops[1..]}) };
+        // The default edge finish follows the polygon, loop indices, and one
+        // 27-byte trim record for each edge (closing vertices excluded).
+        let side = ends + 81 + 8 * k + 8 * n + 27 * (n - k);
+        Ok((fields, side))
     };
-    let loops = contour(shift + 323).or_else(|_| contour(shift + 427))?;
-    p["boundary"] = json!(loops[0]);
-    p["openings"] = json!(loops[1..]);
-    Ok((shift, thickness))
+    let (profile, side) = contour(shift + 323).or_else(|_| contour(shift + 427))?;
+    for (field, value) in profile.as_object().ok_or("floor profile")? {
+        p[field] = value.clone();
+    }
+    Ok((shift, thickness, side))
 }
 
 struct Storeys {
@@ -343,6 +369,8 @@ impl<'a> Project<'a> {
     fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
         let Storeys { databases, levels } = Storeys::read(db)?;
         let mut session = Session::new();
+        // Keep imported attribute indices local to this file.
+        session.model_mut().pen_sets = Default::default();
         for (i, level) in levels.values().enumerate() {
             require(level.elevation.is_finite(), "missing storey elevation")?;
             let mut p = json!({"name":level.name,"elevation":level.elevation});
@@ -438,6 +466,7 @@ impl<'a> Project<'a> {
         let level = &self.levels[&floor].name;
         let mut p = json!({"level":level});
         let mut circular = false;
+        let mut finishes = Vec::new();
         let (base, dims) = match kind {
             "wall" => {
                 let at = wall_start(v)?;
@@ -457,7 +486,14 @@ impl<'a> Project<'a> {
                 (self.base(v, at + 215)?, vec![t])
             }
             "floor" => {
-                let (shift, thickness) = slab(v, &mut p)?;
+                let (shift, thickness, side) = slab(v, &mut p)?;
+                for (face, at) in [("top", shift + 144), ("bottom", shift + 153), ("sides", side)] {
+                    if v.byte(at - 3) == Ok(1)
+                        && let Ok(i) = v.int(at)
+                    {
+                        finishes.push((face, i));
+                    }
+                }
                 (self.base(v, shift + 187)?, vec![thickness])
             }
             "roof" => {
@@ -485,6 +521,15 @@ impl<'a> Project<'a> {
                     p = json!({"level":level,"at":[x,y],"height":h-z,"base_offset":z});
                 } else {
                     p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"justify":"top"});
+                }
+                if col
+                    && segment.byte(137) == Ok(1)
+                    && let Ok(side) = segment.int(139)
+                {
+                    finishes.push(("all", side));
+                    if segment.byte(144) == Ok(1) && segment.int(146) != Ok(side) {
+                        self.report.partial(id, "separate column end finish");
+                    }
                 }
                 (self.base(segment, 119)?, vec![profile.mm(79)?, profile.mm(87)?])
             }
@@ -533,11 +578,20 @@ impl<'a> Project<'a> {
                 },
             );
         }
-        let surface = if kind == "floor" && v.byte(141 + 2 * v.int(110)?)? != 0 { v.int(144 + 2 * v.int(110)?)? } else { base };
-        if kind == "column" || surface != base {
-            let face = if kind == "column" { "all" } else { "top" };
+        if kind == "column" && finishes.is_empty() {
+            finishes.push(("all", base));
+        }
+        let shared = finishes.len() == 3 && finishes.iter().all(|x| x.1 == finishes[0].1);
+        if shared {
+            finishes.truncate(1);
+        }
+        for (face, surface) in finishes {
             if let Some(material) = self.surfaces.get(&surface) {
-                if let Err(e) = construct(&mut self.session, "paint", &json!({"id":reply["id"],"face":face,"material":material})) {
+                let mut args = json!({"id":reply["id"],"material":material});
+                if !shared {
+                    args["face"] = json!(face);
+                }
+                if let Err(e) = construct(&mut self.session, "paint", &args) {
                     self.report.partial(id, &e);
                 }
             } else {

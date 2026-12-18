@@ -14,12 +14,13 @@ pub fn reserved(name: &str) -> bool {
     name == KEY
 }
 
-/// The faces an element of `category` has to paint, by name: a wall's two sides; a floor's, a roof's or a ceiling's top and
+/// The faces an element of `category` has to paint, by name: a wall's two sides; a floor's sides, a floor's, a roof's or a ceiling's top and
 /// bottom; and of the other things a model is made of that hold values, all of it.
 pub fn faces(category: &str) -> &'static [&'static str] {
     match category {
         "wall" => &["exterior", "interior"],
-        "floor" | "roof" | "ceiling" => &["top", "bottom"],
+        "floor" => &["top", "bottom", "sides"],
+        "roof" | "ceiling" => &["top", "bottom"],
         "column" | "structuralcolumn" | "footing" | "beam" | "stripfooting" | "pipe" | "duct" | "conduit" | "cabletray" | "wire"
         | "downconductor" | "groundconductor" | "cable" | "component" | "door" | "window" | "stair" | "ramp" | "railing" => &["all"],
         _ => &[],

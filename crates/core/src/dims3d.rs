@@ -57,6 +57,44 @@ pub fn length(d: &Dimension3D) -> f64 {
     dist(p, q)
 }
 
+type Bounds = std::collections::BTreeMap<Id, [P3; 2]>;
+
+fn current_bounds<'a>(m: &Model, dims: impl Iterator<Item = &'a Dimension3D>) -> Bounds {
+    let ids =
+        dims.filter_map(|d| d.chain.as_deref()).flat_map(|c| c.anchors.iter().flatten()).filter_map(|a| m.elements.id(a.element)).collect();
+    crate::view3d::bounds_among(m, &ids)
+}
+
+// Keep the dimension line in its construction plane. Each moving snap
+// changes just the measured component along that line.
+fn resolved(m: &Model, d: &Dimension3D, boxes: &Bounds) -> Dimension3D {
+    let mut live = d.clone();
+    if let Some(chain) = &mut live.chain {
+        let direction = unit(sub(d.refs[1].at, d.refs[0].at));
+        for (i, key) in chain.anchors.iter().enumerate() {
+            let Some(a) = key else { continue };
+            let Some(&[lo, hi]) = m.elements.id(a.element).and_then(|k| boxes.get(&k)) else { continue };
+            let [old, end] = a.bounds;
+            let point = chain.origins[i];
+            let delta = std::array::from_fn(|j| {
+                let extent = end[j] - old[j];
+                let fraction = if extent > 1e-6 { ((point[j] - old[j]) / extent).clamp(0., 1.) } else { 0.5 };
+                lo[j] - old[j] + fraction * (hi[j] - lo[j] - extent)
+            });
+            chain.origins[i] = add(point, delta);
+            live.refs[i].at = add(d.refs[i].at, mul(direction, dot(delta, direction)));
+        }
+    }
+    live
+}
+
+pub(crate) fn live_length(m: &Model, d: &Dimension3D) -> f64 {
+    if d.chain.is_none() {
+        return length(d);
+    }
+    length(&resolved(m, d, &current_bounds(m, std::iter::once(d))))
+}
+
 /// Where its line runs: from over its first point to over its second, moved square off them to pass through `d.at`.
 pub fn line(d: &Dimension3D) -> (P3, P3) {
     let (p, q) = measured(d);
@@ -124,10 +162,17 @@ pub fn line_through(cam: &Camera, p: P3, q: P3, at: (f64, f64)) -> Option<P3> {
 
 /// What the 3D dimensions of `view` that `look` shows draw through `cam`, `mm` pixels to a millimetre of paper.
 pub fn marks(m: &Model, view: impl Key, cam: &Camera, look: &Look, mm: f64) -> Vec<Mark> {
-    projected_marks(m, view, &cam.projector(), look, mm)
+    projected_marks(m, view, &cam.projector(), look, mm, None)
 }
 
-pub(crate) fn projected_marks(m: &Model, view: impl Key, cam: &crate::view3d::Projector, look: &Look, mm: f64) -> Vec<Mark> {
+pub(crate) fn projected_marks(
+    m: &Model,
+    view: impl Key,
+    cam: &crate::view3d::Projector,
+    look: &Look,
+    mm: f64,
+    mut paper: Option<&mut crate::render::Drawing>,
+) -> Vec<Mark> {
     let Some(g) = m.elements.guid(view) else { return Vec::new() };
     let lookup = m.lookup();
     let mut views = std::collections::BTreeSet::from([g]);
@@ -155,27 +200,42 @@ pub(crate) fn projected_marks(m: &Model, view: impl Key, cam: &crate::view3d::Pr
         m.elements.iter().filter_map(|(id, e)| mine(*id, e)).collect::<Vec<_>>(),
         "a 3D view's dimensions, from the lookup, aren't every one in it"
     );
-    found
+    let dims: Vec<_> = found
         .into_iter()
         .filter_map(|id| match m.elements.get(id) {
-            Some(Element::Dimension3D(d)) => Some(projected(m, id, d, cam, mm)),
+            Some(Element::Dimension3D(d)) if !d.chain.as_ref().is_some_and(|c| c.detached) => Some((id, d)),
             _ => None,
         })
-        .flatten()
-        .collect()
+        .collect();
+    let boxes = current_bounds(m, dims.iter().map(|(_, d)| *d));
+    let mut out = Vec::new();
+    for (id, d) in dims {
+        let live = resolved(m, d, &boxes);
+        out.extend(projected(m, id, &live, cam, mm, paper.as_deref_mut()));
+    }
+    out
 }
 
 /// What dimension `d` (element `owner`, or one being placed) draws through `cam`, `mm` pixels to a millimetre of paper: its
 /// witness lines, its line, its ticks and its number, as its type says. Nothing where an end of it is behind the eye.
 pub fn marks_of(m: &Model, owner: Id, d: &Dimension3D, cam: &Camera, mm: f64) -> Vec<Mark> {
-    projected(m, owner, d, &cam.projector(), mm)
+    projected(m, owner, d, &cam.projector(), mm, None)
 }
 
-fn projected(m: &Model, owner: Id, d: &Dimension3D, cam: &crate::view3d::Projector, mm: f64) -> Vec<Mark> {
+fn projected(
+    m: &Model,
+    owner: Id,
+    d: &Dimension3D,
+    cam: &crate::view3d::Projector,
+    mm: f64,
+    paper: Option<&mut crate::render::Drawing>,
+) -> Vec<Mark> {
     let t = m.dimension_types.get(&d.type_name).cloned().unwrap_or_default();
-    let color = Rgb(t.color[0], t.color[1], t.color[2]);
+    let ink = d.chain.as_ref().and_then(|_| m.element_pen(owner)).and_then(|i| m.pen_sets.sets.get(&m.pen_set(d.view))?.entry(i));
+    let [r, g, b] = ink.map_or(t.color, |s| s.rgb);
+    let color = Rgb(r, g, b);
     let weights = m.line_weights().at(m.units.default_scale());
-    let pen = |p| (weights.mm(p, true) * mm).max(1.0) as f32;
+    let pen = |p| (ink.map_or_else(|| weights.mm(p, true), |s| s.mm) * mm).max(if paper.is_some() { 0.05 } else { 1. }) as f32;
     let (p, q) = measured(d);
     let (a, b) = line(d);
     let at = |x: P3| -> Option<(f64, f64)> {
@@ -206,7 +266,12 @@ fn projected(m: &Model, owner: Id, d: &Dimension3D, cam: &crate::view3d::Project
     let (gap, ext) = (t.witness_gap * mm, t.witness_extension * mm);
     for (from, to) in [(sp, sa), (sq, sb)] {
         let off = v2(from, to);
-        if len(off) > gap + 1.0 {
+        if t.witness == crate::dims::Witness::Fixed {
+            if t.witness_length + t.witness_extension > 0. {
+                let w = norm(off, across);
+                put(vec![plus(to, w, -t.witness_length * mm), plus(to, w, ext)], pen(t.line_pen));
+            }
+        } else if len(off) > gap + 1.0 {
             let w = norm(off, across);
             put(vec![plus(from, w, gap), plus(to, w, ext)], pen(t.line_pen));
         } else {
@@ -221,7 +286,7 @@ fn projected(m: &Model, owner: Id, d: &Dimension3D, cam: &crate::view3d::Project
         match t.tick {
             Tick::None => {}
             Tick::Diagonal => {
-                let k = norm((along.0 + across.0, along.1 + across.1), along);
+                let k = norm((along.0 - across.0, along.1 - across.1), along);
                 put(vec![plus(end, k, -size / 2.0), plus(end, k, size / 2.0)], pen(t.tick_pen));
             }
             Tick::Dot => {
@@ -237,7 +302,16 @@ fn projected(m: &Model, owner: Id, d: &Dimension3D, cam: &crate::view3d::Project
         }
     }
     // Its number, along the line, on the side of it away from what it measures, reading from the left.
-    let text = t.length(m.units, m.decimals, dist(p, q));
+    let mut text = t.length(m.units, m.decimals, dist(p, q));
+    if let Some(c) = &d.chain {
+        if let Some(value) = &c.value {
+            text.clone_from(value);
+        } else if text.len() > 3 && text.bytes().all(|v| v.is_ascii_digit()) {
+            for i in (1..=(text.len() - 1) / 3).rev() {
+                text.insert(text.len() - i * 3, '\u{00a0}');
+            }
+        }
+    }
     let h = t.text_size * mm;
     let read = if along.0 < -1e-9 || (along.0.abs() <= 1e-9 && along.1 > 0.0) { (-along.0, -along.1) } else { along };
     let up = (read.1, -read.0);
@@ -245,6 +319,23 @@ fn projected(m: &Model, owner: Id, d: &Dimension3D, cam: &crate::view3d::Project
     let middle = ((sa.0 + sb.0) / 2.0, (sa.1 + sb.1) / 2.0);
     let off = t.text_offset * mm;
     let base = if away.0 * up.0 + away.1 * up.1 >= 0.0 { plus(middle, up, off) } else { plus(middle, up, -(off + h)) };
+    if let Some(drawing) = paper {
+        let ty = t.lettering();
+        let layout = crate::text::layout(&ty, &text, &crate::text::styles(&ty, &text, false, &[]));
+        let at = if let Some([along_mm, above_mm]) = d.chain.as_ref().and_then(|c| c.label) {
+            let ratio = drawing.view.scale;
+            let center = plus(plus(middle, read, along_mm * ratio), up, above_mm * ratio);
+            plus(center, up, layout.height * mm * 0.5)
+        } else {
+            let baseline = layout.lines.first().map_or(t.text_size, |line| line.baseline);
+            plus(if d.chain.is_some() { plus(middle, up, off) } else { base }, up, baseline * mm)
+        };
+        let (x, y) = plus(at, read, -layout.width * mm * 0.5);
+        let frame = crate::render::NoteFrame { at: (x as f32, y as f32), k: mm as f32, angle: read.1.atan2(read.0) as f32 };
+        drawing.own(Some(owner));
+        crate::render::lettering(drawing, &layout, frame, color);
+        return out;
+    }
     let w = f64::from(font::width(&text, h as f32));
     for stroke in font::strokes(&text, (-w / 2.0) as f32, 0.0, h as f32) {
         let pts = stroke.into_iter().map(|(x, y)| {

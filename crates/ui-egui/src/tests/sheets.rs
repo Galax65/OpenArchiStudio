@@ -21,6 +21,9 @@ fn document_from_3d_window() {
     let m = &h.state().session.model;
     let Some(openarchistudio_core::model::Element::View3D(view)) = m.elements.get(key) else { panic!() };
     assert_eq!(view.document.as_ref().unwrap().members.as_ref().unwrap(), &std::collections::BTreeSet::from([m.guid(one)]));
+    assert_eq!(h.state().vector_document(), Some(key));
+    h.state_mut().paper.orbit_of = Some(key);
+    h.run();
     h.state_mut().act(crate::context::Action::ReplaceDocument);
     h.run();
     press(&mut h, "OK");
@@ -29,12 +32,9 @@ fn document_from_3d_window() {
 
 #[test]
 fn pen_dialog() {
-    let mut h = harness(
-        r#"wall {"points":[[0,0],[8000,0]]}
-           pen_sets {"save_as":"Architectural 1:100","number":1,"entry":{"rgb":[0,0,0],"mm":0.1,"description":"General drawing"}}"#,
-        0.25,
-        true,
-    );
+    let mut h = harness(BOX, 0.25, true);
+    assert_eq!(h.state().session.model.pen_sets.sets.len(), 9);
+    assert_eq!(h.state().session.model.pen_sets.model, 2);
     press(&mut h, "Pens and Colors");
     if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
         h.render().unwrap().save(std::path::Path::new(&folder).join("pens.png")).unwrap();

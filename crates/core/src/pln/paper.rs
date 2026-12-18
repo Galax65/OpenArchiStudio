@@ -277,7 +277,12 @@ impl Project<'_> {
                         skipped += 1;
                         continue;
                     }
-                    construct(&mut self.session, "elevation", &json!({"facing":facing,"name":name}))?;
+                    if let Err(e) = construct(&mut self.session, "elevation", &json!({"facing":facing,"name":name})) {
+                        self.progress.check()?;
+                        self.report.skip("drawing", key, &e);
+                        skipped += 1;
+                        continue;
+                    }
                     views.insert(name.clone());
                 }
                 if let Err(e) = construct(&mut self.session, "place", &json!({"sheet":number,"view":name,"at":at,"scale":scale})) {

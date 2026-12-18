@@ -217,6 +217,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xe5385d96ad0ce44bb5024f5e907815dc => "dimension",
         0xcbee9357e232dd4fb216739ff6c806c4 => "witness",
         0x631df7a4b4c2e44bb7bd8b0a57651b73 => "witness-position",
+        0x53345f7cb195ac4d9aa4ba1489c732f9 => "witness-text",
         0x0cb501161fa67c448b740f578c003d88 => "label",
         0x346130666af70f41991dc9ee97b541ec => "hatch",
         0x2b7b49f3fc11ae498424d933780bacce => "arc",
@@ -278,6 +279,9 @@ impl Records {
     }
     pub fn get(&self, id: Id) -> Data<'_> {
         Data(&self.objects[&id].1)
+    }
+    pub fn is(&self, id: Id, kind: &str) -> bool {
+        self.objects.get(&id).is_some_and(|r| r.0 == kind)
     }
     pub fn many(&self, v: Data<'_>, kind: &str) -> Vec<Id> {
         // Preserve the order of the links in the owner, ignoring repeated ids.
